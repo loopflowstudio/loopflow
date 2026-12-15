@@ -196,7 +196,7 @@ $ lf work diff LOO-12 src/retry.rs --json
 |---|---|
 | `work.ls` | Subscribable planning tree (`{ root, depth, include_ended }`) returning `WorkList`. Starts at `My Work` when `root` is null. Depth counts levels below the root and is capped at 64. The root stays visible when ended subtrees are pruned (`include_ended: false`). Each `Work` carries optional typed modalities (`repository`, `tracker`, `doc`, `chat`) plus `ended`, `rank`, and `owner`. |
 | `work.show` | Subscribable planning detail for one `work_id` returning `WorkDetail` (`work`, `lineage`, `brief`, `memory`, `settings`, `comments`, `spend`) with no local path, Workspace, or Run. |
-| `work.attend` | Sets `attended` (`true` or `false`) on the owning Machine for `{ work_id, attended, machine }` and returns `WorkAttendance` (`{ machine_id, execution }`). Records the envelope `idempotency_key` atomically with the attendance write so crash recovery or a late retry cannot undo a newer toggle. Clients fence optimistic state on `(machine_id, Response.revisions)` until that owner's live `MachineState.read_at` covers it. |
+| `work.attend` | Sets `attended` (`true` or `false`) on the owning Machine for `{ work_id, attended, machine }` and returns `WorkAttendance` (`{ machine_id, execution }`). Records the envelope `idempotency_key` atomically with the attendance write so crash recovery or a late retry cannot undo a newer toggle. Clients fence optimistic state on `(machine_id, Response.revisions)` until that owner's live `MachineState.read_at` reaches that `planning` revision. |
 | `work.auto` | Sets Auto (`true` or `false`) on the owning Machine for `{ work_id, auto, reason, machine }`. Turning Auto on admits a Run; turning it off on an unreachable owner returns `unavailable` rather than no-oping locally. Auto (run through checkpoints and merge without waiting) is distinct from Attend (route checkpoints to you). |
 | `work.create` | Takes `creation_id` in the body. Returns `task`, `graph`, `session_id`, `milestone`, `session`, `parent`, `worktree`, and `branch`. |
 | `work.{update,complete,abandon,reopen,claim,unassign,move}` | ID-only Work planning mutations. `work.move` takes `{ work_id, machine }`. |
@@ -279,10 +279,18 @@ Every `request` frame carries three distinct identities with separate roles:
   same body recovers the outcome without an envelope `idempotency_key`.
 
 Operations marked `x-replay: "never"` (such as `rental.*`) never accept an
-envelope `idempotency_key` and are not safe to retry automatically. When a write
-is forwarded to another Machine, the response envelope's `revisions` carries the
-owning Machine's revisions so clients can fence against that owner's next
-`MachineState.read_at`.
+envelope `idempotency_key` and are not safe to retry automatically.
+
+A successful write returns `revisions: { "planning": N }` with the owning
+Machine's revision after the write, even if the counter stayed put. Forwarded
+writes carry the owner's revision too. Desktop keeps the Attend preview until
+the owner's live `MachineState.read_at` reaches `N`. Mobile joins the paired
+Machine's live state with `WorkList.revisions` and uses the lower revision.
+Changes to `sessions`, `history`, or other domains never delay release.
+
+A refused write also returns `{ "planning": N }` if `planning` advanced while
+it ran. Otherwise it returns `revisions: null` and clients roll back immediately.
+Reads also return `revisions: null`.
 
 ```json
 {
@@ -324,6 +332,7 @@ owning Machine's revisions so clients can fence against that owner's next
     "execution": {
       "work_id": "task_00000000000040008000000000000015",
       "attended": true,
+      "auto": false,
       "status": "waiting",
       "failed": false,
       "primary_run": null,
@@ -497,10 +506,11 @@ excluded from Git across the clone.
 Completing or abandoning Work closes any waiting stop, ends its live
 primary Run, and clears `attended` on its Machine, so its waiting checkpoints
 leave `lf ready` (`machines.state` with `status: ["waiting"]`) immediately.
-Reopening restores a paused Run by opening a fresh waiting step with a new
-`run_step_id`, so a delayed reply naming the pre-completion step returns
-`conflict`. A Workspace or Session can still keep it in `machine.state` /
-`machines.state`. When `lf work abandon` removes the checkout, it retires the
+Reopening a paused Run creates a waiting step with a new `run_step_id` and
+the Work's next `generation`. A reply to an interrupted step returns `conflict`.
+A replay of an earlier answer returns `already_answered`. A Workspace or
+Session can still keep the Work in `machine.state` or `machines.state`.
+When `lf work abandon` removes the checkout, it retires the
 Workspace at once.
 
 ```text
@@ -519,13 +529,14 @@ mini: unreachable (Connection refused)
 
 $ lf run show run_00000000000000000000000000000012
 feature ended.
-  1. explore (Succeeded)  session_9f2a…
-  2. ship-review (Interrupted)
+  1. explore (Succeeded) · Session session_9f2a… · exit 0
+  2. ship-review (Interrupted) · step_18a2… · generation 1
 ```
 
 `run.show`, `lf run show`, and `lf run ls` report `A later Run replaced <flow>.`
-once a newer primary Run supersedes it, and surface each step's stored `session_id`,
-`exit_code`, and `error` (plain and `--json`). Named Projects completed only by their
+once a newer primary Run supersedes it. Run detail also includes each step's
+`session_id`, `exit_code`, and `error`. For checkpoints, `lf run show` prints the
+step ID, generation, and any recorded answer. Named Projects completed only by their
 tracker and Tasks canceled only upstream stay open here.
 
 ## Updates and disabled background access

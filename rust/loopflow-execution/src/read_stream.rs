@@ -93,8 +93,8 @@ pub struct SubscriptionFrame<'a, T> {
     pub unavailable: Option<String>,
     pub body: Option<&'a T>,
     pub work: Option<loopflow_storage::instrumentation::SqlReceipt>,
-    /// Every store domain's revision in the snapshot this reading used; null
-    /// without a store. A write whose answered revisions this reaches shows here.
+    /// Every domain in this reading's snapshot, including the planning revision
+    /// that Work clients compare with write answers. Null without a store.
     pub read_at: Option<loopflow_storage::sqlite::Revisions>,
 }
 

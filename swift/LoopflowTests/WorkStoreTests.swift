@@ -456,14 +456,16 @@ struct WorkStoreTests {
         let directory = try temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let seed = await fixture.snapshot()
-        try seedWorkCache(seed, in: directory)
         let owner = try #require(seed.machines.first { $0.value.label == "Laptop" }?.key)
         let initial = try #require(seed.machines[owner]?.state)
         let work = try #require(initial.works.first?.workId)
-        let fence = planning(initial) + 1
+        let (revisions, fence) = try workAnswerRevisions()
+        let previous = try state(initial, attended: false, at: initial.observedAt, planning: fence - 1)
+        await fixture.publishState(.live(value: previous), to: owner)
+        let stale = try state(previous, attended: false, at: initial.observedAt, sentence: "Queued before Attend.")
         let opened = try state(initial, attended: true, at: UnixSeconds(rawValue: initial.observedAt.rawValue + 1), planning: fence)
         let closed = try state(initial, attended: false, at: UnixSeconds(rawValue: initial.observedAt.rawValue + 2), planning: fence + 1)
-        let answer = try receipt(try #require(opened.works.first), on: owner, planning: fence)
+        let answer = try WorkFixtureTransport.receipt(try #require(opened.works.first), on: owner, revisions: revisions)
         await fixture.handleAttendWrites { _, _, _ in answer }
         let store = WorkStore(transport: fixture, directory: directory)
 
@@ -475,14 +477,64 @@ struct WorkStoreTests {
             #expect(await opening.value)
             #expect(store.attendedWork.contains(work))
 
+            await fixture.publishState(.live(value: stale), to: owner)
+            try await awaitWorkChange { store.machines[owner]?.state == stale }
+            #expect(store.isAttended(work))
+
             await fixture.publishState(.cached(at: opened.observedAt, value: opened), to: owner)
             try await awaitWorkChange { !store.isLive(owner) && store.machines[owner]?.state == opened }
             await fixture.publishState(.live(value: opened), to: owner)
             try await awaitWorkChange { store.isLive(owner) }
 
+            // Another client unattends. Even a cached report now shows that change.
             await fixture.publishState(.cached(at: closed.observedAt, value: closed), to: owner)
             try await awaitWorkChange { store.machines[owner]?.state == closed }
+            #expect(!store.isAttended(work))
+            await fixture.publishState(.live(value: closed), to: owner)
+            try await awaitWorkChange { store.isLive(owner) }
             #expect(!store.attendedWork.contains(work))
+        }
+    }
+
+    @Test(.timeLimit(.minutes(1)), arguments: [false, true])
+    func refusedUnattendRestoresOnlyAnUncoveredAttend(coveredDuringWrite: Bool) async throws {
+        let fixture = try WorkFixtureTransport()
+        let directory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let seed = await fixture.snapshot()
+        let owner = try #require(seed.machines.first { $0.value.label == "Laptop" }?.key)
+        let initial = try #require(seed.machines[owner]?.state)
+        let work = try #require(initial.works.first?.workId)
+        let fence = planning(initial) + 1
+        let opened = try state(initial, attended: true, at: initial.observedAt, planning: fence)
+        let answer = try receipt(try #require(opened.works.first), on: owner, planning: fence)
+        let (refusals, refuse) = AsyncStream<Void>.makeStream()
+        defer { refuse.finish() }
+        await fixture.handleAttendWrites { _, attend, _ in
+            if attend { return answer }
+            var replies = refusals.makeAsyncIterator()
+            _ = await replies.next()
+            throw ServerError(code: "conflict", message: "Owner refused the change", data: .null)
+        }
+        let store = WorkStore(transport: fixture, directory: directory)
+        try await withThrowingTaskGroup(of: Void.self) { group in
+            group.addTask { await store.observe() }
+            defer { group.cancelAll() }
+            try await awaitWorkChange { store.isLive(owner) }
+            let opening = try #require(store.attend(work))
+            #expect(await opening.value)
+            let closing = try #require(store.unattend(work))
+            #expect(store.canvas == .allWork)
+            if coveredDuringWrite {
+                // Another window already closed the Work while our close was in flight.
+                let closed = try state(initial, attended: false, at: initial.observedAt, planning: fence + 1)
+                await fixture.publishState(.live(value: closed), to: owner)
+                try await awaitWorkChange { store.machines[owner]?.state == closed }
+            }
+            refuse.yield(())
+            #expect(!(await closing.value))
+            #expect(store.isAttended(work) == !coveredDuringWrite)
+            #expect(store.canvas == .work(work))
         }
     }
 

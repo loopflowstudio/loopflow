@@ -1,5 +1,6 @@
 import Foundation
 @testable import Loopflow
+@testable import LoopflowMobile
 import Testing
 
 /// A Machine whose replies the test hands out one at a time, each to the
@@ -44,8 +45,7 @@ final class HeldMachine {
     }
 }
 
-/// A change shows in the click and stays until a reading covers the revisions
-/// its answer advanced; a refusal returns the row at once.
+/// A change stays visible until a reading covers the answer or a refusal rolls it back.
 @MainActor
 struct PendingChangesTests {
     private let machine = HeldMachine()
@@ -61,7 +61,7 @@ struct PendingChangesTests {
         changes.uncovered(at: at(planning)).compactMap(\.command.task)
     }
 
-    private func at(_ planning: Int64) -> Revisions { Revisions(["planning": planning, "sessions": 9]) }
+    private func at(_ planning: Int64) -> Revisions { Revisions(["planning": planning]) }
 
     private let work = WorkId("task_11111111111111111111111111111111")
 
@@ -98,16 +98,91 @@ struct PendingChangesTests {
         #expect(changes.memoryChange(id: id, readAt: at(5)) == nil)
     }
 
-    @Test func anAnsweredPauseStaysPendingUntilAReadingShowsIt() async {
-        let changes = changes()
-        changes.read("plan", reading(4))
-        changes.make(.pause(task: "LOO-2"), subject: "LOO-2", verb: "paused",
-                     write: .workReopen(work: work), notices: notices, show: nil)
-        await machine.answer(at(5))
-        // Between the answer and the reading that shows the hold, the control stays settling.
-        #expect(changes.controlRequest(for: "LOO-2") == PendingChanges.pausing)
-        changes.read("plan", reading(5))
-        #expect(changes.controlRequest(for: "LOO-2") == nil)
+    enum PauseReply: CaseIterable {
+        case accepted, refused, refusedAfterPlanningAdvanced
+    }
+
+    @Test(.timeLimit(.minutes(1)), arguments: PauseReply.allCases)
+    func pauseRollsBackOrWaitsForBothPartsOfThePhoneReading(reply: PauseReply) async throws {
+        let (answer, fence) = try workAnswerRevisions()
+        let changes = PendingChanges { _, _ in
+            if reply == .accepted { return answer }
+            throw ServerError(code: "conflict", message: "Run changed", data: .null,
+                              revisions: reply == .refused ? nil : answer)
+        }
+
+        let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let paired = "home_00000000000000000000000000000002"
+        let works = AsyncThrowingStream<RawJSON, any Error>.makeStream()
+        let machines = AsyncThrowingStream<RawJSON, any Error>.makeStream()
+        let saved = SavedReadings(machine: paired, directory: directory)
+        let observation = RemoteTaskObservation(saved: saved, machine: paired) { read in
+            let feed = read == .machinesState() ? machines : works
+            return ServerWatch(updates: feed.stream, checkpoint: { _ in }, cancel: { feed.continuation.finish() })
+        }
+        defer { observation.close() }
+        var readings = observation.readings.makeAsyncIterator()
+        func nextReading() async throws -> Reading<MobileTaskTree> {
+            let reading = try #require(try await readings.next(isolation: MainActor.shared))
+            changes.read("tasks", reading)
+            return reading
+        }
+
+        func frame(_ body: Any) throws -> RawJSON {
+            RawJSON(try JSONSerialization.data(withJSONObject: [
+                "answers": NSNull(), "unavailable": NSNull(), "read_at": NSNull(), "body": body,
+            ]))
+        }
+        func fleet(_ planning: Int64) throws -> RawJSON {
+            var state = try loadFixture("contract_machine_state.json")
+            state["read_at"] = at(planning).domains
+            if planning < fence {
+                var rows = try #require(state["works"] as? [[String: Any]])
+                var run = try #require(rows[0]["primary_run"] as? [String: Any])
+                run["state"] = "running"
+                rows[0]["primary_run"] = run
+                rows[0]["status"] = "working"
+                rows[0]["checkpoints"] = []
+                state["works"] = rows
+            }
+            return try frame([["machine": paired, "label": "Laptop", "reading": ["kind": "live", "value": state]]])
+        }
+        let fixture = try loadFixture("contract_work.json")
+        var list = try #require(fixture["list"] as? [String: Any])
+        list["revisions"] = at(fence - 1).domains
+        works.continuation.yield(try frame(list))
+        machines.continuation.yield(try fleet(fence - 1))
+        let initial = try await nextReading()
+        let row = try #require(initial.current?.repositories.first?.tasks.first)
+        let run = try #require(row.runningRun)
+        let id = row.identifier ?? row.id.rawValue
+        let pause = changes.make(.pause(task: id), subject: row.title, verb: "paused",
+                                 write: .runPause(work: row.id, run: run.status.id, machine: run.machine),
+                                 notices: notices, show: nil)
+        #expect(changes.apply(to: [row], readAt: initial.readAt).first?.placements.first?.execution.status == .stopped)
+        await pause.value
+        if reply == .refused {
+            #expect(changes.controlRequest(for: id) == nil)
+            #expect(changes.apply(to: [row], readAt: initial.readAt) == [row])
+            return
+        }
+
+        list["revisions"] = answer.domains
+        works.continuation.yield(try frame(list))
+        let lagging = try await nextReading()
+        #expect(lagging.readAt == at(fence - 1))
+        #expect(changes.controlRequest(for: id) == PendingChanges.pausing)
+        #expect(changes.apply(to: [row], readAt: lagging.readAt).first?.placements.first?.execution.status == .stopped)
+
+        machines.continuation.yield(try fleet(fence))
+        let current = try await nextReading()
+        #expect(current.readAt == answer)
+        #expect(changes.controlRequest(for: id) == nil)
+        let reported = try #require(current.current?.repositories.first?.tasks.first)
+        #expect(reported.placements.first?.execution.status == .waiting)
+        #expect(changes.apply(to: [reported], readAt: current.readAt) == [reported])
     }
 
     @Test func aChangeWaitsForEveryLiveReadingOfItsMachine() async {
@@ -155,40 +230,16 @@ struct PendingChangesTests {
         #expect(changes.changes.isEmpty)
     }
 
-    @Test func aCommandThatChangedNothingDropsAtOnce() async {
+    @Test func aRunWaitsForTheFirstPlanningReadingThatCoversIt() async {
         let changes = changes()
-        changes.make(.claim(task: "LOO-1"), subject: "LOO-1", verb: "claimed",
-                     write: .workClaim(work: work), notices: notices, show: nil)
-        changes.read("tasks", reading(4))
-        await machine.answer(Revisions([:]))
-        #expect(changes.changes.isEmpty)
-    }
-
-    @Test func aPendingWorkflowChangeStaysUntilTheTaskStreamCoversItsAnswer() async {
-        let changes = changes()
-        changes.read("planning", Reading.available("plan", readAt: Revisions(["planning": 4, "processes": 4])))
-        changes.read("task", Reading.available("work", readAt: Revisions(["planning": 4, "processes": 4])))
-        changes.make(.pause(task: "LOO-1"), subject: "LOO-1", verb: "paused",
-                     write: .workReopen(work: work), notices: notices, show: nil)
-        await machine.answer(Revisions(["planning": 5, "processes": 5]))
-        // Planning catches up first; the task stream is still at 4, so the chip keeps "Pausing…" instead of flashing.
-        changes.read("planning", Reading.available("plan", readAt: Revisions(["planning": 5, "processes": 5])))
-        #expect(changes.controlRequest(for: "LOO-1") == PendingChanges.pausing)
-        // Once the task stream covers the answer, the pending change drops.
-        changes.read("task", Reading.available("work", readAt: Revisions(["planning": 5, "processes": 5])))
-        #expect(changes.controlRequest(for: "LOO-1") == nil)
-        #expect(changes.changes.isEmpty)
-
-        // Ending the task stream (switching away from the Task) releases any change held only by it.
-        changes.read("task", Reading.available("work", readAt: Revisions(["planning": 5])))
-        changes.make(.run(task: "LOO-1"), subject: "LOO-1", verb: "started",
-                     write: .runContinue(work: work),
-                     notices: notices, show: nil)
-        await machine.answer(Revisions(["planning": 6]))
-        changes.read("planning", Reading.available("plan", readAt: Revisions(["planning": 6])))
+        changes.read("tasks", reading(5))
+        let start = changes.make(.run(task: "LOO-1"), subject: "LOO-1", verb: "started",
+                                 write: .runContinue(work: work), notices: notices, show: nil)
+        await machine.answer(at(6))
+        await start.value
         #expect(changes.controlRequest(for: "LOO-1") == PendingChanges.starting)
-        changes.ended("task")
-        #expect(changes.changes.isEmpty)
+        changes.read("tasks", reading(6))
+        #expect(changes.controlRequest(for: "LOO-1") == nil)
     }
 
     @Test(arguments: [nil, URLError.networkConnectionLost, .notConnectedToInternet, .cannotConnectToHost,

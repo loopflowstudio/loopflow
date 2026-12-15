@@ -12,7 +12,7 @@ use loopflow_model::durable::TaskId;
 use loopflow_model::id::WorkId;
 use loopflow_model::session::{SessionAvailability, SessionState};
 use loopflow_storage::sqlite::machine_state::WorkFacts;
-use loopflow_storage::sqlite::SqliteStore;
+use loopflow_storage::sqlite::{Revisions, SqliteStore};
 
 use crate::store::{session_projection, ProcessIdentityEvidence};
 
@@ -65,13 +65,10 @@ pub fn machine_state(store: &SqliteStore) -> anyhow::Result<MachineState> {
             work_execution(work, sessions)
         })
         .collect::<anyhow::Result<_>>()?;
-    let mut read_at = store.revision_map()?;
-    // Only attendance is fenced on this. Every domain here would send a
-    // subscriber a new reading on each transcript write.
-    read_at.0.retain(|domain, _| domain == "planning");
     Ok(MachineState {
         observed_at: UnixSeconds(observed_at),
-        read_at,
+        // Fence attendance and Task controls without sending a new reading on every turn.
+        read_at: Revisions::planning(store.planning_revision()?),
         works,
         unbound_workspaces: facts
             .unbound_workspaces

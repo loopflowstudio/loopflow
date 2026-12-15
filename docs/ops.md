@@ -410,10 +410,9 @@ Returned modal-1 (2 sessions copied; ceiling estimate $0.24)
   the sandbox. Unforced return is refused when any checkout holds uncommitted
   edits, untracked files, local-only commits (including on a linked checkout,
   detached `HEAD`, unchecked-out local branch, or `refs/lf/pruned/*`), or Git
-  stashes; when the
-  rental's checkout inventory cannot be verified (for example, an unreachable
-  sandbox, broken `.git` directory, or missing/prunable worktree); or when
-  the final copy fails:
+  stashes; when the rental's checkout inventory cannot be verified (for
+  example, an unreachable sandbox, broken `.git` directory, or missing/prunable
+  worktree); or when the final copy fails:
 
   ```text
   $ lf machine ondemand end modal-1
@@ -426,11 +425,10 @@ Returned modal-1 (2 sessions copied; ceiling estimate $0.24)
   Gitignored working notes under `.lf/scratch/` (which are copied home from
   every inspected checkout before deletion) and internal `refs/lf/scratch/*`
   and `refs/lf/turns/*` refs do not block give-back. Pass `--force` to discard
-  listed unpushed or
-  unverified work and delete the sandbox anyway. Refusal keeps the sandbox
-  running only until its provider hard deadline or spending cap; a provider
-  deadline or preemption still ends the sandbox and can lose unpushed work
-  or uncopied notes.
+  listed unpushed or unverified work and delete the sandbox anyway. Refusal
+  keeps the sandbox running only until its provider hard deadline or spending
+  cap; a provider deadline or preemption still ends the sandbox and can lose
+  unpushed work or uncopied notes.
 - If the provider already ended the sandbox, `lf machine ondemand end modal-1` settles it
   without `--force` and brings its Tasks back to your Machine. Ended rentals
   leave `lf machine ls` and `lf machine ls --check`; `lf machine ls --check modal-1`

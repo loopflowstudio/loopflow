@@ -2,7 +2,8 @@ use crate::error::GitError;
 use crate::git::worktree_name::WorktreeName;
 use crate::git::{
     acquire_worktree_lease, current_branch, delete_local_branch_at, get_default_branch,
-    git_mutation, git_stdout, is_clean, locate, rev_parse, worktree_remove_owned, Located,
+    git_mutation, git_stdout, git_stdout_bytes, is_clean, locate, rev_parse, worktree_remove_owned,
+    Located,
 };
 use crate::naming::git_user;
 use loopflow_storage::sqlite::workspaces::WorkspaceRecord;
@@ -322,22 +323,42 @@ pub fn main_repo_root(repo: &Path) -> Result<PathBuf, GitError> {
         })
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct RegisteredWorktree {
+    pub path: PathBuf,
+    pub branch: Option<String>,
+    pub bare: bool,
+    pub prunable: bool,
+}
+
 /// Older installations kept a detached warm checkout alongside the named
 /// worktrees. Recognize it in listings after switching to managed placement.
-fn legacy_ready_path(main: &Path, worktrees: &[(PathBuf, Option<String>)]) -> PathBuf {
+pub(crate) fn legacy_ready_path(worktrees: &[RegisteredWorktree]) -> Option<PathBuf> {
+    let main = &worktrees.first()?.path;
     let mut parents = worktrees
         .iter()
-        .filter(|(path, branch)| path != main && branch.is_some() && path.is_dir())
-        .filter_map(|(path, _)| path.parent());
+        .filter(|wt| &wt.path != main && wt.branch.is_some() && wt.path.is_dir())
+        .filter_map(|wt| wt.path.parent());
     if let (Some(first), Some(second)) = (parents.next(), parents.next()) {
         if first == second && Some(first) != main.parent() && parents.all(|p| p == first) {
-            return first.join("ready");
+            return Some(first.join("ready"));
         }
     }
     let repo_name = main.file_name().and_then(|n| n.to_str()).unwrap_or("repo");
-    main.parent()
-        .unwrap_or(main)
-        .join(format!("{repo_name}.ready"))
+    Some(
+        main.parent()
+            .unwrap_or(main)
+            .join(format!("{repo_name}.ready")),
+    )
+}
+
+pub(crate) fn is_detached_ready_worktree(
+    wt: &RegisteredWorktree,
+    legacy_ready: Option<&Path>,
+) -> bool {
+    wt.branch.is_none()
+        && (wt.path.file_name() == Some(std::ffi::OsStr::new(".ready"))
+            || legacy_ready == Some(wt.path.as_path()))
 }
 
 fn short_hash(value: &str, chars: usize) -> String {
@@ -418,35 +439,61 @@ pub fn branch_exists(repo: &Path, branch: &str) -> Result<bool, GitError> {
 }
 
 pub fn list_porcelain(repo: &Path) -> Result<Vec<(PathBuf, Option<String>)>, GitError> {
-    let mut items = registered_worktrees(repo)?;
+    let items = registered_worktrees(repo)?;
     // Git lists the main checkout first. The ready checkout belongs to no
     // Task, so no listing, placement or cleanup sees it.
-    if let Some((main, _)) = items.first().cloned() {
-        let ready = legacy_ready_path(&main, &items);
-        items.retain(|(path, branch)| {
-            branch.is_some()
-                || (*path != ready && path.file_name().is_none_or(|name| name != ".ready"))
-        });
-    }
-
-    Ok(items)
+    let ready = legacy_ready_path(&items);
+    Ok(items
+        .into_iter()
+        .filter(|wt| !is_detached_ready_worktree(wt, ready.as_deref()))
+        .map(|wt| (wt.path, wt.branch))
+        .collect())
 }
 
-pub(super) fn registered_worktrees(
-    repo: &Path,
-) -> Result<Vec<(PathBuf, Option<String>)>, GitError> {
-    let stdout = git_stdout(repo, &["worktree", "list", "--porcelain", "-z"])?;
-    Ok(stdout
-        .split("\0\0")
-        .filter_map(|record| {
-            let mut fields = record.split('\0');
-            let path = fields.next()?.strip_prefix("worktree ")?;
-            let branch = fields
-                .find_map(|field| field.strip_prefix("branch "))
-                .map(|reference| reference.strip_prefix("refs/heads/").unwrap_or(reference));
-            Some((PathBuf::from(path), branch.map(str::to_owned)))
-        })
-        .collect())
+pub(crate) fn registered_worktrees(repo: &Path) -> Result<Vec<RegisteredWorktree>, GitError> {
+    let stdout = git_stdout_bytes(repo, &["worktree", "list", "--porcelain", "-z"])?;
+    Ok(parse_worktree_list(&stdout))
+}
+
+fn parse_worktree_list(bytes: &[u8]) -> Vec<RegisteredWorktree> {
+    let mut worktrees = Vec::new();
+    let mut current: Option<RegisteredWorktree> = None;
+    for field in bytes.split(|&b| b == 0) {
+        if field.is_empty() {
+            if let Some(wt) = current.take() {
+                worktrees.push(wt);
+            }
+            continue;
+        }
+        if let Some(path) = field.strip_prefix(b"worktree ") {
+            if let Some(wt) = current.take() {
+                worktrees.push(wt);
+            }
+            current = Some(RegisteredWorktree {
+                path: PathBuf::from(std::ffi::OsStr::from_bytes(path)),
+                branch: None,
+                bare: false,
+                prunable: false,
+            });
+        } else if let Some(wt) = current.as_mut() {
+            if let Some(reference) = field.strip_prefix(b"branch ") {
+                let reference = String::from_utf8_lossy(reference);
+                let branch = reference
+                    .strip_prefix("refs/heads/")
+                    .unwrap_or(&reference)
+                    .to_owned();
+                wt.branch = Some(branch);
+            } else if field == b"bare" {
+                wt.bare = true;
+            } else if field == b"prunable" || field.starts_with(b"prunable ") {
+                wt.prunable = true;
+            }
+        }
+    }
+    if let Some(wt) = current {
+        worktrees.push(wt);
+    }
+    worktrees
 }
 
 // ---- Ready checkout ----

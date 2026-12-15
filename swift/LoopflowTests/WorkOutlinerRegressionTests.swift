@@ -315,7 +315,7 @@ struct WorkOutlinerRegressionTests {
             let table = try #require(host.tallestScrollView?.documentView as? NSTableView)
 
             // Wait for visible live row ("Fixture Work 4" -> "build") to resolve its Run and render in Flow column.
-            try await eventually("visible row Flow column populates", timeout: .seconds(5)) {
+            try await eventually("visible row Flow column populates") {
                 flushLayout(window)
                 return visibleStaticLabels(in: table).contains("build")
             }
@@ -330,7 +330,7 @@ struct WorkOutlinerRegressionTests {
             let editor = try #require(filter.currentEditor() as? NSTextView)
             editor.insertText(deepWork.rawValue, replacementRange: NSRange(location: 0, length: 0))
             flushLayout(window)
-            try await eventually("filtered offscreen row Flow column populates", timeout: .seconds(5)) {
+            try await eventually("filtered offscreen row Flow column populates") {
                 flushLayout(window)
                 return visibleStaticLabels(in: table).contains("offscreen-deploy")
             }
@@ -353,6 +353,117 @@ struct WorkOutlinerRegressionTests {
             let returnKey = try terminalKeyEvent("\r", 36, windowNumber: window.windowNumber)
             workButton.keyDown(with: returnKey)
             #expect(store.canvas == .work(secondWork.id))
+        }
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func outlinerHitTestsMouseClickRightClickControlClickAndAttendancePin() async throws {
+        try await withSyntheticOutliner(workCount: 40, live: true) { store, _, window, host in
+            let entries = store.projection.entries(.all)
+            let secondWork = entries[1]
+            let table = try #require(host.tallestScrollView?.documentView as? NSTableView)
+            let cell = try #require(table.view(atColumn: 0, row: 1, makeIfNecessary: false))
+            let workButton = try #require(findWorkButton(in: cell))
+            let titleLabel = try #require(workButton.firstDescendant(ofType: NSTextField.self) { !$0.isEditable && !$0.stringValue.isEmpty })
+            let pinButton = try #require(findAttendanceButton(in: cell))
+
+            // 1. Clicking directly on the title label hits OutlinerWorkButton (not NSTableView) and navigates.
+            let titlePoint = titleLabel.convert(NSPoint(x: 10, y: titleLabel.bounds.midY), to: nil)
+            let hitWork = try #require(window.contentView?.hitTest(titlePoint))
+            #expect(hitWork === workButton)
+            let leftDown = try #require(NSEvent.mouseEvent(
+                with: .leftMouseDown, location: titlePoint, modifierFlags: [], timestamp: 0,
+                windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1
+            ))
+            let leftUp = try #require(NSEvent.mouseEvent(
+                with: .leftMouseUp, location: titlePoint, modifierFlags: [], timestamp: 0.05,
+                windowNumber: window.windowNumber, context: nil, eventNumber: 2, clickCount: 1, pressure: 0
+            ))
+            hitWork.mouseDown(with: leftDown)
+            hitWork.mouseUp(with: leftUp)
+            #expect(store.canvas == .work(secondWork.id))
+
+            // 2. Right-click on the title hits OutlinerWorkButton and exposes Attend/Unattend context menu.
+            store.navigate(to: .init(place: .allWork))
+            let rightDown = try #require(NSEvent.mouseEvent(
+                with: .rightMouseDown, location: titlePoint, modifierFlags: [], timestamp: 0.1,
+                windowNumber: window.windowNumber, context: nil, eventNumber: 3, clickCount: 1, pressure: 1
+            ))
+            let menu = try #require(hitWork.menu(for: rightDown))
+            #expect(menu.items.first?.title == "Attend" || menu.items.first?.title == "Unattend")
+
+            // 3. Control+left-click does not navigate.
+            let ctrlDown = try #require(NSEvent.mouseEvent(
+                with: .leftMouseDown, location: titlePoint, modifierFlags: [.control], timestamp: 0.15,
+                windowNumber: window.windowNumber, context: nil, eventNumber: 4, clickCount: 1, pressure: 1
+            ))
+            let ctrlUp = try #require(NSEvent.mouseEvent(
+                with: .leftMouseUp, location: titlePoint, modifierFlags: [.control], timestamp: 0.2,
+                windowNumber: window.windowNumber, context: nil, eventNumber: 5, clickCount: 1, pressure: 0
+            ))
+            hitWork.mouseDown(with: ctrlDown)
+            hitWork.mouseUp(with: ctrlUp)
+            #expect(store.canvas == .allWork)
+
+            // 4. Pin button hit-tests cleanly and tracks window resize without horizontal overflow.
+            let pinPoint = pinButton.convert(NSPoint(x: pinButton.bounds.midX, y: pinButton.bounds.midY), to: nil)
+            #expect(window.contentView?.hitTest(pinPoint) === pinButton)
+            window.setContentSize(NSSize(width: 700, height: 740))
+            flushLayout(window)
+            let scroll = try #require(host.tallestScrollView)
+            let resizedCell = try #require(table.view(atColumn: 0, row: 1, makeIfNecessary: false))
+            let resizedPin = try #require(findAttendanceButton(in: resizedCell))
+            #expect(resizedPin.frame.maxX <= scroll.contentView.bounds.width)
+        }
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func outlinerUpdatesOffscreenRowHeightOnLiveUpdateAndGuardsSingleLineFit() async throws {
+        // Wide ASCII glyphs and control/non-ASCII text must not falsely pass single-line fast path.
+        let palette = OutlinerTablePalette(LoopflowPalette.dark)
+        let wideW = String(repeating: "W", count: 20)
+        let actualW = (wideW as NSString).size(withAttributes: [.font: palette.textFont]).width
+        #expect(!palette.fitsSingleLine(wideW, width: actualW - 2))
+        #expect(!palette.fitsSingleLine("Line1\rLine2", width: 1000))
+        #expect(!palette.fitsSingleLine("🚀 Ship", width: 1000))
+
+        // Offscreen row whose height grows after a live MachineReport must expand before display when scrolled into view.
+        try await withSyntheticOutliner(workCount: 200, live: true) { store, fixture, window, host in
+            let table = try #require(host.tallestScrollView?.documentView as? NSTableView)
+            let entries = store.projection.entries(.all)
+            let offscreenIndex = 150
+            let offscreenWork = entries[offscreenIndex].id
+            let initialHeight = table.rect(ofRow: offscreenIndex).height
+
+            let laptopId = try #require(store.machines.first { $0.value.label == "Laptop" }?.key)
+            let studioId = try #require(store.machines.first { $0.value.label == "Studio Mac" }?.key)
+            for machineId in [laptopId, studioId] {
+                let state = try #require(store.machines[machineId]?.state)
+                var body = try #require(try JSONSerialization.jsonObject(with: JSONEncoder().encode(state)) as? [String: Any])
+                var works = try #require(body["works"] as? [[String: Any]])
+                var template = try #require(works.first)
+                template["work_id"] = offscreenWork.rawValue
+                template["sentence"] = "Waiting for approval on a long multi-line verification sentence that wraps onto two lines."
+                if var checkpoints = template["checkpoints"] as? [[String: Any]], !checkpoints.isEmpty {
+                    checkpoints[0]["question"] = "Approve multi-line deployment plan with rollout verification steps across both regions?"
+                    checkpoints[0]["answer"] = NSNull()
+                    template["checkpoints"] = checkpoints
+                }
+                works.append(template)
+                body["works"] = works
+                let updated = try JSONDecoder().decode(MachineState.self, from: JSONSerialization.data(withJSONObject: body))
+                await fixture.publishState(.live(value: updated), to: machineId)
+            }
+            try await awaitWorkChange { (store.projection.states[offscreenWork]?.count ?? 0) == 2 }
+            flushLayout(window)
+
+            table.scrollRowToVisible(offscreenIndex)
+            flushLayout(window)
+            let scrolledHeight = table.rect(ofRow: offscreenIndex).height
+            let cell = try #require(table.view(atColumn: 0, row: offscreenIndex, makeIfNecessary: false))
+            let maxChildBottom = cell.subviews.filter { !$0.isHidden }.map(\.frame.maxY).max() ?? 0
+            #expect(scrolledHeight > initialHeight)
+            #expect(scrolledHeight >= maxChildBottom)
         }
     }
 
@@ -381,7 +492,7 @@ struct WorkOutlinerRegressionTests {
         let monitor = WorkKeyMonitor.Coordinator(store: store)
         let openPalette = try terminalKeyEvent("k", 40, .command, windowNumber: window.windowNumber)
         #expect(monitor.handle(openPalette, in: window))
-        try await eventually("palette opens and focuses search input", timeout: .seconds(5)) {
+        try await eventually("palette opens and focuses search input") {
             flushLayout(window)
             return store.switcher.mode == .search && window.firstResponder is NSTextView && filter.currentEditor() == nil
         }

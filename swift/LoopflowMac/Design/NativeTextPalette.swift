@@ -13,8 +13,8 @@ struct OutlinerTablePalette: Equatable {
     let metaFont: NSFont
     let textLineHeight: CGFloat
     let metaLineHeight: CGFloat
-    let maxTextCharWidth: CGFloat
-    let maxMetaCharWidth: CGFloat
+    private let textASCIIWidths: [CGFloat]
+    private let metaASCIIWidths: [CGFloat]
     let pinImage: NSImage?
     let unpinImage: NSImage?
 
@@ -44,16 +44,35 @@ struct OutlinerTablePalette: Equatable {
         let manager = NSLayoutManager()
         textLineHeight = ceil(manager.defaultLineHeight(for: textFont))
         metaLineHeight = ceil(manager.defaultLineHeight(for: metaFont))
-        maxTextCharWidth = max(1, ("M" as NSString).size(withAttributes: [.font: textFont]).width)
-        maxMetaCharWidth = max(1, ("M" as NSString).size(withAttributes: [.font: metaFont]).width)
+        textASCIIWidths = Self.printableASCIIWidths(for: textFont)
+        metaASCIIWidths = Self.printableASCIIWidths(for: metaFont)
         let config = NSImage.SymbolConfiguration(pointSize: Typography.textSize, weight: .regular)
         pinImage = Self.makeSymbol("pin", description: "Attend", configuration: config)
         unpinImage = Self.makeSymbol("pin.slash", description: "Unattend", configuration: config)
     }
 
     func fitsSingleLine(_ text: String, isMeta: Bool = false, width: CGFloat) -> Bool {
-        let charWidth = isMeta ? maxMetaCharWidth : maxTextCharWidth
-        return width > 0 && !text.contains("\n") && CGFloat(text.utf8.count) * charWidth <= width
+        guard width > 0 else { return false }
+        let widths = isMeta ? metaASCIIWidths : textASCIIWidths
+        // Reserve a small margin against rare positive kerning or subpixel rounding.
+        let limit = width * 0.98
+        var total: CGFloat = 0
+        for byte in text.utf8 {
+            guard byte >= 0x20 && byte <= 0x7E else { return false }
+            total += widths[Int(byte &- 0x20)]
+            if total > limit { return false }
+        }
+        return true
+    }
+
+    private static func printableASCIIWidths(for font: NSFont) -> [CGFloat] {
+        let attributes: [NSAttributedString.Key: Any] = [.font: font]
+        var widths: [CGFloat] = []
+        widths.reserveCapacity(95)
+        for scalar in UInt8(0x20)...UInt8(0x7E) {
+            widths.append((String(UnicodeScalar(scalar)) as NSString).size(withAttributes: attributes).width)
+        }
+        return widths
     }
 
     func measureTextHeight(_ text: String, isMeta: Bool = false, width: CGFloat, maxLines: Int? = nil) -> CGFloat {

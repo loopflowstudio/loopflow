@@ -1,109 +1,108 @@
-<h1>One saved steer, two answers about its identity</h1>
-<p>Steer recovery on a laptop that saves locally or forwards to a mini running the Task. At <code>1e95893912</code>, the mini can lose its reply and the Task can move without creating another instruction. The laptop can still reject the original request after a successful retry.</p>
+<h1>One steer from a laptop to a mini</h1>
+<p>The laptop is the gateway. It can save a Session steer here or forward a Task steer to the mini. At <code>d02d343b3a</code>, a retry through that laptop recovers the saved instruction even when the reply was lost, the Task moved or Desktop changed how it measures work.</p>
 
-<h2>Review targets</h2>
-<p><strong>Iterate · this work · small cost.</strong> The plan had no outstanding review targets. One new target is unmet. A retry must recover the same receipt when performance measurement changes. The answer cache currently decides whether the server calls it a different change.</p>
+<h2>Review target met · advance</h2>
+<p><strong>This work · small fix, committed.</strong> The last pass asked whether switching SQL measurement could make a retry look like another send. At <code>1e95893912</code> a warm cache rejected it. The same request succeeded a day later. Both orders now return the original receipt and the saving Machine’s planning revision. Keep the scoped steer as the authority for a save and use the outer operation to choose a compatible reply.</p>
 
-<h3>Repeat one Session send</h3>
-<p>Send “Keep it readable” through the local socket. Reconnect for every request, keeping the same key, target, text and delivery. Ask for SQL work counts on one retry. This is the sequence in the committed reconnect test, with its final cache deletion removed.</p>
-<table>
-<thead><tr><th>Request</th><th>What the server returned</th><th>Expected</th></tr></thead>
-<tbody>
-<tr><td>Plain send</td><td>Saved once</td><td>Original receipt</td></tr>
-<tr><td>Measure the retry, cache warm</td><td><code>invalid</code> · different change</td><td>Same receipt with work counts</td></tr>
-<tr><td>Age the answer by a day, retry measured</td><td>Original receipt and revision with work counts</td><td>Same result</td></tr>
-<tr><td>Repeat the exact original frame with a new frame ID</td><td><code>invalid</code> · different change</td><td>Original receipt and revision</td></tr>
-</tbody>
-</table>
-<p>Both orders fail. Each key still has one saved steer. An invalid response can leave the sender unable to confirm a successful save. Sending again under a fresh key would create a second instruction.</p>
-<details><summary>Isolated socket probe and the committed test</summary>
-<p>Run <code>uv run --offline python .lf/scratch/steer-measure.py</code> with the checkout’s built <code>target/debug/lf</code>. It uses a temporary home and SQLite store, an isolated server and a new key for the reverse order. It exercises the server directly. No Desktop click was simulated.</p>
-<pre><code>First request steer.send
-first matches original receipt + revision: True
-warm switch invalid this idempotency_key already names a different change
-expired switch matches original receipt + revision: True
-original again invalid this idempotency_key already names a different change
-cumulative steers: 1
-First request performance.write
-first matches original receipt + revision: True
-warm switch invalid this idempotency_key already names a different change
-expired switch matches original receipt + revision: True
-original again invalid this idempotency_key already names a different change
-cumulative steers: 2</code></pre>
-<lf-file path="rust/loopflow/tests/served_reads.rs" lines="718-732">
-<lf-note line="731">The test requires rejection while the plain answer is cached.</lf-note>
-</lf-file>
-<lf-file path="rust/loopflow/tests/served_reads.rs" lines="779-799">
-<lf-note line="793">This deletion hides the failure on the next plain request. Keep the measured answer in place.</lf-note>
-</lf-file>
-</details>
-
-<h2>Which request is the same send?</h2>
-<p>Desktop’s <code>ServerLink</code> can wrap a write in <code>performance.write</code> according to the current interaction. It carries the same key and unwraps the receipt before returning it. Changing how the client measures work leaves the instruction intact.</p>
 <lf-component name="before-after">
 <slot name="before">
-<h3>Today · the cached reply decides</h3>
-<p>The cache compares both the scoped steer and the entire outer operation. Switching the wrapper changes the second hash.</p>
-<lf-diff path="rust/loopflow/src/server/answers.rs" lines="64-71"></lf-diff>
-<lf-file path="rust/loopflow/src/server/answers.rs" lines="185-196"></lf-file>
+<h3>Before · a second identity check</h3>
+<p>The scoped lookup already matched. Comparing the full wrapper again let a cached success turn into <code>invalid</code>.</p>
+<lf-file path="rust/loopflow/src/server/answers.rs" rev="base" lines="186-196">
+<lf-note line="193">The outer operation includes the choice to measure.</lf-note>
+</lf-file>
 </slot>
 <slot name="after">
-<h3>Proposed · use the saved identity</h3>
-<p>The existing receipt already binds the key to the exact change and origin. Use that match to recover the answer when its requested shape differs.</p>
-<lf-file path="rust/loopflow-storage/src/sqlite/steer_receipts.rs" lines="58-68"></lf-file>
-<lf-file path="rust/loopflow/src/server/answers.rs" lines="225-232">
-<lf-note line="231">This existing path can return the saved receipt inside the requested measurement without executing the write.</lf-note>
+<h3>Now · one instruction, two reply formats</h3>
+<p>A saved match can supply either reply. With only a dispatch or a refusal, the server still requires a compatible cached answer.</p>
+<lf-file path="rust/loopflow/src/server/answers.rs" lines="190-200">
+<lf-note line="196">A changed steer or origin has already failed the durable lookup.</lf-note>
 </lf-file>
 </slot>
 </lf-component>
-<p><strong>This work · small cost.</strong> Keep the outer hash for selecting a compatible cached response. A valid saved match can supply the receipt in either form. Keep rejecting changes to text, delivery, target, Work, Machine, operation kind or origin. Keep scope checks ahead of lookup. Preserve refusal handling and legacy entries that have only the operation hash.</p>
-<details><summary>Where Desktop chooses the response shape</summary>
-<lf-file path="swift/Loopflow/Services/ServerLink.swift" lines="178-204"></lf-file>
-</details>
 
-<h2>Follow the Task after the reply disappears</h2>
-<p>In the two-Machine fixture, the laptop forwards “Keep the retry cap at 60s.” to the mini. The mini commits the comment, event and steer. The reply drops, the laptop restarts and the Task moves back to it. Choose what survived.</p>
-<div class="lf-seg">
-<button data-show="loss:route">Only the route here</button>
-<button data-show="loss:save">Save on the owner</button>
-<button data-show="loss:receipt">Completed receipt here</button>
-</div>
-<section data-panel="loss:route">
-<h3>Contact the original mini</h3>
-<p>A dispatch identifies where the request went. While the mini is down, the laptop returns <code>outcome_unknown</code>. The first connection of a new unpinned Task send can fall back locally before dispatch. Recovery stays pinned. A lost unkeyed reply stops after one frame.</p>
-<lf-file path="rust/loopflow/src/server/peers.rs" lines="107-115"></lf-file>
-</section>
-<section data-panel="loss:save">
-<h3>Confirm only what survived</h3>
-<p>The owner commits the steer and its receipt together. If it stops before recording delivery details, recovery confirms the saved ID and revision with delivery unconfirmed. The direct gap fixture covers this earlier interruption. The move fixture drops a later reply.</p>
-<lf-file path="rust/loopflow-storage/src/sqlite/task_comments.rs" lines="280-289"></lf-file>
-<lf-file path="rust/loopflow-storage/src/sqlite/steers.rs" lines="1012-1018"></lf-file>
-</section>
-<section data-panel="loss:receipt">
-<h3>Read the answer locally</h3>
-<p>With the mini reachable again, the laptop recovers its original revision and labelled receipt. After both caches expire, even taking the mini offline leaves the same answer. The counts stay fixed across retry. Planning exchange can already have copied the original direction.</p>
-<lf-file path="rust/loopflow/tests/machine_commands.rs" lines="9863-9881"></lf-file>
-</section>
-
-<h2>Where the concepts align</h2>
+<details open><summary>Replay “Keep it readable” over the local socket</summary>
+<p>Run <code>uv run --offline python .lf/scratch/steer-measure.py</code> with the checkout’s built <code>target/debug/lf</code>. Each request opens a new connection to a temporary server. The second sequence uses a fresh key with identical text. The probe ages the cache before switching back to the original format.</p>
 <table>
-<thead><tr><th>Action</th><th>What owns it</th><th>Evidence</th></tr></thead>
+<thead><tr><th>Request</th><th>Previous pass</th><th>Current pass, either order</th></tr></thead>
 <tbody>
-<tr><td>Send again intentionally</td><td>A fresh envelope key names another instruction. Frame IDs pair replies with requests on one connection.</td><td>The pinned Session fixture saves two identical messages across unkeyed and keyed sends. The direct gap test also uses two distinct keys.</td></tr>
-<tr><td>Recover a save</td><td>One private <code>creation_receipts</code> row per participating Machine carries dispatch, saved or complete. Local save and remote reservation contend for the same slot.</td><td>The two-connection race permits one winner. The first completed answer survives the 24-hour <code>command_answers</code> sweep.</td></tr>
-<tr><td>Check who received it</td><td><code>steer.get</code> reports current delivery. Session claims and source revisions govern reading and imported copies.</td><td>The worker fixture still has one pending steer after the primary conversation reads it. Retraction leaves the original send receipt intact.</td></tr>
-<tr><td>Keep writing in Desktop</td><td>Work tracks the draft revision separately from the unconfirmed text. Chat retains its submission until explicit Resend.</td><td>The model tests cover a new drop and identical replacement text. Reconnect alone sends nothing in Chat.</td></tr>
+<tr><td>First send</td><td>Saved</td><td>Saved</td></tr>
+<tr><td>Switch format with a warm cache</td><td>Invalid</td><td>Same receipt and revision</td></tr>
+<tr><td>Repeat the switch after expiry</td><td>Same receipt and revision</td><td>Same receipt and revision</td></tr>
+<tr><td>Return to the first format</td><td>Invalid</td><td>Same receipt and revision</td></tr>
 </tbody>
 </table>
-<details><summary>Desktop evidence from the committed tests</summary>
-<lf-file path="swift/LoopflowTests/WorkDesktopTests.swift" lines="353-367"></lf-file>
-<lf-file path="swift/LoopflowTests/SessionTranscriptStoreTests.swift" lines="518-525"></lf-file>
+<pre><code>First request steer.send
+first matches original receipt + revision: True
+warm switch matches original receipt + revision: True
+expired switch matches original receipt + revision: True
+original again matches original receipt + revision: True
+cumulative steers: 1
+First request performance.write
+first matches original receipt + revision: True
+warm switch matches original receipt + revision: True
+expired switch matches original receipt + revision: True
+original again matches original receipt + revision: True
+cumulative steers: 2</code></pre>
+</details>
+<details><summary>How Desktop chooses the format and what the reconnect test now proves</summary>
+<p>An active interaction can request SQL counts while retaining the same request ID. The test now keeps the measured answer in the cache when it returns to plain mode.</p>
+<lf-file path="swift/Loopflow/Services/ServerLink.swift" lines="178-195"></lf-file>
+<lf-diff path="rust/loopflow/tests/served_reads.rs" lines="791-803"></lf-diff>
 </details>
 
-<h2>Deferred findings and open questions</h2>
-<p><strong>Separate outcome · medium cost.</strong> The browser review dock keeps its queue on failure but generates a fresh key for every submit. Another click is a new send. An explicit retry would need to retain the original request separately from subsequent edits. The current guarantee covers retries carrying the original key.</p>
-<details><summary>Browser submission</summary>
+<h2>What survived the lost reply?</h2>
+<p>Queue “Keep the retry cap at 60s.” on the laptop. In the two-Machine fixture the mini saves it, the reply drops, the laptop restarts and the Task moves to the laptop. Select the evidence available at each step.</p>
+<div class="lf-seg">
+<button data-show="proof:route">Laptop has a destination</button>
+<button data-show="proof:save">Mini has the save</button>
+<button data-show="proof:complete">Laptop has the receipt</button>
+</div>
+<section data-panel="proof:route">
+<h3>Retry through the same laptop</h3>
+<p>The first unpinned Task send may save locally if the initial connection fails. Once the gateway reserves the mini, recovery stays pinned. An offline mini leaves the result <code>outcome_unknown</code>. Changing the Machine field under the key returns <code>invalid</code>, even when it names the mini.</p>
+<lf-file path="rust/loopflow/tests/machine_commands.rs" lines="9841-9861"></lf-file>
+</section>
+<section data-panel="proof:save">
+<h3>Confirm the instruction</h3>
+<p>The mini committed one Task comment, one event and one steer together with the receipt. If the writer stops before recording delivery details, the save still proves the ID and planning revision. The earlier interruption is exercised separately in <code>server::answers::gap::steer_retry_after_answer_loss</code>. Delivery stays unconfirmed.</p>
+<lf-file path="rust/loopflow-storage/src/sqlite/task_comments.rs" lines="280-289"></lf-file>
+<lf-file path="rust/loopflow/tests/machine_commands.rs" lines="9823-9833"></lf-file>
+</section>
+<section data-panel="proof:complete">
+<h3>Read the original answer locally</h3>
+<p>Once the mini returns, the laptop recovers its receipt and revision. Take the mini offline again. A measured retry and a plain retry after both caches are swept require no further peer frame. Planning exchange may have copied the direction during the move. Retry leaves both stores’ counts unchanged.</p>
+<lf-diff path="rust/loopflow/tests/machine_commands.rs" lines="9872-9888"></lf-diff>
+<lf-file path="rust/loopflow/tests/machine_commands.rs" lines="9889-9893"></lf-file>
+</section>
+
+<h2>What names one instruction?</h2>
+<table>
+<thead><tr><th>Action</th><th>Owner in code</th><th>Observable result</th></tr></thead>
+<tbody>
+<tr><td>Send or retry</td><td><code>SteerRequest</code> binds the envelope key to the typed change and origin after access checks. The frame ID pairs one request and reply.</td><td>A fresh key sends identical text again. Changing text, target, Work, Machine or delivery under the old key fails.</td></tr>
+<tr><td>Recover after restart</td><td>One private <code>creation_receipts</code> row per participating Machine. Dispatch and local save compete for the same slot. Completion freezes the first publishable receipt.</td><td>The one-day <code>command_answers</code> cache can expire. It still serves compatible responses, including the original measured counts, and remembers refusals.</td></tr>
+<tr><td>Check delivery</td><td><code>steers</code> holds the instruction. Session claims track each reader. <code>steer.get</code> reports live delivery.</td><td>Another eligible Session can still read its copy. Retraction changes current status while replay returns the original answer.</td></tr>
+<tr><td>Send without a key</td><td><code>lf steer</code> sends a new instruction. <code>lf -b steer</code> can run another turn. <code>lf session steers</code> reads history.</td><td>After an ambiguous peer write, stop and check the Task or Session. Neither fresh nor pooled forwarding silently repeats the steer.</td></tr>
+</tbody>
+</table>
+<details><summary>Storage and transport evidence</summary>
+<lf-file path="rust/loopflow-storage/src/sqlite/steer_receipts.rs" lines="139-153"></lf-file>
+<lf-file path="rust/loopflow-storage/src/sqlite/steers.rs" lines="1012-1018"></lf-file>
+<lf-file path="rust/loopflow/tests/machine_commands.rs" lines="9935-9949"></lf-file>
+</details>
+
+<h2>Keep the next draft separate</h2>
+<p><strong>This work · covered in Desktop.</strong> Work retries a lost link with one key. A refused reconnect cannot rule out an earlier save. “Outcome unconfirmed” keeps the original text visible while a new drop or replacement stays in the field. A new submission gets a new key. Session Chat waits for Resend, then reuses the original submission and delivery mode.</p>
+<details><summary>Work drop and Chat reconnect evidence</summary>
+<lf-file path="swift/LoopflowTests/WorkDesktopTests.swift" lines="353-367"></lf-file>
+<lf-file path="swift/LoopflowTests/SessionTranscriptStoreTests.swift" lines="513-525"></lf-file>
+</details>
+
+<h2>Findings for ship review</h2>
+<p><strong>Separate outcome · medium cost.</strong> The browser review dock retains the queue on error and creates a fresh key on every submit. Another click can duplicate a saved instruction. An explicit recovery action would need to preserve the original operation separately from later edits and test a lost reply.</p>
+<details><summary>Where the browser assigns a new key</summary>
 <lf-file path="rust/loopflow-definitions/src/builtins/page/runtime.js" lines="1788-1795"></lf-file>
 </details>
-<p><strong>Separate outcome · small cost.</strong> At Q7a integration, reconcile the Mobile warning about one day and moves with the same-gateway guarantee. Both Machines must have been upgraded at first send and retained their receipts. Older saves have no durable evidence to recover after expiry.</p>
-<p><strong>This work · no irreversible choice outstanding.</strong> The proposed change uses the existing stored fingerprint and response types. No public field, migration or change to Mobile is needed. The review reran focused Rust fixtures and inspected the earlier Swift results. Broader suites remain with CI.</p>
+<p><strong>Separate outcome · small cost.</strong> Reconcile the one-day and move warning in the Mobile section of <code>docs/surfaces.md</code> with Q7a at integration. Recovery requires the same gateway and receipts retained since the first send on upgraded Machines.</p>
+<p><strong>This work · no open decision.</strong> Legacy cache entries carry only the operation hash. They can answer a matching request after access checks while present. There is no durable evidence to reconstruct after expiry. This pass needs no migration, new wire field or change to Mobile.</p>

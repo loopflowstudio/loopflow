@@ -1,0 +1,40 @@
+   Compiling loopflow-storage v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/c6f90a-make-a-steer/rust/loopflow-storage)
+   Compiling loopflow-execution v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/c6f90a-make-a-steer/rust/loopflow-execution)
+   Compiling loopflow v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/c6f90a-make-a-steer/rust/loopflow)
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `loopflow` (lib test) generated 1 warning
+warning: `loopflow` (bin "lf") generated 1 warning (1 duplicate)
+    Finished `test` profile [unoptimized] target(s) in 2m 10s
+     Running unittests src/lib.rs (target/debug/deps/loopflow-f4c4df8d7aec9f26)
+
+running 9 tests
+test server::answers::tests::a_success_that_changed_nothing_names_the_current_planning_revision ... ok
+test server::answers::tests::a_repeat_keeps_only_the_owners_planning_revision ... ok
+test server::answers::tests::a_repeated_idempotency_key_returns_the_first_answer_without_running_again ... ok
+test server::answers::tests::an_answer_names_only_what_its_readings_carry ... ok
+test server::answers::gap::steer_retry_after_answer_loss ... FAILED
+test server::answers::tests::a_refusal_waits_only_if_planning_advanced ... ok
+test server::answers::tests::pause_and_continue_advance_planning_before_answering ... ok
+test server::answers::tests::a_different_change_under_a_key_is_invalid ... ok
+test server::answers::gap::steer_refusals_are_scoped_and_unreadable_receipts_never_reexecute ... ok
+
+failures:
+
+---- server::answers::gap::steer_retry_after_answer_loss stdout ----
+
+thread 'server::answers::gap::steer_retry_after_answer_loss' (132373266) panicked at rust/loopflow/src/server/answers.rs:683:9:
+assertion `left == right` failed
+  left: 0
+ right: 1
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    server::answers::gap::steer_retry_after_answer_loss
+
+test result: FAILED. 8 passed; 1 failed; 0 ignored; 0 measured; 681 filtered out; finished in 1.19s
+
+error: test failed, to rerun pass `-p loopflow --lib`

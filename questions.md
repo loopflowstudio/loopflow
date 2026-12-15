@@ -39,3 +39,7 @@ Treat performance measurement as a response choice for the same scoped steer. Sw
 ## Measured replay
 
 Keep the first successful cached response when serving the other shape from a saved steer. This preserves the original SQL counts on an exact measured repeat and avoids a cache write on each switch. Continue to replace stale refusals after a confirmed save. A dispatch alone still cannot establish success.
+
+## Compress
+
+Keep the private receipt format and the outer operation hash stable. Exercise loss after completion with a SQLite trigger on the isolated command_answers table. This lets the normal save finish before the cache write fails. The earlier interruption still stops immediately after the instruction commits. Keep the existing unkeyed storage callers on their current signatures.

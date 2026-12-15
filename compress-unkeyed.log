@@ -1,0 +1,11 @@
+   Compiling loopflow-storage v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/c6f90a-make-a-steer/rust/loopflow-storage)
+   Compiling loopflow-definitions v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/c6f90a-make-a-steer/rust/loopflow-definitions)
+   Compiling loopflow-execution v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/c6f90a-make-a-steer/rust/loopflow-execution)
+    Finished `test` profile [unoptimized] target(s) in 53.52s
+     Running unittests src/lib.rs (target/debug/deps/loopflow_execution-d37f6d5ddf7492d9)
+
+running 1 test
+test ops::linear::task_planning_tests::owned_tracker_checks_deliver_a_late_comment_to_worker_and_primary_once ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1881 filtered out; finished in 1.58s
+

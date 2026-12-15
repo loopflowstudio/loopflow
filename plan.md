@@ -9,6 +9,7 @@ Q5a in the Step 5E decisions. Retry the same keyed `steer.send` through the same
 1. **Direct recovery done in f95f204631.** Seven focused tests passed. The original demo is `server::answers::gap::steer_retry_after_answer_loss`. See `.lf/scratch/probe.log` for the pre-fix failure.
 2. **Peer recovery done in c21fd26143.** Sixteen focused tests passed, including the two-connection SQLite race, lost replies on both transports, moves, both cache sweeps and malformed successes. A pinned gateway stays local. The routing registry is read-only, so reserve through the writable answer store. See `.lf/scratch/security-review.md`.
 3. **Desktop retention done in 1e95893912.** Ten focused Swift tests passed across `desktop-green.log` and `desktop-receipt.log`. Work preserves later edits and drops, and a refused reconnect cannot disprove the first save. Chat reconnect sends nothing until Resend, which reuses the exact request. See `questions.md` for the failures. Mobile and shared UI unchanged.
+4. **Measured replay verified at d02d343b3a in concept review 2.** Previously a warm answer rejected a switch between plain and measured retries. The scoped save now determines identity, and the wrapper selects the response format. Reran the isolated socket probe in both orders and eight focused Rust tests. Each key saved one instruction with a stable receipt and owner revision. After a move, the completed gateway receipt answered both formats offline without another peer frame. See `measure-{red,green}.log`, `steer-measure{,-green}.log` and `concept-review.html`. Rebuild the page with `lf page build .lf/scratch/concept-review.page.html --base 1e95893912` to compare the two passes. Broader suites remain with CI.
 
 ## Boundaries & security
 
@@ -30,9 +31,13 @@ The original and retry frames pass `tests/fixtures/dto/server_schema.json`. Chec
 
 ## Review targets
 
-- **Measured replay done in d02d343b3a.** Six focused Rust tests passed, including the original lost-answer demo, both response shapes across expiry and no extra peer dispatch after a move. The isolated socket probe recovered the original receipt and revision in both orders with one steer per key. Compare `measure-red.log`, `measure-green.log` and `steer-measure{,-green}.log` in scratch. Broader suites remain with CI.
+None outstanding. The measured replay target is met in pass 4 above.
 
 ## Deferred findings
 
 - **Separate outcome · medium.** The browser review dock in `rust/loopflow-definitions/src/builtins/page/runtime.js:1770–1815` keeps the queue on error but gives each subsequent submit a fresh key. Treat another click as a new send today. An explicit recovery action would need to keep the original operation separate from later edits and test lost replies. Outside the same-key server and Desktop brief.
 - **Separate outcome · small.** Reconcile the one-day and move warning in `docs/surfaces.md` with b998f9 at integration. Preserve the same-gateway and upgraded-store limits.
+
+## Compress evidence
+
+Kept the same cache and durable formats. The server now handles a typed write result through receipt completion. The lost-answer test forces a cache insert failure on the answering connection, without calling the completion helper itself. The first probe used a permanent trigger and changed the schema before open. The temporary trigger leaves the product schema intact. All 15 focused Rust tests passed in `compress.log` and `compress-unkeyed.log`. No Swift edits this pass.

@@ -73,7 +73,7 @@ fn plan_epoch(conn: &Connection) -> StoreResult<u32> {
     }
 }
 
-pub(super) fn require_plan_epoch(conn: &Connection) -> StoreResult<()> {
+pub(crate) fn require_plan_epoch(conn: &Connection) -> StoreResult<()> {
     let store = plan_epoch(conn)?;
     if store != PLAN_PROTOCOL_VERSION {
         return Err(StoreError::PlanEpochMismatch {
@@ -263,7 +263,7 @@ pub(super) fn record_change(
     Ok(())
 }
 
-pub(super) fn discard(conn: &Connection, repo: &str, table: &str, id: &str) -> StoreResult<()> {
+pub(crate) fn discard(conn: &Connection, repo: &str, table: &str, id: &str) -> StoreResult<()> {
     for sql in [
         "DELETE FROM plan_unsent WHERE repo=?1 AND owner_table=?2 AND owner_id=?3",
         "DELETE FROM plan_changes WHERE repo=?1 AND owner_table NOT IN ('waves','projects') AND owner_table=?2 AND owner_id=?3",
@@ -452,17 +452,17 @@ fn push_record(
     Ok(bytes)
 }
 
-fn pending_fields(
+pub(crate) fn pending_fields(
     conn: &Connection,
     repo: &str,
     table: &str,
     id: &str,
-) -> StoreResult<BTreeSet<String>> {
+) -> rusqlite::Result<BTreeSet<String>> {
     let mut stmt = conn.prepare_cached(
         "SELECT field FROM plan_unsent WHERE repo=?1 AND owner_table=?2 AND owner_id=?3",
     )?;
     let rows = stmt.query_map(params![repo, table, id], |row| row.get(0))?;
-    Ok(rows.collect::<Result<_, _>>()?)
+    rows.collect()
 }
 
 pub type PendingCursor = (String, String);

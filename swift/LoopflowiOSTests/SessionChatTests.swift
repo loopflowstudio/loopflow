@@ -12,6 +12,82 @@ import XCTest
 
 @MainActor
 final class SessionChatTests: XCTestCase {
+    func testFindEarlierHistoryAndFollowAHandoffInLongChat() async throws {
+        let terracotta = try XCTUnwrap(ThemeDefinition.builtins.first { $0.name == "Terracotta" })
+        for theme in [ThemeDefinition.light, .dark, terracotta] {
+            let model = SessionChatModel()
+            // A tall reply after each target gives the bottom of the viewport a known key.
+            let detail = (1...48).map { "Revision \($0) kept its changes." }.joined(separator: "\n\n")
+            let messages = (0...100).map { number in
+                let body = switch number {
+                case 8: "The first retry kept the draft."
+                case 9, 49: detail
+                default: "Checking revision \(number)"
+                }
+                return ChatItem(key: .init(sourceGen: "test", recordLocator: String(number), partOrdinal: 0),
+                                content: .message(body: ChatText(body)))
+            }
+            func show(_ range: ClosedRange<Int>) {
+                let turn = ChatTurn(key: range.lowerBound == 0 ? messages[0].key : nil,
+                                    conversation: .init(harness: "codex", agentSessionID: "history"),
+                                    state: .running, items: Array(messages[range]))
+                model.apply(.available(ChatTranscript(source: .read, hasOlder: range.lowerBound > 0, turns: [turn])))
+            }
+            show(20...99)
+            let actions = SessionChatActions(steer: { _, _, _ in throw CancellationError() },
+                loadEarlier: { show(0...100) }, loadMore: { _ in }, retry: {}, openReference: { _ in })
+            let chat = SessionChatView(model: model, actions: actions)
+                .background(theme.palette.surface)
+                .environment(\.theme, theme).environment(\.colorScheme, theme.colorScheme)
+                .environment(\.palette, theme.palette)
+            try await capture(chat, name: "chat-history-\(theme.name)") { window in
+                @MainActor func transcript(in view: UIView) -> UIScrollView? {
+                    if let scroll = view as? UIScrollView, scroll.contentSize.height > scroll.bounds.height {
+                        return scroll
+                    }
+                    return view.subviews.lazy.compactMap { transcript(in: $0) }.first
+                }
+                let scroll = try XCTUnwrap(transcript(in: window))
+                @MainActor func atBottom() -> Bool {
+                    abs(scroll.bounds.maxY - scroll.contentSize.height - scroll.adjustedContentInset.bottom) < 1
+                }
+                try await Self.until { atBottom() && model.lastVisibleKey == messages[99].key }
+
+                let key = try JSONSerialization.jsonObject(with: JSONEncoder().encode(messages[48].key))
+                let data = try JSONSerialization.data(withJSONObject: [
+                    "from": ["id": "desktop", "device": "Mac"], "last_read_key": key, "handed_off_at": 1796507000000,
+                ])
+                model.applyReadingHandoff(try JSONDecoder().decode(SessionReadingHandoff.self, from: data), follow: true)
+                try await Self.until {
+                    !atBottom() && model.lastSeenKey == messages[48].key && model.lastVisibleKey == messages[49].key
+                }
+                XCTAssertFalse(model.isFollowingLatest)
+
+                model.jumpToLatest()
+                try await Self.until { atBottom() }
+                show(20...100)
+                try await Self.until { atBottom() && model.lastVisibleKey == messages[100].key }
+                XCTAssertTrue(model.isFollowingLatest)
+
+                try chat.inspect().find(button: "Load earlier").tap()
+                let fullHeight = scroll.bounds.height
+                model.openFind()
+                model.queryFind("retry")
+                try await Self.until {
+                    model.find?.current?.key == messages[8].key && model.lastVisibleKey == messages[9].key
+                }
+                model.closeFind()
+                // Inspect the passage once the keyboard has left the transcript.
+                try await Self.until {
+                    guard let presented = scroll.layer.presentation()?.bounds else { return false }
+                    return abs(presented.height - fullHeight) < 1 && abs(presented.minY - scroll.bounds.minY) < 1
+                        && model.lastVisibleKey == messages[9].key
+                }
+                XCTAssertFalse(model.isFollowingLatest)
+            }
+        }
+    }
+
     func testMobileHomeChatAndCompanion() async throws {
         let terracotta = try XCTUnwrap(ThemeDefinition.builtins.first { $0.name == "Terracotta" })
         // Start the Simulator's WebKit processes while capturing the native scenes.

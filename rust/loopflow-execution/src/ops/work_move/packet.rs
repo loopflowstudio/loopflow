@@ -14,6 +14,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{anyhow, bail, Context, Result};
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 use crate::machine::files::MovedFile;
 use crate::ops::session::{provider_conversation, session_by_id, session_not_found};
@@ -57,22 +58,29 @@ impl Move {
         if let Ok(moved) = serde_json::from_slice(bytes) {
             return Ok(moved);
         }
-        let mut wire: serde_json::Value = serde_json::from_slice(bytes)?;
-        if let Some(checkout) = wire
-            .get_mut("checkout")
-            .and_then(serde_json::Value::as_object_mut)
-        {
-            checkout.entry("scratch").or_insert(serde_json::Value::Null);
+        let mut wire: Value = serde_json::from_slice(bytes)?;
+        if let Some(checkout) = wire.get_mut("checkout").and_then(Value::as_object_mut) {
+            checkout.entry("scratch").or_insert(Value::Null);
         }
         // A released sender names no move; its arrival gets its own ID here.
-        if let Some(task) = wire
-            .get_mut("task")
-            .and_then(serde_json::Value::as_object_mut)
-        {
+        if let Some(task) = wire.get_mut("task").and_then(Value::as_object_mut) {
             task.entry("move_id")
                 .or_insert_with(|| MoveId::new().as_str().into());
-            task.entry("open_at").or_insert(serde_json::Value::Null);
-            task.entry("steers").or_insert(serde_json::json!([]));
+            task.entry("open_at").or_insert(Value::Null);
+            // Only the old "delivery" shape implies direct Task ownership.
+            let task_id = task.get("task_id").cloned();
+            let steers = task.entry("steers").or_insert(serde_json::json!([]));
+            if let (Some(task_id), Value::Array(steers)) = (task_id, steers) {
+                for steer in steers.iter_mut().filter_map(Value::as_object_mut) {
+                    if steer.contains_key("delivery_mode") || steer.contains_key("work_id") {
+                        continue;
+                    }
+                    if let Some(mode) = steer.remove("delivery") {
+                        steer.insert("delivery_mode".into(), mode);
+                        steer.insert("work_id".into(), task_id.clone());
+                    }
+                }
+            }
         }
         Ok(serde_json::from_value(wire)?)
     }
@@ -97,8 +105,7 @@ pub struct MovedTask {
     /// When the Task was opened to a person; absent while it is closed, and
     /// from a released sender, whose Task arrives closed.
     pub open_at: Option<i64>,
-    /// Steers a person left that no Session read before the move; the Task
-    /// reads them where it arrives.
+    /// Unread Task, ancestor Wave and repository direction with its original owner.
     pub steers: Vec<loopflow_storage::steer::PendingSteer>,
     /// Absent unless the move stopped a running Graph, which continues where
     /// the Task arrives.
@@ -1011,11 +1018,13 @@ async fn admit(
 #[cfg(test)]
 mod tests {
     use super::Move;
+    use serde_json::Value;
+
+    const FIXTURE: &str = include_str!("../../../../../tests/fixtures/dto/move.json");
 
     #[test]
     fn a_move_round_trips_and_requires_its_source() {
-        let json = include_str!("../../../../../tests/fixtures/dto/move.json");
-        let moved: Move = serde_json::from_str(json).unwrap();
+        let moved: Move = serde_json::from_str(FIXTURE).unwrap();
         assert_eq!(
             serde_json::from_str::<Move>(&serde_json::to_string(&moved).unwrap()).unwrap(),
             moved
@@ -1024,7 +1033,7 @@ mod tests {
         assert_eq!(scratch[0].path, "plan.md");
         assert_eq!(scratch[0].bytes().unwrap(), b"# Plan\n");
 
-        let mut missing_scratch: serde_json::Value = serde_json::from_str(json).unwrap();
+        let mut missing_scratch: Value = serde_json::from_str(FIXTURE).unwrap();
         missing_scratch["checkout"]
             .as_object_mut()
             .unwrap()
@@ -1032,7 +1041,7 @@ mod tests {
         assert!(serde_json::from_value::<Move>(missing_scratch.clone()).is_err());
         let old = Move::decode(&serde_json::to_vec(&missing_scratch).unwrap()).unwrap();
         assert!(old.checkout.unwrap().scratch.is_none());
-        let mut released: serde_json::Value = serde_json::from_str(json).unwrap();
+        let mut released: Value = serde_json::from_str(FIXTURE).unwrap();
         released["task"].as_object_mut().unwrap().remove("move_id");
         assert!(serde_json::from_value::<Move>(released.clone()).is_err());
         released["task"].as_object_mut().unwrap().remove("open_at");
@@ -1044,6 +1053,11 @@ mod tests {
         assert_ne!(minted.move_id, moved.task.as_ref().unwrap().move_id);
         assert!(minted.open_at.is_none() && minted.steers.is_empty());
         let task = moved.task.unwrap();
+        assert_eq!(task.steers[0].work_id.as_str(), task.task_id.as_str());
+        assert_eq!(
+            task.steers[1].work_id.as_str(),
+            "0199a213-81c0-7800-8aa1-bbab2a035a54"
+        );
         assert_eq!(task.open_at, Some(1767225600));
         assert_eq!(
             task.steers[0].delivery,
@@ -1051,8 +1065,33 @@ mod tests {
         );
         assert_eq!(task.graph.unwrap().step, "explore");
         assert_eq!(task.stopped.unwrap().step.as_deref(), Some("implement"));
-        let mut missing: serde_json::Value = serde_json::from_str(json).unwrap();
+        let mut missing: Value = serde_json::from_str(FIXTURE).unwrap();
         missing.as_object_mut().unwrap().remove("from_machine_id");
         assert!(serde_json::from_value::<Move>(missing).is_err());
+    }
+
+    #[test]
+    fn only_legacy_task_steers_infer_their_owner() {
+        let moved: Move = serde_json::from_str(FIXTURE).unwrap();
+        let mut packet = serde_json::to_value(&moved).unwrap();
+        let steers = packet["task"]["steers"].as_array_mut().unwrap();
+        steers.truncate(1);
+        let steer = steers[0].as_object_mut().unwrap();
+        assert!(
+            !steer.contains_key("delivery"),
+            "a Task-only receiver must reject this packet"
+        );
+        steer.remove("work_id");
+        let bytes = serde_json::to_vec(&packet).unwrap();
+        assert!(serde_json::from_slice::<Move>(&bytes).is_err());
+        assert!(Move::decode(&bytes).is_err());
+
+        let old = packet["task"]["steers"][0].as_object_mut().unwrap();
+        let mode = old.remove("delivery_mode").unwrap();
+        old.insert("delivery".into(), mode);
+        let bytes = serde_json::to_vec(&packet).unwrap();
+        assert!(serde_json::from_slice::<Move>(&bytes).is_err());
+        let task = Move::decode(&bytes).unwrap().task.unwrap();
+        assert_eq!(task.steers, moved.task.unwrap().steers[..1]);
     }
 }

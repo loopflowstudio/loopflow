@@ -143,6 +143,7 @@ public final class SessionChatModel {
     @ObservationIgnored var chatViewport: (offset: CGFloat, contentSize: CGSize)?
     @ObservationIgnored var tuiEntry: (offset: Int, atBottom: Bool)?
     @ObservationIgnored private var localReadingSavedAt: Date?
+    @ObservationIgnored private var lastReportedPlace: ChatItemKey?
     @ObservationIgnored private var readingPlaceChanged: ((ChatItemKey?) -> Void)?
     private var followHandoff = false
     private var followDigest = false
@@ -392,11 +393,17 @@ public final class SessionChatModel {
         }
     }
 
+    /// A tall card can fill the clip. Keep the previous passage for restoration
+    /// while handoff still requires an item that's actually visible.
+    var detachedReadingPlace: ChatItemKey? {
+        guard !isFollowingLatest else { return nil }
+        return restoringPlace ?? lastVisibleKey ?? lastReportedPlace ?? lastSeenKey
+    }
+
     private func reportReadingPlace() {
-        if isFollowingLatest {
-            readingPlaceChanged?(nil)
-        } else if let key = restoringPlace ?? lastVisibleKey ?? lastSeenKey {
-            readingPlaceChanged?(key)
+        lastReportedPlace = detachedReadingPlace
+        if isFollowingLatest || lastReportedPlace != nil {
+            readingPlaceChanged?(lastReportedPlace)
         }
     }
 

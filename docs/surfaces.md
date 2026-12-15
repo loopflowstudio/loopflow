@@ -394,13 +394,15 @@ pointer or scrolling dismisses the hint immediately.
   Expanding or collapsing a work summary, thought, tool row, or **Load more**
   preview keeps everything above the tapped trigger pinned in place—expanding
   while following latest pauses auto-follow instead of snapping back down, and
-  **Load more** continues the text from where its button sat. Switching between
-  Chat and TUI syncs your reading place in both directions: scrolling up in Chat
-  and switching to TUI scrolls TUI to the matching passage in recent scrollback,
-  and scrolling elsewhere in TUI and returning to Chat lands on that turn (or
-  returns to your exact Chat offset if you stayed put). Focusing or switching to
-  a scrolled-up TUI leaves it where you left it instead of snapping to the
-  bottom. Each Session remembers its reading place locally across Desktop
+  **Load more** continues the text from where its button sat.
+- Scroll up to a reply in **Chat** and press **⌘⇧G**. **TUI** looks for
+  that passage in recent scrollback. Press **⌘⇧G** again without scrolling
+  to return to the same spot. If a collapsed diff or another layout change
+  moved the text, Chat returns to the last message you saw.
+  Scroll elsewhere in TUI to open the matching turn in Chat, or scroll
+  to the bottom to follow the latest reply. Switching back to a scrolled-up
+  TUI or focusing it keeps your place.
+- Each Session remembers its reading place locally across Desktop
   restarts (a newer Mac–iPhone handoff still takes precedence; if the saved item
   has aged past the loaded tail, Chat opens detached with **Latest**). Primary
   Desktop windows open each Session back in **Chat**; repository windows also

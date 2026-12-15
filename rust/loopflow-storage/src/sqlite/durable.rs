@@ -216,16 +216,13 @@ impl SqliteStore {
         source: &str,
         revision: &str,
     ) -> StoreResult<Steer> {
-        super::steers::save_task_steer(
+        crate::steer::SteerOwner::Task(task.clone()).save(
             tx,
-            task,
-            &crate::steer::PendingSteer {
-                source: source.into(),
-                revision: revision.into(),
-                author: author.clone(),
-                text: text.into(),
-                delivery: crate::steer::SteerDeliveryMode::Immediate,
-            },
+            source,
+            revision,
+            author,
+            text,
+            crate::steer::SteerDeliveryMode::Immediate,
         )
     }
 

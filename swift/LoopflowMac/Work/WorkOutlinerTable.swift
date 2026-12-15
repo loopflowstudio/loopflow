@@ -98,7 +98,9 @@ struct WorkOutlinerTable: NSViewRepresentable {
         private var tableColumn: NSTableColumn?
         private var lastLayoutWidth: CGFloat = 0
         private var hasLoadedOnce = false
+        private var hasLoadedWithWidth = false
         private var isUpdatingLayoutWidth = false
+        private var isReloading = false
 
         private var textLineHeight: CGFloat = 17
         private var metaLineHeight: CGFloat = 14
@@ -107,6 +109,7 @@ struct WorkOutlinerTable: NSViewRepresentable {
 
         private var heightCache: [HeightCacheKey: CGFloat] = [:]
         private var displayedHeights: [Int: CGFloat] = [:]
+        private var recycledCells: [OutlinerRowView] = []
 
         private var resolvedRunNames: [WorkTreeProjection.RunPosition: String] = [:]
         private var runTasks: [WorkTreeProjection.RunPosition: Task<Void, Never>] = [:]
@@ -171,9 +174,6 @@ struct WorkOutlinerTable: NSViewRepresentable {
             table.delegate = self
             scroll.documentView = table
 
-            scroll.onBeforeLayout = { [weak self] width in
-                self?.prepareForLayoutWidth(width)
-            }
             scroll.onAfterLayout = { [weak self] width in
                 self?.handleLayoutWidthChange(width)
             }
@@ -208,6 +208,7 @@ struct WorkOutlinerTable: NSViewRepresentable {
             liveScrollObserver = nil
             for task in runTasks.values { task.cancel() }
             runTasks.removeAll()
+            recycledCells.removeAll()
         }
 
         func update(
@@ -254,8 +255,9 @@ struct WorkOutlinerTable: NSViewRepresentable {
 
             if idsChanged || !hasLoadedOnce {
                 hasLoadedOnce = true
+                if lastLayoutWidth > 0 { hasLoadedWithWidth = true }
                 displayedHeights.removeAll(keepingCapacity: true)
-                table.reloadData()
+                reloadTable(table)
                 table.tile()
                 tryRestoreScrollIfNeeded()
                 syncVisibleRunReads()
@@ -314,10 +316,26 @@ struct WorkOutlinerTable: NSViewRepresentable {
 
         func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
             let cell = (tableView.makeView(withIdentifier: Self.cellIdentifier, owner: nil) as? OutlinerRowView)
+                ?? recycledCells.popLast()
                 ?? makeCellView()
             let presentation = makePresentation(at: row, resolveRuns: true)
             configure(cell, with: presentation, layout: currentColumnLayout())
             return cell
+        }
+
+        func tableView(_ tableView: NSTableView, didRemove rowView: NSTableRowView, forRow row: Int) {
+            guard isReloading,
+                  recycledCells.count < 64,
+                  rowView.numberOfColumns > 0,
+                  let cell = rowView.view(atColumn: 0) as? OutlinerRowView else { return }
+            cell.removeFromSuperview()
+            recycledCells.append(cell)
+        }
+
+        private func reloadTable(_ table: NSTableView) {
+            isReloading = true
+            table.reloadData()
+            isReloading = false
         }
 
         func tableView(_ tableView: NSTableView, shouldSelectRow row: Int) -> Bool {
@@ -336,22 +354,11 @@ struct WorkOutlinerTable: NSViewRepresentable {
             }
         }
 
-        private func prepareForLayoutWidth(_ width: CGFloat) {
-            guard width > 0, let column = tableColumn else { return }
-            if abs(width - lastLayoutWidth) > 0.5 {
-                lastLayoutWidth = width
-                column.width = width
-                heightCache.removeAll(keepingCapacity: true)
-                displayedHeights.removeAll(keepingCapacity: true)
-            }
-        }
-
         private func handleLayoutWidthChange(_ width: CGFloat) {
             guard !isUpdatingLayoutWidth, width > 0, let table = tableView, let column = tableColumn else { return }
             let widthChanged = abs(width - lastLayoutWidth) > 0.5
-            let needsInitialLoad = !hasLoadedOnce && totalRowCount > 0
-            let needsHeightRefresh = widthChanged || (totalRowCount > 0 && displayedHeights.isEmpty)
-            guard needsInitialLoad || needsHeightRefresh else { return }
+            let needsInitialLoad = (!hasLoadedOnce || !hasLoadedWithWidth) && totalRowCount > 0
+            guard needsInitialLoad || widthChanged else { return }
 
             isUpdatingLayoutWidth = true
             defer { isUpdatingLayoutWidth = false }
@@ -362,9 +369,10 @@ struct WorkOutlinerTable: NSViewRepresentable {
             displayedHeights.removeAll(keepingCapacity: true)
 
             if totalRowCount > 0 {
-                if !hasLoadedOnce {
+                if !hasLoadedOnce || !hasLoadedWithWidth {
                     hasLoadedOnce = true
-                    table.reloadData()
+                    hasLoadedWithWidth = true
+                    reloadTable(table)
                 } else {
                     updateRowHeightsSynchronously(IndexSet(integersIn: 0..<totalRowCount), in: table)
                 }
@@ -563,6 +571,8 @@ struct WorkOutlinerTable: NSViewRepresentable {
                 tablePalette: tablePalette,
                 textLineHeight: textLineHeight,
                 metaLineHeight: metaLineHeight,
+                maxTextCharWidth: maxTextCharWidth,
+                maxMetaCharWidth: maxMetaCharWidth,
                 onNavigate: { [weak self] in
                     self?.store.navigate(to: .init(place: place))
                 },
@@ -758,11 +768,9 @@ struct WorkOutlinerTable: NSViewRepresentable {
 }
 
 private final class OutlinerScrollView: NSScrollView {
-    var onBeforeLayout: ((CGFloat) -> Void)?
     var onAfterLayout: ((CGFloat) -> Void)?
 
     override func layout() {
-        onBeforeLayout?(bounds.width)
         super.layout()
         onAfterLayout?(contentView.bounds.width)
     }
@@ -797,6 +805,10 @@ private final class OutlinerRowView: NSTableCellView {
     private var tablePalette: OutlinerTablePalette?
     private var textLineHeight: CGFloat = 17
     private var metaLineHeight: CGFloat = 14
+    private var maxTextCharWidth: CGFloat = 11
+    private var maxMetaCharWidth: CGFloat = 9
+    private var needsChildLayout = true
+    private var lastLaidOutWidth: CGFloat = -1
 
     private let workButton = OutlinerWorkButton()
     private var stateLabels: [NSTextField] = []
@@ -825,6 +837,8 @@ private final class OutlinerRowView: NSTableCellView {
         tablePalette: OutlinerTablePalette,
         textLineHeight: CGFloat,
         metaLineHeight: CGFloat,
+        maxTextCharWidth: CGFloat,
+        maxMetaCharWidth: CGFloat,
         onNavigate: @escaping () -> Void,
         onToggleAttendance: (() -> Void)?,
         contextMenuProvider: (() -> NSMenu?)?
@@ -834,6 +848,8 @@ private final class OutlinerRowView: NSTableCellView {
         self.tablePalette = tablePalette
         self.textLineHeight = textLineHeight
         self.metaLineHeight = metaLineHeight
+        self.maxTextCharWidth = maxTextCharWidth
+        self.maxMetaCharWidth = maxMetaCharWidth
 
         workButton.configure(
             title: presentation.title,
@@ -844,22 +860,21 @@ private final class OutlinerRowView: NSTableCellView {
         )
 
         var stateEntries: [(text: String, isMeta: Bool, maxLines: Int?, tooltip: String?)] = []
+        stateEntries.reserveCapacity(presentation.states.count * 2)
         for item in presentation.states {
             stateEntries.append((item.text, false, item.maxLines, item.tooltip))
             if let evidence = item.evidence {
                 stateEntries.append((evidence, true, nil, nil))
             }
         }
-        syncLabels(
-            &stateLabels,
-            count: stateEntries.count
-        )
+        syncLabels(&stateLabels, count: stateEntries.count)
         stateLineLimits = stateEntries.map(\.maxLines)
         stateIsMeta = stateEntries.map(\.isMeta)
         for (index, entry) in stateEntries.enumerated() {
             let label = stateLabels[index]
-            label.stringValue = entry.text
-            label.font = entry.isMeta ? tablePalette.metaFont : tablePalette.textFont
+            if label.stringValue != entry.text { label.stringValue = entry.text }
+            let font = entry.isMeta ? tablePalette.metaFont : tablePalette.textFont
+            if label.font !== font { label.font = font }
             label.textColor = tablePalette.textSecondary
             label.maximumNumberOfLines = entry.maxLines ?? 0
             label.lineBreakMode = entry.maxLines != nil ? .byTruncatingTail : .byWordWrapping
@@ -875,8 +890,8 @@ private final class OutlinerRowView: NSTableCellView {
         syncLabels(&flowLabels, count: visibleFlows.count)
         for (index, flow) in visibleFlows.enumerated() {
             let label = flowLabels[index]
-            label.stringValue = flow.0
-            label.font = tablePalette.textFont
+            if label.stringValue != flow.0 { label.stringValue = flow.0 }
+            if label.font !== tablePalette.textFont { label.font = tablePalette.textFont }
             label.textColor = tablePalette.textSecondary
             label.maximumNumberOfLines = 0
             label.lineBreakMode = .byWordWrapping
@@ -888,8 +903,8 @@ private final class OutlinerRowView: NSTableCellView {
         syncLabels(&checkpointLabels, count: presentation.checkpoints.count)
         for (index, checkpoint) in presentation.checkpoints.enumerated() {
             let label = checkpointLabels[index]
-            label.stringValue = checkpoint.question
-            label.font = tablePalette.textFont
+            if label.stringValue != checkpoint.question { label.stringValue = checkpoint.question }
+            if label.font !== tablePalette.textFont { label.font = tablePalette.textFont }
             label.textColor = tablePalette.textSecondary
             label.maximumNumberOfLines = 0
             label.lineBreakMode = .byWordWrapping
@@ -901,7 +916,7 @@ private final class OutlinerRowView: NSTableCellView {
         if let attendance = presentation.attendance, layout.slot(for: .attendance) != nil {
             attendanceButton.isHidden = false
             attendanceButton.configure(
-                symbol: attendance.symbol,
+                isAttended: attendance.isAttended,
                 title: attendance.title,
                 isEnabled: attendance.isEnabled,
                 tablePalette: tablePalette,
@@ -911,17 +926,21 @@ private final class OutlinerRowView: NSTableCellView {
             attendanceButton.isHidden = true
         }
 
+        needsChildLayout = true
         layoutChildren()
     }
 
     func updateLayout(_ layout: OutlinerColumnLayout) {
         layoutSpec = layout
+        needsChildLayout = true
         layoutChildren()
     }
 
     override func layout() {
         super.layout()
-        layoutChildren()
+        if needsChildLayout || abs(bounds.width - lastLaidOutWidth) > 0.5 {
+            layoutChildren()
+        }
     }
 
     override func accessibilityChildren() -> [Any]? {
@@ -952,6 +971,8 @@ private final class OutlinerRowView: NSTableCellView {
 
     private func layoutChildren() {
         guard let presentation, let tablePalette else { return }
+        needsChildLayout = false
+        lastLaidOutWidth = bounds.width
 
         var hasStateSlot = false
         var hasFlowSlot = false
@@ -966,7 +987,9 @@ private final class OutlinerRowView: NSTableCellView {
                 let height = workButton.layoutContent(
                     width: available,
                     textLineHeight: textLineHeight,
-                    metaLineHeight: metaLineHeight
+                    metaLineHeight: metaLineHeight,
+                    maxTextCharWidth: maxTextCharWidth,
+                    maxMetaCharWidth: maxMetaCharWidth
                 )
                 workButton.frame = NSRect(x: slot.x + indent, y: 0, width: available, height: height)
             case .state:
@@ -978,10 +1001,12 @@ private final class OutlinerRowView: NSTableCellView {
                     let isMeta = stateIsMeta[index]
                     let font = isMeta ? tablePalette.metaFont : tablePalette.textFont
                     let lineHeight = isMeta ? metaLineHeight : textLineHeight
+                    let charWidth = isMeta ? maxMetaCharWidth : maxTextCharWidth
                     let height = Self.measureHeight(
                         label.stringValue,
                         font: font,
                         lineHeight: lineHeight,
+                        maxCharWidth: charWidth,
                         width: available,
                         maxLines: stateLineLimits[index]
                     )
@@ -1002,6 +1027,7 @@ private final class OutlinerRowView: NSTableCellView {
                         label.stringValue,
                         font: tablePalette.textFont,
                         lineHeight: textLineHeight,
+                        maxCharWidth: maxTextCharWidth,
                         width: available,
                         maxLines: nil
                     )
@@ -1022,6 +1048,7 @@ private final class OutlinerRowView: NSTableCellView {
                         label.stringValue,
                         font: tablePalette.textFont,
                         lineHeight: textLineHeight,
+                        maxCharWidth: maxTextCharWidth,
                         width: available,
                         maxLines: nil
                     )
@@ -1064,10 +1091,14 @@ private final class OutlinerRowView: NSTableCellView {
         _ text: String,
         font: NSFont,
         lineHeight: CGFloat,
+        maxCharWidth: CGFloat,
         width: CGFloat,
         maxLines: Int?
     ) -> CGFloat {
         guard !text.isEmpty, width > 0 else { return lineHeight }
+        if !text.contains("\n") && CGFloat(text.utf8.count) * maxCharWidth <= width {
+            return lineHeight
+        }
         let rect = (text as NSString).boundingRect(
             with: NSSize(width: width, height: .greatestFiniteMagnitude),
             options: [.usesLineFragmentOrigin, .usesFontLeading],
@@ -1143,38 +1174,51 @@ private final class OutlinerWorkButton: NSControl {
         onPress: @escaping () -> Void,
         contextMenuProvider: (() -> NSMenu?)?
     ) {
+        let paletteChanged = self.tablePalette != tablePalette
         self.tablePalette = tablePalette
         self.onPress = onPress
         self.contextMenuProvider = contextMenuProvider
 
-        titleLabel.stringValue = title
-        titleLabel.font = tablePalette.textFont
-        titleLabel.textColor = tablePalette.text
-
-        if let subtitle {
-            subtitleLabel.stringValue = subtitle
+        if titleLabel.stringValue != title {
+            titleLabel.stringValue = title
+            toolTip = title
+            setAccessibilityLabel(title)
+        }
+        if paletteChanged {
+            titleLabel.font = tablePalette.textFont
+            titleLabel.textColor = tablePalette.text
             subtitleLabel.font = tablePalette.metaFont
             subtitleLabel.textColor = tablePalette.textSecondary
-            subtitleLabel.isHidden = false
-            setAccessibilityChildren([titleLabel, subtitleLabel])
-        } else {
+            focusRingLayer.borderColor = tablePalette.keyboardFocus.cgColor
+        }
+
+        if let subtitle {
+            if subtitleLabel.stringValue != subtitle { subtitleLabel.stringValue = subtitle }
+            if subtitleLabel.isHidden {
+                subtitleLabel.isHidden = false
+                setAccessibilityChildren([titleLabel, subtitleLabel])
+            }
+        } else if !subtitleLabel.isHidden || !subtitleLabel.stringValue.isEmpty {
             subtitleLabel.stringValue = ""
             subtitleLabel.isHidden = true
             setAccessibilityChildren([titleLabel])
         }
-
-        toolTip = title
-        setAccessibilityLabel(title)
-        focusRingLayer.borderColor = tablePalette.keyboardFocus.cgColor
     }
 
-    func layoutContent(width: CGFloat, textLineHeight: CGFloat, metaLineHeight: CGFloat) -> CGFloat {
+    func layoutContent(
+        width: CGFloat,
+        textLineHeight: CGFloat,
+        metaLineHeight: CGFloat,
+        maxTextCharWidth: CGFloat,
+        maxMetaCharWidth: CGFloat
+    ) -> CGFloat {
         guard let tablePalette else { return textLineHeight }
         let safeWidth = max(0, width)
         let titleHeight = Self.measureHeight(
             titleLabel.stringValue,
             font: tablePalette.textFont,
             lineHeight: textLineHeight,
+            maxCharWidth: maxTextCharWidth,
             width: safeWidth
         )
         titleLabel.frame = NSRect(
@@ -1189,6 +1233,7 @@ private final class OutlinerWorkButton: NSControl {
                 subtitleLabel.stringValue,
                 font: tablePalette.metaFont,
                 lineHeight: metaLineHeight,
+                maxCharWidth: maxMetaCharWidth,
                 width: safeWidth
             )
             subtitleLabel.frame = NSRect(
@@ -1262,9 +1307,13 @@ private final class OutlinerWorkButton: NSControl {
         _ text: String,
         font: NSFont,
         lineHeight: CGFloat,
+        maxCharWidth: CGFloat,
         width: CGFloat
     ) -> CGFloat {
         guard !text.isEmpty, width > 0 else { return lineHeight }
+        if !text.contains("\n") && CGFloat(text.utf8.count) * maxCharWidth <= width {
+            return lineHeight
+        }
         let rect = (text as NSString).boundingRect(
             with: NSSize(width: width, height: .greatestFiniteMagnitude),
             options: [.usesLineFragmentOrigin, .usesFontLeading],
@@ -1286,7 +1335,7 @@ private final class OutlinerAttendanceButton: NSButton {
     private var tablePalette: OutlinerTablePalette?
     private var onPress: (() -> Void)?
     private var isHovered = false
-    private var trackingArea: NSTrackingArea?
+    private var lastIsAttended: Bool?
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
@@ -1303,43 +1352,41 @@ private final class OutlinerAttendanceButton: NSButton {
         layer?.addSublayer(focusRingLayer)
         target = self
         action = #selector(handlePress)
+        addTrackingArea(NSTrackingArea(
+            rect: .zero,
+            options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
+            owner: self,
+            userInfo: nil
+        ))
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
 
     func configure(
-        symbol: String,
+        isAttended: Bool,
         title: String,
         isEnabled: Bool,
         tablePalette: OutlinerTablePalette,
         onPress: (() -> Void)?
     ) {
+        let paletteChanged = self.tablePalette != tablePalette
+        let attendedChanged = lastIsAttended != isAttended
+        let enabledChanged = self.isEnabled != isEnabled
         self.tablePalette = tablePalette
         self.onPress = onPress
-        self.isEnabled = isEnabled
+        self.lastIsAttended = isAttended
+        if enabledChanged { self.isEnabled = isEnabled }
         if !isEnabled { isHovered = false }
 
-        let symbolImage = NSImage(systemSymbolName: symbol, accessibilityDescription: title)?
-            .withSymbolConfiguration(tablePalette.iconConfiguration)
-        symbolImage?.isTemplate = true
-        image = symbolImage
-        toolTip = title
-        setAccessibilityLabel(title)
-        applyVisualState()
-    }
-
-    override func updateTrackingAreas() {
-        super.updateTrackingAreas()
-        if let trackingArea { removeTrackingArea(trackingArea) }
-        let area = NSTrackingArea(
-            rect: .zero,
-            options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
-            owner: self,
-            userInfo: nil
-        )
-        addTrackingArea(area)
-        trackingArea = area
+        if paletteChanged || attendedChanged {
+            image = isAttended ? tablePalette.unpinImage : tablePalette.pinImage
+            toolTip = title
+            setAccessibilityLabel(title)
+        }
+        if paletteChanged || enabledChanged {
+            applyVisualState()
+        }
     }
 
     override func mouseEntered(with event: NSEvent) {

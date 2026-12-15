@@ -25,10 +25,10 @@ public struct DataTableHeader<Field: Hashable>: View {
     public var body: some View {
         HStack(spacing: Spacing.md) {
             ForEach(columns) { column in
+                let alignment: Alignment = column.numeric ? .trailing : .leading
                 Text(verbatim: column.title)
-                    .frame(width: column.width)
-                    .frame(maxWidth: column.width == nil ? .infinity : nil,
-                           alignment: column.numeric ? .trailing : .leading)
+                    .frame(width: column.width, alignment: alignment)
+                    .frame(maxWidth: column.width == nil ? .infinity : nil, alignment: alignment)
             }
         }
         .font(Typography.meta)
@@ -38,7 +38,7 @@ public struct DataTableHeader<Field: Hashable>: View {
     }
 }
 
-/// A lazy grid whose columns are chosen from the complete dataset before rows mount.
+/// A lazy table whose columns are chosen from the complete dataset before rows mount.
 public struct DataTable<Row: Identifiable, Field: Hashable, Cell: View>: View {
     public typealias Column = DataTableColumn<Field>
 
@@ -53,20 +53,20 @@ public struct DataTable<Row: Identifiable, Field: Hashable, Cell: View>: View {
     }
 
     public var body: some View {
-        LazyVGrid(columns: columns.map {
-            GridItem($0.width.map(GridItem.Size.fixed) ?? .flexible(minimum: 0), spacing: Spacing.md,
-                     alignment: $0.numeric ? .topTrailing : .topLeading)
-        }, spacing: Spacing.sm) {
-            Section {
+        VStack(alignment: .leading, spacing: Spacing.sm) {
+            DataTableHeader(columns: columns)
+            LazyVStack(alignment: .leading, spacing: Spacing.sm) {
                 ForEach(rows) { row in
-                    ForEach(columns) { column in
-                        cell(row, column.id)
-                            .font(column.numeric ? Typography.text.monospacedDigit() : Typography.text)
-                            .frame(maxWidth: .infinity, alignment: column.numeric ? .topTrailing : .topLeading)
+                    HStack(alignment: .top, spacing: Spacing.md) {
+                        ForEach(columns) { column in
+                            let alignment: Alignment = column.numeric ? .topTrailing : .topLeading
+                            cell(row, column.id)
+                                .font(column.numeric ? Typography.text.monospacedDigit() : Typography.text)
+                                .frame(width: column.width, alignment: alignment)
+                                .frame(maxWidth: column.width == nil ? .infinity : nil, alignment: alignment)
+                        }
                     }
                 }
-            } header: {
-                DataTableHeader(columns: columns)
             }
         }
     }

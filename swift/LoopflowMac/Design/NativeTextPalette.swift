@@ -13,6 +13,20 @@ struct OutlinerTablePalette: Equatable {
     let textFont: NSFont
     let metaFont: NSFont
     let iconConfiguration: NSImage.SymbolConfiguration
+    let pinImage: NSImage?
+    let unpinImage: NSImage?
+
+    @MainActor private static var lastCached: OutlinerTablePalette?
+
+    @MainActor
+    static func cached(_ palette: LoopflowPalette) -> OutlinerTablePalette {
+        if let last = lastCached, last.definition == palette.definition {
+            return last
+        }
+        let built = OutlinerTablePalette(palette)
+        lastCached = built
+        return built
+    }
 
     init(_ palette: LoopflowPalette) {
         definition = palette.definition
@@ -24,7 +38,21 @@ struct OutlinerTablePalette: Equatable {
         keyboardFocus = NSColor(palette.keyboardFocus)
         textFont = (Typography.textCTFont as NSFont?) ?? .systemFont(ofSize: Typography.textSize)
         metaFont = (Typography.metaCTFont as NSFont?) ?? .systemFont(ofSize: Typography.metaSize)
-        iconConfiguration = NSImage.SymbolConfiguration(pointSize: Typography.textSize, weight: .regular)
+        let config = NSImage.SymbolConfiguration(pointSize: Typography.textSize, weight: .regular)
+        iconConfiguration = config
+        pinImage = Self.makeSymbol("pin", description: "Attend", configuration: config)
+        unpinImage = Self.makeSymbol("pin.slash", description: "Unattend", configuration: config)
+    }
+
+    private static func makeSymbol(
+        _ name: String,
+        description: String,
+        configuration: NSImage.SymbolConfiguration
+    ) -> NSImage? {
+        let image = NSImage(systemSymbolName: name, accessibilityDescription: description)?
+            .withSymbolConfiguration(configuration)
+        image?.isTemplate = true
+        return image
     }
 
     static func == (lhs: Self, rhs: Self) -> Bool {

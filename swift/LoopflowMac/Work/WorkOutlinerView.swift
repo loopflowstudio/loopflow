@@ -188,7 +188,7 @@ struct WorkOutlinerView: View {
                         entries: entries,
                         unboundRows: unbound,
                         fields: fields,
-                        tablePalette: OutlinerTablePalette(palette)
+                        tablePalette: OutlinerTablePalette.cached(palette)
                     )
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .opacity(isEmpty ? 0 : 1)

@@ -3,6 +3,11 @@ import Darwin
 import Foundation
 import Loopflow
 
+extension ServerError {
+    /// An unfamiliar code cannot establish that the write was refused.
+    var isDefiniteRefusal: Bool { code != nil && !mayHaveHappened }
+}
+
 /// Shared Work operations use the server over one connection per location;
 /// service errors remain visible.
 enum ServerClient {

@@ -344,6 +344,46 @@ struct WorkDesktopTests {
         }
     }
 
+    @Test(.timeLimit(.minutes(1)), arguments: ["outcome_unknown", "unknown_code"])
+    func unconfirmedSteerLeavesTheNextDropInItsDraft(failure: String) async throws {
+        try await withLiveFixture { store, fixture in
+            let work = try #require(store.projection.waiting.first?.work)
+            let composer = store.composer(for: .work(work))
+            let target = WorkSteerTarget(.work(workId: work), title: "Review", machine: nil)
+            composer.edit("Check the second case", to: target)
+            await fixture.beforeSteerReply {
+                #expect(composer.busy)
+                try await store.stageDrop(.text("Next, check the third case"), onto: work)
+                throw ServerError(code: failure, message: "Unknown outcome", data: .null)
+            }
+            await composer.submit(to: store, delivery: .afterTurn)
+            guard case .unconfirmed(let text) = composer.receipt else {
+                Issue.record("Expected the saved steer to remain unconfirmed")
+                return
+            }
+            #expect(text == "Check the second case")
+            #expect(!composer.busy && composer.draftTarget == target)
+            #expect(composer.draft == "Next, check the third case")
+            #expect(composer.pendingDrop?.text == composer.draft)
+        }
+    }
+
+    @Test(.timeLimit(.minutes(1)), arguments: ["Check again", "Check again\n\nwith the new input"])
+    func steerReplyLeavesAReplacementDraftIntact(replacement: String) async throws {
+        try await withLiveFixture { store, fixture in
+            let work = try #require(store.projection.waiting.first?.work)
+            let composer = store.composer(for: .work(work))
+            let target = WorkSteerTarget(.work(workId: work), title: "Review", machine: nil)
+            composer.edit("Check again", to: target)
+            await fixture.beforeSteerReply {
+                composer.edit(replacement, to: target)
+                throw ServerError(code: "outcome_unknown", message: "Lost reply", data: .null)
+            }
+            await composer.submit(to: store)
+            #expect(composer.draft == replacement && composer.draftTarget == target)
+        }
+    }
+
     @Test(.timeLimit(.minutes(1)))
     func refusedSteerKeepsItsDraftAndTarget() async throws {
         try await withLiveFixture { store, _ in

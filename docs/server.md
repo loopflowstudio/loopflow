@@ -209,7 +209,7 @@ $ lf work diff LOO-12 src/retry.rs --json
 | `machine.{state,ls,doctor}` | `machine.state` returns local `MachineState` with `observed_at`, `read_at` (the `planning` revision read in the snapshot), `works`, `unbound_workspaces`, `unbound_sessions`, `provider_limits`, and `disk` (`null` when healthy, or `{ condition: "warning" | "unknown", sentence }`). A `status` filter retains matching `works`, clears both unbound lists, and passes active provider waits and `disk` through. `machine.ls` lists registered Machines; `machine.doctor` runs the ledger self-audit. |
 | `run.{admit,continue,ls,show,pause,answer}` | `run.continue` (`{ work_id, flow, from, agent, machine }`, what `lf run <ID> --from` does) continues the Work's primary Run or starts one; `run.admit` refuses while a primary Run stands. `run.admit` admits a primary Run (`{ creation_id, work_id, machine, flow, from, agent, approve }`) without client `directory`; `run.ls` lists Runs (for a `work_id`, an explicit `machine`, or this Machine); `run.show` (`{ run_id, work_id, machine }`) returns a Run with `status`, its named or frozen ephemeral Flow, and steps carrying `session_id`, `exit_code`, `error`, and typed `stop` (`checkpoint` or `external_wait`); `run.pause` holds or stops a Work's Run (`work_id`); `run.answer` atomically answers a waiting checkpoint (`{ work_id, machine, run_step_id, generation, value, session_id }`, with `generation` optional). |
 | `checkpoint.get` | Read-only check for an exact `(run_step_id, generation)` with `work_id` and pinned `machine`. Returns `waiting`, `answered` (with the winning `CheckpointAnswer`), `stale`, or `not_found`. |
-| `steer.{send,preview,get,retract}` | `steer.send` sends an `immediate` or `after_turn` steer to a Work or Session using the same owner resolver as `steer.preview`. Set `work_id` to the Session's Work for routing, or `null` for a Work target. On the first attempt, an unpinned remote Task can fall back locally if the connection fails to open (`reached: "shared" \| "here"`, `runs_on`). An unreachable pinned `machine` returns `unavailable`. [Retry a steer after a lost reply](#retry-a-steer-after-a-lost-reply). `steer.get` (`{ steer_id, work_id, machine }`) reads or subscribes to delivery status. `steer.retract` takes the same fields and retracts before any Session claims it. |
+| `steer.{send,preview,get,retract}` | `steer.send` sends an `immediate` or `after_turn` steer to a Work or Session. Set `work_id` to the Session's Work for routing, or `null` for a Work target. A `machine` pin on either `steer.preview` or `steer.send` selects that Machine, including the gateway itself. On the first attempt, an unpinned remote Task can fall back locally if the connection fails to open (`reached: "shared" \| "here"`, `runs_on`). An unreachable pinned Machine returns `unavailable` before dispatch. [Retry a steer after a lost reply](#retry-a-steer-after-a-lost-reply). `steer.get` (`{ steer_id, work_id, machine }`) reads or subscribes to delivery status. `steer.retract` takes the same fields and retracts before any Session claims it. |
 | `session.*` | Every Session-addressed operation carries `{ session_id, work_id, machine }` inline (`work_id` and `machine` required-nullable). Includes `session.ls` (bounded, optional `work_id`, `headless`, `finished`), `session.show` (subscribable), `session.open`, `session.attach`, `session.restart` (`{ session_id, work_id, machine, agent, fresh_thread, confirm_restart, creation_id }`), `session.{rename,bind}` (typed IDs, no `directory`), and `session.{transcript,transcript.chunk,live_tail,turn_diffs,turn_fork,continuity,draft.set,draft.claim,reading.handoff,image.save,steers}`. |
 | `skill.*`, `flow.*` | `skill.{ls,show,customize,run}` and `flow.{ls,show,customize,run}` inspect, customize, and run Skills and Flows. |
 | `config.*` | `config.{catalog,show,get,set,unset,explain,edit,theme,scope,preview,promote}`. Explain, scope, and promote accept `work_id`. Shared `.lf/config.yaml` is read-only, including for previews. `config.scope` reports `editable` per file and `can_promote` per slot. `config.promote` moves a Wave override to the repository section of `.lf/config.local.yaml` and previews a single `path` and `patch`. |
@@ -319,7 +319,9 @@ LOO-15 gets one comment and one steer, even if the Task has since moved.
 The retry returns the original `steer_id`, delivery receipt and mini's
 `revisions.planning`, even after a server restart or the 24-hour answer cache
 expires. If mini stopped after saving but before recording delivery details,
-the receipt confirms only the save. Use `steer.get` for current delivery.
+the receipt confirms only the save. For current delivery after a move,
+use `steer.get` with the original Machine's ID in `machine`. A Work lookup
+alone follows the current owner.
 
 Retry through the same gateway. Both Machines must have been upgraded
 before the original send and still have their receipts. Changing any
@@ -327,9 +329,11 @@ operation field under the same key returns `invalid`. A fresh key sends a
 second instruction, even with identical text.
 
 If Laptop cannot confirm the result with mini, it returns `outcome_unknown`.
-Keep the keyed request for explicit retry. With `idempotency_key: null`,
-Laptop reports `outcome_unknown` on a lost peer reply and stops. Check the
-Task or Session before sending again.
+Keep the keyed request for explicit retry. Treat an unreadable receipt the
+same way. A refusal on a later connection cannot rule out an earlier save.
+
+With `idempotency_key: null`, Laptop reports `outcome_unknown` on a lost
+peer reply and stops. Check the Task or Session before sending again.
 
 #### Attend example
 

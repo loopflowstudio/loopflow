@@ -182,17 +182,24 @@ If a peer saves a keyed Task steer and the SSH reply drops, [retry the same
 through the original gateway. The Task gets one comment, one event and one
 steer. Each eligible Session can still read it.
 
-`steer.send` shares `steer.preview`'s `work_steer_owner` resolver for new
-Work and Session sends. For keyed requests, look up the saved route before
-resolving the current owner.
+An explicit Machine pin on `steer.send` or `steer.preview` selects that
+Machine, even when it is the gateway. Only a new, unpinned Task send
+can fall back to a local save if the initial connection fails to open.
+For keyed requests, look up the saved route before resolving the current owner.
 
 - Bind the envelope `idempotency_key` to the exact operation and origin
   (local or peer with repository). Check caller and scope before replay.
   A mismatch under the same key returns `invalid`.
-- Before forwarding, record the destination and pass the key through.
-  Recovery stays on that Machine even after a move. A dispatch alone
-  cannot confirm a save. If the result is unknown, return `outcome_unknown`
-  without falling back locally or automatically resending the steer.
+- Reserve the destination in the gateway's `creation_receipts` before
+  forwarding. Both the pooled and fresh connections carry the original
+  key and pin the receiving Machine. The reservation and a local save
+  compete for the same row. Neither holds a transaction open during SSH.
+  An explicit retry with a pending reservation returns to that Machine
+  even after a move. A dispatch alone cannot confirm a save.
+- On a lost peer reply, return `outcome_unknown` even with a key. The
+  handshake verifies Machine identity without establishing support for
+  durable receipts. Neither connection automatically retries the steer.
+  An unkeyed send has no recovery record.
 - Save the steer ID and planning revision in a private `creation_receipts`
   row in the same transaction as the steer. Record the first delivery
   receipt before replying. Replay it with the original revision even after

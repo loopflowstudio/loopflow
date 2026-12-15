@@ -23,6 +23,32 @@ send `rust/loopflow-execution/tests/fixtures/dto/server/plan_replica.json`
 with `operation.action.scope` set to `{"kind":"personal_root","work_id":"6a270ff8-8482-5c54-9ba6-23d2786d9769"}`.
 Use a second local connection for `work.show` during refresh.
 
+## Linked Work without a tracker account
+
+Use a fresh Git checkout and disposable Home with no tracker settings or sign-in.
+Run `lf machine ls`, then `lf repo` to register the checkout. Use the Machine
+handshake above and `plan_apply.json` from the same fixture directory. Set
+`operation.scope.work_id` to the ID from `lf repo` and supply these
+`operation.records`, replacing `REPO_ID` with that same ID.
+
+```json
+[
+  {"kind":"work","id":"task_22222222222222222222222222222222","fields":[
+    {"field":"parent_id","value":"REPO_ID"},
+    {"field":"title","value":"Deliver locally"}]},
+  {"kind":"work_link","id":"link_task_22222222222222222222222222222222","fields":[
+    {"field":"work_id","value":"task_22222222222222222222222222222222"},
+    {"field":"binding","value":{"domain":"tracker","provider":"linear","external_kind":"issue","external_id":"33333333-3333-4333-8333-333333333333"}},
+    {"field":"external_identifier","value":"QA-412"}]}
+]
+```
+
+Set `tracker: linear` in the checkout's `.lf/config.yaml` after the import.
+Advance `sender_seq` for each new upload and reuse it for a replay. Inspect
+`lf work show QA-412 --json` and `lf repo tracker` while signed out.
+
+## Live Linear
+
 For live Linear QA, use the branch binary to run `lf machine auth login linear` in
 the private Home. Give the disposable checkout the real repository's `origin`
 URL so it resolves to the same Linear Team. Set `logs: {linear_requests: true}`

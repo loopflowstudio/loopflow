@@ -2,10 +2,12 @@
 
 Pause edits before upgrading either side. On plan protocol v1 or v2, an
 unacknowledged upload blocks the sender's upgrade to protect newer hub edits.
-The error lists the repository, hub and upload sequence. The hub cannot check
-which senders missed a reply.
+On v2, a spoke must also sync pending Work settings, even after the hub
+acknowledges an upload. The old format cannot identify removed keys, so this
+includes additions and changes. The error lists the repository, hub and any
+unacknowledged sequence. The hub cannot check which senders missed a reply.
 
-If either side already upgraded with an upload outstanding, the upload is
+If either side already upgraded with edits outstanding, the upload is
 unreadable or you cannot verify the pairing or finish syncing, stop.
 Preserve both stores and backups together. Never clear the queue, switch
 hubs or open an upgraded store with an older build.

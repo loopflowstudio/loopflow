@@ -76,7 +76,7 @@ fn copy_store(source: &Connection) -> Connection {
     copy
 }
 
-fn assert_refused(conn: &Connection) -> String {
+fn assert_refused(conn: &Connection, detail: &str) -> String {
     // A second connection observes any commit, including a partial shadow repair.
     conn.execute_batch("PRAGMA journal_mode = WAL").unwrap();
     let path = Path::new(conn.path().unwrap());
@@ -103,7 +103,7 @@ fn assert_refused(conn: &Connection) -> String {
     assert!(conn.is_autocommit());
     assert_eq!(version(), before);
     assert!(
-        error.contains(&format!("repository {REPOSITORY}, hub hub, sequence 2")),
+        error.contains(&format!("repository {REPOSITORY}, hub hub, {detail}")),
         "{error}"
     );
     error
@@ -123,7 +123,7 @@ fn lost_reply_blocks_preview_and_promotion_even_after_a_clean_preview() {
             json!([{"kind":kind,"id":TASK,"reason":"conflict"}]),
         );
         stage_title(&conn, kind);
-        let message = assert_refused(&conn);
+        let message = assert_refused(&conn, "sequence 2");
         assert!(
             message.contains("lf task sync")
                 && message.contains("lf work sync")
@@ -180,7 +180,7 @@ fn newer_settings_and_unreadable_disconnected_upload_survive_refusal() {
         "INSERT INTO plan_unsent(repo,owner_table,owner_id,field) VALUES('/repo','tasks',?1,'settings')",
         [REPOSITORY],
     ).unwrap();
-    let error = assert_refused(&conn);
+    let error = assert_refused(&conn, "sequence 2");
     assert!(
         error.find(REPOSITORY).unwrap() < error.find("previous-hub, sequence 17").unwrap(),
         "{error}"
@@ -210,7 +210,76 @@ fn refusal_rolls_back_a_repairable_shadow_and_newer_local_edit() {
         [REPOSITORY],
     )
     .unwrap();
-    assert_refused(&conn);
+    assert_refused(&conn, "sequence 2");
+}
+
+#[test]
+fn paired_settings_must_sync_even_after_the_old_page_was_acknowledged() {
+    let dir = tempfile::tempdir().unwrap();
+    let sender = Connection::open(dir.path().join("sender.db")).unwrap();
+    seed(&sender, V2);
+    sender
+        .execute(
+            r#"INSERT INTO work_settings(work_id,key,value_json,updated_at)
+               VALUES(?1,'agent','"codex"',1)"#,
+            [TASK],
+        )
+        .unwrap();
+    let hub = copy_store(&sender);
+    sender.execute(
+        "INSERT INTO plan_unsent(repo,owner_table,owner_id,field) VALUES('/repo','tasks',?1,'settings')",
+        [TASK],
+    ).unwrap();
+    // Without a Hub carrier, the local edit can migrate to an individual key.
+    let local = upgrade(copy_store(&sender));
+    let task = TaskId::from_raw(TASK);
+    let agent = |store: &SqliteStore| {
+        let settings = store.work_settings_for(&[&task]).unwrap();
+        settings[&task].last().unwrap().values.get("agent").cloned()
+    };
+    assert_eq!(agent(&local), Some(json!("codex")));
+
+    // A normal edit can hide a removal too, even before the first upload.
+    sender
+        .execute_batch(
+            "INSERT INTO plan_carriers(repo,carrier,peer,seen_seq,bootstrapped)
+             VALUES('/repo','hub','hub',1,1)",
+        )
+        .unwrap();
+    let error = assert_refused(&sender, "unsent settings");
+    assert!(
+        error.contains("lf work sync") && !error.contains("codex"),
+        "{error}"
+    );
+
+    // The Hub accepted agent=codex. Removing it while waiting for the reply
+    // left just the dirty map and a reserved sequence on the sender.
+    sender
+        .execute("DELETE FROM work_settings WHERE work_id=?1", [TASK])
+        .unwrap();
+    sender
+        .execute(
+            "INSERT INTO plan_outgoing(repository_id,hub_id,seq,page) VALUES(?1,'hub',2,NULL)",
+            [REPOSITORY],
+        )
+        .unwrap();
+    let error = assert_refused(&sender, "unsent settings");
+    assert!(!error.contains("sequence 2"), "{error}");
+
+    // The next v2 exchange delivered the empty map and acknowledged it.
+    hub.execute("DELETE FROM work_settings WHERE work_id=?1", [TASK])
+        .unwrap();
+    sender
+        .execute_batch("DELETE FROM plan_unsent; UPDATE plan_outgoing SET seq=3")
+        .unwrap();
+    let sender = upgrade(sender);
+    let hub = upgrade(hub);
+    for _ in 0..2 {
+        crate::test_fixture::exchange(&sender, "/repo", &hub, "/repo");
+        assert_eq!(sender.plan_unsent("/repo", "hub", 0).unwrap().count, 0);
+        assert_eq!(agent(&sender), None);
+        assert_eq!(agent(&hub), None);
+    }
 }
 
 #[test]

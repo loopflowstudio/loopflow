@@ -664,7 +664,13 @@ the repository ID, hub ID and upload sequence. Retrying on the original
 builds lets the hub recognize an edit it already saved, keep any newer
 edit and avoid sending the old one to the tracker again.
 
-If either side already upgraded with an upload outstanding, the upload is
+On protocol v2, unsent Work settings also block the upgrade on a spoke.
+Even after the hub acknowledges an upload, a later settings edit may still
+be waiting. The old format records all settings together, so the upgrade
+cannot tell whether a missing key was removed. Finish syncing even if you
+only added or changed a setting.
+
+If either side already upgraded with edits outstanding, the upload is
 unreadable or you cannot verify the pairing or finish syncing, stop.
 Preserve both stores and backups together. Never clear the queue, switch
 hubs or open an upgraded store with an older `lf`.

@@ -803,9 +803,10 @@ fn apply_set_with_purpose(
         } else {
             migration.sql
         };
-        if unifies_work || migration_contains(migration, "personal_root_key_settings_usage_rollups")
-        {
-            check_outstanding_uploads(conn)?;
+        let splits_settings =
+            migration_contains(migration, "personal_root_key_settings_usage_rollups");
+        if unifies_work || splits_settings {
+            check_outstanding_uploads(conn, splits_settings)?;
         }
         conn.execute_batch(sql)?;
         convert_released_data(conn, migration.sql)?;
@@ -881,28 +882,42 @@ fn convert_project_content(conn: &rusqlite::Connection) -> StoreResult<()> {
     Ok(())
 }
 
-// Both cuts erase the retry page. Sending its fields under a new sequence
-// could overwrite a later Hub edit if the original reply was lost.
-fn check_outstanding_uploads(conn: &rusqlite::Connection) -> StoreResult<()> {
+// Both cuts erase the retry page. Resending it can overwrite a later Hub edit.
+// A v2 settings edit also outlives the page if it changed before acknowledgement.
+// Only the original pair can tell which keys the current map removed.
+fn check_outstanding_uploads(
+    conn: &rusqlite::Connection,
+    splits_settings: bool,
+) -> StoreResult<()> {
     let uploads = conn
         .prepare(
             "SELECT repository_id,hub_id,seq FROM plan_outgoing
-             WHERE page IS NOT NULL ORDER BY repository_id",
+             WHERE page IS NOT NULL
+             UNION ALL
+             SELECT r.id,c.peer,NULL FROM plan_carriers c
+             LEFT JOIN repository_plans r ON r.repo=c.repo AND r.selected=1
+             WHERE ?1 AND c.carrier='hub' AND EXISTS (
+                 SELECT 1 FROM plan_unsent u
+                 WHERE u.repo=c.repo AND u.owner_table='tasks' AND u.field='settings'
+             )
+             ORDER BY repository_id",
         )?
-        .query_map([], |row| {
-            let repository: String = row.get(0)?;
+        .query_map([splits_settings], |row| {
+            let repository: Option<String> = row.get(0)?;
+            let repository = repository.as_deref().unwrap_or("(no selected plan)");
             let hub: String = row.get(1)?;
-            let sequence: i64 = row.get(2)?;
-            Ok(format!(
-                "  repository {repository}, hub {hub}, sequence {sequence}"
-            ))
+            let detail = match row.get::<_, Option<i64>>(2)? {
+                Some(seq) => format!("sequence {seq} (unacknowledged upload)"),
+                None => "unsent settings (upgrading could restore removed keys)".into(),
+            };
+            Ok(format!("  repository {repository}, hub {hub}, {detail}"))
         })?
         .collect::<Result<Vec<_>, _>>()?;
     if uploads.is_empty() {
         return Ok(());
     }
     Err(StoreError::InvalidData(format!(
-        "Cannot upgrade with unacknowledged plan uploads. The store is unchanged.\n{}\n\
+        "Finish plan sync before upgrading. The store is unchanged.\n{}\n\
          Pause edits. If either side already upgraded, a page is unreadable or you cannot verify \
          the pairing or finish syncing, stop and preserve both stores and backups. Do not clear \
          the queue, switch hubs or downgrade.\n\

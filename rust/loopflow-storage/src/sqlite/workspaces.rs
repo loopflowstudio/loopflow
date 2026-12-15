@@ -832,6 +832,19 @@ pub(super) fn archive_abandoned_prs(conn: &Connection, task: &TaskId) -> StoreRe
     Ok(())
 }
 
+/// An offline identity repair changes the plan of both ended and live
+/// Workspaces. Their paths, Work IDs and pull requests stay put.
+pub(crate) fn reconcile_repository(
+    conn: &Connection,
+    source: &str,
+    target: &str,
+) -> rusqlite::Result<usize> {
+    conn.execute(
+        "UPDATE workspaces SET repo_id=?2 WHERE repo_id=?1",
+        [source, target],
+    )
+}
+
 // Keep checkout paths in the same relocation transaction as their repository.
 pub(super) fn relocate_workspaces(
     conn: &Connection,

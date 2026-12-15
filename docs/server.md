@@ -56,9 +56,12 @@ disk or on GitHub.
   last cached view visible, and confirm unchanged baselines on reconnect without
   dropping the watch (incompatible protocol revisions and typed refusals stop
   and surface the error). Task edits (Complete, Claim, Move) show immediately
-  and retry under the same envelope `idempotency_key` (with bounded backoff up
-  to 60 seconds) so each runs at most once. After ~10
-  seconds without the server, edit controls disable until it returns
+  and retry with the same envelope `idempotency_key` so the server can return
+  a saved answer. On iPhone, tapping **Undo** immediately restores the row.
+  Mobile sends Reopen with its own key only after Complete succeeds, even
+  across a reconnect. If the Machine can’t confirm completion, Mobile refreshes
+  the Work and leaves Reopen unsent. After ~10 seconds offline, edit controls
+  disable until the connection returns
   ([Changes show at once](surfaces.md#changes-show-at-once)).
 - **Conversations.** Agents run in a **holder** process beside the server, not
   inside it. When `lf install` restarts the server or a connection drops,
@@ -103,13 +106,16 @@ Desktop, iPhone, and browser review pages use the same execution reads and
 writes as the CLI. For example, Laptop can show a checkpoint on mini and
 forward the reply.
 
-On iPhone, **Ready** subscribes to `machines.state` with `status: ["waiting"]`
+On iPhone, **Waiting** subscribes to `machines.state` with `status: ["waiting"]`
 over the paired Machine's existing connection. It keeps the last report from
 each offline Machine and enables answers only when that Machine reports live.
 The phone sends `run.answer` with `work_id`, the reporting `machine`,
-the displayed `run_step_id` and `generation`, and `session_id: null`. If a reply drops in
-flight, iPhone checks `checkpoint.get` on the origin Machine instead of
-auto-resending. Opening a reported Session's transcript pins the read to the
+the displayed `run_step_id` and `generation`, and `session_id: null`. If the link
+drops before confirmation, Mobile keeps the question and calls `checkpoint.get`
+with the same Machine, Work, step and generation on reconnect or relaunch,
+even after the checkpoint leaves **Waiting**. A `waiting` result can precede
+the original write. Mobile keeps the reply unconfirmed and never resends it
+automatically. Opening a reported Session's transcript pins the read to the
 reporting Machine.
 
 ```text

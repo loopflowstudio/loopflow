@@ -48,6 +48,29 @@ struct MobileControlConnectionTests {
         #expect(await peer.operations == (next == "closed" ? attach : attach + attach))
     }
 
+    @Test func replacementDuringControlOpenClosesTheLateConnectionWithoutSending() async throws {
+        let peer = PhoneControlPeer(machine: "paired-machine")
+        defer { peer.close() }
+        let opening = AsyncStream<CheckedContinuation<Void, Never>>.makeStream()
+        let endpoint = ServerEndpoint(
+            client: ServerClientIdentity(kind: "mobile", platform: "ios", name: "Loopflow", version: "test"),
+            control: {
+                await withCheckedContinuation { opening.continuation.yield($0) }
+                return peer
+            }, ticketed: { throw RegistryQueryError("Unexpected ticket") })
+        let address = try #require(URL(string: "https://machine.invalid"))
+        let client = RemoteMobileClient(savedMachine: SavedMachine(endpoint: address, machineID: "paired-machine"),
+                                        endpoint: endpoint)
+        let read = Task { try await client.themeChoice() }
+        var attempts = opening.stream.makeAsyncIterator()
+        let admit = try #require(await attempts.next(isolation: MainActor.shared))
+        client.invalidate()
+        admit.resume()
+        await #expect(throws: (any Error).self) { try await read.value }
+        try await eventually("retired control closes", timeout: .seconds(2)) { peer.closed }
+        #expect(await peer.operations.isEmpty)
+    }
+
     @Test func idleControlLossAndReturnDoNotNeedATaskListReading() async throws {
         let first = PhoneControlPeer(machine: "paired-machine")
         let next = PhoneControlPeer(machine: "paired-machine")

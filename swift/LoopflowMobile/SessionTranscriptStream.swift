@@ -496,18 +496,21 @@ public final class SessionChats {
     }
 
     public func cachedSnippet(for sessionID: String) async -> SessionOverviewCard.Snippet {
+        guard !invalidated else { return .none }
         let cache = self.cache
-        return await Task.detached(priority: .utility) {
+        let snippet = await Task.detached(priority: .utility) { () -> SessionOverviewCard.Snippet in
             guard let saved = cache.tails.load(sessionID) else { return .none }
             var window = SessionTranscriptWindow(earlierLimit: 0, expansionBytes: 0)
             window.replaceTail(saved.page)
             guard let text = window.transcript?.overviewSnippet else { return .none }
             return .cached(text, asOf: saved.receivedAt)
         }.value
+        return invalidated ? .none : snippet
     }
 
     /// Retire the old writers before a verified replacement opens the same files.
     public func invalidate() {
+        guard !invalidated else { return }
         invalidated = true
         for stream in streams.values { stream.invalidate() }
         for preview in previews.allObjects { preview.invalidate() }

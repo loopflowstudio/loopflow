@@ -522,6 +522,11 @@ struct SessionTranscriptStreamTests {
         chats.show(deck: nil, sheet: nil)
         #expect(stream.model.reading.current == nil)
         #expect(rows(stream) == ["é"])
+
+        chats.invalidate()
+        #expect(await chats.cachedSnippet(for: child.sessionID) == .none)
+        let replacement = SessionChats(client: fixture.client, cache: fixture.cache)
+        #expect(await replacement.cachedSnippet(for: child.sessionID) == .cached("child", asOf: cachedAt))
     }
 
     @Test func reconnectAsksForFreshReadingEvenWhenTailIsUnchanged() async throws {

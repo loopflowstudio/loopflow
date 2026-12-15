@@ -26,18 +26,27 @@ public final class RemoteMobileClient: MobileTaskCreationClient {
     private var connectionID: UUID?
     private weak var linkObserver: PendingChanges?
 
-    private var terminalCache: SessionTranscriptCache?
+    private var invalidated = false
+    private let terminalCache: SessionTranscriptCache
     private var repliesByTask: [String: TerminalReplies] = [:]
 
     public func terminalReplies(for task: String) -> TerminalReplies {
         if let replies = repliesByTask[task] { return replies }
-        let replies = TerminalReplies(cache: terminalCache, task: task)
+        let replies = TerminalReplies(cache: invalidated ? nil : terminalCache, task: task)
         repliesByTask[task] = replies
         return replies
     }
 
-    public func invalidateTerminalReplies() {
-        terminalCache = nil
+    /// End this pairing even if its shared control connection is still opening.
+    public func invalidate() {
+        invalidated = true
+        connectionID = nil
+        linkObserver = nil
+        if let opening {
+            self.opening = nil
+            opening.cancel()
+            Task { try? await opening.value.close() }
+        }
         for replies in repliesByTask.values { replies.invalidate() }
         repliesByTask.removeAll()
     }
@@ -177,22 +186,24 @@ public final class RemoteMobileClient: MobileTaskCreationClient {
     /// while the attachment handshake is still waiting for the holder.
     func terminalAttachment(_ terminal: TerminalTarget, task: String,
                             isCurrent: () -> Bool) async throws -> RemoteAttachment {
+        var current: Bool { !invalidated && isCurrent() && !Task.isCancelled }
+
         func redeem(_ resolved: (ticket: Ticket, address: TerminalAddress)) async throws -> RemoteAttachment {
-            guard isCurrent(), !Task.isCancelled else { throw CancellationError() }
+            guard current else { throw CancellationError() }
             let carrier = try await openTerminal(savedMachine.endpoint, resolved.ticket.ticket)
-            guard isCurrent(), !Task.isCancelled else {
+            guard current else {
                 carrier.close()
                 throw CancellationError()
             }
             return RemoteAttachment(carrier, address: resolved.address, replies: terminalReplies(for: task))
         }
 
-        guard isCurrent(), !Task.isCancelled else { throw CancellationError() }
+        guard current else { throw CancellationError() }
         let first = try await ticket(terminal, task: task)
         do {
             return try await redeem(first)
         } catch let expired as ServerError where expired.ticketExpired {
-            guard isCurrent(), !Task.isCancelled else { throw CancellationError() }
+            guard current else { throw CancellationError() }
             do {
                 return try await redeem(ticket(terminal, task: task))
             } catch is SessionNotRunning {
@@ -338,12 +349,15 @@ public final class RemoteMobileClient: MobileTaskCreationClient {
     func connection() async throws -> ServerLink {
         while let cached = opening {
             let link = try await cached.value
-            if await !link.isClosed { return link }
+            let closed = await link.isClosed
+            guard !invalidated else { throw RegistryQueryError(ServerLink.closed) }
+            if !closed { return link }
             if opening == cached {
                 linkObserver?.linkLost()
                 opening = nil
             }
         }
+        guard !invalidated else { throw RegistryQueryError(ServerLink.closed) }
         let id = UUID()
         connectionID = id
         let task = Task {
@@ -366,7 +380,9 @@ public final class RemoteMobileClient: MobileTaskCreationClient {
             }
         }
         opening = task
-        return try await task.value
+        let link = try await task.value
+        guard !invalidated else { throw RegistryQueryError(ServerLink.closed) }
+        return link
     }
 
     private func openPairedLink() async throws -> ServerLink {

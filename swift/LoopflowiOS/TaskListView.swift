@@ -40,6 +40,8 @@ final class TaskFeed {
     @ObservationIgnored private var observation: RemoteTaskObservation?
     @ObservationIgnored private var reader: Task<Void, Never>?
     @ObservationIgnored private var generation = 0
+    private enum Lifetime { case active, replaced, forgetting, forgotten }
+    @ObservationIgnored private var lifetime = Lifetime.active
 
     init(client: RemoteMobileClient, notices: NoticeCenter) {
         self.client = client
@@ -136,6 +138,7 @@ final class TaskFeed {
     }
 
     func start() async {
+        guard lifetime == .active else { return }
         client.reportControlLink(to: pendingChanges)
         stop()
         let current = generation
@@ -144,7 +147,7 @@ final class TaskFeed {
         // The last reading, shown at once while the Machine answers.
         let (saved, machine) = (saved, client.savedMachine.machineID)
         let (restored, savedAt) = await Task.detached(priority: .userInitiated) {
-            (RemoteTaskObservation.restore(saved, machine: machine), saved.savedAt("works"))
+            (RemoteTaskObservation.restore(saved, machine: machine), saved.savedAt(.works))
         }.value
         guard current == generation else { return }
         if let restored {
@@ -200,6 +203,7 @@ final class TaskFeed {
     func refresh() async {
         guard let observation else { await start(); return }
         do { try await observation.refresh() } catch {
+            guard self.observation === observation else { return }
             stop()
             failed(machineConnectionMessage(error))
         }
@@ -216,14 +220,33 @@ final class TaskFeed {
         pendingChanges.ended("tasks")
     }
 
-    /// Removes what this Machine's readings left on the phone.
-    func forget() throws {
-        ready.invalidate()
-        client.invalidateTerminalReplies()
-        pendingChanges.invalidate()
+    /// Retire the old pairing before a verified replacement opens the same files.
+    func invalidate() {
+        lifetime = .replaced
         stop()
-        saved.forget()
-        try sessionChats.forget()
+        pendingChanges.invalidate()
+        ready.invalidate()
+        sessionChats.invalidate()
+        client.invalidate()
+        completing = nil
+        tasks = .loading
+        receivedAt = nil
+    }
+
+    func forget() throws {
+        switch lifetime {
+        case .active:
+            invalidate()
+            lifetime = .forgetting
+        case .forgetting: break
+        case .forgotten: return
+        case .replaced: throw CancellationError()
+        }
+        // Attempt both stores. The Machine stays paired until both deletions succeed.
+        let recovery = Result { try sessionChats.forget() }
+        try saved.forget()
+        try recovery.get()
+        lifetime = .forgotten
     }
 }
 

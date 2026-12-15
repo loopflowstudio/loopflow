@@ -989,7 +989,8 @@ steering and switching Work preserve the terminal grid on your Machine.
 - **Clear saved replies.** Recovery copies stay on this device across
   relaunches. In the Work list, **Machine → Forget Machine** deletes that
   pairing’s cached transcripts, drafts, failed and unconfirmed messages,
-  terminal replies and pending checkpoint receipts.
+  terminal replies and pending checkpoint receipts. If deletion fails, the
+  Machine stays listed. Choose **Forget Machine** again to finish cleanup.
 - **Work on another Machine.** The paired server routes Chat, Brief, Changes,
   Files, Workflow, Pages, and Shell to the Machine running the Work. When the
   Work moves, the live

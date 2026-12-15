@@ -376,6 +376,113 @@ final class TaskFeedTests: XCTestCase {
         }
     }
 
+    func testReplacementRetiresSuspendedWritersAndDependentUndoBeforeReadingThePairing() async throws {
+        let id = "home_\(UUID().uuidString.lowercased())"
+        let server = try HeldServer(machineID: id)
+        let client = server.client()
+        let feed = TaskFeed(client: client, notices: NoticeCenter())
+        let work = HeldServer.task(1)
+        let address = TerminalAddress.session("session")
+        let replies = client.terminalReplies(for: work)
+        let chat = feed.sessionChats.stream(for: "session", task: work)
+        let preview = feed.sessionChats.preview(for: "preview", on: id)
+        await feed.start()
+        try await until { feed.loaded }
+        feed.complete(WorkId(work), issue: "LOO-1")
+        feed.notices.current?.action?.perform()
+        try await until { await server.writes.count == 1 }
+        chat.model.draft = "draft"
+        chat.suspend()
+        XCTAssertTrue(replies.submit("unconfirmed", to: address) { _ in })
+        feed.stop()
+        XCTAssertEqual(feed.pendingChanges.changes.count, 2)
+        XCTAssertEqual(chat.model.draft, "draft")
+        replies.edit("next", for: address)
+
+        let link = try await client.connection()
+        let replacement = server.client()
+        feed.invalidate()
+        let reopened = TaskFeed(client: replacement, notices: NoticeCenter())
+        defer { try? reopened.forget() }
+        XCTAssertTrue(feed.pendingChanges.changes.isEmpty)
+        XCTAssertFalse(feed.pendingChanges.acceptsChanges)
+        XCTAssertTrue(chat.model.draft.isEmpty)
+        XCTAssertEqual(replies.draft(for: address), "")
+        let current = reopened.sessionChats.stream(for: "session", task: work)
+        let restored = replacement.terminalReplies(for: work)
+        XCTAssertEqual(current.model.draft, "draft")
+        XCTAssertEqual(restored.uncertain.map(\.text), ["unconfirmed"])
+        XCTAssertEqual(restored.draft(for: address), "next")
+        current.model.draft = "new chat"
+        current.persistDraft()
+        restored.edit("new terminal", for: address)
+
+        chat.model.draft = "old"
+        chat.persistDraft()
+        replies.edit("old", for: address)
+        client.terminalReplies(for: work).edit("still old", for: address)
+        preview.resume()
+        XCTAssertNil(preview.model.awaitingFirstLive)
+        await feed.start()
+        try await until { await link.isClosed }
+        XCTAssertFalse(feed.loaded)
+        XCTAssertThrowsError(try feed.forget(), "A retired feed no longer owns these files")
+        let cache = SessionTranscriptCache(machineID: id)
+        XCTAssertEqual(try cache.loadDraft("session").text, "new chat")
+        XCTAssertEqual(TerminalReplies(cache: cache, task: work).draft(for: address), "new terminal")
+        let writes = await server.writes
+        XCTAssertEqual(writes.count, 1)
+        let terminals = await server.terminalOperations
+        XCTAssertTrue(terminals.isEmpty)
+    }
+
+    func testForgetRetriesDeletionWithoutRestartingObserversOrErasingAnotherMachine() async throws {
+        let id = "home_\(UUID().uuidString.lowercased())"
+        let server = try HeldServer(machineID: id)
+        let client = server.client()
+        let feed = TaskFeed(client: client, notices: NoticeCenter())
+        let cache = SessionTranscriptCache(machineID: id)
+        let directory = cache.draftDirectory
+        let other = SavedReadings(machine: id + "-other")
+        let files = FileManager.default
+        defer {
+            try? files.setAttributes([.posixPermissions: 0o700], ofItemAtPath: directory.path)
+            try? feed.forget()
+            try? other.forget()
+        }
+        other.save(Data("keep".utf8), .works)
+        await feed.start()
+        try await until { feed.loaded }
+        let saved = SavedReadings(machine: id)
+        XCTAssertNotNil(saved.load(.works))
+        let chat = feed.sessionChats.stream(for: "session", task: HeldServer.task(1))
+        chat.model.draft = "delete this"
+        chat.persistDraft()
+        try files.setAttributes([.posixPermissions: 0o500], ofItemAtPath: directory.path)
+        XCTAssertThrowsError(try feed.forget())
+        XCTAssertTrue(chat.model.draft.isEmpty)
+        XCTAssertFalse(feed.pendingChanges.acceptsChanges)
+        XCTAssertNil(saved.load(.works))
+        try files.setAttributes([.posixPermissions: 0o700], ofItemAtPath: directory.path)
+        try feed.forget()
+        XCTAssertFalse(files.fileExists(atPath: directory.path))
+        XCTAssertEqual(other.load(.works), Data("keep".utf8))
+
+        // A queued foreground transition and a disappearing pane must leave the pairing retired.
+        await feed.refresh()
+        do {
+            _ = try await client.connection()
+            XCTFail("A retired client connected again")
+        } catch let error as RegistryQueryError {
+            XCTAssertEqual(error.message, ServerLink.closed)
+        }
+        chat.model.draft = "late"
+        chat.persistDraft()
+        XCTAssertFalse(feed.loaded)
+        XCTAssertFalse(files.fileExists(atPath: directory.path))
+        XCTAssertNil(saved.load(.works))
+    }
+
     func testStoppedFeedRestoresProtectedCheckpointUntilForget() async throws {
         let id = "HOME_\(UUID().uuidString.lowercased())"
         let server = try HeldServer(machineID: id, run: "waiting")
@@ -402,8 +509,8 @@ final class TaskFeedTests: XCTestCase {
         let attributes = try FileManager.default.attributesOfItem(atPath: file.path)
         XCTAssertEqual(attributes[.protectionKey] as? FileProtectionType, .complete)
         #endif
-        feed.ready.invalidate()
-        let reopened = TaskFeed(client: client, notices: NoticeCenter())
+        feed.invalidate()
+        let reopened = TaskFeed(client: server.client(), notices: NoticeCenter())
         XCTAssertEqual(reopened.ready.receipt(for: target)?.state, .unconfirmed("continue"))
         try reopened.forget()
         XCTAssertTrue(reopened.ready.receipts.isEmpty)

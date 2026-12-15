@@ -8,16 +8,7 @@ import Loopflow
 /// saved for the next launch.
 @MainActor
 public final class RemoteTaskObservation {
-    enum Part: String, CaseIterable, Sendable {
-        case works, machines
-
-        var read: ServedRead {
-            switch self {
-            case .works: .workLs(includeEnded: true)
-            case .machines: .machinesState()
-            }
-        }
-    }
+    private typealias Part = SavedReadings.Part
 
     private enum Content: Sendable {
         case works(WorkList)
@@ -42,7 +33,7 @@ public final class RemoteTaskObservation {
         self.machine = machine
         (readings, continuation) = AsyncThrowingStream.makeStream(bufferingPolicy: .bufferingNewest(1))
         for part in Part.allCases {
-            let watch = observe(part.read)
+            let watch = observe(part == .works ? .workLs(includeEnded: true) : .machinesState())
             watches[part] = watch
             readers.append(Task { [weak self] in
                 do {
@@ -93,7 +84,7 @@ public final class RemoteTaskObservation {
 
     private func receive(_ part: Part, _ content: Content, answers: UInt64?, wire: Data) {
         latest[part] = content
-        if case .unavailable = content {} else { saved.save(wire, part.rawValue) }
+        if case .unavailable = content {} else { saved.save(wire, part) }
         if let answers { answered[part] = answers }
         if let reading = Self.join(latest, machine: machine) { continuation.yield(reading) }
         if let refreshing, Part.allCases.allSatisfy({ (answered[$0] ?? 0) >= refreshing.id }) {
@@ -106,7 +97,7 @@ public final class RemoteTaskObservation {
     public nonisolated static func restore(_ saved: SavedReadings, machine: String) -> Reading<MobileTaskTree>? {
         var latest: [Part: Content] = [:]
         for part in Part.allCases {
-            guard let wire = saved.load(part.rawValue),
+            guard let wire = saved.load(part),
                   let content = try? decode(part, frame: RawJSON(wire)).content else { return nil }
             latest[part] = content
         }

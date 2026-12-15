@@ -151,6 +151,25 @@ struct PendingChangesTests {
         #expect(changes.memoryChange(id: id, readAt: at(5)) == nil)
     }
 
+    @Test func forgettingQueuedReadingsTreatsMachineIDsAsOpaque() throws {
+        let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        let files = FileManager.default
+        try files.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? files.removeItem(at: directory) }
+        let first = SavedReadings(machine: "home/one", directory: directory)
+        let second = SavedReadings(machine: "home%2Fone", directory: directory)
+        first.save(Data([1]), .works)
+        second.save(Data([2]), .works)
+        #expect(first.load(.works) == Data([1]))
+        first.save(Data([3]), .machines)
+        try first.forget()
+        #expect(first.load(.works) == nil)
+        #expect(first.load(.machines) == nil)
+        #expect(second.load(.works) == Data([2]))
+        try second.forget()
+        #expect(try files.contentsOfDirectory(atPath: directory.path).isEmpty)
+    }
+
     enum PauseReply: CaseIterable {
         case accepted, refused, refusedAfterPlanningAdvanced
     }

@@ -13,6 +13,7 @@ use std::time::Duration;
 
 use rusqlite::{Connection, OpenFlags, OptionalExtension, Transaction, TransactionBehavior};
 
+use crate::pool::{ValidatedStamp, Validation};
 use crate::{RecordingGap, StoreResult};
 
 const FILE: &str = "history.db";
@@ -274,7 +275,14 @@ type FileId = (u64, u64);
 /// history file disappears, appears or is replaced.
 #[derive(Debug, Default)]
 pub(crate) struct HistoryReader {
-    slot: Mutex<Option<(Option<FileId>, Connection)>>,
+    slot: Mutex<Option<HistoryConnection>>,
+}
+
+#[derive(Debug)]
+struct HistoryConnection {
+    history_id: Option<FileId>,
+    conn: Connection,
+    validated: Option<ValidatedStamp>,
 }
 
 impl HistoryReader {
@@ -288,10 +296,22 @@ impl HistoryReader {
         let id = std::fs::metadata(history_path(path))
             .ok()
             .map(|meta| (meta.dev(), meta.ino()));
-        if slot.as_ref().is_none_or(|(held, _)| *held != id) {
-            *slot = Some((id, crate::sqlite::open_unmigrated(path)?));
+        if slot.as_ref().is_none_or(|held| held.history_id != id) {
+            *slot = Some(HistoryConnection {
+                history_id: id,
+                conn: crate::sqlite::read_connection(path)?,
+                validated: None,
+            });
         }
-        let (_, conn) = slot.as_mut().expect("history reader just opened");
+        let HistoryConnection {
+            conn, validated, ..
+        } = slot.as_mut().expect("history reader just opened");
+        crate::sqlite::validate_read_connection(
+            conn,
+            validated,
+            Validation::ReaderFloor,
+            crate::migration_runner::check_reader_floor,
+        )?;
         read(conn)
     }
 }

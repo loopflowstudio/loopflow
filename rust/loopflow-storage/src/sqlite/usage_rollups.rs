@@ -797,6 +797,38 @@ mod tests {
     }
 
     #[test]
+    fn cached_usage_readers_refuse_a_breaking_migration_without_reopening() {
+        let root = tempfile::tempdir().unwrap();
+        let store = open(root.path(), "machine");
+        turn(&store, "before", None, Some(0.5));
+        store.refresh_local_usage_rollups().unwrap();
+        assert_eq!(store.session_usage("fixture").unwrap().cost_usd, Some(0.5));
+        let opened = thread_opens();
+
+        let writer = Connection::open(store.path().unwrap()).unwrap();
+        let newer = crate::migration_runner::apply_newer_migration(
+            &crate::test_fixture::observers(),
+            &crate::test_fixture::build(),
+            &writer,
+            crate::test_fixture::BREAKING_REWRITE,
+        )
+        .unwrap();
+        turn(&store, "after", None, Some(0.25));
+
+        for error in [
+            store.session_usage("fixture").unwrap_err(),
+            store.refresh_local_usage_rollups().unwrap_err(),
+        ] {
+            let message = error.to_string();
+            assert!(
+                message.contains(&newer) && message.contains("lf install"),
+                "{message}"
+            );
+        }
+        assert_eq!(thread_opens(), opened);
+    }
+
+    #[test]
     fn usage_rollups_correct_a_frozen_page_and_never_offer_local_paths() {
         let root = tempfile::tempdir().unwrap();
         let spoke = open(root.path(), "spoke");

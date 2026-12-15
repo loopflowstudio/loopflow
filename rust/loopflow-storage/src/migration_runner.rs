@@ -104,7 +104,7 @@ pub(crate) fn migration_sqls() -> impl Iterator<Item = &'static str> {
 /// `-- draft: <name>` section carries it.
 #[doc(hidden)]
 pub fn migration_sql_for_test(name: &str) -> String {
-    migration_named(name)
+    migration_named(MIGRATIONS, name)
         .expect("migration is in the catalog")
         .sql
         .to_string()
@@ -121,7 +121,7 @@ pub fn unmerged_migrations() -> Vec<&'static str> {
 
 /// Whether the store includes this change, including a draft folded into a release.
 pub(crate) fn migration_is_applied(conn: &rusqlite::Connection, name: &str) -> StoreResult<bool> {
-    let Some(migration) = migration_named(name) else {
+    let Some(migration) = migration_named(MIGRATIONS, name) else {
         return Ok(false);
     };
     Ok(conn.query_row(
@@ -131,16 +131,17 @@ pub(crate) fn migration_is_applied(conn: &rusqlite::Connection, name: &str) -> S
     )?)
 }
 
-fn migration_named(name: &str) -> Option<&'static Migration> {
-    MIGRATIONS
-        .iter()
-        .find(|migration| migration.version == name)
-        .or_else(|| {
-            let marker = format!("-- draft: {name}");
-            MIGRATIONS
-                .iter()
-                .find(|migration| migration.sql.lines().any(|line| line == marker))
-        })
+fn migration_by_version<'a>(set: &'a [Migration], version: &str) -> Option<&'a Migration> {
+    set.iter().find(|migration| migration.version == version)
+}
+
+/// An expand step can also be a draft folded into a released batch.
+fn migration_named<'a>(set: &'a [Migration], name: &str) -> Option<&'a Migration> {
+    migration_by_version(set, name).or_else(|| {
+        let marker = format!("-- draft: {name}");
+        set.iter()
+            .find(|migration| migration.sql.lines().any(|line| line == marker))
+    })
 }
 
 #[cfg(any(test, feature = "test-support"))]
@@ -306,13 +307,12 @@ pub fn old_reader_recognizes(conn: &rusqlite::Connection) -> bool {
     applied_versions(conn).is_ok_and(|applied| applied.into_iter().eq(prior))
 }
 
-/// Validate the schema this binary already understands without advancing it.
-/// Every ordinary open of the Machine's shared store runs this: any build may
-/// reuse a store it can read, but only the install switch advances it.
+/// Validate the applied schema and report the first pending migration in the
+/// same snapshot. Only the install switch may advance the shared store.
 pub fn validate_sqlite_schema(
     build: &MigrationBuild,
     conn: &rusqlite::Connection,
-) -> StoreResult<()> {
+) -> StoreResult<Option<&'static Migration>> {
     _read_snapshot(conn, |conn| {
         validate_set(MIGRATIONS).map_err(StoreError::InvalidData)?;
         if !has_ledger(conn)? {
@@ -322,17 +322,22 @@ pub fn validate_sqlite_schema(
             ));
         }
         let applied = applied_versions(conn)?;
-        pending_migrations(build, conn, &applied, MIGRATIONS)?;
+        let pending = pending_migrations(build, conn, &applied, MIGRATIONS)?;
         validate_applied_checksums(conn, MIGRATIONS)?;
-        validate_applied_schema(build, conn, MIGRATIONS, &applied)
+        validate_applied_schema(build, conn, MIGRATIONS, &applied)?;
+        Ok(pending.first())
     })
 }
 
 /// Diagnose the release database in full: its schema and every stored foreign key.
-pub fn validate_sqlite(build: &MigrationBuild, conn: &rusqlite::Connection) -> StoreResult<()> {
+pub fn validate_sqlite(
+    build: &MigrationBuild,
+    conn: &rusqlite::Connection,
+) -> StoreResult<Option<&'static Migration>> {
     _read_snapshot(conn, |conn| {
-        validate_sqlite_schema(build, conn)?;
-        validate_foreign_keys(conn)
+        let pending = validate_sqlite_schema(build, conn)?;
+        validate_foreign_keys(conn)?;
+        Ok(pending)
     })
 }
 
@@ -510,31 +515,16 @@ pub fn apply_sqlite_with_backup(
 ) -> StoreResult<()> {
     conn.busy_timeout(SQLITE_WRITE_BUSY_TIMEOUT)?;
     let lock = migration_lock(path)?;
+    let pending = requires_migration_sqlite(build, conn)?;
     conn.execute_batch("PRAGMA journal_mode = WAL;")?;
-    let result = match requires_migration_sqlite(build, conn) {
-        Ok(false) => Ok(()),
-        Ok(true) => {
-            let migrated = apply_sqlite_transaction(
-                build,
-                conn,
-                MigrationPurpose::Upgrade,
-                observers,
-                |conn| backup_before_migration(build, conn, path).map(|_| ()),
-            );
-            if migrated.is_ok() {
-                prune_migration_backups(path, 1);
-            }
-            migrated
-        }
-        Err(error) => Err(error),
-    };
-    let unlock = lock
-        .unlock()
-        .map_err(|error| StoreError::InvalidData(format!("release migration lock: {error}")));
-    match result {
-        Err(error) => Err(error),
-        Ok(()) => unlock,
+    if pending {
+        apply_sqlite_transaction(build, conn, MigrationPurpose::Upgrade, observers, |conn| {
+            backup_before_migration(build, conn, path).map(|_| ())
+        })?;
+        prune_migration_backups(path, 1);
     }
+    lock.unlock()
+        .map_err(|error| StoreError::InvalidData(format!("release migration lock: {error}")))
 }
 
 fn backup_before_migration(
@@ -980,7 +970,7 @@ fn migration_prefix_fingerprint(prefix: &[Migration]) -> String {
     let mut digest = Sha256::new();
     digest.update((prefix.len() as u64).to_be_bytes());
     for migration in prefix {
-        hash_text(&mut digest, &migration.version());
+        hash_text(&mut digest, migration.version);
         hash_text(&mut digest, &migration_checksum(migration));
     }
     hex::encode(digest.finalize())
@@ -1012,7 +1002,7 @@ fn backfill_known_checksums(conn: &rusqlite::Connection, set: &[Migration]) -> S
         .query_map([], |row| row.get::<_, String>(0))?
         .collect::<Result<Vec<_>, _>>()?;
     for version in missing {
-        if let Some(migration) = set.iter().find(|migration| migration.version() == version) {
+        if let Some(migration) = migration_by_version(set, &version) {
             conn.execute(
                 "UPDATE schema_migrations SET checksum = ?1
                  WHERE version = ?2 AND checksum IS NULL",
@@ -1036,7 +1026,7 @@ fn insert_applied_migration(
                 source_identity, source_revision, package_version
              ) VALUES (?1, unixepoch(), ?2, ?3, ?4, ?5, ?6, ?7)",
             (
-                migration.version(),
+                migration.version,
                 migration_checksum(migration),
                 parent_history,
                 build.provenance,
@@ -1048,36 +1038,68 @@ fn insert_applied_migration(
     } else {
         conn.execute(
             "INSERT INTO schema_migrations (version, applied_at) VALUES (?1, unixepoch())",
-            [migration.version()],
+            [migration.version],
         )?;
     }
-    carry_reader_floor(conn, migration)
-}
-
-/// Builds released before the floor's deletion read `reader_floor` on every row past
-/// their own head, and a row with none names itself, so one NULL there refuses them.
-/// This build reads it for nothing: the new row repeats the ledger's newest floor so
-/// those builds stay admitted past additive migrations. Task f5981e removes this 30
-/// days after that release.
-fn carry_reader_floor(conn: &rusqlite::Connection, migration: &Migration) -> StoreResult<()> {
-    if ledger_has_reader_floor(conn)? {
+    // Additive rows default to NULL. All marked migrations follow the column addition.
+    if let Some(floor) = super::migration_catalog::reader_floor(migration.version, migration.sql) {
         conn.execute(
-            "UPDATE schema_migrations SET reader_floor = (
-                SELECT reader_floor FROM schema_migrations
-                WHERE reader_floor IS NOT NULL ORDER BY applied_at DESC, rowid DESC LIMIT 1
-             ) WHERE version = ?1",
-            [migration.version()],
+            "UPDATE schema_migrations SET reader_floor = ?1 WHERE version = ?2",
+            (floor, migration.version),
         )?;
     }
     Ok(())
 }
 
-fn ledger_has_reader_floor(conn: &rusqlite::Connection) -> StoreResult<bool> {
-    Ok(conn.query_row(
+/// Lightweight readers may open pre-ledger databases. Check only constraints
+/// imposed by unknown migrations: known rows can contain legacy release numbers.
+pub(crate) fn check_reader_floor(conn: &rusqlite::Connection) -> StoreResult<()> {
+    _read_snapshot(conn, |conn| {
+        refuse_unmet_reader_floor(None, conn, MIGRATIONS)
+    })
+}
+
+fn refuse_unmet_reader_floor(
+    build: Option<&MigrationBuild>,
+    conn: &rusqlite::Connection,
+    set: &[Migration],
+) -> StoreResult<()> {
+    let has_floor: bool = conn.query_row(
         "SELECT EXISTS(SELECT 1 FROM pragma_table_info('schema_migrations') WHERE name='reader_floor')",
         [],
         |row| row.get(0),
-    )?)
+    )?;
+    if !has_floor {
+        return Ok(());
+    }
+    let mut stmt = conn.prepare(
+        "SELECT version, reader_floor FROM schema_migrations WHERE reader_floor IS NOT NULL",
+    )?;
+    let mut rows = stmt.query([])?;
+    while let Some(row) = rows.next()? {
+        let version: String = row.get(0)?;
+        if migration_by_version(set, &version).is_some() {
+            continue;
+        }
+        let floor: String = row.get(1)?;
+        if floor != version && migration_named(set, &floor).is_some() {
+            continue;
+        }
+        let head = ledger_head(conn)?;
+        let migrated = last_migrated_by(conn)
+            .map(|by| format!(", last migrated by lf {by}"))
+            .unwrap_or_default();
+        let current = build
+            .map(|b| format!("lf {}", b.version))
+            .unwrap_or_else(|| "This build".to_owned());
+        let latest = set.last().map_or("none", |m| m.version);
+        return Err(StoreError::InvalidData(format!(
+            "this Loopflow database requires a build that knows migration `{floor}` \
+             (imposed by `{version}`, store head `{head}`{migrated}). \
+             {current} knows through `{latest}`. Keep loopflow.db and run `lf install`."
+        )));
+    }
+    Ok(())
 }
 
 fn validate_applied_checksums(conn: &rusqlite::Connection, set: &[Migration]) -> StoreResult<()> {
@@ -1093,7 +1115,7 @@ fn validate_applied_checksums(conn: &rusqlite::Connection, set: &[Migration]) ->
     })?;
     for row in rows {
         let (version, checksum) = row?;
-        let Some(migration) = set.iter().find(|migration| migration.version() == version) else {
+        let Some(migration) = migration_by_version(set, &version) else {
             // Callers check history first; only a newer build's tail reaches here.
             continue;
         };
@@ -1298,8 +1320,8 @@ fn validate_divergent_schema(
 
 /// The migrations still to run, given what the database has already applied.
 ///
-/// A history that starts with all of `set` owes nothing, however long its tail:
-/// a newer lf extended it. Otherwise the applied versions must be exactly the
+/// A history extending `set` owes nothing if this build meets every reader
+/// floor in the tail. Otherwise the applied versions must be exactly the
 /// leading run of `set`: a database that skipped a migration, or that carries one
 /// this binary does not know, cannot be brought forward by running the tail.
 ///
@@ -1312,29 +1334,32 @@ fn pending_migrations<'a>(
     applied: &[String],
     set: &'a [Migration],
 ) -> StoreResult<&'a [Migration]> {
-    let known: Vec<String> = set.iter().map(Migration::version).collect();
-    if applied.starts_with(&known) {
-        return Ok(&[]);
+    if applied
+        .iter()
+        .zip(set)
+        .all(|(version, migration)| version == migration.version)
+    {
+        if applied.len() > set.len() {
+            refuse_unmet_reader_floor(Some(build), conn, set)?;
+            return Ok(&[]);
+        }
+        return Ok(&set[applied.len()..]);
     }
-    if let Some(version) = applied.iter().find(|version| !known.contains(version)) {
-        return if MigrationId::parse_version(version).is_some()
-            || super::migration_catalog::is_slug(version)
-        {
-            Err(StoreError::InvalidData(format!(
-                "database migration {version} is unknown to lf {} (latest known {}); a newer lf migrated this store; run `lf install`",
-                build.version,
-                set.last()
-                    .map(Migration::version)
-                    .unwrap_or_else(|| "none".to_string())
-            )))
-        } else {
-            Err(incompatible(build, conn))
-        };
-    }
-    if !known.starts_with(applied) {
+    let Some(version) = applied
+        .iter()
+        .find(|v| migration_by_version(set, v).is_none())
+    else {
+        return Err(incompatible(build, conn));
+    };
+    if MigrationId::parse_version(version).is_none() && !super::migration_catalog::is_slug(version)
+    {
         return Err(incompatible(build, conn));
     }
-    Ok(&set[applied.len()..])
+    Err(StoreError::InvalidData(format!(
+        "database migration {version} is unknown to lf {} (latest known {}); a newer lf migrated this store; run `lf install`",
+        build.version,
+        set.last().map_or("none", |m| m.version)
+    )))
 }
 
 /// Migrations an installed candidate would apply. Ordinary readers can use a
@@ -1395,10 +1420,7 @@ fn applied_versions(conn: &rusqlite::Connection) -> StoreResult<Vec<String>> {
 /// a programmer error caught by the tests, never a condition a user can create.
 pub fn validate_set(set: &[Migration]) -> Result<(), String> {
     for (index, migration) in set.iter().enumerate() {
-        if set[..index]
-            .iter()
-            .any(|earlier| earlier.version == migration.version)
-        {
+        if migration_by_version(&set[..index], migration.version).is_some() {
             return Err(format!("migration {} appears twice", migration.version));
         }
     }
@@ -1421,8 +1443,8 @@ fn validate_schema(
 }
 
 /// Validate what this build's catalog says the applied history built. A store a
-/// newer build extended has no schema this catalog can name: SQLite reports
-/// anything this build reads that is gone, at the statement that reads it.
+/// newer build extended has no schema this catalog can name. For that case
+/// pending_migrations already checked the unknown tail's reader floors.
 fn validate_applied_schema(
     build: &MigrationBuild,
     conn: &rusqlite::Connection,
@@ -1500,29 +1522,19 @@ pub fn latest_known_version() -> String {
         .unwrap_or_else(|| "none".to_string())
 }
 
-/// The next migration this binary knows that the store has not applied, or
-/// `None` when the store has reached this binary's frontier.
-///
-/// Call only after [`validate_sqlite_schema`] has confirmed the applied history is a
-/// clean recognized prefix; then `pending_migrations` cannot error and this is a
-/// pure "is the store behind me?" question. An ordinary open of the shared store
-/// refuses when this is `Some`: the running binary's code may query columns that
-/// pending migration adds, so reusing the older schema would only fail later.
-pub fn pending_shared_migration(
-    build: &MigrationBuild,
-    conn: &rusqlite::Connection,
-) -> StoreResult<Option<String>> {
-    let applied = applied_versions(conn)?;
-    Ok(pending_migrations(build, conn, &applied, MIGRATIONS)?
-        .first()
-        .map(Migration::version))
-}
-
 pub fn latest_applied_version_sqlite(conn: &rusqlite::Connection) -> StoreResult<Option<String>> {
     if !has_ledger(conn)? {
         return Ok(None);
     }
-    Ok(applied_versions(conn)?.last().cloned())
+    Ok(ledger_head(conn).optional()?)
+}
+
+fn ledger_head(conn: &rusqlite::Connection) -> rusqlite::Result<String> {
+    conn.query_row(
+        "SELECT version FROM schema_migrations ORDER BY applied_at DESC, rowid DESC LIMIT 1",
+        [],
+        |row| row.get(0),
+    )
 }
 
 /// Whether this database still owes migration work.
@@ -3444,30 +3456,6 @@ mod tests {
     }
 
     #[test]
-    fn a_newer_tail_changes_nothing_this_build_validates() {
-        for sql in [
-            "CREATE TABLE newer_table (id TEXT);",
-            "DROP INDEX idx_tasks_project;",
-            "ALTER TABLE waves DROP COLUMN promoted_at;",
-        ] {
-            let conn = open();
-            apply_set(&observers(), &build(), &conn, MIGRATIONS, &mut Vec::new()).unwrap();
-            let newer = apply_newer_migration(&observers(), &build(), &conn, sql).unwrap();
-
-            validate_sqlite_schema(&build(), &conn).unwrap();
-            assert_eq!(
-                latest_version_sqlite(&build(), &conn).unwrap(),
-                newer,
-                "{sql}"
-            );
-            assert!(
-                !requires_migration_sqlite(&build(), &conn).unwrap(),
-                "{sql}"
-            );
-        }
-    }
-
-    #[test]
     fn this_builds_own_frontier_stays_exact() {
         let conn = open();
         apply_set(&observers(), &build(), &conn, MIGRATIONS, &mut Vec::new()).unwrap();
@@ -4906,61 +4894,120 @@ mod tests {
         assert_eq!(revision("usage"), usage_revision + 1);
     }
 
-    fn reader_floors(conn: &rusqlite::Connection) -> Vec<Option<String>> {
-        conn.prepare("SELECT reader_floor FROM schema_migrations ORDER BY applied_at, rowid")
-            .unwrap()
-            .query_map([], |row| row.get(0))
-            .unwrap()
-            .collect::<Result<_, _>>()
-            .unwrap()
+    fn current_store() -> (tempfile::TempDir, rusqlite::Connection) {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("loopflow.db");
+        crate::test_database::copy(&path).unwrap();
+        (dir, rusqlite::Connection::open(path).unwrap())
     }
 
-    /// Released builds check every row past their own head, and a row with no floor
-    /// names itself, so one NULL in that tail refuses them.
+    fn recorded_floor(conn: &rusqlite::Connection, version: &str) -> Option<String> {
+        conn.query_row(
+            "SELECT reader_floor FROM schema_migrations WHERE version = ?1",
+            [version],
+            |row| row.get(0),
+        )
+        .unwrap()
+    }
+
     #[test]
-    fn every_new_migration_repeats_the_ledgers_newest_reader_floor() {
-        let conn = open();
-        apply_pending_migrations(&observers(), &build(), &conn);
-        conn.execute_batch(
-            "UPDATE schema_migrations SET reader_floor='older_floor' WHERE rowid=1;
-             UPDATE schema_migrations SET reader_floor='recorded_floor' WHERE rowid=2;",
+    fn additive_tail_does_not_inherit_a_legacy_release_floor() {
+        let (_dir, conn) = current_store();
+        conn.execute("UPDATE schema_migrations SET reader_floor='0.15.0'", [])
+            .unwrap();
+        let newer = apply_newer_migration(
+            &observers(),
+            &build(),
+            &conn,
+            "-- leaving: waves.promoted_at LOO-123
+             ALTER TABLE waves ADD COLUMN colour TEXT;
+             CREATE TABLE newer_table (id TEXT);
+             CREATE INDEX newer_index ON waves(name);",
         )
         .unwrap();
-        let colour = Migration {
+
+        assert_eq!(recorded_floor(&conn, &newer), None);
+        assert_eq!(latest_version_sqlite(&build(), &conn).unwrap(), newer);
+        assert!(!requires_migration_sqlite(&build(), &conn).unwrap());
+        validate_sqlite(&build(), &conn).unwrap();
+        super::check_reader_floor(&conn).unwrap();
+    }
+
+    #[test]
+    fn step6_contract_requires_the_catalog_that_retired_the_tables() {
+        let (_dir, conn) = current_store();
+        let build = build();
+        let expand = "retire_step6_remnants";
+        let older = &MIGRATIONS[..section(expand).index];
+        let contract = apply_newer_migration(
+            &observers(),
+            &build,
+            &conn,
+            crate::test_fixture::STEP6_CONTRACT,
+        )
+        .unwrap();
+
+        assert_eq!(recorded_floor(&conn, &contract).as_deref(), Some(expand));
+        let message = apply_set(&observers(), &build, &conn, older, &mut Vec::new())
+            .unwrap_err()
+            .to_string();
+        for expected in [
+            expand,
+            &contract,
+            "lf install",
+            older.last().unwrap().version,
+        ] {
+            assert!(message.contains(expected), "{message}");
+        }
+        validate_sqlite(&build, &conn).unwrap();
+        super::check_reader_floor(&conn).unwrap();
+        assert!(!requires_migration_sqlite(&build, &conn).unwrap());
+    }
+
+    #[test]
+    fn a_breaking_rewrite_still_refuses_after_an_additive_migration() {
+        let (_dir, conn) = current_store();
+        let build = build();
+        let rewrite = Migration {
+            version: "rewrite_receipts",
+            sql: crate::test_fixture::BREAKING_REWRITE,
+            merged: true,
+        };
+        let additive = Migration {
             version: "add_colour",
             sql: "ALTER TABLE waves ADD COLUMN colour TEXT;",
             merged: true,
         };
-        let shade = Migration {
-            version: "add_shade",
-            sql: "ALTER TABLE waves ADD COLUMN shade TEXT;",
-            merged: true,
-        };
-        let set: Vec<Migration> = MIGRATIONS.iter().copied().chain([colour, shade]).collect();
-
-        apply_set(&observers(), &build(), &conn, &set, &mut Vec::new()).unwrap();
-
-        let recorded = Some("recorded_floor".to_string());
+        let set: Vec<_> = MIGRATIONS
+            .iter()
+            .copied()
+            .chain([rewrite, additive])
+            .collect();
+        apply_set(&observers(), &build, &conn, &set, &mut Vec::new()).unwrap();
         assert_eq!(
-            reader_floors(&conn)[MIGRATIONS.len()..],
-            [recorded.clone(), recorded]
+            recorded_floor(&conn, rewrite.version),
+            Some(rewrite.version())
         );
-    }
-
-    #[test]
-    fn a_ledger_with_no_recorded_floor_stays_without_one() {
-        let conn = open();
-        apply_pending_migrations(&observers(), &build(), &conn);
-
-        apply_newer_migration(
-            &observers(),
-            &build(),
-            &conn,
-            "ALTER TABLE waves ADD COLUMN colour TEXT;",
-        )
-        .unwrap();
-
-        assert!(reader_floors(&conn).iter().all(Option::is_none));
+        assert_eq!(recorded_floor(&conn, additive.version), None);
+        for err in [
+            validate_sqlite_schema(&build, &conn).unwrap_err(),
+            validate_sqlite(&build, &conn).unwrap_err(),
+            latest_version_sqlite(&build, &conn).unwrap_err(),
+            requires_migration_sqlite(&build, &conn).unwrap_err(),
+            super::pending_install_migrations(&build, &conn).unwrap_err(),
+            apply_sqlite(&conn).unwrap_err(),
+        ] {
+            let message = err.to_string();
+            for expected in [
+                rewrite.version,
+                additive.version,
+                "last migrated by lf storage-fixture",
+                "Keep loopflow.db",
+                "lf install",
+            ] {
+                assert!(message.contains(expected), "{message}");
+            }
+        }
     }
 
     #[test]
@@ -6188,12 +6235,9 @@ mod tests {
         // full (candidate) set the ordinary runtime trusts and must leave the
         // frontier untouched — no unpublished migration becomes durable — while
         // reporting the exact pending head the store open refuses on.
-        validate_sqlite(&build(), &conn).unwrap();
         assert_eq!(
-            super::pending_shared_migration(&build(), &conn)
-                .unwrap()
-                .as_deref(),
-            Some(latest_known_version().as_str()),
+            validate_sqlite(&build(), &conn).unwrap(),
+            MIGRATIONS.last(),
             "the pending head the ordinary shared open refuses on"
         );
         assert_eq!(

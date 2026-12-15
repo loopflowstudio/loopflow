@@ -101,7 +101,6 @@ struct WorkOutlinerTable: NSViewRepresentable {
         private weak var tableView: OutlinerTableView?
         private var tableColumn: NSTableColumn?
         private var lastLayoutWidth: CGFloat = 0
-        private var hasLoadedOnce = false
         private var hasLoadedWithWidth = false
         private var isUpdatingLayoutWidth = false
         private var isReloading = false
@@ -229,55 +228,40 @@ struct WorkOutlinerTable: NSViewRepresentable {
             let paletteChanged = self.tablePalette != tablePalette
             let fieldsChanged = self.fields != fields
 
-            var idsChanged = entries.count != self.entries.count || unboundRows.count != self.unboundRows.count
-            if !idsChanged {
-                for index in entries.indices where entries[index].id != self.entries[index].id {
-                    idsChanged = true
-                    break
-                }
-            }
-            if !idsChanged {
-                for index in unboundRows.indices where unboundRows[index].id != self.unboundRows[index].id {
-                    idsChanged = true
-                    break
-                }
-            }
+            let idsChanged = entries.count != self.entries.count
+                || unboundRows.count != self.unboundRows.count
+                || !entries.elementsEqual(self.entries) { $0.id == $1.id }
+                || !unboundRows.elementsEqual(self.unboundRows) { $0.id == $1.id }
 
             self.store = store
             self.entries = entries
             self.unboundRows = unboundRows
             self.fields = fields
             lastProjectionRevision = projectionRevision
-            if paletteChanged {
-                self.tablePalette = tablePalette
-                heightCache.removeAll(keepingCapacity: true)
-            }
-            if fieldsChanged {
-                heightCache.removeAll(keepingCapacity: true)
-            }
+            if paletteChanged { self.tablePalette = tablePalette }
 
             pruneStaleRunReads()
 
             guard let table = tableView else { return }
             let widthChanged = syncColumnWidthIfNeeded()
-            if widthChanged {
+            let layoutInvalidated = paletteChanged || fieldsChanged || widthChanged
+            if layoutInvalidated {
                 heightCache.removeAll(keepingCapacity: true)
             }
+            // Wait for the first non-zero layout width before initial load so we don't reload at width 0.
+            guard lastLayoutWidth > 0 else { return }
 
-            if idsChanged || !hasLoadedOnce {
-                hasLoadedOnce = true
-                if lastLayoutWidth > 0 { hasLoadedWithWidth = true }
+            if idsChanged || (!hasLoadedWithWidth && totalRowCount > 0) {
+                hasLoadedWithWidth = true
                 advanceHeightEpoch(resetDisplayedHeights: true)
                 reloadTable(table)
-                table.tile()
                 tryRestoreScrollIfNeeded()
                 syncVisibleRunReads()
                 return
             }
 
             let layout = currentColumnLayout()
-            let fullReconfigure = paletteChanged || fieldsChanged || widthChanged
-            if fullReconfigure {
+            if layoutInvalidated {
                 advanceHeightEpoch(resetDisplayedHeights: true)
             } else if projectionChanged {
                 advanceHeightEpoch(resetDisplayedHeights: false)
@@ -289,20 +273,18 @@ struct WorkOutlinerTable: NSViewRepresentable {
                     rowIndex,
                     in: table,
                     layout: layout,
-                    forceReconfigure: fullReconfigure,
-                    checkHeight: !fullReconfigure && projectionChanged,
+                    forceReconfigure: layoutInvalidated,
+                    checkHeight: !layoutInvalidated && projectionChanged,
                     changedHeights: &changedHeights
                 )
             }
 
-            if fullReconfigure {
+            if layoutInvalidated {
                 if totalRowCount > 0 {
                     updateRowHeightsSynchronously(IndexSet(integersIn: 0..<totalRowCount), in: table)
-                    table.tile()
                 }
-            } else if !changedHeights.isEmpty {
+            } else {
                 updateRowHeightsSynchronously(changedHeights, in: table)
-                table.tile()
             }
 
             tryRestoreScrollIfNeeded()
@@ -348,6 +330,7 @@ struct WorkOutlinerTable: NSViewRepresentable {
             isReloading = true
             table.reloadData()
             isReloading = false
+            table.tile()
         }
 
         func tableView(_ tableView: NSTableView, shouldSelectRow row: Int) -> Bool {
@@ -384,18 +367,17 @@ struct WorkOutlinerTable: NSViewRepresentable {
 
             if totalRowCount > 0 {
                 if !hasLoadedWithWidth {
-                    hasLoadedOnce = true
                     hasLoadedWithWidth = true
                     reloadTable(table)
+                    table.layoutSubtreeIfNeeded()
                 } else {
                     updateRowHeightsSynchronously(IndexSet(integersIn: 0..<totalRowCount), in: table)
-                }
-                table.tile()
-                table.layoutSubtreeIfNeeded()
-                let layout = currentColumnLayout()
-                table.enumerateAvailableRowViews { rowView, _ in
-                    if let cell = rowView.view(atColumn: 0) as? OutlinerRowView {
-                        cell.updateLayout(layout)
+                    table.layoutSubtreeIfNeeded()
+                    let layout = currentColumnLayout()
+                    table.enumerateAvailableRowViews { rowView, _ in
+                        if let cell = rowView.view(atColumn: 0) as? OutlinerRowView {
+                            cell.updateLayout(layout)
+                        }
                     }
                 }
             }
@@ -404,11 +386,13 @@ struct WorkOutlinerTable: NSViewRepresentable {
         }
 
         private func updateRowHeightsSynchronously(_ indexes: IndexSet, in table: NSTableView) {
+            guard !indexes.isEmpty else { return }
             NSAnimationContext.runAnimationGroup { context in
                 context.duration = 0
                 context.allowsImplicitAnimation = false
                 table.noteHeightOfRows(withIndexesChanged: indexes)
             }
+            table.tile()
         }
 
         private func currentColumnLayout() -> OutlinerColumnLayout {
@@ -471,6 +455,17 @@ struct WorkOutlinerTable: NSViewRepresentable {
             displayedHeights[row] = RowHeightState(height: height, epoch: heightEpoch)
         }
 
+        private func recordAndTrackHeight(_ measuredHeight: CGFloat, forRow row: Int, changedHeights: inout IndexSet) {
+            if let previous = displayedHeights[row]?.height, abs(previous - measuredHeight) > 0.5 {
+                changedHeights.insert(row)
+            }
+            recordDisplayedHeight(measuredHeight, forRow: row)
+        }
+
+        private func rowView(at rowIndex: Int, in table: NSTableView) -> OutlinerRowView? {
+            table.view(atColumn: 0, row: rowIndex, makeIfNecessary: false) as? OutlinerRowView
+        }
+
         private func syncVisibleRowHeightsIfNeeded() {
             guard let table = tableView, totalRowCount > 0 else { return }
             var unverified: [Int] = []
@@ -483,16 +478,9 @@ struct WorkOutlinerTable: NSViewRepresentable {
             var changedHeights = IndexSet()
             for rowIndex in unverified {
                 scrollHeightChecks += 1
-                let measuredHeight = measureRowHeight(at: rowIndex, layout: layout)
-                if let previous = displayedHeights[rowIndex]?.height, abs(previous - measuredHeight) > 0.5 {
-                    changedHeights.insert(rowIndex)
-                }
-                recordDisplayedHeight(measuredHeight, forRow: rowIndex)
+                recordAndTrackHeight(measureRowHeight(at: rowIndex, layout: layout), forRow: rowIndex, changedHeights: &changedHeights)
             }
-            if !changedHeights.isEmpty {
-                updateRowHeightsSynchronously(changedHeights, in: table)
-                table.tile()
-            }
+            updateRowHeightsSynchronously(changedHeights, in: table)
         }
 
         // MARK: - Mounted-Only Run Loading
@@ -518,8 +506,7 @@ struct WorkOutlinerTable: NSViewRepresentable {
             for rowIndex in table.visibleRowIndices(limit: entries.count) {
                 let entry = entries[rowIndex]
                 guard let reports = store.projection.states[entry.id], !reports.isEmpty else { continue }
-                let renderedFlows = (table.view(atColumn: 0, row: rowIndex, makeIfNecessary: false) as? OutlinerRowView)?
-                    .presentation?.flows
+                let renderedFlows = rowView(at: rowIndex, in: table)?.presentation?.flows
                 for report in reports where report.cachedAt == nil {
                     guard let status = report.value.primaryRun else { continue }
                     let position = WorkTreeProjection.RunPosition(machine: report.machine, status: status)
@@ -577,8 +564,7 @@ struct WorkOutlinerTable: NSViewRepresentable {
         ) -> Bool {
             guard let table = tableView else { return false }
             for rowIndex in table.visibleRowIndices(limit: entries.count) {
-                guard let cell = table.view(atColumn: 0, row: rowIndex, makeIfNecessary: false) as? OutlinerRowView,
-                      let flows = cell.presentation?.flows else { continue }
+                guard let flows = rowView(at: rowIndex, in: table)?.presentation?.flows else { continue }
                 if flows.contains(where: { $0.position == position && $0.name != name }) {
                     return true
                 }
@@ -607,10 +593,7 @@ struct WorkOutlinerTable: NSViewRepresentable {
                     changedHeights: &changedHeights
                 )
             }
-            if !changedHeights.isEmpty {
-                updateRowHeightsSynchronously(changedHeights, in: table)
-                table.tile()
-            }
+            updateRowHeightsSynchronously(changedHeights, in: table)
         }
 
         private func refreshVisibleRow(
@@ -623,13 +606,13 @@ struct WorkOutlinerTable: NSViewRepresentable {
         ) {
             let presentation = makePresentation(at: rowIndex)
             if checkHeight {
-                let measuredHeight = measureRowHeight(for: presentation, layout: layout)
-                if let previous = displayedHeights[rowIndex]?.height, abs(previous - measuredHeight) > 0.5 {
-                    changedHeights.insert(rowIndex)
-                }
-                recordDisplayedHeight(measuredHeight, forRow: rowIndex)
+                recordAndTrackHeight(
+                    measureRowHeight(for: presentation, layout: layout),
+                    forRow: rowIndex,
+                    changedHeights: &changedHeights
+                )
             }
-            if let cell = table.view(atColumn: 0, row: rowIndex, makeIfNecessary: false) as? OutlinerRowView,
+            if let cell = rowView(at: rowIndex, in: table),
                forceReconfigure || cell.presentation != presentation {
                 configure(cell, with: presentation, layout: layout)
             }
@@ -639,15 +622,13 @@ struct WorkOutlinerTable: NSViewRepresentable {
 
         private func makePresentation(at rowIndex: Int) -> WorkRowPresentation {
             if rowIndex < entries.count {
-                let entry = entries[rowIndex]
                 return WorkRowPresentation(
-                    entry: entry,
+                    entry: entries[rowIndex],
                     store: store,
                     flowName: { resolvedRunNames[$0] }
                 )
             }
-            let unbound = unboundRows[rowIndex - entries.count]
-            return WorkRowPresentation(row: unbound, store: store, flowName: { _ in nil })
+            return WorkRowPresentation(row: unboundRows[rowIndex - entries.count], store: store)
         }
 
         private func makeCellView() -> OutlinerRowView {
@@ -721,7 +702,7 @@ struct WorkOutlinerTable: NSViewRepresentable {
             if rowIndex < entries.count {
                 let entry = entries[rowIndex]
                 let reports = store.projection.states[entry.id]
-                if reports == nil || reports?.isEmpty == true,
+                if reports?.isEmpty ?? true,
                    let workSlot = layout.slot(for: .work) {
                     let indent = CGFloat(WorkRowPresentation.clampedDepth(entry.depth)) * Spacing.sm
                     let available = max(0, workSlot.width - indent)
@@ -784,29 +765,17 @@ struct WorkOutlinerTable: NSViewRepresentable {
                     }
                     contentHeight = max(contentHeight, height)
                 case .flow:
-                    var height: CGFloat = 0
-                    var count = 0
-                    let available = max(1, slot.width)
-                    for flow in presentation.flows {
-                        guard let name = flow.name else { continue }
-                        if count > 0 { height += Spacing.xs }
-                        height += tablePalette.measureTextHeight(name, width: available)
-                        count += 1
-                    }
-                    contentHeight = max(contentHeight, height)
+                    contentHeight = max(
+                        contentHeight,
+                        measureStackedText(presentation.flows.lazy.compactMap(\.name), width: slot.width)
+                    )
                 case .checkpoints:
-                    guard !presentation.checkpoints.isEmpty else { break }
-                    var height: CGFloat = 0
-                    let available = max(1, slot.width)
-                    for (index, checkpoint) in presentation.checkpoints.enumerated() {
-                        if index > 0 { height += Spacing.xs }
-                        height += tablePalette.measureTextHeight(checkpoint.question, width: available)
-                    }
-                    contentHeight = max(contentHeight, height)
+                    contentHeight = max(
+                        contentHeight,
+                        measureStackedText(presentation.checkpoints.lazy.map(\.question), width: slot.width)
+                    )
                 case .attendance:
-                    if presentation.attendance != nil {
-                        contentHeight = max(contentHeight, HitTarget.minimum)
-                    }
+                    break
                 }
             }
 
@@ -817,6 +786,18 @@ struct WorkOutlinerTable: NSViewRepresentable {
                 height: total
             )
             return total
+        }
+
+        private func measureStackedText(_ texts: some Sequence<String>, width: CGFloat) -> CGFloat {
+            let available = max(1, width)
+            var height: CGFloat = 0
+            var hasItem = false
+            for text in texts {
+                if hasItem { height += Spacing.xs }
+                height += tablePalette.measureTextHeight(text, width: available)
+                hasItem = true
+            }
+            return height
         }
 
         private func heightSignature(for presentation: WorkRowPresentation) -> Int {
@@ -904,13 +885,12 @@ private final class OutlinerTableView: NSTableView {
     }
 }
 
-private final class OutlinerRowView: NSTableCellView {
-    private static let textInsetHorizontal: CGFloat = 2
+private let outlinerTextInsetHorizontal: CGFloat = 2
 
+private final class OutlinerRowView: NSTableCellView {
     private(set) var presentation: WorkRowPresentation?
     private var layoutSpec = OutlinerColumnLayout(fields: [], totalWidth: 0)
     private var tablePalette: OutlinerTablePalette?
-    private var lastLaidOutWidth: CGFloat = -1
 
     private let workButton = OutlinerWorkButton()
     private var stateLabels: [NSTextField] = []
@@ -1025,13 +1005,6 @@ private final class OutlinerRowView: NSTableCellView {
         layoutChildren()
     }
 
-    override func layout() {
-        super.layout()
-        if abs(bounds.width - lastLaidOutWidth) > 0.5 {
-            layoutChildren()
-        }
-    }
-
     override func accessibilityChildren() -> [Any]? {
         var children: [Any] = [workButton]
         for label in stateLabels where !label.isHidden { children.append(label) }
@@ -1090,9 +1063,9 @@ private final class OutlinerRowView: NSTableCellView {
                 maxLines: maxLines
             )
             label.frame = NSRect(
-                x: slot.x - Self.textInsetHorizontal,
+                x: slot.x - outlinerTextInsetHorizontal,
                 y: y,
-                width: available + Self.textInsetHorizontal * 2,
+                width: available + outlinerTextInsetHorizontal * 2,
                 height: height
             )
             y += height + Spacing.xs
@@ -1101,7 +1074,6 @@ private final class OutlinerRowView: NSTableCellView {
 
     private func layoutChildren() {
         guard let presentation, let tablePalette else { return }
-        lastLaidOutWidth = bounds.width
 
         for slot in layoutSpec.slots {
             switch slot.field {
@@ -1139,8 +1111,6 @@ private final class OutlinerRowView: NSTableCellView {
 }
 
 private final class OutlinerWorkButton: NSControl {
-    private static let textInsetHorizontal: CGFloat = 2
-
     private let titleLabel = makeOutlinerLabel()
     private let subtitleLabel = makeOutlinerLabel()
     private let focusRingLayer = makeFocusRingLayer(cornerRadius: CornerRadius.row)
@@ -1213,18 +1183,18 @@ private final class OutlinerWorkButton: NSControl {
         let safeWidth = max(0, width)
         let titleHeight = tablePalette.measureTextHeight(titleLabel.stringValue, width: safeWidth)
         titleLabel.frame = NSRect(
-            x: -Self.textInsetHorizontal,
+            x: -outlinerTextInsetHorizontal,
             y: 0,
-            width: safeWidth + Self.textInsetHorizontal * 2,
+            width: safeWidth + outlinerTextInsetHorizontal * 2,
             height: titleHeight
         )
         var total = titleHeight
         if !subtitleLabel.isHidden {
             let subtitleHeight = tablePalette.measureTextHeight(subtitleLabel.stringValue, isMeta: true, width: safeWidth)
             subtitleLabel.frame = NSRect(
-                x: -Self.textInsetHorizontal,
+                x: -outlinerTextInsetHorizontal,
                 y: titleHeight + Spacing.xxs,
-                width: safeWidth + Self.textInsetHorizontal * 2,
+                width: safeWidth + outlinerTextInsetHorizontal * 2,
                 height: subtitleHeight
             )
             total += Spacing.xxs + subtitleHeight
@@ -1240,13 +1210,13 @@ private final class OutlinerWorkButton: NSControl {
 
     override func becomeFirstResponder() -> Bool {
         let accepted = super.becomeFirstResponder()
-        if accepted { updateFocusRingVisibility(true) }
+        if accepted { focusRingLayer.isHidden = false }
         return accepted
     }
 
     override func resignFirstResponder() -> Bool {
         let resigned = super.resignFirstResponder()
-        if resigned { updateFocusRingVisibility(false) }
+        if resigned { focusRingLayer.isHidden = true }
         return resigned
     }
 
@@ -1291,11 +1261,6 @@ private final class OutlinerWorkButton: NSControl {
     override func accessibilityPerformPress() -> Bool {
         onPress?()
         return true
-    }
-
-    private func updateFocusRingVisibility(_ focused: Bool) {
-        focusRingLayer.borderColor = tablePalette?.keyboardFocus.cgColor
-        focusRingLayer.isHidden = !focused
     }
 
     private func updateFocusRingFrame(size: NSSize) {

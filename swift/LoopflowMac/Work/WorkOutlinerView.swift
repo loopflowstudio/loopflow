@@ -58,7 +58,7 @@ struct WorkRowPresentation: Equatable, Identifiable {
     init(
         entry: WorkTreeProjection.Entry,
         store: WorkStore,
-        flowName: (WorkTreeProjection.RunPosition) -> String?
+        flowName: (WorkTreeProjection.RunPosition) -> String? = { _ in nil }
     ) {
         let reports = store.projection.states[entry.id] ?? []
         let title = entry.work.title
@@ -122,7 +122,7 @@ struct WorkRowPresentation: Equatable, Identifiable {
     init(
         row: WorkTable.Row,
         store: WorkStore,
-        flowName: (WorkTreeProjection.RunPosition) -> String?
+        flowName: (WorkTreeProjection.RunPosition) -> String? = { _ in nil }
     ) {
         switch row {
         case .work(let entry):
@@ -290,8 +290,8 @@ struct WorkTable: View {
         if unfiltered {
             return assembleFields(
                 hasState: unboundCount > 0 || projection.hasAnyState,
-                hasFlow: !compact && projection.hasAnyFlow,
-                hasCheckpoints: !compact && projection.hasAnyOpenCheckpoint,
+                hasFlow: projection.hasAnyFlow,
+                hasCheckpoints: projection.hasAnyOpenCheckpoint,
                 hasWork: hasWork,
                 compact: compact
             )
@@ -375,7 +375,7 @@ struct WorkTable: View {
 
     var body: some View {
         let fields = Self.fields(rows: rows, projection: store.projection, compact: compact)
-        let presentations = rows.map { WorkRowPresentation(row: $0, store: store, flowName: { _ in nil }) }
+        let presentations = rows.map { WorkRowPresentation(row: $0, store: store) }
         DataTable(presentations, columns: Self.columns(for: fields), cell: cell)
     }
 

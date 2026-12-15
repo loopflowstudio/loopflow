@@ -656,7 +656,7 @@ struct WorkTreeProjection: Sendable {
             }
         }
         var result: [Entry] = []
-        if search.isEmpty {
+        guard let index = searchIndex else {
             result.reserveCapacity(filter == .all ? works.count : visible.count)
             func collectAll(_ id: WorkId, at depth: Int) {
                 guard filter == .all || visible.contains(id), let work = works[id] else { return }
@@ -674,7 +674,6 @@ struct WorkTreeProjection: Sendable {
         }
 
         let query = PreparedQuery(search)
-        let index = searchIndex ?? WorkSearchIndex(works: sourceWorks)
         index.withMatcher(for: query) { matcher in
             func collect(_ id: WorkId, at depth: Int, ancestorMatches: Bool) {
                 guard filter == .all || visible.contains(id), let work = works[id] else { return }

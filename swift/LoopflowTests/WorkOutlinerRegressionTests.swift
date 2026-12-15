@@ -75,15 +75,11 @@ struct WorkOutlinerRegressionTests {
             #expect(initialHeight > scroll.contentView.bounds.height * 4)
             let viewport = scroll.contentView.bounds.height
             let startY = scroll.contentView.bounds.minY
-            scroll.contentView.scroll(to: CGPoint(x: 0, y: startY + viewport))
-            scroll.reflectScrolledClipView(scroll.contentView)
-            flushLayout(window)
+            scrollTo(startY + viewport, in: scroll, window: window)
             let firstY = scroll.contentView.bounds.minY
             #expect(scroll.documentView === table && firstY > startY)
 
-            scroll.contentView.scroll(to: CGPoint(x: 0, y: firstY + viewport))
-            scroll.reflectScrolledClipView(scroll.contentView)
-            flushLayout(window)
+            scrollTo(firstY + viewport, in: scroll, window: window)
             #expect(scroll.documentView === table && scroll.contentView.bounds.minY > firstY)
             #expect(table.countDescendants(ofType: NSTableCellView.self) < 80)
 
@@ -180,21 +176,9 @@ struct WorkOutlinerRegressionTests {
             #expect(visibleStaticLabels(in: table).contains(updatedSentence))
 
             // 2. Pending attendance (.sending -> .answered) disables and re-enables both the pin button and context menu item.
-            let (writeStartedStream, writeStarted) = AsyncStream.makeStream(of: Void.self)
-            let (releaseWriteStream, releaseWrite) = AsyncStream.makeStream(of: Void.self)
-            let stateSnapshot = try #require(store.machines[laptopId]?.state)
-            await fixture.handleAttendWrites { workId, attended, _ in
-                writeStarted.yield(())
-                var releaseIterator = releaseWriteStream.makeAsyncIterator()
-                _ = await releaseIterator.next()
-                let updated = try Self.mutateExecution(in: stateSnapshot, workId: workId) { execution in
-                    execution["attended"] = attended
-                }
-                let exec = try #require(updated.works.first { $0.workId == workId })
-                let revisions = Revisions(["planning": (stateSnapshot.readAt.domains["planning"] ?? 0) + 1])
-                await fixture.publishState(.live(value: updated), to: laptopId)
-                return try WorkFixtureTransport.receipt(exec, on: laptopId, revisions: revisions)
-            }
+            let (writeStartedStream, releaseWrite) = try await installGatedAttendWrite(
+                on: fixture, store: store, machineId: laptopId
+            )
 
             let attendTask = try #require(store.attend(visibleWork))
             var startIterator = writeStartedStream.makeAsyncIterator()
@@ -248,9 +232,7 @@ struct WorkOutlinerRegressionTests {
             defer { teardownWindow(window) }
             flushLayout(window)
             let scroll = try #require(host.tallestScrollView)
-            scroll.contentView.scroll(to: CGPoint(x: 0, y: CGFloat(targetY) - scroll.contentInsets.top))
-            scroll.reflectScrolledClipView(scroll.contentView)
-            flushLayout(window)
+            scrollTo(CGFloat(targetY) - scroll.contentInsets.top, in: scroll, window: window)
         }
 
         // Navigate away to a Work (which captures scrollOffsetY into the visit log) and step back to All Work.
@@ -417,54 +399,13 @@ struct WorkOutlinerRegressionTests {
         }
     }
 
-    @Test(.timeLimit(.minutes(1)))
-    func outlinerUpdatesOffscreenRowHeightOnLiveUpdateAndGuardsSingleLineFit() async throws {
-        // Wide ASCII glyphs and control/non-ASCII text must not falsely pass single-line fast path.
+    @Test func outlinerPaletteFitsSingleLineGuardsWideControlAndNonASCII() {
         let palette = OutlinerTablePalette(LoopflowPalette.dark)
         let wideW = String(repeating: "W", count: 20)
         let actualW = (wideW as NSString).size(withAttributes: [.font: palette.textFont]).width
         #expect(!palette.fitsSingleLine(wideW, width: actualW - 2))
         #expect(!palette.fitsSingleLine("Line1\rLine2", width: 1000))
         #expect(!palette.fitsSingleLine("🚀 Ship", width: 1000))
-
-        // Offscreen row whose height grows after a live MachineReport must expand before display when scrolled into view.
-        try await withSyntheticOutliner(workCount: 200, live: true) { store, fixture, window, host in
-            let table = try #require(host.tallestScrollView?.documentView as? NSTableView)
-            let entries = store.projection.entries(.all)
-            let offscreenIndex = 150
-            let offscreenWork = entries[offscreenIndex].id
-            let initialHeight = table.rect(ofRow: offscreenIndex).height
-
-            let laptopId = try #require(store.machines.first { $0.value.label == "Laptop" }?.key)
-            let studioId = try #require(store.machines.first { $0.value.label == "Studio Mac" }?.key)
-            for machineId in [laptopId, studioId] {
-                let state = try #require(store.machines[machineId]?.state)
-                var body = try #require(try JSONSerialization.jsonObject(with: JSONEncoder().encode(state)) as? [String: Any])
-                var works = try #require(body["works"] as? [[String: Any]])
-                var template = try #require(works.first)
-                template["work_id"] = offscreenWork.rawValue
-                template["sentence"] = "Waiting for approval on a long multi-line verification sentence that wraps onto two lines."
-                if var checkpoints = template["checkpoints"] as? [[String: Any]], !checkpoints.isEmpty {
-                    checkpoints[0]["question"] = "Approve multi-line deployment plan with rollout verification steps across both regions?"
-                    checkpoints[0]["answer"] = NSNull()
-                    template["checkpoints"] = checkpoints
-                }
-                works.append(template)
-                body["works"] = works
-                let updated = try JSONDecoder().decode(MachineState.self, from: JSONSerialization.data(withJSONObject: body))
-                await fixture.publishState(.live(value: updated), to: machineId)
-            }
-            try await awaitWorkChange { (store.projection.states[offscreenWork]?.count ?? 0) == 2 }
-            flushLayout(window)
-
-            table.scrollRowToVisible(offscreenIndex)
-            flushLayout(window)
-            let scrolledHeight = table.rect(ofRow: offscreenIndex).height
-            let cell = try #require(table.view(atColumn: 0, row: offscreenIndex, makeIfNecessary: false))
-            let maxChildBottom = cell.subviews.filter { !$0.isHidden }.map(\.frame.maxY).max() ?? 0
-            #expect(scrolledHeight > initialHeight)
-            #expect(scrolledHeight >= maxChildBottom)
-        }
     }
 
     @Test(.timeLimit(.minutes(1)))
@@ -491,29 +432,15 @@ struct WorkOutlinerRegressionTests {
             // 1. Scrolling while resolved Runs remain visible does not re-invoke refreshVisibleRows or height checks.
             let baseY = scroll.contentView.bounds.minY
             for delta in [CGFloat(8), CGFloat(16), CGFloat(4)] {
-                scroll.contentView.scroll(to: CGPoint(x: 0, y: baseY + delta))
-                scroll.reflectScrolledClipView(scroll.contentView)
-                flushLayout(window)
+                scrollTo(baseY + delta, in: scroll, window: window)
             }
             #expect(coordinator.visibleRunRefreshes == runRefreshesAfterResolve)
             #expect(coordinator.scrollHeightChecks == checksBeforeScroll)
 
             // 2. Attendance-only update (.sending before any MachineReport) does not bump heightEpoch or trigger scroll re-measures.
-            let (writeStartedStream, writeStarted) = AsyncStream.makeStream(of: Void.self)
-            let (releaseWriteStream, releaseWrite) = AsyncStream.makeStream(of: Void.self)
-            let stateSnapshot = try #require(store.machines[laptopId]?.state)
-            await fixture.handleAttendWrites { workId, attended, _ in
-                writeStarted.yield(())
-                var releaseIterator = releaseWriteStream.makeAsyncIterator()
-                _ = await releaseIterator.next()
-                let updated = try Self.mutateExecution(in: stateSnapshot, workId: workId) { execution in
-                    execution["attended"] = attended
-                }
-                let exec = try #require(updated.works.first { $0.workId == workId })
-                let revisions = Revisions(["planning": (stateSnapshot.readAt.domains["planning"] ?? 0) + 1])
-                await fixture.publishState(.live(value: updated), to: laptopId)
-                return try WorkFixtureTransport.receipt(exec, on: laptopId, revisions: revisions)
-            }
+            let (writeStartedStream, releaseWrite) = try await installGatedAttendWrite(
+                on: fixture, store: store, machineId: laptopId
+            )
 
             let attendTask = try #require(store.attend(visibleWork))
             var startIterator = writeStartedStream.makeAsyncIterator()
@@ -522,9 +449,7 @@ struct WorkOutlinerRegressionTests {
             #expect(!store.canSetAttended(visibleWork))
             #expect(coordinator.heightEpoch == epochAfterInitial)
 
-            scroll.contentView.scroll(to: CGPoint(x: 0, y: baseY + 12))
-            scroll.reflectScrolledClipView(scroll.contentView)
-            flushLayout(window)
+            scrollTo(baseY + 12, in: scroll, window: window)
             #expect(coordinator.scrollHeightChecks == checksBeforeScroll)
             #expect(coordinator.visibleRunRefreshes == runRefreshesAfterResolve)
 
@@ -584,9 +509,7 @@ struct WorkOutlinerRegressionTests {
 
             // Small scroll within already-verified top rows does not re-measure them.
             let checksBeforeOffscreenScroll = coordinator.scrollHeightChecks
-            scroll.contentView.scroll(to: CGPoint(x: 0, y: baseY))
-            scroll.reflectScrolledClipView(scroll.contentView)
-            flushLayout(window)
+            scrollTo(baseY, in: scroll, window: window)
             #expect(coordinator.scrollHeightChecks == checksBeforeOffscreenScroll)
 
             // Scrolling to offscreen row 150 verifies visible offscreen rows once and expands row 150.
@@ -604,12 +527,8 @@ struct WorkOutlinerRegressionTests {
             // Scrolling back to already-verified top rows and returning to row 150 performs 0 repeat height checks and 0 Run refreshes.
             let runRefreshesBeforeRoundTrip = coordinator.visibleRunRefreshes
             let offscreenScrollY = scroll.contentView.bounds.minY
-            scroll.contentView.scroll(to: CGPoint(x: 0, y: baseY))
-            scroll.reflectScrolledClipView(scroll.contentView)
-            flushLayout(window)
-            scroll.contentView.scroll(to: CGPoint(x: 0, y: offscreenScrollY))
-            scroll.reflectScrolledClipView(scroll.contentView)
-            flushLayout(window)
+            scrollTo(baseY, in: scroll, window: window)
+            scrollTo(offscreenScrollY, in: scroll, window: window)
             #expect(coordinator.scrollHeightChecks == checksAfterOffscreenVisit)
             #expect(coordinator.visibleRunRefreshes == runRefreshesBeforeRoundTrip)
         }
@@ -888,6 +807,35 @@ struct WorkOutlinerRegressionTests {
         window.makeKey()
         window.layoutIfNeeded()
         return (window, host)
+    }
+
+    private func scrollTo(_ y: CGFloat, in scrollView: NSScrollView, window: NSWindow) {
+        scrollView.contentView.scroll(to: CGPoint(x: 0, y: y))
+        scrollView.reflectScrolledClipView(scrollView.contentView)
+        flushLayout(window)
+    }
+
+    private func installGatedAttendWrite(
+        on fixture: WorkFixtureTransport,
+        store: WorkStore,
+        machineId: String
+    ) async throws -> (started: AsyncStream<Void>, release: AsyncStream<Void>.Continuation) {
+        let (writeStartedStream, writeStarted) = AsyncStream.makeStream(of: Void.self)
+        let (releaseWriteStream, releaseWrite) = AsyncStream.makeStream(of: Void.self)
+        let stateSnapshot = try #require(store.machines[machineId]?.state)
+        await fixture.handleAttendWrites { workId, attended, _ in
+            writeStarted.yield(())
+            var releaseIterator = releaseWriteStream.makeAsyncIterator()
+            _ = await releaseIterator.next()
+            let updated = try Self.mutateExecution(in: stateSnapshot, workId: workId) { execution in
+                execution["attended"] = attended
+            }
+            let exec = try #require(updated.works.first { $0.workId == workId })
+            let revisions = Revisions(["planning": (stateSnapshot.readAt.domains["planning"] ?? 0) + 1])
+            await fixture.publishState(.live(value: updated), to: machineId)
+            return try WorkFixtureTransport.receipt(exec, on: machineId, revisions: revisions)
+        }
+        return (writeStartedStream, releaseWrite)
     }
 
     private func flushLayout(_ window: NSWindow) {

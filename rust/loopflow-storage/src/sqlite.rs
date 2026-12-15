@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 
-use crate::pool::{is_stamp_fresh, stamp_for, Validation};
+use crate::pool::{is_stamp_fresh, stamp_for, ValidatedStamp, Validation};
 use crate::provider::Provider;
 use crate::rows::{map_wave_row, now_unix};
 use crate::token_crypto;
@@ -136,7 +136,7 @@ pub struct SqliteStore {
     pub token_key: token_crypto::TokenKeySource,
     #[cfg(not(feature = "test-support"))]
     pub(crate) token_key: token_crypto::TokenKeySource,
-    /// This connection's writer of `history.db`, opened at its first write.
+    /// Shared readers and writer for the history beside this store.
     #[cfg(feature = "test-support")]
     pub history: Arc<crate::history::HistoryFile>,
     #[cfg(not(feature = "test-support"))]
@@ -271,7 +271,7 @@ impl SqliteStore {
         token_key: token_crypto::TokenKeySource,
         history: Arc<crate::history::HistoryFile>,
         key: Option<crate::pool::PoolKey>,
-        validated: Option<crate::pool::ValidatedStamp>,
+        validated: Option<ValidatedStamp>,
     ) -> Self {
         let conn = Arc::new(Mutex::new(conn));
         let lease = key.map(|key| {
@@ -323,7 +323,7 @@ impl SqliteStore {
     }
 }
 
-fn read_connection(path: &Path) -> StoreResult<Connection> {
+pub(crate) fn read_connection(path: &Path) -> StoreResult<Connection> {
     let conn = Connection::open_with_flags(
         path,
         rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY
@@ -335,6 +335,23 @@ fn read_connection(path: &Path) -> StoreResult<Connection> {
     crate::instrumentation::observe_sqlite(&conn);
     conn.execute_batch("PRAGMA busy_timeout = 5000;")?;
     Ok(conn)
+}
+
+pub(crate) fn validate_read_connection(
+    conn: &Connection,
+    validated: &mut Option<ValidatedStamp>,
+    required: Validation,
+    validate: impl FnOnce(&Connection) -> StoreResult<()>,
+) -> StoreResult<()> {
+    if !validated
+        .as_mut()
+        .is_some_and(|stamp| is_stamp_fresh(conn, stamp, required))
+    {
+        let stamp = stamp_for(conn, required, false);
+        validate(conn)?;
+        *validated = stamp;
+    }
+    Ok(())
 }
 
 fn validate_frontier(
@@ -827,13 +844,7 @@ impl SqliteStore {
             }
             None => (read_connection(path)?, None, None),
         };
-        if !validated
-            .as_mut()
-            .is_some_and(|stamp| is_stamp_fresh(&conn, stamp, required))
-        {
-            validated = stamp_for(&conn, required, false);
-            validate(&conn)?;
-        }
+        validate_read_connection(&conn, &mut validated, required, validate)?;
         let history = if let Some(history) = history {
             history
         } else {

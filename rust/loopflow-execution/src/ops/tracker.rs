@@ -137,10 +137,10 @@ pub fn local_tracker(
     store: &loopflow_storage::sqlite::SqliteStore,
     repo: &Path,
 ) -> Option<TrackerKind> {
-    let tracker = queued_tracker(repo)?;
-    super::plan_hub::carries_tracker(store, &repo.to_string_lossy())
-        .ok()?
-        .then_some(tracker)
+    if !super::plan_hub::carries_tracker(store, &repo.to_string_lossy()).ok()? {
+        return None;
+    }
+    queued_tracker(repo)
 }
 
 pub(super) fn require_authority(store: &Store, repo: &Path) -> OpsResult<()> {
@@ -842,6 +842,33 @@ pub(crate) mod fake {
 mod tests {
     use super::{creation_id, visible_text};
     use loopflow_model::durable::TaskId;
+
+    #[test]
+    fn a_spoke_skips_checkout_settings_during_tracker_polling() {
+        use crate::observe::thread_spawns;
+        use crate::ops::plan_hub;
+        use loopflow_model::durable::MachineId;
+
+        let _env = loopflow_test_support::env_lock().lock().unwrap();
+        let home = tempfile::tempdir().unwrap();
+        let _home =
+            crate::config::environment::EnvVarGuard::set("LF_HOME", home.path().to_str().unwrap());
+        let store =
+            crate::store::opening::open_ephemeral(&home.path().join("loopflow.db")).unwrap();
+        let repo = home.path().join("bare.git");
+        crate::git::git_stdout(home.path(), &["init", "--bare", "bare.git"]).unwrap();
+
+        // Discovering this repository requires Git when we carry its tracker.
+        let before = thread_spawns();
+        super::local_tracker(&store, &repo);
+        assert!(thread_spawns() > before);
+
+        plan_hub::set_hub(&store, Some(&MachineId::from_raw("peer"))).unwrap();
+        assert!(!plan_hub::carries_tracker(&store, &repo.to_string_lossy()).unwrap());
+        let before = thread_spawns();
+        assert_eq!(super::local_tracker(&store, &repo), None);
+        assert_eq!(thread_spawns(), before);
+    }
 
     /// Linear and Asana carry the creation ID as the issue's identity, and
     /// every Machine imports an issue as `TaskId::from_issue`: a Task created

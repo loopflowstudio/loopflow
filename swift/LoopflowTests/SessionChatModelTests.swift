@@ -27,6 +27,36 @@ struct SessionChatModelTests {
         #expect(model.canSubmit == cancel)
     }
 
+    @Test func cardAloneKeepsTheDetachedPassageWithoutOfferingHandoff() async throws {
+        let (model, controller) = ContinuityMachine().chat("Mac")
+        defer { controller.stop() }
+        try await eventually { controller.isAvailable }
+        var saved: ChatItemKey?
+        model.restoreReadingPlace(nil, savedAt: .distantPast) { saved = $0 }
+        let passage = item(10, .message(body: ChatText("Passage before the checkout changes")))
+        let latest = item(79, .message(body: ChatText("The very last reply")))
+        model.apply(.available(transcript([turn([passage, latest])])))
+        model.lastVisibleKey = latest.key
+        model.setFollowingLatest(false)
+        model.lastVisibleKey = passage.key
+        try #require(model.canHandoffReading)
+
+        model.lastVisibleKey = nil
+        #expect(!model.canHandoffReading)
+        #expect(saved == passage.key)
+        #expect(model.lastSeenKey == latest.key)
+        #expect(model.terminalReadingMatch()?("Passage before the checkout changes") == true)
+        #expect(model.terminalReadingMatch()?("The very last reply") == false)
+        model.enteredTerminal(offset: 12, atBottom: false)
+        model.returnToChat(offset: 12, atBottom: false) { nil }
+        #expect(model.continuityScrollTarget == .item(passage.key))
+
+        model.jumpToLatest()
+        #expect(saved == nil)
+        #expect(model.continuityScrollTarget == nil)
+        #expect(model.terminalReadingMatch() == nil)
+    }
+
     @Test func movingInTerminalRestoresAMatchingChatPassageOrLatest() {
         let model = SessionChatModel()
         let original = item(1, .request(from: .person, body: ChatText("Review the detached reading position.")))

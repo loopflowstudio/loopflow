@@ -864,6 +864,7 @@ fn dispatch_repository(
 ) -> anyhow::Result<()> {
     use loopflow::lf::RepoCommand;
     match cmd {
+        RepoCommand::Reconcile(_) => unreachable!("offline repair precedes Work preparation"),
         RepoCommand::Tracker {
             requests: true,
             since,
@@ -1552,6 +1553,21 @@ fn run() -> anyhow::Result<()> {
     if held {
         anyhow::ensure!(verification_command(&cli), HELD);
         journal::mark_effect_free_read();
+    }
+    if let Some(Commands::Repo {
+        cmd: Some(loopflow::lf::RepoCommand::Reconcile(repair)),
+        ..
+    }) = &cli.command
+    {
+        // Only the two named files participate. Even a read through ordinary
+        // dispatch can initialize a ledger or reconnect the caller's checkout.
+        journal::mark_effect_free_read();
+        std::env::remove_var(journal::LF_EXECUTION_ID_ENV);
+        anyhow::ensure!(
+            !cli.explain && cli.ws.is_none() && cli.work.is_none(),
+            "repo reconcile uses offline copies only. Use --dry-run to preview the repair"
+        );
+        return repair.run(cli.cwd.as_deref());
     }
     // Keep presentation in the initiating CLI, outside the execution transport.
     if let Some(open) = task_run_open_args(&cli) {

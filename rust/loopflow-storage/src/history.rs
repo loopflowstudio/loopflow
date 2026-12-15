@@ -8,11 +8,12 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, LazyLock, Mutex};
 use std::time::Duration;
 
 use rusqlite::{Connection, OpenFlags, OptionalExtension, Transaction, TransactionBehavior};
 
+use crate::pool::{ValidatedStamp, Validation};
 use crate::{RecordingGap, StoreResult};
 
 const FILE: &str = "history.db";
@@ -251,20 +252,15 @@ const BUSY: Duration = Duration::from_secs(2);
 #[cfg(test)]
 const BUSY: Duration = Duration::from_millis(50);
 
-/// The writer of `history.db`, shared by every store this process opens
-/// beside it: opened at its first write, and reopened after a failure. `store`
-/// is the store beside which the file lives; a store without a file keeps
-/// none. Sharing it means a held lock costs the process one wait, however many
-/// times it opens the store.
+/// Lazy readers and writer shared by every store beside the same `history.db`.
+/// Sharing the writer limits a held lock to one wait across store opens.
 #[derive(Debug)]
 pub struct HistoryFile {
     store: Option<PathBuf>,
-    state: Mutex<WriterState>,
-    /// What `history.db` looked like when usage rollups last matched it.
-    rolled_up: Mutex<Option<FileStamp>>,
-    /// One read-only connection to the store for spend reads, with this
-    /// history attached; reopened when the file at that path is replaced.
-    spend_reader: Mutex<Option<(Option<FileId>, Connection)>>,
+    writer: Mutex<WriterState>,
+    /// A rollup scans all turns. Keep its lock out of Session and Work reads.
+    pub(crate) rollups: Mutex<RollupState>,
+    pub(crate) usage_reader: Mutex<Option<HistoryReader>>,
 }
 
 /// Device and inode identify the same file across ordinary writes.
@@ -287,10 +283,64 @@ pub(crate) fn file_id(store: &Path) -> std::io::Result<Option<FileId>> {
     }
 }
 
+#[derive(Debug, Default)]
+pub(crate) struct RollupState {
+    pub(crate) published: Option<FileStamp>,
+    pub(crate) reader: Option<HistoryReader>,
+}
+
+#[derive(Debug)]
+pub(crate) struct HistoryReader {
+    history_id: Option<FileId>,
+    conn: Connection,
+    validated: Option<ValidatedStamp>,
+}
+
+/// Reopen when the attached history file appears, disappears or changes inode.
+pub(crate) fn reader<'a>(
+    slot: &'a mut Option<HistoryReader>,
+    path: &Path,
+) -> StoreResult<&'a mut Connection> {
+    let history_id = file_id(path).ok().flatten();
+    if slot
+        .as_ref()
+        .is_none_or(|held| held.history_id != history_id)
+    {
+        let conn = crate::sqlite::read_connection(path)?;
+        // Read-only file flags still allow writes to the temporary schema.
+        conn.pragma_update(None, "query_only", true)?;
+        *slot = Some(HistoryReader {
+            history_id,
+            conn,
+            validated: None,
+        });
+    }
+    let reader = slot.as_mut().expect("history reader just opened");
+    crate::sqlite::validate_read_connection(
+        &reader.conn,
+        &mut reader.validated,
+        Validation::ReaderFloor,
+        crate::migration_runner::check_reader_floor,
+    )?;
+    Ok(&mut reader.conn)
+}
+
 /// Modification time and length of `history.db` and its WAL: any writer, in
 /// any process, moves one of them.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, PartialEq, Eq)]
 pub(crate) struct FileStamp([Option<(std::time::SystemTime, u64)>; 2]);
+
+impl FileStamp {
+    pub(crate) fn read(store: &Path) -> Self {
+        let history = history_path(store);
+        let wal = history.with_extension("db-wal");
+        let read = |path: &Path| {
+            let meta = std::fs::metadata(path).ok()?;
+            Some((meta.modified().ok()?, meta.len()))
+        };
+        Self([read(&history), read(&wal)])
+    }
+}
 
 #[derive(Debug, Default)]
 struct WriterState {
@@ -299,78 +349,31 @@ struct WriterState {
 }
 
 impl HistoryFile {
-    /// The stamp of `history.db` now, or `None` for a store without a file.
-    pub(crate) fn stamp(&self) -> Option<FileStamp> {
-        let store = self.store.as_deref()?;
-        let history = history_path(store);
-        let wal = history.with_extension("db-wal");
-        let read = |path: &Path| {
-            let meta = std::fs::metadata(path).ok()?;
-            Some((meta.modified().ok()?, meta.len()))
-        };
-        Some(FileStamp([read(&history), read(&wal)]))
-    }
-
-    /// Run `read` on this process's pooled read-only spend connection to the
-    /// store at `path`, opening it (and re-opening after the history file is
-    /// replaced) on demand.
-    pub(crate) fn with_spend_reader<T>(
-        &self,
-        path: &Path,
-        open: impl FnOnce(&Path) -> StoreResult<Connection>,
-        read: impl FnOnce(&mut Connection) -> StoreResult<T>,
-    ) -> StoreResult<T> {
-        let id = file_id(path).ok().flatten();
-        let mut slot = self.spend_reader.lock().expect("spend reader poisoned");
-        if slot.as_ref().is_none_or(|(held, _)| *held != id) {
-            *slot = Some((id, open(path)?));
-        }
-        let (_, conn) = slot.as_mut().expect("spend reader just opened");
-        read(conn)
-    }
-
-    /// Whether usage rollups already matched `stamp`.
-    pub(crate) fn rolled_up_at(&self, stamp: &FileStamp) -> bool {
-        self.rolled_up
-            .lock()
-            .expect("rollup stamp poisoned")
-            .as_ref()
-            == Some(stamp)
-    }
-
-    pub(crate) fn mark_rolled_up(&self, stamp: Option<FileStamp>) {
-        *self.rolled_up.lock().expect("rollup stamp poisoned") = stamp;
-    }
-
-    /// This process's writer of the history beside the store at `store`, or a
-    /// writer of none for a store without a file.
+    /// Share connections across store opens and aliases of the same directory.
     pub(crate) fn beside(store: Option<&Path>) -> Arc<Self> {
-        static WRITERS: OnceLock<Mutex<HashMap<PathBuf, Arc<HistoryFile>>>> = OnceLock::new();
-        let writer = |store: Option<&Path>| {
+        static FILES: LazyLock<Mutex<HashMap<PathBuf, Arc<HistoryFile>>>> =
+            LazyLock::new(Mutex::default);
+        let new = || {
             Arc::new(Self {
                 store: store.map(Path::to_path_buf),
-                state: Mutex::default(),
-                rolled_up: Mutex::default(),
-                spend_reader: Mutex::default(),
+                writer: Mutex::default(),
+                rollups: Mutex::default(),
+                usage_reader: Mutex::default(),
             })
         };
         let Some(store) = store else {
-            return writer(None);
+            return new();
         };
-        let mut writers = WRITERS
-            .get_or_init(Mutex::default)
-            .lock()
-            .expect("history writers mutex poisoned");
-        // One file reached through two spellings (`/tmp` and `/private/tmp`)
-        // still has one writer.
         let path = history_path(store);
         let key = path
             .parent()
             .and_then(|dir| dir.canonicalize().ok())
-            .map_or_else(|| path.clone(), |dir| dir.join(FILE));
-        writers
+            .map_or(path, |dir| dir.join(FILE));
+        FILES
+            .lock()
+            .expect("history files mutex poisoned")
             .entry(key)
-            .or_insert_with(|| writer(Some(store)))
+            .or_insert_with(new)
             .clone()
     }
 
@@ -383,7 +386,7 @@ impl HistoryFile {
         what: &str,
         write: impl FnOnce(&Transaction<'_>) -> StoreResult<T>,
     ) -> Option<T> {
-        let mut state = self.state.lock().expect("history mutex poisoned");
+        let mut state = self.writer.lock().expect("history mutex poisoned");
         let Some(store) = &self.store else {
             tracing::debug!("history write missed: {what}");
             state
@@ -414,7 +417,7 @@ impl HistoryFile {
 
     #[cfg(test)]
     pub(crate) fn gap(&self) -> Option<String> {
-        self.state
+        self.writer
             .lock()
             .unwrap()
             .gap

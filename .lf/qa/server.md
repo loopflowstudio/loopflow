@@ -1,4 +1,4 @@
-Read when the change touches Machine startup, held verification or the local server.
+Read when the change touches Machine startup, held verification, private stores or plan replication.
 
 # Private Machine and server QA
 
@@ -38,6 +38,15 @@ Stop with `kill -TERM "$SERVER_PID"` and `wait "$SERVER_PID"`.
 `"${qa_lf[@]}" server resume` starts a detached process. Find its PID by
 the unique `$QA_ROOT/lf server run` command line and stop it too. Verify
 no fixture processes remain before deleting `$QA_ROOT`.
+
+On an ordinary private start, run `"${qa_lf[@]}" machine ls` to initialize the
+empty registry for a first Personal replica cursor. Starting the server alone
+leaves the registry absent. Use only a disposable store since selecting a
+carrier can replace the saved hub. Follow the handshake in
+[`served-launches.md`](served-launches.md) with client kind `machine` and
+send `rust/loopflow-execution/tests/fixtures/dto/server/plan_replica.json`
+with `operation.action.scope` set to `{"kind":"personal_root","work_id":"6a270ff8-8482-5c54-9ba6-23d2786d9769"}`.
+Use a second local connection for `work.show` during refresh.
 
 For live Linear QA, use the branch binary to run `lf machine auth login linear` in
 the private Home. Give the disposable checkout the real repository's `origin`

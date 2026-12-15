@@ -1024,6 +1024,8 @@ fn parse_hook_harness(name: &str) -> Result<loopflow_harness::HarnessKind, Strin
 /// One repository’s planning exchange, CI, and checkout.
 #[derive(Subcommand, Debug)]
 pub enum RepoCommand {
+    /// Reconcile two IDs for one plan on an offline SQLite copy
+    Reconcile(commands::repo_reconcile::Reconcile),
     /// Show the repository's hub, tracker, and pending changes
     #[command(
         after_help = "--requests reads where this Machine's Linear requests went. They are recorded only on a Machine whose ~/.lf/config.yaml sets\n\n  logs:\n    linear_requests: true"

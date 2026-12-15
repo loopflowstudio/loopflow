@@ -12,9 +12,9 @@ Bash shell with the default account home, `sqlite3`, `jq`, `shasum` and
 Python 3. Keep output private.
 
 1. Record the original installation, server digest, socket, loaded jobs
-   and schedule settings **before** stopping anything. Use the pre-cutover
-   checklist in `docs/dev/cutover-rollback.md` (Task `7dddca`) and the writer
-   inventory in `docs/dev/cutover-writers.md` (C.2.1, Task `ed2bc9`).
+   and schedule settings **before** stopping anything. Use the
+   [pre-cutover checklist](cutover-rollback.md#pre-cutover-checklist)
+   and the writer inventory in `docs/dev/cutover-writers.md` (C.2.1, Task `ed2bc9`).
 2. Freeze launches, drain both Machines and complete the pre-switch writer
    checks. The released `0.16.1+a9c2ac935` can write a store ahead of its
    catalog and ignores the hold. Keep old writers, Loopflow Desktop,
@@ -23,7 +23,7 @@ Python 3. Keep output private.
    and verify both bundles using `scripts/cutover_rollback.py`. Save both
    paths. The automatic migration clone omits `history.db` and can disappear
    at settlement. On failure, keep both Machines stopped or held and use
-   the paired restore procedure.
+   the [paired restore procedure](cutover-rollback.md#rollback-procedure).
 
 ## How a verification hold works
 
@@ -153,8 +153,9 @@ honor the hold.
 Set `CANDIDATE` to the absolute path of the verified standalone CLI. On macOS
 set `CANDIDATE_APP` to the staged Loopflow.app from the same build and
 `APP_TARGET` to the existing Loopflow.app destination. Check the staged
-files against the approved artifact digests. Keep this shell open through
-verification.
+files against the approved artifact digests. Read the protocol revision
+from the staged CLI and keep this shell open through verification. Use that
+revision for both the status check and the subscription probe.
 
 ```bash
 set -eu
@@ -184,7 +185,8 @@ lf machine doctor
 
 Expect `store` to report `ok` and `verification-hold` to report `warn` with
 the start time. If promotion fails, keep older binaries stopped and follow
-the paired restore procedure. Never resume a partially promoted installation.
+the [paired restore procedure](cutover-rollback.md#rollback-procedure).
+Never resume a partially promoted installation.
 
 ## 3. Held verification pass (C.2.2)
 
@@ -238,9 +240,11 @@ Run Doctor's `lf-binaries` and `strays` checks after resume.
 ### Store integrity, ledger frontier, and current-table checks
 
 Require `ok` from each integrity check, zero foreign key violations and zero
-bad rows below. Match the ledger count and last entry to the reviewed build
-(165 and `workspace_shell_ownership` in the rehearsal). Use Doctor's ledger
-order, including the row ID tie-breaker. History must retain its day-of version.
+bad rows below. The reviewed candidate has **166 migrations** ending at
+`fresh_reopened_checkpoint_generation`. The 165 entries in the rehearsal
+table predate the checkpoint fix. Match the last entry to Doctor's known
+and applied migrations, including the row ID tie-breaker. History must
+retain its day-of version.
 
 ```bash
 sqlite3 -init /dev/null -bail -readonly "$HOME/.lf/loopflow.db" <<'SQL'
@@ -456,7 +460,8 @@ run concurrently. Compare their effects to the recorded counts.
 ## 5. Go-live
 
 Wait for approval after **both** Machines have passed step 3 while held.
-Keep scheduled jobs frozen until the rollback checklist permits restoration.
+Keep scheduled jobs frozen until
+[both bundles are retired](cutover-rollback.md#verification-and-retire).
 
 **Resume the Hub first, then the spoke.** Run these checks on each Machine
 before moving on. A still-held spoke refuses peer reads with `Unavailable`.
@@ -467,8 +472,10 @@ lf server status
 lf machine doctor
 ```
 
-Confirm `verification-hold` is gone, the server instance changed and Doctor
-exits 0. Check `lf-binaries` and `strays` now.
+Confirm the server instance changed and still reports the staged digest
+and revision. Require Doctor to exit 0 with no `verification-hold` row and
+`ok` for `store`, `lf-binaries` and `strays`. Warnings alone can leave the
+exit code at 0.
 
 Once both Machines have resumed, verify convergence.
 

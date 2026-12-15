@@ -9,6 +9,8 @@ struct PendingSessionSteer: Codable, Equatable, Sendable {
     let task: String?
     // Pending records from older versions used immediate delivery.
     var delivery: SteerDeliveryMode?
+    // Absent on older records and on writes still awaiting a receipt.
+    var failed: Bool?
 }
 
 struct SessionTranscriptCache: Sendable {
@@ -34,8 +36,9 @@ struct SessionTranscriptCache: Sendable {
 
     func loadDraft(_ id: String) throws -> Draft {
         let draft = try load(Draft.self, file: .chat(id)) ?? Draft()
-        guard draft.pending.allSatisfy({ $0.sessionID == id && $0.machineID == machineID }) else {
-            throw RegistryQueryError("The saved steers belong to a different Machine or Session.")
+        var ids = Set<String>()
+        guard draft.pending.allSatisfy({ $0.sessionID == id && $0.machineID == machineID && ids.insert($0.id).inserted }) else {
+            throw RegistryQueryError("Invalid saved steers for this Machine and Session.")
         }
         return draft
     }

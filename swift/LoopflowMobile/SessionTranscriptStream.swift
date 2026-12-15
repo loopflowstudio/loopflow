@@ -43,7 +43,7 @@ public final class SessionTranscriptStream {
     @ObservationIgnored private var active: UUID?
     @ObservationIgnored private var pageRead: UUID?
     @ObservationIgnored private var requiredCheckpoint: Int?
-    @ObservationIgnored private var forgotten = false
+    @ObservationIgnored private var invalidated = false
     @ObservationIgnored private lazy var continuity = SessionContinuityController(
         model: model, query: client.query, session: sessionID, task: route.task, device: "iPhone"
     )
@@ -58,18 +58,24 @@ public final class SessionTranscriptStream {
 
     private static let log = Logger(subsystem: "studio.loopflow", category: "SessionChat")
 
-    init(sessionID: String, route: Route, client: RemoteMobileClient, cache: SessionTranscriptCache) {
+    init(sessionID: String, route: Route, client: RemoteMobileClient, cache: SessionTranscriptCache,
+         invalidated: Bool = false) {
         self.sessionID = sessionID
         self.route = route
         self.client = client
         self.cache = cache
+        self.invalidated = invalidated
+        guard !invalidated else { return }
         if let saved = cache.tails.load(sessionID) {
             window.replaceTail(saved.page)
             model.apply(.unavailable(lastGood: window.transcript, reason: "Waiting for a live transcript."),
                         receivedAt: saved.receivedAt)
             model.markTranscriptGap(since: saved.receivedAt)
         }
-        if showsComposer { restoreDraft() }
+        if showsComposer {
+            model.onRecoveryChange = { [weak self] id, state in self?.reconcile(id, state: state) }
+            retryStorage()
+        }
     }
 
     deinit {
@@ -79,10 +85,10 @@ public final class SessionTranscriptStream {
     }
 
     public func resume() {
-        guard active == nil, !forgotten else { return }
+        guard active == nil, !invalidated else { return }
         model.beginWaking()
         if showsComposer {
-            restoreDraft()
+            if draftWarning != nil { retryStorage() }
             continuity.start()
             liveTail.setVisible(liveTailVisible)
             delivery = SteerDeliverySubscriptions(model: model, query: client.query)
@@ -127,7 +133,7 @@ public final class SessionTranscriptStream {
     }
 
     public func suspend() {
-        if forgotten { return }
+        if invalidated { return }
         model.stopWaitingForMachine()
         persistDraft()
         let wasLive = isLive
@@ -144,12 +150,11 @@ public final class SessionTranscriptStream {
         resume()
     }
 
-    fileprivate func forget() {
-        forgotten = true
-        stop()
+    fileprivate func invalidate() {
+        suspend()
+        invalidated = true
         draft = nil
         model.resetComposer()
-        model.stopWaitingForMachine()
     }
 
     private func stop() {
@@ -319,41 +324,58 @@ public final class SessionTranscriptStream {
         }
     }
 
-    private func restoreDraft() {
-        guard draft == nil else { return }
+    public func retryStorage() {
+        guard showsComposer, !invalidated else { return }
+        if draft != nil { persistDraft(); return }
         do {
             let saved = try cache.loadDraft(sessionID)
-            if model.draft.isEmpty { model.draft = saved.text }
             draft = saved
+            model.stageDraft(saved.text)
             for pending in saved.pending {
-                model.restoreUnconfirmed(id: pending.id, body: pending.body, reason: "No receipt was saved on this phone.",
-                                         delivery: pending.delivery ?? .immediate)
+                model.restoreSubmission(id: pending.id, body: pending.body, state: pending.failed == true
+                    ? .failed(reason: "The Machine rejected this steer.")
+                    : .unconfirmed(reason: "No receipt was saved on this phone."),
+                    delivery: pending.delivery ?? .immediate)
             }
             draftWarning = nil
+            persistDraft()
         } catch {
             draftWarning = "Couldn't read the saved draft or steers. They won't be overwritten. Retry to read them again."
             Self.log.error("Couldn't read a Session's saved draft or steers")
         }
     }
 
-    /// Call on draft or submission edits, including Dismiss in the shared composer.
-    public func persistDraft() {
-        guard !forgotten, var saved = draft else { return }
-        let visible = Set(model.submissions.map(\.id))
-        saved.pending.removeAll { !visible.contains($0.id) }
-        saved.text = model.draftTextForPersistence
-        if saved != draft || draftWarning != nil { saveDraft(saved) }
+    /// Resolve only this request against the current draft, even while the view is closed.
+    private func reconcile(_ id: String, state: SessionChatModel.Submission.State?) {
+        guard var saved = draft else { return }
+        if let index = saved.pending.firstIndex(where: { $0.id == id }) {
+            switch state {
+            case nil: saved.pending.remove(at: index)
+            case .failed: saved.pending[index].failed = true
+            default: break
+            }
+        }
+        saveDraft(saved)
     }
 
-    private func saveDraft(_ saved: SessionTranscriptCache.Draft) {
-        guard !forgotten else { return }
+    public func persistDraft() {
+        if let draft { saveDraft(draft) }
+    }
+
+    @discardableResult
+    private func saveDraft(_ next: SessionTranscriptCache.Draft) -> Bool {
+        var saved = next
+        saved.text = model.draftTextForPersistence
+        if saved == draft && draftWarning == nil { return true }
         draft = saved
         do {
             try cache.saveDraft(saved, sessionID: sessionID)
             draftWarning = nil
+            return true
         } catch {
-            draftWarning = "Couldn't save the draft or update unconfirmed steers on this phone."
+            draftWarning = "Couldn't save the draft or update saved steers on this phone."
             Self.log.error("Couldn't save a Session's draft or steers")
+            return false
         }
     }
 
@@ -389,38 +411,20 @@ public final class SessionTranscriptStream {
             throw SessionChatModel.SteerRejected("Couldn't read saved steers. Nothing was sent.")
         }
         if let pending = saved.pending.first(where: { $0.id == requestID }) {
-            return try await send(pending)
+            // Older local steers have no Work. Keep their original local route.
+            guard pending.failed != true, pending.task == nil || pending.task == task,
+                  pending.body == body, (pending.delivery ?? .immediate) == delivery else {
+                throw SessionChatModel.SteerRejected("This steer doesn't match the saved request for this Work.")
+            }
+            return try await client.steerSession(pending)
         }
         let pending = PendingSessionSteer(id: requestID, body: body, machineID: cache.machineID,
                                           sessionID: sessionID, task: task, delivery: delivery)
-        saved.text = model.draft
         saved.pending.append(pending)
-        do {
-            try cache.saveDraft(saved, sessionID: sessionID)
-            draft = saved
-            draftWarning = nil
-        } catch {
+        guard saveDraft(saved) else {
             throw SessionChatModel.SteerRejected("Couldn't save this steer on the phone. Nothing was sent.")
         }
-        do {
-            return try await send(pending)
-        } catch let rejection as SessionChatModel.SteerRejected {
-            removePending(pending.id, restore: pending.body)
-            throw rejection
-        }
-    }
-
-    private func send(_ pending: PendingSessionSteer) async throws -> ChatSteerReceipt {
-        let receipt = try await client.steerSession(pending)
-        removePending(pending.id)
-        return receipt
-    }
-
-    private func removePending(_ id: String, restore body: String? = nil) {
-        guard !forgotten, var saved = draft else { return }
-        saved.pending.removeAll { $0.id == id }
-        saved.text = model.draft.isEmpty ? body ?? "" : model.draft
-        saveDraft(saved)
+        return try await client.steerSession(pending)
     }
 }
 
@@ -431,6 +435,8 @@ public final class SessionChats {
     private let client: RemoteMobileClient
     private let cache: SessionTranscriptCache
     @ObservationIgnored private var streams: [String: SessionTranscriptStream] = [:]
+    @ObservationIgnored private let previews = NSHashTable<SessionTranscriptStream>.weakObjects()
+    private var invalidated = false
     private var shown: [SessionTranscriptStream] = []
     private var foreground = false
 
@@ -446,13 +452,18 @@ public final class SessionChats {
     public func stream(for sessionID: String, task: String) -> SessionTranscriptStream {
         let route = SessionTranscriptStream.Route.work(task)
         if let stream = streams[sessionID], stream.route == route { return stream }
-        let stream = SessionTranscriptStream(sessionID: sessionID, route: route, client: client, cache: cache)
+        streams[sessionID]?.invalidate()
+        let stream = SessionTranscriptStream(sessionID: sessionID, route: route, client: client, cache: cache,
+                                             invalidated: invalidated)
         streams[sessionID] = stream
         return stream
     }
 
     public func preview(for sessionID: String, on machine: String) -> SessionTranscriptStream {
-        SessionTranscriptStream(sessionID: sessionID, route: .machine(machine), client: client, cache: cache)
+        let preview = SessionTranscriptStream(sessionID: sessionID, route: .machine(machine), client: client,
+                                              cache: cache, invalidated: invalidated)
+        previews.add(preview)
+        return preview
     }
 
     public func show(deck: SessionTranscriptStream?, sheet: SessionTranscriptStream?, previewSessionID: String? = nil) {
@@ -495,10 +506,18 @@ public final class SessionChats {
         }.value
     }
 
-    public func forget() throws {
-        for stream in streams.values { stream.forget() }
+    /// Retire the old writers before a verified replacement opens the same files.
+    public func invalidate() {
+        invalidated = true
+        for stream in streams.values { stream.invalidate() }
+        for preview in previews.allObjects { preview.invalidate() }
         shown = []
         streams.removeAll()
+        previews.removeAllObjects()
+    }
+
+    public func forget() throws {
+        invalidate()
         try cache.forget()
     }
 }

@@ -42,7 +42,6 @@ struct SessionChatContainerView: View {
             }
         }
         .onChange(of: stream.model.draft) { _, _ in stream.persistDraft() }
-        .onChange(of: stream.model.submissions.map(\.id)) { _, _ in stream.persistDraft() }
     }
 
     private var actions: SessionChatActions {

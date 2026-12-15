@@ -657,18 +657,15 @@ A `tracker: { git: … }` key from earlier versions is read as no tracker.
 
 #### Before upgrading a shared plan
 
-**Pause edits before upgrading any Machine.** The hub cannot tell which
-senders missed a reply. On plan protocol v1 or v2, an unacknowledged upload
-blocks the sender's upgrade and leaves its store intact. The error lists
-the repository ID, hub ID and upload sequence. Retrying on the original
-builds lets the hub recognize an edit it already saved, keep any newer
-edit and avoid sending the old one to the tracker again.
+**Pause edits on all Machines.** The hub cannot tell which senders missed
+a reply. On plan protocol v1 or v2, an unacknowledged upload stops the
+sender's upgrade before its store changes. The error names the repository,
+hub and upload sequence. Retrying on the original builds lets the hub
+recognize a saved edit, keep newer edits and avoid a duplicate tracker update.
 
-On protocol v2, unsent Work settings also block the upgrade on a spoke.
-Even after the hub acknowledges an upload, a later settings edit may still
-be waiting. The old format records all settings together, so the upgrade
-cannot tell whether a missing key was removed. Finish syncing even if you
-only added or changed a setting.
+On v2, pending Work settings also block a spoke's upgrade, even after the
+hub replies. The old format saves all settings together. An addition or
+change can hide a removed key, so finish syncing every edit.
 
 If either side already upgraded with edits outstanding, the upload is
 unreadable or you cannot verify the pairing or finish syncing, stop.
@@ -676,18 +673,16 @@ Preserve both stores and backups together. Never clear the queue, switch
 hubs or open an upgraded store with an older `lf`.
 
 On compatible old builds, check each shared repository on every spoke.
-For rentals, let the original hub finish syncing and verify the rental has
-no unsent edits.
 
 1. Confirm the original repository ID with `lf repo` and the remote hub ID
    with `lf repo tracker --json` (`hub.machine_id`). A Machine showing
    `Hub this Machine.` can report `nothing unsent` without contacting a peer.
-2. Run `lf task sync` on v0.16.1 or `lf work sync` on plan protocol v2.
-   Omit the issue ID.
-3. Resolve errors and `not taken` refusals. Repeat until you see
-   `nothing unsent`. A later edit or settings removal can still be waiting
-   after the first reply. Check `lf repo tracker` for the expected hub and
-   no unsent edits, errors or refusals.
+2. Run `lf task sync` on v0.16.1 or `lf work sync` on v2 without an issue ID.
+   Resolve errors and `not taken` refusals. Repeat until you see
+   `nothing unsent` and `lf repo tracker` confirms the expected hub with
+   no pending edits, errors or refusals.
+3. Let the original hub finish syncing rentals. Verify each rental has
+   no unsent edits.
 4. Upgrade the hub and spokes together once every sender has finished.
    If the upgrade repairs placeholder Work records, run `lf machine hub sync`
    **after** upgrading to replay the hub's plan.

@@ -806,7 +806,7 @@ fn apply_set_with_purpose(
         let splits_settings =
             migration_contains(migration, "personal_root_key_settings_usage_rollups");
         if unifies_work || splits_settings {
-            check_outstanding_uploads(conn, splits_settings)?;
+            check_pending_plan_sync(conn, splits_settings)?;
         }
         conn.execute_batch(sql)?;
         convert_released_data(conn, migration.sql)?;
@@ -882,19 +882,16 @@ fn convert_project_content(conn: &rusqlite::Connection) -> StoreResult<()> {
     Ok(())
 }
 
-// Both cuts erase the retry page. Resending it can overwrite a later Hub edit.
-// A v2 settings edit also outlives the page if it changed before acknowledgement.
-// Only the original pair can tell which keys the current map removed.
-fn check_outstanding_uploads(
-    conn: &rusqlite::Connection,
-    splits_settings: bool,
-) -> StoreResult<()> {
-    let uploads = conn
+// Both migrations erase the retry page. Resending under a new sequence can
+// overwrite a newer Hub edit. Even after acknowledgement, a pending v2
+// settings map can omit keys that only the original Hub knows to delete.
+fn check_pending_plan_sync(conn: &rusqlite::Connection, splits_settings: bool) -> StoreResult<()> {
+    let blockers = conn
         .prepare(
             "SELECT repository_id,hub_id,seq FROM plan_outgoing
              WHERE page IS NOT NULL
              UNION ALL
-             SELECT r.id,c.peer,NULL FROM plan_carriers c
+             SELECT COALESCE(r.id,'(no selected plan)'),c.peer,NULL FROM plan_carriers c
              LEFT JOIN repository_plans r ON r.repo=c.repo AND r.selected=1
              WHERE ?1 AND c.carrier='hub' AND EXISTS (
                  SELECT 1 FROM plan_unsent u
@@ -903,8 +900,7 @@ fn check_outstanding_uploads(
              ORDER BY repository_id",
         )?
         .query_map([splits_settings], |row| {
-            let repository: Option<String> = row.get(0)?;
-            let repository = repository.as_deref().unwrap_or("(no selected plan)");
+            let repository: String = row.get(0)?;
             let hub: String = row.get(1)?;
             let detail = match row.get::<_, Option<i64>>(2)? {
                 Some(seq) => format!("sequence {seq} (unacknowledged upload)"),
@@ -913,7 +909,7 @@ fn check_outstanding_uploads(
             Ok(format!("  repository {repository}, hub {hub}, {detail}"))
         })?
         .collect::<Result<Vec<_>, _>>()?;
-    if uploads.is_empty() {
+    if blockers.is_empty() {
         return Ok(());
     }
     Err(StoreError::InvalidData(format!(
@@ -921,12 +917,12 @@ fn check_outstanding_uploads(
          Pause edits. If either side already upgraded, a page is unreadable or you cannot verify \
          the pairing or finish syncing, stop and preserve both stores and backups. Do not clear \
          the queue, switch hubs or downgrade.\n\
-         On compatible old builds, check each spoke's original repository (`lf repo`) and remote \
+         On compatible old builds, verify each spoke's original repository (`lf repo`) and remote \
          hub (`lf repo tracker --json`, hub.machine_id). A local hub can report zero without syncing.\n\
          Run `lf task sync` (v0.16.1) or `lf work sync` (v2) without an issue ID. Resolve errors \
          and `not taken` refusals. Repeat until `nothing unsent` and confirm with `lf repo tracker`. \
-         For rentals, let the original hub finish syncing. Upgrade together once all senders finish.",
-        uploads.join("\n")
+         Let the original hub sync rentals. Upgrade together once all senders finish.",
+        blockers.join("\n")
     )))
 }
 
@@ -2318,7 +2314,7 @@ mod tests {
     }
 
     #[test]
-    fn work_settings_cutover_keeps_pending_leaves_and_machine_local_values() {
+    fn work_settings_cutover_queues_shared_keys_and_keeps_machine_local_values() {
         use loopflow_model::plan::PlanField;
         use serde_json::json;
 
@@ -2344,8 +2340,9 @@ mod tests {
                  '[{"kind":"work","id":"repo_11111111111111111111111111111111","reason":"old settings refusal"}]');
              INSERT INTO plan_outgoing(repository_id,hub_id,seq)
                 VALUES('repo_11111111111111111111111111111111','hub',7);
+             -- A whole record can still bootstrap. Explicit settings edits must sync first.
              INSERT INTO plan_unsent(repo,owner_table,owner_id,field)
-                VALUES('/repo','tasks','repo_11111111111111111111111111111111','settings');"#,
+                VALUES('/repo','tasks','repo_11111111111111111111111111111111','');"#,
         )
         .unwrap();
         upgrade_from_migration(&observers(), &build(), &conn, slug);
@@ -2372,23 +2369,13 @@ mod tests {
             store.plan_carrier("/repo").unwrap().unwrap().seen_seq,
             Some(99)
         );
+        let scope = store.plan_scope("/repo").unwrap().unwrap();
         let page = store
-            .plan_records_since(
-                "/repo",
-                &store.plan_scope("/repo").unwrap().unwrap(),
-                101,
-                usize::MAX,
-            )
+            .plan_records_since("/repo", &scope, 101, usize::MAX)
             .unwrap();
         assert_eq!(page.records.len(), 3);
         let (next, _) = store
-            .stage_plan_upload(
-                "/repo",
-                &store.plan_scope("/repo").unwrap().unwrap(),
-                "hub",
-                None,
-                usize::MAX,
-            )
+            .stage_plan_upload("/repo", &scope, "hub", None, usize::MAX)
             .unwrap()
             .unwrap();
         assert_eq!(next.sender_seq, 8);

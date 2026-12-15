@@ -9,7 +9,7 @@ use super::{apply_before_migration, apply_sqlite_preview, apply_sqlite_with_back
 use crate::planning_sync::TrackerKind;
 use crate::sqlite::tracker_actions::{ActionOwner, ActionPhase};
 use crate::sqlite::SqliteStore;
-use crate::test_fixture::{build, observers};
+use crate::test_fixture::{build, exchange, key, observers};
 
 const V1: &str = "unify_work_tree";
 const V2: &str = "personal_root_key_settings_usage_rollups";
@@ -17,52 +17,57 @@ const V3: &str = "usage_routing";
 const REPOSITORY: &str = "repo_11111111111111111111111111111111";
 const TASK: &str = "task_11111111111111111111111111111111";
 
-fn seed(conn: &Connection, cut: &str) {
-    let tx = conn.unchecked_transaction().unwrap();
-    apply_before_migration(&observers(), &build(), conn, cut);
-    tx.commit().unwrap();
-    conn.execute(
+fn sender_before(cut: &str) -> (tempfile::TempDir, Connection) {
+    let dir = tempfile::tempdir().unwrap();
+    let mut conn = Connection::open(dir.path().join("sender.db")).unwrap();
+    let tx = conn.transaction().unwrap();
+    apply_before_migration(&observers(), &build(), &tx, cut);
+    tx.execute(
         "INSERT INTO repository_plans(id,repo,selected) VALUES(?1,'/repo',1)",
         [REPOSITORY],
     )
     .unwrap();
-    conn.execute(
+    tx.execute(
         "INSERT INTO tasks(id,repository_id,external_issue_id,issue_identifier,issue_title,created_at,updated_at,planning_state)
          VALUES(?1,?2,'fake-issue','PROOF-1','A',1,1,'unstarted')",
         [TASK, REPOSITORY],
     ).unwrap();
     if cut != V1 {
-        conn.execute(
+        tx.execute(
             "INSERT INTO work_links(id,repo_id,work_id,domain,provider,external_kind,external_id,external_identifier,created_at,updated_at)
              VALUES('link_'||?1,?2,?1,'tracker','linear','issue','fake-issue','PROOF-1',1,1)",
             [TASK, REPOSITORY],
         ).unwrap();
     }
+    tx.commit().unwrap();
+    (dir, conn)
 }
 
-fn stage_title(conn: &Connection, kind: &str) {
-    let field = if kind == "task" {
-        "task_title"
-    } else {
-        "title"
-    };
-    let page = json!({
-        "records": [{"kind":kind, "id":TASK, "fields":[{"field":field, "value":"A"}]}],
-        "next": null
-    });
-    conn.execute(
-        "INSERT INTO plan_unsent(repo,owner_table,owner_id,field) VALUES('/repo','tasks',?1,?2)",
-        [TASK, field],
-    )
-    .unwrap();
-    conn.execute(
-        "INSERT INTO plan_outgoing(repository_id,hub_id,seq,page) VALUES(?1,'hub',2,?2)",
-        params![REPOSITORY, page.to_string()],
-    )
-    .unwrap();
+fn pair_with_hub(conn: &Connection) {
     conn.execute_batch(
         "INSERT INTO plan_carriers(repo,carrier,peer,seen_seq,bootstrapped)
          VALUES('/repo','hub','hub',1,1)",
+    )
+    .unwrap();
+}
+
+fn mark_unsent(conn: &Connection, id: &str, field: &str) {
+    conn.execute(
+        "INSERT INTO plan_unsent(repo,owner_table,owner_id,field) VALUES('/repo','tasks',?1,?2)",
+        [id, field],
+    )
+    .unwrap();
+}
+
+fn freeze(conn: &Connection, kind: &str, id: &str, field: &str, value: serde_json::Value) {
+    mark_unsent(conn, id, field);
+    let page = json!({
+        "records": [{"kind":kind, "id":id, "fields":[{"field":field, "value":value}]}],
+        "next": null
+    });
+    conn.execute(
+        "INSERT INTO plan_outgoing(repository_id,hub_id,seq,page) VALUES(?1,'hub',2,?2)",
+        params![REPOSITORY, page.to_string()],
     )
     .unwrap();
 }
@@ -77,15 +82,15 @@ fn copy_store(source: &Connection) -> Connection {
 }
 
 fn assert_refused(conn: &Connection, detail: &str) -> String {
-    // A second connection observes any commit, including a partial shadow repair.
     conn.execute_batch("PRAGMA journal_mode = WAL").unwrap();
     let path = Path::new(conn.path().unwrap());
     // In a Git checkout, lf repo tracker resolves the repository before migrating.
-    let registry = SqliteStore::open_read_only(path, crate::test_fixture::key).unwrap();
+    let registry = SqliteStore::open_read_only(path, key).unwrap();
     assert_eq!(
         registry.repository_id("/repo").unwrap().unwrap().as_str(),
         REPOSITORY
     );
+    // A second connection observes any commit, including a partial shadow repair.
     let reader = registry.conn.lock().unwrap();
     let version = || {
         reader
@@ -111,10 +116,8 @@ fn assert_refused(conn: &Connection, detail: &str) -> String {
 
 #[test]
 fn lost_reply_blocks_preview_and_promotion_even_after_a_clean_preview() {
-    for (cut, kind) in [(V1, "task"), (V2, "work")] {
-        let dir = tempfile::tempdir().unwrap();
-        let conn = Connection::open(dir.path().join("sender.db")).unwrap();
-        seed(&conn, cut);
+    for (cut, kind, field) in [(V1, "task", "task_title"), (V2, "work", "title")] {
+        let (_dir, conn) = sender_before(cut);
         apply_sqlite_preview(&build(), &copy_store(&conn), &observers()).unwrap();
         let hub = hub_after_lost_reply(&conn, "A", json!([]));
         let refused = hub_after_lost_reply(
@@ -122,7 +125,8 @@ fn lost_reply_blocks_preview_and_promotion_even_after_a_clean_preview() {
             "earlier",
             json!([{"kind":kind,"id":TASK,"reason":"conflict"}]),
         );
-        stage_title(&conn, kind);
+        pair_with_hub(&conn);
+        freeze(&conn, kind, TASK, field, json!("A"));
         let message = assert_refused(&conn, "sequence 2");
         assert!(
             message.contains("lf task sync")
@@ -150,36 +154,24 @@ fn lost_reply_blocks_preview_and_promotion_even_after_a_clean_preview() {
 
 #[test]
 fn newer_settings_and_unreadable_disconnected_upload_survive_refusal() {
-    let dir = tempfile::tempdir().unwrap();
-    let conn = Connection::open(dir.path().join("sender.db")).unwrap();
-    seed(&conn, V2);
+    let (_dir, conn) = sender_before(V2);
     conn.execute_batch(
         "INSERT INTO plan_outgoing(repository_id,hub_id,seq,page)
          VALUES('repo_22222222222222222222222222222222','previous-hub',17,'private broken payload')",
     ).unwrap();
-    conn.execute(
-        r#"INSERT INTO plan_received(repository_id,sender_machine,seq,not_taken) VALUES(?1,'other',7,
-           '[{"kind":"work","id":"repo_11111111111111111111111111111111","reason":"conflict"}]')"#,
-        [REPOSITORY],
-    ).unwrap();
-    let page = json!({"records":[{"kind":"work","id":REPOSITORY,"fields":[
-        {"field":"settings","value":{"yolo":true,"skills":{"implement":{"agent":"codex"}}}}
-    ]}],"next":null});
-    conn.execute(
-        "INSERT INTO plan_outgoing(repository_id,hub_id,seq,page) VALUES(?1,'hub',2,?2)",
-        params![REPOSITORY, page.to_string()],
-    )
-    .unwrap();
+    freeze(
+        &conn,
+        "work",
+        REPOSITORY,
+        "settings",
+        json!({"yolo":true,"skills":{"implement":{"agent":"codex"}}}),
+    );
     conn.execute(
         r#"INSERT INTO work_settings(work_id,key,value_json,updated_at)
         VALUES(?1,'skills','{"implement":{"agent":"pi","chrome":true}}',5)"#,
         [REPOSITORY],
     )
     .unwrap();
-    conn.execute(
-        "INSERT INTO plan_unsent(repo,owner_table,owner_id,field) VALUES('/repo','tasks',?1,'settings')",
-        [REPOSITORY],
-    ).unwrap();
     let error = assert_refused(&conn, "sequence 2");
     assert!(
         error.find(REPOSITORY).unwrap() < error.find("previous-hub, sequence 17").unwrap(),
@@ -193,10 +185,9 @@ fn newer_settings_and_unreadable_disconnected_upload_survive_refusal() {
 
 #[test]
 fn refusal_rolls_back_a_repairable_shadow_and_newer_local_edit() {
-    let dir = tempfile::tempdir().unwrap();
-    let conn = Connection::open(dir.path().join("sender.db")).unwrap();
-    seed(&conn, V1);
-    stage_title(&conn, "task");
+    let (_dir, conn) = sender_before(V1);
+    pair_with_hub(&conn);
+    freeze(&conn, "task", TASK, "task_title", json!("A"));
     conn.execute("UPDATE tasks SET issue_title='C' WHERE id=?1", [TASK])
         .unwrap();
     conn.execute(
@@ -215,9 +206,7 @@ fn refusal_rolls_back_a_repairable_shadow_and_newer_local_edit() {
 
 #[test]
 fn paired_settings_must_sync_even_after_the_old_page_was_acknowledged() {
-    let dir = tempfile::tempdir().unwrap();
-    let sender = Connection::open(dir.path().join("sender.db")).unwrap();
-    seed(&sender, V2);
+    let (_dir, sender) = sender_before(V2);
     sender
         .execute(
             r#"INSERT INTO work_settings(work_id,key,value_json,updated_at)
@@ -226,10 +215,8 @@ fn paired_settings_must_sync_even_after_the_old_page_was_acknowledged() {
         )
         .unwrap();
     let hub = copy_store(&sender);
-    sender.execute(
-        "INSERT INTO plan_unsent(repo,owner_table,owner_id,field) VALUES('/repo','tasks',?1,'settings')",
-        [TASK],
-    ).unwrap();
+    mark_unsent(&sender, TASK, "settings");
+
     // Without a Hub carrier, the local edit can migrate to an individual key.
     let local = upgrade(copy_store(&sender));
     let task = TaskId::from_raw(TASK);
@@ -240,12 +227,7 @@ fn paired_settings_must_sync_even_after_the_old_page_was_acknowledged() {
     assert_eq!(agent(&local), Some(json!("codex")));
 
     // A normal edit can hide a removal too, even before the first upload.
-    sender
-        .execute_batch(
-            "INSERT INTO plan_carriers(repo,carrier,peer,seen_seq,bootstrapped)
-             VALUES('/repo','hub','hub',1,1)",
-        )
-        .unwrap();
+    pair_with_hub(&sender);
     let error = assert_refused(&sender, "unsent settings");
     assert!(
         error.contains("lf work sync") && !error.contains("codex"),
@@ -259,7 +241,7 @@ fn paired_settings_must_sync_even_after_the_old_page_was_acknowledged() {
         .unwrap();
     sender
         .execute(
-            "INSERT INTO plan_outgoing(repository_id,hub_id,seq,page) VALUES(?1,'hub',2,NULL)",
+            "INSERT INTO plan_outgoing(repository_id,hub_id,seq) VALUES(?1,'hub',2)",
             [REPOSITORY],
         )
         .unwrap();
@@ -275,7 +257,7 @@ fn paired_settings_must_sync_even_after_the_old_page_was_acknowledged() {
     let sender = upgrade(sender);
     let hub = upgrade(hub);
     for _ in 0..2 {
-        crate::test_fixture::exchange(&sender, "/repo", &hub, "/repo");
+        exchange(&sender, "/repo", &hub, "/repo");
         assert_eq!(sender.plan_unsent("/repo", "hub", 0).unwrap().count, 0);
         assert_eq!(agent(&sender), None);
         assert_eq!(agent(&hub), None);
@@ -284,9 +266,9 @@ fn paired_settings_must_sync_even_after_the_old_page_was_acknowledged() {
 
 #[test]
 fn compatible_upgrade_keeps_the_frozen_sequence_and_value() {
-    let conn = Connection::open_in_memory().unwrap();
-    seed(&conn, V3);
-    stage_title(&conn, "work");
+    let (_dir, conn) = sender_before(V3);
+    pair_with_hub(&conn);
+    freeze(&conn, "work", TASK, "title", json!("A"));
     conn.execute("UPDATE tasks SET issue_title='C' WHERE id=?1", [TASK])
         .unwrap();
     let store = upgrade(conn);
@@ -339,7 +321,7 @@ fn hub_after_lost_reply(
 
 fn upgrade(conn: Connection) -> SqliteStore {
     super::apply_sqlite(&build(), &conn, &observers()).unwrap();
-    SqliteStore::from_fixture_connection(conn, crate::test_fixture::key)
+    SqliteStore::from_fixture_connection(conn, key)
 }
 
 fn reconnect_twice(sender: Connection, hub: Connection, first_title: &str, pending: Option<&str>) {
@@ -409,7 +391,7 @@ fn reconnect_twice(sender: Connection, hub: Connection, first_title: &str, pendi
     };
     for _ in 0..2 {
         assert!(stage().is_none());
-        crate::test_fixture::exchange(&sender, "/repo", &hub, "/repo");
+        exchange(&sender, "/repo", &hub, "/repo");
         assert_eq!(receipt(), sequence);
         assert_eq!(actions(), saved);
         assert_eq!(sender.plan_unsent("/repo", "hub", 0).unwrap().count, 0);

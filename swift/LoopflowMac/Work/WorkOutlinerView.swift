@@ -140,10 +140,16 @@ struct WorkOutlinerView: View {
     var body: some View {
         let _ = store.attendedWork
         let _ = store.machines
+        let search = self.search
         let entries = store.projection.entries(filter, search: search)
-        let unbound = unboundRows
+        let unbound = unboundRows(search: search)
         let isEmpty = entries.isEmpty && unbound.isEmpty
-        let fields = WorkTable.fields(entries: entries, unboundCount: unbound.count, projection: store.projection)
+        let fields = WorkTable.fields(
+            entries: entries,
+            unboundCount: unbound.count,
+            projection: store.projection,
+            unfiltered: filter == .all && search.isEmpty
+        )
         let columns = WorkTable.columns(for: fields)
         let limits = store.projection.providerLimits
 
@@ -212,26 +218,28 @@ struct WorkOutlinerView: View {
             .frame(maxWidth: 360)
     }
 
-    private var unboundRows: [WorkTable.Row] {
+    private func unboundRows(search: String) -> [WorkTable.Row] {
         guard filter == .all else { return [] }
+        let prepared = search.isEmpty ? nil : PreparedQuery(search)
         let workspaces = store.projection.unboundWorkspaces.compactMap { report -> WorkTable.Row? in
             let workspace = report.value
-            guard matches(workspace.branch, workspace.id.rawValue, workspace.path) else { return nil }
+            guard matches(prepared, workspace.branch, workspace.id.rawValue, workspace.path) else { return nil }
             let facts = ["Unbound Workspace", workEvidence(report), workspace.landing?.sentence]
                 .compactMap { $0 }.joined(separator: " · ")
             return .unbound(.workspace(machineId: report.machine, id: workspace.id), workspace.branch, facts)
         }
         let sessions = store.projection.unboundSessions.compactMap { report -> WorkTable.Row? in
             let session = report.value
-            guard matches(session.title, session.id) else { return nil }
+            guard matches(prepared, session.title, session.id) else { return nil }
             return .unbound(.session(machineId: report.machine, id: session.id), session.title,
                             "Unbound Session · \(workEvidence(report))")
         }
         return workspaces + sessions
     }
 
-    private func matches(_ fields: String...) -> Bool {
-        search.isEmpty || fields.contains { $0.localizedStandardContains(search) }
+    private func matches(_ query: PreparedQuery?, _ fields: String...) -> Bool {
+        guard let query else { return true }
+        return fields.contains { query.matches($0) }
     }
 }
 
@@ -271,24 +279,39 @@ struct WorkTable: View {
         entries: [WorkTreeProjection.Entry],
         unboundCount: Int,
         projection: WorkTreeProjection,
+        unfiltered: Bool = false,
         compact: Bool = false
     ) -> [Field] {
+        let hasWork = !entries.isEmpty
+        if unfiltered {
+            return assembleFields(
+                hasState: unboundCount > 0 || projection.hasAnyState,
+                hasFlow: !compact && projection.hasAnyFlow,
+                hasCheckpoints: !compact && projection.hasAnyOpenCheckpoint,
+                hasWork: hasWork,
+                compact: compact
+            )
+        }
         var hasState = unboundCount > 0
         var hasFlow = false
         var hasCheckpoints = false
-        let hasWork = !entries.isEmpty
-        for entry in entries {
-            guard let reports = projection.states[entry.id], !reports.isEmpty else { continue }
-            hasState = true
-            if !compact {
-                for report in reports {
-                    if !hasFlow && report.value.primaryRun != nil { hasFlow = true }
-                    if !hasCheckpoints && report.value.checkpoints.contains(where: { $0.answer == nil }) {
-                        hasCheckpoints = true
+        let wantState = !hasState && projection.hasAnyState
+        let wantFlow = !compact && projection.hasAnyFlow
+        let wantCheckpoints = !compact && projection.hasAnyOpenCheckpoint
+        if wantState || wantFlow || wantCheckpoints {
+            for entry in entries {
+                guard let reports = projection.states[entry.id], !reports.isEmpty else { continue }
+                hasState = true
+                if wantFlow || wantCheckpoints {
+                    for report in reports {
+                        if wantFlow && !hasFlow && report.value.primaryRun != nil { hasFlow = true }
+                        if wantCheckpoints && !hasCheckpoints && report.value.checkpoints.contains(where: { $0.answer == nil }) {
+                            hasCheckpoints = true
+                        }
                     }
                 }
+                if (!wantState || hasState) && (!wantFlow || hasFlow) && (!wantCheckpoints || hasCheckpoints) { break }
             }
-            if hasState && (compact || (hasFlow && hasCheckpoints)) { break }
         }
         return assembleFields(hasState: hasState, hasFlow: hasFlow, hasCheckpoints: hasCheckpoints,
                               hasWork: hasWork, compact: compact)

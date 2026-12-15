@@ -412,50 +412,141 @@ on this store. Only `open_echo_action` and `close_echo_action` keep the 16 ms
 ceiling. The `desktop_server` quiet phase includes about 30 git observations
 from live Workspaces (31 spawns in 35 s), so its spawn ceiling is 45.
 
-### Protocol-35 release baseline (858 Works, 5 trials, 50 ms RTT, `--native`)
+### Protocol-35 release baseline
 
-Snapshot role: laptop Step 5E copy. Build: release `lf` from the 7caf753489 checkout, wire revision 35.
-Command: `desktop_latency.py --db $DB --runs 5 --rtt-ms 50 --min-works 0 --native --report $REPORT`.
-Every required native metric has 5 samples and 0 errors on both routes; no screen was captured.
-Times are p50 / max in ms. A mini-snapshot one-trial run populated the same rows and exited 0.
+**Both runs exited 1.** The laptop copy failed `db_writes: spawns 1 > 0`.
+The mini copy failed `quiet: store_opens 4 > 2`, counting physical SQLite
+connections. All 22 native metrics had the requested
+samples on each route, with zero errors and no native ceiling violations.
+The original frame targets remain unmet.
 
-Exit status 1: the `db_writes` phase recorded 1 `lf` spawn against its ceiling of 0
-(reproduced on three server-only reruns of this snapshot; the mini snapshot records 0).
-No native ceiling was exceeded. The spawn is unexplained: it lands in the window of a
-15 s periodic `git worktree list` in the server's tracker poll (`plan_sync::watch_trackers`),
-but I did not confirm that is the counted spawn. It is not a `WorkWindowView` cost, so it is
-reported here rather than fixed.
+Laptop and mini name the **source stores**. Both Step 5E snapshots ran
+separately on the same host, each with one reachable disposable Machine.
+The driver added one Work to each copy for navigation and attendance.
 
-UI echo (the action's own echo; ceilings and targets: 16 ms):
+| Copy | Report time (2026-12-14 UTC) | Active Works | Cached Works | Trials per route |
+|---|---|---:|---:|---:|
+| Mini | 22:39:30 | 905 | 906 | 1 |
+| Laptop | 22:42:15 | 857 | 858 | 5 |
 
-| metric | local | rtt 50 ms |
-|---|---|---|
-| Attend (`open_echo_action`) | 0.25 / 0.93 | 0.24 / 0.90 |
-| Unattend (`close_echo_action`) | 0.10 / 0.48 | 0.12 / 0.14 |
-| Steer (`steer_echo_action`) | 0.04 / 0.05 | 0.08 / 0.09 |
-| Checkpoint (`checkpoint_echo_action`) | 0.06 / 0.12 | 0.06 / 0.24 |
+- Checkout `7caf7534899cca8bf2222f18a3ad2e41cee2d496`, Swift release,
+  macOS 26.7.4, Apple Swift 6.2.3 (`swiftlang-6.2.3.3.21 clang-1700.6.3.2`).
+- Release `lf 0.16.1+7caf75348 (build 7caf75348 on v0.16.1)`, observed wire 35,
+  executable SHA-256 `8ebe9c1ed8255396181169434dd984aacbe5d3ef407dd2aff3859f61ea56498e`.
 
-Drawn frame (AppKit draw, not presentation); ceiling → p50 / max, all within ceiling and all missing the target
-unless the row says otherwise:
+Use separate reports and explicit snapshot paths. Omitting `--db` currently
+selects the default Machine store and can display its copied content.
 
-| metric (ceiling; target) | local | rtt 50 ms |
-|---|---|---|
-| `cached_tree_draw` (2500; 100) | 430 / 491 | 553 / 586 |
-| `work_page_switch_draw` (1500; 16) | 32 / 67 | 81 / 118 |
-| `outliner_return_draw` (none; 16) | 131 / 174 | 122 / 178 |
-| `streaming_work_switch_draw` (1500; 16) | 148 / 177 | 160 / 166 |
-| `open_echo_draw` Attend (700; 16) | 86 / 101 | 99 / 148 |
-| `close_echo_draw` Unattend (1500; 16) | 173 / 196 | 175 / 215 |
-| `steer_echo_draw` (1400; 16) | 5 / 7 (meets) | 11 / 17 |
-| `checkpoint_echo_draw` (700; 16) | 17 / 28 | 23 / 116 |
-| `outliner_scroll_draw` (900; 16.7) | 22 / 152 | 68 / 90 |
-| `outliner_filter_draw` (550; 16.7) | 169 / 221 | 156 / 205 |
-| `palette_query_draw` (none; 16.7) | 16 / 23 | 9 / 36 |
-| `chat_to_tui_draw` (450; 16) | 39 / 97 | 56 / 115 |
-| `tui_to_chat_draw` (300; 16) | 55 / 95 | 21 / 59 |
-| `loaded_chat_to_tui_draw` (none; 16) | 138 / 152 | 94 / 156 |
-| `loaded_tui_to_chat_draw` (none; 16) | 221 / 284 | 265 / 405 |
+```sh
+export LOOPFLOW_TEST_LF="$PWD/target/release/lf"
+uv run python scripts/benchmarks/desktop_latency.py --db "$MINI_DB" --runs 1 --rtt-ms 50 --min-works 0 --native --report "$MINI_REPORT"
+uv run python scripts/benchmarks/desktop_latency.py --db "$LAPTOP_DB" --runs 5 --rtt-ms 50 --min-works 0 --native --report "$LAPTOP_REPORT"
+```
 
-`toggle_pty_resizes` is 0 redundant calls on both routes. The Chat toggles are not comparable with wire 28
-(Chat releases the terminal viewer, so TUI mounts a fresh surface). Presentation time, frame cadence and dropped
-frames are unavailable; see the report's unavailable table for each reason.
+Times below are milliseconds. Laptop cells show **median / maximum** across
+five trials. The runner uses the maximum for p95 at this sample count.
+Mini cells show a single observation per route. Neither run estimates a
+stable tail latency. A dash means no #2164 ceiling applies.
+
+#### Synchronous UI echo
+
+All four actions met the original 16 ms target on both routes. Only Attend
+and Unattend have #2164 action ceilings.
+
+| Metric | Source | #2164 | Target | Laptop local | Laptop 50 ms | Mini local | Mini 50 ms |
+|---|---|---:|---:|---:|---:|---:|---:|
+| `open_echo_action` | Copied store | <16 | <16 | 0.25 / 0.93 | 0.24 / 0.90 | 0.32 | 0.24 |
+| `close_echo_action` | Copied store | <16 | <16 | 0.10 / 0.48 | 0.12 / 0.14 | 0.10 | 0.19 |
+| `steer_echo_action` | Synthetic Session | — | <16 | 0.04 / 0.05 | 0.08 / 0.09 | 0.04 | 0.04 |
+| `checkpoint_echo_action` | Synthetic checkpoint | — | <16 | 0.06 / 0.12 | 0.06 / 0.24 | 0.06 | 0.05 |
+
+#### AppKit drawn frames
+
+A ✓ marks a target hit. Every other timing missed its original target.
+On the laptop copy, **14 of 15 missed locally and 15 of 15 at 50 ms RTT**.
+Steer drew in 7.02 ms locally at worst and 16.77 ms on the delayed route.
+The mini probe missed 12 of 15 locally and 11 of 15 on the delayed route.
+
+| Metric | Source | #2164 | Target | Laptop local | Laptop 50 ms | Mini local | Mini 50 ms |
+|---|---|---:|---:|---:|---:|---:|---:|
+| `cached_tree_draw` | Copied store | <2500 | <100 | 430.43 / 490.69 | 553.24 / 585.88 | 630.74 | 565.11 |
+| `work_page_switch_draw` | Copied store | <1500 | <16 | 31.64 / 66.70 | 81.37 / 117.89 | 36.35 | 121.17 |
+| `outliner_return_draw` | Copied store | — | <16 | 131.26 / 173.91 | 121.54 / 177.57 | 247.43 | 82.11 |
+| `open_echo_draw` | Copied store | <700 | <16 | 85.53 / 100.86 | 98.89 / 148.33 | 74.37 | 50.38 |
+| `close_echo_draw` | Copied store | <1500 | <16 | 172.59 / 196.35 | 174.77 / 215.07 | 166.76 | 138.64 |
+| `outliner_scroll_draw` | Copied store | <900 | <16.7 | 21.88 / 151.94 | 68.01 / 89.80 | 16.09 ✓ | 15.33 ✓ |
+| `outliner_filter_draw` | Copied store | <550 | <16.7 | 169.19 / 220.71 | 155.83 / 205.12 | 219.22 | 137.89 |
+| `palette_query_draw` | Copied store | — | <16.7 | 16.16 / 22.96 | 8.57 / 35.86 | 9.53 ✓ | 13.02 ✓ |
+| `streaming_work_switch_draw` | 6 synthetic PTYs | <1500 | <16 | 148.42 / 176.99 | 160.43 / 165.66 | 143.78 | 65.07 |
+| `steer_echo_draw` | Synthetic Session | <1400 | <16 | 5.19 / 7.02 ✓ | 10.93 / 16.77 | 5.40 ✓ | 8.45 ✓ |
+| `checkpoint_echo_draw` | Synthetic checkpoint | <700 | <16 | 16.93 / 27.79 | 22.92 / 116.24 | 55.88 | 11.71 ✓ |
+| `chat_to_tui_draw` | Synthetic PTY + Chat | <450 | <16 | 38.95 / 96.64 | 56.17 / 114.79 | 49.31 | 39.17 |
+| `tui_to_chat_draw` | Synthetic PTY + Chat | <300 | <16 | 54.88 / 94.57 | 21.04 / 58.88 | 85.93 | 32.20 |
+| `loaded_chat_to_tui_draw` | Synthetic PTY + Chat | — | <16 | 137.57 / 152.10 | 94.00 / 156.05 | 100.91 | 87.66 |
+| `loaded_tui_to_chat_draw` | Synthetic PTY + Chat | — | <16 | 221.45 / 284.26 | 265.23 / 405.36 | 292.33 | 408.99 |
+
+On the laptop copy's local route, Unattend took at most 0.48 ms to change
+state and 196.35 ms through draw.
+Returning to All Work without a write still took up to 173.91 ms. Cache
+decode, store creation and first mount together took up to 585.88 ms
+before any transport call. These timings isolate local work but cannot
+divide that cost between decoding, layout and drawing.
+
+Switching into an 80-item Chat took 221.45 ms at the local median versus
+54.88 ms for waiting Chat. Both use an in-memory transcript and a local
+PTY, so route differences here cannot establish an RTT effect. Returning
+to TUI includes creating a new surface. Wire 28 retained that surface.
+
+#### Receipts and server requests
+
+Steer and checkpoint measure submission through saved and accepted replies.
+The resize row counts redundant size calls after mount (target 0). The last
+four rows are separate server requests under six synthetic Session writers
+at 4 Hz each. Their times cannot be subtracted from the native draws.
+
+| Metric | Source | Laptop local | Laptop 50 ms | Mini local | Mini 50 ms |
+|---|---|---:|---:|---:|---:|
+| `steer_ack` | Synthetic Session | 24.29 / 51.61 | 93.08 / 122.16 | 26.51 | 132.47 |
+| `checkpoint_ack` | Synthetic checkpoint | 327.64 / 376.28 | 399.03 / 430.69 | 339.12 | 379.02 |
+| `toggle_pty_resizes` | Synthetic PTY + Chat | 0.00 / 0.00 | 0.00 / 0.00 | 0.00 | 0.00 |
+| `open_ack` | 6 synthetic writers | 3.82 / 4.22 | 57.75 / 59.57 | 11.04 | 54.64 |
+| `close_ack` | 6 synthetic writers | 2.63 / 6.31 | 53.97 / 62.77 | 6.77 | 58.56 |
+| `work_detail` | 6 synthetic writers | 13.71 / 43.93 | 70.16 / 84.39 | 11.62 | 64.43 |
+| `machine_state` | 6 synthetic writers | 32.09 / 53.58 | 82.91 / 129.77 | 18.83 | 59.72 |
+
+#### Server and SQLite phases
+
+The quiet phase kept the Work and fleet feeds open. The write phase added the six
+synthetic writers. Both copies missed the original CPU targets (≤1% quiet,
+≤5% writing) while staying under the #2164 CPU ceilings (≤12%, ≤35%).
+Peak thread counts stayed below 28. Bold counts exceeded #2164. Each phase
+has one observation per run.
+
+| Copy | Phase | Seconds | CPU | Peak threads | Spawns / limit | Opens / limit | Subscription frames |
+|---|---|---:|---:|---:|---:|---:|---:|
+| Laptop | Quiet | 35.1 | 5.16% | 19 | 2 / 45 | 1 / 2 | 2 |
+| Laptop | Writes | 10.1 | 15.91% | 16 | **1 / 0** | 0 / 2 | 19 |
+| Mini | Quiet | 35.1 | 2.62% | 19 | 0 / 45 | **4 / 2** | 4 |
+| Mini | Writes | 10.1 | 7.15% | 17 | 0 / 0 | 0 / 2 | 47 |
+
+| First reading on copied store | Laptop ms | Laptop statements / rows | Mini ms | Mini statements / rows |
+|---|---:|---:|---:|---:|
+| Machine state | 225.03 | 44 / 2413 | 10.48 | 28 / 112 |
+| Work tree | 41.83 | 17 / 1477 | 20.94 | 17 / 1885 |
+| Fleet | 85.22 | Unavailable | 13.16 | Unavailable |
+
+Synthetic writers waited 0.02 / 10.63 / 84.65 ms for `BEGIN IMMEDIATE`
+(laptop, 234 samples, median / p95 / maximum) and 0.03 / 5.08 / 255.79 ms
+(mini, 208 samples). Neither run recorded a lock timeout or a slow-write
+warning at startup or in steady state.
+
+All four laptop server-only repeats also recorded one spawn during writes.
+The counter includes attempted subprocess launches such as Git. The original
+receipts contain neither the command nor the SQLite open sites.
+
+#### Unavailable observations
+
+Screen capture was disabled for both stores. The forced AppKit draws give
+no presentation timestamps, frame cadence or dropped-frame counts. Cache
+timing starts inside a running process, so launch-to-first-tree is unknown.
+The synthetic PTY does not establish resize delivery to a real Session.

@@ -540,9 +540,29 @@ Synthetic writers waited 0.02 / 10.63 / 84.65 ms for `BEGIN IMMEDIATE`
 (mini, 208 samples). Neither run recorded a lock timeout or a slow-write
 warning at startup or in steady state.
 
-All four laptop server-only repeats also recorded one spawn during writes.
-The counter includes attempted subprocess launches such as Git. The original
-receipts contain neither the command nor the SQLite open sites.
+#### Server diagnosis
+
+All four original laptop server-only repeats recorded one spawn during
+writes. The counter includes attempted subprocess launches such as Git.
+The release receipts have no call stacks.
+
+On fresh disposable copies, the same release executable and a debug build
+with temporary counter traces both reproduced the laptop spawn. Both
+diagnostics also denied file reads under `/Users`. These checks used only
+the server phases, with no native window. The instrumented build reported
+`lf 0.16.1+cf9c795d1.dirty`.
+
+- **Laptop.** During writes, settings resolution (`config::file_layers`)
+  loaded a `WorkContextWalk`. Repository discovery reached an existing
+  directory with no recognized worktree and fell back to
+  `git worktree list --porcelain -z` in `main_repo_root`. The same call chain
+  ran during quiet. The trace identifies the Git call, but cannot tie it
+  to a specific poller or to the synthetic writes. Any fix needs to
+  preserve discovery of bare repositories and separate Git directories.
+- **Mini.** Both checks counted one quiet-phase open. In the trace,
+  `refresh_local_usage_rollups` opened a read-only SQLite snapshot via
+  `open_unmigrated`. The four-open failure did not recur. Its original
+  call sites remain unknown.
 
 #### Unavailable observations
 

@@ -355,10 +355,10 @@ skills:
     agents: [codex, claude]
 ```
 
-Reading settings skips only the tab-indented entry (and any contents indented
-under it), keeps `implement`'s primary agent and fallback order intact, leaves
-the file untouched on disk, and warns on stderr without printing configured
-values:
+Reading settings skips the tab-indented entry and leaves the file untouched.
+Warnings on stderr identify the file and line without printing configured
+values. This excerpt shows that `implement` keeps its primary agent and fallback
+order.
 
 ```text
 $ lf config show --skill implement
@@ -367,13 +367,16 @@ warning: /Users/you/.lf/config.yaml:2: skipping skills.design: settings must be 
 
 implement
 
-  Agent
+  Agents and context
   SETTING  VALUE               FROM
   agent    codex, then claude  Personal global · skill implement
 ```
 
-- Only the broken entry is skipped: valid keys beside it inside the same Skill
-  survive, and a Skill left without valid settings falls back to lower layers.
+- Valid keys beside a broken `agents:` line survive. A Skill left without
+  valid settings falls back to lower layers.
+- A tab on a block header can make the next line's owner ambiguous. Loopflow
+  skips apparent children with the header to avoid assigning their settings
+  to the previous Skill.
 - Valid YAML tabs inside quoted strings, flow collections, or block scalar
   bodies parse normally without warnings.
 - Repository defaults in `.lf/config.yaml` and file-backed edits

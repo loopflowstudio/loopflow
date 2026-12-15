@@ -25,11 +25,22 @@ final class WorkComposer {
         case sending(String), unconfirmed(String), saved(SteerReceipt), steer(Steer)
     }
 
-    private(set) var receipt: Receipt?
+    private(set) var receipt: Receipt? {
+        didSet { updateBusy() }
+    }
     private(set) var draftTarget: WorkSteerTarget?
-    private(set) var draft = ""
+    private(set) var draft = "" {
+        didSet {
+            let next = !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            if hasDraft != next { hasDraft = next }
+        }
+    }
     private var steerMachine: String?
-    private var retracting = false
+    private var retracting = false {
+        didSet { updateBusy() }
+    }
+    private(set) var hasDraft = false
+    private(set) var busy = false
     private(set) var pendingDrop: PendingDrop?
     @ObservationIgnored private var chatHost: (id: UUID, session: WorkTreeProjection.SessionAddress)?
     var chatDropSession: WorkTreeProjection.SessionAddress? { chatHost?.session }
@@ -37,9 +48,11 @@ final class WorkComposer {
     @ObservationIgnored private var scheduledDraft: Task<Void, Never>?
     @ObservationIgnored private var savingDraft: Task<Void, Never>?
 
-    var busy: Bool {
-        if case .sending = receipt { return true }
-        return retracting
+    private func updateBusy() {
+        let next: Bool
+        if case .sending = receipt { next = true }
+        else { next = retracting }
+        if busy != next { busy = next }
     }
 
     var steerID: String? {
@@ -49,7 +62,6 @@ final class WorkComposer {
         default: nil
         }
     }
-    var hasDraft: Bool { !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
     var steer: Steer? {
         if case .steer(let steer) = receipt { return steer }
@@ -171,85 +183,59 @@ struct WorkSessionComposerView: View {
     var focusRequest = 0
     var showsField = true
 
-    @Environment(\.palette) private var palette
-    @FocusState private var composerFocused: Bool
-    @State private var queued = false
-    @State private var preview: SteerReaders?
-    @State private var previewedTarget: SteerTarget?
-
     private var composer: WorkComposer { store.composer(for: selection) }
 
     var body: some View {
-        let target = showsField ? composer.draftTarget ?? steerTarget : nil
-        let previewScope = target.map {
-            PreviewScope(target: $0.destination, machine: $0.machine, sessions: previewSessions(for: $0.destination))
-        }
+        let defaultTarget = showsField ? steerTarget : nil
+        let draftTarget = showsField ? composer.draftTarget : nil
+        let target = draftTarget ?? defaultTarget
         if target != nil || composer.receipt != nil {
+            let state = target.map(targetState)
             Composer {
                 VStack(alignment: .leading, spacing: Spacing.xs) {
-                    if let target {
-                        HStack(alignment: .firstTextBaseline, spacing: Spacing.sm) {
-                            targetLine(target)
-                            Spacer(minLength: 0)
-                            if composer.draftTarget != nil, composer.draftTarget != steerTarget {
-                                Button("Clear draft") { composer.clear() }
-                                    .buttonStyle(LoopflowButtonStyle(.quiet))
-                            }
-                        }
-                        .font(Typography.meta)
-                        HStack(spacing: Spacing.sm) {
-                            let value = Binding(get: { composer.draft }, set: { composer.edit($0, to: target) })
-                            InputField("Write a Steer…", text: value, focus: $composerFocused) { submit(target) }
-                                .disabled(composer.busy)
-                            SegmentedSwitch(items: [.init(false, "Steer"), .init(true, "Queue")],
-                                            selection: queued, compact: true) { queued = $0 }
-                            Button { submit(target) } label: {
-                                Image(systemName: "arrow.up").frame(width: HitTarget.minimum, height: HitTarget.minimum)
-                            }
-                            .buttonStyle(LoopflowButtonStyle(.accent))
-                            .keyboardShortcut(.return, modifiers: .command)
-                            .help(queued ? "Queue to \(target.title) (⌘Enter)" : "Steer \(target.title) (⌘Enter)")
-                            .accessibilityLabel(queued ? "Queue" : "Steer")
-                            .disabled(composer.busy || !composer.hasDraft || !canSend(target))
-                        }
+                    if let target, let state {
+                        WorkSteerHeaderRow(
+                            store: store,
+                            composer: composer,
+                            target: target,
+                            reach: state.reach,
+                            previewScope: state.previewScope,
+                            showsClearDraft: draftTarget != nil && draftTarget != defaultTarget
+                        )
+                        WorkSteerInputRow(
+                            store: store,
+                            selection: selection,
+                            composer: composer,
+                            target: target,
+                            canSend: state.canSend,
+                            focusRequest: focusRequest
+                        )
                     }
-                    if let receipt = composer.receipt {
-                        WorkSteerReceiptView(receipt: receipt, canRetract: !composer.busy) {
-                            Task { await composer.retract(through: store) }
-                        }
-                    }
+                    WorkSteerReceiptSlot(store: store, composer: composer)
                 }
                 .padding(.horizontal, Spacing.paneInset)
                 .padding(.vertical, Spacing.sm)
             }
-            .onChange(of: store.navigationGeneration, initial: true) { _, _ in
-                if store.canvas.selection == selection, store.visitFocus == .composer {
-                    composerFocused = true
-                }
-            }
-            .onChange(of: focusRequest) { _, _ in composerFocused = true }
-            .onChange(of: composerFocused) { _, focused in
-                if focused { store.noteFocus(.composer, on: selection) }
-            }
-            .task(id: previewScope) {
-                previewedTarget = nil
-                preview = nil
-                guard let previewScope else { return }
-                do {
-                    let result = try await store.previewSteer(previewScope.target, on: previewScope.machine)
-                    try Task.checkCancellation()
-                    preview = result
-                    previewedTarget = previewScope.target
-                } catch {
-                    if !Task.isCancelled {
-                        // The fleet still shows which Machines we could contact.
-                        previewedTarget = previewScope.target
-                    }
-                }
-            }
-            .task(id: composer.steerID) {
-                if let id = composer.steerID { await composer.trackSteer(id, from: store) }
-            }
+        }
+    }
+
+    private func targetState(for target: WorkSteerTarget) -> (
+        reach: WorkTreeProjection.SteerReach?,
+        canSend: Bool,
+        previewScope: WorkSteerPreviewScope?
+    ) {
+        switch target.destination {
+        case .work(let id):
+            let reach = store.projection.steerReach(for: id)
+            let scope = WorkSteerPreviewScope(
+                work: id,
+                machine: target.machine,
+                sessions: reach.sessions.map(\.value.id).sorted()
+            )
+            return (reach, !reach.sessions.isEmpty, scope)
+        case .session(let id):
+            let canSend = target.machine.map { store.projection.hasLiveSession(.init(machine: $0, id: id)) } ?? false
+            return (nil, canSend, nil)
         }
     }
 
@@ -269,21 +255,59 @@ struct WorkSessionComposerView: View {
             }
         }
     }
+}
 
-    private func canSend(_ target: WorkSteerTarget) -> Bool {
-        store.canSteer(target.destination, on: target.machine)
+private struct WorkSteerPreviewScope: Equatable {
+    let work: WorkId
+    let machine: String?
+    let sessions: [String]
+}
+
+private struct WorkSteerHeaderRow: View {
+    let store: WorkStore
+    let composer: WorkComposer
+    let target: WorkSteerTarget
+    let reach: WorkTreeProjection.SteerReach?
+    let previewScope: WorkSteerPreviewScope?
+    let showsClearDraft: Bool
+
+    @Environment(\.palette) private var palette
+    @State private var preview: SteerReaders?
+    @State private var previewedWork: WorkId?
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: Spacing.sm) {
+            targetLine
+            Spacer(minLength: 0)
+            if showsClearDraft {
+                Button("Clear draft") { composer.clear() }
+                    .buttonStyle(LoopflowButtonStyle(.quiet))
+            }
+        }
+        .font(Typography.meta)
+        .task(id: previewScope) {
+            if previewedWork != nil { previewedWork = nil }
+            if preview != nil { preview = nil }
+            guard let previewScope else { return }
+            do {
+                let result = try await store.previewSteer(.work(workId: previewScope.work), on: previewScope.machine)
+                try Task.checkCancellation()
+                preview = result
+                previewedWork = previewScope.work
+            } catch {
+                if !Task.isCancelled {
+                    // The fleet still shows which Machines we could contact.
+                    previewedWork = previewScope.work
+                }
+            }
+        }
     }
 
-    private func submit(_ target: WorkSteerTarget) {
-        guard canSend(target) else { return }
-        Task { await composer.submit(to: store, delivery: queued ? .afterTurn : .immediate) }
-    }
-
-    @ViewBuilder private func targetLine(_ target: WorkSteerTarget) -> some View {
+    @ViewBuilder private var targetLine: some View {
         switch target.destination {
         case .work(let id):
-            let reach = store.projection.steerReach(for: id)
-            let readers = previewedTarget == .work(workId: id) ? preview?.sessions : nil
+            let reach = reach ?? store.projection.steerReach(for: id)
+            let readers = previewedWork == id ? preview?.sessions : nil
             let sessions = readers.map { readers in reach.sessions.filter { report in readers.contains { $0.session == report.value.id } } }
                 ?? reach.sessions
             let groups = Dictionary(grouping: sessions, by: \.machine)
@@ -319,18 +343,64 @@ struct WorkSessionComposerView: View {
             .foregroundStyle(palette.textSecondary)
         }
     }
+}
 
-    private struct PreviewScope: Equatable {
-        let target: SteerTarget
-        let machine: String?
-        let sessions: [String]
+private struct WorkSteerInputRow: View {
+    let store: WorkStore
+    let selection: ViewAddress.Place
+    let composer: WorkComposer
+    let target: WorkSteerTarget
+    let canSend: Bool
+    let focusRequest: Int
+
+    @FocusState private var composerFocused: Bool
+    @State private var queued = false
+
+    var body: some View {
+        HStack(spacing: Spacing.sm) {
+            let value = Binding(get: { composer.draft }, set: { composer.edit($0, to: target) })
+            InputField("Write a Steer…", text: value, focus: $composerFocused) { submit() }
+                .disabled(composer.busy)
+            SegmentedSwitch(items: [.init(false, "Steer"), .init(true, "Queue")],
+                            selection: queued, compact: true) { queued = $0 }
+            Button { submit() } label: {
+                Image(systemName: "arrow.up").frame(width: HitTarget.minimum, height: HitTarget.minimum)
+            }
+            .buttonStyle(LoopflowButtonStyle(.accent))
+            .keyboardShortcut(.return, modifiers: .command)
+            .help(queued ? "Queue to \(target.title) (⌘Enter)" : "Steer \(target.title) (⌘Enter)")
+            .accessibilityLabel(queued ? "Queue" : "Steer")
+            .disabled(composer.busy || !composer.hasDraft || !canSend)
+        }
+        .onChange(of: store.navigationGeneration, initial: true) { _, _ in
+            if store.canvas.selection == selection, store.visitFocus == .composer {
+                composerFocused = true
+            }
+        }
+        .onChange(of: focusRequest) { _, _ in composerFocused = true }
+        .onChange(of: composerFocused) { _, focused in
+            if focused { store.noteFocus(.composer, on: selection) }
+        }
     }
 
-    private func previewSessions(for target: SteerTarget) -> [String] {
-        switch target {
-        case .work(let id):
-            return store.projection.steerReach(for: id).sessions.map(\.value.id).sorted()
-        case .session(let id): return [id]
+    private func submit() {
+        guard canSend, store.canSteer(target.destination, on: target.machine) else { return }
+        Task { await composer.submit(to: store, delivery: queued ? .afterTurn : .immediate) }
+    }
+}
+
+private struct WorkSteerReceiptSlot: View {
+    let store: WorkStore
+    let composer: WorkComposer
+
+    var body: some View {
+        if let receipt = composer.receipt {
+            WorkSteerReceiptView(receipt: receipt, canRetract: !composer.busy) {
+                Task { await composer.retract(through: store) }
+            }
+            .task(id: composer.steerID) {
+                if let id = composer.steerID { await composer.trackSteer(id, from: store) }
+            }
         }
     }
 }

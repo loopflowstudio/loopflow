@@ -93,6 +93,11 @@ migrations, so an incompatible store still reports which Sessions and runs it
 can read. The `disk` check still runs when the store cannot open and warns
 without failing the command.
 
+If `lf doctor` reports that the store requires a newer reader, keep
+`loopflow.db` and run `lf install` to get a compatible build. The `store`
+check names the required migration and, when recorded, the build that last
+migrated the database.
+
 Binary freshness compares against locally cached `origin/main`, without
 fetching. That reference may be stale, and merged source may be newer than the
 stable release. `lf install` installs that stable release; Doctor

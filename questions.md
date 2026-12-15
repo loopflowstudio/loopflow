@@ -75,3 +75,11 @@ Keep the CLI and wire checks distinct. The server permits unfinished Session inv
 ## Reader checkout after 2b4d0a1ca1
 
 Reuse a private schema only for a confirmed missing history.db. Reopen for an existing but uninitialized file, even at zero bytes. SQLite can initialize the file in place and commit into its WAL. Checking file identity on checkout keeps ordinary writes cheap without an extra SQL probe.
+
+## Built review at 3cbaecc280
+
+Treat the held private Doctor mismatch as a separate diagnostic follow-up. The pending private fixture cannot advance the ledger, the supported cutover selects the account home, and C.2.2 checks the frontier independently. No wire or migration change is required. This launcher exposes `lf page show` for the requested page presentation.
+
+## Compress after reader checkout
+
+Keep the held and normal startup policy unchanged. Use the same device and inode lookup for both files in a pool key. Preserve the distinction between a confirmed missing file and a failed stat, and keep the writer's pre-migration database identity through attachment. Keep the private Doctor follow-up separate.

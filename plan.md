@@ -86,12 +86,12 @@ Ship review follow-up 2026-12-15 (Q1a Q2a Q3b) in 727c216f5e, 27dc21750b, 238ace
 
 ## Deferred findings
 
-- An ordinary upgrade without an explicit hold lets the old server write during migration (`plan_switch_fence` arms only on a planning-epoch change). Owned by `ed2bc9`; arming the fence on any pending store migration would make stop-migrate-hold one sequence.
-- "Verification read" is listed in `verification_command` (`bin/lf.rs:1377`), in `Start::verification_read` (`service.rs:930`) and in the runbook. Both code lists deny by default. `Effect::Read` does not mean effect-free (Git, harness probes, writable-store server operations), so a `held: bool` on `OperationSpec` would give the server list one home in `server/catalog.rs`. About 30 lines. The CLI list stays.
-- `docs/dev/cutover-settings.md` (from #2188) and `docs/dev/cutover-verification.md` both describe the `machine.public` copy on first normal boot and do not link each other. The settings doc leaves reconciling C.1.2 and C.2.2 to the runbook owner. Two-line cross-link.
-- Not observed: `__context-block` and `__run` from a live Session exit 1 with the held message. Harmless for the cutover (agents stopped). Before recommending `lf server hold` on a working Machine, check on a temp home and make hook entry points exit 0.
+Concept review at `3cbaecc280` on 2026-12-15 advances. No open review targets. Focused reader checkout, history lifecycle, isolated held starts, staged digest checks and synthetic 158 → 166 comparisons passed. Leave remaining CI to the review step and real-store evidence to the coordinated cutover.
 
-Concept review 2026-12-15 at 5ee9a0d10e: advance. No review targets. Compress (c89d8284cc), the #2188 sync and the discovery test fix add no concept; `Read::ConfigShow` still opens the store read-only after #2188. Tests not re-run in this pass, and no CI run has finished on the compressed code (HEAD queued).
+- **Private Doctor can overstate compatibility.** In a disposable private LF_HOME built from the first 165 migrations with a hold, `lf machine doctor --json` returned store ok and hold warn. `lf session ls --json` refused the missing `fresh_reopened_checkpoint_generation` and the ledger stayed at 165. `rust/loopflow/src/lf/commands/doctor.rs::inspect_store` assumes every private home can migrate on read. Share the decision in `rust/loopflow-execution/src/store/opening.rs::open_read_only_validated` and extend the pending-store case in `rust/loopflow/tests/served_reads.rs` to check both modes. Small follow-up. C.2.2 uses the default home and independently requires equal known and applied migrations.
+- Ordinary same-epoch upgrades can still leave an old writer running. The supported cutover drains writers using `docs/dev/cutover-writers.md` and explicitly promotes under a hold. A general change needs separate switch recovery and supervisor tests.
+- Keep CLI admission and wire admission distinct. Local commands can act before dispatch and the wire admits only unfinished Session inventory. A single catalog flag would lose that distinction. When adding a verification read, exercise it in both forms in `served_reads.rs` and check the runbook.
+- Note for any broader use on a working Machine. Live agent hooks and Desktop retries were not exercised. An isolated hook and reconnect rehearsal would be needed. C.2.2 drains agents and keeps Desktop closed.
 
 ## Ship review follow-up, 2026-12-15
 

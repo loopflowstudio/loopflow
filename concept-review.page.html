@@ -1,83 +1,75 @@
-<h1>Concept review: a held Machine, after compress and the main sync</h1>
+<h1>Verifying a migrated store on the laptop and mini-heart</h1>
+<p><strong>Advance.</strong> At <code>3cbaecc280</code> both Machines can serve local reads while recovery, tracker delivery, retention and Hub sync stay off. Keep both held through C.2.2. The first <code>lf server resume</code> ends the paired rollback window, even if startup later reports an error.</p>
 
-<p>Area: how a Machine's server starts after an upgrade, for one laptop running Desktop and agents plus one always-on Machine (mini-heart) that the laptop dials over SSH. Task <code data-no-check>a7874d</code>, built review of <code>HEAD</code> (<code data-no-check>5ee9a0d10e</code>) against base <code data-no-check>a48d252a01</code>. Decision pass 1 of this Run.</p>
-
-<h2>Verdict: advance</h2>
-
-<p>Three commits landed since the last review at <code data-no-check>717c290525</code>: a compress pass, a sync of main (#2188, personal settings fallback) and a one-assertion test fix. None adds or splits a concept. The hold is still one file with one reader, and the mode now has one name. <code>plan.md</code> has no <code>## Review targets</code> and none are added. One small doc gap joins <code>## Deferred findings</code>.</p>
-
-<p>Not run in this pass: any Rust or Python test. CI for <code>HEAD</code> is queued; the three runs before it were cancelled by newer pushes, so no CI run has finished on the compressed code. The real-size migrated-copy CLI rehearsal is still outstanding and belongs to the cutover step.</p>
-
-<h2>Domain concepts and where the code holds them</h2>
-
+<h2>What the operator can prove</h2>
+<p>The plan had no open review targets. All three Task conditions are met on this branch, compared with <code>b185b55efd</code>.</p>
 <table>
-  <thead><tr><th>Domain concept</th><th>In the code at HEAD</th><th>Match?</th></tr></thead>
-  <tbody>
-    <tr><td>"This Machine's store is unverified"</td><td><code>&lt;LF_HOME&gt;/verification-hold</code>; <code>start_mode(home)</code> is the only reader of presence.</td><td>Match.</td></tr>
-    <tr><td>How a server comes up</td><td><code>StartMode { Normal, Held }</code>, read once in <code>service::run</code> under the admission lock. No starter carries a flag.</td><td>Match. Was <code>ServerStart</code>, a name that read as an event.</td></tr>
-    <tr><td>Hold and resume</td><td><code>lf server hold</code> and <code>lf server resume</code> each call <code>set_start_mode</code>, which stops the server under registration and admission before the file changes.</td><td>Match. Was <code>set_hold(ServerStart::Normal)</code> for resume.</td></tr>
-    <tr><td>Install under a hold</td><td><code>Cli::checked</code> accepts <code>--hold</code> or <code>LF_INSTALL_HOLD</code> on bare <code>lf install</code> and <code>install promote</code>, and refuses a typed <code>--hold</code> anywhere else. One test now covers both the flag and the inherited variable.</td><td>Match.</td></tr>
-    <tr><td>A held Doctor inspects nothing outside the store</td><td><code>doctor::report</code> branches once: not held runs <code>machine_checks</code>, held adds the one warning row.</td><td>Match. Was an early return halfway down the check list.</td></tr>
-    <tr><td>"There is no history yet"</td><td><code>history::uninitialized</code>: the attached file has no schema rows at all. Any table, even a foreign one, is a real schema and its errors stay visible.</td><td>Match. The extra <code>turns</code> table probe is gone.</td></tr>
-    <tr><td>Personal settings while held (from #2188)</td><td><code>Read::ConfigShow</code> reads Work settings through <code>read_existing_registry</code>; the new per-key file fallback adds no store open.</td><td>Match. The runbook's <code>lf config show --json</code> stays a read.</td></tr>
-    <tr><td>"A verification read"</td><td><code>verification_command</code> in <code>bin/lf.rs</code>, <code>Start::verification_read</code> in <code>service.rs</code>, and the runbook's list.</td><td>Split, deny by default in both code lists. Deferred.</td></tr>
-  </tbody>
+<thead><tr><th>Condition</th><th>Evidence</th></tr></thead>
+<tbody>
+<tr><td>Met · Check the store before workers run</td><td>In <code>served_reads.rs</code>, two cold starts through <code>lf server connect</code> served the verification reads. Both databases kept their SQLite data versions, history stayed at version 6 and its bytes matched. The login shell and SSH probes stayed silent. After resume a new instance accepted a Session rename.</td></tr>
+<tr><td>Met · Choose the reviewed build before switching</td><td>The Darwin and Linux fixtures ran the runbook’s staging commands with fake executables. Each selected the intended digest. <code>hold_precedes_same_epoch_advance_and_survives_candidate_failure</code> checks that even a candidate exiting 23 sees the marker and no old socket. The marker remains after failure.</td></tr>
+<tr><td>Met · Account for live work</td><td>Sections 1 and 4 of <code>docs/dev/cutover-verification.md</code> separate day-of counts from the earlier rehearsal. A PID alone cannot predict a restart. Dead carriers can restart with auto off, checkpoints stay parked and an interactive Session can outlive its agent. The synthetic 158 → 166 replay caught altered deliveries, receipts and cycles.</td></tr>
+</tbody>
 </table>
 
-<h2>Review targets</h2>
-<p>None recorded. The Task's three "Done when" lines still hold:</p>
-<ul>
-  <li><strong>One supported way to open a migrated store with effects off.</strong> The hold, pinned by the two <code>held_server</code> tests in <code>rust/loopflow/tests/served_reads.rs</code>.</li>
-  <li><strong>Install stops before server start, or the runbook replaces it; a test pins which.</strong> The second branch: <code>hold_precedes_same_epoch_advance_and_survives_candidate_failure</code>, plus <code>install_hold_only_applies_to_updates_and_promotion</code>.</li>
-  <li><strong>The runbook says what recovery will do, with counts read on the day.</strong> <code>docs/dev/cutover-verification.md</code>.</li>
-</ul>
+<h2>Where the concepts live</h2>
+<ol>
+<li><strong>The home owns the hold.</strong> An installer uses the same registration and admission locks as <code>lf server hold</code>. The marker survives a failed install and the intervals between server processes. The planning epoch still controls which migration procedure runs. It cannot establish that anyone checked the migrated data.</li>
+<li><strong>The instance owns its startup mode.</strong> A supervisor, Desktop and a peer can all cause a start. The server checks the marker under admission, binds the local Unix socket and omits the workers. An unreadable timestamp affects Doctor’s report. Presence still holds the home.</li>
+<li><strong>The command and the request have different entry points.</strong> The CLI can reconnect a repository or record a process locally. The socket also accepts callers that never use that CLI. Both gates matter. A peer gets a refusal. A local Machine list shows the peer as unreachable without dialing it. A subscription refusal proves the active server is held without risking a test write.</li>
+<li><strong>Resume authorizes effects.</strong> The old instance drains before the marker is removed. Both a stopped and a running held Machine start normal service on resume. Socket readiness alone says only that a compatible server answers.</li>
+</ol>
+<details>
+<summary>Why the same-epoch switch is covered</summary>
+<lf-file path="rust/loopflow/src/lf/commands/install.rs" lines="2408-2431"></lf-file>
+<lf-file path="rust/loopflow-execution/src/installation/server.rs" lines="55-79"></lf-file>
+</details>
+<details>
+<summary>Which workers and requests stay off</summary>
+<lf-file path="rust/loopflow/src/server/service.rs" lines="365-411"></lf-file>
+<lf-file path="rust/loopflow/src/server/service.rs" lines="923-947"></lf-file>
+<lf-file path="rust/loopflow/src/server/service.rs" lines="1259-1262"></lf-file>
+</details>
 
-<h2>The biggest mismatch last pass was a name, now closed</h2>
-
+<h2>Biggest mismatch · Doctor assumes a private home can migrate</h2>
+<p><strong>Separate outcome · small.</strong> I replayed the first 165 migrations into a disposable private home and placed the marker. Doctor exited successfully. A Session list immediately refused the same database. The ledger stayed at 165 entries.</p>
+<pre>lf machine doctor --json    store = ok, verification-hold = warn
+latest applied             workspace_shell_ownership
+latest known               fresh_reopened_checkpoint_generation
+lf session ls --json       exit 1, needs migration fresh_reopened_checkpoint_generation before read-only verification</pre>
 <lf-component name="before-after">
-  <div slot="before">
-    <h4>At <code data-no-check>717c290525</code></h4>
-    <pre>enum ServerStart { Normal, Held }
-set_hold(ServerStart::Held)     // lf server hold
-set_hold(ServerStart::Normal)   // lf server resume: "set hold" to not held</pre>
-  </div>
-  <div slot="after">
-    <h4>At HEAD</h4>
-    <pre>enum StartMode { Normal, Held }
-set_start_mode(StartMode::Held)    // lf server hold
-set_start_mode(StartMode::Normal)  // lf server resume</pre>
-  </div>
+<div slot="before">
+<h3>Before the hold</h3>
+<p>A private home could catch up on its next read. Doctor still assumes this for every private home.</p>
+<lf-file path="rust/loopflow/src/lf/commands/doctor.rs" lines="443-452"></lf-file>
+</div>
+<div slot="after">
+<h3>With the hold</h3>
+<p>A held private reader must leave the ledger alone. It can only read a store that is already current.</p>
+<lf-diff path="rust/loopflow-execution/src/store/opening.rs" lines="19-32"></lf-diff>
+</div>
 </lf-component>
+<p><strong>Recommendation.</strong> Have Doctor use the same decision about whether the next read can migrate. When held with a pending migration, report the missing migration and keep the hold. Leave normal private initialization intact. Cost is one shared decision and a focused private-home case in <code>served_reads.rs</code>.</p>
+<p>This cannot pass the documented cutover. Both Machines use the default account installation and the check independently requires equal applied and known migrations.</p>
+<lf-file path="docs/dev/cutover-verification.md" lines="219-228"></lf-file>
 
-<lf-file path="rust/loopflow-execution/src/installation/server.rs" lines="25-82"></lf-file>
+<h2>Reader reuse at this revision</h2>
+<p><strong>This work · resolved.</strong> A missing history file can stay missing for thousands of reads. Rebuilding its private schema cost 37 statements on an idle checkout. The pool now keys on the history file as well as the main store. The focused regression test measured one statement at idle and after an ordinary write.</p>
+<table>
+<thead><tr><th>History on disk</th><th>What the next reader sees</th></tr></thead>
+<tbody>
+<tr><td>Absent</td><td>Reuse the private schema until a real file appears. Missing usage remains unreported.</td></tr>
+<tr><td>Present with no schema</td><td>Discard the private substitute at check-in. A writer can initialize the same file in place.</td></tr>
+<tr><td>Initialized</td><td>Attach read-only. The fixture read 12 tokens, then 34 after replacement, then no reported count after removal.</td></tr>
+</tbody>
+</table>
+<lf-diff path="rust/loopflow-storage/src/pool.rs" lines="174-186"></lf-diff>
+<p>Neither rehearsal Machine had missing history. The cutover stops on unexpected missing or empty history even when a Work list succeeds.</p>
 
-<p>One row of that match is worth knowing: <code>(Normal, Normal)</code> starts a server. <code>lf server resume</code> on a stopped Machine that was never held brings it up. That is the recorded Pass 1 choice, not an accident of the rename.</p>
-
-<h3>Where the install flag is decided</h3>
-<lf-file path="rust/loopflow/src/lf/mod.rs" lines="204-228"></lf-file>
-
-<h2>Findings</h2>
-
-<lf-component name="decision" id="f1" title="1. The settings cutover doc and this runbook describe the Machine name separately" recommendation="Leave for the runbook owner">
-  <p><em>Separate outcome</em>, a two-line cross-link. <code>docs/dev/cutover-settings.md</code> arrived with the sync and says "The shared runbook owner will reconcile C.1.2 and C.2.2 separately." It and <code>docs/dev/cutover-verification.md</code> agree on the fact: the first normal boot copies <code>machine.public</code> from the file and writes <code>NULL</code> when the key is absent. They differ only in the remedy's timing. The runbook says to fix the file before resume, because a held CLI refuses <code>lf config set</code>. The settings doc gives <code>lf config set --global machine.public</code> for after start. Both work. Neither links the other.</p>
-</lf-component>
-
-<lf-component name="decision" id="f2" title="2. &quot;Verification read&quot; is spelled in three places" recommendation="File Task">
-  <p><em>Separate outcome</em>, about 30 lines, unchanged from last pass. <code>Effect::Read</code> covers Git, harness probes and operations that open a writable store, so the catalog has no word for "touches nothing". A <code>held: bool</code> on <code>OperationSpec</code> would move the server list into <code>server/catalog.rs</code>. The CLI list stays. Safe as built.</p>
-  <lf-file path="rust/loopflow/src/server/service.rs" lines="928-954"></lf-file>
-</lf-component>
-
-<lf-component name="decision" id="f3" title="3. A live Session's hook gets the held error" recommendation="File Task">
-  <p><em>Note, not observed.</em> <code>__context-block</code> and <code>__run</code> exit 1 with the held message. The cutover stops agents first. Before recommending <code>lf server hold</code> on a working Machine, check on a temp home and make hook entry points exit 0.</p>
-</lf-component>
-
-<lf-component name="decision" id="f4" title="4. Ordinary upgrades still let the old server write during migration" recommendation="File Task">
-  <p><em>Separate outcome</em>, owned by <code data-no-check>ed2bc9</code>. The fence arms only on a planning-epoch change. An explicit hold drains the server first, so the cutover is covered.</p>
-</lf-component>
-
-<h3>Still unobserved</h3>
+<h2>Findings and remaining decisions</h2>
 <ul>
-  <li>Desktop against a held server (every <code>Subscribe</code> refused). The runbook keeps it quit and promotion does not reopen it under a hold.</li>
-  <li><code>docs/dev/cutover-writers.md</code> from <code data-no-check>ed2bc9</code> is named by the runbook and absent on this branch.</li>
-  <li>A finished CI run on the compressed code.</li>
+<li><strong>This work · settled.</strong> Keep the Doctor warning, unchanged wire format and rejection of unsupported <code>--hold</code> combinations. The settings checklist now links to the public name check. No further public or schema choice is needed.</li>
+<li><strong>Separate outcome · migration only.</strong> A released writer can ignore the marker. The writer inventory and paired rollback remain mandatory in Step 6. Making every ordinary same-epoch upgrade drain old writers would require installer recovery and restart tests across both supervisors. It is outside this held path.</li>
+<li><strong>Separate outcome · note.</strong> No live agent hooks or Desktop retries were exercised. The runbook drains agents and keeps Desktop closed. A wider use case would need an isolated hook and reconnect rehearsal before changing behavior.</li>
 </ul>
+<p>Review used disposable fixtures only. The two real stores, scheduled jobs and service configuration were left alone. The real-size rehearsal belongs to the coordinated cutover. The next review should check the remaining CI results for PR #2192.</p>

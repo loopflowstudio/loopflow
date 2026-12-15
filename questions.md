@@ -1,0 +1,6 @@
+# Kickoff decisions for c6f90a
+
+- Count one saved instruction per logical send at the receiving Machine. Scoped delivery still gives each eligible Session its own read. Separate keys for identical text mean two sends. No content matching, global cross-gateway election or inference from old transcripts.
+- Use the existing creation receipt store privately. A steer receipt survives the 24-hour answer sweep, retraction and the reader ending. A longer answer TTL still leaves the commit gap. A deterministic source alone loses both Task comment identity and the first delivery answer. The seven-day Attend table stores a Boolean and cannot return that answer.
+- Save the initial identity and planning fence in the write transaction. Freeze the first publishable receipt before responding. A crash before any complete answer leaves enough to report the saved ID conservatively, without running delivery or sync again. A forwarding reservation alone proves no save.
+- Keep the Work and Session chat composers' existing presentation. Test retention through uncertainty, a newer draft and explicit retry where supported. Mobile b998f9 owns phone state and remounts. No new Desktop outbox, retry control or device persistence in this code Flow.

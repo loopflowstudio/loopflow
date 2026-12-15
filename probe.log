@@ -1,0 +1,29 @@
+   Compiling loopflow-storage v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/c6f90a-make-a-steer/rust/loopflow-storage)
+   Compiling loopflow-execution v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/c6f90a-make-a-steer/rust/loopflow-execution)
+   Compiling loopflow v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/c6f90a-make-a-steer/rust/loopflow)
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `loopflow` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized] target(s) in 1m 25s
+     Running unittests src/lib.rs (target/debug/deps/loopflow-f4c4df8d7aec9f26)
+
+running 1 test
+first commit 1 steer, no answer. after retry 2 steers, same receipt = false
+
+thread 'server::answers::gap::steer_retry_after_answer_loss' (131401156) panicked at rust/loopflow/src/server/answers.rs:430:9:
+assertion `left == right` failed
+  left: 2
+ right: 1
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test server::answers::gap::steer_retry_after_answer_loss ... FAILED
+
+failures:
+
+failures:
+    server::answers::gap::steer_retry_after_answer_loss
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 680 filtered out; finished in 0.26s
+
+error: test failed, to rerun pass `-p loopflow --lib`

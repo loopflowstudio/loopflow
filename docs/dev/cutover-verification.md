@@ -14,7 +14,7 @@ Python 3. Keep output private.
 1. Record the original installation, server digest, socket, loaded jobs
    and schedule settings **before** stopping anything. Use the
    [pre-cutover checklist](cutover-rollback.md#pre-cutover-checklist)
-   and the writer inventory in `docs/dev/cutover-writers.md` (C.2.1, Task `ed2bc9`).
+   and the [writer checklist](cutover-writers.md) (C.2.1).
 2. Freeze launches, drain both Machines and complete the pre-switch writer
    checks. The released `0.16.1+a9c2ac935` can write a store ahead of its
    catalog and ignores the hold. Keep old writers, Loopflow Desktop,
@@ -232,10 +232,10 @@ A held server can report `ready`. Confirm the hold with Doctor and the
 subscription probe below. Match Doctor's `store.database_path` and
 `store.build_source_revision` to the approved home and revision.
 
-For the post-switch writer checks, held Doctor reports only `store` and
-`verification-hold`. Repeat `cutover_inventory` from the writer checklist
-and match every process and open database handle to the approved build.
-Run Doctor's `lf-binaries` and `strays` checks after resume.
+Complete the [held writer checks](cutover-writers.md#5-verify-the-promoted-build-under-the-hold)
+on both Machines. Held Doctor reports only `store` and `verification-hold`.
+Use `cutover_inventory` to match every process and open database handle to
+the approved build. Keep the writer checklist shell for the resume checks.
 
 ### Store integrity, ledger frontier, and current-table checks
 
@@ -459,7 +459,8 @@ run concurrently. Compare their effects to the recorded counts.
 
 ## 5. Go-live
 
-Wait for approval after **both** Machines have passed step 3 while held.
+Wait for approval after **both** Machines have passed step 3 and the
+writer checklist's held checks.
 Keep scheduled jobs frozen until
 [both bundles are retired](cutover-rollback.md#verification-and-retire).
 
@@ -472,6 +473,7 @@ lf server status
 lf machine doctor
 ```
 
+Run the [post-resume writer checks](cutover-writers.md#6-restore-only-after-coordinated-approval).
 Confirm the server instance changed and still reports the staged digest
 and revision. Require Doctor to exit 0 with no `verification-hold` row and
 `ok` for `store`, `lf-binaries` and `strays`. Warnings alone can leave the

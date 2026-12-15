@@ -1,23 +1,13 @@
-at: c89d8284cce7657a55b1f6cb790b811d3aadd50a
+at: d796c04d36ff6c5609a3aaaaecb0e45c95bf31b6
 first:
   - path: docs/dev/cutover-verification.md
-    why: runbook, hold semantics, day-of queries, first-boot map
+    why: runbook and outcome
   - path: rust/loopflow-execution/src/installation/server.rs
-    why: StartMode, verification-hold marker, EpochFence::hold
+    why: hold file and start authorization
   - path: rust/loopflow/src/server/service.rs
-    why: held server startup, verification_read, peer strip
-  - path: rust/loopflow/src/bin/lf.rs
-    why: CLI verification_command gate before server dispatch
-  - path: rust/loopflow-storage/src/history.rs
-    why: private in-memory history for read-only opens
-  - path: rust/loopflow-storage/src/pool.rs
-    why: skip pooling connections without real read-only history
-  - path: rust/loopflow/src/lf/mod.rs
-    why: --hold and LF_INSTALL_HOLD parse-time validation
-  - path: rust/loopflow/src/lf/commands/install.rs
-    why: install promote --hold, listening_server, no app reopen
+    why: held server mode
   - path: rust/loopflow/tests/served_reads.rs
-    why: held-server and absent-history acceptance tests
+    why: held-server behavior tests
 hide:
   - path: release/unreleased/
-    why: release note stub
+    why: release note only

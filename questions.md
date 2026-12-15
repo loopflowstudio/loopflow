@@ -1,0 +1,6 @@
+# Q7a decisions made headless
+
+- Treat reconnect for Complete and Undo as the lifetime of the paired feed, including background and view changes. Keep dependent commands in memory. A durable queue could replay a destructive completion after the server's one-day answer cache expires. On cold launch read actual Work state. Persist text and unresolved answers across cold launch.
+- The terminal guarantee ends at receipt by the terminal owner. A later ordered heartbeat proves the owner processed the input frame. It cannot prove that a program acted on it. Pass over draining on close, guessing from output and resending. Keep raw keystrokes out of storage.
+- Reuse the phone's protected draft directory for recovery. Keep failed A alongside draft B, even if they happen to have identical text. Do not merge the strings, send recovery records through draft handoff, or introduce a server outbox.
+- The active Run was admitted on code. Leave it running for kickoff. Swift UI implementation belongs on the mobile flow for this same Work, with auto off. No second Run, no live pairing or device QA. If physical proof is still needed after fixtures, record the gap for 591524.

@@ -3978,6 +3978,30 @@ fn held_server_reads_never_initialize_a_missing_file_or_finish_a_migration() {
     migrations::apply_before_migration(&conn, "unify_work_tree");
     let before = migrations::latest_applied_version_sqlite(&conn).unwrap();
     assert!(open_read_only_validated(&path).is_err());
+    fs::remove_file(home.path().join("verification-hold")).unwrap();
+    let doctor = || {
+        let report = read(
+            home.path(),
+            home.path(),
+            &["machine", "doctor", "--json"],
+            None,
+        );
+        serde_json::from_str::<Value>(&report).unwrap()
+    };
+    // An ordinary private home can migrate on first read. A held one cannot.
+    let normal = doctor();
+    assert_eq!(normal["checks"][0]["status"], "ok", "{normal}");
+    read(home.path(), home.path(), &["server", "hold"], None);
+    let held = doctor();
+    assert_eq!(held["checks"][0]["status"], "fail", "{held}");
+    assert!(
+        held["store"]["migration_error"]
+            .as_str()
+            .unwrap()
+            .contains("unify_work_tree"),
+        "{held}"
+    );
+    assert_eq!(held["checks"][1]["status"], "warn");
     assert_eq!(
         migrations::latest_applied_version_sqlite(&conn).unwrap(),
         before

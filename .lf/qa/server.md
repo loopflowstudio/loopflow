@@ -1,16 +1,43 @@
-# Private Machine & Server QA
+Read when the change touches Machine startup, held verification or the local server.
 
-Run destructive or branch-server QA against a disposable `LF_HOME` with inherited `LF_*`/`CLAUDE_CODE*` cleared:
+# Private Machine and server QA
+
+Run in Bash with `jq` from a checkout with a debug build. Copy the binary so a rebuild
+leaves the running process alone. Use a different private home for each walk.
 
 ```bash
-QA_HOME=$(mktemp -d /tmp/lf-qa.XXXXXX)
-env -u LF_HOME -u LF_BIN -u LF_SERVER -u CLAUDECODE LF_HOME="$QA_HOME" target/debug/lf server run &
-SERVER_PID=$!
+QA_ROOT=$(mktemp -d /tmp/lf-qa.XXXXXX)
+QA_HOME="$QA_ROOT/machine"
+mkdir "$QA_HOME"
+cp target/debug/lf "$QA_ROOT/lf"
+qa_lf=(env -i HOME="$QA_ROOT" LF_HOME="$QA_HOME" LF_BIN="$QA_ROOT/lf"
+       PATH="$QA_ROOT:/usr/bin:/bin" "$QA_ROOT/lf")
 ```
 
-- Read the store read-only while the server runs: `sqlite3 "file:$QA_HOME/loopflow.db?mode=ro"`.
-- Replacing a binary a live server runs on macOS: `rm` the old binary before copying the new one (overwriting in place triggers SIGKILL / exit 137), then restart the private server.
-- Stop `$SERVER_PID` on teardown and verify no test process remains before deleting `$QA_HOME`.
+For a fresh store, create Work in a disposable repository. Omit the hold
+command for an ordinary start.
+
+```bash
+git init -q -b main "$QA_ROOT/repo"
+git -C "$QA_ROOT/repo" -c user.name=QA -c user.email=qa@example.invalid commit -qm first --allow-empty
+cd "$QA_ROOT/repo"
+"${qa_lf[@]}" work create --title Orchard
+"${qa_lf[@]}" server hold
+"${qa_lf[@]}" server run &
+SERVER_PID=$!
+"${qa_lf[@]}" machine doctor
+until "${qa_lf[@]}" server status | jq -e '.ready' >/dev/null; do
+  kill -0 "$SERVER_PID" || break
+  sleep 0.1
+done
+"${qa_lf[@]}" server status
+```
+
+Read the store with `sqlite3 -readonly "$QA_HOME/loopflow.db"`.
+Stop with `kill -TERM "$SERVER_PID"` and `wait "$SERVER_PID"`.
+`"${qa_lf[@]}" server resume` starts a detached process. Find its PID by
+the unique `$QA_ROOT/lf server run` command line and stop it too. Verify
+no fixture processes remain before deleting `$QA_ROOT`.
 
 For live Linear QA, use the branch binary to run `lf machine auth login linear` in
 the private Home. Give the disposable checkout the real repository's `origin`

@@ -5,6 +5,7 @@ use std::path::Path;
 
 use anyhow::{anyhow, Result};
 
+use loopflow_execution::installation::server::{start_mode, StartMode};
 use loopflow_execution::output::Colors;
 use loopflow_execution::process::diagnosis::{Check, Status};
 use loopflow_execution::process::OsProcess;
@@ -442,14 +443,23 @@ fn inspect_store(path: &Path) -> StoreReport {
         .and_then(|mut connection| {
             let snapshot = connection.savepoint()?;
             latest_applied_migration = migrations::latest_applied_version_sqlite(&snapshot)?;
-            // A private home migrates itself on its next open.
-            match migrations::validate_sqlite(&snapshot)? {
-                Some(pending) if !custom_home_selected() => Err(StoreError::InvalidData(format!(
+            let Some(pending) = migrations::validate_sqlite(&snapshot)? else {
+                return Ok(());
+            };
+            let home = path.parent().expect("database has a directory");
+            if start_mode(home)? == StartMode::Held {
+                anyhow::bail!(
+                    "selected database needs migration {} before read-only verification",
+                    pending.version
+                );
+            }
+            if !custom_home_selected() {
+                return Err(StoreError::InvalidData(format!(
                     "selected database is missing {}; run `lf install` to finish installing this build",
                     pending.version
-                )).into()),
-                _ => Ok(()),
+                )).into());
             }
+            Ok(())
         });
         validation.err().map(|error| error.to_string())
     } else {

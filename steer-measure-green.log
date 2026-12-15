@@ -1,0 +1,12 @@
+First request steer.send
+first matches original receipt + revision: True
+warm switch matches original receipt + revision: True
+expired switch matches original receipt + revision: True
+original again matches original receipt + revision: True
+cumulative steers: 1
+First request performance.write
+first matches original receipt + revision: True
+warm switch matches original receipt + revision: True
+expired switch matches original receipt + revision: True
+original again matches original receipt + revision: True
+cumulative steers: 2

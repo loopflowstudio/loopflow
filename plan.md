@@ -30,8 +30,7 @@ The original and retry frames pass `tests/fixtures/dto/server_schema.json`. Chec
 
 ## Review targets
 
-- **Unmet at 1e95893912.** An exact retry must still return its original steer ID, delivery and owner revision immediately after a measured replay, and vice versa. In `rust/loopflow/tests/served_reads.rs::keyed_steer_survives_reconnect_end_and_answer_expiry`, remove the second cache deletion at lines 792–794. Today the final plain request then gets `invalid`. The isolated socket reproduction in `.lf/scratch/steer-measure.py` and `.log` shows both orders.
-- **Same fix.** Use the scoped inner `steer.send` to decide identity consistently in `rust/loopflow/src/server/answers.rs`. Switching only `performance.write` must recover the same save both before and after expiry. Replace the warm rejection at `served_reads.rs:731` with a receipt assertion. Alternate both forms, assert the requested response shape, one row, no new delivery or dispatch, and retain conflicts for changed fields or origin. Keep first refusals, legacy cache checks and other write kinds scoped as today. No wire or schema change needed.
+- **Measured replay done in d02d343b3a.** Six focused Rust tests passed, including the original lost-answer demo, both response shapes across expiry and no extra peer dispatch after a move. The isolated socket probe recovered the original receipt and revision in both orders with one steer per key. Compare `measure-red.log`, `measure-green.log` and `steer-measure{,-green}.log` in scratch. Broader suites remain with CI.
 
 ## Deferred findings
 

@@ -35,3 +35,7 @@
 ## Built review at 1e95893912
 
 Treat performance measurement as a response choice for the same scoped steer. Swift ServerLink.swift:178–204 selects it from the current interaction while keeping the request ID. The server already makes that choice after expiry. Apply the same rule while cached. No new durable identity or protocol decision. The isolated probe changes only the wrapper between retries, and uses a fresh key for the reverse order.
+
+## Measured replay
+
+Keep the first successful cached response when serving the other shape from a saved steer. This preserves the original SQL counts on an exact measured repeat and avoids a cache write on each switch. Continue to replace stale refusals after a confirmed save. A dispatch alone still cannot establish success.

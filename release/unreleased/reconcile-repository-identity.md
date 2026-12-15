@@ -6,11 +6,13 @@ plans cannot be merged.
    private SQLite backups. Transfer sealed copies offline on encrypted
    removable storage. Keep writers stopped through replacement.
 2. Preview the hub move with `--dry-run` and the spoke copy as `--peer-db`.
-   Check the shared Work counts before applying.
+   Inventory the whole target channel, including idle Work and link URLs.
+   Review each `--preserve-spoke-abandonment` choice before applying when
+   both copies share a completion and the spoke also has an abandonment.
 3. Before the first exchange, preview `--reoffer-spoke-fields` on the spoke
    with the repaired hub and its backup. Apply only if the spoke's Wave
-   parents and missing end fields should win, including on newly moved
-   Work. Confirm each unqueued cancellation separately by full Work ID.
+   parents, missing end fields and link URLs should win. Confirm each
+   unqueued cancellation separately by full Work ID.
    Repeat for each hub mapping with fresh backup paths, then check any
    spoke alias before allowing its full records to upload.
 4. Follow “Reconcile diverged repository IDs” in `docs/work.md` for the

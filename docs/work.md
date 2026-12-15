@@ -685,7 +685,7 @@ laptop$ repair=$(mktemp -d)
 laptop$ sqlite3 ~/.lf/loopflow.db ".backup '$repair/laptop.db'"
 ```
 
-**Repair the hub.** Transfer only closed SQLite backups, for example on
+**Inventory both copies.** Transfer only closed SQLite backups, for example on
 encrypted removable storage. Put both in one private offline directory
 (`$repair`). Keep the originals separate. To find unselected IDs with Work,
 run this query on each copy, substituting the filename.
@@ -697,7 +697,29 @@ sqlite3 -readonly "$repair/mini.db" '
   GROUP BY r.id, r.selected'
 ```
 
-Preview the move using your verified IDs.
+Compare **all** shared Work and links on the target, including idle siblings.
+An unrelated title edit can later pull a full record and erase history.
+Open the hub copy read-only in SQLite and attach the spoke copy as `spoke`.
+Bind `:source` and `:target` to the verified hub IDs and `:spoke_alias` to
+the spoke’s historical ID if it has one. An unbound alias matches nothing.
+Compare each listed record and its pending edits privately on both copies
+before choosing what to keep.
+
+```sql
+SELECT h.id,
+       h.planning_state IS NOT s.planning_state AS status_diff,
+       h.abandoned_at IS NOT s.abandoned_at AS abandonment_diff,
+       unixepoch(h.planning_completed_at) IS NOT unixepoch(s.planning_completed_at) AS completion_diff,
+       h.abandon_reason IS NOT s.abandon_reason AS reason_diff
+FROM tasks h JOIN spoke.tasks s USING(id)
+WHERE h.sync_channel IN (:source,:target) AND s.sync_channel IN (:target,:spoke_alias)
+  AND (status_diff OR abandonment_diff OR completion_diff OR reason_diff);
+SELECT h.id FROM work_links h JOIN spoke.work_links s USING(id)
+WHERE h.repo_id IN (:source,:target) AND s.repo_id IN (:target,:spoke_alias)
+  AND h.external_url IS NOT s.external_url;
+```
+
+**Repair the hub.** Preview the move using your verified IDs.
 
 ```sh
 source_id=repo_019a4f2c110070008000000000000002
@@ -705,6 +727,16 @@ target_id=repo_0199a2f1000070008000000000000001
 lf repo reconcile --from "$source_id" --to "$target_id" \
   --db "$repair/mini.db" --peer-db "$repair/laptop.db" --dry-run
 ```
+
+If both copies record the same completion but the spoke also records an
+abandonment, sync can carry only one end time. To keep both timestamps and
+the spoke reason, add `--preserve-spoke-abandonment <full-work-id>` to the
+hub preview and apply commands for each reviewed target record. Both copies
+must mark it completed with identical completion text. This choice requires
+an empty hub abandonment, no conflicting reason, no pending spoke edit on
+that Work and no frozen upload on the channel. A pending retirement, open
+marker or active primary Run on the hub blocks the change. Check the count.
+If a choice is unclear, keep both snapshots and stop.
 
 Check the shared and local-only counts. Resolve any conflicts before continuing.
 The move stops if a spoke still selects the source, the source has receipts
@@ -733,24 +765,22 @@ lf repo reconcile --from "$source_id" --to "$target_id" \
   --reoffer-spoke-fields "$repair/mini.db.pre-reconcile" --dry-run
 ```
 
-Review the preview against the copies. It covers **newly moved Work** and
-children of moved Waves. It also checks target Work due to upload or download,
-and all target Work when the hub switches selection. A root child follows
-the root ID change. A parent correction must match the original hub
-Project's Wave.
+Check the counts for parents, ends, reasons, statuses and link URLs.
+Repeat without `--dry-run` **only if the spoke should supply all these
+missing fields**. An absent value could be an intentional clear. Both hub
+files stay read-only. A repeat queues zero.
 
-Repeat without `--dry-run` **only if the spoke's parents and missing end
-fields should win**. An absent end or reason could be an intentional clear.
-If uncertain, stop and retain both originals. Conflicting ends, unconfirmed
-parents and unqueued state differences stop recovery. One exception requires
-an explicit choice. If moved Work is still planned with no end on the hub
-and the spoke records a cancellation with an abandonment time, review that
-Work on both copies. Find candidate IDs privately on the spoke copy with
-`SELECT id FROM tasks WHERE planning_state='canceled' AND abandoned_at IS NOT NULL`
-and match them to the source Work in the hub backup. To retain a cancellation,
-append `--confirm-spoke-cancellation <full-work-id>` for that Work to both
-the preview and apply commands. Verify the status count. Both hub files
-stay read-only. A repeat queues zero.
+- A root child follows the root ID change. A corrected parent must match
+  the original hub Project's Wave.
+- A link URL requires the same link ID, owner and provider binding, with
+  no URL on either hub copy.
+- If the hub has planned Work without an end and the spoke records a
+  cancellation with an abandonment time, add
+  `--confirm-spoke-cancellation <full-work-id>` for each reviewed Work to
+  both commands. This also applies to idle siblings.
+- Conflicting ends, reasons, statuses or URLs stop recovery. If you missed
+  a dual timestamp, restart from the original copies and review the hub
+  choice. Never proceed to exchange after a failed check.
 
 Recovery preserves frozen uploads, receipts and cursors. Check the frozen
 page as well as newer pending edits before deciding. A queued clear can
@@ -767,8 +797,9 @@ on the spoke. Keep all copies offline until every mapping has been checked.
 If the spoke also has an alias and already selects the target, verify the
 **whole records** before uploading. A spoke move queues every field, including
 any ends absent on the hub. It stops on a state mismatch or if the upload
-would erase or replace a hub end or reason. Use the spoke's historical ID
-and the same target. Preview, then repeat without `--dry-run` after review.
+would erase or replace a hub end, reason or link URL. Resolve or queue any
+remaining target differences first. Use the spoke's historical ID and the
+same target. Preview, then repeat without `--dry-run` after review.
 
 ```sh
 lf repo reconcile --from "$spoke_alias" --to "$target_id" \
@@ -777,9 +808,12 @@ lf repo reconcile --from "$spoke_alias" --to "$target_id" \
 ```
 
 Compare both copies with the original snapshots. Account for every Work ID,
-parent, end time, reason, tracker link and pending edit. Check for non-root
-Work still under unselected IDs. Separately review existing disagreements
-outside the mappings. A zero backlog cannot establish that the copies agree.
+parent, status, completion, abandonment, reason, link URL and pending edit.
+Check for non-root Work still under unselected IDs. Review disagreements
+outside the mappings separately. On a **separate disposable pair**, repeat
+the inventory after sync, then edit an idle sibling’s title on the hub and
+sync again. Verify delivery and retained history on both sides. A zero
+backlog alone cannot establish agreement. Discard that test pair.
 
 **Replace or roll back the pair.** If either Machine has written or exchanged
 since the snapshots, start again with fresh copies. Make a fresh SQLite

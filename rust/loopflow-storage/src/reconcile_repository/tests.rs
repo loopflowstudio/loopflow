@@ -94,6 +94,7 @@ impl Pair {
             from: &self.source,
             to: &self.target,
             dry_run: false,
+            preserve_spoke_abandonment: &[],
         }
     }
 
@@ -152,6 +153,7 @@ fn hub_republishes_every_moved_owner_and_keeps_a_reusable_rollback_file() {
             workspaces: 3,
             task_creation_intents: 1,
             published: 7,
+            abandonments: 0,
         }
     );
     assert_eq!(
@@ -494,4 +496,34 @@ fn misplaced_creation_intent_keeps_the_original_mapping() {
         INSERT INTO projects(id,wave_id,created_at) VALUES('proj_019a4f2c110070008000000000000005','wave',1);
         UPDATE task_creation_intents SET project_id='proj_019a4f2c110070008000000000000005'");
     assert_conflict(&pair, "task_creation_intents");
+}
+
+#[test]
+fn spoke_move_requires_idle_target_differences_to_be_resolved_or_queued() {
+    let pair = Pair::new();
+    pair.local(CARRIER);
+    pair.select_target();
+    let sibling = format!(
+        "INSERT INTO tasks(id,repository_id,issue_identifier,created_at)
+         VALUES('sibling','{TARGET}','sibling',1);
+         INSERT INTO work_links(id,repo_id,work_id,domain,provider,external_kind,external_id,created_at,updated_at)
+         VALUES('link_sibling','{TARGET}','sibling','docs','notion','page','doc',1,1)"
+    );
+    pair.local(&sibling);
+    pair.peer(&sibling);
+    pair.local("UPDATE tasks SET abandoned_at=51 WHERE id='sibling'");
+    assert_conflict(&pair, "tasks");
+    pair.local(
+        "INSERT INTO plan_unsent VALUES('/checkout','tasks','sibling','ended_at');
+        UPDATE work_links SET external_url='https://example.test/doc' WHERE id='link_sibling'",
+    );
+    assert_conflict(&pair, "work_links");
+    pair.peer(
+        "UPDATE work_links SET external_url='https://example.test/other' WHERE id='link_sibling'",
+    );
+    assert_conflict(&pair, "work_links");
+    pair.local(
+        "INSERT INTO plan_unsent VALUES('/checkout','work_links','link_sibling','external_url')",
+    );
+    assert!(pair.run().unwrap().spoke);
 }

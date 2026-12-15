@@ -190,6 +190,24 @@ fn repair_never_routes_to_a_machine_or_runs_as_a_preview_of_work_selection() {
     assert!(!dir.join(".lf/loopflow.db").exists());
 }
 
+fn local_machine(db: &Path) -> String {
+    Connection::open(db)
+        .unwrap()
+        .query_row("SELECT id FROM machines WHERE is_local=1", [], |r| r.get(0))
+        .unwrap()
+}
+
+fn reoffer(dir: &Path, extra: &[&str], success: bool) -> String {
+    let mut args = vec![
+        "--peer-db",
+        "copy.db",
+        "--reoffer-spoke-fields",
+        "copy.db.pre-reconcile",
+    ];
+    args.extend_from_slice(extra);
+    reconcile(dir, "peer.db", &args, success)
+}
+
 #[test]
 fn spoke_recovery_requires_the_original_mapping_and_current_hub_and_can_be_undone() {
     let dir = copies();
@@ -197,10 +215,7 @@ fn spoke_recovery_requires_the_original_mapping_and_current_hub_and_can_be_undon
     let hub = dir.join("copy.db");
     let spoke = dir.join("peer.db");
     let id = "task_019a4f2c110070008000000000000007";
-    let hub_id: String = Connection::open(&hub)
-        .unwrap()
-        .query_row("SELECT id FROM machines WHERE is_local=1", [], |r| r.get(0))
-        .unwrap();
+    let hub_id = local_machine(&hub);
     for path in [&hub, &spoke] {
         Connection::open(path)
             .unwrap()
@@ -226,14 +241,8 @@ fn spoke_recovery_requires_the_original_mapping_and_current_hub_and_can_be_undon
          UPDATE tasks SET abandoned_at=51,abandon_reason='private-title' WHERE id IN ('{id}','unrelated');"
     ));
     reconcile(dir, "copy.db", PEER, true);
-    let args = [
-        "--peer-db",
-        "copy.db",
-        "--reoffer-spoke-fields",
-        "copy.db.pre-reconcile",
-    ];
     let backup = dir.join("peer.db.pre-reconcile");
-    let run = |success| reconcile(dir, "peer.db", &args, success);
+    let run = |success| reoffer(dir, &[], success);
     assert!(run(false).contains("canonical spoke"));
     edit(&format!("UPDATE plan_carriers SET peer='{hub_id}'; UPDATE tasks SET parent_task_id='{WORK}' WHERE id='{id}'"));
     assert!(run(false).contains("unconfirmed parent"));
@@ -257,9 +266,7 @@ fn spoke_recovery_requires_the_original_mapping_and_current_hub_and_can_be_undon
     let peers = [&hub, &dir.join("copy.db.pre-reconcile")];
     let snapshot = || peers.map(|p| fs::read(p).unwrap());
     let original = snapshot();
-    let mut preview = args.to_vec();
-    preview.push("--dry-run");
-    assert!(reconcile(dir, "peer.db", &preview, true)
+    assert!(reoffer(dir, &["--dry-run"], true)
         .contains("would queue: 0 parent_id, 1 ended_at, 1 end_reason"));
     assert_eq!(fs::read(&spoke).unwrap(), before);
     assert!(!backup.exists());
@@ -289,16 +296,8 @@ fn moved_cancellation_requires_the_exact_work_and_unchanged_delivery_evidence() 
     let dir = dir.path();
     let hub = dir.join("copy.db");
     let spoke = dir.join("peer.db");
-    let machine = |db: &Path| {
-        Connection::open(db)
-            .unwrap()
-            .query_row("SELECT id FROM machines WHERE is_local", [], |r| {
-                r.get::<_, String>(0)
-            })
-            .unwrap()
-    };
-    let hub_id = machine(&hub);
-    let sender = machine(&spoke);
+    let hub_id = local_machine(&hub);
+    let sender = local_machine(&spoke);
     Connection::open(&hub)
         .unwrap()
         .execute_batch(&format!(
@@ -312,19 +311,11 @@ fn moved_cancellation_requires_the_exact_work_and_unchanged_delivery_evidence() 
          UPDATE tasks SET planning_state='canceled',abandoned_at=51,abandon_reason='private-title' WHERE id='{WORK}';"
     )).unwrap();
     reconcile(dir, "copy.db", PEER, true);
-    let args = [
-        "--peer-db",
-        "copy.db",
-        "--reoffer-spoke-fields",
-        "copy.db.pre-reconcile",
-        "--confirm-spoke-cancellation",
-        WORK,
-    ];
-    let run = |args: &[&str], success| reconcile(dir, "peer.db", args, success);
-    assert!(run(&args[..4], false).contains("--confirm-spoke-cancellation"));
-    let mut wrong = args;
-    wrong[5] = "task_019a4f2c110070008000000000000007";
-    assert!(run(&wrong, false).contains("--confirm-spoke-cancellation"));
+    let confirm = "--confirm-spoke-cancellation";
+    let other = "task_019a4f2c110070008000000000000007";
+    assert!(reoffer(dir, &[], false).contains(confirm));
+    assert!(reoffer(dir, &[confirm, other], false).contains(confirm));
+    let run = |success| reoffer(dir, &[confirm, WORK], success);
     let receipt = |seq| {
         Connection::open(&hub)
             .unwrap()
@@ -332,11 +323,11 @@ fn moved_cancellation_requires_the_exact_work_and_unchanged_delivery_evidence() 
             .unwrap()
     };
     receipt(8);
-    assert!(run(&args, false).contains("before exchanging"));
+    assert!(run(false).contains("before exchanging"));
     assert!(!dir.join("peer.db.pre-reconcile").exists());
     receipt(7);
-    assert!(run(&args, true).contains("1 ended_at, 1 end_reason, 1 status"));
-    assert!(run(&args, true).contains("0 ended_at, 0 end_reason, 0 status"));
+    assert!(run(true).contains("1 ended_at, 1 end_reason, 1 status"));
+    assert!(run(true).contains("0 ended_at, 0 end_reason, 0 status"));
     let db = Connection::open(&spoke).unwrap();
     let fields = db
         .prepare("SELECT field FROM plan_unsent WHERE owner_id=?1 ORDER BY field")
@@ -346,4 +337,57 @@ fn moved_cancellation_requires_the_exact_work_and_unchanged_delivery_evidence() 
         .collect::<Result<Vec<_>, _>>()
         .unwrap();
     assert_eq!(fields, ["end_reason", "ended_at", "status"]);
+}
+
+#[test]
+fn retaining_both_timestamps_requires_matching_completions_and_an_explicit_id() {
+    let dir = copies();
+    let dir = dir.path();
+    let hub = dir.join("copy.db");
+    let spoke = dir.join("peer.db");
+    let id = "task_019a4f2c110070008000000000000007";
+    let machine = local_machine(&hub);
+    for db in [&hub, &spoke] {
+        Connection::open(db).unwrap().execute(
+            "INSERT INTO tasks(id,repository_id,issue_identifier,created_at,planning_state,planning_completed_at)
+             VALUES(?1,?2,'idle',1,'completed','2024-01-01T00:00:00Z')",
+            [id,TARGET],
+        ).unwrap();
+    }
+    Connection::open(&spoke)
+        .unwrap()
+        .execute_batch(&format!(
+            "INSERT INTO plan_carriers(repo,carrier,peer,seen_seq,bootstrapped)
+         VALUES('/private-checkout','hub','{machine}',0,1);
+         UPDATE tasks SET abandoned_at=51,abandon_reason='private-title' WHERE id='{id}';"
+        ))
+        .unwrap();
+    reconcile(dir, "copy.db", PEER, true);
+    assert!(reoffer(dir, &[], false).contains("conflicting end"));
+    assert!(!dir.join("peer.db.pre-reconcile").exists());
+    fs::rename(dir.join("copy.db.pre-reconcile"), &hub).unwrap();
+    let args = ["--peer-db", "peer.db", "--preserve-spoke-abandonment", id];
+    let completion = |time: &str| {
+        Connection::open(&hub)
+            .unwrap()
+            .execute(
+                "UPDATE tasks SET planning_completed_at=?1 WHERE id=?2",
+                [time, id],
+            )
+            .unwrap();
+    };
+    completion("2024-01-02T00:00:00Z");
+    assert!(reconcile(dir, "copy.db", &args, false).contains("identical completion"));
+    completion("2024-01-01T00:00:00Z");
+    assert!(reconcile(dir, "copy.db", &args, true).contains("abandonments alongside completion: 1"));
+    assert!(reoffer(dir, &[], true).contains("0 ended_at, 0 end_reason"));
+    assert!(Connection::open(&hub)
+        .unwrap()
+        .prepare(
+            "SELECT 1 FROM tasks WHERE id=?1 AND abandoned_at=51 AND abandon_reason='private-title'
+         AND planning_completed_at='2024-01-01T00:00:00Z'"
+        )
+        .unwrap()
+        .exists([id])
+        .unwrap());
 }

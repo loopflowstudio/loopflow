@@ -32,6 +32,29 @@ fn bind(store: &SqliteStore, id: &RepositoryId) -> Result<()> {
     Ok(())
 }
 
+fn reoffer(
+    hub: &Path,
+    spoke: &Path,
+    source: &RepositoryId,
+    target: &RepositoryId,
+) -> Result<FieldReport> {
+    let options = ReconcileOptions {
+        db: spoke,
+        peer_db: Some(hub),
+        from: source,
+        to: target,
+        backup: None,
+        dry_run: false,
+        preserve_spoke_abandonment: &[],
+    };
+    Ok(reoffer_spoke_fields(
+        &options,
+        &hub.with_added_extension("pre-reconcile"),
+        &[],
+        &spoke.with_file_name("machine.db"),
+    )?)
+}
+
 impl Pair {
     fn new(dir: &Path, diverged: Diverged) -> Result<Self> {
         let hub = opening::open_ephemeral(&dir.join("hub/loopflow.db"))?;
@@ -134,7 +157,7 @@ impl Pair {
         })
     }
 
-    fn repair(mut self) -> Result<Self> {
+    fn repair(mut self, expected_fields: Option<FieldReport>) -> Result<Self> {
         let seen = self.seen()?;
         let hub = self.hub.path().unwrap();
         let spoke = self.spoke.path().unwrap();
@@ -151,10 +174,16 @@ impl Pair {
                 peer_db: Some(peer),
                 backup: None,
                 dry_run: false,
+                preserve_spoke_abandonment: &[],
             },
             &db.with_file_name("machine.db"),
         )?;
         assert_eq!(report.spoke, self.diverged == Diverged::Spoke);
+        if let Some(expected) = expected_fields {
+            let offer = || reoffer(&hub, &spoke, &self.source, &self.target);
+            assert_eq!(offer()?, expected);
+            assert_eq!(offer()?, FieldReport::default());
+        }
         self.hub = opening::open_ephemeral(&hub)?;
         self.spoke = opening::open_ephemeral(&spoke)?;
         assert_eq!(self.seen()?, seen);
@@ -257,7 +286,7 @@ fn rebinding_alone_refuses_shared_work_and_repair_converges_incrementally() -> R
     assert_eq!(pair.unsent()?, 1);
 
     bind(&pair.hub, &pair.source)?;
-    let pair = pair.repair()?;
+    let pair = pair.repair(None)?;
     let (up, down) = pair.round()?;
     assert!(up > 0 && down > 0);
     pair.round()?;
@@ -267,7 +296,7 @@ fn rebinding_alone_refuses_shared_work_and_repair_converges_incrementally() -> R
         pair.hub.work_by_id(&pair.shared)?.unwrap().title,
         "From spoke"
     );
-    pair.repair()?.assert_idle()
+    pair.repair(None)?.assert_idle()
 }
 
 #[test]
@@ -309,7 +338,7 @@ fn lost_reply(refused: bool) -> Result<()> {
         &[PlanField::Description(Some("Hub edit".into()))],
         None,
     )?;
-    let pair = pair.repair()?;
+    let pair = pair.repair(None)?;
     assert_eq!(pair.stage()?, frozen);
     assert_eq!(apply_here(&pair.hub, &frozen)?, receipt);
 
@@ -345,7 +374,7 @@ fn spoke_queues_moved_work_behind_a_frozen_canonical_page() -> Result<()> {
         None,
     )?;
     let frozen = pair.stage()?;
-    let pair = pair.repair()?;
+    let pair = pair.repair(None)?;
     assert_eq!(pair.stage()?, frozen);
     assert_eq!(pair.round()?.0, 1);
     assert!(pair.round()?.0 > 0);
@@ -387,38 +416,13 @@ fn canonical_child_keeps_its_wave_and_end_behind_a_frozen_upload() -> Result<()>
         &[PlanField::Title(Some("Later".into()))],
         None,
     )?;
-    let mut pair = pair.repair()?;
-    let seen = pair.seen()?;
-    drop((pair.hub, pair.spoke));
-    let options = ReconcileOptions {
-        db: &spoke,
-        peer_db: Some(&hub),
-        from: &pair.source,
-        to: &pair.target,
-        backup: None,
-        dry_run: false,
-    };
-    let offer = || {
-        reoffer_spoke_fields(
-            &options,
-            &hub.with_file_name("loopflow.db.pre-reconcile"),
-            &[],
-            &dir.path().join("machine.db"),
-        )
-    };
-    assert_eq!(
-        offer()?,
-        FieldReport {
-            parents: 1,
-            ends: 1,
-            reasons: 1,
-            cancellations: 0,
-        }
-    );
-    assert_eq!(offer()?, FieldReport::default());
-    pair.hub = opening::open_ephemeral(&hub)?;
-    pair.spoke = opening::open_ephemeral(&spoke)?;
-    assert_eq!(pair.seen()?, seen);
+    let pair = pair.repair(Some(FieldReport {
+        parents: 1,
+        ends: 1,
+        reasons: 1,
+        cancellations: 0,
+        link_urls: 0,
+    }))?;
     assert_eq!(pair.stage()?, frozen);
     assert_eq!(pair.round()?.0, 1);
     assert_eq!(pair.round()?.0, 1);
@@ -433,6 +437,7 @@ fn canonical_child_keeps_its_wave_and_end_behind_a_frozen_upload() -> Result<()>
             )?
             .exists([pair.canonical.as_str(), wave.as_str()])?);
     }
+    let offer = || reoffer(&hub, &spoke, &pair.source, &pair.target);
     assert_eq!(offer()?, FieldReport::default());
     // A later clear on the hub must never be undone by old evidence.
     Connection::open(&hub)?.execute(
@@ -470,36 +475,13 @@ fn retained_alias_keeps_ends_on_moved_work_and_the_frozen_upload() -> Result<()>
     )?;
     let frozen = pair.stage()?;
     let receipt = apply_here(&pair.hub, &frozen)?;
-    let mut pair = pair.repair()?;
-    drop((pair.hub, pair.spoke));
-    let options = ReconcileOptions {
-        db: &spoke,
-        peer_db: Some(&hub),
-        from: &pair.source,
-        to: &pair.target,
-        backup: None,
-        dry_run: false,
-    };
-    let offer = || {
-        reoffer_spoke_fields(
-            &options,
-            &hub.with_file_name("loopflow.db.pre-reconcile"),
-            &[],
-            &dir.path().join("machine.db"),
-        )
-    };
-    assert_eq!(
-        offer()?,
-        FieldReport {
-            parents: 0,
-            ends: 3,
-            reasons: 3,
-            cancellations: 0
-        }
-    );
-    assert_eq!(offer()?, FieldReport::default());
-    pair.hub = opening::open_ephemeral(&hub)?;
-    pair.spoke = opening::open_ephemeral(&spoke)?;
+    let pair = pair.repair(Some(FieldReport {
+        parents: 0,
+        ends: 3,
+        reasons: 3,
+        cancellations: 0,
+        link_urls: 0,
+    }))?;
     assert_eq!(pair.stage()?, frozen);
     assert_eq!(apply_here(&pair.hub, &frozen)?, receipt);
     assert_eq!(pair.round()?.0, 1);
@@ -515,6 +497,7 @@ fn retained_alias_keeps_ends_on_moved_work_and_the_frozen_upload() -> Result<()>
             )?.exists([id.as_str()])?);
         }
     }
+    let offer = || reoffer(&hub, &spoke, &pair.source, &pair.target);
     assert_eq!(offer()?, FieldReport::default());
     Connection::open(&hub)?.execute(
         "UPDATE tasks SET abandoned_at=NULL,abandon_reason=NULL WHERE id=?1",
@@ -524,5 +507,66 @@ fn retained_alias_keeps_ends_on_moved_work_and_the_frozen_upload() -> Result<()>
     assert!(!Connection::open(&spoke)?
         .prepare("SELECT 1 FROM plan_unsent")?
         .exists([])?);
+    Ok(())
+}
+
+#[test]
+fn idle_sibling_keeps_its_history_and_link_after_an_unrelated_hub_edit() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let pair = Pair::new(dir.path(), Diverged::Hub)?;
+    bind(&pair.hub, &pair.target)?;
+    let id = &pair.canonical;
+    for store in [&pair.hub, &pair.spoke] {
+        Connection::open(store.path().unwrap())?.execute(
+            "INSERT INTO work_links(id,repo_id,work_id,domain,provider,external_kind,external_id,created_at,updated_at)
+             VALUES('link_'||?1,?2,?1,'docs','notion','page','doc',1,2)",
+            [id.as_str(),pair.target.as_str()],
+        )?;
+    }
+    let spoke = Connection::open(pair.spoke.path().unwrap())?;
+    spoke.execute(
+        "UPDATE tasks SET abandoned_at=51,abandon_reason='retained' WHERE id=?1",
+        [id],
+    )?;
+    spoke.execute(
+        "UPDATE work_links SET external_url='https://example.test/doc' WHERE work_id=?1",
+        [id],
+    )?;
+    spoke.execute(
+        "UPDATE plan_carriers SET seen_seq=?1",
+        [pair.hub.plan_change_sequence()?],
+    )?;
+    drop(spoke);
+    assert_eq!(pair.unsent()?, 0);
+    let pair = pair.repair(Some(FieldReport {
+        ends: 1,
+        reasons: 1,
+        link_urls: 1,
+        ..FieldReport::default()
+    }))?;
+    assert_eq!(pair.round()?.0, 2);
+    for _ in 0..3 {
+        pair.assert_idle()?;
+    }
+    pair.hub.save_work(
+        &pair.canonical,
+        &[PlanField::Title(Some("Later".into()))],
+        None,
+    )?;
+    Connection::open(pair.hub.path().unwrap())?.execute(
+        "INSERT OR REPLACE INTO plan_changes(repo,owner_table,owner_id) VALUES(?1,'work_links','link_'||?2)",
+        [REPO,pair.canonical.as_str()],
+    )?;
+    assert!(pair.round()?.1 >= 2);
+    pair.assert_idle()?;
+    for store in [&pair.hub, &pair.spoke] {
+        assert!(Connection::open(store.path().unwrap())?
+            .prepare(
+                "SELECT 1 FROM tasks t JOIN work_links l ON l.work_id=t.id
+             WHERE t.id=?1 AND issue_title='Later' AND abandoned_at=51
+             AND abandon_reason='retained' AND external_url='https://example.test/doc'"
+            )?
+            .exists([&pair.canonical])?);
+    }
     Ok(())
 }

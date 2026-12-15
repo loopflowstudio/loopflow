@@ -21,11 +21,15 @@ pub struct Reconcile {
     /// Read-only peer copy proving shared Work under --to. Required for a move
     #[arg(long, value_name = "PATH")]
     peer_db: Option<PathBuf>,
-    /// Queue corroborated parents and missing ends on the spoke. Supply the
+    /// Queue corroborated parents, missing ends and link URLs on the spoke. Supply the
     /// hub's pre-repair backup here and the repaired hub as --peer-db
     #[arg(long, value_name = "HUB_BACKUP", requires = "peer_db")]
     reoffer_spoke_fields: Option<PathBuf>,
-    /// Reoffer this moved Work's recorded cancellation over a planned hub
+    /// On the hub, keep this spoke abandonment and reason alongside the
+    /// same completion time on both copies. Repeat for each reviewed Work
+    #[arg(long, value_name = "WORK_ID", conflicts_with = "reoffer_spoke_fields")]
+    preserve_spoke_abandonment: Vec<WorkId>,
+    /// Reoffer this Work's recorded cancellation over a planned hub
     /// row with no end. Repeat for each confirmed Work before first sync
     #[arg(long, value_name = "WORK_ID", requires = "reoffer_spoke_fields")]
     confirm_spoke_cancellation: Vec<WorkId>,
@@ -49,6 +53,7 @@ impl Reconcile {
             peer_db: peer.as_deref(),
             backup: backup.as_deref(),
             dry_run: self.dry_run,
+            preserve_spoke_abandonment: &self.preserve_spoke_abandonment,
         };
         if let Some(original) = &self.reoffer_spoke_fields {
             let report = reoffer_spoke_fields(
@@ -63,8 +68,8 @@ impl Reconcile {
                 "queued"
             };
             println!(
-                "{action}: {} parent_id, {} ended_at, {} end_reason, {} status",
-                report.parents, report.ends, report.reasons, report.cancellations
+                "{action}: {} parent_id, {} ended_at, {} end_reason, {} status, {} external_url",
+                report.parents, report.ends, report.reasons, report.cancellations, report.link_urls
             );
             return Ok(());
         }
@@ -91,6 +96,10 @@ impl Reconcile {
             movement.work_links,
             movement.workspaces,
             movement.task_creation_intents
+        );
+        println!(
+            "  abandonments alongside completion: {}",
+            movement.abandonments
         );
         println!("  {publication}: {} plan_changes", movement.published);
         if !self.dry_run {

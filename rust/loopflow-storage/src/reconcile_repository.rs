@@ -3,6 +3,7 @@
 use std::path::Path;
 
 use loopflow_model::durable::RepositoryId;
+use loopflow_model::id::WorkId;
 use rusqlite::{Connection, OptionalExtension};
 
 mod checks;
@@ -20,6 +21,7 @@ pub struct ReconcileOptions<'a> {
     pub peer_db: Option<&'a Path>,
     pub backup: Option<&'a Path>,
     pub dry_run: bool,
+    pub preserve_spoke_abandonment: &'a [WorkId],
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -42,6 +44,7 @@ pub struct Movement {
     pub workspaces: usize,
     pub task_creation_intents: usize,
     pub published: usize,
+    pub abandonments: usize,
 }
 
 // Do not expose SQLite diagnostics: they can contain paths and record values.
@@ -64,7 +67,7 @@ pub enum ReconcileError {
     InsufficientProof,
     #[error("use the canonical spoke, its repaired hub as --peer-db and that hub's pre-repair backup before exchanging")]
     SpokeProof,
-    #[error("moved Work is planned on the hub and canceled on the spoke; review both copies before using --confirm-spoke-cancellation <WORK_ID>")]
+    #[error("Work is planned on the hub and canceled on the spoke; review both copies before using --confirm-spoke-cancellation <WORK_ID>")]
     UnconfirmedCancellation,
     #[error("plan_carriers has 1 hub carrier on a spoke selecting --from; repair the hub copy first and review the spoke mapping")]
     SpokeSelectsSource,
@@ -156,8 +159,9 @@ pub fn reconcile_repository(
         let peer = offline::evidence(options.peer_db.ok_or(ReconcileError::InsufficientProof)?)?;
         let proof = mapping.prove(db, &peer)?;
         if spoke {
-            fields::check_spoke_upload(db, &peer, mapping.from)?;
+            fields::check_spoke_upload(db, &peer, &mapping)?;
         }
+        fields::stage_abandonments(db, &peer, &mapping, options.preserve_spoke_abandonment)?;
         let movement = Some(mapping.stage_publication(db, proof)?);
         Ok((
             ReconcileReport { spoke, movement },
@@ -199,6 +203,7 @@ impl Mapping<'_> {
         let published = db.execute(
             "INSERT INTO publish
              SELECT 'tasks',id FROM prior_work WHERE moved
+             UNION ALL SELECT 'tasks',id FROM preserved_abandonments
              UNION ALL SELECT 'tasks',t.id FROM tasks s JOIN tasks t ON t.id=?2
                WHERE s.id=?1 AND s.remote_url IS NOT NULL AND t.remote_url IS NULL
              UNION ALL SELECT 'work_links',id FROM work_links WHERE repo_id=?1
@@ -221,7 +226,8 @@ impl Mapping<'_> {
         db.query_row(
             "SELECT (SELECT count(*) FROM work_links WHERE repo_id=?1),
                     (SELECT count(*) FROM workspaces WHERE repo_id=?1),
-                    (SELECT count(*) FROM task_creation_intents WHERE repository_id=?1)",
+                    (SELECT count(*) FROM task_creation_intents WHERE repository_id=?1),
+                    (SELECT count(*) FROM preserved_abandonments)",
             [self.from],
             |r| {
                 Ok(Movement {
@@ -230,6 +236,7 @@ impl Mapping<'_> {
                     workspaces: r.get(1)?,
                     task_creation_intents: r.get(2)?,
                     published,
+                    abandonments: r.get(3)?,
                 })
             },
         )
@@ -274,6 +281,11 @@ impl Mapping<'_> {
         ] {
             db.execute(sql, [self.from, self.to])?;
         }
+        db.execute(
+            "UPDATE tasks SET abandoned_at=a.ended, abandon_reason=a.reason
+             FROM preserved_abandonments a WHERE tasks.id=a.id",
+            [],
+        )?;
         if self.selected_source {
             db.execute(
                 "UPDATE repository_plans SET selected=0 WHERE id=?1",

@@ -313,6 +313,16 @@ impl Mapping<'_> {
         }
         if db
             .prepare(
+                "SELECT 1 FROM preserved_abandonments a LEFT JOIN tasks t ON t.id=a.id
+             WHERE t.planning_completed_at IS NOT a.completed OR t.abandoned_at IS NOT a.ended
+                OR t.abandon_reason IS NOT a.reason",
+            )?
+            .exists([])?
+        {
+            return Err(ReconcileError::Verification("completion and abandonment"));
+        }
+        if db
+            .prepare(
                 "SELECT 1 FROM publish p LEFT JOIN plan_changes c USING(owner_table,owner_id)
              WHERE c.seq IS NULL OR c.seq<=?1 OR c.repo<>?2 OR (?3 AND NOT EXISTS(
                SELECT 1 FROM plan_unsent u WHERE u.repo=?2 AND u.owner_table=p.owner_table

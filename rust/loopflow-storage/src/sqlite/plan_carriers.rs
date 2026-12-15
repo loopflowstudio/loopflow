@@ -452,17 +452,17 @@ fn push_record(
     Ok(bytes)
 }
 
-fn pending_fields(
+pub(crate) fn pending_fields(
     conn: &Connection,
     repo: &str,
     table: &str,
     id: &str,
-) -> StoreResult<BTreeSet<String>> {
+) -> rusqlite::Result<BTreeSet<String>> {
     let mut stmt = conn.prepare_cached(
         "SELECT field FROM plan_unsent WHERE repo=?1 AND owner_table=?2 AND owner_id=?3",
     )?;
     let rows = stmt.query_map(params![repo, table, id], |row| row.get(0))?;
-    Ok(rows.collect::<Result<_, _>>()?)
+    rows.collect()
 }
 
 pub type PendingCursor = (String, String);

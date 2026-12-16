@@ -74,8 +74,6 @@ public final class SessionChatModel {
     public private(set) var receivedAt: Date?
     public private(set) var awaitingFirstLive: Date?
     @ObservationIgnored private var heldSteer: Steer?
-    let checkpointNotices = NoticeCenter()
-    private(set) var checkpointReply: CheckpointReply?
     private var steerInsteadOf: Checkpoint?
     private(set) var confirmedSubmissionID: String?
     var activity: ChatActivity = .grouped {
@@ -108,6 +106,10 @@ public final class SessionChatModel {
     }
     private(set) var stash: ChatDraft?
     public private(set) var submissions: [Submission] = []
+    /// A host restoring saved drafts must be able to keep a held message before we clear the editor.
+    @ObservationIgnored public var isDraftLoaded: () -> Bool = { true }
+    /// A nil state retires the separate copy, including when a refusal returns it to the composer.
+    @ObservationIgnored public var onRecoveryChange: ((_ id: String, _ state: Submission.State?) -> Void)?
     private var heldSubmission: Submission? { submissions.first { $0.state == .held } }
 
     /// A held message remains an unsent draft on disk until its write begins.
@@ -198,24 +200,6 @@ public final class SessionChatModel {
 
     func isSteeringInstead(of checkpoint: Checkpoint) -> Bool {
         steerInsteadOf?.runStepId == checkpoint.runStepId && steerInsteadOf?.generation == checkpoint.generation
-    }
-
-    func openReadyCheckpoint(_ target: WaitingStop?) -> Checkpoint? {
-        guard let target else { return nil }
-        if let reply = checkpointReply {
-            if reply.isPending || (target.id == reply.target.id && reply.state != .ready) { return nil }
-        }
-        guard acceptsSubmission, target.checkpoint.addressee == .person, target.checkpoint.answer == nil else { return nil }
-        return target.checkpoint
-    }
-
-    func answerReadyCheckpoint(_ target: WaitingStop, option: CheckpointOption, connected: Bool,
-                               using submit: CheckpointReply.Submit) async {
-        guard connected, lastReadSucceeded, awaitingFirstLive == nil, openReadyCheckpoint(target) != nil else { return }
-        let reply = CheckpointReply(target: target)
-        checkpointReply = reply
-        checkpointNotices.dismiss()
-        await reply.submit(option.value, notices: checkpointNotices, reply: submit)
     }
 
     func steerInstead(of checkpoint: Checkpoint?) {
@@ -739,14 +723,16 @@ public final class SessionChatModel {
         return isBusy ? busyMode.label : "Send"
     }
 
-    private var acceptsSubmission: Bool {
+    var acceptsSubmission: Bool {
         session?.isEndedHeadless != true && !submissions.contains { $0.state == .submitting || $0.state == .held }
     }
+
+    var canSubmitLive: Bool { acceptsSubmission && lastReadSucceeded && awaitingFirstLive == nil }
 
     var canSubmit: Bool { canSubmit(including: nil) }
 
     func canSubmit(including comments: ReviewComments?) -> Bool {
-        acceptsSubmission && (awaitingFirstLive != nil || lastReadSucceeded)
+        isDraftLoaded() && acceptsSubmission && (awaitingFirstLive != nil || lastReadSucceeded)
             && (composerDraft.hasContent || comments?.items.isEmpty == false) && !isAttachingImage
     }
 
@@ -787,8 +773,12 @@ public final class SessionChatModel {
                                     draft: draft, state: hold ? .held : .submitting, lineNotes: lineNotes)
         composerDraft = ChatDraft()
         submissions.append(submission)
-        if hold { heldSteer = steer }
-        else { await send(submission, using: steer) }
+        if hold {
+            heldSteer = steer
+            onRecoveryChange?(submission.id, .held)
+        } else {
+            await send(submission, using: steer)
+        }
     }
 
     var sentLineNotes: [(ReviewComment, Date)] {
@@ -798,10 +788,9 @@ public final class SessionChatModel {
         }
     }
 
-    public func restoreUnconfirmed(id: String, body: String, reason: String, delivery: SteerDeliveryMode = .immediate) {
+    public func restoreSubmission(id: String, body: String, state: Submission.State, delivery: SteerDeliveryMode = .immediate) {
         guard !submissions.contains(where: { $0.id == id }) else { return }
-        submissions.append(Submission(id: id, delivery: delivery, draft: ChatDraft(text: body),
-                                      state: .unconfirmed(reason: reason)))
+        submissions.append(Submission(id: id, delivery: delivery, draft: ChatDraft(text: body), state: state))
     }
 
     public func resetComposer() {
@@ -818,7 +807,7 @@ public final class SessionChatModel {
     }
 
     func canResend(_ submission: Submission) -> Bool {
-        if case .unconfirmed = submission.state { return acceptsSubmission && awaitingFirstLive == nil && lastReadSucceeded }
+        if case .unconfirmed = submission.state { return canSubmitLive }
         return false
     }
 
@@ -833,11 +822,13 @@ public final class SessionChatModel {
     }
 
     public func dismiss(_ id: String) {
-        if let heldSubmission, heldSubmission.id == id {
+        guard let index = submissions.firstIndex(where: { $0.id == id }), submissions[index].state != .submitting else { return }
+        let removed = submissions.remove(at: index)
+        if removed.state == .held {
             heldSteer = nil
-            composerDraft.prepend(heldSubmission.draft)
+            composerDraft.prepend(removed.draft)
         }
-        submissions.removeAll { $0.id == id && $0.state != .submitting }
+        onRecoveryChange?(id, nil)
         delivery?.refresh()
     }
 
@@ -847,6 +838,7 @@ public final class SessionChatModel {
               case .unconfirmed = submissions[index].state else { return }
         submissions[index].state = .saved(receipt)
         submissions[index].savedAt = .now
+        onRecoveryChange?(requestID, nil)
         delivery?.refresh()
     }
 
@@ -873,14 +865,18 @@ public final class SessionChatModel {
             state = .unconfirmed(reason: error.localizedDescription)
         }
         guard let index = submissions.firstIndex(where: { $0.id == submission.id }) else { return }
-        if case .failed = state, submission.state == .held || composerDraft.isEmpty {
-            composerDraft.prepend(submission.draft)
-        }
         submissions[index].state = state
-        if case .saved = state {
+        switch state {
+        case .failed where composerDraft.isEmpty:
+            composerDraft = submission.draft
+            onRecoveryChange?(submission.id, nil)
+        case .saved:
             submissions[index].savedAt = .now
             confirmedSubmissionID = submission.id
+            onRecoveryChange?(submission.id, nil)
             delivery?.refresh()
+        default:
+            onRecoveryChange?(submission.id, state)
         }
     }
 }

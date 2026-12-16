@@ -18,6 +18,14 @@ xcrun xcresulttool export attachments --path "$capture/screens.xcresult" \
 Match the scene names to PNGs in `screens/manifest.json`. The runner creates
 and deletes its own Simulator.
 
+To capture recovery, add another SessionChatTests selector. Find the current
+methods with `rg 'func test.*(Offline|Recovered|Hold|Winner)' swift/LoopflowiOSTests/SessionChatTests.swift`.
+
+For touch checks, match the window in `SimulatorCapture.swift` to the screen
+(default 390 × 844 pt). Capture menus with
+`xcrun simctl io "$U" screenshot "$capture/screen.png"`. Adjacent panels stay
+mounted, so check the frame from `axe describe-ui` against the image before tapping.
+
 # iPhone app in a Simulator, against the live Machine
 
 Needs `lf server mobile --status` to say `"ready":true` and

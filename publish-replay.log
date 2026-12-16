@@ -1,0 +1,25 @@
+Doctor 1 workspace_shell_ownership fresh_reopened_checkpoint_generation [('store', 'fail'), ('verification-hold', 'warn')] selected database needs migration fresh_reopened_checkpoint_generation before read-only verification
+Error: invalid data: /private/tmp/lfqa-dticjd3q/private/loopflow.db needs migration fresh_reopened_checkpoint_generation before read-only verification
+
+receipts [('work.create',)]
+queued actions (1,)
+Doctor 0 fresh_reopened_checkpoint_generation fresh_reopened_checkpoint_generation [('store', 'ok'), ('verification-hold', 'warn')] None
+migrated 13507dfe-aa37-4124-8c45-56e800f62ec3 36 {'loopflow.db': '023a7ff4e6eef1'}
+machine doctor 2
+work ls 0
+machine state 2
+{'kind': 'unreachable', 'last_seen_at': 1, 'reason': 'held for store verification'}
+ready 2
+session ls 0
+worktree ls 1
+config show 1
+migrated faee19fa-84ab-4516-aac4-455041dd5aaf 36 {'loopflow.db': '023a7ff4e6eef1'}
+machine doctor 2
+work ls 0
+machine state 2
+{'kind': 'unreachable', 'last_seen_at': 1, 'reason': 'held for store verification'}
+ready 2
+session ls 0
+worktree ls 1
+config show 1
+158 to 166 held through two starts, same hashes {'loopflow.db': '023a7ff4e6eef1'}

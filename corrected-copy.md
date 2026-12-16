@@ -1,28 +1,38 @@
-A normal server start can restart Runs, end Sessions, deliver queued tracker actions and exchange Hub data before anyone checks the migration. A verification hold keeps those workers off across restarts until `lf server resume`.
+A normal server start can restart Runs, end Sessions, send queued tracker actions and exchange Hub data before anyone checks the migration. A verification hold keeps those workers off across restarts until `lf server resume`.
 
-## How it works
+## How to verify a store
 
-- `lf install --hold` and `lf install promote --hold` drain the old server and write `verification-hold` beside the store before migration. A failure after that point leaves the marker in place. The shell installer accepts `--hold` or `LF_INSTALL_HOLD=1` and passes the flag to the candidate.
-- For an installed build, `lf server hold` replaces a running server and leaves a stopped server stopped. A held server admits local verification reads and diagnostics. It rejects writes, subscriptions, peer requests and plan sync. Registered peers appear unreachable.
-- A held server can report `ready`. Check the `verification-hold` warning in `lf machine doctor` and the subscription refusal. Doctor fails on a pending migration while held.
-- Readers attach existing history read-only. When history is missing or empty they build a private schema before enabling query-only access. Pool keys include file identity so readers see history appear, change in place or get replaced without rebuilding the schema on idle reads.
+1. Follow [C.2.2](https://github.com/loopflowstudio/loopflow/blob/ec3ab42137b1df34359809be8389e3dd64ad2648/docs/dev/cutover-verification.md) on both Machines. Finish shared plan uploads on the original builds, stop old writers, record the day-of counts and verify both rollback bundles.
+2. Promote the exact staged candidate with `install promote --hold`. The installer drains the server and writes `verification-hold` beside the store before migration. If advancement fails, the marker stays in place. Keep Desktop closed.
+3. If the server is down, run `lf install server` under the hold. A held server can report `ready`. Match the staged build and protocol, check the Doctor warning and use the subscription probe to confirm refusal without writing.
+4. Check both stores across a requested restart. Require the [writer checks](https://github.com/loopflowstudio/loopflow/blob/ec3ab42137b1df34359809be8389e3dd64ad2648/docs/dev/cutover-writers.md) and verification checks on both Machines before approval. The first resume ends the paired rollback window.
+
+Older binaries and direct SQLite writers ignore the marker. Keep them stopped. The released `lf install` cannot pin the reviewed candidate.
+
+## Commands and storage
+
+- On supporting builds, `lf install --hold` requests a held stream update. The shell installer accepts `--hold` or `LF_INSTALL_HOLD=1`. Private installs reject the flag.
+- `lf server hold` replaces a running server and leaves a stopped server stopped. A held server accepts local verification reads and diagnostics. It refuses writes, subscriptions, plan sync and peer requests. Registered peers appear unreachable.
+- `lf machine doctor` warns about the hold and fails on a pending migration. A held start alone does not prove the ledger is current.
+- Readers attach existing history read-only. Missing or empty history gets a private schema before query-only access. Readers pick up subsequent initialization, replacement and removal without rebuilding the schema on idle reads.
 
 ## Verification
 
-On disposable fixtures, 13 focused storage tests passed, including the regression from 37 SQL statements back to one on idle checkout and after ordinary writes. Three served-read tests, CLI discovery, offline repository repair, four stubbed installer checks, formatting, repository rules and architecture checks passed.
+On the synced branch, both Hub publication tests, CLI discovery, three served-read tests, four stubbed installer checks, formatting, architecture and repository rules passed. The synthetic 158 → 166 replay rejected the incomplete ledger at 165 and preserved the database hash across two held starts at 166.
 
-A synthetic replay from migration 158 to 166 passed two held starts with unchanged hashes. Doctor refused the incomplete ledger at 165. A separate walk covered 84 concurrent reads with missing, empty and populated history, then verified that resume started a new instance and admitted a write.
+Earlier disposable checks covered 84 concurrent reads and a normal resume that admitted a write. The reader regression returned from 37 SQL statements to one on idle checkout.
 
-## Cutover limits
+The Hub fixtures now wait for peer identity before syncing. The two offscreen iOS scrollback tests draw frames and wait for the fitted grid within the existing deadline. The revised tests compiled locally. Simulator execution is left to CI.
 
-Follow [C.2.2](docs/dev/cutover-verification.md) with the exact staged candidate. Older binaries and direct SQLite writers ignore the marker. Keep them stopped and require both Machines to pass the writer and store checks before approval to resume. The first resume ends the paired rollback window.
-
-Private installs reject `--hold`. The [disposable QA walk](.lf/qa/server.md) uses `lf server hold` and starts the copied binary directly. No live install, promotion or real-size migrated store rehearsal was performed for this review.
+No live installation, promotion or real-size migrated store rehearsal was performed for this review.
 
 ## Model changes
 
-- Tables: 134 → 134
-- Columns: 1198 → 1198
-- Storage `pub fn`s (non-test): 1260 → 1263
-- SQL call sites outside `loopflow-storage`: 55 in 15 files → 55 in 15 files
-- No `-- leaving:` marks and no migration file in this diff.
+| Measure | main | PR |
+|---|---:|---:|
+| Tables | 134 | 134 |
+| Columns | 1198 | 1198 |
+| Storage `pub fn`s outside tests | 1271 | 1274 |
+| SQL calls outside storage | 55 in 15 files | 55 in 15 files |
+
+No new migrations or `-- leaving:` marks.

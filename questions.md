@@ -42,3 +42,9 @@
 
 - Flow handoff is required by AGENTS.md:67. The frozen code Run has no mobile step. After it stops, take the same Work through the named mobile flow from sync with auto off. The design, plan and docs exist. No change to the public protocol, schema or release scope needs a decision.
 - Count a settled result as presented only when the person can see the receipt. The deck keeps hidden panels mounted. Preserve the attempted label alongside the winner in memory until Dismiss even after the disk copy retires. Use the existing saved attempt for cold recovery.
+
+## Mobile implement · first pass
+
+- Keep the existing two-line preview for saved and held Chat submissions. In the iPhone captures the original 128 pt area clipped both recovery buttons. Let failed and unconfirmed messages scroll within 192 pt and put the outcome and actions before the full text so a multi-page draft cannot bury Resend or Dismiss. Leave the resting composer alone.
+- Disable the addressed Reply field only when the original record could not be read. Let write failures keep the current field editable and offer Retry. Show shell, workspace and Machine from the original address so a moved Work cannot silently relabel uncertain text.
+- The a7874d Simulator run in scroll-before.log finished at 16:59:28. Released 57D32E72-0949-4DAB-B719-7957DEC09A52 after recovery.log completed. Its subsequent build-for-testing succeeded before the next launch. Use a single disposable Simulator with exact-UDID cleanup and two jobs.

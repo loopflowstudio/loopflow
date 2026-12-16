@@ -12,7 +12,9 @@ import XCTest
 actor HeldServer: ServerCarrier {
     private nonisolated let machineID: String
     private let works: [[String: Any]]
-    private let executions: [[String: Any]]
+    private var executions: [[String: Any]]
+    private var answered = false
+    private(set) var checkpointWrites = 0
     private var listReaders: [String: String] = [:]
     private var transcripts: [String: SessionTranscriptPage] = [:]
     private var supportsContinuity = false
@@ -77,11 +79,36 @@ actor HeldServer: ServerCarrier {
         self.executions = executions
     }
 
+    func recordAnswer(reopenOn number: Int? = nil) {
+        answered = true
+        for index in executions.indices where executions[index]["status"] as? String == "waiting" {
+            executions[index]["status"] = "working"
+            executions[index]["checkpoints"] = []
+        }
+        if let number { showQuestion(on: number, generation: 3) }
+        else { publishWaiting() }
+    }
+
+    func showQuestion(on number: Int, generation: Int = 2) {
+        var question = Self.checkpoint
+        question["work_id"] = Self.task(number)
+        question["generation"] = generation
+        if generation == 3 { question["question"] = "Publish the revised changes?" }
+        executions[number - 1]["status"] = "waiting"
+        executions[number - 1]["checkpoints"] = [question]
+        publishWaiting()
+    }
+
+    private func publishWaiting() {
+        for (id, kind) in listReaders where kind == "waiting" { listReading(id, kind: kind, answers: nil) }
+    }
+
     private static var checkpoint: [String: Any] {
         ["stop_id": "stop_00000000000000000000000000000001", "run_id": run, "work_id": task(1),
          "run_step_id": "step_00000000000000000000000000000001", "generation": 2,
          "question": "Publish the input changes for review?", "page_path": NSNull(), "answer": NSNull(),
-         "addressee": ["kind": "person"], "options": [["value": "continue", "label": "Publish for review"]]]
+         "addressee": ["kind": "person"], "options": [["value": "continue", "label": "Publish for review"],
+             ["value": "hold", "label": "Keep open"]]]
     }
 
     private static func work(_ id: String, parent: String?, title: String, identifier: String? = nil,
@@ -216,10 +243,20 @@ actor HeldServer: ServerCarrier {
         case "mark":
             if let id, let kind = listReaders[id] { listReading(id, kind: kind, answers: json["mark"]) }
         case "request" where kind == "run.answer":
+            checkpointWrites += 1
             XCTAssertTrue(json["idempotency_key"] is NSNull)
             answer(id, result: NSNull()) // The phone cannot decode the outcome.
         case "request" where kind == "checkpoint.get":
-            answer(id, result: ["kind": "waiting"])
+            if answered {
+                XCTAssertEqual(operation?["generation"] as? Int, 2)
+                answer(id, result: ["kind": "answered", "answer": [
+                    "run_step_id": Self.checkpoint["run_step_id"]!, "generation": 2,
+                    "answered_at": 10, "answered_value": "hold", "answered_from": "Studio",
+                    "answered_by": ["kind": "session", "session_id": "reviewer"]
+                ] as [String: Any]] as [String: Any])
+            } else {
+                answer(id, result: ["kind": "waiting"])
+            }
         case "request" where kind == "session.reading.handoff" && supportsContinuity:
             readingHandoffs.append(try JSONDecoder().decode(JSONValue.self, from: message)["operation"])
             answer(id, result: try emptyContinuity(for: operation))

@@ -7,7 +7,7 @@ import SwiftUI
 struct TaskWorkspaceView: View {
     let client: RemoteMobileClient
     let feed: TaskFeed
-    let ready: MobileReadyFeed
+    private var ready: MobileReadyFeed { feed.ready }
     let task: MobileTask
     let deck: MobilePanelDeck
     let width: CGFloat
@@ -32,13 +32,12 @@ struct TaskWorkspaceView: View {
     @State private var taskSessions: [TaskSession] = []
     @State private var files: TaskFilesTree
 
-    init(client: RemoteMobileClient, feed: TaskFeed, ready: MobileReadyFeed, task: MobileTask, deck: MobilePanelDeck, width: CGFloat,
+    init(client: RemoteMobileClient, feed: TaskFeed, task: MobileTask, deck: MobilePanelDeck, width: CGFloat,
          sheet: MobileSheetStack, terminal: MobileTerminal, showPanel: @escaping (MobilePanelDeck.Panel) -> Void,
          openOverview: @escaping () -> Void, connectionRetry: Int,
          selectedSession: Binding<String?>, openDeepLink: @escaping (URL) -> Void) {
         self.client = client
         self.feed = feed
-        self.ready = ready
         self.task = task
         self.deck = deck
         self.width = width
@@ -451,16 +450,20 @@ struct TaskWorkspaceView: View {
 
     private var chatPanel: some View {
         let raw = rawChatTerminal
+        let visible = raw == nil && !inSheet && !deck.showingOverview && deck.allowsHitTesting(.chat)
         return ZStack {
             VStack(spacing: 0) {
                 TerminalRecoveryView(replies: client.terminalReplies(for: task.id))
                 if let stream = sessionStream {
-                    chat(stream, seed: sessionSeed).id(stream.sessionID)
-                } else if let target = ready.readyTarget(for: work), link == .connected {
+                    chat(stream, seed: sessionSeed, visible: visible).id(stream.sessionID)
+                } else if ready.readyTarget(for: work) != nil || ready.warning != nil
+                            || ready.receipts.contains(where: { $0.target.work == work }) {
                     ScrollView {
                         VStack(alignment: .leading, spacing: Spacing.md) {
-                            Text(verbatim: target.checkpoint.question).font(Typography.textStrong)
-                            ReadyCheckpointView(target: target, ready: ready, client: client, feed: feed).id(target.id)
+                            CheckpointReceipts(feed: feed, visible: visible, work: work)
+                            if let target = ready.readyTarget(for: work) {
+                                ReadyCheckpointView(target: target, ready: ready)
+                            }
                         }
                         .padding(Spacing.lg)
                     }
@@ -469,7 +472,10 @@ struct TaskWorkspaceView: View {
                 }
             }
             .visiblePane(raw == nil)
-            .disabled(raw != nil || inSheet || deck.showingOverview || deck.resting != .chat)
+            .disabled(!visible)
+            .onChange(of: visible, initial: true) { _, shown in
+                if shown { ready.checkPending() }
+            }
 
             if let raw {
                 TerminalView(link: raw) {
@@ -555,7 +561,7 @@ struct TaskWorkspaceView: View {
         }
     }
 
-    private func chat(_ stream: SessionTranscriptStream, seed: TranscriptSession?) -> some View {
+    private func chat(_ stream: SessionTranscriptStream, seed: TranscriptSession?, visible: Bool) -> some View {
         let details = _details
         let initialDirectory = task.workspace?.worktree
         return SessionChatContainerView(notices: feed.notices, stream: stream, session: seed,
@@ -578,13 +584,7 @@ struct TaskWorkspaceView: View {
                 }
             }, readPatch: { before, after in
                 try await client.query.workDiff(work: work, base: before, head: after, machine: workspace?.machineId)
-            }, readyCheckpoint: link == .connected ? ready.readyTarget(for: work) : nil,
-            checkpoint: (submit: { value, target, id in
-                guard feed.pendingChanges.link == .connected, ready.canReply(to: target) else {
-                    throw RegistryQueryError("Wait for a live report of this checkpoint.")
-                }
-                return try await client.reply(value, to: target, requestID: id)
-            }, read: client.checkpointOutcome))
+            }, checkpoints: (feed, work, visible))
     }
 
     @ViewBuilder private func sheetPage(_ page: MobileSheetStack.Page) -> some View {
@@ -602,7 +602,11 @@ struct TaskWorkspaceView: View {
         case .headlessSessions:
             HeadlessSessionList(sessions: taskSessions, sheet: sheet)
         case .headlessSession(let session):
-            if let sheetStream { chat(sheetStream, seed: session.transcriptSession).id(session.id) }
+            if let sheetStream {
+                chat(sheetStream, seed: session.transcriptSession, visible: true)
+                    .id(session.id)
+                    .onAppear { ready.checkPending() }
+            }
         }
     }
 }

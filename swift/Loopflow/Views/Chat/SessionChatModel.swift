@@ -74,8 +74,6 @@ public final class SessionChatModel {
     public private(set) var receivedAt: Date?
     public private(set) var awaitingFirstLive: Date?
     @ObservationIgnored private var heldSteer: Steer?
-    let checkpointNotices = NoticeCenter()
-    private(set) var checkpointReply: CheckpointReply?
     private var steerInsteadOf: Checkpoint?
     private(set) var confirmedSubmissionID: String?
     var activity: ChatActivity = .grouped {
@@ -202,25 +200,8 @@ public final class SessionChatModel {
         steerInsteadOf?.runStepId == checkpoint.runStepId && steerInsteadOf?.generation == checkpoint.generation
     }
 
-    func openReadyCheckpoint(_ target: WaitingStop?) -> Checkpoint? {
-        guard let target else { return nil }
-        if let reply = checkpointReply, target.id == reply.target.id, !reply.canSubmit { return nil }
-        guard acceptsSubmission, target.checkpoint.addressee == .person, target.checkpoint.answer == nil else { return nil }
-        return target.checkpoint
-    }
-
-    func answerReadyCheckpoint(_ target: WaitingStop, option: CheckpointOption, connected: Bool,
-                               using submit: CheckpointReply.Submit) async {
-        guard connected, lastReadSucceeded, awaitingFirstLive == nil, openReadyCheckpoint(target) != nil else { return }
-        let reply: CheckpointReply
-        if let existing = checkpointReply, existing.target.id == target.id {
-            reply = existing
-        } else {
-            reply = CheckpointReply(target: target)
-            checkpointReply = reply
-        }
-        checkpointNotices.dismiss()
-        await reply.submit(option.value, notices: checkpointNotices, reply: submit)
+    var canAnswerCheckpoint: Bool {
+        acceptsSubmission && lastReadSucceeded && awaitingFirstLive == nil
     }
 
     func steerInstead(of checkpoint: Checkpoint?) {
@@ -744,7 +725,7 @@ public final class SessionChatModel {
         return isBusy ? busyMode.label : "Send"
     }
 
-    private var acceptsSubmission: Bool {
+    var acceptsSubmission: Bool {
         session?.isEndedHeadless != true && !submissions.contains { $0.state == .submitting || $0.state == .held }
     }
 

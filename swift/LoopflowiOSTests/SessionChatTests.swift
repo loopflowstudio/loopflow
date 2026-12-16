@@ -558,6 +558,192 @@ final class SessionChatTests: XCTestCase {
         XCTAssertEqual(terminalOperations, [])
     }
 
+    func testWaitingRestoresTheAnswerAfterItsLastRowLeaves() async throws {
+        let fixture = try await Fixture(waiting: true)
+        defer { fixture.forget() }
+        let ready = fixture.feed.ready
+        let watch = Task { await ready.follow(fixture.client) }
+        defer { watch.cancel() }
+        let work = WorkId(fixture.task.id)
+        try await Self.until { ready.readyTarget(for: work) != nil }
+        let target = try XCTUnwrap(ready.readyTarget(for: work))
+        let waiting = try fixture.root.inspect().find(MobileReadyView.self).actualView()
+        let entry = MobileReadyView.Entry(machine: target.machine, title: fixture.task.title,
+            work: try XCTUnwrap(ready.reports[target.machine]?.state?.works.first))
+        try waiting.detail(entry).inspect().find(button: "Publish for review").tap()
+        try await Self.until { ready.receipt(for: target)?.canSubmit == true }
+        XCTAssertNoThrow(try waiting.detail(entry).inspect().find(button: "Check status"))
+        fixture.feed.invalidate()
+
+        let server = try HeldServer(machineID: fixture.cache.machineID)
+        await server.recordAnswer()
+        let feed = TaskFeed(client: server.client(), notices: NoticeCenter())
+        defer { try? feed.forget() }
+        let root = MobileDeckView(feed: feed, machineTheme: MachineTheme(), onForget: {}, onChangeAddress: {})
+        let reply = try XCTUnwrap(feed.ready.receipt(for: target))
+        XCTAssertEqual(reply.state, .unconfirmed("continue"))
+        let theme = ThemeDefinition.light
+        try await capture(root.environment(\.scenePhase, .active).environment(\.theme, theme)
+            .environment(\.palette, theme.palette).environment(\.colorScheme, theme.colorScheme), name: "waiting-winner") { _ in
+            try await Self.until { feed.ready.loaded && !reply.isPending }
+            XCTAssertNil(feed.ready.readyTarget(for: work))
+            XCTAssertEqual(reply.sentence, "Recorded answer · Keep open · by Session reviewer from Studio")
+            XCTAssertNoThrow(try root.inspect().find(text: "You chose Publish for review"))
+        }
+        XCTAssertTrue(TaskFeed(client: server.client(), notices: NoticeCenter()).ready.receipts.isEmpty)
+        try root.inspect().find(MobileCheckpointReceiptView.self).find(button: "Dismiss").tap()
+        XCTAssertTrue(feed.ready.receipts.isEmpty)
+        let writes = await server.checkpointWrites
+        XCTAssertEqual(writes, 0)
+    }
+
+    func testWorkWithoutSessionChecksTheOriginalAnswerOfflineAndAfterReturn() async throws {
+        let fixture = try await Fixture()
+        defer { fixture.forget() }
+        let feed = fixture.feed
+        let row = try XCTUnwrap(feed.row(HeldServer.task(3)))
+        XCTAssertNil(row.primarySession)
+        await fixture.server.showQuestion(on: 3)
+        let watch = Task { await feed.ready.follow(fixture.client) }
+        defer { watch.cancel() }
+        try await Self.until { feed.ready.readyTarget(for: row.id) != nil }
+        fixture.root.deck.select(MobileTask(row))
+        fixture.root.deck.rest(on: .chat)
+        let workspace = try fixture.root.inspect().find(TaskWorkspaceView.self).actualView()
+        try workspace.inspect().find(button: "Publish for review").tap()
+        try await Self.until { feed.ready.receipts.first?.canSubmit == true }
+        feed.pendingChanges.linkLost()
+        feed.ready.markCached()
+        XCTAssertTrue(try workspace.inspect().find(button: "Check status").isDisabled())
+        XCTAssertThrowsError(try workspace.inspect().find(button: "Publish for review"))
+        await fixture.server.recordAnswer(reopenOn: 3)
+        try await Self.until { feed.ready.readyTarget(for: row.id)?.id.generation == 3 }
+        feed.pendingChanges.linkReturned()
+        try workspace.inspect().find(button: "Check status").tap()
+        try await Self.until { feed.ready.receipts.first?.isPending == false }
+        XCTAssertNoThrow(try workspace.inspect().find(text: "Publish the revised changes?"))
+        XCTAssertNoThrow(try workspace.inspect().find(text: "Recorded answer · Keep open · by Session reviewer from Studio"))
+        fixture.root.deck.select(fixture.task)
+        XCTAssertThrowsError(try fixture.root.inspect().find(MobileCheckpointReceiptView.self))
+        let writes = await fixture.server.checkpointWrites
+        XCTAssertEqual(writes, 1)
+    }
+
+    func testCoveredReadOnlyChatDoesNotRetireTheAnswerUntilTheSheetCloses() async throws {
+        let fixture = try await Fixture(waiting: true)
+        defer { fixture.forget() }
+        let feed = fixture.feed
+        let work = WorkId(fixture.task.id)
+        let ended = TranscriptSession(interactive: false, title: "Finished review", skill: "review",
+            endedAt: UnixSeconds(rawValue: 1_000), harness: nil, model: nil, modelSwitch: nil)
+        let page = try fixture.page(session: ended)
+        fixture.save(page)
+        await fixture.server.showTranscript(page)
+        fixture.root.deck.select(fixture.task)
+        let workspace = try fixture.root.inspect().find(TaskWorkspaceView.self).actualView()
+        workspace.sheet.present(.headlessSessions)
+        let theme = try XCTUnwrap(ThemeDefinition.builtins.first { $0.name == "Terracotta" })
+        let view = fixture.root.environment(\.scenePhase, .active).environment(\.theme, theme)
+            .environment(\.palette, theme.palette).environment(\.colorScheme, theme.colorScheme)
+        try await capture(view, name: "chat-covered") { _ in
+            try await Self.until { feed.ready.readyTarget(for: work) != nil }
+            let target = try XCTUnwrap(feed.ready.readyTarget(for: work))
+            await feed.ready.answer("continue", at: target)
+            let reply = try XCTUnwrap(feed.ready.receipt(for: target))
+            try await Self.until { reply.canSubmit }
+            await fixture.server.recordAnswer(reopenOn: 1)
+            try await Self.until { !reply.isPending }
+            XCTAssertNoThrow(try workspace.inspect().find(text: "Ended · read-only"))
+            XCTAssertThrowsError(try workspace.inspect().find(button: "Publish for review"))
+        }
+        XCTAssertEqual(TaskFeed(client: fixture.server.client(), notices: NoticeCenter()).ready.receipts.count, 1)
+        workspace.sheet.dismissAll()
+        try await capture(view, name: "read-only-winner")
+        XCTAssertTrue(TaskFeed(client: fixture.server.client(), notices: NoticeCenter()).ready.receipts.isEmpty)
+        XCTAssertNoThrow(try workspace.inspect().find(text: "You chose Publish for review"))
+    }
+
+    func testWaitingStorageRetryLoadsTheSavedAttemptWithoutSendingIt() async throws {
+        let fixture = try await Fixture(waiting: true)
+        defer { fixture.forget() }
+        let ready = fixture.feed.ready
+        let work = WorkId(fixture.task.id)
+        let watch = Task { await ready.follow(fixture.client) }
+        defer { watch.cancel() }
+        try await Self.until { ready.readyTarget(for: work) != nil }
+        let target = try XCTUnwrap(ready.readyTarget(for: work))
+        await ready.answer("continue", at: target)
+        let file = fixture.cache.draftDirectory.appending(path: SessionTranscriptCache.File.checkpoints.name)
+        let saved = try Data(contentsOf: file)
+        fixture.feed.invalidate()
+        try fixture.cache.save("unreadable", file: .checkpoints)
+        let server = try HeldServer(machineID: fixture.cache.machineID)
+        let feed = TaskFeed(client: server.client(), notices: NoticeCenter())
+        defer { try? feed.forget() }
+        let waiting = MobileReadyView(feed: feed, visible: true, retry: {}, open: { _ in })
+        XCTAssertNoThrow(try waiting.inspect().find(text: XCTUnwrap(feed.ready.warning)))
+        try saved.write(to: file)
+        try waiting.inspect().find(button: "Retry").tap()
+        XCTAssertNil(feed.ready.warning)
+        XCTAssertEqual(feed.ready.receipt(for: target)?.state, .unconfirmed("continue"))
+        let writes = await server.checkpointWrites
+        XCTAssertEqual(writes, 0)
+    }
+
+    func testChatKeepsOffscreenWinnerUntilViewedBesideNextGeneration() async throws {
+        let fixture = try await Fixture(waiting: true)
+        defer { fixture.forget() }
+        let root = fixture.root
+        root.deck.select(fixture.task)
+        let work = WorkId(fixture.task.id)
+        let ready = fixture.feed.ready
+        let stream = fixture.feed.sessionChats.stream(for: fixture.sessionID, task: fixture.task.id)
+        await fixture.server.showTranscript(try fixture.page())
+        try await ViewHosting.host(root.environment(\.scenePhase, .active)) {
+            try await Self.until { stream.isLive && ready.readyTarget(for: work) != nil }
+            stream.model.draft = "Keep my next edit"
+            try root.inspect().find(SessionChatView.self).find(button: "Publish for review").tap()
+            try await Self.until { ready.receipts.first?.canSubmit == true }
+            root.deck.rest(on: .companion)
+            await fixture.server.recordAnswer(reopenOn: 1)
+            try await Self.until { ready.receipts.first?.isPending == false }
+            XCTAssertEqual(stream.model.draft, "Keep my next edit")
+        }
+        fixture.feed.invalidate()
+
+        let server = try HeldServer(machineID: fixture.cache.machineID)
+        await server.recordAnswer(reopenOn: 1)
+        await server.showTranscript(try fixture.page())
+        let feed = TaskFeed(client: server.client(), notices: NoticeCenter())
+        defer { try? feed.forget() }
+        let reply = try XCTUnwrap(feed.ready.receipts.first)
+        let deck = MobileDeckView(feed: feed, machineTheme: MachineTheme(), onForget: {}, onChangeAddress: {})
+        deck.deck.select(fixture.task)
+        let theme = ThemeDefinition.dark
+        let view = deck.environment(\.scenePhase, .active).environment(\.theme, theme)
+            .environment(\.palette, theme.palette).environment(\.colorScheme, theme.colorScheme)
+        let chat = feed.sessionChats.stream(for: fixture.sessionID, task: fixture.task.id)
+        try await capture(view, name: "chat-winner") { _ in
+            try await Self.until { chat.isLive && !reply.isPending && feed.ready.readyTarget(for: work)?.id.generation == 3 }
+            let panel = try deck.inspect().find(SessionChatView.self)
+            XCTAssertNoThrow(try panel.find(text: "Publish the revised changes?"))
+            XCTAssertNoThrow(try panel.find(text: "You chose Publish for review"))
+            XCTAssertNoThrow(try panel.find(text: "Recorded answer · Keep open · by Session reviewer from Studio"))
+        }
+        XCTAssertTrue(TaskFeed(client: server.client(), notices: NoticeCenter()).ready.receipts.isEmpty)
+        try deck.inspect().find(MobileCheckpointReceiptView.self).find(button: "Dismiss").tap()
+        await server.recordAnswer()
+        chat.model.draft = ""
+        try await capture(view, name: "chat-resting") { _ in
+            try await Self.until { chat.isLive && feed.ready.loaded && feed.ready.readyTarget(for: work) == nil }
+            XCTAssertThrowsError(try deck.inspect().find(MobileCheckpointReceiptView.self))
+        }
+        let writes = await fixture.server.checkpointWrites
+        let retries = await server.checkpointWrites
+        XCTAssertEqual(writes, 1)
+        XCTAssertEqual(retries, 0)
+    }
+
     func testOfflineWorkRestoresTerminalTextWithoutAttaching() async throws {
         let fixture = try await Fixture()
         defer { fixture.forget() }

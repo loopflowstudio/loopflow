@@ -114,7 +114,10 @@ struct MobileDeckView: View {
             if presented { terminal.close() }
         }
         .onChange(of: scenePhase, initial: true) { _, phase in
-            if phase == .active { feed.sessionChats.setForeground(true) }
+            if phase == .active {
+                feed.sessionChats.setForeground(true)
+                if !followsReady { ready.checkPending() }
+            }
             if phase == .background {
                 terminal.close()
                 feed.sessionChats.setForeground(false)
@@ -130,7 +133,8 @@ struct MobileDeckView: View {
             if followsReady { await ready.follow(client) }
         }
         .onChange(of: feed.pendingChanges.link) { _, link in
-            if link != .connected { ready.markCached() }
+            if link == .connected { ready.checkPending() }
+            else { ready.markCached() }
         }
         .onDisappear {
             terminal.close()
@@ -161,7 +165,7 @@ struct MobileDeckView: View {
             home
                 .mobilePanel(.list, in: deck, width: width, covered: sheet.top != nil)
             if let task = deck.task {
-                TaskWorkspaceView(client: client, feed: feed, ready: ready, task: task, deck: deck, width: width,
+                TaskWorkspaceView(client: client, feed: feed, task: task, deck: deck, width: width,
                                   sheet: sheet, terminal: terminal, showPanel: rest, openOverview: openOverview,
                                   connectionRetry: connectionRetry, selectedSession: $selectedSession,
                                   openDeepLink: requestDeepLink)
@@ -185,7 +189,8 @@ struct MobileDeckView: View {
                     .allowsHitTesting(deck.homePage == .work)
                     .accessibilityHidden(deck.homePage != .work)
                 if deck.homePage == .waiting {
-                    MobileReadyView(client: client, ready: ready, feed: feed, retry: { connectionRetry += 1 }, open: open)
+                    MobileReadyView(feed: feed, visible: deck.allowsHitTesting(.list) && !deck.showingOverview && sheet.top == nil,
+                                    retry: { connectionRetry += 1 }, open: open)
                 }
             }
         }

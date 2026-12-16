@@ -850,8 +850,10 @@ Suppose you tap **Continue** and lose the connection while the card says
 Run has reached another checkpoint, the original question stays with your
 choice. On reconnect or relaunch, Mobile checks that question on the Machine
 that reported it. If another answer arrived first, that’s the one you’ll see.
-The receipt shows the recorded choice, who answered (you or a Session) and
-the source Machine.
+The receipt shows your choice alongside the recorded choice, who answered
+(you or a Session) and the source Machine. Mobile keeps the question on this
+phone until you see the result. Tap **Dismiss** to clear it from both
+**Waiting** and **Chat**.
 
 **Reply unconfirmed** means your answer may still go through. Tap **Check
 status** to look again without resending. If the question is still open, a

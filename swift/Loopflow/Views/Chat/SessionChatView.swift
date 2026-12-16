@@ -45,7 +45,7 @@ public struct SessionChatActions {
     let runShell: RunShell?
     let shellUnavailable: String
     let modelSwitcher: ModelSwitcher?
-    let mobileCheckpoint: (submit: CheckpointReply.Submit, read: CheckpointReply.Read)?
+    let mobileCheckpoint: (target: WaitingStop, answer: @MainActor (String) async -> Void)?
     let forkTurn: ForkTurn?
 
     public init(
@@ -69,7 +69,7 @@ public struct SessionChatActions {
         runShell: RunShell? = nil,
         shellUnavailable: String = "Local checkout unavailable. Use the Shell tab (⌃`).",
         modelSwitcher: ModelSwitcher? = nil,
-        mobileCheckpoint: (submit: CheckpointReply.Submit, read: CheckpointReply.Read)? = nil,
+        mobileCheckpoint: (target: WaitingStop, answer: @MainActor (String) async -> Void)? = nil,
         forkTurn: ForkTurn? = nil
     ) {
         self.steer = steer
@@ -156,7 +156,6 @@ public struct SessionChatView: View {
     let link: PendingChanges.Link
     let showsComposer: Bool
     let composerHeader: AnyView?
-    let readyCheckpoint: WaitingStop?
     let checkpointShortcuts: Bool
     let stageFocused: Bool
 
@@ -187,7 +186,6 @@ public struct SessionChatView: View {
         link: PendingChanges.Link = .connected,
         showsComposer: Bool = true,
         composerHeader: AnyView? = nil,
-        readyCheckpoint: WaitingStop? = nil,
         checkpointShortcuts: Bool = true,
         stageFocused: Bool = true
     ) {
@@ -199,7 +197,6 @@ public struct SessionChatView: View {
         self.link = link
         self.showsComposer = showsComposer
         self.composerHeader = composerHeader
-        self.readyCheckpoint = readyCheckpoint
         self.checkpointShortcuts = checkpointShortcuts
         self.stageFocused = stageFocused
     }
@@ -234,7 +231,6 @@ public struct SessionChatView: View {
             if showsComposer {
                 ChatComposerView(model: model, session: session,
                                  actions: actions, jumpToQuote: jumpToQuote, canSend: link == .connected,
-                                 readyCheckpoint: readyCheckpoint,
                                  checkpointShortcuts: checkpointShortcuts,
                                  stageFocused: stageFocused)
             }

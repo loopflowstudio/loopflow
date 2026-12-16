@@ -20,9 +20,10 @@ struct SessionChatContainerView: View {
     var readPage: ((String, UInt64) async throws -> TaskFileSnapshot)?
     var openPage: ((String) -> Void)?
     var readPatch: ((String, String) async throws -> TaskDiffSnapshot)?
-    var readyCheckpoint: WaitingStop?
-    var checkpoint: (submit: CheckpointReply.Submit, read: CheckpointReply.Read)?
+    var checkpoints: (feed: TaskFeed, work: WorkId, visible: Bool)?
+    @State private var receiptHeight: CGFloat?
 
+    @Environment(\.interfaceDensity) private var density
     @Environment(\.palette) private var palette
     @Environment(\.openURL) private var openURL
 
@@ -41,13 +42,41 @@ struct SessionChatContainerView: View {
                         Button("Retry", action: stream.retry).buttonStyle(LoopflowButtonStyle())
                     }
                 }
+                receiptHeader
             } else {
                 if let notice = stream.notice { message(notice, ink: palette.textSecondary) }
                 SessionChatView(model: stream.model, actions: actions, session: session, link: link,
-                                showsComposer: stream.showsComposer, readyCheckpoint: readyCheckpoint)
+                                showsComposer: stream.showsComposer, composerHeader: receiptHeader)
             }
         }
         .onChange(of: stream.model.draft) { _, _ in stream.persistDraft() }
+    }
+
+    private var receiptHeader: AnyView? {
+        guard let checkpoints else { return nil }
+        let ready = checkpoints.feed.ready
+        guard ready.warning != nil || ready.receipts.contains(where: { $0.target.work == checkpoints.work }) else { return nil }
+        return AnyView(ScrollView {
+            VStack(alignment: .leading, spacing: Spacing.sm) {
+                CheckpointReceipts(feed: checkpoints.feed, visible: checkpoints.visible, work: checkpoints.work)
+            }
+            .padding(.horizontal, Spacing.paneInset)
+            .readingColumn(density)
+            .padding(.vertical, Spacing.sm)
+            .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { receiptHeight = $0 }
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .frame(height: receiptHeight.map { min($0, Spacing.xxxl * 6) }))
+    }
+
+    private var liveCheckpoint: (target: WaitingStop, answer: @MainActor (String) async -> Void)? {
+        guard let checkpoints else { return nil }
+        let ready = checkpoints.feed.ready
+        guard let target = ready.readyTarget(for: checkpoints.work), ready.canReply(to: target) else { return nil }
+        return (target, { value in
+            guard stream.isLive else { return }
+            await ready.answer(value, at: target)
+        })
     }
 
     private var actions: SessionChatActions {
@@ -62,7 +91,7 @@ struct SessionChatContainerView: View {
             reviewComments: reviewComments, readPage: readPage, openPage: openPage,
             readTurnDiffs: stream.loadTurnDiffs, readPatch: readPatch, attachImage: stream.saveImage, modelSwitcher: machine.map { machine in
             (machine, { refresh in try await stream.loadHarnessCatalog(machine: machine, refresh: refresh) }, stream.switchAgent)
-        }, mobileCheckpoint: checkpoint,
+        }, mobileCheckpoint: liveCheckpoint,
             forkTurn: { try await stream.forkTurn(afterOID: $0) })
     }
 

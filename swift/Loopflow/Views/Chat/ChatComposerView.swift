@@ -7,7 +7,6 @@ struct ChatComposerView: View {
     let actions: SessionChatActions
     let jumpToQuote: (ChatItemKey) -> Void
     var canSend = true
-    var readyCheckpoint: WaitingStop?
     var checkpointShortcuts = true
     var stageFocused = true
 
@@ -24,8 +23,7 @@ struct ChatComposerView: View {
     }
 
     private var openCheckpoint: Checkpoint? {
-        guard !isReadOnly, canSend, actions.mobileCheckpoint != nil,
-              let checkpoint = model.openReadyCheckpoint(readyCheckpoint),
+        guard !isReadOnly, canSend, model.acceptsSubmission, let checkpoint = actions.mobileCheckpoint?.target.checkpoint,
               !model.isSteeringInstead(of: checkpoint) else { return nil }
         return checkpoint
     }
@@ -41,9 +39,8 @@ struct ChatComposerView: View {
 
     /// Drafts, receipts, notices and the open Checkpoint stay on the Stage above the Command Bar.
     @ViewBuilder private var stageSection: some View {
-        let hasMobileReceipt = model.checkpointReply != nil && actions.mobileCheckpoint != nil
         let hasContent = (!isReadOnly && model.remoteDraft != nil) || !model.submissions.isEmpty
-            || model.checkpointNotices.current != nil || hasMobileReceipt || isReadOnly
+            || isReadOnly
             || openCheckpoint != nil || hasComposerAnnex
         if hasContent {
             VStack(alignment: .leading, spacing: Spacing.xs) {
@@ -61,27 +58,15 @@ struct ChatComposerView: View {
                     .frame(maxHeight: Spacing.xxxl * (model.submissions.contains(where: \.needsRecovery) ? 6 : 4),
                            alignment: .top)
                 }
-                if let notice = model.checkpointNotices.current {
-                    HStack {
-                        Text(verbatim: notice.text)
-                        Button("Dismiss", action: model.checkpointNotices.dismiss).buttonStyle(.borderless)
-                    }
-                    .font(Typography.meta)
-                    .foregroundStyle(palette.textSecondary)
-                    .padding(.horizontal, Spacing.sm)
-                }
-                if let reply = model.checkpointReply, let mobile = actions.mobileCheckpoint {
-                    MobileCheckpointReceiptView(reply: reply, connected: canSend, notices: model.checkpointNotices, read: mobile.read)
-                        .padding(.horizontal, Spacing.sm)
-                }
                 if isReadOnly {
                     Text("Ended · read-only")
                         .font(Typography.meta)
                         .foregroundStyle(palette.textSecondary)
-                } else if let checkpoint = openCheckpoint, let target = readyCheckpoint, let mobile = actions.mobileCheckpoint {
-                    ChatCheckpointCard(checkpoint: checkpoint, model: model, connected: model.lastReadSucceeded,
+                } else if let checkpoint = openCheckpoint, let mobile = actions.mobileCheckpoint {
+                    ChatCheckpointCard(checkpoint: checkpoint, model: model,
                                        shortcuts: checkpointShortcuts && !model.hasReadingOverlay) { option in
-                        await model.answerReadyCheckpoint(target, option: option, connected: canSend, using: mobile.submit)
+                        guard model.canAnswerCheckpoint, !model.isSteeringInstead(of: checkpoint) else { return }
+                        await mobile.answer(option.value)
                     }
                 } else {
                     composerAnnex
@@ -134,7 +119,7 @@ struct ChatComposerView: View {
     }
 
     private var canReturnToCheckpoint: Bool {
-        guard canSend, actions.mobileCheckpoint != nil, let checkpoint = model.openReadyCheckpoint(readyCheckpoint) else { return false }
+        guard canSend, let checkpoint = actions.mobileCheckpoint?.target.checkpoint else { return false }
         return model.isSteeringInstead(of: checkpoint)
     }
 

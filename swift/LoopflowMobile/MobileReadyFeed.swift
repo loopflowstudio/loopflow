@@ -16,7 +16,8 @@ public final class MobileReadyFeed {
     private struct Entry {
         let reply: CheckpointReply
         // Keep the original question and choice on disk until the result is seen.
-        var choice: String?
+        var choice: String
+        var presented = false
     }
 
     private struct Saved: Codable {
@@ -88,9 +89,7 @@ public final class MobileReadyFeed {
 
     @discardableResult
     private func save(_ next: [Entry]) -> Bool {
-        let attempts = next.compactMap { entry in
-            entry.choice.map { Saved.Attempt(target: entry.reply.target, value: $0) }
-        }
+        let attempts = next.filter { !$0.presented }.map { Saved.Attempt(target: $0.reply.target, value: $0.choice) }
         do {
             try cache.save(Saved(machineID: cache.machineID, attempts: attempts), file: .checkpoints)
             warning = nil
@@ -131,10 +130,15 @@ public final class MobileReadyFeed {
         entries.first { $0.reply.target.id == target.id }?.reply
     }
 
+    public func attemptedLabel(for reply: CheckpointReply) -> String? {
+        guard let choice = entries.first(where: { $0.reply === reply })?.choice else { return nil }
+        return reply.target.checkpoint.options.first { $0.value == choice }?.label
+    }
+
     public func presented(_ reply: CheckpointReply) {
         guard !reply.isPending, let index = entries.firstIndex(where: { $0.reply === reply }),
-              entries[index].choice != nil else { return }
-        entries[index].choice = nil
+              !entries[index].presented else { return }
+        entries[index].presented = true
         save(entries)
     }
 

@@ -140,7 +140,9 @@ struct MobileReadyTests {
         #expect(original.state == .unconfirmed("land"))
         restored.apply([])
         try await eventually { !original.isPending }
+        #expect(restored.attemptedLabel(for: original) == "Land")
         restored.presented(original)
+        #expect(restored.attemptedLabel(for: original) == "Land")
         #expect(phone().receipts.isEmpty && restored.receipts.count == 1)
         restored.dismiss(original)
         #expect(restored.receipts.isEmpty)
@@ -179,6 +181,7 @@ struct MobileReadyTests {
         #expect(phone().receipts.first?.state == .unconfirmed("land"))
         feed.checkStatus(reply)
         try await eventually { !reply.isPending }
+        #expect(feed.attemptedLabel(for: reply) == "Land")
         #expect(sends == ["land", "land", "hold"])
         #expect(try reply.state == .recorded(winner(target)))
     }

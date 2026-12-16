@@ -190,6 +190,14 @@ pub struct TrackerAction {
     pub retired_at: Option<i64>,
 }
 
+/// Asana assigns story IDs on POST. Older confirmations stored the local
+/// comment UUID instead, so they share the ambiguity of a lost reply.
+#[derive(Debug, Default)]
+pub struct AsanaCommentReceipts {
+    pub story_ids: std::collections::HashSet<String>,
+    pub unidentified_bodies: Vec<String>,
+}
+
 /// What a Task's `link` action connects it to, named by its subject.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TaskLink {
@@ -1228,6 +1236,27 @@ impl SqliteStore {
             }
         }
         Ok(actions)
+    }
+
+    pub fn asana_comment_receipts(&self, task: &TaskId) -> StoreResult<AsanaCommentReceipts> {
+        let conn = self.conn.lock().expect("store mutex poisoned");
+        let mut query = conn.prepare_cached(
+            "SELECT remote_id,
+                    CASE WHEN phase='sent' OR remote_id IS NULL OR remote_id=subject
+                         THEN json_extract(value_json,'$.value.body') END
+             FROM tracker_actions WHERE task_id=?1 AND tracker='asana'
+               AND kind='comment' AND phase IN ('confirmed','sent')",
+        )?;
+        let mut rows = query.query([task.as_str()])?;
+        let mut receipts = AsanaCommentReceipts::default();
+        while let Some(row) = rows.next()? {
+            if let Some(body) = row.get(1)? {
+                receipts.unidentified_bodies.push(body);
+            } else {
+                receipts.story_ids.insert(row.get(0)?);
+            }
+        }
+        Ok(receipts)
     }
 
     /// Every action for one owner, oldest first, resolved ones included.

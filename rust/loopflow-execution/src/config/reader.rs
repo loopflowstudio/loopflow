@@ -6,15 +6,21 @@ use serde_yaml_ng::{Mapping, Value};
 use yaml_edit::{ParseErrorKind, YamlFile, YamlNode};
 
 pub fn parse(text: &str, path: &Path) -> Mapping {
+    parse_preferences(text, path).0
+}
+
+pub(super) fn parse_preferences(text: &str, path: &Path) -> (Mapping, bool) {
     let (mapping, _, skips) = _parse(text);
+    let skipped_tracker = skips.iter().any(|skip| skip.tracker);
     for skip in skips {
         warn(path, Some(skip.lines.start + 1), skip.reason);
     }
-    mapping
+    (mapping, skipped_tracker)
 }
 
 #[derive(Debug, PartialEq)]
 struct Skip {
+    tracker: bool,
     lines: Range<usize>,
     reason: &'static str,
 }
@@ -28,6 +34,7 @@ fn _parse(text: &str) -> (Mapping, String, Vec<Skip>) {
             Ok(Value::Null) => break Mapping::new(),
             Ok(_) => {
                 skips.push(Skip {
+                    tracker: false,
                     lines: 0..source.lines().count(),
                     reason: "skipping content that is not a configuration mapping",
                 });
@@ -49,24 +56,41 @@ fn _parse(text: &str) -> (Mapping, String, Vec<Skip>) {
 fn _malformed_entry(source: &str, lines: &[&str], error: &serde_yaml_ng::Error) -> Option<Skip> {
     // yaml-edit counts a tab as one byte of indentation. Its tree can put
     // unrelated keys in the same mapping and report a spurious duplicate.
-    if let Some(lines) = _tab_entry(lines, error) {
-        return Some(Skip {
-            reason: if lines.len() == 1 {
-                "skipping malformed YAML entry with invalid tab indentation"
-            } else {
-                "skipping malformed YAML entry with invalid tab indentation and its indented contents"
-            },
-            lines,
-        });
-    }
-    let start = _malformed_line(source, lines, error)?;
-    let indentation = _indent(lines[start]);
-    let end = (start + 1..lines.len())
-        .find(|&i| _meaningful(lines[i]) && _indent(lines[i]) <= indentation)
-        .unwrap_or(lines.len());
+    let (skipped, reason) = if let Some(lines) = _tab_entry(lines, error) {
+        let reason = if lines.len() == 1 {
+            "skipping malformed YAML entry with invalid tab indentation"
+        } else {
+            "skipping malformed YAML entry with invalid tab indentation and its indented contents"
+        };
+        (lines, reason)
+    } else {
+        let start = _malformed_line(source, lines, error)?;
+        let indentation = _indent(lines[start]);
+        let end = (start + 1..lines.len())
+            .find(|&i| _meaningful(lines[i]) && _indent(lines[i]) <= indentation)
+            .unwrap_or(lines.len());
+        (
+            start..end,
+            "skipping malformed YAML entry and its indented contents",
+        )
+    };
+    // Inspect just the enclosing block. An earlier unclosed sequence can
+    // swallow this entire declaration in the full document's syntax tree.
+    let root = (0..=skipped.start)
+        .rev()
+        .filter(|&i| _meaningful(lines[i]))
+        .min_by_key(|&i| _indent(lines[i]))
+        .unwrap_or(skipped.start);
+    let block = lines[root..skipped.end].join("\n");
+    let offset = lines[root..skipped.start]
+        .iter()
+        .map(|line| line.len() + 1)
+        .sum();
+    let tracker = _setting_offset(&block, &["planning"], offset).is_some();
     Some(Skip {
-        lines: start..end,
-        reason: "skipping malformed YAML entry and its indented contents",
+        lines: skipped,
+        reason,
+        tracker,
     })
 }
 
@@ -235,6 +259,31 @@ pub fn warn(path: &Path, line: Option<usize>, reason: &str) {
     eprintln!("warning: {}{location}: {reason}", path.display());
 }
 
+/// Find a declaration that reaches the given byte offset. Recovery may
+/// have skipped a duplicate, so keep looking past earlier declarations.
+fn _setting_offset(text: &str, keys: &[&str], offset: usize) -> Option<usize> {
+    fn find(map: &yaml_edit::Mapping, path: &[String], offset: usize) -> Option<usize> {
+        let (name, rest) = path.split_first()?;
+        map.into_iter().find_map(|(key, value)| {
+            if serde_yaml_ng::from_str::<String>(&key.to_string()).ok()? != *name {
+                return None;
+            }
+            if rest.is_empty() {
+                let end = value.byte_range().end.max(key.byte_range().end) as usize;
+                (end > offset).then_some(key.byte_range().start as usize)
+            } else {
+                find(value.as_mapping()?, rest, offset)
+            }
+        })
+    }
+
+    let parsed = YamlFile::parse(text);
+    let root = parsed.tree().document()?.as_mapping()?;
+    super::keys::spellings(keys, super::keys::Root::General)
+        .into_iter()
+        .find_map(|spelling| find(&root, &spelling, offset))
+}
+
 pub(super) fn warn_setting(path: &Path, keys: &[String], reason: &str) {
     let (file, keys) = path
         .to_str()
@@ -247,35 +296,9 @@ pub(super) fn warn_setting(path: &Path, keys: &[String], reason: &str) {
         .unwrap_or_else(|| (path.to_owned(), keys.to_vec()));
     let line = crate::observe::read_to_string(&file).ok().and_then(|text| {
         let (_, text, _) = _parse(&text);
-        let parsed = YamlFile::parse(&text);
-        let root = parsed.tree().document()?.as_mapping()?;
-        super::keys::spellings(
-            &keys.iter().map(String::as_str).collect::<Vec<_>>(),
-            super::keys::Root::General,
-        )
-        .into_iter()
-        .find_map(|spelling| {
-            let mut map = root.clone();
-            for (index, name) in spelling.iter().enumerate() {
-                let (key, value) = (&map).into_iter().find(|(key, _)| {
-                    serde_yaml_ng::from_str::<String>(&key.to_string())
-                        .ok()
-                        .as_ref()
-                        == Some(name)
-                })?;
-                if index + 1 == spelling.len() {
-                    return Some(
-                        yaml_edit::byte_offset_to_line_column(
-                            &text,
-                            key.byte_range().start as usize,
-                        )
-                        .line,
-                    );
-                }
-                map = value.as_mapping()?.clone();
-            }
-            None
-        })
+        let keys = keys.iter().map(String::as_str).collect::<Vec<_>>();
+        let start = _setting_offset(&text, &keys, 0)?;
+        Some(yaml_edit::byte_offset_to_line_column(&text, start).line)
     });
     warn(
         &file,
@@ -312,7 +335,15 @@ mod tests {
         } else {
             "skipping malformed YAML entry with invalid tab indentation and its indented contents"
         };
-        assert_eq!(skips, [super::Skip { lines, reason }], "{text}");
+        assert_eq!(
+            skips,
+            [super::Skip {
+                lines,
+                reason,
+                tracker: false
+            }],
+            "{text}"
+        );
     }
 
     #[test]
@@ -389,6 +420,45 @@ mod tests {
             serde_yaml_ng::from_str::<Value>(text).unwrap()
         );
         assert_tab_skip(text, "\tbroken: secret\n", "");
+    }
+
+    #[test]
+    fn tracker_errors_survive_recovery_of_sibling_preferences() {
+        for broken in [
+            "planning: [unclosed",
+            "plan: [unclosed",
+            "repo: {tracker: [unclosed",
+            "repo:\n  plan:\n    provider: [unclosed",
+            "tracker:\n  linear:\n    team: [unclosed",
+            "planning: {provider: linear}\nlinear:\n  team: [unclosed",
+            "planning: {provider: linear}\nplanning: {provider: asana}",
+            "planning:\n\tprovider: linear",
+            "'tracker': [unclosed",
+            "broken: [unclosed\nplanning: [unclosed",
+        ] {
+            let text = format!("skills:\n  qa:\n    agent: codex\n{broken}\nchrome: true\n");
+            let (map, skipped) = super::parse_preferences(&text, Path::new("config.yaml"));
+            assert!(skipped, "{broken}");
+            assert_eq!(map["skills"]["qa"]["agent"], "codex");
+            assert_eq!(map["chrome"], true);
+        }
+    }
+
+    #[test]
+    fn unrelated_yaml_recovery_leaves_tracker_selection_alone() {
+        for broken in [
+            "skills:\n  tracker:\n    agent: [unclosed",
+            "skills:\n  planning: [unclosed",
+            "tracker: {linear: {}}\nbroken: [unclosed",
+            "repo:\n  tracker: {linear: {}}\n  broken: [unclosed",
+            "message: |\n  planning: [literal\nbroken: [unclosed",
+            "planning: null\nbroken: [unclosed",
+        ] {
+            assert!(
+                !super::parse_preferences(broken, Path::new("config.yaml")).1,
+                "{broken}"
+            );
+        }
     }
 
     #[test]

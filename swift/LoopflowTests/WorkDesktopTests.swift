@@ -38,7 +38,7 @@ struct WorkDesktopTests {
                 return
             }
             #expect(title == "Record one Run")
-            #expect(crumbs.map(\.title) == ["All Work", "Studio", "Delivery"])
+            #expect(crumbs.map(\.title) == ["Portfolio", "studio", "delivery"])
             let parent = try #require(crumbs.last)
             store.navigate(to: .init(place: parent.destination))
             #expect(store.canvas == .work(area.id))
@@ -66,13 +66,13 @@ struct WorkDesktopTests {
             #expect(store.projection.waiting.count == 1)
             _ = try sidebar.inspect().find(text: "1")
             _ = try areaPage.inspect().find(text: sentence)
-            store.navigate(to: .init(place: .allWork))
-            #expect(store.canvas == .allWork)
+            store.navigate(to: .init(place: .portfolio))
+            #expect(store.canvas == .portfolio)
             #expect(store.selectedAttendedWork == nil)
             try await outlinerHost.waitForAX(task.work.title)
             try await outlinerHost.waitForAX(sentence)
-            WorkAction.allWork.perform(store)
-            #expect(store.canvas == .allWork)
+            WorkAction.portfolio.perform(store)
+            #expect(store.canvas == .portfolio)
         }
     }
 
@@ -110,11 +110,11 @@ struct WorkDesktopTests {
     }
 
     @Test(.timeLimit(.minutes(1)))
-    func allWorkAndMachineHealthFollowLiveReports() async throws {
+    func portfolioAndMachineHealthFollowLiveReports() async throws {
         try await withFixture { store, fixture in
             #expect(store.projection.waiting.isEmpty)
-            store.navigate(to: .init(place: .allWork))
-            #expect(store.canvas == .allWork)
+            store.navigate(to: .init(place: .portfolio))
+            #expect(store.canvas == .portfolio)
             let outliner = WorkOutlinerView(store: store)
             let (outlinerWindow, outlinerHost) = mountOutliner(store)
             defer { outlinerWindow.contentView = nil }
@@ -332,7 +332,7 @@ struct WorkDesktopTests {
             try await awaitWorkChange { store.checkpointReply(for: stop)?.needsReadback == true }
             let reply = try #require(store.checkpointReply(for: stop))
             try await awaitWorkChange { store.projection.answeringCheckpoint(for: stop.work) == nil }
-            store.navigate(to: .init(place: .allWork))
+            store.navigate(to: .init(place: .portfolio))
             store.step(.back)
             #expect(store.checkpointTarget(for: stop.work)?.id == stop.id)
             try page.inspect().find(button: "Check status").tap()

@@ -67,7 +67,7 @@ struct WorkStoreTests {
         store.step(.back)
         #expect(store.sidebarEntries.filter(\.hidesActive).map(\.id) == [parent])
         store.step(.back)
-        #expect(store.canvas == .allWork)
+        #expect(store.canvas == .portfolio)
         #expect(store.sidebarEntries.last?.hidesActive == false)
         await store.flushPreferences()
     }
@@ -308,14 +308,14 @@ struct WorkStoreTests {
             let closing = try #require(store.unattend(work))
             #expect(!store.attendedWork.contains(work))
             #expect(!store.navigationTargets.contains(page))
-            #expect(store.canvas == .allWork)
+            #expect(store.canvas == .portfolio)
 
-            if navigateToAllWork { store.navigate(to: .init(place: .allWork)) }
+            if navigateToAllWork { store.navigate(to: .init(place: .portfolio)) }
             #expect(!(await closing.value))
 
             #expect(store.attendedWork.contains(work))
             #expect(store.navigationTargets.contains(page))
-            #expect(store.canvas == (navigateToAllWork ? .allWork : page))
+            #expect(store.canvas == (navigateToAllWork ? .portfolio : page))
             #expect(store.canSetAttended(work))
             #expect(store.notices.current?.text == "Unattend · Owner refused the change")
         }
@@ -336,7 +336,7 @@ struct WorkStoreTests {
         #expect(!store.attendedWork.contains(work))
         #expect(store.projection.work(work)?.owner?.machineId == nil)
         store.navigate(to: .init(place: previousPage))
-        store.navigate(to: .init(place: .allWork))
+        store.navigate(to: .init(place: .portfolio))
         let previousVisits = store.preferences.visits
 
         let opening = try #require(store.attend(work))
@@ -345,7 +345,7 @@ struct WorkStoreTests {
         #expect(!(await opening.value))
 
         #expect(!store.attendedWork.contains(work))
-        #expect(store.canvas == (code == .outcomeUnknown ? .work(work) : .allWork))
+        #expect(store.canvas == (code == .outcomeUnknown ? .work(work) : .portfolio))
         #expect(store.canvas.selection == (code == .outcomeUnknown ? .work(work) : nil))
         if code != .outcomeUnknown { #expect(store.preferences.visits == previousVisits) }
         #expect(store.notices.current?.text == "Attend · \(failure.localizedDescription)")
@@ -381,7 +381,7 @@ struct WorkStoreTests {
             #expect(store.canSetAttended(work))
 
             let closing = try #require(store.unattend(work))
-            #expect(store.canvas == .allWork)
+            #expect(store.canvas == .portfolio)
             try #require(await closing.value)
             #expect(!store.isAttended(work))
             #expect(store.unattend(work) == nil)
@@ -429,7 +429,7 @@ struct WorkStoreTests {
             #expect(!store.attendedWork.contains(work))
             #expect(!(await closing.value))
             #expect(!store.attendedWork.contains(work))
-            #expect(store.canvas == .allWork)
+            #expect(store.canvas == .portfolio)
             #expect(store.notices.current?.text == "Unattend · Owner did not confirm Close. It may have happened; refresh before retrying.")
 
             await fixture.publishState(.cached(at: fresh.observedAt, value: fresh), to: owner)
@@ -440,7 +440,7 @@ struct WorkStoreTests {
             try await awaitWorkChange { store.isLive(owner) }
             #expect(store.attendedWork.contains(work))
             #expect(store.canSetAttended(work))
-            #expect(store.canvas == .allWork)
+            #expect(store.canvas == .portfolio)
         }
     }
 
@@ -557,7 +557,7 @@ struct WorkStoreTests {
             try #require(await store.attend(work)?.value == true)
             #expect(store.navigationTargets.contains(.work(work)))
             let closing = try #require(store.unattend(work))
-            #expect(store.canvas == .allWork)
+            #expect(store.canvas == .portfolio)
             #expect(!store.navigationTargets.contains(.work(work)))
             if coveredDuringWrite {
                 // Another window already closed the Work while our close was in flight.
@@ -652,7 +652,7 @@ struct WorkStoreTests {
         let store = WorkStore(transport: fixture, directory: directory)
         #expect(await fixture.callCount == 0)
         #expect(store.projection.entries(.all).isEmpty)
-        #expect(store.canvas == .allWork)
+        #expect(store.canvas == .portfolio)
         #expect(!store.canStep(.back) && !store.canStep(.forward))
         #expect(!store.preferences.sidebarCollapsed)
         #expect(store.preferences.sidebarFilter == .init())

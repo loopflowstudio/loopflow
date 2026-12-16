@@ -239,7 +239,7 @@ struct WorkOutlinerRegressionTests {
         defer { try? FileManager.default.removeItem(at: directory) }
         try seedWorkCache(await fixture.snapshot(), in: directory)
         let store = WorkStore(transport: fixture, directory: directory)
-        store.navigate(to: .init(place: .allWork))
+        store.navigate(to: .init(place: .portfolio))
 
         let targetY: Double = 520
         do {
@@ -250,11 +250,11 @@ struct WorkOutlinerRegressionTests {
             scrollTo(CGFloat(targetY) - scroll.contentInsets.top, in: scroll, window: window)
         }
 
-        // Navigate away to a Work (which captures scrollOffsetY into the visit log) and step back to All Work.
+        // Navigate away to a Work (which captures scrollOffsetY into the visit log) and step back to Portfolio.
         let someWork = try #require(store.projection.entries(.all).first?.id)
         store.navigate(to: .init(place: .work(someWork)))
         store.step(.back)
-        #expect(store.canvas == .allWork)
+        #expect(store.canvas == .portfolio)
         #expect(abs(store.restoringVisit.scrollOffsetY - targetY) < 2)
 
         let (returnWindow, returnHost) = mountWindow(WorkOutlinerView(store: store))
@@ -297,7 +297,7 @@ struct WorkOutlinerRegressionTests {
         defer { try? FileManager.default.removeItem(at: directory) }
         try seedWorkCache(await fixture.snapshot(), in: directory)
         let store = WorkStore(transport: fixture, directory: directory)
-        store.navigate(to: .init(place: .allWork))
+        store.navigate(to: .init(place: .portfolio))
 
         try await withThrowingTaskGroup(of: Void.self) { group in
             group.addTask { await store.observe() }
@@ -381,7 +381,7 @@ struct WorkOutlinerRegressionTests {
             #expect(store.canvas == .work(secondWork.id))
 
             // 2. Right-click on the title hits OutlinerWorkButton and exposes Attend/Unattend context menu.
-            store.navigate(to: .init(place: .allWork))
+            store.navigate(to: .init(place: .portfolio))
             let rightDown = try #require(NSEvent.mouseEvent(
                 with: .rightMouseDown, location: titlePoint, modifierFlags: [], timestamp: 0.1,
                 windowNumber: window.windowNumber, context: nil, eventNumber: 3, clickCount: 1, pressure: 1
@@ -400,7 +400,7 @@ struct WorkOutlinerRegressionTests {
             ))
             hitWork.mouseDown(with: ctrlDown)
             hitWork.mouseUp(with: ctrlUp)
-            #expect(store.canvas == .allWork)
+            #expect(store.canvas == .portfolio)
 
             // 4. Pin button hit-tests cleanly and tracks window resize without horizontal overflow.
             let pinPoint = pinButton.convert(NSPoint(x: pinButton.bounds.midX, y: pinButton.bounds.midY), to: nil)
@@ -595,7 +595,7 @@ struct WorkOutlinerRegressionTests {
         defer { try? FileManager.default.removeItem(at: directory) }
         try seedWorkCache(await fixture.snapshot(), in: directory)
         let store = WorkStore(transport: fixture, directory: directory)
-        store.navigate(to: .init(place: .allWork))
+        store.navigate(to: .init(place: .portfolio))
 
         let deck = WorkSessionDeckStore()
         let (window, host) = mountWindow(WorkWindowView(store: store, deck: deck))
@@ -658,7 +658,7 @@ struct WorkOutlinerRegressionTests {
         defer { try? FileManager.default.removeItem(at: directory) }
         try seedWorkCache(await fixture.snapshot(), in: directory)
         let store = WorkStore(transport: fixture, directory: directory)
-        store.navigate(to: .init(place: .allWork))
+        store.navigate(to: .init(place: .portfolio))
 
         try await withThrowingTaskGroup(of: Void.self) { group in
             group.addTask { await store.observe() }
@@ -733,7 +733,7 @@ struct WorkOutlinerRegressionTests {
             defer { try? FileManager.default.removeItem(at: warmDir) }
             try seedWorkCache(await warmFixture.snapshot(), in: warmDir)
             let warmStore = WorkStore(transport: warmFixture, directory: warmDir)
-            warmStore.navigate(to: .init(place: .allWork))
+            warmStore.navigate(to: .init(place: .portfolio))
             let (warmWindow, _) = mountWindow(WorkOutlinerView(store: warmStore), size: CGSize(width: 894, height: 740))
             defer { teardownWindow(warmWindow) }
             _ = warmWindow.measureFrame {}
@@ -766,7 +766,7 @@ struct WorkOutlinerRegressionTests {
             let warmSearchMs = Double(DispatchTime.now().uptimeNanoseconds - warmSearchStart) / 1_000_000
 
             let store = WorkStore(transport: fixture, directory: directory, snapshot: loadedSnapshot)
-            store.navigate(to: .init(place: .allWork))
+            store.navigate(to: .init(place: .portfolio))
 
             let window = NSWindow(
                 contentRect: NSRect(x: 0, y: 0, width: 894, height: 740),
@@ -857,7 +857,7 @@ struct WorkOutlinerRegressionTests {
         defer { try? FileManager.default.removeItem(at: directory) }
         try seedWorkCache(await fixture.snapshot(), in: directory)
         let store = WorkStore(transport: fixture, directory: directory)
-        store.navigate(to: .init(place: .allWork))
+        store.navigate(to: .init(place: .portfolio))
 
         if live {
             try await withThrowingTaskGroup(of: Void.self) { group in

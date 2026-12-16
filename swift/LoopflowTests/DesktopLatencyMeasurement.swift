@@ -125,7 +125,7 @@ final class DesktopLatencyMeasurement {
             let metric = attend ? "open_echo" : "close_echo"
             let target: ViewAddress.Place = if attend { .work(work) }
                 else if let parent = store.attendedAncestor(of: work) { .work(parent.id) }
-                else { .allWork }
+                else { .portfolio }
             var write: Task<Bool, Never>?
             var echoed = false
             let timing = window.measureFramePhases {
@@ -143,8 +143,8 @@ final class DesktopLatencyMeasurement {
             await store.flushPreferences()
             try #require(DesktopPreferencesStore.load(from: directory).visits.current.canvas == target)
             if attend {
-                let returned = window.measureFrame { store.navigate(to: .init(place: .allWork)) }
-                try #require(store.canvas == .allWork && store.isAttended(work))
+                let returned = window.measureFrame { store.navigate(to: .init(place: .portfolio)) }
+                try #require(store.canvas == .portfolio && store.isAttended(work))
                 result.measurements["outliner_return_draw"] = returned
                 let switched = window.measureFrame { store.navigate(to: .init(place: target)) }
                 try #require(store.canvas == target && window.contentView?.firstView(PaneWindowVisibility.Probe.self) != nil)
@@ -154,7 +154,7 @@ final class DesktopLatencyMeasurement {
     }
 
     private func outliner(_ work: WorkId, store: WorkStore, window: NSWindow) async throws {
-        _ = window.measureFrame { store.navigate(to: .init(place: .allWork)) }
+        _ = window.measureFrame { store.navigate(to: .init(place: .portfolio)) }
         let content = try #require(window.contentView)
         let scroll = try #require(content.tallestScrollView)
         let document = try #require(scroll.documentView)

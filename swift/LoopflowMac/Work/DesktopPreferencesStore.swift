@@ -12,7 +12,7 @@ struct DesktopPreferences: Codable, Equatable {
     var collapsedWork: Set<WorkId> = []
 
     init(selection: ViewAddress.Place? = nil) {
-        visits = WorkVisitLog(canvas: selection ?? .allWork)
+        visits = WorkVisitLog(canvas: selection ?? .portfolio)
     }
 
     init(from decoder: Decoder) throws {
@@ -20,7 +20,7 @@ struct DesktopPreferences: Codable, Equatable {
         let legacy = try decoder.container(keyedBy: LegacyKeys.self)
         let selection = try legacy.decodeIfPresent(ViewAddress.Place.self, forKey: .selection)
         visits = try fields.decodeIfPresent(WorkVisitLog.self, forKey: .visits)
-            ?? WorkVisitLog(canvas: selection ?? .allWork)
+            ?? WorkVisitLog(canvas: selection ?? .portfolio)
         primarySplitRatio = try fields.decodeIfPresent(Double.self, forKey: .primarySplitRatio)
         shellTabs = try fields.decodeIfPresent([WorkspaceAddress: [String]].self, forKey: .shellTabs) ?? [:]
         shellHeightRatio = try fields.decodeIfPresent(Double.self, forKey: .shellHeightRatio)

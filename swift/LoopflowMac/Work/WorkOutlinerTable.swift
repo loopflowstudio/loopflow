@@ -130,7 +130,7 @@ struct WorkOutlinerTable: NSViewRepresentable {
             self.store = store
             self.tablePalette = tablePalette
             super.init()
-            let offset = store.canvas == .allWork ? store.restoringVisit.scrollOffsetY : 0
+            let offset = store.canvas == .portfolio ? store.restoringVisit.scrollOffsetY : 0
             restoringOffset = offset > 0 ? offset : nil
         }
 
@@ -442,7 +442,7 @@ struct WorkOutlinerTable: NSViewRepresentable {
                 tryRestoreScrollIfNeeded()
                 guard restoringOffset == nil else { return }
             }
-            store.noteScroll(currentScrollOffset(), on: .allWork)
+            store.noteScroll(currentScrollOffset(), on: .portfolio)
             if verifiedRowsAtCurrentEpoch < totalRowCount {
                 syncVisibleRowHeightsIfNeeded()
             }

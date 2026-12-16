@@ -40,7 +40,7 @@ final class WorkPaletteController {
     @ObservationIgnored private var catalogBuffer = ASCIISearchBuffer()
     @ObservationIgnored private var catalogProjection: WorkTreeProjection?
     private var checkout: WorkspaceAddress?
-    private var place: ViewAddress.Place = .allWork
+    private var place: ViewAddress.Place = .portfolio
     @ObservationIgnored private weak var previousFirstResponder: NSView?
     @ObservationIgnored private weak var window: NSWindow?
     @ObservationIgnored private var selection: NSRange?
@@ -157,7 +157,7 @@ final class WorkPaletteController {
     func cycle(_ offset: Int, in store: WorkStore) {
         if mode == nil || mode == .shell {
             open(.held, in: store)
-            if store.canvas == .allWork && offset > 0 { return }
+            if store.canvas == .portfolio && offset > 0 { return }
         }
         if mode == .picker { mode = .held }
         move(offset)
@@ -253,7 +253,7 @@ final class WorkPaletteController {
         init(place: ViewAddress.Place, in projection: WorkTreeProjection) {
             title = projection.title(for: place)
             switch place {
-            case .allWork:
+            case .portfolio:
                 (symbol, detail, k1, k2, k3) = ("list.bullet", "Work", "", nil, nil)
             case .work(let id):
                 let work = projection.work(id)
@@ -266,7 +266,7 @@ final class WorkPaletteController {
         }
 
         init(work: Work) {
-            title = work.shortName ?? work.title
+            title = work.displayName
             symbol = "doc.text"
             detail = "Work"
             k1 = work.id.rawValue

@@ -44,7 +44,7 @@ struct WorkWindowView: View {
     @ViewBuilder
     private var canvas: some View {
         switch store.canvas {
-        case .allWork:
+        case .portfolio:
             Pane(isFocused: true) {
                 WorkOutlinerView(store: store)
             }

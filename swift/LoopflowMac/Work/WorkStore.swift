@@ -610,7 +610,7 @@ final class WorkStore {
             if reveal { navigate(to: .init(place: .work(id))) }
         } else if canvas == .work(id) {
             if let parent = attendedAncestor(of: id) { navigate(to: .init(place: .work(parent.id))) }
-            else { navigate(to: .init(place: .allWork)) }
+            else { navigate(to: .init(place: .portfolio)) }
         }
         let navigation = navigationRequests
         return Task {

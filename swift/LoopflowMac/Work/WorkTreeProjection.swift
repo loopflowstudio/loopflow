@@ -279,6 +279,13 @@ enum WaitingItem: Identifiable, Sendable {
     }
 }
 
+extension Work {
+    var displayName: String {
+        guard let shortName, !shortName.isEmpty else { return title }
+        return shortName
+    }
+}
+
 struct WorkSidebarFilter: Codable, Equatable, Sendable {
     var run = WorkStatusFilter.all
     var machine: String?
@@ -579,7 +586,7 @@ struct WorkTreeProjection: Sendable {
 
     func workID(for selection: ViewAddress.Place) -> WorkId? {
         switch selection {
-        case .allWork: nil
+        case .portfolio: nil
         case .work(let id): id
         case .workspace: workspace(selection)?.value.workId
         case .session(let machine, let id): sessionWork[SessionAddress(machine: machine, id: id)]
@@ -588,8 +595,8 @@ struct WorkTreeProjection: Sendable {
 
     func title(for selection: ViewAddress.Place) -> String {
         switch selection {
-        case .allWork: "All Work"
-        case .work(let id): work(id).map { $0.shortName ?? $0.title } ?? id.rawValue
+        case .portfolio: "Portfolio"
+        case .work(let id): work(id)?.displayName ?? id.rawValue
         case .workspace(_, let id): workspace(selection)?.value.branch ?? id.rawValue
         case .session(_, let id): session(selection)?.value.title ?? id
         }
@@ -799,7 +806,7 @@ struct WorkTreeProjection: Sendable {
                                   where includes: (Report<SessionStatus>) -> Bool) -> [SessionAddress] {
         let reports: [Report<SessionStatus>]
         switch selection {
-        case .allWork: return []
+        case .portfolio: return []
         case .work(let id):
             reports = workSessions(id)
         case .workspace(let machine, _):
@@ -833,7 +840,7 @@ struct WorkTreeProjection: Sendable {
     /// The Machine a selection lives on: its own, or the first Machine reporting the Work.
     func machine(for selection: ViewAddress.Place) -> String? {
         switch selection {
-        case .allWork: nil
+        case .portfolio: nil
         case .workspace(let machine, _), .session(let machine, _): machine
         case .work(let id): states[id]?.first?.machine
         }

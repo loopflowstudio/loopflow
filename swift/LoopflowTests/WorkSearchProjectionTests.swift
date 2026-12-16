@@ -70,7 +70,7 @@ struct WorkSearchProjectionTests {
         var buffer = ASCIISearchBuffer()
         let commandRange = buffer.appendJoined("Companion", "Workflow")
         let nonASCIIRange = buffer.appendJoined("Café", "Work", "df86a9")
-        let workRange = buffer.appendJoined("All Work", "Work", "")
+        let workRange = buffer.appendJoined("Portfolio", "Work", "")
         let taskRange = buffer.appendJoined("Short", "Work", "df86a9", "Full Title")
 
         #expect(commandRange != nil)

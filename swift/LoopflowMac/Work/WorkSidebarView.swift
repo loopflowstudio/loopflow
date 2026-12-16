@@ -111,7 +111,7 @@ struct WorkSidebarView: View {
                     VStack(alignment: .leading, spacing: Spacing.xs) {
                         Text(title).font(Typography.meta).foregroundStyle(palette.textSecondary)
                         if filter == .all {
-                            Button("Browse All Work") { store.navigate(to: .init(place: .allWork)) }
+                            Button("Browse Portfolio") { store.navigate(to: .init(place: .portfolio)) }
                                 .buttonStyle(LoopflowButtonStyle(.quiet))
                         }
                     }

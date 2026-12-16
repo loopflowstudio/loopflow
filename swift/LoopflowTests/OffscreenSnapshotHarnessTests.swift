@@ -46,7 +46,7 @@ extension NSView {
 struct OffscreenSnapshotHarnessTests {
     fileprivate enum Scene: String, Sendable {
         case work = "LoopflowMac.WorkWindowView"
-        case allWork = "LoopflowMac.WorkWindowView · All Work"
+        case portfolio = "LoopflowMac.WorkWindowView · Portfolio"
         case workArea = "LoopflowMac.WorkWindowView · Area"
         case chat = "Loopflow.SessionChatView"
         case picker = "Loopflow.HarnessModelPicker"
@@ -93,7 +93,7 @@ struct OffscreenSnapshotHarnessTests {
         var stage: WorkflowStage? {
             switch scene {
             case .fresh: .fresh
-            case .work, .allWork, .workArea, .live, .files, .palette, .shell: .live
+            case .work, .portfolio, .workArea, .live, .files, .palette, .shell: .live
             case .kickoff, .clean: .kickoff
             case .changes, .workflow, .pages: .review
             case .land: .land
@@ -125,7 +125,7 @@ struct OffscreenSnapshotHarnessTests {
             work,
             workArea,
             settings,
-            Surface(group: "desktop", name: "all-work", scene: .allWork,
+            Surface(group: "desktop", name: "portfolio", scene: .portfolio,
                     viewports: [WorkWindowViewport.wide.dimensions]),
             Surface(group: "desktop", name: "chat", scene: .chat,
                     viewports: [("narrow", 520, 720), ("wide", 960, 720)]),
@@ -182,9 +182,9 @@ struct OffscreenSnapshotHarnessTests {
         var snapshots: [OffscreenSnapshot] = []
         for surface in surfaces {
             try await WorkWindowSnapshotFixture.use(includePage: surface.stage != nil, stage: surface.stage) { fixture in
-                if surface.scene == .workArea || surface.scene == .allWork {
+                if surface.scene == .workArea || surface.scene == .portfolio {
                     let store = try #require(fixture.page)
-                    store.navigate(to: .init(place: .allWork))
+                    store.navigate(to: .init(place: .portfolio))
                     if surface.scene == .workArea {
                         let area = try #require(store.sidebarEntries.first { $0.work.shortName == "connections" })
                         store.navigate(to: .init(place: .work(area.id)))
@@ -197,7 +197,7 @@ struct OffscreenSnapshotHarnessTests {
                         if let card = try Fixtures.card(for: surface.scene) {
                             bitmap = try await renderMounted(card.view, press: card.press, visible: card.visible,
                                                              size: size, theme: theme, density: density)
-                        } else if let stage = surface.stage, surface.scene != .workArea && surface.scene != .allWork {
+                        } else if let stage = surface.stage, surface.scene != .workArea && surface.scene != .portfolio {
                             let store = try #require(fixture.page)
                             await fixture.seedTranscripts(in: store)
                             let visible: String
@@ -305,7 +305,7 @@ struct OffscreenSnapshotHarnessTests {
         @ViewBuilder
         func view(for scene: Scene, fixture: WorkWindowSnapshotFixture) throws -> some View {
             switch scene {
-            case .workArea, .allWork:
+            case .workArea, .portfolio:
                 WorkWindowView(store: try #require(fixture.page), deck: fixture.deck)
             case .chat: try chat()
             case .picker: try picker()
@@ -569,7 +569,7 @@ final class WorkWindowSnapshotFixture {
             let snapshot = await transport.snapshot()
             try seedWorkCache(snapshot, in: directory)
             let lineage = try #require(snapshot.work?.works.prefix(4))
-            let store = try await open(transport, places: [.allWork] + lineage.dropFirst().map { .work($0.id) }, failure: nil)
+            let store = try await open(transport, places: [.portfolio] + lineage.dropFirst().map { .work($0.id) }, failure: nil)
             try #require(WorkHealthSummary(machines: store.machines).machineCount == 0)
             page = store
             _ = deck.panes(for: store.canvas, sessions: store.projection.chatSessions(for: store.canvas))
@@ -585,7 +585,7 @@ final class WorkWindowSnapshotFixture {
             _ = try await transport.attendWork(work, attended: true, requestID: UUID().uuidString)
         }
         try seedWorkCache(await transport.snapshot(), in: directory)
-        let store = try await open(transport, places: [.allWork, .work(delivery.id), .work(task.id)], failure: workListFailure)
+        let store = try await open(transport, places: [.portfolio, .work(delivery.id), .work(task.id)], failure: workListFailure)
         page = store
         _ = deck.panes(for: store.canvas, sessions: store.projection.chatSessions(for: store.canvas))
         await seedTranscripts(in: store)

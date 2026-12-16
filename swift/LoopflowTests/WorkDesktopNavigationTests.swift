@@ -226,8 +226,8 @@ struct WorkDesktopNavigationTests {
 
     @Test func legacyPagesAndWindowRatiosSurviveRelaunch() throws {
         let decoder = JSONDecoder()
-        for legacy in [#""ready""#, #"{"allWork":{}}"#] {
-            #expect(try decoder.decode(ViewAddress.Place.self, from: Data(legacy.utf8)) == .allWork)
+        for legacy in [#""ready""#, #""allWork""#, #"{"allWork":{}}"#] {
+            #expect(try decoder.decode(ViewAddress.Place.self, from: Data(legacy.utf8)) == .portfolio)
         }
         let old = #"{"page":{"_0":{"workspace":{"machineId":"studio","id":"ws_review"}}}}"#
         let place = try decoder.decode(ViewAddress.Place.self, from: Data(old.utf8))
@@ -296,7 +296,7 @@ struct WorkDesktopNavigationTests {
             #expect(store.visitFocus == .companion)
             #expect(store.restoringVisit.target == .file(machineId: report.machine, workspace: checkout.id,
                                                          path: "Sources/Main.swift", line: 42, revision: nil))
-            store.navigate(to: .init(place: .allWork))
+            store.navigate(to: .init(place: .portfolio))
             store.step(.back)
             #expect(store.restoringVisit.id == visit && store.restoringVisit.target != nil)
 
@@ -332,7 +332,7 @@ struct WorkDesktopNavigationTests {
             """
         let decoder = JSONDecoder()
         let saved = try decoder.decode(DesktopPreferences.self, from: Data(json.utf8))
-        #expect(saved.visits.current.canvas == .allWork)
+        #expect(saved.visits.current.canvas == .portfolio)
         #expect(saved.visits.current.scrollOffsetY == 41)
         #expect(saved.visits.current.focus == .companion)
         #expect(saved.sidebarFilter == WorkSidebarFilter(run: .working, machine: "studio"))
@@ -353,7 +353,7 @@ struct WorkDesktopNavigationTests {
         let checkout = ViewAddress.Place.workspace(machineId: "rental", id: WorkspaceId(rawValue: "ws_rental"))
         let pane = PaneFocus.terminal(.init(machine: "studio", id: "session_remote"))
 
-        store.noteScroll(74, on: .allWork)
+        store.noteScroll(74, on: .portfolio)
         store.navigate(to: .init(place: local))
         store.noteFocus(.composer, on: local)
         store.noteScroll(345, on: local)
@@ -368,7 +368,7 @@ struct WorkDesktopNavigationTests {
         #expect(store.recent == [local, remote])
 
         store.step(.back)
-        #expect(store.canvas == .allWork)
+        #expect(store.canvas == .portfolio)
         #expect(store.restoringVisit.scrollOffsetY == 74)
         store.step(.forward)
         store.step(.forward)
@@ -499,7 +499,7 @@ struct WorkDesktopNavigationTests {
             _ = try WorkSidebarView(store: store).inspect().find(text: "2")
             store.preferences.sidebarFilter.run = .waiting
             #expect(store.sidebarEntries.last?.execution?.value.status == .waiting)
-            store.navigate(to: .init(place: .allWork))
+            store.navigate(to: .init(place: .portfolio))
             for item in store.projection.waiting + [store.projection.waiting[0]] {
                 #expect(WorkAction.nextWaiting.perform(store))
                 #expect(store.canvas == .work(reply.work))
@@ -508,9 +508,9 @@ struct WorkDesktopNavigationTests {
             }
             await fixture.disconnect(studio)
             try await awaitWorkChange { store.projection.waiting.map(\.id) == [reply.id] }
-            store.navigate(to: .init(place: .allWork))
+            store.navigate(to: .init(place: .portfolio))
             store.openWaiting(landing)
-            #expect(store.canvas == .allWork)
+            #expect(store.canvas == .portfolio)
             #expect(store.selectedWaitingItem == nil)
         }
     }
@@ -630,7 +630,7 @@ struct WorkDesktopNavigationTests {
             let text = "Take a look at this"
             let snippet = try #require(WorkDrop.load(NSItemProvider(object: text as NSString)))
             try await store.stageDrop(try await snippet.value, onto: work)
-            #expect(store.canvas == .allWork)
+            #expect(store.canvas == .portfolio)
             #expect(store.notices.current?.text == "Staged in fixture-4 draft")
             let open = try #require(store.notices.current?.action)
             #expect(open.title == "Open")

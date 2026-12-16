@@ -1,0 +1,36 @@
+at: 40b664221d14ddf4ce25f5283ca5a03d2fe6ab37
+first:
+  - path: docs/ops.md
+    why: Give-back protection behavior, refusal examples, and boundaries
+  - path: docs/lf-reference.md
+    why: Add --force summary to ondemand command reference
+  - path: rust/loopflow-storage/src/rental.rs
+    why: RemoteHoldings DTO, typed GiveBack::Refuse, local SSH short-circuit
+  - path: tests/fixtures/dto/remote_holdings.json
+    why: Pinned JSON wire fixture for RemoteHoldings
+  - path: rust/loopflow-execution/src/rental/holdings.rs
+    why: Shared checkout discovery, git/process probes, and unit tests
+  - path: rust/loopflow-execution/src/rental/recovery.rs
+    why: Wire holdings into give-back, refusals, and scratch export
+  - path: rust/loopflow-execution/src/rental/mod.rs
+    why: Export holdings module
+  - path: rust/loopflow/src/lf/mod.rs
+    why: Register hidden read-only lf machine holdings command
+  - path: rust/loopflow/src/lf/commands/machine.rs
+    why: Run local holdings probe read-only and print JSON
+  - path: rust/loopflow-execution/src/git/worktrees.rs
+    why: Share NUL-safe worktree parser and ready-cache predicate
+  - path: rust/loopflow-execution/src/git/mod.rs
+    why: Expose raw git stdout bytes for porcelain parsing
+  - path: rust/loopflow-storage/src/sqlite/workspaces.rs
+    why: Expose live_workspaces query for checkout discovery
+  - path: rust/loopflow-storage/src/sqlite/retention.rs
+    why: Expose running_owners query on SqliteStore
+  - path: rust/loopflow-storage/src/sqlite/sessions.rs
+    why: Query reserved mid-spawn session agents
+  - path: rust/loopflow-storage/src/rental_tests.rs
+    why: Unit tests for wire shape, keep_locally, and refusals
+  - path: rust/loopflow/tests/machine_commands.rs
+    why: End-to-end fixture tests for explicit and soft-deadline paths
+  - path: .lf/qa/rented-machines.md
+    why: Update QA recipe for real lf machine holdings

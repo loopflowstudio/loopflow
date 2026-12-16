@@ -168,26 +168,26 @@ Machine is live and healthy.
 └───────────────────────────┴────────────────────────────────────────────────────────┘
 ```
 
-Desktop opens on **Portfolio** (`M`) with projects at depth 0 and right-aligned
-counts. The default view sets aside inactive temporary and missing checkouts.
-Expand any project in **Portfolio** or the sidebar—or press **⌘K**—to open a
-Work and its existing conversation without changing attendance or starting a
-Session or Run. Use **Companion** to review changes, read files and follow
-the workflow beside your conversation.
+Desktop starts on **Portfolio** (`M`) unless it has a saved visit to restore.
+Projects appear at the top level with right-aligned counts. The default view
+sets aside inactive temporary and missing checkouts. Expand a project in
+**Portfolio** or the sidebar, or press **⌘K** to search. Opening Work shows
+its existing conversation without changing attendance or starting a Session
+or Run. Use **Companion** to review changes, read files and follow the workflow
+beside your conversation.
 
-- **Portfolio (`M`).** **Portfolio** is Desktop's entry view (replacing the
-  retired **All Work** and **Ready** routes; saved preferences referencing
-  either open **Portfolio**). A single control row offers **Projects │ All
-  records**, status filters (**All**, **Waiting**, **Working**, **Stopped**,
-  **Idle**), and search by title, ID, or Area.
+- **Portfolio (`M`).** Switch between **Projects** and **All records**,
+  filter by status (**All**, **Waiting**, **Working**, **Stopped**, **Idle**),
+  or search by title, short name or ID. A matching project or area name
+  includes its descendants. When space is tight, the filters share one menu.
 
   ```text
-  [ Projects | All records ]   All  Waiting 3  Working 2  Stopped  Idle   [ Search … ]
+  [ Projects | All records ]   All  Waiting 2  Working 1  Stopped  Idle   [ Search … ]
 
   Work                            Open  Waiting  Working  Stopped  State
   ────────────────────────────────────────────────────────────────────────────────────
-  ▾ loopflow                        12        2        1
-    ▾ platform                       5        1        1
+  ▾ loopflow                        11        2        1
+    ▾ platform                       2        1        1
       ● wire-server                                                Waiting
       ○ delivery                                                   Working
     ▸ billing                        7        1
@@ -195,23 +195,23 @@ the workflow beside your conversation.
   ▸ docs                             1
   ```
 
-  - **Columns and drill-down.** Wide windows (`>= 700 pt`) show **Work**,
-    **Open**, **Waiting**, **Working**, **Stopped** (right-aligned tabular
-    digits; zero stays blank), and **State** (the leaf state word, a stale
-    Machine `as of HH:MM` notice when a branch is known only from cached
-    reports, or the set-aside reason sentence in **All records**). Clicking a
+  - **Columns and drill-down.** A canvas at least `700 pt` wide shows **Work**,
+    **Open**, **Waiting**, **Working**, **Stopped** and **State**. **Open**
+    counts unended descendants at every depth. Zero counts stay blank.
+    **State** shows the leaf status, a Machine's `as of` time for Work known
+    only from cached reports, or a reason in **All records**. Clicking a
     row's **Waiting**, **Working**, or **Stopped** count drills down
     into that branch. Choose **All** to return to the tree with your
-    expansions intact. Narrow windows (`< 700 pt`) keep **Work**,
+    expansions intact. Narrower canvases keep **Work**,
     **Open**, and **State**, folding counts into phrases such as
-    `2 waiting · 1 stopped`. **Waiting** counts in Portfolio count waiting
-    Work; the header `● N` trigger counts live stops.
-  - **Names and disambiguation.** Every row renders on one line using its short
-    name (or title when unnamed); the full title and tracker identifier appear
-    in tooltips and **Brief**. When two depth-0 projects share a name, Desktop
-    adds a quiet disambiguator—remote `owner/repo`, checkout parent folder,
-    reporting Machine label, or short Work ID—picking the first step that
-    separates them.
+    `2 waiting · 1 stopped`. **Waiting** counts each Work once. The header
+    `● N` trigger counts live stops.
+  - **Names and disambiguation.** Each row shows the short name or title on
+    one line. Hover the name for the full title and tracker identifier. Open
+    the Work to see its title in the window header. When projects share a name,
+    Desktop adds the first detail that separates them, trying remote
+    `owner/repo`, checkout parent folder, reporting Machine label, short Work
+    ID and full ID in that order.
   - **Keyboard and context actions.** Move with `↑`/`↓`, expand or step in with
     `→`, collapse or step out with `←`, and press `Return` to open the Work.
     Press **⌘[** (Back) to return to **Portfolio** with your scroll position
@@ -226,12 +226,14 @@ the workflow beside your conversation.
     **Projects** only when every registered Machine has reported, at least one
     Machine registers that repository ID and none reports it as `current`, and
     no live or cached reading shows execution in its subtree (attended Work,
-    Sessions, Workspaces, or a primary Run; open planned Work alone does not
-    keep a missing or temporary record). Unreadable checkouts stay `current`.
+    Sessions, Workspaces, a primary Run or a non-idle status). Open plans alone
+    do not keep a missing or temporary record. Unreadable checkouts stay
+    `current` unless excluded by manual membership or superseded by another ID.
     If any Machine has not reported, nothing is set aside and the footer names
     the missing Machine. Switch to **All records** (or click **N set aside** in
     the sidebar footer) to inspect set-aside records alongside the verbatim
-    reason sentence from Rust. Searching in **Projects** with zero matches
+    reason from the reporting Machine. Hover a clipped reason to read it in full.
+    Searching in **Projects** with zero matches
     offers a one-click jump (**N matches in set-aside records**) when set-aside
     records match. Your **Projects │ All records** scope persists in window
     preferences without entering Back/Forward history.

@@ -47,3 +47,9 @@ Keep the private receipt format and the outer operation hash stable. Exercise lo
 ## QA
 
 Use loopback SSH between disposable Homes. The isolated Desktop app opens a Work link. Without a live Session, the UI send control stays disabled. Exercise the mounted Work composer’s submit action on the live transport as a supplemental check. Keep Comments presentation with Desktop. AGENTS.md requires a Desktop Flow for Swift UI changes. This code Flow covers retries and draft retention.
+
+## Ship review
+
+Group both Comments findings in one Desktop follow-up because they share the same body rendering path. Keep browser recovery separate. Neither card has been answered. Leave the Mobile paragraph to b998f9 at integration because that branch is editing the same paragraph and Q5a excludes Mobile. Suggested replacement for the two server claims in docs/surfaces.md under Unconfirmed steers follows.
+
+> Resend through the original paired Machine. If both Machines supported [steer recovery](server.md#retry-a-steer-after-a-lost-reply) at the first send and still have their receipts, a Work move or answer cache expiry does not create a second instruction. Otherwise, check the Session before resending.

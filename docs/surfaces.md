@@ -330,9 +330,11 @@ to review changes, read files and follow the workflow beside your conversation.
   children and zero Sessions, docks cleanly in the **Brief** pane footer for
   subtree Steer): it previews Sessions in reach, names any unconfirmed Machines,
   sends **Steer** or **Queue**, and tracks delivery with **Take it back**
-  (`steer.retract`) while retraction is available. If another reply settles the
-  checkpoint first, the card shows the winning receipt and keeps your composer
-  draft intact.
+  (`steer.retract`) while retraction is available. **Outcome unconfirmed**
+  keeps the submitted text visible and leaves a newer draft in place.
+  Check the Task or Session before sending a new steer. If another reply
+  settles the checkpoint first, the card shows the winning receipt and keeps
+  your composer draft intact.
 - **Notifications.** Enable notifications in **Settings → General** and allow
   them when macOS asks. The first live report after launch or reconnection
   establishes a baseline for that Machine. After that, each Work outside the
@@ -597,10 +599,11 @@ Each completed reference stays editable at the caret and travels as typed.
   confirmation on supported Macs (skipped under Reduce Motion). The eight newest saved
   steers in the Session update live and keep their last receipt during an outage.
   **Steer failed** shows the Machine’s reason and restores the draft and chips
-  if the composer is empty. For **Delivery unconfirmed**, **Resend** reuses the
-  original request ID and delivery mode, even if you changed the default.
-  The Machine that saved the steer remembers its receipt for one day.
-  Resending after a Task moves can save a second steer on the new Machine.
+  if the composer is empty. For **Delivery unconfirmed**, choose **Resend**
+  to retry with the original request ID, text and delivery mode. Your next
+  draft stays in place. [Retrying through the same server](server.md#retry-a-steer-after-a-lost-reply)
+  recovers a saved steer even after the Task moves. Sending the same text as
+  a new message creates a second steer.
 
 #### Switch harness or model
 

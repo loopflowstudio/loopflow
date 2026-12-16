@@ -5,9 +5,12 @@
 use std::collections::HashSet;
 use std::sync::{Condvar, LazyLock, Mutex};
 
+use super::wire::Operation;
+use crate::lf::commands::write::{Write, WriteContext, WriteResult};
 use loopflow_execution::engine::{Error, ErrorCode};
 use loopflow_execution::store::sqlite::SqliteStore;
 use loopflow_storage::sqlite::command_answers::CommandAnswer;
+use loopflow_storage::sqlite::steer_receipts::{SteerAnswer, SteerRecord, SteerRequest};
 use loopflow_storage::sqlite::Revisions;
 
 /// One request's answer as the server sends it.
@@ -31,19 +34,119 @@ impl Answer {
 /// A write named by its client: the request ID and the operation it names.
 #[derive(Debug)]
 pub(super) struct Remembered {
-    pub key: String,
-    pub fingerprint: String,
+    key: String,
+    fingerprint: String,
+    steer: Option<SteerRequest>,
 }
 
 impl Remembered {
-    pub fn new(key: String, operation: &impl serde::Serialize) -> Self {
+    pub fn new(
+        key: String,
+        operation: &Operation,
+        peer: Option<&loopflow_model::durable::RepositoryId>,
+    ) -> Self {
         use sha2::{Digest, Sha256};
+        let steer = match operation.write() {
+            Some(change @ Write::SteerSend { .. }) => Some(SteerRequest::new(&key, change, peer)),
+            _ => None,
+        };
         let operation = serde_json::to_vec(operation).expect("an operation serializes");
         Self {
             key,
             fingerprint: format!("{:x}", Sha256::digest(operation)),
+            steer,
         }
     }
+
+    // Keep the outer operation hash to distinguish measured and plain
+    // answers. Refusals have no durable save but still belong to one origin.
+    fn cache_fingerprint(&self) -> String {
+        match &self.steer {
+            Some(request) => format!("{}:{}", request.fingerprint(), self.fingerprint),
+            None => self.fingerprint.clone(),
+        }
+    }
+
+    fn record(&self, store: &SqliteStore) -> Result<Option<SteerRecord>, Error> {
+        store
+            .steer_record(&self.key, self.steer.as_ref())
+            .map_err(|error| match error {
+                loopflow_storage::StoreError::Stale(_) => conflict(),
+                _ => Error::outcome_unknown(&error.into()),
+            })
+    }
+
+    fn steer_answer(
+        &self,
+        context: &mut WriteContext<'_>,
+        previous: Option<SteerRecord>,
+        cacheable: &mut bool,
+        run: impl FnOnce(&mut WriteContext<'_>) -> Result<WriteResult, Error>,
+    ) -> Result<SteerAnswer, Error> {
+        let complete = |context: &WriteContext<'_>, answer| {
+            let store = context.store.as_ref().ok_or_else(unconfirmed)?;
+            let request = self.steer.as_ref().expect("keyed steer");
+            store
+                .complete_steer(request, answer)
+                .map_err(|error| Error::outcome_unknown(&error.into()))
+        };
+        match previous {
+            Some(SteerRecord::Complete(answer)) => return Ok(answer),
+            Some(SteerRecord::Saved(answer)) => return complete(context, answer),
+            Some(SteerRecord::Dispatch(dispatch)) => context.dispatch = Some(dispatch),
+            None => {}
+        }
+        let result = match run(context) {
+            Ok(WriteResult::SteerSend(receipt)) => Ok(*receipt),
+            Ok(_) => unreachable!("steer.send returns a steer receipt"),
+            Err(error) if error.code == ErrorCode::OutcomeUnknown => return Err(error),
+            Err(error) => Err(error),
+        };
+        // A competing writer may have won admission after our first lookup.
+        let store = context.store.as_ref().ok_or_else(unconfirmed)?;
+        let saved = match self.record(store).inspect_err(|_| *cacheable = false)? {
+            None => return Err(result.err().unwrap_or_else(unconfirmed)),
+            Some(SteerRecord::Complete(answer)) => return Ok(answer),
+            Some(SteerRecord::Saved(mut answer)) => {
+                if let Ok(receipt) = result {
+                    if answer.receipt.steer_id != receipt.steer_id {
+                        return Err(unconfirmed());
+                    }
+                    answer.receipt = receipt;
+                }
+                answer
+            }
+            // Only the connection that sent the request can report a refusal.
+            Some(SteerRecord::Dispatch(_)) if context.dispatch.is_none() => {
+                return Err(unconfirmed())
+            }
+            Some(SteerRecord::Dispatch(_)) => SteerAnswer {
+                receipt: result?,
+                planning: context
+                    .owner
+                    .as_ref()
+                    .and_then(|revisions| revisions.0.get(Revisions::PLANNING))
+                    .copied()
+                    .ok_or_else(unconfirmed)?,
+                comment_id: None,
+            },
+        };
+        complete(context, saved)
+    }
+}
+
+fn unconfirmed() -> Error {
+    Error::new(
+        ErrorCode::OutcomeUnknown,
+        "cannot confirm the steer receipt",
+    )
+}
+
+fn conflict() -> Error {
+    Error::new(
+        ErrorCode::Invalid,
+        "this idempotency_key already names a different change",
+    )
 }
 
 /// Request IDs whose write is running, so a repeat waits for the first answer.
@@ -78,36 +181,58 @@ impl Drop for Running {
 /// A repeat returns the remembered answer without running again.
 /// A new answer is remembered unless its outcome is unknown.
 pub(super) fn write(
-    remembered: Option<Remembered>,
-    run: impl FnOnce(&mut Option<Revisions>) -> Result<serde_json::Value, Error>,
+    remembered: Option<&Remembered>,
+    measured: bool,
+    run: impl FnOnce(&mut WriteContext<'_>) -> Result<WriteResult, Error>,
 ) -> Answer {
-    let _running = remembered
-        .as_ref()
-        .map(|remembered| Running::claim(&remembered.key));
-    let store = open();
-    if let (Some(remembered), Some(store)) = (&remembered, &store) {
+    let _running = remembered.map(|remembered| Running::claim(&remembered.key));
+    let store = match open() {
+        Ok(store) => store,
+        Err(error) if remembered.is_some() => return Answer::read(Err(error)),
+        Err(_) => None,
+    };
+    let mut cacheable = true;
+    let previous = if let (Some(remembered), Some(store)) = (remembered, &store) {
+        let record = match remembered.record(store) {
+            Ok(record) => record,
+            Err(error) => return Answer::read(Err(error)),
+        };
         match store.command_answer(&remembered.key) {
-            Ok(Some(stored)) if stored.fingerprint == remembered.fingerprint => {
-                return Answer {
-                    result: stored.outcome.map_err(|error| {
-                        serde_json::from_value(error).expect("a remembered error decodes")
-                    }),
-                    revisions: stored.revisions.and_then(Revisions::into_fence),
-                };
+            Ok(Some(stored)) => {
+                // A pre-upgrade answer has only the operation hash. Peer
+                // permissions have already been checked on this request.
+                let legacy = record.is_none() && stored.fingerprint == remembered.fingerprint;
+                let compatible = legacy || stored.fingerprint == remembered.cache_fingerprint();
+                let saved = matches!(
+                    record,
+                    Some(SteerRecord::Saved(_) | SteerRecord::Complete(_))
+                );
+                if !saved && !compatible {
+                    return Answer::read(Err(conflict()));
+                }
+                if compatible && (!saved || stored.outcome.is_ok()) {
+                    return Answer {
+                        result: stored.outcome.map_err(|error| {
+                            serde_json::from_value(error)
+                                .unwrap_or_else(|error| Error::outcome_unknown(&error.into()))
+                        }),
+                        revisions: stored.revisions.and_then(Revisions::into_fence),
+                    };
+                }
+                // The saved steer already matched the change and origin.
+                // Rebuild the requested shape below. Replace a stale refusal,
+                // but keep a successful answer in its original form.
+                cacheable = stored.outcome.is_err();
             }
-            Ok(Some(_)) => {
-                return Answer::read(Err(Error::new(
-                    ErrorCode::Invalid,
-                    "this idempotency_key already names a different change",
-                )
-                .with(serde_json::json!({ "idempotency_key": remembered.key }))))
+            Err(error) if record.is_none() => {
+                return Answer::read(Err(Error::outcome_unknown(&error.into())))
             }
-            Ok(None) => {}
-            Err(error) => {
-                tracing::warn!(%error, "remembered answers are unreadable; running the write")
-            }
+            _ => {}
         }
-    }
+        record
+    } else {
+        None
+    };
     let planning = |store: &SqliteStore| {
         store
             .planning_revision()
@@ -115,12 +240,35 @@ pub(super) fn write(
             .ok()
     };
     let before = store.as_ref().and_then(planning);
-    let mut owner = None;
-    let result = run(&mut owner);
-    // A write can create the store it ran against.
-    let store = store.or_else(open);
-    let revisions = match owner {
+    let mut context = WriteContext {
+        key: remembered.map(|answer| answer.key.as_str()),
+        request: remembered.and_then(|answer| answer.steer.as_ref()),
+        store,
+        ..Default::default()
+    };
+    let result = super::service::measured_result(measured, || {
+        let execute = |context: &mut WriteContext<'_>| {
+            let result = run(context);
+            // A write can create the store it ran against.
+            if context.store.is_none() {
+                context.store = open().ok().flatten();
+            }
+            result
+        };
+        let result = match remembered.filter(|entry| entry.steer.is_some()) {
+            Some(entry) => {
+                let answer = entry.steer_answer(&mut context, previous, &mut cacheable, execute)?;
+                context.owner = Some(Revisions::planning(answer.planning));
+                WriteResult::SteerSend(Box::new(answer.receipt))
+            }
+            None => execute(&mut context)?,
+        };
+        serde_json::to_value(result).map_err(|error| Error::written(&error.into()))
+    });
+    let store = context.store;
+    let revisions = match context.owner {
         Some(revisions) => revisions.into_fence(),
+        None if context.dispatch.is_some() => None,
         None => store
             .as_ref()
             .and_then(planning)
@@ -128,10 +276,13 @@ pub(super) fn write(
             .map(Revisions::planning),
     };
     let answer = Answer { result, revisions };
-    let unknown = matches!(&answer.result, Err(error) if error.code == ErrorCode::OutcomeUnknown);
-    if let (Some(remembered), Some(store), false) = (remembered, &store, unknown) {
+    if !cacheable || matches!(&answer.result, Err(error) if error.code == ErrorCode::OutcomeUnknown)
+    {
+        return answer;
+    }
+    if let (Some(remembered), Some(store)) = (remembered, &store) {
         let stored = CommandAnswer {
-            fingerprint: remembered.fingerprint,
+            fingerprint: remembered.cache_fingerprint(),
             outcome: answer
                 .result
                 .clone()
@@ -139,25 +290,29 @@ pub(super) fn write(
             revisions: answer.revisions.clone(),
         };
         if let Err(error) = store.record_command_answer(&remembered.key, &stored) {
-            tracing::warn!(idempotency_key = %remembered.key, %error, "answer was not remembered; a repeat runs again");
+            tracing::warn!(%error, "answer was not cached");
         }
     }
     answer
 }
 
-fn open() -> Option<SqliteStore> {
+fn open() -> Result<Option<SqliteStore>, Error> {
     let path = loopflow_execution::store::default_db_path();
-    if !path.exists() {
-        return None;
+    if !path
+        .try_exists()
+        .map_err(|error| Error::outcome_unknown(&error.into()))?
+    {
+        return Ok(None);
     }
     loopflow_execution::store::open_sqlite(&path)
         .inspect_err(|error| tracing::warn!(%error, "store unavailable to answer a write"))
-        .ok()
+        .map(Some)
+        .map_err(|error| Error::outcome_unknown(&error.into()))
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{write, Remembered, Revisions, SqliteStore};
+    use super::{write, Operation, Remembered, Revisions, SqliteStore, Write, WriteResult};
     use loopflow_execution::engine::{Error, ErrorCode};
     use loopflow_execution::journal::TestLedgerGuard;
     use loopflow_execution::ops::machine_state::machine_state;
@@ -165,6 +320,13 @@ mod tests {
     use loopflow_execution::store::{default_db_path, opening::open_ephemeral};
     use loopflow_model::id::WorkId;
     use serde_json::{json, Value};
+
+    fn request(key: &str) -> Remembered {
+        let operation = Operation::Write(Write::WorkLinkSync {
+            work_id: WorkId::parse("task_00000000000040008000000000000000").unwrap(),
+        });
+        Remembered::new(key.into(), &operation, None)
+    }
 
     fn store() -> (TestLedgerGuard, SqliteStore) {
         let ledger = TestLedgerGuard::new();
@@ -175,24 +337,33 @@ mod tests {
     #[test]
     fn a_repeated_idempotency_key_returns_the_first_answer_without_running_again() {
         let _fixture = store();
-        let request = || Some(Remembered::new("r".into(), &"work.complete"));
-        let first = write(request(), |_| Ok(json!("done")));
-        let again = write(request(), |_| panic!("a repeat never runs"));
+        let request = request("r");
+        let first = write(Some(&request), false, |_| {
+            Ok(WriteResult::WorkLinkSync(Box::new("done".into())))
+        });
+        let again = write(Some(&request), false, |_| panic!("a repeat never runs"));
         assert_eq!(first.result.unwrap(), again.result.unwrap());
         assert_eq!(first.revisions, again.revisions);
-        let fresh = write(None, |_| Ok(json!("fresh")));
+        let fresh = write(None, false, |_| {
+            Ok(WriteResult::WorkLinkSync(Box::new("fresh".into())))
+        });
         assert_eq!(fresh.result.unwrap(), json!("fresh"));
     }
 
     #[test]
     fn a_different_change_under_a_key_is_invalid() {
         let _fixture = store();
-        write(Some(Remembered::new("r".into(), &"work.complete")), |_| {
-            Ok(Value::Null)
+        write(Some(&request("r")), false, |_| {
+            Ok(WriteResult::WorkLinkSync(Box::default()))
         });
-        let refused = write(Some(Remembered::new("r".into(), &"work.abandon")), |_| {
-            panic!("a mismatched repeat never runs")
+        let other = Operation::Write(Write::WorkAbandon {
+            work_id: WorkId::parse("task_00000000000040008000000000000000").unwrap(),
         });
+        let refused = write(
+            Some(&Remembered::new("r".into(), &other, None)),
+            false,
+            |_| panic!("a mismatched repeat never runs"),
+        );
         assert_eq!(refused.result.unwrap_err().code, ErrorCode::Invalid);
     }
 
@@ -200,9 +371,9 @@ mod tests {
     fn a_success_that_changed_nothing_names_the_current_planning_revision() {
         let (_home, other) = store();
         let current = other.planning_revision().unwrap();
-        let answer = write(None, |_| {
+        let answer = write(None, false, |_| {
             advance_other_domains(&other);
-            Ok(Value::Null)
+            Ok(WriteResult::WorkLinkSync(Box::default()))
         });
         assert_eq!(answer.revisions, Some(Revisions::planning(current)));
     }
@@ -253,10 +424,11 @@ mod tests {
             )
             .unwrap();
         let before = other.revisions().unwrap();
-        let answer = write(None, |_| {
+        let answer = write(None, false, |_| {
             advance_other_domains(&other);
-            other.set_work_attended(&work, true, None).unwrap();
-            Ok(Value::Null)
+            let answer =
+                loopflow_execution::ops::work::set_attended(&other, &work, true, None).unwrap();
+            Ok(WriteResult::WorkAttend(Box::new(answer)))
         });
         let after = other.revisions().unwrap();
         assert!(after.sessions > before.sessions);
@@ -279,7 +451,7 @@ mod tests {
     fn a_refusal_waits_only_if_planning_advanced() {
         let (_home, other) = store();
         for moved in [false, true] {
-            let answer = write(None, |_| {
+            let answer = write(None, false, |_| {
                 advance_other_domains(&other);
                 if moved {
                     other.conn.lock().unwrap().execute(
@@ -298,10 +470,11 @@ mod tests {
     #[test]
     fn a_repeat_keeps_only_the_owners_planning_revision() {
         let (_home, other) = store();
-        let request = || Some(Remembered::new("forwarded".into(), &"work.attend"));
-        let first = write(request(), |owner| {
-            *owner = Some(serde_json::from_value(json!({"planning": 81, "sessions": 42})).unwrap());
-            Ok(Value::Null)
+        let request = request("forwarded");
+        let first = write(Some(&request), false, |context| {
+            context.owner =
+                Some(serde_json::from_value(json!({"planning": 81, "sessions": 42})).unwrap());
+            Ok(WriteResult::WorkLinkSync(Box::default()))
         });
         assert_eq!(first.revisions, Some(Revisions::planning(81)));
         let mut saved = other.command_answer("forwarded").unwrap().unwrap();
@@ -314,7 +487,9 @@ mod tests {
             .0
             .insert("history".into(), 9);
         other.record_command_answer("forwarded", &saved).unwrap();
-        let again = write(request(), |_| panic!("a repeat never reaches the owner"));
+        let again = write(Some(&request), false, |_| {
+            panic!("a repeat never reaches the owner")
+        });
         assert_eq!(again.revisions, first.revisions);
     }
 
@@ -342,11 +517,17 @@ mod tests {
 
         // With no live carrier an interrupt has nothing to stop.
         let before = other.planning_revision().unwrap();
-        let interrupt = write(None, |_| Ok(json!(run::pause(&work, &run, true).unwrap())));
+        let interrupt = write(None, false, |_| {
+            Ok(WriteResult::RunPause(Box::new(
+                run::pause(&work, &run, true).unwrap(),
+            )))
+        });
         assert_eq!(interrupt.revisions, Some(Revisions::planning(before)));
-        let pause = write(None, |_| {
+        let pause = write(None, false, |_| {
             advance_other_domains(&other);
-            Ok(json!(run::pause(&work, &run, false).unwrap()))
+            Ok(WriteResult::RunPause(Box::new(
+                run::pause(&work, &run, false).unwrap(),
+            )))
         });
         assert!(other.is_task_held(task).unwrap());
         let held = other.planning_revision().unwrap();
@@ -362,7 +543,7 @@ mod tests {
             repo.path(),
             &["lf".into(), "run".into()],
             || {
-                let resumed = write(None, |_| {
+                let resumed = write(None, false, |_| {
                     advance_other_domains(&other);
                     task::task_place(
                         repo.path(),
@@ -375,7 +556,7 @@ mod tests {
                         |_| false,
                     )
                     .unwrap();
-                    Ok(Value::Null)
+                    Ok(WriteResult::WorkLinkSync(Box::default()))
                 });
                 assert!(!other.is_task_held(task)?);
                 let after = other.planning_revision()?;
@@ -386,5 +567,149 @@ mod tests {
             },
         )
         .unwrap();
+    }
+}
+
+#[cfg(test)]
+mod gap {
+    use super::*;
+    use loopflow_execution::engine::steer::SteerDeliveryContext;
+    use loopflow_execution::journal::TestLedgerGuard;
+    use loopflow_execution::store::{default_db_path, opening::open_ephemeral};
+    use loopflow_model::contract::SteerTarget;
+
+    const SESSION: &str = "session_00000000000040008000000000000000";
+
+    fn operation() -> Operation {
+        Operation::Write(Write::SteerSend {
+            target: SteerTarget::Session {
+                session_id: SESSION.into(),
+            },
+            body: "one instruction".into(),
+            delivery: loopflow_storage::steer::SteerDeliveryMode::Immediate,
+            work_id: None,
+            machine: None,
+        })
+    }
+
+    fn send(context: &mut WriteContext<'_>) -> Result<WriteResult, Error> {
+        operation()
+            .write()
+            .unwrap()
+            .run_with(SteerDeliveryContext::Offline, context, |_, _, _| {
+                panic!("local only")
+            })
+            .map_err(|error| Error::written(&error))
+    }
+
+    fn session_store() -> (TestLedgerGuard, SqliteStore) {
+        let ledger = TestLedgerGuard::new();
+        let store = open_ephemeral(&default_db_path()).unwrap();
+        store.test_session(
+            SESSION,
+            &loopflow_storage::session_record::new_artifact_key(),
+        );
+        store
+            .conn
+            .lock()
+            .unwrap()
+            .execute(
+                "UPDATE agent_sessions SET interactive=0, skill='implement'",
+                [],
+            )
+            .unwrap();
+        (ledger, store)
+    }
+
+    #[test]
+    fn steer_refusals_are_scoped_and_unreadable_receipts_never_reexecute() {
+        let (_ledger, store) = session_store();
+        let request = Remembered::new("retry".into(), &operation(), None);
+        let refusal = write(Some(&request), false, |_| {
+            Err(Error::new(ErrorCode::NotFound, "missing"))
+        });
+        assert_eq!(refusal.result.unwrap_err().code, ErrorCode::NotFound);
+        let peer = loopflow_model::durable::RepositoryId::new();
+        let other = Remembered::new("retry".into(), &operation(), Some(&peer));
+        let mismatch = write(Some(&other), false, |_| panic!("cannot change origin"));
+        assert_eq!(mismatch.result.unwrap_err().code, ErrorCode::Invalid);
+        let repeat = write(Some(&request), false, |_| panic!("refusal was cached"));
+        assert_eq!(repeat.result.unwrap_err().code, ErrorCode::NotFound);
+
+        store
+            .conn
+            .lock()
+            .unwrap()
+            .execute("DELETE FROM command_answers", [])
+            .unwrap();
+        write(Some(&request), false, send).result.unwrap();
+        store
+            .conn
+            .lock()
+            .unwrap()
+            .execute(
+                "UPDATE creation_receipts SET result='{}' WHERE kind='steer.send'",
+                [],
+            )
+            .unwrap();
+        let broken = write(Some(&request), false, |_| {
+            panic!("corruption cannot admit a new send")
+        });
+        assert_eq!(broken.result.unwrap_err().code, ErrorCode::OutcomeUnknown);
+    }
+
+    #[test]
+    fn steer_retry_after_answer_loss() {
+        let (_ledger, store) = session_store();
+        let count = || store.session_steers(SESSION, 0, 10).unwrap().items.len();
+        let remembered = Remembered::new("gap".into(), &operation(), None);
+        let original = write(Some(&remembered), false, |context| {
+            // Fail only this connection's cache write. A permanent trigger
+            // changes the schema and can prevent the store from opening.
+            let store = context.store.as_ref().unwrap();
+            store
+                .conn
+                .lock()
+                .unwrap()
+                .execute_batch(
+                    "CREATE TEMP TRIGGER lose_answer BEFORE INSERT ON command_answers
+                 WHEN NEW.request_id='gap' BEGIN SELECT RAISE(ABORT, 'lost answer'); END;",
+                )
+                .unwrap();
+            send(context)
+        });
+        let receipt = original.result.unwrap();
+        assert!(store.command_answer("gap").unwrap().is_none());
+        assert_eq!(count(), 1);
+        let again = write(Some(&remembered), false, |_| {
+            panic!("a saved command never runs twice")
+        });
+        assert_eq!(again.result.unwrap(), receipt);
+        assert_eq!(again.revisions, original.revisions);
+        assert_eq!(count(), 1);
+
+        // Lose the writer even earlier, after the instruction commits but
+        // before delivery is confirmed. A fresh key still means a second send.
+        let early = Remembered::new("early".into(), &operation(), None);
+        let mut committed = None;
+        let lost = write(Some(&early), false, |context| {
+            committed = Some(serde_json::json!(send(context)?));
+            Err(Error::new(
+                ErrorCode::OutcomeUnknown,
+                "interrupted after save",
+            ))
+        });
+        assert_eq!(lost.result.unwrap_err().code, ErrorCode::OutcomeUnknown);
+        assert!(store.command_answer("early").unwrap().is_none());
+        let retry = write(Some(&early), false, |_| panic!("cannot repeat delivery"))
+            .result
+            .unwrap();
+        assert_eq!(retry["steer_id"], committed.unwrap()["steer_id"]);
+        assert_ne!(retry["steer_id"], receipt["steer_id"]);
+        assert!(retry["delivery"]["sentence"]
+            .as_str()
+            .unwrap()
+            .contains("unavailable"));
+        assert_eq!(count(), 2);
     }
 }

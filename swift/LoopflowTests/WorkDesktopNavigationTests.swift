@@ -60,28 +60,26 @@ struct WorkDesktopNavigationTests {
         #expect(projection.status(for: failed.workId)?.failed == true)
         #expect(projection.status(for: works[5].id)?.status == .stopped)
         #expect(projection.status(for: works[5].id)?.failed == false)
-        let waiting = WorkSidebarFilter(run: .waiting)
-        let expanded = projection.sidebarTree(attended: [], filter: waiting, collapsed: [], active: reply.workId)
+        let waiting = PortfolioQuery(filter: .waiting)
+        let expanded = projection.portfolioRows(waiting, active: reply.workId)
         #expect(expanded.filter { $0.execution != nil }.map(\.id) == [reply.workId])
         #expect(expanded.first { $0.id == parent }?.execution == nil)
 
-        let collapsed = projection.sidebarTree(attended: [], filter: waiting, collapsed: [parent], active: reply.workId)
+        let collapsed = projection.portfolioRows(.init(expanded: Set(projection.branchPath(to: parent))), active: reply.workId)
         let group = try #require(collapsed.last)
         #expect(group.id == parent)
         #expect(group.hidesActive)
         #expect(group.execution?.value.status == .waiting)
 
-        let stopped = WorkSidebarFilter(run: .stopped, machine: studio)
-        let filtered = projection.sidebarTree(attended: [], filter: stopped, collapsed: [], active: nil)
+        let stopped = PortfolioQuery(filter: .stopped, machine: studio)
+        let filtered = projection.portfolioRows(stopped)
         #expect(Set(filtered.filter { $0.execution != nil }.map(\.id)) == [failed.workId, works[5].id])
 
         machines[studio]?.stateReach = .unreachable(lastSeenAt: remote.observedAt, reason: "offline")
         let cached = WorkTreeProjection(works: works, machines: machines)
         #expect(cached.waiting.map(\.work) == [reply.workId])
-        #expect(cached.sidebarTree(attended: [failed.workId], filter: .init(run: .stopped),
-                                    collapsed: [], active: nil).isEmpty)
-        #expect(cached.sidebarTree(attended: [failed.workId], filter: .init(machine: studio),
-                                    collapsed: [], active: nil).last?.id == failed.workId)
+        #expect(cached.portfolioRows(.init(filter: .stopped)).isEmpty)
+        #expect(cached.portfolioRows(.init(attendedOnly: true, attended: [failed.workId], machine: studio)).last?.id == failed.workId)
     }
 
     @Test func runningWorkWithoutAskCountsAsMoving() async throws {
@@ -135,8 +133,8 @@ struct WorkDesktopNavigationTests {
 
         let projection = WorkTreeProjection(works: works, machines: [laptop: machine])
         #expect(projection.waiting.isEmpty)
-        #expect(projection.sidebarTree(attended: [work.workId], filter: .init(run: .waiting), collapsed: [], active: nil).isEmpty)
-        let rows = projection.sidebarTree(attended: [work.workId], filter: .init(run: .stopped), collapsed: [], active: nil)
+        #expect(projection.portfolioRows(.init(filter: .waiting)).isEmpty)
+        let rows = projection.portfolioRows(.init(filter: .stopped))
         let row = try #require(rows.last)
         #expect(row.id == work.workId)
         #expect(row.execution?.value.failed == false)
@@ -147,7 +145,7 @@ struct WorkDesktopNavigationTests {
         let (projection, work) = try await laptopProjection(status: "working", run: "waiting")
         #expect(projection.waitingItems(for: work).isEmpty)
         #expect(projection.workingOrder == [work])
-        #expect(projection.sidebarTree(attended: [work], filter: .init(run: .waiting), collapsed: [], active: nil).isEmpty)
+        #expect(projection.portfolioRows(.init(filter: .waiting)).isEmpty)
     }
 
     @Test("A running Run with a blocked landing is Waiting")
@@ -155,9 +153,9 @@ struct WorkDesktopNavigationTests {
         let (projection, work) = try await laptopProjection(status: "waiting", run: "running", keepingIncident: true)
         #expect(!projection.waitingItems(for: work).isEmpty)
         #expect(projection.workingOrder.isEmpty)
-        #expect(projection.sidebarTree(attended: [], filter: .init(run: .waiting), collapsed: [], active: nil)
+        #expect(projection.portfolioRows(.init(filter: .waiting))
             .last?.id == work)
-        #expect(projection.sidebarTree(attended: [], filter: .init(run: .working), collapsed: [], active: nil).isEmpty)
+        #expect(projection.portfolioRows(.init(filter: .working)).isEmpty)
     }
 
     /// One live Laptop execution with the given Work and Run states.
@@ -197,7 +195,7 @@ struct WorkDesktopNavigationTests {
             try await awaitWorkChange { store.projection.waiting.count == 1 }
             let checkpoint = try #require(store.projection.waiting.first)
             #expect(checkpoint.sentence == "Land the checked head?")
-            #expect(store.navigationTargets.isEmpty)
+            #expect(store.navigationTargets == store.projection.topLevelIds.map(ViewAddress.Place.work))
             store.preferences.sidebarFilter.run = .waiting
             #expect(store.navigationTargets.last == .work(checkpoint.work))
             let index = try #require(store.navigationTargets.firstIndex(of: .work(checkpoint.work)))
@@ -211,15 +209,16 @@ struct WorkDesktopNavigationTests {
             #expect(!store.isAttended(ended.id))
 
             let parent = try #require(ended.work.parentId)
-            store.toggleSidebarBranch(parent)
-            #expect(store.navigationTargets.last == .work(parent))
+            #expect(store.preferences.expandedWork?.contains(parent) == true)
+            store.toggleBranch(parent)
+            #expect(store.navigationTargets.last == .work(ended.id))
             await store.flushPreferences()
             let relaunched = WorkStore(transport: fixture, directory: directory)
             #expect(relaunched.preferences == store.preferences)
 
             store.preferences.sidebarFilter.run = .all
             try await awaitWorkChange { store.projection.work(ended.id) == nil }
-            #expect(store.navigationTargets.isEmpty)
+            #expect(store.navigationTargets.last == .work(parent))
             #expect(await fixture.workTreeScopes == [false, true, false])
         }
     }
@@ -320,7 +319,7 @@ struct WorkDesktopNavigationTests {
             """.utf8))
         #expect(old.visits.current.canvas.selection == .work(WorkId("task_old")))
         #expect(old.sidebarFilter == WorkSidebarFilter())
-        #expect(old.collapsedWork.isEmpty)
+        #expect(old.expandedWork == nil)
     }
 
     @Test func readyVisitAndRunningFilterMigrateInSavedPreferences() throws {

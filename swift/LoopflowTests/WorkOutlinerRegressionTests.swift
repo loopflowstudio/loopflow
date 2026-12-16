@@ -757,12 +757,17 @@ struct WorkOutlinerRegressionTests {
             let projection = WorkTreeProjection(works: works, machines: snapshot.machines)
             let initMs = Double(DispatchTime.now().uptimeNanoseconds - initStart) / 1_000_000
 
+            let refreshStart = DispatchTime.now().uptimeNanoseconds
+            let refreshed = WorkTreeProjection(works: works, machines: snapshot.machines, carrying: projection)
+            let refreshMs = Double(DispatchTime.now().uptimeNanoseconds - refreshStart) / 1_000_000
+            #expect(refreshed.topLevelIds == projection.topLevelIds)
+
             let searchStart = DispatchTime.now().uptimeNanoseconds
-            _ = projection.entries(.all, search: target.id.rawValue)
+            _ = projection.portfolioRows(.init(search: target.id.rawValue))
             let coldSearchMs = Double(DispatchTime.now().uptimeNanoseconds - searchStart) / 1_000_000
 
             let warmSearchStart = DispatchTime.now().uptimeNanoseconds
-            _ = projection.entries(.all, search: "Fixture Work \(count - 5)")
+            _ = projection.portfolioRows(.init(search: "Fixture Work \(count - 5)"))
             let warmSearchMs = Double(DispatchTime.now().uptimeNanoseconds - warmSearchStart) / 1_000_000
 
             let store = WorkStore(transport: fixture, directory: directory, snapshot: loadedSnapshot)
@@ -836,8 +841,8 @@ struct WorkOutlinerRegressionTests {
             }
 
             print(String(
-                format: "BENCH count=%d cache_decode=%.2f proj_init=%.2f cold_id=%.2f warm_title=%.2f mount=%.2f scroll1=%.2f scroll2=%.2f filter_id=%.2f clear_id=%.2f filter_broad=%.2f clear_broad=%.2f palette_open=%.2f palette_id=%.2f palette_broad=%.2f",
-                count, decodeMs, initMs, coldSearchMs, warmSearchMs, mountMs, scroll1Ms, scroll2Ms,
+                format: "BENCH count=%d cache_decode=%.2f proj_init=%.2f refresh=%.2f cold_id=%.2f warm_title=%.2f mount=%.2f scroll1=%.2f scroll2=%.2f filter_id=%.2f clear_id=%.2f filter_broad=%.2f clear_broad=%.2f palette_open=%.2f palette_id=%.2f palette_broad=%.2f",
+                count, decodeMs, initMs, refreshMs, coldSearchMs, warmSearchMs, mountMs, scroll1Ms, scroll2Ms,
                 filterIdMs, clearIdMs, filterBroadMs, clearBroadMs,
                 paletteOpenMs, paletteQueryIdMs, paletteQueryBroadMs
             ))

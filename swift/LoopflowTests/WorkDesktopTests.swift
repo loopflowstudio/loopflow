@@ -27,7 +27,7 @@ struct WorkDesktopTests {
             #expect(store.canvas == .work(task.id))
             #expect(store.attendedWork.isEmpty)
             #expect(store.selectedAttendedWork == nil)
-            _ = try sidebar.inspect().find(text: "Nothing attended.")
+            _ = try sidebar.inspect().find(text: "record-run")
 
             let taskPage = WorkDetailView(store: store, selection: .work(task.id))
             _ = try taskPage.inspect().find(text: "Land the checked head?")
@@ -46,14 +46,14 @@ struct WorkDesktopTests {
             _ = try areaPage.inspect().find(text: "Children")
             try areaPage.inspect().find(RexIconButton.self).button().tap()
             _ = try areaPage.inspect().find(text: "Reporting here")
-            _ = try sidebar.inspect().find(text: "Delivery")
-            _ = try sidebar.inspect().find(text: "Studio")
+            _ = try sidebar.inspect().find(text: "delivery")
+            _ = try sidebar.inspect().find(text: "studio")
 
             try row.inspect().find(RexIconButton.self).button().tap()
             #expect(store.selectedAttendedWork == task.id)
-            #expect(store.sidebarEntries.map(\.depth) == [0, 1, 2, 3])
+            #expect(store.sidebarEntries.prefix(3).map(\.depth) == [0, 1, 2])
             #expect(store.projection.waiting.count == 1)
-            let attention = try #require(store.sidebarEntries.last?.execution)
+            let attention = try #require(store.sidebarEntries.first { $0.id == task.id }?.execution)
             #expect(attention.value.status == .waiting)
             #expect(throws: (any Error).self) { try sidebar.inspect().find(text: "Checkpoint") }
             try await outlinerHost.waitForAX(sentence)
@@ -62,7 +62,7 @@ struct WorkDesktopTests {
             #expect(store.canvas == .work(area.id))
             #expect(store.selectedAttendedWork == area.id)
             #expect(store.attendedWork == [area.id])
-            #expect(throws: (any Error).self) { try sidebar.inspect().find(text: "Record one Run") }
+            _ = try sidebar.inspect().find(text: "record-run")
             #expect(store.projection.waiting.count == 1)
             _ = try sidebar.inspect().find(text: "1")
             _ = try areaPage.inspect().find(text: sentence)

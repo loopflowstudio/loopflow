@@ -56,15 +56,15 @@ struct WorkStoreTests {
         try #require(await store.attend(child.id)?.value == true)
 
         let order = store.sidebarEntries.map(\.id)
-        #expect(order.suffix(2) == [parent, child.id])
+        #expect(order.contains(parent) && order.last == child.id)
         let walks = store.projection.entryWalks
         store.selectSidebarWork(parent, ordered: order, extending: false, toggling: false)
         #expect(store.canvas == .work(parent))
         #expect(store.sidebarEntries.map(\.id) == order)
         #expect(store.projection.entryWalks == walks)
 
-        store.toggleSidebarBranch(parent)
         store.step(.back)
+        store.toggleBranch(parent)
         #expect(store.sidebarEntries.filter(\.hidesActive).map(\.id) == [parent])
         store.step(.back)
         #expect(store.canvas == .portfolio)
@@ -79,12 +79,12 @@ struct WorkStoreTests {
         let works = try #require(snapshot.work?.works)
         let studio = try #require(snapshot.machines.first { $0.value.label == "Studio Mac" })
         let running = try #require(studio.value.state?.works.first)
-        let filter = WorkSidebarFilter(run: .working)
+        let filter = PortfolioQuery(filter: .working)
         let first = WorkTreeProjection(works: works, machines: snapshot.machines)
         #expect(first.entries(.working).isEmpty)
         #expect(first.entries(.idle).isEmpty)
         for _ in 0..<3 {
-            #expect(first.sidebarTree(attended: [], filter: filter, collapsed: [], active: nil).isEmpty)
+            #expect(first.portfolioRows(filter).isEmpty)
         }
         #expect(first.entryWalks == 4) // All, Working, Idle, and the repeated Sidebar read.
 
@@ -95,7 +95,7 @@ struct WorkStoreTests {
         #expect(next.entryWalks == 0)
         #expect(next.entries(.working).contains { $0.id == running.workId })
         for _ in 0..<3 {
-            let row = next.sidebarTree(attended: [], filter: filter, collapsed: [], active: nil).last
+            let row = next.portfolioRows(filter).last
             #expect(row?.id == running.workId)
             #expect(row?.execution?.value.status == .working)
         }
@@ -656,7 +656,7 @@ struct WorkStoreTests {
         #expect(!store.canStep(.back) && !store.canStep(.forward))
         #expect(!store.preferences.sidebarCollapsed)
         #expect(store.preferences.sidebarFilter == .init())
-        #expect(store.preferences.collapsedWork.isEmpty)
+        #expect(store.preferences.expandedWork == nil)
         #expect(!FileManager.default.fileExists(atPath: cacheURL.path))
         #expect(!FileManager.default.fileExists(atPath: preferencesURL.path))
     }

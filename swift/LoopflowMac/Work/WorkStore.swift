@@ -130,6 +130,7 @@ final class WorkStore {
         publishedWorkTree = snapshot?.work != nil
         fleet = cachedMachines
         projection = WorkTreeProjection(works: snapshot?.work?.works ?? [], machines: cachedMachines)
+        preferences.seedExpansion(in: projection)
     }
 
     /// One app observation feeds the Work window and repository windows after init publishes the cache.
@@ -158,13 +159,30 @@ final class WorkStore {
         if let id = try? await transport.localMachine() { localMachineId = id }
     }
 
-    var sidebarEntries: [WorkTreeProjection.SidebarEntry] {
-        // Only collapsed branches use the active Work to mark a hidden selection.
-        let collapsed = preferences.collapsedWork
-        let active = collapsed.isEmpty ? nil : projection.workID(for: canvas)
-        var filter = preferences.sidebarFilter
-        if machines.count <= 1 { filter.machine = nil }
-        return projection.sidebarTree(attended: attendedWork, filter: filter, collapsed: collapsed, active: active)
+    var portfolioSearch = ""
+    var portfolioFilter = WorkStatusFilter.all
+    var portfolioFocus: WorkId?
+
+    var portfolioQuery: PortfolioQuery {
+        PortfolioQuery(scope: preferences.portfolioScope, filter: portfolioFilter, attended: attendedWork,
+                       search: portfolioSearch.trimmingCharacters(in: .whitespacesAndNewlines),
+                       expanded: preferences.expandedWork ?? [], focusBranch: portfolioFocus)
+    }
+
+    func drillDown(_ branch: WorkId, _ status: WorkStatusFilter) {
+        portfolioFocus = branch
+        portfolioFilter = status
+        portfolioSearch = ""
+    }
+
+    var sidebarQuery: PortfolioQuery {
+        let filter = preferences.sidebarFilter
+        return PortfolioQuery(filter: filter.run, attended: attendedWork,
+                              machine: machines.count > 1 ? filter.machine : nil, expanded: preferences.expandedWork ?? [])
+    }
+
+    var sidebarEntries: [WorkTreeProjection.PortfolioRow] {
+        projection.portfolioRows(sidebarQuery, active: projection.workID(for: canvas))
     }
 
     var navigationTargets: [ViewAddress.Place] {
@@ -287,12 +305,17 @@ final class WorkStore {
         notices.post(Notice("\(action) \(projection.title(for: .work(work))) · \(detail)"))
     }
 
-    func toggleSidebarBranch(_ id: WorkId) {
-        if preferences.collapsedWork.contains(id) {
-            preferences.collapsedWork.remove(id)
-        } else {
-            preferences.collapsedWork.insert(id)
-        }
+    func toggleBranch(_ id: WorkId) {
+        var expanded = preferences.expandedWork ?? []
+        if !expanded.insert(id).inserted { expanded.remove(id) }
+        preferences.expandedWork = expanded
+    }
+
+    func reveal(_ id: WorkId) {
+        let path = projection.branchPath(to: id)
+        guard !path.isEmpty else { return }
+        let expanded = preferences.expandedWork ?? []
+        if !expanded.isSuperset(of: path) { preferences.expandedWork = expanded.union(path) }
     }
 
     func detail(for work: WorkId) async throws -> WorkDetail {
@@ -427,6 +450,7 @@ final class WorkStore {
 
     private func restore(_ log: WorkVisitLog) {
         if let place = log.current.canvas.selection {
+            if let id = projection.workID(for: place) { reveal(id) }
             companion(for: place).select(log.current.target ?? .brief)
         }
         if canvas != log.current.canvas { shellDock = nil }
@@ -897,6 +921,8 @@ final class WorkStore {
         }
         publishedWorkTree = workList != nil
         projection = next
+        if preferences.expandedWork == nil { preferences.seedExpansion(in: next) }
+        if let id = next.workID(for: canvas), previous.work(id) == nil { reveal(id) }
         for reply in checkpointReplies.values.joined() {
             guard case .held = reply.state, isLive(reply.target.machine) else { continue }
             Task {

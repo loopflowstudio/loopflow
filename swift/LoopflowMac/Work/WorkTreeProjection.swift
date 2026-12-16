@@ -286,6 +286,25 @@ extension Work {
     }
 }
 
+enum PortfolioScope: String, Codable, CaseIterable, Sendable {
+    case projects, allRecords
+}
+
+struct PortfolioQuery: Equatable, Sendable {
+    var scope = PortfolioScope.projects
+    var filter = WorkStatusFilter.all
+    var attendedOnly = false
+    var attended: Set<WorkId> = []
+    var machine: String?
+    var search = ""
+    var expanded: Set<WorkId> = []
+    var focusBranch: WorkId?
+
+    var filtered: Bool {
+        filter != .all || attendedOnly || machine != nil || !search.isEmpty || focusBranch != nil
+    }
+}
+
 struct WorkSidebarFilter: Codable, Equatable, Sendable {
     var run = WorkStatusFilter.all
     var machine: String?
@@ -321,28 +340,77 @@ struct WorkTreeProjection: Sendable {
         var id: WorkId { work.id }
     }
 
-    struct SidebarEntry: Identifiable {
+    enum RecordStanding: Sendable {
+        case project
+        case setAside([Report<RepositoryRegistration>])
+    }
+
+    struct Rollup: Sendable {
+        var open = 0
+        var waiting = 0
+        var working = 0
+        var stopped = 0
+        var strongestExecution: Report<WorkExecution>?
+        var staleMachines: [String: UnixSeconds] = [:]
+        fileprivate var hasExecution = false
+
+        fileprivate mutating func include(_ reports: [Report<WorkExecution>], ended: Bool) -> WorkExecutionStatus? {
+            var best: Report<WorkExecution>?
+            for report in reports {
+                let work = report.value
+                if work.attended || !work.sessions.isEmpty || !work.workspaces.isEmpty
+                    || work.primaryRun != nil || work.status != .idle {
+                    hasExecution = true
+                }
+                if !ended, report.cachedAt == nil, work.statusPriority > (best?.value.statusPriority ?? -1) {
+                    best = report
+                }
+            }
+            guard !ended else { return nil }
+            guard let best else {
+                for report in reports { staleMachines[report.machine] = report.cachedAt }
+                return nil
+            }
+            switch best.value.status {
+            case .waiting: waiting += 1
+            case .working: working += 1
+            case .stopped: stopped += 1
+            case .idle: break
+            }
+            prefer(best)
+            return best.value.status
+        }
+
+        fileprivate mutating func include(_ branch: Self) {
+            open += branch.open
+            waiting += branch.waiting
+            working += branch.working
+            stopped += branch.stopped
+            hasExecution = hasExecution || branch.hasExecution
+            if let strongest = branch.strongestExecution { prefer(strongest) }
+            staleMachines.merge(branch.staleMachines) { first, _ in first }
+        }
+
+        private mutating func prefer(_ report: Report<WorkExecution>) {
+            if report.value.statusPriority > (strongestExecution?.value.statusPriority ?? -1) {
+                strongestExecution = report
+            }
+        }
+    }
+
+    struct PortfolioRow: Identifiable, Sendable {
         let work: Work
         let depth: Int
-        let hasChildren: Bool
+        let rollup: Rollup?
+        let standing: RecordStanding
+        let disambiguator: String?
+        let filtered: Bool
         let collapsed: Bool
         let hidesActive: Bool
         let execution: Report<WorkExecution>?
         let machine: String?
         var id: WorkId { work.id }
-    }
-
-    private struct SidebarBranch {
-        var execution: Report<WorkExecution>?
-        var containsActive = false
-
-        mutating func include(_ child: Self) {
-            if let candidate = child.execution,
-               execution.map({ $0.value.statusPriority < candidate.value.statusPriority }) ?? true {
-                execution = candidate
-            }
-            containsActive = containsActive || child.containsActive
-        }
+        var hasChildren: Bool { rollup != nil }
     }
 
     struct SteerReach {
@@ -355,13 +423,6 @@ struct WorkTreeProjection: Sendable {
         let search: String
     }
 
-    private struct SidebarKey: Equatable {
-        let attended: Set<WorkId>
-        let filter: WorkSidebarFilter
-        let collapsed: Set<WorkId>
-        let active: WorkId?
-    }
-
     private final class EntryMemo: @unchecked Sendable {
         struct Carried {
             let lists: [EntryKey: [Entry]]
@@ -370,7 +431,7 @@ struct WorkTreeProjection: Sendable {
 
         private let lock = NSLock()
         private var lists: [EntryKey: [Entry]] = [:]
-        private var sidebar: (key: SidebarKey, entries: [SidebarEntry])?
+        private var portfolios: [(query: PortfolioQuery, hiddenSelection: WorkId?, rows: [PortfolioRow])] = []
         private var searchIndex: WorkSearchIndex?
         private var walkCount = 0
 
@@ -394,18 +455,9 @@ struct WorkTreeProjection: Sendable {
             makeSearchIndex: () -> WorkSearchIndex,
             compute: (WorkSearchIndex?) -> [Entry]
         ) -> [Entry] {
-            lock.withLock {
+            let index = key.search.isEmpty ? nil : index(makeSearchIndex)
+            return lock.withLock {
                 if let list = lists[key] { return list }
-                let index: WorkSearchIndex?
-                if key.search.isEmpty {
-                    index = nil
-                } else if let existing = searchIndex {
-                    index = existing
-                } else {
-                    let built = makeSearchIndex()
-                    searchIndex = built
-                    index = built
-                }
                 let list = compute(index)
                 walkCount += 1
                 lists[key] = list
@@ -413,13 +465,31 @@ struct WorkTreeProjection: Sendable {
             }
         }
 
-        func sidebarEntries(_ key: SidebarKey, compute: () -> [SidebarEntry]) -> [SidebarEntry] {
+        func index(_ make: () -> WorkSearchIndex) -> WorkSearchIndex {
             lock.withLock {
-                if let sidebar, sidebar.key == key { return sidebar.entries }
-                let entries = compute()
+                if let searchIndex { return searchIndex }
+                let built = make()
+                searchIndex = built
+                return built
+            }
+        }
+
+        func portfolio(
+            _ query: PortfolioQuery, hiddenSelection: WorkId?,
+            makeSearchIndex: () -> WorkSearchIndex,
+            compute: (WorkSearchIndex?) -> [PortfolioRow]
+        ) -> [PortfolioRow] {
+            let search = query.search.isEmpty ? nil : index(makeSearchIndex)
+            return lock.withLock {
+                if let hit = portfolios.first(where: { $0.query == query && $0.hiddenSelection == hiddenSelection }) {
+                    return hit.rows
+                }
+                let rows = compute(search)
                 walkCount += 1
-                sidebar = (key, entries)
-                return entries
+                // Keep the sidebar and canvas hot without retaining every search keystroke.
+                if portfolios.count == 2 { portfolios.removeFirst() }
+                portfolios.append((query, hiddenSelection, rows))
+                return rows
             }
         }
     }
@@ -435,6 +505,12 @@ struct WorkTreeProjection: Sendable {
     private var sessionWork: [SessionAddress: WorkId] = [:]
     private let works: [WorkId: Work]
     private let rootIds: [WorkId]
+    private let personalRoot: WorkId?
+    let topLevelIds: [WorkId]
+    private(set) var unreportedMachines: [String] = []
+    private(set) var rollups: [WorkId: Rollup] = [:]
+    private var registrations: [WorkId: [Report<RepositoryRegistration>]] = [:]
+    private var setAside: [WorkId: [Report<RepositoryRegistration>]] = [:]
     private let childIds: [WorkId: [WorkId]]
     private(set) var states: [WorkId: [Report<WorkExecution>]] = [:]
     private(set) var hasAnyState = false
@@ -451,7 +527,7 @@ struct WorkTreeProjection: Sendable {
     private(set) var unboundSessions: [Report<SessionStatus>] = []
     private var workspaces: [String: [WorkspaceId: Report<Workspace>]] = [:]
 
-    /// Carry only Work-tree lists when the source Works have not changed.
+    /// Reuse the planning tree and search index across Machine frames.
     init(works: [Work], machines: [String: MachineReport],
          carrying previous: WorkTreeProjection? = nil) {
         self.revision = Self.nextRevision.wrappingAdd(1, ordering: .relaxed).newValue
@@ -459,32 +535,51 @@ struct WorkTreeProjection: Sendable {
         self.sourceWorks = works
         if let previous, previous.sourceWorks == works {
             memo = EntryMemo(carrying: previous.memo.machineIndependent)
+            self.works = previous.works
+            rootIds = previous.rootIds
+            childIds = previous.childIds
+            topLevelIds = previous.topLevelIds
+            personalRoot = previous.personalRoot
         } else {
             memo = EntryMemo()
-        }
-        var workById: [WorkId: Work] = [:]
-        workById.reserveCapacity(works.count)
-        for work in works where workById[work.id] == nil {
-            workById[work.id] = work
-        }
-        self.works = workById
-        var roots: [WorkId] = []
-        var children: [WorkId: [WorkId]] = [:]
-        for work in works {
-            if let parent = work.parentId, workById[parent] != nil {
-                children[parent, default: []].append(work.id)
+            var workById: [WorkId: Work] = [:]
+            workById.reserveCapacity(works.count)
+            for work in works where workById[work.id] == nil {
+                workById[work.id] = work
+            }
+            self.works = workById
+            var roots: [WorkId] = []
+            var children: [WorkId: [WorkId]] = [:]
+            for work in works {
+                if let parent = work.parentId, workById[parent] != nil {
+                    children[parent, default: []].append(work.id)
+                } else {
+                    roots.append(work.id)
+                }
+            }
+            rootIds = roots
+            childIds = children
+            if roots.count == 1, let id = roots.first, let root = workById[id],
+               root.parentId == nil, !root.isRepository, let projects = children[id] {
+                personalRoot = id
+                topLevelIds = projects
             } else {
-                roots.append(work.id)
+                personalRoot = nil
+                topLevelIds = roots
             }
         }
-        rootIds = roots
-        childIds = children
 
-        var hasLiveWorkReport = false
         for id in machines.keys.sorted() {
-            guard let machine = machines[id], let body = machine.state else { continue }
+            guard let machine = machines[id] else { continue }
+            guard let body = machine.state else {
+                unreportedMachines.append(machine.label)
+                continue
+            }
             let state = Report(machine: id, label: machine.label, cachedAt: machine.stateReach.cachedAt(observedAt: body.observedAt),
                                value: body)
+            for record in body.repositories {
+                registrations[record.repositoryId, default: []].append(state.withValue(record))
+            }
             for session in body.unboundSessions {
                 let address = SessionAddress(machine: id, id: session.id)
                 sessionStatuses[address] = state.withValue(session)
@@ -492,7 +587,7 @@ struct WorkTreeProjection: Sendable {
             for work in state.value.works {
                 let report = state.withValue(work)
                 states[work.workId, default: []].append(report)
-                if workById[work.workId] != nil {
+                if self.works[work.workId] != nil {
                     hasAnyState = true
                     if !hasAnyFlow && work.primaryRun != nil { hasAnyFlow = true }
                     if !hasAnyOpenCheckpoint && work.checkpoints.contains(where: { $0.answer == nil }) {
@@ -500,7 +595,6 @@ struct WorkTreeProjection: Sendable {
                     }
                 }
                 if report.cachedAt == nil {
-                    hasLiveWorkReport = true
                     if let status = work.primaryRun {
                         liveRunPositions.insert(RunPosition(machine: id, status: status))
                     }
@@ -523,35 +617,7 @@ struct WorkTreeProjection: Sendable {
             unboundSessions += state.value.unboundSessions.map(state.withValue)
             providerLimits += body.providerLimits.map(state.withValue)
         }
-        let allEntries = entries(.all)
-        if hasLiveWorkReport {
-            var seen: Set<WaitingItem.ID> = []
-            for entry in allEntries where entry.work.ended == nil {
-                guard let reports = states[entry.id] else { continue }
-                let start = waiting.count
-                var bestExecution: WorkExecution?
-                for report in reports where report.cachedAt == nil {
-                    let execution = report.value
-                    if bestExecution.map({ $0.statusPriority < execution.statusPriority }) ?? true {
-                        bestExecution = execution
-                    }
-                    if execution.status == .waiting {
-                        for stop in execution.waitingStops(on: report.machine) {
-                            let item = WaitingItem.stop(stop)
-                            if seen.insert(item.id).inserted { waiting.append(item) }
-                        }
-                        for workspace in execution.workspaces where workspace.endedAt == nil {
-                            guard let landing = workspace.landing, landing.state == .blocked else { continue }
-                            let item = WaitingItem.landing(work: entry.id, machine: report.machine, workspace: workspace.id,
-                                                          sentence: landing.sentence)
-                            if seen.insert(item.id).inserted { waiting.append(item) }
-                        }
-                    }
-                }
-                if start < waiting.count { waitingRanges[entry.id] = start..<waiting.count }
-                if bestExecution?.status == .working { workingOrder.append(entry.id) }
-            }
-        }
+        summarize(entries(.all))
     }
 
     func waitingItems(for work: WorkId) -> ArraySlice<WaitingItem> {
@@ -612,6 +678,10 @@ struct WorkTreeProjection: Sendable {
             next = work.parentId
         }
         return chain
+    }
+
+    func branchPath(to id: WorkId) -> [WorkId] {
+        ancestors(of: id).map(\.id).filter { $0 != personalRoot }
     }
 
     func reporting(to id: WorkId, attended: Set<WorkId>) -> [Work] {
@@ -702,77 +772,201 @@ struct WorkTreeProjection: Sendable {
         return result
     }
 
-    func sidebarTree(
-        attended: Set<WorkId>, filter: WorkSidebarFilter, collapsed: Set<WorkId>, active: WorkId?
-    ) -> [SidebarEntry] {
-        memo.sidebarEntries(SidebarKey(attended: attended, filter: filter, collapsed: collapsed, active: active)) {
-            computeSidebarTree(attended: attended, filter: filter, collapsed: collapsed, active: active)
+    // Visit live stops in tree order and finish each rollup as we leave
+    // its branch. Leaves contribute directly to the enclosing branch.
+    private mutating func summarize(_ entries: [Entry]) {
+        var seen: Set<WaitingItem.ID> = []
+        var index = 0
+        func includeReports(_ entry: Entry, in branch: inout Rollup) {
+            guard let reports = states[entry.id] else { return }
+            switch branch.include(reports, ended: entry.work.ended != nil) {
+            case .working: workingOrder.append(entry.id)
+            case .waiting:
+                let start = waiting.count
+                for report in reports where report.cachedAt == nil && report.value.status == .waiting {
+                    for stop in report.value.waitingStops(on: report.machine) {
+                        let item = WaitingItem.stop(stop)
+                        if seen.insert(item.id).inserted { waiting.append(item) }
+                    }
+                    for workspace in report.value.workspaces where workspace.endedAt == nil {
+                        guard let landing = workspace.landing, landing.state == .blocked else { continue }
+                        let item = WaitingItem.landing(work: entry.id, machine: report.machine, workspace: workspace.id,
+                                                      sentence: landing.sentence)
+                        if seen.insert(item.id).inserted { waiting.append(item) }
+                    }
+                }
+                if start < waiting.count { waitingRanges[entry.id] = start..<waiting.count }
+            default: break
+            }
+        }
+
+        func visit(depth: Int, parent: inout Rollup) {
+            while index < entries.count, entries[index].depth == depth {
+                let entry = entries[index]
+                index += 1
+                if entry.work.ended == nil { parent.open += 1 }
+                let hasChildren = index < entries.count && entries[index].depth > depth
+                if !hasChildren && !entry.work.isRepository {
+                    includeReports(entry, in: &parent)
+                    continue
+                }
+                var branch = Rollup()
+                includeReports(entry, in: &branch)
+                if hasChildren {
+                    visit(depth: depth + 1, parent: &branch)
+                    rollups[entry.id] = branch
+                }
+                if entry.work.isRepository, !branch.hasExecution, unreportedMachines.isEmpty,
+                   let records = registrations[entry.id], records.allSatisfy({ $0.value.standing != .current }) {
+                    setAside[entry.id] = records
+                }
+                parent.include(branch)
+            }
+        }
+        var forest = Rollup()
+        visit(depth: 0, parent: &forest)
+    }
+
+    func standing(of id: WorkId) -> RecordStanding {
+        setAside[id].map(RecordStanding.setAside) ?? .project
+    }
+
+    // A pending Attend is evidence even before a Machine reports the write.
+    private func setAsideIDs(attended: Set<WorkId>) -> Set<WorkId> {
+        var hidden = Set(setAside.keys)
+        guard !hidden.isEmpty else { return hidden }
+        for id in attended where attendedOwners[id] == nil {
+            hidden.remove(id)
+            for parent in ancestors(of: id) { hidden.remove(parent.id) }
+        }
+        return hidden
+    }
+
+    func setAsideCount(attended: Set<WorkId>) -> Int {
+        setAsideIDs(attended: attended).count
+    }
+
+    private func disambiguators(for roots: [WorkId]) -> [WorkId: String] {
+        let projects = roots.compactMap { works[$0] }.filter(\.isRepository)
+        var labels: [WorkId: String] = [:]
+        for group in Dictionary(grouping: projects, by: { $0.displayName.lowercased() }).values where group.count > 1 {
+            func distinct(_ candidates: [String?]) -> [String]? {
+                let values = candidates.compactMap { $0 }.filter { !$0.isEmpty }
+                return Set(values.map { $0.lowercased() }).count == group.count ? values : nil
+            }
+            let records = group.map { work in
+                let reports = registrations[work.id] ?? []
+                return reports.first { $0.value.standing == .current } ?? reports.first
+            }
+            let names = distinct(group.map { $0.repository?.remoteUrl.flatMap(Self.remoteName) })
+                ?? distinct(records.map { report in
+                    report.map { URL(fileURLWithPath: $0.value.path, isDirectory: true).deletingLastPathComponent().lastPathComponent }
+                })
+                ?? distinct(records.map { $0?.label })
+                ?? distinct(group.map { String($0.id.rawValue.dropFirst("repo_".count).prefix(6)) })
+                ?? group.map { $0.id.rawValue }
+            for (work, name) in zip(group, names) { labels[work.id] = name }
+        }
+        return labels
+    }
+
+    private static func remoteName(_ remote: String) -> String? {
+        let path: String
+        if remote.contains("://") {
+            guard let url = URLComponents(string: remote) else { return nil }
+            path = url.path
+        } else {
+            path = remote.split(separator: ":", maxSplits: 1).last.map(String.init) ?? remote
+        }
+        let parts = path.split(separator: "/").suffix(2)
+        guard parts.count == 2 else { return nil }
+        let name = parts.joined(separator: "/")
+        return name.hasSuffix(".git") ? String(name.dropLast(4)) : name
+    }
+
+    func portfolioRows(_ query: PortfolioQuery, active: WorkId? = nil) -> [PortfolioRow] {
+        // Changes of selection inside an expanded branch reuse the same rows.
+        let hiddenSelection = query.filtered ? nil : active.flatMap { id in
+            branchPath(to: id).last { !query.expanded.contains($0) }
+        }
+        return memo.portfolio(query, hiddenSelection: hiddenSelection,
+                              makeSearchIndex: { WorkSearchIndex(works: sourceWorks) }) { index in
+            let hidden = setAsideIDs(attended: query.attended)
+            let roots = topLevelIds.filter { query.scope == .allRecords || !hidden.contains($0) }
+            let labels = disambiguators(for: roots)
+            let matches = query.filtered ? matchingIDs(query, roots: roots, index: index) : nil
+            var visible = matches ?? []
+            if let matches {
+                for id in matches {
+                    var next = works[id]?.parentId
+                    while let parent = next, visible.insert(parent).inserted { next = works[parent]?.parentId }
+                }
+            }
+            var rows: [PortfolioRow] = []
+            rows.reserveCapacity(matches == nil ? roots.count : visible.count)
+            func collect(_ id: WorkId, depth: Int) {
+                guard matches == nil || visible.contains(id), let work = works[id] else { return }
+                let collapsed = matches == nil && rollups[id] != nil && !query.expanded.contains(id)
+                let direct = matches?.contains(id) == false ? nil : execution(for: id, machine: query.machine)
+                let machine = work.owner?.machineId ?? attendedOwners[id]?.sorted().first ?? direct?.machine
+                rows.append(PortfolioRow(
+                    work: work, depth: depth, rollup: rollups[id],
+                    standing: hidden.contains(id) ? standing(of: id) : .project, disambiguator: labels[id],
+                    filtered: matches != nil, collapsed: collapsed, hidesActive: id == hiddenSelection,
+                    execution: collapsed ? rollups[id]?.strongestExecution : direct,
+                    machine: query.machine ?? machine
+                ))
+                if !collapsed, let children = childIds[id] {
+                    for child in children { collect(child, depth: depth + 1) }
+                }
+            }
+            for root in roots { collect(root, depth: 0) }
+            return rows
         }
     }
 
-    private func computeSidebarTree(
-        attended: Set<WorkId>, filter: WorkSidebarFilter, collapsed: Set<WorkId>, active: WorkId?
-    ) -> [SidebarEntry] {
-        var result: [SidebarEntry] = []
-        let machinesMatch: (String) -> Bool = { filter.machine == nil || $0 == filter.machine }
+    /// Called only when a Projects search returns no rows. Count hits, excluding context rows.
+    func setAsideMatchCount(_ query: PortfolioQuery) -> Int {
+        guard query.scope == .projects, !query.search.isEmpty else { return 0 }
+        let hidden = setAsideIDs(attended: query.attended)
+        guard !hidden.isEmpty else { return 0 }
+        let index = memo.index { WorkSearchIndex(works: sourceWorks) }
+        return matchingIDs(query, roots: topLevelIds.filter(hidden.contains), index: index).count
+    }
 
-        func collect(_ id: WorkId, depth: Int, hidden: Bool) -> SidebarBranch? {
-            guard let work = works[id] else { return nil }
-            let reports = (states[id] ?? []).filter { machinesMatch($0.machine) }
-            let state = execution(for: id, machine: filter.machine)
-            let machineMatches = filter.machine == nil || !reports.isEmpty
-                || work.owner?.machineId.map(machinesMatch) == true
-            let matches: Bool
-            switch filter.run {
-            case .done:
-                matches = machineMatches && work.ended != nil
-            case .waiting:
-                matches = waitingItems(for: id).contains { machinesMatch($0.machine) }
-            case .working:
-                matches = state?.value.status == .working
-            case .stopped:
-                matches = state?.value.status == .stopped
-            case .all:
-                matches = machineMatches && work.ended == nil && attended.contains(id)
-            case .idle:
-                matches = attended.contains(id) && state?.value.status == .idle
-            }
-            let direct = SidebarBranch(execution: matches ? state : nil, containsActive: id == active)
-            let isCollapsed = collapsed.contains(id)
-            let index = result.count
-            // Reserve the row before its descendants. A branch without any
-            // match removes its own slot after its children remove theirs.
-            if !hidden {
-                result.append(SidebarEntry(work: work, depth: depth, hasChildren: false, collapsed: false,
-                                           hidesActive: false, execution: nil, machine: nil))
-            }
-            var hasChildren = false
-            var descendants = SidebarBranch()
-            for child in childIds[id] ?? [] {
-                if let branch = collect(child, depth: depth + 1, hidden: hidden || isCollapsed) {
-                    hasChildren = true
-                    descendants.include(branch)
+    private func matchingIDs(_ query: PortfolioQuery, roots: [WorkId], index: WorkSearchIndex?) -> Set<WorkId> {
+        func collect(_ matcher: WorkSearchIndex.Matcher?) -> Set<WorkId> {
+            var matches: Set<WorkId> = []
+            func visit(_ id: WorkId, inBranch: Bool, ancestorMatches: Bool) {
+                guard let work = works[id] else { return }
+                let inBranch = inBranch || query.focusBranch == id
+                let titleMatches = ancestorMatches || matcher?.matchesTitleOrShortName(work) == true
+                if inBranch, titleMatches || matcher?.matchesID(work) == true, matchesFilter(work, query) {
+                    matches.insert(id)
+                }
+                if let children = childIds[id] {
+                    for child in children { visit(child, inBranch: inBranch, ancestorMatches: titleMatches) }
                 }
             }
-            guard matches || hasChildren else {
-                if !hidden { result.removeLast() }
-                return nil
-            }
-            var branch = direct
-            branch.include(descendants)
-            let visible = isCollapsed ? branch : direct
-            if !hidden {
-                let machine = work.owner?.machineId.flatMap { machinesMatch($0) ? $0 : nil }
-                    ?? attendedOwners[id]?.sorted().first(where: machinesMatch)
-                    ?? direct.execution?.machine
-                result[index] = SidebarEntry(work: work, depth: depth, hasChildren: hasChildren, collapsed: isCollapsed,
-                    hidesActive: isCollapsed && descendants.containsActive, execution: visible.execution,
-                    machine: matches ? machine : nil)
-            }
-            return branch
+            for root in roots { visit(root, inBranch: query.focusBranch == nil, ancestorMatches: matcher == nil) }
+            return matches
         }
-        for root in rootIds { _ = collect(root, depth: 0, hidden: false) }
-        return result
+        guard let index else { return collect(nil) }
+        return index.withMatcher(for: PreparedQuery(query.search)) { collect($0) }
+    }
+
+    private func matchesFilter(_ work: Work, _ query: PortfolioQuery) -> Bool {
+        if query.attendedOnly && !query.attended.contains(work.id) { return false }
+        if let machine = query.machine, work.owner?.machineId != machine,
+           states[work.id]?.contains(where: { $0.machine == machine }) != true { return false }
+        switch query.filter {
+        case .done: return work.ended != nil
+        case .all: return work.ended == nil
+        case .waiting: return waitingItems(for: work.id).contains { query.machine == nil || $0.machine == query.machine }
+        case .working: return execution(for: work.id, machine: query.machine)?.value.status == .working
+        case .stopped: return execution(for: work.id, machine: query.machine)?.value.status == .stopped
+        case .idle: return execution(for: work.id, machine: query.machine)?.value.status == .idle
+        }
     }
 
     func steerReach(for id: WorkId) -> SteerReach {

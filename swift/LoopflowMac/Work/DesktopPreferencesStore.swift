@@ -9,7 +9,17 @@ struct DesktopPreferences: Codable, Equatable {
     var zoomed = false
     var sidebarCollapsed = false
     var sidebarFilter = WorkSidebarFilter()
-    var collapsedWork: Set<WorkId> = []
+    var expandedWork: Set<WorkId>?
+    var portfolioScope = PortfolioScope.projects
+    private var legacyCollapsed: Set<WorkId> = []
+
+    mutating func seedExpansion(in projection: WorkTreeProjection) {
+        guard expandedWork == nil, !projection.topLevelIds.isEmpty, !projection.machines.isEmpty else { return }
+        var expanded: Set<WorkId> = []
+        for id in projection.attendedOwners.keys { expanded.formUnion(projection.branchPath(to: id)) }
+        expandedWork = expanded.subtracting(legacyCollapsed)
+        legacyCollapsed = []
+    }
 
     init(selection: ViewAddress.Place? = nil) {
         visits = WorkVisitLog(canvas: selection ?? .portfolio)
@@ -27,14 +37,18 @@ struct DesktopPreferences: Codable, Equatable {
         zoomed = try fields.decodeIfPresent(Bool.self, forKey: .zoomed) ?? false
         sidebarCollapsed = try fields.decodeIfPresent(Bool.self, forKey: .sidebarCollapsed) ?? false
         sidebarFilter = try fields.decodeIfPresent(WorkSidebarFilter.self, forKey: .sidebarFilter) ?? .init()
-        collapsedWork = try fields.decodeIfPresent(Set<WorkId>.self, forKey: .collapsedWork) ?? []
+        expandedWork = try fields.decodeIfPresent(Set<WorkId>.self, forKey: .expandedWork)
+        portfolioScope = try fields.decodeIfPresent(PortfolioScope.self, forKey: .portfolioScope) ?? .projects
+        if expandedWork == nil {
+            legacyCollapsed = try legacy.decodeIfPresent(Set<WorkId>.self, forKey: .collapsedWork) ?? []
+        }
     }
 
     private enum CodingKeys: String, CodingKey {
-        case sidebarFilter, collapsedWork, visits, sidebarCollapsed, primarySplitRatio, shellHeightRatio, shellTabs, zoomed
+        case sidebarFilter, expandedWork, portfolioScope, visits, sidebarCollapsed, primarySplitRatio, shellHeightRatio, shellTabs, zoomed
     }
 
-    private enum LegacyKeys: String, CodingKey { case selection }
+    private enum LegacyKeys: String, CodingKey { case selection, collapsedWork }
 }
 
 actor DesktopPreferencesStore {

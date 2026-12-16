@@ -16,12 +16,7 @@ struct WorkSidebarView: View {
 
     var body: some View {
         @Bindable var store = store
-        let allEntries = store.sidebarEntries
-        let hidePersonalRoot = allEntries.first.map {
-            $0.depth == 0 && $0.work.parentId == nil && !$0.collapsed && $0.hasChildren
-        } == true
-        let entries = hidePersonalRoot ? Array(allEntries.dropFirst()) : allEntries
-        let depthOffset = hidePersonalRoot ? 1 : 0
+        let entries = store.sidebarEntries
         let selection = entries.map(\.id).filter(store.isSelectedForTriage)
         VStack(alignment: .leading, spacing: 0) {
             InputField.trigger("Search", leadingIcon: "magnifyingglass", shortcut: WorkAction.search.key.display) {
@@ -64,7 +59,7 @@ struct WorkSidebarView: View {
             .padding(.horizontal, Spacing.sm)
             .padding(.bottom, Spacing.sm)
 
-            tree(entries, depthOffset: depthOffset)
+            tree(entries)
 
             if !selection.isEmpty || store.triaging {
                 Rectangle().fill(palette.stageEdge).frame(height: Mark.hairline)
@@ -96,7 +91,7 @@ struct WorkSidebarView: View {
         .onDisappear { keyboardFocusChanged(false) }
     }
 
-    private func tree(_ entries: [WorkTreeProjection.SidebarEntry], depthOffset: Int) -> some View {
+    private func tree(_ entries: [WorkTreeProjection.PortfolioRow]) -> some View {
         let ids = entries.map(\.id)
         return ScrollViewReader { scroll in
             ScrollView {
@@ -105,23 +100,16 @@ struct WorkSidebarView: View {
                     let title = switch filter {
                     case .waiting: "Nothing waiting."
                     case .working: "Nothing working."
-                    case .all: "Nothing attended."
                     default: "No matching Work."
                     }
-                    VStack(alignment: .leading, spacing: Spacing.xs) {
-                        Text(title).font(Typography.meta).foregroundStyle(palette.textSecondary)
-                        if filter == .all {
-                            Button("Browse Portfolio") { store.navigate(to: .init(place: .portfolio)) }
-                                .buttonStyle(LoopflowButtonStyle(.quiet))
-                        }
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, Spacing.sm)
-                    .padding(.vertical, Spacing.md)
+                    Text(title).font(Typography.meta).foregroundStyle(palette.textSecondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, Spacing.sm)
+                        .padding(.vertical, Spacing.md)
                 } else {
                     LazyVStack(spacing: density == .compact ? 0 : Spacing.xxs) {
                         ForEach(entries) { entry in
-                            WorkSidebarRow(store: store, entry: entry, depthOffset: depthOffset,
+                            WorkSidebarRow(store: store, entry: entry,
                                            keyboardCursor: treeFocused && cursor == entry.id) {
                                 let modifiers = NSApp.currentEvent?.modifierFlags ?? []
                                 cursor = entry.id
@@ -153,7 +141,7 @@ struct WorkSidebarView: View {
         }
     }
 
-    private func navigate(_ press: KeyPress, entries: [WorkTreeProjection.SidebarEntry], ids: [WorkId]) -> KeyPress.Result {
+    private func navigate(_ press: KeyPress, entries: [WorkTreeProjection.PortfolioRow], ids: [WorkId]) -> KeyPress.Result {
         guard !entries.isEmpty,
               press.modifiers.intersection([.command, .control, .option]).isEmpty else { return .ignored }
         let index = cursor.flatMap(ids.firstIndex) ?? 0
@@ -162,10 +150,10 @@ struct WorkSidebarView: View {
         case .upArrow: cursor = ids[max(0, index - 1)]
         case .downArrow: cursor = ids[min(ids.count - 1, index + 1)]
         case .leftArrow:
-            if entry.hasChildren && !entry.collapsed { store.toggleSidebarBranch(entry.id) }
+            if entry.hasChildren && !entry.collapsed && !entry.filtered { store.toggleBranch(entry.id) }
             else if let parent = entries[..<index].last(where: { $0.depth < entry.depth }) { cursor = parent.id }
         case .rightArrow:
-            if entry.collapsed && entry.hasChildren { store.toggleSidebarBranch(entry.id) }
+            if entry.collapsed && entry.hasChildren { store.toggleBranch(entry.id) }
             else if entries.indices.contains(index + 1), entries[index + 1].depth > entry.depth {
                 cursor = ids[index + 1]
             }
@@ -213,31 +201,24 @@ struct WorkSidebarHeader: View {
 
 private struct WorkSidebarRow: View {
     let store: WorkStore
-    let entry: WorkTreeProjection.SidebarEntry
-    var depthOffset = 0
+    let entry: WorkTreeProjection.PortfolioRow
     let keyboardCursor: Bool
     let select: () -> Void
-    @Environment(\.interfaceDensity) private var density
     @Environment(\.palette) private var palette
     @State private var dropTargeted = false
 
     private var selected: Bool { store.canvas == .work(entry.id) }
     private var marked: Bool { store.isSelectedForTriage(entry.id) }
-    private var shortTitle: String? {
-        guard let short = entry.work.shortName,
-              short.caseInsensitiveCompare(entry.work.title) != .orderedSame else { return nil }
-        return short
-    }
-
     var body: some View {
-        TreeRow(shortTitle ?? entry.work.title,
-                subtitle: density == .comfortable && shortTitle != nil ? entry.work.title : nil,
-                depth: max(0, entry.depth - depthOffset), expanded: entry.hasChildren ? !entry.collapsed : nil,
+        TreeRow(entry.work.displayName,
+                depth: entry.depth, expanded: entry.hasChildren && !entry.filtered ? !entry.collapsed : nil,
                 selected: selected || marked, emphasized: dropTargeted, containsSelection: entry.hidesActive,
-                keyboardCursor: keyboardCursor, select: select, disclose: { store.toggleSidebarBranch(entry.id) }) {
+                keyboardCursor: keyboardCursor, select: select, disclose: { store.toggleBranch(entry.id) }) {
             status
         } facts: {
-            if let machine = entry.machine, machine != store.localMachineId {
+            if let label = entry.disambiguator {
+                Text(label).font(Typography.meta).foregroundStyle(palette.textSecondary).lineLimit(1)
+            } else if let machine = entry.machine, machine != store.localMachineId {
                 ViewThatFits(in: .horizontal) {
                     Text(store.machineName(machine))
                         .font(Typography.meta)

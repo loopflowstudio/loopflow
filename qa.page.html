@@ -1,0 +1,184 @@
+<h1>QA: Protect unpushed and uncommitted changes before rental give-back (9ecb07)</h1>
+
+<p>
+  Exercised the built debug binary (<code>target/debug/lf</code>) directly and end-to-end across
+  a disposable Hub and isolated sandboxes wired through stand-in <code>uv</code>, <code>ssh</code>,
+  and <code>ssh-keygen</code> shims (using the real <code>INSTALL_PRIVATE_CLI</code> wrapper with
+  <code>LF_HOME=~/.lf-dev</code>, real Git repos and worktrees, real <code>lf wt create</code>,
+  real <code>lf wt prune --all</code>, real <code>lf machine ondemand rent/end/list</code>, and a
+  live <code>lf server run</code> recovery loop). Zero bugs were found within scope of 9ecb07.
+</p>
+
+<section>
+  <h2>Observed rough edges &amp; coverage gaps (worst first)</h2>
+
+  <h3>1. Pre-existing cold plan-sync failure on first <code>lf machine ondemand end</code> (outside 9ecb07)</h3>
+  <p>
+    During <code>lf machine ondemand rent</code>, <code>attach</code> runs
+    <code>lf install server --profile-stdin</code> before <code>lf machine id</code> creates the
+    sandbox's store. The newly launched sandbox server logs
+    <code>Machine identity unavailable error=machine commands need an initialized local store</code>,
+    so the very first <code>lf machine ondemand end &lt;label&gt;</code> on a freshly rented Machine
+    can fail during <code>drain_rental</code> after passing holdings and scratch export; an immediate
+    second invocation succeeds cleanly:
+  </p>
+  <pre><code>$ lf machine ondemand end qa-1
+Error: qa-1 stays: final copy failed (drain unsent plan records: the plan connection to qa-1 failed); `lf machine ondemand end qa-1 --force` deletes it anyway
+
+$ lf machine ondemand end qa-1
+Returned qa-1 (0 sessions copied; uptime estimate $0.000194)</code></pre>
+  <p>
+    This race lives in pre-existing rental attach / server startup code untouched by this branch;
+    not modified here.
+  </p>
+
+  <h3>2. Syntax-malformed YAML in rental <code>~/.lf/config.yaml</code> warns rather than failing closed</h3>
+  <p>
+    Loopflow's shared global YAML loader intentionally skips malformed entries with a stderr warning
+    instead of returning an error. A broken <code>workspaces_dir</code> syntax line in a rental's
+    <code>config.yaml</code> therefore warns and falls back to default roots (<code>~/src</code>,
+    <code>$LF_HOME/workspaces</code>, <code>~/.lf/workspaces</code>), while an unreadable
+    <code>config.yaml</code> (<code>chmod 000</code>) fails closed into <code>unknown</code>:
+  </p>
+  <pre><code># Unreadable config.yaml (chmod 000) -> fails closed
+$ lf machine ondemand end qa-2
+qa-2: on lf-rental-…: invalid data: io error: Permission denied (os error 13)
+Error: qa-2 could not verify clean inventory: could not read holdings: …; check it, or `lf machine ondemand end qa-2 --force` discards it
+
+# Syntax-malformed config.yaml -> shared loader warns and skips entry
+$ lf machine holdings --json
+warning: …/config.yaml:1: skipping malformed YAML entry and its indented contents
+{"live_processes":0,"unpushed":[],"unknown":[]}</code></pre>
+
+  <h3>3. Not exercised: live cloud provider sandboxes &amp; hard-deadline termination</h3>
+  <p>
+    Real Modal, Daytona, RunPod, and AWS accounts were not provisioned (stand-in provider bridge
+    used instead). Provider-side hard deadlines, guardian shutdown, and billing
+    (<code>guardian.py</code>, <code>sandbox.py</code>, <code>Rental::deadline</code>,
+    <code>Rental::cost_until</code>) are unchanged by this Task.
+  </p>
+</section>
+
+<section>
+  <h2>Scenarios verified</h2>
+
+  <h3>Direct <code>lf machine holdings</code>, fencing &amp; WAL concurrency</h3>
+  <ul>
+    <li>Hidden from <code>lf machine --help</code>.</li>
+    <li>Empty initialized store returns <code>{"live_processes":0,"unpushed":[],"unknown":[]}</code>.</li>
+    <li>Wiped/uninitialized rental with <code>LF_EXPECTED_MACHINE_ID</code> exits non-zero (<code>Machine identity unavailable: local registry is absent</code>).</li>
+    <li>Mismatched <code>LF_EXPECTED_MACHINE_ID</code> exits non-zero (<code>refusing Machine-addressed command: expected Machine …, local Machine is …</code>).</li>
+    <li>Five consecutive <code>lf machine holdings --json</code> calls succeed read-only while <code>lf server run</code> holds the WAL store open.</li>
+    <li>Symlinked repository root (<code>~/src</code> &rarr; <code>~/real_src</code>) canonicalizes cleanly and exports <code>.lf/scratch/note.md</code> via <code>LF_EXPORT_CHECKOUT_SCRATCH=1 lf session export</code>.</li>
+  </ul>
+
+  <h3>Explicit <code>lf machine ondemand end</code> protection matrix</h3>
+  <p>
+    With a clean main clone in <code>~/src/app</code> and a linked worktree under
+    <code>~/.lf-dev/workspaces/app-…/feat-qa</code>, every unpushed and unverifiable state below
+    refused unforced deletion, kept the rental <code>running</code>, and issued zero provider
+    <code>delete</code> calls:
+  </p>
+  <pre><code># Dirty tracked file in linked worktree
+Error: qa-2 holds the only copy of: …/feat-qa uncommitted changes; push it, or `lf machine ondemand end qa-2 --force` discards it
+
+# Untracked file even with `git config status.showUntrackedFiles no`
+Error: qa-2 holds the only copy of: …/feat-qa untracked files; push it, or `lf machine ondemand end qa-2 --force` discards it
+
+# Local-only commit in clean linked worktree &amp; on detached HEAD
+Error: qa-2 holds the only copy of: …/feat-qa 1 commit(s) not on a remote; push it, or `lf machine ondemand end qa-2 --force` discards it
+
+# Unchecked-out local branch with local-only commit
+Error: qa-2 holds the only copy of: …/src/app 1 commit(s) on local branch(es) not on a remote; push it, or `lf machine ondemand end qa-2 --force` discards it
+
+# Git stash
+Error: qa-2 holds the only copy of: …/src/app 1 stash(es); push it, or `lf machine ondemand end qa-2 --force` discards it
+
+# Real `lf wt prune --all` saving unpushed commit under refs/lf/pruned/
+removed qa-tester/prune-me … (no unfinished Task; saved to refs/lf/pruned/qa-tester/prune-me/…)
+Error: qa-2 holds the only copy of: …/src/app 1 commit(s) saved under refs/lf/pruned/; push it, or `lf machine ondemand end qa-2 --force` discards it
+
+# Named-branch `.ready` checkout with untracked file (while detached `.ready` stays clean)
+Error: qa-2 holds the only copy of: …/.ready untracked files; push it, or `lf machine ondemand end qa-2 --force` discards it
+
+# Prunable missing worktree (`rm -rf` without `git worktree prune`)
+Error: qa-2 could not verify clean inventory: …/vanished-wt prunable worktree; check it, or `lf machine ondemand end qa-2 --force` discards it
+
+# Combined unpushed + unknown (dirty checkout + broken `.git` symlink)
+Error: qa-2 holds the only copy of: …/feat-qa uncommitted changes (and could not verify: …/src/broken-sym could not inspect .git: No such file or directory (os error 2)); push or check it, or `lf machine ondemand end qa-2 --force` discards it
+
+# Dirty submodule, unicode/space worktree path (`feature café space`), configured `workspaces_dir: ~/custom-ws`,
+# and cleanly removed worktree of an active owned Task (`missing live Workspace`)
+Error: qa-2 holds the only copy of: …/with-sub-depth1 uncommitted changes; …
+Error: qa-2 holds the only copy of: …/feature café space untracked files; …
+Error: qa-2 holds the only copy of: …/custom-ws/slot/custom-checkout untracked files; …
+Error: qa-2 could not verify clean inventory: …/qa-retired missing live Workspace; …</code></pre>
+
+  <p>
+    Clean states verified to pass with empty <code>unpushed</code> and <code>unknown</code>:
+    gitignored <code>.lf/scratch/plan.md</code> (copied back to Hub on return),
+    <code>refs/lf/scratch/*</code> and <code>refs/lf/turns/*</code>, detached <code>.ready</code>
+    warm cache, depth-1 workspace checkout containing a clean submodule, clean unicode/space
+    worktree path, and a completed Task whose worktree was cleanly removed.
+  </p>
+
+  <h3>Transport, wire-format &amp; older-rental compatibility</h3>
+  <pre><code># SSH unreachable
+Error: qa-2 could not verify clean inventory: could not read holdings: machine "…": unreachable: …
+
+# Older rental `lf` lacking `machine holdings` (exit 2)
+Error: qa-2 could not verify clean inventory: could not read holdings: on …: error: unrecognized subcommand 'holdings'; …
+
+# Truncated JSON (`{"live_processes":0}`)
+Error: qa-2 could not verify clean inventory: could not read holdings: invalid holdings response: missing field `unpushed` at line 1 column 20; …
+
+# Extra unknown JSON field (`deny_unknown_fields`)
+Error: qa-2 could not verify clean inventory: could not read holdings: invalid holdings response: unknown field `extra`, expected one of `live_processes`, `unpushed`, `unknown` at line 1 column 54; …
+
+# Reused SSH endpoint with wrong Machine identity (`LF_EXPECTED_MACHINE_ID`)
+Error: qa-2 could not verify clean inventory: could not read holdings: on …: refusing Machine-addressed command: expected Machine …, local Machine is …; …</code></pre>
+
+  <h3>Live <code>lf server run</code> automatic soft-deadline return</h3>
+  <p>
+    With <code>qa-3</code> past its soft deadline and holding an unpushed commit in a linked
+    worktree, the Hub's live <code>lf server run</code> recovery pass refused deletion, logged the
+    exact refusal, and kept <code>qa-3</code> running with zero provider deletes. After pushing the
+    branch and writing <code>.lf/scratch/soft-note.md</code>, the next recovery pass copied the note
+    back to the Hub's checkout, deleted the sandbox at the provider, and settled <code>qa-3</code>
+    to <code>ended</code>:
+  </p>
+  <pre><code># Hub server stderr on dirty soft-deadline tick:
+qa-3 holds the only copy of: …/soft-wt 1 commit(s) not on a remote; push it, or `lf machine ondemand end qa-3 --force` discards it
+
+# After `git push` + `.lf/scratch/soft-note.md`:
+state=ended, provider deletes=1, Hub checkout .lf/scratch/soft-note.md="# Auto-returned at soft deadline\n"</code></pre>
+
+  <h3><code>--force</code> discard, provider-already-gone &amp; live process liveness</h3>
+  <pre><code># Explicit `--force` reports both discarded unpushed work and unverified entries, and deletes sandbox:
+$ lf machine ondemand end qa-2 --force
+Discarded on qa-2: …/feat-qa uncommitted changes
+Unverified on qa-2 (discarded with --force): …/src/broken2 could not inspect .git: No such file or directory (os error 2)
+Returned qa-2 (0 sessions copied; uptime estimate $0.001444)
+
+# `--force` also deletes when SSH is unreachable:
+$ lf machine ondemand end qa-4 --force
+Unverified on qa-4 (discarded with --force): could not read holdings: machine "…": unreachable: …
+Returned qa-4 (uptime estimate $0.000277)
+
+# Provider already ended sandbox settles without SSH or `--force`:
+$ lf machine ondemand end qa-5
+qa-5 was already gone (ended; uptime estimate $0.000166)
+
+# Live recorded OS process in `agent_sessions` reports live_processes=1, drops to 0 on exit:
+live: {"live_processes":1,"unpushed":[],"unknown":[]}
+dead: {"live_processes":0,"unpushed":[],"unknown":[]}</code></pre>
+</section>
+
+<section>
+  <h2>QA recipe updated</h2>
+  <p>
+    Updated <code>.lf/qa/rented-machines.md</code> in place to replace the retired
+    <code>pgrep</code> holdings stub instructions with the current <code>lf machine holdings</code>
+    + <code>LF_RENT_LINUX_BIN</code> + <code>ssh -F</code> stand-in recipe.
+  </p>
+</section>

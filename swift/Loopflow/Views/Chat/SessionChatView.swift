@@ -23,6 +23,7 @@ public struct SessionChatActions {
     public typealias RunShell = @MainActor (String) async throws -> ChatAttachment
     public typealias ForkTurn = @MainActor (_ afterOID: String) async throws -> TurnFork
 
+    public typealias MobileCheckpoint = (checkpoint: Checkpoint, answer: @MainActor (String) async -> Void)
     public typealias ModelSwitcher = (machine: String, load: HarnessCatalogStore.Load, switchAgent: SessionChatModel.SwitchModel)
 
     let steer: SessionChatModel.Steer
@@ -45,7 +46,7 @@ public struct SessionChatActions {
     let runShell: RunShell?
     let shellUnavailable: String
     let modelSwitcher: ModelSwitcher?
-    let mobileCheckpoint: (target: WaitingStop, answer: @MainActor (String) async -> Void)?
+    let mobileCheckpoint: MobileCheckpoint?
     let forkTurn: ForkTurn?
 
     public init(
@@ -69,7 +70,7 @@ public struct SessionChatActions {
         runShell: RunShell? = nil,
         shellUnavailable: String = "Local checkout unavailable. Use the Shell tab (⌃`).",
         modelSwitcher: ModelSwitcher? = nil,
-        mobileCheckpoint: (target: WaitingStop, answer: @MainActor (String) async -> Void)? = nil,
+        mobileCheckpoint: MobileCheckpoint? = nil,
         forkTurn: ForkTurn? = nil
     ) {
         self.steer = steer

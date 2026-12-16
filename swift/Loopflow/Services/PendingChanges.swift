@@ -1,31 +1,12 @@
 import Foundation
 import Observation
-import SwiftUI
 
-/// A Task or Session change someone made that the Machine has not shown yet.
-/// The client never decides list membership beyond this table; the next
-/// reading that covers the change replaces whatever it shows.
-public enum PendingCommand: Equatable, Sendable {
-    /// Gone from every list; the next row is selected.
-    case complete(task: String)
-    case abandon(task: String)
-    case reopen(task: String)
-    case claim(task: String)
-    case pause(task: String)
-    case auto(task: String, on: Bool)
-    case attend(task: String, on: Bool)
-    /// The workflow control says the run is starting or the step is stopping;
-    /// rows wait for the Machine.
-    case run(task: String)
-    case interrupt(task: String)
-    case unassign(task: String)
-    case memory(id: String?, retiring: Bool)
-
-    public var task: String? {
+private extension ServedWrite {
+    // Complete and Reopen share a delivery order, even if the tracker label changes.
+    var completionWork: WorkId? {
         switch self {
-        case .complete(let task), .abandon(let task), .reopen(let task), .claim(let task), .unassign(let task),
-             .pause(let task), .auto(let task, _), .attend(let task, _), .run(let task), .interrupt(let task): task
-        case .memory: nil
+        case .workComplete(let work, _), .workReopen(let work): work
+        default: nil
         }
     }
 }
@@ -41,9 +22,7 @@ public final class PendingChanges {
 
     public struct Change: Equatable, Sendable {
         public let requestID: String
-        public let command: PendingCommand
-        /// Complete and Reopen share a delivery order and a row, even if its tracker label changes.
-        public let completionWork: WorkId?
+        public let write: ServedWrite
         /// The revision to wait for, absent until the Machine answers.
         public fileprivate(set) var answer: Revisions?
     }
@@ -81,44 +60,35 @@ public final class PendingChanges {
 
     // MARK: Making changes
 
-    public static let pausing = "Pausing…"
-    public static let starting = "Starting…"
-    public static let interrupting = "Interrupting…"
-
-    /// The workflow control's change the Machine is settling, or answered with
-    /// no reading showing it yet. A second click waits for that reading.
-    public func controlRequest(for issue: String) -> String? {
-        for change in changes.reversed() where change.command.task == issue {
-            switch change.command {
-            case .pause: return Self.pausing
-            case .run: return Self.starting
-            case .interrupt: return Self.interrupting
-            default: continue
+    /// Keep Run controls disabled until a reading covers the command.
+    public func hasPendingRunControl(for work: WorkId) -> Bool {
+        changes.contains { change in
+            switch change.write {
+            case .runPause(work, _, _, _), .runContinue(work, _, _, _, _): true
+            default: false
             }
         }
-        return nil
     }
 
-    /// Show `command` on every list now and send `write` under its request ID,
+    /// Preview `write` on every list now and send it under its request ID,
     /// again while the link is lost. A refusal posts a notice and rolls back
     /// immediately unless the Machine returned a planning revision to wait for.
     @discardableResult
-    public func make(_ command: PendingCommand, subject: String, verb: String, write: ServedWrite, notices: NoticeCenter,
-                     show: Notice.Action?,
-                     answered: @escaping @MainActor () async throws -> Void = {},
+    public func make(_ write: ServedWrite, subject: String, verb: String, notices: NoticeCenter,
+                     show: Notice.Action? = nil,
+                     answered: @escaping @MainActor () async -> Void = {},
                      refused: @escaping @MainActor () -> Void = {}) -> Task<Void, Never> {
-        let requestID = UUID().uuidString
         guard !invalidated else { return Task {} }
-        let work: WorkId? = switch write {
-        case .workComplete(let work, _), .workReopen(let work): work
-        default: nil
-        }
+        let requestID = UUID().uuidString
+        let work = write.completionWork
         // Register in tap order. Only the immediate successor consumes this answer.
         let previous = work.flatMap { tails[$0]?.answer }
         let result = work.map { _ in AsyncStream<Bool>.makeStream() }
         if let work, let result { tails[work] = (requestID, result.stream) }
-        changes.append(Change(requestID: requestID, command: command, completionWork: work, answer: nil))
-        return start(requestID) { [self] in
+        changes.append(Change(requestID: requestID, write: write, answer: nil))
+        let task = Task {
+            defer { deliveries[requestID] = nil }
+
             @MainActor func release(_ succeeded: Bool) {
                 if let work, tails[work]?.id == requestID { tails[work] = nil }
                 result?.continuation.yield(succeeded)
@@ -143,7 +113,7 @@ public final class PendingChanges {
                 notices.post(Notice(text, key: requestID, action: show))
                 refused()
                 recordAnswer(failure?.revisions, for: requestID)
-                if uncertain || failure?.revisions != nil { try? await answered() }
+                if uncertain || failure?.revisions != nil { await answered() }
                 return
             }
             release(true)
@@ -151,23 +121,13 @@ public final class PendingChanges {
             // An earlier answer without revisions may still be refreshing. Its
             // preview must not resurface after this newer one is covered.
             if let work, let index = changes.firstIndex(where: { $0.requestID == requestID }),
-               let earlier = changes[..<index].lastIndex(where: { $0.completionWork == work && $0.answer == nil }) {
+               let earlier = changes[..<index].lastIndex(where: { $0.write.completionWork == work && $0.answer == nil }) {
                 changes.remove(at: earlier)
             }
             if let revisions { recordAnswer(revisions, for: requestID) }
-            do { try await answered() }
-            catch where invalidated { return }
-            catch { notices.post(Notice(error.localizedDescription)) }
+            await answered()
             // A one-shot transport has no revisions. Keep the preview through its reread.
             if revisions == nil { recordAnswer(nil, for: requestID) }
-        }
-    }
-
-    @discardableResult
-    private func start(_ requestID: String, _ operation: @escaping @MainActor () async -> Void) -> Task<Void, Never> {
-        let task = Task {
-            await operation()
-            deliveries[requestID] = nil
         }
         deliveries[requestID] = task
         return task
@@ -181,26 +141,6 @@ public final class PendingChanges {
         deliveries.removeAll()
         tails.removeAll()
         changes.removeAll()
-    }
-
-    /// A request with nothing to show on a row, such as answering a tracker: the
-    /// Notice says "LOO-5 Keep theirs requested" in the click and the Machine's
-    /// readings show the rest. A refusal posts over it.
-    public func request(_ name: String, subject: String, write: ServedWrite, notices: NoticeCenter,
-                        answered: @escaping @MainActor () async -> Void = {}) {
-        guard !invalidated else { return }
-        let requestID = UUID().uuidString
-        notices.post(Notice("\(subject) \(name) requested", key: requestID))
-        start(requestID) { [self] in
-            do {
-                _ = try await deliver(write, requestID: requestID)
-                if !invalidated { await answered() }
-            } catch where invalidated {
-                return
-            } catch {
-                notices.post(Notice("\(subject) \(name) couldn't be requested: \(message(for: error))", key: requestID))
-            }
-        }
     }
 
     private func message(for error: any Error) -> String {
@@ -304,7 +244,11 @@ public final class PendingChanges {
     /// The entry's pending mutation and whether to hide it while retirement is confirmed.
     public func memoryChange(id: String, readAt: Revisions?) -> Bool? {
         for change in uncovered(at: readAt).reversed() {
-            if case .memory(let entry, let retiring) = change.command, entry == id { return retiring }
+            switch change.write {
+            case .memoryRetire(_, id): return true
+            case .memoryEdit(_, id, _), .memoryPromote(_, id, _): return false
+            default: continue
+            }
         }
         return nil
     }

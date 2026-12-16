@@ -582,9 +582,7 @@ final class SessionChatTests: XCTestCase {
         let root = MobileDeckView(feed: feed, machineTheme: MachineTheme(), onForget: {}, onChangeAddress: {})
         let reply = try XCTUnwrap(feed.ready.receipt(for: target))
         XCTAssertEqual(reply.state, .unconfirmed("continue"))
-        let theme = ThemeDefinition.light
-        try await capture(root.environment(\.scenePhase, .active).environment(\.theme, theme)
-            .environment(\.palette, theme.palette).environment(\.colorScheme, theme.colorScheme), name: "waiting-winner") { _ in
+        try await capture(root.scene(.light), name: "waiting-winner") { _ in
             try await Self.until { feed.ready.loaded && !reply.isPending }
             XCTAssertNil(feed.ready.readyTarget(for: work))
             XCTAssertEqual(reply.sentence, "Recorded answer · Keep open · by Session reviewer from Studio")
@@ -643,8 +641,7 @@ final class SessionChatTests: XCTestCase {
         let workspace = try fixture.root.inspect().find(TaskWorkspaceView.self).actualView()
         workspace.sheet.present(.headlessSessions)
         let theme = try XCTUnwrap(ThemeDefinition.builtins.first { $0.name == "Terracotta" })
-        let view = fixture.root.environment(\.scenePhase, .active).environment(\.theme, theme)
-            .environment(\.palette, theme.palette).environment(\.colorScheme, theme.colorScheme)
+        let view = fixture.root.scene(theme)
         try await capture(view, name: "chat-covered") { _ in
             try await Self.until { feed.ready.readyTarget(for: work) != nil }
             let target = try XCTUnwrap(feed.ready.readyTarget(for: work))
@@ -719,9 +716,7 @@ final class SessionChatTests: XCTestCase {
         let reply = try XCTUnwrap(feed.ready.receipts.first)
         let deck = MobileDeckView(feed: feed, machineTheme: MachineTheme(), onForget: {}, onChangeAddress: {})
         deck.deck.select(fixture.task)
-        let theme = ThemeDefinition.dark
-        let view = deck.environment(\.scenePhase, .active).environment(\.theme, theme)
-            .environment(\.palette, theme.palette).environment(\.colorScheme, theme.colorScheme)
+        let view = deck.scene(.dark)
         let chat = feed.sessionChats.stream(for: fixture.sessionID, task: fixture.task.id)
         try await capture(view, name: "chat-winner") { _ in
             try await Self.until { chat.isLive && !reply.isPending && feed.ready.readyTarget(for: work)?.id.generation == 3 }
@@ -761,8 +756,7 @@ final class SessionChatTests: XCTestCase {
         XCTAssertNoThrow(try copy.find(text: "Shell review · checkout · mini"))
         XCTAssertNoThrow(try copy.find(text: text))
         let theme = try XCTUnwrap(ThemeDefinition.builtins.first { $0.name == "Terracotta" })
-        try await capture(fixture.root.environment(\.theme, theme).environment(\.palette, theme.palette)
-            .environment(\.colorScheme, theme.colorScheme).environment(\.scenePhase, .inactive), name: "offline-shell")
+        try await capture(fixture.root.scene(theme, phase: .inactive), name: "offline-shell")
         try copy.find(button: "Dismiss").tap()
         XCTAssertTrue(TerminalReplies(cache: fixture.cache, task: row.id.rawValue).uncertain.isEmpty)
         let operations = await fixture.server.terminalOperations
@@ -790,10 +784,8 @@ final class SessionChatTests: XCTestCase {
             XCTAssertNoThrow(try chat.find(text: failed ? "Steer failed" : "Delivery unconfirmed"))
             XCTAssertEqual(stream.model.draft, next)
             await fixture.server.showTranscript(try fixture.page())
-            let theme = failed ? ThemeDefinition.dark : .light
-            try await capture(fixture.root.environment(\.theme, theme).environment(\.palette, theme.palette)
-                .environment(\.colorScheme, theme.colorScheme).environment(\.scenePhase, .active),
-                name: failed ? "failed-steer" : "unconfirmed-steer") { _ in
+            let view = fixture.root.scene(failed ? .dark : .light)
+            try await capture(view, name: failed ? "failed-steer" : "unconfirmed-steer") { _ in
                 try await Self.until { stream.isLive }
             }
             stream.model.draft += " Edited."
@@ -802,9 +794,7 @@ final class SessionChatTests: XCTestCase {
             if failed {
                 try workspace.inspect().find(SessionChatView.self).find(button: "Dismiss").tap()
                 XCTAssertTrue(try fixture.cache.loadDraft(fixture.sessionID).pending.isEmpty)
-                try await capture(fixture.root.environment(\.theme, theme).environment(\.palette, theme.palette)
-                    .environment(\.colorScheme, theme.colorScheme).environment(\.scenePhase, .active),
-                    name: "draft-after-dismiss")
+                try await capture(view, name: "draft-after-dismiss")
             }
             let writes = await fixture.server.sessionSteers
             XCTAssertTrue(writes.isEmpty)
@@ -1114,9 +1104,9 @@ final class SessionChatTests: XCTestCase {
             } else {
                 client = server.client()
             }
-            root = MobileDeckView(feed: TaskFeed(client: client, notices: NoticeCenter()), machineTheme: MachineTheme(), onForget: {}, onChangeAddress: {})
+            feed = TaskFeed(client: client, notices: NoticeCenter())
+            root = MobileDeckView(feed: feed, machineTheme: MachineTheme(), onForget: {}, onChangeAddress: {})
             if !waiting { try root.inspect().find(button: "Work").tap() }
-            feed = try root.inspect().find(TaskListView.self).actualView().feed
             cache = SessionTranscriptCache(machineID: id)
             await feed.start()
             do {
@@ -1169,5 +1159,12 @@ final class SessionChatTests: XCTestCase {
             if let session { page["session"] = try JSONSerialization.jsonObject(with: JSONEncoder().encode(session)) }
             return try JSONDecoder().decode(SessionTranscriptPage.self, from: JSONSerialization.data(withJSONObject: page))
         }
+    }
+}
+
+private extension MobileDeckView {
+    func scene(_ theme: ThemeDefinition, phase: ScenePhase = .active) -> some View {
+        environment(\.scenePhase, phase).environment(\.theme, theme)
+            .environment(\.palette, theme.palette).environment(\.colorScheme, theme.colorScheme)
     }
 }

@@ -162,9 +162,10 @@ struct ReadyCheckpointView: View {
 
     var body: some View {
         let enabled = ready.canReply(to: target)
-        if enabled || ready.receipt(for: target) == nil {
+        let hasReceipt = ready.receipt(for: target) != nil
+        if enabled || !hasReceipt {
             VStack(alignment: .leading, spacing: Spacing.sm) {
-                if ready.receipt(for: target) == nil {
+                if !hasReceipt {
                     Text(verbatim: target.checkpoint.question).font(Typography.textStrong)
                 }
                 ForEach(target.checkpoint.options, id: \.value) { option in
@@ -263,11 +264,11 @@ private struct ReadySessionView: View {
     var body: some View {
         Group {
             if let stream {
-                SessionChatContainerView(notices: feed.notices, stream: stream, session: nil, machine: nil,
+                SessionChatContainerView(feed: feed, stream: stream, session: nil, machine: nil,
                                          checkout: nil, directory: { nil }, pullRequest: nil,
-                                         link: feed.pendingChanges.link, openFile: { _ in
+                                         openFile: { _ in
                     feed.notices.post(Notice("Choose Open Work to view files."))
-                })
+                }, visible: true)
             } else {
                 ProgressView()
             }

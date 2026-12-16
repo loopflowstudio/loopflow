@@ -6,21 +6,21 @@ import SwiftUI
 /// Chat uses the paired Machine's control connection. The raw terminal is
 /// created by the workspace only after the phone confirms a grid takeover.
 struct SessionChatContainerView: View {
-    let notices: NoticeCenter
+    let feed: TaskFeed
     let stream: SessionTranscriptStream
     let session: TranscriptSession?
     let machine: String?
     let checkout: String?
     let directory: () -> String?
     let pullRequest: URL?
-    let link: PendingChanges.Link
+    private var link: PendingChanges.Link { feed.pendingChanges.link }
     let openFile: (String) -> Void
     var openDeepLink: ((URL) -> Void)?
     var reviewComments: ReviewComments?
     var readPage: ((String, UInt64) async throws -> TaskFileSnapshot)?
     var openPage: ((String) -> Void)?
     var readPatch: ((String, String) async throws -> TaskDiffSnapshot)?
-    var checkpoints: (feed: TaskFeed, work: WorkId, visible: Bool)?
+    var visible: Bool
     @State private var receiptHeight: CGFloat?
 
     @Environment(\.interfaceDensity) private var density
@@ -53,12 +53,10 @@ struct SessionChatContainerView: View {
     }
 
     private var receiptHeader: AnyView? {
-        guard let checkpoints else { return nil }
-        let ready = checkpoints.feed.ready
-        guard ready.warning != nil || ready.receipts.contains(where: { $0.target.work == checkpoints.work }) else { return nil }
+        guard let work = stream.work, feed.ready.hasRecovery(for: work) else { return nil }
         return AnyView(ScrollView {
             VStack(alignment: .leading, spacing: Spacing.sm) {
-                CheckpointReceipts(feed: checkpoints.feed, visible: checkpoints.visible, work: checkpoints.work)
+                CheckpointReceipts(feed: feed, visible: visible, work: work)
             }
             .padding(.horizontal, Spacing.paneInset)
             .readingColumn(density)
@@ -69,11 +67,10 @@ struct SessionChatContainerView: View {
         .frame(height: receiptHeight.map { min($0, Spacing.xxxl * 6) }))
     }
 
-    private var liveCheckpoint: (target: WaitingStop, answer: @MainActor (String) async -> Void)? {
-        guard let checkpoints else { return nil }
-        let ready = checkpoints.feed.ready
-        guard let target = ready.readyTarget(for: checkpoints.work), ready.canReply(to: target) else { return nil }
-        return (target, { value in
+    private var liveCheckpoint: SessionChatActions.MobileCheckpoint? {
+        let ready = feed.ready
+        guard let work = stream.work, let target = ready.readyTarget(for: work), ready.canReply(to: target) else { return nil }
+        return (target.checkpoint, { value in
             guard stream.isLive else { return }
             await ready.answer(value, at: target)
         })
@@ -109,13 +106,13 @@ struct SessionChatContainerView: View {
         switch reference {
         case .file(let path, _):
             guard let relative = Self.relativePath(path, checkout: checkout) else {
-                notices.post(Notice("This file reference is outside the Workspace.", key: "session-reference"))
+                feed.notices.post(Notice("This file reference is outside the Workspace.", key: "session-reference"))
                 return
             }
             openFile(relative)
         case .pullRequest(let number):
             guard let url = Self.pullRequestURL(number, from: pullRequest) else {
-                notices.post(Notice("GitHub repository unknown for PR #\(number).", key: "session-reference"))
+                feed.notices.post(Notice("GitHub repository unknown for PR #\(number).", key: "session-reference"))
                 return
             }
             openURL(url)

@@ -22,10 +22,10 @@ struct ChatComposerView: View {
                                        connected: canSend && model.awaitingFirstLive == nil, labelStyle: compactSwitcher ? .compact : .full)
     }
 
-    private var openCheckpoint: Checkpoint? {
-        guard !isReadOnly, canSend, model.acceptsSubmission, let checkpoint = actions.mobileCheckpoint?.target.checkpoint,
-              !model.isSteeringInstead(of: checkpoint) else { return nil }
-        return checkpoint
+    private var openCheckpoint: SessionChatActions.MobileCheckpoint? {
+        guard !isReadOnly, canSend, model.acceptsSubmission, let action = actions.mobileCheckpoint,
+              !model.isSteeringInstead(of: action.checkpoint) else { return nil }
+        return action
     }
 
     var body: some View {
@@ -39,8 +39,7 @@ struct ChatComposerView: View {
 
     /// Drafts, receipts, notices and the open Checkpoint stay on the Stage above the Command Bar.
     @ViewBuilder private var stageSection: some View {
-        let hasContent = (!isReadOnly && model.remoteDraft != nil) || !model.submissions.isEmpty
-            || isReadOnly
+        let hasContent = isReadOnly || model.remoteDraft != nil || !model.submissions.isEmpty
             || openCheckpoint != nil || hasComposerAnnex
         if hasContent {
             VStack(alignment: .leading, spacing: Spacing.xs) {
@@ -62,12 +61,8 @@ struct ChatComposerView: View {
                     Text("Ended · read-only")
                         .font(Typography.meta)
                         .foregroundStyle(palette.textSecondary)
-                } else if let checkpoint = openCheckpoint, let mobile = actions.mobileCheckpoint {
-                    ChatCheckpointCard(checkpoint: checkpoint, model: model,
-                                       shortcuts: checkpointShortcuts && !model.hasReadingOverlay) { option in
-                        guard model.canAnswerCheckpoint, !model.isSteeringInstead(of: checkpoint) else { return }
-                        await mobile.answer(option.value)
-                    }
+                } else if let action = openCheckpoint {
+                    checkpointCard(action)
                 } else {
                     composerAnnex
                 }
@@ -77,6 +72,22 @@ struct ChatComposerView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(stageFocused ? palette.stage : Color.clear)
         }
+    }
+
+    private func checkpointCard(_ action: SessionChatActions.MobileCheckpoint) -> some View {
+        let checkpoint = action.checkpoint
+        return CheckpointCard(question: checkpoint.question, detail: "", answer: .init(
+            options: checkpoint.options.map(\.label),
+            allowsAnswer: model.canSubmitLive,
+            shortcuts: checkpointShortcuts && !model.hasReadingOverlay,
+            select: { index in
+                Task {
+                    guard model.canSubmitLive, !model.isSteeringInstead(of: checkpoint) else { return }
+                    await action.answer(checkpoint.options[index].value)
+                }
+            },
+            steer: { model.steerInstead(of: checkpoint) }
+        ))
     }
 
     private var hasComposerAnnex: Bool {
@@ -119,7 +130,7 @@ struct ChatComposerView: View {
     }
 
     private var canReturnToCheckpoint: Bool {
-        guard canSend, let checkpoint = actions.mobileCheckpoint?.target.checkpoint else { return false }
+        guard canSend, let checkpoint = actions.mobileCheckpoint?.checkpoint else { return false }
         return model.isSteeringInstead(of: checkpoint)
     }
 
@@ -144,13 +155,9 @@ struct ChatComposerView: View {
     }
 
     private func receipt(_ submission: SessionChatModel.Submission) -> some View {
-        VStack(alignment: .leading, spacing: Spacing.xs) {
-            if !submission.needsRecovery {
-                Text(verbatim: submission.body)
-                    .font(Typography.text)
-                    .lineLimit(2)
-                    .textSelection(.enabled)
-            }
+        let message = Text(verbatim: submission.body).font(Typography.text).textSelection(.enabled)
+        return VStack(alignment: .leading, spacing: Spacing.xs) {
+            if !submission.needsRecovery { message.lineLimit(2) }
             switch submission.state {
             case .held:
                 Text("Held until the Machine answers")
@@ -188,11 +195,7 @@ struct ChatComposerView: View {
                 }
             }
             if submission.needsRecovery {
-                Text(verbatim: submission.body)
-                    .font(Typography.text)
-                    .lineLimit(nil)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .textSelection(.enabled)
+                message.lineLimit(nil).fixedSize(horizontal: false, vertical: true)
             }
         }
         .font(Typography.meta)

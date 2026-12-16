@@ -5,8 +5,8 @@ import SwiftUI
 
 /// The Task's two panels share one reading, one files tree and one detail sheet.
 struct TaskWorkspaceView: View {
-    let client: RemoteMobileClient
     let feed: TaskFeed
+    private var client: RemoteMobileClient { feed.client }
     private var ready: MobileReadyFeed { feed.ready }
     let task: MobileTask
     let deck: MobilePanelDeck
@@ -32,11 +32,10 @@ struct TaskWorkspaceView: View {
     @State private var taskSessions: [TaskSession] = []
     @State private var files: TaskFilesTree
 
-    init(client: RemoteMobileClient, feed: TaskFeed, task: MobileTask, deck: MobilePanelDeck, width: CGFloat,
+    init(feed: TaskFeed, task: MobileTask, deck: MobilePanelDeck, width: CGFloat,
          sheet: MobileSheetStack, terminal: MobileTerminal, showPanel: @escaping (MobilePanelDeck.Panel) -> Void,
          openOverview: @escaping () -> Void, connectionRetry: Int,
          selectedSession: Binding<String?>, openDeepLink: @escaping (URL) -> Void) {
-        self.client = client
         self.feed = feed
         self.task = task
         self.deck = deck
@@ -48,7 +47,7 @@ struct TaskWorkspaceView: View {
         self.connectionRetry = connectionRetry
         _selectedSession = selectedSession
         self.openDeepLink = openDeepLink
-        _files = State(initialValue: TaskFilesTree(client: client, issue: task.id))
+        _files = State(initialValue: TaskFilesTree(client: feed.client, issue: task.id))
     }
 
     private var work: WorkId { WorkId(task.id) }
@@ -159,9 +158,7 @@ struct TaskWorkspaceView: View {
         .confirmationDialog("Abandon \(current?.identifier ?? task.title)?", isPresented: $confirmingAbandon,
                             presenting: current) { row in
             Button("Abandon Work", role: .destructive) {
-                let issue = issue(row)
-                feed.change(.abandon(task: issue), issue: issue, verb: "abandoned",
-                            write: .workAbandon(work: work))
+                feed.change(.workAbandon(work: work), issue: issue(row), verb: "abandoned")
             }
         } message: { _ in
             Text("Cancels the Work, closes its PRs and deletes its branches.")
@@ -314,17 +311,13 @@ struct TaskWorkspaceView: View {
     private func issue(_ row: MobileTaskRow) -> String { row.identifier ?? row.id.rawValue }
 
     private func run(_ row: MobileTaskRow, from step: String?) {
-        let issue = issue(row)
-        feed.change(.run(task: issue), issue: issue, verb: "started",
-                    write: .runContinue(work: work, from: step))
+        feed.change(.runContinue(work: work, from: step), issue: issue(row), verb: "started")
     }
 
     private func pause(_ row: MobileTaskRow, stop: Bool) {
         guard let running = row.runningRun else { return }
-        let issue = issue(row)
-        feed.change(stop ? .interrupt(task: issue) : .pause(task: issue), issue: issue,
-                    verb: stop ? "interrupted" : "paused",
-                    write: .runPause(work: work, run: running.status.id, stop: stop, machine: running.machine))
+        feed.change(.runPause(work: work, run: running.status.id, stop: stop, machine: running.machine),
+                    issue: issue(row), verb: stop ? "interrupted" : "paused")
     }
 
     private func metadata(_ row: MobileTaskRow?, chat: SessionTranscriptStream?) -> some View {
@@ -351,13 +344,12 @@ struct TaskWorkspaceView: View {
     @ViewBuilder
     private func taskMetadata(_ row: MobileTaskRow) -> some View {
         let issue = issue(row)
-        let pending = feed.pendingChanges.controlRequest(for: issue) != nil
+        let pending = feed.pendingChanges.hasPendingRunControl(for: work)
         if feed.pendingChanges.acceptsChanges {
             if !row.ended { runItems(row, pending: pending) }
             if row.ended {
                 Button("Reopen Work") {
-                    feed.change(.reopen(task: issue), issue: issue, verb: "reopened",
-                                write: .workReopen(work: work))
+                    feed.change(.workReopen(work: work), issue: issue, verb: "reopened")
                 }
             } else {
                 if !details.steps.isEmpty && row.unread == nil && row.runningRun == nil {
@@ -369,13 +361,11 @@ struct TaskWorkspaceView: View {
                 }
                 if row.owned {
                     Button("Unassign Work") {
-                        feed.change(.unassign(task: issue), issue: issue, verb: "unassigned",
-                                    write: .workUnassign(work: work))
+                        feed.change(.workUnassign(work: work), issue: issue, verb: "unassigned")
                     }
                 } else {
                     Button("Claim Work") {
-                        feed.change(.claim(task: issue), issue: issue, verb: "claimed",
-                                    write: .workClaim(work: work))
+                        feed.change(.workClaim(work: work), issue: issue, verb: "claimed")
                     }
                 }
                 Button("Abandon Work…", role: .destructive) { confirmingAbandon = true }
@@ -417,16 +407,14 @@ struct TaskWorkspaceView: View {
                 .accessibilityIdentifier("task-workflow-primary")
         }
         Button(row.auto ? "Turn Auto off" : "Turn Auto on") {
-            feed.change(.auto(task: issue, on: !row.auto), issue: issue,
-                        verb: row.auto ? "taken off auto" : "put on auto",
-                        write: .workAuto(work: work, auto: !row.auto, reason: nil, machine: nil))
+            feed.change(.workAuto(work: work, auto: !row.auto, reason: nil, machine: nil),
+                        issue: issue, verb: row.auto ? "taken off auto" : "put on auto")
         }
         .disabled(!row.auto && pending)
         .accessibilityIdentifier("task-auto")
         Button(row.attended ? "Unattend" : "Attend") {
-            feed.change(.attend(task: issue, on: !row.attended), issue: issue,
-                        verb: row.attended ? "left unattended" : "attended",
-                        write: .workAttend(work: work, attended: !row.attended, machine: nil))
+            feed.change(.workAttend(work: work, attended: !row.attended, machine: nil),
+                        issue: issue, verb: row.attended ? "left unattended" : "attended")
         }
         .accessibilityIdentifier("task-attend")
         Button("Complete Work") { feed.complete(work, issue: issue) }
@@ -456,8 +444,7 @@ struct TaskWorkspaceView: View {
                 TerminalRecoveryView(replies: client.terminalReplies(for: task.id))
                 if let stream = sessionStream {
                     chat(stream, seed: sessionSeed, visible: visible).id(stream.sessionID)
-                } else if ready.readyTarget(for: work) != nil || ready.warning != nil
-                            || ready.receipts.contains(where: { $0.target.work == work }) {
+                } else if ready.readyTarget(for: work) != nil || ready.hasRecovery(for: work) {
                     ScrollView {
                         VStack(alignment: .leading, spacing: Spacing.md) {
                             CheckpointReceipts(feed: feed, visible: visible, work: work)
@@ -564,11 +551,11 @@ struct TaskWorkspaceView: View {
     private func chat(_ stream: SessionTranscriptStream, seed: TranscriptSession?, visible: Bool) -> some View {
         let details = _details
         let initialDirectory = task.workspace?.worktree
-        return SessionChatContainerView(notices: feed.notices, stream: stream, session: seed,
+        return SessionChatContainerView(feed: feed, stream: stream, session: seed,
             machine: row?.owner ?? workspace?.machineId, checkout: workspace?.worktree,
             directory: { details.wrappedValue.repositoryPath ?? initialDirectory },
             pullRequest: row?.workspace?.workspace.pullRequest?.url.flatMap(URL.init(string:)),
-            link: link, openFile: { path in
+            openFile: { path in
                 if inSheet { sheet.push(.fileReference(path: path)) }
                 else { sheet.present(.fileReference(path: path)) }
             }, openDeepLink: openDeepLink, reviewComments: reviewComments,
@@ -584,7 +571,7 @@ struct TaskWorkspaceView: View {
                 }
             }, readPatch: { before, after in
                 try await client.query.workDiff(work: work, base: before, head: after, machine: workspace?.machineId)
-            }, checkpoints: (feed, work, visible))
+            }, visible: visible)
     }
 
     @ViewBuilder private func sheetPage(_ page: MobileSheetStack.Page) -> some View {

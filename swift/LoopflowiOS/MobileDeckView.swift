@@ -165,7 +165,7 @@ struct MobileDeckView: View {
             home
                 .mobilePanel(.list, in: deck, width: width, covered: sheet.top != nil)
             if let task = deck.task {
-                TaskWorkspaceView(client: client, feed: feed, task: task, deck: deck, width: width,
+                TaskWorkspaceView(feed: feed, task: task, deck: deck, width: width,
                                   sheet: sheet, terminal: terminal, showPanel: rest, openOverview: openOverview,
                                   connectionRetry: connectionRetry, selectedSession: $selectedSession,
                                   openDeepLink: requestDeepLink)

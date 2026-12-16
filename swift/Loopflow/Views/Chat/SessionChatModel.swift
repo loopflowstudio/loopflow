@@ -200,10 +200,6 @@ public final class SessionChatModel {
         steerInsteadOf?.runStepId == checkpoint.runStepId && steerInsteadOf?.generation == checkpoint.generation
     }
 
-    var canAnswerCheckpoint: Bool {
-        acceptsSubmission && lastReadSucceeded && awaitingFirstLive == nil
-    }
-
     func steerInstead(of checkpoint: Checkpoint?) {
         steerInsteadOf = checkpoint
     }
@@ -729,6 +725,8 @@ public final class SessionChatModel {
         session?.isEndedHeadless != true && !submissions.contains { $0.state == .submitting || $0.state == .held }
     }
 
+    var canSubmitLive: Bool { acceptsSubmission && lastReadSucceeded && awaitingFirstLive == nil }
+
     var canSubmit: Bool { canSubmit(including: nil) }
 
     func canSubmit(including comments: ReviewComments?) -> Bool {
@@ -807,7 +805,7 @@ public final class SessionChatModel {
     }
 
     func canResend(_ submission: Submission) -> Bool {
-        if case .unconfirmed = submission.state { return acceptsSubmission && awaitingFirstLive == nil && lastReadSucceeded }
+        if case .unconfirmed = submission.state { return canSubmitLive }
         return false
     }
 

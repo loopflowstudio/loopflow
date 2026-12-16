@@ -51,7 +51,7 @@ public final class TerminalLink {
     let task: MobileTask
     public let target: TerminalTarget
     public let replies: TerminalReplies
-    public private(set) var address: TerminalAddress?
+    public var address: TerminalAddress? { attachment?.address }
     public private(set) var state: State = .opening
     public private(set) var startupStep: String?
     /// Draws terminal bytes; `true` clears the screen first.
@@ -59,7 +59,7 @@ public final class TerminalLink {
     @ObservationIgnored public var prepareFrame: (() -> Void)?
     @ObservationIgnored private let client: RemoteMobileClient
     @ObservationIgnored private let timing: TimingObserver?
-    @ObservationIgnored private var attachment: RemoteAttachment?
+    private var attachment: RemoteAttachment?
     @ObservationIgnored private var events: Task<Void, Never>?
     @ObservationIgnored private var generation = 0
     private enum Lifespan {
@@ -124,7 +124,6 @@ public final class TerminalLink {
             attachment = link
             try await link.attach(size: size)
             guard opening == generation else { return }
-            address = link.address
             sentSize = size
             startsShell = false
             events = Task { [weak self] in

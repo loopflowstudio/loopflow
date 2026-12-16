@@ -56,11 +56,6 @@ struct PendingChangesTests {
         return PendingChanges(send: { try await machine.send($0, $1) })
     }
 
-    /// The Tasks whose change a reading at `planning` does not show yet.
-    private func hidden(_ changes: PendingChanges, at planning: Int64) -> [String] {
-        changes.uncovered(at: at(planning)).compactMap(\.command.task)
-    }
-
     private func at(_ planning: Int64) -> Revisions { Revisions(["planning": planning]) }
 
     private let work = WorkId("task_11111111111111111111111111111111")
@@ -71,14 +66,12 @@ struct PendingChangesTests {
     private func complete(_ changes: PendingChanges, _ issue: String = "LOO-2",
                           children: TaskChildPolicy? = nil, show: Notice.Action? = nil,
                           answered: @escaping @MainActor () async -> Void = {}) -> Task<Void, Never> {
-        changes.make(.complete(task: issue), subject: issue, verb: "completed",
-                     write: .workComplete(work: work, children: children), notices: notices,
-                     show: show, answered: answered)
+        changes.make(.workComplete(work: work, children: children), subject: issue, verb: "completed",
+                     notices: notices, show: show, answered: answered)
     }
 
     private func undo(_ changes: PendingChanges, _ issue: String = "LOO-2") -> Task<Void, Never> {
-        changes.make(.reopen(task: issue), subject: issue, verb: "reopened",
-                     write: .workReopen(work: work), notices: notices, show: nil)
+        changes.make(.workReopen(work: work), subject: issue, verb: "reopened", notices: notices)
     }
 
     @Test(.timeLimit(.minutes(1)), arguments: [false, true])
@@ -132,8 +125,7 @@ struct PendingChangesTests {
         changes.read("memory", Reading.available(true, readAt: previous))
 
         func retire() -> Task<Void, Never> {
-            changes.make(.memory(id: id, retiring: true), subject: "Note", verb: "retired",
-                         write: .memoryRetire(directory: "/repo", id: id), notices: notices, show: nil)
+            changes.make(.memoryRetire(directory: "/repo", id: id), subject: "Note", verb: "retired", notices: notices)
         }
 
         let refused = retire()
@@ -229,14 +221,12 @@ struct PendingChangesTests {
         let initial = try await nextReading()
         let row = try #require(initial.current?.repositories.first?.tasks.first)
         let run = try #require(row.runningRun)
-        let id = row.identifier ?? row.id.rawValue
-        let pause = changes.make(.pause(task: id), subject: row.title, verb: "paused",
-                                 write: .runPause(work: row.id, run: run.status.id, machine: run.machine),
-                                 notices: notices, show: nil)
+        let pause = changes.make(.runPause(work: row.id, run: run.status.id, machine: run.machine),
+                                 subject: row.title, verb: "paused", notices: notices)
         #expect(changes.apply(to: [row], readAt: initial.readAt).first?.placements.first?.execution.status == .stopped)
         await pause.value
         if reply == .refused {
-            #expect(changes.controlRequest(for: id) == nil)
+            #expect(!changes.hasPendingRunControl(for: row.id))
             #expect(changes.apply(to: [row], readAt: initial.readAt) == [row])
             return
         }
@@ -245,13 +235,13 @@ struct PendingChangesTests {
         works.continuation.yield(try frame(list))
         let lagging = try await nextReading()
         #expect(lagging.readAt == at(fence - 1))
-        #expect(changes.controlRequest(for: id) == PendingChanges.pausing)
+        #expect(changes.hasPendingRunControl(for: row.id))
         #expect(changes.apply(to: [row], readAt: lagging.readAt).first?.placements.first?.execution.status == .stopped)
 
         machines.continuation.yield(try fleet(fence))
         let current = try await nextReading()
         #expect(current.readAt == answer)
-        #expect(changes.controlRequest(for: id) == nil)
+        #expect(!changes.hasPendingRunControl(for: row.id))
         let reported = try #require(current.current?.repositories.first?.tasks.first)
         #expect(reported.placements.first?.execution.status == .waiting)
         #expect(changes.apply(to: [reported], readAt: current.readAt) == [reported])
@@ -261,14 +251,13 @@ struct PendingChangesTests {
         let changes = changes()
         changes.read("sidebar", reading(4))
         changes.read("board", reading(4))
-        changes.make(.abandon(task: "LOO-1"), subject: "LOO-1", verb: "abandoned",
-                     write: .workAbandon(work: work), notices: notices, show: nil)
+        changes.make(.workAbandon(work: work), subject: "LOO-1", verb: "abandoned", notices: notices)
         await machine.answer(Revisions(["planning": 5]))
         changes.read("sidebar", reading(5))
         #expect(changes.changes.count == 1)
         // The board's reading at 4 does not show it yet, the sidebar's at 5 does.
-        #expect(hidden(changes, at: 4) == ["LOO-1"])
-        #expect(hidden(changes, at: 5).isEmpty)
+        #expect(changes.uncovered(at: at(4)).map(\.write) == [.workAbandon(work: work)])
+        #expect(changes.uncovered(at: at(5)).isEmpty)
         changes.ended("board")
         #expect(changes.changes.isEmpty)
     }
@@ -286,7 +275,7 @@ struct PendingChangesTests {
         await submit.value
         await reopenTask.value
         #expect(machine.sent.count == 1)
-        #expect(hidden(changes, at: 5) == (advanced ? ["LOO-3"] : []))
+        #expect(changes.uncovered(at: at(5)).map(\.write) == (advanced ? [.workComplete(work: work, children: nil)] : []))
         #expect(notices.current?.text == "LOO-3 couldn't be completed: its PR #12 is open")
         #expect(notices.current?.action?.title == "Show")
         notices.current?.action?.perform()
@@ -327,7 +316,7 @@ struct PendingChangesTests {
         }
         await reopenTask.value
         if refused {
-            #expect(changes.changes.map(\.command) == [.complete(task: "LOO-2")])
+            #expect(changes.changes.map(\.write) == [.workComplete(work: work, children: nil)])
             #expect(notices.current?.text == "LOO-2 couldn't be reopened: Work changed")
         } else {
             #expect(changes.changes.isEmpty)
@@ -352,10 +341,9 @@ struct PendingChangesTests {
         #expect(changes.apply(to: rows, readAt: at(4)).map(\.ended) == [true, false])
         let otherWrite = ServedWrite.workComplete(work: other, children: nil)
         let claim = ServedWrite.workClaim(work: work)
-        await changes.make(.complete(task: "LOO-2"), subject: "LOO-2", verb: "completed",
-                           write: otherWrite, notices: notices, show: nil).value
-        await changes.make(.claim(task: "RENAMED"), subject: "RENAMED", verb: "claimed",
-                           write: claim, notices: notices, show: nil).value
+        await changes.make(otherWrite, subject: "LOO-2", verb: "completed", notices: notices).value
+        await changes.make(claim, subject: "LOO-2", verb: "claimed", notices: notices).value
+        #expect(changes.apply(to: rows, readAt: at(4)).map(\.owned) == [true, false])
         #expect(independent == [otherWrite, claim])
         await machine.answer(at(6))
     }
@@ -377,13 +365,12 @@ struct PendingChangesTests {
     @Test func aRunWaitsForTheFirstPlanningReadingThatCoversIt() async {
         let changes = changes()
         changes.read("tasks", reading(5))
-        let start = changes.make(.run(task: "LOO-1"), subject: "LOO-1", verb: "started",
-                                 write: .runContinue(work: work), notices: notices, show: nil)
+        let start = changes.make(.runContinue(work: work), subject: "LOO-1", verb: "started", notices: notices)
         await machine.answer(at(6))
         await start.value
-        #expect(changes.controlRequest(for: "LOO-1") == PendingChanges.starting)
+        #expect(changes.hasPendingRunControl(for: work))
         changes.read("tasks", reading(6))
-        #expect(changes.controlRequest(for: "LOO-1") == nil)
+        #expect(!changes.hasPendingRunControl(for: work))
     }
 
     @Test(arguments: [nil, URLError.networkConnectionLost, .notConnectedToInternet, .cannotConnectToHost,
@@ -416,14 +403,6 @@ struct PendingChangesTests {
         #expect(changes.changes.isEmpty)
         #expect(machine.sent.count == 1)
         #expect(notices.current?.text.contains("couldn't be completed") == true)
-    }
-
-    @Test func requestedShowsInTheClickAndARefusalPostsOverIt() async throws {
-        let changes = changes()
-        changes.request("Keep theirs", subject: "LOO-5", write: .workReopen(work: work), notices: notices)
-        #expect(notices.current?.text == "LOO-5 Keep theirs requested")
-        await machine.fail(ServerError(code: "conflict", message: "it has no checkout", data: .null))
-        #expect(notices.current?.text == "LOO-5 Keep theirs couldn't be requested: it has no checkout")
     }
 
     @Test func revisionsCoverOnlyWhenEveryDomainIsReached() {

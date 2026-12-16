@@ -126,6 +126,10 @@ public final class MobileReadyFeed {
         }
     }
 
+    public func hasRecovery(for work: WorkId) -> Bool {
+        warning != nil || entries.contains { $0.reply.target.work == work }
+    }
+
     public func receipt(for target: WaitingStop) -> CheckpointReply? {
         entries.first { $0.reply.target.id == target.id }?.reply
     }

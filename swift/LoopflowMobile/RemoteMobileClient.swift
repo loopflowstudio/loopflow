@@ -432,8 +432,8 @@ final class RemoteAttachment {
     })
     let address: TerminalAddress
     private let replies: TerminalReplies
-    private var pendingReplies: Set<UUID> = []
-    private var covered: (request: UInt64, ids: Set<UUID>)?
+    private var beforeHeartbeat: Set<UUID> = []
+    private var afterHeartbeat: Set<UUID> = []
     private let connection: any TerminalCarrier
     private var decoder = OwnerStream()
     private var pendingEvents: ArraySlice<TerminalEvent> = []
@@ -501,7 +501,7 @@ final class RemoteAttachment {
         guard !closed, decoder.ready, let bytes = Self.replyBytes(text, bracketed: bracketed) else { return false }
         return try replies.submit(text, to: address) { id in
             try send(bytes)
-            pendingReplies.insert(id)
+            afterHeartbeat.insert(id)
         }
     }
 
@@ -514,9 +514,7 @@ final class RemoteAttachment {
     func close() {
         guard !closed else { return }
         closed = true
-        replies.disconnected(pendingReplies)
-        pendingReplies.removeAll()
-        covered = nil
+        replies.disconnected(beforeHeartbeat.union(afterHeartbeat))
         connection.close()
         writer?.cancel()
         heartbeat?.cancel()
@@ -539,10 +537,9 @@ final class RemoteAttachment {
                 let bytes = try await connection.receiveBytes()
                 guard !closed, !Task.isCancelled else { break }
                 pendingEvents = ArraySlice(try decoder.receive(bytes))
-                if let covered, decoder.answeredHeartbeat == covered.request {
-                    replies.confirmed(covered.ids)
-                    pendingReplies.subtract(covered.ids)
-                    self.covered = nil
+                if !decoder.heartbeatPending, !beforeHeartbeat.isEmpty {
+                    replies.confirmed(beforeHeartbeat)
+                    beforeHeartbeat.removeAll()
                 }
                 if decoder.ready && !decoder.awaitingAttachment { attachDeadline?.cancel() }
                 await Task.yield()
@@ -587,7 +584,7 @@ final class RemoteAttachment {
     func sendHeartbeat() throws {
         nextRequest += 1
         try enqueue(decoder.heartbeatRequest(id: nextRequest))
-        covered = (nextRequest, pendingReplies)
+        swap(&beforeHeartbeat, &afterHeartbeat)
     }
 
     private func enqueue(_ bytes: Data) throws {

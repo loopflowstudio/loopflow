@@ -61,17 +61,14 @@ public final class TerminalReplies {
         let id = UUID()
         next.attempts.append(Attempt(id: id, address: address, text: text))
         next.drafts[address] = nil
-        guard write(next) else {
-            record?.drafts[address] = text
-            return false
-        }
+        record?.drafts[address] = text
+        guard write(next) else { return false }
         do {
             try enqueue(id)
             inFlight.insert(id)
             record = next
             return true
         } catch {
-            record?.drafts[address] = text
             save()
             throw error
         }

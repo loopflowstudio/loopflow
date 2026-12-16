@@ -25,6 +25,7 @@ public final class SessionTranscriptStream {
     public let model = SessionChatModel()
     public let sessionID: String
     let route: Route
+    public var work: WorkId? { route.task.map { WorkId($0) } }
     public var showsComposer: Bool { route.task != nil }
     public private(set) var sessionMissing = false
     public private(set) var isLive = false

@@ -110,24 +110,17 @@ final class TaskFeed {
             return
         }
         notices.post(Notice("\(issue) completed", key: "complete-\(issue)", action: Notice.Action("Undo") { [weak self] in
-            self?.change(.reopen(task: issue), issue: issue, verb: "reopened",
-                         write: .workReopen(work: work))
+            self?.change(.workReopen(work: work), issue: issue, verb: "reopened")
         }))
-        pendingChanges.make(.complete(task: issue), subject: issue, verb: "completed",
-                            write: .workComplete(work: work, children: children), notices: notices,
-                            show: show) { [weak self] in
-            try? await self?.observation?.refresh()
-        }
+        change(.workComplete(work: work, children: children), issue: issue, verb: "completed", show: show)
     }
 
     private func content(for issue: String) -> MobileTaskRow? {
         repositories.lazy.flatMap(\.tasks).first { $0.identifier == issue || $0.id.rawValue == issue }
     }
 
-    /// Show `command` on the Task now and send `write`; a refusal undoes it and
-    /// the Notice says "LOO-4 couldn't be `verb`: …".
-    func change(_ command: PendingCommand, issue: String, verb: String, write: ServedWrite) {
-        pendingChanges.make(command, subject: issue, verb: verb, write: write, notices: notices, show: nil) { [weak self] in
+    func change(_ write: ServedWrite, issue: String, verb: String, show: Notice.Action? = nil) {
+        pendingChanges.make(write, subject: issue, verb: verb, notices: notices, show: show) { [weak self] in
             try? await self?.observation?.refresh()
         }
     }

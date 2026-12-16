@@ -43,7 +43,7 @@ public struct OwnerStream: Sendable {
     public private(set) var ended = false
     private var awaiting: UInt64?
     private var awaitingHeartbeat: UInt64?
-    public private(set) var answeredHeartbeat: UInt64?
+    public var heartbeatPending: Bool { awaitingHeartbeat != nil }
     public var awaitingAttachment: Bool { awaiting != nil }
 
     public init() {}
@@ -123,7 +123,6 @@ public struct OwnerStream: Sendable {
             guard case .controlled = reply.value else {
                 throw RegistryQueryError("Unexpected Session heartbeat response")
             }
-            answeredHeartbeat = reply.answers
             awaitingHeartbeat = nil
             return
         }

@@ -585,9 +585,9 @@ final class TaskFeedTests: XCTestCase {
         let subscribed = await server.subscriptions
         XCTAssertEqual(Set(subscribed), ["work.ls", "machines.state"])
         await server.refuse("land is still finishing")
-        feed.change(.run(task: "LOO-2"), issue: "LOO-2", verb: "started",
-                    write: .runContinue(work: WorkId(HeldServer.task(2))))
-        XCTAssertEqual(feed.pendingChanges.controlRequest(for: "LOO-2"), "Starting…")
+        let work = WorkId(HeldServer.task(2))
+        feed.change(.runContinue(work: work), issue: "LOO-2", verb: "started")
+        XCTAssertTrue(feed.pendingChanges.hasPendingRunControl(for: work))
         XCTAssertEqual(identifiers(feed), ["LOO-1", "LOO-2", "LOO-3"])
         XCTAssertEqual(feed.shownRepositories().first?.tasks[1].state, .stopped)
         try await until { feed.notices.current != nil }
@@ -599,9 +599,9 @@ final class TaskFeedTests: XCTestCase {
         let id = "HOME_\(UUID().uuidString.lowercased())"
         let server = try HeldServer(machineID: id, paused: true)
         let client = server.client()
-        let root = MobileDeckView(feed: TaskFeed(client: client, notices: NoticeCenter()), machineTheme: MachineTheme(), onForget: {}, onChangeAddress: {})
+        let feed = TaskFeed(client: client, notices: NoticeCenter())
+        let root = MobileDeckView(feed: feed, machineTheme: MachineTheme(), onForget: {}, onChangeAddress: {})
         try root.inspect().find(button: "Work").tap()
-        let feed = try root.inspect().find(TaskListView.self).actualView().feed
         defer { try? feed.forget() }
         await feed.start()
         try await until { feed.loaded }

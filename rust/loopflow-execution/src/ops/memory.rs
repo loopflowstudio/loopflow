@@ -4,6 +4,7 @@ use anyhow::Result;
 use loopflow_model::durable::RepositoryId;
 use loopflow_model::id::WorkId;
 
+use crate::engine::{Error, ErrorCode};
 use crate::store::SharedStore;
 
 pub async fn select_owner(
@@ -19,7 +20,13 @@ pub async fn select_owner(
             .sqlite
             .work_at(repo, address)?
             .map(|work| work.id)
-            .ok_or_else(|| anyhow::anyhow!("Work {address:?} is not registered"));
+            .ok_or_else(|| {
+                Error::new(
+                    ErrorCode::NotFound,
+                    format!("Work {address:?} is not registered"),
+                )
+                .into()
+            });
     }
     if let Some(selected) = super::run::select_execution_work(store, cwd).await? {
         if let Some(task) = selected.task {

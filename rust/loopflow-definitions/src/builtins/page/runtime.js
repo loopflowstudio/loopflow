@@ -64,7 +64,8 @@
     return btn.getAttribute("data-value") || oneLine(btn.textContent);
   }
 
-  function resultTaskId(result) {
+  function receiptId(kind, result) {
+    if (kind.startsWith("memory.")) return result && result.id;
     return result && ((result.task && result.task.identifier) || result.identifier);
   }
 
@@ -897,10 +898,10 @@
 
   function formatReceipt(kind, result) {
     if (result && typeof result === "object") {
-      const taskId = resultTaskId(result);
-      if (kind === "work.create" && taskId) return "Filed " + taskId;
+      const id = receiptId(kind, result);
+      if (kind === "work.create" && id) return "Filed " + id;
       if (result.delivery && result.delivery.sentence) return result.delivery.sentence;
-      if (taskId) return kind + " → " + taskId;
+      if (id) return kind + " → " + id;
       if (result.sentence) return result.sentence;
     }
     return "Ran " + kind;
@@ -937,7 +938,7 @@
             return;
           }
           const text = formatReceipt(op.kind, result);
-          state.receipts.push({ key: action.key, kind: op.kind, summary: resultTaskId(result) || text, text });
+          state.receipts.push({ key: action.key, kind: op.kind, summary: receiptId(op.kind, result) || text, text });
           refresh(true);
         },
         (err) => {

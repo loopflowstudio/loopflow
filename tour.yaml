@@ -1,17 +1,21 @@
-at: c9f9ace4ddf364eed5cc2989219bc880cc80169a
+at: ec3ab42137b1df34359809be8389e3dd64ad2648
 first:
   - path: docs/dev/cutover-verification.md
-    why: Both Machines must pass before either resumes
+    why: Verify both Machines before either resumes
+  - path: docs/dev/cutover-writers.md
+    why: Identify old writers and verify the replacement instance
   - path: rust/loopflow-execution/src/installation/server.rs
-    why: How the hold survives server restarts
+    why: Persist the hold across server starts
   - path: rust/loopflow/src/lf/mod.rs
-    why: Commands and accepted installer flags
+    why: Public commands and accepted installer flags
   - path: rust/loopflow/src/lf/commands/install.rs
     why: Drain the old server before migration
   - path: rust/loopflow/src/server/service.rs
-    why: Workers and requests allowed while held
+    why: Keep workers off and restrict local requests
   - path: rust/loopflow/src/bin/lf.rs
-    why: Check local commands before dispatch
+    why: Check commands before local dispatch
+  - path: rust/loopflow/src/lf/commands/doctor.rs
+    why: Report the hold and reject incomplete migrations
   - path: rust/loopflow-storage/src/history.rs
     why: Read missing history without creating a file
   - path: rust/loopflow-storage/src/pool.rs
@@ -19,5 +23,9 @@ first:
   - path: rust/loopflow-storage/src/sqlite.rs
     why: Validate before attachment and enforce query-only access
   - path: rust/loopflow/tests/served_reads.rs
-    why: Two held starts and a normal resume
+    why: Exercise two held starts and normal resume
+  - path: rust/loopflow/tests/machine_commands.rs
+    why: Wait for peer identity before Hub publication
+  - path: swift/LoopflowiOSTests/SessionTerminalTests.swift
+    why: Draw the fitted terminal before testing scrollback
 hide: []

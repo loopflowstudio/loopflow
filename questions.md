@@ -107,3 +107,7 @@ Use the writer checklist shell for the held instance, Doctor and inventory check
 ## QA of the combined writer checklist
 
 Use a copied debug CLI and disposable private homes. Run the two shell checklists against the private paths, restricting the owner-lock scan to the fixture socket. Skip installation, service registration, live stores and further Simulator use. The Swift diff only changes tests. Use the installed launcher's page show command if page open is unavailable.
+
+## Publication after sync with b104404262
+
+Use the shared-plan upgrade procedure from #2203 before stopping the original pair. The held server refuses plan sync and config declarations. Run the settings source checks after resume. Distinguish unexpected launches after the switch from the requested restart in C.2.2.

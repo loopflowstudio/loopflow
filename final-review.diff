@@ -1,5 +1,5 @@
 diff --git a/.lf/qa/server.md b/.lf/qa/server.md
-index 144a90ff30..d92ff0b7f9 100644
+index 36b355703a..4adee4e537 100644
 --- a/.lf/qa/server.md
 +++ b/.lf/qa/server.md
 @@ -1,21 +1,46 @@
@@ -119,10 +119,10 @@ index 6b9bc26998..2da74e735a 100644
    A synced clear suppresses that key in both files, even if the values differ.
 diff --git a/docs/dev/cutover-verification.md b/docs/dev/cutover-verification.md
 new file mode 100644
-index 0000000000..f4282a422d
+index 0000000000..70edffd049
 --- /dev/null
 +++ b/docs/dev/cutover-verification.md
-@@ -0,0 +1,491 @@
+@@ -0,0 +1,492 @@
 +# Cutover verification
 +
 +Use this procedure for C.2.2 on **both Machines**. Keep them held until
@@ -140,11 +140,16 @@ index 0000000000..f4282a422d
 +   and schedule settings **before** stopping anything. Use the
 +   [pre-cutover checklist](cutover-rollback.md#pre-cutover-checklist)
 +   and the [writer checklist](cutover-writers.md) (C.2.1).
-+2. Freeze launches, drain both Machines and complete the pre-switch writer
++2. Pause edits and [finish pending uploads](../work.md#before-upgrading-a-shared-plan)
++   on the original builds before stopping either Machine. Verify every
++   spoke and rental. The Hub cannot tell which senders missed a reply.
++   If you cannot confirm the pairing or finish syncing, stop and preserve
++   both stores. Never clear the queue or switch Hubs to pass the check.
++3. Freeze launches, drain both Machines and complete the pre-switch writer
 +   checks. The released `0.16.1+a9c2ac935` can write a store ahead of its
 +   catalog and ignores the hold. Keep old writers, Loopflow Desktop,
 +   scheduled updates and cleanup stopped throughout verification.
-+3. With both Machines stopped, follow the rollback checklist to snapshot
++4. With both Machines stopped, follow the rollback checklist to snapshot
 +   and verify both bundles using `scripts/cutover_rollback.py`. Save both
 +   paths. The automatic migration clone omits `history.db` and can disappear
 +   at settlement. On failure, keep both Machines stopped or held and use
@@ -184,7 +189,8 @@ index 0000000000..f4282a422d
 +The first normal boot copies `machine.public` from `~/.lf/config.yaml` into
 +`machines.public_name`. A missing key clears the SQLite value. Check both
 +before cutover. See [Personal settings cutover](cutover-settings.md) for
-+the other Step 6 checks.
++the other Step 6 checks. Run its `lf config get` and `lf config explain`
++checks after resume. During the hold, use `lf config show` to inspect settings.
 +
 +```bash
 +sqlite3 -init /dev/null -bail -readonly "$HOME/.lf/loopflow.db" \
@@ -317,9 +323,9 @@ index 0000000000..f4282a422d
 +
 +### Record the baseline and confirm the held server
 +
-+Immediately after promotion, repeat the writer inventory and check the
-+schedule freeze. Keep the rollback bundle and both databases intact.
-+Record a baseline before requesting a start. Include nonempty WAL files
++Immediately after promotion, repeat the writer inventory and confirm
++schedules and supervisors are still frozen. Stop on any unexpected launch.
++Record the baseline before starting the candidate. Include nonempty WAL files
 +because a committed change can leave the main file untouched. Shared
 +memory (`-shm`) is transient.
 +
@@ -336,31 +342,14 @@ index 0000000000..f4282a422d
 +lf server status
 +```
 +
-+The promotion drains the old server. If the selected server is down, run
-+`lf install server` under the hold. Check the socket against the recorded
-+target and the digest and protocol against the **staged** candidate.
-+
-+```bash
-+instance=$(lf server status | jq -er --arg sha "$digest" --argjson rev "$revision" '
-+  select(.ready and .error == null and .revision == $rev and .executable_sha256 == $sha)
-+  | .instance')
-+lf machine doctor --json | jq -e '
-+  select(
-+    any(.checks[]; .name == "verification-hold" and .status == "warn") and
-+    any(.checks[]; .name == "store" and .status == "ok") and
-+    (.store | .migration_error == null and .latest_known_migration != null and
-+      .latest_applied_migration == .latest_known_migration))
-+  | .store'
-+```
-+
-+A held server can report `ready`. Confirm the hold with Doctor and the
-+subscription probe below. Match Doctor's `store.database_path` and
-+`store.build_source_revision` to the approved home and revision.
-+
++If the server is down, run `lf install server` under the hold. A held
++server can report `ready`.
 +Complete the [held writer checks](cutover-writers.md#5-verify-the-promoted-build-under-the-hold)
-+on both Machines. Held Doctor reports only `store` and `verification-hold`.
-+Use `cutover_inventory` to match every process and open database handle to
-+the approved build. Keep the writer checklist shell for the resume checks.
++on **both Machines**. In the writer checklist shell, match the socket,
++staged digest and protocol with `candidate_instance`, check the database,
++build, ledger and hold with `cutover_doctor held`, and account for every
++process and open database handle with `cutover_inventory`. Keep that shell
++and its `held_instance` for the restart and resume checks.
 +
 +### Store integrity, ledger frontier, and current-table checks
 +
@@ -529,13 +518,25 @@ index 0000000000..f4282a422d
 +
 +### Repeat across a restart
 +
-+Use `cutover_inventory` to identify the held server.
-+Send `SIGTERM` to the verified PID, wait for its exit and confirm the old
-+socket is gone or a new held instance owns it. If the supervisor has not
-+restarted it, run `lf install server`. Save `previous=$instance`, repeat
-+the status and Doctor checks (without resetting `baseline`), and require
-+`test "$instance" != "$previous"`. Repeat the subscription probe and reads,
-+then stop that instance the same way. Compare the hashes with the baseline.
++Identify the held server with `cutover_inventory`, send `SIGTERM` to the
++verified PID and wait for its exit. During this requested restart the
++supervisor may replace the server. If the socket disappears and the
++server stays down, run `lf install server`.
++
++In the writer checklist shell, require a new instance of the staged build
++and check the inventory again for old writers.
++
++```bash
++previous=${held_instance:?}
++held_instance=$(candidate_instance) &&
++  test "$held_instance" != "$previous" &&
++  cutover_doctor held &&
++  cutover_inventory
++```
++
++Require the chain to exit zero. In the original verification shell, repeat
++the subscription probe and read checks. Stop the verified instance and
++compare hashes without resetting `baseline`.
 +
 +```bash
 +after=$(store_hashes)
@@ -614,6 +615,19 @@ index 0000000000..f4282a422d
 +Confirm both Machines are reachable and Hub sync completes without protocol
 +errors. Launch Loopflow Desktop and verify the Work list, a live Session
 +and `lf server status --diagnostics --json`.
+diff --git a/docs/dev/cutover-writers.md b/docs/dev/cutover-writers.md
+index 99ca04d0af..5246ae8e5a 100644
+--- a/docs/dev/cutover-writers.md
++++ b/docs/dev/cutover-writers.md
+@@ -121,7 +121,7 @@ Wait for exit. Only for a stuck process with no work left to flush, recheck its
+ 
+ ## 5. Verify the promoted build under the hold
+ 
+-Immediately after the switch, verify that schedules and supervisors remain frozen and rerun `cutover_inventory`. An automatic restart invalidates the hold.
++Immediately after the switch, verify that schedules and supervisors remain frozen and rerun `cutover_inventory`. Stop on any unexpected launch. During the later [requested restart](cutover-verification.md#repeat-across-a-restart), verify the replacement instance even if the supervisor starts it.
+ 
+ The candidate must include verification hold support (#2192). Once C.2.2 starts the candidate server, use the promoted entry in a fresh Bash shell with the same target home and `jq`. Restore `store_home`, `domain` and the inventory function.
+ 
 diff --git a/docs/dev/reference-cutover.md b/docs/dev/reference-cutover.md
 index d2dd46f2e1..8627e893e7 100644
 --- a/docs/dev/reference-cutover.md
@@ -649,7 +663,7 @@ index 5e11fc20ad..4f4b666838 100644
  lf config                                    # interactive Skill→Agent routing & spend matrix
  lf config show|get|set|unset|explain|catalog|user
 diff --git a/docs/server.md b/docs/server.md
-index 6db171ef4b..98b243bf85 100644
+index e5e3423ddb..d417fa903c 100644
 --- a/docs/server.md
 +++ b/docs/server.md
 @@ -12,7 +12,9 @@ no manual daemon setup or Tailscale configuration needed for local use.
@@ -671,7 +685,7 @@ index 6db171ef4b..98b243bf85 100644
  
  Machine commands choose **where work runs**. The server opens a Task's files,
  changes, shells and Sessions on the Machine that owns it. It keeps idle SSH
-@@ -570,6 +573,30 @@ started for that home also close their PTYs and exit when the directory is
+@@ -581,6 +584,30 @@ started for that home also close their PTYs and exit when the directory is
  removed; holders in an existing home still outlive server restarts and
  `lf install`.
  
@@ -1907,7 +1921,7 @@ index 77c6ecfe22..dcd9baa407 100644
          validation.err().map(|error| error.to_string())
      } else {
 diff --git a/rust/loopflow/src/lf/commands/install.rs b/rust/loopflow/src/lf/commands/install.rs
-index 666e9b34c8..1a6c543ec3 100644
+index c793467d8f..6cc024964f 100644
 --- a/rust/loopflow/src/lf/commands/install.rs
 +++ b/rust/loopflow/src/lf/commands/install.rs
 @@ -46,10 +46,20 @@ mod published;
@@ -1941,7 +1955,7 @@ index 666e9b34c8..1a6c543ec3 100644
          ),
      }
  }
-@@ -2026,6 +2037,10 @@ fn resume_switch_app(receipt: &loopflow_execution::installation::SwitchReceipt)
+@@ -2053,6 +2064,10 @@ fn resume_switch_app(receipt: &loopflow_execution::installation::SwitchReceipt)
      if !receipt.app_was_running {
          return Ok(());
      }
@@ -1952,7 +1966,7 @@ index 666e9b34c8..1a6c543ec3 100644
      let app = receipt
          .activation
          .app
-@@ -2382,19 +2397,35 @@ fn advance_fenced_store(
+@@ -2409,19 +2424,35 @@ fn advance_fenced_store(
      }
  }
  
@@ -1995,7 +2009,7 @@ index 666e9b34c8..1a6c543ec3 100644
      });
      receipt.recovery_owner = installation::RecoveryOwner::Candidate;
      Ok(Some(fence))
-@@ -2603,6 +2634,28 @@ fn advance_switch_store(root: &Path, receipt: &mut SwitchReceipt, verdict: &Verd
+@@ -2630,6 +2661,28 @@ fn advance_switch_store(root: &Path, receipt: &mut SwitchReceipt, verdict: &Verd
      }
  }
  
@@ -2024,7 +2038,7 @@ index 666e9b34c8..1a6c543ec3 100644
  fn fenced_switch_verdict(receipt: &SwitchReceipt) -> Result<Verdict> {
      let preview = build_preview(&receipt.target.store);
      if let Verdict::Reject { reasons } = &preview.verdict {
-@@ -2936,6 +2989,7 @@ fn promote_from_installation(
+@@ -2963,6 +3016,7 @@ fn promote_from_installation(
      artifacts: PromotionArtifacts<'_>,
      candidate_binary: &Path,
      preview_only: bool,
@@ -2032,7 +2046,7 @@ index 666e9b34c8..1a6c543ec3 100644
  ) -> Result<Option<PromotedBuild>> {
      let lock = loopflow_execution::promotion_lock::acquire_exclusive()
          .context("acquire the exclusive promotion lock")?;
-@@ -2946,7 +3000,7 @@ fn promote_from_installation(
+@@ -2973,7 +3027,7 @@ fn promote_from_installation(
          loopflow_execution::installation::InstallationState::Settled(active) => Some(*active),
          loopflow_execution::installation::InstallationState::Switching(receipt) => {
              return Err(anyhow!(
@@ -2041,7 +2055,7 @@ index 666e9b34c8..1a6c543ec3 100644
                  receipt.id
              ))
          }
-@@ -3020,6 +3074,10 @@ fn promote_from_installation(
+@@ -3047,6 +3101,10 @@ fn promote_from_installation(
                  &store_path,
              )?
          {
@@ -2052,7 +2066,7 @@ index 666e9b34c8..1a6c543ec3 100644
              if let Some(app) = artifacts.app_target {
                  converge_release_app(app);
              }
-@@ -3091,26 +3149,8 @@ fn promote_from_installation(
+@@ -3118,26 +3176,8 @@ fn promote_from_installation(
          disposable_store_owned: false,
          server_fence: None,
      };
@@ -2080,7 +2094,7 @@ index 666e9b34c8..1a6c543ec3 100644
      activate_switch_targets(&root, &mut switch, prepared.staged_app.as_deref())?;
      finish_switch(
          &root,
-@@ -3162,23 +3202,22 @@ fn include_installed_app<'a>(
+@@ -3189,23 +3229,22 @@ fn include_installed_app<'a>(
  }
  
  fn refresh_after_promotion() -> Result<()> {
@@ -2116,7 +2130,7 @@ index 666e9b34c8..1a6c543ec3 100644
      let socket = loopflow_execution::machine::socket_path_at(home)?;
      let expected = if receipt.activation.app.is_some() {
          receipt
-@@ -3232,11 +3271,20 @@ fn verify_promoted_server(
+@@ -3259,11 +3298,20 @@ fn verify_promoted_server(
      Ok(())
  }
  
@@ -2544,7 +2558,7 @@ index 870b6873d4..1cbcdf1cdf 100644
  /// Machine's server, opening with this Machine's `lf open`. `false` when the
  /// Task runs here.
 diff --git a/rust/loopflow/src/lf/mod.rs b/rust/loopflow/src/lf/mod.rs
-index 714076b564..5a4765d3f8 100644
+index 5d8b6522ac..1c036b05ba 100644
 --- a/rust/loopflow/src/lf/mod.rs
 +++ b/rust/loopflow/src/lf/mod.rs
 @@ -204,6 +204,28 @@ impl Cli {
@@ -2576,7 +2590,7 @@ index 714076b564..5a4765d3f8 100644
          if let Some(Commands::Run(_)) = &self.command {
              let Some(Commands::Run(args)) = self.command.take() else {
                  unreachable!("matched the Run command");
-@@ -1210,6 +1232,10 @@ pub enum ServerCommand {
+@@ -1209,6 +1231,10 @@ pub enum ServerCommand {
      /// needed; another Machine runs it over SSH to reach the server.
      #[command(hide = true)]
      Connect,
@@ -2587,7 +2601,7 @@ index 714076b564..5a4765d3f8 100644
      /// Report local readiness without registering or starting anything.
      Status {
          /// Read the running server's counters instead: threads, SQLite opens, spawns, held facts
-@@ -2466,6 +2492,9 @@ pub enum SelfCommand {
+@@ -2465,6 +2491,9 @@ pub enum SelfCommand {
  A stream whose build cannot open this Machine's store keeps the installed lf until it can."
      )]
      Install {
@@ -2597,7 +2611,7 @@ index 714076b564..5a4765d3f8 100644
          /// Follow the newest green main build (needs `gh` auth)
          #[arg(long, group = "stream")]
          dev: bool,
-@@ -3293,6 +3322,64 @@ mod tests {
+@@ -3292,6 +3321,64 @@ mod tests {
          assert_eq!(remote, ["server", "status"]);
      }
  
@@ -2662,7 +2676,7 @@ index 714076b564..5a4765d3f8 100644
      #[test]
      fn install_exposes_refresh_and_schedule_but_hides_transaction_commands() {
          let mut command = Cli::command();
-@@ -3317,6 +3404,7 @@ mod tests {
+@@ -3316,6 +3403,7 @@ mod tests {
                      dev: false,
                      preview: false,
                      stable: false,
@@ -2670,7 +2684,7 @@ index 714076b564..5a4765d3f8 100644
                      cmd: None
                  }
              })
-@@ -3336,6 +3424,7 @@ mod tests {
+@@ -3335,6 +3423,7 @@ mod tests {
                      dev: false,
                      preview: true,
                      stable: false,
@@ -2712,7 +2726,7 @@ index 97043bc7b3..a713e82081 100644
          let reads = peers
              .iter()
 diff --git a/rust/loopflow/src/server/service.rs b/rust/loopflow/src/server/service.rs
-index 2dc6e6a48e..98da7aed8e 100644
+index 89fe0d1f3a..afec20e309 100644
 --- a/rust/loopflow/src/server/service.rs
 +++ b/rust/loopflow/src/server/service.rs
 @@ -37,6 +37,7 @@ use super::wire::{
@@ -3075,6 +3089,48 @@ index df2667180a..aab0a445a3 100644
  }
  
  /// What `lf <args>` prints. `doctor` prints its report before exiting 1 on a
+diff --git a/rust/loopflow/tests/machine_commands.rs b/rust/loopflow/tests/machine_commands.rs
+index 08defb71aa..2c28dfe98e 100644
+--- a/rust/loopflow/tests/machine_commands.rs
++++ b/rust/loopflow/tests/machine_commands.rs
+@@ -2681,8 +2681,7 @@ fn a_published_pull_request_reaches_the_laptop_through_the_hub() {
+         String::from_utf8(output.stdout).unwrap()
+     };
+     let lf = env!("CARGO_BIN_EXE_lf");
+-    let mini_home = fixture.root.path().join("remote/store");
+-    let mini = MachineServer::start(lf, &mini_home);
++    let mini = served_mini(&fixture);
+     let _laptop = MachineServer::start_with_path(
+         lf,
+         &fixture.root.path().join("local"),
+@@ -2765,7 +2764,7 @@ fn a_published_pull_request_reaches_the_laptop_through_the_hub() {
+     plan.remote.settle_task_pr(&pr).unwrap();
+     shown("open");
+ 
+-    let _mini = MachineServer::start(lf, &mini_home);
++    let _mini = served_mini(&fixture);
+     fs::remove_file(flags.join("down")).unwrap();
+     laptop(&["machine", "hub", "sync"]);
+     shown("merged");
+@@ -2795,8 +2794,7 @@ fn the_last_publication_survives_pairing_with_a_hub_and_changes_on_reconnect() {
+         String::from_utf8(output.stdout).unwrap()
+     };
+     let lf = env!("CARGO_BIN_EXE_lf");
+-    let mini_home = fixture.root.path().join("remote/store");
+-    let mini = MachineServer::start(lf, &mini_home);
++    let mini = served_mini(&fixture);
+     let _laptop = MachineServer::start_with_path(
+         lf,
+         &fixture.root.path().join("local"),
+@@ -2932,7 +2930,7 @@ fn the_last_publication_survives_pairing_with_a_hub_and_changes_on_reconnect() {
+     shown(42, "open");
+     on_mini(41);
+ 
+-    let _mini = MachineServer::start(lf, &mini_home);
++    let _mini = served_mini(&fixture);
+     fs::remove_file(flags.join("down")).unwrap();
+     laptop(&["machine", "hub", "sync"]);
+     shown(42, "open");
 diff --git a/rust/loopflow/tests/served_reads.rs b/rust/loopflow/tests/served_reads.rs
 index f9df78c694..11e5af486e 100644
 --- a/rust/loopflow/tests/served_reads.rs
@@ -3456,3 +3512,89 @@ index f9df78c694..11e5af486e 100644
 +        check_work();
 +    }
 +}
+diff --git a/swift/LoopflowiOSTests/SessionTerminalTests.swift b/swift/LoopflowiOSTests/SessionTerminalTests.swift
+index 83b8d9b767..07d2ca9b04 100644
+--- a/swift/LoopflowiOSTests/SessionTerminalTests.swift
++++ b/swift/LoopflowiOSTests/SessionTerminalTests.swift
+@@ -66,7 +66,7 @@ final class SessionTerminalTests: XCTestCase {
+         let link = TerminalLink(client: client, task: task, target: .session(try XCTUnwrap(task.primarySession)))
+         defer { link.close() }
+         link.fit(columns: 46, rows: 40)
+-        try await until { carrier.waiting }
++        try await waitUntil("terminal did not start receiving bytes") { carrier.waiting }
+         link.close()
+         XCTAssertTrue(carrier.closed)
+     }
+@@ -96,14 +96,14 @@ final class SessionTerminalTests: XCTestCase {
+         let feed = TaskFeed(client: client, notices: NoticeCenter())
+         defer { try? feed.forget() }
+         await feed.start()
+-        try await until { feed.loaded }
++        try await waitUntil("task feed did not load") { feed.loaded }
+         return (server, client, MobileTask(try XCTUnwrap(feed.shownRepositories().first?.tasks.first)))
+     }
+ 
+-    private func until(_ condition: () -> Bool) async throws {
++    private func waitUntil(_ failure: @autoclosure () -> String, _ ready: () -> Bool) async throws {
+         let deadline = ContinuousClock.now + .seconds(5)
+-        while !condition() {
+-            guard ContinuousClock.now < deadline else { throw RegistryQueryError("The terminal fixture did not respond") }
++        while !ready() {
++            guard ContinuousClock.now < deadline else { throw RegistryQueryError(failure()) }
+             try await Task.sleep(for: .milliseconds(10))
+         }
+     }
+@@ -162,29 +162,44 @@ final class SessionTerminalTests: XCTestCase {
+         XCTAssertNil(SessionTerminalController.replyBytes("\u{1b}\u{7}", bracketed: true))
+     }
+ 
+-    func testEarlierLinesStayPutWhileOutputArrives() {
++    private func waitForScroll(_ message: String, until ready: () -> Bool) async throws {
++        try await waitUntil("\(message) (\(scroll), grid rows \(String(describing: grid?.rows)))") {
++            if ready() { return true }
++            // Ghostty publishes the scrollbar on draw. The fixture is offscreen.
++            terminal.prepareFrame()
++            return false
++        }
++    }
++
++    private func fillScrollback() async throws {
++        // Layout reports the new grid while the renderer can still be using its initial size.
++        let rows = try XCTUnwrap(grid).rows
++        try await waitForScroll("renderer did not reach the fitted grid") { scroll.visible == rows && rows > 0 }
+         feed((1...300).map { "line \($0)\r\n" }.joined())
+-        wait("no scrollback reported") { scroll.total > scroll.visible }
++        try await waitForScroll("no scrollback reported") { scroll.total > scroll.visible }
++    }
++
++    func testEarlierLinesStayPutWhileOutputArrives() async throws {
++        try await fillScrollback()
+         XCTAssertFalse(scroll.readingEarlier)
+ 
+         terminal.scroll(toRow: 40)
+-        wait("did not scroll up") { scroll.offset == 40 }
++        try await waitForScroll("did not scroll up") { scroll.offset == 40 }
+         XCTAssertTrue(scroll.readingEarlier)
+ 
+         let before = scroll.total
+         feed((301...400).map { "line \($0)\r\n" }.joined())
+-        wait("new output was not counted") { scroll.total > before }
++        try await waitForScroll("new output was not counted") { scroll.total > before }
+         XCTAssertEqual(scroll.offset, 40)
+ 
+         terminal.scrollToLatest()
+-        wait("Latest did not return to the end") { !scroll.readingEarlier }
++        try await waitForScroll("Latest did not return to the end") { !scroll.readingEarlier }
+     }
+ 
+-    func testAClearedScreenDropsItsHistory() {
+-        feed((1...300).map { "line \($0)\r\n" }.joined())
+-        wait("no scrollback reported") { scroll.total > scroll.visible }
++    func testAClearedScreenDropsItsHistory() async throws {
++        try await fillScrollback()
+         feed("\u{1b}c")
+-        wait("history survived the reset") { scroll.total == scroll.visible }
++        try await waitForScroll("history survived the reset") { scroll.total == scroll.visible }
+     }
+ 
+     func testEveryBundledThemeLoadsWithoutComplaint() throws {

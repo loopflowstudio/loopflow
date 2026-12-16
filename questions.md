@@ -37,3 +37,8 @@
 - A verified replacement takes ownership of the recovery files. A stale Forget from the previous deck must fail before reaching Keychain. When cleanup itself fails, retire writers immediately and keep the same pairing for a retry. A Keychain-only retry need not repeat successful disk cleanup.
 - Keep the Work and Machine reading filenames for standard Machine IDs. Simulator reproduced a prefix collision with a second Machine. A Swift fixture also showed that URL.appending(component:) on this host preserves a slash in a file path. Escape percent signs, separators and NUL and delete exactly the two readings after earlier writes drain.
 - The active code Run has no mobile transition before review-and-publish. Finish model work here, then replan on the same Work before any publication. Use the mobile flow after this Run stops per AGENTS.md. No concurrent Run.
+
+## Built review · pass 1 at 1c6ed9aac4
+
+- Flow handoff is required by AGENTS.md:67. The frozen code Run has no mobile step. After it stops, take the same Work through the named mobile flow from sync with auto off. The design, plan and docs exist. No change to the public protocol, schema or release scope needs a decision.
+- Count a settled result as presented only when the person can see the receipt. The deck keeps hidden panels mounted. Preserve the attempted label alongside the winner in memory until Dismiss even after the disk copy retires. Use the existing saved attempt for cold recovery.

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Mobile recovery on one iPhone paired with one Machine</title>
+<title>Reply recovery on one iPhone paired to one Machine</title>
 <style>
 /* Loopflow repository review page theme (DESIGN.md / Loopflow Light & Dark tokens). */
 :root {
@@ -1075,413 +1075,164 @@ button.lf-btn-quiet[aria-pressed="true"] {
 </head>
 <body>
 <main class="lf-page">
-<h1>Mobile recovery on one iPhone paired with one Machine</h1>
-<p>Plan review · Q7a · <code>943e4a5edc</code></p>
-<p><strong>Keep the answer attempt when the question disappears.</strong> A phone can still miss the winner even if the reply object survives navigation. One early status check erases the reason to check again.</p>
+<h1>Reply recovery on one iPhone paired to one Machine</h1>
+<p>Built review of Q7a at <code>1c6ed9aac4</code> · <strong>Blocked on the Mobile flow.</strong> Waiting and Chat each lose the checkpoint receipt when their local state disappears. The paired feed can recover the winner, but neither tap saves the attempt there.</p>
 
-<h2>When “waiting” arrives before the winner</h2>
-<p>Choose Hold, lose the response and return to Work. The Machine still reports waiting. A reviewer then chooses Go and the next question appears. The phone needs to show what happened to Hold alongside the new choices.</p>
+<h2>Land loses to Keep open</h2>
+<p>Tap Land on a checkpoint reported by Mini. The connection drops. A reviewer chooses Keep open from Studio. On return the phone may receive an empty Waiting list or the next question. The original question, your choice and the recorded winner still belong together.</p>
 <div class="lf-before-after">
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">Before</div>
     
-    <h3>Today · the second check does nothing</h3>
-    <p>The first read returns the reply to ready. Its attempted value disappears and the next call fails the readback guard.</p>
-    <div class="lf-codeblock" data-path="swift/Loopflow/Services/CheckpointReply.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/Loopflow/Services/CheckpointReply.swift</span><span class="lf-codeblock-range">:97-112</span></span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="97"><td class="lf-ln lf-ln-single">97</td><td>    public func checkStatus(notices: NoticeCenter, read: Read) async {</td></tr>
-<tr class="lf-code-row" data-line="98"><td class="lf-ln lf-ln-single">98</td><td>        guard needsReadback, !isChecking else { return }</td></tr>
-<tr class="lf-code-row" data-line="99"><td class="lf-ln lf-ln-single">99</td><td>        isChecking = true</td></tr>
-<tr class="lf-code-row" data-line="100"><td class="lf-ln lf-ln-single">100</td><td>        defer { isChecking = false }</td></tr>
-<tr class="lf-code-row" data-line="101"><td class="lf-ln lf-ln-single">101</td><td>        do {</td></tr>
-<tr class="lf-code-row" data-line="102"><td class="lf-ln lf-ln-single">102</td><td>            let outcome = try await read(target)</td></tr>
-<tr class="lf-code-row" data-line="103"><td class="lf-ln lf-ln-single">103</td><td>            guard !Task.isCancelled else { return }</td></tr>
-<tr class="lf-code-row" data-line="104"><td class="lf-ln lf-ln-single">104</td><td>            if case .answered(let answer) = outcome,</td></tr>
-<tr class="lf-code-row" data-line="105"><td class="lf-ln lf-ln-single">105</td><td>               answer.runStepId != target.checkpoint.runStepId || answer.generation != target.checkpoint.generation {</td></tr>
-<tr class="lf-code-row" data-line="106"><td class="lf-ln lf-ln-single">106</td><td>                throw RegistryQueryError(&quot;The Machine returned an answer for a different checkpoint.&quot;)</td></tr>
-<tr class="lf-code-row" data-line="107"><td class="lf-ln lf-ln-single">107</td><td>            }</td></tr>
-<tr class="lf-code-row" data-line="108"><td class="lf-ln lf-ln-single">108</td><td>            state = switch outcome {</td></tr>
-<tr class="lf-code-row" data-line="109"><td class="lf-ln lf-ln-single">109</td><td>            case .waiting: .ready</td></tr>
-<tr class="lf-line-note" data-notes><td colspan="2">The next check at line 98 now exits. A refreshed question cannot recover the missing choice.</td></tr>
-<tr class="lf-code-row" data-line="110"><td class="lf-ln lf-ln-single">110</td><td>            case .answered(let answer): .recorded(answer)</td></tr>
-<tr class="lf-code-row" data-line="111"><td class="lf-ln lf-ln-single">111</td><td>            case .stale, .notFound: .noLongerWaiting</td></tr>
-<tr class="lf-code-row" data-line="112"><td class="lf-ln lf-ln-single">112</td><td>            }</td></tr>
+    <h3>Current taps · the card owns the reply</h3>
+    <p>Waiting checks the live feed, then submits from local state. Work without a Session uses this same card. Chat creates its own reply in the Session model.</p>
+    <div class="lf-codeblock" data-path="swift/LoopflowiOS/MobileReadyView.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowiOS/MobileReadyView.swift</span><span class="lf-codeblock-range">:189-199</span></span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="189"><td class="lf-ln lf-ln-single">189</td><td>    private var canReply: Bool {</td></tr>
+<tr class="lf-code-row" data-line="190"><td class="lf-ln lf-ln-single">190</td><td>        feed.pendingChanges.link == .connected</td></tr>
+<tr class="lf-code-row" data-line="191"><td class="lf-ln lf-ln-single">191</td><td>            &amp;&amp; ready.canReply(to: reply.target)</td></tr>
+<tr class="lf-code-row" data-line="192"><td class="lf-ln lf-ln-single">192</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="193"><td class="lf-ln lf-ln-single">193</td><td></td></tr>
+<tr class="lf-code-row" data-line="194"><td class="lf-ln lf-ln-single">194</td><td>    private func submit(_ value: String) {</td></tr>
+<tr class="lf-code-row" data-line="195"><td class="lf-ln lf-ln-single">195</td><td>        Task {</td></tr>
+<tr class="lf-code-row" data-line="196"><td class="lf-ln lf-ln-single">196</td><td>            guard canReply else { return }</td></tr>
+<tr class="lf-code-row" data-line="197"><td class="lf-ln lf-ln-single">197</td><td>            await reply.submit(value, notices: feed.notices, reply: client.reply)</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="2">Calling the client directly skips the paired feed’s save.</td></tr>
+<tr class="lf-code-row" data-line="198"><td class="lf-ln lf-ln-single">198</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="199"><td class="lf-ln lf-ln-single">199</td><td>    }</td></tr>
+</tbody></table></div></div>
+    <div class="lf-codeblock" data-path="swift/Loopflow/Views/Chat/SessionChatModel.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/Loopflow/Views/Chat/SessionChatModel.swift</span><span class="lf-codeblock-range">:214-224</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="214"><td class="lf-ln lf-ln-single">214</td><td>        guard connected, lastReadSucceeded, awaitingFirstLive == nil, openReadyCheckpoint(target) != nil else { return }</td></tr>
+<tr class="lf-code-row" data-line="215"><td class="lf-ln lf-ln-single">215</td><td>        let reply: CheckpointReply</td></tr>
+<tr class="lf-code-row" data-line="216"><td class="lf-ln lf-ln-single">216</td><td>        if let existing = checkpointReply, existing.target.id == target.id {</td></tr>
+<tr class="lf-code-row" data-line="217"><td class="lf-ln lf-ln-single">217</td><td>            reply = existing</td></tr>
+<tr class="lf-code-row" data-line="218"><td class="lf-ln lf-ln-single">218</td><td>        } else {</td></tr>
+<tr class="lf-code-row" data-line="219"><td class="lf-ln lf-ln-single">219</td><td>            reply = CheckpointReply(target: target)</td></tr>
+<tr class="lf-code-row" data-line="220"><td class="lf-ln lf-ln-single">220</td><td>            checkpointReply = reply</td></tr>
+<tr class="lf-code-row" data-line="221"><td class="lf-ln lf-ln-single">221</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="222"><td class="lf-ln lf-ln-single">222</td><td>        checkpointNotices.dismiss()</td></tr>
+<tr class="lf-code-row" data-line="223"><td class="lf-ln lf-ln-single">223</td><td>        await reply.submit(option.value, notices: checkpointNotices, reply: submit)</td></tr>
+<tr class="lf-code-row" data-line="224"><td class="lf-ln lf-ln-single">224</td><td>    }</td></tr>
 </tbody></table></div></div>
   
   </div>
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">After</div>
     
-    <h3>Proposed · show the recorded choice</h3>
-    <p>Keep Hold until the saved stop resolves. Use the existing exact read below to learn that the reviewer chose Go. Only a fresh live report supplies the next choices.</p>
-    <div class="lf-codeblock" data-path="swift/LoopflowMobile/RemoteMobileClient.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMobile/RemoteMobileClient.swift</span><span class="lf-codeblock-range">:378-382</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="378"><td class="lf-ln lf-ln-single">378</td><td>    public func checkpointOutcome(_ target: WaitingStop) async throws -&gt; CheckpointOutcome {</td></tr>
-<tr class="lf-code-row" data-line="379"><td class="lf-ln lf-ln-single">379</td><td>        try await connection().read(.checkpointGet(runStepId: target.checkpoint.runStepId, generation: target.checkpoint.generation,</td></tr>
-<tr class="lf-code-row" data-line="380"><td class="lf-ln lf-ln-single">380</td><td>                                                   work: target.work, machine: target.machine),</td></tr>
-<tr class="lf-code-row" data-line="381"><td class="lf-ln lf-ln-single">381</td><td>                                    deadline: ServerLink.readDeadline).decode(CheckpointOutcome.self)</td></tr>
-<tr class="lf-code-row" data-line="382"><td class="lf-ln lf-ln-single">382</td><td>    }</td></tr>
+    <h3>Recommended taps · the pairing owns the reply</h3>
+    <p>Use the committed feed method for all three surfaces. It saves before sending. A new feed can check the same Machine, Work, step and generation even after the list empties.</p>
+    <div class="lf-codeblock" data-path="swift/LoopflowMobile/MobileReadyFeed.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMobile/MobileReadyFeed.swift</span><span class="lf-codeblock-range">:104-113</span></span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -13,9 +13,168 @@ public final class MobileReadyFeed {</td></tr>
+<tr class="lf-add lf-code-row" data-line="104"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">104</td><td class="lf-sign">+</td><td>    /// A new tap needs the current options, even when we have a saved copy of this stop.</td></tr>
+<tr class="lf-add lf-code-row" data-line="105"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">105</td><td class="lf-sign">+</td><td>    public func answer(_ value: String, at target: WaitingStop) async {</td></tr>
+<tr class="lf-add lf-code-row" data-line="106"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">106</td><td class="lf-sign">+</td><td>        guard canReply(to: target), target.checkpoint.options.contains(where: { $0.value == value }) else { return }</td></tr>
+<tr class="lf-add lf-code-row" data-line="107"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">107</td><td class="lf-sign">+</td><td>        let reply = receipt(for: target) ?? CheckpointReply(target: target)</td></tr>
+<tr class="lf-add lf-code-row" data-line="108"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">108</td><td class="lf-sign">+</td><td>        var next = entries.filter { $0.reply !== reply }</td></tr>
+<tr class="lf-add lf-code-row" data-line="109"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">109</td><td class="lf-sign">+</td><td>        next.append(Entry(reply: reply, choice: value))</td></tr>
+<tr class="lf-add lf-code-row" data-line="110"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">110</td><td class="lf-sign">+</td><td>        guard save(next) else { return }</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="4">If saving fails, the choice never leaves the phone.</td></tr>
+<tr class="lf-add lf-code-row" data-line="111"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">111</td><td class="lf-sign">+</td><td>        entries = next</td></tr>
+<tr class="lf-add lf-code-row" data-line="112"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">112</td><td class="lf-sign">+</td><td>        await reply.submit(value, notices: notices, reply: submit)</td></tr>
+<tr class="lf-add lf-code-row" data-line="113"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">113</td><td class="lf-sign">+</td><td>        guard let index = entries.firstIndex(where: { $0.reply === reply }) else { return }</td></tr>
 </tbody></table></div></div>
-    <div class="lf-codeblock" data-path="swift/Loopflow/Models/Contract/RunContract.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/Loopflow/Models/Contract/RunContract.swift</span><span class="lf-codeblock-range">:563-570</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="563"><td class="lf-ln lf-ln-single">563</td><td>/// The winning answer, also returned to a second device that lost the race.</td></tr>
-<tr class="lf-code-row" data-line="564"><td class="lf-ln lf-ln-single">564</td><td>public struct CheckpointAnswer: Codable, Equatable, Sendable {</td></tr>
-<tr class="lf-code-row" data-line="565"><td class="lf-ln lf-ln-single">565</td><td>    public let runStepId: RunStepId</td></tr>
-<tr class="lf-code-row" data-line="566"><td class="lf-ln lf-ln-single">566</td><td>    public let generation: UInt64</td></tr>
-<tr class="lf-code-row" data-line="567"><td class="lf-ln lf-ln-single">567</td><td>    public let answeredAt: UnixSeconds</td></tr>
-<tr class="lf-code-row" data-line="568"><td class="lf-ln lf-ln-single">568</td><td>    public let answeredValue: String</td></tr>
-<tr class="lf-code-row" data-line="569"><td class="lf-ln lf-ln-single">569</td><td>    public let answeredFrom: String</td></tr>
-<tr class="lf-code-row" data-line="570"><td class="lf-ln lf-ln-single">570</td><td>    public let answeredBy: CheckpointParty</td></tr>
+    <div class="lf-codeblock" data-path="swift/LoopflowMobile/RemoteMobileClient.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMobile/RemoteMobileClient.swift</span><span class="lf-codeblock-range">:415-419</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="415"><td class="lf-ln lf-ln-single">415</td><td>    public func checkpointOutcome(_ target: WaitingStop) async throws -&gt; CheckpointOutcome {</td></tr>
+<tr class="lf-code-row" data-line="416"><td class="lf-ln lf-ln-single">416</td><td>        try await connection().read(.checkpointGet(runStepId: target.checkpoint.runStepId, generation: target.checkpoint.generation,</td></tr>
+<tr class="lf-code-row" data-line="417"><td class="lf-ln lf-ln-single">417</td><td>                                                   work: target.work, machine: target.machine),</td></tr>
+<tr class="lf-code-row" data-line="418"><td class="lf-ln lf-ln-single">418</td><td>                                    deadline: ServerLink.readDeadline).decode(CheckpointOutcome.self)</td></tr>
+<tr class="lf-code-row" data-line="419"><td class="lf-ln lf-ln-single">419</td><td>    }</td></tr>
 </tbody></table></div></div>
   
   </div>
 </div>
 
-<p><strong>Reproduced in isolation.</strong> Swift 6.2.3 compiled the unchanged reply code with synthetic values and callbacks. The second callback would have returned the winner. The read count stayed at one.</p>
-<pre>after write: unconfirmed("hold")
-after waiting: ready needsReadback: false
-after second check: ready total reads: 1
-after cancellation: ready</pre>
+<p><strong>Reproduced in isolation.</strong> <code>zsh .lf/scratch/review-remount.sh</code> runs the two handler paths and the feed path against the built Swift modules with synthetic callbacks and temporary storage. Each trial drops one reply. Only the last trial can check the saved stop. This exercises the calls behind the buttons. Rendered taps still need the Simulator.</p>
+<pre>Waiting handler   pending true feed 0 remount 0
+Chat handler      pending true feed 0 remount 0
+Feed handler      pending true feed 1 remount 1
+Empty Waiting     reads 1 writes across three trials 3
+Recorded answer · Keep open · by Session reviewer from Studio</pre>
+
+<h2>What counts as confirmation</h2>
+<table>
+<thead><tr><th>Action</th><th>Committed behavior</th><th>What the phone can show</th></tr></thead>
+<tbody>
+<tr><td>Complete → Undo</td><td><code>PendingChanges</code> orders writes by Work ID. A lost connection retries Complete with the same key. Only success releases Reopen. A covering revision retires the preview.</td><td><strong>Met.</strong> The row reopens immediately. Tests drop before and after commit and see Complete A, Complete A, Reopen B. An unknown server outcome prompts a refresh. Cold launch reads actual Work.</td></tr>
+<tr><td>Terminal Reply</td><td><code>TerminalReplies</code> saves the addressed copy before one paste and Return frame. Only an ordered heartbeat on that attachment confirms arrival at the owner. Program execution remains unknown.</td><td><strong>Unmet.</strong> Closing a stalled writer retains the copy, but Chat has no route to inspect it. The live field clears even on refusal.</td></tr>
+<tr><td>Checkpoint</td><td><code>WaitingStop.ID</code> includes the reporting Machine, Work, step and generation. The paired Machine scopes the files. A waiting read leaves uncertainty intact. Only the current live report can authorize a fresh choice.</td><td><strong>Unmet.</strong> The two-connection fixture finds one winner beside the next stop through the feed. The actual tap paths lose the evidence on remount.</td></tr>
+<tr><td>Chat</td><td><code>SessionTranscriptStream</code> reconciles request A with the current draft. The model handles direct and held sends, identical text and an attachment-only edit. Legacy records preserve their local immediate route.</td><td><strong>Partly met.</strong> B stays editable and the failed copy of A survives. A long A still ends at two displayed lines. Only explicit Resend retries an uncertain send.</td></tr>
+</tbody>
+</table>
+<p>The focused run in <code>.lf/scratch/concept-review-tests.log</code> exercised <code>PendingChangesTests</code>, <code>TerminalRepliesTests</code>, <code>MobileReadyTests</code> and <code>SessionTranscriptStreamTests</code>. The live checkpoint fixture uses a temporary local server. Its competing replies choose the same value. The different choices above use a synthetic answer.</p>
 <details>
-  <summary>Probe, current test expectation and storage evidence</summary>
-  <pre>swiftc -j 2 -swift-version 6 -parse-as-library swift/Loopflow/Services/CheckpointReply.swift .lf/scratch/review-checkpoint.swift -o .lf/scratch/review-checkpoint
-.lf/scratch/review-checkpoint</pre>
-  <p>The existing phone test expects every outcome to finish readback. Retain its live choice check and replace that assumption for waiting. The paired transport can release a cancelled caller while the command finishes.</p>
-  <div class="lf-codeblock" data-path="swift/LoopflowTests/ChatCheckpointTests.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowTests/ChatCheckpointTests.swift</span><span class="lf-codeblock-range">:75-78</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="75"><td class="lf-ln lf-ln-single">75</td><td>        #expect(!reply.needsReadback &amp;&amp; sends == 1 &amp;&amp; model.draft == &quot;Unsent&quot;)</td></tr>
-<tr class="lf-code-row" data-line="76"><td class="lf-ln lf-ln-single">76</td><td>        if state == &quot;waiting&quot; {</td></tr>
-<tr class="lf-code-row" data-line="77"><td class="lf-ln lf-ln-single">77</td><td>            #expect(reply.state == .ready &amp;&amp; model.openReadyCheckpoint(target) == checkpoint)</td></tr>
-<tr class="lf-code-row" data-line="78"><td class="lf-ln lf-ln-single">78</td><td>        } else if state == &quot;answered&quot; {</td></tr>
+  <summary>Evidence for ordering, ownership and recovery</summary>
+  <div class="lf-codeblock" data-path="swift/LoopflowTests/PendingChangesTests.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowTests/PendingChangesTests.swift</span><span class="lf-codeblock-range">:106-125</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="106"><td class="lf-ln lf-ln-single">106</td><td>        await machine.nextSend()</td></tr>
+<tr class="lf-code-row" data-line="107"><td class="lf-ln lf-ln-single">107</td><td>        #expect(changes.apply(to: [row], readAt: at(4))[0].ended)</td></tr>
+<tr class="lf-code-row" data-line="108"><td class="lf-ln lf-ln-single">108</td><td>        let reopenTask = undo(changes)</td></tr>
+<tr class="lf-code-row" data-line="109"><td class="lf-ln lf-ln-single">109</td><td>        #expect(!changes.apply(to: [row], readAt: at(4))[0].ended)</td></tr>
+<tr class="lf-code-row" data-line="110"><td class="lf-ln lf-ln-single">110</td><td>        await machine.fail(URLError(.networkConnectionLost))</td></tr>
+<tr class="lf-code-row" data-line="111"><td class="lf-ln lf-ln-single">111</td><td>        await submit.value</td></tr>
+<tr class="lf-code-row" data-line="112"><td class="lf-ln lf-ln-single">112</td><td>        await reopenTask.value</td></tr>
+<tr class="lf-code-row" data-line="113"><td class="lf-ln lf-ln-single">113</td><td></td></tr>
+<tr class="lf-code-row" data-line="114"><td class="lf-ln lf-ln-single">114</td><td>        try #require(writes == [complete, complete, reopen])</td></tr>
+<tr class="lf-code-row" data-line="115"><td class="lf-ln lf-ln-single">115</td><td>        #expect(keys[0] == keys[1])</td></tr>
+<tr class="lf-code-row" data-line="116"><td class="lf-ln lf-ln-single">116</td><td>        #expect(keys[1] != keys[2])</td></tr>
+<tr class="lf-code-row" data-line="117"><td class="lf-ln lf-ln-single">117</td><td>        #expect(!row.ended)</td></tr>
+<tr class="lf-code-row" data-line="118"><td class="lf-ln lf-ln-single">118</td><td>        #expect(!PendingChanges(send: machine.send).apply(to: [row], readAt: at(6))[0].ended)</td></tr>
+<tr class="lf-code-row" data-line="119"><td class="lf-ln lf-ln-single">119</td><td></td></tr>
+<tr class="lf-code-row" data-line="120"><td class="lf-ln lf-ln-single">120</td><td>        var delayed = row</td></tr>
+<tr class="lf-code-row" data-line="121"><td class="lf-ln lf-ln-single">121</td><td>        delayed.ended = true</td></tr>
+<tr class="lf-code-row" data-line="122"><td class="lf-ln lf-ln-single">122</td><td>        changes.read(&quot;tasks&quot;, reading(5))</td></tr>
+<tr class="lf-code-row" data-line="123"><td class="lf-ln lf-ln-single">123</td><td>        #expect(!changes.apply(to: [delayed], readAt: at(5))[0].ended)</td></tr>
+<tr class="lf-code-row" data-line="124"><td class="lf-ln lf-ln-single">124</td><td>        changes.read(&quot;tasks&quot;, reading(6))</td></tr>
+<tr class="lf-code-row" data-line="125"><td class="lf-ln lf-ln-single">125</td><td>        #expect(changes.changes.isEmpty)</td></tr>
 </tbody></table></div></div>
-  <div class="lf-codeblock" data-path="swift/Loopflow/Services/ServerLink.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/Loopflow/Services/ServerLink.swift</span><span class="lf-codeblock-range">:293-300</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="293"><td class="lf-ln lf-ln-single">293</td><td>    /// Cancelling sends `cancel` and releases the wait; a command already</td></tr>
-<tr class="lf-code-row" data-line="294"><td class="lf-ln lf-ln-single">294</td><td>    /// dispatched may still complete.</td></tr>
-<tr class="lf-code-row" data-line="295"><td class="lf-ln lf-ln-single">295</td><td>    private func answer(_ id: String, deliver: @escaping @Sendable () async throws -&gt; Void) async throws -&gt; ServerAnswer {</td></tr>
-<tr class="lf-code-row" data-line="296"><td class="lf-ln lf-ln-single">296</td><td>        try await withTaskCancellationHandler {</td></tr>
-<tr class="lf-code-row" data-line="297"><td class="lf-ln lf-ln-single">297</td><td>            try await withCheckedThrowingContinuation { continuation in</td></tr>
-<tr class="lf-code-row" data-line="298"><td class="lf-ln lf-ln-single">298</td><td>                if let failure { continuation.resume(throwing: failure); return }</td></tr>
-<tr class="lf-code-row" data-line="299"><td class="lf-ln lf-ln-single">299</td><td>                if Task.isCancelled { continuation.resume(throwing: CancellationError()); return }</td></tr>
-<tr class="lf-code-row" data-line="300"><td class="lf-ln lf-ln-single">300</td><td>                pending[id] = continuation</td></tr>
+  <div class="lf-codeblock" data-path="swift/LoopflowMobile/RemoteMobileClient.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMobile/RemoteMobileClient.swift</span><span class="lf-codeblock-range">:537-546</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="537"><td class="lf-ln lf-ln-single">537</td><td>            if decoder.ended { close(); return nil }</td></tr>
+<tr class="lf-code-row" data-line="538"><td class="lf-ln lf-ln-single">538</td><td>            do {</td></tr>
+<tr class="lf-code-row" data-line="539"><td class="lf-ln lf-ln-single">539</td><td>                let bytes = try await connection.receiveBytes()</td></tr>
+<tr class="lf-code-row" data-line="540"><td class="lf-ln lf-ln-single">540</td><td>                guard !closed, !Task.isCancelled else { break }</td></tr>
+<tr class="lf-code-row" data-line="541"><td class="lf-ln lf-ln-single">541</td><td>                pendingEvents = ArraySlice(try decoder.receive(bytes))</td></tr>
+<tr class="lf-code-row" data-line="542"><td class="lf-ln lf-ln-single">542</td><td>                if let covered, decoder.answeredHeartbeat == covered.request {</td></tr>
+<tr class="lf-code-row" data-line="543"><td class="lf-ln lf-ln-single">543</td><td>                    replies.confirmed(covered.ids)</td></tr>
+<tr class="lf-code-row" data-line="544"><td class="lf-ln lf-ln-single">544</td><td>                    pendingReplies.subtract(covered.ids)</td></tr>
+<tr class="lf-code-row" data-line="545"><td class="lf-ln lf-ln-single">545</td><td>                    self.covered = nil</td></tr>
+<tr class="lf-code-row" data-line="546"><td class="lf-ln lf-ln-single">546</td><td>                }</td></tr>
 </tbody></table></div></div>
-  <p>SQLite looks up the named step, verifies Work and generation, and returns its stored answer even after advancement. Stale and absent stops supply no winner.</p>
-  <div class="lf-codeblock" data-path="rust/loopflow-storage/src/sqlite/runs.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-storage/src/sqlite/runs.rs</span><span class="lf-codeblock-range">:742-759</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="742"><td class="lf-ln lf-ln-single">742</td><td>    if work.is_some_and(|work| Some(work.as_str()) != task.as_deref()) {</td></tr>
-<tr class="lf-code-row" data-line="743"><td class="lf-ln lf-ln-single">743</td><td>        return Err(StoreError::NotFound);</td></tr>
-<tr class="lf-code-row" data-line="744"><td class="lf-ln lf-ln-single">744</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="745"><td class="lf-ln lf-ln-single">745</td><td>    let Some(stop) = stop else {</td></tr>
-<tr class="lf-code-row" data-line="746"><td class="lf-ln lf-ln-single">746</td><td>        return Err(match named {</td></tr>
-<tr class="lf-code-row" data-line="747"><td class="lf-ln lf-ln-single">747</td><td>            Some(_) =&gt; stale(step),</td></tr>
-<tr class="lf-code-row" data-line="748"><td class="lf-ln lf-ln-single">748</td><td>            None =&gt; StoreError::NotFound,</td></tr>
-<tr class="lf-code-row" data-line="749"><td class="lf-ln lf-ln-single">749</td><td>        });</td></tr>
-<tr class="lf-code-row" data-line="750"><td class="lf-ln lf-ln-single">750</td><td>    };</td></tr>
-<tr class="lf-code-row" data-line="751"><td class="lf-ln lf-ln-single">751</td><td>    if named.is_some_and(|named| named != stop) {</td></tr>
-<tr class="lf-code-row" data-line="752"><td class="lf-ln lf-ln-single">752</td><td>        return Err(stale(step));</td></tr>
-<tr class="lf-code-row" data-line="753"><td class="lf-ln lf-ln-single">753</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="754"><td class="lf-ln lf-ln-single">754</td><td>    if let Some(answer) = answer {</td></tr>
-<tr class="lf-code-row" data-line="755"><td class="lf-ln lf-ln-single">755</td><td>        return Ok(CheckpointReading::Answered(answer));</td></tr>
-<tr class="lf-code-row" data-line="756"><td class="lf-ln lf-ln-single">756</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="757"><td class="lf-ln lf-ln-single">757</td><td>    let arrival = arrival</td></tr>
-<tr class="lf-code-row" data-line="758"><td class="lf-ln lf-ln-single">758</td><td>        .filter(|_| ended.is_none())</td></tr>
-<tr class="lf-code-row" data-line="759"><td class="lf-ln lf-ln-single">759</td><td>        .ok_or_else(|| stale(step))?;</td></tr>
+  <div class="lf-codeblock" data-path="swift/LoopflowMobile/SessionTranscriptStream.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMobile/SessionTranscriptStream.swift</span><span class="lf-codeblock-range">:348-359</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="348"><td class="lf-ln lf-ln-single">348</td><td>    /// Resolve only this request against the current draft, even while the view is closed.</td></tr>
+<tr class="lf-code-row" data-line="349"><td class="lf-ln lf-ln-single">349</td><td>    private func reconcile(_ id: String, state: SessionChatModel.Submission.State?) {</td></tr>
+<tr class="lf-code-row" data-line="350"><td class="lf-ln lf-ln-single">350</td><td>        guard var saved = draft else { return }</td></tr>
+<tr class="lf-code-row" data-line="351"><td class="lf-ln lf-ln-single">351</td><td>        if let index = saved.pending.firstIndex(where: { $0.id == id }) {</td></tr>
+<tr class="lf-code-row" data-line="352"><td class="lf-ln lf-ln-single">352</td><td>            switch state {</td></tr>
+<tr class="lf-code-row" data-line="353"><td class="lf-ln lf-ln-single">353</td><td>            case nil: saved.pending.remove(at: index)</td></tr>
+<tr class="lf-code-row" data-line="354"><td class="lf-ln lf-ln-single">354</td><td>            case .failed: saved.pending[index].failed = true</td></tr>
+<tr class="lf-code-row" data-line="355"><td class="lf-ln lf-ln-single">355</td><td>            default: break</td></tr>
+<tr class="lf-code-row" data-line="356"><td class="lf-ln lf-ln-single">356</td><td>            }</td></tr>
+<tr class="lf-code-row" data-line="357"><td class="lf-ln lf-ln-single">357</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="358"><td class="lf-ln lf-ln-single">358</td><td>        saveDraft(saved)</td></tr>
+<tr class="lf-code-row" data-line="359"><td class="lf-ln lf-ln-single">359</td><td>    }</td></tr>
 </tbody></table></div></div>
-  <p>The current integration fixture loses the answer after commit, then immediately checks the same object. Reconstruct it from protected storage and race a second answer before reading.</p>
-  <div class="lf-codeblock" data-path="swift/LoopflowTests/MobileReadyLiveTests.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowTests/MobileReadyLiveTests.swift</span><span class="lf-codeblock-range">:68-81</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="68"><td class="lf-ln lf-ln-single">68</td><td>                #expect(try await client.checkpointOutcome(target) == .waiting)</td></tr>
-<tr class="lf-code-row" data-line="69"><td class="lf-ln lf-ln-single">69</td><td>                await phone.submit(&quot;continue&quot;, notices: notices) { value, target, id in</td></tr>
-<tr class="lf-code-row" data-line="70"><td class="lf-ln lf-ln-single">70</td><td>                    guard case .accepted = try await client.reply(value, to: target, requestID: id) else {</td></tr>
-<tr class="lf-code-row" data-line="71"><td class="lf-ln lf-ln-single">71</td><td>                        Issue.record(&quot;Expected the server to accept the first reply&quot;)</td></tr>
-<tr class="lf-code-row" data-line="72"><td class="lf-ln lf-ln-single">72</td><td>                        throw CancellationError()</td></tr>
-<tr class="lf-code-row" data-line="73"><td class="lf-ln lf-ln-single">73</td><td>                    }</td></tr>
-<tr class="lf-code-row" data-line="74"><td class="lf-ln lf-ln-single">74</td><td>                    return try await CheckpointReplyResult.read { throw URLError(.networkConnectionLost) }</td></tr>
-<tr class="lf-code-row" data-line="75"><td class="lf-ln lf-ln-single">75</td><td>                }</td></tr>
-<tr class="lf-code-row" data-line="76"><td class="lf-ln lf-ln-single">76</td><td>                #expect(phone.needsReadback)</td></tr>
-<tr class="lf-code-row" data-line="77"><td class="lf-ln lf-ln-single">77</td><td>                await phone.checkStatus(notices: notices, read: client.checkpointOutcome)</td></tr>
-<tr class="lf-code-row" data-line="78"><td class="lf-ln lf-ln-single">78</td><td>                guard case .recorded(let winning) = phone.state else {</td></tr>
-<tr class="lf-code-row" data-line="79"><td class="lf-ln lf-ln-single">79</td><td>                    Issue.record(&quot;Expected the phone to read the recorded answer: \(notices.current?.text ?? &quot;No refusal&quot;)&quot;)</td></tr>
-<tr class="lf-code-row" data-line="80"><td class="lf-ln lf-ln-single">80</td><td>                    return</td></tr>
-<tr class="lf-code-row" data-line="81"><td class="lf-ln lf-ln-single">81</td><td>                }</td></tr>
+  <div class="lf-codeblock" data-path="rust/loopflow/src/lf/commands/read.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow/src/lf/commands/read.rs</span><span class="lf-codeblock-range">:1046-1057</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="1046"><td class="lf-ln lf-ln-single">1046</td><td>                        match store</td></tr>
+<tr class="lf-code-row" data-line="1047"><td class="lf-ln lf-ln-single">1047</td><td>                            .sqlite</td></tr>
+<tr class="lf-code-row" data-line="1048"><td class="lf-ln lf-ln-single">1048</td><td>                            .checkpoint(run_step_id, Some(*generation), work.as_ref())</td></tr>
+<tr class="lf-code-row" data-line="1049"><td class="lf-ln lf-ln-single">1049</td><td>                        {</td></tr>
+<tr class="lf-code-row" data-line="1050"><td class="lf-ln lf-ln-single">1050</td><td>                            Ok(CheckpointReading::Waiting { .. }) =&gt; CheckpointOutcome::Waiting,</td></tr>
+<tr class="lf-code-row" data-line="1051"><td class="lf-ln lf-ln-single">1051</td><td>                            Ok(CheckpointReading::Answered(answer)) =&gt; {</td></tr>
+<tr class="lf-code-row" data-line="1052"><td class="lf-ln lf-ln-single">1052</td><td>                                CheckpointOutcome::Answered { answer }</td></tr>
+<tr class="lf-code-row" data-line="1053"><td class="lf-ln lf-ln-single">1053</td><td>                            }</td></tr>
+<tr class="lf-code-row" data-line="1054"><td class="lf-ln lf-ln-single">1054</td><td>                            Err(StoreError::Stale(_)) =&gt; CheckpointOutcome::Stale,</td></tr>
+<tr class="lf-code-row" data-line="1055"><td class="lf-ln lf-ln-single">1055</td><td>                            Err(StoreError::NotFound) =&gt; CheckpointOutcome::NotFound,</td></tr>
+<tr class="lf-code-row" data-line="1056"><td class="lf-ln lf-ln-single">1056</td><td>                            Err(error) =&gt; return Err(error.into()),</td></tr>
+<tr class="lf-code-row" data-line="1057"><td class="lf-ln lf-ln-single">1057</td><td>                        }</td></tr>
 </tbody></table></div></div>
 </details>
 
-<h2>What survives the disconnect</h2>
-<p>Pair once. The verified Machine ID scopes local files even when its address changes. The reporting Machine routes a checkpoint. A Work can have a receipt without a Session, and a Session can have Chat without a terminal.</p>
-<p>Select an action to inspect the ownership and delivery rules.</p>
-<nav class="lf-tabs">
-  <button data-show="action:choice">Answer a checkpoint</button>
-  <button data-show="action:undo">Undo Complete</button>
-  <button data-show="action:terminal">Send a terminal reply</button>
-  <button data-show="action:chat">Send Chat</button>
-  <button data-show="action:forget">Forget the Machine</button>
-</nav>
-
-<section data-panel="action:choice">
-  <h3>One attempt follows the original question</h3>
-  <p><em>This work · shared model and three Mobile surfaces.</em> Waiting constructs a reply in view state. Chat keeps a different single reply and suppresses even a newer question while the first is pending. Work without a Session removes the entire receipt on disconnect. A missing Session also bypasses the composer.</p>
-  <div class="lf-codeblock" data-path="swift/Loopflow/Views/Chat/SessionChatModel.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/Loopflow/Views/Chat/SessionChatModel.swift</span><span class="lf-codeblock-range">:203-209</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="203"><td class="lf-ln lf-ln-single">203</td><td>    func openReadyCheckpoint(_ target: WaitingStop?) -&gt; Checkpoint? {</td></tr>
-<tr class="lf-code-row" data-line="204"><td class="lf-ln lf-ln-single">204</td><td>        guard let target else { return nil }</td></tr>
-<tr class="lf-code-row" data-line="205"><td class="lf-ln lf-ln-single">205</td><td>        if let reply = checkpointReply {</td></tr>
-<tr class="lf-code-row" data-line="206"><td class="lf-ln lf-ln-single">206</td><td>            if reply.isPending || (target.id == reply.target.id &amp;&amp; reply.state != .ready) { return nil }</td></tr>
-<tr class="lf-code-row" data-line="207"><td class="lf-ln lf-ln-single">207</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="208"><td class="lf-ln lf-ln-single">208</td><td>        guard acceptsSubmission, target.checkpoint.addressee == .person, target.checkpoint.answer == nil else { return nil }</td></tr>
-<tr class="lf-code-row" data-line="209"><td class="lf-ln lf-ln-single">209</td><td>        return target.checkpoint</td></tr>
-</tbody></table></div></div>
-  <p>Keep one reply per reporting Machine, Work, step and generation in the paired feed. Add Work to <code>WaitingStop.ID</code>. Persist the question and choice before sending. Render pending results in Waiting and Work, including empty, missing and read-only states. Preserve the original receipt when a later question appears.</p>
-  <p>Read on remount, foreground, reconnect and Check status. If a stop leaves while its read is in flight, honor that signal when the read returns waiting. Never send an answer during recovery. A winner settles only that exact stop. The receipt identifies the recorded party and source Machine. Two phones can share both.</p>
-  <details><summary>Where ownership breaks today</summary>
-    <div class="lf-codeblock" data-path="swift/LoopflowiOS/MobileReadyView.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowiOS/MobileReadyView.swift</span><span class="lf-codeblock-range">:153-166</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="153"><td class="lf-ln lf-ln-single">153</td><td>struct ReadyCheckpointView: View {</td></tr>
-<tr class="lf-code-row" data-line="154"><td class="lf-ln lf-ln-single">154</td><td>    let ready: MobileReadyFeed</td></tr>
-<tr class="lf-code-row" data-line="155"><td class="lf-ln lf-ln-single">155</td><td>    let client: RemoteMobileClient</td></tr>
-<tr class="lf-code-row" data-line="156"><td class="lf-ln lf-ln-single">156</td><td>    let feed: TaskFeed</td></tr>
-<tr class="lf-code-row" data-line="157"><td class="lf-ln lf-ln-single">157</td><td>    @State private var reply: CheckpointReply</td></tr>
-<tr class="lf-code-row" data-line="158"><td class="lf-ln lf-ln-single">158</td><td>    @Environment(\.palette) private var palette</td></tr>
-<tr class="lf-code-row" data-line="159"><td class="lf-ln lf-ln-single">159</td><td></td></tr>
-<tr class="lf-code-row" data-line="160"><td class="lf-ln lf-ln-single">160</td><td>    init(target: WaitingStop, ready: MobileReadyFeed,</td></tr>
-<tr class="lf-code-row" data-line="161"><td class="lf-ln lf-ln-single">161</td><td>         client: RemoteMobileClient, feed: TaskFeed) {</td></tr>
-<tr class="lf-code-row" data-line="162"><td class="lf-ln lf-ln-single">162</td><td>        self.ready = ready</td></tr>
-<tr class="lf-code-row" data-line="163"><td class="lf-ln lf-ln-single">163</td><td>        self.client = client</td></tr>
-<tr class="lf-code-row" data-line="164"><td class="lf-ln lf-ln-single">164</td><td>        self.feed = feed</td></tr>
-<tr class="lf-code-row" data-line="165"><td class="lf-ln lf-ln-single">165</td><td>        _reply = State(initialValue: CheckpointReply(target: target))</td></tr>
-<tr class="lf-code-row" data-line="166"><td class="lf-ln lf-ln-single">166</td><td>    }</td></tr>
-</tbody></table></div></div>
-    <div class="lf-codeblock" data-path="swift/LoopflowiOS/TaskWorkspaceView.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowiOS/TaskWorkspaceView.swift</span><span class="lf-codeblock-range">:457-470</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="457"><td class="lf-ln lf-ln-single">457</td><td>            Group {</td></tr>
-<tr class="lf-code-row" data-line="458"><td class="lf-ln lf-ln-single">458</td><td>                if let stream = sessionStream {</td></tr>
-<tr class="lf-code-row" data-line="459"><td class="lf-ln lf-ln-single">459</td><td>                    chat(stream, seed: sessionSeed).id(stream.sessionID)</td></tr>
-<tr class="lf-code-row" data-line="460"><td class="lf-ln lf-ln-single">460</td><td>                } else if let target = ready.readyTarget(for: work), link == .connected {</td></tr>
-<tr class="lf-code-row" data-line="461"><td class="lf-ln lf-ln-single">461</td><td>                    ScrollView {</td></tr>
-<tr class="lf-code-row" data-line="462"><td class="lf-ln lf-ln-single">462</td><td>                        VStack(alignment: .leading, spacing: Spacing.md) {</td></tr>
-<tr class="lf-code-row" data-line="463"><td class="lf-ln lf-ln-single">463</td><td>                            Text(verbatim: target.checkpoint.question).font(Typography.textStrong)</td></tr>
-<tr class="lf-code-row" data-line="464"><td class="lf-ln lf-ln-single">464</td><td>                            ReadyCheckpointView(target: target, ready: ready, client: client, feed: feed).id(target.id)</td></tr>
-<tr class="lf-code-row" data-line="465"><td class="lf-ln lf-ln-single">465</td><td>                        }</td></tr>
-<tr class="lf-code-row" data-line="466"><td class="lf-ln lf-ln-single">466</td><td>                        .padding(Spacing.lg)</td></tr>
-<tr class="lf-code-row" data-line="467"><td class="lf-ln lf-ln-single">467</td><td>                    }</td></tr>
-<tr class="lf-code-row" data-line="468"><td class="lf-ln lf-ln-single">468</td><td>                } else {</td></tr>
-<tr class="lf-code-row" data-line="469"><td class="lf-ln lf-ln-single">469</td><td>                    StateView(&quot;No conversation yet&quot;)</td></tr>
-<tr class="lf-code-row" data-line="470"><td class="lf-ln lf-ln-single">470</td><td>                }</td></tr>
-</tbody></table></div></div>
-    <div class="lf-codeblock" data-path="swift/Loopflow/Views/Chat/ChatCheckpointCard.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/Loopflow/Views/Chat/ChatCheckpointCard.swift</span><span class="lf-codeblock-range">:48-51</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="48"><td class="lf-ln lf-ln-single">48</td><td>            .font(Typography.meta)</td></tr>
-<tr class="lf-code-row" data-line="49"><td class="lf-ln lf-ln-single">49</td><td>            .task(id: connected &amp;&amp; reply.needsReadback) {</td></tr>
-<tr class="lf-code-row" data-line="50"><td class="lf-ln lf-ln-single">50</td><td>                if connected &amp;&amp; reply.needsReadback { await reply.checkStatus(notices: notices, read: read) }</td></tr>
-<tr class="lf-code-row" data-line="51"><td class="lf-ln lf-ln-single">51</td><td>            }</td></tr>
-</tbody></table></div></div>
-    <p>Desktop already looks up replies by Work and exact target. Keep its offline Hold and Cancel behavior.</p>
-    <div class="lf-codeblock" data-path="swift/LoopflowMac/Work/WorkStore.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Work/WorkStore.swift</span><span class="lf-codeblock-range">:398-413</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="398"><td class="lf-ln lf-ln-single">398</td><td>    func checkpointReply(for stop: WaitingStop) -&gt; CheckpointReply? {</td></tr>
-<tr class="lf-code-row" data-line="399"><td class="lf-ln lf-ln-single">399</td><td>        checkpointReplies[stop.work]?.first { $0.target.id == stop.id }</td></tr>
-<tr class="lf-code-row" data-line="400"><td class="lf-ln lf-ln-single">400</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="401"><td class="lf-ln lf-ln-single">401</td><td></td></tr>
-<tr class="lf-code-row" data-line="402"><td class="lf-ln lf-ln-single">402</td><td>    func answerCheckpoint(_ value: String, at stop: WaitingStop) async {</td></tr>
-<tr class="lf-code-row" data-line="403"><td class="lf-ln lf-ln-single">403</td><td>        let reply: CheckpointReply</td></tr>
-<tr class="lf-code-row" data-line="404"><td class="lf-ln lf-ln-single">404</td><td>        if let existing = checkpointReply(for: stop) {</td></tr>
-<tr class="lf-code-row" data-line="405"><td class="lf-ln lf-ln-single">405</td><td>            reply = existing</td></tr>
-<tr class="lf-code-row" data-line="406"><td class="lf-ln lf-ln-single">406</td><td>        } else {</td></tr>
-<tr class="lf-code-row" data-line="407"><td class="lf-ln lf-ln-single">407</td><td>            reply = CheckpointReply(target: stop)</td></tr>
-<tr class="lf-code-row" data-line="408"><td class="lf-ln lf-ln-single">408</td><td>            checkpointReplies[stop.work, default: []].removeAll { candidate in</td></tr>
-<tr class="lf-code-row" data-line="409"><td class="lf-ln lf-ln-single">409</td><td>                !candidate.isPending</td></tr>
-<tr class="lf-code-row" data-line="410"><td class="lf-ln lf-ln-single">410</td><td>            }</td></tr>
-<tr class="lf-code-row" data-line="411"><td class="lf-ln lf-ln-single">411</td><td>            checkpointReplies[stop.work, default: []].append(reply)</td></tr>
-<tr class="lf-code-row" data-line="412"><td class="lf-ln lf-ln-single">412</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="413"><td class="lf-ln lf-ln-single">413</td><td>        await reply.submit(value, connected: isLive(stop.machine), notices: notices, reply: transport.reply)</td></tr>
-</tbody></table></div></div>
-  </details>
-</section>
-
-<section data-panel="action:undo">
-  <h3>Show the tap immediately and deliver edits in order</h3>
-  <p><em>This work · one delivery chain per Work and two fixtures.</em> The kickoff probe dropped Complete before commit. It observed Complete A → Reopen B → Complete A. Work ended with no preview left. The Simulator test currently requires the second write while the first answer is held.</p>
-  <div class="lf-codeblock" data-path="swift/LoopflowiOSTests/TaskFeedTests.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowiOSTests/TaskFeedTests.swift</span><span class="lf-codeblock-range">:469-476</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="469"><td class="lf-ln lf-ln-single">469</td><td>        feed.complete(feed.shownRepositories()[0].tasks[1]) {}</td></tr>
-<tr class="lf-code-row" data-line="470"><td class="lf-ln lf-ln-single">470</td><td>        XCTAssertEqual(identifiers(feed), [&quot;LOO-1&quot;, &quot;LOO-3&quot;], &quot;gone in the swipe&quot;)</td></tr>
-<tr class="lf-code-row" data-line="471"><td class="lf-ln lf-ln-single">471</td><td>        XCTAssertEqual(feed.notices.current?.text, &quot;LOO-2 completed&quot;)</td></tr>
-<tr class="lf-code-row" data-line="472"><td class="lf-ln lf-ln-single">472</td><td>        XCTAssertEqual(feed.notices.current?.action?.title, &quot;Undo&quot;)</td></tr>
-<tr class="lf-code-row" data-line="473"><td class="lf-ln lf-ln-single">473</td><td>        try await until { await server.writes.count == 1 }</td></tr>
-<tr class="lf-code-row" data-line="474"><td class="lf-ln lf-ln-single">474</td><td>        XCTAssertEqual(identifiers(feed), [&quot;LOO-1&quot;, &quot;LOO-3&quot;], &quot;still gone while the Machine holds its answer&quot;)</td></tr>
-<tr class="lf-code-row" data-line="475"><td class="lf-ln lf-ln-single">475</td><td>        feed.notices.current?.action?.perform()</td></tr>
-<tr class="lf-code-row" data-line="476"><td class="lf-ln lf-ln-single">476</td><td>        try await until { await server.writes.count == 2 }</td></tr>
-</tbody></table></div></div>
-  <p>Preview both taps immediately by Work ID. Retry Complete A with the same child policy, then release Reopen B once on success. Let independent Work proceed. A refusal cancels the queued Undo even if another write advanced planning. On unknown outcome stop the dependent write, refresh and explain the uncertainty.</p>
-  <p>Test loss on each side of commit. Hold refresh after success. The next write can proceed while a stale list still needs its preview. Both the fixture and a second reader must end open.</p>
-  <details><summary>Why planning revisions alone cannot order the writes</summary>
-    <div class="lf-codeblock" data-path="swift/Loopflow/Services/PendingChanges.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/Loopflow/Services/PendingChanges.swift</span><span class="lf-codeblock-range">:105-117</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="105"><td class="lf-ln lf-ln-single">105</td><td>        let requestID = UUID().uuidString</td></tr>
-<tr class="lf-code-row" data-line="106"><td class="lf-ln lf-ln-single">106</td><td>        changes.append(Change(requestID: requestID, command: command, answer: nil))</td></tr>
-<tr class="lf-code-row" data-line="107"><td class="lf-ln lf-ln-single">107</td><td>        return Task {</td></tr>
-<tr class="lf-code-row" data-line="108"><td class="lf-ln lf-ln-single">108</td><td>            let revisions: Revisions?</td></tr>
-<tr class="lf-code-row" data-line="109"><td class="lf-ln lf-ln-single">109</td><td>            do {</td></tr>
-<tr class="lf-code-row" data-line="110"><td class="lf-ln lf-ln-single">110</td><td>                revisions = try await deliver(write, requestID: requestID)</td></tr>
-<tr class="lf-code-row" data-line="111"><td class="lf-ln lf-ln-single">111</td><td>            } catch {</td></tr>
-<tr class="lf-code-row" data-line="112"><td class="lf-ln lf-ln-single">112</td><td>                let notice = Notice(&quot;\(subject) couldn&#39;t be \(verb): \(message(for: error))&quot;, key: requestID, action: show)</td></tr>
-<tr class="lf-code-row" data-line="113"><td class="lf-ln lf-ln-single">113</td><td>                notices.post(notice)</td></tr>
-<tr class="lf-code-row" data-line="114"><td class="lf-ln lf-ln-single">114</td><td>                refused()</td></tr>
-<tr class="lf-code-row" data-line="115"><td class="lf-ln lf-ln-single">115</td><td>                let failure = error as? ServerError</td></tr>
-<tr class="lf-code-row" data-line="116"><td class="lf-ln lf-ln-single">116</td><td>                recordAnswer(failure?.revisions, for: requestID)</td></tr>
-<tr class="lf-code-row" data-line="117"><td class="lf-ln lf-ln-single">117</td><td>                if failure?.revisions != nil { try? await answered() }</td></tr>
-</tbody></table></div></div>
-    <div class="lf-codeblock" data-path="swift/LoopflowMobile/RemoteTaskObservation.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMobile/RemoteTaskObservation.swift</span><span class="lf-codeblock-range">:138-148</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="138"><td class="lf-ln lf-ln-single">138</td><td>        guard case .works(let list) = latest[.works], case .machines(let machines) = latest[.machines] else { return nil }</td></tr>
-<tr class="lf-code-row" data-line="139"><td class="lf-ln lf-ln-single">139</td><td>        var readAt = list.revisions</td></tr>
-<tr class="lf-code-row" data-line="140"><td class="lf-ln lf-ln-single">140</td><td>        let paired = StructuredIdentity.prefixed(machine, &quot;home_&quot;)</td></tr>
-<tr class="lf-code-row" data-line="141"><td class="lf-ln lf-ln-single">141</td><td>        for reading in machines where StructuredIdentity.prefixed(reading.machine, &quot;home_&quot;) == paired {</td></tr>
-<tr class="lf-code-row" data-line="142"><td class="lf-ln lf-ln-single">142</td><td>            if case .live(let state) = reading.reading {</td></tr>
-<tr class="lf-code-row" data-line="143"><td class="lf-ln lf-ln-single">143</td><td>                for (domain, revision) in state.readAt.domains {</td></tr>
-<tr class="lf-code-row" data-line="144"><td class="lf-ln lf-ln-single">144</td><td>                    readAt.domains[domain] = min(readAt.domains[domain] ?? revision, revision)</td></tr>
-<tr class="lf-code-row" data-line="145"><td class="lf-ln lf-ln-single">145</td><td>                }</td></tr>
-<tr class="lf-code-row" data-line="146"><td class="lf-ln lf-ln-single">146</td><td>            }</td></tr>
-<tr class="lf-code-row" data-line="147"><td class="lf-ln lf-ln-single">147</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="148"><td class="lf-ln lf-ln-single">148</td><td>        return .available(MobileTaskTree(works: list.works, machines: machines), readAt: readAt)</td></tr>
-</tbody></table></div></div>
-    <p>The server serializes retries with the same key. Each tap has a different key. Answers expire in a day and storage can fail after execution. Keep this retry chain in memory, bounded by expiry and the pairing lifetime.</p>
-    <div class="lf-codeblock" data-path="rust/loopflow/src/server/answers.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow/src/server/answers.rs</span><span class="lf-codeblock-range">:129-144</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="129"><td class="lf-ln lf-ln-single">129</td><td>    };</td></tr>
-<tr class="lf-code-row" data-line="130"><td class="lf-ln lf-ln-single">130</td><td>    let answer = Answer { result, revisions };</td></tr>
-<tr class="lf-code-row" data-line="131"><td class="lf-ln lf-ln-single">131</td><td>    let unknown = matches!(&amp;answer.result, Err(error) if error.code == ErrorCode::OutcomeUnknown);</td></tr>
-<tr class="lf-code-row" data-line="132"><td class="lf-ln lf-ln-single">132</td><td>    if let (Some(remembered), Some(store), false) = (remembered, &amp;store, unknown) {</td></tr>
-<tr class="lf-code-row" data-line="133"><td class="lf-ln lf-ln-single">133</td><td>        let stored = CommandAnswer {</td></tr>
-<tr class="lf-code-row" data-line="134"><td class="lf-ln lf-ln-single">134</td><td>            fingerprint: remembered.fingerprint,</td></tr>
-<tr class="lf-code-row" data-line="135"><td class="lf-ln lf-ln-single">135</td><td>            outcome: answer</td></tr>
-<tr class="lf-code-row" data-line="136"><td class="lf-ln lf-ln-single">136</td><td>                .result</td></tr>
-<tr class="lf-code-row" data-line="137"><td class="lf-ln lf-ln-single">137</td><td>                .clone()</td></tr>
-<tr class="lf-code-row" data-line="138"><td class="lf-ln lf-ln-single">138</td><td>                .map_err(|error| serde_json::to_value(error).expect(&quot;an error serializes&quot;)),</td></tr>
-<tr class="lf-code-row" data-line="139"><td class="lf-ln lf-ln-single">139</td><td>            revisions: answer.revisions.clone(),</td></tr>
-<tr class="lf-code-row" data-line="140"><td class="lf-ln lf-ln-single">140</td><td>        };</td></tr>
-<tr class="lf-code-row" data-line="141"><td class="lf-ln lf-ln-single">141</td><td>        if let Err(error) = store.record_command_answer(&amp;remembered.key, &amp;stored) {</td></tr>
-<tr class="lf-code-row" data-line="142"><td class="lf-ln lf-ln-single">142</td><td>            tracing::warn!(idempotency_key = %remembered.key, %error, &quot;answer was not remembered; a repeat runs again&quot;);</td></tr>
-<tr class="lf-code-row" data-line="143"><td class="lf-ln lf-ln-single">143</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="144"><td class="lf-ln lf-ln-single">144</td><td>    }</td></tr>
-</tbody></table></div></div>
-  </details>
-</section>
-
-<section data-panel="action:terminal">
-  <h3>Inspect a reply without starting a shell</h3>
-  <p><em>This work · attachment, protected text and the existing Work panel.</em> Send currently clears the field after two separate writes. Opening a sheet or backgrounding closes the attachment and cancels its writer. Reopening Shell can start a process, so it cannot be the only way to inspect saved text.</p>
-  <div class="lf-codeblock" data-path="swift/LoopflowiOS/SessionTerminal.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowiOS/SessionTerminal.swift</span><span class="lf-codeblock-range">:203-208</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="203"><td class="lf-ln lf-ln-single">203</td><td>    func reply(_ text: String) {</td></tr>
-<tr class="lf-code-row" data-line="204"><td class="lf-ln lf-ln-single">204</td><td>        guard let paste = Self.replyBytes(text, bracketed: terminal.bracketedPaste) else { return }</td></tr>
-<tr class="lf-code-row" data-line="205"><td class="lf-ln lf-ln-single">205</td><td>        link.send(paste)</td></tr>
-<tr class="lf-code-row" data-line="206"><td class="lf-ln lf-ln-single">206</td><td>        link.send(Data([13]))</td></tr>
-<tr class="lf-code-row" data-line="207"><td class="lf-ln lf-ln-single">207</td><td>        showLatest()</td></tr>
-<tr class="lf-code-row" data-line="208"><td class="lf-ln lf-ln-single">208</td><td>    }</td></tr>
-</tbody></table></div></div>
-  <div class="lf-codeblock" data-path="swift/LoopflowMobile/TerminalLink.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMobile/TerminalLink.swift</span><span class="lf-codeblock-range">:134-141</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="134"><td class="lf-ln lf-ln-single">134</td><td>        } catch is SessionNotRunning {</td></tr>
-<tr class="lf-code-row" data-line="135"><td class="lf-ln lf-ln-single">135</td><td>            guard opening == generation else { return }</td></tr>
-<tr class="lf-code-row" data-line="136"><td class="lf-ln lf-ln-single">136</td><td>            switch target {</td></tr>
-<tr class="lf-code-row" data-line="137"><td class="lf-ln lf-ln-single">137</td><td>            case .session: state = .notRunning</td></tr>
-<tr class="lf-code-row" data-line="138"><td class="lf-ln lf-ln-single">138</td><td>            case .shell where startsShell:</td></tr>
-<tr class="lf-code-row" data-line="139"><td class="lf-ln lf-ln-single">139</td><td>                await begin()</td></tr>
-<tr class="lf-code-row" data-line="140"><td class="lf-ln lf-ln-single">140</td><td>            case .shell: state = .ended</td></tr>
-<tr class="lf-code-row" data-line="141"><td class="lf-ln lf-ln-single">141</td><td>            }</td></tr>
-</tbody></table></div></div>
-  <p>Save the attempt for its Session or the exact Machine, Workspace and shell used by the successful ticket. Queue paste and Return in one frame. Clear only after admission. Preserve the next draft. When closed, show selectable uncertain text in Work’s Chat panel, separate from the Chat field. Inspection needs zero tickets, starts or resends.</p>
-  <p>A matching response to a later heartbeat covers earlier input on that attachment only. Close immediately. Keep uncovered copies until dismissed. Raw keys stay transient.</p>
-  <details><summary>What a heartbeat can establish</summary>
-    <div class="lf-codeblock" data-path="swift/Loopflow/Services/OwnerProtocol.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/Loopflow/Services/OwnerProtocol.swift</span><span class="lf-codeblock-range">:119-127</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="119"><td class="lf-ln lf-ln-single">119</td><td>    private mutating func reply(_ bytes: Data, events: inout [TerminalEvent]) throws {</td></tr>
-<tr class="lf-code-row" data-line="120"><td class="lf-ln lf-ln-single">120</td><td>        let reply = try JSONDecoder().decode(OwnerReply.self, from: bytes)</td></tr>
-<tr class="lf-code-row" data-line="121"><td class="lf-ln lf-ln-single">121</td><td>        if reply.answers == awaitingHeartbeat {</td></tr>
-<tr class="lf-code-row" data-line="122"><td class="lf-ln lf-ln-single">122</td><td>            guard case .controlled = reply.value else {</td></tr>
-<tr class="lf-code-row" data-line="123"><td class="lf-ln lf-ln-single">123</td><td>                throw RegistryQueryError(&quot;Unexpected Session heartbeat response&quot;)</td></tr>
-<tr class="lf-code-row" data-line="124"><td class="lf-ln lf-ln-single">124</td><td>            }</td></tr>
-<tr class="lf-code-row" data-line="125"><td class="lf-ln lf-ln-single">125</td><td>            awaitingHeartbeat = nil</td></tr>
-<tr class="lf-code-row" data-line="126"><td class="lf-ln lf-ln-single">126</td><td>            return</td></tr>
-<tr class="lf-code-row" data-line="127"><td class="lf-ln lf-ln-single">127</td><td>        }</td></tr>
-</tbody></table></div></div>
-    <p>The owner processes input in order and can reject a busy queue. A later controlled response proves owner processing. Forwarding to the program still happens separately.</p>
-    <div class="lf-codeblock" data-path="rust/loopflow-execution/src/transport/hosted.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/transport/hosted.rs</span><span class="lf-codeblock-range">:343-351</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="343"><td class="lf-ln lf-ln-single">343</td><td>                                // Another view&#39;s paste ends before this one types.</td></tr>
-<tr class="lf-code-row" data-line="344"><td class="lf-ln lf-ln-single">344</td><td>                                if writer.as_ref() != Some(&amp;viewer.id) {</td></tr>
-<tr class="lf-code-row" data-line="345"><td class="lf-ln lf-ln-single">345</td><td>                                    pending_input.finish_paste();</td></tr>
-<tr class="lf-code-row" data-line="346"><td class="lf-ln lf-ln-single">346</td><td>                                }</td></tr>
-<tr class="lf-code-row" data-line="347"><td class="lf-ln lf-ln-single">347</td><td>                                anyhow::ensure!(</td></tr>
-<tr class="lf-code-row" data-line="348"><td class="lf-ln lf-ln-single">348</td><td>                                    pending_input.push(&amp;typed),</td></tr>
-<tr class="lf-code-row" data-line="349"><td class="lf-ln lf-ln-single">349</td><td>                                    &quot;Provider input is busy&quot;</td></tr>
-<tr class="lf-code-row" data-line="350"><td class="lf-ln lf-ln-single">350</td><td>                                );</td></tr>
-<tr class="lf-code-row" data-line="351"><td class="lf-ln lf-ln-single">351</td><td>                                if input::keys(&amp;typed).next().is_some() {</td></tr>
-</tbody></table></div></div>
-    <div class="lf-codeblock" data-path="rust/loopflow-execution/src/transport/hosted.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/transport/hosted.rs</span><span class="lf-codeblock-range">:388-397</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="388"><td class="lf-ln lf-ln-single">388</td><td>                                if viewer.attached {</td></tr>
-<tr class="lf-code-row" data-line="389"><td class="lf-ln lf-ln-single">389</td><td>                                    viewer.heartbeat_at = Instant::now();</td></tr>
-<tr class="lf-code-row" data-line="390"><td class="lf-ln lf-ln-single">390</td><td>                                }</td></tr>
-<tr class="lf-code-row" data-line="391"><td class="lf-ln lf-ln-single">391</td><td>                                viewer.reply(</td></tr>
-<tr class="lf-code-row" data-line="392"><td class="lf-ln lf-ln-single">392</td><td>                                    answers,</td></tr>
-<tr class="lf-code-row" data-line="393"><td class="lf-ln lf-ln-single">393</td><td>                                    Reply::Controlled {</td></tr>
-<tr class="lf-code-row" data-line="394"><td class="lf-ln lf-ln-single">394</td><td>                                        viewed,</td></tr>
-<tr class="lf-code-row" data-line="395"><td class="lf-ln lf-ln-single">395</td><td>                                        ready: Some(native_ready),</td></tr>
-<tr class="lf-code-row" data-line="396"><td class="lf-ln lf-ln-single">396</td><td>                                    },</td></tr>
-<tr class="lf-code-row" data-line="397"><td class="lf-ln lf-ln-single">397</td><td>                                );</td></tr>
-</tbody></table></div></div>
-    <div class="lf-codeblock" data-path="rust/loopflow-execution/src/transport/hosted.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/transport/hosted.rs</span><span class="lf-codeblock-range">:543-546</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="543"><td class="lf-ln lf-ln-single">543</td><td>            self.output.title(&amp;name);</td></tr>
-<tr class="lf-code-row" data-line="544"><td class="lf-ln lf-ln-single">544</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="545"><td class="lf-ln lf-ln-single">545</td><td>        child.forward(&amp;mut self.pending_input);</td></tr>
-<tr class="lf-code-row" data-line="546"><td class="lf-ln lf-ln-single">546</td><td>        let mut at = child.position();</td></tr>
-</tbody></table></div></div>
-  </details>
-</section>
-
-<section data-panel="action:chat">
-  <h3>The next draft and the previous send can coexist</h3>
-  <p><em>This work · local draft format, stream and shared composer.</em> Send A and type B. The stream saves A before dispatch, then removes it on first refusal. With B in the field only B reaches disk. The view also watches submission IDs, which stay unchanged when a submission fails.</p>
-  <div class="lf-codeblock" data-path="swift/LoopflowMobile/SessionTranscriptStream.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMobile/SessionTranscriptStream.swift</span><span class="lf-codeblock-range">:405-423</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="405"><td class="lf-ln lf-ln-single">405</td><td>        do {</td></tr>
-<tr class="lf-code-row" data-line="406"><td class="lf-ln lf-ln-single">406</td><td>            return try await send(pending)</td></tr>
-<tr class="lf-code-row" data-line="407"><td class="lf-ln lf-ln-single">407</td><td>        } catch let rejection as SessionChatModel.SteerRejected {</td></tr>
-<tr class="lf-code-row" data-line="408"><td class="lf-ln lf-ln-single">408</td><td>            removePending(pending.id, restore: pending.body)</td></tr>
-<tr class="lf-code-row" data-line="409"><td class="lf-ln lf-ln-single">409</td><td>            throw rejection</td></tr>
-<tr class="lf-code-row" data-line="410"><td class="lf-ln lf-ln-single">410</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="411"><td class="lf-ln lf-ln-single">411</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="412"><td class="lf-ln lf-ln-single">412</td><td></td></tr>
-<tr class="lf-code-row" data-line="413"><td class="lf-ln lf-ln-single">413</td><td>    private func send(_ pending: PendingSessionSteer) async throws -&gt; ChatSteerReceipt {</td></tr>
-<tr class="lf-code-row" data-line="414"><td class="lf-ln lf-ln-single">414</td><td>        let receipt = try await client.steerSession(pending)</td></tr>
-<tr class="lf-code-row" data-line="415"><td class="lf-ln lf-ln-single">415</td><td>        removePending(pending.id)</td></tr>
-<tr class="lf-code-row" data-line="416"><td class="lf-ln lf-ln-single">416</td><td>        return receipt</td></tr>
-<tr class="lf-code-row" data-line="417"><td class="lf-ln lf-ln-single">417</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="418"><td class="lf-ln lf-ln-single">418</td><td></td></tr>
-<tr class="lf-code-row" data-line="419"><td class="lf-ln lf-ln-single">419</td><td>    private func removePending(_ id: String, restore body: String? = nil) {</td></tr>
-<tr class="lf-code-row" data-line="420"><td class="lf-ln lf-ln-single">420</td><td>        guard !forgotten, var saved = draft else { return }</td></tr>
-<tr class="lf-code-row" data-line="421"><td class="lf-ln lf-ln-single">421</td><td>        saved.pending.removeAll { $0.id == id }</td></tr>
-<tr class="lf-code-row" data-line="422"><td class="lf-ln lf-ln-single">422</td><td>        saved.text = model.draft.isEmpty ? body ?? &quot;&quot; : model.draft</td></tr>
-<tr class="lf-code-row" data-line="423"><td class="lf-ln lf-ln-single">423</td><td>        saveDraft(saved)</td></tr>
-</tbody></table></div></div>
-  <p>Keep unsent held text in the existing draft until dispatch. Restore a rejected A into an empty composer. If B exists, retain A as a failed, selectable submission until Dismiss, even when the strings match. Let the stream persist the result by request ID. Old records without a failure marker remain unconfirmed.</p>
-  <p>Explicit Resend reuses the uncertain operation and its route. A rejected retry cannot settle the earlier write. Verify long text, initially held sends, relaunch, and a saved A that leaves B intact.</p>
-  <details><summary>Two existing behaviors to preserve</summary>
-    <div class="lf-codeblock" data-path="swift/LoopflowTests/SessionTranscriptStreamTests.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowTests/SessionTranscriptStreamTests.swift</span><span class="lf-codeblock-range">:390-397</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="390"><td class="lf-ln lf-ln-single">390</td><td>        let submission = try #require(stream.model.submissions.first)</td></tr>
-<tr class="lf-code-row" data-line="391"><td class="lf-ln lf-ln-single">391</td><td>        stream.model.draft = &quot;Still editing&quot;</td></tr>
-<tr class="lf-code-row" data-line="392"><td class="lf-ln lf-ln-single">392</td><td>        stream.persistDraft()</td></tr>
-<tr class="lf-code-row" data-line="393"><td class="lf-ln lf-ln-single">393</td><td>        #expect(submission.state == .held)</td></tr>
-<tr class="lf-code-row" data-line="394"><td class="lf-ln lf-ln-single">394</td><td>        #expect(try fixture.cache.loadDraft(sessionID) == .init(text: &quot;Held on iPhone\n\nStill editing&quot;))</td></tr>
-<tr class="lf-code-row" data-line="395"><td class="lf-ln lf-ln-single">395</td><td>        #expect(fixture.stream().model.draft == &quot;Held on iPhone\n\nStill editing&quot;)</td></tr>
-<tr class="lf-code-row" data-line="396"><td class="lf-ln lf-ln-single">396</td><td>        #expect(fixture.stream().model.submissions.isEmpty)</td></tr>
-<tr class="lf-code-row" data-line="397"><td class="lf-ln lf-ln-single">397</td><td>        #expect(await peer.steerWrites.isEmpty)</td></tr>
-</tbody></table></div></div>
-    <div class="lf-codeblock" data-path="swift/LoopflowTests/SessionTranscriptStreamTests.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowTests/SessionTranscriptStreamTests.swift</span><span class="lf-codeblock-range">:663-678</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="663"><td class="lf-ln lf-ln-single">663</td><td>        await peer.replyToSteer(.error(&quot;outcome_unknown&quot;))</td></tr>
-<tr class="lf-code-row" data-line="664"><td class="lf-ln lf-ln-single">664</td><td>        await stream.model.submit(using: steer)</td></tr>
-<tr class="lf-code-row" data-line="665"><td class="lf-ln lf-ln-single">665</td><td>        let pending = try #require(stream.model.submissions.last)</td></tr>
-<tr class="lf-code-row" data-line="666"><td class="lf-ln lf-ln-single">666</td><td>        guard case .unconfirmed = pending.state else { Issue.record(&quot;Expected unknown outcome&quot;); return }</td></tr>
-<tr class="lf-code-row" data-line="667"><td class="lf-ln lf-ln-single">667</td><td>        await peer.replyToSteer(.error(&quot;conflict&quot;))</td></tr>
-<tr class="lf-code-row" data-line="668"><td class="lf-ln lf-ln-single">668</td><td>        await stream.model.resend(pending.id) { try await stream.steer(body: $0, requestID: $1, delivery: $2) }</td></tr>
-<tr class="lf-code-row" data-line="669"><td class="lf-ln lf-ln-single">669</td><td>        guard case .unconfirmed = try #require(stream.model.submissions.last).state else {</td></tr>
-<tr class="lf-code-row" data-line="670"><td class="lf-ln lf-ln-single">670</td><td>            Issue.record(&quot;A failed resend is not evidence about the first write&quot;); return</td></tr>
-<tr class="lf-code-row" data-line="671"><td class="lf-ln lf-ln-single">671</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="672"><td class="lf-ln lf-ln-single">672</td><td>        #expect(try fixture.cache.loadDraft(sessionID).pending.first?.id == pending.id)</td></tr>
-<tr class="lf-code-row" data-line="673"><td class="lf-ln lf-ln-single">673</td><td></td></tr>
-<tr class="lf-code-row" data-line="674"><td class="lf-ln lf-ln-single">674</td><td>        await peer.replyToSteer(.saved)</td></tr>
-<tr class="lf-code-row" data-line="675"><td class="lf-ln lf-ln-single">675</td><td>        await stream.model.resend(pending.id) { try await stream.steer(body: $0, requestID: $1, delivery: $2) }</td></tr>
-<tr class="lf-code-row" data-line="676"><td class="lf-ln lf-ln-single">676</td><td>        let writes = await peer.steerWrites</td></tr>
-<tr class="lf-code-row" data-line="677"><td class="lf-ln lf-ln-single">677</td><td>        #expect(writes.suffix(3).allSatisfy { $0[&quot;idempotency_key&quot;] == .string(pending.id) })</td></tr>
-<tr class="lf-code-row" data-line="678"><td class="lf-ln lf-ln-single">678</td><td>        #expect(writes.suffix(3).allSatisfy { $0[&quot;operation&quot;] == writes.suffix(3).first?[&quot;operation&quot;] })</td></tr>
-</tbody></table></div></div>
-  </details>
-</section>
-
-<section data-panel="action:forget">
-  <h3>Backgrounding pauses observation. Forget ends ownership.</h3>
-  <p><em>This work · one lifecycle across the paired feed.</em> Backgrounding already calls <code>feed.stop()</code>. Keep the records and pending edits alive. On verified address replacement invalidate old callbacks before the new deck restores protected files. On Forget stop all retries, invalidate pending callbacks and delete the pairing’s records and tails. Surface deletion failure for retry.</p>
-  <div class="lf-codeblock" data-path="swift/LoopflowiOS/MachineConnectionView.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowiOS/MachineConnectionView.swift</span><span class="lf-codeblock-range">:19-32</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<h2>Review targets and next changes</h2>
+<h3>1 · One owner per verified pairing · unmet</h3>
+<p><strong>This work · root and deck lifecycle.</strong> After verifying an address, the root replaces the client. The deck holds a feed keyed by URL. Reusing the URL can keep a feed attached to the previous client. Changing it drops the deck without retiring the old writers. Let the root own one feed, invalidate it before a replacement reads disk, and key the deck by that feed. Backgrounding only stops observation.</p>
+<div class="lf-codeblock" data-path="swift/LoopflowiOS/MachineConnectionView.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowiOS/MachineConnectionView.swift</span><span class="lf-codeblock-range">:19-33</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
 <tr class="lf-code-row" data-line="19"><td class="lf-ln lf-ln-single">19</td><td>            if let client {</td></tr>
 <tr class="lf-code-row" data-line="20"><td class="lf-ln lf-ln-single">20</td><td>                MobileDeckView(client: client,</td></tr>
 <tr class="lf-code-row" data-line="21"><td class="lf-ln lf-ln-single">21</td><td>                    machineTheme: machineTheme, onForget: forget, onChangeAddress: { changingAddress = true })</td></tr>
@@ -1496,35 +1247,106 @@ after cancellation: ready</pre>
 <tr class="lf-code-row" data-line="30"><td class="lf-ln lf-ln-single">30</td><td>                    client = RemoteMobileClient(savedMachine: replacement)</td></tr>
 <tr class="lf-code-row" data-line="31"><td class="lf-ln lf-ln-single">31</td><td>                    changingAddress = false</td></tr>
 <tr class="lf-code-row" data-line="32"><td class="lf-ln lf-ln-single">32</td><td>                }</td></tr>
+<tr class="lf-code-row" data-line="33"><td class="lf-ln lf-ln-single">33</td><td>            }</td></tr>
 </tbody></table></div></div>
-  <p>Reuse protected file writes and backup exclusion. Separate terminal, checkpoint and existing Session files. Validate stored identities. Preserve unreadable files and warn before risking loss. Keep recovery text out of logs, shared defaults and draft handoff.</p>
-  <div class="lf-codeblock" data-path="swift/LoopflowMobile/SessionTranscriptCache.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMobile/SessionTranscriptCache.swift</span><span class="lf-codeblock-range">:47-58</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="47"><td class="lf-ln lf-ln-single">47</td><td>    func saveDraft(_ draft: Draft, sessionID: String) throws {</td></tr>
-<tr class="lf-code-row" data-line="48"><td class="lf-ln lf-ln-single">48</td><td>        var directory = draftDirectory</td></tr>
-<tr class="lf-code-row" data-line="49"><td class="lf-ln lf-ln-single">49</td><td>        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)</td></tr>
-<tr class="lf-code-row" data-line="50"><td class="lf-ln lf-ln-single">50</td><td>        #if os(iOS)</td></tr>
-<tr class="lf-code-row" data-line="51"><td class="lf-ln lf-ln-single">51</td><td>        // Set this before publishing a protected file inside the directory.</td></tr>
-<tr class="lf-code-row" data-line="52"><td class="lf-ln lf-ln-single">52</td><td>        var values = URLResourceValues()</td></tr>
-<tr class="lf-code-row" data-line="53"><td class="lf-ln lf-ln-single">53</td><td>        values.isExcludedFromBackup = true</td></tr>
-<tr class="lf-code-row" data-line="54"><td class="lf-ln lf-ln-single">54</td><td>        try directory.setResourceValues(values)</td></tr>
-<tr class="lf-code-row" data-line="55"><td class="lf-ln lf-ln-single">55</td><td>        try JSONEncoder().encode(draft).write(to: file(directory, sessionID), options: [.atomic, .completeFileProtection])</td></tr>
-<tr class="lf-code-row" data-line="56"><td class="lf-ln lf-ln-single">56</td><td>        #else</td></tr>
-<tr class="lf-code-row" data-line="57"><td class="lf-ln lf-ln-single">57</td><td>        try JSONEncoder().encode(draft).write(to: file(directory, sessionID), options: .atomic)</td></tr>
-<tr class="lf-code-row" data-line="58"><td class="lf-ln lf-ln-single">58</td><td>        #endif</td></tr>
+<p>The Forget menu already attempts local deletion before clearing Keychain. The disposable Simulator test calls <code>invalidate()</code> itself. Drive the root and menu to verify same-address replacement, a late callback, failed cleanup and successful retry for just this pairing.</p>
+<div class="lf-codeblock" data-path="swift/LoopflowiOSTests/TaskFeedTests.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowiOSTests/TaskFeedTests.swift</span><span class="lf-codeblock-range">:402-408</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="402"><td class="lf-ln lf-ln-single">402</td><td>        let link = try await client.connection()</td></tr>
+<tr class="lf-code-row" data-line="403"><td class="lf-ln lf-ln-single">403</td><td>        let replacement = server.client()</td></tr>
+<tr class="lf-code-row" data-line="404"><td class="lf-ln lf-ln-single">404</td><td>        feed.invalidate()</td></tr>
+<tr class="lf-code-row" data-line="405"><td class="lf-ln lf-ln-single">405</td><td>        let reopened = TaskFeed(client: replacement, notices: NoticeCenter())</td></tr>
+<tr class="lf-code-row" data-line="406"><td class="lf-ln lf-ln-single">406</td><td>        defer { try? reopened.forget() }</td></tr>
+<tr class="lf-code-row" data-line="407"><td class="lf-ln lf-ln-single">407</td><td>        XCTAssertTrue(feed.pendingChanges.changes.isEmpty)</td></tr>
+<tr class="lf-code-row" data-line="408"><td class="lf-ln lf-ln-single">408</td><td>        XCTAssertFalse(feed.pendingChanges.acceptsChanges)</td></tr>
 </tbody></table></div></div>
-</section>
 
-<h2>Review targets and open decisions</h2>
-<p>The incoming plan had no Review targets section. HEAD still equals the checkout base. These are plan changes. The two isolated reproductions cover ordering and checkpoint state. Terminal and Chat failures still need fixture reproduction.</p>
+<h3>2 · Show the original checkpoint until seen · unmet</h3>
+<p><strong>This work · shared receipt and three hosts.</strong> Supply the attempted label separately from the winning sentence. The feed’s private choice currently determines whether to keep the disk copy. Clearing that field on presentation loses the attempted label for later views. Keep it available in memory until Dismiss. No new wire field is needed.</p>
+<div class="lf-codeblock" data-path="swift/LoopflowMobile/MobileReadyFeed.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMobile/MobileReadyFeed.swift</span><span class="lf-codeblock-range">:134-145</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="134"><td class="lf-ln lf-ln-single">134</td><td>    public func presented(_ reply: CheckpointReply) {</td></tr>
+<tr class="lf-code-row" data-line="135"><td class="lf-ln lf-ln-single">135</td><td>        guard !reply.isPending, let index = entries.firstIndex(where: { $0.reply === reply }),</td></tr>
+<tr class="lf-code-row" data-line="136"><td class="lf-ln lf-ln-single">136</td><td>              entries[index].choice != nil else { return }</td></tr>
+<tr class="lf-code-row" data-line="137"><td class="lf-ln lf-ln-single">137</td><td>        entries[index].choice = nil</td></tr>
+<tr class="lf-code-row" data-line="138"><td class="lf-ln lf-ln-single">138</td><td>        save(entries)</td></tr>
+<tr class="lf-code-row" data-line="139"><td class="lf-ln lf-ln-single">139</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="140"><td class="lf-ln lf-ln-single">140</td><td></td></tr>
+<tr class="lf-code-row" data-line="141"><td class="lf-ln lf-ln-single">141</td><td>    public func dismiss(_ reply: CheckpointReply) {</td></tr>
+<tr class="lf-code-row" data-line="142"><td class="lf-ln lf-ln-single">142</td><td>        guard !reply.isPending else { return }</td></tr>
+<tr class="lf-code-row" data-line="143"><td class="lf-ln lf-ln-single">143</td><td>        presented(reply)</td></tr>
+<tr class="lf-code-row" data-line="144"><td class="lf-ln lf-ln-single">144</td><td>        entries.removeAll { $0.reply === reply }</td></tr>
+<tr class="lf-code-row" data-line="145"><td class="lf-ln lf-ln-single">145</td><td>    }</td></tr>
+</tbody></table></div></div>
+<p>Expose feed values and actions through <code>SessionChatActions</code> so the shared Chat module can stay independent of Mobile. Show receipts even when the Session is absent or read-only. Keep choices for the live generation separate. Check pending stops on remount or link return. Remove automatic reads from the receipt view.</p>
+<p><strong>Presentation check.</strong> Chat stays mounted behind Companion and the terminal. A reply can settle while hidden. Return to the app before looking at Chat and the answer must still be there. Retire the disk copy only when the settled result is visible or explicitly dismissed.</p>
+<div class="lf-codeblock" data-path="swift/LoopflowiOS/MobileDeckView.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowiOS/MobileDeckView.swift</span><span class="lf-codeblock-range">:376-381</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="376"><td class="lf-ln lf-ln-single">376</td><td>    func mobilePanel(_ panel: MobilePanelDeck.Panel, in deck: MobilePanelDeck, width: CGFloat, covered: Bool) -&gt; some View {</td></tr>
+<tr class="lf-code-row" data-line="377"><td class="lf-ln lf-ln-single">377</td><td>        frame(width: width)</td></tr>
+<tr class="lf-code-row" data-line="378"><td class="lf-ln lf-ln-single">378</td><td>            .allowsHitTesting(!covered &amp;&amp; deck.allowsHitTesting(panel))</td></tr>
+<tr class="lf-code-row" data-line="379"><td class="lf-ln lf-ln-single">379</td><td>            .accessibilityHidden(covered || deck.resting != panel)</td></tr>
+<tr class="lf-code-row" data-line="380"><td class="lf-ln lf-ln-single">380</td><td>            .offset(x: (CGFloat(panel.rawValue) - deck.position) * width)</td></tr>
+<tr class="lf-code-row" data-line="381"><td class="lf-ln lf-ln-single">381</td><td>    }</td></tr>
+</tbody></table></div></div>
+
+<h3>3 · Read a terminal reply without opening Shell · unmet</h3>
+<p><strong>This work · Reply field and offline copy.</strong> Bind both terminal fields to the resolved address. Let successful admission consume the draft. Show storage failure and Retry. After closing a stalled write, show full selectable text, original Session or Shell and Dismiss in Work Chat and the disconnected terminal. Opening recovery must send no input and request no ticket or shell.</p>
+<div class="lf-codeblock" data-path="swift/LoopflowiOS/TerminalView.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowiOS/TerminalView.swift</span><span class="lf-codeblock-range">:141-148</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="141"><td class="lf-ln lf-ln-single">141</td><td>            Button {</td></tr>
+<tr class="lf-code-row" data-line="142"><td class="lf-ln lf-ln-single">142</td><td>                actions.reply(draft)</td></tr>
+<tr class="lf-code-row" data-line="143"><td class="lf-ln lf-ln-single">143</td><td>                draft = &quot;&quot;</td></tr>
+<tr class="lf-code-row" data-line="144"><td class="lf-ln lf-ln-single">144</td><td>            } label: {</td></tr>
+<tr class="lf-code-row" data-line="145"><td class="lf-ln lf-ln-single">145</td><td>                Image(systemName: &quot;arrow.up.circle.fill&quot;).font(Typography.lede).imageScale(.large).frame(width: HitTarget.touch, height: HitTarget.touch)</td></tr>
+<tr class="lf-code-row" data-line="146"><td class="lf-ln lf-ln-single">146</td><td>            }</td></tr>
+<tr class="lf-code-row" data-line="147"><td class="lf-ln lf-ln-single">147</td><td>            .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)</td></tr>
+<tr class="lf-code-row" data-line="148"><td class="lf-ln lf-ln-single">148</td><td>            .accessibilityLabel(&quot;Send reply&quot;)</td></tr>
+</tbody></table></div></div>
+<div class="lf-codeblock" data-path="swift/LoopflowMobile/TerminalReplies.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMobile/TerminalReplies.swift</span><span class="lf-codeblock-range">:57-65</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="57"><td class="lf-ln lf-ln-single">57</td><td>    func submit(_ text: String, to address: TerminalAddress, enqueue: (UUID) throws -&gt; Void) rethrows -&gt; Bool {</td></tr>
+<tr class="lf-code-row" data-line="58"><td class="lf-ln lf-ln-single">58</td><td>        guard var next = record else { return false }</td></tr>
+<tr class="lf-code-row" data-line="59"><td class="lf-ln lf-ln-single">59</td><td>        let id = UUID()</td></tr>
+<tr class="lf-code-row" data-line="60"><td class="lf-ln lf-ln-single">60</td><td>        next.attempts.append(Attempt(id: id, address: address, text: text))</td></tr>
+<tr class="lf-code-row" data-line="61"><td class="lf-ln lf-ln-single">61</td><td>        next.drafts[address] = nil</td></tr>
+<tr class="lf-code-row" data-line="62"><td class="lf-ln lf-ln-single">62</td><td>        guard write(next) else {</td></tr>
+<tr class="lf-code-row" data-line="63"><td class="lf-ln lf-ln-single">63</td><td>            record?.drafts[address] = text</td></tr>
+<tr class="lf-code-row" data-line="64"><td class="lf-ln lf-ln-single">64</td><td>            return false</td></tr>
+<tr class="lf-code-row" data-line="65"><td class="lf-ln lf-ln-single">65</td><td>        }</td></tr>
+</tbody></table></div></div>
+
+<h3>4 · Copy all of A while editing B · unmet</h3>
+<p><strong>This work · existing receipt area.</strong> Make failed and uncertain text readable and selectable in full. Keep the resting composer size. Offer storage retry beside the warning in <code>SessionChatContainerView</code>.</p>
+<div class="lf-codeblock" data-path="swift/Loopflow/Views/Chat/ChatComposerView.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/Loopflow/Views/Chat/ChatComposerView.swift</span><span class="lf-codeblock-range">:160-166</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="160"><td class="lf-ln lf-ln-single">160</td><td>    private func receipt(_ submission: SessionChatModel.Submission) -&gt; some View {</td></tr>
+<tr class="lf-code-row" data-line="161"><td class="lf-ln lf-ln-single">161</td><td>        VStack(alignment: .leading, spacing: Spacing.xs) {</td></tr>
+<tr class="lf-code-row" data-line="162"><td class="lf-ln lf-ln-single">162</td><td>            Text(verbatim: submission.body)</td></tr>
+<tr class="lf-code-row" data-line="163"><td class="lf-ln lf-ln-single">163</td><td>                .font(Typography.text)</td></tr>
+<tr class="lf-code-row" data-line="164"><td class="lf-ln lf-ln-single">164</td><td>                .lineLimit(2)</td></tr>
+<tr class="lf-code-row" data-line="165"><td class="lf-ln lf-ln-single">165</td><td>                .textSelection(.enabled)</td></tr>
+<tr class="lf-code-row" data-line="166"><td class="lf-ln lf-ln-single">166</td><td>            switch submission.state {</td></tr>
+</tbody></table></div></div>
+
+<h3>5 · Verify the phone before publication · unmet</h3>
+<p><strong>This work · Mobile implementation and QA.</strong> The current <code>code</code> loop returns to sync on the same flow. Advancing would lead to publication with the gaps above. <code>AGENTS.md</code> requires the Mobile flow for these controls. After the Run stops, verify Work and Machine state and continue the same Work on <code>mobile</code> from sync with auto off. Inspect the rendered recovery and resting states in the planned themes on a disposable Simulator. Review local retention and file handling for security before the single PR. Stop at after-ship-review.</p>
+<div class="lf-codeblock" data-path="AGENTS.md"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">AGENTS.md</span><span class="lf-codeblock-range">:67</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="67"><td class="lf-ln lf-ln-single">67</td><td>- Swift UI changes run on the `desktop` or `mobile` flow (never plain `code`), compose strictly from `swift/LoopflowDesign/` controls (see `DESIGN.md`), and require inspecting rendered screenshots (`uv run python scripts/loopflow-dev.py screenshots` / Simulator) before publishing.</td></tr>
+</tbody></table></div></div>
+<div class="lf-codeblock" data-path=".lf/flows/mobile.yaml"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">.lf/flows/mobile.yaml</span><span class="lf-codeblock-range">:8-15</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="8"><td class="lf-ln lf-ln-single">8</td><td>            - cmd: sync</td></tr>
+<tr class="lf-code-row" data-line="9"><td class="lf-ln lf-ln-single">9</td><td>            - implement</td></tr>
+<tr class="lf-code-row" data-line="10"><td class="lf-ln lf-ln-single">10</td><td>        - compress</td></tr>
+<tr class="lf-code-row" data-line="11"><td class="lf-ln lf-ln-single">11</td><td>        - step: {name: qa, id: mobile-qa, docs: [DESIGN.md, .lf/qa/mobile.md, .lf/qa/iphone-simulator.md]}</td></tr>
+<tr class="lf-code-row" data-line="12"><td class="lf-ln lf-ln-single">12</td><td>        - concept-review</td></tr>
+<tr class="lf-code-row" data-line="13"><td class="lf-ln lf-ln-single">13</td><td>    - review-and-publish</td></tr>
+<tr class="lf-code-row" data-line="14"><td class="lf-ln lf-ln-single">14</td><td>    - step: {name: ship-review, docs: [DESIGN.md]}</td></tr>
+<tr class="lf-code-row" data-line="15"><td class="lf-ln lf-ln-single">15</td><td>    - checkpoint</td></tr>
+</tbody></table></div></div>
+
+<h2>Open questions and evidence limits</h2>
+<p><strong>This work · no irreversible choice.</strong> The handoff is a flow constraint. The existing exact read and local files can support the proposed screens. The committed documentation describes the intended interactions ahead of the current UI.</p>
 <ul>
-  <li><strong>This work · retention.</strong> Keep the checkpoint pin through first presentation of the result, so a reply that arrives offscreen survives relaunch. Then keep only the dismissible result in memory. Cost is one protected record per unseen result. No wire or database migration.</li>
-  <li><strong>This work · flow constraint.</strong> The active Run uses <code>code</code>. Swift UI implementation and screenshot inspection belong on <code>mobile</code> for this Work once the current Run stops. Keep auto off. Coordinate the shared Chat model with Q5a and retain the Simulator handoff changes from #2200.</li>
-  <li><strong>Separate outcome · Q5a.</strong> A durable steer identity across the commit and answer gap requires server storage and forwarding tests. The phone can preserve the key but cannot guarantee deduplication on its own.</li>
-  <li><strong>Separate outcome · note for 591524.</strong> If Simulator results leave device lock or suspension behavior uncertain, verification costs a separate authorized physical-device pass. No device work here.</li>
+<li><strong>Separate outcome · 591524 · physical-device check.</strong> Does a locked device deny access to the protected copies? The Simulator omitted protection attributes even for control writes. Keep the backup exclusion and deletion checks here.</li>
+<li><strong>Separate outcome · Q5a · server transaction and forwarding tests.</strong> Can a resend after a server interruption identify the original steer across routing changes? Mobile preserves the request ID. The server commit and reply gap needs independent verification.</li>
 </ul>
-<p>No irreversible decision is required. The next implementation check is to hold Complete, tap Undo and prove the row comes back before the second write leaves the phone.</p>
 </main>
-<script type="application/json" id="lf-page">{"directory":"/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input","work":{"kind":"task","issue":"b998f9"},"steer":{"kind":"work","work_id":"b998f9e2-9aad-8f10-a6b5-3dff6c667700"},"operations":[],"base":"943e4a5edcb4afe3b980f533e74282462415a301","head":"943e4a5edc","path":".lf/scratch/concept-review.html","build_id":"87fbcb8ca301530e","controls":[],"protocol":{"revision":35,"min_revision":35}}</script>
+<script type="application/json" id="lf-page">{"directory":"/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input","work":{"kind":"task","issue":"b998f9"},"steer":{"kind":"work","work_id":"b998f9e2-9aad-8f10-a6b5-3dff6c667700"},"operations":[],"base":"3c1def20e6c5cd2b4b47119e2f1079e31aae7072","head":"1c6ed9aac4","path":".lf/scratch/concept-review.html","build_id":"b9875f2999d8dce2","controls":[],"protocol":{"revision":35,"min_revision":35}}</script>
 <script>
 (function () {
   "use strict";

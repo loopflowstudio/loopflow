@@ -1,0 +1,80 @@
+[0/1] Planning build
+Building for debugging...
+[0/7] Write sources
+[2/7] Write swift-version--58304C5D6DBC2206.txt
+[4/9] Emitting module LoopflowMac
+[5/9] Compiling LoopflowMac DesktopSnapshotCache.swift
+[5/10] Write Objects.LinkFileList
+[6/10] Linking LoopflowMac
+[7/10] Applying LoopflowMac
+[9/12] Compiling LoopflowTests WorkPortfolioTests.swift
+[10/12] Emitting module LoopflowTests
+/Users/jack/.lf/workspaces/loopflow-306e2db2/004ffd-browse-projects-and/swift/LoopflowTests/TerminalFeedbackTests.swift:138:13: warning: no calls to throwing functions occur within 'try' expression
+136 |         let command = NSEvent.ModifierFlags.command.union(.init(rawValue: UInt(NX_DEVICELCMDKEYMASK)))
+137 |         func mouse(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+138 |             try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+139 |                                            windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+140 |                                            clickCount: 1, pressure: 1))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/004ffd-browse-projects-and/swift/LoopflowTests/TerminalFeedbackTests.swift:143:13: warning: no calls to throwing functions occur within 'try' expression
+141 |         }
+142 |         func modifiers(_ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+143 |             try #require(NSEvent.keyEvent(with: .flagsChanged, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+144 |                                           windowNumber: window.windowNumber, context: nil, characters: "",
+145 |                                           charactersIgnoringModifiers: "", isARepeat: false, keyCode: 0x37))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/004ffd-browse-projects-and/swift/LoopflowTests/TerminalFeedbackTests.swift:216:13: warning: no calls to throwing functions occur within 'try' expression
+214 |         let command = NSEvent.ModifierFlags.command.union(.init(rawValue: UInt(NX_DEVICELCMDKEYMASK)))
+215 |         func mouse(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+216 |             try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+217 |                                            windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+218 |                                            clickCount: 1, pressure: 1))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/004ffd-browse-projects-and/swift/LoopflowTests/TerminalFeedbackTests.swift:221:13: warning: no calls to throwing functions occur within 'try' expression
+219 |         }
+220 |         func modifiers(_ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+221 |             try #require(NSEvent.keyEvent(with: .flagsChanged, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+222 |                                           windowNumber: window.windowNumber, context: nil, characters: "",
+223 |                                           charactersIgnoringModifiers: "", isARepeat: false, keyCode: 0x37))
+[10/12] Write Objects.LinkFileList
+[11/12] Linking LoopflowSwiftPackageTests
+Build complete! (8.52s)
+Test Suite 'Selected tests' started at 2026-12-15 20:12:41.890.
+Test Suite 'LoopflowSwiftPackageTests.xctest' started at 2026-12-15 20:12:41.891.
+Test Suite 'LoopflowSwiftPackageTests.xctest' passed at 2026-12-15 20:12:41.891.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.000) seconds
+Test Suite 'Selected tests' passed at 2026-12-15 20:12:41.891.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.001) seconds
+◇ Test run started.
+↳ Testing Library Version: 1501
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite WorkOutlinerRegressionTests started.
+◇ Suite WorkDesktopNavigationTests started.
+◇ Suite WorkPortfolioTests started.
+◇ Suite WorkDesktopTests started.
+◇ Test syntheticPairedBenchmark() started.
+◇ Test heldWorkAsksNothing() started.
+◇ Test outlinerPagesDoNotOpenWorkAndClosingHandsBackToTheOpenParent() started.
+◇ Test projectsRequirePositiveEvidenceOnEveryMachineEvenAfterRelaunch() started.
+◇ Test deepSelectionRevealsTheExistingConversationWithoutWrites() started.
+◇ Test countsAndDrillDownUseOneStrongestLiveStatusPerWork() started.
+◇ Test expansionSeedsOnceAndRespectsLegacyCollapsedBranches() started.
+✔ Test countsAndDrillDownUseOneStrongestLiveStatusPerWork() passed after 0.281 seconds.
+✔ Test heldWorkAsksNothing() passed after 0.282 seconds.
+✔ Suite WorkDesktopNavigationTests passed after 0.282 seconds.
+✔ Test projectsRequirePositiveEvidenceOnEveryMachineEvenAfterRelaunch() passed after 0.641 seconds.
+BENCH count=1000 cache_decode=32.82 proj_init=1.88 cold_id=2.46 warm_title=1.06 mount=69.43 scroll1=18.37 scroll2=9.46 filter_id=61.12 clear_id=32.94 filter_broad=39.76 clear_broad=37.30 palette_open=33.26 palette_id=5.01 palette_broad=9.36
+✔ Test expansionSeedsOnceAndRespectsLegacyCollapsedBranches() passed after 1.277 seconds.
+BENCH count=2000 cache_decode=64.27 proj_init=3.72 cold_id=5.14 warm_title=2.00 mount=71.49 scroll1=19.22 scroll2=9.20 filter_id=36.45 clear_id=29.69 filter_broad=36.24 clear_broad=34.46 palette_open=34.80 palette_id=5.03 palette_broad=4.64
+BENCH count=3000 cache_decode=97.44 proj_init=5.82 cold_id=7.88 warm_title=3.44 mount=73.44 scroll1=23.34 scroll2=10.42 filter_id=45.32 clear_id=33.78 filter_broad=37.98 clear_broad=38.43 palette_open=34.98 palette_id=5.58 palette_broad=4.23
+✔ Test syntheticPairedBenchmark() passed after 2.413 seconds.
+✔ Suite WorkOutlinerRegressionTests passed after 2.413 seconds.
+✔ Test deepSelectionRevealsTheExistingConversationWithoutWrites() passed after 2.427 seconds.
+✔ Suite WorkPortfolioTests passed after 2.427 seconds.
+✔ Test outlinerPagesDoNotOpenWorkAndClosingHandsBackToTheOpenParent() passed after 8.097 seconds.
+✔ Suite WorkDesktopTests passed after 8.097 seconds.
+✔ Test run with 7 tests in 4 suites passed after 8.097 seconds.

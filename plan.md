@@ -17,36 +17,9 @@ One PR on `desktop` flow (auto off, stop at `after-ship-review`). Wave: `flow`.
 
 ## Source of truth & affected surfaces
 
-### 2. Cross-Machine fold & shared tree projection (`WorkTreeProjection`)
+### Shared tree API for the canvas
 
-One `WorkTreeProjection` serves both Portfolio canvas and sidebar (while `entries(_:search:)` stays for `WorkPalette` full-catalog search and `WorkBindSheet`):
-
-- **Personal root unwrapping:** `topLevelIds` unwraps a single top-level personal root (`rootIds.count == 1`, `!root.isRepository`, `root.parentId == nil`) when it has children, placing repository roots (and any personal non-repository top-level Work) at depth 0.
-- **Set-aside rule (`standing(of: WorkId) -> RecordStanding`, memoized at init):**
-  A repository root is `.setAside([Report<RepositoryRegistration>])` iff ALL three hold:
-  1. Every Machine in `machines` holds a reading (`machine.state != nil`). If any Machine has `state == nil` (never reported, or older `lf` whose reading failed to decode), `unreportedMachines` is non-empty and NOTHING is set aside; Portfolio footer says `"<Name> has not reported, so nothing is set aside"` (or `"N Machines have not reported, so nothing is set aside"`). If `machines.isEmpty`, nothing is set aside.
-  2. At least one held reading registers this repository ID, and every registration of it across all held readings has `standing != .current`.
-  3. No held reading (live OR cached) shows execution anywhere in the repository's subtree (no `attended`, no `sessions`, no `workspaces`, no `primaryRun`, no non-idle status). Open planned Work alone does not keep a record.
-  - Repositories unregistered on every Machine, repositories with no remote and a present checkout, and personal non-repo Work remain `.project`.
-  - Passing `attended: Set<WorkId>` (including optimistic `pendingAttendance`) to `portfolioRows` keeps a newly attended repo visible immediately before the server round-trip lands.
-- **One post-order walk at `init` (`rollups: [WorkId: Rollup]`):**
-  - `Rollup`: `open` (unended descendants), `waiting`, `working`, `stopped` (unended Work in subtree counted by strongest live status; `waiting` counts Work while header `● N` counts stops), `strongestExecution: Report<WorkExecution>?` (for collapsed-branch dot), `staleMachines: [String: UnixSeconds]` (Work known only from cached/held reports so stale branches show `<machine> as of HH:MM` rather than reading as idle).
-  - Leaf nodes have `rollup == nil`.
-- **Names & disambiguation:**
-  - `Work.displayName`: `shortName` if non-empty, else `title` (single line, tail-truncated). Full title + tracker identifier move to tooltip and Brief.
-  - Same-name repository roots (colliding `displayName.lowercased()` among the depth-0 rows of the queried scope) get a `disambiguator: String?`: parsed remote `owner/repo` (e.g., `loopflowstudio/api`), else preferred registration's checkout parent folder name (`URL(fileURLWithPath: reg.path).deletingLastPathComponent().lastPathComponent`), else reporting Machine label. Each step is kept only if it makes the colliding rows distinct; otherwise all of them fall to the short Work ID. Earlier IDs share one checkout path with the ID that replaced them, so in `All records` they always end on the short ID beside their standing sentence.
-- **Visible rows (`portfolioRows(_ query: PortfolioQuery, active: WorkId?) -> [PortfolioRow]`):**
-  - `PortfolioScope`: `case projects, allRecords` (stored in `DesktopPreferences.portfolioScope`, never enters Back/Forward history).
-  - `PortfolioQuery`: `scope`, `filter`, `attendedOnly`, `attended: Set<WorkId>`, `machine: String?`, `search`, `expanded: Set<WorkId>`, `focusBranch: WorkId?`.
-  - **One tree, two queries.** Shared by sidebar and canvas: `expandedWork` and the selection, so a branch opened in either is open in both. Canvas only: `scope`, the status filter, search and `focusBranch`. Sidebar only: its existing `WorkSidebarFilter` (`Waiting`, `Working`, `Attended`, Machine). The sidebar always queries `.projects`; set-aside records appear only in the canvas under `All records`.
-  - Unfiltered (`filter == .all && !attendedOnly && search.isEmpty && machine == nil && focusBranch == nil`): walks only `topLevelIds` and recurses only into `query.expanded` — $O(\text{visible rows})$.
-  - Filtered/searched/drilled-down: uses existing `WorkSearchIndex` (ASCII fast path) and transiently expands matching branches without mutating `preferences.expandedWork`. When `scope == .projects` yields 0 search matches, compute `setAsideMatchCount` so the empty state offers `"N matches in set-aside records"`.
-- **Preferences & navigation (`ViewAddress`, `DesktopPreferences`, `WorkStore`):**
-  - Rename `ViewAddress.Place.allWork` → `.portfolio` (still decoding saved `"allWork"` and `"ready"` entries to `.portfolio`).
-  - Rename `WorkAction.allWork` → `.portfolio` (title `"Portfolio"`, shortcut `m` unchanged).
-  - Replace `preferences.collapsedWork` with `preferences.expandedWork: Set<WorkId>?` (`nil` = unseeded; seeded once on first populated projection to ancestors of `attendedWork` minus any legacy `collapsedWork`, so upgraded users keep their expanded attended branches and fresh installs start with projects collapsed at depth 0). Add `preferences.portfolioScope: PortfolioScope = .projects`.
-  - `WorkStore.toggleBranch(_:)`, `WorkStore.reveal(_:)` (expands ancestors of navigated Work without altering attendance), `WorkStore.drillDown(_ branch: WorkId, _ status: WorkStatusFilter)`.
-  - `WorkStore.changeAttendance` stops navigating away on Unattend (and defaults `reveal: false` on Attend) so toggling attendance never yanks navigation.
+Use `store.projection.portfolioRows(store.portfolioQuery)` with `WorkTreeProjection.PortfolioRow`. Bind `preferences.portfolioScope`, `portfolioFilter`, `portfolioSearch` and reset `portfolioFocus` on filter/search changes. Counts call `store.drillDown(id, status)`. A filtered row temporarily shows its matching descendants, so hide disclosure while `row.filtered`. Use `store.toggleBranch` otherwise. Back restores scroll via the existing visit log. Cursor still needs implementing. Sidebar consumes the same projection and has a separate query. `setAsideMatchCount(query)` counts matching Work only, excluding ancestor context. `unreportedMachines` carries labels. For cached-only leaves use `projection.states[id]`, for branches use `row.rollup?.staleMachines` keyed by Machine ID. `row.standing` carries attributed registration reports, including verbatim Rust sentences. Keep `entries` for the full catalog and bind sheet.
 
 ### 3. Desktop UI surfaces
 
@@ -109,11 +82,7 @@ Land as one coherent PR, built and verified in 5 end-to-end passes (riskiest fir
 
 1. **Built in `952b6134d1`** — Rust and Swift require `MachineState.repositories` with `repositoryId`, `path`, `standing` and `sentence` in Swift. All 23 focused Rust and 86 Swift tests passed. Disposable CLI confirmed the same ID through temporary → not selected → missing. Use `swift/Loopflow/Models/Contract/MachineState.swift` and `tests/fixtures/dto/contract_machine_state.json` for the fold. Only a distinct selected ID makes a locator earlier.
 
-2. **Shared projection (`standing`, `rollup`, `portfolioRows`) & benchmark gate.**
-   - Add `Work.displayName`, personal-root unwrapping, same-name project disambiguation, three-part set-aside fold, single-pass post-order `Rollup`, and `portfolioRows(_:active:)`.
-   - Rename `ViewAddress.Place.allWork` → `.portfolio` (decoding legacy `allWork`/`ready`), replace `collapsedWork` with `expandedWork: Set<WorkId>?` + `portfolioScope`, add `toggleBranch`/`reveal`/`drillDown`.
-   - Build synthetic 3,000-Work fixture and `WorkPortfolioTests` covering: 4-level unattended branch, 300-char titles, 30 missing temp repos with open Tasks, 4 earlier IDs, two real `api` repos (remote vs parent-folder disambiguation), no-remote project, 3 Machines (live, cached/unreachable, never reported → nothing set aside until it reports → then exact 34 set aside), zero `attendWork` calls on deep open.
-   - Verify: `WorkPortfolioTests` + projection/search timing in `syntheticPairedBenchmark`.
+2. **Built in `1e049622d8`, `b2316af038`, `c99ad66079`** — Portfolio navigation, shared projection, sidebar tree, expansion migration, cached Machine absence and in-place attendance. Focused Swift checks passed including 3,000 Work, 34 set-aside records and zero transport calls on deep open. Debug cold projection 5.72 ms vs 4.10 ms baseline, refresh 1.65 ms, ID/title 7.85/3.32 ms. The <1 ms target was already missed before this pass. Recheck with the new table.
 
 3. **Portfolio canvas (`WorkOutlinerView` + `WorkOutlinerTable`).**
    - Rewrite `WorkOutlinerTable` to fixed single-line rows with disclosure chevron, `StatusDot`, `displayName` + disambiguator, trailing `bell.fill`, wide/narrow (`< 700 pt`) column layouts, clickable count drill-down, keyboard navigation (`↑`/`↓`/`←`/`→`/`Return`) + cursor/scroll restore on Back, right-click Attend/Unattend menu, and `All records` standing sentences.
@@ -121,8 +90,8 @@ Land as one coherent PR, built and verified in 5 end-to-end passes (riskiest fir
    - Update `WorkOutlinerView` control row (`SegmentedSwitch`, status chips, search, set-aside match recovery button, unreported-Machine notice) and `WorkOutlinerRegressionTests` + `syntheticPairedBenchmark`.
 
 4. **Sidebar, attendance controls, pushpin removal & Brief children.**
-   - Move `WorkSidebarView` onto `portfolioRows`, add `Portfolio` `SidebarRow`, `Attended` chip, quiet `bell.fill` / hover `bell`/`bell.slash`, `N set aside` footer, and one-time `expandedWork` seed on first populated projection; delete `computeSidebarTree`, `SidebarEntry`, `hidePersonalRoot`, and `"Nothing attended."`.
-   - Update `WorkDetailView` Brief header (`bell` / `bell.fill` + `Attended`), `WorkStore` help copy and no-navigate Unattend, `WorkChildrenView` single-line list defaulting to `All children`, `WorkTopBarView`, `WorkActions`, `WorkPalette`, and delete `pinImage`/`unpinImage`.
+   - In `WorkSidebarView` add `Portfolio` `SidebarRow`, `Attended` chip, quiet `bell.fill` / hover `bell`/`bell.slash`, `N set aside` footer and full-title + tracker help.
+   - Update `WorkDetailView` Brief header (`bell` / `bell.fill` + `Attended`), `WorkStore` help copy, `WorkChildrenView` single-line list defaulting to `All children`, and delete `pinImage`/`unpinImage`.
    - Update affected tests (`WorkDesktopTests`, `WorkDesktopNavigationTests`, `WorkStoreTests`, `WindowFrameInvariantTests`, `ChromaBudgetTests`, `DesignDisciplineTests`, `WorkSearchProjectionTests`).
 
 5. **Visual verification & guides.**

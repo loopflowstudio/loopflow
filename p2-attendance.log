@@ -1,0 +1,218 @@
+[0/1] Planning build
+Building for debugging...
+[0/6] Write sources
+[2/6] Write swift-version--58304C5D6DBC2206.txt
+[4/8] Compiling LoopflowMac WorkStore.swift
+[5/8] Emitting module LoopflowMac
+[6/30] Compiling LoopflowMac WorkPalette.swift
+[7/30] Compiling LoopflowMac WorkWorkflowView.swift
+[8/30] Compiling LoopflowMac WorkTopBarView.swift
+[9/30] Compiling LoopflowMac SettingsSearch.swift
+[10/30] Compiling LoopflowMac WorkActions.swift
+[11/30] Compiling LoopflowMac WorkSessionComposerView.swift
+[12/30] Compiling LoopflowMac WorkSidebarView.swift
+[13/30] Compiling LoopflowMac WorkCompanionStore.swift
+[14/30] Compiling LoopflowMac WorkDetailView.swift
+[15/30] Compiling LoopflowMac WorkShellDock.swift
+[16/30] Compiling LoopflowMac LoopflowApp.swift
+[17/30] Compiling LoopflowMac KeyboardShortcutsView.swift
+[18/30] Compiling LoopflowMac WorkOutlinerView.swift
+[19/30] Compiling LoopflowMac WorkPagesView.swift
+[20/30] Compiling LoopflowMac WorkRoutingMatrixView.swift
+[21/30] Compiling LoopflowMac WorkWindowView.swift
+[22/30] Compiling LoopflowMac WorkspaceActionsView.swift
+[23/30] Compiling LoopflowMac WorkChangesView.swift
+[24/30] Compiling LoopflowMac WorkCheckpointDock.swift
+[25/30] Compiling LoopflowMac WorkSessionDeckView.swift
+[26/30] Compiling LoopflowMac WorkFilesView.swift
+[27/30] Compiling LoopflowMac WorkOutlinerTable.swift
+[27/32] Write Objects.LinkFileList
+[28/32] Linking LoopflowMac
+[29/32] Applying LoopflowMac
+[31/49] Compiling LoopflowTests LiveWorkTransportTests.swift
+[32/50] Compiling LoopflowTests WorkAttentionTests.swift
+[33/50] Compiling LoopflowTests WorkPaletteShellTests.swift
+[34/50] Compiling LoopflowTests WorkDesktopNavigationTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/004ffd-browse-projects-and/swift/LoopflowTests/WorkDesktopNavigationTests.swift:657:17: warning: call to main actor-isolated parameter 'reply' in a synchronous nonisolated context [#ActorIsolatedCall]
+654 |             let png = try #require(Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC"))
+655 |             let provider = NSItemProvider()
+656 |             provider.registerDataRepresentation(forTypeIdentifier: UTType.png.identifier, visibility: .all) { reply in
+    |                                                                                                               `- note: calls to parameter 'reply' from outside of its actor context are implicitly asynchronous
+657 |                 reply(png, nil)
+    |                 `- warning: call to main actor-isolated parameter 'reply' in a synchronous nonisolated context [#ActorIsolatedCall]
+658 |                 return nil
+659 |             }
+
+[#ActorIsolatedCall]: <https://docs.swift.org/compiler/documentation/diagnostics/actor-isolated-call>
+[35/50] Compiling LoopflowTests WorkStoreTests.swift
+[36/50] Compiling LoopflowTests WorkShellDockTests.swift
+[37/50] Compiling LoopflowTests ServerClientTests.swift
+[38/50] Compiling LoopflowTests ChromaBudgetTests.swift
+[39/50] Compiling LoopflowTests DesignCatalogSnapshotTests.swift
+[40/50] Compiling LoopflowTests DesktopCheckpointSteerTests.swift
+[41/50] Compiling LoopflowTests WorkOutlinerRegressionTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/004ffd-browse-projects-and/swift/LoopflowTests/WorkOutlinerRegressionTests.swift:889:15: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+ 887 |     private func mountWindow<V: View>(_ view: V, size: CGSize = CGSize(width: 1150, height: 740)) -> (NSWindow, NSView) {
+ 888 |         _ = NSApplication.shared
+ 889 |         NSApp.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+     |               `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+ 890 |         let host = NSHostingView(rootView: view.transaction { $0.disablesAnimations = true })
+ 891 |         let window = NSWindow(
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[42/50] Compiling LoopflowTests WorkPortfolioTests.swift
+[43/50] Compiling LoopflowTests WindowFrameInvariantTests.swift
+[44/50] Compiling LoopflowTests DesktopLatencyMeasurement.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/004ffd-browse-projects-and/swift/LoopflowTests/DesktopLatencyMeasurement.swift:52:15: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+ 50 |     private func makeWindow() -> NSWindow {
+ 51 |         // Expose only this test process's controls for the dock and header checks.
+ 52 |         NSApp.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+    |               `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+ 53 |         let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 1150, height: 740),
+ 54 |                               styleMask: [.titled, .resizable], backing: .buffered, defer: false)
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[45/50] Compiling LoopflowTests OffscreenSnapshotHarnessTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/004ffd-browse-projects-and/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift:260:30: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+258 |                                density: InterfaceDensity, page: Bool = false, openPalette: (() -> Void)? = nil,
+259 |                                checkpoint: String? = nil) async throws -> NSBitmapImageRep {
+260 |         NSApplication.shared.accessibilitySetValue(true, forAttribute: NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface"))
+    |                              `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+261 |         // An unseen window runs SwiftUI's view tasks and exposes the actual disclosure buttons.
+262 |         let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: .borderless,
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[46/50] Compiling LoopflowTests WorkDesktopTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/004ffd-browse-projects-and/swift/LoopflowTests/WorkDesktopTests.swift:96:34: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+ 94 |             }
+ 95 | 
+ 96 |             NSApplication.shared.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+    |                                  `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+ 97 |             let frame = NSRect(x: 0, y: 0, width: 700, height: 800)
+ 98 |             let page = WorkDetailView(store: store, selection: .work(work))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/004ffd-browse-projects-and/swift/LoopflowTests/WorkDesktopTests.swift:536:19: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+534 |             defer { window.resignKey(); window.contentView = nil }
+535 |             window.makeKey()
+536 |             NSApp.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+    |                   `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+537 |             window.layoutIfNeeded()
+538 |             store.focusCheckpoint(stop)
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/004ffd-browse-projects-and/swift/LoopflowTests/WorkDesktopTests.swift:616:34: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+614 |             status.receive(.report(prompt), incarnation: status.incarnation)
+615 | 
+616 |             NSApplication.shared.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+    |                                  `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+617 |             let host = NSHostingView(rootView: WorkWindowView(store: store, deck: deck))
+618 |             let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1100, height: 720),
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/004ffd-browse-projects-and/swift/LoopflowTests/WorkDesktopTests.swift:740:30: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+738 | 
+739 |     private func mountOutliner(_ store: WorkStore) -> (NSWindow, NSView) {
+740 |         NSApplication.shared.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+    |                              `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+741 |         let frame = NSRect(x: 0, y: 0, width: 1000, height: 800)
+742 |         let host = NSHostingView(rootView: WorkOutlinerView(store: store))
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[47/50] Compiling LoopflowTests WorkCompanionTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/004ffd-browse-projects-and/swift/LoopflowTests/WorkCompanionTests.swift:47:34: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+ 45 |             let log = CheckoutReadLog()
+ 46 |             let query = Fixture.query { await log.append($0) }
+ 47 |             NSApplication.shared.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+    |                                  `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+ 48 |             let host = NSHostingView(rootView: WorkPage(store: store, selection: place, deck: WorkSessionDeckStore(query: query)))
+ 49 |             let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 644, height: 670),
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/004ffd-browse-projects-and/swift/LoopflowTests/WorkCompanionTests.swift:184:30: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+182 |             }
+183 |         })
+184 |         NSApplication.shared.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+    |                              `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+185 |         let host = NSHostingView(rootView: WorkflowHistory(query: query, work: Fixture.work,
+186 |             machine: Fixture.machine, primary: primary) { Text("Current") } steps: { Text(verbatim: "Details for \($0.status.id.rawValue)") })
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[48/50] Emitting module LoopflowTests
+/Users/jack/.lf/workspaces/loopflow-306e2db2/004ffd-browse-projects-and/swift/LoopflowTests/TerminalFeedbackTests.swift:138:13: warning: no calls to throwing functions occur within 'try' expression
+136 |         let command = NSEvent.ModifierFlags.command.union(.init(rawValue: UInt(NX_DEVICELCMDKEYMASK)))
+137 |         func mouse(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+138 |             try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+139 |                                            windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+140 |                                            clickCount: 1, pressure: 1))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/004ffd-browse-projects-and/swift/LoopflowTests/TerminalFeedbackTests.swift:143:13: warning: no calls to throwing functions occur within 'try' expression
+141 |         }
+142 |         func modifiers(_ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+143 |             try #require(NSEvent.keyEvent(with: .flagsChanged, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+144 |                                           windowNumber: window.windowNumber, context: nil, characters: "",
+145 |                                           charactersIgnoringModifiers: "", isARepeat: false, keyCode: 0x37))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/004ffd-browse-projects-and/swift/LoopflowTests/TerminalFeedbackTests.swift:216:13: warning: no calls to throwing functions occur within 'try' expression
+214 |         let command = NSEvent.ModifierFlags.command.union(.init(rawValue: UInt(NX_DEVICELCMDKEYMASK)))
+215 |         func mouse(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+216 |             try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+217 |                                            windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+218 |                                            clickCount: 1, pressure: 1))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/004ffd-browse-projects-and/swift/LoopflowTests/TerminalFeedbackTests.swift:221:13: warning: no calls to throwing functions occur within 'try' expression
+219 |         }
+220 |         func modifiers(_ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+221 |             try #require(NSEvent.keyEvent(with: .flagsChanged, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+222 |                                           windowNumber: window.windowNumber, context: nil, characters: "",
+223 |                                           charactersIgnoringModifiers: "", isARepeat: false, keyCode: 0x37))
+[49/51] Compiling LoopflowTests WorkDesktopTerminalTests.swift
+[49/51] Write Objects.LinkFileList
+[50/51] Linking LoopflowSwiftPackageTests
+Build complete! (33.42s)
+Test Suite 'Selected tests' started at 2026-12-15 20:16:08.692.
+Test Suite 'LoopflowSwiftPackageTests.xctest' started at 2026-12-15 20:16:08.693.
+Test Suite 'LoopflowSwiftPackageTests.xctest' passed at 2026-12-15 20:16:08.694.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.000) seconds
+Test Suite 'Selected tests' passed at 2026-12-15 20:16:08.694.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.001) seconds
+◇ Test run started.
+↳ Testing Library Version: 1501
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite WorkDesktopTests started.
+◇ Suite WorkDesktopNavigationTests started.
+◇ Suite WorkOutlinerRegressionTests started.
+◇ Suite WorkStoreTests started.
+◇ Test browsingAndChangingAttendanceAreIndependent() started.
+◇ Test refusedUnattendRestoresOnlyAttendance(navigateToPortfolio:) started.
+◇ Test unconfirmedUnattendKeepsTheGuessUntilTheOwnerReports() started.
+◇ Test successfulReadsRestoreTheTreeOnRelaunchAndPreferencesSurvive() started.
+◇ Test refusedUnattendRestoresOnlyAnUncoveredAttend(coveredDuringWrite:) started.
+◇ Test expandedSidebarReusesRowsAcrossNavigation() started.
+◇ Test failedFirstAttendDropsTheGuessWithoutAKnownOwner(code:) started.
+◇ Test sidebarBatchUnattendAndUndoYieldToTextTerminalAndWebFocus() started.
+◇ Test case passing 1 argument navigateToPortfolio → false to refusedUnattendRestoresOnlyAttendance(navigateToPortfolio:) started.
+◇ Test attendanceReceiptsLeaveNavigationAloneWithoutFleetTicks() started.
+◇ Test case passing 1 argument coveredDuringWrite → true to refusedUnattendRestoresOnlyAnUncoveredAttend(coveredDuringWrite:) started.
+◇ Test case passing 1 argument navigateToPortfolio → true to refusedUnattendRestoresOnlyAttendance(navigateToPortfolio:) started.
+◇ Test case passing 1 argument coveredDuringWrite → false to refusedUnattendRestoresOnlyAnUncoveredAttend(coveredDuringWrite:) started.
+◇ Test outlinerUpdatesVisibleEvidenceAndAttendanceDisabledStateWithoutFullReload() started.
+◇ Test batchLifecycleKeepsOnlySuccessfulCompletionsForUndo() started.
+◇ Test case passing 1 argument code → .outcomeUnknown to failedFirstAttendDropsTheGuessWithoutAKnownOwner(code:) started.
+◇ Test case passing 1 argument code → .unavailable to failedFirstAttendDropsTheGuessWithoutAKnownOwner(code:) started.
+✔ Test expandedSidebarReusesRowsAcrossNavigation() passed after 2.119 seconds.
+✔ Test failedFirstAttendDropsTheGuessWithoutAKnownOwner(code:) with 2 test cases passed after 2.122 seconds.
+✔ Test successfulReadsRestoreTheTreeOnRelaunchAndPreferencesSurvive() passed after 8.239 seconds.
+✔ Test refusedUnattendRestoresOnlyAttendance(navigateToPortfolio:) with 2 test cases passed after 8.240 seconds.
+✔ Test attendanceReceiptsLeaveNavigationAloneWithoutFleetTicks() passed after 8.351 seconds.
+✔ Test browsingAndChangingAttendanceAreIndependent() passed after 8.352 seconds.
+✔ Suite WorkDesktopTests passed after 8.352 seconds.
+✔ Test refusedUnattendRestoresOnlyAnUncoveredAttend(coveredDuringWrite:) with 2 test cases passed after 8.352 seconds.
+✔ Test unconfirmedUnattendKeepsTheGuessUntilTheOwnerReports() passed after 8.472 seconds.
+✔ Suite WorkStoreTests passed after 8.472 seconds.
+✔ Test batchLifecycleKeepsOnlySuccessfulCompletionsForUndo() passed after 8.480 seconds.
+✔ Test outlinerUpdatesVisibleEvidenceAndAttendanceDisabledStateWithoutFullReload() passed after 8.481 seconds.
+✔ Suite WorkOutlinerRegressionTests passed after 8.481 seconds.
+✔ Test sidebarBatchUnattendAndUndoYieldToTextTerminalAndWebFocus() passed after 8.519 seconds.
+✔ Suite WorkDesktopNavigationTests passed after 8.519 seconds.
+✔ Test run with 11 tests in 4 suites passed after 8.519 seconds.

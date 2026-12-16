@@ -41,3 +41,9 @@ None of these is irreversible: `RegistrationStanding` is `#[non_exhaustive]`, no
 17. **The set-aside fold lives in Swift.** Desktop already joins Machines there (`states`, `attendedOwners`), so it fits this PR. The `lf work ls --all` follow-up will need the same three-part rule in Rust; that Task should move the fold onto the fleet reading rather than write it twice.
 
 18. **One observed canonical path per checkout.** A metadata observation alone cannot distinguish a symlink retargeted to another directory with identical permissions. `observe::try_canonicalize` shares the missing/error rule with `try_exists` and reports the resolved path in the same lookup. Manual aliases and the Machine temp root use it too. The earlier-ID sentence uses two short sentences.
+
+19. Keep the existing "all-work" shortcut identifier so custom key bindings still select Portfolio. Only saved Place keys migrate on the next write. Filtered results expose all matches and their paths temporarily, leaving disclosure preferences alone.
+
+20. The paired benchmark on 952b6134d1 (debug, disposable home) already took 4.10 ms to initialize at 3,000 Work, 7.80 ms for a cold ID and 3.29 ms for a warm title search. Compare incremental projection cost against that baseline and report absolute measurements too.
+
+21. DesktopSnapshotCache.saveMachines previously dropped Machines without a reading. Keep the label and nil state across relaunch so the first cached frame can't set repositories aside before a missing Machine reports.

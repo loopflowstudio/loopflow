@@ -1,0 +1,21 @@
+[0/1] Planning build
+Building for debugging...
+[0/4] Write swift-version--58304C5D6DBC2206.txt
+Build complete! (3.32s)
+Test Suite 'Selected tests' started at 2026-12-15 20:06:55.956.
+Test Suite 'LoopflowSwiftPackageTests.xctest' started at 2026-12-15 20:06:55.957.
+Test Suite 'LoopflowSwiftPackageTests.xctest' passed at 2026-12-15 20:06:55.957.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.000) seconds
+Test Suite 'Selected tests' passed at 2026-12-15 20:06:55.957.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.001) seconds
+◇ Test run started.
+↳ Testing Library Version: 1501
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite WorkOutlinerRegressionTests started.
+◇ Test syntheticPairedBenchmark() started.
+BENCH count=1000 cache_decode=35.58 proj_init=1.46 cold_id=2.85 warm_title=1.25 mount=81.81 scroll1=20.75 scroll2=10.36 filter_id=67.15 clear_id=33.04 filter_broad=36.88 clear_broad=35.96 palette_open=34.15 palette_id=11.51 palette_broad=5.15
+BENCH count=2000 cache_decode=64.29 proj_init=2.81 cold_id=5.22 warm_title=2.13 mount=71.85 scroll1=21.07 scroll2=9.94 filter_id=39.01 clear_id=29.68 filter_broad=34.95 clear_broad=35.78 palette_open=32.68 palette_id=4.35 palette_broad=4.76
+BENCH count=3000 cache_decode=93.08 proj_init=4.10 cold_id=7.80 warm_title=3.29 mount=67.47 scroll1=19.08 scroll2=9.00 filter_id=42.60 clear_id=30.16 filter_broad=37.61 clear_broad=35.56 palette_open=32.80 palette_id=4.49 palette_broad=4.23
+✔ Test syntheticPairedBenchmark() passed after 2.091 seconds.
+✔ Suite WorkOutlinerRegressionTests passed after 2.091 seconds.
+✔ Test run with 1 test in 1 suite passed after 2.091 seconds.

@@ -37,7 +37,7 @@ struct WorkPortfolioTests {
                 Issue.record("Earlier identity escaped the standing fold")
                 continue
             }
-            #expect(reports.first?.value.sentence == "Earlier ID at /src/app.")
+            #expect(reports.first?.value.sentence == "Earlier ID at /src/app. Checkout selects \(projects[0].id.rawValue).")
         }
         let search = PortfolioQuery(search: "Orphan plan")
         #expect(tree.portfolioRows(search).isEmpty)
@@ -114,7 +114,7 @@ struct WorkPortfolioTests {
         #expect(stale.staleMachines["away"] == fixture.machines["away"]?.state?.observedAt)
         store.drillDown(studio.id, .working)
         let hits = tree.portfolioRows(store.portfolioQuery)
-        #expect(hits.map(\.work.displayName) == ["studio", "delivery", "Working child"])
+        #expect(hits.map(\.work.displayName) == ["studio", "delivery", "Stream build logs"])
         #expect(store.preferences.expandedWork == [])
         #expect(store.sidebarEntries.first?.collapsed == true)
         #expect(tree.portfolioRows(.init(filter: .working)).last?.work.title == "Outside studio")
@@ -193,7 +193,7 @@ struct PortfolioFixture {
     let machines: [String: MachineReport]
     var tree: WorkTreeProjection { WorkTreeProjection(works: list.works, machines: machines) }
 
-    init(attended: Bool = false, conductor: Bool = false) throws {
+    init(attended: Bool = false, conductor: Bool = false, largeCatalog: Bool = true, deskId: String = "desk") throws {
         typealias Fields = [String: Any]
         let work = try loadFixture("contract_work.json")
         var body = try #require(work["list"] as? Fields)
@@ -202,6 +202,10 @@ struct PortfolioFixture {
         let studio = try #require(nodes[1]["id"] as? String)
         let area = try #require(nodes[2]["id"] as? String)
         var state = try loadFixture("contract_machine_state.json")
+        state["provider_limits"] = []
+        state["disk"] = NSNull()
+        state["unbound_workspaces"] = []
+        state["unbound_sessions"] = []
         var records: [Fields] = []
         func add(_ id: String, _ title: String, to parent: String) {
             var item = nodes[0]
@@ -213,14 +217,19 @@ struct PortfolioFixture {
         func project(_ id: String, _ name: String, _ path: String, _ standing: String, remote: String? = nil) {
             add(id, name, to: root)
             nodes[nodes.count - 1]["repository"] = ["remote_url": remote as Any? ?? NSNull()]
-            records.append(["repository_id": id, "path": path, "standing": standing,
-                            "sentence": standing == "earlier_id" ? "Earlier ID at /src/app." : "Checkout at \(path)."])
+            let sentence = switch standing {
+            case "earlier_id": "Earlier ID at \(path). Checkout selects \(studio)."
+            case "checkout_missing": "Checkout missing at \(path)."
+            case "temporary": "Temporary checkout at \(path)."
+            default: "Checkout at \(path)."
+            }
+            records.append(["repository_id": id, "path": path, "standing": standing, "sentence": sentence])
         }
         nodes[3]["title"] = "Launch sequence" + String(repeating: "x", count: 285)
         nodes[3]["parent_id"] = "intermediate"
         add("intermediate", "Sprint", to: area)
-        add("working", "Working child", to: area)
-        add("failed", "Stopped child", to: area)
+        add("working", "Stream build logs", to: area)
+        add("failed", "Verify release notes", to: area)
         project("repo_north", "api", "/src/api", "current", remote: "git@example.com:north/api.git")
         project("repo_south", "api", "/src/api", "current", remote: "https://example.com/south/api.git")
         project("repo_one", "local", "/first/local", "current")
@@ -230,12 +239,12 @@ struct PortfolioFixture {
         project("repo_test", "test", "/tmp/test", "temporary")
         add("notes", "Notes", to: root)
         add("outside", "Outside studio", to: "notes")
-        for i in 1...30 {
+        for i in 1...(largeCatalog ? 30 : 3) {
             project("repo_temp\(i)", "archive \(i)", "/tmp/\(i)", "checkout_missing")
             add("task_old\(i)", "Orphan plan \(i)", to: "repo_temp\(i)")
         }
-        for i in 1...4 { project("repo_old\(i)", "studio", "/src/app", "earlier_id") }
-        while nodes.count < 3000 { add("plan\(nodes.count)", "Planned work", to: area) }
+        for i in 1...(largeCatalog ? 4 : 1) { project("repo_old\(i)", "studio", "/src/app", "earlier_id") }
+        while largeCatalog && nodes.count < 3000 { add("plan\(nodes.count)", "Planned work", to: area) }
         body["works"] = nodes
         list = try JSONDecoder().decode(WorkList.self, from: JSONSerialization.data(withJSONObject: body))
 
@@ -288,7 +297,7 @@ struct PortfolioFixture {
         }
         desk += [waiting, working, execution("failed", "stopped")]
         machines = [
-            "desk": try machine("Desk", records, desk),
+            deskId: try machine("Desk", records, desk),
             "travel": try machine("Travel", [], [remote, execution("outside", "working")]),
             "away": away,
         ]

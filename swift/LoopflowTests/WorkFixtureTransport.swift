@@ -55,7 +55,7 @@ actor WorkFixtureTransport: WorkTransport {
         var listObject: [String: Any] = try Self.cast(work["list"])
         var nodes: [[String: Any]] = try Self.cast(listObject["works"])
         let task: [String: Any] = try Self.cast(nodes.last)
-        let total = max(workCount, nodes.count)
+        let total = max(workCount, nodes.count + 1) // The second Machine runs the first sibling.
         for index in nodes.count..<total {
             var sibling = task
             sibling["id"] = String(format: "00000000-0000-4000-8000-%012d", index + 1)

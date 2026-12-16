@@ -47,3 +47,5 @@ None of these is irreversible: `RegistrationStanding` is `#[non_exhaustive]`, no
 20. The paired benchmark on 952b6134d1 (debug, disposable home) already took 4.10 ms to initialize at 3,000 Work, 7.80 ms for a cold ID and 3.29 ms for a warm title search. Compare incremental projection cost against that baseline and report absolute measurements too.
 
 21. DesktopSnapshotCache.saveMachines previously dropped Machines without a reading. Keep the label and nil state across relaunch so the first cached frame can't set repositories aside before a missing Machine reports.
+
+22. Brief children moved into the canvas pass because deleting WorkTable removes their renderer. The Portfolio cursor belongs to each visit, stored as a Place so Back also restores unbound rows. At widths where the status chips would crowd out search, a single dropdown offers the same filters.

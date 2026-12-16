@@ -19,7 +19,7 @@ One PR on `desktop` flow (auto off, stop at `after-ship-review`). Wave: `flow`.
 
 ### Shared tree API for the canvas
 
-Use `store.projection.portfolioRows(store.portfolioQuery)` with `WorkTreeProjection.PortfolioRow`. Bind `preferences.portfolioScope`, `portfolioFilter`, `portfolioSearch` and reset `portfolioFocus` on filter/search changes. Counts call `store.drillDown(id, status)`. A filtered row temporarily shows its matching descendants, so hide disclosure while `row.filtered`. Use `store.toggleBranch` otherwise. Back restores scroll via the existing visit log. Cursor still needs implementing. Sidebar consumes the same projection and has a separate query. `setAsideMatchCount(query)` counts matching Work only, excluding ancestor context. `unreportedMachines` carries labels. For cached-only leaves use `projection.states[id]`, for branches use `row.rollup?.staleMachines` keyed by Machine ID. `row.standing` carries attributed registration reports, including verbatim Rust sentences. Keep `entries` for the full catalog and bind sheet.
+Use `store.projection.portfolioRows(store.portfolioQuery)` with `WorkTreeProjection.PortfolioRow`. Bind `preferences.portfolioScope`, `portfolioFilter`, `portfolioSearch` and reset `portfolioFocus` on filter/search changes. Counts call `store.drillDown(id, status)`. A filtered row temporarily shows its matching descendants, so hide disclosure while `row.filtered`. Use `store.toggleBranch` otherwise. Back restores scroll via the existing visit log. The visit log also restores the Portfolio cursor. Sidebar consumes the same projection and has a separate query. `setAsideMatchCount(query)` counts matching Work only, excluding ancestor context. `unreportedMachines` carries labels. For cached-only leaves use `projection.states[id]`, for branches use `row.rollup?.staleMachines` keyed by Machine ID. `row.standing` carries attributed registration reports, including verbatim Rust sentences. Keep `entries` for the full catalog and bind sheet.
 
 ### 3. Desktop UI surfaces
 
@@ -84,14 +84,11 @@ Land as one coherent PR, built and verified in 5 end-to-end passes (riskiest fir
 
 2. **Built in `1e049622d8`, `b2316af038`, `c99ad66079`** — Portfolio navigation, shared projection, sidebar tree, expansion migration, cached Machine absence and in-place attendance. Focused Swift checks passed including 3,000 Work, 34 set-aside records and zero transport calls on deep open. Debug cold projection 5.72 ms vs 4.10 ms baseline, refresh 1.65 ms, ID/title 7.85/3.32 ms. The <1 ms target was already missed before this pass. Recheck with the new table.
 
-3. **Portfolio canvas (`WorkOutlinerView` + `WorkOutlinerTable`).**
-   - Rewrite `WorkOutlinerTable` to fixed single-line rows with disclosure chevron, `StatusDot`, `displayName` + disambiguator, trailing `bell.fill`, wide/narrow (`< 700 pt`) column layouts, clickable count drill-down, keyboard navigation (`↑`/`↓`/`←`/`→`/`Return`) + cursor/scroll restore on Back, right-click Attend/Unattend menu, and `All records` standing sentences.
-   - Delete `WorkTable`, Flow/Checkpoints/Attendance columns, `WorkFlowRunLabel`, Run-read plumbing in the table, and the variable-height cache.
-   - Update `WorkOutlinerView` control row (`SegmentedSwitch`, status chips, search, set-aside match recovery button, unreported-Machine notice) and `WorkOutlinerRegressionTests` + `syntheticPairedBenchmark`.
+3. **Built in `73911f5a62`** — Fixed-height shared Portfolio table, drill-down, search recovery, per-visit cursor and scroll restoration, unbound rows, context attendance and Brief children (moved here to retire WorkTable). 14 focused Swift tests plus a disposable dark render check passed. Inspected `.lf/scratch/canvas-{580,1080}.png`. At 3,000 Work, mount 50.29 ms, 300-child expand/collapse 20.87/16.62, scroll 8.08/6.81, ID/broad filter 22.40/29.40. Cold projection/refresh 5.48/1.71 ms still exceed 1 ms. Reuse `Work.displayHelp`, `WorkExecution.statusMark`, `projection.waitingWorkCount` and `PortfolioFixture` in the next passes.
 
-4. **Sidebar, attendance controls, pushpin removal & Brief children.**
+4. **Sidebar, attendance controls and remaining pushpin removal.**
    - In `WorkSidebarView` add `Portfolio` `SidebarRow`, `Attended` chip, quiet `bell.fill` / hover `bell`/`bell.slash`, `N set aside` footer and full-title + tracker help.
-   - Update `WorkDetailView` Brief header (`bell` / `bell.fill` + `Attended`), `WorkStore` help copy, `WorkChildrenView` single-line list defaulting to `All children`, and delete `pinImage`/`unpinImage`.
+   - Update `WorkDetailView` Brief header (`bell` / `bell.fill` + `Attended`), `WorkStore` help copy and the Portfolio context menu tooltips.
    - Update affected tests (`WorkDesktopTests`, `WorkDesktopNavigationTests`, `WorkStoreTests`, `WindowFrameInvariantTests`, `ChromaBudgetTests`, `DesignDisciplineTests`, `WorkSearchProjectionTests`).
 
 5. **Visual verification & guides.**

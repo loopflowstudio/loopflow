@@ -1,4 +1,4 @@
-If the connection drops mid-send, Loopflow Mobile keeps a local copy of the reply. Waiting and Chat can show what happened to the original checkpoint even after the Run has moved on. Completing Work and undoing it follows a separate rule that preserves tap order across reconnects.
+If the connection drops mid-send, Loopflow Mobile keeps a local copy of the reply. Waiting and Chat can show what happened to the original checkpoint even after the Run has moved on. If you undo a completion, Mobile delivers both commands in tap order across reconnects.
 
 ## What changes on iPhone
 
@@ -10,9 +10,9 @@ If the connection drops mid-send, Loopflow Mobile keeps a local copy of the repl
 
 ## Implementation and limits
 
-The paired client owns the recovery cache. Replacing it retires the old writers before loading saved data. MobileReadyFeed keeps checkpoint receipts across view changes. PendingChanges derives previews from ServedWrite and limits retries to 24 hours for Mobile edits and the Desktop Work memory editor. Desktop returns to live choices after a waiting checkpoint read.
+LoopflowDesign’s MetaText wraps the original source labels so the Machine name stays visible. The paired client owns the recovery cache. Replacing it retires the old writers before loading saved data. MobileReadyFeed keeps checkpoint receipts across view changes. PendingChanges derives previews from ServedWrite and limits retries to 24 hours for Mobile edits and the Desktop Work memory editor. Desktop returns to live choices after a waiting checkpoint read.
 
-No CLI, wire or database changes. Resending a steer after Work moves can still create a second steer on the new Machine. Server-side steer identity and forwarding are tracked separately in c6f90a.
+No CLI, wire or database changes. Resending a steer after Work moves can still create a second steer on the new Machine. Server-side steer identity and forwarding are tracked separately in #2208.
 
 ## Verification
 

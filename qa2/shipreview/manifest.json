@@ -1,0 +1,128 @@
+[
+  {
+    "attachments" : [
+      {
+        "configurationName" : "Test Scheme Action",
+        "deviceId" : "F11710C9-8DCF-482C-8EB5-C7075E483155",
+        "deviceName" : "b998f9-review-28214",
+        "exportedFileName" : "B5814445-CC3C-43B2-AB83-49916FE0905B.png",
+        "isAssociatedWithFailure" : false,
+        "suggestedHumanReadableName" : "chat-resting_0_D43A184A-B1B2-4595-98DF-85C26A03A4F9.png",
+        "timestamp" : 1797391503.772
+      },
+      {
+        "configurationName" : "Test Scheme Action",
+        "deviceId" : "F11710C9-8DCF-482C-8EB5-C7075E483155",
+        "deviceName" : "b998f9-review-28214",
+        "exportedFileName" : "D28FD698-75FF-4123-8E3B-FC40ECB502A1.png",
+        "isAssociatedWithFailure" : false,
+        "suggestedHumanReadableName" : "chat-winner_0_969A5C81-69D5-41AF-8CB5-88B5D4173557.png",
+        "timestamp" : 1797391502.061
+      }
+    ],
+    "testIdentifier" : "SessionChatTests/testChatKeepsOffscreenWinnerUntilViewedBesideNextGeneration()",
+    "testIdentifierURL" : "test://com.apple.xcode/LoopflowMobile/LoopflowiOSTests/SessionChatTests/testChatKeepsOffscreenWinnerUntilViewedBesideNextGeneration"
+  },
+  {
+    "attachments" : [
+      {
+        "configurationName" : "Test Scheme Action",
+        "deviceId" : "F11710C9-8DCF-482C-8EB5-C7075E483155",
+        "deviceName" : "b998f9-review-28214",
+        "exportedFileName" : "E970FB7C-CFEF-49A1-B32C-4FFCEC40B0C2.png",
+        "isAssociatedWithFailure" : false,
+        "suggestedHumanReadableName" : "read-only-winner_0_DFB688F9-61A0-4120-9DD4-FD397742EAED.png",
+        "timestamp" : 1797391516.965
+      },
+      {
+        "configurationName" : "Test Scheme Action",
+        "deviceId" : "F11710C9-8DCF-482C-8EB5-C7075E483155",
+        "deviceName" : "b998f9-review-28214",
+        "exportedFileName" : "709BC337-7983-495D-BC9D-05F4A14D5B3E.png",
+        "isAssociatedWithFailure" : false,
+        "suggestedHumanReadableName" : "chat-covered_0_A6BFF2A8-DCF3-4A4A-AC1A-AB0C448FA837.png",
+        "timestamp" : 1797391516.479
+      }
+    ],
+    "testIdentifier" : "SessionChatTests/testCoveredReadOnlyChatDoesNotRetireTheAnswerUntilTheSheetCloses()",
+    "testIdentifierURL" : "test://com.apple.xcode/LoopflowMobile/LoopflowiOSTests/SessionChatTests/testCoveredReadOnlyChatDoesNotRetireTheAnswerUntilTheSheetCloses"
+  },
+  {
+    "attachments" : [
+      {
+        "configurationName" : "Test Scheme Action",
+        "deviceId" : "F11710C9-8DCF-482C-8EB5-C7075E483155",
+        "deviceName" : "b998f9-review-28214",
+        "exportedFileName" : "8E8FF772-0740-4C52-8720-873137845F09.png",
+        "isAssociatedWithFailure" : false,
+        "suggestedHumanReadableName" : "hold-awaiting-draft_0_37060517-D454-4680-93AD-B597072229B4.png",
+        "timestamp" : 1797391518.351
+      }
+    ],
+    "testIdentifier" : "SessionChatTests/testHoldAndCommandReturnWaitForDraftRecovery()",
+    "testIdentifierURL" : "test://com.apple.xcode/LoopflowMobile/LoopflowiOSTests/SessionChatTests/testHoldAndCommandReturnWaitForDraftRecovery"
+  },
+  {
+    "attachments" : [
+      {
+        "configurationName" : "Test Scheme Action",
+        "deviceId" : "F11710C9-8DCF-482C-8EB5-C7075E483155",
+        "deviceName" : "b998f9-review-28214",
+        "exportedFileName" : "25D00BD5-0487-4F51-84A9-94E7D22CE093.png",
+        "isAssociatedWithFailure" : false,
+        "suggestedHumanReadableName" : "offline-shell_0_639E31BE-ED9D-4C4D-84A5-3ED85E91E5F3.png",
+        "timestamp" : 1797391519.025
+      }
+    ],
+    "testIdentifier" : "SessionChatTests/testOfflineWorkRestoresTerminalTextWithoutAttaching()",
+    "testIdentifierURL" : "test://com.apple.xcode/LoopflowMobile/LoopflowiOSTests/SessionChatTests/testOfflineWorkRestoresTerminalTextWithoutAttaching"
+  },
+  {
+    "attachments" : [
+      {
+        "configurationName" : "Test Scheme Action",
+        "deviceId" : "F11710C9-8DCF-482C-8EB5-C7075E483155",
+        "deviceName" : "b998f9-review-28214",
+        "exportedFileName" : "D750015B-06FB-49B8-A14E-8999002D84AA.png",
+        "isAssociatedWithFailure" : false,
+        "suggestedHumanReadableName" : "unconfirmed-steer_0_331C3218-B74B-434D-BF49-58ECF6F61A3E.png",
+        "timestamp" : 1797391521.196
+      },
+      {
+        "configurationName" : "Test Scheme Action",
+        "deviceId" : "F11710C9-8DCF-482C-8EB5-C7075E483155",
+        "deviceName" : "b998f9-review-28214",
+        "exportedFileName" : "96E879F0-2E06-45DD-9D15-6F137B95ACDA.png",
+        "isAssociatedWithFailure" : false,
+        "suggestedHumanReadableName" : "draft-after-dismiss_0_2C4AB3B5-F1A8-410F-9757-CDF59DCF3214.png",
+        "timestamp" : 1797391520.462
+      },
+      {
+        "configurationName" : "Test Scheme Action",
+        "deviceId" : "F11710C9-8DCF-482C-8EB5-C7075E483155",
+        "deviceName" : "b998f9-review-28214",
+        "exportedFileName" : "0446CD4A-82DF-4BE9-9F80-D3EEC73B081C.png",
+        "isAssociatedWithFailure" : false,
+        "suggestedHumanReadableName" : "failed-steer_0_B71212FE-A7AD-4615-B6A1-A1A8E0B54A5A.png",
+        "timestamp" : 1797391519.966
+      }
+    ],
+    "testIdentifier" : "SessionChatTests/testRecoveredSteerShowsFullTextBesideNewDraftAfterStorageRetry()",
+    "testIdentifierURL" : "test://com.apple.xcode/LoopflowMobile/LoopflowiOSTests/SessionChatTests/testRecoveredSteerShowsFullTextBesideNewDraftAfterStorageRetry"
+  },
+  {
+    "attachments" : [
+      {
+        "configurationName" : "Test Scheme Action",
+        "deviceId" : "F11710C9-8DCF-482C-8EB5-C7075E483155",
+        "deviceName" : "b998f9-review-28214",
+        "exportedFileName" : "4D10FCA8-23F6-4530-8BFD-09D84211C40F.png",
+        "isAssociatedWithFailure" : false,
+        "suggestedHumanReadableName" : "waiting-winner_0_65A881D5-B1CB-42E5-8EBF-92321D11EF9B.png",
+        "timestamp" : 1797391522.669
+      }
+    ],
+    "testIdentifier" : "SessionChatTests/testWaitingRestoresTheAnswerAfterItsLastRowLeaves()",
+    "testIdentifierURL" : "test://com.apple.xcode/LoopflowMobile/LoopflowiOSTests/SessionChatTests/testWaitingRestoresTheAnswerAfterItsLastRowLeaves"
+  }
+]

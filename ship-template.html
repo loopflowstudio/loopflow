@@ -1,0 +1,87 @@
+<h1>What survived the disconnect?</h1>
+<p><strong>Loopflow Mobile</strong> · <a href="https://github.com/loopflowstudio/loopflow/pull/2211">PR #2211</a> · <code>@HEAD@</code></p>
+<p>In the iPhone fixture, you chose <strong>Publish for review</strong>. Another Session got there first. When you return, the phone shows <strong>Recorded answer · Keep open · by Session Chat from studio</strong>. The new question below still has its own choices.</p>
+@RECOVERY@
+<p>To try a lost reply in the isolated Swift fixtures after building the tests, run <code>scripts/test_desktop.sh --skip-build --jobs 2 --filter completeThenUndo</code>. Dropping the response on either side of commit produced the same sequence. Both the current list and a fresh reading showed open Work.</p>
+<pre>Complete A → Complete A → Reopen B</pre>
+
+<h2>Four ways the phone checks delivery</h2>
+<p>The phone groups local files by verified pairing. Its TaskFeed outlives the visible panel. Each action has different evidence for clearing a copy or sending the next command.</p>
+<div>
+<button data-show="action:answer">Checkpoint answer</button>
+<button data-show="action:terminal">Terminal Reply</button>
+<button data-show="action:chat">Chat draft</button>
+<button data-show="action:undo">Complete and Undo</button>
+</div>
+<section data-panel="action:answer">
+<h3>Check the original question</h3>
+<p>MobileReadyFeed saves the target and choice before dispatch. A check uses the reporting Machine, Work, step and generation, even if Waiting is empty. A waiting read can race the write. Only a live report supplies current options. Check status reads the outcome without sending the choice again.</p>
+<lf-diff path="swift/LoopflowMobile/MobileReadyFeed.swift" lines="108-117">
+<lf-note line="114">If saving fails, the tap stops here. Retry repairs local storage.</lf-note>
+</lf-diff>
+<lf-file path="swift/LoopflowiOS/MobileReadyView.swift" lines="228-239">
+<lf-note line="236">The deck keeps hidden panels mounted. A sheet or an offscreen receipt leaves the saved attempt available after relaunch.</lf-note>
+</lf-file>
+<p>Once seen, the result leaves disk. Waiting and Chat still share both choices in memory until Dismiss. The private Machine race recorded one winner and advanced once. Desktop returns to live choices after a waiting read.</p>
+</section>
+<section data-panel="action:terminal">
+<h3>Inspect the copy offline</h3>
+<p>Paste and Return travel in one frame. An enqueue failure leaves the field intact. If the attachment closes first, open Chat to inspect or dismiss the saved text, even on Work with no Session. Neither action opens a terminal.</p>
+<lf-diff path="swift/LoopflowMobile/TerminalReplies.swift" lines="59-74">
+<lf-note line="65">The recovery copy includes the original Session or shell address. Moving Work cannot silently redirect a reply.</lf-note>
+</lf-diff>
+<lf-file path="swift/LoopflowMobile/RemoteMobileClient.swift" lines="584-590">
+<lf-note line="589">Only the inputs queued ahead of this heartbeat qualify when its answer arrives on the same attachment.</lf-note>
+</lf-file>
+<p>The heartbeat confirms arrival at the terminal owner. The program may still be processing the input. Inspect the prompt before entering it again. Mobile never replays terminal input.</p>
+</section>
+<section data-panel="action:chat">
+<h3>Keep typing while the first send settles</h3>
+<p>A rejection restores the first message to an empty composer. With a newer draft it appears separately under Steer failed, even if both messages have identical text. Only an unconfirmed send offers Resend. That action keeps the original request ID, route and delivery mode.</p>
+<lf-diff path="swift/LoopflowMobile/SessionTranscriptStream.swift" lines="350-361">
+<lf-note line="353">Match the receipt to one saved request. A late response cannot clear the next draft.</lf-note>
+</lf-diff>
+<lf-file path="swift/Loopflow/Views/Chat/SessionChatModel.swift" lines="732-737">
+<lf-note line="735">Hold, Send and ⌘Return share the same draft check. While the file is unreadable, edits live in memory. Retry restores earlier text below the current edit.</lf-note>
+</lf-file>
+</section>
+<section data-panel="action:undo">
+<h3>Show the last tap immediately, deliver in order</h3>
+<p>PendingChanges orders Complete and Reopen for the same Work. A disconnected Complete retries with its original key. Success releases Reopen with a separate key. A refusal or unknown outcome suppresses Reopen. The next covering Work reading retires the preview.</p>
+<lf-file path="swift/Loopflow/Services/PendingChanges.swift" lines="92-106">
+<lf-note line="97">The predecessor’s command answer controls delivery. The optimistic row alone cannot release the next write.</lf-note>
+</lf-file>
+<lf-diff path="swift/LoopflowiOS/TaskListView.swift" lines="113-120">
+<lf-note line="115">Undo applies to a leaf. Reopen applies to the parent alone. Children stay moved or abandoned.</lf-note>
+</lf-diff>
+<p>The feed keeps this queue in memory across backgrounding. A cold launch reads actual Work state. Persisting old commands would risk repeating a destructive edit after the one-day answer cache expires. The same retry limit covers the Desktop Work memory editor.</p>
+</section>
+
+<h2>What stays on the phone</h2>
+<p>Terminal text can contain secrets. The verified pairing scopes the directory even when another Machine reports a stop. Only Reply fields and submitted copies enter terminal recovery. Raw keystrokes stay out. The existing editable Chat draft can still participate in handoff. Separate recovery records stay local.</p>
+<details><summary>File names and iOS write protection</summary>
+<lf-file path="swift/LoopflowMobile/SessionTranscriptCache.swift" lines="50-61"/>
+<lf-file path="swift/LoopflowMobile/SessionTranscriptCache.swift" lines="73-85">
+<lf-note line="81">Exclude the directory from backup before writing. Device lock still needs physical proof.</lf-note>
+</lf-file></details>
+<p>Changing the address of the same verified Machine keeps recovery. Replacement retires old writers first. Forget Machine clears the pairing’s files and cached readings. A failed deletion leaves the Keychain entry available for another attempt.</p>
+<p>The local retention review is in <code>.lf/scratch/security-review.md</code>. Repeat <code>lf security-review</code> if recovery data starts leaving the phone. Use <code>lf tech-review</code> when reviewing the client and server retry contract together. This PR leaves the wire format, database and authentication unchanged.</p>
+
+<h2>Rendered checks</h2>
+<p>In Loopflow Dark, Loopflow Light and Terracotta, the shared captures keep the question above the composer with the same spacing. In native Chat the two questions align at the left edge, and the recorded source takes less emphasis than either question. In the 375 pt parent captures, Reopen stays visible as the title truncates. The notice leaves Send and navigation clear. The inspected screens show readable source labels without opaque internal IDs or raw paths.</p>
+<details><summary>Shared checkpoint and composer · three themes</summary>@SHARED@</details>
+<details><summary>Reopen on a parent · three themes</summary>@PARENT@</details>
+<p>LoopflowDesign supplies the option buttons, text styles and recovery actions. The native fixtures above exercise the old answer beside a new stop, editable Chat and a long terminal copy. The shared renders use the Mac renderer.</p>
+
+<h2>Fixed here</h2>
+<ul>
+<li>Replaced the long list of Simulator selectors with a lookup command. The playbook fits its 150-line limit.</li>
+<li>Shared the wrapping receipt labels through MetaText, keeping all source names visible and the iOS design limits unchanged.</li>
+<li>Lowered the shared palette count from 152 to 150 after removing the old Chat checkpoint view and notice styling.</li>
+</ul>
+<h2>Outside this PR</h2>
+<ol>
+<li><strong>Physical device · 591524.</strong> Can the phone read a synthetic recovery file after unlocking and refuse the same read under lock? The Simulator omitted the protection attribute even on a control write. Keep the device check with the existing release review. Mixed-version upgrade order also stays with release verification.</li>
+<li><strong>Forwarded Resend · <a href="https://github.com/loopflowstudio/loopflow/pull/2208">Q5a, PR #2208</a>.</strong> Does an explicit retry after a committed write, lost reply and Work move still produce one instruction? This branch preserves the key. Only the server can deduplicate it across Machines.</li>
+</ol>
+<p>Drop a second notice placement change. The current overlay can briefly cover a transcript line. Both lower positions tried on the SE blocked Send or the tabs.</p>

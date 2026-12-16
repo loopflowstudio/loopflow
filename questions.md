@@ -92,3 +92,7 @@
 ## Publishing review
 
 - Use Reopen for both child policies. The command reopens only the parent. Keep Undo for a completion with no child decision.
+
+## Ship review
+
+- Preserve the existing wrapping labels in Waiting and Terminal. MetaLine can hide a source when space is tight, so use MetaText in LoopflowDesign for facts that must stay visible. Leave the iOS design limits unchanged. Keep the two existing owners for device lock and server forwarding. No additional Task is needed.

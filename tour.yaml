@@ -1,4 +1,4 @@
-at: eb91e58abe36464af8decdeab778196b3b8e3d7e
+at: 6faa1de0af9f41b3e76691b891a604af812a784b
 first:
   - path: docs/surfaces.md
     why: What survives a disconnect and what Forget removes
@@ -25,6 +25,8 @@ first:
     why: Retire writers before replacing or forgetting a pairing
   - path: swift/LoopflowiOS/TaskListView.swift
   - path: swift/LoopflowiOS/MobileDeckView.swift
+  - path: swift/LoopflowDesign/Data/MetaLine.swift
+    why: Wrap source labels without dropping the Machine name
   - path: swift/LoopflowiOS/MobileReadyView.swift
     why: Waiting and Chat share the same receipt
   - path: swift/LoopflowiOS/TaskWorkspaceView.swift

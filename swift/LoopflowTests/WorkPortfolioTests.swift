@@ -18,11 +18,17 @@ struct WorkPortfolioTests {
         let restored = try #require(DesktopSnapshotCache.load(from: directory))
         let unknown = WorkTreeProjection(works: fixture.list.works, machines: restored.machines)
         #expect(unknown.unreportedMachines == ["Travel"])
+        #expect(unknown.unreportedDetail == "No reading from Travel (awaiting report)")
         #expect(unknown.setAsideCount(attended: []) == 0)
         #expect(unknown.portfolioRows(.init()).count == 42)
+        var unreachableMachines = restored.machines
+        unreachableMachines["travel"]?.stateReach = .unreachable(lastSeenAt: nil, reason: "version mismatch")
+        let unreachable = WorkTreeProjection(works: fixture.list.works, machines: unreachableMachines)
+        #expect(unreachable.unreportedDetail == "No reading from Travel (unreachable: version mismatch)")
 
         let tree = fixture.tree
         #expect(tree.unreportedMachines.isEmpty)
+        #expect(tree.unreportedDetail == nil)
         #expect(tree.setAsideCount(attended: []) == 34)
         let projects = tree.portfolioRows(.init())
         #expect(projects.map(\.work.displayName) == ["studio", "api", "api", "local", "local", "offline", "test", "Notes"])

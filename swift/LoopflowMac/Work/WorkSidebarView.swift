@@ -94,10 +94,9 @@ struct WorkSidebarView: View {
             HStack {
                 RexIconButton("gearshape", "Settings (⌘,)") { openSettings() }
                 Spacer(minLength: 0)
-                let missing = store.projection.unreportedMachines
+                let missing = store.projection.unreportedDetail
                 let count = store.projection.setAsideCount(attended: store.attendedWork)
-                if !missing.isEmpty {
-                    let detail = "No reading from " + missing.joined(separator: ", ")
+                if let detail = missing {
                     VStack(alignment: .trailing, spacing: 0) {
                         Text("Nothing set aside")
                         Text(detail).lineLimit(1)

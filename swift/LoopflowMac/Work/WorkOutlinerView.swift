@@ -43,7 +43,7 @@ struct WorkOutlinerView: View {
         let query = store.portfolioQuery
         let rows = store.projection.portfolioRows(query)
         let unbound = unboundRows(search: query.search)
-        let missing = store.projection.unreportedMachines
+        let missing = store.projection.unreportedDetail
         let limits = Dictionary(grouping: store.projection.providerLimits, by: \.value.sentence)
         let empty = rows.isEmpty && unbound.isEmpty
 
@@ -52,8 +52,8 @@ struct WorkOutlinerView: View {
                 .padding(.horizontal, Spacing.paneInset)
                 .padding(.top, Spacing.md)
 
-            if !missing.isEmpty {
-                InlineCallout("Nothing set aside", detail: "No reading from " + missing.joined(separator: ", "))
+            if let missing {
+                InlineCallout("Nothing set aside", detail: missing)
                     .padding(.horizontal, Spacing.paneInset)
             }
             ForEach(limits.keys.sorted(), id: \.self) { sentence in

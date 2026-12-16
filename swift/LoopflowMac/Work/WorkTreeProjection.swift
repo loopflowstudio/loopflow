@@ -449,6 +449,15 @@ struct WorkTreeProjection: Sendable {
     private let personalRoot: WorkId?
     let topLevelIds: [WorkId]
     private(set) var unreportedMachines: [String] = []
+    var unreportedDetail: String? {
+        guard !unreportedMachines.isEmpty else { return nil }
+        let parts = machines.keys.sorted().compactMap { id -> String? in
+            guard let machine = machines[id], machine.state == nil else { return nil }
+            let reach = machine.stateReach.freshness(observedAt: nil)
+            return "\(machine.label) (\(reach))"
+        }
+        return "No reading from " + parts.joined(separator: ", ")
+    }
     private(set) var rollups: [WorkId: Rollup] = [:]
     private var registrations: [WorkId: [Report<RepositoryRegistration>]] = [:]
     private var setAside: Set<WorkId> = []

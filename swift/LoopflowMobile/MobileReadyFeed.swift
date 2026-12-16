@@ -13,11 +13,18 @@ public final class MobileReadyFeed {
 
     @ObservationIgnored private var active: UUID?
 
-    private struct Entry {
+    @MainActor private final class Entry {
         let reply: CheckpointReply
         // Keep the original question and choice on disk until the result is seen.
         var choice: String
         var presented = false
+        var check: Task<Void, Never>?
+        var recheck = false
+
+        init(reply: CheckpointReply, choice: String) {
+            self.reply = reply
+            self.choice = choice
+        }
     }
 
     private struct Saved: Codable {
@@ -40,11 +47,9 @@ public final class MobileReadyFeed {
     private var restored = false
     private var invalidated = false
     @ObservationIgnored private var awaitingReport = true
-    @ObservationIgnored private var checks: [WaitingStop.ID: Task<Void, Never>] = [:]
-    @ObservationIgnored private var recheck: Set<WaitingStop.ID> = []
 
     public convenience init(client: RemoteMobileClient, changes: PendingChanges, notices: NoticeCenter) {
-        self.init(cache: SessionTranscriptCache(machineID: client.savedMachine.machineID), notices: notices,
+        self.init(cache: client.recoveryCache, notices: notices,
                   connected: { changes.link == .connected }, submit: client.reply, read: client.checkpointOutcome)
     }
 
@@ -109,18 +114,17 @@ public final class MobileReadyFeed {
         guard save(next) else { return }
         entries = next
         await reply.submit(value, notices: notices, reply: submit)
-        guard let index = entries.firstIndex(where: { $0.reply === reply }) else { return }
         switch reply.state {
         case .ready:
-            entries.remove(at: index)
-            save(entries)
+            dismiss(reply)
         case .unconfirmed(let choice):
+            guard let entry = entry(for: reply) else { return }
             // A refusal of a second choice cannot retire the earlier attempt.
-            if entries[index].choice != choice {
-                entries[index].choice = choice
+            if entry.choice != choice {
+                entry.choice = choice
                 save(entries)
             }
-            checkStatus(reply)
+            checkStatus(entry)
         default:
             break
         }
@@ -134,15 +138,19 @@ public final class MobileReadyFeed {
         entries.first { $0.reply.target.id == target.id }?.reply
     }
 
+    private func entry(for reply: CheckpointReply) -> Entry? {
+        entries.first { $0.reply === reply }
+    }
+
     public func attemptedLabel(for reply: CheckpointReply) -> String? {
-        guard let choice = entries.first(where: { $0.reply === reply })?.choice else { return nil }
+        guard let choice = entry(for: reply)?.choice else { return nil }
         return reply.target.checkpoint.options.first { $0.value == choice }?.label
     }
 
     public func presented(_ reply: CheckpointReply) {
-        guard !reply.isPending, let index = entries.firstIndex(where: { $0.reply === reply }),
-              !entries[index].presented else { return }
-        entries[index].presented = true
+        guard !reply.isPending, let entry = entry(for: reply), !entry.presented else { return }
+        entry.check?.cancel()
+        entry.presented = true
         save(entries)
     }
 
@@ -153,28 +161,32 @@ public final class MobileReadyFeed {
     }
 
     public func checkPending() {
-        for entry in entries { checkStatus(entry.reply) }
+        for entry in entries { checkStatus(entry) }
     }
 
     public func checkStatus(_ reply: CheckpointReply) {
-        guard connected(), reply.needsReadback, receipt(for: reply.target) === reply else { return }
-        let id = reply.target.id
-        guard checks[id] == nil else { return }
-        checks[id] = Task { [weak self, read, notices] in
-            await reply.checkStatus(notices: notices, read: read)
-            guard let self else { return }
-            checks[id] = nil
-            if recheck.remove(id) != nil { checkStatus(reply) }
+        if let entry = entry(for: reply) { checkStatus(entry) }
+    }
+
+    private func checkStatus(_ entry: Entry) {
+        guard entry.check == nil, entry.reply.needsReadback, connected() else { return }
+        entry.check = Task { [weak entry, connected, read, notices] in
+            guard let entry else { return }
+            defer { entry.check = nil }
+            repeat {
+                entry.recheck = false
+                await entry.reply.checkStatus(notices: notices, read: read)
+            } while entry.recheck && entry.reply.needsReadback && connected()
         }
     }
 
     public func invalidate() {
         invalidated = true
         active = nil
-        for task in checks.values { task.cancel() }
-        checks.removeAll()
-        recheck.removeAll()
-        for entry in entries { entry.reply.invalidate() }
+        for entry in entries {
+            entry.check?.cancel()
+            entry.reply.invalidate()
+        }
         entries.removeAll()
         reports.removeAll()
         titles.removeAll()
@@ -244,8 +256,8 @@ public final class MobileReadyFeed {
             guard awaitingReport || departed || returned else { continue }
             reply.lostConfirmation()
             // A read started before departure can still return waiting.
-            if reply.isChecking { recheck.insert(target.id) }
-            else { checkStatus(reply) }
+            if reply.isChecking { entry.recheck = true }
+            else { checkStatus(entry) }
         }
         awaitingReport = false
     }

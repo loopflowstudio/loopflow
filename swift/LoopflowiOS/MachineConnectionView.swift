@@ -11,7 +11,7 @@ final class MachineConnection {
 
     func connect(_ client: RemoteMobileClient) {
         feed?.invalidate()
-        feed = TaskFeed(client: client, notices: NoticeCenter())
+        feed = TaskFeed(client: client)
     }
 
     func restore() throws {

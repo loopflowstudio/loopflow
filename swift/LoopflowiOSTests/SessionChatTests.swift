@@ -606,7 +606,7 @@ final class SessionChatTests: XCTestCase {
 
         let server = try HeldServer(machineID: fixture.cache.machineID)
         await server.recordAnswer()
-        let feed = TaskFeed(client: server.client(), notices: NoticeCenter())
+        let feed = TaskFeed(client: server.client())
         defer { try? feed.forget() }
         let root = MobileDeckView(feed: feed, machineTheme: MachineTheme(), onForget: {}, onChangeAddress: {})
         let reply = try XCTUnwrap(feed.ready.receipt(for: target))
@@ -617,7 +617,7 @@ final class SessionChatTests: XCTestCase {
             XCTAssertNoThrow(try root.inspect().find(text: "Recorded answer · Keep open · by Session Chat from studio"))
             XCTAssertNoThrow(try root.inspect().find(text: "You chose Publish for review"))
         }
-        XCTAssertTrue(TaskFeed(client: server.client(), notices: NoticeCenter()).ready.receipts.isEmpty)
+        XCTAssertTrue(TaskFeed(client: server.client()).ready.receipts.isEmpty)
         try root.inspect().find(MobileCheckpointReceiptView.self).find(button: "Dismiss").tap()
         XCTAssertTrue(feed.ready.receipts.isEmpty)
         let writes = await server.checkpointWrites
@@ -628,7 +628,7 @@ final class SessionChatTests: XCTestCase {
         let fixture = try await Fixture()
         defer { fixture.forget() }
         let feed = fixture.feed
-        let row = try XCTUnwrap(feed.row(HeldServer.task(3)))
+        let row = try XCTUnwrap(feed.row(WorkId(HeldServer.task(3))))
         XCTAssertNil(row.primarySession)
         await fixture.server.showQuestion(on: 3)
         let watch = Task { await feed.ready.follow(fixture.client) }
@@ -682,10 +682,10 @@ final class SessionChatTests: XCTestCase {
             XCTAssertNoThrow(try workspace.inspect().find(text: "Ended · read-only"))
             XCTAssertThrowsError(try workspace.inspect().find(button: "Publish for review"))
         }
-        XCTAssertEqual(TaskFeed(client: fixture.server.client(), notices: NoticeCenter()).ready.receipts.count, 1)
+        XCTAssertEqual(TaskFeed(client: fixture.server.client()).ready.receipts.count, 1)
         workspace.sheet.dismissAll()
         try await capture(view, name: "read-only-winner")
-        XCTAssertTrue(TaskFeed(client: fixture.server.client(), notices: NoticeCenter()).ready.receipts.isEmpty)
+        XCTAssertTrue(TaskFeed(client: fixture.server.client()).ready.receipts.isEmpty)
         XCTAssertNoThrow(try workspace.inspect().find(text: "You chose Publish for review"))
     }
 
@@ -704,7 +704,7 @@ final class SessionChatTests: XCTestCase {
         fixture.feed.invalidate()
         try fixture.cache.save("unreadable", file: .checkpoints)
         let server = try HeldServer(machineID: fixture.cache.machineID)
-        let feed = TaskFeed(client: server.client(), notices: NoticeCenter())
+        let feed = TaskFeed(client: server.client())
         defer { try? feed.forget() }
         let waiting = MobileReadyView(feed: feed, visible: true, retry: {}, open: { _ in })
         XCTAssertNoThrow(try waiting.inspect().find(text: XCTUnwrap(feed.ready.warning)))
@@ -740,7 +740,7 @@ final class SessionChatTests: XCTestCase {
         let server = try HeldServer(machineID: fixture.cache.machineID)
         await server.recordAnswer(reopenOn: 1)
         await server.showTranscript(try fixture.page())
-        let feed = TaskFeed(client: server.client(), notices: NoticeCenter())
+        let feed = TaskFeed(client: server.client())
         defer { try? feed.forget() }
         let reply = try XCTUnwrap(feed.ready.receipts.first)
         let deck = MobileDeckView(feed: feed, machineTheme: MachineTheme(), onForget: {}, onChangeAddress: {})
@@ -754,7 +754,7 @@ final class SessionChatTests: XCTestCase {
             XCTAssertNoThrow(try panel.find(text: "You chose Publish for review"))
             XCTAssertNoThrow(try panel.find(text: "Recorded answer · Keep open · by Session Chat from studio"))
         }
-        XCTAssertTrue(TaskFeed(client: server.client(), notices: NoticeCenter()).ready.receipts.isEmpty)
+        XCTAssertTrue(TaskFeed(client: server.client()).ready.receipts.isEmpty)
         try deck.inspect().find(MobileCheckpointReceiptView.self).find(button: "Dismiss").tap()
         await server.recordAnswer()
         chat.model.draft = ""
@@ -1135,7 +1135,7 @@ final class SessionChatTests: XCTestCase {
             } else {
                 client = server.client()
             }
-            feed = TaskFeed(client: client, notices: NoticeCenter())
+            feed = TaskFeed(client: client)
             root = MobileDeckView(feed: feed, machineTheme: MachineTheme(), onForget: {}, onChangeAddress: {})
             if !waiting { try root.inspect().find(button: "Work").tap() }
             cache = SessionTranscriptCache(machineID: id)

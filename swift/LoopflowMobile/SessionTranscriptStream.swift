@@ -404,8 +404,16 @@ public final class SessionTranscriptStream {
         return try await image.upload(session: sessionID, task: route.task, machine: route.machine, using: client.query)
     }
 
-    public func steer(body: String, requestID: String,
-                      delivery: SteerDeliveryMode = .immediate) async throws -> ChatSteerReceipt {
+    /// A held submission keeps this action until the first live transcript.
+    public var steer: SessionChatModel.Steer {
+        { [weak self] body, requestID, delivery in
+            guard let self else { throw SessionChatModel.SteerRejected("The Session closed.") }
+            let pending = try prepareSteer(body: body, requestID: requestID, delivery: delivery)
+            return try await client.steerSession(pending)
+        }
+    }
+
+    private func prepareSteer(body: String, requestID: String, delivery: SteerDeliveryMode) throws -> PendingSessionSteer {
         guard isLive else {
             throw SessionChatModel.SteerRejected("Wait for a live transcript.")
         }
@@ -418,7 +426,7 @@ public final class SessionTranscriptStream {
                   pending.body == body, (pending.delivery ?? .immediate) == delivery else {
                 throw SessionChatModel.SteerRejected("This steer doesn't match the saved request for this Work.")
             }
-            return try await client.steerSession(pending)
+            return pending
         }
         let pending = PendingSessionSteer(id: requestID, body: body, machineID: cache.machineID,
                                           sessionID: sessionID, task: task, delivery: delivery)
@@ -426,7 +434,7 @@ public final class SessionTranscriptStream {
         guard saveDraft(saved) else {
             throw SessionChatModel.SteerRejected("Couldn't save this steer on the phone. Nothing was sent.")
         }
-        return try await client.steerSession(pending)
+        return pending
     }
 }
 
@@ -443,7 +451,7 @@ public final class SessionChats {
     private var foreground = false
 
     public convenience init(client: RemoteMobileClient) {
-        self.init(client: client, cache: SessionTranscriptCache(machineID: client.savedMachine.machineID))
+        self.init(client: client, cache: client.recoveryCache)
     }
 
     init(client: RemoteMobileClient, cache: SessionTranscriptCache) {

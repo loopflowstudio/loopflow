@@ -40,7 +40,7 @@ struct MobileReadyView: View {
                                         .listRowBackground(palette.stage)
                                 }
                                 ForEach(works, id: \.workId) { work in
-                                    let entry = Entry(machine: machine, title: ready.titles[work.workId] ?? feed.row(work.workId.rawValue)?.title ?? "Work", work: work)
+                                    let entry = Entry(machine: machine, title: feed.workTitle(work.workId) ?? "Work", work: work)
                                     Button { selected = entry } label: {
                                         VStack(alignment: .leading, spacing: Spacing.xs) {
                                             Text(entry.title).foregroundStyle(palette.text)
@@ -118,8 +118,8 @@ struct MobileReadyView: View {
         let checkpoints = work?.waitingStops(on: entry.machine) ?? []
         return List {
             Button("Open Work") {
-                let row = feed.row(entry.work.workId.rawValue) ?? MobileTaskRow(
-                    id: entry.work.workId, title: entry.title, placements: [.init(machine: entry.machine, execution: entry.work)])
+                let row = feed.row(entry.id) ?? MobileTaskRow(
+                    id: entry.id, title: entry.title, placements: [.init(machine: entry.machine, execution: entry.work)])
                 opening = MobileTask(row)
                 selected = nil
             }
@@ -203,7 +203,7 @@ struct CheckpointReceipts: View {
         ForEach(ready.receipts, id: \.target.id) { reply in
             if (work == nil || work == reply.target.work) && (machine == nil || machine == reply.target.machine) {
                 VStack(alignment: .leading, spacing: Spacing.xs) {
-                    if work == nil, let title = ready.titles[reply.target.work] ?? feed.row(reply.target.work.rawValue)?.title {
+                    if work == nil, let title = feed.workTitle(reply.target.work) {
                         Text(verbatim: title)
                             .font(Typography.meta).foregroundStyle(palette.textSecondary)
                     }

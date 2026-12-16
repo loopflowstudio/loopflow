@@ -27,12 +27,13 @@ public final class RemoteMobileClient: MobileTaskCreationClient {
     private weak var linkObserver: PendingChanges?
 
     private var invalidated = false
-    private let terminalCache: SessionTranscriptCache
+    public let savedReadings: SavedReadings
+    let recoveryCache: SessionTranscriptCache
     private var repliesByTask: [String: TerminalReplies] = [:]
 
     public func terminalReplies(for task: String) -> TerminalReplies {
         if let replies = repliesByTask[task] { return replies }
-        let replies = TerminalReplies(cache: invalidated ? nil : terminalCache, task: task)
+        let replies = TerminalReplies(cache: invalidated ? nil : recoveryCache, task: task)
         repliesByTask[task] = replies
         return replies
     }
@@ -62,7 +63,8 @@ public final class RemoteMobileClient: MobileTaskCreationClient {
     init(savedMachine: SavedMachine, endpoint: ServerEndpoint,
          openTerminal: @escaping @MainActor (URL, String) async throws -> any TerminalCarrier = MachineSocket.terminal) {
         self.savedMachine = savedMachine
-        terminalCache = SessionTranscriptCache(machineID: savedMachine.machineID)
+        savedReadings = SavedReadings(machine: savedMachine.machineID)
+        recoveryCache = SessionTranscriptCache(machineID: savedMachine.machineID)
         self.endpoint = endpoint
         self.openTerminal = openTerminal
     }
@@ -99,8 +101,8 @@ public final class RemoteMobileClient: MobileTaskCreationClient {
     }
 
     /// Every repository's Tasks, kept current.
-    public func observeTasks(saved: SavedReadings) -> RemoteTaskObservation {
-        RemoteTaskObservation(saved: saved, machine: savedMachine.machineID) { observe($0) }
+    public func observeTasks() -> RemoteTaskObservation {
+        RemoteTaskObservation(saved: savedReadings) { observe($0) }
     }
 
     /// A Work's unfinished Sessions on the Machine that runs it, headless ones

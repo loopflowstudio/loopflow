@@ -427,7 +427,7 @@ final class TaskFeedTests: XCTestCase {
         let preview = feed.sessionChats.preview(for: "preview", on: id)
         await feed.start()
         try await until { feed.loaded }
-        feed.complete(WorkId(work), issue: "LOO-1")
+        feed.complete(try XCTUnwrap(feed.row(WorkId(work))))
         feed.notices.current?.action?.perform()
         try await until { await server.writes.count == 1 }
         chat.model.draft = "draft"
@@ -545,7 +545,7 @@ final class TaskFeedTests: XCTestCase {
         let id = "HOME_\(UUID().uuidString.lowercased())"
         let server = try HeldServer(machineID: id, run: "waiting")
         let client = server.client()
-        let feed = TaskFeed(client: client, notices: NoticeCenter())
+        let feed = TaskFeed(client: client)
         defer { try? feed.forget() }
         let watch = Task { await feed.ready.follow(client) }
         let work = WorkId(HeldServer.task(1))
@@ -568,7 +568,7 @@ final class TaskFeedTests: XCTestCase {
         XCTAssertEqual(attributes[.protectionKey] as? FileProtectionType, .complete)
         #endif
         feed.invalidate()
-        let reopened = TaskFeed(client: server.client(), notices: NoticeCenter())
+        let reopened = TaskFeed(client: server.client())
         XCTAssertEqual(reopened.ready.receipt(for: target)?.state, .unconfirmed("continue"))
         try reopened.forget()
         XCTAssertTrue(reopened.ready.receipts.isEmpty)
@@ -578,7 +578,7 @@ final class TaskFeedTests: XCTestCase {
     func testAHeldTaskStaysStoppedWhileRunIsPending() async throws {
         let machineID = "HOME_\(UUID().uuidString.lowercased())"
         let server = try HeldServer(machineID: machineID, paused: true)
-        let feed = TaskFeed(client: server.client(), notices: NoticeCenter())
+        let feed = TaskFeed(client: server.client())
         defer { try? feed.forget() }
         await feed.start()
         try await until { identifiers(feed).count == 3 }
@@ -599,7 +599,7 @@ final class TaskFeedTests: XCTestCase {
         let id = "HOME_\(UUID().uuidString.lowercased())"
         let server = try HeldServer(machineID: id, paused: true)
         let client = server.client()
-        let feed = TaskFeed(client: client, notices: NoticeCenter())
+        let feed = TaskFeed(client: client)
         let root = MobileDeckView(feed: feed, machineTheme: MachineTheme(), onForget: {}, onChangeAddress: {})
         try root.inspect().find(button: "Work").tap()
         defer { try? feed.forget() }
@@ -639,7 +639,7 @@ final class TaskFeedTests: XCTestCase {
 
     func testEachFilterReadsTheTreeAlreadyHeld() async throws {
         let server = try HeldServer(machineID: "HOME_\(UUID().uuidString.lowercased())")
-        let feed = TaskFeed(client: server.client(), notices: NoticeCenter())
+        let feed = TaskFeed(client: server.client())
         defer { try? feed.forget() }
         await feed.start()
         try await until { identifiers(feed).count == 3 }
@@ -661,12 +661,12 @@ final class TaskFeedTests: XCTestCase {
         let id = "HOME_\(UUID().uuidString.lowercased())"
         let server = try HeldServer(machineID: id)
         let client = server.client()
-        let feed = TaskFeed(client: client, notices: NoticeCenter())
+        let feed = TaskFeed(client: client)
         defer { try? feed.forget() }
         await feed.start()
         try await until { feed.loaded }
         let task = try XCTUnwrap(feed.shownRepositories().first?.tasks.first)
-        let list = TaskListView(client: client, feed: feed, onForget: {}, onChangeAddress: {},
+        let list = TaskListView(feed: feed, onForget: {}, onChangeAddress: {},
                                 open: { _ in }, repository: .constant(""))
         XCTAssertEqual(try list.link(task).inspect().find(text: "review").string(), "review")
     }
@@ -674,11 +674,11 @@ final class TaskFeedTests: XCTestCase {
     func testCompleteHidesTheRowBeforeTheMachineAnswers() async throws {
         let machineID = "HOME_\(UUID().uuidString.lowercased())"
         let server = try HeldServer(machineID: machineID)
-        let feed = TaskFeed(client: server.client(), notices: NoticeCenter())
+        let feed = TaskFeed(client: server.client())
         defer { try? feed.forget() }
         await feed.start()
         try await until { identifiers(feed) == ["LOO-1", "LOO-2", "LOO-3"] }
-        feed.complete(feed.shownRepositories()[0].tasks[1]) {}
+        feed.complete(feed.shownRepositories()[0].tasks[1])
         XCTAssertEqual(identifiers(feed), ["LOO-1", "LOO-3"], "gone in the swipe")
         XCTAssertEqual(feed.notices.current?.text, "LOO-2 completed")
         XCTAssertEqual(feed.notices.current?.action?.title, "Undo")
@@ -703,12 +703,12 @@ final class TaskFeedTests: XCTestCase {
     func testASwipedParentStaysUntilAskedWhatHappensToItsChildren() async throws {
         let machineID = "HOME_\(UUID().uuidString.lowercased())"
         let server = try HeldServer(machineID: machineID, openChildren: [1: 3])
-        let feed = TaskFeed(client: server.client(), notices: NoticeCenter())
+        let feed = TaskFeed(client: server.client())
         defer { try? feed.forget() }
         await feed.start()
         try await until { identifiers(feed) == ["LOO-1", "LOO-2", "LOO-3"] }
         let parent = feed.shownRepositories()[0].tasks[1]
-        feed.complete(parent) {}
+        feed.complete(parent)
         XCTAssertEqual(feed.completing?.identifier, "LOO-2")
         XCTAssertEqual(TaskChildPolicy.question(issue: "LOO-2", openChildren: parent.openChildren),
                        "Complete LOO-2? 3 children are open")
@@ -716,15 +716,16 @@ final class TaskFeedTests: XCTestCase {
         let unasked = await server.writes
         XCTAssertEqual(unasked, [], "nothing is written before the answer")
 
-        // Completing from the workspace checkmark asks the same question.
         feed.completing = nil
-        feed.complete(WorkId(HeldServer.task(2)), issue: "LOO-2")
+        let deck = MobileDeckView(feed: feed, machineTheme: MachineTheme(), onForget: {}, onChangeAddress: {})
+        deck.deck.select(MobileTask(parent))
+        try deck.inspect().find(TaskWorkspaceView.self).find(button: "Complete Work").tap()
         XCTAssertEqual(feed.completing?.identifier, "LOO-2")
         XCTAssertNil(feed.notices.current)
         let stillUnasked = await server.writes
-        XCTAssertEqual(stillUnasked, [], "workspace checkmark writes nothing before the answer")
+        XCTAssertEqual(stillUnasked, [], "Complete Work waits for the child policy")
 
-        feed.complete(parent, children: .rehome) {}
+        feed.complete(parent, children: .rehome)
         XCTAssertNil(feed.completing)
         XCTAssertEqual(identifiers(feed), ["LOO-1", "LOO-3"])
         try await until { await server.writes.count == 1 }
@@ -735,11 +736,11 @@ final class TaskFeedTests: XCTestCase {
     func testASwipedLeafSendsNoChildren() async throws {
         let machineID = "HOME_\(UUID().uuidString.lowercased())"
         let server = try HeldServer(machineID: machineID, openChildren: [1: 3])
-        let feed = TaskFeed(client: server.client(), notices: NoticeCenter())
+        let feed = TaskFeed(client: server.client())
         defer { try? feed.forget() }
         await feed.start()
         try await until { identifiers(feed).count == 3 }
-        feed.complete(feed.shownRepositories()[0].tasks[0]) {}
+        feed.complete(feed.shownRepositories()[0].tasks[0])
         XCTAssertNil(feed.completing)
         try await until { await server.writes.count == 1 }
         let sent = await server.children
@@ -750,7 +751,7 @@ final class TaskFeedTests: XCTestCase {
         let machineID = "HOME_\(UUID().uuidString.lowercased())"
         let server = try HeldServer(machineID: machineID)
         await server.refuse("its PR #12 is open")
-        let feed = TaskFeed(client: server.client(), notices: NoticeCenter())
+        let feed = TaskFeed(client: server.client())
         defer { try? feed.forget() }
         await feed.start()
         try await until { identifiers(feed).count == 3 }

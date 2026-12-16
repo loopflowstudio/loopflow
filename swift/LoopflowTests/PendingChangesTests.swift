@@ -51,10 +51,7 @@ struct PendingChangesTests {
     private let machine = HeldMachine()
     private let notices = NoticeCenter()
 
-    private func changes() -> PendingChanges {
-        let machine = machine
-        return PendingChanges(send: { try await machine.send($0, $1) })
-    }
+    private func changes() -> PendingChanges { PendingChanges(send: machine.send) }
 
     private func at(_ planning: Int64) -> Revisions { Revisions(["planning": planning]) }
 
@@ -182,7 +179,7 @@ struct PendingChangesTests {
         let works = AsyncThrowingStream<RawJSON, any Error>.makeStream()
         let machines = AsyncThrowingStream<RawJSON, any Error>.makeStream()
         let saved = SavedReadings(machine: paired, directory: directory)
-        let observation = RemoteTaskObservation(saved: saved, machine: paired) { read in
+        let observation = RemoteTaskObservation(saved: saved) { read in
             let feed = read == .machinesState() ? machines : works
             return ServerWatch(updates: feed.stream, checkpoint: { _ in }, cancel: { feed.continuation.finish() })
         }

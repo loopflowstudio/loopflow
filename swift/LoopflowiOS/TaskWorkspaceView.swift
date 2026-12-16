@@ -52,7 +52,7 @@ struct TaskWorkspaceView: View {
 
     private var work: WorkId { WorkId(task.id) }
     /// The Task as the Machines last read it, with this phone's pending changes.
-    private var row: MobileTaskRow? { feed.row(task.id) }
+    private var row: MobileTaskRow? { feed.row(work) }
     private var primarySession: String? { row?.primarySession ?? task.primarySession }
     private var session: String? { selectedSession ?? primarySession }
     private var sessionSeed: TranscriptSession? {
@@ -158,7 +158,7 @@ struct TaskWorkspaceView: View {
         .confirmationDialog("Abandon \(current?.identifier ?? task.title)?", isPresented: $confirmingAbandon,
                             presenting: current) { row in
             Button("Abandon Work", role: .destructive) {
-                feed.change(.workAbandon(work: work), issue: issue(row), verb: "abandoned")
+                feed.change(.workAbandon(work: work), issue: row.issue, verb: "abandoned")
             }
         } message: { _ in
             Text("Cancels the Work, closes its PRs and deletes its branches.")
@@ -307,17 +307,14 @@ struct TaskWorkspaceView: View {
         return [TaskGraph.start] + names.filter { seen.insert($0).inserted }
     }
 
-    /// What commands and Notices call the Task.
-    private func issue(_ row: MobileTaskRow) -> String { row.identifier ?? row.id.rawValue }
-
     private func run(_ row: MobileTaskRow, from step: String?) {
-        feed.change(.runContinue(work: work, from: step), issue: issue(row), verb: "started")
+        feed.change(.runContinue(work: work, from: step), issue: row.issue, verb: "started")
     }
 
     private func pause(_ row: MobileTaskRow, stop: Bool) {
         guard let running = row.runningRun else { return }
         feed.change(.runPause(work: work, run: running.status.id, stop: stop, machine: running.machine),
-                    issue: issue(row), verb: stop ? "interrupted" : "paused")
+                    issue: row.issue, verb: stop ? "interrupted" : "paused")
     }
 
     private func metadata(_ row: MobileTaskRow?, chat: SessionTranscriptStream?) -> some View {
@@ -343,15 +340,15 @@ struct TaskWorkspaceView: View {
 
     @ViewBuilder
     private func taskMetadata(_ row: MobileTaskRow) -> some View {
-        let issue = issue(row)
+        let issue = row.issue
         let pending = feed.pendingChanges.hasPendingRunControl(for: work)
         if feed.pendingChanges.acceptsChanges {
-            if !row.ended { runItems(row, pending: pending) }
             if row.ended {
                 Button("Reopen Work") {
                     feed.change(.workReopen(work: work), issue: issue, verb: "reopened")
                 }
             } else {
+                runItems(row, pending: pending)
                 if !details.steps.isEmpty && row.unread == nil && row.runningRun == nil {
                     TaskStartFromMenu(steps: details.steps) { run(row, from: $0) }
                         .disabled(pending)
@@ -392,7 +389,7 @@ struct TaskWorkspaceView: View {
     /// Run / Continue / Pause, Auto, Attend and Complete.
     @ViewBuilder
     private func runItems(_ row: MobileTaskRow, pending: Bool) -> some View {
-        let issue = issue(row)
+        let issue = row.issue
         if let unread = row.unread {
             // The owner's execution is unknown, so nothing here starts or stops it.
             Text(unread).accessibilityIdentifier("task-actions-refusal")
@@ -417,7 +414,7 @@ struct TaskWorkspaceView: View {
                         issue: issue, verb: row.attended ? "left unattended" : "attended")
         }
         .accessibilityIdentifier("task-attend")
-        Button("Complete Work") { feed.complete(work, issue: issue) }
+        Button("Complete Work") { feed.complete(row) }
             .accessibilityIdentifier("task-complete")
         Divider()
     }

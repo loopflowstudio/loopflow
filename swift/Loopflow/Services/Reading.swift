@@ -49,10 +49,12 @@ public struct SavedReadings: Sendable {
     public enum Part: String, CaseIterable, Sendable { case works, machines }
 
     private static let io = DispatchQueue(label: "studio.loopflow.saved-readings", qos: .utility)
+    public let machine: String
     private let fileID: String
     private let directory: URL
 
     public init(machine: String, directory: URL = .cachesDirectory) {
+        self.machine = machine
         // Preserve existing filenames while keeping a server-provided ID inside one component.
         fileID = machine.replacingOccurrences(of: "%", with: "%25", options: .literal)
             .replacingOccurrences(of: "/", with: "%2F", options: .literal)

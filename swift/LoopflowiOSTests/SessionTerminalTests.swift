@@ -96,7 +96,7 @@ final class SessionTerminalTests: XCTestCase {
         let carrier = HeldTerminal()
         let server = try HeldServer(machineID: "home_\(UUID().uuidString.lowercased())", terminalTicket: true)
         let client = server.client(openTerminal: { _, _ in carrier })
-        let feed = TaskFeed(client: client, notices: NoticeCenter())
+        let feed = TaskFeed(client: client)
         defer { try? feed.forget() }
         await feed.start()
         try await until { feed.loaded }
@@ -211,7 +211,7 @@ final class SessionTerminalTests: XCTestCase {
     private func remoteTask(terminal: HeldTerminal? = nil) async throws -> (HeldServer, RemoteMobileClient, MobileTask) {
         let server = try HeldServer(machineID: "home_\(UUID().uuidString.lowercased())", terminalTicket: terminal != nil)
         let client = terminal.map { terminal in server.client(openTerminal: { _, _ in terminal }) } ?? server.client()
-        let feed = TaskFeed(client: client, notices: NoticeCenter())
+        let feed = TaskFeed(client: client)
         addTeardownBlock { @MainActor in try feed.forget() }
         defer { feed.stop() }
         await feed.start()

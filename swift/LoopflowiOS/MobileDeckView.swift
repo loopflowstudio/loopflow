@@ -183,7 +183,7 @@ struct MobileDeckView: View {
         VStack(spacing: 0) {
             DeckTabBar([(.waiting, "Waiting"), (.work, "Work")], selection: deck.homePage) { deck.homePage = $0 }
             ZStack {
-                TaskListView(client: client, feed: feed, onForget: onForget, onChangeAddress: onChangeAddress,
+                TaskListView(feed: feed, onForget: onForget, onChangeAddress: onChangeAddress,
                              open: open, repository: repository)
                     .opacity(deck.homePage == .work ? 1 : 0)
                     .allowsHitTesting(deck.homePage == .work)

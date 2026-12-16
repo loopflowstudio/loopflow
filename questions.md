@@ -55,3 +55,7 @@
 - Count a settled answer as seen when its sentence is in the scroll viewport of the active, uncovered panel or sheet. Dismiss still retires it explicitly. Keep the attempted label in the feed after presentation. A Waiting detail follows the selected Work and reporting Machine, including a new generation while the detail is open.
 - The plan’s 72–76 pt shared resting composer conflicts with the unchanged 80–84 pt check in SessionChatViewTests.swift at 3c1def20e6. Preserve the current two rows and existing test. Capture iOS separately. The recovery header contributes no resting height.
 - ViewInspector fabricates a zero-filled GeometryProxy for an extracted workspace. It yielded an almost single-character column in the first read-only capture, leaving the result below the viewport. Host MobileDeckView for viewport checks.
+
+## Compress
+- Use each pending write’s Work ID for all Mobile previews and controls. Tracker labels remain display text. Keep delivery ordering limited to Complete and Reopen. Preserve the existing on-disk formats and server protocol.
+- 48 focused Swift tests passed in compress-swift.log and 19 Simulator tests in compress-sim.log. Inspected all nine captures in compress-shots, including the old winner above the next question, read-only Chat behind a sheet and each recovery action above the full text. Disposable device deleted. The physical lock check stays with 591524.

@@ -1,0 +1,1240 @@
+diff --git a/swift/Loopflow/Services/OwnerProtocol.swift b/swift/Loopflow/Services/OwnerProtocol.swift
+index 8016feaf1c..3ee08544bc 100644
+--- a/swift/Loopflow/Services/OwnerProtocol.swift
++++ b/swift/Loopflow/Services/OwnerProtocol.swift
+@@ -43,7 +43,7 @@ public struct OwnerStream: Sendable {
+     public private(set) var ended = false
+     private var awaiting: UInt64?
+     private var awaitingHeartbeat: UInt64?
+-    public private(set) var answeredHeartbeat: UInt64?
++    public var heartbeatPending: Bool { awaitingHeartbeat != nil }
+     public var awaitingAttachment: Bool { awaiting != nil }
+ 
+     public init() {}
+@@ -123,7 +123,6 @@ public struct OwnerStream: Sendable {
+             guard case .controlled = reply.value else {
+                 throw RegistryQueryError("Unexpected Session heartbeat response")
+             }
+-            answeredHeartbeat = reply.answers
+             awaitingHeartbeat = nil
+             return
+         }
+diff --git a/swift/Loopflow/Services/PendingChanges.swift b/swift/Loopflow/Services/PendingChanges.swift
+index 635878b0b5..7ce51715f7 100644
+--- a/swift/Loopflow/Services/PendingChanges.swift
++++ b/swift/Loopflow/Services/PendingChanges.swift
+@@ -1,31 +1,12 @@
+ import Foundation
+ import Observation
+-import SwiftUI
+ 
+-/// A Task or Session change someone made that the Machine has not shown yet.
+-/// The client never decides list membership beyond this table; the next
+-/// reading that covers the change replaces whatever it shows.
+-public enum PendingCommand: Equatable, Sendable {
+-    /// Gone from every list; the next row is selected.
+-    case complete(task: String)
+-    case abandon(task: String)
+-    case reopen(task: String)
+-    case claim(task: String)
+-    case pause(task: String)
+-    case auto(task: String, on: Bool)
+-    case attend(task: String, on: Bool)
+-    /// The workflow control says the run is starting or the step is stopping;
+-    /// rows wait for the Machine.
+-    case run(task: String)
+-    case interrupt(task: String)
+-    case unassign(task: String)
+-    case memory(id: String?, retiring: Bool)
+-
+-    public var task: String? {
++private extension ServedWrite {
++    // Complete and Reopen share a delivery order, even if the tracker label changes.
++    var completionWork: WorkId? {
+         switch self {
+-        case .complete(let task), .abandon(let task), .reopen(let task), .claim(let task), .unassign(let task),
+-             .pause(let task), .auto(let task, _), .attend(let task, _), .run(let task), .interrupt(let task): task
+-        case .memory: nil
++        case .workComplete(let work, _), .workReopen(let work): work
++        default: nil
+         }
+     }
+ }
+@@ -41,9 +22,7 @@ public final class PendingChanges {
+ 
+     public struct Change: Equatable, Sendable {
+         public let requestID: String
+-        public let command: PendingCommand
+-        /// Complete and Reopen share a delivery order and a row, even if its tracker label changes.
+-        public let completionWork: WorkId?
++        public let write: ServedWrite
+         /// The revision to wait for, absent until the Machine answers.
+         public fileprivate(set) var answer: Revisions?
+     }
+@@ -81,44 +60,35 @@ public final class PendingChanges {
+ 
+     // MARK: Making changes
+ 
+-    public static let pausing = "Pausing…"
+-    public static let starting = "Starting…"
+-    public static let interrupting = "Interrupting…"
+-
+-    /// The workflow control's change the Machine is settling, or answered with
+-    /// no reading showing it yet. A second click waits for that reading.
+-    public func controlRequest(for issue: String) -> String? {
+-        for change in changes.reversed() where change.command.task == issue {
+-            switch change.command {
+-            case .pause: return Self.pausing
+-            case .run: return Self.starting
+-            case .interrupt: return Self.interrupting
+-            default: continue
++    /// Keep Run controls disabled until a reading covers the command.
++    public func hasPendingRunControl(for work: WorkId) -> Bool {
++        changes.contains { change in
++            switch change.write {
++            case .runPause(work, _, _, _), .runContinue(work, _, _, _, _): true
++            default: false
+             }
+         }
+-        return nil
+     }
+ 
+-    /// Show `command` on every list now and send `write` under its request ID,
++    /// Preview `write` on every list now and send it under its request ID,
+     /// again while the link is lost. A refusal posts a notice and rolls back
+     /// immediately unless the Machine returned a planning revision to wait for.
+     @discardableResult
+-    public func make(_ command: PendingCommand, subject: String, verb: String, write: ServedWrite, notices: NoticeCenter,
+-                     show: Notice.Action?,
+-                     answered: @escaping @MainActor () async throws -> Void = {},
++    public func make(_ write: ServedWrite, subject: String, verb: String, notices: NoticeCenter,
++                     show: Notice.Action? = nil,
++                     answered: @escaping @MainActor () async -> Void = {},
+                      refused: @escaping @MainActor () -> Void = {}) -> Task<Void, Never> {
+-        let requestID = UUID().uuidString
+         guard !invalidated else { return Task {} }
+-        let work: WorkId? = switch write {
+-        case .workComplete(let work, _), .workReopen(let work): work
+-        default: nil
+-        }
++        let requestID = UUID().uuidString
++        let work = write.completionWork
+         // Register in tap order. Only the immediate successor consumes this answer.
+         let previous = work.flatMap { tails[$0]?.answer }
+         let result = work.map { _ in AsyncStream<Bool>.makeStream() }
+         if let work, let result { tails[work] = (requestID, result.stream) }
+-        changes.append(Change(requestID: requestID, command: command, completionWork: work, answer: nil))
+-        return start(requestID) { [self] in
++        changes.append(Change(requestID: requestID, write: write, answer: nil))
++        let task = Task {
++            defer { deliveries[requestID] = nil }
++
+             @MainActor func release(_ succeeded: Bool) {
+                 if let work, tails[work]?.id == requestID { tails[work] = nil }
+                 result?.continuation.yield(succeeded)
+@@ -143,7 +113,7 @@ public final class PendingChanges {
+                 notices.post(Notice(text, key: requestID, action: show))
+                 refused()
+                 recordAnswer(failure?.revisions, for: requestID)
+-                if uncertain || failure?.revisions != nil { try? await answered() }
++                if uncertain || failure?.revisions != nil { await answered() }
+                 return
+             }
+             release(true)
+@@ -151,24 +121,14 @@ public final class PendingChanges {
+             // An earlier answer without revisions may still be refreshing. Its
+             // preview must not resurface after this newer one is covered.
+             if let work, let index = changes.firstIndex(where: { $0.requestID == requestID }),
+-               let earlier = changes[..<index].lastIndex(where: { $0.completionWork == work && $0.answer == nil }) {
++               let earlier = changes[..<index].lastIndex(where: { $0.write.completionWork == work && $0.answer == nil }) {
+                 changes.remove(at: earlier)
+             }
+             if let revisions { recordAnswer(revisions, for: requestID) }
+-            do { try await answered() }
+-            catch where invalidated { return }
+-            catch { notices.post(Notice(error.localizedDescription)) }
++            await answered()
+             // A one-shot transport has no revisions. Keep the preview through its reread.
+             if revisions == nil { recordAnswer(nil, for: requestID) }
+         }
+-    }
+-
+-    @discardableResult
+-    private func start(_ requestID: String, _ operation: @escaping @MainActor () async -> Void) -> Task<Void, Never> {
+-        let task = Task {
+-            await operation()
+-            deliveries[requestID] = nil
+-        }
+         deliveries[requestID] = task
+         return task
+     }
+@@ -183,26 +143,6 @@ public final class PendingChanges {
+         changes.removeAll()
+     }
+ 
+-    /// A request with nothing to show on a row, such as answering a tracker: the
+-    /// Notice says "LOO-5 Keep theirs requested" in the click and the Machine's
+-    /// readings show the rest. A refusal posts over it.
+-    public func request(_ name: String, subject: String, write: ServedWrite, notices: NoticeCenter,
+-                        answered: @escaping @MainActor () async -> Void = {}) {
+-        guard !invalidated else { return }
+-        let requestID = UUID().uuidString
+-        notices.post(Notice("\(subject) \(name) requested", key: requestID))
+-        start(requestID) { [self] in
+-            do {
+-                _ = try await deliver(write, requestID: requestID)
+-                if !invalidated { await answered() }
+-            } catch where invalidated {
+-                return
+-            } catch {
+-                notices.post(Notice("\(subject) \(name) couldn't be requested: \(message(for: error))", key: requestID))
+-            }
+-        }
+-    }
+-
+     private func message(for error: any Error) -> String {
+         (error as? ServerError)?.message ?? describe?(error) ?? error.localizedDescription
+     }
+@@ -304,7 +244,11 @@ public final class PendingChanges {
+     /// The entry's pending mutation and whether to hide it while retirement is confirmed.
+     public func memoryChange(id: String, readAt: Revisions?) -> Bool? {
+         for change in uncovered(at: readAt).reversed() {
+-            if case .memory(let entry, let retiring) = change.command, entry == id { return retiring }
++            switch change.write {
++            case .memoryRetire(_, id): return true
++            case .memoryEdit(_, id, _), .memoryPromote(_, id, _): return false
++            default: continue
++            }
+         }
+         return nil
+     }
+diff --git a/swift/Loopflow/Views/Chat/ChatCheckpointCard.swift b/swift/Loopflow/Views/Chat/ChatCheckpointCard.swift
+deleted file mode 100644
+index 3700be3f74..0000000000
+--- a/swift/Loopflow/Views/Chat/ChatCheckpointCard.swift
++++ /dev/null
+@@ -1,19 +0,0 @@
+-import LoopflowDesign
+-import SwiftUI
+-
+-struct ChatCheckpointCard: View {
+-    let checkpoint: Checkpoint
+-    let model: SessionChatModel
+-    let shortcuts: Bool
+-    let answer: (CheckpointOption) async -> Void
+-
+-    var body: some View {
+-        CheckpointCard(question: checkpoint.question, detail: "", answer: .init(
+-            options: checkpoint.options.map(\.label),
+-            allowsAnswer: model.canAnswerCheckpoint,
+-            shortcuts: shortcuts,
+-            select: { index in Task { await answer(checkpoint.options[index]) } },
+-            steer: { model.steerInstead(of: checkpoint) }
+-        ))
+-    }
+-}
+diff --git a/swift/Loopflow/Views/Chat/ChatComposerView.swift b/swift/Loopflow/Views/Chat/ChatComposerView.swift
+index c834da94f9..312b497935 100644
+--- a/swift/Loopflow/Views/Chat/ChatComposerView.swift
++++ b/swift/Loopflow/Views/Chat/ChatComposerView.swift
+@@ -22,10 +22,10 @@ struct ChatComposerView: View {
+                                        connected: canSend && model.awaitingFirstLive == nil, labelStyle: compactSwitcher ? .compact : .full)
+     }
+ 
+-    private var openCheckpoint: Checkpoint? {
+-        guard !isReadOnly, canSend, model.acceptsSubmission, let checkpoint = actions.mobileCheckpoint?.target.checkpoint,
+-              !model.isSteeringInstead(of: checkpoint) else { return nil }
+-        return checkpoint
++    private var openCheckpoint: SessionChatActions.MobileCheckpoint? {
++        guard !isReadOnly, canSend, model.acceptsSubmission, let action = actions.mobileCheckpoint,
++              !model.isSteeringInstead(of: action.checkpoint) else { return nil }
++        return action
+     }
+ 
+     var body: some View {
+@@ -39,8 +39,7 @@ struct ChatComposerView: View {
+ 
+     /// Drafts, receipts, notices and the open Checkpoint stay on the Stage above the Command Bar.
+     @ViewBuilder private var stageSection: some View {
+-        let hasContent = (!isReadOnly && model.remoteDraft != nil) || !model.submissions.isEmpty
+-            || isReadOnly
++        let hasContent = isReadOnly || model.remoteDraft != nil || !model.submissions.isEmpty
+             || openCheckpoint != nil || hasComposerAnnex
+         if hasContent {
+             VStack(alignment: .leading, spacing: Spacing.xs) {
+@@ -62,12 +61,8 @@ struct ChatComposerView: View {
+                     Text("Ended · read-only")
+                         .font(Typography.meta)
+                         .foregroundStyle(palette.textSecondary)
+-                } else if let checkpoint = openCheckpoint, let mobile = actions.mobileCheckpoint {
+-                    ChatCheckpointCard(checkpoint: checkpoint, model: model,
+-                                       shortcuts: checkpointShortcuts && !model.hasReadingOverlay) { option in
+-                        guard model.canAnswerCheckpoint, !model.isSteeringInstead(of: checkpoint) else { return }
+-                        await mobile.answer(option.value)
+-                    }
++                } else if let action = openCheckpoint {
++                    checkpointCard(action)
+                 } else {
+                     composerAnnex
+                 }
+@@ -79,6 +74,22 @@ struct ChatComposerView: View {
+         }
+     }
+ 
++    private func checkpointCard(_ action: SessionChatActions.MobileCheckpoint) -> some View {
++        let checkpoint = action.checkpoint
++        return CheckpointCard(question: checkpoint.question, detail: "", answer: .init(
++            options: checkpoint.options.map(\.label),
++            allowsAnswer: model.canSubmitLive,
++            shortcuts: checkpointShortcuts && !model.hasReadingOverlay,
++            select: { index in
++                Task {
++                    guard model.canSubmitLive, !model.isSteeringInstead(of: checkpoint) else { return }
++                    await action.answer(checkpoint.options[index].value)
++                }
++            },
++            steer: { model.steerInstead(of: checkpoint) }
++        ))
++    }
++
+     private var hasComposerAnnex: Bool {
+         guard !isReadOnly, openCheckpoint == nil else { return false }
+         return !(actions.reviewComments?.items.isEmpty ?? true)
+@@ -119,7 +130,7 @@ struct ChatComposerView: View {
+     }
+ 
+     private var canReturnToCheckpoint: Bool {
+-        guard canSend, let checkpoint = actions.mobileCheckpoint?.target.checkpoint else { return false }
++        guard canSend, let checkpoint = actions.mobileCheckpoint?.checkpoint else { return false }
+         return model.isSteeringInstead(of: checkpoint)
+     }
+ 
+@@ -144,13 +155,9 @@ struct ChatComposerView: View {
+     }
+ 
+     private func receipt(_ submission: SessionChatModel.Submission) -> some View {
+-        VStack(alignment: .leading, spacing: Spacing.xs) {
+-            if !submission.needsRecovery {
+-                Text(verbatim: submission.body)
+-                    .font(Typography.text)
+-                    .lineLimit(2)
+-                    .textSelection(.enabled)
+-            }
++        let message = Text(verbatim: submission.body).font(Typography.text).textSelection(.enabled)
++        return VStack(alignment: .leading, spacing: Spacing.xs) {
++            if !submission.needsRecovery { message.lineLimit(2) }
+             switch submission.state {
+             case .held:
+                 Text("Held until the Machine answers")
+@@ -188,11 +195,7 @@ struct ChatComposerView: View {
+                 }
+             }
+             if submission.needsRecovery {
+-                Text(verbatim: submission.body)
+-                    .font(Typography.text)
+-                    .lineLimit(nil)
+-                    .fixedSize(horizontal: false, vertical: true)
+-                    .textSelection(.enabled)
++                message.lineLimit(nil).fixedSize(horizontal: false, vertical: true)
+             }
+         }
+         .font(Typography.meta)
+diff --git a/swift/Loopflow/Views/Chat/SessionChatModel.swift b/swift/Loopflow/Views/Chat/SessionChatModel.swift
+index d2b7e5fda3..3da8ddc29f 100644
+--- a/swift/Loopflow/Views/Chat/SessionChatModel.swift
++++ b/swift/Loopflow/Views/Chat/SessionChatModel.swift
+@@ -200,10 +200,6 @@ public final class SessionChatModel {
+         steerInsteadOf?.runStepId == checkpoint.runStepId && steerInsteadOf?.generation == checkpoint.generation
+     }
+ 
+-    var canAnswerCheckpoint: Bool {
+-        acceptsSubmission && lastReadSucceeded && awaitingFirstLive == nil
+-    }
+-
+     func steerInstead(of checkpoint: Checkpoint?) {
+         steerInsteadOf = checkpoint
+     }
+@@ -729,6 +725,8 @@ public final class SessionChatModel {
+         session?.isEndedHeadless != true && !submissions.contains { $0.state == .submitting || $0.state == .held }
+     }
+ 
++    var canSubmitLive: Bool { acceptsSubmission && lastReadSucceeded && awaitingFirstLive == nil }
++
+     var canSubmit: Bool { canSubmit(including: nil) }
+ 
+     func canSubmit(including comments: ReviewComments?) -> Bool {
+@@ -807,7 +805,7 @@ public final class SessionChatModel {
+     }
+ 
+     func canResend(_ submission: Submission) -> Bool {
+-        if case .unconfirmed = submission.state { return acceptsSubmission && awaitingFirstLive == nil && lastReadSucceeded }
++        if case .unconfirmed = submission.state { return canSubmitLive }
+         return false
+     }
+ 
+diff --git a/swift/Loopflow/Views/Chat/SessionChatView.swift b/swift/Loopflow/Views/Chat/SessionChatView.swift
+index 0b6c2577fa..cc32d778e1 100644
+--- a/swift/Loopflow/Views/Chat/SessionChatView.swift
++++ b/swift/Loopflow/Views/Chat/SessionChatView.swift
+@@ -23,6 +23,7 @@ public struct SessionChatActions {
+     public typealias RunShell = @MainActor (String) async throws -> ChatAttachment
+     public typealias ForkTurn = @MainActor (_ afterOID: String) async throws -> TurnFork
+ 
++    public typealias MobileCheckpoint = (checkpoint: Checkpoint, answer: @MainActor (String) async -> Void)
+     public typealias ModelSwitcher = (machine: String, load: HarnessCatalogStore.Load, switchAgent: SessionChatModel.SwitchModel)
+ 
+     let steer: SessionChatModel.Steer
+@@ -45,7 +46,7 @@ public struct SessionChatActions {
+     let runShell: RunShell?
+     let shellUnavailable: String
+     let modelSwitcher: ModelSwitcher?
+-    let mobileCheckpoint: (target: WaitingStop, answer: @MainActor (String) async -> Void)?
++    let mobileCheckpoint: MobileCheckpoint?
+     let forkTurn: ForkTurn?
+ 
+     public init(
+@@ -69,7 +70,7 @@ public struct SessionChatActions {
+         runShell: RunShell? = nil,
+         shellUnavailable: String = "Local checkout unavailable. Use the Shell tab (⌃`).",
+         modelSwitcher: ModelSwitcher? = nil,
+-        mobileCheckpoint: (target: WaitingStop, answer: @MainActor (String) async -> Void)? = nil,
++        mobileCheckpoint: MobileCheckpoint? = nil,
+         forkTurn: ForkTurn? = nil
+     ) {
+         self.steer = steer
+diff --git a/swift/LoopflowMac/Views/WorkMemoryView.swift b/swift/LoopflowMac/Views/WorkMemoryView.swift
+index ee1784ba94..5d052a3ab2 100644
+--- a/swift/LoopflowMac/Views/WorkMemoryView.swift
++++ b/swift/LoopflowMac/Views/WorkMemoryView.swift
+@@ -251,13 +251,11 @@ struct WorkMemoryView: View {
+                             Button("Edit") { draft = Draft(entry) }
+                             if !entry.owner.isRepository {
+                                 Button("Promote to parent") {
+-                                    write(.memoryPromote(directory: directory, id: entry.id, target: .ambient),
+-                                          id: entry.id, verb: "promoted")
++                                    write(.memoryPromote(directory: directory, id: entry.id, target: .ambient), verb: "promoted")
+                                 }
+                             }
+                             Button("Retire") {
+-                                write(.memoryRetire(directory: directory, id: entry.id),
+-                                      id: entry.id, verb: "retired", retiring: true)
++                                write(.memoryRetire(directory: directory, id: entry.id), verb: "retired")
+                             }
+                         }
+                         .menuStyle(.borderlessButton)
+@@ -283,12 +281,11 @@ struct WorkMemoryView: View {
+         }
+         saving = true
+         draft = nil
+-        write(update, id: submitted.entryID, verb: "saved", submitted: submitted)
++        write(update, verb: "saved", submitted: submitted)
+     }
+ 
+-    private func write(_ update: ServedWrite, id: String?, verb: String, retiring: Bool = false, submitted: Draft? = nil) {
+-        pending.make(.memory(id: id, retiring: retiring), subject: "Note", verb: verb, write: update,
+-                     notices: notices, show: nil, answered: {
++    private func write(_ update: ServedWrite, verb: String, submitted: Draft? = nil) {
++        pending.make(update, subject: "Note", verb: verb, notices: notices, answered: {
+             if submitted != nil { saving = false }
+             checkpoint += 1
+             subscription?.checkpoint(checkpoint)
+diff --git a/swift/LoopflowMobile/MobileReadyFeed.swift b/swift/LoopflowMobile/MobileReadyFeed.swift
+index bf66887045..870312a76c 100644
+--- a/swift/LoopflowMobile/MobileReadyFeed.swift
++++ b/swift/LoopflowMobile/MobileReadyFeed.swift
+@@ -126,6 +126,10 @@ public final class MobileReadyFeed {
+         }
+     }
+ 
++    public func hasRecovery(for work: WorkId) -> Bool {
++        warning != nil || entries.contains { $0.reply.target.work == work }
++    }
++
+     public func receipt(for target: WaitingStop) -> CheckpointReply? {
+         entries.first { $0.reply.target.id == target.id }?.reply
+     }
+diff --git a/swift/LoopflowMobile/MobileTaskList.swift b/swift/LoopflowMobile/MobileTaskList.swift
+index c548c55606..b8f5136e6f 100644
+--- a/swift/LoopflowMobile/MobileTaskList.swift
++++ b/swift/LoopflowMobile/MobileTaskList.swift
+@@ -238,26 +238,21 @@ extension PendingChanges {
+     public func apply(to rows: [MobileTaskRow], readAt: Revisions?) -> [MobileTaskRow] {
+         var rows = rows
+         for change in uncovered(at: readAt) {
+-            guard let task = change.command.task else { continue }
+             for index in rows.indices {
+-                if let work = change.completionWork {
+-                    guard rows[index].id == work else { continue }
+-                } else if rows[index].id.rawValue != task && rows[index].identifier != task {
+-                    continue
+-                }
+-                switch change.command {
+-                case .complete, .abandon: rows[index].ended = true
+-                case .reopen: rows[index].ended = false
+-                case .claim: rows[index].owned = true
+-                case .unassign: rows[index].owned = false
+-                case .auto(_, let on): rows[index].auto = on
+-                case .attend(_, let on): rows[index].attended = on
+-                case .pause:
++                let work = rows[index].id
++                switch change.write {
++                case .workComplete(work, _), .workAbandon(work): rows[index].ended = true
++                case .workReopen(work): rows[index].ended = false
++                case .workClaim(work): rows[index].owned = true
++                case .workUnassign(work): rows[index].owned = false
++                case .workAuto(work, let on, _, _): rows[index].auto = on
++                case .workAttend(work, let on, _): rows[index].attended = on
++                case .runPause(work, _, false, _):
+                     for placement in rows[index].placements.indices {
+                         rows[index].placements[placement].execution.status = .stopped
+                         rows[index].placements[placement].execution.failed = false
+                     }
+-                case .run, .interrupt, .memory: break
++                default: break
+                 }
+             }
+         }
+diff --git a/swift/LoopflowMobile/RemoteMobileClient.swift b/swift/LoopflowMobile/RemoteMobileClient.swift
+index 414f332ca9..7546ea15fa 100644
+--- a/swift/LoopflowMobile/RemoteMobileClient.swift
++++ b/swift/LoopflowMobile/RemoteMobileClient.swift
+@@ -432,8 +432,8 @@ final class RemoteAttachment {
+     })
+     let address: TerminalAddress
+     private let replies: TerminalReplies
+-    private var pendingReplies: Set<UUID> = []
+-    private var covered: (request: UInt64, ids: Set<UUID>)?
++    private var beforeHeartbeat: Set<UUID> = []
++    private var afterHeartbeat: Set<UUID> = []
+     private let connection: any TerminalCarrier
+     private var decoder = OwnerStream()
+     private var pendingEvents: ArraySlice<TerminalEvent> = []
+@@ -501,7 +501,7 @@ final class RemoteAttachment {
+         guard !closed, decoder.ready, let bytes = Self.replyBytes(text, bracketed: bracketed) else { return false }
+         return try replies.submit(text, to: address) { id in
+             try send(bytes)
+-            pendingReplies.insert(id)
++            afterHeartbeat.insert(id)
+         }
+     }
+ 
+@@ -514,9 +514,7 @@ final class RemoteAttachment {
+     func close() {
+         guard !closed else { return }
+         closed = true
+-        replies.disconnected(pendingReplies)
+-        pendingReplies.removeAll()
+-        covered = nil
++        replies.disconnected(beforeHeartbeat.union(afterHeartbeat))
+         connection.close()
+         writer?.cancel()
+         heartbeat?.cancel()
+@@ -539,10 +537,9 @@ final class RemoteAttachment {
+                 let bytes = try await connection.receiveBytes()
+                 guard !closed, !Task.isCancelled else { break }
+                 pendingEvents = ArraySlice(try decoder.receive(bytes))
+-                if let covered, decoder.answeredHeartbeat == covered.request {
+-                    replies.confirmed(covered.ids)
+-                    pendingReplies.subtract(covered.ids)
+-                    self.covered = nil
++                if !decoder.heartbeatPending, !beforeHeartbeat.isEmpty {
++                    replies.confirmed(beforeHeartbeat)
++                    beforeHeartbeat.removeAll()
+                 }
+                 if decoder.ready && !decoder.awaitingAttachment { attachDeadline?.cancel() }
+                 await Task.yield()
+@@ -587,7 +584,7 @@ final class RemoteAttachment {
+     func sendHeartbeat() throws {
+         nextRequest += 1
+         try enqueue(decoder.heartbeatRequest(id: nextRequest))
+-        covered = (nextRequest, pendingReplies)
++        swap(&beforeHeartbeat, &afterHeartbeat)
+     }
+ 
+     private func enqueue(_ bytes: Data) throws {
+diff --git a/swift/LoopflowMobile/SessionTranscriptStream.swift b/swift/LoopflowMobile/SessionTranscriptStream.swift
+index 8282e952ae..b5bc5a13cb 100644
+--- a/swift/LoopflowMobile/SessionTranscriptStream.swift
++++ b/swift/LoopflowMobile/SessionTranscriptStream.swift
+@@ -25,6 +25,7 @@ public final class SessionTranscriptStream {
+     public let model = SessionChatModel()
+     public let sessionID: String
+     let route: Route
++    public var work: WorkId? { route.task.map { WorkId($0) } }
+     public var showsComposer: Bool { route.task != nil }
+     public private(set) var sessionMissing = false
+     public private(set) var isLive = false
+diff --git a/swift/LoopflowMobile/TerminalLink.swift b/swift/LoopflowMobile/TerminalLink.swift
+index 2763839db7..1beea7d173 100644
+--- a/swift/LoopflowMobile/TerminalLink.swift
++++ b/swift/LoopflowMobile/TerminalLink.swift
+@@ -51,7 +51,7 @@ public final class TerminalLink {
+     let task: MobileTask
+     public let target: TerminalTarget
+     public let replies: TerminalReplies
+-    public private(set) var address: TerminalAddress?
++    public var address: TerminalAddress? { attachment?.address }
+     public private(set) var state: State = .opening
+     public private(set) var startupStep: String?
+     /// Draws terminal bytes; `true` clears the screen first.
+@@ -59,7 +59,7 @@ public final class TerminalLink {
+     @ObservationIgnored public var prepareFrame: (() -> Void)?
+     @ObservationIgnored private let client: RemoteMobileClient
+     @ObservationIgnored private let timing: TimingObserver?
+-    @ObservationIgnored private var attachment: RemoteAttachment?
++    private var attachment: RemoteAttachment?
+     @ObservationIgnored private var events: Task<Void, Never>?
+     @ObservationIgnored private var generation = 0
+     private enum Lifespan {
+@@ -124,7 +124,6 @@ public final class TerminalLink {
+             attachment = link
+             try await link.attach(size: size)
+             guard opening == generation else { return }
+-            address = link.address
+             sentSize = size
+             startsShell = false
+             events = Task { [weak self] in
+diff --git a/swift/LoopflowMobile/TerminalReplies.swift b/swift/LoopflowMobile/TerminalReplies.swift
+index 5953180d18..9d76aab766 100644
+--- a/swift/LoopflowMobile/TerminalReplies.swift
++++ b/swift/LoopflowMobile/TerminalReplies.swift
+@@ -61,17 +61,14 @@ public final class TerminalReplies {
+         let id = UUID()
+         next.attempts.append(Attempt(id: id, address: address, text: text))
+         next.drafts[address] = nil
+-        guard write(next) else {
+-            record?.drafts[address] = text
+-            return false
+-        }
++        record?.drafts[address] = text
++        guard write(next) else { return false }
+         do {
+             try enqueue(id)
+             inFlight.insert(id)
+             record = next
+             return true
+         } catch {
+-            record?.drafts[address] = text
+             save()
+             throw error
+         }
+diff --git a/swift/LoopflowTests/PendingChangesTests.swift b/swift/LoopflowTests/PendingChangesTests.swift
+index b01257f56f..6531f1db0a 100644
+--- a/swift/LoopflowTests/PendingChangesTests.swift
++++ b/swift/LoopflowTests/PendingChangesTests.swift
+@@ -56,11 +56,6 @@ struct PendingChangesTests {
+         return PendingChanges(send: { try await machine.send($0, $1) })
+     }
+ 
+-    /// The Tasks whose change a reading at `planning` does not show yet.
+-    private func hidden(_ changes: PendingChanges, at planning: Int64) -> [String] {
+-        changes.uncovered(at: at(planning)).compactMap(\.command.task)
+-    }
+-
+     private func at(_ planning: Int64) -> Revisions { Revisions(["planning": planning]) }
+ 
+     private let work = WorkId("task_11111111111111111111111111111111")
+@@ -71,14 +66,12 @@ struct PendingChangesTests {
+     private func complete(_ changes: PendingChanges, _ issue: String = "LOO-2",
+                           children: TaskChildPolicy? = nil, show: Notice.Action? = nil,
+                           answered: @escaping @MainActor () async -> Void = {}) -> Task<Void, Never> {
+-        changes.make(.complete(task: issue), subject: issue, verb: "completed",
+-                     write: .workComplete(work: work, children: children), notices: notices,
+-                     show: show, answered: answered)
++        changes.make(.workComplete(work: work, children: children), subject: issue, verb: "completed",
++                     notices: notices, show: show, answered: answered)
+     }
+ 
+     private func undo(_ changes: PendingChanges, _ issue: String = "LOO-2") -> Task<Void, Never> {
+-        changes.make(.reopen(task: issue), subject: issue, verb: "reopened",
+-                     write: .workReopen(work: work), notices: notices, show: nil)
++        changes.make(.workReopen(work: work), subject: issue, verb: "reopened", notices: notices)
+     }
+ 
+     @Test(.timeLimit(.minutes(1)), arguments: [false, true])
+@@ -132,8 +125,7 @@ struct PendingChangesTests {
+         changes.read("memory", Reading.available(true, readAt: previous))
+ 
+         func retire() -> Task<Void, Never> {
+-            changes.make(.memory(id: id, retiring: true), subject: "Note", verb: "retired",
+-                         write: .memoryRetire(directory: "/repo", id: id), notices: notices, show: nil)
++            changes.make(.memoryRetire(directory: "/repo", id: id), subject: "Note", verb: "retired", notices: notices)
+         }
+ 
+         let refused = retire()
+@@ -229,14 +221,12 @@ struct PendingChangesTests {
+         let initial = try await nextReading()
+         let row = try #require(initial.current?.repositories.first?.tasks.first)
+         let run = try #require(row.runningRun)
+-        let id = row.identifier ?? row.id.rawValue
+-        let pause = changes.make(.pause(task: id), subject: row.title, verb: "paused",
+-                                 write: .runPause(work: row.id, run: run.status.id, machine: run.machine),
+-                                 notices: notices, show: nil)
++        let pause = changes.make(.runPause(work: row.id, run: run.status.id, machine: run.machine),
++                                 subject: row.title, verb: "paused", notices: notices)
+         #expect(changes.apply(to: [row], readAt: initial.readAt).first?.placements.first?.execution.status == .stopped)
+         await pause.value
+         if reply == .refused {
+-            #expect(changes.controlRequest(for: id) == nil)
++            #expect(!changes.hasPendingRunControl(for: row.id))
+             #expect(changes.apply(to: [row], readAt: initial.readAt) == [row])
+             return
+         }
+@@ -245,13 +235,13 @@ struct PendingChangesTests {
+         works.continuation.yield(try frame(list))
+         let lagging = try await nextReading()
+         #expect(lagging.readAt == at(fence - 1))
+-        #expect(changes.controlRequest(for: id) == PendingChanges.pausing)
++        #expect(changes.hasPendingRunControl(for: row.id))
+         #expect(changes.apply(to: [row], readAt: lagging.readAt).first?.placements.first?.execution.status == .stopped)
+ 
+         machines.continuation.yield(try fleet(fence))
+         let current = try await nextReading()
+         #expect(current.readAt == answer)
+-        #expect(changes.controlRequest(for: id) == nil)
++        #expect(!changes.hasPendingRunControl(for: row.id))
+         let reported = try #require(current.current?.repositories.first?.tasks.first)
+         #expect(reported.placements.first?.execution.status == .waiting)
+         #expect(changes.apply(to: [reported], readAt: current.readAt) == [reported])
+@@ -261,14 +251,13 @@ struct PendingChangesTests {
+         let changes = changes()
+         changes.read("sidebar", reading(4))
+         changes.read("board", reading(4))
+-        changes.make(.abandon(task: "LOO-1"), subject: "LOO-1", verb: "abandoned",
+-                     write: .workAbandon(work: work), notices: notices, show: nil)
++        changes.make(.workAbandon(work: work), subject: "LOO-1", verb: "abandoned", notices: notices)
+         await machine.answer(Revisions(["planning": 5]))
+         changes.read("sidebar", reading(5))
+         #expect(changes.changes.count == 1)
+         // The board's reading at 4 does not show it yet, the sidebar's at 5 does.
+-        #expect(hidden(changes, at: 4) == ["LOO-1"])
+-        #expect(hidden(changes, at: 5).isEmpty)
++        #expect(changes.uncovered(at: at(4)).map(\.write) == [.workAbandon(work: work)])
++        #expect(changes.uncovered(at: at(5)).isEmpty)
+         changes.ended("board")
+         #expect(changes.changes.isEmpty)
+     }
+@@ -286,7 +275,7 @@ struct PendingChangesTests {
+         await submit.value
+         await reopenTask.value
+         #expect(machine.sent.count == 1)
+-        #expect(hidden(changes, at: 5) == (advanced ? ["LOO-3"] : []))
++        #expect(changes.uncovered(at: at(5)).map(\.write) == (advanced ? [.workComplete(work: work, children: nil)] : []))
+         #expect(notices.current?.text == "LOO-3 couldn't be completed: its PR #12 is open")
+         #expect(notices.current?.action?.title == "Show")
+         notices.current?.action?.perform()
+@@ -327,7 +316,7 @@ struct PendingChangesTests {
+         }
+         await reopenTask.value
+         if refused {
+-            #expect(changes.changes.map(\.command) == [.complete(task: "LOO-2")])
++            #expect(changes.changes.map(\.write) == [.workComplete(work: work, children: nil)])
+             #expect(notices.current?.text == "LOO-2 couldn't be reopened: Work changed")
+         } else {
+             #expect(changes.changes.isEmpty)
+@@ -352,10 +341,9 @@ struct PendingChangesTests {
+         #expect(changes.apply(to: rows, readAt: at(4)).map(\.ended) == [true, false])
+         let otherWrite = ServedWrite.workComplete(work: other, children: nil)
+         let claim = ServedWrite.workClaim(work: work)
+-        await changes.make(.complete(task: "LOO-2"), subject: "LOO-2", verb: "completed",
+-                           write: otherWrite, notices: notices, show: nil).value
+-        await changes.make(.claim(task: "RENAMED"), subject: "RENAMED", verb: "claimed",
+-                           write: claim, notices: notices, show: nil).value
++        await changes.make(otherWrite, subject: "LOO-2", verb: "completed", notices: notices).value
++        await changes.make(claim, subject: "LOO-2", verb: "claimed", notices: notices).value
++        #expect(changes.apply(to: rows, readAt: at(4)).map(\.owned) == [true, false])
+         #expect(independent == [otherWrite, claim])
+         await machine.answer(at(6))
+     }
+@@ -377,13 +365,12 @@ struct PendingChangesTests {
+     @Test func aRunWaitsForTheFirstPlanningReadingThatCoversIt() async {
+         let changes = changes()
+         changes.read("tasks", reading(5))
+-        let start = changes.make(.run(task: "LOO-1"), subject: "LOO-1", verb: "started",
+-                                 write: .runContinue(work: work), notices: notices, show: nil)
++        let start = changes.make(.runContinue(work: work), subject: "LOO-1", verb: "started", notices: notices)
+         await machine.answer(at(6))
+         await start.value
+-        #expect(changes.controlRequest(for: "LOO-1") == PendingChanges.starting)
++        #expect(changes.hasPendingRunControl(for: work))
+         changes.read("tasks", reading(6))
+-        #expect(changes.controlRequest(for: "LOO-1") == nil)
++        #expect(!changes.hasPendingRunControl(for: work))
+     }
+ 
+     @Test(arguments: [nil, URLError.networkConnectionLost, .notConnectedToInternet, .cannotConnectToHost,
+@@ -418,14 +405,6 @@ struct PendingChangesTests {
+         #expect(notices.current?.text.contains("couldn't be completed") == true)
+     }
+ 
+-    @Test func requestedShowsInTheClickAndARefusalPostsOverIt() async throws {
+-        let changes = changes()
+-        changes.request("Keep theirs", subject: "LOO-5", write: .workReopen(work: work), notices: notices)
+-        #expect(notices.current?.text == "LOO-5 Keep theirs requested")
+-        await machine.fail(ServerError(code: "conflict", message: "it has no checkout", data: .null))
+-        #expect(notices.current?.text == "LOO-5 Keep theirs couldn't be requested: it has no checkout")
+-    }
+-
+     @Test func revisionsCoverOnlyWhenEveryDomainIsReached() {
+         let answer = Revisions(["planning": 5, "sessions": 2])
+         #expect(Revisions(["planning": 5, "sessions": 2, "usage": 1]).covers(answer))
+diff --git a/swift/LoopflowiOS/MobileDeckView.swift b/swift/LoopflowiOS/MobileDeckView.swift
+index b198b92265..2cd04f9f5b 100644
+--- a/swift/LoopflowiOS/MobileDeckView.swift
++++ b/swift/LoopflowiOS/MobileDeckView.swift
+@@ -165,7 +165,7 @@ struct MobileDeckView: View {
+             home
+                 .mobilePanel(.list, in: deck, width: width, covered: sheet.top != nil)
+             if let task = deck.task {
+-                TaskWorkspaceView(client: client, feed: feed, task: task, deck: deck, width: width,
++                TaskWorkspaceView(feed: feed, task: task, deck: deck, width: width,
+                                   sheet: sheet, terminal: terminal, showPanel: rest, openOverview: openOverview,
+                                   connectionRetry: connectionRetry, selectedSession: $selectedSession,
+                                   openDeepLink: requestDeepLink)
+diff --git a/swift/LoopflowiOS/MobileReadyView.swift b/swift/LoopflowiOS/MobileReadyView.swift
+index 9f84016391..245d248d15 100644
+--- a/swift/LoopflowiOS/MobileReadyView.swift
++++ b/swift/LoopflowiOS/MobileReadyView.swift
+@@ -162,9 +162,10 @@ struct ReadyCheckpointView: View {
+ 
+     var body: some View {
+         let enabled = ready.canReply(to: target)
+-        if enabled || ready.receipt(for: target) == nil {
++        let hasReceipt = ready.receipt(for: target) != nil
++        if enabled || !hasReceipt {
+             VStack(alignment: .leading, spacing: Spacing.sm) {
+-                if ready.receipt(for: target) == nil {
++                if !hasReceipt {
+                     Text(verbatim: target.checkpoint.question).font(Typography.textStrong)
+                 }
+                 ForEach(target.checkpoint.options, id: \.value) { option in
+@@ -263,11 +264,11 @@ private struct ReadySessionView: View {
+     var body: some View {
+         Group {
+             if let stream {
+-                SessionChatContainerView(notices: feed.notices, stream: stream, session: nil, machine: nil,
++                SessionChatContainerView(feed: feed, stream: stream, session: nil, machine: nil,
+                                          checkout: nil, directory: { nil }, pullRequest: nil,
+-                                         link: feed.pendingChanges.link, openFile: { _ in
++                                         openFile: { _ in
+                     feed.notices.post(Notice("Choose Open Work to view files."))
+-                })
++                }, visible: true)
+             } else {
+                 ProgressView()
+             }
+diff --git a/swift/LoopflowiOS/SessionChatContainerView.swift b/swift/LoopflowiOS/SessionChatContainerView.swift
+index 0e9bd4ff6a..6b64815267 100644
+--- a/swift/LoopflowiOS/SessionChatContainerView.swift
++++ b/swift/LoopflowiOS/SessionChatContainerView.swift
+@@ -6,21 +6,21 @@ import SwiftUI
+ /// Chat uses the paired Machine's control connection. The raw terminal is
+ /// created by the workspace only after the phone confirms a grid takeover.
+ struct SessionChatContainerView: View {
+-    let notices: NoticeCenter
++    let feed: TaskFeed
+     let stream: SessionTranscriptStream
+     let session: TranscriptSession?
+     let machine: String?
+     let checkout: String?
+     let directory: () -> String?
+     let pullRequest: URL?
+-    let link: PendingChanges.Link
++    private var link: PendingChanges.Link { feed.pendingChanges.link }
+     let openFile: (String) -> Void
+     var openDeepLink: ((URL) -> Void)?
+     var reviewComments: ReviewComments?
+     var readPage: ((String, UInt64) async throws -> TaskFileSnapshot)?
+     var openPage: ((String) -> Void)?
+     var readPatch: ((String, String) async throws -> TaskDiffSnapshot)?
+-    var checkpoints: (feed: TaskFeed, work: WorkId, visible: Bool)?
++    var visible: Bool
+     @State private var receiptHeight: CGFloat?
+ 
+     @Environment(\.interfaceDensity) private var density
+@@ -53,12 +53,10 @@ struct SessionChatContainerView: View {
+     }
+ 
+     private var receiptHeader: AnyView? {
+-        guard let checkpoints else { return nil }
+-        let ready = checkpoints.feed.ready
+-        guard ready.warning != nil || ready.receipts.contains(where: { $0.target.work == checkpoints.work }) else { return nil }
++        guard let work = stream.work, feed.ready.hasRecovery(for: work) else { return nil }
+         return AnyView(ScrollView {
+             VStack(alignment: .leading, spacing: Spacing.sm) {
+-                CheckpointReceipts(feed: checkpoints.feed, visible: checkpoints.visible, work: checkpoints.work)
++                CheckpointReceipts(feed: feed, visible: visible, work: work)
+             }
+             .padding(.horizontal, Spacing.paneInset)
+             .readingColumn(density)
+@@ -69,11 +67,10 @@ struct SessionChatContainerView: View {
+         .frame(height: receiptHeight.map { min($0, Spacing.xxxl * 6) }))
+     }
+ 
+-    private var liveCheckpoint: (target: WaitingStop, answer: @MainActor (String) async -> Void)? {
+-        guard let checkpoints else { return nil }
+-        let ready = checkpoints.feed.ready
+-        guard let target = ready.readyTarget(for: checkpoints.work), ready.canReply(to: target) else { return nil }
+-        return (target, { value in
++    private var liveCheckpoint: SessionChatActions.MobileCheckpoint? {
++        let ready = feed.ready
++        guard let work = stream.work, let target = ready.readyTarget(for: work), ready.canReply(to: target) else { return nil }
++        return (target.checkpoint, { value in
+             guard stream.isLive else { return }
+             await ready.answer(value, at: target)
+         })
+@@ -109,13 +106,13 @@ struct SessionChatContainerView: View {
+         switch reference {
+         case .file(let path, _):
+             guard let relative = Self.relativePath(path, checkout: checkout) else {
+-                notices.post(Notice("This file reference is outside the Workspace.", key: "session-reference"))
++                feed.notices.post(Notice("This file reference is outside the Workspace.", key: "session-reference"))
+                 return
+             }
+             openFile(relative)
+         case .pullRequest(let number):
+             guard let url = Self.pullRequestURL(number, from: pullRequest) else {
+-                notices.post(Notice("GitHub repository unknown for PR #\(number).", key: "session-reference"))
++                feed.notices.post(Notice("GitHub repository unknown for PR #\(number).", key: "session-reference"))
+                 return
+             }
+             openURL(url)
+diff --git a/swift/LoopflowiOS/TaskListView.swift b/swift/LoopflowiOS/TaskListView.swift
+index 6eaf4f0fff..4ad874b42c 100644
+--- a/swift/LoopflowiOS/TaskListView.swift
++++ b/swift/LoopflowiOS/TaskListView.swift
+@@ -110,24 +110,17 @@ final class TaskFeed {
+             return
+         }
+         notices.post(Notice("\(issue) completed", key: "complete-\(issue)", action: Notice.Action("Undo") { [weak self] in
+-            self?.change(.reopen(task: issue), issue: issue, verb: "reopened",
+-                         write: .workReopen(work: work))
++            self?.change(.workReopen(work: work), issue: issue, verb: "reopened")
+         }))
+-        pendingChanges.make(.complete(task: issue), subject: issue, verb: "completed",
+-                            write: .workComplete(work: work, children: children), notices: notices,
+-                            show: show) { [weak self] in
+-            try? await self?.observation?.refresh()
+-        }
++        change(.workComplete(work: work, children: children), issue: issue, verb: "completed", show: show)
+     }
+ 
+     private func content(for issue: String) -> MobileTaskRow? {
+         repositories.lazy.flatMap(\.tasks).first { $0.identifier == issue || $0.id.rawValue == issue }
+     }
+ 
+-    /// Show `command` on the Task now and send `write`; a refusal undoes it and
+-    /// the Notice says "LOO-4 couldn't be `verb`: …".
+-    func change(_ command: PendingCommand, issue: String, verb: String, write: ServedWrite) {
+-        pendingChanges.make(command, subject: issue, verb: verb, write: write, notices: notices, show: nil) { [weak self] in
++    func change(_ write: ServedWrite, issue: String, verb: String, show: Notice.Action? = nil) {
++        pendingChanges.make(write, subject: issue, verb: verb, notices: notices, show: show) { [weak self] in
+             try? await self?.observation?.refresh()
+         }
+     }
+diff --git a/swift/LoopflowiOS/TaskWorkspaceView.swift b/swift/LoopflowiOS/TaskWorkspaceView.swift
+index f0bb1cfa1e..c74355b51e 100644
+--- a/swift/LoopflowiOS/TaskWorkspaceView.swift
++++ b/swift/LoopflowiOS/TaskWorkspaceView.swift
+@@ -5,8 +5,8 @@ import SwiftUI
+ 
+ /// The Task's two panels share one reading, one files tree and one detail sheet.
+ struct TaskWorkspaceView: View {
+-    let client: RemoteMobileClient
+     let feed: TaskFeed
++    private var client: RemoteMobileClient { feed.client }
+     private var ready: MobileReadyFeed { feed.ready }
+     let task: MobileTask
+     let deck: MobilePanelDeck
+@@ -32,11 +32,10 @@ struct TaskWorkspaceView: View {
+     @State private var taskSessions: [TaskSession] = []
+     @State private var files: TaskFilesTree
+ 
+-    init(client: RemoteMobileClient, feed: TaskFeed, task: MobileTask, deck: MobilePanelDeck, width: CGFloat,
++    init(feed: TaskFeed, task: MobileTask, deck: MobilePanelDeck, width: CGFloat,
+          sheet: MobileSheetStack, terminal: MobileTerminal, showPanel: @escaping (MobilePanelDeck.Panel) -> Void,
+          openOverview: @escaping () -> Void, connectionRetry: Int,
+          selectedSession: Binding<String?>, openDeepLink: @escaping (URL) -> Void) {
+-        self.client = client
+         self.feed = feed
+         self.task = task
+         self.deck = deck
+@@ -48,7 +47,7 @@ struct TaskWorkspaceView: View {
+         self.connectionRetry = connectionRetry
+         _selectedSession = selectedSession
+         self.openDeepLink = openDeepLink
+-        _files = State(initialValue: TaskFilesTree(client: client, issue: task.id))
++        _files = State(initialValue: TaskFilesTree(client: feed.client, issue: task.id))
+     }
+ 
+     private var work: WorkId { WorkId(task.id) }
+@@ -159,9 +158,7 @@ struct TaskWorkspaceView: View {
+         .confirmationDialog("Abandon \(current?.identifier ?? task.title)?", isPresented: $confirmingAbandon,
+                             presenting: current) { row in
+             Button("Abandon Work", role: .destructive) {
+-                let issue = issue(row)
+-                feed.change(.abandon(task: issue), issue: issue, verb: "abandoned",
+-                            write: .workAbandon(work: work))
++                feed.change(.workAbandon(work: work), issue: issue(row), verb: "abandoned")
+             }
+         } message: { _ in
+             Text("Cancels the Work, closes its PRs and deletes its branches.")
+@@ -314,17 +311,13 @@ struct TaskWorkspaceView: View {
+     private func issue(_ row: MobileTaskRow) -> String { row.identifier ?? row.id.rawValue }
+ 
+     private func run(_ row: MobileTaskRow, from step: String?) {
+-        let issue = issue(row)
+-        feed.change(.run(task: issue), issue: issue, verb: "started",
+-                    write: .runContinue(work: work, from: step))
++        feed.change(.runContinue(work: work, from: step), issue: issue(row), verb: "started")
+     }
+ 
+     private func pause(_ row: MobileTaskRow, stop: Bool) {
+         guard let running = row.runningRun else { return }
+-        let issue = issue(row)
+-        feed.change(stop ? .interrupt(task: issue) : .pause(task: issue), issue: issue,
+-                    verb: stop ? "interrupted" : "paused",
+-                    write: .runPause(work: work, run: running.status.id, stop: stop, machine: running.machine))
++        feed.change(.runPause(work: work, run: running.status.id, stop: stop, machine: running.machine),
++                    issue: issue(row), verb: stop ? "interrupted" : "paused")
+     }
+ 
+     private func metadata(_ row: MobileTaskRow?, chat: SessionTranscriptStream?) -> some View {
+@@ -351,13 +344,12 @@ struct TaskWorkspaceView: View {
+     @ViewBuilder
+     private func taskMetadata(_ row: MobileTaskRow) -> some View {
+         let issue = issue(row)
+-        let pending = feed.pendingChanges.controlRequest(for: issue) != nil
++        let pending = feed.pendingChanges.hasPendingRunControl(for: work)
+         if feed.pendingChanges.acceptsChanges {
+             if !row.ended { runItems(row, pending: pending) }
+             if row.ended {
+                 Button("Reopen Work") {
+-                    feed.change(.reopen(task: issue), issue: issue, verb: "reopened",
+-                                write: .workReopen(work: work))
++                    feed.change(.workReopen(work: work), issue: issue, verb: "reopened")
+                 }
+             } else {
+                 if !details.steps.isEmpty && row.unread == nil && row.runningRun == nil {
+@@ -369,13 +361,11 @@ struct TaskWorkspaceView: View {
+                 }
+                 if row.owned {
+                     Button("Unassign Work") {
+-                        feed.change(.unassign(task: issue), issue: issue, verb: "unassigned",
+-                                    write: .workUnassign(work: work))
++                        feed.change(.workUnassign(work: work), issue: issue, verb: "unassigned")
+                     }
+                 } else {
+                     Button("Claim Work") {
+-                        feed.change(.claim(task: issue), issue: issue, verb: "claimed",
+-                                    write: .workClaim(work: work))
++                        feed.change(.workClaim(work: work), issue: issue, verb: "claimed")
+                     }
+                 }
+                 Button("Abandon Work…", role: .destructive) { confirmingAbandon = true }
+@@ -417,16 +407,14 @@ struct TaskWorkspaceView: View {
+                 .accessibilityIdentifier("task-workflow-primary")
+         }
+         Button(row.auto ? "Turn Auto off" : "Turn Auto on") {
+-            feed.change(.auto(task: issue, on: !row.auto), issue: issue,
+-                        verb: row.auto ? "taken off auto" : "put on auto",
+-                        write: .workAuto(work: work, auto: !row.auto, reason: nil, machine: nil))
++            feed.change(.workAuto(work: work, auto: !row.auto, reason: nil, machine: nil),
++                        issue: issue, verb: row.auto ? "taken off auto" : "put on auto")
+         }
+         .disabled(!row.auto && pending)
+         .accessibilityIdentifier("task-auto")
+         Button(row.attended ? "Unattend" : "Attend") {
+-            feed.change(.attend(task: issue, on: !row.attended), issue: issue,
+-                        verb: row.attended ? "left unattended" : "attended",
+-                        write: .workAttend(work: work, attended: !row.attended, machine: nil))
++            feed.change(.workAttend(work: work, attended: !row.attended, machine: nil),
++                        issue: issue, verb: row.attended ? "left unattended" : "attended")
+         }
+         .accessibilityIdentifier("task-attend")
+         Button("Complete Work") { feed.complete(work, issue: issue) }
+@@ -456,8 +444,7 @@ struct TaskWorkspaceView: View {
+                 TerminalRecoveryView(replies: client.terminalReplies(for: task.id))
+                 if let stream = sessionStream {
+                     chat(stream, seed: sessionSeed, visible: visible).id(stream.sessionID)
+-                } else if ready.readyTarget(for: work) != nil || ready.warning != nil
+-                            || ready.receipts.contains(where: { $0.target.work == work }) {
++                } else if ready.readyTarget(for: work) != nil || ready.hasRecovery(for: work) {
+                     ScrollView {
+                         VStack(alignment: .leading, spacing: Spacing.md) {
+                             CheckpointReceipts(feed: feed, visible: visible, work: work)
+@@ -564,11 +551,11 @@ struct TaskWorkspaceView: View {
+     private func chat(_ stream: SessionTranscriptStream, seed: TranscriptSession?, visible: Bool) -> some View {
+         let details = _details
+         let initialDirectory = task.workspace?.worktree
+-        return SessionChatContainerView(notices: feed.notices, stream: stream, session: seed,
++        return SessionChatContainerView(feed: feed, stream: stream, session: seed,
+             machine: row?.owner ?? workspace?.machineId, checkout: workspace?.worktree,
+             directory: { details.wrappedValue.repositoryPath ?? initialDirectory },
+             pullRequest: row?.workspace?.workspace.pullRequest?.url.flatMap(URL.init(string:)),
+-            link: link, openFile: { path in
++            openFile: { path in
+                 if inSheet { sheet.push(.fileReference(path: path)) }
+                 else { sheet.present(.fileReference(path: path)) }
+             }, openDeepLink: openDeepLink, reviewComments: reviewComments,
+@@ -584,7 +571,7 @@ struct TaskWorkspaceView: View {
+                 }
+             }, readPatch: { before, after in
+                 try await client.query.workDiff(work: work, base: before, head: after, machine: workspace?.machineId)
+-            }, checkpoints: (feed, work, visible))
++            }, visible: visible)
+     }
+ 
+     @ViewBuilder private func sheetPage(_ page: MobileSheetStack.Page) -> some View {
+diff --git a/swift/LoopflowiOSTests/SessionChatTests.swift b/swift/LoopflowiOSTests/SessionChatTests.swift
+index d6a2f502d9..e846f8127b 100644
+--- a/swift/LoopflowiOSTests/SessionChatTests.swift
++++ b/swift/LoopflowiOSTests/SessionChatTests.swift
+@@ -582,9 +582,7 @@ final class SessionChatTests: XCTestCase {
+         let root = MobileDeckView(feed: feed, machineTheme: MachineTheme(), onForget: {}, onChangeAddress: {})
+         let reply = try XCTUnwrap(feed.ready.receipt(for: target))
+         XCTAssertEqual(reply.state, .unconfirmed("continue"))
+-        let theme = ThemeDefinition.light
+-        try await capture(root.environment(\.scenePhase, .active).environment(\.theme, theme)
+-            .environment(\.palette, theme.palette).environment(\.colorScheme, theme.colorScheme), name: "waiting-winner") { _ in
++        try await capture(root.scene(.light), name: "waiting-winner") { _ in
+             try await Self.until { feed.ready.loaded && !reply.isPending }
+             XCTAssertNil(feed.ready.readyTarget(for: work))
+             XCTAssertEqual(reply.sentence, "Recorded answer · Keep open · by Session reviewer from Studio")
+@@ -643,8 +641,7 @@ final class SessionChatTests: XCTestCase {
+         let workspace = try fixture.root.inspect().find(TaskWorkspaceView.self).actualView()
+         workspace.sheet.present(.headlessSessions)
+         let theme = try XCTUnwrap(ThemeDefinition.builtins.first { $0.name == "Terracotta" })
+-        let view = fixture.root.environment(\.scenePhase, .active).environment(\.theme, theme)
+-            .environment(\.palette, theme.palette).environment(\.colorScheme, theme.colorScheme)
++        let view = fixture.root.scene(theme)
+         try await capture(view, name: "chat-covered") { _ in
+             try await Self.until { feed.ready.readyTarget(for: work) != nil }
+             let target = try XCTUnwrap(feed.ready.readyTarget(for: work))
+@@ -719,9 +716,7 @@ final class SessionChatTests: XCTestCase {
+         let reply = try XCTUnwrap(feed.ready.receipts.first)
+         let deck = MobileDeckView(feed: feed, machineTheme: MachineTheme(), onForget: {}, onChangeAddress: {})
+         deck.deck.select(fixture.task)
+-        let theme = ThemeDefinition.dark
+-        let view = deck.environment(\.scenePhase, .active).environment(\.theme, theme)
+-            .environment(\.palette, theme.palette).environment(\.colorScheme, theme.colorScheme)
++        let view = deck.scene(.dark)
+         let chat = feed.sessionChats.stream(for: fixture.sessionID, task: fixture.task.id)
+         try await capture(view, name: "chat-winner") { _ in
+             try await Self.until { chat.isLive && !reply.isPending && feed.ready.readyTarget(for: work)?.id.generation == 3 }
+@@ -761,8 +756,7 @@ final class SessionChatTests: XCTestCase {
+         XCTAssertNoThrow(try copy.find(text: "Shell review · checkout · mini"))
+         XCTAssertNoThrow(try copy.find(text: text))
+         let theme = try XCTUnwrap(ThemeDefinition.builtins.first { $0.name == "Terracotta" })
+-        try await capture(fixture.root.environment(\.theme, theme).environment(\.palette, theme.palette)
+-            .environment(\.colorScheme, theme.colorScheme).environment(\.scenePhase, .inactive), name: "offline-shell")
++        try await capture(fixture.root.scene(theme, phase: .inactive), name: "offline-shell")
+         try copy.find(button: "Dismiss").tap()
+         XCTAssertTrue(TerminalReplies(cache: fixture.cache, task: row.id.rawValue).uncertain.isEmpty)
+         let operations = await fixture.server.terminalOperations
+@@ -790,10 +784,8 @@ final class SessionChatTests: XCTestCase {
+             XCTAssertNoThrow(try chat.find(text: failed ? "Steer failed" : "Delivery unconfirmed"))
+             XCTAssertEqual(stream.model.draft, next)
+             await fixture.server.showTranscript(try fixture.page())
+-            let theme = failed ? ThemeDefinition.dark : .light
+-            try await capture(fixture.root.environment(\.theme, theme).environment(\.palette, theme.palette)
+-                .environment(\.colorScheme, theme.colorScheme).environment(\.scenePhase, .active),
+-                name: failed ? "failed-steer" : "unconfirmed-steer") { _ in
++            let view = fixture.root.scene(failed ? .dark : .light)
++            try await capture(view, name: failed ? "failed-steer" : "unconfirmed-steer") { _ in
+                 try await Self.until { stream.isLive }
+             }
+             stream.model.draft += " Edited."
+@@ -802,9 +794,7 @@ final class SessionChatTests: XCTestCase {
+             if failed {
+                 try workspace.inspect().find(SessionChatView.self).find(button: "Dismiss").tap()
+                 XCTAssertTrue(try fixture.cache.loadDraft(fixture.sessionID).pending.isEmpty)
+-                try await capture(fixture.root.environment(\.theme, theme).environment(\.palette, theme.palette)
+-                    .environment(\.colorScheme, theme.colorScheme).environment(\.scenePhase, .active),
+-                    name: "draft-after-dismiss")
++                try await capture(view, name: "draft-after-dismiss")
+             }
+             let writes = await fixture.server.sessionSteers
+             XCTAssertTrue(writes.isEmpty)
+@@ -1114,9 +1104,9 @@ final class SessionChatTests: XCTestCase {
+             } else {
+                 client = server.client()
+             }
+-            root = MobileDeckView(feed: TaskFeed(client: client, notices: NoticeCenter()), machineTheme: MachineTheme(), onForget: {}, onChangeAddress: {})
++            feed = TaskFeed(client: client, notices: NoticeCenter())
++            root = MobileDeckView(feed: feed, machineTheme: MachineTheme(), onForget: {}, onChangeAddress: {})
+             if !waiting { try root.inspect().find(button: "Work").tap() }
+-            feed = try root.inspect().find(TaskListView.self).actualView().feed
+             cache = SessionTranscriptCache(machineID: id)
+             await feed.start()
+             do {
+@@ -1171,3 +1161,10 @@ final class SessionChatTests: XCTestCase {
+         }
+     }
+ }
++
++private extension MobileDeckView {
++    func scene(_ theme: ThemeDefinition, phase: ScenePhase = .active) -> some View {
++        environment(\.scenePhase, phase).environment(\.theme, theme)
++            .environment(\.palette, theme.palette).environment(\.colorScheme, theme.colorScheme)
++    }
++}
+diff --git a/swift/LoopflowiOSTests/TaskActionsTests.swift b/swift/LoopflowiOSTests/TaskActionsTests.swift
+index 357342dd72..8c20d3642a 100644
+--- a/swift/LoopflowiOSTests/TaskActionsTests.swift
++++ b/swift/LoopflowiOSTests/TaskActionsTests.swift
+@@ -23,10 +23,9 @@ final class TaskActionsTests: XCTestCase {
+                       run: String? = nil, attended: Bool = false) async throws -> JSONValue {
+         let server = try HeldServer(machineID: "HOME_\(UUID().uuidString.lowercased())", paused: paused, run: run,
+                                     attended: attended)
+-        let root = MobileDeckView(feed: TaskFeed(client: server.client(), notices: NoticeCenter()), machineTheme: MachineTheme(), onForget: {},
+-                                  onChangeAddress: {})
++        let feed = TaskFeed(client: server.client(), notices: NoticeCenter())
++        let root = MobileDeckView(feed: feed, machineTheme: MachineTheme(), onForget: {}, onChangeAddress: {})
+         try root.inspect().find(button: "Work").tap()
+-        let feed = try root.inspect().find(TaskListView.self).actualView().feed
+         defer { try? feed.forget() }
+         await feed.start()
+         try await until { feed.loaded }
+diff --git a/swift/LoopflowiOSTests/TaskFeedTests.swift b/swift/LoopflowiOSTests/TaskFeedTests.swift
+index bc771217d3..ace1977656 100644
+--- a/swift/LoopflowiOSTests/TaskFeedTests.swift
++++ b/swift/LoopflowiOSTests/TaskFeedTests.swift
+@@ -585,9 +585,9 @@ final class TaskFeedTests: XCTestCase {
+         let subscribed = await server.subscriptions
+         XCTAssertEqual(Set(subscribed), ["work.ls", "machines.state"])
+         await server.refuse("land is still finishing")
+-        feed.change(.run(task: "LOO-2"), issue: "LOO-2", verb: "started",
+-                    write: .runContinue(work: WorkId(HeldServer.task(2))))
+-        XCTAssertEqual(feed.pendingChanges.controlRequest(for: "LOO-2"), "Starting…")
++        let work = WorkId(HeldServer.task(2))
++        feed.change(.runContinue(work: work), issue: "LOO-2", verb: "started")
++        XCTAssertTrue(feed.pendingChanges.hasPendingRunControl(for: work))
+         XCTAssertEqual(identifiers(feed), ["LOO-1", "LOO-2", "LOO-3"])
+         XCTAssertEqual(feed.shownRepositories().first?.tasks[1].state, .stopped)
+         try await until { feed.notices.current != nil }
+@@ -599,9 +599,9 @@ final class TaskFeedTests: XCTestCase {
+         let id = "HOME_\(UUID().uuidString.lowercased())"
+         let server = try HeldServer(machineID: id, paused: true)
+         let client = server.client()
+-        let root = MobileDeckView(feed: TaskFeed(client: client, notices: NoticeCenter()), machineTheme: MachineTheme(), onForget: {}, onChangeAddress: {})
++        let feed = TaskFeed(client: client, notices: NoticeCenter())
++        let root = MobileDeckView(feed: feed, machineTheme: MachineTheme(), onForget: {}, onChangeAddress: {})
+         try root.inspect().find(button: "Work").tap()
+-        let feed = try root.inspect().find(TaskListView.self).actualView().feed
+         defer { try? feed.forget() }
+         await feed.start()
+         try await until { feed.loaded }
+diff --git a/swift/README.md b/swift/README.md
+index 01f1c9c63f..4ed40fcb44 100644
+--- a/swift/README.md
++++ b/swift/README.md
+@@ -54,7 +54,7 @@ swift test --package-path swift \
+ 
+ ## SwiftUI craft & AppKit rules
+ 
+-- **App writes go through `PendingChanges.make`:** flip the control in the click and revert on refusal; use `PendingChanges.request` only for writes with no visible state, never Task actions.
++- Use `PendingChanges.make` for optimistic edits. Derive the preview from the same `ServedWrite` sent to the Machine.
+ - **Confirmations are `.sheet`, not `.confirmationDialog`:** on macOS, `.confirmationDialog` with `.destructive` promotes Cancel to accented default, painting both red. Use a `.sheet` with `LoopflowButtonStyle` (at most one filled button, neutral Cancel, `.destructive` outline).
+ - **Isolate modifier sheets & borderless menus:** wrap a `ViewModifier`'s `.sheet` in `.background { Color.clear.sheet(...) }` so sibling sheets do not swallow it; style icon-only `Menu` buttons with `.menuStyle(.borderlessButton)` + `HitTarget.control`.
+ - **Loading stability & inputs:** hold counts still until loaded; one delayed spinner per empty pane (toolbar progress over content); give icon-only `.plain` buttons hover + tooltip + toggle state; frame borderless inputs (`SearchBox` or `palette.surface` + `palette.borderStrong`).

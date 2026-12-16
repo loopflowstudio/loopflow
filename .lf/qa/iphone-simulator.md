@@ -21,10 +21,16 @@ and deletes its own Simulator.
 For recovery screens, add the relevant `-only-testing:LoopflowiOSTests/SessionChatTests/<method>`
 selectors to the same invocation. Use `testOfflineWorkRestoresTerminalTextWithoutAttaching`
 for a long shell reply, `testRecoveredSteerShowsFullTextBesideNewDraftAfterStorageRetry`
-for Chat, and `testChatKeepsOffscreenWinnerUntilViewedBesideNextGeneration`
-for consecutive checkpoints. The capture window defaults to 390 × 844 points.
-For touch checks, match it to the Simulator screen and verify the button is
-visible after scrolling. Accessibility can return a frame outside the viewport.
+for Chat, `testHoldAndCommandReturnWaitForDraftRecovery` for a waking Machine,
+and `testChatKeepsOffscreenWinnerUntilViewedBesideNextGeneration` for
+consecutive checkpoints.
+
+For touch checks, match the capture window in `SimulatorCapture.swift` to the
+Simulator screen (the default is 390 × 844 points). While the window is
+visible, capture menus and confirmation dialogs with `xcrun simctl io "$U"
+screenshot "$capture/screen.png"`. The deck keeps adjacent panels mounted,
+so `axe describe-ui` can report duplicate menu IDs or offscreen buttons.
+Check the frame against the screenshot before tapping.
 
 # iPhone app in a Simulator, against the live Machine
 

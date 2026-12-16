@@ -680,7 +680,7 @@ final class TaskFeedTests: XCTestCase {
         try await until { identifiers(feed) == ["LOO-1", "LOO-2", "LOO-3"] }
         feed.complete(feed.shownRepositories()[0].tasks[1])
         XCTAssertEqual(identifiers(feed), ["LOO-1", "LOO-3"], "gone in the swipe")
-        XCTAssertEqual(feed.notices.current?.text, "LOO-2 completed")
+        XCTAssertEqual(feed.notices.current?.text, "Completed LOO-2")
         XCTAssertEqual(feed.notices.current?.action?.title, "Undo")
         try await until { await server.writes.count == 1 }
         XCTAssertEqual(identifiers(feed), ["LOO-1", "LOO-3"], "still gone while the Machine holds its answer")
@@ -740,9 +740,14 @@ final class TaskFeedTests: XCTestCase {
         defer { try? feed.forget() }
         await feed.start()
         try await until { identifiers(feed).count == 3 }
-        feed.complete(feed.shownRepositories()[0].tasks[0])
+        let row = feed.shownRepositories()[0].tasks[0]
+        let leaf = MobileTaskRow(id: row.id, title: row.title)
+        feed.complete(leaf)
         XCTAssertNil(feed.completing)
+        XCTAssertEqual(feed.notices.current?.text, "Completed Session input study")
         try await until { await server.writes.count == 1 }
+        let commands = await server.commands
+        XCTAssertEqual(commands.first?["work_id"], .string(leaf.id.rawValue))
         let sent = await server.children
         XCTAssertEqual(sent, ["null"])
     }

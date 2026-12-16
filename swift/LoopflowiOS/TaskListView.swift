@@ -112,7 +112,7 @@ final class TaskFeed {
         }
         completing = nil
         let issue = task.issue
-        notices.post(Notice("\(issue) completed", key: "complete-\(work.rawValue)", action: Notice.Action("Undo") { [weak self] in
+        notices.post(Notice("Completed \(task.displayName)", key: "complete-\(work.rawValue)", action: Notice.Action("Undo") { [weak self] in
             self?.change(.workReopen(work: work), issue: issue, verb: "reopened")
         }))
         change(.workComplete(work: work, children: children), issue: issue, verb: "completed",
@@ -248,7 +248,8 @@ final class TaskFeed {
 }
 
 extension MobileTaskRow {
-    var issue: String { identifier ?? id.rawValue }
+    var displayName: String { identifier ?? title }
+    var issue: String { identifier ?? "Work" }
 }
 
 struct TaskListView: View {
@@ -395,7 +396,7 @@ struct TaskListView: View {
             }
         }
         .confirmationDialog(
-            feed.completing.map { TaskChildPolicy.question(issue: $0.issue, openChildren: $0.openChildren) }
+            feed.completing.map { TaskChildPolicy.question(issue: $0.displayName, openChildren: $0.openChildren) }
                 ?? "Complete Work?",
             isPresented: Binding(get: { feed.completing != nil }, set: { if !$0 { feed.completing = nil } }),
             titleVisibility: .visible,

@@ -71,6 +71,12 @@ struct MobileDeckView: View {
                     }
                 }
             }
+            // Float below the Work header, clear of the composer and bottom tabs.
+            .overlay(alignment: deck.resting == .list ? .bottom : .top) {
+                NoticeView(center: feed.notices)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, deck.resting == .list ? 0 : HitTarget.touch)
+            }
             if let task = deck.task, !deck.showingOverview {
                 if deck.resting == .companion {
                     ModeStrip(items: MobileCompanion.items, selection: MobileCompanion(deck.mode, terminal: terminal)) { destination in
@@ -97,7 +103,6 @@ struct MobileDeckView: View {
         .safeAreaInset(edge: .top, spacing: 0) {
             if let connectionLine { connectionStatus(connectionLine) }
         }
-        .overlay { NoticeView(center: feed.notices) }
         .background { shortcuts }
         .onChange(of: activity?.workLink, initial: true) { _, url in
             if let url {

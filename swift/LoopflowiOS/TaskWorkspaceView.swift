@@ -372,7 +372,7 @@ struct TaskWorkspaceView: View {
         if let wave = feed.wave(of: work) {
             Button("Open owning Wave") { feed.wave = wave; showPanel(.list) }
         }
-        Button("Copy Work ID") { UIPasteboard.general.string = issue }
+        Button("Copy Work ID") { UIPasteboard.general.string = row.identifier ?? row.id.rawValue }
         if let link = details.link {
             Button("Copy Work link") { UIPasteboard.general.url = link }
         }

@@ -91,3 +91,7 @@ The private Doctor discrepancy reproduces through the documented CLI on a dispos
 ## Sync onto 3c1def20e6
 
 Keep the CLI hold check above both offline repository repair and Task launch. A held Machine refuses both commands. The Personal replica QA walk uses the ordinary private server.
+
+## CI follow-up on c9f9ace4dd
+
+Apply the identity wait to both publication fixtures that reconnect immediately after restarting mini. Keep generic MachineServer status-only for tests with no Machine registry. Limit explicit Ghostty draws to the two offscreen scrollback tests. Leave the post-change Simulator run to CI while b998f9 uses the laptop. No production changes, longer timeouts or live operations.

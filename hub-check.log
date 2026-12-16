@@ -1,0 +1,17 @@
+   Compiling loopflow-storage v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/a7874d-a-migrated-store/rust/loopflow-storage)
+   Compiling loopflow-execution v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/a7874d-a-migrated-store/rust/loopflow-execution)
+   Compiling loopflow v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/a7874d-a-migrated-store/rust/loopflow)
+warning: linker stderr: ld: __eh_frame section too large (max 16MB) to encode dwarf unwind offsets in compact unwind table, performance of exception handling might be affected
+  |
+  = note: `#[warn(linker_messages)]` on by default
+
+warning: `loopflow` (bin "lf") generated 1 warning
+    Finished `test` profile [unoptimized] target(s) in 2m 53s
+     Running tests/integration.rs (target/debug/deps/integration-9a0588bedbd498d6)
+
+running 2 tests
+test machine_commands::the_last_publication_survives_pairing_with_a_hub_and_changes_on_reconnect ... ok
+test machine_commands::a_published_pull_request_reaches_the_laptop_through_the_hub ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 616 filtered out; finished in 20.23s
+

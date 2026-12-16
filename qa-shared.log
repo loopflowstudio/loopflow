@@ -1,0 +1,104 @@
+[0/1] Planning build
+◇ Test run started.
+↳ Testing Library Version: 1501
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite "Offscreen UI snapshots" started.
+◇ Test captureRequestedSnapshots() started.
+[GhosttyManager] CoreVideo display link unavailable (-6661); using timer rendering
+✔ Test captureRequestedSnapshots() passed after 31.600 seconds.
+✔ Suite "Offscreen UI snapshots" passed after 31.600 seconds.
+✔ Test run with 1 test in 1 suite passed after 31.600 seconds.
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/desktop-all-work-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/desktop-all-work-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/desktop-all-work-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/desktop-chat-narrow-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/desktop-chat-narrow-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/desktop-chat-narrow-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/desktop-chat-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/desktop-chat-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/desktop-chat-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/desktop-checkpoint-narrow-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/desktop-checkpoint-narrow-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/desktop-checkpoint-narrow-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/desktop-page-card-narrow-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/desktop-page-card-narrow-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/desktop-page-card-narrow-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/desktop-pinned-diff-narrow-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/desktop-pinned-diff-narrow-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/desktop-pinned-diff-narrow-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/desktop-provenance-narrow-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/desktop-provenance-narrow-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/desktop-provenance-narrow-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/desktop-settings-window-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/desktop-settings-window-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/desktop-settings-window-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/desktop-shortcuts-window-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/desktop-shortcuts-window-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/desktop-shortcuts-window-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/desktop-stage-1-fresh-repo-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/desktop-stage-1-fresh-repo-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/desktop-stage-1-fresh-repo-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/desktop-stage-2-live-workspace-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/desktop-stage-2-live-workspace-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/desktop-stage-2-live-workspace-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/desktop-stage-3-empty-changes-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/desktop-stage-3-empty-changes-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/desktop-stage-3-empty-changes-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/desktop-stage-3-task-kickoff-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/desktop-stage-3-task-kickoff-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/desktop-stage-3-task-kickoff-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/desktop-stage-4-mid-task-checkpoint-diff-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/desktop-stage-4-mid-task-checkpoint-diff-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/desktop-stage-4-mid-task-checkpoint-diff-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/desktop-stage-5-ready-to-land-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/desktop-stage-5-ready-to-land-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/desktop-stage-5-ready-to-land-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/desktop-switcher-popover-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/desktop-switcher-popover-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/desktop-switcher-popover-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/desktop-work-area-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/desktop-work-area-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/desktop-work-area-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/desktop-work-files-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/desktop-work-files-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/desktop-work-files-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/desktop-work-narrow-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/desktop-work-narrow-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/desktop-work-narrow-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/desktop-work-pages-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/desktop-work-pages-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/desktop-work-pages-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/desktop-work-palette-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/desktop-work-palette-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/desktop-work-palette-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/desktop-work-shell-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/desktop-work-shell-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/desktop-work-shell-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/desktop-work-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/desktop-work-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/desktop-work-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/desktop-work-workflow-narrow-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/desktop-work-workflow-narrow-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/desktop-work-workflow-narrow-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/mobile-chat-compact-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/mobile-chat-compact-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/mobile-chat-compact-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/mobile-checkpoint-compact-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/mobile-checkpoint-compact-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/mobile-checkpoint-compact-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/mobile-page-card-compact-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/mobile-page-card-compact-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/mobile-page-card-compact-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/mobile-pinned-diff-compact-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/mobile-pinned-diff-compact-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/mobile-pinned-diff-compact-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/mobile-provenance-compact-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/mobile-provenance-compact-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/mobile-provenance-compact-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/mobile-switcher-compact-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/mobile-switcher-compact-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/mobile-switcher-compact-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/mobile-task-rows-compact-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/mobile-task-rows-compact-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/mobile-task-rows-compact-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/manifest.json

@@ -1,0 +1,17 @@
+[
+  {
+    "attachments" : [
+      {
+        "configurationName" : "Test Scheme Action",
+        "deviceId" : "B6CE0480-ED74-4BC5-95A9-E71D3D3F16EE",
+        "deviceName" : "b998f9-qa-93642",
+        "exportedFileName" : "2AF4C173-E0D5-409A-8693-5DC019C2E88B.png",
+        "isAssociatedWithFailure" : false,
+        "suggestedHumanReadableName" : "offline-shell_0_68DBB22D-A3E9-4796-A416-4DAB7B1B3368.png",
+        "timestamp" : 1797384960.205
+      }
+    ],
+    "testIdentifier" : "SessionChatTests/testOfflineWorkRestoresTerminalTextWithoutAttaching()",
+    "testIdentifierURL" : "test://com.apple.xcode/LoopflowMobile/LoopflowiOSTests/SessionChatTests/testOfflineWorkRestoresTerminalTextWithoutAttaching"
+  }
+]

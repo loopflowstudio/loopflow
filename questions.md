@@ -59,3 +59,9 @@
 ## Compress
 - Use each pending write’s Work ID for all Mobile previews and controls. Tracker labels remain display text. Keep delivery ordering limited to Complete and Reopen. Preserve the existing on-disk formats and server protocol.
 - 48 focused Swift tests passed in compress-swift.log and 19 Simulator tests in compress-sim.log. Inspected all nine captures in compress-shots, including the old winner above the next question, read-only Chat behind a sheet and each recovery action above the full text. Disposable device deleted. The physical lock check stays with 591524.
+
+## Mobile QA
+
+- Use a disposable SE and private fixture traffic only. First launch and invalid input run in the debug bundle. The paired journeys use the native Simulator fixtures and the command-only private Machine test. No paired device, Tailscale changes or provider activity.
+- The original on-disk address remains authoritative. The first long shell capture exposed three opaque keys. Resolve labels only from the matching Machine, Workspace or Session. When a label is unavailable, name the kind of source without substituting the current Workspace or exposing its identifiers.
+- QA evidence is in .lf/scratch/qa.html. The realistic address failed before the fix in qa/before.log. The 21 native checks in qa/after.log and 44 shared checks in qa/swift.log passed, including the private Machine race. The temporary gesture harness missed Dismiss twice while scrolling, then captured the button in view and verified a successful tap, a clean disk read and no attach in qa/gesture3.log. Removed the temporary hold and deleted the Simulator. The final labels leave opaque values in storage and use the original identities to look up display names.

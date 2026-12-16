@@ -1,0 +1,32 @@
+[
+  {
+    "attachments" : [
+      {
+        "configurationName" : "Test Scheme Action",
+        "deviceId" : "B6CE0480-ED74-4BC5-95A9-E71D3D3F16EE",
+        "deviceName" : "b998f9-qa-93642",
+        "exportedFileName" : "C224B628-C659-483B-847A-24F12949D4B2.png",
+        "isAssociatedWithFailure" : false,
+        "suggestedHumanReadableName" : "offline-shell_0_6BABCE0E-8593-46C6-9BA5-A536D58A22B5.png",
+        "timestamp" : 1797384704.138
+      }
+    ],
+    "testIdentifier" : "SessionChatTests/testOfflineWorkRestoresTerminalTextWithoutAttaching()",
+    "testIdentifierURL" : "test://com.apple.xcode/LoopflowMobile/LoopflowiOSTests/SessionChatTests/testOfflineWorkRestoresTerminalTextWithoutAttaching"
+  },
+  {
+    "attachments" : [
+      {
+        "configurationName" : "Test Scheme Action",
+        "deviceId" : "B6CE0480-ED74-4BC5-95A9-E71D3D3F16EE",
+        "deviceName" : "b998f9-qa-93642",
+        "exportedFileName" : "DA3DAA1F-229E-4202-9032-7F4AD13AC0E9.png",
+        "isAssociatedWithFailure" : false,
+        "suggestedHumanReadableName" : "waiting-winner_0_951A4B9B-0ACF-45F6-B65E-7C38920EF937.png",
+        "timestamp" : 1797384705.382
+      }
+    ],
+    "testIdentifier" : "SessionChatTests/testWaitingRestoresTheAnswerAfterItsLastRowLeaves()",
+    "testIdentifierURL" : "test://com.apple.xcode/LoopflowMobile/LoopflowiOSTests/SessionChatTests/testWaitingRestoresTheAnswerAfterItsLastRowLeaves"
+  }
+]

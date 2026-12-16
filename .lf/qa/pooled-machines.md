@@ -1,4 +1,4 @@
-Read when the change touches pool placement, remote Task launches, or machine capacity.
+Read when the change touches pool placement, remote Task launches, forwarded writes, or machine capacity.
 
 # Two private Machines over SSH
 
@@ -70,6 +70,20 @@ name. Set Git author name and email in both clones. From the caller clone,
 run `qa_lf caller repo`, `qa_lf caller pool add lab`,
 `qa_lf caller machine add "$qa_route" --label mini --pool lab`, then
 `qa_lf caller machine hub mini` and `qa_lf caller machine hub sync`.
+
+If both clones already have repository IDs, run `qa_lf worker repo` in
+the worker clone, then `qa_lf caller repo --bind <worker-repo-id>` in the
+caller clone before creating Work. To route a write without launching a
+provider, create and claim Work in the worker clone and sync from the caller.
+Use `qa_lf caller machine hub --clear` to pause plan exchange while measuring
+the write. Sync can copy the same comment into both stores.
+
+To lose a reply after a save, relay stdout from the forced command in
+`$qa/remote`. Pass the welcome and other frames through immediately. Close
+the pipe when the first response bearing `result.steer_id` arrives. Arm this
+once per send and leave the worker server running. Use the [served
+protocol](served-launches.md#speaking-the-served-protocol-directly) to
+repeat the same operation and key through the caller.
 
 Use a command-only Graph with a named breakpoint to keep a Task unfinished
 without an agent login. Launch without `-b` to stop at the breakpoint. A

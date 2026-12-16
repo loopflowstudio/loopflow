@@ -77,3 +77,9 @@
 ## Mobile draft read during wake
 
 - Gate new Chat submissions on the stream's loaded draft for both Hold and live sends. The live path used to produce a local “Steer failed” without a Machine decision. Keep submitting checkpoint choices independent of Chat draft storage. Retry still merges earlier text below current edits and restores requests by ID.
+
+## Compress after the draft fix
+
+- Keep the storage formats, receipt presentation and delivery rules. Both Complete controls have a MobileTaskRow. Use its Work ID throughout, including for the current child count. The Task list and deck can use the feed’s client and notices directly.
+- The paired client owns both the recovery files and saved readings. A receipt owns its in-flight check and any follow-up read. The weak Chat action runs the same request preparation from Hold, Send and Resend.
+- In compress-recovery-swift.log 24 tests passed, including the private Machine race. After the final receipt cleanup five focused tests passed again in compress-recovery-pin.log. All 15 native cases passed in compress-recovery-sim.log. Inspected the eight captures in compress-recovery-shots and verified the disposable Simulator was deleted. Device lock protection remains open under 591524.

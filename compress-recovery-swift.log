@@ -1,0 +1,138 @@
+[0/1] Planning build
+Building for debugging...
+[0/8] Write sources
+[3/8] Write swift-version--58304C5D6DBC2206.txt
+[5/10] Compiling Loopflow Reading.swift
+[6/10] Emitting module Loopflow
+[7/15] Compiling LoopflowMobile MobileReadyFeed.swift
+[8/15] Compiling LoopflowMobile RemoteMobileClient.swift
+[9/15] Emitting module LoopflowMobile
+[10/19] Compiling LoopflowMobile TaskCheckout.swift
+[11/19] Compiling LoopflowMobile TaskFilesTree.swift
+[12/20] Compiling LoopflowMobile TerminalLink.swift
+[13/20] Compiling LoopflowMobile RemoteTaskObservation.swift
+[14/20] Compiling LoopflowMobile SessionTranscriptStream.swift
+[15/20] Emitting module LoopflowMac
+[15/20] Write Objects.LinkFileList
+[16/20] Linking LoopflowMac
+[17/20] Applying LoopflowMac
+[19/24] Compiling LoopflowTests MobileControlConnectionTests.swift
+[20/24] Compiling LoopflowTests MobileReadyLiveTests.swift
+[21/24] Compiling LoopflowTests MobileReadyTests.swift
+[22/24] Emitting module LoopflowTests
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/swift/LoopflowTests/TerminalFeedbackTests.swift:138:13: warning: no calls to throwing functions occur within 'try' expression
+136 |         let command = NSEvent.ModifierFlags.command.union(.init(rawValue: UInt(NX_DEVICELCMDKEYMASK)))
+137 |         func mouse(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+138 |             try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+139 |                                            windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+140 |                                            clickCount: 1, pressure: 1))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/swift/LoopflowTests/TerminalFeedbackTests.swift:143:13: warning: no calls to throwing functions occur within 'try' expression
+141 |         }
+142 |         func modifiers(_ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+143 |             try #require(NSEvent.keyEvent(with: .flagsChanged, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+144 |                                           windowNumber: window.windowNumber, context: nil, characters: "",
+145 |                                           charactersIgnoringModifiers: "", isARepeat: false, keyCode: 0x37))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/swift/LoopflowTests/TerminalFeedbackTests.swift:216:13: warning: no calls to throwing functions occur within 'try' expression
+214 |         let command = NSEvent.ModifierFlags.command.union(.init(rawValue: UInt(NX_DEVICELCMDKEYMASK)))
+215 |         func mouse(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+216 |             try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+217 |                                            windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+218 |                                            clickCount: 1, pressure: 1))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/swift/LoopflowTests/TerminalFeedbackTests.swift:221:13: warning: no calls to throwing functions occur within 'try' expression
+219 |         }
+220 |         func modifiers(_ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+221 |             try #require(NSEvent.keyEvent(with: .flagsChanged, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+222 |                                           windowNumber: window.windowNumber, context: nil, characters: "",
+223 |                                           charactersIgnoringModifiers: "", isARepeat: false, keyCode: 0x37))
+[23/27] Compiling LoopflowTests MobileRemoteTaskWorkspaceTests.swift
+[24/27] Compiling LoopflowTests PendingChangesTests.swift
+[25/27] Compiling LoopflowTests SessionTranscriptStreamTests.swift
+[25/27] Write Objects.LinkFileList
+[26/27] Linking LoopflowSwiftPackageTests
+Build complete! (19.84s)
+Test Suite 'Selected tests' started at 2026-12-15 18:01:17.137.
+Test Suite 'LoopflowSwiftPackageTests.xctest' started at 2026-12-15 18:01:17.138.
+Test Suite 'LoopflowSwiftPackageTests.xctest' passed at 2026-12-15 18:01:17.138.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.000) seconds
+Test Suite 'Selected tests' passed at 2026-12-15 18:01:17.138.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.001) seconds
+◇ Test run started.
+↳ Testing Library Version: 1501
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite SessionTranscriptStreamTests started.
+◇ Suite MobileReadyTests started.
+◇ Suite PendingChangesTests started.
+◇ Test dismissCancelsDeliveryEvenWhileTheSubscriptionIsBeingSent() started.
+◇ Test rejectionRestoresDraftButLostReceiptStaysPendingAndFollowsDeliveryAfterResend() started.
+◇ Test headlessEndStopsWritesEvenWhenProviderRowsAreUnreadable() started.
+◇ Test retiringAStreamFencesLateReplies(forget:) started.
+◇ Test resendCannotChangeWorkOrRetryARefusal() started.
+◇ Test unreadableDraftKeepsTheComposerEditableUntilRetry(waking:) started.
+◇ Test preUpgradeSteerStillResendsAndFollowsDeliveryOnThePairedMachine() started.
+◇ Test pauseRollsBackOrWaitsForBothPartsOfThePhoneReading(reply:) started.
+◇ Test explicitResendAfterRelaunchReusesOriginalRequestAndNeverAttaches() started.
+◇ Test wakingPhoneKeepsHeldTextAsDraftUntilTheFirstLiveAnswer() started.
+◇ Test completeThenUndo(commitBeforeDrop:) started.
+◇ Test lateWaitingCannotEraseAnAcceptedAnswer() started.
+◇ Test forgettingQueuedReadingsTreatsMachineIDsAsOpaque() started.
+◇ Test mismatchedWriteAndReadKeepThePinUntilAnExactTerminalOutcome() started.
+◇ Test filtersUseLiveExecutionEvenWhenATerminalIsAvailable() started.
+◇ Test liveChoiceAfterWaitingDoesNotLetARefusalSettleTheFirstAttempt() started.
+◇ Test phoneReadyReceivesAndAnswersAnExactCheckpoint() started.
+◇ Test case passing 1 argument waking → false to unreadableDraftKeepsTheComposerEditableUntilRetry(waking:) started.
+◇ Test case passing 1 argument forget → true to retiringAStreamFencesLateReplies(forget:) started.
+◇ Test aFailedLocalSaveNeverDispatchesTheChoice() started.
+◇ Test case passing 1 argument forget → false to retiringAStreamFencesLateReplies(forget:) started.
+◇ Test steerDoesNotLeaveThePhoneIfItsRecoveryRecordCannotBeSaved() started.
+◇ Test case passing 1 argument reply → .accepted to pauseRollsBackOrWaitsForBothPartsOfThePhoneReading(reply:) started.
+◇ Test reconnectReadsWhileWriteIsStalledAndDismissalSurvivesTheLateFailure() started.
+◇ Test departureDuringWaitingReadChecksAgainOnceAndKeepsTheNewQuestionIndependent() started.
+◇ Test case passing 1 argument commitBeforeDrop → false to completeThenUndo(commitBeforeDrop:) started.
+◇ Test cachedAndUnreachableReportsKeepTheCheckpointWithoutEnablingReply() started.
+◇ Test unreadableOrForeignPinsBlockWritesAndForgetInvalidatesCallbacks() started.
+◇ Test rejectedSteerSurvivesBesideTheNextDraft(held:edit:) started.
+◇ Test case passing 1 argument waking → true to unreadableDraftKeepsTheComposerEditableUntilRetry(waking:) started.
+◇ Test case passing 2 arguments held → false, edit → "attachment" to rejectedSteerSurvivesBesideTheNextDraft(held:edit:) started.
+◇ Test case passing 1 argument reply → .refusedAfterPlanningAdvanced to pauseRollsBackOrWaitsForBothPartsOfThePhoneReading(reply:) started.
+◇ Test case passing 2 arguments held → true, edit → "identical" to rejectedSteerSurvivesBesideTheNextDraft(held:edit:) started.
+◇ Test case passing 2 arguments held → false, edit → "text" to rejectedSteerSurvivesBesideTheNextDraft(held:edit:) started.
+◇ Test case passing 2 arguments held → false, edit → "identical" to rejectedSteerSurvivesBesideTheNextDraft(held:edit:) started.
+◇ Test case passing 2 arguments held → true, edit → "text" to rejectedSteerSurvivesBesideTheNextDraft(held:edit:) started.
+◇ Test case passing 2 arguments held → true, edit → "attachment" to rejectedSteerSurvivesBesideTheNextDraft(held:edit:) started.
+◇ Test case passing 1 argument commitBeforeDrop → true to completeThenUndo(commitBeforeDrop:) started.
+◇ Test case passing 1 argument reply → .refused to pauseRollsBackOrWaitsForBothPartsOfThePhoneReading(reply:) started.
+✔ Test aFailedLocalSaveNeverDispatchesTheChoice() passed after 0.019 seconds.
+✔ Test filtersUseLiveExecutionEvenWhenATerminalIsAvailable() passed after 0.043 seconds.
+✔ Test forgettingQueuedReadingsTreatsMachineIDsAsOpaque() passed after 0.043 seconds.
+✔ Test cachedAndUnreachableReportsKeepTheCheckpointWithoutEnablingReply() passed after 0.044 seconds.
+✔ Test unreadableOrForeignPinsBlockWritesAndForgetInvalidatesCallbacks() passed after 0.044 seconds.
+✔ Test reconnectReadsWhileWriteIsStalledAndDismissalSurvivesTheLateFailure() passed after 0.045 seconds.
+✔ Test mismatchedWriteAndReadKeepThePinUntilAnExactTerminalOutcome() passed after 0.049 seconds.
+✔ Test pauseRollsBackOrWaitsForBothPartsOfThePhoneReading(reply:) with 3 test cases passed after 0.050 seconds.
+✔ Test lateWaitingCannotEraseAnAcceptedAnswer() passed after 0.056 seconds.
+✔ Test departureDuringWaitingReadChecksAgainOnceAndKeepsTheNewQuestionIndependent() passed after 0.057 seconds.
+✔ Test liveChoiceAfterWaitingDoesNotLetARefusalSettleTheFirstAttempt() passed after 0.058 seconds.
+✔ Test resendCannotChangeWorkOrRetryARefusal() passed after 0.120 seconds.
+✔ Test steerDoesNotLeaveThePhoneIfItsRecoveryRecordCannotBeSaved() passed after 0.122 seconds.
+✔ Test unreadableDraftKeepsTheComposerEditableUntilRetry(waking:) with 2 test cases passed after 0.124 seconds.
+✔ Test retiringAStreamFencesLateReplies(forget:) with 2 test cases passed after 0.133 seconds.
+✔ Test rejectedSteerSurvivesBesideTheNextDraft(held:edit:) with 6 test cases passed after 0.151 seconds.
+✔ Test dismissCancelsDeliveryEvenWhileTheSubscriptionIsBeingSent() passed after 0.152 seconds.
+✔ Test wakingPhoneKeepsHeldTextAsDraftUntilTheFirstLiveAnswer() passed after 0.230 seconds.
+✔ Test rejectionRestoresDraftButLostReceiptStaysPendingAndFollowsDeliveryAfterResend() passed after 0.241 seconds.
+✔ Test completeThenUndo(commitBeforeDrop:) with 2 test cases passed after 0.300 seconds.
+✔ Suite PendingChangesTests passed after 0.301 seconds.
+✔ Test preUpgradeSteerStillResendsAndFollowsDeliveryOnThePairedMachine() passed after 0.337 seconds.
+✔ Test explicitResendAfterRelaunchReusesOriginalRequestAndNeverAttaches() passed after 0.338 seconds.
+✔ Test headlessEndStopsWritesEvenWhenProviderRowsAreUnreadable() passed after 0.443 seconds.
+✔ Suite SessionTranscriptStreamTests passed after 0.443 seconds.
+✔ Test phoneReadyReceivesAndAnswersAnExactCheckpoint() passed after 5.471 seconds.
+✔ Suite MobileReadyTests passed after 5.472 seconds.
+✔ Test run with 24 tests in 3 suites passed after 5.472 seconds.

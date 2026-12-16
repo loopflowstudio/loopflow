@@ -121,7 +121,7 @@ Wait for exit. Only for a stuck process with no work left to flush, recheck its 
 
 ## 5. Verify the promoted build under the hold
 
-Immediately after the switch, verify that schedules and supervisors remain frozen and rerun `cutover_inventory`. An automatic restart invalidates the hold.
+Immediately after the switch, verify that schedules and supervisors remain frozen and rerun `cutover_inventory`. Stop on any unexpected launch. During the later [requested restart](cutover-verification.md#repeat-across-a-restart), verify the replacement instance even if the supervisor starts it.
 
 The candidate must include verification hold support (#2192). Once C.2.2 starts the candidate server, use the promoted entry in a fresh Bash shell with the same target home and `jq`. Restore `store_home`, `domain` and the inventory function.
 

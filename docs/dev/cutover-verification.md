@@ -15,11 +15,16 @@ Python 3. Keep output private.
    and schedule settings **before** stopping anything. Use the
    [pre-cutover checklist](cutover-rollback.md#pre-cutover-checklist)
    and the [writer checklist](cutover-writers.md) (C.2.1).
-2. Freeze launches, drain both Machines and complete the pre-switch writer
+2. Pause edits and [finish pending uploads](../work.md#before-upgrading-a-shared-plan)
+   on the original builds before stopping either Machine. Verify every
+   spoke and rental. The Hub cannot tell which senders missed a reply.
+   If you cannot confirm the pairing or finish syncing, stop and preserve
+   both stores. Never clear the queue or switch Hubs to pass the check.
+3. Freeze launches, drain both Machines and complete the pre-switch writer
    checks. The released `0.16.1+a9c2ac935` can write a store ahead of its
    catalog and ignores the hold. Keep old writers, Loopflow Desktop,
    scheduled updates and cleanup stopped throughout verification.
-3. With both Machines stopped, follow the rollback checklist to snapshot
+4. With both Machines stopped, follow the rollback checklist to snapshot
    and verify both bundles using `scripts/cutover_rollback.py`. Save both
    paths. The automatic migration clone omits `history.db` and can disappear
    at settlement. On failure, keep both Machines stopped or held and use
@@ -59,7 +64,8 @@ Run these checks on each stopped Machine before promoting the candidate.
 The first normal boot copies `machine.public` from `~/.lf/config.yaml` into
 `machines.public_name`. A missing key clears the SQLite value. Check both
 before cutover. See [Personal settings cutover](cutover-settings.md) for
-the other Step 6 checks.
+the other Step 6 checks. Run its `lf config get` and `lf config explain`
+checks after resume. During the hold, use `lf config show` to inspect settings.
 
 ```bash
 sqlite3 -init /dev/null -bail -readonly "$HOME/.lf/loopflow.db" \

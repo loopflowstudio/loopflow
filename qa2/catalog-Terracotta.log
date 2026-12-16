@@ -1,0 +1,37 @@
+[0/1] Planning build
+◇ Test run started.
+↳ Testing Library Version: 1501
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite "Design catalog snapshots" started.
+◇ Test captureRequestedCatalog() started.
+✔ Test captureRequestedCatalog() passed after 10.990 seconds.
+✔ Suite "Design catalog snapshots" passed after 10.991 seconds.
+✔ Test run with 1 test in 1 suite passed after 10.991 seconds.
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/Terracotta/catalog/companion-terracotta-comfortable.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/Terracotta/catalog/companion-terracotta-compact.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/Terracotta/catalog/controls-terracotta-comfortable.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/Terracotta/catalog/controls-terracotta-compact.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/Terracotta/catalog/foundations-terracotta-comfortable.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/Terracotta/catalog/foundations-terracotta-compact.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/Terracotta/catalog/frame-and-chrome-terracotta-comfortable.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/Terracotta/catalog/frame-and-chrome-terracotta-compact.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/Terracotta/catalog/theme-contact-sheet-loopflow-dark-comfortable.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/Terracotta/catalog/theme-contact-sheet-loopflow-dark-compact.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/Terracotta/catalog/work-degraded-collapsed-narrow-terracotta-comfortable.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/Terracotta/catalog/work-degraded-collapsed-narrow-terracotta-compact.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/Terracotta/catalog/work-degraded-collapsed-wide-terracotta-comfortable.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/Terracotta/catalog/work-degraded-collapsed-wide-terracotta-compact.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/Terracotta/catalog/work-degraded-expanded-narrow-terracotta-comfortable.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/Terracotta/catalog/work-degraded-expanded-narrow-terracotta-compact.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/Terracotta/catalog/work-degraded-expanded-wide-terracotta-comfortable.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/Terracotta/catalog/work-degraded-expanded-wide-terracotta-compact.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/Terracotta/catalog/work-healthy-collapsed-narrow-terracotta-comfortable.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/Terracotta/catalog/work-healthy-collapsed-narrow-terracotta-compact.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/Terracotta/catalog/work-healthy-collapsed-wide-terracotta-comfortable.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/Terracotta/catalog/work-healthy-collapsed-wide-terracotta-compact.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/Terracotta/catalog/work-healthy-expanded-narrow-terracotta-comfortable.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/Terracotta/catalog/work-healthy-expanded-narrow-terracotta-compact.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/Terracotta/catalog/work-healthy-expanded-wide-terracotta-comfortable.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/Terracotta/catalog/work-healthy-expanded-wide-terracotta-compact.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/Terracotta/catalog/manifest.json
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/Terracotta/catalog/index.html

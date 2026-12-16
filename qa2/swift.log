@@ -1,0 +1,159 @@
+[0/1] Planning build
+Test Suite 'Selected tests' started at 2026-12-15 18:13:20.371.
+Test Suite 'LoopflowSwiftPackageTests.xctest' started at 2026-12-15 18:13:20.372.
+Test Suite 'LoopflowSwiftPackageTests.xctest' passed at 2026-12-15 18:13:20.372.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.000) seconds
+Test Suite 'Selected tests' passed at 2026-12-15 18:13:20.372.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.001) seconds
+◇ Test run started.
+↳ Testing Library Version: 1501
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite ChatCheckpointTests started.
+◇ Test aHeldAnswerUsesItsOriginalGenerationOnceAndShowsTheWinner() started.
+✔ Test aHeldAnswerUsesItsOriginalGenerationOnceAndShowsTheWinner() passed after 0.002 seconds.
+◇ Test cancellingAnOfflineAnswerLeavesItUnsent() started.
+✔ Test cancellingAnOfflineAnswerLeavesItUnsent() passed after 0.001 seconds.
+✔ Suite ChatCheckpointTests passed after 0.003 seconds.
+◇ Suite MobileControlConnectionTests started.
+◇ Test expiredTerminalTicketRetriesAttachOnlyOnce(next:) started.
+◇ Test case passing 1 argument next → "redeem" to expiredTerminalTicketRetriesAttachOnlyOnce(next:) started.
+◇ Test case passing 1 argument next → "expired_again" to expiredTerminalTicketRetriesAttachOnlyOnce(next:) started.
+◇ Test case passing 1 argument next → "closed" to expiredTerminalTicketRetriesAttachOnlyOnce(next:) started.
+◇ Test case passing 1 argument next → "ended" to expiredTerminalTicketRetriesAttachOnlyOnce(next:) started.
+✔ Test expiredTerminalTicketRetriesAttachOnlyOnce(next:) with 4 test cases passed after 0.012 seconds.
+◇ Test replacementDuringControlOpenClosesTheLateConnectionWithoutSending() started.
+✔ Test replacementDuringControlOpenClosesTheLateConnectionWithoutSending() passed after 0.001 seconds.
+◇ Test idleControlLossAndReturnDoNotNeedATaskListReading() started.
+✔ Test idleControlLossAndReturnDoNotNeedATaskListReading() passed after 0.102 seconds.
+◇ Test aRejectedWelcomeClosesTheLinkAndTheNextRequestGreetsAgain(machine:) started.
+◇ Test case passing 1 argument machine → nil to aRejectedWelcomeClosesTheLinkAndTheNextRequestGreetsAgain(machine:) started.
+◇ Test case passing 1 argument machine → "other-machine" to aRejectedWelcomeClosesTheLinkAndTheNextRequestGreetsAgain(machine:) started.
+✔ Test aRejectedWelcomeClosesTheLinkAndTheNextRequestGreetsAgain(machine:) with 2 test cases passed after 0.001 seconds.
+✔ Suite MobileControlConnectionTests passed after 0.117 seconds.
+◇ Suite MobileReadyTests started.
+◇ Test phoneReadyReceivesAndAnswersAnExactCheckpoint() started.
+✔ Test phoneReadyReceivesAndAnswersAnExactCheckpoint() passed after 8.319 seconds.
+◇ Test filtersUseLiveExecutionEvenWhenATerminalIsAvailable() started.
+✔ Test filtersUseLiveExecutionEvenWhenATerminalIsAvailable() passed after 0.001 seconds.
+◇ Test cachedAndUnreachableReportsKeepTheCheckpointWithoutEnablingReply() started.
+✔ Test cachedAndUnreachableReportsKeepTheCheckpointWithoutEnablingReply() passed after 0.002 seconds.
+◇ Test departureDuringWaitingReadChecksAgainOnceAndKeepsTheNewQuestionIndependent() started.
+✔ Test departureDuringWaitingReadChecksAgainOnceAndKeepsTheNewQuestionIndependent() passed after 0.074 seconds.
+◇ Test liveChoiceAfterWaitingDoesNotLetARefusalSettleTheFirstAttempt() started.
+✔ Test liveChoiceAfterWaitingDoesNotLetARefusalSettleTheFirstAttempt() passed after 0.089 seconds.
+◇ Test reconnectReadsWhileWriteIsStalledAndDismissalSurvivesTheLateFailure() started.
+✔ Test reconnectReadsWhileWriteIsStalledAndDismissalSurvivesTheLateFailure() passed after 0.040 seconds.
+◇ Test lateWaitingCannotEraseAnAcceptedAnswer() started.
+✔ Test lateWaitingCannotEraseAnAcceptedAnswer() passed after 0.063 seconds.
+◇ Test aFailedLocalSaveNeverDispatchesTheChoice() started.
+✔ Test aFailedLocalSaveNeverDispatchesTheChoice() passed after 0.004 seconds.
+◇ Test mismatchedWriteAndReadKeepThePinUntilAnExactTerminalOutcome() started.
+✔ Test mismatchedWriteAndReadKeepThePinUntilAnExactTerminalOutcome() passed after 0.079 seconds.
+◇ Test unreadableOrForeignPinsBlockWritesAndForgetInvalidatesCallbacks() started.
+✔ Test unreadableOrForeignPinsBlockWritesAndForgetInvalidatesCallbacks() passed after 0.029 seconds.
+✔ Suite MobileReadyTests passed after 8.706 seconds.
+◇ Suite PendingChangesTests started.
+◇ Test completeThenUndo(commitBeforeDrop:) started.
+◇ Test case passing 1 argument commitBeforeDrop → false to completeThenUndo(commitBeforeDrop:) started.
+◇ Test case passing 1 argument commitBeforeDrop → true to completeThenUndo(commitBeforeDrop:) started.
+✔ Test completeThenUndo(commitBeforeDrop:) with 2 test cases passed after 0.616 seconds.
+◇ Test retirementHidesOnlyTheSelectedNoteUntilAReadingOrRefusal() started.
+✔ Test retirementHidesOnlyTheSelectedNoteUntilAReadingOrRefusal() passed after 0.003 seconds.
+◇ Test forgettingQueuedReadingsTreatsMachineIDsAsOpaque() started.
+✔ Test forgettingQueuedReadingsTreatsMachineIDsAsOpaque() passed after 0.007 seconds.
+◇ Test pauseRollsBackOrWaitsForBothPartsOfThePhoneReading(reply:) started.
+◇ Test case passing 1 argument reply → .accepted to pauseRollsBackOrWaitsForBothPartsOfThePhoneReading(reply:) started.
+◇ Test case passing 1 argument reply → .refused to pauseRollsBackOrWaitsForBothPartsOfThePhoneReading(reply:) started.
+◇ Test case passing 1 argument reply → .refusedAfterPlanningAdvanced to pauseRollsBackOrWaitsForBothPartsOfThePhoneReading(reply:) started.
+✔ Test pauseRollsBackOrWaitsForBothPartsOfThePhoneReading(reply:) with 3 test cases passed after 0.020 seconds.
+◇ Test aChangeWaitsForEveryLiveReadingOfItsMachine() started.
+✔ Test aChangeWaitsForEveryLiveReadingOfItsMachine() passed after 0.001 seconds.
+◇ Test refusedCompleteDropsQueuedUndoEvenWithARevision(advanced:) started.
+◇ Test case passing 1 argument advanced → false to refusedCompleteDropsQueuedUndoEvenWithARevision(advanced:) started.
+◇ Test case passing 1 argument advanced → true to refusedCompleteDropsQueuedUndoEvenWithARevision(advanced:) started.
+✔ Test refusedCompleteDropsQueuedUndoEvenWithARevision(advanced:) with 2 test cases passed after 0.001 seconds.
+◇ Test unknownCompleteChecksWorkWithoutSendingUndo() started.
+✔ Test unknownCompleteChecksWorkWithoutSendingUndo() passed after 0.001 seconds.
+◇ Test undoSettlesWhileTheFirstRefreshIsStillPending(refused:) started.
+◇ Test case passing 1 argument refused → false to undoSettlesWhileTheFirstRefreshIsStillPending(refused:) started.
+◇ Test case passing 1 argument refused → true to undoSettlesWhileTheFirstRefreshIsStillPending(refused:) started.
+✔ Test undoSettlesWhileTheFirstRefreshIsStillPending(refused:) with 2 test cases passed after 0.002 seconds.
+◇ Test completionUsesWorkIdentityForOrderingAndPreviews() started.
+✔ Test completionUsesWorkIdentityForOrderingAndPreviews() passed after 0.001 seconds.
+◇ Test forgetDuringBackoffStopsRetryAndUndo() started.
+✔ Test forgetDuringBackoffStopsRetryAndUndo() passed after 0.001 seconds.
+◇ Test aRunWaitsForTheFirstPlanningReadingThatCoversIt() started.
+✔ Test aRunWaitsForTheFirstPlanningReadingThatCoversIt() passed after 0.001 seconds.
+◇ Test aLostLinkSendsAgainUnderTheSameRequestID(_:) started.
+◇ Test case passing 1 argument code → nil to aLostLinkSendsAgainUnderTheSameRequestID(_:) started.
+◇ Test case passing 1 argument code → Code(rawValue: -1005) to aLostLinkSendsAgainUnderTheSameRequestID(_:) started.
+◇ Test case passing 1 argument code → Code(rawValue: -1009) to aLostLinkSendsAgainUnderTheSameRequestID(_:) started.
+◇ Test case passing 1 argument code → Code(rawValue: -1004) to aLostLinkSendsAgainUnderTheSameRequestID(_:) started.
+◇ Test case passing 1 argument code → Code(rawValue: -1003) to aLostLinkSendsAgainUnderTheSameRequestID(_:) started.
+◇ Test case passing 1 argument code → Code(rawValue: -1006) to aLostLinkSendsAgainUnderTheSameRequestID(_:) started.
+◇ Test case passing 1 argument code → Code(rawValue: -1001) to aLostLinkSendsAgainUnderTheSameRequestID(_:) started.
+✔ Test aLostLinkSendsAgainUnderTheSameRequestID(_:) with 7 test cases passed after 2.076 seconds.
+◇ Test aURLRefusalDoesNotResend(_:) started.
+◇ Test case passing 1 argument code → Code(rawValue: -999) to aURLRefusalDoesNotResend(_:) started.
+◇ Test case passing 1 argument code → Code(rawValue: -1000) to aURLRefusalDoesNotResend(_:) started.
+◇ Test case passing 1 argument code → Code(rawValue: -1202) to aURLRefusalDoesNotResend(_:) started.
+◇ Test case passing 1 argument code → Code(rawValue: -1013) to aURLRefusalDoesNotResend(_:) started.
+✔ Test aURLRefusalDoesNotResend(_:) with 4 test cases passed after 0.008 seconds.
+◇ Test revisionsCoverOnlyWhenEveryDomainIsReached() started.
+✔ Test revisionsCoverOnlyWhenEveryDomainIsReached() passed after 0.001 seconds.
+◇ Test aReadingNeverGivesWayToOneReadEarlier() started.
+✔ Test aReadingNeverGivesWayToOneReadEarlier() passed after 0.001 seconds.
+◇ Test aNewEventReplacesTheLastAndARefreshedOneRestarts() started.
+✔ Test aNewEventReplacesTheLastAndARefreshedOneRestarts() passed after 0.001 seconds.
+◇ Test aReadPostsOnlyWhenItTurnsIntoAFailureOverALiveLink() started.
+✔ Test aReadPostsOnlyWhenItTurnsIntoAFailureOverALiveLink() passed after 0.001 seconds.
+◇ Test aFailureThatOutlastsALostLinkPostsOnceItReturns() started.
+✔ Test aFailureThatOutlastsALostLinkPostsOnceItReturns() passed after 0.001 seconds.
+◇ Test aConditionStandsUnderEventsUntilItEnds() started.
+✔ Test aConditionStandsUnderEventsUntilItEnds() passed after 0.001 seconds.
+✔ Suite PendingChangesTests passed after 2.743 seconds.
+◇ Suite SessionChatViewTests started.
+◇ Test restingComposerFitsTwoRowsAndGrowsUpToFiveLines(density:) started.
+◇ Test case passing 1 argument density → .compact to restingComposerFitsTwoRowsAndGrowsUpToFiveLines(density:) started.
+◇ Test case passing 1 argument density → .comfortable to restingComposerFitsTwoRowsAndGrowsUpToFiveLines(density:) started.
+✔ Test restingComposerFitsTwoRowsAndGrowsUpToFiveLines(density:) with 2 test cases passed after 0.242 seconds.
+✔ Suite SessionChatViewTests passed after 0.242 seconds.
+◇ Suite SessionTranscriptStreamTests started.
+◇ Test rejectedSteerSurvivesBesideTheNextDraft(held:edit:) started.
+◇ Test case passing 2 arguments held → false, edit → "text" to rejectedSteerSurvivesBesideTheNextDraft(held:edit:) started.
+◇ Test case passing 2 arguments held → false, edit → "identical" to rejectedSteerSurvivesBesideTheNextDraft(held:edit:) started.
+◇ Test case passing 2 arguments held → false, edit → "attachment" to rejectedSteerSurvivesBesideTheNextDraft(held:edit:) started.
+◇ Test case passing 2 arguments held → true, edit → "text" to rejectedSteerSurvivesBesideTheNextDraft(held:edit:) started.
+◇ Test case passing 2 arguments held → true, edit → "identical" to rejectedSteerSurvivesBesideTheNextDraft(held:edit:) started.
+◇ Test case passing 2 arguments held → true, edit → "attachment" to rejectedSteerSurvivesBesideTheNextDraft(held:edit:) started.
+✔ Test rejectedSteerSurvivesBesideTheNextDraft(held:edit:) with 6 test cases passed after 1.230 seconds.
+◇ Test explicitResendAfterRelaunchReusesOriginalRequestAndNeverAttaches() started.
+✔ Test explicitResendAfterRelaunchReusesOriginalRequestAndNeverAttaches() passed after 0.604 seconds.
+◇ Test preUpgradeSteerStillResendsAndFollowsDeliveryOnThePairedMachine() started.
+✔ Test preUpgradeSteerStillResendsAndFollowsDeliveryOnThePairedMachine() passed after 0.516 seconds.
+◇ Test resendCannotChangeWorkOrRetryARefusal() started.
+✔ Test resendCannotChangeWorkOrRetryARefusal() passed after 0.178 seconds.
+◇ Test unreadableDraftKeepsTheComposerEditableUntilRetry(waking:) started.
+◇ Test case passing 1 argument waking → true to unreadableDraftKeepsTheComposerEditableUntilRetry(waking:) started.
+◇ Test case passing 1 argument waking → false to unreadableDraftKeepsTheComposerEditableUntilRetry(waking:) started.
+✔ Test unreadableDraftKeepsTheComposerEditableUntilRetry(waking:) with 2 test cases passed after 0.363 seconds.
+◇ Test rejectionRestoresDraftButLostReceiptStaysPendingAndFollowsDeliveryAfterResend() started.
+✔ Test rejectionRestoresDraftButLostReceiptStaysPendingAndFollowsDeliveryAfterResend() passed after 0.371 seconds.
+✔ Suite SessionTranscriptStreamTests passed after 3.266 seconds.
+◇ Suite TerminalRepliesTests started.
+◇ Test onlyAnAnsweredHeartbeatCoversRepliesAlreadyInItsQueue() started.
+✔ Test onlyAnAnsweredHeartbeatCoversRepliesAlreadyInItsQueue() passed after 0.059 seconds.
+◇ Test failedWriterLeavesAllUncoveredRepliesAndNeverDrainsTheQueue() started.
+✔ Test failedWriterLeavesAllUncoveredRepliesAndNeverDrainsTheQueue() passed after 0.031 seconds.
+◇ Test coldRestoreAndDismissAreLocalToTheWorkAndPairing() started.
+✔ Test coldRestoreAndDismissAreLocalToTheWorkAndPairing() passed after 0.010 seconds.
+◇ Test backpressureRestoresOnlyTheRejectedDraft(byteLimit:) started.
+◇ Test case passing 1 argument byteLimit → true to backpressureRestoresOnlyTheRejectedDraft(byteLimit:) started.
+◇ Test case passing 1 argument byteLimit → false to backpressureRestoresOnlyTheRejectedDraft(byteLimit:) started.
+✔ Test backpressureRestoresOnlyTheRejectedDraft(byteLimit:) with 2 test cases passed after 0.226 seconds.
+◇ Test unreadableAndMismatchedFilesBlockSendingUntilReadSucceeds() started.
+✔ Test unreadableAndMismatchedFilesBlockSendingUntilReadSucceeds() passed after 0.478 seconds.
+◇ Test forgetDuringAWriteStopsLateCallbacksFromRestoringTheFile() started.
+✔ Test forgetDuringAWriteStopsLateCallbacksFromRestoringTheFile() passed after 0.009 seconds.
+✔ Suite TerminalRepliesTests passed after 0.817 seconds.
+✔ Test run with 48 tests in 7 suites passed after 15.901 seconds.

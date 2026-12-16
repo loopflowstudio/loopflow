@@ -1,0 +1,37 @@
+[0/1] Planning build
+◇ Test run started.
+↳ Testing Library Version: 1501
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite "Design catalog snapshots" started.
+◇ Test captureRequestedCatalog() started.
+✔ Test captureRequestedCatalog() passed after 7.847 seconds.
+✔ Suite "Design catalog snapshots" passed after 7.847 seconds.
+✔ Test run with 1 test in 1 suite passed after 7.847 seconds.
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/Loopflow Light/catalog/companion-loopflow-light-comfortable.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/Loopflow Light/catalog/companion-loopflow-light-compact.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/Loopflow Light/catalog/controls-loopflow-light-comfortable.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/Loopflow Light/catalog/controls-loopflow-light-compact.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/Loopflow Light/catalog/foundations-loopflow-light-comfortable.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/Loopflow Light/catalog/foundations-loopflow-light-compact.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/Loopflow Light/catalog/frame-and-chrome-loopflow-light-comfortable.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/Loopflow Light/catalog/frame-and-chrome-loopflow-light-compact.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/Loopflow Light/catalog/theme-contact-sheet-loopflow-dark-comfortable.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/Loopflow Light/catalog/theme-contact-sheet-loopflow-dark-compact.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/Loopflow Light/catalog/work-degraded-collapsed-narrow-loopflow-light-comfortable.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/Loopflow Light/catalog/work-degraded-collapsed-narrow-loopflow-light-compact.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/Loopflow Light/catalog/work-degraded-collapsed-wide-loopflow-light-comfortable.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/Loopflow Light/catalog/work-degraded-collapsed-wide-loopflow-light-compact.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/Loopflow Light/catalog/work-degraded-expanded-narrow-loopflow-light-comfortable.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/Loopflow Light/catalog/work-degraded-expanded-narrow-loopflow-light-compact.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/Loopflow Light/catalog/work-degraded-expanded-wide-loopflow-light-comfortable.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/Loopflow Light/catalog/work-degraded-expanded-wide-loopflow-light-compact.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/Loopflow Light/catalog/work-healthy-collapsed-narrow-loopflow-light-comfortable.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/Loopflow Light/catalog/work-healthy-collapsed-narrow-loopflow-light-compact.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/Loopflow Light/catalog/work-healthy-collapsed-wide-loopflow-light-comfortable.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/Loopflow Light/catalog/work-healthy-collapsed-wide-loopflow-light-compact.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/Loopflow Light/catalog/work-healthy-expanded-narrow-loopflow-light-comfortable.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/Loopflow Light/catalog/work-healthy-expanded-narrow-loopflow-light-compact.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/Loopflow Light/catalog/work-healthy-expanded-wide-loopflow-light-comfortable.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/Loopflow Light/catalog/work-healthy-expanded-wide-loopflow-light-compact.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/Loopflow Light/catalog/manifest.json
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/Loopflow Light/catalog/index.html

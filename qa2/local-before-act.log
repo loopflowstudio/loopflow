@@ -1,0 +1,3 @@
+✓ Tap at resolved tap point at (281.25, 42.0) completed successfully
+✓ Tap at (144.0, 286.0) completed successfully
+Error: Multiple (2) accessibility elements matched --id 'task-metadata-menu'. Use --id when labels are not unique. Make sure the app is on the expected screen, then run `axe describe-ui --udid <SIMULATOR_UDID>` and prefer --id when available.

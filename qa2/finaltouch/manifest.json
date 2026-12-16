@@ -1,0 +1,17 @@
+[
+  {
+    "attachments" : [
+      {
+        "configurationName" : "Test Scheme Action",
+        "deviceId" : "C0B3BC18-104B-42CC-A578-298BEE9F0640",
+        "deviceName" : "b998f9-qa-20929",
+        "exportedFileName" : "8104D104-3E89-4C06-9917-8D7B7DD5EB51.png",
+        "isAssociatedWithFailure" : false,
+        "suggestedHumanReadableName" : "parent_0_02DDF25E-862F-4793-AE17-5C17E26556E1.png",
+        "timestamp" : 1797387327.336
+      }
+    ],
+    "testIdentifier" : "TaskFeedTests/testTouchParent()",
+    "testIdentifierURL" : "test://com.apple.xcode/LoopflowMobile/LoopflowiOSTests/TaskFeedTests/testTouchParent"
+  }
+]

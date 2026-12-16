@@ -1,0 +1,72 @@
+⚙️  Generating plists...
+⚙️  Generating project...
+⚙️  Writing project...
+Created project at /Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/swift/LoopflowMobile.xcodeproj
+	 Executed 14 tests, with 0 failures (0 unexpected) in 32.327 (32.336) seconds
+error: NoHomeDir
+	 Executed 4 tests, with 0 failures (0 unexpected) in 0.815 (0.816) seconds
+	 Executed 7 tests, with 0 failures (0 unexpected) in 0.737 (0.738) seconds
+	 Executed 25 tests, with 0 failures (0 unexpected) in 33.879 (33.891) seconds
+	 Executed 25 tests, with 0 failures (0 unexpected) in 33.879 (33.892) seconds
+** TEST SUCCEEDED **
+Exported 2 attachments for: SessionChatTests/testChatKeepsOffscreenWinnerUntilViewedBesideNextGeneration():
+File: 61301772-3663-4E1C-B178-86428F7B9FCB.png, suggested name: "chat-resting_0_7CB29F93-8DB4-4419-9A8A-45D973B2A390.png"
+File: D0D84910-6F2F-4242-9C1F-A3FFD0EE9FDC.png, suggested name: "chat-winner_0_23CF5650-8291-406E-A439-749EFDA7573D.png"
+
+Skipped export for SessionChatTests/testChatTitleOpensOverviewAndACardOpensItsTranscriptWithoutATerminal(): no matching attachments
+
+Skipped export for SessionChatTests/testControlLinkDropHasOneSentenceAcrossTheDeckAndRetryRestoresChat(): no matching attachments
+
+Exported 2 attachments for: SessionChatTests/testCoveredReadOnlyChatDoesNotRetireTheAnswerUntilTheSheetCloses():
+File: D6B2ADD2-BAD9-43FC-977C-B39C4171969F.png, suggested name: "read-only-winner_0_0DC94C6D-F62E-4964-98DE-A43A60BA6C74.png"
+File: 746154D6-BCC0-4173-AB5E-4F6F0E23019E.png, suggested name: "chat-covered_0_7D02C608-2C07-4DE2-9CD1-42A4C2C6BE89.png"
+
+Skipped export for SessionChatTests/testDismissInTheSharedComposerClearsThePersistedSteer(): no matching attachments
+
+Skipped export for SessionChatTests/testForgettingTheMachineRemovesItsSavedChat(): no matching attachments
+
+Exported 1 attachment for: SessionChatTests/testHoldAndCommandReturnWaitForDraftRecovery():
+File: FE740843-90A6-44B2-9A4A-CCA48FC7EE29.png, suggested name: "hold-awaiting-draft_0_38499F55-3B32-477C-851C-6C89446F339E.png"
+
+Exported 1 attachment for: SessionChatTests/testOfflineWorkRestoresTerminalTextWithoutAttaching():
+File: 7A2A4B36-A17B-4559-BC40-FEB1CB319A25.png, suggested name: "offline-shell_0_68FA0BCA-2FD5-449D-8C00-CBE0EF33ECDA.png"
+
+Exported 3 attachments for: SessionChatTests/testRecoveredSteerShowsFullTextBesideNewDraftAfterStorageRetry():
+File: C7D45246-C61E-4B52-9622-E05A2151108D.png, suggested name: "unconfirmed-steer_0_B7A42352-24F0-4B0F-843E-0AA8A7693865.png"
+File: CFC94201-C0E9-4B69-8964-CD3EAFCEC806.png, suggested name: "draft-after-dismiss_0_D6283076-BCEC-4172-9C53-C8977F9B0F4B.png"
+File: 49DFC6CE-90A0-4863-9467-A5494C4AC99D.png, suggested name: "failed-steer_0_458CA40E-BECB-40B1-A2CF-2F1985B7F3DD.png"
+
+Skipped export for SessionChatTests/testRestoredSteerResendsFromTheSharedComposerOnlyWhenLive(): no matching attachments
+
+Exported 1 attachment for: SessionChatTests/testWaitingRestoresTheAnswerAfterItsLastRowLeaves():
+File: 7FC25322-F1C7-45CF-B11F-F073CFE344D0.png, suggested name: "waiting-winner_0_1627D0BC-AD1A-4BE0-AC04-CAD92FB091A2.png"
+
+Skipped export for SessionChatTests/testWaitingStorageRetryLoadsTheSavedAttemptWithoutSendingIt(): no matching attachments
+
+Skipped export for SessionChatTests/testWakingChatShowsCachedRowsAndHoldsAnUnsentDraft(): no matching attachments
+
+Skipped export for SessionChatTests/testWorkWithoutSessionChecksTheOriginalAnswerOfflineAndAfterReturn(): no matching attachments
+
+Skipped export for SessionTerminalTests/testCloseWithReplyStalled(): no matching attachments
+
+Skipped export for SessionTerminalTests/testOpeningSheetWhileReplyStallsLeavesOriginalInChat(): no matching attachments
+
+Skipped export for SessionTerminalTests/testReplyFieldKeepsRejectedTextAndShowsDisconnectedCopy(): no matching attachments
+
+Skipped export for SessionTerminalTests/testReplyIsOnePasteThatFollowsTheProgramsPasteMode(): no matching attachments
+
+Skipped export for TaskFeedTests/testARefusedCompleteReturnsTheRowAndItsNoticeShowsTheTask(): no matching attachments
+
+Skipped export for TaskFeedTests/testASwipedLeafSendsNoChildren(): no matching attachments
+
+Skipped export for TaskFeedTests/testASwipedParentStaysUntilAskedWhatHappensToItsChildren(): no matching attachments
+
+Skipped export for TaskFeedTests/testCompleteHidesTheRowBeforeTheMachineAnswers(): no matching attachments
+
+Skipped export for TaskFeedTests/testForgetRetriesDeletionWithoutRestartingObserversOrErasingAnotherMachine(): no matching attachments
+
+Skipped export for TaskFeedTests/testReplacementRetiresSuspendedWritersAndDependentUndoBeforeReadingThePairing(): no matching attachments
+
+Skipped export for TaskFeedTests/testStoppedFeedRestoresProtectedCheckpointUntilForget(): no matching attachments
+
+Generated manifest file with attachment details: /Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/qa2/final/manifest.json

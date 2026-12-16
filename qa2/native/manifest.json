@@ -1,0 +1,128 @@
+[
+  {
+    "attachments" : [
+      {
+        "configurationName" : "Test Scheme Action",
+        "deviceId" : "C0B3BC18-104B-42CC-A578-298BEE9F0640",
+        "deviceName" : "b998f9-qa-20929",
+        "exportedFileName" : "3EE2A41D-547E-4886-AB78-C09735F3176F.png",
+        "isAssociatedWithFailure" : false,
+        "suggestedHumanReadableName" : "chat-resting_0_9BE74AEC-7A46-49BE-A0E5-A1BDF9FDE3DF.png",
+        "timestamp" : 1797386787.324
+      },
+      {
+        "configurationName" : "Test Scheme Action",
+        "deviceId" : "C0B3BC18-104B-42CC-A578-298BEE9F0640",
+        "deviceName" : "b998f9-qa-20929",
+        "exportedFileName" : "1D4616E5-97B3-4973-8DCD-A07385C04262.png",
+        "isAssociatedWithFailure" : false,
+        "suggestedHumanReadableName" : "chat-winner_0_9E8A17F5-155E-4E73-96C2-E8AE87699B5A.png",
+        "timestamp" : 1797386786.143
+      }
+    ],
+    "testIdentifier" : "SessionChatTests/testChatKeepsOffscreenWinnerUntilViewedBesideNextGeneration()",
+    "testIdentifierURL" : "test://com.apple.xcode/LoopflowMobile/LoopflowiOSTests/SessionChatTests/testChatKeepsOffscreenWinnerUntilViewedBesideNextGeneration"
+  },
+  {
+    "attachments" : [
+      {
+        "configurationName" : "Test Scheme Action",
+        "deviceId" : "C0B3BC18-104B-42CC-A578-298BEE9F0640",
+        "deviceName" : "b998f9-qa-20929",
+        "exportedFileName" : "68F54C81-B974-403D-9FC6-0D73235BAC4E.png",
+        "isAssociatedWithFailure" : false,
+        "suggestedHumanReadableName" : "read-only-winner_0_447445D7-9B79-43F5-927B-9EB79AB2FEA5.png",
+        "timestamp" : 1797386800.175
+      },
+      {
+        "configurationName" : "Test Scheme Action",
+        "deviceId" : "C0B3BC18-104B-42CC-A578-298BEE9F0640",
+        "deviceName" : "b998f9-qa-20929",
+        "exportedFileName" : "6448F60F-5ABD-42AD-B99B-84C6EB94D608.png",
+        "isAssociatedWithFailure" : false,
+        "suggestedHumanReadableName" : "chat-covered_0_25559C66-553C-406F-A2C1-BD9376FFC036.png",
+        "timestamp" : 1797386799.691
+      }
+    ],
+    "testIdentifier" : "SessionChatTests/testCoveredReadOnlyChatDoesNotRetireTheAnswerUntilTheSheetCloses()",
+    "testIdentifierURL" : "test://com.apple.xcode/LoopflowMobile/LoopflowiOSTests/SessionChatTests/testCoveredReadOnlyChatDoesNotRetireTheAnswerUntilTheSheetCloses"
+  },
+  {
+    "attachments" : [
+      {
+        "configurationName" : "Test Scheme Action",
+        "deviceId" : "C0B3BC18-104B-42CC-A578-298BEE9F0640",
+        "deviceName" : "b998f9-qa-20929",
+        "exportedFileName" : "C0EC0232-D4B2-4AFB-B962-246B83CB1FF8.png",
+        "isAssociatedWithFailure" : false,
+        "suggestedHumanReadableName" : "hold-awaiting-draft_0_A2E37B81-9DE6-420F-8792-33704D75C694.png",
+        "timestamp" : 1797386801.666
+      }
+    ],
+    "testIdentifier" : "SessionChatTests/testHoldAndCommandReturnWaitForDraftRecovery()",
+    "testIdentifierURL" : "test://com.apple.xcode/LoopflowMobile/LoopflowiOSTests/SessionChatTests/testHoldAndCommandReturnWaitForDraftRecovery"
+  },
+  {
+    "attachments" : [
+      {
+        "configurationName" : "Test Scheme Action",
+        "deviceId" : "C0B3BC18-104B-42CC-A578-298BEE9F0640",
+        "deviceName" : "b998f9-qa-20929",
+        "exportedFileName" : "8B75AB60-7DAB-49D5-AF8B-8181D18E946F.png",
+        "isAssociatedWithFailure" : false,
+        "suggestedHumanReadableName" : "offline-shell_0_CAD7894D-67BA-4296-B85A-CA7650F74A7E.png",
+        "timestamp" : 1797386802.378
+      }
+    ],
+    "testIdentifier" : "SessionChatTests/testOfflineWorkRestoresTerminalTextWithoutAttaching()",
+    "testIdentifierURL" : "test://com.apple.xcode/LoopflowMobile/LoopflowiOSTests/SessionChatTests/testOfflineWorkRestoresTerminalTextWithoutAttaching"
+  },
+  {
+    "attachments" : [
+      {
+        "configurationName" : "Test Scheme Action",
+        "deviceId" : "C0B3BC18-104B-42CC-A578-298BEE9F0640",
+        "deviceName" : "b998f9-qa-20929",
+        "exportedFileName" : "E6CD2836-5185-48C1-859A-930E2FC5A32F.png",
+        "isAssociatedWithFailure" : false,
+        "suggestedHumanReadableName" : "unconfirmed-steer_0_ED5FB110-3AD9-4288-981E-522161D2748F.png",
+        "timestamp" : 1797386804.703
+      },
+      {
+        "configurationName" : "Test Scheme Action",
+        "deviceId" : "C0B3BC18-104B-42CC-A578-298BEE9F0640",
+        "deviceName" : "b998f9-qa-20929",
+        "exportedFileName" : "DD362556-298A-4460-8074-516E4809093B.png",
+        "isAssociatedWithFailure" : false,
+        "suggestedHumanReadableName" : "draft-after-dismiss_0_096792CC-0D28-4E1F-B186-AFB67B40B63A.png",
+        "timestamp" : 1797386803.895
+      },
+      {
+        "configurationName" : "Test Scheme Action",
+        "deviceId" : "C0B3BC18-104B-42CC-A578-298BEE9F0640",
+        "deviceName" : "b998f9-qa-20929",
+        "exportedFileName" : "ECBA35CB-FEFC-4A06-9095-4A3F94FA123B.png",
+        "isAssociatedWithFailure" : false,
+        "suggestedHumanReadableName" : "failed-steer_0_40515618-2EAA-4E5D-898B-DD588017A213.png",
+        "timestamp" : 1797386803.375
+      }
+    ],
+    "testIdentifier" : "SessionChatTests/testRecoveredSteerShowsFullTextBesideNewDraftAfterStorageRetry()",
+    "testIdentifierURL" : "test://com.apple.xcode/LoopflowMobile/LoopflowiOSTests/SessionChatTests/testRecoveredSteerShowsFullTextBesideNewDraftAfterStorageRetry"
+  },
+  {
+    "attachments" : [
+      {
+        "configurationName" : "Test Scheme Action",
+        "deviceId" : "C0B3BC18-104B-42CC-A578-298BEE9F0640",
+        "deviceName" : "b998f9-qa-20929",
+        "exportedFileName" : "F71E64DB-8EF5-418B-B000-0FCF3A8AA0E6.png",
+        "isAssociatedWithFailure" : false,
+        "suggestedHumanReadableName" : "waiting-winner_0_D77782C5-7702-4CA6-9C86-7450F7E96A23.png",
+        "timestamp" : 1797386806.313
+      }
+    ],
+    "testIdentifier" : "SessionChatTests/testWaitingRestoresTheAnswerAfterItsLastRowLeaves()",
+    "testIdentifierURL" : "test://com.apple.xcode/LoopflowMobile/LoopflowiOSTests/SessionChatTests/testWaitingRestoresTheAnswerAfterItsLastRowLeaves"
+  }
+]

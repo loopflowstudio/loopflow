@@ -83,3 +83,8 @@
 - Keep the storage formats, receipt presentation and delivery rules. Both Complete controls have a MobileTaskRow. Use its Work ID throughout, including for the current child count. The Task list and deck can use the feed’s client and notices directly.
 - The paired client owns both the recovery files and saved readings. A receipt owns its in-flight check and any follow-up read. The weak Chat action runs the same request preparation from Hold, Send and Resend.
 - In compress-recovery-swift.log 24 tests passed, including the private Machine race. After the final receipt cleanup five focused tests passed again in compress-recovery-pin.log. All 15 native cases passed in compress-recovery-sim.log. Inspected the eight captures in compress-recovery-shots and verified the disposable Simulator was deleted. Device lock protection remains open under 591524.
+
+## QA after draft recovery and client ownership
+
+- Reused an isolated Simulator and paired fixtures. A no-tracker Work showed its internal key in the child prompt. Use the title for the question and completion, keep the identifier or Work ID for Copy Work ID, and keep the failure subject short so the reason fits. Put “Completed” first so long titles still leave the action clear.
+- On an SE, Undo overlaid the tabs. Raising it above the tabs covered Send. Keep the existing Notice over the stage below the header in Chat and Companion, and at the bottom of the list. This keeps the terminal grid stable. The overlay can briefly cover the first transcript line. Evidence in qa2.

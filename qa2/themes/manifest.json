@@ -1,0 +1,35 @@
+[
+  {
+    "attachments" : [
+      {
+        "configurationName" : "Test Scheme Action",
+        "deviceId" : "C0B3BC18-104B-42CC-A578-298BEE9F0640",
+        "deviceName" : "b998f9-qa-20929",
+        "exportedFileName" : "25CDA97C-C7FC-4031-A582-489AD8B7090F.png",
+        "isAssociatedWithFailure" : false,
+        "suggestedHumanReadableName" : "undo-clay_0_B398985B-8E87-4397-B1CF-014D02E1F665.png",
+        "timestamp" : 1797387233.347
+      },
+      {
+        "configurationName" : "Test Scheme Action",
+        "deviceId" : "C0B3BC18-104B-42CC-A578-298BEE9F0640",
+        "deviceName" : "b998f9-qa-20929",
+        "exportedFileName" : "FDB7DDCB-14BB-4C11-A53D-9E4D45C3A9A9.png",
+        "isAssociatedWithFailure" : false,
+        "suggestedHumanReadableName" : "undo-light_0_99FF116F-9900-46D7-BCA6-295DBFF55E1A.png",
+        "timestamp" : 1797387232.478
+      },
+      {
+        "configurationName" : "Test Scheme Action",
+        "deviceId" : "C0B3BC18-104B-42CC-A578-298BEE9F0640",
+        "deviceName" : "b998f9-qa-20929",
+        "exportedFileName" : "CE78EEA4-30F7-408B-8EBF-585688EEAC31.png",
+        "isAssociatedWithFailure" : false,
+        "suggestedHumanReadableName" : "undo-dark_0_0842BBBD-DC8A-4F3F-B7A1-321FE6C0221A.png",
+        "timestamp" : 1797387231.414
+      }
+    ],
+    "testIdentifier" : "SessionChatTests/testUndoNoticeCapture()",
+    "testIdentifierURL" : "test://com.apple.xcode/LoopflowMobile/LoopflowiOSTests/SessionChatTests/testUndoNoticeCapture"
+  }
+]

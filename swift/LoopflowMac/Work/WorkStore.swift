@@ -28,7 +28,6 @@ final class WorkStore {
     private var pendingAttendance: [WorkId: AttendanceChange] = [:]
     private var projectionGeneration = 0
     private(set) var navigationGeneration = 0
-    private var navigationRequests = 0
     private var observationGeneration = 0
     private var waitingSelection: WaitingItem?
     var selectedWaitingItem: WaitingItem.ID? { waitingSelection?.id }
@@ -37,6 +36,7 @@ final class WorkStore {
     var shellDock: WorkShellDockStore?
     @ObservationIgnored var narrowCanvas = false
     private(set) var visitFocus: PaneFocus?
+    @ObservationIgnored var portfolioCursor: ViewAddress.Place?
     @ObservationIgnored private var scrollOffsetY: Double
     @ObservationIgnored private var companions: [ViewAddress.Place: WorkCompanionStore] = [:]
     @ObservationIgnored private var composers: [ViewAddress.Place: WorkComposer] = [:]
@@ -124,12 +124,14 @@ final class WorkStore {
         let focus = savedPreferences.visits.current.focus
         visitFocus = focus == .shell ? .companion : focus
         scrollOffsetY = savedPreferences.visits.current.scrollOffsetY
+        portfolioCursor = savedPreferences.visits.current.portfolioCursor
 
         let cachedMachines = snapshot?.machines ?? [:]
         workList = snapshot?.work
         publishedWorkTree = snapshot?.work != nil
         fleet = cachedMachines
         projection = WorkTreeProjection(works: snapshot?.work?.works ?? [], machines: cachedMachines)
+        preferences.seedExpansion(in: projection)
     }
 
     /// One app observation feeds the Work window and repository windows after init publishes the cache.
@@ -158,13 +160,30 @@ final class WorkStore {
         if let id = try? await transport.localMachine() { localMachineId = id }
     }
 
-    var sidebarEntries: [WorkTreeProjection.SidebarEntry] {
-        // Only collapsed branches use the active Work to mark a hidden selection.
-        let collapsed = preferences.collapsedWork
-        let active = collapsed.isEmpty ? nil : projection.workID(for: canvas)
-        var filter = preferences.sidebarFilter
-        if machines.count <= 1 { filter.machine = nil }
-        return projection.sidebarTree(attended: attendedWork, filter: filter, collapsed: collapsed, active: active)
+    var portfolioSearch = "" { didSet { portfolioFocus = nil } }
+    var portfolioFilter = WorkStatusFilter.all { didSet { portfolioFocus = nil } }
+    var portfolioFocus: WorkId?
+
+    var portfolioQuery: PortfolioQuery {
+        PortfolioQuery(scope: preferences.portfolioScope, filter: portfolioFilter, attended: attendedWork,
+                       search: portfolioSearch.trimmingCharacters(in: .whitespacesAndNewlines),
+                       expanded: preferences.expandedWork ?? [], focusBranch: portfolioFocus)
+    }
+
+    func drillDown(_ branch: WorkId, _ status: WorkStatusFilter) {
+        portfolioSearch = ""
+        portfolioFilter = status
+        portfolioFocus = branch
+    }
+
+    var sidebarQuery: PortfolioQuery {
+        let filter = preferences.sidebarFilter
+        return PortfolioQuery(filter: filter.run, attendedOnly: filter.attendedOnly, attended: attendedWork,
+                              machine: machines.count > 1 ? filter.machine : nil, expanded: preferences.expandedWork ?? [])
+    }
+
+    var sidebarEntries: [WorkTreeProjection.PortfolioRow] {
+        projection.portfolioRows(sidebarQuery, active: projection.workID(for: canvas))
     }
 
     var navigationTargets: [ViewAddress.Place] {
@@ -176,7 +195,7 @@ final class WorkStore {
             if !extending && !toggling { navigate(to: .init(place: .work(id))) }
             return
         }
-        if extending, let anchor = selectionAnchor ?? selectedAttendedWork,
+        if extending, let anchor = selectionAnchor ?? projection.workID(for: canvas),
            let first = ordered.firstIndex(of: anchor), let last = ordered.firstIndex(of: id) {
             selectionAnchor = anchor
             selectedWorkIDs = Set(ordered[min(first, last)...max(first, last)])
@@ -185,7 +204,6 @@ final class WorkStore {
             if !toggling || selectedWorkIDs.remove(id) == nil { selectedWorkIDs.insert(id) }
         } else {
             clearSidebarSelection()
-            selectionAnchor = id
             navigate(to: .init(place: .work(id)))
         }
     }
@@ -266,7 +284,7 @@ final class WorkStore {
         for id in batch.works.reversed() {
             if batch.action == .unattend {
                 guard !isAttended(id) else { continue }
-                guard canSetAttended(id), let write = changeAttendance(id, to: true, reveal: false, failureAction: "Undo Unattend") else {
+                guard canSetAttended(id), let write = changeAttendance(id, to: true, failureAction: "Undo Unattend") else {
                     reportTriageFailure("Undo Unattend", work: id, detail: "Work is unavailable for this action.")
                     remaining.append(id)
                     continue
@@ -287,12 +305,30 @@ final class WorkStore {
         notices.post(Notice("\(action) \(projection.title(for: .work(work))) · \(detail)"))
     }
 
-    func toggleSidebarBranch(_ id: WorkId) {
-        if preferences.collapsedWork.contains(id) {
-            preferences.collapsedWork.remove(id)
-        } else {
-            preferences.collapsedWork.insert(id)
+    func moveHorizontally(in rows: [WorkTreeProjection.PortfolioRow], from index: Int, right: Bool) -> Int? {
+        let row = rows[index]
+        if let expanded = row.expanded, expanded != right {
+            toggleBranch(row.id)
+            return index
         }
+        if right {
+            let next = index + 1
+            return rows.indices.contains(next) && rows[next].depth > row.depth ? next : nil
+        }
+        return rows[..<index].lastIndex { $0.depth < row.depth }
+    }
+
+    func toggleBranch(_ id: WorkId) {
+        var expanded = preferences.expandedWork ?? []
+        if !expanded.insert(id).inserted { expanded.remove(id) }
+        preferences.expandedWork = expanded
+    }
+
+    func reveal(_ id: WorkId) {
+        let path = projection.branchPath(to: id)
+        guard !path.isEmpty else { return }
+        let expanded = preferences.expandedWork ?? []
+        if !expanded.isSuperset(of: path) { preferences.expandedWork = expanded.union(path) }
     }
 
     func detail(for work: WorkId) async throws -> WorkDetail {
@@ -329,7 +365,6 @@ final class WorkStore {
     }
 
     func navigate(to address: ViewAddress, focus: PaneFocus? = nil) {
-        navigationRequests += 1
         let canvas = address.place
         let focus: PaneFocus? = address.target == nil ? focus : .companion
         guard canvas != self.canvas || focus != nil else { return }
@@ -358,7 +393,6 @@ final class WorkStore {
     func step(_ direction: WorkHistoryDirection) {
         var log = capturedVisits
         guard log.step(direction) else { return }
-        navigationRequests += 1
         navigationGeneration += 1
         waitingSelection = nil
         restore(log)
@@ -421,17 +455,19 @@ final class WorkStore {
 
     private var capturedVisits: WorkVisitLog {
         var log = preferences.visits
-        log.updateCurrent(focus: visitFocus, scrollOffsetY: scrollOffsetY)
+        log.updateCurrent(focus: visitFocus, scrollOffsetY: scrollOffsetY, portfolioCursor: portfolioCursor)
         return log
     }
 
     private func restore(_ log: WorkVisitLog) {
         if let place = log.current.canvas.selection {
+            if let id = projection.workID(for: place) { reveal(id) }
             companion(for: place).select(log.current.target ?? .brief)
         }
         if canvas != log.current.canvas { shellDock = nil }
         visitFocus = log.current.focus == .shell && shellDock?.isDocked != true ? .companion : log.current.focus
         scrollOffsetY = log.current.scrollOffsetY
+        portfolioCursor = log.current.portfolioCursor
         preferences.visits = log
     }
 
@@ -555,12 +591,25 @@ final class WorkStore {
         pendingAttendance[id]?.attended ?? (projection.attendedOwners[id] != nil)
     }
 
-    func attendedAncestor(of id: WorkId) -> Work? {
-        projection.ancestors(of: id).first { isAttended($0.id) }
-    }
-
-    func unattendHelp(_ id: WorkId) -> String {
-        attendedAncestor(of: id).map { "Unattend · \($0.title) answers its checkpoints" } ?? "Unattend"
+    func attendanceHelp(_ id: WorkId) -> String {
+        // work.attend runs on the owning Machine. Only conversations there can answer.
+        let owners = attendedOwners(for: id)
+        let machine = owners.isEmpty ? localMachineId : owners.count == 1 ? owners.first : nil
+        let place = machine.map { $0 == localMachineId ? "this Mac" : machineName($0) } ?? "the owning Machine"
+        if !isAttended(id) {
+            return "Attend · Its checkpoints come to you on \(place). Its conversation can answer for unattended Work beneath it."
+        }
+        guard let machine else {
+            return "Unattend · An open conversation for attended Work above can answer on the owning Machine. Otherwise checkpoints come to you."
+        }
+        if let parent = projection.ancestors(of: id).first(where: { work in
+            isAttended(work.id) && projection.states[work.id]?.contains {
+                $0.machine == machine && $0.value.attended && $0.value.primarySessionId != nil
+            } == true
+        }) {
+            return "Unattend · \(parent.displayName)’s conversation can answer its checkpoints while open on \(place). Otherwise they come to you."
+        }
+        return "Unattend · Checkpoints still come to you. This conversation stops waking automatically."
     }
 
     var attendedWork: Set<WorkId> {
@@ -595,24 +644,13 @@ final class WorkStore {
     }
 
     private func changeAttendance(
-        _ id: WorkId, to attended: Bool, reveal: Bool = true, failureAction: String? = nil
+        _ id: WorkId, to attended: Bool, failureAction: String? = nil
     ) -> Task<Bool, Never>? {
         if pendingAttendance[id]?.isSending == true { return nil }
-        guard isAttended(id) != attended else {
-            if attended && reveal { navigate(to: .init(place: .work(id))) }
-            return nil
-        }
-        let previousVisits = capturedVisits
+        guard isAttended(id) != attended else { return nil }
         let previousChange = pendingAttendance[id]
         let change = AttendanceChange(owners: attendedOwners(for: id), attended: attended)
         pendingAttendance[id] = change
-        if attended {
-            if reveal { navigate(to: .init(place: .work(id))) }
-        } else if canvas == .work(id) {
-            if let parent = attendedAncestor(of: id) { navigate(to: .init(place: .work(parent.id))) }
-            else { navigate(to: .init(place: .allWork)) }
-        }
-        let navigation = navigationRequests
         return Task {
             do {
                 let receipt = try await transport.attendWork(id, attended: attended, requestID: change.requestID)
@@ -628,11 +666,6 @@ final class WorkStore {
                     pendingAttendance[id] = previousChange
                     // Its reading may have arrived while this change was in the way.
                     releaseAnswered(id, in: projection)
-                    if navigationRequests == navigation && canvas != previousVisits.current.canvas {
-                        navigationRequests += 1
-                        navigationGeneration += 1
-                        restore(previousVisits)
-                    }
                 }
                 if let failureAction {
                     reportTriageFailure(failureAction, work: id, detail: error.localizedDescription)
@@ -897,6 +930,8 @@ final class WorkStore {
         }
         publishedWorkTree = workList != nil
         projection = next
+        if preferences.expandedWork == nil { preferences.seedExpansion(in: next) }
+        if let id = next.workID(for: canvas), previous.work(id) == nil { reveal(id) }
         for reply in checkpointReplies.values.joined() {
             guard case .held = reply.state, isLive(reply.target.machine) else { continue }
             Task {

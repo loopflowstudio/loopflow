@@ -89,7 +89,7 @@ struct DesignCatalogView: View {
 
     private var chrome: some View {
         VStack(spacing: Spacing.lg) {
-            frame(location: .runningHead([.init("all", "All Work"), .init("delivery", "Delivery")], title: "Record one Run"))
+            frame(location: .runningHead([.init("all", "Portfolio"), .init("delivery", "Delivery")], title: "Record one Run"))
             frame(location: .alert("Work list unavailable · Stream closed."))
         }
     }

@@ -60,28 +60,26 @@ struct WorkDesktopNavigationTests {
         #expect(projection.status(for: failed.workId)?.failed == true)
         #expect(projection.status(for: works[5].id)?.status == .stopped)
         #expect(projection.status(for: works[5].id)?.failed == false)
-        let waiting = WorkSidebarFilter(run: .waiting)
-        let expanded = projection.sidebarTree(attended: [], filter: waiting, collapsed: [], active: reply.workId)
+        let waiting = PortfolioQuery(filter: .waiting)
+        let expanded = projection.portfolioRows(waiting, active: reply.workId)
         #expect(expanded.filter { $0.execution != nil }.map(\.id) == [reply.workId])
         #expect(expanded.first { $0.id == parent }?.execution == nil)
 
-        let collapsed = projection.sidebarTree(attended: [], filter: waiting, collapsed: [parent], active: reply.workId)
+        let collapsed = projection.portfolioRows(.init(expanded: Set(projection.branchPath(to: parent))), active: reply.workId)
         let group = try #require(collapsed.last)
         #expect(group.id == parent)
         #expect(group.hidesActive)
         #expect(group.execution?.value.status == .waiting)
 
-        let stopped = WorkSidebarFilter(run: .stopped, machine: studio)
-        let filtered = projection.sidebarTree(attended: [], filter: stopped, collapsed: [], active: nil)
+        let stopped = PortfolioQuery(filter: .stopped, machine: studio)
+        let filtered = projection.portfolioRows(stopped)
         #expect(Set(filtered.filter { $0.execution != nil }.map(\.id)) == [failed.workId, works[5].id])
 
         machines[studio]?.stateReach = .unreachable(lastSeenAt: remote.observedAt, reason: "offline")
         let cached = WorkTreeProjection(works: works, machines: machines)
         #expect(cached.waiting.map(\.work) == [reply.workId])
-        #expect(cached.sidebarTree(attended: [failed.workId], filter: .init(run: .stopped),
-                                    collapsed: [], active: nil).isEmpty)
-        #expect(cached.sidebarTree(attended: [failed.workId], filter: .init(machine: studio),
-                                    collapsed: [], active: nil).last?.id == failed.workId)
+        #expect(cached.portfolioRows(.init(filter: .stopped)).isEmpty)
+        #expect(cached.portfolioRows(.init(attendedOnly: true, attended: [failed.workId], machine: studio)).last?.id == failed.workId)
     }
 
     @Test func runningWorkWithoutAskCountsAsMoving() async throws {
@@ -105,12 +103,12 @@ struct WorkDesktopNavigationTests {
         let work = try #require(state.works.first)
 
         let live = WorkTreeProjection(works: works, machines: [laptop: machine])
-        #expect(live.workingOrder == [work.workId])
-        #expect(live.workingOrder.count == 1)
+        #expect(live.portfolioRows(.init(filter: .working)).last?.id == work.workId)
+        #expect(live.workingWorkCount == 1)
         #expect(live.waiting.isEmpty)
 
         machine.stateReach = .cached(at: nil)
-        #expect(WorkTreeProjection(works: works, machines: [laptop: machine]).workingOrder.count == 0)
+        #expect(WorkTreeProjection(works: works, machines: [laptop: machine]).workingWorkCount == 0)
     }
 
     @Test func heldWorkAsksNothing() async throws {
@@ -135,8 +133,8 @@ struct WorkDesktopNavigationTests {
 
         let projection = WorkTreeProjection(works: works, machines: [laptop: machine])
         #expect(projection.waiting.isEmpty)
-        #expect(projection.sidebarTree(attended: [work.workId], filter: .init(run: .waiting), collapsed: [], active: nil).isEmpty)
-        let rows = projection.sidebarTree(attended: [work.workId], filter: .init(run: .stopped), collapsed: [], active: nil)
+        #expect(projection.portfolioRows(.init(filter: .waiting)).isEmpty)
+        let rows = projection.portfolioRows(.init(filter: .stopped))
         let row = try #require(rows.last)
         #expect(row.id == work.workId)
         #expect(row.execution?.value.failed == false)
@@ -146,18 +144,18 @@ struct WorkDesktopNavigationTests {
     func parentAnsweredCheckpointAsksNothing() async throws {
         let (projection, work) = try await laptopProjection(status: "working", run: "waiting")
         #expect(projection.waitingItems(for: work).isEmpty)
-        #expect(projection.workingOrder == [work])
-        #expect(projection.sidebarTree(attended: [work], filter: .init(run: .waiting), collapsed: [], active: nil).isEmpty)
+        #expect(projection.portfolioRows(.init(filter: .working)).last?.id == work)
+        #expect(projection.portfolioRows(.init(filter: .waiting)).isEmpty)
     }
 
     @Test("A running Run with a blocked landing is Waiting")
     func runningWorkThatAsksIsNotWorking() async throws {
         let (projection, work) = try await laptopProjection(status: "waiting", run: "running", keepingIncident: true)
         #expect(!projection.waitingItems(for: work).isEmpty)
-        #expect(projection.workingOrder.isEmpty)
-        #expect(projection.sidebarTree(attended: [], filter: .init(run: .waiting), collapsed: [], active: nil)
+        #expect(projection.workingWorkCount == 0)
+        #expect(projection.portfolioRows(.init(filter: .waiting))
             .last?.id == work)
-        #expect(projection.sidebarTree(attended: [], filter: .init(run: .working), collapsed: [], active: nil).isEmpty)
+        #expect(projection.portfolioRows(.init(filter: .working)).isEmpty)
     }
 
     /// One live Laptop execution with the given Work and Run states.
@@ -197,7 +195,7 @@ struct WorkDesktopNavigationTests {
             try await awaitWorkChange { store.projection.waiting.count == 1 }
             let checkpoint = try #require(store.projection.waiting.first)
             #expect(checkpoint.sentence == "Land the checked head?")
-            #expect(store.navigationTargets.isEmpty)
+            #expect(store.navigationTargets == store.projection.topLevelIds.map(ViewAddress.Place.work))
             store.preferences.sidebarFilter.run = .waiting
             #expect(store.navigationTargets.last == .work(checkpoint.work))
             let index = try #require(store.navigationTargets.firstIndex(of: .work(checkpoint.work)))
@@ -211,23 +209,24 @@ struct WorkDesktopNavigationTests {
             #expect(!store.isAttended(ended.id))
 
             let parent = try #require(ended.work.parentId)
-            store.toggleSidebarBranch(parent)
-            #expect(store.navigationTargets.last == .work(parent))
+            #expect(store.preferences.expandedWork?.contains(parent) == true)
+            store.toggleBranch(parent)
+            #expect(store.navigationTargets.last == .work(ended.id))
             await store.flushPreferences()
             let relaunched = WorkStore(transport: fixture, directory: directory)
             #expect(relaunched.preferences == store.preferences)
 
             store.preferences.sidebarFilter.run = .all
             try await awaitWorkChange { store.projection.work(ended.id) == nil }
-            #expect(store.navigationTargets.isEmpty)
+            #expect(store.navigationTargets.last == .work(parent))
             #expect(await fixture.workTreeScopes == [false, true, false])
         }
     }
 
     @Test func legacyPagesAndWindowRatiosSurviveRelaunch() throws {
         let decoder = JSONDecoder()
-        for legacy in [#""ready""#, #"{"allWork":{}}"#] {
-            #expect(try decoder.decode(ViewAddress.Place.self, from: Data(legacy.utf8)) == .allWork)
+        for legacy in [#""ready""#, #""allWork""#, #"{"allWork":{}}"#] {
+            #expect(try decoder.decode(ViewAddress.Place.self, from: Data(legacy.utf8)) == .portfolio)
         }
         let old = #"{"page":{"_0":{"workspace":{"machineId":"studio","id":"ws_review"}}}}"#
         let place = try decoder.decode(ViewAddress.Place.self, from: Data(old.utf8))
@@ -296,7 +295,7 @@ struct WorkDesktopNavigationTests {
             #expect(store.visitFocus == .companion)
             #expect(store.restoringVisit.target == .file(machineId: report.machine, workspace: checkout.id,
                                                          path: "Sources/Main.swift", line: 42, revision: nil))
-            store.navigate(to: .init(place: .allWork))
+            store.navigate(to: .init(place: .portfolio))
             store.step(.back)
             #expect(store.restoringVisit.id == visit && store.restoringVisit.target != nil)
 
@@ -320,7 +319,7 @@ struct WorkDesktopNavigationTests {
             """.utf8))
         #expect(old.visits.current.canvas.selection == .work(WorkId("task_old")))
         #expect(old.sidebarFilter == WorkSidebarFilter())
-        #expect(old.collapsedWork.isEmpty)
+        #expect(old.expandedWork == nil)
     }
 
     @Test func readyVisitAndRunningFilterMigrateInSavedPreferences() throws {
@@ -332,7 +331,7 @@ struct WorkDesktopNavigationTests {
             """
         let decoder = JSONDecoder()
         let saved = try decoder.decode(DesktopPreferences.self, from: Data(json.utf8))
-        #expect(saved.visits.current.canvas == .allWork)
+        #expect(saved.visits.current.canvas == .portfolio)
         #expect(saved.visits.current.scrollOffsetY == 41)
         #expect(saved.visits.current.focus == .companion)
         #expect(saved.sidebarFilter == WorkSidebarFilter(run: .working, machine: "studio"))
@@ -353,7 +352,7 @@ struct WorkDesktopNavigationTests {
         let checkout = ViewAddress.Place.workspace(machineId: "rental", id: WorkspaceId(rawValue: "ws_rental"))
         let pane = PaneFocus.terminal(.init(machine: "studio", id: "session_remote"))
 
-        store.noteScroll(74, on: .allWork)
+        store.noteScroll(74, on: .portfolio)
         store.navigate(to: .init(place: local))
         store.noteFocus(.composer, on: local)
         store.noteScroll(345, on: local)
@@ -368,7 +367,7 @@ struct WorkDesktopNavigationTests {
         #expect(store.recent == [local, remote])
 
         store.step(.back)
-        #expect(store.canvas == .allWork)
+        #expect(store.canvas == .portfolio)
         #expect(store.restoringVisit.scrollOffsetY == 74)
         store.step(.forward)
         store.step(.forward)
@@ -499,7 +498,7 @@ struct WorkDesktopNavigationTests {
             _ = try WorkSidebarView(store: store).inspect().find(text: "2")
             store.preferences.sidebarFilter.run = .waiting
             #expect(store.sidebarEntries.last?.execution?.value.status == .waiting)
-            store.navigate(to: .init(place: .allWork))
+            store.navigate(to: .init(place: .portfolio))
             for item in store.projection.waiting + [store.projection.waiting[0]] {
                 #expect(WorkAction.nextWaiting.perform(store))
                 #expect(store.canvas == .work(reply.work))
@@ -508,9 +507,9 @@ struct WorkDesktopNavigationTests {
             }
             await fixture.disconnect(studio)
             try await awaitWorkChange { store.projection.waiting.map(\.id) == [reply.id] }
-            store.navigate(to: .init(place: .allWork))
+            store.navigate(to: .init(place: .portfolio))
             store.openWaiting(landing)
-            #expect(store.canvas == .allWork)
+            #expect(store.canvas == .portfolio)
             #expect(store.selectedWaitingItem == nil)
         }
     }
@@ -529,6 +528,7 @@ struct WorkDesktopNavigationTests {
         defer { window.close() }
         let monitor = WorkKeyMonitor.Coordinator(store: store)
         let undo = try event(.keyDown, flags: .command, text: "z", code: 6)
+        let portfolio = try event(.keyDown, flags: [], text: "m", code: 46)
         #expect(!monitor.handle(undo, in: window))
 
         try await withThrowingTaskGroup(of: Void.self) { group in
@@ -536,9 +536,10 @@ struct WorkDesktopNavigationTests {
             defer { group.cancelAll() }
             try await awaitWorkChange { store.localMachineId != nil && store.machines.values.allSatisfy { $0.stateReach.isLive } }
             let works = try [4, 5, 6].map { index in
-                try #require(store.projection.entries(.all).first { $0.work.shortName == "fixture-\(index)" }?.id)
+                try #require(store.projection.catalog.first { $0.work.shortName == "fixture-\(index)" }?.id)
             }
             for work in works { try #require(await store.attend(work)?.value == true) }
+            store.reveal(works[0])
             let ordered = store.sidebarEntries.map(\.id)
             store.selectSidebarWork(works[0], ordered: ordered, extending: false, toggling: false)
             store.selectSidebarWork(works[2], ordered: ordered, extending: true, toggling: false)
@@ -559,6 +560,7 @@ struct WorkDesktopNavigationTests {
                 window.contentView?.addSubview(responder)
                 #expect(window.makeFirstResponder(responder))
                 #expect(!monitor.handle(undo, in: window))
+                #expect(!monitor.handle(portfolio, in: window))
                 responder.removeFromSuperview()
             }
             #expect(window.makeFirstResponder(nil))
@@ -567,6 +569,8 @@ struct WorkDesktopNavigationTests {
             try await awaitWorkChange { !store.triaging && Set(works).isSubset(of: store.attendedWork) }
             #expect(store.canvas == canvas)
             #expect(!monitor.handle(undo, in: window))
+            #expect(monitor.handle(portfolio, in: window))
+            #expect(store.canvas == .portfolio)
         }
     }
 
@@ -579,10 +583,11 @@ struct WorkDesktopNavigationTests {
         try await withThrowingTaskGroup(of: Void.self) { group in
             group.addTask { await store.observe() }
             defer { group.cancelAll() }
-            try await awaitWorkChange { store.localMachineId != nil && store.projection.entries(.all).count == 250 }
-            let first = try #require(store.projection.entries(.all).first { $0.work.shortName == "fixture-4" }?.id)
-            let second = try #require(store.projection.entries(.all).first { $0.work.shortName == "fixture-5" }?.id)
+            try await awaitWorkChange { store.localMachineId != nil && store.projection.catalog.count == 250 }
+            let first = try #require(store.projection.catalog.first { $0.work.shortName == "fixture-4" }?.id)
+            let second = try #require(store.projection.catalog.first { $0.work.shortName == "fixture-5" }?.id)
             for work in [first, second] { try #require(await store.attend(work)?.value == true) }
+            store.reveal(first)
             let ordered = store.sidebarEntries.map(\.id)
             @MainActor func selectBoth() {
                 store.clearSidebarSelection()
@@ -621,16 +626,16 @@ struct WorkDesktopNavigationTests {
             let live = WorkTreeProjection.SessionAddress(machine: "home_00000000000000000000000000000001", id: "session_work_fixture")
             try await awaitWorkChange {
                 store.projection.hasLiveSession(live)
-                    && store.projection.entries(.all).contains { $0.work.shortName == "fixture-5" }
+                    && store.projection.catalog.contains { $0.work.shortName == "fixture-5" }
             }
             let work = try #require(store.projection.work(for: live))
-            let local = try #require(store.projection.entries(.all).first { $0.work.shortName == "fixture-5" }?.id)
+            let local = try #require(store.projection.catalog.first { $0.work.shortName == "fixture-5" }?.id)
             let link = try #require(URL(string: "https://example.com/design"))
             let file = directory.appending(path: "Screen capture.png")
             let text = "Take a look at this"
             let snippet = try #require(WorkDrop.load(NSItemProvider(object: text as NSString)))
             try await store.stageDrop(try await snippet.value, onto: work)
-            #expect(store.canvas == .allWork)
+            #expect(store.canvas == .portfolio)
             #expect(store.notices.current?.text == "Staged in fixture-4 draft")
             let open = try #require(store.notices.current?.action)
             #expect(open.title == "Open")

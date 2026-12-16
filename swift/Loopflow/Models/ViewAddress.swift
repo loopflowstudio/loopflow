@@ -11,19 +11,19 @@ public struct ViewAddress: Codable, Hashable, Sendable {
     }
 
     public enum Place: Codable, Hashable, Sendable {
-        case allWork
+        case portfolio
         case work(WorkId)
         case workspace(machineId: String, id: WorkspaceId)
         case session(machineId: String, id: String)
 
-        public var selection: Self? { self == .allWork ? nil : self }
+        public var selection: Self? { self == .portfolio ? nil : self }
 
-        private enum Key: String, CodingKey { case allWork, work, workspace, session, ready, page }
+        private enum Key: String, CodingKey { case portfolio, allWork, work, workspace, session, ready, page }
         private enum Field: String, CodingKey { case _0, machineId, id }
 
         public init(from decoder: Decoder) throws {
-            if let legacy = try? decoder.singleValueContainer().decode(String.self), legacy == "ready" {
-                self = .allWork
+            if let legacy = try? decoder.singleValueContainer().decode(String.self), ["ready", "allWork"].contains(legacy) {
+                self = .portfolio
                 return
             }
             let fields = try decoder.container(keyedBy: Key.self)
@@ -44,7 +44,7 @@ public struct ViewAddress: Codable, Hashable, Sendable {
                 let payload = try value()
                 self = .session(machineId: try payload.decode(String.self, forKey: .machineId),
                                 id: try payload.decode(String.self, forKey: .id))
-            case .allWork, .ready: self = .allWork
+            case .portfolio, .allWork, .ready: self = .portfolio
             }
         }
     }

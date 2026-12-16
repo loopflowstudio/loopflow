@@ -144,7 +144,7 @@ struct LoopflowApp: App {
 
             CommandMenu("Go") {
                 WorkGoActions {
-                    if !AppTestMode.shouldBypassRegistry { WorkAction.allWork.perform(delegate.workStore) }
+                    if !AppTestMode.shouldBypassRegistry { WorkAction.portfolio.perform(delegate.workStore) }
                     openWindow(id: "workspace")
                 }
                 Button("Telemetry") {

@@ -1,0 +1,10 @@
+   Compiling loopflow-storage v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/c6f90a-make-a-steer/rust/loopflow-storage)
+    Finished `test` profile [unoptimized] target(s) in 13.49s
+     Running unittests src/lib.rs (target/debug/deps/loopflow_storage-be9a9ae03a9de749)
+
+running 2 tests
+test sqlite::steer_receipts::tests::a_local_save_and_peer_dispatch_compete_for_one_steer ... ok
+test sqlite::steer_receipts::tests::steer_receipt_commits_with_comment_event_and_direction ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 566 filtered out; finished in 0.12s
+

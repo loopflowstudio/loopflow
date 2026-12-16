@@ -1,0 +1,3983 @@
+diff --git a/.lf/qa/pooled-machines.md b/.lf/qa/pooled-machines.md
+index a681d36dd7..cb059ca525 100644
+--- a/.lf/qa/pooled-machines.md
++++ b/.lf/qa/pooled-machines.md
+@@ -1,4 +1,4 @@
+-Read when the change touches pool placement, remote Task launches, or machine capacity.
++Read when the change touches pool placement, remote Task launches, forwarded writes, or machine capacity.
+ 
+ # Two private Machines over SSH
+ 
+@@ -71,6 +71,20 @@ run `qa_lf caller repo`, `qa_lf caller pool add lab`,
+ `qa_lf caller machine add "$qa_route" --label mini --pool lab`, then
+ `qa_lf caller machine hub mini` and `qa_lf caller machine hub sync`.
+ 
++If both clones already have repository IDs, run `qa_lf worker repo` in
++the worker clone, then `qa_lf caller repo --bind <worker-repo-id>` in the
++caller clone before creating Work. To route a write without launching a
++provider, create and claim Work in the worker clone and sync from the caller.
++Use `qa_lf caller machine hub --clear` to pause plan exchange while measuring
++the write. Sync can copy the same comment into both stores.
++
++To lose a reply after a save, relay stdout from the forced command in
++`$qa/remote`. Pass the welcome and other frames through immediately. Close
++the pipe when the first response bearing `result.steer_id` arrives. Arm this
++once per send and leave the worker server running. Use the [served
++protocol](served-launches.md#speaking-the-served-protocol-directly) to
++repeat the same operation and key through the caller.
++
+ Use a command-only Graph with a named breakpoint to keep a Task unfinished
+ without an agent login. Launch without `-b` to stop at the breakpoint. A
+ command-only batch run reaches `end`, completes the Task, and frees its slot
+diff --git a/docs/server.md b/docs/server.md
+index 6db171ef4b..1f9fee2d6f 100644
+--- a/docs/server.md
++++ b/docs/server.md
+@@ -209,7 +209,7 @@ $ lf work diff LOO-12 src/retry.rs --json
+ | `machine.{state,ls,doctor}` | `machine.state` returns local `MachineState` with `observed_at`, `read_at` (the `planning` revision read in the snapshot), `works`, `unbound_workspaces`, `unbound_sessions`, `provider_limits`, and `disk` (`null` when healthy, or `{ condition: "warning" | "unknown", sentence }`). A `status` filter retains matching `works`, clears both unbound lists, and passes active provider waits and `disk` through. `machine.ls` lists registered Machines; `machine.doctor` runs the ledger self-audit. |
+ | `run.{admit,continue,ls,show,pause,answer}` | `run.continue` (`{ work_id, flow, from, agent, machine }`, what `lf run <ID> --from` does) continues the Work's primary Run or starts one; `run.admit` refuses while a primary Run stands. `run.admit` admits a primary Run (`{ creation_id, work_id, machine, flow, from, agent, approve }`) without client `directory`; `run.ls` lists Runs (for a `work_id`, an explicit `machine`, or this Machine); `run.show` (`{ run_id, work_id, machine }`) returns a Run with `status`, its named or frozen ephemeral Flow, and steps carrying `session_id`, `exit_code`, `error`, and typed `stop` (`checkpoint` or `external_wait`); `run.pause` holds or stops a Work's Run (`work_id`); `run.answer` atomically answers a waiting checkpoint (`{ work_id, machine, run_step_id, generation, value, session_id }`, with `generation` optional). |
+ | `checkpoint.get` | Read-only check for an exact `(run_step_id, generation)` with `work_id` and pinned `machine`. Returns `waiting`, `answered` (with the winning `CheckpointAnswer`), `stale`, or `not_found`. |
+-| `steer.{send,preview,get,retract}` | `steer.send` (`{ target, body, delivery, work_id, machine }`; `work_id` is a Session target's Work, so the server finds where it runs, and is `null` otherwise) sends an `immediate` or `after_turn` steer to a Work or Session using the same owner resolver as `steer.preview`. Unpinned remote Tasks fall back locally on pre-connect failure (`reached: "shared" \| "here"`, `runs_on`); an unreachable pinned `machine` returns `unavailable`; a post-transmit drop returns `outcome_unknown` for replay under the same `idempotency_key`. `steer.get` (`{ steer_id, work_id, machine }`) reads or subscribes to delivery status; `steer.retract` (`{ steer_id, work_id, machine }`) retracts before any Session claims it. |
++| `steer.{send,preview,get,retract}` | `steer.send` sends an `immediate` or `after_turn` steer to a Work or Session. Set `work_id` to the Session's Work for routing, or `null` for a Work target. A `machine` pin on either `steer.preview` or `steer.send` selects that Machine, including the gateway itself. On the first attempt, an unpinned remote Task can fall back locally if the connection fails to open (`reached: "shared" \| "here"`, `runs_on`). An unreachable pinned Machine returns `unavailable` before dispatch. [Retry a steer after a lost reply](#retry-a-steer-after-a-lost-reply). `steer.get` (`{ steer_id, work_id, machine }`) reads or subscribes to delivery status. `steer.retract` takes the same fields and retracts before any Session claims it. |
+ | `session.*` | Every Session-addressed operation carries `{ session_id, work_id, machine }` inline (`work_id` and `machine` required-nullable). Includes `session.ls` (bounded, optional `work_id`, `headless`, `finished`), `session.show` (subscribable), `session.open`, `session.attach`, `session.restart` (`{ session_id, work_id, machine, agent, fresh_thread, confirm_restart, creation_id }`), `session.{rename,bind}` (typed IDs, no `directory`), and `session.{transcript,transcript.chunk,live_tail,turn_diffs,turn_fork,continuity,draft.set,draft.claim,reading.handoff,image.save,steers}`. |
+ | `skill.*`, `flow.*` | `skill.{ls,show,customize,run}` and `flow.{ls,show,customize,run}` inspect, customize, and run Skills and Flows. |
+ | `config.*` | `config.{catalog,show,get,set,unset,explain,edit,theme,scope,preview,promote}`. Explain, scope, and promote accept `work_id`. Shared `.lf/config.yaml` is read-only, including for previews. `config.scope` reports `editable` per file and `can_promote` per slot. `config.promote` moves a Wave override to the repository section of `.lf/config.local.yaml` and previews a single `path` and `patch`. |
+@@ -293,6 +293,13 @@ A refused write also returns `{ "planning": N }` if `planning` advanced while
+ it ran. Otherwise it returns `revisions: null` and clients roll back immediately.
+ Reads also return `revisions: null`.
+ 
++#### Retry a steer after a lost reply
++
++Suppose Laptop forwards this instruction to mini for LOO-15. The reply
++gets lost after mini saves it. Reconnect to Laptop and repeat the request
++with `id: "st-2"`, keeping the same `idempotency_key` and exact `operation`.
++LOO-15 gets one comment and one steer, even if the Task has since moved.
++
+ ```json
+ {
+   "type": "request",
+@@ -309,6 +316,28 @@ Reads also return `revisions: null`.
+ }
+ ```
+ 
++The retry returns the original `steer_id`, delivery receipt and mini's
++`revisions.planning`, even after a server restart or the 24-hour answer cache
++expires. If mini stopped after saving but before recording delivery details,
++the receipt confirms only the save. For current delivery after a move,
++use `steer.get` with the original Machine's ID in `machine`. A Work lookup
++alone follows the current owner.
++
++Retry through the same gateway. Both Machines must have been upgraded
++before the original send and still have their receipts. Changing any
++`steer.send` field under the same key returns `invalid`. Wrapping the same
++saved steer in `performance.write` adds work counts to the reply. A fresh
++key sends a second instruction, even with identical text.
++
++If Laptop cannot confirm the result with mini, it returns `outcome_unknown`.
++Keep the keyed request for explicit retry. Treat an unreadable receipt the
++same way. A refusal on a later connection cannot rule out an earlier save.
++
++With `idempotency_key: null`, Laptop reports `outcome_unknown` on a lost
++peer reply and stops. Check the Task or Session before sending again.
++
++#### Attend example
++
+ ```json
+ {
+   "type": "request",
+@@ -348,6 +377,8 @@ Reads also return `revisions: null`.
+ }
+ ```
+ 
++### Machine routing
++
+ An explicit `machine` pins an operation to that Machine. With `machine: null`,
+ operations that accept `work_id` follow the Work to its owner. A gateway
+ Machine does not need a local checkout of the repository to forward pathless
+diff --git a/docs/surfaces.md b/docs/surfaces.md
+index f88ee11099..5b248155d3 100644
+--- a/docs/surfaces.md
++++ b/docs/surfaces.md
+@@ -330,9 +330,11 @@ to review changes, read files and follow the workflow beside your conversation.
+   children and zero Sessions, docks cleanly in the **Brief** pane footer for
+   subtree Steer): it previews Sessions in reach, names any unconfirmed Machines,
+   sends **Steer** or **Queue**, and tracks delivery with **Take it back**
+-  (`steer.retract`) while retraction is available. If another reply settles the
+-  checkpoint first, the card shows the winning receipt and keeps your composer
+-  draft intact.
++  (`steer.retract`) while retraction is available. **Outcome unconfirmed**
++  keeps the submitted text visible and leaves a newer draft in place.
++  Check the Task or Session before sending a new steer. If another reply
++  settles the checkpoint first, the card shows the winning receipt and keeps
++  your composer draft intact.
+ - **Notifications.** Enable notifications in **Settings → General** and allow
+   them when macOS asks. The first live report after launch or reconnection
+   establishes a baseline for that Machine. After that, each Work outside the
+@@ -597,10 +599,11 @@ Each completed reference stays editable at the caret and travels as typed.
+   confirmation on supported Macs (skipped under Reduce Motion). The eight newest saved
+   steers in the Session update live and keep their last receipt during an outage.
+   **Steer failed** shows the Machine’s reason and restores the draft and chips
+-  if the composer is empty. For **Delivery unconfirmed**, **Resend** reuses the
+-  original request ID and delivery mode, even if you changed the default.
+-  The Machine that saved the steer remembers its receipt for one day.
+-  Resending after a Task moves can save a second steer on the new Machine.
++  if the composer is empty. For **Delivery unconfirmed**, choose **Resend**
++  to retry with the original request ID, text and delivery mode. Your next
++  draft stays in place. [Retrying through the same server](server.md#retry-a-steer-after-a-lost-reply)
++  recovers a saved steer even after the Task moves. Sending the same text as
++  a new message creates a second steer.
+ 
+ #### Switch harness or model
+ 
+diff --git a/rust/loopflow-execution/src/engine/session.rs b/rust/loopflow-execution/src/engine/session.rs
+index 331845c2a0..9acc905088 100644
+--- a/rust/loopflow-execution/src/engine/session.rs
++++ b/rust/loopflow-execution/src/engine/session.rs
+@@ -8,7 +8,7 @@ use super::{Error, ErrorCode, Result};
+ use crate::store::SharedStore;
+ use loopflow_model::id::SteerId;
+ use loopflow_storage::sqlite::SqliteStore;
+-use loopflow_storage::steer::SteerDeliveryMode;
++use loopflow_storage::steer::{ScopeAddress, SteerMessage};
+ 
+ /// Whose Sessions a steer reaches.
+ #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+@@ -26,8 +26,7 @@ pub async fn steer(
+     store: &SharedStore,
+     directory: &Path,
+     scope: SteerScope<'_>,
+-    message: &str,
+-    delivery: SteerDeliveryMode,
++    message: SteerMessage<'_>,
+     participant: Option<&str>,
+     read_delivery: impl FnOnce(&SqliteStore, &SteerId) -> anyhow::Result<SteerDelivery>,
+ ) -> Result<SteerReceipt> {
+@@ -39,6 +38,7 @@ pub async fn steer(
+             local.as_deref().unwrap_or("attribution unresolved")
+         }
+     };
++    let save = |address: ScopeAddress<'_>| store.sqlite.save_scope_steer(address, author, message);
+     let steer = match scope {
+         SteerScope::Session(id) => {
+             let session = crate::ops::session::session_by_id(store, id)
+@@ -66,27 +66,23 @@ pub async fn steer(
+                 return Err(Error::new(ErrorCode::Invalid, message)
+                     .with(serde_json::json!({ "session": session.id })));
+             }
+-            store
+-                .sqlite
+-                .save_session_steer(&session.id, author, message, delivery)
+-                .map_err(written)
++            save(ScopeAddress::Session(&session.id))
+         }
+-        SteerScope::Wave(wave) => {
+-            crate::steer::save_steer(store, directory, wave, author, message, delivery)
++        SteerScope::Wave(name) => {
++            let wave = crate::work::wave::context::resolve_in(store, directory, Some(name))
+                 .await
+-                .map_err(written)
++                .map_err(written)?;
++            save(ScopeAddress::Wave(wave.id()))
+         }
+         SteerScope::Repository => {
+             let root = crate::repo::discover_repo_root(directory)
+                 .map_err(written)?
+                 .unwrap_or_else(|| directory.to_path_buf());
+             let repo = crate::repository::discover(&root).map_err(written)?;
+-            store
+-                .sqlite
+-                .save_repository_steer(&repo, author, message, delivery)
+-                .map_err(written)
++            save(ScopeAddress::Repository(&repo))
+         }
+-    }?;
++    }
++    .map_err(written)?;
+     Ok(SteerReceipt {
+         identifier: None,
+         delivery: SteerDelivery::saved(&steer.id, read_delivery(&store.sqlite, &steer.id)),
+diff --git a/rust/loopflow-execution/src/engine/steer.rs b/rust/loopflow-execution/src/engine/steer.rs
+index 21bcc3e92f..dfcb06a185 100644
+--- a/rust/loopflow-execution/src/engine/steer.rs
++++ b/rust/loopflow-execution/src/engine/steer.rs
+@@ -8,40 +8,13 @@ use serde::{Deserialize, Serialize};
+ use crate::ops::recovery::start_failure_reason;
+ use crate::steer::{self, Reach};
+ use crate::transport::registry::{CycleReadiness, Registry};
+-use loopflow_model::durable::MachineRef;
+ use loopflow_model::id::{LfSessionId, SteerId};
+ pub use loopflow_model::session::SessionDelivery;
+ use loopflow_storage::execution::TaskState;
+ use loopflow_storage::sqlite::SqliteStore;
+ use loopflow_storage::steer::{SessionSteerPage, SteerRecipient, SteerRecipients, SteerTask};
+ 
+-/// Where the steer has been saved so far.
+-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+-#[serde(rename_all = "snake_case")]
+-pub enum SteerReached {
+-    Owner,
+-    Shared,
+-    Here,
+-}
+-
+-#[derive(Debug, Serialize, Deserialize, schemars::JsonSchema)]
+-#[serde(deny_unknown_fields)]
+-pub struct SteerDelivery {
+-    pub reached: SteerReached,
+-    #[serde(deserialize_with = "Option::deserialize")]
+-    pub runs_on: Option<MachineRef>,
+-    pub sentence: String,
+-    pub sessions: Vec<SessionDelivery>,
+-}
+-
+-#[derive(Debug, Serialize, Deserialize, schemars::JsonSchema)]
+-pub struct SteerReceipt {
+-    /// The Task's identifier, when a steer was sent to a Task.
+-    #[serde(deserialize_with = "Option::deserialize")]
+-    pub identifier: Option<String>,
+-    pub steer_id: SteerId,
+-    pub delivery: SteerDelivery,
+-}
++pub use loopflow_storage::steer::{SteerDelivery, SteerReached, SteerReceipt};
+ 
+ /// The wake facilities of the Machine answering the write.
+ #[derive(Debug, Clone, Copy)]
+@@ -50,28 +23,6 @@ pub enum SteerDeliveryContext<'a> {
+     Server(Option<&'a Registry>),
+ }
+ 
+-impl SteerDelivery {
+-    pub fn saved(steer: &SteerId, delivery: anyhow::Result<Self>) -> Self {
+-        // Saving succeeded. A failed reading cannot turn it into a refused write.
+-        match delivery {
+-            Ok(delivery) => delivery,
+-            Err(error) => {
+-                tracing::warn!(%steer, %error, "saved steer delivery unread");
+-                Self::owner(steer, "delivery status is unavailable", Vec::new())
+-            }
+-        }
+-    }
+-
+-    fn owner(steer: &SteerId, next: &str, sessions: Vec<SessionDelivery>) -> Self {
+-        Self {
+-            reached: SteerReached::Owner,
+-            runs_on: None,
+-            sentence: format!("Saved {steer} · {next}"),
+-            sessions,
+-        }
+-    }
+-}
+-
+ /// Who would read a steer that has not been saved yet.
+ #[derive(Debug, Serialize, Deserialize, schemars::JsonSchema)]
+ pub struct SteerReaders {
+diff --git a/rust/loopflow-execution/src/engine/task.rs b/rust/loopflow-execution/src/engine/task.rs
+index c0ab62e624..e2bfe74ae6 100644
+--- a/rust/loopflow-execution/src/engine/task.rs
++++ b/rust/loopflow-execution/src/engine/task.rs
+@@ -223,8 +223,7 @@ pub fn auto_off(issue: &str, reason: Option<&str>) -> Result<AutoOff> {
+ pub async fn steer(
+     store: &crate::store::Store,
+     task: &crate::work::task::Task,
+-    message: &str,
+-    delivery_mode: loopflow_storage::steer::SteerDeliveryMode,
++    message: loopflow_storage::steer::SteerMessage<'_>,
+     participant: Option<String>,
+     elsewhere: Option<(loopflow_model::durable::MachineRef, String)>,
+     read_delivery: impl FnOnce(
+@@ -234,29 +233,23 @@ pub async fn steer(
+ ) -> anyhow::Result<SteerReceipt> {
+     use crate::ops::{
+         planning_sync,
+-        task::{append_task_comment_as, repository_for_task},
++        task::{append_direction, repository_for_task},
+     };
+     use loopflow_storage::sqlite::tracker_actions::ActionOwner;
+     let repo = repository_for_task(store, task)?;
+     let repo = repo.to_string_lossy();
+     let owner = ActionOwner::Task(task.id.clone());
+     // Callers validate before any peer is dialed; the append validates again.
+-    let comment = append_task_comment_as(store, task, message, Some(delivery_mode), || {
+-        Ok(participant)
+-    })?;
+-    let steer = store
+-        .sqlite
+-        .steer_by_source(&format!("comment:{comment}"), "local")?
+-        .ok_or_else(|| {
+-            Error::new(
+-                ErrorCode::OutcomeUnknown,
+-                format!("comment {comment} derived no steer"),
+-            )
+-        })?;
+-    let id = &steer.id;
++    let (comment, id) = append_direction(
++        store,
++        task,
++        message,
++        participant,
++        elsewhere.as_ref().map(|(machine, _)| machine),
++    )?;
+     let delivery = match elsewhere {
+         None => {
+-            let delivery = SteerDelivery::saved(id, read_delivery(&store.sqlite, id));
++            let delivery = SteerDelivery::saved(&id, read_delivery(&store.sqlite, &id));
+             planning_sync::sync_after_save(store, &repo, Some(&owner)).await;
+             delivery
+         }
+@@ -297,7 +290,7 @@ pub async fn steer(
+     };
+     Ok(SteerReceipt {
+         identifier: Some(task.identifier.clone()),
+-        steer_id: steer.id,
++        steer_id: id,
+         delivery,
+     })
+ }
+diff --git a/rust/loopflow-execution/src/ops/linear/task_planning_tests.rs b/rust/loopflow-execution/src/ops/linear/task_planning_tests.rs
+index 1f4e67a693..c2fe18035c 100644
+--- a/rust/loopflow-execution/src/ops/linear/task_planning_tests.rs
++++ b/rust/loopflow-execution/src/ops/linear/task_planning_tests.rs
+@@ -1459,8 +1459,10 @@ async fn steer_from_sibling(selector: &str, text: &str) {
+             let receipt = crate::engine::task::steer(
+                 &store,
+                 &task,
+-                text,
+-                loopflow_storage::steer::SteerDeliveryMode::AfterTurn,
++                loopflow_storage::steer::SteerMessage::unkeyed(
++                    text,
++                    loopflow_storage::steer::SteerDeliveryMode::AfterTurn,
++                ),
+                 None,
+                 Some((owner, "owner is not registered here".into())),
+                 |_, _| unreachable!("the remote Machine has the readers"),
+diff --git a/rust/loopflow-execution/src/ops/task.rs b/rust/loopflow-execution/src/ops/task.rs
+index 620afeca49..4f1020c402 100644
+--- a/rust/loopflow-execution/src/ops/task.rs
++++ b/rust/loopflow-execution/src/ops/task.rs
+@@ -3335,9 +3335,8 @@ pub fn append_task_comment(
+     steer: bool,
+ ) -> OpsResult<String> {
+     let delivery = steer.then_some(loopflow_storage::steer::SteerDeliveryMode::Immediate);
+-    append_task_comment_as(store, task, message, delivery, || {
+-        crate::config::participant_name().map_err(task_error)
+-    })
++    let kind = delivery.map_or(CommentKind::Progress, CommentKind::Steer);
++    append_task_comment_inner(store, task, message, kind)
+ }
+ 
+ enum CommentKind<'a> {
+@@ -3352,34 +3351,49 @@ fn append_breakpoint_reply_comment(
+     message: &str,
+     arrival: &loopflow_model::id::LfProcessId,
+ ) -> OpsResult<String> {
+-    append_task_comment_inner(
+-        store,
+-        task,
+-        message,
+-        CommentKind::Breakpoint(arrival),
+-        || crate::config::participant_name().map_err(task_error),
+-    )
++    append_task_comment_inner(store, task, message, CommentKind::Breakpoint(arrival))
+ }
+ 
+-/// `steer` is how the comment reaches the Task's Sessions; `None` is progress.
+-pub(crate) fn append_task_comment_as(
++fn append_task_comment_inner(
+     store: &Store,
+     task: &Task,
+     message: &str,
+-    steer: Option<loopflow_storage::steer::SteerDeliveryMode>,
+-    participant: impl FnOnce() -> OpsResult<Option<String>>,
++    kind: CommentKind<'_>,
+ ) -> OpsResult<String> {
+-    let kind = steer.map_or(CommentKind::Progress, CommentKind::Steer);
+-    append_task_comment_inner(store, task, message, kind, participant)
++    let comment = authored_comment(message, kind, || {
++        crate::config::participant_name().map_err(task_error)
++    })?;
++    super::work::append_comment(&store.sqlite, &task.id, &comment, None, None)
++        .map_err(task_error)?;
++    Ok(comment.id)
+ }
+ 
+-fn append_task_comment_inner(
++pub(crate) fn append_direction(
+     store: &Store,
+     task: &Task,
++    message: loopflow_storage::steer::SteerMessage<'_>,
++    participant: Option<String>,
++    fallback: Option<&loopflow_model::durable::MachineRef>,
++) -> anyhow::Result<(String, loopflow_model::id::SteerId)> {
++    let comment = authored_comment(message.text, CommentKind::Steer(message.delivery), || {
++        Ok(participant)
++    })?;
++    let id =
++        super::work::append_comment(&store.sqlite, &task.id, &comment, message.request, fallback)?
++            .ok_or_else(|| {
++                crate::engine::Error::new(
++                    crate::engine::ErrorCode::OutcomeUnknown,
++                    format!("comment {} derived no steer", comment.id),
++                )
++            })?;
++    Ok((comment.id, id))
++}
++
++fn authored_comment(
+     message: &str,
+     kind: CommentKind<'_>,
+     participant: impl FnOnce() -> OpsResult<Option<String>>,
+-) -> OpsResult<String> {
++) -> OpsResult<loopflow_model::comment::TaskComment> {
+     validate_task_comment_input(message)?;
+     let id = uuid::Uuid::new_v4().to_string();
+     let provenance = if matches!(kind, CommentKind::Progress) {
+@@ -3444,22 +3458,16 @@ fn append_task_comment_inner(
+             author,
+         )
+     };
+-    super::work::append_comment(
+-        &store.sqlite,
+-        &task.id,
+-        &loopflow_model::comment::TaskComment {
+-            id: id.clone(),
+-            body,
+-            author,
+-            created_at: Some(
+-                time::OffsetDateTime::now_utc()
+-                    .format(&Rfc3339)
+-                    .map_err(task_error)?,
+-            ),
+-        },
+-    )
+-    .map_err(task_error)?;
+-    Ok(id)
++    Ok(loopflow_model::comment::TaskComment {
++        id,
++        body,
++        author,
++        created_at: Some(
++            time::OffsetDateTime::now_utc()
++                .format(&Rfc3339)
++                .map_err(task_error)?,
++        ),
++    })
+ }
+ 
+ /// Stop the Task's live execution and its scheduled automation. The request is
+diff --git a/rust/loopflow-execution/src/ops/work.rs b/rust/loopflow-execution/src/ops/work.rs
+index 89470530db..0d2cd5414f 100644
+--- a/rust/loopflow-execution/src/ops/work.rs
++++ b/rust/loopflow-execution/src/ops/work.rs
+@@ -312,8 +312,14 @@ pub fn edit_task(
+     store.edit_task(id, revision, patch)
+ }
+ 
+-pub fn append_comment(store: &SqliteStore, id: &TaskId, comment: &TaskComment) -> StoreResult<()> {
+-    store.append_task_comment(id, comment)
++pub(super) fn append_comment(
++    store: &SqliteStore,
++    id: &TaskId,
++    comment: &TaskComment,
++    request: Option<&loopflow_storage::sqlite::steer_receipts::SteerRequest>,
++    fallback: Option<&loopflow_model::durable::MachineRef>,
++) -> StoreResult<Option<loopflow_model::id::SteerId>> {
++    store.append_comment(id, comment, request, fallback)
+ }
+ 
+ pub(super) fn link_project(
+diff --git a/rust/loopflow-execution/src/steer.rs b/rust/loopflow-execution/src/steer.rs
+index 105e9fec95..2222dfc562 100644
+--- a/rust/loopflow-execution/src/steer.rs
++++ b/rust/loopflow-execution/src/steer.rs
+@@ -389,18 +389,3 @@ pub fn sessions_to_start(
+         .filter(|wake| !is_live(wake.identity) && named.insert(wake.session.clone()))
+         .collect())
+ }
+-
+-/// Publication is local; Session claims and receipts never enter planning sync.
+-pub async fn save_steer(
+-    store: &crate::store::SharedStore,
+-    directory: &std::path::Path,
+-    wave: &str,
+-    author: &str,
+-    message: &str,
+-    delivery: SteerDeliveryMode,
+-) -> anyhow::Result<crate::steer::Steer> {
+-    let wave = crate::work::wave::context::resolve_in(store, directory, Some(wave)).await?;
+-    Ok(store
+-        .sqlite
+-        .save_wave_steer(wave.id(), author, message, delivery)?)
+-}
+diff --git a/rust/loopflow-storage/src/sqlite.rs b/rust/loopflow-storage/src/sqlite.rs
+index d750e421a3..0bca609ec5 100644
+--- a/rust/loopflow-storage/src/sqlite.rs
++++ b/rust/loopflow-storage/src/sqlite.rs
+@@ -67,6 +67,7 @@ pub use turns::TranscriptTurn;
+ pub mod task_ownership;
+ pub mod workspaces;
+ 
++pub mod steer_receipts;
+ mod steers;
+ mod task_comments;
+ pub use task_comments::TaskCommentThread;
+diff --git a/rust/loopflow-storage/src/sqlite/creation.rs b/rust/loopflow-storage/src/sqlite/creation.rs
+index 7fec9e98f9..6d332f1fd6 100644
+--- a/rust/loopflow-storage/src/sqlite/creation.rs
++++ b/rust/loopflow-storage/src/sqlite/creation.rs
+@@ -117,7 +117,7 @@ impl SqliteStore {
+         let mut conn = self.conn.lock().expect("store mutex poisoned");
+         let conn = conn.savepoint()?;
+         let row = conn.query_row("SELECT request_id,kind,milestone,task_id,session_id,artifact_key,result,launch,created_at,updated_at,run
+-            FROM creation_receipts WHERE request_id=?1", [id], |row| {
++            FROM creation_receipts WHERE request_id=?1 AND kind<>?2", params![id, super::steer_receipts::KIND], |row| {
+             Ok((CreationReceipt {
+                 disposition: RecoveryDisposition::Inspect, explanation: String::new(), run: row.get(10)?,
+                 creation_id: row.get(0)?, kind: row.get(1)?, milestone: row.get(2)?,
+diff --git a/rust/loopflow-storage/src/sqlite/steer_receipts.rs b/rust/loopflow-storage/src/sqlite/steer_receipts.rs
+new file mode 100644
+index 0000000000..53e8c5a389
+--- /dev/null
++++ b/rust/loopflow-storage/src/sqlite/steer_receipts.rs
+@@ -0,0 +1,381 @@
++//! A keyed send and its instruction share one commit. The saved receipt is
++//! already safe to return if the writer dies while reading delivery.
++use loopflow_model::durable::{MachineId, MachineRef, RepositoryId};
++use loopflow_model::id::{SteerId, WorkId};
++use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
++use serde::{Deserialize, Serialize};
++use sha2::{Digest, Sha256};
++
++use super::creation::{self, CreationIdentity};
++use super::SqliteStore;
++use crate::steer::{SteerDelivery, SteerReached, SteerReceipt};
++use crate::{StoreError, StoreResult};
++
++pub(super) const KIND: &str = "steer.send";
++
++#[derive(Debug, Clone)]
++pub struct SteerRequest(CreationIdentity);
++
++#[derive(Debug, Serialize, Deserialize)]
++pub struct SteerAnswer {
++    pub receipt: SteerReceipt,
++    pub planning: i64,
++    #[serde(deserialize_with = "Option::deserialize")]
++    pub comment_id: Option<String>,
++}
++
++/// The gateway retains only the address. The caller supplies the exact
++/// matching body again, and the current registry supplies the SSH route.
++#[derive(Debug, Serialize, Deserialize)]
++pub struct SteerDispatch {
++    pub destination: MachineId,
++    pub repository: RepositoryId,
++    #[serde(deserialize_with = "Option::deserialize")]
++    pub task: Option<TaskDispatch>,
++}
++
++/// An unpinned Task uses its canonical Work ID and names its owner in the reply.
++#[derive(Debug, Serialize, Deserialize)]
++pub struct TaskDispatch {
++    pub work: WorkId,
++    #[serde(deserialize_with = "Option::deserialize")]
++    pub label: Option<String>,
++}
++
++#[derive(Debug)]
++pub enum SteerRecord {
++    Dispatch(SteerDispatch),
++    Saved(SteerAnswer),
++    Complete(SteerAnswer),
++}
++
++// Public creation IDs are at most 128 bytes. Never store the raw envelope
++// key, or include mutable peer settings in the operation fingerprint.
++fn slot(key: &str) -> String {
++    format!("{KIND}:{:x}", sha2::Sha512::digest(key))
++}
++
++impl SteerRequest {
++    pub fn new(key: &str, change: &impl Serialize, peer: Option<&RepositoryId>) -> Self {
++        let value = serde_json::to_value((change, peer)).expect("a steer serializes");
++        let canonical = serde_json::to_vec(&value).expect("a JSON value serializes");
++        Self(CreationIdentity {
++            request_id: slot(key),
++            kind: KIND,
++            fingerprint: hex::encode(Sha256::digest(canonical)),
++            run: false,
++        })
++    }
++
++    pub fn fingerprint(&self) -> &str {
++        &self.0.fingerprint
++    }
++
++    pub(super) fn require_new(&self, conn: &Connection) -> StoreResult<()> {
++        if creation::check_creation_in(conn, &self.0)? {
++            return Err(StoreError::Stale("steer already admitted".into()));
++        }
++        Ok(())
++    }
++
++    pub(super) fn saved(
++        &self,
++        conn: &Connection,
++        steer_id: &SteerId,
++        task: Option<(&str, &str, Option<&MachineRef>)>,
++    ) -> StoreResult<()> {
++        let delivery = match task.and_then(|(_, _, machine)| machine) {
++            Some(machine) => SteerDelivery {
++                reached: SteerReached::Here,
++                runs_on: Some(machine.clone()),
++                sentence: format!(
++                    "Saved {steer_id} here for {}. Sync is unconfirmed.",
++                    machine.name()
++                ),
++                sessions: Vec::new(),
++            },
++            None => SteerDelivery::owner(steer_id, "delivery status is unavailable", Vec::new()),
++        };
++        let answer = SteerAnswer {
++            receipt: SteerReceipt {
++                steer_id: steer_id.clone(),
++                identifier: task.map(|(name, _, _)| name.to_owned()),
++                delivery,
++            },
++            planning: super::revisions::planning_revision(conn)?,
++            comment_id: task.map(|(_, id, _)| id.to_owned()),
++        };
++        creation::insert_in(
++            conn,
++            &self.0,
++            None,
++            None,
++            None,
++            "saved",
++            Some(&serde_json::to_value(answer)?),
++        )
++    }
++}
++
++fn record_in(
++    conn: &Connection,
++    id: &str,
++    request: Option<&SteerRequest>,
++) -> StoreResult<Option<SteerRecord>> {
++    let row = conn.query_row(
++        "SELECT kind, fingerprint, milestone, result FROM creation_receipts WHERE request_id=?1",
++        [id],
++        |row| {
++            Ok((
++                row.get::<_, String>(0)?,
++                row.get::<_, String>(1)?,
++                row.get::<_, String>(2)?,
++                row.get::<_, String>(3)?,
++            ))
++        },
++    ).optional()?;
++    let Some((kind, fingerprint, milestone, result)) = row else {
++        return Ok(None);
++    };
++    if kind != KIND
++        || !request.is_some_and(|request| {
++            request.0.request_id == id && request.fingerprint() == fingerprint
++        })
++    {
++        return Err(StoreError::Stale(
++            "this idempotency_key already names a different change".into(),
++        ));
++    }
++    Ok(Some(match milestone.as_str() {
++        "dispatch" => SteerRecord::Dispatch(serde_json::from_str(&result)?),
++        "saved" => SteerRecord::Saved(serde_json::from_str(&result)?),
++        "complete" => SteerRecord::Complete(serde_json::from_str(&result)?),
++        _ => return Err(StoreError::InvalidData("unrecognized steer receipt".into())),
++    }))
++}
++
++impl SqliteStore {
++    /// Check even a different operation kind against a previously admitted steer.
++    pub fn steer_record(
++        &self,
++        key: &str,
++        request: Option<&SteerRequest>,
++    ) -> StoreResult<Option<SteerRecord>> {
++        let conn = self.conn.lock().expect("store mutex poisoned");
++        record_in(&conn, &slot(key), request)
++    }
++
++    /// Compete with a local save for the same slot before sending any bytes.
++    pub fn reserve_steer(
++        &self,
++        request: &SteerRequest,
++        dispatch: &SteerDispatch,
++    ) -> StoreResult<()> {
++        let result = serde_json::to_value(dispatch)?;
++        let mut conn = self.conn.lock().expect("store mutex poisoned");
++        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
++        request.require_new(&tx)?;
++        creation::insert_in(&tx, &request.0, None, None, None, "dispatch", Some(&result))?;
++        tx.commit()?;
++        Ok(())
++    }
++
++    /// Freeze the first publishable answer. An interrupted writer and a
++    /// recovering connection may race, but both must return the same receipt.
++    pub fn complete_steer(
++        &self,
++        request: &SteerRequest,
++        answer: SteerAnswer,
++    ) -> StoreResult<SteerAnswer> {
++        let identity = &request.0;
++        let result = serde_json::to_string(&answer)?;
++        let mut conn = self.conn.lock().expect("store mutex poisoned");
++        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
++        let changed = tx.execute(
++            "UPDATE creation_receipts SET milestone='complete', result=?1, updated_at=unixepoch()
++             WHERE request_id=?2 AND kind=?3 AND fingerprint=?4 AND milestone IN ('saved','dispatch')",
++            params![result, identity.request_id, KIND, identity.fingerprint],
++        )?;
++        let winner = if changed == 1 {
++            answer
++        } else {
++            let Some(SteerRecord::Complete(winner)) =
++                record_in(&tx, &identity.request_id, Some(request))?
++            else {
++                return Err(StoreError::NotFound);
++            };
++            winner
++        };
++        tx.commit()?;
++        Ok(winner)
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++    use loopflow_model::comment::{TaskComment, TaskCommentAuthor};
++    use loopflow_model::durable::TaskId;
++
++    #[test]
++    fn a_local_save_and_peer_dispatch_compete_for_one_steer() {
++        use crate::steer::{ScopeAddress, SteerDeliveryMode, SteerMessage};
++        let home = tempfile::tempdir().unwrap();
++        let path = home.path().join("store.db");
++        let local = crate::test_fixture::open(&path).unwrap();
++        let gateway = crate::test_fixture::open(&path).unwrap();
++        let dispatch = SteerDispatch {
++            destination: MachineId::new(),
++            repository: RepositoryId::new(),
++            task: None,
++        };
++        let session = "session_00000000000040008000000000000000";
++        local.test_session(session, &crate::session_record::new_artifact_key());
++        let request = SteerRequest::new("race", &session, None);
++        let start = std::sync::Barrier::new(2);
++        let (saved, sent) = std::thread::scope(|threads| {
++            let write = threads.spawn(|| {
++                start.wait();
++                local.save_scope_steer(
++                    ScopeAddress::Session(session),
++                    "Alex",
++                    SteerMessage {
++                        text: "One instruction",
++                        delivery: SteerDeliveryMode::Immediate,
++                        request: Some(&request),
++                    },
++                )
++            });
++            start.wait();
++            let sent = gateway.reserve_steer(&request, &dispatch);
++            (write.join().unwrap(), sent)
++        });
++        let winner = gateway
++            .steer_record("race", Some(&request))
++            .unwrap()
++            .unwrap();
++        match (saved, sent, winner) {
++            (Ok(steer), Err(StoreError::Stale(_)), SteerRecord::Saved(answer)) => {
++                assert_eq!(answer.receipt.steer_id, steer.id)
++            }
++            (Err(StoreError::Stale(_)), Ok(()), SteerRecord::Dispatch(pin)) => {
++                assert_eq!(pin.destination, dispatch.destination);
++                assert!(local
++                    .session_steers(session, 0, 2)
++                    .unwrap()
++                    .items
++                    .is_empty());
++            }
++            result => panic!("expected one winner: {result:?}"),
++        }
++    }
++
++    #[test]
++    fn steer_receipt_commits_with_comment_event_and_direction() {
++        let home = tempfile::tempdir().unwrap();
++        let path = home.path().join("store.db");
++        let store = crate::test_fixture::open(&path).unwrap();
++        let other = crate::test_fixture::open(&path).unwrap();
++        let task = store
++            .create_task(&crate::work::task::NewTask {
++                id: TaskId::new(),
++                repository_id: crate::test_fixture::repository(&store, "/repo"),
++                project_id: None,
++                parent_task_id: None,
++                title: "Retry".into(),
++                description: String::new(),
++                due_date: None,
++            })
++            .unwrap();
++        let id = uuid::Uuid::new_v4().to_string();
++        let mut comment = TaskComment {
++            body: format!("Keep going\n\n<!-- loopflow-steer:{id} -->"),
++            id,
++            author: TaskCommentAuthor::Person {
++                name: Some("Alex".into()),
++            },
++            created_at: Some("2026-10-29T01:00:00Z".into()),
++        };
++        let request = SteerRequest::new("retry", &comment.body, None);
++        let counts = || {
++            other
++                .conn
++                .lock()
++                .unwrap()
++                .query_row(
++                    "SELECT (SELECT COUNT(*) FROM task_comments), (SELECT COUNT(*) FROM steers),
++                    (SELECT COUNT(*) FROM task_events), (SELECT COUNT(*) FROM creation_receipts)",
++                    [],
++                    |row| {
++                        Ok((
++                            row.get::<_, i64>(0)?,
++                            row.get::<_, i64>(1)?,
++                            row.get::<_, i64>(2)?,
++                            row.get::<_, i64>(3)?,
++                        ))
++                    },
++                )
++                .unwrap()
++        };
++        let before = counts();
++        store
++            .conn
++            .lock()
++            .unwrap()
++            .execute_batch(
++                "CREATE TEMP TRIGGER fail_receipt BEFORE INSERT ON creation_receipts
++              BEGIN SELECT RAISE(ABORT, 'lost receipt'); END;",
++            )
++            .unwrap();
++        let send =
++            |comment: &TaskComment| store.append_comment(&task.id, comment, Some(&request), None);
++        assert!(send(&comment)
++            .unwrap_err()
++            .to_string()
++            .contains("lost receipt"));
++        assert_eq!(counts(), before);
++        store
++            .conn
++            .lock()
++            .unwrap()
++            .execute_batch("DROP TRIGGER fail_receipt")
++            .unwrap();
++        let id = send(&comment).unwrap().unwrap();
++        assert!(store
++            .creation_receipt(&request.0.request_id)
++            .unwrap()
++            .is_none());
++        let Some(SteerRecord::Saved(saved)) = other.steer_record("retry", Some(&request)).unwrap()
++        else {
++            panic!("missing save")
++        };
++        assert_eq!(saved.receipt.steer_id, id);
++        assert_eq!(saved.planning, store.planning_revision().unwrap());
++        assert_eq!(saved.comment_id.as_ref(), Some(&comment.id));
++        assert_eq!(
++            store
++                .steer_by_source(&format!("comment:{}", comment.id), "local")
++                .unwrap()
++                .unwrap()
++                .id,
++            id
++        );
++        comment.id = uuid::Uuid::new_v4().to_string();
++        assert!(other
++            .append_comment(&task.id, &comment, Some(&request), None)
++            .is_err());
++        assert_eq!(
++            counts(),
++            (before.0 + 1, before.1 + 1, before.2 + 1, before.3 + 1)
++        );
++        let Some(SteerRecord::Saved(mut first)) =
++            store.steer_record("retry", Some(&request)).unwrap()
++        else {
++            panic!("missing save")
++        };
++        first.receipt.delivery.sentence = "First answer".into();
++        store.complete_steer(&request, first).unwrap();
++        let winner = other.complete_steer(&request, saved).unwrap();
++        assert_eq!(winner.receipt.delivery.sentence, "First answer");
++    }
++}
+diff --git a/rust/loopflow-storage/src/sqlite/steers.rs b/rust/loopflow-storage/src/sqlite/steers.rs
+index 8dab29ef68..d7e515d8ef 100644
+--- a/rust/loopflow-storage/src/sqlite/steers.rs
++++ b/rust/loopflow-storage/src/sqlite/steers.rs
+@@ -11,8 +11,9 @@ use super::SqliteStore;
+ use crate::process::SessionAttachment;
+ use crate::steer::{
+     ConversationCandidate, Endpoints, Inbox, NativeBoundary, PendingSteer, SavedSteer,
+-    SessionSteerPage, SessionSteerStatus, Steer, SteerAdapter, SteerDeliveryMode, SteerOwner,
+-    SteerRecipient, SteerRecipients, SteerRetraction, SteerTask, SteerWake,
++    ScopeAddress, SessionSteerPage, SessionSteerStatus, Steer, SteerAdapter, SteerDeliveryMode,
++    SteerMessage, SteerOwner, SteerRecipient, SteerRecipients, SteerRetraction, SteerTask,
++    SteerWake,
+ };
+ use crate::{StoreError, StoreResult};
+ 
+@@ -808,7 +809,11 @@ impl SqliteStore {
+         text: &str,
+         delivery: SteerDeliveryMode,
+     ) -> StoreResult<Steer> {
+-        self.save_scope_steer(("wave", wave.as_str()), author, text, delivery)
++        self.save_scope_steer(
++            ScopeAddress::Wave(wave),
++            author,
++            SteerMessage::unkeyed(text, delivery),
++        )
+     }
+ 
+     pub fn save_repository_steer(
+@@ -818,7 +823,11 @@ impl SqliteStore {
+         text: &str,
+         delivery: SteerDeliveryMode,
+     ) -> StoreResult<Steer> {
+-        self.save_scope_steer(("repository", &repo.to_string()), author, text, delivery)
++        self.save_scope_steer(
++            ScopeAddress::Repository(repo),
++            author,
++            SteerMessage::unkeyed(text, delivery),
++        )
+     }
+ 
+     pub fn save_session_steer(
+@@ -828,7 +837,11 @@ impl SqliteStore {
+         text: &str,
+         delivery: SteerDeliveryMode,
+     ) -> StoreResult<Steer> {
+-        self.save_scope_steer(("session", session), author, text, delivery)
++        self.save_scope_steer(
++            ScopeAddress::Session(session),
++            author,
++            SteerMessage::unkeyed(text, delivery),
++        )
+     }
+ 
+     /// Unread Task and ancestor direction, oldest first. Receipts stay here.
+@@ -955,24 +968,38 @@ impl SqliteStore {
+         Ok(steer)
+     }
+ 
+-    fn save_scope_steer(
++    pub fn save_scope_steer(
+         &self,
+-        owner: (&str, &str),
++        scope: ScopeAddress<'_>,
+         author: &str,
+-        text: &str,
+-        delivery: SteerDeliveryMode,
++        message: SteerMessage<'_>,
+     ) -> StoreResult<Steer> {
++        let repo;
++        let owner = match scope {
++            ScopeAddress::Session(id) => ("session", id),
++            ScopeAddress::Wave(wave) => ("wave", wave.as_str()),
++            ScopeAddress::Repository(address) => {
++                repo = address.to_string();
++                ("repository", repo.as_str())
++            }
++        };
+         let mut conn = self.conn.lock().expect("store mutex poisoned");
+         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
++        if let Some(request) = message.request {
++            request.require_new(&tx)?;
++        }
+         let steer = save_in(
+             &tx,
+             owner,
+             &uuid::Uuid::new_v4().to_string(),
+             "1",
+             &loopflow_model::durable::Author::Named(author.into()),
+-            text,
+-            delivery,
++            message.text,
++            message.delivery,
+         )?;
++        if let Some(request) = message.request {
++            request.saved(&tx, &steer.id, None)?;
++        }
+         // Reads and callbacks reconcile their own Session, including steers
+         // saved before it existed. Publishing need not scan unrelated Sessions.
+         tx.commit()?;
+diff --git a/rust/loopflow-storage/src/sqlite/task_comments.rs b/rust/loopflow-storage/src/sqlite/task_comments.rs
+index 6a08c6c75b..1b85f3084a 100644
+--- a/rust/loopflow-storage/src/sqlite/task_comments.rs
++++ b/rust/loopflow-storage/src/sqlite/task_comments.rs
+@@ -224,8 +224,21 @@ impl SqliteStore {
+     }
+ 
+     pub fn append_task_comment(&self, task: &TaskId, comment: &TaskComment) -> StoreResult<()> {
++        self.append_comment(task, comment, None, None).map(|_| ())
++    }
++
++    pub fn append_comment(
++        &self,
++        task: &TaskId,
++        comment: &TaskComment,
++        request: Option<&super::steer_receipts::SteerRequest>,
++        fallback: Option<&loopflow_model::durable::MachineRef>,
++    ) -> StoreResult<Option<loopflow_model::id::SteerId>> {
+         let mut conn = self.conn.lock().expect("store mutex poisoned");
+         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
++        if let Some(request) = request {
++            request.require_new(&tx)?;
++        }
+         let task = super::children::task_on(&tx, task)?.ok_or(StoreError::NotFound)?;
+         super::children::require_task_not_deleted(&tx, &task)?;
+         let created_at = comment.created_at.as_deref().ok_or_else(|| {
+@@ -257,12 +270,23 @@ impl SqliteStore {
+                     "comment identity already belongs to another comment".into(),
+                 ));
+             }
+-            return Ok(());
++            if request.is_some() {
++                return Err(StoreError::InvalidData(
++                    "steer requires a new comment".into(),
++                ));
++            }
++            return Ok(None);
+         }
+         insert_authored_comment(&tx, &task.id, comment)?;
+-        comment_steer_in(&tx, &task.id, comment)?;
++        let steer = comment_steer_in(&tx, &task.id, comment)?;
++        if let Some(request) = request {
++            let id = steer
++                .as_ref()
++                .ok_or_else(|| StoreError::InvalidData("comment derived no steer".into()))?;
++            request.saved(&tx, id, Some((&task.identifier, &comment.id, fallback)))?;
++        }
+         tx.commit()?;
+-        Ok(())
++        Ok(steer)
+     }
+ 
+     /// Which transport has acknowledged this exact local comment, if any.
+@@ -306,14 +330,14 @@ pub(super) fn comment_steer_in(
+     tx: &rusqlite::Transaction<'_>,
+     task: &TaskId,
+     comment: &TaskComment,
+-) -> StoreResult<()> {
++) -> StoreResult<Option<loopflow_model::id::SteerId>> {
+     let name = match &comment.author {
+         TaskCommentAuthor::Person { name } => name,
+         TaskCommentAuthor::Session { requester, .. } => requester,
+-        TaskCommentAuthor::Integration => return Ok(()),
++        TaskCommentAuthor::Integration => return Ok(None),
+     };
+     if !loopflow_model::comment::is_direction_comment(&comment.body, Some("local")) {
+-        return Ok(());
++        return Ok(None);
+     }
+     let text = match &comment.author {
+         TaskCommentAuthor::Person { name: None } => format!(
+@@ -330,7 +354,7 @@ pub(super) fn comment_steer_in(
+     } else {
+         crate::steer::SteerDeliveryMode::Immediate
+     };
+-    crate::steer::SteerOwner::Task(task.clone()).save(
++    let steer = crate::steer::SteerOwner::Task(task.clone()).save(
+         tx,
+         &format!("comment:{}", comment.id),
+         "local",
+@@ -341,7 +365,7 @@ pub(super) fn comment_steer_in(
+         &text,
+         delivery,
+     )?;
+-    Ok(())
++    Ok(Some(steer.id))
+ }
+ 
+ #[cfg(test)]
+diff --git a/rust/loopflow-storage/src/steer.rs b/rust/loopflow-storage/src/steer.rs
+index 6acd834667..626987ae26 100644
+--- a/rust/loopflow-storage/src/steer.rs
++++ b/rust/loopflow-storage/src/steer.rs
+@@ -1,3 +1,4 @@
++use loopflow_model::{durable::MachineRef, id::SteerId, session::SessionDelivery};
+ use serde::{Deserialize, Serialize};
+ 
+ /// Belongs to one agent; replacement creates another capability.
+@@ -50,6 +51,30 @@ pub struct PendingSteer {
+     pub delivery: SteerDeliveryMode,
+ }
+ 
++#[derive(Debug, Clone, Copy)]
++pub struct SteerMessage<'a> {
++    pub text: &'a str,
++    pub delivery: SteerDeliveryMode,
++    pub request: Option<&'a crate::sqlite::steer_receipts::SteerRequest>,
++}
++
++impl<'a> SteerMessage<'a> {
++    pub fn unkeyed(text: &'a str, delivery: SteerDeliveryMode) -> Self {
++        Self {
++            text,
++            delivery,
++            request: None,
++        }
++    }
++}
++
++#[derive(Debug)]
++pub enum ScopeAddress<'a> {
++    Session(&'a str),
++    Wave(&'a loopflow_model::id::WaveId),
++    Repository(&'a crate::address::CanonicalRepo),
++}
++
+ /// When a steer reaches a running conversation: at its next hook, or only
+ /// once its turn has ended.
+ #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+@@ -233,3 +258,53 @@ pub struct SteerWake {
+     pub session: String,
+     pub identity: Option<(u32, i64)>,
+ }
++
++/// Where the steer has been saved so far.
++#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
++#[serde(rename_all = "snake_case")]
++pub enum SteerReached {
++    Owner,
++    Shared,
++    Here,
++}
++
++#[derive(Debug, Serialize, Deserialize, schemars::JsonSchema)]
++#[serde(deny_unknown_fields)]
++pub struct SteerDelivery {
++    pub reached: SteerReached,
++    #[serde(deserialize_with = "Option::deserialize")]
++    pub runs_on: Option<MachineRef>,
++    pub sentence: String,
++    pub sessions: Vec<SessionDelivery>,
++}
++
++#[derive(Debug, Serialize, Deserialize, schemars::JsonSchema)]
++pub struct SteerReceipt {
++    /// The Task's identifier, when a steer was sent to a Task.
++    #[serde(deserialize_with = "Option::deserialize")]
++    pub identifier: Option<String>,
++    pub steer_id: SteerId,
++    pub delivery: SteerDelivery,
++}
++
++impl SteerDelivery {
++    pub fn saved(steer: &SteerId, delivery: anyhow::Result<Self>) -> Self {
++        // Saving succeeded. A failed reading cannot turn it into a refused write.
++        match delivery {
++            Ok(delivery) => delivery,
++            Err(error) => {
++                tracing::warn!(%steer, %error, "saved steer delivery unread");
++                Self::owner(steer, "delivery status is unavailable", Vec::new())
++            }
++        }
++    }
++
++    pub fn owner(steer: &SteerId, next: &str, sessions: Vec<SessionDelivery>) -> Self {
++        Self {
++            reached: SteerReached::Owner,
++            runs_on: None,
++            sentence: format!("Saved {steer} · {next}"),
++            sessions,
++        }
++    }
++}
+diff --git a/rust/loopflow/src/lf/commands/session.rs b/rust/loopflow/src/lf/commands/session.rs
+index 870b6873d4..f569746705 100644
+--- a/rust/loopflow/src/lf/commands/session.rs
++++ b/rust/loopflow/src/lf/commands/session.rs
+@@ -245,6 +245,7 @@ pub fn steer(
+     json: bool,
+ ) -> anyhow::Result<()> {
+     use loopflow_execution::engine::session::SteerScope;
++    let direction = loopflow_storage::steer::SteerMessage::unkeyed(message, delivery);
+     let directory = super::work_route::selected_directory(cli)?;
+     let (store, session) = loopflow_execution::runtime::block_on(async {
+         let store = open_shared_store().await?;
+@@ -278,7 +279,15 @@ pub fn steer(
+             let unknown = || format!("{issue} names no Session and no Task");
+             let repo = super::mutation::selected_task_repository(cli, &directory, Some(issue))
+                 .with_context(unknown)?;
+-            let receipt = super::write::steer_task(&repo, issue, wave, message, delivery, None, None)?;
++            let receipt = super::write::steer_task(
++                &repo,
++                issue,
++                wave,
++                direction,
++                super::write::SteerSource::Local,
++                None,
++                &mut Default::default(),
++            )?;
+             match json {
+                 true => println!("{}", serde_json::to_string(&receipt)?),
+                 false => println!("{}", receipt.delivery.sentence),
+@@ -297,8 +306,7 @@ pub fn steer(
+             &store,
+             &directory,
+             scope,
+-            message,
+-            delivery,
++            direction,
+             None,
+             super::write::steer_delivery,
+         ))?;
+diff --git a/rust/loopflow/src/lf/commands/work_route.rs b/rust/loopflow/src/lf/commands/work_route.rs
+index ecfbea2e58..ab484b8d9d 100644
+--- a/rust/loopflow/src/lf/commands/work_route.rs
++++ b/rust/loopflow/src/lf/commands/work_route.rs
+@@ -11,7 +11,6 @@ use loopflow_model::durable::{
+     Machine, MachineId, RepositoryId, RepositoryIdentity, TaskId, TaskRunsOn,
+ };
+ use loopflow_storage::sqlite::SqliteStore;
+-use loopflow_storage::work::task::Task;
+ 
+ use super::rental::{release_if_unstarted, PlacedTask};
+ 
+@@ -55,21 +54,6 @@ impl TaskPeer {
+         }
+     }
+ 
+-    pub fn connect(
+-        &self,
+-        repo: &Path,
+-        task: &Task,
+-        until: Option<Instant>,
+-    ) -> Result<loopflow_execution::machine::client::Connection> {
+-        use loopflow_execution::machine::wire::{Secrets, Selection, Sender};
+-        let sender = Sender {
+-            repository: task.repository_id.clone(),
+-            selection: Selection::capture(repo, None)?,
+-            secrets: Secrets::default(),
+-        };
+-        loopflow_execution::machine::client::Connection::open_on(&self.machine()?, sender, until)
+-    }
+-
+     pub fn deadline() -> Instant {
+         Instant::now() + Duration::from_secs(15)
+     }
+diff --git a/rust/loopflow/src/lf/commands/write.rs b/rust/loopflow/src/lf/commands/write.rs
+index 779045d4d0..c7c0c597e3 100644
+--- a/rust/loopflow/src/lf/commands/write.rs
++++ b/rust/loopflow/src/lf/commands/write.rs
+@@ -16,7 +16,7 @@ use loopflow_execution::engine::steer::{
+ };
+ use loopflow_execution::engine::task;
+ use loopflow_execution::engine::{launch, Error, ErrorCode};
+-use loopflow_execution::machine::client::Response;
++use loopflow_execution::machine::client::{Connection, PeerScope, RequestError, Response};
+ use loopflow_execution::machine::wire::{Secrets, Selection, Sender};
+ use loopflow_model::contract::{
+     CheckpointReplyRequest, CheckpointReplyResult, RunAdmitRequest, RunAdmitResult, SteerTarget,
+@@ -24,7 +24,106 @@ use loopflow_model::contract::{
+ };
+ use loopflow_model::durable::{Machine, MachineId, TaskId};
+ use loopflow_model::id::{LfSessionId, WorkId, WorkspaceId};
++use loopflow_model::revisions::Revisions;
++use loopflow_storage::sqlite::steer_receipts::{SteerDispatch, SteerRequest, TaskDispatch};
+ use loopflow_storage::sqlite::work_tree::WorkLink;
++use loopflow_storage::steer::{SteerDeliveryMode, SteerMessage};
++
++#[derive(Debug, Default)]
++pub(crate) struct WriteContext<'a> {
++    pub key: Option<&'a str>,
++    pub request: Option<&'a SteerRequest>,
++    pub store: Option<loopflow_storage::sqlite::SqliteStore>,
++    pub dispatch: Option<SteerDispatch>,
++    pub owner: Option<Revisions>,
++}
++
++impl WriteContext<'_> {
++    fn received(&mut self, response: Response) -> serde_json::Value {
++        self.owner = response.revisions;
++        response.result
++    }
++
++    fn steer_receipt(&mut self, response: Response) -> anyhow::Result<SteerReceipt> {
++        let mut receipt: SteerReceipt =
++            serde_json::from_value(self.received(response)).map_err(|_| {
++                Error::new(
++                    ErrorCode::OutcomeUnknown,
++                    "cannot decode the owner's steer receipt",
++                )
++            })?;
++        if let Some(SteerDispatch {
++            destination,
++            task: Some(task),
++            ..
++        }) = &self.dispatch
++        {
++            if receipt.delivery.reached == SteerReached::Owner {
++                let machine = loopflow_model::durable::MachineRef {
++                    id: Some(destination.clone()),
++                    label: task.label.clone(),
++                };
++                receipt.delivery.sentence =
++                    format!("{} · {}", machine.name(), receipt.delivery.sentence);
++                receipt.delivery.runs_on = Some(machine);
++            }
++        }
++        Ok(receipt)
++    }
++
++    fn send_task(
++        &self,
++        mut connection: Connection,
++        until: std::time::Instant,
++        sender: Sender,
++        body: &str,
++        delivery: SteerDeliveryMode,
++    ) -> anyhow::Result<Response> {
++        let Some(SteerDispatch {
++            destination,
++            task: Some(task),
++            ..
++        }) = &self.dispatch
++        else {
++            unreachable!("a Task connection sends its reserved address")
++        };
++        connection
++            .request_as(
++                Write::SteerSend {
++                    target: SteerTarget::Work {
++                        work_id: task.work.clone(),
++                    },
++                    body: body.to_owned(),
++                    delivery,
++                    work_id: None,
++                    machine: Some(destination.clone()),
++                },
++                PeerScope::write(Some(sender)),
++                self.key.map(str::to_owned),
++                ErrorCode::OutcomeUnknown,
++                Some(until),
++            )
++            .map_err(|error| match error {
++                RequestError::Refused(error) => error.into(),
++                _ => Error::new(
++                    ErrorCode::OutcomeUnknown,
++                    "cannot confirm the owner's steer receipt",
++                )
++                .into(),
++            })
++    }
++
++    fn reserve(&mut self, dispatch: SteerDispatch) -> anyhow::Result<()> {
++        if let Some(request) = self.request {
++            self.store
++                .as_ref()
++                .context("cannot reserve the steer without its answer store")?
++                .reserve_steer(request, &dispatch)?;
++        }
++        self.dispatch = Some(dispatch);
++        Ok(())
++    }
++}
+ 
+ /// The `work_id` and `machine` a write is routed by, borrowed as `$write` is.
+ /// `run.admit` routes by its own receipt, and a Work steer finds its readers
+@@ -86,7 +185,7 @@ macro_rules! address_of {
+ // constructs that variant before the server serializes it, so returning a
+ // different Rust type is a compile error.
+ macro_rules! writes {
+-    (run($this:ident, $directory:ident, $environment:ident, $origin:ident, $steering:ident, $key:ident); $(
++    (run($this:ident, $directory:ident, $environment:ident, $origin:ident, $steering:ident, $context:ident); $(
+         $(#[$meta:meta])*
+         $name:ident $fields:tt
+         => $output:ty;
+@@ -116,7 +215,7 @@ macro_rules! writes {
+             /// Run a write another Machine sent here, never sending it on: in
+             /// this Machine's checkout of the sender's repository, a launch
+             /// it starts running with the sender's selection and secrets.
+-            pub(crate) fn run_here(mut self, sender: &Sender, steering: SteerDeliveryContext<'_>, key: Option<&str>) -> anyhow::Result<WriteResult> {
++            pub(crate) fn run_here(mut self, sender: &Sender, steering: SteerDeliveryContext<'_>, context: &mut WriteContext<'_>) -> anyhow::Result<WriteResult> {
+                 match &self {
+                     Self::RunAdmit(RunAdmitRequest { machine: Some(expected), .. }) => {
+                         use loopflow_execution::machine::task::read_registry;
+@@ -147,9 +246,7 @@ macro_rules! writes {
+                     | Self::RunAnswer { work_id: Some(work), .. } => {
+                         super::work_route::require_peer_task(&sender.repository, work.as_str())?;
+                     }
+-                    Self::SteerSend { target: SteerTarget::Work { work_id: work }, .. }
+-                    | Self::SteerSend { work_id: Some(work), .. }
+-                    | Self::WorkCreate { parent_id: work, .. }
++                    Self::WorkCreate { parent_id: work, .. }
+                     | Self::WorkLinkAdd { work_id: work, .. }
+                     | Self::WorkLinkRm { work_id: work, .. }
+                     | Self::WorkLinkSync { work_id: work } => {
+@@ -174,7 +271,7 @@ macro_rules! writes {
+                 if let Self::RunAdmit(request) = &self {
+                     super::work_route::require_peer_task(&sender.repository, request.work_id.as_str())?;
+                 }
+-                self.execute(Some(sender), steering, key)
++                self.execute(Some(sender), steering, context)
+             }
+ 
+             /// What the Machine this write was sent to answered.
+@@ -184,7 +281,7 @@ macro_rules! writes {
+                 })
+             }
+ 
+-            fn execute(&$this, $origin: Option<&Sender>, $steering: SteerDeliveryContext<'_>, $key: Option<&str>) -> anyhow::Result<WriteResult> {
++            fn execute(&$this, $origin: Option<&Sender>, $steering: SteerDeliveryContext<'_>, $context: &mut WriteContext<'_>) -> anyhow::Result<WriteResult> {
+                 let environment = $origin.map(|sender| sender.selection.environment(&sender.secrets)).transpose()?.unwrap_or_default();
+                 let $environment = environment.as_slice();
+                 let $directory = $this.directory();
+@@ -200,7 +297,7 @@ macro_rules! writes {
+ }
+ 
+ writes! {
+-    run(self, directory, environment, origin, steering, key);
++    run(self, directory, environment, origin, steering, context);
+     /// `lf work create`: file Work under `parent_id`, a repository's Work for
+     /// top-level, with a durable creation identity; `run` also starts it.
+     #[serde(rename = "work.create")]
+@@ -411,7 +508,7 @@ writes! {
+     } => WorkAttendance;
+     { work_id, attended, .. } => loopflow_execution::runtime::block_on(async {
+         let store = super::session::open_shared_store().await?;
+-        loopflow_execution::ops::work::set_attended(&store.sqlite, work_id, *attended, key)
++        loopflow_execution::ops::work::set_attended(&store.sqlite, work_id, *attended, context.key)
+     })?,
+ 
+     /// Turn the Task's auto setting on or off on the
+@@ -468,7 +565,19 @@ writes! {
+         #[serde(deserialize_with = "Option::deserialize")]
+         machine: Option<MachineId>,
+     } => SteerReceipt;
+-    { target, body, delivery, .. } => send_steer(target, body, *delivery, origin, steering)?,
++    { target, body, delivery, machine, .. } => {
++        let source = match origin {
++            Some(sender) => SteerSource::Peer(sender),
++            None if machine.is_some() => SteerSource::Pinned,
++            None => SteerSource::Local,
++        };
++        let message = SteerMessage {
++            text: body,
++            delivery: *delivery,
++            request: context.request,
++        };
++        send_steer(target, message, source, steering, context)?
++    },
+ 
+     /// Withdraw a steer saved on this Machine before any Session claims it,
+     /// so none ever reads it; a claimed steer stays delivered.
+@@ -818,16 +927,43 @@ macro_rules! directory_of {
+ }
+ 
+ impl Write {
++    /// Check the sender's scope before even a warm steer receipt can be read.
++    pub(crate) fn check_peer_steer(&self, sender: &Sender) -> anyhow::Result<()> {
++        let Self::SteerSend {
++            target,
++            work_id,
++            machine,
++            ..
++        } = self
++        else {
++            return Ok(());
++        };
++        if let Some(expected) = machine {
++            super::work_route::require_local_machine(expected)?;
++        }
++        let work = match target {
++            SteerTarget::Work { work_id } => Some(work_id),
++            _ => work_id.as_ref(),
++        };
++        if let Some(work) = work {
++            super::work_route::require_peer_work(&sender.repository, work)?;
++        } else if steer_repository(target, None)? != sender.repository {
++            return Err(Error::new(
++                ErrorCode::Invalid,
++                "Session belongs to a different repository",
++            )
++            .into());
++        }
++        Ok(())
++    }
++
+     pub(crate) fn run(&self) -> anyhow::Result<WriteResult> {
+         self.run_with(
+             SteerDeliveryContext::Offline,
+-            None,
+-            |machine, sender, change| {
+-                use loopflow_execution::machine::client::Connection;
+-                match sender {
+-                    Some(sender) => Remote::request(machine, sender, change),
+-                    None => Connection::open_peer(machine, None)?.request(change),
+-                }
++            &mut WriteContext::default(),
++            |machine, sender, change| match sender {
++                Some(sender) => Remote::request(machine, sender, change),
++                None => Connection::open_peer(machine, None)?.request(change),
+             },
+         )
+     }
+@@ -835,11 +971,38 @@ impl Write {
+     pub(crate) fn run_with(
+         &self,
+         steering: SteerDeliveryContext<'_>,
+-        key: Option<&str>,
++        context: &mut WriteContext<'_>,
+         save: impl FnOnce(&Machine, Option<Sender>, &Write) -> anyhow::Result<Response>,
+     ) -> anyhow::Result<WriteResult> {
++        if let Some(dispatch) = &context.dispatch {
++            // A lost reply may hide a successful save. Never resolve today's
++            // owner, fall back locally or turn an unreachable pin into a refusal.
++            let recover = || {
++                let machine = super::work_route::owner_machine(&dispatch.destination)?;
++                let remote = Remote::new(
++                    machine,
++                    dispatch.repository.clone(),
++                    self.clone(),
++                    false,
++                    None,
++                )?;
++                if dispatch.task.is_none() {
++                    return remote.send_pinned(save);
++                }
++                let Self::SteerSend { body, delivery, .. } = self else {
++                    unreachable!("only a steer can recover a dispatch")
++                };
++                let until = super::work_route::TaskPeer::deadline();
++                let connection = Connection::open_peer(&remote.machine, Some(until))?;
++                context.send_task(connection, until, remote.sender, body, *delivery)
++            };
++            let response = recover().map_err(|error| Error::outcome_unknown(&error))?;
++            return Ok(WriteResult::SteerSend(Box::new(
++                context.steer_receipt(response)?,
++            )));
++        }
+         if let Self::RunAdmit(request) = self {
+-            return self.run_admission(request, steering, key, save);
++            return self.run_admission(request, steering, context, save);
+         }
+         let spec = catalog::of(self);
+         let (work, machine) = address_of!(self);
+@@ -852,7 +1015,7 @@ impl Write {
+                     if let Some(expected) = pin {
+                         require_local_machine(expected)?;
+                     }
+-                    return self.execute(None, steering, key);
++                    return self.execute(None, steering, context);
+                 };
+                 let route = match pin {
+                     Some(expected) => {
+@@ -862,7 +1025,7 @@ impl Write {
+                     None => loopflow_execution::machine::task::remote_task(work, None)?,
+                 };
+                 let Some(route) = route else {
+-                    return self.execute(None, steering, key);
++                    return self.execute(None, steering, context);
+                 };
+                 let peer = super::work_route::owner_machine(&route.machine_id)?;
+                 let sender = Sender {
+@@ -870,14 +1033,14 @@ impl Write {
+                     selection: Selection::origin_only()?,
+                     secrets: Secrets::default(),
+                 };
+-                return self.answered(save(&peer, Some(sender), self)?.result);
++                return self.answered(context.received(save(&peer, Some(sender), self)?));
+             }
+             (Runs::OnMachine | Runs::OnMachineOrWork | Runs::OnSteerTarget, Some(id)) => {
+                 let Some(peer) = super::work_route::explicit_peer(id)? else {
+-                    return self.execute(None, steering, key);
++                    return self.execute(None, steering, context);
+                 };
+                 if spec.peer_context == PeerContext::Resident {
+-                    return self.answered(save(&peer, None, &self.unpinned())?.result);
++                    return self.answered(context.received(save(&peer, None, &self.unpinned())?));
+                 }
+                 let Self::SteerSend {
+                     target, work_id, ..
+@@ -890,27 +1053,23 @@ impl Write {
+                     _ => work_id.as_ref(),
+                 };
+                 let repository = steer_repository(target, work)?;
+-                let remote = Remote::new(peer, repository, self.unpinned(), false, None)?;
+-                return self.answered(
+-                    remote.call_with(|peer, sender, change| save(peer, Some(sender), change))?,
+-                );
++                let remote = Remote::new(peer, repository, self.clone(), false, None)?;
++                return remote.forward(context, save);
+             }
+             (Runs::Here | Runs::AllMachines | Runs::OnHub | Runs::OnWork | Runs::OnSession, _)
+             | (Runs::OnMachine | Runs::OnMachineOrWork | Runs::OnSteerTarget, None) => {}
+         }
+         let Some(remote) = self.remote()? else {
+-            return self.execute(None, steering, key);
++            return self.execute(None, steering, context);
+         };
+-        self.answered(
+-            remote.call_with(|machine, sender, change| save(machine, Some(sender), change))?,
+-        )
++        remote.forward(context, save)
+     }
+ 
+     fn run_admission(
+         &self,
+         request: &RunAdmitRequest,
+         steering: SteerDeliveryContext<'_>,
+-        key: Option<&str>,
++        context: &mut WriteContext<'_>,
+         save: impl FnOnce(&Machine, Option<Sender>, &Write) -> anyhow::Result<Response>,
+     ) -> anyhow::Result<WriteResult> {
+         use loopflow_execution::engine::creation;
+@@ -941,7 +1100,7 @@ impl Write {
+             {
+                 let here = registry.sqlite.saved_local_machine()?.id;
+                 check_admission_destination(request, &here)?;
+-                return self.execute(None, steering, key);
++                return self.execute(None, steering, context);
+             }
+             registry.sqlite.creation_dispatch(&request.creation_id)?
+         } else {
+@@ -965,7 +1124,7 @@ impl Write {
+             let route =
+                 super::work_route::route_to(request.work_id.as_str(), request.machine.as_ref())?;
+             let Some(route) = route else {
+-                return self.execute(None, steering, key);
++                return self.execute(None, steering, context);
+             };
+             let dispatch = CreationDispatch {
+                 fingerprint: identity.fingerprint,
+@@ -995,9 +1154,7 @@ impl Write {
+                 true,
+                 None,
+             )?;
+-            Ok(WriteResult::RunAdmit(remote.call_with(
+-                |peer, sender, write| save(peer, Some(sender), write),
+-            )?))
++            remote.forward(context, save)
+         };
+         send().map_err(|error: anyhow::Error| {
+             if recovering
+@@ -1014,7 +1171,7 @@ impl Write {
+         self,
+         steering: SteerDeliveryContext<'_>,
+     ) -> anyhow::Result<WriteResult> {
+-        self.execute(None, steering, None)
++        self.execute(None, steering, &mut WriteContext::default())
+     }
+ 
+     fn workspace_id(&self) -> Option<&WorkspaceId> {
+@@ -1316,16 +1473,40 @@ impl Remote {
+         })
+     }
+ 
+-    /// The answer of the destination's server; nothing runs here instead.
+-    pub(super) fn call<T: DeserializeOwned>(&self) -> anyhow::Result<T> {
+-        self.call_with(Self::request)
++    fn forward(
++        self,
++        context: &mut WriteContext<'_>,
++        save: impl FnOnce(&Machine, Option<Sender>, &Write) -> anyhow::Result<Response>,
++    ) -> anyhow::Result<WriteResult> {
++        if matches!(self.change, Write::SteerSend { .. }) {
++            context.reserve(SteerDispatch {
++                destination: self.machine.id.clone(),
++                repository: self.sender.repository.clone(),
++                task: None,
++            })?;
++            let response = self.send_pinned(save)?;
++            return Ok(WriteResult::SteerSend(Box::new(
++                context.steer_receipt(response)?,
++            )));
++        }
++        let response = save(&self.machine, Some(self.sender), &self.change)?;
++        self.change.answered(context.received(response))
+     }
+ 
+-    fn call_with<T: DeserializeOwned>(
+-        &self,
+-        send: impl FnOnce(&Machine, Sender, &Write) -> anyhow::Result<Response>,
+-    ) -> anyhow::Result<T> {
+-        let answer = send(&self.machine, self.sender.clone(), &self.change)?;
++    fn send_pinned(
++        mut self,
++        save: impl FnOnce(&Machine, Option<Sender>, &Write) -> anyhow::Result<Response>,
++    ) -> anyhow::Result<Response> {
++        if let Write::SteerSend { machine, .. } = &mut self.change {
++            *machine = Some(self.machine.id.clone());
++        }
++        save(&self.machine, Some(self.sender), &self.change)
++            .map_err(|error| Error::refused(&error, ErrorCode::OutcomeUnknown).into())
++    }
++
++    /// The answer of the destination's server; nothing runs here instead.
++    pub(super) fn call<T: DeserializeOwned>(&self) -> anyhow::Result<T> {
++        let answer = Self::request(&self.machine, self.sender.clone(), &self.change)?;
+         Ok(serde_json::from_value(answer.result)?)
+     }
+ 
+@@ -1376,37 +1557,45 @@ pub(super) fn steer_read<T: DeserializeOwned>(
+     Ok(Some(serde_json::from_value(answer.result)?))
+ }
+ 
++/// Only a local, unpinned Task can still choose another destination.
++#[derive(Debug, Clone, Copy)]
++pub(super) enum SteerSource<'a> {
++    Local,
++    Pinned,
++    Peer(&'a Sender),
++}
++
+ /// Resolve the Task for the CLI or a served request. A Machine receiving
+ /// a forwarded request can save or sync the steer, but never forwards it again.
+ pub(super) fn steer_task(
+     repo: &Path,
+     issue: &str,
+     wave: Option<&str>,
+-    message: &str,
+-    delivery: loopflow_storage::steer::SteerDeliveryMode,
+-    sender: Option<&Sender>,
++    message: SteerMessage<'_>,
++    source: SteerSource<'_>,
+     steering: Option<SteerDeliveryContext<'_>>,
++    context: &mut WriteContext<'_>,
+ ) -> anyhow::Result<SteerReceipt> {
+     use super::work_route::TaskPeer;
+-    use crate::server::wire::Operation;
+     use loopflow_execution::engine::{Error, ErrorCode};
+ 
+-    loopflow_execution::ops::task::validate_task_comment_input(message)
++    loopflow_execution::ops::task::validate_task_comment_input(message.text)
+         .map_err(|error| Error::new(ErrorCode::Invalid, error.to_string()))?;
+     let (store, task) = loopflow_execution::runtime::block_on(
+         loopflow_execution::ops::task::resolve_saved_task(repo, wave, issue),
+     )
+     .with_context(|| format!("resolving Task {issue}"))?;
+-    let participant = match sender {
+-        Some(sender) => sender.selection.participant.clone(),
+-        None => loopflow_execution::config::participant_name_in(repo)?,
++    let participant = match source {
++        SteerSource::Peer(sender) => sender.selection.participant.clone(),
++        SteerSource::Local | SteerSource::Pinned => {
++            loopflow_execution::config::participant_name_in(repo)?
++        }
+     };
+     let save = |fallback| {
+         loopflow_execution::runtime::block_on(task::steer(
+             &store,
+             &task,
+             message,
+-            delivery,
+             participant,
+             fallback,
+             |store, steer| match steering {
+@@ -1419,48 +1608,50 @@ pub(super) fn steer_task(
+         return save(None);
+     };
+     let name = peer.runs_on.machine.name();
+-    let until = Some(TaskPeer::deadline());
+-    let open = match sender {
+-        None => peer.connect(repo, &task, until),
+-        Some(_) if peer.registered.is_none() => Err(anyhow!("{name} is not registered here")),
+-        Some(_) => Err(anyhow!("{name} now runs the Task")),
+-    };
+-    let mut connection = match open {
+-        Ok(connection) => connection,
+-        Err(error) => {
+-            return save(Some((peer.runs_on.machine, format!("{error:#}"))));
++    let until = TaskPeer::deadline();
++    let open = || {
++        if !matches!(source, SteerSource::Local) {
++            return Err(if peer.registered.is_none() {
++                anyhow!("{name} is not registered here")
++            } else {
++                anyhow!("{name} now runs the Task")
++            });
+         }
++        let machine = peer.machine()?;
++        let sender = Sender {
++            repository: task.repository_id.clone(),
++            selection: Selection::capture(repo, None)?,
++            secrets: Secrets::default(),
++        };
++        let connection = Connection::open_peer(&machine, Some(until))?;
++        Ok((machine, sender, connection))
+     };
+-
+-    // Once transmitted, the owner may have saved it even if the reply is lost.
+-    let change = Write::SteerSend {
+-        target: SteerTarget::Work {
+-            work_id: WorkId::parse(task.id.as_str())?,
+-        },
+-        body: message.to_owned(),
+-        delivery,
+-        work_id: None,
+-        machine: None,
++    let (machine, sender, connection) = match open() {
++        Ok(opened) => opened,
++        Err(error) => return save(Some((peer.runs_on.machine, format!("{error:#}")))),
+     };
+-    let mut receipt: SteerReceipt = connection
+-        .request_until(Operation::Write(change), until)
+-        .and_then(|answer| Ok(serde_json::from_value(answer.result)?))
+-        .map_err(|error| Error::refused(&error, ErrorCode::OutcomeUnknown))?;
+-    if receipt.delivery.reached == SteerReached::Owner {
+-        receipt.delivery.sentence = format!("{name} · {}", receipt.delivery.sentence);
+-        receipt.delivery.runs_on = Some(peer.runs_on.machine);
+-    }
+-    Ok(receipt)
++
++    // Only a failed initial connection can fall back to a local save.
++    context.reserve(SteerDispatch {
++        destination: machine.id,
++        repository: sender.repository.clone(),
++        task: Some(TaskDispatch {
++            work: WorkId::parse(task.id.as_str())?,
++            label: peer.runs_on.machine.label,
++        }),
++    })?;
++    let response = context.send_task(connection, until, sender, message.text, message.delivery)?;
++    context.steer_receipt(response)
+ }
+ 
+ /// `steer.send` on this Machine: the target names where it is saved, so a
+ /// client needs no checkout path.
+ fn send_steer(
+     target: &SteerTarget,
+-    body: &str,
+-    delivery: loopflow_storage::steer::SteerDeliveryMode,
+-    sender: Option<&Sender>,
++    message: SteerMessage<'_>,
++    source: SteerSource<'_>,
+     steering: SteerDeliveryContext<'_>,
++    context: &mut WriteContext<'_>,
+ ) -> anyhow::Result<SteerReceipt> {
+     use loopflow_execution::engine::session::{self, SteerScope};
+     use loopflow_storage::steer::SteerOwner;
+@@ -1469,7 +1660,10 @@ fn send_steer(
+         &loopflow_execution::store::storage_config_from_env()?,
+     ))?;
+     let store = std::sync::Arc::new(store);
+-    let participant = sender.and_then(|sender| sender.selection.participant.as_deref());
++    let participant = match source {
++        SteerSource::Peer(sender) => sender.selection.participant.as_deref(),
++        SteerSource::Local | SteerSource::Pinned => None,
++    };
+     let wave_name;
+     let (directory, scope) = match target {
+         SteerTarget::Session { session_id } => {
+@@ -1491,10 +1685,10 @@ fn send_steer(
+                     &repo,
+                     task.id.as_str(),
+                     None,
+-                    body,
+-                    delivery,
+-                    sender,
++                    message,
++                    source,
+                     Some(steering),
++                    context,
+                 );
+             }
+             Some(SteerOwner::Wave(wave)) => {
+@@ -1514,8 +1708,7 @@ fn send_steer(
+         &store,
+         &directory,
+         scope,
+-        body,
+-        delivery,
++        message,
+         participant,
+         |store, steer| Ok(steering.read(store, steer)?),
+     ))?)
+@@ -1594,7 +1787,9 @@ mod tests {
+ 
+     #[test]
+     fn protocol_p1_recovers_admission_from_its_frozen_origin_after_a_move() {
+-        use super::{Error, ErrorCode, RunAdmitRequest, SteerDeliveryContext, WriteResult};
++        use super::{
++            Error, ErrorCode, RunAdmitRequest, SteerDeliveryContext, WriteContext, WriteResult,
++        };
+         use crate::lf::commands::read::Read;
+         use loopflow_execution::machine::{client::Response, task::remote_task};
+         use loopflow_execution::store::{machines, opening};
+@@ -1666,7 +1861,7 @@ mod tests {
+         let run = |change: &Write, result: anyhow::Result<Response>| {
+             change.run_with(
+                 SteerDeliveryContext::Offline,
+-                None,
++                &mut WriteContext::default(),
+                 |peer, sender, write| {
+                     let Write::RunAdmit(forwarded) = write else {
+                         panic!("expected admission")
+@@ -1719,9 +1914,11 @@ mod tests {
+             reply: checkpoint.clone(),
+             session_id: None,
+         };
+-        let Err(error) = pinned_reply.run_with(SteerDeliveryContext::Offline, None, |_, _, _| {
+-            panic!("a moved checkpoint must not be sent to either Machine")
+-        }) else {
++        let Err(error) = pinned_reply.run_with(
++            SteerDeliveryContext::Offline,
++            &mut WriteContext::default(),
++            |_, _, _| panic!("a moved checkpoint must not be sent to either Machine"),
++        ) else {
+             panic!("a pinned reply must refuse after a Work move");
+         };
+         let error = error.downcast::<Error>().unwrap();
+@@ -1787,9 +1984,13 @@ mod tests {
+             },
+         ] {
+             let error = Write::RunAdmit(changed)
+-                .run_with(SteerDeliveryContext::Offline, None, |_, _, _| {
+-                    panic!("conflicting requests must not reach a peer");
+-                })
++                .run_with(
++                    SteerDeliveryContext::Offline,
++                    &mut WriteContext::default(),
++                    |_, _, _| {
++                        panic!("conflicting requests must not reach a peer");
++                    },
++                )
+                 .unwrap_err();
+             assert_eq!(refused(error), ErrorCode::Conflict);
+         }
+@@ -1823,9 +2024,13 @@ mod tests {
+             .unwrap_err();
+         assert_eq!(refused(error), ErrorCode::OutcomeUnknown);
+         let error = announce
+-            .run_with(SteerDeliveryContext::Offline, None, |_, _, _| {
+-                panic!("an absent origin must not redirect this admission");
+-            })
++            .run_with(
++                SteerDeliveryContext::Offline,
++                &mut WriteContext::default(),
++                |_, _, _| {
++                    panic!("an absent origin must not redirect this admission");
++                },
++            )
+             .unwrap_err();
+         assert_eq!(refused(error), ErrorCode::OutcomeUnknown);
+     }
+diff --git a/rust/loopflow/src/server/README.md b/rust/loopflow/src/server/README.md
+index dd740436e2..c2f60ccf2b 100644
+--- a/rust/loopflow/src/server/README.md
++++ b/rust/loopflow/src/server/README.md
+@@ -50,7 +50,9 @@ Two catalog fields stay internal.
+   [frame reference](../../../../docs/server.md#client-envelope-idempotency-and-replay).
+ - `pipe` controls SSH reuse in `peers.rs`. `Pooled` connections expire after
+   60 seconds idle. A `Fresh` write opens a new connection and never retries
+-  after losing the reply.
++  after losing the reply. A pooled connection can retry a read or a write
++  with a durable replay guarantee. A cached answer alone cannot make a
++  disconnected write safe to repeat.
+ 
+ ## Work read, attendance, and Run admission
+ 
+@@ -175,10 +177,37 @@ per live peer across all local subscribers, filtering each subscriber's
+ 
+ ## Steer send and read
+ 
+-`steer.send` (`{ target, body, delivery, work_id, machine }`) replaces `task.steer` and
+-`session.steer`, sharing `steer.preview`'s `work_steer_owner` resolver and
+-supporting `immediate` and `after_turn` delivery on both Work and Session
+-targets (`SteerTarget`).
++If a peer saves a keyed Task steer and the SSH reply drops, [retry the same
++`steer.send`](../../../../docs/server.md#retry-a-steer-after-a-lost-reply)
++through the original gateway. The Task gets one comment, one event and one
++steer. Each eligible Session can still read it.
++
++An explicit Machine pin on `steer.send` or `steer.preview` selects that
++Machine, even when it is the gateway. Only a new, unpinned Task send
++can fall back to a local save if the initial connection fails to open.
++For keyed requests, look up the saved route before resolving the current owner.
++
++- Bind the envelope `idempotency_key` to the exact `steer.send` and origin
++  (local or peer with repository). Check caller and scope before replay.
++  A mismatch under the same key returns `invalid`. Adding or removing
++  `performance.write` changes only how the server returns a saved receipt.
++- Reserve the destination in the gateway's `creation_receipts` before
++  forwarding. Both the pooled and fresh connections carry the original
++  key and pin the receiving Machine. The reservation and a local save
++  compete for the same row. Neither holds a transaction open during SSH.
++  An explicit retry with a pending reservation returns to that Machine
++  even after a move. A dispatch alone cannot confirm a save.
++- On a lost peer reply, return `outcome_unknown` even with a key. The
++  handshake verifies Machine identity without establishing support for
++  durable receipts. Neither connection automatically retries the steer.
++  An unkeyed send has no recovery record.
++- Save the steer ID and planning revision in a private `creation_receipts`
++  row in the same transaction as the steer. Record the first delivery
++  receipt before replying. Replay it with the original revision even after
++  the `command_answers` entry expires.
++  If only the save survived, report the saved ID with delivery unconfirmed.
++  Neither recovery path repeats delivery or sync. `creation.get` excludes
++  steer receipts.
+ 
+ `steer.get` returns the current receipt sentence and per-Session deliveries.
+ A database commit that changes delivery sends an updated reading. After retraction the sentence reads `Retracted <id>.`
+diff --git a/rust/loopflow/src/server/answers.rs b/rust/loopflow/src/server/answers.rs
+index 0a03bd5b3f..2a9ef3ad46 100644
+--- a/rust/loopflow/src/server/answers.rs
++++ b/rust/loopflow/src/server/answers.rs
+@@ -5,9 +5,12 @@
+ use std::collections::HashSet;
+ use std::sync::{Condvar, LazyLock, Mutex};
+ 
++use super::wire::Operation;
++use crate::lf::commands::write::{Write, WriteContext, WriteResult};
+ use loopflow_execution::engine::{Error, ErrorCode};
+ use loopflow_execution::store::sqlite::SqliteStore;
+ use loopflow_storage::sqlite::command_answers::CommandAnswer;
++use loopflow_storage::sqlite::steer_receipts::{SteerAnswer, SteerRecord, SteerRequest};
+ use loopflow_storage::sqlite::Revisions;
+ 
+ /// One request's answer as the server sends it.
+@@ -31,19 +34,119 @@ impl Answer {
+ /// A write named by its client: the request ID and the operation it names.
+ #[derive(Debug)]
+ pub(super) struct Remembered {
+-    pub key: String,
+-    pub fingerprint: String,
++    key: String,
++    fingerprint: String,
++    steer: Option<SteerRequest>,
+ }
+ 
+ impl Remembered {
+-    pub fn new(key: String, operation: &impl serde::Serialize) -> Self {
++    pub fn new(
++        key: String,
++        operation: &Operation,
++        peer: Option<&loopflow_model::durable::RepositoryId>,
++    ) -> Self {
+         use sha2::{Digest, Sha256};
++        let steer = match operation.write() {
++            Some(change @ Write::SteerSend { .. }) => Some(SteerRequest::new(&key, change, peer)),
++            _ => None,
++        };
+         let operation = serde_json::to_vec(operation).expect("an operation serializes");
+         Self {
+             key,
+             fingerprint: format!("{:x}", Sha256::digest(operation)),
++            steer,
++        }
++    }
++
++    // Keep the outer operation hash to distinguish measured and plain
++    // answers. Refusals have no durable save but still belong to one origin.
++    fn cache_fingerprint(&self) -> String {
++        match &self.steer {
++            Some(request) => format!("{}:{}", request.fingerprint(), self.fingerprint),
++            None => self.fingerprint.clone(),
+         }
+     }
++
++    fn record(&self, store: &SqliteStore) -> Result<Option<SteerRecord>, Error> {
++        store
++            .steer_record(&self.key, self.steer.as_ref())
++            .map_err(|error| match error {
++                loopflow_storage::StoreError::Stale(_) => conflict(),
++                _ => Error::outcome_unknown(&error.into()),
++            })
++    }
++
++    fn steer_answer(
++        &self,
++        context: &mut WriteContext<'_>,
++        previous: Option<SteerRecord>,
++        cacheable: &mut bool,
++        run: impl FnOnce(&mut WriteContext<'_>) -> Result<WriteResult, Error>,
++    ) -> Result<SteerAnswer, Error> {
++        let complete = |context: &WriteContext<'_>, answer| {
++            let store = context.store.as_ref().ok_or_else(unconfirmed)?;
++            let request = self.steer.as_ref().expect("keyed steer");
++            store
++                .complete_steer(request, answer)
++                .map_err(|error| Error::outcome_unknown(&error.into()))
++        };
++        match previous {
++            Some(SteerRecord::Complete(answer)) => return Ok(answer),
++            Some(SteerRecord::Saved(answer)) => return complete(context, answer),
++            Some(SteerRecord::Dispatch(dispatch)) => context.dispatch = Some(dispatch),
++            None => {}
++        }
++        let result = match run(context) {
++            Ok(WriteResult::SteerSend(receipt)) => Ok(*receipt),
++            Ok(_) => unreachable!("steer.send returns a steer receipt"),
++            Err(error) if error.code == ErrorCode::OutcomeUnknown => return Err(error),
++            Err(error) => Err(error),
++        };
++        // A competing writer may have won admission after our first lookup.
++        let store = context.store.as_ref().ok_or_else(unconfirmed)?;
++        let saved = match self.record(store).inspect_err(|_| *cacheable = false)? {
++            None => return Err(result.err().unwrap_or_else(unconfirmed)),
++            Some(SteerRecord::Complete(answer)) => return Ok(answer),
++            Some(SteerRecord::Saved(mut answer)) => {
++                if let Ok(receipt) = result {
++                    if answer.receipt.steer_id != receipt.steer_id {
++                        return Err(unconfirmed());
++                    }
++                    answer.receipt = receipt;
++                }
++                answer
++            }
++            // Only the connection that sent the request can report a refusal.
++            Some(SteerRecord::Dispatch(_)) if context.dispatch.is_none() => {
++                return Err(unconfirmed())
++            }
++            Some(SteerRecord::Dispatch(_)) => SteerAnswer {
++                receipt: result?,
++                planning: context
++                    .owner
++                    .as_ref()
++                    .and_then(|revisions| revisions.0.get(Revisions::PLANNING))
++                    .copied()
++                    .ok_or_else(unconfirmed)?,
++                comment_id: None,
++            },
++        };
++        complete(context, saved)
++    }
++}
++
++fn unconfirmed() -> Error {
++    Error::new(
++        ErrorCode::OutcomeUnknown,
++        "cannot confirm the steer receipt",
++    )
++}
++
++fn conflict() -> Error {
++    Error::new(
++        ErrorCode::Invalid,
++        "this idempotency_key already names a different change",
++    )
+ }
+ 
+ /// Request IDs whose write is running, so a repeat waits for the first answer.
+@@ -78,36 +181,58 @@ impl Drop for Running {
+ /// A repeat returns the remembered answer without running again.
+ /// A new answer is remembered unless its outcome is unknown.
+ pub(super) fn write(
+-    remembered: Option<Remembered>,
+-    run: impl FnOnce(&mut Option<Revisions>) -> Result<serde_json::Value, Error>,
++    remembered: Option<&Remembered>,
++    measured: bool,
++    run: impl FnOnce(&mut WriteContext<'_>) -> Result<WriteResult, Error>,
+ ) -> Answer {
+-    let _running = remembered
+-        .as_ref()
+-        .map(|remembered| Running::claim(&remembered.key));
+-    let store = open();
+-    if let (Some(remembered), Some(store)) = (&remembered, &store) {
++    let _running = remembered.map(|remembered| Running::claim(&remembered.key));
++    let store = match open() {
++        Ok(store) => store,
++        Err(error) if remembered.is_some() => return Answer::read(Err(error)),
++        Err(_) => None,
++    };
++    let mut cacheable = true;
++    let previous = if let (Some(remembered), Some(store)) = (remembered, &store) {
++        let record = match remembered.record(store) {
++            Ok(record) => record,
++            Err(error) => return Answer::read(Err(error)),
++        };
+         match store.command_answer(&remembered.key) {
+-            Ok(Some(stored)) if stored.fingerprint == remembered.fingerprint => {
+-                return Answer {
+-                    result: stored.outcome.map_err(|error| {
+-                        serde_json::from_value(error).expect("a remembered error decodes")
+-                    }),
+-                    revisions: stored.revisions.and_then(Revisions::into_fence),
+-                };
+-            }
+-            Ok(Some(_)) => {
+-                return Answer::read(Err(Error::new(
+-                    ErrorCode::Invalid,
+-                    "this idempotency_key already names a different change",
+-                )
+-                .with(serde_json::json!({ "idempotency_key": remembered.key }))))
++            Ok(Some(stored)) => {
++                // A pre-upgrade answer has only the operation hash. Peer
++                // permissions have already been checked on this request.
++                let legacy = record.is_none() && stored.fingerprint == remembered.fingerprint;
++                let compatible = legacy || stored.fingerprint == remembered.cache_fingerprint();
++                let saved = matches!(
++                    record,
++                    Some(SteerRecord::Saved(_) | SteerRecord::Complete(_))
++                );
++                if !saved && !compatible {
++                    return Answer::read(Err(conflict()));
++                }
++                if compatible && (!saved || stored.outcome.is_ok()) {
++                    return Answer {
++                        result: stored.outcome.map_err(|error| {
++                            serde_json::from_value(error)
++                                .unwrap_or_else(|error| Error::outcome_unknown(&error.into()))
++                        }),
++                        revisions: stored.revisions.and_then(Revisions::into_fence),
++                    };
++                }
++                // The saved steer already matched the change and origin.
++                // Rebuild the requested shape below. Replace a stale refusal,
++                // but keep a successful answer in its original form.
++                cacheable = stored.outcome.is_err();
+             }
+-            Ok(None) => {}
+-            Err(error) => {
+-                tracing::warn!(%error, "remembered answers are unreadable; running the write")
++            Err(error) if record.is_none() => {
++                return Answer::read(Err(Error::outcome_unknown(&error.into())))
+             }
++            _ => {}
+         }
+-    }
++        record
++    } else {
++        None
++    };
+     let planning = |store: &SqliteStore| {
+         store
+             .planning_revision()
+@@ -115,12 +240,35 @@ pub(super) fn write(
+             .ok()
+     };
+     let before = store.as_ref().and_then(planning);
+-    let mut owner = None;
+-    let result = run(&mut owner);
+-    // A write can create the store it ran against.
+-    let store = store.or_else(open);
+-    let revisions = match owner {
++    let mut context = WriteContext {
++        key: remembered.map(|answer| answer.key.as_str()),
++        request: remembered.and_then(|answer| answer.steer.as_ref()),
++        store,
++        ..Default::default()
++    };
++    let result = super::service::measured_result(measured, || {
++        let execute = |context: &mut WriteContext<'_>| {
++            let result = run(context);
++            // A write can create the store it ran against.
++            if context.store.is_none() {
++                context.store = open().ok().flatten();
++            }
++            result
++        };
++        let result = match remembered.filter(|entry| entry.steer.is_some()) {
++            Some(entry) => {
++                let answer = entry.steer_answer(&mut context, previous, &mut cacheable, execute)?;
++                context.owner = Some(Revisions::planning(answer.planning));
++                WriteResult::SteerSend(Box::new(answer.receipt))
++            }
++            None => execute(&mut context)?,
++        };
++        serde_json::to_value(result).map_err(|error| Error::written(&error.into()))
++    });
++    let store = context.store;
++    let revisions = match context.owner {
+         Some(revisions) => revisions.into_fence(),
++        None if context.dispatch.is_some() => None,
+         None => store
+             .as_ref()
+             .and_then(planning)
+@@ -128,10 +276,13 @@ pub(super) fn write(
+             .map(Revisions::planning),
+     };
+     let answer = Answer { result, revisions };
+-    let unknown = matches!(&answer.result, Err(error) if error.code == ErrorCode::OutcomeUnknown);
+-    if let (Some(remembered), Some(store), false) = (remembered, &store, unknown) {
++    if !cacheable || matches!(&answer.result, Err(error) if error.code == ErrorCode::OutcomeUnknown)
++    {
++        return answer;
++    }
++    if let (Some(remembered), Some(store)) = (remembered, &store) {
+         let stored = CommandAnswer {
+-            fingerprint: remembered.fingerprint,
++            fingerprint: remembered.cache_fingerprint(),
+             outcome: answer
+                 .result
+                 .clone()
+@@ -139,25 +290,29 @@ pub(super) fn write(
+             revisions: answer.revisions.clone(),
+         };
+         if let Err(error) = store.record_command_answer(&remembered.key, &stored) {
+-            tracing::warn!(idempotency_key = %remembered.key, %error, "answer was not remembered; a repeat runs again");
++            tracing::warn!(%error, "answer was not cached");
+         }
+     }
+     answer
+ }
+ 
+-fn open() -> Option<SqliteStore> {
++fn open() -> Result<Option<SqliteStore>, Error> {
+     let path = loopflow_execution::store::default_db_path();
+-    if !path.exists() {
+-        return None;
++    if !path
++        .try_exists()
++        .map_err(|error| Error::outcome_unknown(&error.into()))?
++    {
++        return Ok(None);
+     }
+     loopflow_execution::store::open_sqlite(&path)
+         .inspect_err(|error| tracing::warn!(%error, "store unavailable to answer a write"))
+-        .ok()
++        .map(Some)
++        .map_err(|error| Error::outcome_unknown(&error.into()))
+ }
+ 
+ #[cfg(test)]
+ mod tests {
+-    use super::{write, Remembered, Revisions, SqliteStore};
++    use super::{write, Operation, Remembered, Revisions, SqliteStore, Write, WriteResult};
+     use loopflow_execution::engine::{Error, ErrorCode};
+     use loopflow_execution::journal::TestLedgerGuard;
+     use loopflow_execution::ops::machine_state::machine_state;
+@@ -166,6 +321,13 @@ mod tests {
+     use loopflow_model::id::WorkId;
+     use serde_json::{json, Value};
+ 
++    fn request(key: &str) -> Remembered {
++        let operation = Operation::Write(Write::WorkLinkSync {
++            work_id: WorkId::parse("task_00000000000040008000000000000000").unwrap(),
++        });
++        Remembered::new(key.into(), &operation, None)
++    }
++
+     fn store() -> (TestLedgerGuard, SqliteStore) {
+         let ledger = TestLedgerGuard::new();
+         let store = open_ephemeral(&default_db_path()).unwrap();
+@@ -175,24 +337,33 @@ mod tests {
+     #[test]
+     fn a_repeated_idempotency_key_returns_the_first_answer_without_running_again() {
+         let _fixture = store();
+-        let request = || Some(Remembered::new("r".into(), &"work.complete"));
+-        let first = write(request(), |_| Ok(json!("done")));
+-        let again = write(request(), |_| panic!("a repeat never runs"));
++        let request = request("r");
++        let first = write(Some(&request), false, |_| {
++            Ok(WriteResult::WorkLinkSync(Box::new("done".into())))
++        });
++        let again = write(Some(&request), false, |_| panic!("a repeat never runs"));
+         assert_eq!(first.result.unwrap(), again.result.unwrap());
+         assert_eq!(first.revisions, again.revisions);
+-        let fresh = write(None, |_| Ok(json!("fresh")));
++        let fresh = write(None, false, |_| {
++            Ok(WriteResult::WorkLinkSync(Box::new("fresh".into())))
++        });
+         assert_eq!(fresh.result.unwrap(), json!("fresh"));
+     }
+ 
+     #[test]
+     fn a_different_change_under_a_key_is_invalid() {
+         let _fixture = store();
+-        write(Some(Remembered::new("r".into(), &"work.complete")), |_| {
+-            Ok(Value::Null)
++        write(Some(&request("r")), false, |_| {
++            Ok(WriteResult::WorkLinkSync(Box::default()))
+         });
+-        let refused = write(Some(Remembered::new("r".into(), &"work.abandon")), |_| {
+-            panic!("a mismatched repeat never runs")
++        let other = Operation::Write(Write::WorkAbandon {
++            work_id: WorkId::parse("task_00000000000040008000000000000000").unwrap(),
+         });
++        let refused = write(
++            Some(&Remembered::new("r".into(), &other, None)),
++            false,
++            |_| panic!("a mismatched repeat never runs"),
++        );
+         assert_eq!(refused.result.unwrap_err().code, ErrorCode::Invalid);
+     }
+ 
+@@ -200,9 +371,9 @@ mod tests {
+     fn a_success_that_changed_nothing_names_the_current_planning_revision() {
+         let (_home, other) = store();
+         let current = other.planning_revision().unwrap();
+-        let answer = write(None, |_| {
++        let answer = write(None, false, |_| {
+             advance_other_domains(&other);
+-            Ok(Value::Null)
++            Ok(WriteResult::WorkLinkSync(Box::default()))
+         });
+         assert_eq!(answer.revisions, Some(Revisions::planning(current)));
+     }
+@@ -253,10 +424,11 @@ mod tests {
+             )
+             .unwrap();
+         let before = other.revisions().unwrap();
+-        let answer = write(None, |_| {
++        let answer = write(None, false, |_| {
+             advance_other_domains(&other);
+-            other.set_work_attended(&work, true, None).unwrap();
+-            Ok(Value::Null)
++            let answer =
++                loopflow_execution::ops::work::set_attended(&other, &work, true, None).unwrap();
++            Ok(WriteResult::WorkAttend(Box::new(answer)))
+         });
+         let after = other.revisions().unwrap();
+         assert!(after.sessions > before.sessions);
+@@ -279,7 +451,7 @@ mod tests {
+     fn a_refusal_waits_only_if_planning_advanced() {
+         let (_home, other) = store();
+         for moved in [false, true] {
+-            let answer = write(None, |_| {
++            let answer = write(None, false, |_| {
+                 advance_other_domains(&other);
+                 if moved {
+                     other.conn.lock().unwrap().execute(
+@@ -298,10 +470,11 @@ mod tests {
+     #[test]
+     fn a_repeat_keeps_only_the_owners_planning_revision() {
+         let (_home, other) = store();
+-        let request = || Some(Remembered::new("forwarded".into(), &"work.attend"));
+-        let first = write(request(), |owner| {
+-            *owner = Some(serde_json::from_value(json!({"planning": 81, "sessions": 42})).unwrap());
+-            Ok(Value::Null)
++        let request = request("forwarded");
++        let first = write(Some(&request), false, |context| {
++            context.owner =
++                Some(serde_json::from_value(json!({"planning": 81, "sessions": 42})).unwrap());
++            Ok(WriteResult::WorkLinkSync(Box::default()))
+         });
+         assert_eq!(first.revisions, Some(Revisions::planning(81)));
+         let mut saved = other.command_answer("forwarded").unwrap().unwrap();
+@@ -314,7 +487,9 @@ mod tests {
+             .0
+             .insert("history".into(), 9);
+         other.record_command_answer("forwarded", &saved).unwrap();
+-        let again = write(request(), |_| panic!("a repeat never reaches the owner"));
++        let again = write(Some(&request), false, |_| {
++            panic!("a repeat never reaches the owner")
++        });
+         assert_eq!(again.revisions, first.revisions);
+     }
+ 
+@@ -342,11 +517,17 @@ mod tests {
+ 
+         // With no live carrier an interrupt has nothing to stop.
+         let before = other.planning_revision().unwrap();
+-        let interrupt = write(None, |_| Ok(json!(run::pause(&work, &run, true).unwrap())));
++        let interrupt = write(None, false, |_| {
++            Ok(WriteResult::RunPause(Box::new(
++                run::pause(&work, &run, true).unwrap(),
++            )))
++        });
+         assert_eq!(interrupt.revisions, Some(Revisions::planning(before)));
+-        let pause = write(None, |_| {
++        let pause = write(None, false, |_| {
+             advance_other_domains(&other);
+-            Ok(json!(run::pause(&work, &run, false).unwrap()))
++            Ok(WriteResult::RunPause(Box::new(
++                run::pause(&work, &run, false).unwrap(),
++            )))
+         });
+         assert!(other.is_task_held(task).unwrap());
+         let held = other.planning_revision().unwrap();
+@@ -362,7 +543,7 @@ mod tests {
+             repo.path(),
+             &["lf".into(), "run".into()],
+             || {
+-                let resumed = write(None, |_| {
++                let resumed = write(None, false, |_| {
+                     advance_other_domains(&other);
+                     task::task_place(
+                         repo.path(),
+@@ -375,7 +556,7 @@ mod tests {
+                         |_| false,
+                     )
+                     .unwrap();
+-                    Ok(Value::Null)
++                    Ok(WriteResult::WorkLinkSync(Box::default()))
+                 });
+                 assert!(!other.is_task_held(task)?);
+                 let after = other.planning_revision()?;
+@@ -388,3 +569,147 @@ mod tests {
+         .unwrap();
+     }
+ }
++
++#[cfg(test)]
++mod gap {
++    use super::*;
++    use loopflow_execution::engine::steer::SteerDeliveryContext;
++    use loopflow_execution::journal::TestLedgerGuard;
++    use loopflow_execution::store::{default_db_path, opening::open_ephemeral};
++    use loopflow_model::contract::SteerTarget;
++
++    const SESSION: &str = "session_00000000000040008000000000000000";
++
++    fn operation() -> Operation {
++        Operation::Write(Write::SteerSend {
++            target: SteerTarget::Session {
++                session_id: SESSION.into(),
++            },
++            body: "one instruction".into(),
++            delivery: loopflow_storage::steer::SteerDeliveryMode::Immediate,
++            work_id: None,
++            machine: None,
++        })
++    }
++
++    fn send(context: &mut WriteContext<'_>) -> Result<WriteResult, Error> {
++        operation()
++            .write()
++            .unwrap()
++            .run_with(SteerDeliveryContext::Offline, context, |_, _, _| {
++                panic!("local only")
++            })
++            .map_err(|error| Error::written(&error))
++    }
++
++    fn session_store() -> (TestLedgerGuard, SqliteStore) {
++        let ledger = TestLedgerGuard::new();
++        let store = open_ephemeral(&default_db_path()).unwrap();
++        store.test_session(
++            SESSION,
++            &loopflow_storage::session_record::new_artifact_key(),
++        );
++        store
++            .conn
++            .lock()
++            .unwrap()
++            .execute(
++                "UPDATE agent_sessions SET interactive=0, skill='implement'",
++                [],
++            )
++            .unwrap();
++        (ledger, store)
++    }
++
++    #[test]
++    fn steer_refusals_are_scoped_and_unreadable_receipts_never_reexecute() {
++        let (_ledger, store) = session_store();
++        let request = Remembered::new("retry".into(), &operation(), None);
++        let refusal = write(Some(&request), false, |_| {
++            Err(Error::new(ErrorCode::NotFound, "missing"))
++        });
++        assert_eq!(refusal.result.unwrap_err().code, ErrorCode::NotFound);
++        let peer = loopflow_model::durable::RepositoryId::new();
++        let other = Remembered::new("retry".into(), &operation(), Some(&peer));
++        let mismatch = write(Some(&other), false, |_| panic!("cannot change origin"));
++        assert_eq!(mismatch.result.unwrap_err().code, ErrorCode::Invalid);
++        let repeat = write(Some(&request), false, |_| panic!("refusal was cached"));
++        assert_eq!(repeat.result.unwrap_err().code, ErrorCode::NotFound);
++
++        store
++            .conn
++            .lock()
++            .unwrap()
++            .execute("DELETE FROM command_answers", [])
++            .unwrap();
++        write(Some(&request), false, send).result.unwrap();
++        store
++            .conn
++            .lock()
++            .unwrap()
++            .execute(
++                "UPDATE creation_receipts SET result='{}' WHERE kind='steer.send'",
++                [],
++            )
++            .unwrap();
++        let broken = write(Some(&request), false, |_| {
++            panic!("corruption cannot admit a new send")
++        });
++        assert_eq!(broken.result.unwrap_err().code, ErrorCode::OutcomeUnknown);
++    }
++
++    #[test]
++    fn steer_retry_after_answer_loss() {
++        let (_ledger, store) = session_store();
++        let count = || store.session_steers(SESSION, 0, 10).unwrap().items.len();
++        let remembered = Remembered::new("gap".into(), &operation(), None);
++        let original = write(Some(&remembered), false, |context| {
++            // Fail only this connection's cache write. A permanent trigger
++            // changes the schema and can prevent the store from opening.
++            let store = context.store.as_ref().unwrap();
++            store
++                .conn
++                .lock()
++                .unwrap()
++                .execute_batch(
++                    "CREATE TEMP TRIGGER lose_answer BEFORE INSERT ON command_answers
++                 WHEN NEW.request_id='gap' BEGIN SELECT RAISE(ABORT, 'lost answer'); END;",
++                )
++                .unwrap();
++            send(context)
++        });
++        let receipt = original.result.unwrap();
++        assert!(store.command_answer("gap").unwrap().is_none());
++        assert_eq!(count(), 1);
++        let again = write(Some(&remembered), false, |_| {
++            panic!("a saved command never runs twice")
++        });
++        assert_eq!(again.result.unwrap(), receipt);
++        assert_eq!(again.revisions, original.revisions);
++        assert_eq!(count(), 1);
++
++        // Lose the writer even earlier, after the instruction commits but
++        // before delivery is confirmed. A fresh key still means a second send.
++        let early = Remembered::new("early".into(), &operation(), None);
++        let mut committed = None;
++        let lost = write(Some(&early), false, |context| {
++            committed = Some(serde_json::json!(send(context)?));
++            Err(Error::new(
++                ErrorCode::OutcomeUnknown,
++                "interrupted after save",
++            ))
++        });
++        assert_eq!(lost.result.unwrap_err().code, ErrorCode::OutcomeUnknown);
++        assert!(store.command_answer("early").unwrap().is_none());
++        let retry = write(Some(&early), false, |_| panic!("cannot repeat delivery"))
++            .result
++            .unwrap();
++        assert_eq!(retry["steer_id"], committed.unwrap()["steer_id"]);
++        assert_ne!(retry["steer_id"], receipt["steer_id"]);
++        assert!(retry["delivery"]["sentence"]
++            .as_str()
++            .unwrap()
++            .contains("unavailable"));
++        assert_eq!(count(), 2);
++    }
++}
+diff --git a/rust/loopflow/src/server/peers.rs b/rust/loopflow/src/server/peers.rs
+index c55309b4e7..375581a0fd 100644
+--- a/rust/loopflow/src/server/peers.rs
++++ b/rust/loopflow/src/server/peers.rs
+@@ -15,7 +15,7 @@ use tokio::io::AsyncWriteExt;
+ use tokio::process::{Child, ChildStdout};
+ use tokio_util::codec::{FramedRead, LinesCodec};
+ 
+-use super::catalog::{self, Effect, PeerPipe};
++use super::catalog::{self, Effect, PeerPipe, Replay};
+ use super::service::lock;
+ use super::wire::{
+     ClientMessage, Hello, ServerMessage, ServerOperation, MACHINE_CLIENT, MAX_MESSAGE,
+@@ -104,14 +104,21 @@ impl PeerPool {
+         change: &Write,
+         idempotency_key: Option<String>,
+     ) -> Result<Response> {
++        // The welcome verifies identity, not durable steer support. A lost
++        // reply needs an explicit retry unless the operation itself is safe.
++        let repeatable = match catalog::of(change).replay {
++            Replay::Body => true,
++            Replay::IdempotencyKey => {
++                idempotency_key.is_some() && matches!(change, Write::WorkAttend { .. })
++            }
++            Replay::Never => false,
++        };
+         self.request(
+             machine,
+             PeerScope::write(sender),
+             change,
+             idempotency_key,
+-            // No write is `Replay::Never`: a keyed one gets its first answer
+-            // again, and a `Body` one is judged by its own identity.
+-            Exchange::Write { repeatable: true },
++            Exchange::Write { repeatable },
+             &mut |_| {},
+         )
+     }
+@@ -581,6 +588,49 @@ done"#,
+         assert_eq!(pipe(&attend), warm);
+     }
+ 
++    #[test]
++    fn a_lost_pooled_reply_only_repeats_a_durable_write_once() {
++        let _env = loopflow_test_support::env_lock().lock().unwrap();
++        let bin = tempfile::tempdir().unwrap();
++        let machine = machine();
++        let attempts = bin.path().join("attempts");
++        let _path = peer_script(
++            bin.path(),
++            Some(&machine.id),
++            &format!(
++                r#"IFS= read -r request && echo sent >> "{}""#,
++                attempts.display()
++            ),
++        );
++        let pool = PeerPool::default();
++        for (kind, key, count) in [
++            ("work.attend", None, 1),
++            ("work.attend", Some("attend"), 2),
++            ("session.rename", Some("rename"), 1),
++            ("workspace.file.save", None, 2),
++            ("steer.send", Some("steer"), 1),
++            ("steer.send", None, 1),
++        ] {
++            std::fs::write(&attempts, "").unwrap();
++            let error = pool
++                .save(
++                    &machine,
++                    Some(sender()),
++                    &write_fixture(kind),
++                    key.map(str::to_owned),
++                )
++                .unwrap_err()
++                .downcast::<Error>()
++                .unwrap();
++            assert_eq!(error.code, ErrorCode::OutcomeUnknown, "{kind}");
++            assert_eq!(
++                std::fs::read_to_string(&attempts).unwrap().lines().count(),
++                count,
++                "{kind}"
++            );
++        }
++    }
++
+     #[test]
+     fn a_lost_fresh_write_answer_is_never_retried() {
+         let _env = loopflow_test_support::env_lock().lock().unwrap();
+diff --git a/rust/loopflow/src/server/service.rs b/rust/loopflow/src/server/service.rs
+index 2dc6e6a48e..6f2ea4afa4 100644
+--- a/rust/loopflow/src/server/service.rs
++++ b/rust/loopflow/src/server/service.rs
+@@ -36,11 +36,11 @@ use super::wire::{
+     MAX_MESSAGE, MIN_REVISION, REVISION, TICKET_LIFETIME,
+ };
+ use crate::lf::commands::read::Read;
++use crate::lf::commands::write::{WriteContext, WriteResult};
+ use loopflow_execution::engine::{Error, ErrorCode};
+ use loopflow_execution::machine::client::PeerScope;
+ use loopflow_execution::transport::registry::Registry;
+ use loopflow_model::durable::{Machine, RepositoryId};
+-use loopflow_model::revisions::Revisions;
+ 
+ /// How long a connection has to send its first message.
+ const FIRST_MESSAGE: Duration = Duration::from_secs(5);
+@@ -2267,10 +2267,10 @@ async fn request(
+     }
+ }
+ 
+-fn measured_result(
++pub(super) fn measured_result<E>(
+     measured: bool,
+-    run: impl FnOnce() -> Result<serde_json::Value>,
+-) -> Result<serde_json::Value> {
++    run: impl FnOnce() -> Result<serde_json::Value, E>,
++) -> Result<serde_json::Value, E> {
+     if !measured {
+         return run();
+     }
+@@ -2291,9 +2291,13 @@ async fn operate(
+     hosted: Arc<super::HostedSessions>,
+ ) -> Answer {
+     let measured = matches!(&operation, Operation::Measured(_));
+-    let remembered = idempotency_key
+-        .as_ref()
+-        .map(|key| Remembered::new(key.clone(), &operation));
++    let remembered = idempotency_key.map(|key| {
++        let peer = match &origin {
++            Origin::Peer(PeerScope::Sender(sender)) => Some(&sender.repository),
++            _ => None,
++        };
++        Remembered::new(key, &operation, peer)
++    });
+     let operation = match operation {
+         Operation::Write(change)
+         | Operation::Measured(super::wire::MeasuredOperation::Write { change }) => {
+@@ -2301,38 +2305,43 @@ async fn operate(
+                 Ok(target) => target,
+                 Err(error) => return Answer::read(Err(unavailable(error))),
+             };
+-            return effect(
+-                target,
+-                remembered,
+-                id,
+-                instance,
+-                trace_id,
+-                measured,
+-                move |owner| {
+-                    let _held = reservation;
+-                    let steering = hosted.steering();
+-                    Ok(serde_json::to_value(match origin {
+-                        Origin::Local { peers, .. } => change.run_with(
+-                            steering,
+-                            idempotency_key.as_deref(),
+-                            |machine, sender, write| {
+-                                let mut response =
+-                                    peers.save(machine, sender, write, idempotency_key.clone())?;
+-                                *owner = response.revisions.take();
+-                                Ok(response)
+-                            },
+-                        )?,
+-                        Origin::Peer(PeerScope::Sender(sender)) => {
+-                            change.run_here(&sender, steering, idempotency_key.as_deref())?
+-                        }
+-                        Origin::Peer(PeerScope::Resident) => change.run_resident(steering)?,
+-                        Origin::Peer(PeerScope::Repository(_)) => {
+-                            unreachable!("peer_read rejects writes")
++            let (id, instance, trace_id) = (id.to_owned(), instance.to_owned(), trace_id.clone());
++            return tokio::task::spawn_blocking(move || {
++                let _held = reservation;
++                if let Origin::Peer(PeerScope::Sender(sender)) = &origin {
++                    if let Err(error) = change.check_peer_steer(sender) {
++                        return Answer::read(Err(Error::written(&error)));
++                    }
++                }
++                effect(
++                    target,
++                    remembered.as_ref(),
++                    &id,
++                    &instance,
++                    &trace_id,
++                    measured,
++                    |context| {
++                        let steering = hosted.steering();
++                        match origin {
++                            Origin::Local { peers, .. } => {
++                                let key = context.key;
++                                change.run_with(steering, context, |machine, sender, write| {
++                                    peers.save(machine, sender, write, key.map(str::to_owned))
++                                })
++                            }
++                            Origin::Peer(PeerScope::Sender(sender)) => {
++                                change.run_here(&sender, steering, context)
++                            }
++                            Origin::Peer(PeerScope::Resident) => change.run_resident(steering),
++                            Origin::Peer(PeerScope::Repository(_)) => {
++                                unreachable!("peer_read rejects writes")
++                            }
+                         }
+-                    })?)
+-                },
+-            )
+-            .await;
++                    },
++                )
++            })
++            .await
++            .unwrap_or_else(|join| Answer::read(Err(Error::outcome_unknown(&join.into()))));
+         }
+         operation => operation,
+     };
+@@ -3099,35 +3108,28 @@ async fn session_boundary(
+ /// disconnection releases the client; the effect finishes, and a repeat under
+ /// its request ID gets this answer. Diagnostics the shared functions print go
+ /// to the request's log.
+-async fn effect(
++fn effect(
+     target: serde_json::Value,
+-    remembered: Option<Remembered>,
++    remembered: Option<&Remembered>,
+     id: &str,
+     instance: &str,
+     trace_id: &loopflow_model::id::TraceId,
+     measured: bool,
+-    run: impl FnOnce(&mut Option<Revisions>) -> Result<serde_json::Value> + Send + 'static,
++    run: impl FnOnce(&mut WriteContext<'_>) -> Result<WriteResult>,
+ ) -> Answer {
+-    let (id, instance, trace_id) = (id.to_owned(), instance.to_owned(), trace_id.clone());
+-    tokio::task::spawn_blocking(move || {
+-        super::answers::write(remembered, |owner| {
+-            let mut diagnostics = Vec::new();
+-            let result = measured_result(measured, || {
+-                loopflow_execution::journal::request::run(&trace_id, &target, || {
+-                    loopflow_execution::journal::request::answer_first(|| {
+-                        loopflow_execution::journal::request::diagnostics(&mut diagnostics, || run(owner))
+-                    })
+-                })
+-            });
+-            for line in String::from_utf8_lossy(&diagnostics).lines() {
+-                tracing::info!(request = %id, %trace_id, diagnostic = line, "Server command diagnostic");
+-            }
+-            tracing::info!(request = %id, %instance, %trace_id, ok = result.is_ok(), "Server command finished");
+-            result.map_err(|error| Error::written(&error))
+-        })
++    super::answers::write(remembered, measured, |context| {
++        let mut diagnostics = Vec::new();
++        let result = loopflow_execution::journal::request::run(trace_id, &target, || {
++            loopflow_execution::journal::request::answer_first(|| {
++                loopflow_execution::journal::request::diagnostics(&mut diagnostics, || run(context))
++            })
++        });
++        for line in String::from_utf8_lossy(&diagnostics).lines() {
++            tracing::info!(request = %id, %trace_id, diagnostic = line, "Server command diagnostic");
++        }
++        tracing::info!(request = %id, %instance, %trace_id, ok = result.is_ok(), "Server command finished");
++        result.map_err(|error| Error::written(&error))
+     })
+-    .await
+-    .unwrap_or_else(|join| Answer::read(Err(Error::outcome_unknown(&join.into()))))
+ }
+ 
+ fn busy(id: &str, limit: &str, max: usize) -> ServerMessage {
+diff --git a/rust/loopflow/src/server/wire.rs b/rust/loopflow/src/server/wire.rs
+index 5056a794c9..63c52c402e 100644
+--- a/rust/loopflow/src/server/wire.rs
++++ b/rust/loopflow/src/server/wire.rs
+@@ -20,7 +20,6 @@ pub enum Operation {
+ }
+ 
+ impl Operation {
+-    #[cfg(test)]
+     pub(super) fn write(&self) -> Option<&Write> {
+         match self {
+             Self::Write(change) | Self::Measured(MeasuredOperation::Write { change }) => {
+diff --git a/rust/loopflow/tests/machine_commands.rs b/rust/loopflow/tests/machine_commands.rs
+index b2e36a52f8..2bfb6648bc 100644
+--- a/rust/loopflow/tests/machine_commands.rs
++++ b/rust/loopflow/tests/machine_commands.rs
+@@ -1561,6 +1561,9 @@ def up():
+         if kind in ("plan.apply", "plan.changes", "plan.tracker", "plan.watch", "repo.checkout", "rental.rent", "rental.place", "rental.route", "rental.end"):
+             assert message.get("sender") is None, "Machine operation sent a launch profile"
+         dropped = kind + ":" + operation["target"]["kind"] if kind == "steer.send" else kind
++        if kind == "steer.send":
++            with open(os.path.join(flags, "steer-frames"), "a") as f:
++                print(json.dumps([message.get("idempotency_key"), operation["machine"]]), file=f)
+         if dropped in drops:
+             flag = os.path.join(flags, drops[dropped])
+             if os.path.exists(flag):
+@@ -1581,6 +1584,14 @@ while True:
+     if not line:
+         break
+     flag = dropping.get(json.loads(line).get("id")) if dropping else None
++    if flag and flag.endswith("drop-session-steer"):
++        with open(flag) as f:
++            damage = f.read()
++        if damage:
++            reply = json.loads(line)
++            reply[damage] = None
++            print(json.dumps(reply), flush=True)
++            continue
+     if flag:
+         if flag.endswith("drop-apply"):
+             os.rename(flag, flag + ".lost")
+@@ -7981,13 +7992,16 @@ fn cross_machine_session_transcript_and_steer_route_to_the_owner() {
+         "session-steer-on-mini",
+     );
+     let drop_reply = flags.join("drop-session-steer");
+-    // Cut both the original reply and the pool's reconnect retry, after mini saves.
++    // A warm pipe drops its reply after mini commits. No automatic resend.
+     fs::write(&drop_reply, "").unwrap();
+     let unconfirmed = steer_there(message, request_id);
+     assert_eq!(unconfirmed["code"], "outcome_unknown", "{unconfirmed}");
+     assert!(plan.local.command_answer(request_id).unwrap().is_none());
+     let remembered = plan.remote.command_answer(request_id).unwrap().unwrap();
+     let receipt: SteerReceipt = serde_json::from_value(remembered.outcome.unwrap()).unwrap();
++    let owner = plan.remote.saved_local_machine().unwrap().id;
++    assert_eq!(steer_frames(&flags), [json!([request_id, owner])]);
++    sweep_answer(&plan.remote, request_id);
+     let steers = plan.remote.session_steers(id, 0, 32).unwrap().items;
+     assert_eq!(steers.len(), 1);
+     assert_eq!(steers[0].steer.id, receipt.steer_id);
+@@ -8026,6 +8040,8 @@ fn cross_machine_session_transcript_and_steer_route_to_the_owner() {
+     let resent = steer_there(message, request_id);
+     assert_eq!(resent["type"], "response", "{resent}");
+     assert_eq!(resent["result"], json!(receipt));
++    assert_eq!(resent["revisions"], json!(remembered.revisions));
++    assert_eq!(steer_frames(&flags), vec![json!([request_id, owner]); 2]);
+     let steers = phone.request(Operation::Server(
+         loopflow::server::wire::ServerOperation::SessionSteers {
+             session_id: id.into(),
+@@ -9724,6 +9740,258 @@ fn a_status_read_mini_cannot_answer_says_where_the_task_runs_and_why() {
+     );
+ }
+ 
++fn steer_frames(flags: &Path) -> Vec<Value> {
++    fs::read_to_string(flags.join("steer-frames"))
++        .unwrap()
++        .lines()
++        .map(|line| serde_json::from_str(line).unwrap())
++        .collect()
++}
++
++fn sweep_answer(store: &loopflow_storage::sqlite::SqliteStore, key: &str) {
++    let answer = store.command_answer(key).unwrap().unwrap();
++    let db = rusqlite::Connection::open(store.path().unwrap()).unwrap();
++    db.execute(
++        "UPDATE command_answers SET answered_at=0 WHERE request_id=?1",
++        [key],
++    )
++    .unwrap();
++    store
++        .record_command_answer("trigger-sweep", &answer)
++        .unwrap();
++    assert_eq!(
++        db.query_row(
++            "SELECT COUNT(*) FROM command_answers WHERE request_id=?1",
++            [key],
++            |row| row.get::<_, i64>(0)
++        )
++        .unwrap(),
++        0
++    );
++}
++
++#[test]
++fn cross_machine_steer_recovers_the_original_task_owner_after_a_move() {
++    use loopflow::lf::commands::write::Write;
++    use loopflow_execution::{
++        engine::{Error, ErrorCode},
++        machine::client::Connection,
++        store::ownership,
++    };
++    use loopflow_model::{contract::SteerTarget, id::WorkId};
++    use serde_json::json;
++
++    let fixture = preview_machines();
++    let (plan, task) = task_on_mini(&fixture);
++    let mini = plan.remote.saved_local_machine().unwrap().id;
++    let laptop = plan.local.saved_local_machine().unwrap().id;
++    let flags = fixture.root.path().join("flags");
++    hub_ssh(&fixture, &flags);
++    let _owner = served_mini(&fixture);
++    let (server, socket) = served(&fixture);
++    let request = Write::SteerSend {
++        target: SteerTarget::Work {
++            work_id: WorkId::parse(task.as_str()).unwrap(),
++        },
++        body: "Keep the retry cap at 60s.".into(),
++        delivery: loopflow_storage::steer::SteerDeliveryMode::AfterTurn,
++        work_id: None,
++        machine: None,
++    };
++    let key = "lost-task";
++    let send = |socket: &str, request: &Write| {
++        Connection::open_at(Path::new(socket))
++            .unwrap()
++            .request_with_key(request, key)
++            .map_err(|e| e.downcast::<Error>().unwrap())
++    };
++    let counts =
++        || {
++            rusqlite::Connection::open(plan.remote.path().unwrap()).unwrap().query_row(
++            "SELECT (SELECT COUNT(*) FROM task_comments), (SELECT COUNT(*) FROM task_events),
++             (SELECT COUNT(*) FROM steers)", [], |row|
++                Ok((row.get::<_,i64>(0)?, row.get::<_,i64>(1)?, row.get::<_,i64>(2)?))).unwrap()
++        };
++    // The owner's planning fence must be distinguishable from the gateway's.
++    rusqlite::Connection::open(plan.remote.path().unwrap())
++        .unwrap()
++        .execute(
++            "UPDATE store_revisions SET revision=revision+10000 WHERE domain='planning'",
++            [],
++        )
++        .unwrap();
++    let before = counts();
++    fs::write(flags.join("drop-steer"), "").unwrap();
++    assert_eq!(
++        send(&socket, &request).unwrap_err().code,
++        ErrorCode::OutcomeUnknown
++    );
++    assert_eq!(counts(), (before.0 + 1, before.1 + 1, before.2 + 1));
++    assert_eq!(steer_frames(&flags), [json!([key, mini])]);
++    assert!(plan.local.command_answer(key).unwrap().is_none());
++    assert!(plan.local.task_steers(&task).unwrap().is_empty());
++    let original = plan.remote.command_answer(key).unwrap().unwrap();
++    let mut expected = original.outcome.unwrap();
++    assert_eq!(expected["delivery"]["reached"], "owner");
++    expected["delivery"]["sentence"] = json!(format!(
++        "mini · {}",
++        expected["delivery"]["sentence"].as_str().unwrap()
++    ));
++    expected["delivery"]["runs_on"] = json!({"id": mini, "label":"mini"});
++    sweep_answer(&plan.remote, key);
++    drop(server);
++    ownership::move_claim(&plan.remote, &task, &laptop).unwrap();
++    plan.exchange();
++    let after_move = counts();
++    let copies = plan.local.task_steers(&task).unwrap().len();
++    let (_server, socket) = served(&fixture);
++    let mut changed = request.clone();
++    if let Write::SteerSend { machine, .. } = &mut changed {
++        *machine = Some(mini.clone());
++    }
++    assert_eq!(
++        send(&socket, &changed).unwrap_err().code,
++        ErrorCode::Invalid
++    );
++    fs::write(flags.join("down"), "").unwrap();
++    assert_eq!(
++        send(&socket, &request).unwrap_err().code,
++        ErrorCode::OutcomeUnknown
++    );
++    assert!(plan.local.command_answer(key).unwrap().is_none());
++    fs::remove_file(flags.join("down")).unwrap();
++    let recovered = send(&socket, &request).unwrap();
++    assert_eq!(recovered.result, expected);
++    assert_eq!(recovered.revisions, original.revisions);
++    assert_ne!(
++        recovered.revisions,
++        Some(loopflow_model::revisions::Revisions::planning(
++            plan.local.planning_revision().unwrap()
++        ))
++    );
++    fs::write(flags.join("down"), "").unwrap();
++    let measured = Connection::open_at(Path::new(&socket))
++        .unwrap()
++        .request_with_key(
++            loopflow::server::wire::MeasuredOperation::Write {
++                change: request.clone(),
++            },
++            key,
++        )
++        .unwrap();
++    assert_eq!(measured.result["result"], expected);
++    assert!(measured.result["work"].is_object());
++    assert_eq!(measured.revisions, original.revisions);
++    for store in [&plan.remote, &plan.local] {
++        sweep_answer(store, key);
++    }
++    let again = send(&socket, &request).unwrap();
++    assert_eq!(again.result, expected);
++    assert_eq!(again.revisions, recovered.revisions);
++    assert_eq!(counts(), after_move);
++    assert_eq!(plan.local.task_steers(&task).unwrap().len(), copies);
++    assert_eq!(steer_frames(&flags), vec![json!([key, mini]); 2]);
++}
++
++#[test]
++fn cross_machine_steer_on_a_cold_pinned_session_stops_after_one_frame() {
++    use loopflow::lf::commands::write::Write;
++    use loopflow_execution::{
++        engine::{Error, ErrorCode},
++        machine::client::Connection,
++    };
++    use loopflow_model::{contract::SteerTarget, id::WorkId};
++    use serde_json::json;
++
++    let fixture = preview_machines();
++    let (plan, task) = task_on_mini(&fixture);
++    let mini = plan.remote.saved_local_machine().unwrap().id;
++    let session = "session_00000000000040008000000000000000";
++    plan.remote.test_session(
++        session,
++        &loopflow_storage::session_record::new_artifact_key(),
++    );
++    rusqlite::Connection::open(plan.remote.path().unwrap())
++        .unwrap()
++        .execute(
++            "UPDATE agent_sessions SET task_id=?1, interactive=0, skill='implement' WHERE id=?2",
++            [task.as_str(), session],
++        )
++        .unwrap();
++    let flags = fixture.root.path().join("flags");
++    hub_ssh(&fixture, &flags);
++    let _owner = served_mini(&fixture);
++    let (_server, socket) = served(&fixture);
++    let mut client = Connection::open_at(Path::new(&socket)).unwrap();
++    let request = Write::SteerSend {
++        target: SteerTarget::Session {
++            session_id: session.into(),
++        },
++        body: "Two intentional sends".into(),
++        delivery: loopflow_storage::steer::SteerDeliveryMode::AfterTurn,
++        work_id: Some(WorkId::parse(task.as_str()).unwrap()),
++        machine: Some(mini.clone()),
++    };
++    let key = "pinned";
++    fs::write(flags.join("drop-session-steer"), "").unwrap();
++    for response in [
++        client.request(&request),
++        client.request_with_key(&request, key),
++    ] {
++        assert_eq!(
++            response.unwrap_err().downcast::<Error>().unwrap().code,
++            ErrorCode::OutcomeUnknown
++        );
++    }
++    assert_eq!(
++        steer_frames(&flags),
++        [json!([null, mini]), json!([key, mini])]
++    );
++    let original = plan.remote.command_answer(key).unwrap().unwrap();
++    sweep_answer(&plan.remote, key);
++    // Neither an undecodable success nor a missing owner revision can
++    // become the gateway's answer, even after the original cache is gone.
++    for field in ["result", "revisions"] {
++        fs::write(flags.join("drop-session-steer"), field).unwrap();
++        let err = client
++            .request_with_key(&request, key)
++            .unwrap_err()
++            .downcast::<Error>()
++            .unwrap();
++        assert_eq!(err.code, ErrorCode::OutcomeUnknown, "{field}: {err}");
++        assert!(plan.local.command_answer(key).unwrap().is_none());
++    }
++    fs::remove_file(flags.join("drop-session-steer")).unwrap();
++    let recovered = client.request_with_key(&request, key).unwrap();
++    assert_eq!(recovered.result, original.outcome.unwrap());
++    assert_eq!(recovered.revisions, original.revisions);
++    assert_eq!(
++        plan.remote
++            .session_steers(session, 0, 10)
++            .unwrap()
++            .items
++            .len(),
++        2
++    );
++    assert!(plan.local.session(session).unwrap().is_none());
++    assert_eq!(steer_frames(&flags).len(), 5);
++
++    // A pin naming the gateway also overrides the Task's current owner.
++    let here = Write::SteerSend {
++        target: SteerTarget::Work {
++            work_id: WorkId::parse(task.as_str()).unwrap(),
++        },
++        body: "Save on laptop".into(),
++        delivery: loopflow_storage::steer::SteerDeliveryMode::Immediate,
++        work_id: None,
++        machine: Some(plan.local.saved_local_machine().unwrap().id),
++    };
++    let local = client.request_with_key(here, "here").unwrap();
++    assert_eq!(local.result["delivery"]["reached"], "here");
++    assert_eq!(steer_frames(&flags).len(), 5);
++    assert!(plan.remote.task_steers(&task).unwrap().is_empty());
++}
++
+ #[test]
+ fn cross_machine_steer_reaches_the_owner_and_never_replays_a_lost_reply() {
+     use loopflow::lf::commands::write::Write;
+@@ -9813,18 +10081,21 @@ fn cross_machine_steer_validates_before_ssh_and_keeps_the_owners_refusal() {
+     .unwrap();
+     reply_from_mini(&fixture, &record, refusal.clone());
+     let (_server, socket) = served(&fixture);
+-    let send = |message: &str| {
++    let send = |message: &str, key: &str| {
+         Connection::open_at(Path::new(&socket))
+             .unwrap()
+-            .request(Operation::Write(Write::SteerSend {
+-                target: loopflow_model::contract::SteerTarget::Work {
+-                    work_id: loopflow_model::id::WorkId::parse(task.as_str()).unwrap(),
+-                },
+-                body: message.into(),
+-                delivery: loopflow_storage::steer::SteerDeliveryMode::Immediate,
+-                work_id: None,
+-                machine: None,
+-            }))
++            .request_with_key(
++                Operation::Write(Write::SteerSend {
++                    target: loopflow_model::contract::SteerTarget::Work {
++                        work_id: loopflow_model::id::WorkId::parse(task.as_str()).unwrap(),
++                    },
++                    body: message.into(),
++                    delivery: loopflow_storage::steer::SteerDeliveryMode::Immediate,
++                    work_id: None,
++                    machine: None,
++                }),
++                key,
++            )
+             .unwrap_err()
+             .downcast::<Error>()
+             .unwrap()
+@@ -9840,11 +10111,17 @@ fn cross_machine_steer_validates_before_ssh_and_keeps_the_owners_refusal() {
+             1,
+         ),
+     );
+-    assert_eq!(send("   ").code, ErrorCode::Invalid);
++    assert_eq!(send("   ", "blank").code, ErrorCode::Invalid);
+     assert!(!dialed.exists());
+-    let error = send("Check the parser");
++    let error = send("Check the parser", "refusal");
+     assert_eq!(error.code, ErrorCode::NotFound);
+     assert_eq!(error.data, Some(refusal["data"].clone()));
++    fs::remove_file(&dialed).unwrap();
++    assert_eq!(
++        send("Check the parser", "refusal").code,
++        ErrorCode::NotFound
++    );
++    assert!(!dialed.exists());
+     assert!(plan.local.task_steers(&task).unwrap().is_empty());
+ }
+ 
+diff --git a/rust/loopflow/tests/page_tests.rs b/rust/loopflow/tests/page_tests.rs
+index ea9f8d80c8..fc5d9ff721 100644
+--- a/rust/loopflow/tests/page_tests.rs
++++ b/rust/loopflow/tests/page_tests.rs
+@@ -423,6 +423,19 @@ fn loopback_serves_page_enforces_admission_and_steers_task() {
+             .as_str()
+             .expect("steer.send returns delivery.sentence");
+         assert!(!sentence.is_empty(), "delivery.sentence must be non-empty");
++        // A different page cannot use this key to read the original page's
++        // receipt, including after the answer expires.
++        let database = rusqlite::Connection::open(home.path().join("loopflow.db")).unwrap();
++        for expired in [false, true] {
++            if expired {
++                assert_eq!(database.execute("UPDATE command_answers SET answered_at=0 WHERE request_id='req-page-steer-1'", []).unwrap(), 1);
++            }
++            other_page.send(Message::Text(steer_msg.to_string().into())).await.unwrap();
++            let reply = tokio::time::timeout(Duration::from_secs(5), other_page.next())
++                .await.unwrap().unwrap().unwrap();
++            let reply: ServerMessage = serde_json::from_str(reply.to_text().unwrap()).unwrap();
++            assert!(matches!(&reply, ServerMessage::Error { message, .. } if message.contains("page grant")), "{reply:?}");
++        }
+         let _ = ws.close(None).await;
+     });
+ }
+diff --git a/rust/loopflow/tests/served_reads.rs b/rust/loopflow/tests/served_reads.rs
+index f9df78c694..1b4b64845d 100644
+--- a/rust/loopflow/tests/served_reads.rs
++++ b/rust/loopflow/tests/served_reads.rs
+@@ -639,6 +639,294 @@ fn session_transcript_tracks_the_effective_agent_and_its_model_socket() {
+     );
+ }
+ 
++#[test]
++fn keyed_steer_survives_reconnect_end_and_answer_expiry() {
++    use loopflow::lf::commands::{read::Read, write::Write};
++    use loopflow::server::wire::MeasuredOperation;
++    use loopflow_execution::engine::{Error, ErrorCode};
++    use loopflow_execution::machine::client::Connection;
++    use loopflow_model::contract::SteerTarget;
++    use loopflow_storage::steer::SteerDeliveryMode;
++
++    let home = tempfile::tempdir_in(std::env::temp_dir().canonicalize().unwrap()).unwrap();
++    let _env = EnvGuard::with_home(&[], Some(home.path()));
++    std::env::set_var("LF_HOME", home.path());
++    let repo = TestRepo::new();
++    let database = home.path().join("loopflow.db");
++    let store = loopflow_execution::store::open_sqlite(&database).unwrap();
++    let session = "session_00000000000040008000000000000000";
++    store.test_session(
++        session,
++        &loopflow_storage::session_record::new_artifact_key(),
++    );
++    let ledger = rusqlite::Connection::open(&database).unwrap();
++    ledger
++        .execute(
++            "UPDATE agent_sessions SET interactive=0, skill='implement' WHERE id=?1",
++            [session],
++        )
++        .unwrap();
++    let change = Write::SteerSend {
++        target: SteerTarget::Session {
++            session_id: session.into(),
++        },
++        body: "Keep it readable".into(),
++        delivery: SteerDeliveryMode::Immediate,
++        work_id: None,
++        machine: None,
++    };
++    let send = || {
++        Connection::open()
++            .unwrap()
++            .request_with_key(&change, "one")
++            .unwrap()
++    };
++    let server = Server::start(repo.path(), home.path());
++    let (first, again) = std::thread::scope(|scope| {
++        let first = scope.spawn(send);
++        let again = send();
++        (first.join().unwrap(), again)
++    });
++    assert_eq!(again.result, first.result);
++    assert_eq!(again.revisions, first.revisions);
++    assert!(first.revisions.is_some());
++    let id = serde_json::from_value(first.result["steer_id"].clone()).unwrap();
++    store.deliver_session_steers(session, &[id]).unwrap();
++    let private: String = ledger
++        .query_row(
++            "SELECT request_id FROM creation_receipts WHERE kind='steer.send'",
++            [],
++            |r| r.get(0),
++        )
++        .unwrap();
++    assert!(loopflow_execution::engine::creation::lookup(&private)
++        .unwrap()
++        .is_none());
++    assert_eq!(
++        Connection::open()
++            .unwrap()
++            .query(Read::CreationGet {
++                creation_id: private,
++                work_id: None,
++                machine: None,
++            })
++            .unwrap()
++            .result,
++        Value::Null
++    );
++
++    let measured = MeasuredOperation::Write {
++        change: change.clone(),
++    };
++    let replay_measured = || {
++        let reply = Connection::open()
++            .unwrap()
++            .request_with_key(&measured, "one")
++            .unwrap();
++        assert_eq!(reply.result["result"], first.result);
++        assert!(reply.result["work"].is_object());
++        assert_eq!(reply.revisions, first.revisions);
++    };
++    let replay_plain = || {
++        let reply = send();
++        assert_eq!(reply.result, first.result);
++        assert_eq!(reply.revisions, first.revisions);
++    };
++    let invalid = |operation: Value| {
++        let err = Connection::open()
++            .unwrap()
++            .request_with_key(operation, "one")
++            .unwrap_err();
++        assert_eq!(
++            err.downcast_ref::<Error>().unwrap().code,
++            ErrorCode::Invalid
++        );
++    };
++    replay_measured();
++    replay_plain();
++    drop(server);
++    drop(store);
++    ledger
++        .execute_batch(
++            "UPDATE agent_sessions SET agent_ended_at=42;
++        UPDATE store_revisions SET revision=revision+1 WHERE domain='planning';
++        UPDATE command_answers SET answered_at=answered_at-86400;",
++        )
++        .unwrap();
++    let store = loopflow_execution::store::open_sqlite(&database).unwrap();
++    let _server = Server::start(repo.path(), home.path());
++    // Another write sweeps the stale answer, even when that write is refused.
++    assert!(Connection::open()
++        .unwrap()
++        .request_with_key(&change, "fresh")
++        .is_err());
++    assert_eq!(
++        ledger
++            .query_row(
++                "SELECT COUNT(*) FROM command_answers WHERE request_id='one'",
++                [],
++                |row| row.get::<_, i64>(0)
++            )
++            .unwrap(),
++        0
++    );
++    for (field, value) in [
++        ("body", serde_json::json!("Keep it readable ")),
++        ("delivery", serde_json::json!("after_turn")),
++        (
++            "work_id",
++            serde_json::json!(loopflow_model::durable::TaskId::new()),
++        ),
++        (
++            "machine",
++            serde_json::json!(store.saved_local_machine().unwrap().id),
++        ),
++        (
++            "target",
++            serde_json::json!({"kind":"session","session_id":"session_00000000000040008000000000000001"}),
++        ),
++    ] {
++        let mut other = serde_json::json!(change);
++        other[field] = value;
++        invalid(other);
++        assert!(store.command_answer("one").unwrap().is_none());
++    }
++    replay_measured();
++    replay_plain();
++    assert_ne!(
++        first.revisions,
++        Some(loopflow_model::revisions::Revisions::planning(
++            store.planning_revision().unwrap()
++        ))
++    );
++    assert_eq!(store.session_steers(session, 0, 10).unwrap().items.len(), 1);
++    assert!(!store.has_undelivered_steers(session).unwrap());
++}
++
++#[test]
++fn keyed_work_steers_recover_the_original_owner_and_direction_after_retraction() {
++    use loopflow::lf::commands::write::Write;
++    use loopflow_execution::machine::client::Connection;
++    use loopflow_model::contract::SteerTarget;
++    use loopflow_model::id::WorkId;
++
++    let home = tempfile::tempdir_in(std::env::temp_dir().canonicalize().unwrap()).unwrap();
++    let _env = EnvGuard::with_home(&[], Some(home.path()));
++    std::env::set_var("LF_HOME", home.path());
++    let repo = TestRepo::new();
++    let registered =
++        support::register_task_without_pr(home.path(), repo.path(), "main", &repo.head_sha());
++    let store = &registered.store.sqlite;
++    let task = &registered.task;
++    let ledger = rusqlite::Connection::open(&registered.database).unwrap();
++    ledger
++        .execute("DELETE FROM task_primary_sessions", [])
++        .unwrap();
++    let events = || store.task_events_after(&task.id, 0).unwrap().len();
++    let before = events();
++    let comments = || store.task_comment_thread(&task.id).unwrap().thread.comments;
++    let existing = comments().len();
++    let _server = Server::start(repo.path(), home.path());
++    // The private socket accepts peer frames from Machine clients. Neither
++    // an unrelated repository nor a different origin can reuse a local key.
++    let check_peer = |change: &Write, key: &str| {
++        use loopflow::server::wire::REVISION;
++        use loopflow_execution::machine::wire::{Secrets, Selection, Sender, MACHINE_CLIENT};
++        use std::io::Write as _;
++        use std::os::unix::net::UnixStream;
++        let mut socket = UnixStream::connect(loopflow::server::socket_path().unwrap()).unwrap();
++        socket
++            .set_read_timeout(Some(Duration::from_secs(10)))
++            .unwrap();
++        let mut reader = BufReader::new(socket.try_clone().unwrap());
++        let mut exchange = |frame: Value| -> Value {
++            writeln!(socket, "{frame}").unwrap();
++            let mut answer = String::new();
++            reader.read_line(&mut answer).unwrap();
++            serde_json::from_str(&answer).unwrap()
++        };
++        let welcome = exchange(
++            serde_json::json!({"type":"hello","revision":REVISION,"min_revision":REVISION,
++            "client":{"kind":MACHINE_CLIENT,"platform":"test","name":"peer","version":"0"}}),
++        );
++        assert_eq!(welcome["type"], "welcome");
++        for (repository, expected) in [
++            (loopflow_model::durable::RepositoryId::new(), "not_found"),
++            (task.repository_id.clone(), "invalid"),
++        ] {
++            let sender = Sender {
++                repository,
++                selection: Selection::origin_only().unwrap(),
++                secrets: Secrets::default(),
++            };
++            let refused = exchange(
++                serde_json::json!({"type":"peer_request","id":"peer","operation":change,
++                "sender":sender,"idempotency_key":key}),
++            );
++            assert_eq!(refused["code"], expected, "{refused}");
++        }
++    };
++    for key in [
++        task.id.as_str(),
++        task.wave_id.as_ref().unwrap().as_str(),
++        task.repository_id.as_str(),
++    ] {
++        let change = Write::SteerSend {
++            target: SteerTarget::Work {
++                work_id: WorkId::parse(key).unwrap(),
++            },
++            body: "After this turn".into(),
++            delivery: loopflow_storage::steer::SteerDeliveryMode::AfterTurn,
++            work_id: None,
++            machine: None,
++        };
++        let send = || {
++            Connection::open()
++                .unwrap()
++                .request_with_key(&change, key)
++                .unwrap()
++        };
++        let first = send();
++        if key == task.id.as_str() {
++            check_peer(&change, key);
++        }
++        let id = serde_json::from_value(first.result["steer_id"].clone()).unwrap();
++        assert!(matches!(
++            store.retract_steer(&id).unwrap(),
++            Some(loopflow_storage::steer::SteerRetraction::Retracted { .. })
++        ));
++        ledger
++            .execute("DELETE FROM command_answers WHERE request_id=?1", [key])
++            .unwrap();
++        if key == task.id.as_str() {
++            check_peer(&change, key);
++        }
++        let again = send();
++        assert_eq!(again.result, first.result);
++        assert_eq!(again.revisions, first.revisions);
++    }
++    assert_eq!(events(), before + 1);
++    let comments = comments();
++    assert_eq!(comments.len(), existing + 1);
++    assert_eq!(
++        comments
++            .iter()
++            .filter(|comment| comment.body.starts_with("After this turn"))
++            .count(),
++        1
++    );
++    assert_eq!(
++        ledger
++            .query_row(
++                "SELECT COUNT(*) FROM steers WHERE delivery_mode='after_turn'",
++                [],
++                |row| row.get::<_, i64>(0)
++            )
++            .unwrap(),
++        3
++    );
++}
++
+ #[test]
+ fn headless_session_transcript_and_steering_follow_the_recorded_end() {
+     use loopflow::lf::commands::{read::Read, write::Write};
+diff --git a/swift/LoopflowMac/Services/ServerClient.swift b/swift/LoopflowMac/Services/ServerClient.swift
+index b96fcc67e5..b5baea8b3c 100644
+--- a/swift/LoopflowMac/Services/ServerClient.swift
++++ b/swift/LoopflowMac/Services/ServerClient.swift
+@@ -3,6 +3,11 @@ import Darwin
+ import Foundation
+ import Loopflow
+ 
++extension ServerError {
++    /// An unfamiliar code cannot establish that the write was refused.
++    var isDefiniteRefusal: Bool { code != nil && !mayHaveHappened }
++}
++
+ /// Shared Work operations use the server over one connection per location;
+ /// service errors remain visible.
+ enum ServerClient {
+diff --git a/swift/LoopflowMac/SessionTranscriptStore.swift b/swift/LoopflowMac/SessionTranscriptStore.swift
+index 5f30440c3c..f53e11965e 100644
+--- a/swift/LoopflowMac/SessionTranscriptStore.swift
++++ b/swift/LoopflowMac/SessionTranscriptStore.swift
+@@ -380,7 +380,7 @@ final class SessionTranscriptStore {
+             return try await query.steerSession(session: key.sessionId, task: key.task,
+                                                 message: body, delivery: delivery, requestID: requestID, machine: key.machineId)
+                 .chatReceipt(task: key.task)
+-        } catch let error as ServerError where error.code != nil && !error.mayHaveHappened {
++        } catch let error as ServerError where error.isDefiniteRefusal {
+             throw SessionChatModel.SteerRejected(error.message)
+         }
+     }
+diff --git a/swift/LoopflowMac/Work/LiveWorkTransport.swift b/swift/LoopflowMac/Work/LiveWorkTransport.swift
+index 14db29ddc1..d589316d1b 100644
+--- a/swift/LoopflowMac/Work/LiveWorkTransport.swift
++++ b/swift/LoopflowMac/Work/LiveWorkTransport.swift
+@@ -277,21 +277,25 @@ actor LiveWorkTransport: WorkTransport {
+     /// click the person has long moved past, so the outcome is then unknown.
+     private nonisolated func answer(_ change: ServedWrite, requestID: String) async throws -> ServerAnswer {
+         var delay = Duration.milliseconds(250)
++        var retryingSteer = false
+         // Wall time: a continuous Mac sleep must count against the minute.
+         let deadline = Date.now.addingTimeInterval(60)
+         while true {
+             do {
+                 return try await ServerClient.change(change, requestID: requestID, location: location)
++            } catch let error as ServerError where retryingSteer && error.isDefiniteRefusal {
++                // A refused retry says nothing about the first send.
++                break
+             } catch where ServerLink.lostLink(error) {
+-                guard Date.now < deadline else {
+-                    throw ServerError(code: ServerErrorCode.outcomeUnknown.rawValue,
+-                                      message: "The server link was lost before the change was confirmed",
+-                                      data: .null)
+-                }
++                guard Date.now < deadline else { break }
++                if case .steerSend = change { retryingSteer = true }
+                 try await Task.sleep(for: delay)
+                 delay = min(delay * 2, .seconds(4))
+             }
+         }
++        throw ServerError(code: ServerErrorCode.outcomeUnknown.rawValue,
++                          message: "The server link was lost before the change was confirmed",
++                          data: .null)
+     }
+ 
+     private nonisolated func readings<Value: Decodable & Sendable>(_ query: ServedRead,
+diff --git a/swift/LoopflowMac/Work/WorkSessionComposerView.swift b/swift/LoopflowMac/Work/WorkSessionComposerView.swift
+index 7386c7f1f4..0d1c9d0fba 100644
+--- a/swift/LoopflowMac/Work/WorkSessionComposerView.swift
++++ b/swift/LoopflowMac/Work/WorkSessionComposerView.swift
+@@ -28,6 +28,9 @@ final class WorkComposer {
+     private(set) var receipt: Receipt?
+     private(set) var draftTarget: WorkSteerTarget?
+     private(set) var draft = ""
++    // Drops append to this revision. Editing or clearing replaces it.
++    @ObservationIgnored private var editRevision = 0
++    private static let dropSeparator = "\n\n"
+     private var steerMachine: String?
+     private var retracting = false
+     private(set) var pendingDrop: PendingDrop?
+@@ -58,11 +61,12 @@ final class WorkComposer {
+ 
+     func edit(_ value: String, to target: WorkSteerTarget) {
+         guard value.utf8.count <= WorkDrop.textLimit else { return }
++        if value.isEmpty { clear(); return }
++        editRevision += 1
+         if draftTarget == nil { draftTarget = target }
+         draft = value
+         if let pendingDrop { self.pendingDrop = PendingDrop(session: pendingDrop.session, text: value) }
+-        if value.isEmpty { clear() }
+-        else { syncStagedDraft(value) }
++        syncStagedDraft(value)
+     }
+ 
+     func clear() {
+@@ -71,6 +75,7 @@ final class WorkComposer {
+     }
+ 
+     private func resetStagedDraft() {
++        editRevision += 1
+         draftWriter = nil
+         pendingDrop = nil
+         draft = ""
+@@ -79,7 +84,7 @@ final class WorkComposer {
+ 
+     func stage(_ text: String, to target: WorkSteerTarget, session: WorkTreeProjection.SessionAddress?,
+                write: (@MainActor (String) async -> Void)?) throws {
+-        let staged = hasDraft ? draft + "\n\n" + text : text
++        let staged = hasDraft ? draft + Self.dropSeparator + text : text
+         guard staged.utf8.count <= WorkDrop.textLimit else { throw WorkDrop.Failure.tooLarge }
+         if draftTarget == nil { draftTarget = target }
+         draftWriter = draftWriter ?? write
+@@ -119,6 +124,7 @@ final class WorkComposer {
+     func submit(to store: WorkStore, delivery: SteerDeliveryMode = .immediate) async {
+         guard !busy, let target = draftTarget, hasDraft else { return }
+         let text = draft
++        let revision = editRevision
+         let previous = receipt
+         receipt = .sending(text)
+         do {
+@@ -126,17 +132,16 @@ final class WorkComposer {
+                                                  delivery: delivery, requestID: UUID().uuidString)
+             steerMachine = target.machine ?? (saved.delivery.reached == .owner ? saved.delivery.runsOn?.id : nil)
+             receipt = .saved(saved)
+-        } catch let error as ServerError where error.mayHaveHappened {
+-            receipt = .unconfirmed(text)
+-        } catch {
++        } catch let error as ServerError where error.isDefiniteRefusal {
+             receipt = previous
+             store.notices.post(Notice(error.localizedDescription))
+             return
++        } catch {
++            receipt = .unconfirmed(text)
+         }
+-        // Keep a newer drop if it arrived while this draft was being sent.
+-        guard draftTarget == target else { return }
++        guard editRevision == revision else { return }
+         if draft == text { clear() }
+-        else if draft.hasPrefix(text + "\n\n") { edit(String(draft.dropFirst(text.count + 2)), to: target) }
++        else { edit(String(draft.dropFirst((text + Self.dropSeparator).count)), to: target) }
+     }
+ 
+     func trackSteer(_ id: String, from store: WorkStore) async {
+diff --git a/swift/LoopflowTests/ServerClientTests.swift b/swift/LoopflowTests/ServerClientTests.swift
+index 4ff993f1a0..78db461303 100644
+--- a/swift/LoopflowTests/ServerClientTests.swift
++++ b/swift/LoopflowTests/ServerClientTests.swift
+@@ -291,6 +291,63 @@ struct ServerClientTests {
+         #expect(effects.get() == 1)
+     }
+ 
++    @Test(.timeLimit(.minutes(1))) @MainActor
++    func workSteerWithAnUnreadableSuccessStaysUnconfirmed() async throws {
++        let peer = try ServerPeer()
++        peer.serve { message, respond in
++            respond(["type": "response", "revisions": ["planning": 7], "id": message["id"]!,
++                     "trace_id": "trace", "result": NSNull()])
++            return false
++        }
++        let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
++        defer { try? FileManager.default.removeItem(at: directory) }
++        let store = WorkStore(transport: LiveWorkTransport(location: peer.location), directory: directory)
++        let work = WorkId("task_fixture")
++        let composer = store.composer(for: .work(work))
++        composer.edit("Check again", to: WorkSteerTarget(.work(workId: work), title: "Review", machine: nil))
++        await composer.submit(to: store)
++        guard case .unconfirmed("Check again") = composer.receipt else {
++            Issue.record("An unreadable success should leave the original text unconfirmed")
++            return
++        }
++        #expect(composer.draft.isEmpty && composer.draftTarget == nil)
++    }
++
++    @Test(.timeLimit(.minutes(1)), arguments: ["outcome_unknown", "unavailable"])
++    func workSteerRetriesALostLinkWithOneKeyAndStopsOnAnUnconfirmedReply(code: String) async throws {
++        let peer = try ServerPeer()
++        let requests = Mutex(0)
++        let target = SteerTarget.session(sessionId: "session_fixture")
++        let change = ServedWrite.steerSend(target: target, body: "Check again", delivery: .afterTurn,
++                                           work: "task_fixture", machine: "studio")
++        let expected = try JSONEncoder().encode(change)
++        @Sendable func check(_ message: [String: Any]) {
++            _ = requests.increment()
++            #expect(message["idempotency_key"] as? String == "retry-steer")
++            let operation = try? JSONSerialization.jsonObject(with: expected) as? NSDictionary
++            #expect(message["operation"] as? NSDictionary == operation)
++        }
++        peer.serve { message, _ in
++            check(message)
++            peer.serve { retry, respond in
++                check(retry)
++                respond(["type": "error", "revisions": NSNull(), "id": retry["id"]!, "code": code,
++                         "message": "Could not confirm delivery", "data": NSNull()])
++                return false
++            }
++            return false
++        }
++        let transport = LiveWorkTransport(location: peer.location)
++        do {
++            _ = try await transport.sendSteer("Check again", to: target, task: WorkId("task_fixture"), on: "studio",
++                                               delivery: .afterTurn, requestID: "retry-steer")
++            Issue.record("An unknown outcome was reported as saved")
++        } catch let error as ServerError {
++            #expect(error.code == .outcomeUnknown)
++        }
++        #expect(requests.get() == 2)
++    }
++
+     @Test(arguments: ["busy", "outcome_unknown"])
+     func aDispatchedFailureIsNeverRetried(code: String) async throws {
+         let peer = try ServerPeer()
+diff --git a/swift/LoopflowTests/SessionTranscriptStoreTests.swift b/swift/LoopflowTests/SessionTranscriptStoreTests.swift
+index 357ec7ec94..aae7b84b58 100644
+--- a/swift/LoopflowTests/SessionTranscriptStoreTests.swift
++++ b/swift/LoopflowTests/SessionTranscriptStoreTests.swift
+@@ -462,10 +462,12 @@ struct SessionTranscriptStoreTests {
+         let reading = try loadSteerReading()
+         let delivered = try reading.decode(Steer.self)
+         let operations = Mutex<[String]>([])
++        let reconnect = Mutex<(@Sendable () async -> Void)?>(nil)
+         let deliveryClosed = Mutex(false)
+         let query = registry(subscribe: { read in
+             if read == .sessionTranscript(id: Self.session, task: Self.task, before: nil) {
+-                return LineSubscription(lines: stream, checkpoint: { _ in }, cancel: {}, unreadable: { nil })
++                return LineSubscription(lines: stream, checkpoint: { _ in }, cancel: {}, unreadable: { nil },
++                                        onReconnect: { notify in reconnect.withLock { $0 = notify } })
+             }
+             #expect(read == .steerGet(steer: receipt.steerID, task: Self.task))
+             return LineSubscription(lines: delivery, checkpoint: { _ in }, cancel: {
+@@ -508,10 +510,16 @@ struct SessionTranscriptStoreTests {
+             return
+         }
+         #expect(store.model.draft.isEmpty)
+-        frames.yield(try frame(page(items: [message(2, "After the lost reply")])))
++        store.model.draft = "Next, check the third case"
++        let notify = try #require(reconnect.withLock { $0 })
++        await notify()
++        #expect(!store.model.canResend(submission))
++        frames.yield(try frame(page(items: [message(2, "After the lost reply")]), answers: 1))
+         try await eventually { store.model.reading.current?.turns.first?.items.first?.key == key(2) }
+         #expect(operations.withLock { $0 } == [submission.id])
+ 
++        #expect(store.model.submissions == [submission])
++        #expect(store.model.draft == "Next, check the third case")
+         await store.model.resend(submission.id, using: steer)
+         #expect(operations.withLock { $0 } == [submission.id, submission.id])
+         #expect(store.model.submissions.first?.state == .saved(receipt.chatReceipt(task: Self.task)))
+@@ -531,6 +539,7 @@ struct SessionTranscriptStoreTests {
+         deliveryFrames.finish(throwing: RegistryQueryError("Connection dropped"))
+         try await eventually { deliveryClosed.withLock { $0 } }
+         #expect(store.model.submissions.first?.state == .saved(deliveredReceipt))
++        #expect(store.model.draft == "Next, check the third case")
+     }
+ 
+     @Test func onlyTheEightNewestSavedSteersAreWatchedUntilDismissedOrHidden() async throws {
+diff --git a/swift/LoopflowTests/WorkDesktopTests.swift b/swift/LoopflowTests/WorkDesktopTests.swift
+index c4c88caaf7..04364549f6 100644
+--- a/swift/LoopflowTests/WorkDesktopTests.swift
++++ b/swift/LoopflowTests/WorkDesktopTests.swift
+@@ -344,6 +344,46 @@ struct WorkDesktopTests {
+         }
+     }
+ 
++    @Test(.timeLimit(.minutes(1)), arguments: ["outcome_unknown", "unknown_code"])
++    func unconfirmedSteerLeavesTheNextDropInItsDraft(failure: String) async throws {
++        try await withLiveFixture { store, fixture in
++            let work = try #require(store.projection.waiting.first?.work)
++            let composer = store.composer(for: .work(work))
++            let target = WorkSteerTarget(.work(workId: work), title: "Review", machine: nil)
++            composer.edit("Check the second case", to: target)
++            await fixture.beforeSteerReply {
++                #expect(composer.busy)
++                try await store.stageDrop(.text("Next, check the third case"), onto: work)
++                throw ServerError(code: failure, message: "Unknown outcome", data: .null)
++            }
++            await composer.submit(to: store, delivery: .afterTurn)
++            guard case .unconfirmed(let text) = composer.receipt else {
++                Issue.record("Expected the saved steer to remain unconfirmed")
++                return
++            }
++            #expect(text == "Check the second case")
++            #expect(!composer.busy && composer.draftTarget == target)
++            #expect(composer.draft == "Next, check the third case")
++            #expect(composer.pendingDrop?.text == composer.draft)
++        }
++    }
++
++    @Test(.timeLimit(.minutes(1)), arguments: ["Check again", "Check again\n\nwith the new input"])
++    func steerReplyLeavesAReplacementDraftIntact(replacement: String) async throws {
++        try await withLiveFixture { store, fixture in
++            let work = try #require(store.projection.waiting.first?.work)
++            let composer = store.composer(for: .work(work))
++            let target = WorkSteerTarget(.work(workId: work), title: "Review", machine: nil)
++            composer.edit("Check again", to: target)
++            await fixture.beforeSteerReply {
++                composer.edit(replacement, to: target)
++                throw ServerError(code: "outcome_unknown", message: "Lost reply", data: .null)
++            }
++            await composer.submit(to: store)
++            #expect(composer.draft == replacement && composer.draftTarget == target)
++        }
++    }
++
+     @Test(.timeLimit(.minutes(1)))
+     func refusedSteerKeepsItsDraftAndTarget() async throws {
+         try await withLiveFixture { store, _ in
+diff --git a/swift/LoopflowTests/WorkFixtureTransport.swift b/swift/LoopflowTests/WorkFixtureTransport.swift
+index b0c5583f73..02a93ded15 100644
+--- a/swift/LoopflowTests/WorkFixtureTransport.swift
++++ b/swift/LoopflowTests/WorkFixtureTransport.swift
+@@ -31,6 +31,7 @@ actor WorkFixtureTransport: WorkTransport {
+     var closeFailure: ServerError?
+     private(set) var attachmentCalls = 0
+     private var attachmentFailures: [ServerError] = []
++    private var onSteerSaved: (@MainActor @Sendable () async throws -> Void)?
+     private var steers: [String: Steer] = [:]
+     private var steerFeeds: [String: [UUID: AsyncThrowingStream<Steer, any Error>.Continuation]] = [:]
+     private(set) var viewerLaunches: [(viewer: WorkTerminalViewer, session: String, machine: String)] = []
+@@ -518,7 +519,7 @@ actor WorkFixtureTransport: WorkTransport {
+     }
+ 
+     private enum FixtureError: LocalizedError {
+-        case missingWork, invalidFixture, offline, notUnbound, checkpointChanged, invalidAnswer, noRecipients
++        case missingWork, invalidFixture, offline, notUnbound, checkpointChanged, invalidAnswer
+         case workspaceUnavailable, moveHasExecution, workspaceAlreadyPresent
+         var errorDescription: String? {
+             switch self {
+@@ -528,7 +529,6 @@ actor WorkFixtureTransport: WorkTransport {
+             case .notUnbound: "This resource is no longer unbound."
+             case .checkpointChanged: "This Checkpoint generation is no longer available."
+             case .invalidAnswer: "That answer is not offered by this Checkpoint."
+-            case .noRecipients: "No live Sessions match this Steer target."
+             case .workspaceUnavailable: "The fixture Workspace is no longer available."
+             case .moveHasExecution: "The fixture moves Workspaces without attached execution."
+             case .workspaceAlreadyPresent: "The destination already has this Workspace or a checkout for its Work."
+@@ -649,11 +649,17 @@ extension WorkFixtureTransport {
+                                 "summary": NSNull()])
+     }
+ 
++    func beforeSteerReply(_ action: @escaping @MainActor @Sendable () async throws -> Void) {
++        onSteerSaved = action
++    }
++
+     func sendSteer(_ body: String, to target: SteerTarget, task: WorkId?, on machine: String?,
+-                   delivery: SteerDeliveryMode, requestID: String) throws -> SteerReceipt {
++                   delivery: SteerDeliveryMode, requestID: String) async throws -> SteerReceipt {
+         callCount += 1
+         let ids = steerReaders(target, on: machine)
+-        guard !ids.isEmpty else { throw FixtureError.noRecipients }
++        guard !ids.isEmpty else {
++            throw ServerError(code: "unavailable", message: "No live Sessions match this Steer target.", data: .null)
++        }
+         let id = UUID().uuidString
+         let steer: Steer = try Self.decode([
+             "id": id, "origin_id": "origin_\(UUID().uuidString)", "target": try Self.fields(target), "body": body,
+@@ -661,6 +667,9 @@ extension WorkFixtureTransport {
+             "deliveries": ids.map { ["session": $0, "sentence": "Saved for its next turn."] },
+         ])
+         publishSteer(steer)
++        let reply = onSteerSaved
++        onSteerSaved = nil
++        try await reply?()
+         return try Self.decode(["identifier": NSNull(), "steer_id": id, "delivery": [
+             "reached": "here", "runs_on": NSNull(), "sentence": steer.sentence,
+             "sessions": try steer.deliveries.map(Self.fields),

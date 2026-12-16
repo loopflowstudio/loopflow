@@ -1,0 +1,13 @@
+Architecture map coverage
+  PASS  public API: 21/21
+  PASS  process boundary: 5/5
+  PASS  SQLite owner/mirror: 140/140
+  PASS  read projection: 8/8
+  PASS  provider edge: 7/7
+  PASS  subprocess edge: 33/33
+  PASS  compatibility seam: 1/1
+  PASS  ops/work seam: 1 files scanned (forbids git/, linear/)
+  PASS  ops/workspace seam: 1 files scanned (forbids linear/)
+  PASS  ops/run seam: 5 files scanned (forbids linear/)
+
+Zero unexplained owners, mirrors, shims, or stale vocabulary.

@@ -1,0 +1,42 @@
+at: 10ab303b8b6d3f5c14d7b6fee5256fd613310f54
+first:
+  - path: docs/server.md
+    why: Retry one instruction through the original gateway
+  - path: docs/surfaces.md
+    why: Desktop keeps an uncertain submission beside the next draft
+  - path: rust/loopflow/src/server/README.md
+    why: What a reservation and a saved receipt prove
+  - path: rust/loopflow-storage/src/steer.rs
+    why: A steer carries its optional request identity
+  - path: rust/loopflow-storage/src/sqlite/steer_receipts.rs
+    why: Dispatch and local save compete for one key
+  - path: rust/loopflow-storage/src/sqlite/creation.rs
+  - path: rust/loopflow-storage/src/sqlite/task_comments.rs
+    why: Commit comment, event, steer and receipt together
+  - path: rust/loopflow-storage/src/sqlite/steers.rs
+  - path: rust/loopflow-execution/src/engine/task.rs
+    why: Read delivery after the steer commits
+  - path: rust/loopflow-execution/src/engine/session.rs
+  - path: rust/loopflow/src/server/service.rs
+    why: Check peer access before looking up an answer
+  - path: rust/loopflow/src/server/answers.rs
+    why: Recover the original receipt when the cache misses
+  - path: rust/loopflow/src/lf/commands/write.rs
+    why: Pin the destination before forwarding the key
+  - path: rust/loopflow/src/server/peers.rs
+    why: Stop after an ambiguous peer disconnect
+  - path: swift/LoopflowMac/Work/LiveWorkTransport.swift
+    why: A later refusal cannot disprove the first save
+  - path: swift/LoopflowMac/Work/WorkSessionComposerView.swift
+    why: Distinguish appended drops from edits during submission
+  - path: rust/loopflow/tests/served_reads.rs
+    why: Replay after restart, expiry, retraction and Session end
+  - path: rust/loopflow/tests/machine_commands.rs
+    why: Count instructions and peer requests across owner changes
+  - path: swift/LoopflowTests/ServerClientTests.swift
+    why: Lose a real socket reply during submission
+  - path: swift/LoopflowTests/SessionTranscriptStoreTests.swift
+  - path: swift/LoopflowTests/WorkDesktopTests.swift
+  - path: .lf/qa/pooled-machines.md
+    why: Reproduce the lost reply with isolated Machines
+hide: []

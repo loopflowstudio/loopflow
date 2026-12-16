@@ -243,6 +243,131 @@ pub(super) async fn checkout_commit(
     ))
 }
 
+pub(super) async fn stage_moved_task_checkout(
+    store: &SharedStore,
+    main: &Path,
+    task: &Task,
+    source: &remote::TaskSource,
+) -> OpsResult<(PathBuf, Option<(String, TaskPr)>)> {
+    let repo = crate::git::worktrees::main_repo_root(&repository_for_task(store, task)?)?;
+    let (worktree, branch, base_commit, checkout_rev, placement) = if task.worktree.is_none() {
+        let prepared = prepare_new_checkout(
+            store,
+            main,
+            task,
+            &TaskProcessOptions::default(),
+            Some(source),
+        )
+        .await?;
+        let pr = prepared.pr(&task.id);
+        (
+            prepared.plan.worktree_path,
+            prepared.plan.branch,
+            prepared.plan.base_ref,
+            prepared.checkout_rev,
+            Some((prepared.workspace_slug, pr)),
+        )
+    } else {
+        let workspace = store
+            .sqlite
+            .live_task_workspace(&task.id, &task.repository_id)
+            .map_err(task_error)?
+            .ok_or_else(|| {
+                task_error(format!(
+                    "Task {} has no checkout; place it with `lf checkout {}`",
+                    task.id, task.id
+                ))
+            })?;
+        let checkout_rev = recorded_checkout_commit(
+            store,
+            &repo,
+            &task.id,
+            &workspace.branch,
+            &workspace.base_commit,
+            true,
+        )
+        .await?;
+        (
+            workspace.path,
+            workspace.branch,
+            workspace.base_commit,
+            checkout_rev,
+            None,
+        )
+    };
+    stage_worktree_on_disk(
+        &store.sqlite,
+        &repo,
+        &task.repository_id,
+        &worktree,
+        &branch,
+        &base_commit,
+        &checkout_rev,
+    )?;
+    source.require_checkout_at(&worktree)?;
+    Ok((worktree, placement))
+}
+
+fn stage_worktree_on_disk(
+    store: &SqliteStore,
+    repo: &Path,
+    repository_id: &RepositoryId,
+    worktree: &Path,
+    branch: &str,
+    base_commit: &str,
+    checkout_rev: &str,
+) -> OpsResult<()> {
+    require_selected(store, repo, repository_id)?;
+    let _lease = crate::git::acquire_worktree_lease_wait(
+        repo,
+        worktree,
+        "Task checkout",
+        CHECKOUT_LEASE_WAIT,
+    )?;
+    if worktree.join(".git").try_exists()? {
+        if crate::git::current_branch(worktree)?.as_deref() != Some(branch)
+            || crate::git::worktrees::main_repo_root(worktree)?.canonicalize()?
+                != repo.canonicalize()?
+        {
+            return Err(task_error(format!(
+                "{} no longer holds Task branch {branch}; its contents were preserved",
+                worktree.display()
+            )));
+        }
+        crate::git::scratch::ensure(worktree)?;
+        return Ok(());
+    }
+    validate_checkout_restoration(repo, worktree, branch)?;
+    let local = crate::git::ref_tip(repo, &format!("refs/heads/{branch}"))?;
+    let mode = if local.is_none() {
+        WorktreeBranch::New {
+            start_point: checkout_rev,
+        }
+    } else {
+        WorktreeBranch::Existing
+    };
+    let staged = WorkspaceRecord {
+        id: WorkspaceId::new(),
+        work_id: None,
+        repo_id: repository_id.clone(),
+        path: worktree.to_path_buf(),
+        branch: branch.to_owned(),
+        base_commit: base_commit.to_owned(),
+        stack_parent_work_id: None,
+        stack_parent_branch: None,
+        ended_at: None,
+    };
+    materialize_workspace(
+        repo,
+        &staged,
+        mode,
+        CheckoutPurpose::Restore {
+            fetch_from_origin: false,
+        },
+    )?;
+    Ok(())
+}
+
 pub(super) async fn restore_task_checkout(
     store: &SharedStore,
     task: &Task,

@@ -85,18 +85,21 @@ impl SqliteStore {
             .optional()?
             .flatten())
     }
+}
 
-    /// Take in the open state a move carried, replacing this Machine's.
-    pub fn place_moved_task_open(&self, task: &TaskId, open_at: Option<i64>) -> StoreResult<()> {
-        let conn = self.conn.lock().expect("store mutex poisoned");
-        conn.execute(
-            "INSERT INTO work_local(work_id,open_at) VALUES(?1,?2)
-             ON CONFLICT(work_id) DO UPDATE SET open_at=excluded.open_at
-             WHERE open_at IS NOT excluded.open_at",
-            params![task.as_str(), open_at],
-        )?;
-        Ok(())
-    }
+/// Take in the open state a move carried, replacing this Machine's.
+pub(super) fn place_moved_open_in(
+    conn: &Connection,
+    task: &TaskId,
+    open_at: Option<i64>,
+) -> StoreResult<()> {
+    conn.execute(
+        "INSERT INTO work_local(work_id,open_at) VALUES(?1,?2)
+         ON CONFLICT(work_id) DO UPDATE SET open_at=excluded.open_at
+         WHERE open_at IS NOT excluded.open_at",
+        params![task.as_str(), open_at],
+    )?;
+    Ok(())
 }
 
 /// A named Work absorbing a duplicate inherits its open state, but not its

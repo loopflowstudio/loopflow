@@ -54,7 +54,10 @@ impl TaskSource {
     }
 
     pub fn require_checkout(&self, task: &Task) -> OpsResult<()> {
-        let worktree = task.worktree()?;
+        self.require_checkout_at(task.worktree()?)
+    }
+
+    pub fn require_checkout_at(&self, worktree: &Path) -> OpsResult<()> {
         let branch = crate::git::current_branch(worktree)?;
         if branch.as_deref() != Some(&self.branch) || !is_ancestor(worktree, &self.commit, "HEAD")?
         {

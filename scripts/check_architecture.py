@@ -118,6 +118,7 @@ FORBIDDEN_CONTRACT_SUFFIXES = (
 OPS_SEAMS = {"work": ("git", "linear"), "workspace": ("linear",), "run": ("linear",)}
 WORK_STORE_WRITES = {
     "add_memory",
+    "add_memory_in",
     "append_task_comment",
     "edit_memory",
     "edit_work_settings",

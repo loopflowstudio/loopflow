@@ -334,9 +334,7 @@ pub fn decide(
                 failures.len()
             ));
         }
-        ExecutableCompatibility::Unreadable { reason } => reasons.push(format!(
-            "persisted lifecycle compatibility is unreadable, so promotion fails closed: {reason}"
-        )),
+        ExecutableCompatibility::Unreadable { reason } => reasons.push(reason.clone()),
     }
 
     if !reasons.is_empty() {
@@ -511,7 +509,7 @@ fn _read_executable_compatibility(
     };
     if let Err(error) = migrations::apply_sqlite_preview(&connection) {
         return ExecutableCompatibility::Unreadable {
-            reason: format!("apply candidate migrations to validation store: {error}"),
+            reason: format!("Migration preview failed: {error}"),
         };
     }
     _executable_compatibility(&connection)
@@ -649,9 +647,9 @@ fn render_human(preview: &PromotionPreview) {
                 println!("    - ... and {} more", failures.len() - 10);
             }
         }
-        ExecutableCompatibility::Unreadable { reason } => {
-            println!("  lifecycles     UNREADABLE: {reason}")
-        }
+        // Migration refusals can stop validation before we read any lifecycles.
+        // The verdict below already includes the full recovery instructions.
+        ExecutableCompatibility::Unreadable { .. } => {}
     }
     match &preview.verdict {
         Verdict::Promote => println!("  VERDICT: promote (no migration to apply)"),
@@ -698,6 +696,35 @@ mod compatibility_tests {
 
     fn executable() -> ExecutableCompatibility {
         ExecutableCompatibility::Compatible { references: 0 }
+    }
+
+    #[test]
+    fn preview_reports_the_outstanding_upload_as_a_migration_refusal() {
+        use crate::work_shadow::{seed, ROOT};
+
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("loopflow.db");
+        let conn = seed(&path, false);
+        conn.execute(
+            "INSERT INTO plan_outgoing(repository_id,hub_id,seq,page) VALUES(?1,'original',2,'{}')",
+            [ROOT],
+        )
+        .unwrap();
+        drop(conn);
+
+        let preview = build_preview(&path);
+        super::render_human(&preview);
+        let Verdict::Reject { reasons } = preview.verdict else {
+            panic!("preview accepted an outstanding upload");
+        };
+        assert!(
+            reasons.iter().any(|reason| {
+                reason.starts_with("Migration preview failed")
+                    && reason.contains(&format!("repository {ROOT}, hub original, sequence 2"))
+                    && reason.contains("lf task sync")
+            }),
+            "{reasons:?}"
+        );
     }
 
     #[test]

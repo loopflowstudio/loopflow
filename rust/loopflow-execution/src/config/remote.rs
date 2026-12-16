@@ -512,6 +512,7 @@ pub(super) fn layers(
     super::files::remove_leaves(&mut local, &portable);
     let mut layers = vec![
         ConfigDeclarations {
+            skipped_tracker: false,
             source: ConfigSource::Personal,
             scope: SettingScope::Global,
             position: super::Position::PersonalGlobal,
@@ -519,6 +520,7 @@ pub(super) fn layers(
             value: local,
         },
         ConfigDeclarations {
+            skipped_tracker: false,
             source: ConfigSource::Personal,
             scope: SettingScope::Global,
             position: super::Position::PersonalGlobal,
@@ -549,7 +551,13 @@ pub(super) fn layers(
             ),
         ] {
             layers.extend(super::private_repository_layers(
-                source, value, repository, selection,
+                source,
+                super::PersonalFile {
+                    value,
+                    skipped_tracker: false,
+                },
+                repository,
+                selection,
             )?);
         }
     }

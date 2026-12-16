@@ -10,7 +10,7 @@ A migration marks what the product stopped using with `-- leaving: <member>
 <Task ID>`. A Task is due once its marking migration has been on origin/main for
 `STAGING_DAYS`. A member a contract already dropped, or a later migration kept
 with `-- keeping: <member> <Task ID>`, is no longer listed.
-`--start` runs `lf task run <ID> -a claude` only for Tasks `lf task status`
+`--start` runs `lf run <ID> -a claude` only for Tasks `lf work show`
 shows `unstarted`, so running it again never restarts work.
 
 Stdlib only; the LaunchAgent runs it through `uv run`.
@@ -70,7 +70,7 @@ def removals(local: dict[str, bytes], added: dict[str, dt.datetime]) -> list[Rem
 
 def _task_state(task: str) -> str:
     result = subprocess.run(
-        ["lf", "task", "status", task, "--json"],
+        ["lf", "work", "show", task, "--json"],
         stdin=subprocess.DEVNULL,
         capture_output=True,
         text=True,
@@ -78,7 +78,20 @@ def _task_state(task: str) -> str:
     if result.returncode != 0:
         return "unknown"
     try:
-        return json.loads(result.stdout)["task"]["state"]
+        detail = json.loads(result.stdout)
+        work = detail["work"]
+        ended = work["ended"]
+        execution = detail["execution"]
+        owner = work["owner"]
+        if ended is not None:
+            reason = ended["reason"]
+            return reason if isinstance(reason, str) else "unknown"
+        if execution is not None:
+            status = execution["status"]
+            return status if isinstance(status, str) else "unknown"
+        if owner is not None and owner["machine_id"] is not None:
+            return "claimed"
+        return "unstarted"
     except (json.JSONDecodeError, KeyError, TypeError):
         return "unknown"
 
@@ -101,7 +114,7 @@ def _list(start: bool) -> None:
         if start and state == "unstarted" and removal.due(today):
             print(f"starting {removal.task}", flush=True)
             subprocess.run(
-                ["lf", "task", "run", removal.task, "-a", "claude"],
+                ["lf", "run", removal.task, "-a", "claude"],
                 stdin=subprocess.DEVNULL,
                 check=False,
             )

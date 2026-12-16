@@ -13,22 +13,35 @@ struct WorkCheckpointDock: View {
             $0.machine == stop.machine && $0.value.primaryRun?.id == stop.checkpoint.runId
         }
         if let report {
-            WorkRunRead(store: store, report: report, content: card)
+            WorkRunRead(store: store, report: report) { run in
+                WorkCheckpointCard(store: store, stop: stop, detail: detail(for: run), focusRequest: focusRequest, steer: steer)
+            }
         } else {
-            card(nil)
+            WorkCheckpointCard(store: store, stop: stop, detail: detail(for: nil), focusRequest: focusRequest, steer: steer)
         }
     }
 
-    private func card(_ run: Run?) -> some View {
+    private func detail(for run: Run?) -> String {
+        let step = run?.steps.first { $0.id == stop.checkpoint.runStepId }?.name
+        return [step, run.map(workFlowName), store.localMachineId == stop.machine ? nil : store.machineName(stop.machine)]
+            .compactMap { $0 }.joined(separator: " · ")
+    }
+}
+
+private struct WorkCheckpointCard: View {
+    let store: WorkStore
+    let stop: WaitingStop
+    let detail: String
+    let focusRequest: Int?
+    let steer: () -> Void
+
+    var body: some View {
         let reply = store.checkpointReply(for: stop)
         let connected = store.isLive(stop.machine)
         let checkpoint = stop.checkpoint
         let waiting = store.projection.answeringCheckpoint(for: stop.work, selected: stop.id) != nil
         let choices = checkpoint.options.map { connected || reply?.sentence != nil ? $0.label : "Hold answer · \($0.label)" }
-        let step = run?.steps.first { $0.id == checkpoint.runStepId }?.name
-        let detail = [step, run.map(workFlowName), store.localMachineId == stop.machine ? nil : store.machineName(stop.machine)]
-            .compactMap { $0 }.joined(separator: " · ")
-        return CheckpointCard(question: checkpoint.question, detail: detail, answer: .init(
+        CheckpointCard(question: checkpoint.question, detail: detail, answer: .init(
             options: choices,
             receipt: reply?.sentence ?? (waiting ? nil : "This checkpoint is no longer waiting."),
             allowsAnswer: waiting && (reply?.state ?? .ready) == .ready,

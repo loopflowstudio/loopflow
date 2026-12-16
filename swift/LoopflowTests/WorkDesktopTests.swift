@@ -9,7 +9,7 @@ import ViewInspector
 @MainActor
 struct WorkDesktopTests {
 
-    @Test func outlinerPagesDoNotOpenWorkAndClosingHandsBackToTheOpenParent() async throws {
+    @Test func browsingAndChangingAttendanceAreIndependent() async throws {
         try await withLiveFixture { store, _ in
             let matches = store.projection.entries(.all, search: "record-run")
             #expect(matches.map(\.work.title) == ["My Work", "Studio", "Delivery", "Record one Run"])
@@ -50,6 +50,8 @@ struct WorkDesktopTests {
             _ = try sidebar.inspect().find(text: "studio")
 
             try row.inspect().find(RexIconButton.self).button().tap()
+            #expect(store.selectedAttendedWork == area.id)
+            store.navigate(to: .init(place: .work(task.id)))
             #expect(store.selectedAttendedWork == task.id)
             #expect(store.sidebarEntries.prefix(3).map(\.depth) == [0, 1, 2])
             #expect(store.projection.waiting.count == 1)
@@ -59,8 +61,8 @@ struct WorkDesktopTests {
             try await outlinerHost.waitForAX(sentence)
             try await awaitWorkChange { store.canSetAttended(task.id) && store.projection.states[task.id]?.contains { $0.value.attended } == true }
             try taskPage.inspect().find(RexIconButton.self).button().tap()
-            #expect(store.canvas == .work(area.id))
-            #expect(store.selectedAttendedWork == area.id)
+            #expect(store.canvas == .work(task.id))
+            #expect(store.selectedAttendedWork == nil)
             #expect(store.attendedWork == [area.id])
             _ = try sidebar.inspect().find(text: "record-run")
             #expect(store.projection.waiting.count == 1)

@@ -538,6 +538,7 @@ struct WorkDesktopNavigationTests {
                 try #require(store.projection.entries(.all).first { $0.work.shortName == "fixture-\(index)" }?.id)
             }
             for work in works { try #require(await store.attend(work)?.value == true) }
+            store.reveal(works[0])
             let ordered = store.sidebarEntries.map(\.id)
             store.selectSidebarWork(works[0], ordered: ordered, extending: false, toggling: false)
             store.selectSidebarWork(works[2], ordered: ordered, extending: true, toggling: false)
@@ -582,6 +583,7 @@ struct WorkDesktopNavigationTests {
             let first = try #require(store.projection.entries(.all).first { $0.work.shortName == "fixture-4" }?.id)
             let second = try #require(store.projection.entries(.all).first { $0.work.shortName == "fixture-5" }?.id)
             for work in [first, second] { try #require(await store.attend(work)?.value == true) }
+            store.reveal(first)
             let ordered = store.sidebarEntries.map(\.id)
             @MainActor func selectBoth() {
                 store.clearSidebarSelection()

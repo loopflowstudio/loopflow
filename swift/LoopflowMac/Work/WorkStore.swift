@@ -28,7 +28,6 @@ final class WorkStore {
     private var pendingAttendance: [WorkId: AttendanceChange] = [:]
     private var projectionGeneration = 0
     private(set) var navigationGeneration = 0
-    private var navigationRequests = 0
     private var observationGeneration = 0
     private var waitingSelection: WaitingItem?
     var selectedWaitingItem: WaitingItem.ID? { waitingSelection?.id }
@@ -284,7 +283,7 @@ final class WorkStore {
         for id in batch.works.reversed() {
             if batch.action == .unattend {
                 guard !isAttended(id) else { continue }
-                guard canSetAttended(id), let write = changeAttendance(id, to: true, reveal: false, failureAction: "Undo Unattend") else {
+                guard canSetAttended(id), let write = changeAttendance(id, to: true, failureAction: "Undo Unattend") else {
                     reportTriageFailure("Undo Unattend", work: id, detail: "Work is unavailable for this action.")
                     remaining.append(id)
                     continue
@@ -352,7 +351,6 @@ final class WorkStore {
     }
 
     func navigate(to address: ViewAddress, focus: PaneFocus? = nil) {
-        navigationRequests += 1
         let canvas = address.place
         let focus: PaneFocus? = address.target == nil ? focus : .companion
         guard canvas != self.canvas || focus != nil else { return }
@@ -381,7 +379,6 @@ final class WorkStore {
     func step(_ direction: WorkHistoryDirection) {
         var log = capturedVisits
         guard log.step(direction) else { return }
-        navigationRequests += 1
         navigationGeneration += 1
         waitingSelection = nil
         restore(log)
@@ -619,24 +616,13 @@ final class WorkStore {
     }
 
     private func changeAttendance(
-        _ id: WorkId, to attended: Bool, reveal: Bool = true, failureAction: String? = nil
+        _ id: WorkId, to attended: Bool, failureAction: String? = nil
     ) -> Task<Bool, Never>? {
         if pendingAttendance[id]?.isSending == true { return nil }
-        guard isAttended(id) != attended else {
-            if attended && reveal { navigate(to: .init(place: .work(id))) }
-            return nil
-        }
-        let previousVisits = capturedVisits
+        guard isAttended(id) != attended else { return nil }
         let previousChange = pendingAttendance[id]
         let change = AttendanceChange(owners: attendedOwners(for: id), attended: attended)
         pendingAttendance[id] = change
-        if attended {
-            if reveal { navigate(to: .init(place: .work(id))) }
-        } else if canvas == .work(id) {
-            if let parent = attendedAncestor(of: id) { navigate(to: .init(place: .work(parent.id))) }
-            else { navigate(to: .init(place: .portfolio)) }
-        }
-        let navigation = navigationRequests
         return Task {
             do {
                 let receipt = try await transport.attendWork(id, attended: attended, requestID: change.requestID)
@@ -652,11 +638,6 @@ final class WorkStore {
                     pendingAttendance[id] = previousChange
                     // Its reading may have arrived while this change was in the way.
                     releaseAnswered(id, in: projection)
-                    if navigationRequests == navigation && canvas != previousVisits.current.canvas {
-                        navigationRequests += 1
-                        navigationGeneration += 1
-                        restore(previousVisits)
-                    }
                 }
                 if let failureAction {
                     reportTriageFailure(failureAction, work: id, detail: error.localizedDescription)

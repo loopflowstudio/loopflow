@@ -53,7 +53,7 @@ struct WorkStoreTests {
         let store = WorkStore(transport: fixture, directory: directory, snapshot: snapshot)
         let child = try #require(snapshot.work?.works.last)
         let parent = try #require(child.parentId)
-        try #require(await store.attend(child.id)?.value == true)
+        store.navigate(to: .init(place: .work(child.id)))
 
         let order = store.sidebarEntries.map(\.id)
         #expect(order.contains(parent) && order.last == child.id)
@@ -284,7 +284,7 @@ struct WorkStoreTests {
     }
 
     @Test(.timeLimit(.minutes(1)), arguments: [false, true])
-    func refusedCloseRestoresTheOpenRow(navigateToAllWork: Bool) async throws {
+    func refusedUnattendRestoresOnlyAttendance(navigateToPortfolio: Bool) async throws {
         let fixture = try WorkFixtureTransport()
         let directory = try temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -307,22 +307,22 @@ struct WorkStoreTests {
             store.navigate(to: .init(place: page))
             let closing = try #require(store.unattend(work))
             #expect(!store.attendedWork.contains(work))
-            #expect(!store.navigationTargets.contains(page))
-            #expect(store.canvas == .portfolio)
+            #expect(store.navigationTargets.contains(page))
+            #expect(store.canvas == page)
 
-            if navigateToAllWork { store.navigate(to: .init(place: .portfolio)) }
+            if navigateToPortfolio { store.navigate(to: .init(place: .portfolio)) }
             #expect(!(await closing.value))
 
             #expect(store.attendedWork.contains(work))
             #expect(store.navigationTargets.contains(page))
-            #expect(store.canvas == (navigateToAllWork ? .portfolio : page))
+            #expect(store.canvas == (navigateToPortfolio ? .portfolio : page))
             #expect(store.canSetAttended(work))
             #expect(store.notices.current?.text == "Unattend · Owner refused the change")
         }
     }
 
     @Test(arguments: [ServerErrorCode.unavailable, .outcomeUnknown])
-    func failedFirstOpenDropsTheGuessWithoutAKnownOwner(code: ServerErrorCode) async throws {
+    func failedFirstAttendDropsTheGuessWithoutAKnownOwner(code: ServerErrorCode) async throws {
         let fixture = try WorkFixtureTransport()
         let directory = try temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -341,19 +341,17 @@ struct WorkStoreTests {
 
         let opening = try #require(store.attend(work))
         #expect(store.attendedWork.contains(work))
-        #expect(store.canvas == .work(work))
+        #expect(store.canvas == .portfolio)
         #expect(!(await opening.value))
 
         #expect(!store.attendedWork.contains(work))
-        #expect(store.canvas == (code == .outcomeUnknown ? .work(work) : .portfolio))
-        #expect(store.canvas.selection == (code == .outcomeUnknown ? .work(work) : nil))
-        if code != .outcomeUnknown { #expect(store.preferences.visits == previousVisits) }
+        #expect(store.preferences.visits == previousVisits)
         #expect(store.notices.current?.text == "Attend · \(failure.localizedDescription)")
         #expect(await fixture.callCount == 1)
     }
 
     @Test(.timeLimit(.minutes(1)))
-    func openAndCloseKeepTheirReceiptsWithoutFleetTicks() async throws {
+    func attendanceReceiptsLeaveNavigationAloneWithoutFleetTicks() async throws {
         let fixture = try WorkFixtureTransport()
         let directory = try temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -375,8 +373,9 @@ struct WorkStoreTests {
             defer { group.cancelAll() }
             try await awaitWorkChange { store.isLive(machine) && store.projection.work(work) != nil }
 
+            let before = store.preferences
             try #require(await store.attend(work)?.value == true)
-            #expect(store.navigationTargets.contains(.work(work)))
+            #expect(store.preferences == before)
             #expect(store.attend(work) == nil)
             #expect(store.canSetAttended(work))
 
@@ -387,10 +386,8 @@ struct WorkStoreTests {
             #expect(store.unattend(work) == nil)
             #expect(store.canSetAttended(work))
 
-            store.step(.back)
-            #expect(store.canvas == .work(work))
-            #expect(!store.isAttended(work))
-            #expect(!store.navigationTargets.contains(.work(work)))
+            #expect(store.preferences == before)
+            #expect(!store.canStep(.back))
         }
     }
 
@@ -404,7 +401,7 @@ struct WorkStoreTests {
     }
 
     @Test(.timeLimit(.minutes(1)))
-    func unconfirmedCloseKeepsTheGuessUntilTheOwnerReports() async throws {
+    func unconfirmedUnattendKeepsTheGuessUntilTheOwnerReports() async throws {
         let fixture = try WorkFixtureTransport()
         let directory = try temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -429,7 +426,7 @@ struct WorkStoreTests {
             #expect(!store.attendedWork.contains(work))
             #expect(!(await closing.value))
             #expect(!store.attendedWork.contains(work))
-            #expect(store.canvas == .portfolio)
+            #expect(store.canvas == .work(work))
             #expect(store.notices.current?.text == "Unattend · Owner did not confirm Close. It may have happened; refresh before retrying.")
 
             await fixture.publishState(.cached(at: fresh.observedAt, value: fresh), to: owner)
@@ -440,7 +437,7 @@ struct WorkStoreTests {
             try await awaitWorkChange { store.isLive(owner) }
             #expect(store.attendedWork.contains(work))
             #expect(store.canSetAttended(work))
-            #expect(store.canvas == .portfolio)
+            #expect(store.canvas == .work(work))
         }
     }
 
@@ -554,11 +551,11 @@ struct WorkStoreTests {
             group.addTask { await store.observe() }
             defer { group.cancelAll() }
             try await awaitWorkChange { store.isLive(owner) && store.projection.work(work) != nil }
+            store.navigate(to: .init(place: .work(work)))
             try #require(await store.attend(work)?.value == true)
-            #expect(store.navigationTargets.contains(.work(work)))
             let closing = try #require(store.unattend(work))
-            #expect(store.canvas == .portfolio)
-            #expect(!store.navigationTargets.contains(.work(work)))
+            #expect(store.canvas == .work(work))
+            #expect(!store.isAttended(work))
             if coveredDuringWrite {
                 // Another window already closed the Work while our close was in flight.
                 let closed = try state(initial, attended: false, at: initial.observedAt, planning: fence + 1)
@@ -568,7 +565,7 @@ struct WorkStoreTests {
             refuse.yield(())
             #expect(!(await closing.value))
             #expect(store.isAttended(work) == !coveredDuringWrite)
-            #expect(store.navigationTargets.contains(.work(work)) == !coveredDuringWrite)
+            #expect(store.navigationTargets.contains(.work(work)))
             #expect(store.canvas == .work(work))
         }
     }

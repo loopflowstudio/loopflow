@@ -23,7 +23,7 @@ struct LiveWorkTransportTests {
                 try await awaitWorkChange {
                     store.projection.work(work) != nil && store.localMachineId.map(store.isLive) == true
                 }
-                try #require(await store.attend(work)?.value == true)
+                store.reveal(work)
                 store.selectSidebarWork(work, ordered: store.sidebarEntries.map(\.id), extending: false, toggling: true)
                 await store.triage(.complete)
                 try #require(store.canUndoTriage, "\(store.notices.current?.text ?? "Complete has no receipt")")

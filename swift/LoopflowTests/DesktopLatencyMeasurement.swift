@@ -121,11 +121,10 @@ final class DesktopLatencyMeasurement {
     private func attendance(_ work: WorkId, store: WorkStore, window: NSWindow, directory: URL) async throws {
         let monitor = WorkKeyMonitor.Coordinator(store: store)
         let close = try terminalKeyEvent("w", 13, .command, windowNumber: window.windowNumber)
+        let target = ViewAddress.Place.work(work)
+        store.navigate(to: .init(place: target))
         for attend in [true, false] {
             let metric = attend ? "open_echo" : "close_echo"
-            let target: ViewAddress.Place = if attend { .work(work) }
-                else if let parent = store.attendedAncestor(of: work) { .work(parent.id) }
-                else { .portfolio }
             var write: Task<Bool, Never>?
             var echoed = false
             let timing = window.measureFramePhases {
@@ -305,7 +304,7 @@ final class DesktopLatencyMeasurement {
         }
 
         for work in [trial.work, trial.checkpointWork] {
-            if let write = store.attend(work) { try #require(await write.value) }
+            store.reveal(work)
         }
         let ordered = store.sidebarEntries.map(\.id)
         try #require(ordered.contains(trial.work) && ordered.contains(trial.checkpointWork))

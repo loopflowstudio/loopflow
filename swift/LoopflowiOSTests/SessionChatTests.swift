@@ -583,6 +583,48 @@ final class SessionChatTests: XCTestCase {
         XCTAssertTrue(operations.isEmpty)
     }
 
+    func testRecoveredSteerShowsFullTextBesideNewDraftAfterStorageRetry() async throws {
+        for failed in [true, false] {
+            let fixture = try await Fixture()
+            defer { fixture.forget() }
+            let original = "Read the saved replies.\nCheck the last line of the draft.\nKeep this final line visible."
+            let pending = PendingSessionSteer(id: UUID().uuidString, body: original, machineID: fixture.cache.machineID,
+                sessionID: fixture.sessionID, task: fixture.task.id, failed: failed)
+            let next = "Check the logs, too."
+            fixture.save(try fixture.page())
+            try fixture.cache.save("Unreadable", file: .chat(fixture.sessionID))
+            let stream = fixture.feed.sessionChats.stream(for: fixture.sessionID, task: fixture.task.id)
+            let workspace = try fixture.openWorkspace()
+            XCTAssertNoThrow(try workspace.inspect().find(text: XCTUnwrap(stream.draftWarning)))
+            try fixture.cache.saveDraft(.init(text: next, pending: [pending]), sessionID: fixture.sessionID)
+            try workspace.inspect().find(SessionChatContainerView.self).find(button: "Retry").tap()
+            XCTAssertNil(stream.draftWarning)
+            let chat = try workspace.inspect().find(SessionChatView.self)
+            XCTAssertNil(try chat.find(text: original).lineLimit())
+            XCTAssertNoThrow(try chat.find(text: failed ? "Steer failed" : "Delivery unconfirmed"))
+            XCTAssertEqual(stream.model.draft, next)
+            await fixture.server.showTranscript(try fixture.page())
+            let theme = failed ? ThemeDefinition.dark : .light
+            try await capture(fixture.root.environment(\.theme, theme).environment(\.palette, theme.palette)
+                .environment(\.colorScheme, theme.colorScheme).environment(\.scenePhase, .active),
+                name: failed ? "failed-steer" : "unconfirmed-steer") { _ in
+                try await Self.until { stream.isLive }
+            }
+            stream.model.draft += " Edited."
+            stream.persistDraft()
+            XCTAssertEqual(try fixture.cache.loadDraft(fixture.sessionID).text, next + " Edited.")
+            if failed {
+                try workspace.inspect().find(SessionChatView.self).find(button: "Dismiss").tap()
+                XCTAssertTrue(try fixture.cache.loadDraft(fixture.sessionID).pending.isEmpty)
+                try await capture(fixture.root.environment(\.theme, theme).environment(\.palette, theme.palette)
+                    .environment(\.colorScheme, theme.colorScheme).environment(\.scenePhase, .active),
+                    name: "draft-after-dismiss")
+            }
+            let writes = await fixture.server.sessionSteers
+            XCTAssertTrue(writes.isEmpty)
+        }
+    }
+
     func testRestoredSteerResendsFromTheSharedComposerOnlyWhenLive() async throws {
         let fixture = try await Fixture(remoteMachine: "mini")
         defer { fixture.forget() }

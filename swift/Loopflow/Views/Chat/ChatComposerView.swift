@@ -58,7 +58,8 @@ struct ChatComposerView: View {
                             LazyVStack(alignment: .leading, spacing: Spacing.sm) { receipts }
                         }
                     }
-                    .frame(maxHeight: Spacing.xxxl * 4, alignment: .top)
+                    .frame(maxHeight: Spacing.xxxl * (model.submissions.contains(where: \.needsRecovery) ? 6 : 4),
+                           alignment: .top)
                 }
                 if let notice = model.checkpointNotices.current {
                     HStack {
@@ -159,10 +160,12 @@ struct ChatComposerView: View {
 
     private func receipt(_ submission: SessionChatModel.Submission) -> some View {
         VStack(alignment: .leading, spacing: Spacing.xs) {
-            Text(verbatim: submission.body)
-                .font(Typography.text)
-                .lineLimit(2)
-                .textSelection(.enabled)
+            if !submission.needsRecovery {
+                Text(verbatim: submission.body)
+                    .font(Typography.text)
+                    .lineLimit(2)
+                    .textSelection(.enabled)
+            }
             switch submission.state {
             case .held:
                 Text("Held until the Machine answers")
@@ -199,10 +202,26 @@ struct ChatComposerView: View {
                         .buttonStyle(LoopflowButtonStyle())
                 }
             }
+            if submission.needsRecovery {
+                Text(verbatim: submission.body)
+                    .font(Typography.text)
+                    .lineLimit(nil)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .textSelection(.enabled)
+            }
         }
         .font(Typography.meta)
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, Spacing.sm)
+    }
+}
+
+private extension SessionChatModel.Submission {
+    var needsRecovery: Bool {
+        switch state {
+        case .failed, .unconfirmed: true
+        case .held, .submitting, .saved: false
+        }
     }
 }
 

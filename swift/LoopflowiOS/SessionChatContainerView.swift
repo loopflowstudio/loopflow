@@ -28,6 +28,13 @@ struct SessionChatContainerView: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            if let warning = stream.draftWarning {
+                HStack {
+                    message(warning, ink: palette.warning)
+                    Button("Retry", action: stream.retryStorage).buttonStyle(LoopflowButtonStyle())
+                }
+                .background(palette.surfaceMuted)
+            }
             if stream.sessionMissing {
                 StateView("Session not found", sentence: "The Work’s Machine couldn’t find this conversation.") {
                     if link == .connected {
@@ -35,7 +42,6 @@ struct SessionChatContainerView: View {
                     }
                 }
             } else {
-                if let warning = stream.draftWarning { message(warning, ink: palette.warning) }
                 if let notice = stream.notice { message(notice, ink: palette.textSecondary) }
                 SessionChatView(model: stream.model, actions: actions, session: session, link: link,
                                 showsComposer: stream.showsComposer, readyCheckpoint: readyCheckpoint)

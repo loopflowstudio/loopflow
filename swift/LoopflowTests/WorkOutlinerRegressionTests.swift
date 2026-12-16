@@ -158,12 +158,17 @@ struct WorkOutlinerRegressionTests {
             }
             let menu = try #require(table.menu(for: mouse(.rightMouseDown)))
             #expect(menu.items.map(\.title) == ["Attend"])
+            #expect(menu.items.first?.toolTip == store.attendanceHelp(root.id))
+            let staleMenu = try #require(table.menu(for: mouse(.rightMouseDown)))
             menu.performActionForItem(at: 0)
             try await awaitWorkChange { store.canSetAttended(root.id) && store.isAttended(root.id) }
+            staleMenu.performActionForItem(at: 0)
+            #expect(store.isAttended(root.id))
             #expect(store.canvas == .portfolio)
             flushLayout(window)
             let updated = try #require(table.menu(for: mouse(.rightMouseDown)))
             #expect(updated.items.map(\.title) == ["Unattend"])
+            #expect(updated.items.first?.toolTip == store.attendanceHelp(root.id))
             let click = try mouse(.leftMouseDown)
             let hit = try #require(host.hitTest(click.locationInWindow))
             #expect(hit === table)
@@ -502,6 +507,33 @@ struct WorkOutlinerRegressionTests {
                 paletteOpenMs, paletteQueryIdMs, paletteQueryBroadMs
             ))
         }
+    }
+
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["LOOPFLOW_OUTLINER_BENCH"] != nil))
+    func syntheticPairedBenchmarkSidebar() async throws {
+        let fixture = try WorkFixtureTransport(workCount: 1_001, nestedTail: true)
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = WorkStore(transport: fixture, directory: directory, snapshot: await fixture.snapshot())
+        let (window, host) = mountWindow(WorkSidebarView(store: store), size: CGSize(width: 244, height: 720))
+        defer { teardownWindow(window) }
+        let expand = window.measureFrame {
+            store.preferences.expandedWork = Set(store.projection.rollups.keys)
+        }
+        let rows = store.sidebarEntries
+        #expect(rows.count == 1_000)
+        let scroll = try #require(host.tallestScrollView)
+        let page = scroll.contentView.bounds.height
+        let scrollMs = window.measureFrame {
+            scroll.contentView.scroll(to: CGPoint(x: 0, y: page))
+            scroll.reflectScrolledClipView(scroll.contentView)
+        }
+        let last = try #require(rows.last)
+        let jump = window.measureFrame { store.navigate(to: .init(place: .work(last.id))) }
+        #expect(scroll.contentView.bounds.minY > page)
+        #expect(store.attendedWork.isEmpty)
+        await store.flushPreferences()
+        print(String(format: "BENCH sidebar=%d expand=%.2f scroll=%.2f jump=%.2f", rows.count, expand, scrollMs, jump))
     }
 
     // MARK: - Helpers

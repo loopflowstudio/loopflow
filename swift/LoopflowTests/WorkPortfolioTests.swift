@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import ViewInspector
 
 @testable import Loopflow
 @testable import LoopflowMac
@@ -120,6 +121,55 @@ struct WorkPortfolioTests {
         #expect(tree.portfolioRows(.init(filter: .idle)).isEmpty)
     }
 
+    @Test func sidebarFiltersAndRecoveryLeaveRoutingAlone() async throws {
+        let fixture = try PortfolioFixture(attended: true)
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let transport = try WorkFixtureTransport()
+        let store = WorkStore(transport: transport, directory: directory,
+                              snapshot: .init(work: fixture.list, machines: fixture.machines))
+        let sidebar = WorkSidebarView(store: store)
+        let leaf = fixture.list.works[3]
+        let expansion = store.preferences.expandedWork
+        store.preferences.expandedWork = []
+        try sidebar.inspect().find(button: "Attended").tap()
+        #expect(store.sidebarEntries.map(\.work.displayName) == ["studio", "delivery", "Sprint", "record-run"])
+        #expect(store.sidebarEntries.allSatisfy { $0.filtered })
+        #expect(store.preferences.expandedWork == [])
+        try sidebar.inspect().find(button: "record-run").tap()
+        #expect(store.canvas == .work(leaf.id))
+        #expect(store.preferences.expandedWork == expansion)
+        store.drillDown(leaf.id, .working)
+        store.portfolioSearch = "impossible"
+        try sidebar.inspect().find(button: "34 set aside").tap()
+        #expect(store.canvas == .portfolio)
+        #expect(!store.portfolioQuery.filtered)
+        #expect(store.portfolioQuery.scope == .allRecords)
+        #expect(store.sidebarQuery.scope == .projects)
+        #expect(store.attendedWork == [leaf.id])
+        await store.flushPreferences()
+        #expect(DesktopPreferencesStore.load(from: directory).sidebarFilter.attendedOnly)
+        #expect(await transport.callCount == 0)
+    }
+
+    @Test func bellsExplainTheMachineThatCanAnswerACheckpoint() throws {
+        let fixture = try PortfolioFixture(conductor: true)
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = WorkStore(transport: try WorkFixtureTransport(), directory: directory,
+                              snapshot: .init(work: fixture.list, machines: fixture.machines), localMachineId: "desk")
+        let area = fixture.list.works[2].id
+        let child = fixture.list.works[3].id
+        let parentSession = try #require(store.projection.states[area]?.first?.value.primarySessionId)
+        let stop = try #require(store.projection.states[child]?.first?.value.checkpoints.first)
+        #expect(stop.addressee == .session(sessionId: parentSession))
+        #expect(store.projection.waitingWorkCount == 0)
+        #expect(store.attendanceHelp(child) == "Attend · Its checkpoints come to you on this Mac. Its conversation can answer for unattended Work beneath it.")
+        #expect(store.attendanceHelp(area) == "Unattend · Checkpoints still come to you. This conversation stops waking automatically.")
+        #expect(store.attendanceHelp(WorkId("working")) == "Unattend · delivery’s conversation can answer its checkpoints while open on this Mac. Otherwise they come to you.")
+        #expect(store.attendanceHelp(WorkId("failed")) == store.attendanceHelp(area))
+    }
+
     @Test func expansionSeedsOnceAndRespectsLegacyCollapsedBranches() throws {
         let fixture = try PortfolioFixture(attended: true)
         let decoder = JSONDecoder()
@@ -143,7 +193,7 @@ struct PortfolioFixture {
     let machines: [String: MachineReport]
     var tree: WorkTreeProjection { WorkTreeProjection(works: list.works, machines: machines) }
 
-    init(attended: Bool = false) throws {
+    init(attended: Bool = false, conductor: Bool = false) throws {
         typealias Fields = [String: Any]
         let work = try loadFixture("contract_work.json")
         var body = try #require(work["list"] as? Fields)
@@ -192,7 +242,7 @@ struct PortfolioFixture {
         var waiting = try #require((state["works"] as? [Fields])?.first)
         waiting["attended"] = attended
         var checkpoints = try #require(waiting["checkpoints"] as? [Fields])
-        checkpoints[0]["addressee"] = ["kind": "person"]
+        if !conductor { checkpoints[0]["addressee"] = ["kind": "person"] }
         waiting["checkpoints"] = checkpoints
         func execution(_ id: String, _ status: String) -> Fields {
             var report = waiting
@@ -219,9 +269,27 @@ struct PortfolioFixture {
         var away = try machine("Away", [["repository_id": "repo_test", "path": "/src/test", "standing": "current",
                                         "sentence": "Checkout at /src/test."]], [execution("stale", "working")])
         away.stateReach = .unreachable(lastSeenAt: nil, reason: "Offline")
+        var working = execution("working", "working")
+        var remote = execution("failed", "working")
+        var desk: [Fields] = []
+        if conductor {
+            var parent = execution(area, "idle")
+            parent["attended"] = true
+            parent["primary_session_id"] = waiting["primary_session_id"]
+            parent["sessions"] = waiting["sessions"]
+            desk.append(parent)
+            waiting["sessions"] = []
+            waiting["primary_session_id"] = NSNull()
+            waiting["workspaces"] = []
+            waiting["status"] = "working"
+            working["attended"] = true
+            // Delivery's primary Session on Desk cannot accept checkpoints on Travel.
+            remote["attended"] = true
+        }
+        desk += [waiting, working, execution("failed", "stopped")]
         machines = [
-            "desk": try machine("Desk", records, [waiting, execution("working", "working"), execution("failed", "stopped")]),
-            "travel": try machine("Travel", [], [execution("failed", "working"), execution("outside", "working")]),
+            "desk": try machine("Desk", records, desk),
+            "travel": try machine("Travel", [], [remote, execution("outside", "working")]),
             "away": away,
         ]
     }

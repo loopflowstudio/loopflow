@@ -307,6 +307,16 @@ struct PortfolioQuery: Equatable, Sendable {
 struct WorkSidebarFilter: Codable, Equatable, Sendable {
     var run = WorkStatusFilter.all
     var machine: String?
+    var attendedOnly = false
+}
+
+extension WorkSidebarFilter {
+    init(from decoder: Decoder) throws {
+        let fields = try decoder.container(keyedBy: CodingKeys.self)
+        run = try fields.decode(WorkStatusFilter.self, forKey: .run)
+        machine = try fields.decodeIfPresent(String.self, forKey: .machine)
+        attendedOnly = try fields.decodeIfPresent(Bool.self, forKey: .attendedOnly) ?? false
+    }
 }
 
 struct WorkTreeProjection: Sendable {

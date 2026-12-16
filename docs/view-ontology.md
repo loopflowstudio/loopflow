@@ -146,7 +146,7 @@ keeps the original before and after revisions.
   cycle by recency.
 - The window remembers each Place’s last selection per mode. Preferences
   save visit targets, expanded tree branches, Portfolio scope, split ratios,
-  sidebar visibility, zoom and Shell tab IDs. Restoring a visit never starts a
+  sidebar visibility and filters, zoom and Shell tab IDs. Restoring a visit never starts a
   shell. Legacy `allWork`, `ready`, and `page` entries still decode.
 - `lf open` and `loopflow://<repo>/task/<ID>?path=<path>&line=<n>` open
   checkout files in Companion when the link identifies a single Workspace.

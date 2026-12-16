@@ -289,14 +289,17 @@ struct WorkOutlinerTable: NSViewRepresentable {
             let item = menu.addItem(withTitle: attended ? "Unattend" : "Attend",
                                     action: #selector(changeAttendance(_:)), keyEquivalent: "")
             item.target = self
-            item.representedObject = id
-            item.isEnabled = store.canSetAttended(id)
+            item.toolTip = store.attendanceHelp(id)
+            item.representedObject = (id, !attended)
+            item.isEnabled = !store.triaging && store.canSetAttended(id)
             return menu
         }
 
         @objc private func changeAttendance(_ sender: NSMenuItem) {
-            guard let id = sender.representedObject as? WorkId else { return }
-            if store.isAttended(id) { store.unattend(id) } else { store.attend(id) }
+            // The fleet can refresh while the menu is open. Honor the action shown.
+            guard let (id, attend) = sender.representedObject as? (WorkId, Bool),
+                  !store.triaging, store.canSetAttended(id) else { return }
+            if attend { store.attend(id) } else { store.unattend(id) }
         }
     }
 }

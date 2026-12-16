@@ -88,7 +88,6 @@ struct WorkAction: Identifiable {
 
 struct WorkKeyMonitor: NSViewRepresentable {
     let store: WorkStore
-    let sidebarFocused: Bool
 
     func makeCoordinator() -> Coordinator { Coordinator(store: store) }
 
@@ -98,9 +97,7 @@ struct WorkKeyMonitor: NSViewRepresentable {
         return view
     }
 
-    func updateNSView(_ view: NSView, context: Context) {
-        context.coordinator.sidebarFocused = sidebarFocused
-    }
+    func updateNSView(_ view: NSView, context: Context) {}
 
     static func dismantleNSView(_ view: NSView, coordinator: Coordinator) { coordinator.uninstall() }
 
@@ -127,7 +124,6 @@ struct WorkKeyMonitor: NSViewRepresentable {
         private weak var view: NSView?
         private var monitor: Any?
         private var heldModifier: NSEvent.ModifierFlags = []
-        var sidebarFocused = false
 
         init(store: WorkStore) { self.store = store }
 
@@ -194,7 +190,7 @@ struct WorkKeyMonitor: NSViewRepresentable {
                 guard binding.matches(characters: event.charactersIgnoringModifiers, keyCode: event.keyCode,
                                       specialKey: event.specialKey, modifiers: event.modifierFlags) else { continue }
                 if action.id == WorkAction.portfolio.id, binding.modifiers.isEmpty,
-                   sidebarFocused || Self.acceptsTyping(responder) { continue }
+                   Self.acceptsTyping(responder) { continue }
                 if action.id == WorkAction.undo.id, Self.acceptsTyping(responder) { continue }
                 guard action.perform(store) else { continue }
                 if store.switcher.mode == .held, [WorkAction.recent.id, WorkAction.reverse.id].contains(action.id),

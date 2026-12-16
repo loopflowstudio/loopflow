@@ -36,12 +36,19 @@ struct WorkDetailView: View {
                 }
             )) {
                 if let work, companion.mode == .brief {
-                    let attended = store.isAttended(work.id)
-                    RexIconButton(attended ? "pin.slash" : "pin", attended ? "Unattend" : "Attend") {
-                        if attended { store.unattend(work.id) } else { store.attend(work.id) }
+                    Group {
+                        if store.isAttended(work.id) {
+                            Button { store.unattend(work.id) } label: {
+                                Label("Attended", systemImage: "bell.fill")
+                            }
+                            .buttonStyle(LoopflowButtonStyle(.quiet))
+                            .accessibilityLabel("Unattend \(work.displayName)")
+                            .help(store.attendanceHelp(work.id))
+                        } else {
+                            RexIconButton("bell", store.attendanceHelp(work.id)) { store.attend(work.id) }
+                        }
                     }
-                    .disabled(!store.canSetAttended(work.id))
-                    .help(attended ? store.unattendHelp(work.id) : "Attend")
+                    .disabled(store.triaging || !store.canSetAttended(work.id))
                     if let repository = work.isRepository
                         ? work : store.projection.ancestors(of: work.id).first(where: \.isRepository) {
                         WorkMemoryButton(work: work, repository: repository.id, query: query) {

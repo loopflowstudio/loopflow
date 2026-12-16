@@ -59,7 +59,7 @@ struct WorkDesktopTests {
             #expect(throws: (any Error).self) { try sidebar.inspect().find(text: "Checkpoint") }
             try await outlinerHost.waitForAX("Waiting")
             try await awaitWorkChange { store.canSetAttended(task.id) && store.projection.states[task.id]?.contains { $0.value.attended } == true }
-            try taskPage.inspect().find(RexIconButton.self).button().tap()
+            try taskPage.inspect().find(button: "Attended").tap()
             #expect(store.canvas == .work(task.id))
             #expect(store.selectedAttendedWork == nil)
             #expect(store.attendedWork == [area.id])
@@ -67,7 +67,7 @@ struct WorkDesktopTests {
             #expect(store.projection.waiting.count == 1)
             _ = try sidebar.inspect().find(text: "1")
             _ = try areaPage.inspect().find(text: "record-run")
-            store.navigate(to: .init(place: .portfolio))
+            try sidebar.inspect().find(button: "Portfolio").tap()
             #expect(store.canvas == .portfolio)
             #expect(store.selectedAttendedWork == nil)
             try await outlinerHost.waitForAX(task.work.displayName)

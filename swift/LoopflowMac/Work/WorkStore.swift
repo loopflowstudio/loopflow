@@ -178,7 +178,7 @@ final class WorkStore {
 
     var sidebarQuery: PortfolioQuery {
         let filter = preferences.sidebarFilter
-        return PortfolioQuery(filter: filter.run, attended: attendedWork,
+        return PortfolioQuery(filter: filter.run, attendedOnly: filter.attendedOnly, attended: attendedWork,
                               machine: machines.count > 1 ? filter.machine : nil, expanded: preferences.expandedWork ?? [])
     }
 
@@ -195,7 +195,7 @@ final class WorkStore {
             if !extending && !toggling { navigate(to: .init(place: .work(id))) }
             return
         }
-        if extending, let anchor = selectionAnchor ?? selectedAttendedWork,
+        if extending, let anchor = selectionAnchor ?? projection.workID(for: canvas),
            let first = ordered.firstIndex(of: anchor), let last = ordered.firstIndex(of: id) {
             selectionAnchor = anchor
             selectedWorkIDs = Set(ordered[min(first, last)...max(first, last)])
@@ -204,7 +204,6 @@ final class WorkStore {
             if !toggling || selectedWorkIDs.remove(id) == nil { selectedWorkIDs.insert(id) }
         } else {
             clearSidebarSelection()
-            selectionAnchor = id
             navigate(to: .init(place: .work(id)))
         }
     }
@@ -579,12 +578,25 @@ final class WorkStore {
         pendingAttendance[id]?.attended ?? (projection.attendedOwners[id] != nil)
     }
 
-    func attendedAncestor(of id: WorkId) -> Work? {
-        projection.ancestors(of: id).first { isAttended($0.id) }
-    }
-
-    func unattendHelp(_ id: WorkId) -> String {
-        attendedAncestor(of: id).map { "Unattend · \($0.title) answers its checkpoints" } ?? "Unattend"
+    func attendanceHelp(_ id: WorkId) -> String {
+        // work.attend runs on the owning Machine. Only conversations there can answer.
+        let owners = attendedOwners(for: id)
+        let machine = owners.isEmpty ? localMachineId : owners.count == 1 ? owners.first : nil
+        let place = machine.map { $0 == localMachineId ? "this Mac" : machineName($0) } ?? "the owning Machine"
+        if !isAttended(id) {
+            return "Attend · Its checkpoints come to you on \(place). Its conversation can answer for unattended Work beneath it."
+        }
+        guard let machine else {
+            return "Unattend · An open conversation for attended Work above can answer on the owning Machine. Otherwise checkpoints come to you."
+        }
+        if let parent = projection.ancestors(of: id).first(where: { work in
+            isAttended(work.id) && projection.states[work.id]?.contains {
+                $0.machine == machine && $0.value.attended && $0.value.primarySessionId != nil
+            } == true
+        }) {
+            return "Unattend · \(parent.displayName)’s conversation can answer its checkpoints while open on \(place). Otherwise they come to you."
+        }
+        return "Unattend · Checkpoints still come to you. This conversation stops waking automatically."
     }
 
     var attendedWork: Set<WorkId> {

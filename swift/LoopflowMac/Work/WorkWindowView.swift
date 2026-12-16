@@ -7,13 +7,12 @@ struct WorkWindowView: View {
     let deck: WorkSessionDeckStore
     @Environment(\.palette) private var palette
     @Environment(\.interfaceDensity) private var density
-    @State private var sidebarFocused = false
 
     var body: some View {
         WindowScaffold(sidebarVisible: !store.preferences.sidebarCollapsed, header: WorkTopBarView(store: store)) {
             WorkSidebarHeader(store: store)
         } sidebar: {
-            WorkSidebarView(store: store, keyboardFocusChanged: { sidebarFocused = $0 })
+            WorkSidebarView(store: store)
                 .frame(width: density == .compact ? 244 : 268)
                 .frameAnchor(.sidebar)
         } canvas: {
@@ -24,7 +23,7 @@ struct WorkWindowView: View {
         .font(Typography.text)
         .foregroundStyle(palette.text)
         .frame(minWidth: 840, minHeight: 480)
-        .background { WorkKeyMonitor(store: store, sidebarFocused: sidebarFocused).frame(width: 0, height: 0) }
+        .background { WorkKeyMonitor(store: store).frame(width: 0, height: 0) }
         .overlay {
             if store.switcher.mode != nil {
                 WorkPaletteView(store: store, query: deck.query)

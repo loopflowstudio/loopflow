@@ -168,8 +168,8 @@ Machine is live and healthy.
 └───────────────────────────┴────────────────────────────────────────────────────────┘
 ```
 
-Desktop opens on **Portfolio** (`M`), showing every real project at depth 0
-with right-aligned counts and zero temporary or missing test repositories.
+Desktop opens on **Portfolio** (`M`) with projects at depth 0 and right-aligned
+counts. The default view sets aside inactive temporary and missing checkouts.
 Expand any project in **Portfolio** or the sidebar—or press **⌘K**—to open a
 Work and its existing conversation without changing attendance or starting a
 Session or Run. Use **Companion** to review changes, read files and follow
@@ -255,37 +255,39 @@ the workflow beside your conversation.
   only their own state. Collapsed parents roll up the highest-priority
   descendant dot and show a subtle marker when they contain the active Work.
   Hover any dot for the full status sentence and Machine. Navigate the tree
-  with `↑`/`↓`/`←`/`→`/`Return`/`Space` or prefix type-ahead. The sidebar
-  footer holds Settings (**⌘,**) on the left and **N set aside** (opening
-  **Portfolio → All records**) or **Nothing set aside** on the right.
-- **Attend and Unattend.** Attending controls checkpoint routing and
-  conversation auto-waking—not sidebar visibility. Click the bell button in the
+  with `↑`/`↓`/`←`/`→`/`Return`/`Space` or prefix type-ahead. The Portfolio
+  shortcut takes precedence over type-ahead. The sidebar footer holds Settings
+  (**⌘,**) on the left. **N set aside** opens **Portfolio → All records** and
+  clears the Portfolio search and status filters. If a Machine hasn't reported,
+  the footer shows **Nothing set aside** and names that Machine.
+- **Attend and Unattend.** Attendance controls who receives checkpoints and
+  which conversations wake automatically. Click the bell button in the
   **Brief** header (**Attend** / **Attended**), hover or focus a sidebar row's
   bell button, right-click a row in **Portfolio**, or press **⌘W** on an
   attended Work to stop attending it. Toggling attendance updates in place
   without navigating away.
 
-  - **Attending** a Work routes its own checkpoints to you on this Machine and
-    lets its primary conversation answer for unattended Work beneath it.
-  - **Unattending** a Work routes its checkpoints to the nearest attended
-    ancestor's open primary conversation on this Machine—or keeps routing them
-    to you when no attended ancestor has an open conversation here—and stops
-    auto-waking this Work's conversation.
+  - **Attending** a Work routes its checkpoints to you on the owning Machine.
+    Its primary conversation can answer for unattended Work beneath it.
+  - **Unattending** stops waking this Work's conversation automatically.
+    The nearest attended ancestor with an open, interactive primary conversation
+    on the same Machine receives its checkpoints. If none qualifies, they
+    still come to you.
 
   If the Machine refuses, Desktop restores attendance unless another window
   already changed it. See
   [who receives checkpoints](orchestration.md#where-a-person-takes-part).
-- **Sidebar filters.** **Waiting** carries the live waiting count and lists
-  that exact set: every unended Work across live reports in `waiting` state (an
+- **Sidebar filters.** **Waiting** lists unended Work in `waiting` state (an
   unanswered checkpoint addressed to you or a blocked PR landing, matching
   `lf ready`), including Work you aren't attending. Checkpoints addressed to
   a parent's Session stay out of Waiting. **Working** lists live working Runs
-  outside Waiting. **Attended** narrows the sidebar tree to your attended Work
-  and its ancestors. Failed Runs and CI incidents stay out of **Waiting** and
-  appear under **Stopped** in **Portfolio** (while keeping their failure dot in
-  the sidebar and posting notifications when newly failing). When multiple
-  Machines are registered, a **Machine** menu filters by Machine (hidden on
-  single-Machine setups). Clearing filters returns to the full project tree.
+  outside Waiting. The counts cover the fleet, with each Work counted once.
+  **Attended** narrows the tree to attended Work and its ancestors and can
+  combine with the status and Machine filters. Failed Runs and CI incidents
+  stay out of **Waiting** and appear under **Stopped** in **Portfolio**.
+  Their failure dot remains in the sidebar and new failures trigger
+  notifications. If you have multiple Machines, use the **Machine** menu to
+  narrow the tree to one. Clearing filters returns to the full project tree.
 - **Canvas running head.** The `32 pt` canvas header sits directly above the
   top-row panes with zero vertical gap, aligning top-row framed panes with the
   sidebar search trigger. It carries icon buttons for Back/Forward (`‹ ›`),

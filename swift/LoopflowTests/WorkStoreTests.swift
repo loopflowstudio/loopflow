@@ -64,6 +64,11 @@ struct WorkStoreTests {
         #expect(store.projection.entryWalks == walks)
 
         store.step(.back)
+        let previous = order[order.count - 2]
+        store.selectSidebarWork(previous, ordered: order, extending: true, toggling: false)
+        #expect(store.sidebarSelection == [previous, child.id])
+        #expect(store.attendedWork.isEmpty)
+        store.clearSidebarSelection()
         store.toggleBranch(parent)
         #expect(store.sidebarEntries.filter(\.hidesActive).map(\.id) == [parent])
         store.step(.back)

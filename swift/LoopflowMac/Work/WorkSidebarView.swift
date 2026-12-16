@@ -5,7 +5,6 @@ import SwiftUI
 
 struct WorkSidebarView: View {
     let store: WorkStore
-    var keyboardFocusChanged: (Bool) -> Void = { _ in }
     @Environment(\.palette) private var palette
     @Environment(\.interfaceDensity) private var density
     @Environment(\.openSettings) private var openSettings
@@ -17,7 +16,8 @@ struct WorkSidebarView: View {
     var body: some View {
         @Bindable var store = store
         let entries = store.sidebarEntries
-        let selection = entries.map(\.id).filter(store.isSelectedForTriage)
+        let ids = entries.map(\.id)
+        let selection = ids.filter(store.isSelectedForTriage)
         VStack(alignment: .leading, spacing: 0) {
             InputField.trigger("Search", leadingIcon: "magnifyingglass", shortcut: WorkAction.search.key.display) {
                 WorkAction.search.perform(store)
@@ -26,18 +26,30 @@ struct WorkSidebarView: View {
                 .padding(.horizontal, Spacing.sm)
                 .padding(.bottom, Spacing.xs)
 
+            SidebarRow(title: WorkAction.portfolio.title, selected: store.canvas == .portfolio) {
+                WorkAction.portfolio.perform(store)
+            } trailing: {
+                Keycap(WorkAction.portfolio.key.display)
+            }
+            .padding(.horizontal, Spacing.xs)
+            .padding(.bottom, Spacing.xs)
+
             VStack(alignment: .leading, spacing: Spacing.xs) {
-                HStack(spacing: Spacing.xs) {
-                    let runFilter = store.preferences.sidebarFilter.run
-                    let waiting = store.projection.waiting.count
-                    let working = store.projection.workingOrder.count
-                    FilterChip("Waiting", count: waiting, selected: runFilter == .waiting) {
-                        store.preferences.sidebarFilter.run = runFilter == .waiting ? .all : .waiting
+                let filter = store.preferences.sidebarFilter
+                let statuses = HStack(spacing: Spacing.xs) {
+                    FilterChip("Waiting", count: store.projection.waitingWorkCount, selected: filter.run == .waiting) {
+                        store.preferences.sidebarFilter.run = filter.run == .waiting ? .all : .waiting
                     }
-                    FilterChip("Working", count: working, selected: runFilter == .working) {
-                        store.preferences.sidebarFilter.run = runFilter == .working ? .all : .working
+                    FilterChip("Working", count: store.projection.workingOrder.count, selected: filter.run == .working) {
+                        store.preferences.sidebarFilter.run = filter.run == .working ? .all : .working
                     }
-                    Spacer(minLength: 0)
+                }
+                let attended = FilterChip("Attended", selected: filter.attendedOnly) {
+                    store.preferences.sidebarFilter.attendedOnly.toggle()
+                }
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: Spacing.xs) { statuses; attended }
+                    VStack(alignment: .leading, spacing: Spacing.xxs) { statuses; attended }
                 }
                 if store.machines.count > 1 {
                     let machine = store.preferences.sidebarFilter.machine
@@ -59,7 +71,7 @@ struct WorkSidebarView: View {
             .padding(.horizontal, Spacing.sm)
             .padding(.bottom, Spacing.sm)
 
-            tree(entries)
+            tree(entries, ids: ids)
 
             if !selection.isEmpty || store.triaging {
                 Rectangle().fill(palette.stageEdge).frame(height: Mark.hairline)
@@ -82,18 +94,37 @@ struct WorkSidebarView: View {
             HStack {
                 RexIconButton("gearshape", "Settings (⌘,)") { openSettings() }
                 Spacer(minLength: 0)
+                let missing = store.projection.unreportedMachines
+                let count = store.projection.setAsideCount(attended: store.attendedWork)
+                if !missing.isEmpty {
+                    let detail = "No reading from " + missing.joined(separator: ", ")
+                    VStack(alignment: .trailing, spacing: 0) {
+                        Text("Nothing set aside")
+                        Text(detail).lineLimit(1)
+                    }
+                    .font(Typography.meta)
+                    .foregroundStyle(palette.textSecondary)
+                    .help(detail)
+                } else if count > 0 {
+                    Button("\(count) set aside") {
+                        store.portfolioFocus = nil
+                        store.portfolioFilter = .all
+                        store.portfolioSearch = ""
+                        store.preferences.portfolioScope = .allRecords
+                        WorkAction.portfolio.perform(store)
+                    }
+                    .buttonStyle(LoopflowButtonStyle(.quiet))
+                    .help("Show all records in Portfolio")
+                }
             }
             .padding(.horizontal, Spacing.sm)
             .padding(.vertical, Spacing.xs)
         }
         .background(palette.desk)
-        .onChange(of: treeFocused) { _, focused in keyboardFocusChanged(focused) }
-        .onDisappear { keyboardFocusChanged(false) }
     }
 
-    private func tree(_ entries: [WorkTreeProjection.PortfolioRow]) -> some View {
-        let ids = entries.map(\.id)
-        return ScrollViewReader { scroll in
+    private func tree(_ entries: [WorkTreeProjection.PortfolioRow], ids: [WorkId]) -> some View {
+        ScrollViewReader { scroll in
             ScrollView {
                 if entries.isEmpty {
                     let filter = store.preferences.sidebarFilter.run
@@ -111,7 +142,7 @@ struct WorkSidebarView: View {
                         ForEach(entries) { entry in
                             WorkSidebarRow(store: store, entry: entry,
                                            keyboardCursor: treeFocused && cursor == entry.id) {
-                                let modifiers = NSApp.currentEvent?.modifierFlags ?? []
+                                let modifiers = NSApplication.shared.currentEvent?.modifierFlags ?? []
                                 cursor = entry.id
                                 treeFocused = true
                                 store.selectSidebarWork(entry.id, ordered: ids, extending: modifiers.contains(.shift),
@@ -126,6 +157,17 @@ struct WorkSidebarView: View {
             .focusEffectDisabled()
             .focused($treeFocused)
             .accessibilityLabel("Work tree")
+            .onChange(of: store.canvas, initial: true) { _, place in
+                if let id = store.projection.workID(for: place), ids.contains(id) {
+                    if cursor == id { scroll.scrollTo(id) }
+                    else { cursor = id }
+                }
+            }
+            .onChange(of: ids) { _, visible in
+                if let cursor, !visible.contains(cursor) {
+                    self.cursor = visible.first { store.canvas == .work($0) } ?? visible.first
+                }
+            }
             .onChange(of: treeFocused) { _, focused in
                 if focused, cursor.map(ids.contains) != true {
                     cursor = ids.first { store.canvas == .work($0) } ?? ids.first
@@ -210,7 +252,7 @@ private struct WorkSidebarRow: View {
     private var selected: Bool { store.canvas == .work(entry.id) }
     private var marked: Bool { store.isSelectedForTriage(entry.id) }
     var body: some View {
-        TreeRow(entry.work.displayName,
+        TreeRow(entry.work.displayName, titleHelp: entry.work.displayHelp,
                 depth: entry.depth, expanded: entry.hasChildren && !entry.filtered ? !entry.collapsed : nil,
                 selected: selected || marked, emphasized: dropTargeted, containsSelection: entry.hidesActive,
                 keyboardCursor: keyboardCursor, select: select, disclose: { store.toggleBranch(entry.id) }) {
@@ -233,14 +275,8 @@ private struct WorkSidebarRow: View {
                 Image(systemName: "checkmark").font(Typography.meta)
                     .frame(width: HitTarget.minimum, height: HitTarget.minimum)
                     .accessibilityHidden(true)
-            } else if store.isAttended(entry.id) {
-                HoverRevealed(when: { hover.isHovered || keyboardCursor }) {
-                    RexIconButton("xmark", "Unattend \(entry.work.title)") { store.unattend(entry.id) }
-                        .disabled(store.triaging || !store.canSetAttended(entry.id))
-                        .help(store.unattendHelp(entry.id))
-                }
             } else {
-                Color.clear.frame(width: HitTarget.minimum, height: 0)
+                attendance(hover)
             }
         }
         .onDrop(of: WorkDrop.types, isTargeted: $dropTargeted) { providers in
@@ -265,12 +301,32 @@ private struct WorkSidebarRow: View {
         }
     }
 
+    @ViewBuilder private func attendance(_ hover: HoverFlag) -> some View {
+        let attended = store.isAttended(entry.id)
+        if hover.isHovered || keyboardCursor {
+            RexIconButton(attended ? "bell.slash" : "bell", store.attendanceHelp(entry.id)) {
+                if attended { store.unattend(entry.id) } else { store.attend(entry.id) }
+            }
+            .disabled(store.triaging || !store.canSetAttended(entry.id))
+        } else if attended {
+            Image(systemName: "bell.fill")
+                .font(Typography.meta)
+                .foregroundStyle(palette.textTertiary)
+                .frame(width: HitTarget.minimum, height: HitTarget.minimum)
+                .accessibilityLabel("Attended")
+        } else {
+            Color.clear.frame(width: HitTarget.minimum, height: 0)
+        }
+    }
+
     @ViewBuilder private var status: some View {
         if let report = entry.execution, report.value.status != .idle {
             let sentence = "\(report.value.status.rawValue.capitalized) · \(report.value.sentence) · \(workEvidence(report))"
             StatusDot(report.value.statusMark)
                 .help(sentence)
                 .accessibilityLabel(sentence)
+        } else {
+            StatusDot(.none).accessibilityHidden(true)
         }
     }
 }

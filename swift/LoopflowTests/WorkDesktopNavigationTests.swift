@@ -528,6 +528,7 @@ struct WorkDesktopNavigationTests {
         defer { window.close() }
         let monitor = WorkKeyMonitor.Coordinator(store: store)
         let undo = try event(.keyDown, flags: .command, text: "z", code: 6)
+        let portfolio = try event(.keyDown, flags: [], text: "m", code: 46)
         #expect(!monitor.handle(undo, in: window))
 
         try await withThrowingTaskGroup(of: Void.self) { group in
@@ -559,6 +560,7 @@ struct WorkDesktopNavigationTests {
                 window.contentView?.addSubview(responder)
                 #expect(window.makeFirstResponder(responder))
                 #expect(!monitor.handle(undo, in: window))
+                #expect(!monitor.handle(portfolio, in: window))
                 responder.removeFromSuperview()
             }
             #expect(window.makeFirstResponder(nil))
@@ -567,6 +569,8 @@ struct WorkDesktopNavigationTests {
             try await awaitWorkChange { !store.triaging && Set(works).isSubset(of: store.attendedWork) }
             #expect(store.canvas == canvas)
             #expect(!monitor.handle(undo, in: window))
+            #expect(monitor.handle(portfolio, in: window))
+            #expect(store.canvas == .portfolio)
         }
     }
 

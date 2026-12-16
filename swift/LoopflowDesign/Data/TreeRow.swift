@@ -2,6 +2,7 @@ import SwiftUI
 
 public struct TreeRow<MarkView: View, Facts: View, Actions: View>: View {
     let title: String
+    let titleHelp: String
     let subtitle: String?
     let depth: Int
     let expanded: Bool?
@@ -18,12 +19,13 @@ public struct TreeRow<MarkView: View, Facts: View, Actions: View>: View {
     @Environment(\.interfaceDensity) private var density
     @State private var hover = HoverFlag()
 
-    public init(_ title: String, subtitle: String? = nil, depth: Int, expanded: Bool?,
+    public init(_ title: String, titleHelp: String? = nil, subtitle: String? = nil, depth: Int, expanded: Bool?,
                 selected: Bool, emphasized: Bool = false, containsSelection: Bool = false,
                 keyboardCursor: Bool = false, select: @escaping () -> Void, disclose: @escaping () -> Void,
                 @ViewBuilder mark: () -> MarkView, @ViewBuilder facts: () -> Facts,
                 @ViewBuilder actions: @escaping (HoverFlag) -> Actions) {
         self.title = title
+        self.titleHelp = titleHelp ?? title
         self.subtitle = subtitle
         self.depth = depth
         self.expanded = expanded
@@ -56,7 +58,6 @@ public struct TreeRow<MarkView: View, Facts: View, Actions: View>: View {
                     }
                     .lineLimit(1)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .layoutPriority(1)
                     facts
                 }
                 .padding(.vertical, subtitle == nil ? 0 : Spacing.xs)
@@ -65,7 +66,7 @@ public struct TreeRow<MarkView: View, Facts: View, Actions: View>: View {
             }
             .buttonStyle(.plain)
             .accessibilityAddTraits(selected ? .isSelected : [])
-            .help(title)
+            .help(titleHelp)
             actions(hover)
         }
         .padding(.leading, inset)

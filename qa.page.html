@@ -1,0 +1,16 @@
+<h1>Portfolio QA</h1>
+<p>Rendered fixture captures only. Full run of <code>scripts/loopflow-dev.py screenshots</code> exited 0 at 8c6f3bd419. No code changes made.</p>
+<h2>Inspected</h2>
+<ul>
+<li>Portfolio wide, Dark: projects expand to a fourth level, counts right-aligned, set-aside footer reads "4 set aside", Projects | All records toggle present. Holds.</li>
+<li>Portfolio narrow, Light: counts fold into a state sentence ("1 waiting · 1 working · 1 stopped"). Holds.</li>
+<li>All records wide, Terracotta: set-aside repositories listed with reasons. Holds, with the issue below.</li>
+<li>Brief children wide, Terracotta: Children list defaults to "All children", single-line rows. Holds.</li>
+<li>Bell icon replaces pushpin; the Delivery Work shows "Attended" with a bell.</li>
+</ul>
+<h2>Still broken or unchecked (worst first)</h2>
+<ol>
+<li><b>Leaked ID and paths in All records.</b> The reason text shows "Earlier ID at /src/app. Checkout selects repo_00000000000…" (a truncated internal repo ID and a raw path) and "Checkout missing at /tmp/1." The studio row also carries a monospace "000000" tag. This breaks the "no internal IDs or raw filesystem paths" rule. The reason sentences come from Rust by design, so I left them. Decide whether the path is wanted evidence and whether the repo ID should be dropped.</li>
+<li><b>Bell position, wide.</b> The row bell floats mid-row, between Open and State. It isn't aligned to a column edge.</li>
+<li><b>Not driven.</b> I did not run the live interactive journey: <code>m</code> shortcut, Return-to-open, ⌘[ scroll and cursor restore, bell routing, a seeded real home. I did not inspect every theme or width in the set (checked 4 of 18 Portfolio PNGs plus 1 Brief PNG). I did not run the 3,000-Work benchmark or the Rust and Swift suites.</li>
+</ol>

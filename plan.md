@@ -90,6 +90,18 @@ Land as one coherent PR, built and verified in 5 end-to-end passes (riskiest fir
 
 5. **Built in `22b250a9f9` and `b634c8e2a1`** — Inspected all 18 Portfolio, All records and Brief renders. Full workflow passed separately for each theme, 108 PNGs combined in `.lf/scratch/screenshots/`. Single invocation timed out on the embedded review page. Six Portfolio tests and both benchmarks passed. See `.lf/scratch/p5-serial.log` for 3,000 Work mount 32.68 ms, expand/collapse 22.94/16.65, ID/broad filter 22.43/31.45, projection 5.59/1.61 cold/refresh (1 ms missed), 1,000-row sidebar 31.61/19.98/51.57 expand/scroll/jump. Guides checked. Keep auto off through review.
 
+## Deferred findings
+
+From the built concept review at `8c6f3bd419` (page: `.lf/scratch/concept-review.html`). None blocks the outcome; `ship-review` decides each.
+
+1. **Upgrade note missing (this work, ~6 lines).** `MachineState.repositories` is required and `lf machine state --json` prints it, but protocol revision stays 36. A Machine on an earlier revision-36 build fails to decode, so Portfolio shows every record under "Nothing set aside". Add `release/unreleased/portfolio-repository-standing.md` (precedent: `machine-disk-notice.md`).
+2. **"Nothing set aside" omits the reason (this work, small).** `WorkOutlinerView.swift:56` and `WorkSidebarView.swift:97-107` name the Machine only; `MachineReport.stateReach` holds the unreachable reason.
+3. **Note.** A manually listed temp checkout still reports `temporary` (`checkout_standing`, `ops/machine_state.rs:120`). No real case: this Machine has no `portfolio` key.
+4. **Separate outcome.** Command palette, bind sheet and routing matrix read the full `catalog`, so palette search still offers Work from set-aside records.
+5. **Separate outcome.** The set-aside rule and its execution test (`WorkTreeProjection.swift:363-370`, `721-724`) live only in Swift. Move both onto the Rust fleet reading with the `lf work ls --all` follow-up (question 17).
+6. **Note.** Sidebar `Waiting n` / `Working n` chips count every Machine while the Machine filter narrows the rows.
+7. **Note.** Work opened from `All records` has no selected sidebar row because the sidebar always lists `Projects`.
+
 ## Visual Intent
 
 - **Chrome budget.** Keep the single measured `WindowHeader` (`metrics.topInset`, zero gap to top-row panes) and zero new headers or strips. The Portfolio pane keeps one control row (`Projects | All records` switch, status chips, search). Removed: the attendance column, the Flow and Checkpoints columns, and multi-line row wrapping. The Brief `PaneHeader` stays within 3 trailing controls (`Attend`/`Attended`, Memory, Zoom).

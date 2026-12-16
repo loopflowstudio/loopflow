@@ -1,142 +1,186 @@
 # Portfolio: browse projects and nested Work in Loopflow Desktop
 
-Indivisible change, one PR, built in the slices at the end. Flow: `desktop`. Wave: flow.
+One PR on `desktop` flow (auto off, stop at `after-ship-review`). Wave: `flow`.
 
-## Observations (this Machine, 2026-12-15, read-only)
+## Outcome & demo
 
-- `lf work ls --all --json`: 869 Work, 80 repository roots under My Work. 30 are named `.tmpXXXX`, 18 are named `repo`, 5 are named `loopflow`.
-- `repository_plans`: 70 selected rows and 10 unselected (earlier IDs kept for a checkout; 4 of them are the extra `loopflow` rows). 59 selected rows point at a checkout that no longer exists, 49 of those under the temporary directory, and 38 of those still hold one open test Task. 10 rows have a present checkout outside the temporary directory.
-- Open Work sits 1 to 5 levels deep (394 at depth 3, 210 at depth 4). 13 titles exceed 120 characters; area titles such as `apps` are whole goal paragraphs with the short name in `short_name`.
-- The sidebar (`WorkTreeProjection.computeSidebarTree`) includes a row only when it or a descendant is attended. Attendance decides visibility.
-- `pin` / `pin.slash` symbols survive in `WorkDetailView`, `WorkOutlinerView.Attendance` and `NativeTextPalette`.
-- None of the registration facts above reach Desktop. `machines.state` carries Work execution only.
-- "Portfolio" already names a Rust concept: this Machine's repository selection (`portfolio.rs`, folder or manual mode, `lf config set portfolio`). Desktop does not read it in the Work window.
-- The browser sketch the brief mentions was not found in either checkout's `.lf/scratch/`. This design is drawn from the brief alone.
+**Outcome.** Portfolio is the native entry Place of Loopflow Desktop (`ViewAddress.Place.portfolio`, shortcut `m`), and the sidebar is the same recursive tree in a narrow rendition. Both list every real project at depth 0 (unwrapping `My Work`) and expand `project → area → Work → nested Work` recursively whether or not anything inside is attended. Selecting any row opens that Work and its existing conversation without writing attendance, starting a Session, or starting a Run. Historical, duplicate, manual-excluded, missing, and temporary repository registrations are set aside by positive per-Machine evidence with a one-click `Projects | All records` toggle and reason sentences from Rust. Pushpin affordances and vocabulary are removed; Attend/Unattend uses `bell` / `bell.fill` with explicit checkpoint-routing copy and no longer navigates away on Unattend. Brief children render as a readable single-line list defaulting to `All children`.
 
-## What to build
+**Demo (interactive & headless acceptance).**
+- Interactive (disposable home only): launch Loopflow Dev on a seeded disposable home. The window opens on Portfolio showing real projects with right-aligned `Open`, `Waiting`, `Working`, `Stopped` counts and zero test/missing repos. Press `m` from anywhere to return. Expand `loopflow` to a fourth-level unattended Work, press Return, and its existing conversation opens with the sidebar tree still expanded and selected. Press `⌘[` (Back) and Portfolio restores scroll offset and keyboard cursor. Switch `Projects | All records` to read why each set-aside repository was excluded.
+- Headless acceptance check:
+  1. `env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') cargo test -p loopflow-execution --lib ops::machine_state:: < /dev/null`
+  2. `env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') cargo test -p loopflow-model --lib contract::tests:: < /dev/null`
+  3. `swift test --package-path swift --filter 'WorkPortfolioTests|ContractFixtureTests|DTOFixtureTests|ServerProtocolTests|WindowFrameInvariantTests|ChromaBudgetTests|DesignDisciplineTests'`
+  4. `LOOPFLOW_OUTLINER_BENCH=1 swift test --package-path swift --filter syntheticPairedBenchmark`
+  5. `uv run python scripts/loopflow-dev.py screenshots` — inspect every Portfolio, All records, narrow/wide, and Brief children PNG across `Loopflow Dark`, `Loopflow Light`, and `Terracotta`.
 
-Portfolio is the home Place of the Work window, and the sidebar is the same tree in a narrow rendition. Both show every real project and all of its nested Work. Browsing never writes anything. Attending is a separate, deliberate act about checkpoint routing.
+## Source of truth & affected surfaces
 
-**Sidebar.** Search, then a `Portfolio` row (selected while the home Place is open, shortcut `m`), then filter chips `Waiting n`, `Working n`, `Attended`, then the tree: projects at depth 0, collapsed on first run, each expandable through area, Work and nested Work whether or not anything below is attended. Rows show the short name on one line. A collapsed branch keeps today's strongest-status dot. An attended row carries a quiet trailing `bell.fill` glyph, and hover or keyboard cursor reveals the Attend or Unattend button. Selecting a row opens that Work and its existing conversation; the tree, expansion and selection stay put. A quiet footer line reads `69 set aside` and opens Portfolio on all records.
+### 1. Canonical Rust wire contract (`MachineState.repositories`)
 
-**Portfolio canvas.** The existing native outliner taught expansion. Columns at wide width: Work, Open, Waiting, Working, Stopped (right-aligned tabular counts, zero is blank), then State for leaf rows (`Waiting`, `Working`, `Stopped`, `Failed`, blank for Idle; full Rust sentence and Machine evidence in the tooltip). Below about 700 pt the three state counts fold into one State cell (`2 waiting · 1 stopped`). Every row is one line, so row height is fixed. Clicking a count sets that status filter and expands only that branch; filter expansion is transient and never saved. Search matches title, short name or ID and shows matches with their ancestors. When the default scope has no match but set-aside records do, the empty state offers `3 matches in set-aside records`.
+Each Machine already reads its own store inside a single `ReadSnapshot` in `ops::machine_state::machine_state` (watched by `Watch::Machine`, which triggers on non-history `store_revisions` — already covering `repository_plans` via `store_revision_repository_plans_*` — plus `observe` file/metadata dependencies).
 
-**Scope switch.** `SegmentedSwitch`: `Projects | All records`. All records shows every root, with each set-aside root's reason sentence from its Machine. Deep links, the palette and history open any Work in either scope.
-
-**Names.** `Work.displayName` = `shortName ?? title`, single line, tail-truncated. The tracker identifier and full title move to the tooltip and the Brief. Same-name projects gain a disambiguating fact: remote owner (`loopflowstudio/api`), else the checkout's parent folder, else the Machine.
-
-**Brief children.** One line per child with display name, compact state word and open count, in place of the multi-line compact table. The `Reporting here | All children` switch stays for attended Work and now defaults to All children.
-
-**Attendance.** The pushpin is gone. Brief header: `bell` icon button when unattended, `bell.fill` plus the word `Attended` when attended. Help text says who receives checkpoints: `Attend · checkpoints under this Work come to you on This Mac`, and the existing `Unattend · <ancestor> answers its checkpoints`. Unattending no longer navigates away, because the row no longer disappears.
-
-## Which records are real projects
-
-One rule, computed from positive evidence. Each Machine reports its registrations inside the reading it already sends; Desktop folds them.
-
-A repository root is **set aside** only when all three hold:
-
-1. At least one held reading registers it, and every registration of it, across every held reading, has a standing other than `current`.
-2. No held reading, live or cached, shows execution under it: no attended Work, Session, Workspace or Run.
-3. Every Machine in the fleet holds a reading. A Machine that has never reported blocks all setting aside, and the Portfolio footer says so (`Mac mini has not reported, so nothing is set aside`).
-
-Standings, decided once in Rust, first match wins: `earlier_id` (an unselected `repository_plans` row for a checkout that selects another ID), `not_selected` (the Machine's portfolio is in manual mode and omits it), `checkout_missing` (the registered path is observed absent), `temporary` (the path lies under the Machine's temporary directory), else `current`. An unreadable path is `current`.
-
-Consequences worth stating: a project with no remote and a present checkout is `current`. Open planned Work alone does not keep a record whose only checkout is gone. A repository no Machine registers has no evidence against it and stays. Nothing is deleted, merged or rewritten, and names are never inspected.
-
-Expected on this Machine: 80 roots become about 10 projects, with about 70 set aside.
-
-## Data structures
-
-Rust, `loopflow-model/src/contract/machine_state.rs`:
+Add to `rust/loopflow-model/src/contract/machine_state.rs` (zero defaults, `#[serde(deny_unknown_fields)]`):
 
 ```rust
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
 #[non_exhaustive]
-pub enum RegistrationStanding { Current, EarlierId, NotSelected, CheckoutMissing, Temporary }
+pub enum RegistrationStanding {
+    Current,
+    EarlierId,
+    NotSelected,
+    CheckoutMissing,
+    Temporary,
+}
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct RepositoryRegistration {
     pub repository_id: WorkId,
-    pub selects: WorkId,            // equals repository_id unless EarlierId
+    pub path: String,    // checkout path from repository_plans.repo (used for disambiguation & tooltips)
     pub standing: RegistrationStanding,
-    pub sentence: String,           // "Checkout missing at /Users/…/cadenza"
+    pub sentence: String,
 }
 // MachineState gains: pub repositories: Vec<RepositoryRegistration>
 ```
 
-Swift, `WorkTreeProjection`:
+Standing evaluation in `ops::machine_state::repository_registrations(store)` (first match wins, reading `repository_plans` joined with `selected = 1` on `repo` in `loopflow-storage/src/sqlite/machine_state.rs`):
+1. `EarlierId`: `p.selected == 0` and a distinct `selected = 1` row exists for the same `p.repo`. The selected ID travels only in the sentence (no `selects` field: nothing reads it). Sentence: `"Earlier ID at {path}; checkout selects {selected_id}."`
+2. `NotSelected`: `config.yaml` (read through `config::files::read` → `observe::read_to_string`, exposing `portfolio::selection` as `pub(crate)`) is in `PortfolioMode::Manual` and neither `Path::new(&p.repo)` nor its canonical path matches any path (raw or canonical) in `selection.paths`. Unparseable/absent portfolio config degrades to no manual exclusion. Sentence: `"Not in this Machine's portfolio ({path})."`
+3. `CheckoutMissing`: `observe::try_exists(Path::new(&p.repo))` returns `Ok(false)`. Sentence: `"Checkout missing at {path}."`
+   - **Absent/error invariant:** if `observe::try_exists` returns `Err(_)` (unreadable volume/permissions), immediately return `Current` (`"Checkout unreadable at {path}."`). Never hide an unreadable path.
+4. `Temporary`: raw or canonical path lies under a Machine temp root (`std::env::temp_dir()`, its canonical path, plus `/tmp`, `/private/tmp`, `/var/tmp`, `/private/var/tmp` on Unix so macOS `/var/folders` vs `/private/var/folders` symlinks match). Sentence: `"Temporary checkout at {path}."`
+5. `Current`: else. Sentence: `"Checkout at {path}."`
 
-```swift
-enum RecordStanding { case project, setAside([Report<RepositoryRegistration>]) }
-struct Rollup { var open = 0, waiting = 0, working = 0, stopped = 0; var staleMachines: Set<String> = [] }
-struct PortfolioRow: Identifiable {
-    let work: Work; let depth: Int; let expanded: Bool?      // nil for a leaf
-    let rollup: Rollup?; let execution: Report<WorkExecution>?
-    let attended: Bool; let containsActive: Bool
-}
-enum PortfolioScope: String, Codable { case projects, allRecords }
-struct PortfolioQuery: Hashable {
-    var scope: PortfolioScope; var filter: WorkStatusFilter; var attendedOnly: Bool
-    var machine: String?; var search: String; var expanded: Set<WorkId>
-}
-```
+`MachineState::filter` leaves `repositories` intact.
 
-`ViewAddress.Place.allWork` is renamed `.portfolio`; saved `allWork` and `ready` entries decode to it. Preferences gain `expandedWork: Set<WorkId>` and `portfolioScope`. Scope and expansion are view state and never enter Back and Forward history.
+**Wire consumers & fixtures updated together:**
+- Rust: `loopflow-model/src/contract/machine_state.rs`, `loopflow-storage/src/sqlite/machine_state.rs`, `loopflow-execution/src/ops/machine_state.rs`, `loopflow-execution/src/portfolio.rs`, `loopflow/src/server/machines.rs` (inline test JSON), `loopflow/src/server/subscriptions.rs` (check inline JSON).
+- Fixtures: `tests/fixtures/dto/contract_machine_state.json`, `tests/fixtures/dto/contract_machine_reading.json`, `rust/loopflow-execution/tests/fixtures/dto/server/machine_stated.json`, `rust/loopflow-execution/tests/fixtures/dto/server/machines_stated.json`, `tests/fixtures/dto/server_schema.json` (regenerated via `cargo run -p loopflow --bin lf -- server describe --json`).
+- Swift: `swift/Loopflow/Models/Contract/MachineState.swift` (strict `contractFields`), `swift/Loopflow/Models/Contract/WorkContract.swift` (`Work.displayName`), `swift/LoopflowTests/WorkFixtureTransport.swift`, `swift/LoopflowiOSTests/TaskFeedTests.swift`, `ContractFixtureTests.swift`, `DTOFixtureTests.swift`, `ServerProtocolTests.swift`.
 
-## Key functions
+### 2. Cross-Machine fold & shared tree projection (`WorkTreeProjection`)
 
-- `ops::machine_state::repository_registrations(store) -> Vec<RepositoryRegistration>`: joins `repository_plans` with the portfolio selection; path presence goes through `observe`.
-- `WorkTreeProjection.standing(of: WorkId) -> RecordStanding`: the three-part fold, memoized per projection.
-- `WorkTreeProjection.rollup(for: WorkId) -> Rollup?`: one post-order walk at init. Counts use live reports only; Work known only from a cached report adds its Machine to `staleMachines`, and the row says `mini as of 14:02` where a zero would read as idle.
-- `WorkTreeProjection.portfolioRows(_ query: PortfolioQuery, active: WorkId?) -> [PortfolioRow]`: emits visible rows only, so cost follows what is expanded. One memo serves sidebar and canvas. Replaces `sidebarTree` and the outliner's use of `entries`.
-- `WorkStore.toggleBranch(_:)`, `reveal(_:)` (expands ancestors of the active Work on navigation) and `drillDown(_ branch: WorkId, _ status: WorkStatusFilter)`.
+One `WorkTreeProjection` serves both Portfolio canvas and sidebar (while `entries(_:search:)` stays for `WorkPalette` full-catalog search and `WorkBindSheet`):
 
-## Constraints
+- **Personal root unwrapping:** `topLevelIds` unwraps a single top-level personal root (`rootIds.count == 1`, `!root.isRepository`, `root.parentId == nil`) when it has children, placing repository roots (and any personal non-repository top-level Work) at depth 0.
+- **Set-aside rule (`standing(of: WorkId) -> RecordStanding`, memoized at init):**
+  A repository root is `.setAside([Report<RepositoryRegistration>])` iff ALL three hold:
+  1. Every Machine in `machines` holds a reading (`machine.state != nil`). If any Machine has `state == nil` (never reported, or older `lf` whose reading failed to decode), `unreportedMachines` is non-empty and NOTHING is set aside; Portfolio footer says `"<Name> has not reported, so nothing is set aside"` (or `"N Machines have not reported, so nothing is set aside"`). If `machines.isEmpty`, nothing is set aside.
+  2. At least one held reading registers this repository ID, and every registration of it across all held readings has `standing != .current`.
+  3. No held reading (live OR cached) shows execution anywhere in the repository's subtree (no `attended`, no `sessions`, no `workspaces`, no `primaryRun`, no non-idle status). Open planned Work alone does not keep a record.
+  - Repositories unregistered on every Machine, repositories with no remote and a present checkout, and personal non-repo Work remain `.project`.
+  - Passing `attended: Set<WorkId>` (including optimistic `pendingAttendance`) to `portfolioRows` keeps a newly attended repo visible immediately before the server round-trip lands.
+- **One post-order walk at `init` (`rollups: [WorkId: Rollup]`):**
+  - `Rollup`: `open` (unended descendants), `waiting`, `working`, `stopped` (unended Work in subtree counted by strongest live status; `waiting` counts Work while header `● N` counts stops), `strongestExecution: Report<WorkExecution>?` (for collapsed-branch dot), `staleMachines: [String: UnixSeconds]` (Work known only from cached/held reports so stale branches show `<machine> as of HH:MM` rather than reading as idle).
+  - Leaf nodes have `rollup == nil`.
+- **Names & disambiguation:**
+  - `Work.displayName`: `shortName` if non-empty, else `title` (single line, tail-truncated). Full title + tracker identifier move to tooltip and Brief.
+  - Same-name repository roots (colliding `displayName.lowercased()` among the depth-0 rows of the queried scope) get a `disambiguator: String?`: parsed remote `owner/repo` (e.g., `loopflowstudio/api`), else preferred registration's checkout parent folder name (`URL(fileURLWithPath: reg.path).deletingLastPathComponent().lastPathComponent`), else reporting Machine label. Each step is kept only if it makes the colliding rows distinct; otherwise all of them fall to the short Work ID. Earlier IDs share one checkout path with the ID that replaced them, so in `All records` they always end on the short ID beside their standing sentence.
+- **Visible rows (`portfolioRows(_ query: PortfolioQuery, active: WorkId?) -> [PortfolioRow]`):**
+  - `PortfolioScope`: `case projects, allRecords` (stored in `DesktopPreferences.portfolioScope`, never enters Back/Forward history).
+  - `PortfolioQuery`: `scope`, `filter`, `attendedOnly`, `attended: Set<WorkId>`, `machine: String?`, `search`, `expanded: Set<WorkId>`, `focusBranch: WorkId?`.
+  - **One tree, two queries.** Shared by sidebar and canvas: `expandedWork` and the selection, so a branch opened in either is open in both. Canvas only: `scope`, the status filter, search and `focusBranch`. Sidebar only: its existing `WorkSidebarFilter` (`Waiting`, `Working`, `Attended`, Machine). The sidebar always queries `.projects`; set-aside records appear only in the canvas under `All records`.
+  - Unfiltered (`filter == .all && !attendedOnly && search.isEmpty && machine == nil && focusBranch == nil`): walks only `topLevelIds` and recurses only into `query.expanded` — $O(\text{visible rows})$.
+  - Filtered/searched/drilled-down: uses existing `WorkSearchIndex` (ASCII fast path) and transiently expands matching branches without mutating `preferences.expandedWork`. When `scope == .projects` yields 0 search matches, compute `setAsideMatchCount` so the empty state offers `"N matches in set-aside records"`.
+- **Preferences & navigation (`ViewAddress`, `DesktopPreferences`, `WorkStore`):**
+  - Rename `ViewAddress.Place.allWork` → `.portfolio` (still decoding saved `"allWork"` and `"ready"` entries to `.portfolio`).
+  - Rename `WorkAction.allWork` → `.portfolio` (title `"Portfolio"`, shortcut `m` unchanged).
+  - Replace `preferences.collapsedWork` with `preferences.expandedWork: Set<WorkId>?` (`nil` = unseeded; seeded once on first populated projection to ancestors of `attendedWork` minus any legacy `collapsedWork`, so upgraded users keep their expanded attended branches and fresh installs start with projects collapsed at depth 0). Add `preferences.portfolioScope: PortfolioScope = .projects`.
+  - `WorkStore.toggleBranch(_:)`, `WorkStore.reveal(_:)` (expands ancestors of navigated Work without altering attendance), `WorkStore.drillDown(_ branch: WorkId, _ status: WorkStatusFilter)`.
+  - `WorkStore.changeAttendance` stops navigating away on Unattend (and defaults `reveal: false` on Attend) so toggling attendance never yanks navigation.
 
-- Navigation sends no `work.attend`, starts no Session and starts no Run.
-- Status, sentences and standings come from Rust. Desktop adds only the cross-Machine fold.
-- No new table, file or cache. `machines.state` gains one required field; pin it in `tests/fixtures/dto/contract_machine_state.json` with Rust and Swift round-trips. A Machine on an older `lf` fails the reading and shows as such, which under rule 3 sets nothing aside.
-- Only `LoopflowDesign` controls: `TreeRow`, `SidebarRow`, `FilterChip`, `SegmentedSwitch`, `InputField`, `StateView`, `StatusDot`, `RexIconButton`.
-- Disposable test homes only. No live app, store, install or service change.
+### 3. Desktop UI surfaces
 
-## Demo
+- **Sidebar (`WorkSidebarView`):**
+  - Order: `InputField.trigger("Search", ...)` (`.frameAnchor(.sidebarFirstControl)` — preserves top-edge alignment), `SidebarRow("Portfolio", selected: store.canvas == .portfolio, shortcut: m)`, filter chips `Waiting n`, `Working n`, `Attended` (wrapping cleanly if counts widen past 228pt), optional Machine `DropdownMenu`, `LazyVStack` of `TreeRow` driven by `portfolioRows`.
+  - Single-line `displayName` + optional disambiguator. Collapsed branch shows strongest-status `StatusDot` and `containsSelection`. Attended rows show quiet trailing `bell.fill` in `palette.textTertiary`; hover or keyboard cursor reveals `RexIconButton("bell.slash", ...)` or `RexIconButton("bell", ...)`.
+  - Footer: Settings `RexIconButton` on left; quiet `"N set aside"` button on right (switches scope to `.allRecords` and opens `.portfolio`) or `"Nothing set aside"` notice when a Machine has not reported.
+- **Portfolio canvas (`WorkOutlinerView` + `WorkOutlinerTable`):**
+  - One control row: `SegmentedSwitch` (`Projects | All records`), `FilterChip`s (`All`, `Waiting`, `Working`, `Stopped`, `Idle`), `InputField` search.
+  - Single-line fixed-height `NSTableView` rows (`density.rowHeight`), leading disclosure chevron, `StatusDot`, single-line `displayName` (+ quiet disambiguator), trailing `bell.fill` when attended.
+  - Wide (`>= 700 pt`): `Work`, `Open`, `Waiting`, `Working`, `Stopped` (right-aligned `.monospacedDigit()`, zero blank; clicking Waiting/Working/Stopped drills down transiently into that branch), `State` (leaf state word: `Waiting`, `Working`, `Stopped`, `Failed`, blank for Idle; stale Machine `as of` notice; or set-aside standing `sentence` in `All records`).
+  - Narrow (`< 700 pt`): `Work`, `Open`, `State` (folds counts into `2 waiting · 1 stopped`).
+  - Keyboard navigation (`↑`/`↓` cursor, `→` expand/step in, `←` collapse/step out, `Return` open Work) with cursor + scroll offset restored on Back. Right-click context menu offers `Attend` / `Unattend`. Unbound Workspaces/Sessions stay reachable at the bottom when `filter == .all`.
+- **Attendance & Brief children (`WorkDetailView`, `WorkTopBarView`):**
+  - Brief header: `RexIconButton("bell", "Attend")` when unattended; quiet `bell.fill` + `"Attended"` button when attended (still within 3-control header budget).
+  - Help text (traced to `runs.rs:655-689` & `work_local.rs:12-13`):
+    - The rule in `checkpoint_session_sql` (`runs.rs:654-676`): an attended Work's own checkpoints go to the person. An unattended Work's go to the nearest attended ancestor's primary conversation when that Session is interactive and open on this Machine, otherwise to the person. Attending never sends descendants' checkpoints to the person; it makes this Work's conversation their answerer.
+    - Attend: `"Attend · its checkpoints come to you on This Mac; its conversation answers for unattended Work beneath it"` (or local Machine name).
+    - Unattend with attended ancestor: `"Unattend · <ancestor.displayName>'s conversation answers its checkpoints while open here, otherwise you"`.
+    - Unattend with no attended ancestor: `"Unattend · checkpoints still come to you; stops auto-waking this conversation"`.
+    - `WorkPortfolioTests` pins each sentence against a fixture: attended parent with a live primary Session and an unattended child at a checkpoint shows the child's stop addressed to the parent's Session, never counted as the person's.
+  - Brief children (`WorkChildrenView`): defaults to `All children` (`@State private var showingAll = true`), keeps `Reporting here | All children` switch for attended Work, renders one line per child (`StatusDot`, single-line `displayName`, compact state word, tabular open count).
+  - Top bar (`WorkTopBarView`): root crumb and home title become `"Portfolio"`, ancestor crumbs use `displayName`, active Work title keeps full `work.title`.
+- **One word, one membership.** `portfolio` already names this Machine's repository membership in `~/.lf/config.yaml` (`portfolio.rs`, `lf config set portfolio`, `desktop.portfolio.set`). The Place keeps the name and that setting stays its only declared input: `manual` restricts the Place to the listed repositories (`not_selected`), `folder` discovers repositories for Wave registration and sets nothing aside. Rewrite the `PortfolioCommand` doc comment ("which repositories the app shows") and the `docs/config.md` `Desktop portfolio` row to say exactly that.
+- **Docs updated (written in place):** `docs/surfaces.md` (Portfolio, sidebar tree, Attend/Unattend, Brief children, `M` / `⌘1–9` / `⌘W`), `docs/view-ontology.md` (Places, "Sidebar inclusion" → "Checkpoint routing / Attendance", `MachineState.repositories` guardrail, ledger), `docs/config.md` (`Desktop portfolio` row), `docs/server.md` (`MachineState.repositories` in JSON example and `machine.state` reference), `DESIGN.md` (retire `All Work` references), `docs/dev/reference.md` (Portfolio row).
+- **Open design question from writing docs:** Now that **Unattend** stays in place instead of leaving the Work, should **⌘W** stay bound to `Unattend Work` on attended Work (requiring a second **⌘W** to close the window), or should **⌘W** always close the window and Unattend use another shortcut or UI control? Docs currently describe keeping **⌘W** bound to in-place Unattend on attended Work.
 
-Launch Loopflow Dev on a disposable home seeded from the portfolio fixture. The window opens on 6 projects with counts. Press `m` from anywhere to return. Expand `loopflow` to a fourth-level Work nobody attends, press Return, and its existing conversation opens with the tree still expanded beside it. Back restores the Portfolio scroll and selection. Switch to All records and read why each test repository is set aside.
+## Boundaries & security
 
-## Verify
+- **Performance / scale:**
+  - `WorkTreeProjection.init` post-order rollup + standing fold stays $O(N)$ (`< 1 ms` at 3,000 Work).
+  - Unfiltered `portfolioRows` is $O(\text{visible rows})$. Fixed single-line row height eliminates variable height measurement and Run RPC fan-out from the outliner.
+  - Benchmark target (`LOOPFLOW_OUTLINER_BENCH=1` at 1,000 / 2,000 / 3,000 Work): first draw, expand/collapse of a 300-child branch, and search keystroke no slower than `#2204`; sidebar tested at 1,000 visible rows.
+- **Recovery / freshness:**
+  - Browsing, expanding, filtering, and opening Work never emit `work.attend`, start a Session, or start a Run.
+  - Cached/unreachable Machine readings are persisted by existing `DesktopSnapshotCache` (8 MiB cap; ~80 registrations add ~10 KB). A Machine that has never reported (or runs an older `lf` whose reading fails to decode) blocks all setting aside rather than hiding remote projects.
+  - Unreadable checkout paths stay `Current`.
+- **Security & privacy:**
+  - `RepositoryRegistration.path` stays on the same authenticated Machine-to-Desktop `machines.state` channel that already carries `Workspace.path`; no new network endpoint, secret, credential forwarding, outbound telemetry, or install path changes. `lf security-review` is not required.
+  - Tests and screenshots run strictly on disposable temporary homes; never touch `/Applications/Loopflow.app` or live `~/.lf`.
 
-- `cargo test -p loopflow-execution --lib ops::machine_state::` : each standing from a seeded store, including an unreadable path staying `current`.
-- `swift test --filter WorkPortfolioTests` on a fixture with 3,000 Work: a four-level unattended branch, 300-character titles, 30 missing temporary repositories each holding one open Task, 4 earlier IDs, two real projects both named `api`, a project with no remote, three Machines (live, unreachable with a held reading, never reported). Expect: with the third Machine unread, nothing set aside; once it reports, exactly the 34; both `api` rows present and told apart; expanding and opening the deep Work records zero `attendWork` calls and leaves `attendedOwners` unchanged; Back restores expansion and scroll.
-- `LOOPFLOW_OUTLINER_BENCH=1 swift test --filter syntheticPairedBenchmark` at 1,000, 2,000 and 3,000 Work: first draw, expand and collapse of a 300-child branch, and search keystroke no slower than the #2204 table. The sidebar gets the same check at 1,000 visible rows.
-- `uv run python scripts/loopflow-dev.py screenshots`: Portfolio at 1440×900 and 900×720 in Loopflow Dark, Loopflow Light and Terracotta, plus sidebar-expanded, All records, and Brief children. Inspect each PNG.
+## What goes
 
-## Delete, do not maintain
+Delete in this PR (do not patch or keep dual paths):
+- `pinImage`, `unpinImage` in `NativeTextPalette.swift`; `WorkRowPresentation.Attendance.symbol`; `OutlinerAttendanceButton`; the outliner's `.attendance` column; `"pin"` / `"pin.slash"` buttons in `WorkDetailView.swift` and tests.
+- `WorkTreeProjection.sidebarTree`, `computeSidebarTree`, `SidebarEntry`, `SidebarBranch`, `SidebarKey`, and the `hidePersonalRoot` branch in `WorkSidebarView.swift`.
+- `DesktopPreferences.collapsedWork` as persisted state (one-way legacy decode only for first-run seed migration).
+- `"Nothing attended."` / `"Browse All Work"` sidebar empty state and the navigate-after-unattend branch in `WorkStore.changeAttendance`.
+- Outliner Flow and Checkpoints columns, `WorkTable` (SwiftUI table wrapper), `WorkFlowRunLabel`, `resolvedRunNames`/`runTasks` in `WorkOutlinerTable`, and the outliner's variable-row-height cache (`heightCache`, `displayedHeights`, `heightEpoch`, `measureRowHeight`, `syncVisibleRowHeightsIfNeeded`) plus their obsolete tests.
+- `"All Work"` UI titles in `WorkAction`, `WorkTopBarView`, `WorkTreeProjection`, `WorkPalette`, `docs/view-ontology.md`, `docs/surfaces.md`, and `DESIGN.md`.
 
-- `pinImage` and `unpinImage` in `NativeTextPalette`, `Attendance.symbol`, the outliner's `.attendance` column, and the `pin` buttons in `WorkDetailView`. Context-menu Attend and Unattend survive.
-- `computeSidebarTree`, `SidebarEntry`, `SidebarKey` and the `hidePersonalRoot` branch in `WorkSidebarView`. Collapsed-branch status rollup and `containsActive` survive inside `portfolioRows`.
-- `preferences.collapsedWork`, seeded once into `expandedWork` as the ancestors of attended Work so today's sidebar opens looking the same.
-- The `Nothing attended` and `Browse All Work` empty state, and the navigate-after-unattend branch in `changeAttendance`.
-- The outliner's Flow and Checkpoints columns and its per-row height cache with their tests, once every row is one line. Flow and checkpoint text stay in Brief, Workflow and the Waiting popover.
-- "All Work" as a title in `WorkAction`, `WorkTopBarView` crumbs, `docs/view-ontology.md` and `DESIGN.md`.
-
-## Slices, riskiest first
-
-1. Rust `RepositoryRegistration` on `machines.state`, the DTO fixture and the Swift mirror.
-2. `standing`, `rollup` and `portfolioRows` with the fixture and `WorkPortfolioTests`; rerun the benchmark here.
-3. Portfolio canvas on the outliner: expansion, count columns, scope switch, search, drill-down.
-4. Sidebar on `portfolioRows`, the `Portfolio` row, the `Attended` chip and the preference seed.
-5. Attendance controls and copy, pushpin removal, Brief children.
-6. Screenshots, `docs/view-ontology.md` (the "Sidebar inclusion" row, Places, ledger), `DESIGN.md`, `docs/dev/reference.md` (Portfolio row).
-
-Past 1,000 lines is likely. The change stays whole because slices 2 to 4 share one projection and the sidebar cannot ship half-converted.
-
-## Follow-ups, not in this PR
-
-- `lf work ls --all` applying the same default with a flag for all records.
-- Retiring `task.pinned` from CLI JSON and renaming `work_pins` (a staged migration).
+**Exclusions (separate follow-up Tasks, not in this PR):**
+- `lf work ls --all` adopting the set-aside default.
+- Retiring `task.pinned` from CLI JSON or renaming `work_pins`.
 - Loopflow Mobile adopting `displayName` and the standing fold.
+
+## Passes
+
+Land as one coherent PR, built and verified in 5 end-to-end passes (riskiest first):
+
+1. **Rust `RepositoryRegistration` contract & Swift mirror.**
+   - Add `RegistrationStanding`, `RepositoryRegistration` (with `path`), and `MachineState.repositories` in `loopflow-model`.
+   - Implement `repository_plan_facts` in `loopflow-storage` and `repository_registrations` in `loopflow-execution/src/ops/machine_state.rs` (using `observe::try_exists`, `config::files::read`, and canonicalized temp-dir checks).
+   - Update all DTO fixtures (`contract_machine_state.json`, `contract_machine_reading.json`, `machine_stated.json`, `machines_stated.json`, `server_schema.json`), `server/machines.rs` test JSON, Swift `MachineState.swift`, `WorkFixtureTransport.swift`, and `TaskFeedTests.swift`.
+   - Verify: Rust `ops::machine_state::` tests (all 5 standings + unreadable path staying `Current` + macOS temp symlink) and Swift `ContractFixtureTests` / `DTOFixtureTests` / `ServerProtocolTests`.
+
+2. **Shared projection (`standing`, `rollup`, `portfolioRows`) & benchmark gate.**
+   - Add `Work.displayName`, personal-root unwrapping, same-name project disambiguation, three-part set-aside fold, single-pass post-order `Rollup`, and `portfolioRows(_:active:)`.
+   - Rename `ViewAddress.Place.allWork` → `.portfolio` (decoding legacy `allWork`/`ready`), replace `collapsedWork` with `expandedWork: Set<WorkId>?` + `portfolioScope`, add `toggleBranch`/`reveal`/`drillDown`.
+   - Build synthetic 3,000-Work fixture and `WorkPortfolioTests` covering: 4-level unattended branch, 300-char titles, 30 missing temp repos with open Tasks, 4 earlier IDs, two real `api` repos (remote vs parent-folder disambiguation), no-remote project, 3 Machines (live, cached/unreachable, never reported → nothing set aside until it reports → then exact 34 set aside), zero `attendWork` calls on deep open.
+   - Verify: `WorkPortfolioTests` + projection/search timing in `syntheticPairedBenchmark`.
+
+3. **Portfolio canvas (`WorkOutlinerView` + `WorkOutlinerTable`).**
+   - Rewrite `WorkOutlinerTable` to fixed single-line rows with disclosure chevron, `StatusDot`, `displayName` + disambiguator, trailing `bell.fill`, wide/narrow (`< 700 pt`) column layouts, clickable count drill-down, keyboard navigation (`↑`/`↓`/`←`/`→`/`Return`) + cursor/scroll restore on Back, right-click Attend/Unattend menu, and `All records` standing sentences.
+   - Delete `WorkTable`, Flow/Checkpoints/Attendance columns, `WorkFlowRunLabel`, Run-read plumbing in the table, and the variable-height cache.
+   - Update `WorkOutlinerView` control row (`SegmentedSwitch`, status chips, search, set-aside match recovery button, unreported-Machine notice) and `WorkOutlinerRegressionTests` + `syntheticPairedBenchmark`.
+
+4. **Sidebar, attendance controls, pushpin removal & Brief children.**
+   - Move `WorkSidebarView` onto `portfolioRows`, add `Portfolio` `SidebarRow`, `Attended` chip, quiet `bell.fill` / hover `bell`/`bell.slash`, `N set aside` footer, and one-time `expandedWork` seed on first populated projection; delete `computeSidebarTree`, `SidebarEntry`, `hidePersonalRoot`, and `"Nothing attended."`.
+   - Update `WorkDetailView` Brief header (`bell` / `bell.fill` + `Attended`), `WorkStore` help copy and no-navigate Unattend, `WorkChildrenView` single-line list defaulting to `All children`, `WorkTopBarView`, `WorkActions`, `WorkPalette`, and delete `pinImage`/`unpinImage`.
+   - Update affected tests (`WorkDesktopTests`, `WorkDesktopNavigationTests`, `WorkStoreTests`, `WindowFrameInvariantTests`, `ChromaBudgetTests`, `DesignDisciplineTests`, `WorkSearchProjectionTests`).
+
+5. **Visual verification & guides.**
+   - Update `OffscreenSnapshotHarnessTests` (`desktop-portfolio` at `1440×900` and `900×720`, `All records`, sidebar expanded, Brief children) and run `uv run python scripts/loopflow-dev.py screenshots` in `Loopflow Dark`, `Loopflow Light`, and `Terracotta`. Inspect every rendered PNG directly.
+   - Run `LOOPFLOW_OUTLINER_BENCH=1 swift test --package-path swift --filter syntheticPairedBenchmark` (outliner + 1,000-row sidebar check).
+   - Verify docs written upfront (`docs/surfaces.md`, `docs/view-ontology.md`, `docs/config.md`, `docs/server.md`, `DESIGN.md`, `docs/dev/reference.md`) match the finished implementation.
 
 ## Visual Intent
 
-- **Chrome budget.** No new header or strip. The Portfolio pane keeps one control row (scope switch, status chips, search). Removed: the attendance column, the Flow and Checkpoints columns, and second lines in rows. The Brief header stays at 3 trailing controls.
-- **Hierarchy.** In a one-second squint the project names dominate, then the count columns; Idle rows are bare. Everything below projects is collapsed until asked for. `sidebarFirstControl.minY == topRowStage.minY` is unchanged, since Search stays first.
-- **Surfaces and themes.** `Pane`, `TreeRow`, `SidebarRow`, `FilterChip`, `SegmentedSwitch`, `InputField`, `StateView`, `StatusDot`, `RexIconButton`, and the outliner's `OutlinerTablePalette`. One stage level. Amber only on Waiting; Working stays a hollow neutral dot; the attended glyph is tertiary ink; no green.
-- **Visual verification.** The screenshot runs listed under Verify, each PNG inspected in the three proof themes at both widths before publishing.
+- **Chrome budget.** Keep the single measured `WindowHeader` (`metrics.topInset`, zero gap to top-row panes) and zero new headers or strips. The Portfolio pane keeps one control row (`Projects | All records` switch, status chips, search). Removed: the attendance column, the Flow and Checkpoints columns, and multi-line row wrapping. The Brief `PaneHeader` stays within 3 trailing controls (`Attend`/`Attended`, Memory, Zoom).
+- **Hierarchy.** In a one-second squint, single-line project names dominate at depth 0, followed by right-aligned tabular count columns; Idle rows are bare. Everything below projects is collapsed until expanded or seeded from attended Work. `Heading > Content > Control/Metadata` and `sidebarFirstControl.minY == topRowStage.minY` remain invariant because Search stays first in the sidebar.
+- **Surfaces and themes.** Compose strictly from `LoopflowDesign`: `Pane`, `TreeRow`, `SidebarRow`, `FilterChip`, `SegmentedSwitch`, `InputField`, `StateView`, `StatusDot`, `RexIconButton`, `Keycap`, and `OutlinerTablePalette`. One stage level; zero leading-edge stripes, `Capsule()` chrome, or nested cards. Amber (`warning`) only on Waiting; Working stays a hollow neutral dot; attended `bell.fill` uses `textTertiary` (zero chroma); no green.
+- **Visual verification.** Render real offscreen screenshots via `uv run python scripts/loopflow-dev.py screenshots` for Portfolio (`1440×900` and `900×720`), `All records`, sidebar expanded, and Brief children across `Loopflow Dark`, `Loopflow Light`, and `Terracotta`, inspecting every PNG directly before publishing.

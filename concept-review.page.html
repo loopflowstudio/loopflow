@@ -1,0 +1,87 @@
+<h1>Concept review: Portfolio, before code</h1>
+<p>Area: how Loopflow Desktop decides which repositories are projects, how one Work tree serves the sidebar and the Portfolio Place, and what Attend means. Setup: one laptop holding 80 repository registrations, optionally joined by an always-on Machine. The branch is still at its base, so this reviews <code>.lf/scratch/plan.md</code> against the code and the live store. Five fixes are already in the plan; nothing here is irreversible.</p>
+
+<h2>Domain against code</h2>
+<table>
+<thead><tr><th>Domain concept</th><th>Where it lives</th><th>Verdict</th></tr></thead>
+<tbody>
+<tr><td>Attend: who answers a checkpoint</td><td><code>checkpoint_session_sql</code>, <code>WorkExecution.attended</code></td><td><strong>Mismatch.</strong> The planned Attend tooltip named the wrong receiver. Fixed in the plan (below).</td></tr>
+<tr><td>Project: a repository worth listing</td><td><code>repository_plans</code> rows folded by standing across Machines</td><td>Matches. On this Machine the rule keeps the 9 real projects, sets 69 aside and leaves 2 strays.</td></tr>
+<tr><td>Portfolio</td><td><code>portfolio.rs</code> (Machine setting) and the new Place</td><td>One word, two membership rules. Plan now states how they relate.</td></tr>
+<tr><td>The Work tree</td><td><code>WorkTreeProjection</code>, one <code>expandedWork</code></td><td>Matches, and replaces <code>sidebarTree</code> outright. Shared and per-surface state was unstated; now spelled out.</td></tr>
+<tr><td>A registration's standing</td><td>planned <code>RepositoryRegistration</code></td><td>Carried a <code>selects</code> field nothing read. Removed.</td></tr>
+<tr><td>Waiting count</td><td>Portfolio column counts Work, header <code>● N</code> counts stops</td><td>Two numbers under one word. Left as is: the column drills down to Work rows, so it has to count Work.</td></tr>
+</tbody>
+</table>
+<p>The plan has no <code>## Review targets</code> section, so there are none to mark.</p>
+
+<h2>Biggest mismatch: Attend named the wrong receiver</h2>
+<p>The Task asks for controls that are "clear about who receives checkpoints". The planned tooltip said attending a Work brings the checkpoints <em>under</em> it to you. The store says the opposite for everything beneath it.</p>
+<lf-file path="rust/loopflow-storage/src/sqlite/runs.rs" lines="654-676"></lf-file>
+<p>An attended Work's own checkpoint goes to the person (the <code>CASE</code> yields NULL). An unattended Work's checkpoint goes to the nearest attended ancestor's primary conversation, when that Session is interactive and open on this Machine. So attending <code>loopflow</code> does not send its Tasks' checkpoints to you. It makes the <code>loopflow</code> conversation their answerer.</p>
+<lf-component name="before-after">
+<div slot="before">
+<p><strong>Plan as written</strong></p>
+<p>Attend · checkpoints under this Work come to you on This Mac</p>
+<p>Unattend · <em>loopflow</em> answers its checkpoints</p>
+</div>
+<div slot="after">
+<p><strong>Plan now</strong></p>
+<p>Attend · its checkpoints come to you on This Mac; its conversation answers for unattended Work beneath it</p>
+<p>Unattend · <em>loopflow</em>'s conversation answers its checkpoints while open here, otherwise you</p>
+</div>
+</lf-component>
+<p>The third sentence (no attended ancestor: "checkpoints still come to you; stops auto-waking this conversation") was already right. The plan now also pins the rule in <code>WorkPortfolioTests</code> with an attended parent, a live primary Session and an unattended child at a checkpoint. The bell still fits: a filled bell on a row means that row's checkpoints ring you.</p>
+
+<h2>The set-aside rule on real data</h2>
+<p>I classified this Machine's 80 registrations (read-only) with the plan's first-match rules.</p>
+<table>
+<thead><tr><th>Standing</th><th>Count</th><th>What they are</th><th>Open Work</th></tr></thead>
+<tbody>
+<tr><td><code>current</code></td><td>10</td><td>9 real projects under <code>~/src</code>, 1 demo home (<code>~/.lf-demo/…/repo</code>)</td><td>725 across the 9</td></tr>
+<tr><td><code>earlier_id</code></td><td>10</td><td>4 extra <code>loopflow</code>, 1 <code>kata</code>, 1 <code>manabot</code>, 4 temp</td><td>0</td></tr>
+<tr><td><code>checkout_missing</code></td><td>59</td><td>50 deleted temp checkouts, 9 deleted under <code>~/src</code></td><td>38 of the temp ones hold 1 to 11 each; the 9 under <code>~/src</code> hold 0</td></tr>
+<tr><td><code>temporary</code></td><td>1</td><td><code>/private/tmp/lf-2101-upgrade…/retained</code>, still on disk</td><td>4</td></tr>
+<tr><td><code>not_selected</code></td><td>0</td><td>no <code>portfolio</code> key in <code>~/.lf/config.yaml</code></td><td></td></tr>
+</tbody>
+</table>
+<p>Result: <code>Projects</code> shows 11 rows (9 real, 2 strays kept by an unended Workspace row each) and 69 are set aside. Every earlier ID is empty, so setting them aside loses nothing. "Open planned Work alone does not keep a record" hides nothing real: the only missing checkouts that hold open Work are deleted temp directories. I did not check live Session or attendance evidence for the 69; the count assumes none.</p>
+
+<h2>Findings</h2>
+<lf-component name="decision" id="f1" title="Attend copy inverted for Work beneath the attended one" recommendation="Fix here">
+<p><em>This work.</em> Done in <code>plan.md</code>, section 3, with a test target. See above.</p>
+</lf-component>
+<lf-component name="decision" id="f2" title="Portfolio already names a Machine setting" recommendation="Fix here">
+<p><em>This work.</em> <code>portfolio.rs</code> opens with "Machine-local repository membership", and <code>PortfolioCommand</code> is "a change to which repositories the app shows", defaulting to folder discovery under <code>~/src</code>. Nothing in <code>swift/</code> reads it today. The plan used it only in <code>manual</code> mode without saying so. Plan now: the Place keeps the name, <code>manual</code> restricts it, <code>folder</code> sets nothing aside, and the doc comment plus the <code>docs/config.md</code> row say that. Someone who sets <code>repo_root</code> expecting the Place to narrow will find it does not; question 13 holds the alternative.</p>
+</lf-component>
+<lf-file path="rust/loopflow-execution/src/portfolio.rs" lines="41-51"></lf-file>
+<lf-component name="decision" id="f3" title="Shared and per-surface tree state was unstated" recommendation="Fix here">
+<p><em>This work.</em> Plan now: sidebar and canvas share <code>expandedWork</code> and the selection. Scope, status filter, search and drill-down belong to the canvas. The sidebar keeps its own filter and always shows <code>Projects</code>; set-aside records appear only under <code>All records</code>.</p>
+</lf-component>
+<lf-component name="decision" id="f4" title="selects field had no reader" recommendation="Fix here">
+<p><em>This work.</em> It equalled <code>repository_id</code> for four of five standings and no surface read it. Removed from the wire shape; the sentence already names the selected ID.</p>
+</lf-component>
+<lf-component name="decision" id="f5" title="Disambiguation could leave duplicates identical" recommendation="Fix here">
+<p><em>This work.</em> Five <code>loopflow</code> registrations share one path and four have no remote, so "remote, else parent folder" labels them all <code>src</code>. Plan now: a step is kept only if it makes the colliding rows distinct, otherwise they fall to the short ID. After setting aside, <code>Projects</code> on this Machine has no name collisions at all; this only shows in <code>All records</code>.</p>
+</lf-component>
+<lf-component name="decision" id="f6" title="Entering Desktop shows the same tree twice" recommendation="Drop">
+<p><em>Note, this work.</em> The window opens on Portfolio with the sidebar rendering the same rows at the same expansion. Kept for now; judge it on the Pass 5 screenshots. If it reads as duplication, give the canvas its own expansion set starting at depth 0 (small, Swift only).</p>
+</lf-component>
+<lf-component name="decision" id="f7" title="The fold lives in Swift; the CLI follow-up will need it in Rust" recommendation="File Task">
+<p><em>Separate outcome.</em> Desktop already joins Machines in Swift, so the three-part rule fits there for this PR. The planned <code>lf work ls --all</code> follow-up should move it onto the Rust fleet reading rather than write it a second time. Cost: one Rust function over <code>MachineReading&lt;MachineState&gt;</code>, one wire field, and deleting the Swift fold.</p>
+</lf-component>
+<lf-component name="decision" id="f8" title="missing and temporary are separate facts in one enum" recommendation="Drop">
+<p><em>Note.</em> 50 of 80 registrations are both, and report as <code>checkout_missing</code>; <code>temporary</code> decides one row here, which a Workspace row keeps visible anyway. A moved checkout of an idle project with open Work would be set aside, but no such record exists on this Machine. Recorded as question 16.</p>
+</lf-component>
+
+<h2>Open questions</h2>
+<div data-choice="q13" data-label="Folder mode and the Place">
+<p>1. If you set <code>repo_root</code>, should Portfolio hide repositories outside that folder?</p>
+<button data-value="no">a. No: only a manual list hides anything (plan)</button>
+<button data-value="configured">b. Yes, once a folder was chosen explicitly</button>
+</div>
+<div data-choice="q14" data-label="Tree twice at entry">
+<p>2. On the entry screen, should the canvas expand with the sidebar?</p>
+<button data-value="shared">a. Yes, one expansion everywhere (plan)</button>
+<button data-value="separate">b. No, the canvas starts at projects only</button>
+</div>

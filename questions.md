@@ -1,27 +1,41 @@
 # Open questions and assumptions: Portfolio
 
-Each was settled the reversible way so work can continue. Change any of them before implementation.
+Each reversible choice is settled below so implementation can proceed without blocking.
 
-1. **The browser sketch was not found.** Neither checkout's `.lf/scratch/` holds a Portfolio sketch. The design follows the brief's text. If the sketch shows a different split between sidebar and canvas, slices 3 and 4 are where it lands.
+1. **The browser sketch was not found.** Neither checkout's `.lf/scratch/` holds a Portfolio sketch. The design follows the brief's text. If a sketch surfaces with a different split between sidebar and canvas, Passes 3 and 4 are where it lands.
 
-2. **The sidebar becomes the whole tree.** Assumed from "the current sidebar shows only attended Work and ancestors, so projects look one level deep." Today's attended-only view survives as the `Attended` chip, and the first-run expansion seed keeps the sidebar looking the same. The alternative keeps the sidebar attended-only and puts the tree in the canvas alone, which loses the tree as soon as a Work opens.
+2. **The sidebar becomes the whole tree.** Assumed from "the current sidebar shows only attended Work and ancestors, so projects look one level deep." Today's attended-only view survives as the `Attended` chip, and the one-time `expandedWork` seed keeps upgraded sidebars looking the same. Alternative passed over: keeping the sidebar attended-only and putting the tree only in the canvas, which loses the tree as soon as a Work opens.
 
-3. **A Machine that has never reported blocks all setting aside.** This is the strict reading of "never mistake an unreachable Machine for an empty one." Cost: until that Machine's first reading, every test repository shows. Held readings persist on disk, so this state should be brief. The looser rule sets aside on local evidence and only prints a notice.
+3. **A Machine that has never reported blocks all setting aside.** Strict reading of "never mistake an unreachable Machine for an empty one." Held readings persist in `DesktopSnapshotCache`, so this state is brief unless a Machine has never connected or runs an older `lf` whose reading fails to decode. Alternative passed over: setting aside on local evidence with a notice.
 
-4. **Open planned Work alone does not keep a record.** 38 missing temporary repositories on this Machine each hold one open test Task. Treating open Work as activity would keep all of them. Execution evidence (attended Work, Session, Workspace, Run) keeps a record; planning alone does not.
+4. **Open planned Work alone does not keep a record.** 38 missing temporary repositories on this Machine each hold one open test Task. Execution evidence (attended Work, Session, Workspace, Run) keeps a record; planning alone does not.
 
-5. **`temporary` as a standing.** It is a path fact reported by the Machine, never a name match. It is only decisive for a temporary checkout that still exists with nothing running in it. Dropping it leaves one such record visible on this Machine today.
+5. **`temporary` as a standing.** A path fact reported by the Machine against canonicalized temp roots (`std::env::temp_dir()`, `/tmp`, `/private/tmp`, `/var/tmp`, `/private/var/tmp`), never a name regex. Decisive for existing temporary checkouts with nothing running.
 
-6. **`not_selected` ties Desktop's Portfolio to the existing Rust portfolio selection.** Only manual mode counts as evidence. In folder mode, a repository outside the folder stays `current`. Not traced: whether anything else in Desktop already reads `desktop.portfolio.set`.
+6. **`not_selected` ties Desktop's Portfolio to Rust's manual portfolio selection.** Verified in code: nothing in `swift/` calls `desktop.portfolio.set` (only `ScopedSettings.swift` labels the `"portfolio"` setting). Only `PortfolioMode::Manual` produces `not_selected`; folder mode leaves outside repos `current`.
 
-7. **`bell` replaces the pushpin.** Chosen because Attending decides where checkpoints arrive. The risk is that it reads as "mute notifications". A plain text `Attend` button in the Brief header is the alternative and costs header width.
+7. **`bell` / `bell.fill` replaces the pushpin.** Chosen because Attending controls checkpoint routing. Risk: reading as "mute notifications". Mitigated by showing `bell.fill` + `"Attended"` in the Brief header and explicit checkpoint-routing tooltips.
 
-8. **Unattend copy with no attended ancestor.** The existing help names the ancestor that answers. With no attended ancestor, who receives the checkpoints was not traced in Rust, so no sentence was written for that case. It should come from the wire.
+8. **Unattend copy with no attended ancestor (traced in Rust).** Verified in `rust/loopflow-storage/src/sqlite/runs.rs:655-689` and `work_local.rs:12-13`: with no attended ancestor holding a primary Session on this Machine, `addressee_in` returns `CheckpointParty::Person` (checkpoints still come to you) and unattending stops auto-waking the Work's own primary conversation. Copy: `"Unattend · checkpoints still come to you; stops auto-waking this conversation"`.
 
-9. **Flow and Checkpoints columns leave the outliner.** Assumed from "keep state labels compact." Both remain in Brief, Workflow and the Waiting popover.
+9. **`RepositoryRegistration.path` included on the wire.** Needed so same-name projects without a remote can disambiguate by checkout parent folder without parsing `sentence`. Matches `Workspace.path` already sent on `MachineState`.
 
-10. **`m` stays the shortcut** and the action is retitled Portfolio. No second shortcut was added.
+10. **Attend and Unattend toggle in place without navigating.** Removing navigation from `changeAttendance` (both Unattend and default Attend) keeps Attendance strictly separate from visibility and browsing.
 
-11. **CLI parity is a follow-up.** `lf work ls --all` keeps listing every root in this PR. The per-Machine standing is in Rust, so the CLI can adopt the fold later.
+11. **Flow and Checkpoints columns leave the outliner.** Assumed from "keep state labels compact." Both remain in Brief, Workflow, and the Waiting popover.
 
-12. **Waiting counts count Work, the header `● N` counts stops.** A Work with two open checkpoints is 1 in the Portfolio column and 2 in the header.
+12. **`m` stays the shortcut** (retitled `Portfolio`). CLI `lf work ls --all` parity, `task.pinned` retirement, and Mobile adoption remain follow-ups. Waiting counts in Portfolio count Work; header `● N` counts stops.
+
+## From the concept review (2026-12-15)
+
+None of these is irreversible: `RegistrationStanding` is `#[non_exhaustive]`, nothing here migrates a table, and every choice below is the one the plan now carries.
+
+13. **The Place and the `portfolio` setting share one name.** `portfolio.rs` calls itself "Machine-local repository membership" and `PortfolioCommand` "a change to which repositories the app shows", defaulting to folder discovery under `~/src`. Assumed: the Place keeps the name, `manual` restricts it, `folder` sets nothing aside (a repository outside `~/src` is never hidden by a default nobody chose). This Machine has no `portfolio` key, so `not_selected` has no real case here. Alternative passed over: making folder membership exclude too, which would give the right nine projects on this Machine and hide any idle project kept outside the folder.
+
+14. **Entering Desktop shows the tree twice.** The sidebar and the Portfolio canvas render the same rows with the same expansion. Kept, because the sidebar tree must survive once a Work opens and the canvas adds counts, drill-down and `All records`. Judge it on the Pass 5 screenshots; if it reads as duplication, the cheap fix is a separate expansion set for the canvas, starting at depth 0.
+
+15. **Two stray records stay in `Projects` on this Machine.** `/private/tmp/lf-2101-upgrade.as3B28/home/retained` (`temporary`, one unended Workspace row, four open Work) and `~/.lf-demo/loo-1096-history/repo` (`current`, one unended Workspace row). An unended Workspace row counts as execution. Kept: showing a stray is the safe direction, and ending the Workspace sets `retained` aside.
+
+16. **`missing` and `temporary` are independent facts flattened to one standing.** Of 80 registrations here, 50 are deleted temp checkouts (reported `checkout_missing`), 9 are deleted checkouts under `~/src`, and one temp checkout still exists. No missing checkout outside temp holds open Work, so "open planned Work alone does not keep a record" (question 4) hides nothing real today. If a moved checkout of an idle project with open Work ever shows up, split the facts so only temp paths lose their planned Work.
+
+17. **The set-aside fold lives in Swift.** Desktop already joins Machines there (`states`, `attendedOwners`), so it fits this PR. The `lf work ls --all` follow-up will need the same three-part rule in Rust; that Task should move the fold onto the fleet reading rather than write it twice.

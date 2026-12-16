@@ -5,6 +5,7 @@ use std::path::Path;
 
 use anyhow::{anyhow, Result};
 
+use loopflow_execution::installation::server::{start_mode, StartMode};
 use loopflow_execution::output::Colors;
 use loopflow_execution::process::diagnosis::{Check, Status};
 use loopflow_execution::process::OsProcess;
@@ -58,29 +59,43 @@ pub fn report() -> Result<DoctorReport> {
         Some(error) => Check::fail("store", error.clone()),
         None => Check::ok("store", "selected database is compatible with this build"),
     }];
-    // Binary freshness remains useful when the store cannot open.
-    checks.extend(check_installation(&database_path));
-    checks.push(check_history(
-        &database_path,
-        time::OffsetDateTime::now_utc().unix_timestamp(),
-    ));
-    checks.push(check_running_binaries());
-    checks.push(check_strays(&database_path));
-    checks.push(check_binary_freshness());
-    checks.push(check_contention(
-        &loopflow_execution::diagnostic_log::log_path(),
-        time::OffsetDateTime::now_utc().unix_timestamp() - CONTENTION_WINDOW_SECONDS,
-    ));
-    checks.push(loopflow_execution::desktop_exits::check());
-    checks.push(check_ptys());
-    checks.push(loopflow_execution::disk::doctor_check(
-        &loopflow_execution::store::lf_home_dir(),
-        dirs::home_dir().as_deref(),
-    ));
+    let home = loopflow_execution::store::lf_home_dir();
+    // Held verification must skip external diagnostics, including Git and process inspection.
+    match loopflow_execution::installation::server::held_since(&home) {
+        Ok(None) => checks.extend(machine_checks(&database_path, &home)),
+        Ok(Some(since)) => checks.push(Check::warn(
+            "verification-hold",
+            format!("Machine is held for store verification since {since}. Run `lf server resume` to start effects"),
+        )),
+        Err(error) => checks.push(Check::fail(
+            "verification-hold",
+            format!("Cannot read verification hold: {error:#}"),
+        )),
+    }
     Ok(DoctorReport {
         store: store_report,
         checks,
     })
+}
+
+fn machine_checks(database_path: &Path, home: &Path) -> Vec<Check> {
+    let now = time::OffsetDateTime::now_utc().unix_timestamp();
+    let mut checks = check_installation(database_path);
+    checks.push(check_history(database_path, now));
+    checks.push(check_running_binaries());
+    checks.push(check_strays(database_path));
+    checks.push(check_binary_freshness());
+    checks.push(check_contention(
+        &loopflow_execution::diagnostic_log::log_path(),
+        now - CONTENTION_WINDOW_SECONDS,
+    ));
+    checks.push(loopflow_execution::desktop_exits::check());
+    checks.push(check_ptys());
+    checks.push(loopflow_execution::disk::doctor_check(
+        home,
+        dirs::home_dir().as_deref(),
+    ));
+    checks
 }
 
 const RUNNING: &str = "lf-binaries";
@@ -428,14 +443,23 @@ fn inspect_store(path: &Path) -> StoreReport {
         .and_then(|mut connection| {
             let snapshot = connection.savepoint()?;
             latest_applied_migration = migrations::latest_applied_version_sqlite(&snapshot)?;
-            // A private home migrates itself on its next open.
-            match migrations::validate_sqlite(&snapshot)? {
-                Some(pending) if !custom_home_selected() => Err(StoreError::InvalidData(format!(
+            let Some(pending) = migrations::validate_sqlite(&snapshot)? else {
+                return Ok(());
+            };
+            let home = path.parent().expect("database has a directory");
+            if start_mode(home)? == StartMode::Held {
+                anyhow::bail!(
+                    "selected database needs migration {} before read-only verification",
+                    pending.version
+                );
+            }
+            if !custom_home_selected() {
+                return Err(StoreError::InvalidData(format!(
                     "selected database is missing {}; run `lf install` to finish installing this build",
                     pending.version
-                )).into()),
-                _ => Ok(()),
+                )).into());
             }
+            Ok(())
         });
         validation.err().map(|error| error.to_string())
     } else {

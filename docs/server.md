@@ -12,7 +12,9 @@ no manual daemon setup or Tailscale configuration needed for local use.
 `lf server status` is read-only: it reports readiness, the socket path, and the
 running build as JSON without installing or modifying anything. `ready` means
 the server answers at a protocol revision this `lf` speaks, whichever build is
-asking; `executable_sha256` names the server's own executable.
+asking. `executable_sha256` names the server's own executable. A server
+[held for verification](#hold-a-machine-for-store-verification) can report
+`ready`. Run `lf machine doctor` to check for a `verification-hold` warning.
 
 Update Loopflow Desktop, Loopflow Mobile, the CLI, and all connected Machine
 servers together. Protocol revision 36 requires an exact match
@@ -31,6 +33,7 @@ Each operation lists its permitted callers (`x-callers`), visibility
 | Check Desktop's connection to Loopflow | `lf server status` |
 | Check server threads, store opens, and spawns | `lf server status --diagnostics --json` |
 | Install or update Loopflow and its server | `lf install` |
+| Hold a Machine for read-only store verification | `lf install --hold`, `lf server hold`, `lf server resume` |
 
 Machine commands choose **where work runs**. The server opens a Task's files,
 changes, shells and Sessions on the Machine that owns it. It keeps idle SSH
@@ -580,6 +583,30 @@ unfinished Flows or agents, or once its `LF_HOME` directory is removed. Holders
 started for that home also close their PTYs and exit when the directory is
 removed; holders in an existing home still outlive server restarts and
 `lf install`.
+
+### Hold a Machine for store verification
+
+Start from a settled installation and stop older builds. For an exact
+candidate, follow [Cutover verification](dev/cutover-verification.md).
+For an update on the current stream, use a build that supports `--hold`.
+
+```bash
+lf install --hold       # stop the server and place the hold before migration
+lf machine doctor       # check the store and hold
+lf install server       # start the selected build under the hold
+lf server status        # check the protocol revision and executable digest
+```
+
+Only `lf install` and `lf install promote` accept `--hold`. To hold the
+installed build without updating, run `lf server hold`.
+While `<LF_HOME>/verification-hold` exists, every start of a supporting
+build serves only local verification reads and diagnostics. This includes
+supervisor restarts, agent launches and starts through `lf server connect`.
+A held promotion leaves Desktop closed. If promotion fails, keep the hold
+in place and older builds stopped.
+
+After verification, `lf server resume` starts recovery, retention, tracker
+delivery, Hub sync and peer access immediately.
 
 ## Runtime diagnostics
 

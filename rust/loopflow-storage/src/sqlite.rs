@@ -333,7 +333,7 @@ pub(crate) fn read_connection(path: &Path) -> StoreResult<Connection> {
     conn.set_prepared_statement_cache_capacity(crate::pool::STATEMENT_CACHE_CAPACITY);
     crate::instrumentation::record_connection_open();
     crate::instrumentation::observe_sqlite(&conn);
-    conn.execute_batch("PRAGMA query_only = ON; PRAGMA busy_timeout = 5000;")?;
+    conn.execute_batch("PRAGMA busy_timeout = 5000;")?;
     Ok(conn)
 }
 
@@ -449,6 +449,7 @@ fn copy_test_store(path: &Path) -> StoreResult<()> {
 /// Open a registry read-only without migrating it.
 fn open_unmigrated(path: &Path) -> StoreResult<Connection> {
     let conn = read_connection(path)?;
+    conn.pragma_update(None, "query_only", true)?;
     super::migration_runner::check_reader_floor(&conn)?;
     Ok(conn)
 }
@@ -748,7 +749,7 @@ impl SqliteStore {
             .flatten()
             .and_then(|key| crate::pool::take(&key).map(|conn| (key, conn)));
 
-        let (mut conn, history, key, fresh_conn) = if let Some((key, mut pooled)) = pooled {
+        let (mut conn, history, mut key, fresh_conn) = if let Some((key, mut pooled)) = pooled {
             crate::instrumentation::rearm_sqlite(&pooled.conn);
             pooled.conn.busy_timeout(busy)?;
             if let Some(stamp) = &mut pooled.validated {
@@ -807,6 +808,10 @@ impl SqliteStore {
         }
         if fresh_conn {
             crate::history::attach(&conn, path);
+            // The first writable open may have just created history.db.
+            if let Some(key) = key.as_mut().filter(|key| key.history_id.is_none()) {
+                key.history_id = crate::history::file_id(path).ok().flatten();
+            }
         }
         Ok(Self::with_pooled(conn, token_key, history, key, stamp))
     }
@@ -840,10 +845,14 @@ impl SqliteStore {
             None => (read_connection(path)?, None, None),
         };
         validate_read_connection(&conn, &mut validated, required, validate)?;
-        let history = history.unwrap_or_else(|| {
+        let history = if let Some(history) = history {
+            history
+        } else {
+            // A missing history needs its private schema before query_only.
             crate::history::attach(&conn, path);
+            conn.pragma_update(None, "query_only", true)?;
             crate::history::HistoryFile::beside(Some(path))
-        });
+        };
         Ok(Self::with_pooled(conn, token_key, history, key, validated))
     }
 

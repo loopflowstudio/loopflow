@@ -204,6 +204,28 @@ impl Cli {
     /// Reject argument combinations the derive cannot express, as the usage
     /// errors they are, before anything runs.
     pub fn checked(mut self) -> Result<Self, clap::Error> {
+        if let Some(Commands::Self_ {
+            cmd: SelfCommand::Install { hold, cmd, .. },
+        }) = &mut self.command
+        {
+            if matches!(cmd, None | Some(InstallCommand::Promote { .. })) {
+                // Released installers pass the hold through the environment.
+                // Their other subprocesses (preflight, server, schedule) inherit it too.
+                if let Some(value) = std::env::var_os("LF_INSTALL_HOLD").filter(|_| !*hold) {
+                    use clap::builder::{BoolishValueParser, TypedValueParser};
+                    *hold = BoolishValueParser::new().parse_ref(
+                        &clap::Command::new("lf install"),
+                        None,
+                        &value,
+                    )?;
+                }
+            } else if *hold {
+                return Err(clap::Error::raw(
+                    clap::error::ErrorKind::ArgumentConflict,
+                    "--hold is only supported by `lf install` and `lf install promote`",
+                ));
+            }
+        }
         if let Some(Commands::Run(_)) = &self.command {
             let Some(Commands::Run(args)) = self.command.take() else {
                 unreachable!("matched the Run command");
@@ -1209,6 +1231,10 @@ pub enum ServerCommand {
     /// needed; another Machine runs it over SSH to reach the server.
     #[command(hide = true)]
     Connect,
+    /// Hold this Machine for read-only store verification across server starts.
+    Hold,
+    /// End the verification hold and start normal service, including recovery and sync.
+    Resume,
     /// Report local readiness without registering or starting anything.
     Status {
         /// Read the running server's counters instead: threads, SQLite opens, spawns, held facts
@@ -2465,6 +2491,9 @@ pub enum SelfCommand {
 A stream whose build cannot open this Machine's store keeps the installed lf until it can."
     )]
     Install {
+        /// Hold the Machine for verification before migration until `lf server resume`
+        #[arg(long, global = true)]
+        hold: bool,
         /// Follow the newest green main build (needs `gh` auth)
         #[arg(long, group = "stream")]
         dev: bool,
@@ -3293,6 +3322,64 @@ mod tests {
     }
 
     #[test]
+    fn install_hold_only_applies_to_updates_and_promotion() {
+        let _lock = loopflow_execution::journal::test_env_lock();
+        let _restore = crate::test_ambient::EnvGuard::clear(&["LF_INSTALL_HOLD"]);
+        let parse = |args: &[&str]| -> Result<_, clap::Error> {
+            let args = ["lf", "self", "install"]
+                .into_iter()
+                .chain(args.iter().copied());
+            let cli = Cli::try_parse_from(args).unwrap().checked()?;
+            let Some(Commands::Self_ {
+                cmd: SelfCommand::Install { hold, cmd, .. },
+            }) = cli.command
+            else {
+                panic!("expected install")
+            };
+            Ok((hold, cmd))
+        };
+
+        assert!(matches!(parse(&[]), Ok((false, None))));
+        assert!(matches!(parse(&["--hold"]), Ok((true, None))));
+        assert!(matches!(
+            parse(&["promote", "--hold", "--cli-target", "/old/lf"]),
+            Ok((true, Some(InstallCommand::Promote { .. })))
+        ));
+
+        // a9c2ac935 forwards the environment to every installer subprocess.
+        std::env::set_var("LF_INSTALL_HOLD", "1");
+        assert!(matches!(parse(&[]), Ok((true, None))));
+        assert!(matches!(
+            parse(&["promote", "--cli-target", "/old/lf", "--sync-skills"]),
+            Ok((
+                true,
+                Some(InstallCommand::Promote {
+                    sync_skills: true,
+                    ..
+                })
+            ))
+        ));
+        for command in [
+            &["server"][..],
+            &["preflight"],
+            &["schedule"],
+            &["adopt"],
+            &["recover-switch"],
+            &["advance-switch", "--switch", "fixture"],
+        ] {
+            assert!(matches!(parse(command), Ok((false, Some(_)))));
+            for args in [
+                [&["--hold"], command].concat(),
+                [command, &["--hold"]].concat(),
+            ] {
+                let error = parse(&args).unwrap_err();
+                assert_eq!(error.kind(), clap::error::ErrorKind::ArgumentConflict);
+                assert!(error.to_string().contains("--hold"));
+            }
+        }
+    }
+
+    #[test]
     fn install_exposes_refresh_and_schedule_but_hides_transaction_commands() {
         let mut command = Cli::command();
         let installation = command.find_subcommand_mut("self").unwrap();
@@ -3316,6 +3403,7 @@ mod tests {
                     dev: false,
                     preview: false,
                     stable: false,
+                    hold: false,
                     cmd: None
                 }
             })
@@ -3335,6 +3423,7 @@ mod tests {
                     dev: false,
                     preview: true,
                     stable: false,
+                    hold: false,
                     cmd: None
                 }
             })

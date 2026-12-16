@@ -701,7 +701,7 @@ pub async fn open_store(cfg: &StorageConfig) -> StoreResult<Store> {
 
 /// Open for reading only, borrowing a validated read-only connection from the
 /// process pool without opening a separate write connection.
-pub(crate) fn open_read_only_store(cfg: &StorageConfig) -> StoreResult<Store> {
+pub fn open_read_only_store(cfg: &StorageConfig) -> StoreResult<Store> {
     let StorageConfig::Sqlite { path } = cfg;
     Ok(Store {
         sqlite: crate::store::opening::open_read_only_validated(path)?,

@@ -240,6 +240,13 @@ A planning protocol change stops the Machine server before migration and holds
 both Machine locks until the candidate is selected. Additive updates restart
 the server after migration. See [server updates and recovery](../docs/server.md#updates-and-disabled-background-access).
 
+For a main Machine with a settled installation, `lf install --hold` or
+`install.sh --hold` (also `LF_INSTALL_HOLD=1`) stops the previous server
+before migration and keeps Desktop closed. A candidate must support the
+flag. For an exact build, follow [Cutover verification](../docs/dev/cutover-verification.md).
+Start the selected server with `lf install server` for local checks. Only
+`lf server resume` ends the hold.
+
 Installation schedules `lf install` daily with launchd or cron, keeping any
 existing cadence. On Linux without crontab, installation reports that updates
 and cleanup are unscheduled.

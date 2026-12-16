@@ -227,7 +227,7 @@ impl Rehearsal {
     }
 
     fn stage(&mut self) -> Option<EpochFence> {
-        let fence = plan_switch_fence(&mut self.receipt).unwrap();
+        let fence = plan_switch_fence(&mut self.receipt, false).unwrap();
         installation::write_switch(&self.root, &self.receipt).unwrap();
         fence
     }
@@ -422,4 +422,61 @@ fn recovery_after_sqlite_commit_never_restores_the_old_selection() {
         Some(&receipt.candidate.sha256),
     )
     .unwrap();
+}
+
+#[test]
+fn promotion_refresh_requires_a_listening_server() {
+    let fixture = Rehearsal::new("workspace_shell_ownership");
+    let home = fixture.home.path();
+    let old = fixture.start(&fixture.receipt.coordinator.sha256);
+    assert_eq!(
+        listening_server(home).unwrap().as_ref(),
+        Some(&fixture.socket)
+    );
+    drop(old);
+    assert!(fixture.socket.exists());
+    assert_eq!(listening_server(home).unwrap(), None);
+}
+
+#[test]
+fn hold_precedes_same_epoch_advance_and_survives_candidate_failure() {
+    let mut fixture = Rehearsal::new("workspace_shell_ownership");
+    let mut old = fixture.start(&fixture.receipt.coordinator.sha256);
+    let home = fixture.home.path();
+    let switch = &mut fixture.receipt;
+    let candidate = &switch.candidate.path;
+    fs::write(
+        candidate,
+        r#"#!/bin/sh
+set -eu
+cd "$(dirname "$0")/.."
+test "$1 $2" = "install advance-switch"
+test -s verification-hold
+test ! -S "$(cat socket)"
+touch observed-hold
+exit 23
+"#,
+    )
+    .unwrap();
+    fs::set_permissions(candidate, fs::Permissions::from_mode(0o755)).unwrap();
+    switch.candidate = ArtifactIdentity::capture(ArtifactRole::Cli, candidate).unwrap();
+    switch.target.artifact_set.artifacts[0] = switch.candidate.clone();
+    switch.target.artifact_set.content_sha256 =
+        installation::artifact_set_sha256(&switch.candidate.path, None, None).unwrap();
+    switch.target_published_fallback = Some(switch.target.artifact_set.clone());
+
+    let error = advance_installation(
+        &fixture.root,
+        switch,
+        true,
+        false,
+        &Verdict::PromoteAndMigrate,
+    )
+    .unwrap_err();
+    assert!(home.join("observed-hold").exists(), "{error:#}");
+    assert!(error.to_string().contains("23"), "{error:#}");
+    assert_eq!(old.0.wait().unwrap().signal(), Some(libc::SIGTERM));
+    assert!(switch.server_fence.is_none());
+    assert!(installation::server::held_since(home).unwrap().is_some());
+    assert!(!fixture.socket.exists());
 }

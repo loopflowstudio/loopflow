@@ -37,6 +37,7 @@ use super::wire::{
 };
 use crate::lf::commands::read::Read;
 use loopflow_execution::engine::{Error, ErrorCode};
+use loopflow_execution::installation::server::{start_mode, StartMode, HELD};
 use loopflow_execution::machine::client::PeerScope;
 use loopflow_execution::transport::registry::Registry;
 use loopflow_model::durable::{Machine, RepositoryId};
@@ -144,6 +145,7 @@ pub(super) struct LocalAuthority {
 
 /// State shared by every carrier for one running server.
 pub(super) struct Server {
+    mode: StartMode,
     instance: Arc<str>,
     executable_sha256: String,
     pub(super) identity: Identity,
@@ -160,6 +162,7 @@ pub(super) struct Server {
 
 impl Server {
     fn new(
+        mode: StartMode,
         instance: Arc<str>,
         executable_sha256: String,
         terminals: Option<Arc<Registry>>,
@@ -169,6 +172,7 @@ impl Server {
             ..Default::default()
         });
         Arc::new(Self {
+            mode,
             instance,
             executable_sha256,
             subscriptions: Arc::new(Subscriptions::new(hosted.clone())),
@@ -186,7 +190,12 @@ impl Server {
 
     #[cfg(test)]
     pub(super) fn fixture() -> Arc<Self> {
-        Self::new("incarnation".into(), "fixture".into(), None)
+        Self::new(
+            StartMode::Normal,
+            "incarnation".into(),
+            "fixture".into(),
+            None,
+        )
     }
 }
 
@@ -355,9 +364,12 @@ pub(super) async fn run(
     // Check under the admission lock, before touching the socket or store.
     loopflow_execution::installation::authorize_server_start(&executable_sha256)?;
     loopflow_storage::instrumentation::enable_request_tracing();
-    let observations = loopflow_execution::observe::Cache::shared();
-    let _transcripts = loopflow_execution::transcript::watch::watch(&observations);
-    let environment = loopflow_execution::os_process::MachineEnvironment::snapshot();
+    let mode = start_mode(&home)?;
+    let normal = mode == StartMode::Normal;
+    let _transcripts = normal.then(|| {
+        loopflow_execution::transcript::watch::watch(&loopflow_execution::observe::Cache::shared())
+    });
+    let environment = normal.then(loopflow_execution::os_process::MachineEnvironment::snapshot);
     if path.exists() {
         std::fs::remove_file(&path)?;
     }
@@ -365,54 +377,69 @@ pub(super) async fn run(
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600))?;
     let instance: Arc<str> = uuid::Uuid::new_v4().to_string().into();
     let (remote_control, remote_requests) = mpsc::channel(8);
-    let (loopback_server, loopback_handle) = match super::loopback::Loopback::bind(&path).await {
-        Ok((server, handle)) => (Some(server), Ok(handle)),
-        Err(error) => {
-            tracing::warn!(%error, "Browser review pages are unavailable");
-            (None, Err(format!("{error:#}")))
+    let (server, loopback, plan) = if let Some(environment) = environment {
+        let loopback = super::loopback::Loopback::bind(&path)
+            .await
+            .inspect_err(|error| tracing::warn!(%error, "Browser review pages are unavailable"))
+            .map_err(|error| format!("{error:#}"));
+        super::maintenance::start();
+        // Covers a hand-edited file, and a `config set` that ran before the store existed.
+        if let Err(error) = loopflow_execution::store::copy_public_name() {
+            tracing::warn!(%error, "machine.public was not copied into the store");
         }
+        tokio::spawn(loopflow_execution::ops::tracker_events::watch_owned_work(
+            None,
+        ));
+        // Held terminals keep running in their holders whether or not this server
+        // can host them; without a registry their views wait for the next server.
+        let terminals = Registry::open(&executable_sha256, environment)
+            .inspect_err(|error| {
+                tracing::error!(%instance, %error, "Held terminals are not hosted by this server");
+            })
+            .ok();
+        super::recovery::start(terminals.clone());
+        let server = Server::new(mode, instance.clone(), executable_sha256, terminals);
+        let plan = super::plan_sync::start(server.stop.clone())
+            .inspect_err(
+                |error| tracing::warn!(%error, "plan synchronization worker did not start"),
+            )
+            .ok();
+        (server, loopback, plan)
+    } else {
+        let server = Server::new(mode, instance.clone(), executable_sha256, None);
+        (server, Err(HELD.to_owned()), None)
     };
-    super::maintenance::start();
-    // Covers a hand-edited file, and a `config set` that ran before the store existed.
-    if let Err(error) = loopflow_execution::store::copy_public_name() {
-        tracing::warn!(%error, "machine.public was not copied into the store");
-    }
-    tokio::spawn(loopflow_execution::ops::tracker_events::watch_owned_work(
-        None,
-    ));
-    // Held terminals keep running in their holders whether or not this server
-    // can host them; without a registry their views wait for the next server.
-    let terminals = match Registry::open(&executable_sha256, environment) {
-        Ok(terminals) => Some(terminals),
-        Err(error) => {
-            tracing::error!(%instance, %error, "Held terminals are not hosted by this server");
-            None
-        }
-    };
-    super::recovery::start(terminals.clone());
-    let server = Server::new(instance.clone(), executable_sha256, terminals);
-    let plan = match super::plan_sync::start(server.stop.clone()) {
-        Ok(handle) => Some(handle),
-        Err(error) => {
-            tracing::warn!(%error, "plan synchronization worker did not start");
-            None
-        }
+    let (loopback_server, loopback_handle) = match loopback {
+        Ok((listener, handle)) => (Some(listener), Ok(handle)),
+        Err(error) => (None, Err(error)),
     };
     let local_authority = LocalAuthority {
         remote: remote_control,
         plan: plan.clone(),
         loopback: loopback_handle,
     };
-    tokio::spawn(server.identity.clone().read_until_known(|| {
+    tokio::spawn(server.identity.clone().read_until_known(move || {
         loopflow_execution::journal::request::isolate(|| {
-            let machine = loopflow_execution::runtime::block_on(
-                loopflow_execution::machine::connection::local_machine(),
-            )?;
+            let machine = match mode {
+                StartMode::Normal => loopflow_execution::runtime::block_on(
+                    loopflow_execution::machine::connection::local_machine(),
+                )?,
+                StartMode::Held => {
+                    let store = loopflow_execution::store::read_existing_registry()?
+                        .context("Machine registry is unavailable")?;
+                    loopflow_execution::store::machines::local_machine(&store.sqlite)?
+                }
+            };
             Ok(serde_json::to_value(machine)?)
         })
     }));
-    let remote =
-        super::remote::manage(super::mobile::configured(), remote_requests, server.clone());
+    let remote = async {
+        if !normal {
+            server.stop.cancelled().await;
+            return Ok(());
+        }
+        super::remote::manage(super::mobile::configured(), remote_requests, server.clone()).await
+    };
     tokio::pin!(remote);
     let client_activity = Arc::new(Notify::new());
     let lifetime = {
@@ -440,7 +467,7 @@ pub(super) async fn run(
             }
         }
     };
-    tracing::info!(%instance, socket = %path.display(), "Loopflow server ready");
+    tracing::info!(%instance, ?mode, socket = %path.display(), "Loopflow server ready");
     let reason = tokio::select! {
         biased;
         _ = terminate.recv() => {
@@ -892,6 +919,34 @@ impl Start {
             Self::Subscribe(read, ..) => catalog::of(read),
         }
     }
+
+    // Effect::Read includes Git, harness probes and writable store opens.
+    // Subscriptions and operations outside this set stay off during verification.
+    fn verification_read(&self) -> bool {
+        match self {
+            Start::Request(
+                Operation::Read(query)
+                | Operation::Measured(super::wire::MeasuredOperation::Read { query }),
+                _,
+            ) => matches!(
+                query,
+                Read::WorkList { .. }
+                    | Read::MachinesState { .. }
+                    | Read::MachineStateGet { .. }
+                    | Read::MachineDoctor {}
+                    | Read::WorkspaceList { .. }
+                    | Read::SessionInventory {
+                        finished: false,
+                        ..
+                    }
+                    | Read::ConfigShow { .. }
+                    | Read::ConfigCatalog {} // install's promoted-server probe
+                    | Read::ServerStatus {}
+            ),
+            Start::Request(Operation::Server(ServerOperation::ServerDiagnostics {}), _) => true,
+            _ => false,
+        }
+    }
 }
 
 /// Where a connection's operations run.
@@ -900,7 +955,7 @@ enum Origin {
     /// A client on this Machine: a write for Work another Machine runs is
     /// sent there.
     Local {
-        peers: Arc<PeerPool>,
+        peers: Option<Arc<PeerPool>>,
         subscriptions: Arc<Subscriptions>,
     },
     /// Operations arriving from another Machine are never forwarded.
@@ -992,6 +1047,8 @@ pub(super) async fn session<C: Carrier>(
         sessions,
         ..
     } = listed.server;
+    let held = listed.server.mode == StartMode::Held;
+    let peers = (!held).then_some(&listed.server.peers);
     let terminals = &hosted.terminals;
     let _session = sessions.token();
     let outgoing = listed.outbox.clone();
@@ -1199,11 +1256,15 @@ pub(super) async fn session<C: Carrier>(
             send(lines, &error(Some(id), ErrorCode::Invalid, message)).await?;
             continue;
         }
+        if held && (listed.machine || !start.verification_read()) {
+            send(lines, &error(Some(id), ErrorCode::Unavailable, HELD)).await?;
+            continue;
+        }
         let origin = if listed.machine {
             Origin::Peer(scope)
         } else {
             Origin::Local {
-                peers: listed.server.peers.clone(),
+                peers: peers.cloned(),
                 subscriptions: subscriptions.clone(),
             }
         };
@@ -2316,8 +2377,12 @@ async fn operate(
                             steering,
                             idempotency_key.as_deref(),
                             |machine, sender, write| {
-                                let mut response =
-                                    peers.save(machine, sender, write, idempotency_key.clone())?;
+                                let mut response = peers.as_ref().context(HELD)?.save(
+                                    machine,
+                                    sender,
+                                    write,
+                                    idempotency_key.clone(),
+                                )?;
                                 *owner = response.revisions.take();
                                 Ok(response)
                             },
@@ -2414,7 +2479,7 @@ async fn place_server_operation(
         return Ok(Placement::Here(operation));
     }
     let (peers, repository) = match origin {
-        Origin::Local { peers, .. } => (Some(peers.clone()), None),
+        Origin::Local { peers, .. } => (peers.clone(), None),
         Origin::Peer(PeerScope::Repository(repo)) => (None, Some(repo.clone())),
         Origin::Peer(PeerScope::Sender(sender)) => (None, Some(sender.repository.clone())),
         Origin::Peer(PeerScope::Resident) => (None, None),
@@ -2658,8 +2723,9 @@ async fn served(
                                 peers,
                                 subscriptions,
                             } => {
+                                let pool = peers.as_deref();
                                 if let Read::MachinesState { status } = &query {
-                                    super::machines::read(status.as_deref(), &peers, || {
+                                    super::machines::read(status.as_deref(), pool, || {
                                         subscriptions.held_machines()
                                     })
                                 } else {
@@ -2667,7 +2733,7 @@ async fn served(
                                         Some(&hosted),
                                         &|| requester.strong_count() == 0,
                                         |machine, repository, read| {
-                                            peers.query(
+                                            pool.context(HELD)?.query(
                                                 machine,
                                                 repository,
                                                 read,

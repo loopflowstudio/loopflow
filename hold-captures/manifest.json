@@ -1,0 +1,50 @@
+[
+  {
+    "attachments" : [
+      {
+        "configurationName" : "Test Scheme Action",
+        "deviceId" : "DAF8A0E9-430D-46CD-BD7A-2A8C32420901",
+        "deviceName" : "b998f9-ui-75622",
+        "exportedFileName" : "3E97A898-429F-4E51-9A94-512A9E480234.png",
+        "isAssociatedWithFailure" : false,
+        "suggestedHumanReadableName" : "hold-awaiting-draft_0_5AFDE454-E423-4BE4-BB61-A5F8C4087C08.png",
+        "timestamp" : 1797386047.113
+      }
+    ],
+    "testIdentifier" : "SessionChatTests/testHoldAndCommandReturnWaitForDraftRecovery()",
+    "testIdentifierURL" : "test://com.apple.xcode/LoopflowMobile/LoopflowiOSTests/SessionChatTests/testHoldAndCommandReturnWaitForDraftRecovery"
+  },
+  {
+    "attachments" : [
+      {
+        "configurationName" : "Test Scheme Action",
+        "deviceId" : "DAF8A0E9-430D-46CD-BD7A-2A8C32420901",
+        "deviceName" : "b998f9-ui-75622",
+        "exportedFileName" : "D0287C17-11CD-4F70-B1AF-E9232B6C8316.png",
+        "isAssociatedWithFailure" : false,
+        "suggestedHumanReadableName" : "unconfirmed-steer_0_F8870AB3-3EB6-4A18-9905-CCC710127870.png",
+        "timestamp" : 1797386050.62
+      },
+      {
+        "configurationName" : "Test Scheme Action",
+        "deviceId" : "DAF8A0E9-430D-46CD-BD7A-2A8C32420901",
+        "deviceName" : "b998f9-ui-75622",
+        "exportedFileName" : "E91E7995-00F5-4D11-9CF1-9FE84358C2FC.png",
+        "isAssociatedWithFailure" : false,
+        "suggestedHumanReadableName" : "draft-after-dismiss_0_CF97E319-6A8A-4CA0-A9BE-8ED283A29AA1.png",
+        "timestamp" : 1797386049.762
+      },
+      {
+        "configurationName" : "Test Scheme Action",
+        "deviceId" : "DAF8A0E9-430D-46CD-BD7A-2A8C32420901",
+        "deviceName" : "b998f9-ui-75622",
+        "exportedFileName" : "3A6548EA-3609-4EE4-A789-E44EE2CA8FA8.png",
+        "isAssociatedWithFailure" : false,
+        "suggestedHumanReadableName" : "failed-steer_0_4839A2BC-D23C-441F-B12B-E8CA273DA232.png",
+        "timestamp" : 1797386049.153
+      }
+    ],
+    "testIdentifier" : "SessionChatTests/testRecoveredSteerShowsFullTextBesideNewDraftAfterStorageRetry()",
+    "testIdentifierURL" : "test://com.apple.xcode/LoopflowMobile/LoopflowiOSTests/SessionChatTests/testRecoveredSteerShowsFullTextBesideNewDraftAfterStorageRetry"
+  }
+]

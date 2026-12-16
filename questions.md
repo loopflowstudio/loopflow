@@ -73,3 +73,7 @@
 ## Sync onto main
 
 - Combined the retry and checkpoint notes in `docs/server.md` with Mobile’s Complete and Undo ordering. Verified the 24-hour retry window in `PendingChanges`; the incoming wording left that cutoff implicit.
+
+## Mobile draft read during wake
+
+- Gate new Chat submissions on the stream's loaded draft for both Hold and live sends. The live path used to produce a local “Steer failed” without a Machine decision. Keep submitting checkpoint choices independent of Chat draft storage. Retry still merges earlier text below current edits and restores requests by ID.

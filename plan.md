@@ -58,9 +58,7 @@ Remove view-owned terminal drafts, unconditional clearing, split reply writes, v
 
 10. Mobile concept review at `9ff5bddee9` verified the remount and rendering targets. `.lf/scratch/qa/after.log` covers empty Waiting, storage retry, offline Work without a Session, a competing answer beside generation three and read-only Chat under a sheet. See `.lf/scratch/qa/after/views/` for native captures and `.lf/scratch/qa/{shared,catalog-*}.log` for shared renders in the three themes. Keep the offscreen checks if changing presentation.
 
-## Review targets
-
-- **Keep A through a failed draft read during wake.** Reproduced twice with `zsh .lf/scratch/review-held.sh` against the built Swift modules. With an unreadable Session file, Hold accepts A. Type B, deliver the first live frame, restore the readable file and tap Retry. No steer leaves the phone. The warning clears, but a fresh stream loses failed A and keeps only B and the earlier draft. See `.lf/scratch/review-held.log`. In `swift/LoopflowTests/SessionTranscriptStreamTests.swift` combine the held A/B fixture with the unreadable-file fixture. Prefer keeping A editable and declining Hold before the composer clears while the existing draft cannot load. If Hold accepts A, a successful Retry must preserve it separately from B across relaunch until Dismiss. Check that unreadable bytes stay intact, Retry sends nothing, and earlier text and saved requests survive. Keep normal held dispatch and remote rejection with B working. Trace `SessionTranscriptStream.retryStorage/reconcile/steer`, `SessionChatModel.submit` and iOS composer submission, including keyboard input.
+11. Draft read during wake fixed in `e88d259815`. Hold, ⌘Return and live sends leave text editable until the draft loads. Retry preserves current edits, earlier text and saved requests across relaunch with zero steers. See `.lf/scratch/hold-{before,after,sim}.log` for the reproduction, ten passing Swift cases and three passing Simulator tests. Inspected all four PNGs in `.lf/scratch/hold-captures/` and released the disposable device.
 
 ## Verification notes
 

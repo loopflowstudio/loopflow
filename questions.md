@@ -59,3 +59,5 @@ None of these is irreversible: `RegistrationStanding` is `#[non_exhaustive]`, no
 26. Verify the native table's visible record-run and archive 1 text fields directly. The accessibility walk did not find the numeric button label. Wait for both All children and the verification result on Brief so a loading spinner cannot stand in for the finished pane. The fixture must use the transport's local Machine ID to subscribe to the existing Session.
 
 27. Timings vary with concurrent builds. See p5-paired.log for the loaded sample (364.84 ms expand, 812.77 ms palette open at 3,000 Work), p5-serial.log for the isolated --no-parallel sample and p2-base.log for the earlier outliner. The earlier sample did not time a 300-child expansion. Compare only fields present in both.
+
+28. Keep the full catalog and only the most recent picker search across Machine frames. The Portfolio and sidebar keep their two recent queries for the current frame. In the streaming sidebar benchmark, revealing Work leaves attendance untouched, so compare attendance before and after the switch and skip the old Unattend cleanup.

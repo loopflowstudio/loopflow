@@ -1,0 +1,77 @@
+[0/1] Planning build
+Building for debugging...
+[0/5] Write sources
+[1/5] Write swift-version--58304C5D6DBC2206.txt
+[3/5] Emitting module LoopflowTests
+/Users/jack/.lf/workspaces/loopflow-306e2db2/004ffd-browse-projects-and/swift/LoopflowTests/TerminalFeedbackTests.swift:138:13: warning: no calls to throwing functions occur within 'try' expression
+136 |         let command = NSEvent.ModifierFlags.command.union(.init(rawValue: UInt(NX_DEVICELCMDKEYMASK)))
+137 |         func mouse(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+138 |             try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+139 |                                            windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+140 |                                            clickCount: 1, pressure: 1))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/004ffd-browse-projects-and/swift/LoopflowTests/TerminalFeedbackTests.swift:143:13: warning: no calls to throwing functions occur within 'try' expression
+141 |         }
+142 |         func modifiers(_ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+143 |             try #require(NSEvent.keyEvent(with: .flagsChanged, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+144 |                                           windowNumber: window.windowNumber, context: nil, characters: "",
+145 |                                           charactersIgnoringModifiers: "", isARepeat: false, keyCode: 0x37))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/004ffd-browse-projects-and/swift/LoopflowTests/TerminalFeedbackTests.swift:216:13: warning: no calls to throwing functions occur within 'try' expression
+214 |         let command = NSEvent.ModifierFlags.command.union(.init(rawValue: UInt(NX_DEVICELCMDKEYMASK)))
+215 |         func mouse(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+216 |             try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+217 |                                            windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+218 |                                            clickCount: 1, pressure: 1))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/004ffd-browse-projects-and/swift/LoopflowTests/TerminalFeedbackTests.swift:221:13: warning: no calls to throwing functions occur within 'try' expression
+219 |         }
+220 |         func modifiers(_ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+221 |             try #require(NSEvent.keyEvent(with: .flagsChanged, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+222 |                                           windowNumber: window.windowNumber, context: nil, characters: "",
+223 |                                           charactersIgnoringModifiers: "", isARepeat: false, keyCode: 0x37))
+[4/5] Compiling LoopflowTests OffscreenSnapshotHarnessTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/004ffd-browse-projects-and/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift:296:30: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+294 |                                density: InterfaceDensity, page: Bool = false, openPalette: (() -> Void)? = nil,
+295 |                                alsoVisible: String? = nil) async throws -> NSBitmapImageRep {
+296 |         NSApplication.shared.accessibilitySetValue(true, forAttribute: NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface"))
+    |                              `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+297 |         // An unseen window runs SwiftUI's view tasks and exposes the actual disclosure buttons.
+298 |         let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: .borderless,
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[4/6] Write Objects.LinkFileList
+[5/6] Linking LoopflowSwiftPackageTests
+Build complete! (6.53s)
+[0/1] Planning build
+◇ Test run started.
+↳ Testing Library Version: 1501
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite "Offscreen UI snapshots" started.
+◇ Test captureRequestedSnapshots() started.
+✔ Test captureRequestedSnapshots() passed after 13.281 seconds.
+✔ Suite "Offscreen UI snapshots" passed after 13.282 seconds.
+✔ Test run with 1 test in 1 suite passed after 13.282 seconds.
+/Users/jack/.lf/workspaces/loopflow-306e2db2/004ffd-browse-projects-and/.lf/scratch/compress-renders/desktop-brief-children-narrow-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/004ffd-browse-projects-and/.lf/scratch/compress-renders/desktop-brief-children-narrow-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/004ffd-browse-projects-and/.lf/scratch/compress-renders/desktop-brief-children-narrow-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/004ffd-browse-projects-and/.lf/scratch/compress-renders/desktop-brief-children-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/004ffd-browse-projects-and/.lf/scratch/compress-renders/desktop-brief-children-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/004ffd-browse-projects-and/.lf/scratch/compress-renders/desktop-brief-children-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/004ffd-browse-projects-and/.lf/scratch/compress-renders/desktop-portfolio-all-records-narrow-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/004ffd-browse-projects-and/.lf/scratch/compress-renders/desktop-portfolio-all-records-narrow-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/004ffd-browse-projects-and/.lf/scratch/compress-renders/desktop-portfolio-all-records-narrow-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/004ffd-browse-projects-and/.lf/scratch/compress-renders/desktop-portfolio-all-records-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/004ffd-browse-projects-and/.lf/scratch/compress-renders/desktop-portfolio-all-records-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/004ffd-browse-projects-and/.lf/scratch/compress-renders/desktop-portfolio-all-records-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/004ffd-browse-projects-and/.lf/scratch/compress-renders/desktop-portfolio-narrow-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/004ffd-browse-projects-and/.lf/scratch/compress-renders/desktop-portfolio-narrow-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/004ffd-browse-projects-and/.lf/scratch/compress-renders/desktop-portfolio-narrow-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/004ffd-browse-projects-and/.lf/scratch/compress-renders/desktop-portfolio-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/004ffd-browse-projects-and/.lf/scratch/compress-renders/desktop-portfolio-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/004ffd-browse-projects-and/.lf/scratch/compress-renders/desktop-portfolio-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/004ffd-browse-projects-and/.lf/scratch/compress-renders/manifest.json

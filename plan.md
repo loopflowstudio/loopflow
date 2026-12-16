@@ -17,50 +17,6 @@ One PR on `desktop` flow (auto off, stop at `after-ship-review`). Wave: `flow`.
 
 ## Source of truth & affected surfaces
 
-### 1. Canonical Rust wire contract (`MachineState.repositories`)
-
-Each Machine already reads its own store inside a single `ReadSnapshot` in `ops::machine_state::machine_state` (watched by `Watch::Machine`, which triggers on non-history `store_revisions` — already covering `repository_plans` via `store_revision_repository_plans_*` — plus `observe` file/metadata dependencies).
-
-Add to `rust/loopflow-model/src/contract/machine_state.rs` (zero defaults, `#[serde(deny_unknown_fields)]`):
-
-```rust
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(rename_all = "snake_case")]
-#[non_exhaustive]
-pub enum RegistrationStanding {
-    Current,
-    EarlierId,
-    NotSelected,
-    CheckoutMissing,
-    Temporary,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct RepositoryRegistration {
-    pub repository_id: WorkId,
-    pub path: String,    // checkout path from repository_plans.repo (used for disambiguation & tooltips)
-    pub standing: RegistrationStanding,
-    pub sentence: String,
-}
-// MachineState gains: pub repositories: Vec<RepositoryRegistration>
-```
-
-Standing evaluation in `ops::machine_state::repository_registrations(store)` (first match wins, reading `repository_plans` joined with `selected = 1` on `repo` in `loopflow-storage/src/sqlite/machine_state.rs`):
-1. `EarlierId`: `p.selected == 0` and a distinct `selected = 1` row exists for the same `p.repo`. The selected ID travels only in the sentence (no `selects` field: nothing reads it). Sentence: `"Earlier ID at {path}; checkout selects {selected_id}."`
-2. `NotSelected`: `config.yaml` (read through `config::files::read` → `observe::read_to_string`, exposing `portfolio::selection` as `pub(crate)`) is in `PortfolioMode::Manual` and neither `Path::new(&p.repo)` nor its canonical path matches any path (raw or canonical) in `selection.paths`. Unparseable/absent portfolio config degrades to no manual exclusion. Sentence: `"Not in this Machine's portfolio ({path})."`
-3. `CheckoutMissing`: `observe::try_exists(Path::new(&p.repo))` returns `Ok(false)`. Sentence: `"Checkout missing at {path}."`
-   - **Absent/error invariant:** if `observe::try_exists` returns `Err(_)` (unreadable volume/permissions), immediately return `Current` (`"Checkout unreadable at {path}."`). Never hide an unreadable path.
-4. `Temporary`: raw or canonical path lies under a Machine temp root (`std::env::temp_dir()`, its canonical path, plus `/tmp`, `/private/tmp`, `/var/tmp`, `/private/var/tmp` on Unix so macOS `/var/folders` vs `/private/var/folders` symlinks match). Sentence: `"Temporary checkout at {path}."`
-5. `Current`: else. Sentence: `"Checkout at {path}."`
-
-`MachineState::filter` leaves `repositories` intact.
-
-**Wire consumers & fixtures updated together:**
-- Rust: `loopflow-model/src/contract/machine_state.rs`, `loopflow-storage/src/sqlite/machine_state.rs`, `loopflow-execution/src/ops/machine_state.rs`, `loopflow-execution/src/portfolio.rs`, `loopflow/src/server/machines.rs` (inline test JSON), `loopflow/src/server/subscriptions.rs` (check inline JSON).
-- Fixtures: `tests/fixtures/dto/contract_machine_state.json`, `tests/fixtures/dto/contract_machine_reading.json`, `rust/loopflow-execution/tests/fixtures/dto/server/machine_stated.json`, `rust/loopflow-execution/tests/fixtures/dto/server/machines_stated.json`, `tests/fixtures/dto/server_schema.json` (regenerated via `cargo run -p loopflow --bin lf -- server describe --json`).
-- Swift: `swift/Loopflow/Models/Contract/MachineState.swift` (strict `contractFields`), `swift/Loopflow/Models/Contract/WorkContract.swift` (`Work.displayName`), `swift/LoopflowTests/WorkFixtureTransport.swift`, `swift/LoopflowiOSTests/TaskFeedTests.swift`, `ContractFixtureTests.swift`, `DTOFixtureTests.swift`, `ServerProtocolTests.swift`.
-
 ### 2. Cross-Machine fold & shared tree projection (`WorkTreeProjection`)
 
 One `WorkTreeProjection` serves both Portfolio canvas and sidebar (while `entries(_:search:)` stays for `WorkPalette` full-catalog search and `WorkBindSheet`):
@@ -151,11 +107,7 @@ Delete in this PR (do not patch or keep dual paths):
 
 Land as one coherent PR, built and verified in 5 end-to-end passes (riskiest first):
 
-1. **Rust `RepositoryRegistration` contract & Swift mirror.**
-   - Add `RegistrationStanding`, `RepositoryRegistration` (with `path`), and `MachineState.repositories` in `loopflow-model`.
-   - Implement `repository_plan_facts` in `loopflow-storage` and `repository_registrations` in `loopflow-execution/src/ops/machine_state.rs` (using `observe::try_exists`, `config::files::read`, and canonicalized temp-dir checks).
-   - Update all DTO fixtures (`contract_machine_state.json`, `contract_machine_reading.json`, `machine_stated.json`, `machines_stated.json`, `server_schema.json`), `server/machines.rs` test JSON, Swift `MachineState.swift`, `WorkFixtureTransport.swift`, and `TaskFeedTests.swift`.
-   - Verify: Rust `ops::machine_state::` tests (all 5 standings + unreadable path staying `Current` + macOS temp symlink) and Swift `ContractFixtureTests` / `DTOFixtureTests` / `ServerProtocolTests`.
+1. **Built in `952b6134d1`** — Rust and Swift require `MachineState.repositories` with `repositoryId`, `path`, `standing` and `sentence` in Swift. All 23 focused Rust and 86 Swift tests passed. Disposable CLI confirmed the same ID through temporary → not selected → missing. Use `swift/Loopflow/Models/Contract/MachineState.swift` and `tests/fixtures/dto/contract_machine_state.json` for the fold. Only a distinct selected ID makes a locator earlier.
 
 2. **Shared projection (`standing`, `rollup`, `portfolioRows`) & benchmark gate.**
    - Add `Work.displayName`, personal-root unwrapping, same-name project disambiguation, three-part set-aside fold, single-pass post-order `Rollup`, and `portfolioRows(_:active:)`.

@@ -370,7 +370,8 @@ struct WorkChildrenView: View {
     let store: WorkStore
     let work: WorkId
     let children: [Work]
-    @State private var showingAll = false
+    @State private var showingAll = true
+    @Environment(\.interfaceDensity) private var density
     @Environment(\.palette) private var palette
 
     var body: some View {
@@ -387,7 +388,29 @@ struct WorkChildrenView: View {
             if visible.isEmpty {
                 Text("No Work reports here.").foregroundStyle(palette.textSecondary)
             } else {
-                WorkTable(store: store, rows: visible.map { .work(.init(work: $0, depth: 0)) }, compact: true)
+                LazyVStack(spacing: 0) {
+                    ForEach(visible, id: \.id) { child in
+                        let execution = store.projection.status(for: child.id)
+                        Button { store.navigate(to: .init(place: .work(child.id))) } label: {
+                            HStack(spacing: Spacing.sm) {
+                                StatusDot(execution?.statusMark ?? .none)
+                                Text(verbatim: child.displayName)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                if let state = execution?.statusWord {
+                                    Text(state).font(Typography.meta).foregroundStyle(palette.textSecondary)
+                                }
+                                if let count = store.projection.rollups[child.id]?.open, count > 0 {
+                                    Text("\(count)").monospacedDigit().accessibilityLabel("\(count) open")
+                                }
+                            }
+                            .lineLimit(1)
+                            .frame(minHeight: density.rowHeight)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .help(child.displayHelp)
+                    }
+                }
             }
         }
     }

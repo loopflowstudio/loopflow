@@ -201,7 +201,8 @@ the workflow beside your conversation.
     Machine `as of HH:MM` notice when a branch is known only from cached
     reports, or the set-aside reason sentence in **All records**). Clicking a
     row's **Waiting**, **Working**, or **Stopped** count drills down
-    transiently into that branch. Narrow windows (`< 700 pt`) keep **Work**,
+    into that branch. Choose **All** to return to the tree with your
+    expansions intact. Narrow windows (`< 700 pt`) keep **Work**,
     **Open**, and **State**, folding counts into phrases such as
     `2 waiting · 1 stopped`. **Waiting** counts in Portfolio count waiting
     Work; the header `● N` trigger counts live stops.
@@ -217,7 +218,8 @@ the workflow beside your conversation.
     and cursor restored. Right-click a row to **Attend** or **Unattend**.
     Unbound Workspaces and Sessions appear at the bottom under **All**, where
     a local unbound Session can be bound to Work from its Page. Provider limits
-    appear in an inline callout above the table.
+    appear above the table. Machines reporting an identical limit share one
+    callout with their names and any cached reading times.
   - **Projects vs. All records.** Each Machine reports the standing of its
     registered checkouts (`current`, `earlier_id`, `not_selected`,
     `checkout_missing`, or `temporary`). Desktop sets a repository aside from

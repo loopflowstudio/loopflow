@@ -20,6 +20,7 @@ struct WorkVisit: Codable, Equatable, Identifiable {
     var target: ViewAddress.Target?
     var focus: PaneFocus?
     var scrollOffsetY: Double = 0
+    var portfolioCursor: ViewAddress.Place?
 }
 
 struct WorkVisitLog: Codable, Equatable {
@@ -80,9 +81,10 @@ struct WorkVisitLog: Codable, Equatable {
         }
     }
 
-    mutating func updateCurrent(focus: PaneFocus?, scrollOffsetY: Double) {
+    mutating func updateCurrent(focus: PaneFocus?, scrollOffsetY: Double, portfolioCursor: ViewAddress.Place?) {
         visits[0].focus = focus
         visits[0].scrollOffsetY = scrollOffsetY
+        visits[0].portfolioCursor = portfolioCursor
     }
 
     @discardableResult

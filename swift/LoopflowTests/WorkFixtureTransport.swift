@@ -47,7 +47,8 @@ actor WorkFixtureTransport: WorkTransport {
         workListFailure: String? = nil,
         providerLimited: Bool = true,
         workCount: Int = 250,
-        nestedTail: Bool = false
+        nestedTail: Bool = false,
+        branchSize: Int = 0
     ) throws {
         self.workListFailure = workListFailure
         let work = try loadFixture("contract_work.json")
@@ -60,7 +61,9 @@ actor WorkFixtureTransport: WorkTransport {
             sibling["id"] = String(format: "00000000-0000-4000-8000-%012d", index + 1)
             sibling["short_name"] = "fixture-\(index)"
             sibling["title"] = "Fixture Work \(index)"
-            if nestedTail && index >= total - 3 && index > 0 {
+            if (5..<(5 + branchSize)).contains(index) {
+                sibling["parent_id"] = nodes[4]["id"]
+            } else if nestedTail && index >= total - 3 && index > 0 {
                 sibling["parent_id"] = nodes[index - 1]["id"]
             }
             nodes.append(sibling)

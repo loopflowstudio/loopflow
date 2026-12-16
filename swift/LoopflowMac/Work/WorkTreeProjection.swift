@@ -1,7 +1,6 @@
 import Darwin
 import Foundation
 import Loopflow
-import Synchronization
 
 struct PreparedQuery: Sendable {
     let raw: String
@@ -494,9 +493,6 @@ struct WorkTreeProjection: Sendable {
         }
     }
 
-    private static let nextRevision = Atomic<UInt64>(0)
-
-    let revision: UInt64
     private let memo: EntryMemo
     private let sourceWorks: [Work]
     let machines: [String: MachineReport]
@@ -513,12 +509,10 @@ struct WorkTreeProjection: Sendable {
     private var setAside: [WorkId: [Report<RepositoryRegistration>]] = [:]
     private let childIds: [WorkId: [WorkId]]
     private(set) var states: [WorkId: [Report<WorkExecution>]] = [:]
-    private(set) var hasAnyState = false
-    private(set) var hasAnyFlow = false
-    private(set) var hasAnyOpenCheckpoint = false
     private(set) var liveRunPositions: Set<RunPosition> = []
     private(set) var attendedOwners: [WorkId: Set<String>] = [:]
     private(set) var waiting: [WaitingItem] = []
+    var waitingWorkCount: Int { waitingRanges.count }
     private var waitingRanges: [WorkId: Range<Int>] = [:]
     /// Live, unended Work that is running and asks nothing of the person, in tree order.
     private(set) var workingOrder: [WorkId] = []
@@ -530,7 +524,6 @@ struct WorkTreeProjection: Sendable {
     /// Reuse the planning tree and search index across Machine frames.
     init(works: [Work], machines: [String: MachineReport],
          carrying previous: WorkTreeProjection? = nil) {
-        self.revision = Self.nextRevision.wrappingAdd(1, ordering: .relaxed).newValue
         self.machines = machines
         self.sourceWorks = works
         if let previous, previous.sourceWorks == works {
@@ -587,13 +580,6 @@ struct WorkTreeProjection: Sendable {
             for work in state.value.works {
                 let report = state.withValue(work)
                 states[work.workId, default: []].append(report)
-                if self.works[work.workId] != nil {
-                    hasAnyState = true
-                    if !hasAnyFlow && work.primaryRun != nil { hasAnyFlow = true }
-                    if !hasAnyOpenCheckpoint && work.checkpoints.contains(where: { $0.answer == nil }) {
-                        hasAnyOpenCheckpoint = true
-                    }
-                }
                 if report.cachedAt == nil {
                     if let status = work.primaryRun {
                         liveRunPositions.insert(RunPosition(machine: id, status: status))

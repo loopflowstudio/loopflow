@@ -200,67 +200,6 @@ struct WorkSearchProjectionTests {
         #expect(trimmed.entryWalks == 1)
     }
 
-    @MainActor
-    @Test func unfilteredColumnFlagsMatchScanAndIgnoreUnknownWorkReports() async throws {
-        let fixture = try WorkFixtureTransport()
-        let snapshot = await fixture.snapshot()
-        let works = try #require(snapshot.work?.works)
-        let liveMachines = snapshot.machines.mapValues { report in
-            var copy = report
-            copy.stateReach = .live
-            return copy
-        }
-
-        // 1. Full tree with live reports: unfiltered O(1) matches full scan in both modes.
-        let full = WorkTreeProjection(works: works, machines: liveMachines)
-        let fullEntries = full.entries(.all)
-        for compact in [false, true] {
-            for unboundCount in [0, 1] {
-                let fast = WorkTable.fields(
-                    entries: fullEntries,
-                    unboundCount: unboundCount,
-                    projection: full,
-                    unfiltered: true,
-                    compact: compact
-                )
-                let scanned = WorkTable.fields(
-                    entries: fullEntries,
-                    unboundCount: unboundCount,
-                    projection: full,
-                    unfiltered: false,
-                    compact: compact
-                )
-                #expect(fast == scanned)
-            }
-        }
-        #expect(full.hasAnyState)
-        #expect(full.hasAnyFlow)
-        #expect(full.hasAnyOpenCheckpoint)
-
-        // 2. Tree containing only works absent from machine reports: flags stay false even though machines report other works.
-        let unrelatedWork = try makeWork(id: "unrelated_work", parent: nil, shortName: nil, title: "Standalone", rank: 1)
-        let isolated = WorkTreeProjection(works: [unrelatedWork], machines: liveMachines)
-        #expect(!isolated.hasAnyState)
-        #expect(!isolated.hasAnyFlow)
-        #expect(!isolated.hasAnyOpenCheckpoint)
-        #expect(
-            WorkTable.fields(
-                entries: isolated.entries(.all),
-                unboundCount: 0,
-                projection: isolated,
-                unfiltered: true
-            ) == [.work, .attendance]
-        )
-        #expect(
-            WorkTable.fields(
-                entries: isolated.entries(.all),
-                unboundCount: 2,
-                projection: isolated,
-                unfiltered: true
-            ) == [.work, .state, .attendance]
-        )
-    }
-
     @Test func liveMachineFiltersAndSearchMatchReferenceImplementation() async throws {
         let fixture = try WorkFixtureTransport()
         let snapshot = await fixture.snapshot()

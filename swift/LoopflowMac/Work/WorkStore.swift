@@ -36,6 +36,7 @@ final class WorkStore {
     var shellDock: WorkShellDockStore?
     @ObservationIgnored var narrowCanvas = false
     private(set) var visitFocus: PaneFocus?
+    @ObservationIgnored var portfolioCursor: ViewAddress.Place?
     @ObservationIgnored private var scrollOffsetY: Double
     @ObservationIgnored private var companions: [ViewAddress.Place: WorkCompanionStore] = [:]
     @ObservationIgnored private var composers: [ViewAddress.Place: WorkComposer] = [:]
@@ -123,6 +124,7 @@ final class WorkStore {
         let focus = savedPreferences.visits.current.focus
         visitFocus = focus == .shell ? .companion : focus
         scrollOffsetY = savedPreferences.visits.current.scrollOffsetY
+        portfolioCursor = savedPreferences.visits.current.portfolioCursor
 
         let cachedMachines = snapshot?.machines ?? [:]
         workList = snapshot?.work
@@ -441,7 +443,7 @@ final class WorkStore {
 
     private var capturedVisits: WorkVisitLog {
         var log = preferences.visits
-        log.updateCurrent(focus: visitFocus, scrollOffsetY: scrollOffsetY)
+        log.updateCurrent(focus: visitFocus, scrollOffsetY: scrollOffsetY, portfolioCursor: portfolioCursor)
         return log
     }
 
@@ -453,6 +455,7 @@ final class WorkStore {
         if canvas != log.current.canvas { shellDock = nil }
         visitFocus = log.current.focus == .shell && shellDock?.isDocked != true ? .companion : log.current.focus
         scrollOffsetY = log.current.scrollOffsetY
+        portfolioCursor = log.current.portfolioCursor
         preferences.visits = log
     }
 

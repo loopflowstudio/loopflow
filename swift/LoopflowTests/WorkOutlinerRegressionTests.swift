@@ -8,21 +8,6 @@ import ViewInspector
 @testable import Loopflow
 @testable import LoopflowMac
 
-@MainActor @Observable
-private final class OutlinerThemeModel {
-    var palette: LoopflowPalette = .dark
-}
-
-private struct OutlinerThemeHost: View {
-    let store: WorkStore
-    let model: OutlinerThemeModel
-
-    var body: some View {
-        WorkOutlinerView(store: store)
-            .environment(\.palette, model.palette)
-    }
-}
-
 @MainActor
 @Suite(.serialized)
 struct WorkOutlinerRegressionTests {
@@ -49,11 +34,10 @@ struct WorkOutlinerRegressionTests {
             case "count":
                 Text(verbatim: "\(item.count)")
             default:
-                RexIconButton("pin", "Attend \(item.title)") {}
+                RexIconButton("bell", "Attend \(item.title)") {}
             }
         }
 
-        // ViewInspector compatibility (used by WorkDetailView / WorkDesktopTests).
         let inspected = try table.inspect()
         _ = try inspected.find(text: "Title")
         _ = try inspected.find(text: "Count")
@@ -68,18 +52,143 @@ struct WorkOutlinerRegressionTests {
         #expect(host.fittingSize.width > 0 && host.fittingSize.height > 0)
     }
 
+    @Test func outlinerExpandsUnattendedBranchesAndOpensAnExistingConversation() async throws {
+        let fixture = try PortfolioFixture()
+        let transport = try WorkFixtureTransport()
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = WorkStore(transport: transport, directory: directory,
+                              snapshot: .init(work: fixture.list, machines: fixture.machines))
+        let (window, host) = mountWindow(WorkOutlinerView(store: store))
+        defer { teardownWindow(window) }
+        flushLayout(window)
+        let table = try #require(host.firstDescendant(ofType: NSTableView.self))
+        let unboundCount = store.projection.unboundWorkspaces.count + store.projection.unboundSessions.count
+        #expect(table.numberOfRows == 8 + unboundCount)
+        #expect(window.firstResponder === table)
+        func key(_ code: UInt16) throws {
+            table.keyDown(with: try terminalKeyEvent("", code, windowNumber: window.windowNumber))
+            flushLayout(window)
+        }
+        try key(125)
+        #expect(table.selectedRow == 0)
+        try key(124)
+        try key(124)
+        #expect(table.selectedRow == 1)
+        try key(123)
+        #expect(table.selectedRow == 0)
+        try key(123)
+        #expect(table.numberOfRows == 8 + unboundCount)
+        let leaf = fixture.list.works[3]
+        for id in store.projection.branchPath(to: leaf.id).reversed() {
+            let index = try #require(store.sidebarEntries.firstIndex { $0.id == id })
+            #expect(table.selectedRow == index)
+            try key(124)
+            try key(124)
+        }
+        #expect(store.portfolioCursor == .work(leaf.id))
+        let selected = table.selectedRow
+        #expect(table.rect(ofRow: selected).height == InterfaceDensity.compact.rowHeight)
+        let cell = try #require(table.view(atColumn: 0, row: selected, makeIfNecessary: false))
+        #expect(visibleStaticLabels(in: cell) == ["record-run", "Waiting"])
+        #expect(cell.firstDescendant(ofType: NSTextField.self)?.toolTip?.contains(leaf.title) == true)
+        try key(36)
+        #expect(store.canvas == .work(leaf.id))
+        #expect(store.projection.chatSessions(for: store.canvas).first?.machine == "desk")
+        #expect(store.attendedWork.isEmpty)
+        #expect(await transport.callCount == 0)
+    }
+
+    @Test func outlinerDrillDownKeepsExpansionAndShowsMachineEvidenceAtBothWidths() async throws {
+        let fixture = try PortfolioFixture()
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = WorkStore(transport: try WorkFixtureTransport(), directory: directory,
+                              snapshot: .init(work: fixture.list, machines: fixture.machines))
+        let (window, host) = mountWindow(WorkOutlinerView(store: store), size: CGSize(width: 699, height: 600))
+        defer { teardownWindow(window) }
+        flushLayout(window)
+        let table = try #require(host.firstDescendant(ofType: NSTableView.self))
+        let labels = visibleStaticLabels(in: table)
+        #expect(labels.contains("1 waiting · 1 working · 1 stopped"))
+        #expect(labels.contains { $0.hasPrefix("Away · as of ") })
+        #expect(labels.contains("api   north/api"))
+        window.setContentSize(NSSize(width: 700, height: 600))
+        flushLayout(window)
+        let cell = try #require(table.view(atColumn: 0, row: 0, makeIfNecessary: false))
+        let count = try #require(cell.firstDescendant(ofType: NSButton.self) { $0.toolTip == "1 working in studio" })
+        let point = count.convert(NSPoint(x: count.bounds.midX, y: count.bounds.midY), to: nil)
+        #expect(host.hitTest(point) === count)
+        count.performClick(nil)
+        flushLayout(window)
+        #expect(store.portfolioFilter == .working)
+        #expect(store.preferences.expandedWork == [])
+        #expect(store.canvas == .portfolio)
+        #expect(visibleStaticLabels(in: table).contains("Working child"))
+        #expect(!visibleStaticLabels(in: table).contains("Outside studio"))
+        let view = WorkOutlinerView(store: store)
+        try view.inspect().find(button: "All").tap()
+        store.portfolioSearch = "Orphan plan"
+        flushLayout(window)
+        #expect(table.numberOfRows == 0)
+        try await host.pressAX("30 matches in set-aside records")
+        flushLayout(window)
+        #expect(table.numberOfRows == 60)
+        #expect(visibleStaticLabels(in: table).contains { $0.hasPrefix("Checkout at /tmp/") })
+        #expect(!store.canStep(.back))
+        #expect(store.runReadCounts.requests == 0)
+    }
+
+    @Test func outlinerRightClickChangesAttendanceAndClickOpensWithoutRunReads() async throws {
+        try await withSyntheticOutliner(workCount: 300, live: true) { store, fixture, window, host in
+            let table = try #require(host.firstDescendant(ofType: NSTableView.self))
+            let root = try #require(store.sidebarEntries.first)
+            let cell = try #require(table.view(atColumn: 0, row: 0, makeIfNecessary: false))
+            let disclosure = try #require(cell.firstDescendant(ofType: NSButton.self) {
+                $0.accessibilityLabel() == "Expand studio"
+            })
+            disclosure.performClick(nil)
+            flushLayout(window)
+            #expect(store.preferences.expandedWork == [root.id])
+            @MainActor func mouse(_ type: NSEvent.EventType) throws -> NSEvent {
+                let point = table.convert(NSPoint(x: 80, y: table.rect(ofRow: 0).midY), to: nil)
+                return try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: [], timestamp: 0,
+                                                windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+                                                clickCount: 1, pressure: 1))
+            }
+            let menu = try #require(table.menu(for: mouse(.rightMouseDown)))
+            #expect(menu.items.map(\.title) == ["Attend"])
+            menu.performActionForItem(at: 0)
+            try await awaitWorkChange { store.canSetAttended(root.id) && store.isAttended(root.id) }
+            #expect(store.canvas == .portfolio)
+            flushLayout(window)
+            let updated = try #require(table.menu(for: mouse(.rightMouseDown)))
+            #expect(updated.items.map(\.title) == ["Unattend"])
+            let click = try mouse(.leftMouseDown)
+            let hit = try #require(host.hitTest(click.locationInWindow))
+            #expect(hit === table)
+            hit.mouseDown(with: click)
+            #expect(store.canvas == .work(root.id))
+            #expect(store.isAttended(root.id))
+            #expect(await fixture.runReadCount == 0)
+        }
+    }
+
     @Test(.timeLimit(.minutes(1)))
     func outlinerHandlesThousandPlusWorksMountScrollFilterClearBroadFilterAndEmptyMatch() async throws {
         let count = 1_050
         try await withSyntheticOutliner(workCount: count, nestedTail: true) { store, _, window, host in
             let entries = store.projection.entries(.all)
+            store.preferences.expandedWork = Set(store.projection.rollups.keys)
+            flushLayout(window)
             #expect(entries.count == count)
             let deepTarget = try #require(entries.last)
             #expect(deepTarget.depth == 6)
 
             let scroll = try #require(host.tallestScrollView)
             let table = try #require(scroll.documentView as? NSTableView)
-            #expect(table.numberOfRows == count + store.projection.unboundWorkspaces.count + store.projection.unboundSessions.count)
+            let allRows = count - 1 + store.projection.unboundWorkspaces.count + store.projection.unboundSessions.count
+            #expect(table.numberOfRows == allRows)
 
             // Recycled cell count stays O(visible rows), never O(total rows).
             let initialCellCount = table.countDescendants(ofType: NSTableCellView.self)
@@ -105,14 +214,14 @@ struct WorkOutlinerRegressionTests {
 
             editor.insertText(deepTarget.id.rawValue, replacementRange: NSRange(location: 0, length: 0))
             flushLayout(window)
-            let expectedNested = store.projection.entries(.all, search: deepTarget.id.rawValue)
-            #expect(expectedNested.count == 7)
+            let expectedNested = store.projection.portfolioRows(store.portfolioQuery)
+            #expect(expectedNested.count == 6)
             #expect(expectedNested.last?.id == deepTarget.id)
             #expect(table.numberOfRows == expectedNested.count)
             #expect(table.frame.height < initialHeight)
             #expect(filter.stringValue == deepTarget.id.rawValue)
             #expect(window.firstResponder === editor)
-            #expect(visibleStaticLabels(in: table).contains(deepTarget.work.title))
+            #expect(visibleStaticLabels(in: table).contains(deepTarget.work.displayName))
 
             // Transient zero-match query shows StateView while keeping NSScrollView/documentView mounted and focus intact.
             editor.selectAll(nil)
@@ -127,14 +236,14 @@ struct WorkOutlinerRegressionTests {
             editor.selectAll(nil)
             editor.deleteBackward(nil)
             flushLayout(window)
-            #expect(table.numberOfRows == count + store.projection.unboundWorkspaces.count + store.projection.unboundSessions.count)
+            #expect(table.numberOfRows == allRows)
             #expect(abs(table.frame.height - initialHeight) < 1)
             #expect(window.firstResponder === editor)
 
             // Broad filter matches hundreds of rows cleanly and clears back to full list.
             editor.insertText("Fixture", replacementRange: NSRange(location: 0, length: 0))
             flushLayout(window)
-            let broadWorkCount = store.projection.entries(.all, search: "Fixture").count
+            let broadWorkCount = store.projection.portfolioRows(store.portfolioQuery).count
             let broadUnboundCount =
                 store.projection.unboundWorkspaces.filter {
                     let ws = $0.value
@@ -154,81 +263,7 @@ struct WorkOutlinerRegressionTests {
             editor.selectAll(nil)
             editor.deleteBackward(nil)
             flushLayout(window)
-            #expect(table.numberOfRows == count + store.projection.unboundWorkspaces.count + store.projection.unboundSessions.count)
-        }
-    }
-
-    @Test(.timeLimit(.minutes(1)))
-    func outlinerUpdatesVisibleEvidenceAndAttendanceDisabledStateWithoutFullReload() async throws {
-        try await withSyntheticOutliner(workCount: 1_050, live: true) { store, fixture, window, host in
-            let scroll = try #require(host.tallestScrollView)
-            let table = try #require(scroll.documentView as? NSTableView)
-            let filter = try #require(findFilterField(in: host))
-            #expect(window.makeFirstResponder(filter))
-            let editor = try #require(filter.currentEditor() as? NSTextView)
-
-            let laptopId = try #require(store.machines.first { $0.value.label == "Laptop" }?.key)
-            let studioId = try #require(store.machines.first { $0.value.label == "Studio Mac" }?.key)
-            let visibleWork = try #require(store.projection.waiting.first?.work)
-            let visibleRow = try #require(store.projection.entries(.all).firstIndex { $0.id == visibleWork })
-            try await host.waitForAX("Land the checked head?")
-
-            // 1. Live Machine evidence update updates visible row text without tearing down table or stealing focus.
-            let updatedSentence = "Verification succeeded on Laptop."
-            let updatedState = try Self.mutateExecution(
-                in: try #require(store.machines[laptopId]?.state),
-                workId: visibleWork
-            ) { execution in
-                execution["sentence"] = updatedSentence
-            }
-            await fixture.publishState(.live(value: updatedState), to: laptopId)
-            try await awaitWorkChange {
-                store.projection.states[visibleWork]?.contains { $0.value.sentence == updatedSentence } == true
-            }
-            flushLayout(window)
-            #expect(scroll.documentView === table)
-            #expect(window.firstResponder === editor)
-            #expect(visibleStaticLabels(in: table).contains(updatedSentence))
-
-            // 2. Pending attendance (.sending -> .answered) disables and re-enables both the pin button and context menu item.
-            let (writeStartedStream, releaseWrite) = try await installGatedAttendWrite(
-                on: fixture, store: store, machineId: laptopId
-            )
-
-            let attendTask = try #require(store.attend(visibleWork))
-            var startIterator = writeStartedStream.makeAsyncIterator()
-            _ = await startIterator.next()
-            flushLayout(window)
-
-            #expect(!store.canSetAttended(visibleWork))
-            let rowCellDuringSend = try #require(table.view(atColumn: 0, row: visibleRow, makeIfNecessary: false))
-            let pinDuringSend = try #require(findAttendanceButton(in: rowCellDuringSend))
-            #expect(!pinDuringSend.isEnabled)
-            let menuDuringSend = try #require(contextMenuForWorkCell(in: rowCellDuringSend))
-            #expect(menuDuringSend.items.first?.isEnabled == false)
-
-            releaseWrite.yield(())
-            #expect(await attendTask.value)
-            try await awaitWorkChange { store.canSetAttended(visibleWork) && store.isAttended(visibleWork) }
-            flushLayout(window)
-
-            let rowCellAfterSend = try #require(table.view(atColumn: 0, row: visibleRow, makeIfNecessary: false))
-            let pinAfterSend = try #require(findAttendanceButton(in: rowCellAfterSend))
-            #expect(pinAfterSend.isEnabled)
-            #expect(pinAfterSend.accessibilityLabel() == "Unattend")
-            let menuAfterSend = try #require(contextMenuForWorkCell(in: rowCellAfterSend))
-            #expect(menuAfterSend.items.first?.title == "Unattend")
-            #expect(menuAfterSend.items.first?.isEnabled == true)
-
-            // 3. Disconnecting all machines disables attendance controls on visible rows.
-            await fixture.disconnect(laptopId)
-            await fixture.disconnect(studioId)
-            try await awaitWorkChange { !store.canSetAttended(visibleWork) }
-            flushLayout(window)
-
-            let rowCellOffline = try #require(table.view(atColumn: 0, row: visibleRow, makeIfNecessary: false))
-            #expect(try #require(findAttendanceButton(in: rowCellOffline)).isEnabled == false)
-            #expect(try #require(contextMenuForWorkCell(in: rowCellOffline)).items.first?.isEnabled == false)
+            #expect(table.numberOfRows == allRows)
         }
     }
 
@@ -241,18 +276,20 @@ struct WorkOutlinerRegressionTests {
         let store = WorkStore(transport: fixture, directory: directory)
         store.navigate(to: .init(place: .portfolio))
 
+        store.preferences.expandedWork = Set(store.projection.rollups.keys)
         let targetY: Double = 520
         do {
             let (window, host) = mountWindow(WorkOutlinerView(store: store))
             defer { teardownWindow(window) }
             flushLayout(window)
             let scroll = try #require(host.tallestScrollView)
+            let table = try #require(scroll.documentView as? NSTableView)
+            for _ in 0...25 { table.keyDown(with: try terminalKeyEvent("", 125)) }
             scrollTo(CGFloat(targetY) - scroll.contentInsets.top, in: scroll, window: window)
+            table.keyDown(with: try terminalKeyEvent("", 36))
         }
 
-        // Navigate away to a Work (which captures scrollOffsetY into the visit log) and step back to Portfolio.
-        let someWork = try #require(store.projection.entries(.all).first?.id)
-        store.navigate(to: .init(place: .work(someWork)))
+        #expect(store.canvas == .work(store.sidebarEntries[25].id))
         store.step(.back)
         #expect(store.canvas == .portfolio)
         #expect(abs(store.restoringVisit.scrollOffsetY - targetY) < 2)
@@ -261,330 +298,10 @@ struct WorkOutlinerRegressionTests {
         defer { teardownWindow(returnWindow) }
         flushLayout(returnWindow)
         let restoredScroll = try #require(returnHost.tallestScrollView)
+        #expect((restoredScroll.documentView as? NSTableView)?.selectedRow == 25)
         let actualOffset = Double(restoredScroll.contentView.bounds.minY + restoredScroll.contentInsets.top)
         #expect(abs(actualOffset - targetY) < 2)
         #expect(abs(store.restoringVisit.scrollOffsetY - targetY) < 2)
-    }
-
-    @Test(.timeLimit(.minutes(1)))
-    func outlinerLoadsRunsOnlyForVisibleLiveRowsAndPopulatesFlowColumn() async throws {
-        let fixture = try WorkFixtureTransport(workCount: 1_050, nestedTail: true)
-        let snapshot = await fixture.snapshot()
-        let deepWork = try #require(snapshot.work?.works.last?.id)
-        let studioId = try #require(snapshot.machines.first { $0.value.label == "Studio Mac" }?.key)
-        let studioState = try #require(snapshot.machines[studioId]?.state)
-
-        // Register a live Run on the deep offscreen Work (~row 1,049) with a distinct flow name.
-        let offscreenRunId = RunId(rawValue: "run_offscreen_deep_work")
-        let offscreenStepId = RunStepId(rawValue: "step_offscreen_deep_work")
-        let offscreenRun = try makeSyntheticRun(
-            id: offscreenRunId,
-            stepId: offscreenStepId,
-            workId: deepWork,
-            flowName: "offscreen-deploy"
-        )
-        await fixture.registerRun(offscreenRun, on: studioId)
-        let studioWithOffscreenRun = try appendExecution(
-            in: studioState,
-            workId: deepWork,
-            runId: offscreenRunId,
-            stepId: offscreenStepId,
-            sentence: "Offscreen deploy is running."
-        )
-        await fixture.publishState(.live(value: studioWithOffscreenRun), to: studioId)
-
-        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        defer { try? FileManager.default.removeItem(at: directory) }
-        try seedWorkCache(await fixture.snapshot(), in: directory)
-        let store = WorkStore(transport: fixture, directory: directory)
-        store.navigate(to: .init(place: .portfolio))
-
-        try await withThrowingTaskGroup(of: Void.self) { group in
-            group.addTask { await store.observe() }
-            defer { group.cancelAll() }
-            try await awaitWorkChange {
-                store.machines.count == 2 && store.machines.keys.allSatisfy { store.isLive($0) }
-            }
-
-            let (window, host) = mountWindow(WorkOutlinerView(store: store))
-            defer { teardownWindow(window) }
-            flushLayout(window)
-            let table = try #require(host.tallestScrollView?.documentView as? NSTableView)
-
-            // Wait for visible live row ("Fixture Work 4" -> "build") to resolve its Run and render in Flow column.
-            try await eventually("visible row Flow column populates") {
-                flushLayout(window)
-                return visibleStaticLabels(in: table).contains("build")
-            }
-
-            // Offscreen row's Run must NOT have been fetched while scrolled to top.
-            let initialReadIds = await fixture.runReadIds
-            #expect(!initialReadIds.contains(offscreenRunId))
-
-            // Filter to bring the offscreen deep Work into view -> its Run now loads and populates Flow.
-            let filter = try #require(findFilterField(in: host))
-            #expect(window.makeFirstResponder(filter))
-            let editor = try #require(filter.currentEditor() as? NSTextView)
-            editor.insertText(deepWork.rawValue, replacementRange: NSRange(location: 0, length: 0))
-            flushLayout(window)
-            try await eventually("filtered offscreen row Flow column populates") {
-                flushLayout(window)
-                return visibleStaticLabels(in: table).contains("offscreen-deploy")
-            }
-            let afterFilterReadIds = await fixture.runReadIds
-            #expect(afterFilterReadIds.contains(offscreenRunId))
-        }
-    }
-
-    @Test(.timeLimit(.minutes(1)))
-    func outlinerWorkButtonSupportsKeyboardFocusAndNavigation() async throws {
-        try await withSyntheticOutliner(workCount: 1_050) { store, _, window, host in
-            let entries = store.projection.entries(.all)
-            let secondWork = entries[1]
-            let table = try #require(host.tallestScrollView?.documentView as? NSTableView)
-            let cell = try #require(table.view(atColumn: 0, row: 1, makeIfNecessary: false))
-            let workButton = try #require(findWorkButton(in: cell))
-
-            #expect(window.makeFirstResponder(workButton))
-            #expect(window.firstResponder === workButton)
-            let returnKey = try terminalKeyEvent("\r", 36, windowNumber: window.windowNumber)
-            workButton.keyDown(with: returnKey)
-            #expect(store.canvas == .work(secondWork.id))
-        }
-    }
-
-    @Test(.timeLimit(.minutes(1)))
-    func outlinerHitTestsMouseClickRightClickControlClickAndAttendancePin() async throws {
-        try await withSyntheticOutliner(workCount: 40, live: true) { store, _, window, host in
-            let entries = store.projection.entries(.all)
-            let secondWork = entries[1]
-            let table = try #require(host.tallestScrollView?.documentView as? NSTableView)
-            let cell = try #require(table.view(atColumn: 0, row: 1, makeIfNecessary: false))
-            let workButton = try #require(findWorkButton(in: cell))
-            let titleLabel = try #require(workButton.firstDescendant(ofType: NSTextField.self) { !$0.isEditable && !$0.stringValue.isEmpty })
-            let pinButton = try #require(findAttendanceButton(in: cell))
-
-            // 1. Clicking directly on the title label hits OutlinerWorkButton (not NSTableView) and navigates.
-            let titlePoint = titleLabel.convert(NSPoint(x: 10, y: titleLabel.bounds.midY), to: nil)
-            let hitWork = try #require(window.contentView?.hitTest(titlePoint))
-            #expect(hitWork === workButton)
-            let leftDown = try #require(NSEvent.mouseEvent(
-                with: .leftMouseDown, location: titlePoint, modifierFlags: [], timestamp: 0,
-                windowNumber: window.windowNumber, context: nil, eventNumber: 1, clickCount: 1, pressure: 1
-            ))
-            let leftUp = try #require(NSEvent.mouseEvent(
-                with: .leftMouseUp, location: titlePoint, modifierFlags: [], timestamp: 0.05,
-                windowNumber: window.windowNumber, context: nil, eventNumber: 2, clickCount: 1, pressure: 0
-            ))
-            hitWork.mouseDown(with: leftDown)
-            hitWork.mouseUp(with: leftUp)
-            #expect(store.canvas == .work(secondWork.id))
-
-            // 2. Right-click on the title hits OutlinerWorkButton and exposes Attend/Unattend context menu.
-            store.navigate(to: .init(place: .portfolio))
-            let rightDown = try #require(NSEvent.mouseEvent(
-                with: .rightMouseDown, location: titlePoint, modifierFlags: [], timestamp: 0.1,
-                windowNumber: window.windowNumber, context: nil, eventNumber: 3, clickCount: 1, pressure: 1
-            ))
-            let menu = try #require(hitWork.menu(for: rightDown))
-            #expect(menu.items.first?.title == "Attend" || menu.items.first?.title == "Unattend")
-
-            // 3. Control+left-click does not navigate.
-            let ctrlDown = try #require(NSEvent.mouseEvent(
-                with: .leftMouseDown, location: titlePoint, modifierFlags: [.control], timestamp: 0.15,
-                windowNumber: window.windowNumber, context: nil, eventNumber: 4, clickCount: 1, pressure: 1
-            ))
-            let ctrlUp = try #require(NSEvent.mouseEvent(
-                with: .leftMouseUp, location: titlePoint, modifierFlags: [.control], timestamp: 0.2,
-                windowNumber: window.windowNumber, context: nil, eventNumber: 5, clickCount: 1, pressure: 0
-            ))
-            hitWork.mouseDown(with: ctrlDown)
-            hitWork.mouseUp(with: ctrlUp)
-            #expect(store.canvas == .portfolio)
-
-            // 4. Pin button hit-tests cleanly and tracks window resize without horizontal overflow.
-            let pinPoint = pinButton.convert(NSPoint(x: pinButton.bounds.midX, y: pinButton.bounds.midY), to: nil)
-            #expect(window.contentView?.hitTest(pinPoint) === pinButton)
-            window.setContentSize(NSSize(width: 700, height: 740))
-            flushLayout(window)
-            let scroll = try #require(host.tallestScrollView)
-            let resizedCell = try #require(table.view(atColumn: 0, row: 1, makeIfNecessary: false))
-            let resizedPin = try #require(findAttendanceButton(in: resizedCell))
-            #expect(resizedPin.frame.maxX <= scroll.contentView.bounds.width)
-        }
-    }
-
-    @Test func outlinerPaletteFitsSingleLineGuardsWideControlAndNonASCII() {
-        let palette = OutlinerTablePalette(LoopflowPalette.dark)
-        let wideW = String(repeating: "W", count: 20)
-        let actualW = (wideW as NSString).size(withAttributes: [.font: palette.textFont]).width
-        #expect(!palette.fitsSingleLine(wideW, width: actualW - 2))
-        #expect(!palette.fitsSingleLine("Line1\rLine2", width: 1000))
-        #expect(!palette.fitsSingleLine("🚀 Ship", width: 1000))
-    }
-
-    @Test(.timeLimit(.minutes(1)))
-    func outlinerLiveSessionScrollSkipsSettledHeightsAndResolvedRunsAndBoundsHeightCache() async throws {
-        try await withSyntheticOutliner(workCount: 200, live: true) { store, fixture, window, host in
-            let scroll = try #require(host.tallestScrollView)
-            let table = try #require(scroll.documentView as? NSTableView)
-            let coordinator = try #require(table.delegate as? WorkOutlinerTable.Coordinator)
-            let entries = store.projection.entries(.all)
-            let laptopId = try #require(store.machines.first { $0.value.label == "Laptop" }?.key)
-            let studioId = try #require(store.machines.first { $0.value.label == "Studio Mac" }?.key)
-            let visibleWork = try #require(store.projection.waiting.first?.work)
-
-            // Wait for visible live primaryRun ("build") to resolve.
-            try await eventually("visible row Flow column populates") {
-                flushLayout(window)
-                return visibleStaticLabels(in: table).contains("build")
-            }
-
-            let runRefreshesAfterResolve = coordinator.visibleRunRefreshes
-            let epochAfterInitial = coordinator.heightEpoch
-            let checksBeforeScroll = coordinator.scrollHeightChecks
-
-            // 1. Scrolling while resolved Runs remain visible does not re-invoke refreshVisibleRows or height checks.
-            let baseY = scroll.contentView.bounds.minY
-            for delta in [CGFloat(8), CGFloat(16), CGFloat(4)] {
-                scrollTo(baseY + delta, in: scroll, window: window)
-            }
-            #expect(coordinator.visibleRunRefreshes == runRefreshesAfterResolve)
-            #expect(coordinator.scrollHeightChecks == checksBeforeScroll)
-
-            // 2. Attendance-only update (.sending before any MachineReport) does not bump heightEpoch or trigger scroll re-measures.
-            let (writeStartedStream, releaseWrite) = try await installGatedAttendWrite(
-                on: fixture, store: store, machineId: laptopId
-            )
-
-            let attendTask = try #require(store.attend(visibleWork))
-            var startIterator = writeStartedStream.makeAsyncIterator()
-            _ = await startIterator.next()
-            flushLayout(window)
-            #expect(!store.canSetAttended(visibleWork))
-            #expect(coordinator.heightEpoch == epochAfterInitial)
-
-            scrollTo(baseY + 12, in: scroll, window: window)
-            #expect(coordinator.scrollHeightChecks == checksBeforeScroll)
-            #expect(coordinator.visibleRunRefreshes == runRefreshesAfterResolve)
-
-            releaseWrite.yield(())
-            #expect(await attendTask.value)
-            try await awaitWorkChange { store.canSetAttended(visibleWork) && store.isAttended(visibleWork) }
-            flushLayout(window)
-
-            // 3. Repeated live MachineReport mutations on the same row keep heightCache bounded to 1 entry per row.
-            var cacheCountAfterFirstMutation = 0
-            for iteration in 1...5 {
-                let sentence = "Live verification iteration \(iteration) with updated status text."
-                let mutated = try Self.mutateExecution(
-                    in: try #require(store.machines[laptopId]?.state),
-                    workId: visibleWork
-                ) { execution in
-                    execution["sentence"] = sentence
-                }
-                await fixture.publishState(.live(value: mutated), to: laptopId)
-                try await awaitWorkChange {
-                    store.projection.states[visibleWork]?.contains { $0.value.sentence == sentence } == true
-                }
-                flushLayout(window)
-                if iteration == 1 {
-                    cacheCountAfterFirstMutation = coordinator.heightCacheCount
-                }
-            }
-            #expect(coordinator.heightCacheCount == cacheCountAfterFirstMutation)
-            #expect(coordinator.heightCacheCount <= table.numberOfRows)
-
-            // 4. Live MachineReport growing an offscreen row verifies each newly visible row once; settled rows incur 0 repeats.
-            let offscreenIndex = 150
-            let offscreenWork = entries[offscreenIndex].id
-            let initialOffscreenHeight = table.rect(ofRow: offscreenIndex).height
-            let epochBeforeOffscreenReport = coordinator.heightEpoch
-
-            for machineId in [laptopId, studioId] {
-                let state = try #require(store.machines[machineId]?.state)
-                var body = try #require(try JSONSerialization.jsonObject(with: JSONEncoder().encode(state)) as? [String: Any])
-                var works = try #require(body["works"] as? [[String: Any]])
-                var template = try #require(works.first)
-                template["work_id"] = offscreenWork.rawValue
-                template["sentence"] = "Waiting for approval on a long multi-line verification sentence that wraps onto two lines."
-                if var checkpoints = template["checkpoints"] as? [[String: Any]], !checkpoints.isEmpty {
-                    checkpoints[0]["question"] = "Approve multi-line deployment plan with rollout verification steps across both regions?"
-                    checkpoints[0]["answer"] = NSNull()
-                    template["checkpoints"] = checkpoints
-                }
-                works.append(template)
-                body["works"] = works
-                let updated = try JSONDecoder().decode(MachineState.self, from: JSONSerialization.data(withJSONObject: body))
-                await fixture.publishState(.live(value: updated), to: machineId)
-            }
-            try await awaitWorkChange { (store.projection.states[offscreenWork]?.count ?? 0) == 2 }
-            flushLayout(window)
-            #expect(coordinator.heightEpoch > epochBeforeOffscreenReport)
-
-            // Small scroll within already-verified top rows does not re-measure them.
-            let checksBeforeOffscreenScroll = coordinator.scrollHeightChecks
-            scrollTo(baseY, in: scroll, window: window)
-            #expect(coordinator.scrollHeightChecks == checksBeforeOffscreenScroll)
-
-            // Scrolling to offscreen row 150 verifies visible offscreen rows once and expands row 150.
-            table.scrollRowToVisible(offscreenIndex)
-            flushLayout(window)
-            let scrolledOffscreenHeight = table.rect(ofRow: offscreenIndex).height
-            let offscreenCell = try #require(table.view(atColumn: 0, row: offscreenIndex, makeIfNecessary: false))
-            let maxChildBottom = offscreenCell.subviews.filter { !$0.isHidden }.map(\.frame.maxY).max() ?? 0
-            #expect(scrolledOffscreenHeight > initialOffscreenHeight)
-            #expect(scrolledOffscreenHeight >= maxChildBottom)
-            let checksAfterOffscreenVisit = coordinator.scrollHeightChecks
-            let firstVisitChecks = checksAfterOffscreenVisit - checksBeforeOffscreenScroll
-            #expect(firstVisitChecks > 0 && firstVisitChecks < 60)
-
-            // Scrolling back to already-verified top rows and returning to row 150 performs 0 repeat height checks and 0 Run refreshes.
-            let runRefreshesBeforeRoundTrip = coordinator.visibleRunRefreshes
-            let offscreenScrollY = scroll.contentView.bounds.minY
-            scrollTo(baseY, in: scroll, window: window)
-            scrollTo(offscreenScrollY, in: scroll, window: window)
-            #expect(coordinator.scrollHeightChecks == checksAfterOffscreenVisit)
-            #expect(coordinator.visibleRunRefreshes == runRefreshesBeforeRoundTrip)
-        }
-    }
-
-    @Test(.timeLimit(.minutes(1)))
-    func workTableRendersFullAndCompactModesFromSingleWorkRowPresentation() async throws {
-        try await withSyntheticOutliner(workCount: 20, live: true) { store, _, _, _ in
-            let waitingWorkId = try #require(store.projection.waiting.first?.work)
-            let waitingEntry = try #require(store.projection.entries(.all).first { $0.id == waitingWorkId })
-            let unboundRow = WorkTable.Row.unbound(
-                .session(machineId: "local", id: "sess-1"),
-                "Scratch Session",
-                "Unbound Session · Laptop"
-            )
-
-            // Full mode renders Work, State, Checkpoints, Attendance, and Unbound detail via WorkRowPresentation.
-            let fullTable = WorkTable(store: store, rows: [.work(waitingEntry), unboundRow], compact: false)
-            let fullInspected = try fullTable.inspect()
-            _ = try fullInspected.find(button: waitingEntry.work.title)
-            _ = try fullInspected.find(text: "Land the checked head?")
-            _ = try fullInspected.find(text: "Scratch Session")
-            _ = try fullInspected.find(text: "Unbound Session · Laptop")
-            #expect(fullInspected.findAll(RexIconButton.self).count == 1)
-
-            // Compact mode omits Attendance column and renders open checkpoints inside State column.
-            let compactTable = WorkTable(store: store, rows: [.work(waitingEntry)], compact: true)
-            let compactInspected = try compactTable.inspect()
-            _ = try compactInspected.find(button: waitingEntry.work.title)
-            _ = try compactInspected.find(text: "Land the checked head?")
-            #expect(compactInspected.findAll(RexIconButton.self).isEmpty)
-
-            // Shared WorkRowPresentation helpers enforce depth clamping and case-insensitive subtitle deduplication.
-            #expect(WorkRowPresentation.clampedDepth(8) == 5)
-            #expect(WorkRowPresentation.clampedDepth(2) == 2)
-            let deliveryWork = try #require(store.projection.entries(.all).first { $0.work.title == "Delivery" }?.work)
-            #expect(deliveryWork.shortName?.caseInsensitiveCompare(deliveryWork.title) == .orderedSame)
-            #expect(WorkRowPresentation.subtitle(for: deliveryWork) == nil)
-            #expect(WorkRowPresentation.subtitle(for: waitingEntry.work) == waitingEntry.work.shortName)
-            #expect(WorkRowPresentation.subtitle(for: waitingEntry.work) != nil)
-        }
     }
 
     @Test(.timeLimit(.minutes(1)))
@@ -651,79 +368,6 @@ struct WorkOutlinerRegressionTests {
         #expect(filter.currentEditor() === window.firstResponder)
     }
 
-    @Test(.timeLimit(.minutes(1)))
-    func outlinerRefreshesPreparedOffscreenRowsAndWrapsTwoLineStateLabels() async throws {
-        let fixture = try WorkFixtureTransport(workCount: 80, nestedTail: false)
-        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        defer { try? FileManager.default.removeItem(at: directory) }
-        try seedWorkCache(await fixture.snapshot(), in: directory)
-        let store = WorkStore(transport: fixture, directory: directory)
-        store.navigate(to: .init(place: .portfolio))
-
-        try await withThrowingTaskGroup(of: Void.self) { group in
-            group.addTask { await store.observe() }
-            defer { group.cancelAll() }
-            try await awaitWorkChange {
-                store.machines.count == 2 && store.machines.keys.allSatisfy { store.isLive($0) }
-            }
-
-            let themeModel = OutlinerThemeModel()
-            let (window, host) = mountWindow(
-                OutlinerThemeHost(store: store, model: themeModel),
-                size: CGSize(width: 1150, height: 600)
-            )
-            defer { teardownWindow(window) }
-            flushLayout(window)
-
-            let scroll = try #require(host.tallestScrollView)
-            let table = try #require(scroll.documentView as? NSTableView)
-
-            // 1. State labels with maxLines == 2 keep word-wrapping enabled so line 2 renders before tail truncation.
-            let waitingWork = try #require(store.projection.waiting.first?.work)
-            let waitingRow = try #require(store.projection.entries(.all).firstIndex { $0.id == waitingWork })
-            let waitingCell = try #require(table.view(atColumn: 0, row: waitingRow, makeIfNecessary: false))
-            let stateLabel = try #require(waitingCell.firstDescendant(ofType: NSTextField.self) {
-                !$0.isEditable && !$0.isHidden && $0.maximumNumberOfLines == 2
-            })
-            #expect(stateLabel.lineBreakMode == .byWordWrapping)
-            #expect(stateLabel.cell?.truncatesLastVisibleLine == true)
-
-            // 2. Offscreen prepared rows (AppKit responsive scrolling overdraw) update on theme switch and live evidence.
-            scrollTo(200, in: scroll, window: window)
-            let visibleRange = table.rows(in: table.visibleRect)
-            let preparedRow = visibleRange.location + visibleRange.length + 2
-            let preparedCell = try #require(table.view(atColumn: 0, row: preparedRow, makeIfNecessary: true))
-            #expect(!NSLocationInRange(preparedRow, visibleRange))
-
-            themeModel.palette = .light
-            flushLayout(window)
-            let expectedLightText = NSColor(LoopflowPalette.light.text).usingColorSpace(.sRGB)
-            let preparedTitle = try #require(preparedCell.firstDescendant(ofType: NSTextField.self) {
-                !$0.isEditable && !$0.isHidden && !$0.stringValue.isEmpty
-            })
-            #expect(preparedTitle.textColor?.usingColorSpace(.sRGB) == expectedLightText)
-
-            let preparedWork = store.projection.entries(.all)[preparedRow].id
-            let laptopId = try #require(store.machines.first { $0.value.label == "Laptop" }?.key)
-            let state = try #require(store.machines[laptopId]?.state)
-            var body = try #require(try JSONSerialization.jsonObject(with: JSONEncoder().encode(state)) as? [String: Any])
-            var works = try #require(body["works"] as? [[String: Any]])
-            var template = try #require(works.first)
-            template["work_id"] = preparedWork.rawValue
-            template["sentence"] = "Prepared row updated live."
-            works.append(template)
-            body["works"] = works
-            let updated = try JSONDecoder().decode(MachineState.self, from: JSONSerialization.data(withJSONObject: body))
-            await fixture.publishState(.live(value: updated), to: laptopId)
-            try await awaitWorkChange {
-                store.projection.states[preparedWork]?.contains { $0.value.sentence == "Prepared row updated live." } == true
-            }
-            flushLayout(window)
-            #expect(visibleStaticLabels(in: preparedCell).contains("Prepared row updated live."))
-        }
-    }
-
-    /// Opt-in paired benchmark matching the 81791a22f9 synthetic baseline table in `.lf/scratch/plan.md`.
     @Test(.enabled(if: ProcessInfo.processInfo.environment["LOOPFLOW_OUTLINER_BENCH"] != nil), .timeLimit(.minutes(2)))
     func syntheticPairedBenchmark() async throws {
         // Warm AppKit/SwiftUI/font registration once before timing 1,000 and 3,000 works.
@@ -740,7 +384,7 @@ struct WorkOutlinerRegressionTests {
         }
 
         for count in [1_000, 2_000, 3_000] {
-            let fixture = try WorkFixtureTransport(workCount: count, nestedTail: true)
+            let fixture = try WorkFixtureTransport(workCount: count, nestedTail: true, branchSize: 300)
             let snapshot = await fixture.snapshot()
             let works = try #require(snapshot.work?.works)
             let target = try #require(works.last)
@@ -788,6 +432,16 @@ struct WorkOutlinerRegressionTests {
                 window.makeKeyAndOrderFront(nil)
             }
             let scroll = try #require(host.tallestScrollView)
+            let table = try #require(scroll.documentView as? NSTableView)
+            let branch = works[4].id
+            _ = window.measureFrame { store.preferences.expandedWork = Set(projection.branchPath(to: branch)) }
+            let collapsed = table.numberOfRows
+            let expandMs = window.measureFrame { store.toggleBranch(branch) }
+            #expect(table.numberOfRows == collapsed + 300)
+            let collapseMs = window.measureFrame { store.toggleBranch(branch) }
+            #expect(table.numberOfRows == collapsed)
+            _ = window.measureFrame { store.preferences.expandedWork = Set(projection.rollups.keys) }
+            #expect(table.numberOfRows >= count - 1)
             let viewport = scroll.contentView.bounds.height
             let scroll1Ms = window.measureFrame {
                 scroll.contentView.scroll(to: CGPoint(x: 0, y: viewport))
@@ -841,8 +495,9 @@ struct WorkOutlinerRegressionTests {
             }
 
             print(String(
-                format: "BENCH count=%d cache_decode=%.2f proj_init=%.2f refresh=%.2f cold_id=%.2f warm_title=%.2f mount=%.2f scroll1=%.2f scroll2=%.2f filter_id=%.2f clear_id=%.2f filter_broad=%.2f clear_broad=%.2f palette_open=%.2f palette_id=%.2f palette_broad=%.2f",
-                count, decodeMs, initMs, refreshMs, coldSearchMs, warmSearchMs, mountMs, scroll1Ms, scroll2Ms,
+                format: "BENCH count=%d cache_decode=%.2f proj_init=%.2f refresh=%.2f cold_id=%.2f warm_title=%.2f mount=%.2f expand=%.2f collapse=%.2f scroll1=%.2f scroll2=%.2f filter_id=%.2f clear_id=%.2f filter_broad=%.2f clear_broad=%.2f palette_open=%.2f palette_id=%.2f palette_broad=%.2f",
+                count, decodeMs, initMs, refreshMs, coldSearchMs, warmSearchMs, mountMs,
+                expandMs, collapseMs, scroll1Ms, scroll2Ms,
                 filterIdMs, clearIdMs, filterBroadMs, clearBroadMs,
                 paletteOpenMs, paletteQueryIdMs, paletteQueryBroadMs
             ))
@@ -907,29 +562,6 @@ struct WorkOutlinerRegressionTests {
         flushLayout(window)
     }
 
-    private func installGatedAttendWrite(
-        on fixture: WorkFixtureTransport,
-        store: WorkStore,
-        machineId: String
-    ) async throws -> (started: AsyncStream<Void>, release: AsyncStream<Void>.Continuation) {
-        let (writeStartedStream, writeStarted) = AsyncStream.makeStream(of: Void.self)
-        let (releaseWriteStream, releaseWrite) = AsyncStream.makeStream(of: Void.self)
-        let stateSnapshot = try #require(store.machines[machineId]?.state)
-        await fixture.handleAttendWrites { workId, attended, _ in
-            writeStarted.yield(())
-            var releaseIterator = releaseWriteStream.makeAsyncIterator()
-            _ = await releaseIterator.next()
-            let updated = try Self.mutateExecution(in: stateSnapshot, workId: workId) { execution in
-                execution["attended"] = attended
-            }
-            let exec = try #require(updated.works.first { $0.workId == workId })
-            let revisions = Revisions(["planning": (stateSnapshot.readAt.domains["planning"] ?? 0) + 1])
-            await fixture.publishState(.live(value: updated), to: machineId)
-            return try WorkFixtureTransport.receipt(exec, on: machineId, revisions: revisions)
-        }
-        return (writeStartedStream, releaseWrite)
-    }
-
     private func flushLayout(_ window: NSWindow) {
         for _ in 0..<2 {
             window.contentView?.layoutSubtreeIfNeeded()
@@ -951,30 +583,6 @@ struct WorkOutlinerRegressionTests {
         }
     }
 
-    private func findAttendanceButton(in cell: NSView) -> NSButton? {
-        cell.firstDescendant(ofType: NSButton.self) { !$0.isHidden }
-    }
-
-    private func findWorkButton(in cell: NSView) -> NSControl? {
-        cell.firstDescendant(ofType: NSControl.self) { !($0 is NSButton) && !($0 is NSTextField) && $0.acceptsFirstResponder }
-    }
-
-    private func contextMenuForWorkCell(in cell: NSView) -> NSMenu? {
-        guard let button = findWorkButton(in: cell),
-              let event = NSEvent.mouseEvent(
-                with: .rightMouseDown,
-                location: .zero,
-                modifierFlags: [],
-                timestamp: 0,
-                windowNumber: cell.window?.windowNumber ?? 0,
-                context: nil,
-                eventNumber: 0,
-                clickCount: 1,
-                pressure: 1
-              ) else { return nil }
-        return button.menu(for: event)
-    }
-
     private func visibleStaticLabels(in root: NSView) -> [String] {
         var result: [String] = []
         func walk(_ view: NSView) {
@@ -986,79 +594,6 @@ struct WorkOutlinerRegressionTests {
         }
         walk(root)
         return result
-    }
-
-    private nonisolated static func mutateExecution(
-        in state: MachineState,
-        workId: WorkId,
-        mutate: (inout [String: Any]) -> Void
-    ) throws -> MachineState {
-        var body = try #require(try JSONSerialization.jsonObject(with: JSONEncoder().encode(state)) as? [String: Any])
-        var works = try #require(body["works"] as? [[String: Any]])
-        let index = try #require(works.firstIndex { ($0["work_id"] as? String) == workId.rawValue })
-        mutate(&works[index])
-        body["works"] = works
-        return try JSONDecoder().decode(MachineState.self, from: JSONSerialization.data(withJSONObject: body))
-    }
-
-    private func appendExecution(
-        in state: MachineState,
-        workId: WorkId,
-        runId: RunId,
-        stepId: RunStepId,
-        sentence: String
-    ) throws -> MachineState {
-        var body = try #require(try JSONSerialization.jsonObject(with: JSONEncoder().encode(state)) as? [String: Any])
-        var works = try #require(body["works"] as? [[String: Any]])
-        works.append([
-            "work_id": workId.rawValue,
-            "attended": false,
-            "auto": false,
-            "status": "working",
-            "failed": false,
-            "primary_run": [
-                "id": runId.rawValue,
-                "state": "running",
-                "current_step_id": stepId.rawValue,
-            ],
-            "checkpoints": [],
-            "workspaces": [],
-            "sessions": [],
-            "primary_session_id": NSNull(),
-            "sentence": sentence,
-        ])
-        body["works"] = works
-        return try JSONDecoder().decode(MachineState.self, from: JSONSerialization.data(withJSONObject: body))
-    }
-
-    private func makeSyntheticRun(
-        id: RunId,
-        stepId: RunStepId,
-        workId: WorkId,
-        flowName: String
-    ) throws -> Run {
-        let runObjects = try #require(try loadFixture("contract_run.json")["runs"] as? [[String: Any]])
-        var object = try #require(runObjects.first)
-        object["status"] = [
-            "id": id.rawValue,
-            "state": "running",
-            "current_step_id": stepId.rawValue,
-        ]
-        object["work_id"] = workId.rawValue
-        object["workspace_id"] = NSNull()
-        object["flow"] = ["kind": "named", "name": flowName]
-        object["steps"] = [[
-            "id": stepId.rawValue,
-            "execution_ordinal": 1,
-            "name": "implement",
-            "state": "running",
-            "session_id": NSNull(),
-            "stop": NSNull(),
-            "exit_code": NSNull(),
-            "error": NSNull(),
-        ]]
-        object["sentence"] = "Running \(flowName)."
-        return try JSONDecoder().decode(Run.self, from: JSONSerialization.data(withJSONObject: object))
     }
 }
 

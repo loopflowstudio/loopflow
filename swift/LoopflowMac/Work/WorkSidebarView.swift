@@ -267,14 +267,8 @@ private struct WorkSidebarRow: View {
 
     @ViewBuilder private var status: some View {
         if let report = entry.execution, report.value.status != .idle {
-            let mark: StatusDot.Mark = switch report.value.status {
-            case .waiting: .filled(.warning)
-            case .working: .hollow
-            case .stopped: report.value.failed ? .filled(.failure) : .muted
-            case .idle: .none
-            }
             let sentence = "\(report.value.status.rawValue.capitalized) · \(report.value.sentence) · \(workEvidence(report))"
-            StatusDot(mark)
+            StatusDot(report.value.statusMark)
                 .help(sentence)
                 .accessibilityLabel(sentence)
         }

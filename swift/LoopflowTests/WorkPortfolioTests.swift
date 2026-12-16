@@ -107,6 +107,7 @@ struct WorkPortfolioTests {
         #expect(counts.waiting == 1 && counts.working == 1 && counts.stopped == 1)
         #expect(studio.execution?.value.status == .waiting)
         #expect(tree.waiting.count == 2)
+        #expect(tree.waitingWorkCount == 1)
         let stale = try #require(store.sidebarEntries.first { $0.work.displayName == "offline" }?.rollup)
         #expect(stale.working == 0 && stale.strongestExecution == nil)
         #expect(stale.staleMachines["away"] == fixture.machines["away"]?.state?.observedAt)
@@ -137,7 +138,7 @@ struct WorkPortfolioTests {
     }
 }
 
-private struct PortfolioFixture {
+struct PortfolioFixture {
     let list: WorkList
     let machines: [String: MachineReport]
     var tree: WorkTreeProjection { WorkTreeProjection(works: list.works, machines: machines) }

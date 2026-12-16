@@ -62,6 +62,8 @@ Remove view-owned terminal drafts, unconditional clearing, split reply writes, v
 
 12. Concept review pass 2 at `6e0d5e646e` verified the prior Hold failure is resolved. Nine focused tests passed in `.lf/scratch/concept-review-pass2.log`, covering unreadable drafts during wake and live Chat, rejection beside B, explicit resend, checkpoint races, ordered Undo and stalled terminal writes. Prior QA evidence in `.lf/scratch/qa2/{swift,final}.log` covers the private Machine race, keyboard, remount and Forget. Reviewed the native captures in `qa2/final/views/` and `qa2/finaltouch-*.png`. No blocking review targets remain. See `.lf/scratch/concept-review.html`.
 
+13. Publishing review at `eb91e58abe`. Parent completions now offer Reopen. Children stay moved or abandoned. Leaf completions keep Undo. All 25 focused Simulator checks passed in `.lf/scratch/qa2/publishreview.log`. Inspected recovery captures and Reopen at 375 pt in Dark, Light and Terracotta in `.lf/scratch/qa2/reopenthemes/views/`. The Notice can briefly cover a transcript line. Send and tabs remain accessible. The disposable Simulator was deleted.
+
 ## Verification notes
 
 If a combined catalog times out, use `uv run python scripts/loopflow-dev.py screenshots --skip-build --themes "<theme>"` and the same command with `--catalog`, with separate --output paths under .lf/scratch/screenshots/. The shared fixtures use the Mac renderer. Check real iOS layout in the disposable Simulator captures.
@@ -70,6 +72,5 @@ Use isolated fixtures only. Limit Swift and Xcode to two jobs. Unset LF_* for Xc
 
 ## Deferred findings
 
-- **This work · ship review.** Consider “Reopen” for parent completions. The SE fixture chose Move Children Up and tapped Undo. `swift/LoopflowiOS/TaskListView.swift:115–119` reopens only the parent. Moved or abandoned children stay that way under `rust/loopflow-storage/src/sqlite/children.rs:672–725`. Cost is a label and a narrow layout check. The current notice can briefly cover a transcript line but leaves Send and tabs accessible.
 - **Separate outcome · 591524.** Device lock protection needs a physical-device check. The Simulator omitted the protection attribute even on control writes. Keep the existing backup exclusion, remount and deletion checks here.
 - **Separate outcome · Q5a.** Server-side steer identity and forwarding remain with Q5a. The phone preserves the original request and requires explicit Resend. Verify the server commit/answer gap there.

@@ -1,0 +1,33 @@
+at: eb91e58abe36464af8decdeab778196b3b8e3d7e
+first:
+  - path: docs/surfaces.md
+    why: What survives a disconnect and what Forget removes
+  - path: docs/server.md
+    why: Ordered edits and exact checkpoint reads
+  - path: swift/LoopflowMobile/SessionTranscriptCache.swift
+    why: Protected files scoped to the paired Machine
+  - path: swift/Loopflow/Services/CheckpointReply.swift
+    why: A waiting read leaves the attempted answer unconfirmed
+  - path: swift/LoopflowMobile/MobileReadyFeed.swift
+    why: Keep the original question until someone sees the result
+  - path: swift/LoopflowMobile/TerminalReplies.swift
+    why: Save before enqueue and recover without replay
+  - path: swift/LoopflowMobile/RemoteMobileClient.swift
+    why: Each heartbeat covers only earlier replies on its attachment
+  - path: swift/Loopflow/Views/Chat/SessionChatModel.swift
+    why: Keep the next draft editable as receipts arrive
+  - path: swift/LoopflowMobile/SessionTranscriptStream.swift
+    why: Match saved steers by request across relaunch
+  - path: swift/Loopflow/Services/PendingChanges.swift
+    why: Send Reopen only after Complete succeeds
+  - path: swift/LoopflowMobile/MobileTaskList.swift
+  - path: swift/LoopflowiOS/MachineConnectionView.swift
+    why: Retire writers before replacing or forgetting a pairing
+  - path: swift/LoopflowiOS/TaskListView.swift
+  - path: swift/LoopflowiOS/MobileDeckView.swift
+  - path: swift/LoopflowiOS/MobileReadyView.swift
+    why: Waiting and Chat share the same receipt
+  - path: swift/LoopflowiOS/TaskWorkspaceView.swift
+  - path: swift/LoopflowiOS/SessionChatContainerView.swift
+  - path: swift/LoopflowiOS/TerminalView.swift
+hide: []

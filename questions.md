@@ -88,3 +88,7 @@
 
 - Reused an isolated Simulator and paired fixtures. A no-tracker Work showed its internal key in the child prompt. Use the title for the question and completion, keep the identifier or Work ID for Copy Work ID, and keep the failure subject short so the reason fits. Put “Completed” first so long titles still leave the action clear.
 - On an SE, Undo overlaid the tabs. Raising it above the tabs covered Send. Keep the existing Notice over the stage below the header in Chat and Companion, and at the bottom of the list. This keeps the terminal grid stable. The overlay can briefly cover the first transcript line. Evidence in qa2.
+
+## Publishing review
+
+- Use Reopen for both child policies. The command reopens only the parent. Keep Undo for a completion with no child decision.

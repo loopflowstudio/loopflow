@@ -806,47 +806,48 @@ mod tests {
         // `runs` has a single primary row with workspace_id populated, run_start
         // preserved with a non-null arrival carrier ID, and NULL run_pid/run_died_at.
         {
+            struct ArrivedRunRow {
+                count: i64,
+                ws_id: Option<String>,
+                run_start: Option<String>,
+                carrier: Option<String>,
+                run_pid: Option<i64>,
+                run_died_at: Option<i64>,
+                restarts: u32,
+            }
             let conn = store.conn.lock().unwrap();
-            let (count, ws_id, run_start, carrier, run_pid, run_died_at, restarts): (
-                i64,
-                Option<String>,
-                Option<String>,
-                Option<String>,
-                Option<i64>,
-                Option<i64>,
-                u32,
-            ) = conn
+            let row = conn
                 .query_row(
                     "SELECT (SELECT count(*) FROM runs WHERE task_id=?1),
                             workspace_id, run_start, lf_process_id, run_pid, run_died_at, restarts
                      FROM primary_runs WHERE task_id=?1",
                     [task.as_str()],
                     |row| {
-                        Ok((
-                            row.get(0)?,
-                            row.get(1)?,
-                            row.get(2)?,
-                            row.get(3)?,
-                            row.get(4)?,
-                            row.get(5)?,
-                            row.get(6)?,
-                        ))
+                        Ok(ArrivedRunRow {
+                            count: row.get(0)?,
+                            ws_id: row.get(1)?,
+                            run_start: row.get(2)?,
+                            carrier: row.get(3)?,
+                            run_pid: row.get(4)?,
+                            run_died_at: row.get(5)?,
+                            restarts: row.get(6)?,
+                        })
                     },
                 )
                 .unwrap();
-            assert_eq!(count, 1);
+            assert_eq!(row.count, 1);
             assert!(
-                ws_id.is_some(),
+                row.ws_id.is_some(),
                 "workspace placement must precede run admission"
             );
-            assert_eq!(run_start, graph.run_start);
+            assert_eq!(row.run_start, graph.run_start);
             assert!(
-                carrier.is_some(),
+                row.carrier.is_some(),
                 "run_start must mint an arrival carrier ID when by is None"
             );
-            assert_eq!(run_pid, None);
-            assert_eq!(run_died_at, None);
-            assert_eq!(restarts, 0);
+            assert_eq!(row.run_pid, None);
+            assert_eq!(row.run_died_at, None);
+            assert_eq!(row.restarts, 0);
         }
         assert!(store
             .moved_run_awaiting_continuation(&task, &move_id, &graph)

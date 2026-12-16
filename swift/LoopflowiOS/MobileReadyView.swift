@@ -40,7 +40,7 @@ struct MobileReadyView: View {
                                         .listRowBackground(palette.stage)
                                 }
                                 ForEach(works, id: \.workId) { work in
-                                    let entry = Entry(machine: machine, title: ready.titles[work.workId] ?? work.workId.rawValue, work: work)
+                                    let entry = Entry(machine: machine, title: ready.titles[work.workId] ?? feed.row(work.workId.rawValue)?.title ?? "Work", work: work)
                                     Button { selected = entry } label: {
                                         VStack(alignment: .leading, spacing: Spacing.xs) {
                                             Text(entry.title).foregroundStyle(palette.text)
@@ -203,8 +203,8 @@ struct CheckpointReceipts: View {
         ForEach(ready.receipts, id: \.target.id) { reply in
             if (work == nil || work == reply.target.work) && (machine == nil || machine == reply.target.machine) {
                 VStack(alignment: .leading, spacing: Spacing.xs) {
-                    if work == nil {
-                        Text(verbatim: ready.titles[reply.target.work] ?? reply.target.work.rawValue)
+                    if work == nil, let title = ready.titles[reply.target.work] ?? feed.row(reply.target.work.rawValue)?.title {
+                        Text(verbatim: title)
                             .font(Typography.meta).foregroundStyle(palette.textSecondary)
                     }
                     MobileCheckpointReceiptView(feed: feed, reply: reply, visible: visible)
@@ -223,9 +223,17 @@ struct MobileCheckpointReceiptView: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var inViewport = false
 
+    private func attribution(_ answer: CheckpointAnswer) -> String {
+        let party = switch answer.answeredBy {
+        case .person: "you"
+        case .session(let id): feed.sessionTitle(id).map { "Session \($0)" } ?? "a Session"
+        }
+        return "by \(party) from \(feed.machineName(answer.answeredFrom))"
+    }
+
     var body: some View {
         let ready = feed.ready
-        if let sentence = reply.sentence {
+        if let sentence = reply.sentence(attribution: attribution) {
             VStack(alignment: .leading, spacing: Spacing.xs) {
                 Text(verbatim: reply.target.checkpoint.question).font(Typography.textStrong)
                 if !reply.isPending, let label = ready.attemptedLabel(for: reply) {

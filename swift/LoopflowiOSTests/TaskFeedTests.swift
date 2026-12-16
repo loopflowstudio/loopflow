@@ -251,8 +251,8 @@ actor HeldServer: ServerCarrier {
                 XCTAssertEqual(operation?["generation"] as? Int, 2)
                 answer(id, result: ["kind": "answered", "answer": [
                     "run_step_id": Self.checkpoint["run_step_id"]!, "generation": 2,
-                    "answered_at": 10, "answered_value": "hold", "answered_from": "Studio",
-                    "answered_by": ["kind": "session", "session_id": "reviewer"]
+                    "answered_at": 10, "answered_value": "hold", "answered_from": machineID,
+                    "answered_by": ["kind": "session", "session_id": "session_fixture_1"]
                 ] as [String: Any]] as [String: Any])
             } else {
                 answer(id, result: ["kind": "waiting"])

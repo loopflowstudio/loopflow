@@ -162,11 +162,15 @@ public final class CheckpointReply {
     }
 
     public var sentence: String? {
+        sentence { "by \($0.answeredBy.answerer) from \($0.answeredFrom)" }
+    }
+
+    public func sentence(attribution: (CheckpointAnswer) -> String) -> String? {
         func label(_ value: String) -> String {
             target.checkpoint.options.first { $0.value == value }?.label ?? value
         }
         func winner(_ answer: CheckpointAnswer) -> String {
-            "\(label(answer.answeredValue)) · by \(answer.answeredBy.answerer) from \(answer.answeredFrom)"
+            "\(label(answer.answeredValue)) · \(attribution(answer))"
         }
         return switch state {
         case .ready: nil

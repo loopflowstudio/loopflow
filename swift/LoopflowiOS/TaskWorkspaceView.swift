@@ -436,12 +436,23 @@ struct TaskWorkspaceView: View {
         return feed.machineLabels[id] ?? id
     }
 
+    private func replyTitle(_ address: TerminalAddress) -> String {
+        switch address {
+        case .session(let id):
+            return feed.sessionTitle(id).map { "Session · \($0)" } ?? "Session"
+        case .shell(let machine, let workspace, _):
+            let source = row?.placements.first { $0.machine == machine }
+            let branch = source?.execution.workspaces.first { $0.id == workspace }?.branch
+            return ["Shell", branch, feed.machineName(machine)].compactMap { $0 }.joined(separator: " · ")
+        }
+    }
+
     private var chatPanel: some View {
         let raw = rawChatTerminal
         let visible = raw == nil && !inSheet && !deck.showingOverview && deck.allowsHitTesting(.chat)
         return ZStack {
             VStack(spacing: 0) {
-                TerminalRecoveryView(replies: client.terminalReplies(for: task.id))
+                TerminalRecoveryView(replies: client.terminalReplies(for: task.id), title: replyTitle)
                 if let stream = sessionStream {
                     chat(stream, seed: sessionSeed, visible: visible).id(stream.sessionID)
                 } else if ready.readyTarget(for: work) != nil || ready.hasRecovery(for: work) {
@@ -465,7 +476,7 @@ struct TaskWorkspaceView: View {
             }
 
             if let raw {
-                TerminalView(link: raw) {
+                TerminalView(link: raw, replyTitle: replyTitle) {
                     deck.mode = .changes
                     showPanel(.companion)
                 }
@@ -540,7 +551,7 @@ struct TaskWorkspaceView: View {
             } else { StateView("No Workspace yet") }
         case .shell:
             if deck.resting == .companion, let link = terminal.link {
-                TerminalView(link: link) {
+                TerminalView(link: link, replyTitle: replyTitle) {
                     terminal.close()
                     deck.mode = .changes
                 }

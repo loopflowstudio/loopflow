@@ -56,6 +56,17 @@ final class TaskFeed {
     var repositories: [RepositoryTasks] { tasks.value?.repositories ?? [] }
     var waves: [MobileWave] { tasks.value?.waves ?? [] }
     var machineLabels: [String: String] { tasks.value?.machineLabels ?? [:] }
+
+    func machineName(_ id: String) -> String {
+        machineLabels[id] ?? ready.reports[id]?.label
+            ?? (id == client.savedMachine.machineID ? "the paired Machine" : "another Machine")
+    }
+
+    func sessionTitle(_ id: String) -> String? {
+        repositories.lazy.flatMap(\.tasks).flatMap(\.placements).flatMap(\.execution.sessions)
+            .first { $0.id == id }?.title
+    }
+
     var loaded: Bool { tasks.value != nil }
     var failed: Bool { tasks.failure != nil }
     var emptyTitle: String {

@@ -585,7 +585,7 @@ final class SessionChatTests: XCTestCase {
         try await capture(root.scene(.light), name: "waiting-winner") { _ in
             try await Self.until { feed.ready.loaded && !reply.isPending }
             XCTAssertNil(feed.ready.readyTarget(for: work))
-            XCTAssertEqual(reply.sentence, "Recorded answer · Keep open · by Session reviewer from Studio")
+            XCTAssertNoThrow(try root.inspect().find(text: "Recorded answer · Keep open · by Session Chat from studio"))
             XCTAssertNoThrow(try root.inspect().find(text: "You chose Publish for review"))
         }
         XCTAssertTrue(TaskFeed(client: server.client(), notices: NoticeCenter()).ready.receipts.isEmpty)
@@ -620,7 +620,7 @@ final class SessionChatTests: XCTestCase {
         try workspace.inspect().find(button: "Check status").tap()
         try await Self.until { feed.ready.receipts.first?.isPending == false }
         XCTAssertNoThrow(try workspace.inspect().find(text: "Publish the revised changes?"))
-        XCTAssertNoThrow(try workspace.inspect().find(text: "Recorded answer · Keep open · by Session reviewer from Studio"))
+        XCTAssertNoThrow(try workspace.inspect().find(text: "Recorded answer · Keep open · by Session Chat from studio"))
         fixture.root.deck.select(fixture.task)
         XCTAssertThrowsError(try fixture.root.inspect().find(MobileCheckpointReceiptView.self))
         let writes = await fixture.server.checkpointWrites
@@ -723,7 +723,7 @@ final class SessionChatTests: XCTestCase {
             let panel = try deck.inspect().find(SessionChatView.self)
             XCTAssertNoThrow(try panel.find(text: "Publish the revised changes?"))
             XCTAssertNoThrow(try panel.find(text: "You chose Publish for review"))
-            XCTAssertNoThrow(try panel.find(text: "Recorded answer · Keep open · by Session reviewer from Studio"))
+            XCTAssertNoThrow(try panel.find(text: "Recorded answer · Keep open · by Session Chat from studio"))
         }
         XCTAssertTrue(TaskFeed(client: server.client(), notices: NoticeCenter()).ready.receipts.isEmpty)
         try deck.inspect().find(MobileCheckpointReceiptView.self).find(button: "Dismiss").tap()
@@ -744,16 +744,18 @@ final class SessionChatTests: XCTestCase {
         defer { fixture.forget() }
         let row = try XCTUnwrap(fixture.feed.shownRepositories().first?.tasks.last)
         XCTAssertNil(row.primarySession)
-        let text = "Check the draft before continuing.\nCompare the original response with the saved copy.\nKeep the next edit intact."
+        let text = String(repeating: "Compare the original response with the saved copy.\n", count: 16) + "Keep the next edit intact."
         let saved = TerminalReplies(cache: fixture.cache, task: row.id.rawValue)
-        let address = TerminalAddress.shell(machine: "mini", workspace: WorkspaceId(rawValue: "checkout"), shellID: "review")
+        let source = try XCTUnwrap(row.workspace)
+        let address = TerminalAddress.shell(machine: source.machine, workspace: source.workspace.id,
+                                            shellID: RemoteMobileClient.shellID(task: row.id.rawValue))
         XCTAssertTrue(saved.submit(text, to: address) { _ in })
         fixture.feed.stop()
         fixture.root.deck.select(MobileTask(row))
         fixture.root.deck.rest(on: .chat)
         let workspace = try fixture.root.inspect().find(TaskWorkspaceView.self).actualView()
         let copy = try workspace.inspect().find(TerminalRecoveryView.self)
-        XCTAssertNoThrow(try copy.find(text: "Shell review · checkout · mini"))
+        XCTAssertNoThrow(try copy.find(text: "Shell · task-3 · studio"))
         XCTAssertNoThrow(try copy.find(text: text))
         let theme = try XCTUnwrap(ThemeDefinition.builtins.first { $0.name == "Terracotta" })
         try await capture(fixture.root.scene(theme, phase: .inactive), name: "offline-shell")

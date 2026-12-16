@@ -18,6 +18,14 @@ xcrun xcresulttool export attachments --path "$capture/screens.xcresult" \
 Match the scene names to PNGs in `screens/manifest.json`. The runner creates
 and deletes its own Simulator.
 
+For recovery screens, add the relevant `-only-testing:LoopflowiOSTests/SessionChatTests/<method>`
+selectors to the same invocation. Use `testOfflineWorkRestoresTerminalTextWithoutAttaching`
+for a long shell reply, `testRecoveredSteerShowsFullTextBesideNewDraftAfterStorageRetry`
+for Chat, and `testChatKeepsOffscreenWinnerUntilViewedBesideNextGeneration`
+for consecutive checkpoints. The capture window defaults to 390 × 844 points.
+For touch checks, match it to the Simulator screen and verify the button is
+visible after scrolling. Accessibility can return a frame outside the viewport.
+
 # iPhone app in a Simulator, against the live Machine
 
 Needs `lf server mobile --status` to say `"ready":true` and

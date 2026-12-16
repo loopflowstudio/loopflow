@@ -53,6 +53,7 @@ final class MobileTerminal {
 struct TerminalView: View {
     @Environment(\.theme) private var theme
     let link: TerminalLink
+    let replyTitle: (TerminalAddress) -> String
     let showChanges: () -> Void
     @State private var actions = TerminalActions()
     @State private var showingKeys = false
@@ -68,7 +69,7 @@ struct TerminalView: View {
                 SessionTerminal(link: link, actions: actions)
                     .overlay { notice }
             }
-            TerminalRecoveryView(replies: link.replies, showAttempts: link.state != .live)
+            TerminalRecoveryView(replies: link.replies, title: replyTitle, showAttempts: link.state != .live)
             if link.state == .live, let address = link.address {
                 if showingKeys { keys }
                 replyBar(for: address)
@@ -159,6 +160,7 @@ struct TerminalView: View {
 /// The Work can outlive its terminal. Inspecting a saved copy never opens a link.
 struct TerminalRecoveryView: View {
     let replies: TerminalReplies
+    let title: (TerminalAddress) -> String
     var showAttempts = true
     @Environment(\.palette) private var palette
 
@@ -201,12 +203,5 @@ struct TerminalRecoveryView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .fixedSize(horizontal: false, vertical: true)
         .padding(.vertical, Spacing.xs)
-    }
-
-    private func title(_ target: TerminalAddress) -> String {
-        switch target {
-        case .session(let id): "Session \(id)"
-        case .shell(let machine, let workspace, let id): "Shell \(id) · \(workspace.rawValue) · \(machine)"
-        }
     }
 }

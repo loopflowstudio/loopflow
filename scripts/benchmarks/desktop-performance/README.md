@@ -242,8 +242,8 @@ the exit code unchanged. Ceiling violations, errors, redundant resizes
 and steady-state lock warnings fail the run. Attend and Unattend retain
 the `open_echo_*` and `close_echo_*` budget keys.
 
-The sidebar test switches between two attended Works with six local PTYs
-streaming in a second window. Each PTY must advance across the switch.
+The sidebar test switches between two Work items without changing attendance
+while six local PTYs stream in a second window. Each PTY must advance across the switch.
 The Session test presses Chat and TUI in the mounted pane header, once with
 a waiting transcript and once with 80 items. It measures a synthetic local
 Session independent of the server route. Switching to Chat releases the
@@ -260,7 +260,7 @@ delivery to a real attached Session as unavailable.
 | Cached tree decode → first draw | `desktop_native` ceiling | 0 transport calls before first paint |
 | Sidebar jump / Work switch (6 streaming PTYs) | `desktop_native` ceiling | 1 `machines.state` subscription total |
 | Optimistic write echo (Attend / Unattend `⌘W`, Steer, Checkpoint) | `< 16 ms` p95 UI echo (`open_echo_action` / `close_echo_action` ceilings; target column for all four) | Local and `--rtt-ms` server ack tracked separately |
-| All Work Outliner scroll, filter & `⌘K` palette query | `desktop_native` ceiling (`outliner_scroll_draw`, `outliner_filter_draw`; target column for `palette_query_draw`) | 0 `lf` spawns across core clicks |
+| Portfolio scroll, filter & `⌘K` palette query | `desktop_native` ceiling (`outliner_scroll_draw`, `outliner_filter_draw`; target column for `palette_query_draw`) | 0 `lf` spawns across core clicks |
 | Session `TUI ↔ Chat` header toggle | `desktop_native` ceiling | 0 redundant PTY resize calls at steady geometry; Chat holds no terminal viewer |
 | Background `lf` server CPU & concurrent writers | `desktop_server` ceilings (`server_idle` stays `<= 1%` / `<= 5%`) | 0 steady-state `slow_write_warnings`, 0 lock timeouts under 6 writers |
 

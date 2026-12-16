@@ -56,7 +56,7 @@ struct LiveWorkTransportTests {
         let cacheDirectory = fixture.root.appending(path: "cache")
         try seedWorkCache(await WorkFixtureTransport().snapshot(), in: cacheDirectory)
         let store = WorkStore(transport: transport, directory: cacheDirectory)
-        #expect(store.projection.entries(.all).count == 250)
+        #expect(store.projection.catalog.count == 250)
         #expect(!store.machines.isEmpty)
         #expect(store.machines.keys.allSatisfy { !store.isLive($0) })
         #expect(await server.processID == nil)
@@ -68,7 +68,7 @@ struct LiveWorkTransportTests {
                 try await awaitWorkChange {
                     store.projection.work(work) != nil && store.machines.keys.contains { store.isLive($0) }
                 }
-                #expect(store.projection.entries(.all).count < 250)
+                #expect(store.projection.catalog.count < 250)
                 #expect(try await store.detail(for: work).work.id == work)
 
                 let new = try await fixture.json(["work", "create", "--title", "Created while observing", "--json"])

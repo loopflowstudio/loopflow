@@ -39,7 +39,6 @@ actor WorkFixtureTransport: WorkTransport {
     private(set) var checkpointWrites: [CheckpointReplyRequest] = []
     private(set) var callCount = 0
     private(set) var runReadCount = 0
-    private(set) var runReadIds: [RunId] = []
     private(set) var workTreeScopes: [Bool] = []
 
     init(
@@ -398,14 +397,9 @@ actor WorkFixtureTransport: WorkTransport {
         return AsyncThrowingStream { $0.finish() }
     }
 
-    func registerRun(_ run: Run, on machine: String) {
-        runs[machine, default: [:]][run.status.id] = run
-    }
-
     func run(_ id: RunId, on machine: String) throws -> Run {
         callCount += 1
         runReadCount += 1
-        runReadIds.append(id)
         guard isAvailable(machine) else { throw FixtureError.offline }
         guard let run = runs[machine]?[id] else { throw FixtureError.invalidFixture }
         return run

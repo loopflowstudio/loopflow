@@ -160,8 +160,8 @@ final class WorkStore {
         if let id = try? await transport.localMachine() { localMachineId = id }
     }
 
-    var portfolioSearch = ""
-    var portfolioFilter = WorkStatusFilter.all
+    var portfolioSearch = "" { didSet { portfolioFocus = nil } }
+    var portfolioFilter = WorkStatusFilter.all { didSet { portfolioFocus = nil } }
     var portfolioFocus: WorkId?
 
     var portfolioQuery: PortfolioQuery {
@@ -171,9 +171,9 @@ final class WorkStore {
     }
 
     func drillDown(_ branch: WorkId, _ status: WorkStatusFilter) {
-        portfolioFocus = branch
-        portfolioFilter = status
         portfolioSearch = ""
+        portfolioFilter = status
+        portfolioFocus = branch
     }
 
     var sidebarQuery: PortfolioQuery {
@@ -303,6 +303,19 @@ final class WorkStore {
 
     private func reportTriageFailure(_ action: String, work: WorkId, detail: String) {
         notices.post(Notice("\(action) \(projection.title(for: .work(work))) · \(detail)"))
+    }
+
+    func moveHorizontally(in rows: [WorkTreeProjection.PortfolioRow], from index: Int, right: Bool) -> Int? {
+        let row = rows[index]
+        if let expanded = row.expanded, expanded != right {
+            toggleBranch(row.id)
+            return index
+        }
+        if right {
+            let next = index + 1
+            return rows.indices.contains(next) && rows[next].depth > row.depth ? next : nil
+        }
+        return rows[..<index].lastIndex { $0.depth < row.depth }
     }
 
     func toggleBranch(_ id: WorkId) {

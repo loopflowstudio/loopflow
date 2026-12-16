@@ -40,7 +40,7 @@ struct WorkSidebarView: View {
                     FilterChip("Waiting", count: store.projection.waitingWorkCount, selected: filter.run == .waiting) {
                         store.preferences.sidebarFilter.run = filter.run == .waiting ? .all : .waiting
                     }
-                    FilterChip("Working", count: store.projection.workingOrder.count, selected: filter.run == .working) {
+                    FilterChip("Working", count: store.projection.workingWorkCount, selected: filter.run == .working) {
                         store.preferences.sidebarFilter.run = filter.run == .working ? .all : .working
                     }
                 }
@@ -107,7 +107,6 @@ struct WorkSidebarView: View {
                     .help(detail)
                 } else if count > 0 {
                     Button("\(count) set aside") {
-                        store.portfolioFocus = nil
                         store.portfolioFilter = .all
                         store.portfolioSearch = ""
                         store.preferences.portfolioScope = .allRecords
@@ -191,13 +190,9 @@ struct WorkSidebarView: View {
         switch press.key {
         case .upArrow: cursor = ids[max(0, index - 1)]
         case .downArrow: cursor = ids[min(ids.count - 1, index + 1)]
-        case .leftArrow:
-            if entry.hasChildren && !entry.collapsed && !entry.filtered { store.toggleBranch(entry.id) }
-            else if let parent = entries[..<index].last(where: { $0.depth < entry.depth }) { cursor = parent.id }
-        case .rightArrow:
-            if entry.collapsed && entry.hasChildren { store.toggleBranch(entry.id) }
-            else if entries.indices.contains(index + 1), entries[index + 1].depth > entry.depth {
-                cursor = ids[index + 1]
+        case .leftArrow, .rightArrow:
+            if let next = store.moveHorizontally(in: entries, from: index, right: press.key == .rightArrow) {
+                cursor = ids[next]
             }
         case .return, .space:
             store.selectSidebarWork(entry.id, ordered: ids, extending: press.modifiers.contains(.shift),
@@ -253,7 +248,7 @@ private struct WorkSidebarRow: View {
     private var marked: Bool { store.isSelectedForTriage(entry.id) }
     var body: some View {
         TreeRow(entry.work.displayName, titleHelp: entry.work.displayHelp,
-                depth: entry.depth, expanded: entry.hasChildren && !entry.filtered ? !entry.collapsed : nil,
+                depth: entry.depth, expanded: entry.expanded,
                 selected: selected || marked, emphasized: dropTargeted, containsSelection: entry.hidesActive,
                 keyboardCursor: keyboardCursor, select: select, disclose: { store.toggleBranch(entry.id) }) {
             status

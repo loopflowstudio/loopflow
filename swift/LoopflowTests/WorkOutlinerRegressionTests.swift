@@ -124,7 +124,7 @@ struct WorkOutlinerRegressionTests {
         #expect(store.portfolioFilter == .working)
         #expect(store.preferences.expandedWork == [])
         #expect(store.canvas == .portfolio)
-        #expect(visibleStaticLabels(in: table).contains("Working child"))
+        #expect(visibleStaticLabels(in: table).contains("Stream build logs"))
         #expect(!visibleStaticLabels(in: table).contains("Outside studio"))
         let view = WorkOutlinerView(store: store)
         try view.inspect().find(button: "All").tap()
@@ -134,7 +134,7 @@ struct WorkOutlinerRegressionTests {
         try await host.pressAX("30 matches in set-aside records")
         flushLayout(window)
         #expect(table.numberOfRows == 60)
-        #expect(visibleStaticLabels(in: table).contains { $0.hasPrefix("Checkout at /tmp/") })
+        #expect(visibleStaticLabels(in: table).contains { $0.hasPrefix("Checkout missing at /tmp/1.") })
         #expect(!store.canStep(.back))
         #expect(store.runReadCounts.requests == 0)
     }
@@ -183,7 +183,7 @@ struct WorkOutlinerRegressionTests {
     func outlinerHandlesThousandPlusWorksMountScrollFilterClearBroadFilterAndEmptyMatch() async throws {
         let count = 1_050
         try await withSyntheticOutliner(workCount: count, nestedTail: true) { store, _, window, host in
-            let entries = store.projection.entries(.all)
+            let entries = store.projection.catalog
             store.preferences.expandedWork = Set(store.projection.rollups.keys)
             flushLayout(window)
             #expect(entries.count == count)
@@ -330,7 +330,7 @@ struct WorkOutlinerRegressionTests {
         let filterEditor = try #require(filter.currentEditor() as? NSTextView)
         filterEditor.insertText("keep", replacementRange: NSRange(location: 0, length: 0))
 
-        let deepTarget = try #require(store.projection.entries(.all).last)
+        let deepTarget = try #require(store.projection.catalog.last)
         let monitor = WorkKeyMonitor.Coordinator(store: store)
         let openPalette = try terminalKeyEvent("k", 40, .command, windowNumber: window.windowNumber)
         #expect(monitor.handle(openPalette, in: window))

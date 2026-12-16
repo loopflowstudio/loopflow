@@ -493,7 +493,7 @@ struct WorkBindSheet: View {
         VStack(alignment: .leading, spacing: Spacing.md) {
             Text("Bind to Work").font(Typography.lede)
             InputField("Filter by title, ID, or Area", text: $query, leadingIcon: "magnifyingglass")
-            List(store.projection.entries(.all, search: query.trimmingCharacters(in: .whitespacesAndNewlines)),
+            List(store.projection.catalog(matching: query.trimmingCharacters(in: .whitespacesAndNewlines)),
                  selection: $target) { entry in
                 Text(entry.work.title)
                     .padding(.leading, CGFloat(entry.depth) * Spacing.md)

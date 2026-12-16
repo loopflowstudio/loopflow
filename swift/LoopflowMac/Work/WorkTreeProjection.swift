@@ -1,6 +1,7 @@
 import Darwin
 import Foundation
 import Loopflow
+import os
 
 struct PreparedQuery: Sendable {
     let raw: String
@@ -285,7 +286,7 @@ extension Work {
     }
 }
 
-enum PortfolioScope: String, Codable, CaseIterable, Sendable {
+enum PortfolioScope: String, Codable, Sendable {
     case projects, allRecords
 }
 
@@ -343,15 +344,11 @@ struct WorkTreeProjection: Sendable {
         let status: RunStatus
     }
 
-    struct Entry: Identifiable {
+    struct Entry: Identifiable, Sendable {
         let work: Work
         let depth: Int
+        let isMatch: Bool
         var id: WorkId { work.id }
-    }
-
-    enum RecordStanding: Sendable {
-        case project
-        case setAside([Report<RepositoryRegistration>])
     }
 
     struct Rollup: Sendable {
@@ -411,15 +408,13 @@ struct WorkTreeProjection: Sendable {
         let work: Work
         let depth: Int
         let rollup: Rollup?
-        let standing: RecordStanding
+        let setAside: [Report<RepositoryRegistration>]
         let disambiguator: String?
-        let filtered: Bool
-        let collapsed: Bool
+        let expanded: Bool?
         let hidesActive: Bool
         let execution: Report<WorkExecution>?
         let machine: String?
         var id: WorkId { work.id }
-        var hasChildren: Bool { rollup != nil }
     }
 
     struct SteerReach {
@@ -427,83 +422,23 @@ struct WorkTreeProjection: Sendable {
         let unconfirmedMachines: [MachineRef]
     }
 
-    private struct EntryKey: Hashable {
-        let filter: WorkStatusFilter
-        let search: String
-    }
+    private struct Memo: Sendable {
+        var searchIndex: WorkSearchIndex?
+        var catalogSearch: (text: String, entries: [Entry])?
+        var portfolios: [(query: PortfolioQuery, hiddenSelection: WorkId?, rows: [PortfolioRow])] = []
+        var walks = 0
 
-    private final class EntryMemo: @unchecked Sendable {
-        struct Carried {
-            let lists: [EntryKey: [Entry]]
-            let searchIndex: WorkSearchIndex?
-        }
-
-        private let lock = NSLock()
-        private var lists: [EntryKey: [Entry]] = [:]
-        private var portfolios: [(query: PortfolioQuery, hiddenSelection: WorkId?, rows: [PortfolioRow])] = []
-        private var searchIndex: WorkSearchIndex?
-        private var walkCount = 0
-
-        var walks: Int { lock.withLock { walkCount } }
-        var hasSearchIndex: Bool { lock.withLock { searchIndex != nil } }
-
-        init(carrying carried: Carried? = nil) {
-            self.lists = carried?.lists ?? [:]
-            self.searchIndex = carried?.searchIndex
-        }
-
-        /// Lists and search index that read only the Work tree, so a Machine frame leaves them valid.
-        var machineIndependent: Carried {
-            lock.withLock {
-                Carried(lists: lists.filter { $0.key.filter == .all }, searchIndex: searchIndex)
-            }
-        }
-
-        func entries(
-            _ key: EntryKey,
-            makeSearchIndex: () -> WorkSearchIndex,
-            compute: (WorkSearchIndex?) -> [Entry]
-        ) -> [Entry] {
-            let index = key.search.isEmpty ? nil : index(makeSearchIndex)
-            return lock.withLock {
-                if let list = lists[key] { return list }
-                let list = compute(index)
-                walkCount += 1
-                lists[key] = list
-                return list
-            }
-        }
-
-        func index(_ make: () -> WorkSearchIndex) -> WorkSearchIndex {
-            lock.withLock {
-                if let searchIndex { return searchIndex }
-                let built = make()
-                searchIndex = built
-                return built
-            }
-        }
-
-        func portfolio(
-            _ query: PortfolioQuery, hiddenSelection: WorkId?,
-            makeSearchIndex: () -> WorkSearchIndex,
-            compute: (WorkSearchIndex?) -> [PortfolioRow]
-        ) -> [PortfolioRow] {
-            let search = query.search.isEmpty ? nil : index(makeSearchIndex)
-            return lock.withLock {
-                if let hit = portfolios.first(where: { $0.query == query && $0.hiddenSelection == hiddenSelection }) {
-                    return hit.rows
-                }
-                let rows = compute(search)
-                walkCount += 1
-                // Keep the sidebar and canvas hot without retaining every search keystroke.
-                if portfolios.count == 2 { portfolios.removeFirst() }
-                portfolios.append((query, hiddenSelection, rows))
-                return rows
-            }
+        mutating func withMatcher<T>(for search: String, works: [Work],
+                                     _ body: (WorkSearchIndex.Matcher?) -> T) -> T {
+            guard !search.isEmpty else { return body(nil) }
+            let index = searchIndex ?? WorkSearchIndex(works: works)
+            searchIndex = index
+            return index.withMatcher(for: PreparedQuery(search), body)
         }
     }
 
-    private let memo: EntryMemo
+    private let memo: OSAllocatedUnfairLock<Memo>
+    private(set) var catalog: [Entry] = []
     private let sourceWorks: [Work]
     let machines: [String: MachineReport]
     private var sessionStatuses: [SessionAddress: Report<SessionStatus>] = [:]
@@ -516,7 +451,7 @@ struct WorkTreeProjection: Sendable {
     private(set) var unreportedMachines: [String] = []
     private(set) var rollups: [WorkId: Rollup] = [:]
     private var registrations: [WorkId: [Report<RepositoryRegistration>]] = [:]
-    private var setAside: [WorkId: [Report<RepositoryRegistration>]] = [:]
+    private var setAside: Set<WorkId> = []
     private let childIds: [WorkId: [WorkId]]
     private(set) var states: [WorkId: [Report<WorkExecution>]] = [:]
     private(set) var liveRunPositions: Set<RunPosition> = []
@@ -524,8 +459,7 @@ struct WorkTreeProjection: Sendable {
     private(set) var waiting: [WaitingItem] = []
     var waitingWorkCount: Int { waitingRanges.count }
     private var waitingRanges: [WorkId: Range<Int>] = [:]
-    /// Live, unended Work that is running and asks nothing of the person, in tree order.
-    private(set) var workingOrder: [WorkId] = []
+    private(set) var workingWorkCount = 0
     private(set) var providerLimits: [Report<ProviderLimit>] = []
     private(set) var unboundWorkspaces: [Report<Workspace>] = []
     private(set) var unboundSessions: [Report<SessionStatus>] = []
@@ -537,14 +471,17 @@ struct WorkTreeProjection: Sendable {
         self.machines = machines
         self.sourceWorks = works
         if let previous, previous.sourceWorks == works {
-            memo = EntryMemo(carrying: previous.memo.machineIndependent)
+            catalog = previous.catalog
+            memo = OSAllocatedUnfairLock(initialState: previous.memo.withLock {
+                Memo(searchIndex: $0.searchIndex, catalogSearch: $0.catalogSearch)
+            })
             self.works = previous.works
             rootIds = previous.rootIds
             childIds = previous.childIds
             topLevelIds = previous.topLevelIds
             personalRoot = previous.personalRoot
         } else {
-            memo = EntryMemo()
+            memo = OSAllocatedUnfairLock(initialState: Memo())
             var workById: [WorkId: Work] = [:]
             workById.reserveCapacity(works.count)
             for work in works where workById[work.id] == nil {
@@ -570,6 +507,7 @@ struct WorkTreeProjection: Sendable {
                 personalRoot = nil
                 topLevelIds = roots
             }
+            catalog = entries(roots: roots)
         }
 
         for id in machines.keys.sorted() {
@@ -613,7 +551,7 @@ struct WorkTreeProjection: Sendable {
             unboundSessions += state.value.unboundSessions.map(state.withValue)
             providerLimits += body.providerLimits.map(state.withValue)
         }
-        summarize(entries(.all))
+        summarize(catalog)
     }
 
     func waitingItems(for work: WorkId) -> ArraySlice<WaitingItem> {
@@ -692,79 +630,47 @@ struct WorkTreeProjection: Sendable {
         return result
     }
 
-    func entries(_ filter: WorkStatusFilter, search: String = "") -> [Entry] {
-        memo.entries(
-            EntryKey(filter: filter, search: search),
-            makeSearchIndex: { WorkSearchIndex(works: sourceWorks) },
-            compute: { searchIndex in computeEntries(filter, search: search, searchIndex: searchIndex) }
-        )
-    }
+    var entryWalks: Int { memo.withLock { $0.walks } }
+    var hasSearchIndex: Bool { memo.withLock { $0.searchIndex != nil } }
 
-    /// Entry-list walks since this projection was built; tests read it.
-    var entryWalks: Int { memo.walks }
-    var hasSearchIndex: Bool { memo.hasSearchIndex }
-
-    private func computeEntries(
-        _ filter: WorkStatusFilter,
-        search: String,
-        searchIndex: WorkSearchIndex?
-    ) -> [Entry] {
-        let matches: [WorkId] = switch filter {
-        case .all: []
-        case .waiting: Array(waitingRanges.keys)
-        case .working: workingOrder
-        case .stopped: states.keys.filter { status(for: $0)?.status == .stopped }
-        case .idle: states.keys.filter { status(for: $0)?.status == .idle }
-        case .done: works.values.filter { $0.ended != nil }.map(\.id)
-        }
-        let matching = Set(matches)
-        var visible: Set<WorkId> = []
-        if filter != .all {
-            visible.reserveCapacity(matches.count)
-            for id in matches {
-                var next: WorkId? = id
-                while let work = next, visible.insert(work).inserted {
-                    next = works[work]?.parentId
-                }
+    /// The binding and routing pickers include My Work and every saved record.
+    func catalog(matching search: String) -> [Entry] {
+        guard !search.isEmpty else { return catalog }
+        return memo.withLock { cache in
+            if let last = cache.catalogSearch, last.text == search { return last.entries }
+            let result = cache.withMatcher(for: search, works: sourceWorks) {
+                entries(roots: rootIds, matcher: $0)
             }
-        }
-        var result: [Entry] = []
-        guard let index = searchIndex else {
-            result.reserveCapacity(filter == .all ? works.count : visible.count)
-            func collectAll(_ id: WorkId, at depth: Int) {
-                guard filter == .all || visible.contains(id), let work = works[id] else { return }
-                let index = result.count
-                result.append(Entry(work: work, depth: depth))
-                if let children = childIds[id] {
-                    for child in children { collectAll(child, at: depth + 1) }
-                }
-                if result.count == index + 1 && filter != .all && !matching.contains(id) {
-                    result.removeLast()
-                }
-            }
-            for root in rootIds { collectAll(root, at: 0) }
+            cache.catalogSearch = (search, result)
+            cache.walks += 1
             return result
         }
+    }
 
-        let query = PreparedQuery(search)
-        index.withMatcher(for: query) { matcher in
-            func collect(_ id: WorkId, at depth: Int, ancestorMatches: Bool) {
-                guard filter == .all || visible.contains(id), let work = works[id] else { return }
-                let matches = ancestorMatches || matcher.matchesTitleOrShortName(work)
-                let entryIndex = result.count
-                result.append(Entry(work: work, depth: depth))
-                if let children = childIds[id] {
-                    for child in children { collect(child, at: depth + 1, ancestorMatches: matches) }
-                }
-                if result.count == entryIndex + 1 {
-                    let matchesSearch = matches || matcher.matchesID(work)
-                    if !matchesSearch || (filter != .all && !matching.contains(id)) {
-                        result.removeLast()
-                    }
+    // A title match includes descendants. An ID match includes only that Work.
+    // Reserve each ancestor's position, then prune it if its entire branch missed.
+    private func entries(roots: [WorkId], matcher: WorkSearchIndex.Matcher? = nil,
+                         portfolio: PortfolioQuery? = nil) -> [Entry] {
+        let filter = portfolio.flatMap { $0.filtered ? $0 : nil }
+        let expanded = filter == nil ? portfolio?.expanded : nil
+        var result: [Entry] = []
+        result.reserveCapacity(portfolio == nil && matcher == nil ? works.count : roots.count)
+        func visit(_ id: WorkId, depth: Int, inBranch: Bool, ancestorMatches: Bool) {
+            guard let work = works[id] else { return }
+            let inBranch = inBranch || filter?.focusBranch == id
+            let titleMatches = ancestorMatches || matcher?.matchesTitleOrShortName(work) == true
+            let matches = inBranch && (titleMatches || matcher?.matchesID(work) == true)
+                && (filter.map { matchesFilter(work, $0) } ?? true)
+            let position = result.count
+            result.append(Entry(work: work, depth: depth, isMatch: matches))
+            if let children = childIds[id], expanded?.contains(id) != false {
+                for child in children {
+                    visit(child, depth: depth + 1, inBranch: inBranch, ancestorMatches: titleMatches)
                 }
             }
-            for root in rootIds { collect(root, at: 0, ancestorMatches: false) }
+            if !matches && result.count == position + 1 { result.removeLast() }
         }
+        for root in roots { visit(root, depth: 0, inBranch: filter?.focusBranch == nil, ancestorMatches: matcher == nil) }
         return result
     }
 
@@ -776,7 +682,7 @@ struct WorkTreeProjection: Sendable {
         func includeReports(_ entry: Entry, in branch: inout Rollup) {
             guard let reports = states[entry.id] else { return }
             switch branch.include(reports, ended: entry.work.ended != nil) {
-            case .working: workingOrder.append(entry.id)
+            case .working: workingWorkCount += 1
             case .waiting:
                 let start = waiting.count
                 for report in reports where report.cachedAt == nil && report.value.status == .waiting {
@@ -814,7 +720,7 @@ struct WorkTreeProjection: Sendable {
                 }
                 if entry.work.isRepository, !branch.hasExecution, unreportedMachines.isEmpty,
                    let records = registrations[entry.id], records.allSatisfy({ $0.value.standing != .current }) {
-                    setAside[entry.id] = records
+                    setAside.insert(entry.id)
                 }
                 parent.include(branch)
             }
@@ -823,13 +729,9 @@ struct WorkTreeProjection: Sendable {
         visit(depth: 0, parent: &forest)
     }
 
-    func standing(of id: WorkId) -> RecordStanding {
-        setAside[id].map(RecordStanding.setAside) ?? .project
-    }
-
     // A pending Attend is evidence even before a Machine reports the write.
     private func setAsideIDs(attended: Set<WorkId>) -> Set<WorkId> {
-        var hidden = Set(setAside.keys)
+        var hidden = setAside
         guard !hidden.isEmpty else { return hidden }
         for id in attended where attendedOwners[id] == nil {
             hidden.remove(id)
@@ -885,38 +787,35 @@ struct WorkTreeProjection: Sendable {
         let hiddenSelection = query.filtered ? nil : active.flatMap { id in
             branchPath(to: id).last { !query.expanded.contains($0) }
         }
-        return memo.portfolio(query, hiddenSelection: hiddenSelection,
-                              makeSearchIndex: { WorkSearchIndex(works: sourceWorks) }) { index in
+        return memo.withLock { cache in
+            if let hit = cache.portfolios.first(where: { $0.query == query && $0.hiddenSelection == hiddenSelection }) {
+                return hit.rows
+            }
             let hidden = setAsideIDs(attended: query.attended)
             let roots = topLevelIds.filter { query.scope == .allRecords || !hidden.contains($0) }
             let labels = disambiguators(for: roots)
-            let matches = query.filtered ? matchingIDs(query, roots: roots, index: index) : nil
-            var visible = matches ?? []
-            if let matches {
-                for id in matches {
-                    var next = works[id]?.parentId
-                    while let parent = next, visible.insert(parent).inserted { next = works[parent]?.parentId }
-                }
+            let expanded = query.filtered ? nil : query.expanded
+            let entries = cache.withMatcher(for: query.search, works: sourceWorks) { matcher in
+                self.entries(roots: roots, matcher: matcher, portfolio: query)
             }
-            var rows: [PortfolioRow] = []
-            rows.reserveCapacity(matches == nil ? roots.count : visible.count)
-            func collect(_ id: WorkId, depth: Int) {
-                guard matches == nil || visible.contains(id), let work = works[id] else { return }
-                let collapsed = matches == nil && rollups[id] != nil && !query.expanded.contains(id)
-                let direct = matches?.contains(id) == false ? nil : execution(for: id, machine: query.machine)
-                let machine = work.owner?.machineId ?? attendedOwners[id]?.sorted().first ?? direct?.machine
-                rows.append(PortfolioRow(
-                    work: work, depth: depth, rollup: rollups[id],
-                    standing: hidden.contains(id) ? standing(of: id) : .project, disambiguator: labels[id],
-                    filtered: matches != nil, collapsed: collapsed, hidesActive: id == hiddenSelection,
-                    execution: collapsed ? rollups[id]?.strongestExecution : direct,
+            let rows = entries.map { entry in
+                let id = entry.id
+                let rollup = rollups[id]
+                let disclosure = rollup == nil ? nil : expanded?.contains(id)
+                let direct = entry.isMatch ? execution(for: id, machine: query.machine) : nil
+                let machine = entry.work.owner?.machineId ?? attendedOwners[id]?.min() ?? direct?.machine
+                return PortfolioRow(
+                    work: entry.work, depth: entry.depth, rollup: rollup,
+                    setAside: hidden.contains(id) ? registrations[id] ?? [] : [], disambiguator: labels[id],
+                    expanded: disclosure, hidesActive: id == hiddenSelection,
+                    execution: disclosure == false ? rollup?.strongestExecution : direct,
                     machine: query.machine ?? machine
-                ))
-                if !collapsed, let children = childIds[id] {
-                    for child in children { collect(child, depth: depth + 1) }
-                }
+                )
             }
-            for root in roots { collect(root, depth: 0) }
+            // Keep the sidebar and canvas hot without retaining every search keystroke.
+            if cache.portfolios.count == 2 { cache.portfolios.removeFirst() }
+            cache.portfolios.append((query, hiddenSelection, rows))
+            cache.walks += 1
             return rows
         }
     }
@@ -926,29 +825,12 @@ struct WorkTreeProjection: Sendable {
         guard query.scope == .projects, !query.search.isEmpty else { return 0 }
         let hidden = setAsideIDs(attended: query.attended)
         guard !hidden.isEmpty else { return 0 }
-        let index = memo.index { WorkSearchIndex(works: sourceWorks) }
-        return matchingIDs(query, roots: topLevelIds.filter(hidden.contains), index: index).count
-    }
-
-    private func matchingIDs(_ query: PortfolioQuery, roots: [WorkId], index: WorkSearchIndex?) -> Set<WorkId> {
-        func collect(_ matcher: WorkSearchIndex.Matcher?) -> Set<WorkId> {
-            var matches: Set<WorkId> = []
-            func visit(_ id: WorkId, inBranch: Bool, ancestorMatches: Bool) {
-                guard let work = works[id] else { return }
-                let inBranch = inBranch || query.focusBranch == id
-                let titleMatches = ancestorMatches || matcher?.matchesTitleOrShortName(work) == true
-                if inBranch, titleMatches || matcher?.matchesID(work) == true, matchesFilter(work, query) {
-                    matches.insert(id)
-                }
-                if let children = childIds[id] {
-                    for child in children { visit(child, inBranch: inBranch, ancestorMatches: titleMatches) }
-                }
+        return memo.withLock { cache in
+            cache.withMatcher(for: query.search, works: sourceWorks) { matcher in
+                entries(roots: topLevelIds.filter(hidden.contains), matcher: matcher, portfolio: query)
+                    .count(where: \.isMatch)
             }
-            for root in roots { visit(root, inBranch: query.focusBranch == nil, ancestorMatches: matcher == nil) }
-            return matches
         }
-        guard let index else { return collect(nil) }
-        return index.withMatcher(for: PreparedQuery(query.search)) { collect($0) }
     }
 
     private func matchesFilter(_ work: Work, _ query: PortfolioQuery) -> Bool {

@@ -95,14 +95,7 @@ struct WorkOutlinerView: View {
 
     private var controls: some View {
         let statuses = WorkStatusFilter.allCases.filter { $0 != .done }
-        let filter = Binding(get: { store.portfolioFilter }, set: {
-            store.portfolioFocus = nil
-            store.portfolioFilter = $0
-        })
-        let search = Binding(get: { store.portfolioSearch }, set: {
-            store.portfolioFocus = nil
-            store.portfolioSearch = $0
-        })
+        @Bindable var store = store
         return HStack(spacing: Spacing.sm) {
             SegmentedSwitch(items: [.init(.projects, "Projects"), .init(.allRecords, "All records")],
                             selection: store.preferences.portfolioScope, compact: true) {
@@ -114,17 +107,17 @@ struct WorkOutlinerView: View {
                     ForEach(statuses, id: \.self) { status in
                         let count: Int? = switch status {
                         case .waiting: store.projection.waitingWorkCount
-                        case .working: store.projection.workingOrder.count
+                        case .working: store.projection.workingWorkCount
                         default: nil
                         }
-                        FilterChip(status.title, count: count, selected: filter.wrappedValue == status) {
-                            filter.wrappedValue = status
+                        FilterChip(status.title, count: count, selected: store.portfolioFilter == status) {
+                            store.portfolioFilter = status
                         }
                     }
                 }
                 .fixedSize()
-                DropdownMenu(filter.wrappedValue.title, active: filter.wrappedValue != .all) {
-                    Picker("State", selection: filter) {
+                DropdownMenu(store.portfolioFilter.title, active: store.portfolioFilter != .all) {
+                    Picker("State", selection: $store.portfolioFilter) {
                         ForEach(statuses, id: \.self) { status in Text(status.title).tag(status) }
                     }
                     .pickerStyle(.inline)
@@ -132,7 +125,7 @@ struct WorkOutlinerView: View {
             }
             .layoutPriority(1)
             Spacer(minLength: 0)
-            InputField("Filter by title, ID, or Area", text: search, leadingIcon: "magnifyingglass")
+            InputField("Filter by title, ID, or Area", text: $store.portfolioSearch, leadingIcon: "magnifyingglass")
                 .accessibilityIdentifier("work-tree-filter")
                 .frame(minWidth: 124, maxWidth: 320)
         }

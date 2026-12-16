@@ -103,12 +103,12 @@ struct WorkDesktopNavigationTests {
         let work = try #require(state.works.first)
 
         let live = WorkTreeProjection(works: works, machines: [laptop: machine])
-        #expect(live.workingOrder == [work.workId])
-        #expect(live.workingOrder.count == 1)
+        #expect(live.portfolioRows(.init(filter: .working)).last?.id == work.workId)
+        #expect(live.workingWorkCount == 1)
         #expect(live.waiting.isEmpty)
 
         machine.stateReach = .cached(at: nil)
-        #expect(WorkTreeProjection(works: works, machines: [laptop: machine]).workingOrder.count == 0)
+        #expect(WorkTreeProjection(works: works, machines: [laptop: machine]).workingWorkCount == 0)
     }
 
     @Test func heldWorkAsksNothing() async throws {
@@ -144,7 +144,7 @@ struct WorkDesktopNavigationTests {
     func parentAnsweredCheckpointAsksNothing() async throws {
         let (projection, work) = try await laptopProjection(status: "working", run: "waiting")
         #expect(projection.waitingItems(for: work).isEmpty)
-        #expect(projection.workingOrder == [work])
+        #expect(projection.portfolioRows(.init(filter: .working)).last?.id == work)
         #expect(projection.portfolioRows(.init(filter: .waiting)).isEmpty)
     }
 
@@ -152,7 +152,7 @@ struct WorkDesktopNavigationTests {
     func runningWorkThatAsksIsNotWorking() async throws {
         let (projection, work) = try await laptopProjection(status: "waiting", run: "running", keepingIncident: true)
         #expect(!projection.waitingItems(for: work).isEmpty)
-        #expect(projection.workingOrder.isEmpty)
+        #expect(projection.workingWorkCount == 0)
         #expect(projection.portfolioRows(.init(filter: .waiting))
             .last?.id == work)
         #expect(projection.portfolioRows(.init(filter: .working)).isEmpty)
@@ -536,7 +536,7 @@ struct WorkDesktopNavigationTests {
             defer { group.cancelAll() }
             try await awaitWorkChange { store.localMachineId != nil && store.machines.values.allSatisfy { $0.stateReach.isLive } }
             let works = try [4, 5, 6].map { index in
-                try #require(store.projection.entries(.all).first { $0.work.shortName == "fixture-\(index)" }?.id)
+                try #require(store.projection.catalog.first { $0.work.shortName == "fixture-\(index)" }?.id)
             }
             for work in works { try #require(await store.attend(work)?.value == true) }
             store.reveal(works[0])
@@ -583,9 +583,9 @@ struct WorkDesktopNavigationTests {
         try await withThrowingTaskGroup(of: Void.self) { group in
             group.addTask { await store.observe() }
             defer { group.cancelAll() }
-            try await awaitWorkChange { store.localMachineId != nil && store.projection.entries(.all).count == 250 }
-            let first = try #require(store.projection.entries(.all).first { $0.work.shortName == "fixture-4" }?.id)
-            let second = try #require(store.projection.entries(.all).first { $0.work.shortName == "fixture-5" }?.id)
+            try await awaitWorkChange { store.localMachineId != nil && store.projection.catalog.count == 250 }
+            let first = try #require(store.projection.catalog.first { $0.work.shortName == "fixture-4" }?.id)
+            let second = try #require(store.projection.catalog.first { $0.work.shortName == "fixture-5" }?.id)
             for work in [first, second] { try #require(await store.attend(work)?.value == true) }
             store.reveal(first)
             let ordered = store.sidebarEntries.map(\.id)
@@ -626,10 +626,10 @@ struct WorkDesktopNavigationTests {
             let live = WorkTreeProjection.SessionAddress(machine: "home_00000000000000000000000000000001", id: "session_work_fixture")
             try await awaitWorkChange {
                 store.projection.hasLiveSession(live)
-                    && store.projection.entries(.all).contains { $0.work.shortName == "fixture-5" }
+                    && store.projection.catalog.contains { $0.work.shortName == "fixture-5" }
             }
             let work = try #require(store.projection.work(for: live))
-            let local = try #require(store.projection.entries(.all).first { $0.work.shortName == "fixture-5" }?.id)
+            let local = try #require(store.projection.catalog.first { $0.work.shortName == "fixture-5" }?.id)
             let link = try #require(URL(string: "https://example.com/design"))
             let file = directory.appending(path: "Screen capture.png")
             let text = "Take a look at this"

@@ -43,8 +43,8 @@ struct OutlinerColumnLayout {
 
 extension WorkTreeProjection.PortfolioRow {
     func state(in tree: WorkTreeProjection, narrow: Bool) -> String {
-        if case .setAside(let reports) = standing {
-            return reports.map { "\($0.value.sentence) · \(workEvidence($0))" }.joined(separator: " · ")
+        if !setAside.isEmpty {
+            return setAside.map { "\($0.value.sentence) · \(workEvidence($0))" }.joined(separator: " · ")
         }
         guard let rollup else {
             if let execution { return execution.value.statusWord ?? "" }
@@ -225,17 +225,23 @@ struct WorkOutlinerTable: NSViewRepresentable {
         }
 
         private func configure(_ cell: OutlinerCell, at index: Int) {
-            let row = content.rows.indices.contains(index) ? content.rows[index] : nil
-            let other = row == nil ? content.unbound[index - content.rows.count] : nil
-            cell.configure(row, other: other, layout: content.layout, palette: content.palette, store: store)
-            cell.activate = { [weak self] filter in
-                guard let self, let row else { return }
+            cell.open = { [weak self] in self?.open(index) }
+            guard content.rows.indices.contains(index) else {
+                let row = content.unbound[index - content.rows.count]
+                cell.configure(title: row.title, detail: row.detail, layout: content.layout, palette: content.palette)
+                cell.activate = nil
+                return
+            }
+            let row = content.rows[index]
+            cell.configure(title: row.work.displayName, detail: row.state(in: store.projection, narrow: content.layout.narrow),
+                           layout: content.layout, palette: content.palette, row: row, attended: store.isAttended(row.id))
+            cell.activate = { [weak self, id = row.id] filter in
+                guard let self else { return }
                 table?.window?.makeFirstResponder(table)
                 select(index)
-                if let filter { store.drillDown(row.id, filter) }
-                else { store.toggleBranch(row.id) }
+                if let filter { store.drillDown(id, filter) }
+                else { store.toggleBranch(id) }
             }
-            cell.open = { [weak self] in self?.open(index) }
         }
 
         private func select(_ index: Int, scroll: Bool = true) {
@@ -263,17 +269,8 @@ struct WorkOutlinerTable: NSViewRepresentable {
             case 36, 76: open(index)
             case 123, 124:
                 guard content.rows.indices.contains(index) else { return false }
-                let row = content.rows[index]
-                let right = key == 124
-                if row.hasChildren && !row.filtered && right == row.collapsed {
-                    select(index)
-                    store.toggleBranch(row.id)
-                } else if right {
-                    if content.rows.indices.contains(index + 1), content.rows[index + 1].depth > row.depth {
-                        select(index + 1)
-                    }
-                } else if let parent = content.rows[..<index].lastIndex(where: { $0.depth < row.depth }) {
-                    select(parent)
+                if let next = store.moveHorizontally(in: content.rows, from: index, right: key == 124) {
+                    select(next)
                 }
             default: return false
             }
@@ -422,16 +419,15 @@ private final class OutlinerCell: NSTableCellView {
 
     required init?(coder: NSCoder) { nil }
 
-    func configure(_ row: WorkTreeProjection.PortfolioRow?, other: UnboundRow?, layout: OutlinerColumnLayout,
-                   palette: OutlinerTablePalette, store: WorkStore) {
+    func configure(title: String, detail: String, layout: OutlinerColumnLayout, palette: OutlinerTablePalette,
+                   row: WorkTreeProjection.PortfolioRow? = nil, attended: Bool = false) {
         depth = row?.depth ?? 0
         columns = layout.columns
-        let title = row?.work.displayName ?? other?.title ?? ""
         textHeight = palette.textHeight
         metaHeight = palette.metaHeight
-        if let detail = row?.disambiguator {
+        if let labelDetail = row?.disambiguator {
             let label = NSMutableAttributedString(string: title, attributes: [.font: palette.textFont, .foregroundColor: palette.text])
-            label.append(NSAttributedString(string: "   \(detail)", attributes: [
+            label.append(NSAttributedString(string: "   \(labelDetail)", attributes: [
                 .font: palette.metaFont, .foregroundColor: palette.textSecondary
             ]))
             name.attributedStringValue = label
@@ -441,7 +437,6 @@ private final class OutlinerCell: NSTableCellView {
             name.textColor = palette.text
         }
         name.toolTip = row?.work.displayHelp ?? title
-        let detail = row?.state(in: store.projection, narrow: layout.narrow) ?? other?.detail ?? ""
         if detail.isEmpty {
             state?.isHidden = true
         } else {
@@ -456,25 +451,24 @@ private final class OutlinerCell: NSTableCellView {
             label.stringValue = detail
             label.toolTip = detail
         }
-        if let row, row.hasChildren && !row.filtered {
+        if let expanded = row?.expanded {
             if !disclosable { addSubview(disclosure) }
             disclosable = true
-            disclosure.image = row.collapsed ? palette.collapsed : palette.expanded
+            disclosure.image = expanded ? palette.expanded : palette.collapsed
             disclosure.contentTintColor = palette.textSecondary
-            disclosure.setAccessibilityLabel((row.collapsed ? "Expand " : "Collapse ") + title)
+            disclosure.setAccessibilityLabel((expanded ? "Collapse " : "Expand ") + title)
         } else if disclosable {
             disclosure.removeFromSuperview()
             disclosable = false
         }
-        if let row, store.isAttended(row.id) {
-            if !attended { addSubview(bell) }
-            attended = true
+        if attended {
+            if !self.attended { addSubview(bell) }
             bell.image = palette.bell
             bell.contentTintColor = palette.textTertiary
-        } else if attended {
+        } else if self.attended {
             bell.removeFromSuperview()
-            attended = false
         }
+        self.attended = attended
         dot?.removeFromSuperview()
         dot = nil
         if let report = row?.execution, report.value.status != .idle {

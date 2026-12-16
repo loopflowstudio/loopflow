@@ -96,7 +96,7 @@ final class WorkPaletteController {
             : store.companion(for: place).resolve(store.projection.checkouts(for: place))
         let projection = store.projection
         let commands = WorkAction.commands.filter { $0.enabled(store) }
-        let allEntries = projection.entries(.all)
+        let allEntries = projection.catalog
         let sessions = projection.retainedSessions.sorted { ($0.machine, $0.id) < ($1.machine, $1.id) }
         var seen = Set(recent)
         var entries: [CatalogEntry] = []

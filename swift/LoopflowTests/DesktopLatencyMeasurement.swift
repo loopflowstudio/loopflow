@@ -92,7 +92,7 @@ final class DesktopLatencyMeasurement {
             window.orderFront(nil)
         }
         let drawn = ProcessInfo.processInfo.systemUptime
-        let cached = store.projection.entries(.all).count
+        let cached = store.projection.catalog.count
         try #require(cached == trial.cachedWorks && cached > 0)
         try #require(window.contentView?.tallestScrollView?.documentView != nil)
         try #require(connections.withLock { $0 } == 0)
@@ -303,9 +303,9 @@ final class DesktopLatencyMeasurement {
             return views.allSatisfy { $0.window === streams && terminalViewport($0).contains("desktop-output-") }
         }
 
-        for work in [trial.work, trial.checkpointWork] {
-            store.reveal(work)
-        }
+        let attendance = store.attendedWork
+        store.reveal(trial.work)
+        store.reveal(trial.checkpointWork)
         let ordered = store.sidebarEntries.map(\.id)
         try #require(ordered.contains(trial.work) && ordered.contains(trial.checkpointWork))
         _ = window.measureFrame { store.navigate(to: .init(place: .work(trial.checkpointWork))) }
@@ -322,10 +322,7 @@ final class DesktopLatencyMeasurement {
             }
         }
         result.measurements["streaming_work_switch_draw"] = elapsed
-        for work in [trial.work, trial.checkpointWork] {
-            let write = try #require(store.unattend(work))
-            try #require(await write.value)
-        }
+        try #require(store.attendedWork == attendance)
     }
 
     private func measureToggle(in directory: URL) async throws {

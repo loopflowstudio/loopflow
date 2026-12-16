@@ -33,11 +33,7 @@ struct WorkPortfolioTests {
         let earlier = all.filter { $0.work.displayName == "studio" }
         #expect(Set(earlier.compactMap(\.disambiguator)).count == 5)
         for row in earlier.dropFirst() {
-            guard case .setAside(let reports) = row.standing else {
-                Issue.record("Earlier identity escaped the standing fold")
-                continue
-            }
-            #expect(reports.first?.value.sentence == "Earlier ID at /src/app. Checkout selects \(projects[0].id.rawValue).")
+            #expect(row.setAside.first?.value.sentence == "Earlier ID at /src/app. Checkout selects \(projects[0].id.rawValue).")
         }
         let search = PortfolioQuery(search: "Orphan plan")
         #expect(tree.portfolioRows(search).isEmpty)
@@ -70,7 +66,7 @@ struct WorkPortfolioTests {
         #expect(tree.portfolioRows(.init(search: "launch sequence")).last?.id == leaf.id)
         #expect(store.preferences.expandedWork == [])
         for id in path {
-            #expect(store.sidebarEntries.contains { $0.id == id && $0.collapsed })
+            #expect(store.sidebarEntries.contains { $0.id == id && $0.expanded == false })
             store.toggleBranch(id)
         }
         #expect(store.sidebarEntries.contains { $0.id == leaf.id })
@@ -116,7 +112,7 @@ struct WorkPortfolioTests {
         let hits = tree.portfolioRows(store.portfolioQuery)
         #expect(hits.map(\.work.displayName) == ["studio", "delivery", "Stream build logs"])
         #expect(store.preferences.expandedWork == [])
-        #expect(store.sidebarEntries.first?.collapsed == true)
+        #expect(store.sidebarEntries.first?.expanded == false)
         #expect(tree.portfolioRows(.init(filter: .working)).last?.work.title == "Outside studio")
         #expect(tree.portfolioRows(.init(filter: .idle)).isEmpty)
     }
@@ -134,7 +130,7 @@ struct WorkPortfolioTests {
         store.preferences.expandedWork = []
         try sidebar.inspect().find(button: "Attended").tap()
         #expect(store.sidebarEntries.map(\.work.displayName) == ["studio", "delivery", "Sprint", "record-run"])
-        #expect(store.sidebarEntries.allSatisfy { $0.filtered })
+        #expect(store.sidebarEntries.allSatisfy { $0.expanded == nil })
         #expect(store.preferences.expandedWork == [])
         try sidebar.inspect().find(button: "record-run").tap()
         #expect(store.canvas == .work(leaf.id))

@@ -82,13 +82,13 @@ TOGGLE = "synthetic Session with local PTY and in-memory transcript"
 WRITER_LOAD = f"{WRITERS} synthetic Session-row writers at {WRITE_HZ} Hz each"
 NATIVE_METRICS = {
     "cached_tree_draw": Metric("draw", "cache decode through first tree draw", 100),
-    "work_page_switch_draw": Metric("draw", "All Work to Work Page without PTY load", 16),
-    "outliner_return_draw": Metric("draw", "Work Page to All Work without an attendance write", 16),
+    "work_page_switch_draw": Metric("draw", "Portfolio to Work Page without PTY load", 16),
+    "outliner_return_draw": Metric("draw", "Work Page to Portfolio without an attendance write", 16),
     "streaming_work_switch_draw": Metric("draw", "sidebar switch under output", 16, STREAMS),
     "open_echo_draw": Metric("draw", "Attend through optimistic draw", 16),
-    "open_echo_action": Metric("echo", "Attend via store.attend, check navigation", 16),
+    "open_echo_action": Metric("echo", "Attend in place via store.attend", 16),
     "close_echo_draw": Metric("draw", "Unattend through optimistic draw", 16),
-    "close_echo_action": Metric("echo", "Unattend via ⌘W, check navigation", 16),
+    "close_echo_action": Metric("echo", "Unattend in place via ⌘W", 16),
     "steer_echo_action": Metric("echo", "Steer to Sending", 16, STEER),
     "steer_echo_draw": Metric("draw", "Steer through Sending draw", 16, STEER),
     "steer_ack": Metric("ack", "Steer through saved receipt", source=STEER),

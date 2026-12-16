@@ -2,8 +2,7 @@ import LoopflowDesign
 import AppKit
 import Loopflow
 
-struct OutlinerTablePalette: Equatable {
-    private let definition: PaletteDefinition
+struct OutlinerTablePalette {
     let text: NSColor
     let textSecondary: NSColor
     let textTertiary: NSColor
@@ -22,7 +21,7 @@ struct OutlinerTablePalette: Equatable {
 
     @MainActor
     static func cached(_ palette: LoopflowPalette) -> OutlinerTablePalette {
-        if let last = lastCached, last.definition == palette.definition {
+        if let last = lastCached, last.source.definition == palette.definition {
             return last
         }
         let built = OutlinerTablePalette(palette)
@@ -31,7 +30,6 @@ struct OutlinerTablePalette: Equatable {
     }
 
     init(_ palette: LoopflowPalette) {
-        definition = palette.definition
         text = NSColor(palette.text)
         textSecondary = NSColor(palette.textSecondary)
         textTertiary = NSColor(palette.textTertiary)
@@ -64,10 +62,6 @@ struct OutlinerTablePalette: Equatable {
             .withSymbolConfiguration(configuration)
         image?.isTemplate = true
         return image
-    }
-
-    static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.definition == rhs.definition
     }
 }
 

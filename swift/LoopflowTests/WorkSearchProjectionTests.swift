@@ -114,21 +114,20 @@ struct WorkSearchProjectionTests {
 
         // Verify ancestorMatches split explicitly:
         // 1. Title/shortName match propagates to descendants.
-        let platformEntries = projection.entries(.all, search: "platform")
+        let platformEntries = projection.catalog(matching: "platform")
         #expect(platformEntries.map(\.id.rawValue) == ["root_alpha", "child_cafe", "leaf_zeta"])
         #expect(platformEntries.map(\.depth) == [0, 1, 2])
 
         // 2. ID-only match on parent does NOT propagate to unrelated descendants.
-        let parentIDEntries = projection.entries(.all, search: "parent_id_only")
+        let parentIDEntries = projection.catalog(matching: "parent_id_only")
         #expect(parentIDEntries.map(\.id.rawValue) == ["parent_id_only"])
         #expect(parentIDEntries.map(\.depth) == [0])
 
         // 3. ID match on deep descendant keeps ancestor chain and prunes unrelated siblings.
-        let deepIDEntries = projection.entries(.all, search: "deep_target_99")
+        let deepIDEntries = projection.catalog(matching: "deep_target_99")
         #expect(deepIDEntries.map(\.id.rawValue) == ["parent_id_only", "child_under_id_parent", "deep_target_99"])
         #expect(deepIDEntries.map(\.depth) == [0, 1, 2])
 
-        // Exhaustive parity against reference localizedStandardContains implementation across all filters and queries.
         let queries = [
             "",
             "alpha",
@@ -145,16 +144,8 @@ struct WorkSearchProjectionTests {
             "archived",
             "no-match-anywhere",
         ]
-        for filter in WorkStatusFilter.allCases {
-            for query in queries {
-                let actual = projection.entries(filter, search: query).map { ($0.id, $0.depth) }
-                let expected = referenceEntries(works: works, projection: projection, filter: filter, search: query)
-                #expect(
-                    actual.map(\.0) == expected.map(\.0) && actual.map(\.1) == expected.map(\.1),
-                    "Parity mismatch for filter=\(filter) query=\(query.debugDescription)"
-                )
-            }
-        }
+        checkPortfolio(projection, queries: queries)
+        #expect(projection.catalog(matching: "archived").last?.id == WorkId("ended_item"))
     }
 
     @Test func searchIndexBuildsLazilyAndCarriesAcrossMachineFrames() async throws {
@@ -165,39 +156,21 @@ struct WorkSearchProjectionTests {
 
         let first = WorkTreeProjection(works: works, machines: snapshot.machines)
         #expect(!first.hasSearchIndex)
-        #expect(first.entryWalks == 1)
 
-        _ = first.entries(.all)
-        #expect(!first.hasSearchIndex)
-        #expect(first.entryWalks == 1)
-
-        let delivered = first.entries(.all, search: "Delivery")
+        let delivered = first.catalog(matching: "Delivery")
         #expect(!delivered.isEmpty)
         #expect(first.hasSearchIndex)
-        #expect(first.entryWalks == 2)
+        #expect(first.entryWalks == 1)
 
-        // Repeat query hits memo without extra walk.
-        #expect(first.entries(.all, search: "Delivery").map(\.id) == delivered.map(\.id))
-        #expect(first.entryWalks == 2)
-
-        // Machine frame with identical works carries both .all search results and WorkSearchIndex.
         var machines = snapshot.machines
         machines[studio.key]?.stateReach = .live
         let carried = WorkTreeProjection(works: works, machines: machines, carrying: first)
         #expect(carried.hasSearchIndex)
-        #expect(carried.entries(.all, search: "Delivery").map(\.id) == delivered.map(\.id))
+        #expect(carried.catalog(matching: "Delivery").map(\.id) == delivered.map(\.id))
         #expect(carried.entryWalks == 0)
 
-        // New query on carried projection reuses carried WorkSearchIndex.
-        let workingSearch = carried.entries(.working, search: "Fixture")
-        #expect(carried.entryWalks == 1)
-        let expectedWorking = referenceEntries(works: works, projection: carried, filter: .working, search: "Fixture")
-        #expect(workingSearch.map(\.id) == expectedWorking.map(\.0))
-
-        // Different works drops carried WorkSearchIndex.
         let trimmed = WorkTreeProjection(works: Array(works.dropLast()), machines: machines, carrying: carried)
         #expect(!trimmed.hasSearchIndex)
-        #expect(trimmed.entryWalks == 1)
     }
 
     @Test func liveMachineFiltersAndSearchMatchReferenceImplementation() async throws {
@@ -211,17 +184,19 @@ struct WorkSearchProjectionTests {
         }
         let projection = WorkTreeProjection(works: works, machines: liveMachines)
         let waitingWork = try #require(projection.waiting.first?.work.rawValue)
-        let workingWork = try #require(projection.workingOrder.first?.rawValue)
-        let queries = ["", "Delivery", "fixture", waitingWork, workingWork, "no-such-work"]
+        let workingWork = try #require(works.first { projection.status(for: $0.id)?.status == .working })
+        checkPortfolio(projection, queries: ["", "Delivery", "fixture", waitingWork, workingWork.id.rawValue, "no-such-work"])
+    }
 
+    private func checkPortfolio(_ tree: WorkTreeProjection, queries: [String]) {
+        let expanded = Set(tree.rollups.keys)
         for filter in WorkStatusFilter.allCases {
-            for query in queries {
-                let actual = projection.entries(filter, search: query)
-                let expected = referenceEntries(works: works, projection: projection, filter: filter, search: query)
-                #expect(
-                    actual.map(\.id) == expected.map(\.0) && actual.map(\.depth) == expected.map(\.1),
-                    "Live filter parity mismatch for filter=\(filter) query=\(query.debugDescription)"
-                )
+            for search in queries {
+                let query = PortfolioQuery(filter: filter, search: search, expanded: expanded)
+                let rows = tree.portfolioRows(query)
+                let expected = referenceEntries(tree, query)
+                #expect(rows.map(\.id) == expected.map(\.0) && rows.map(\.depth) == expected.map(\.1),
+                        "Portfolio mismatch for filter=\(filter) query=\(search.debugDescription)")
             }
         }
     }
@@ -251,54 +226,29 @@ struct WorkSearchProjectionTests {
         return try JSONDecoder().decode(Work.self, from: data)
     }
 
-    private func referenceEntries(
-        works: [Work],
-        projection: WorkTreeProjection,
-        filter: WorkStatusFilter,
-        search: String
-    ) -> [(WorkId, Int)] {
-        let byId = Dictionary(works.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        var roots: [WorkId] = []
-        var children: [WorkId: [WorkId]] = [:]
-        for work in works {
-            if let parent = work.parentId, byId[parent] != nil {
-                children[parent, default: []].append(work.id)
-            } else {
-                roots.append(work.id)
-            }
-        }
-        let matches: [WorkId] = switch filter {
-        case .all: []
-        case .waiting: works.map(\.id).filter { !projection.waitingItems(for: $0).isEmpty }
-        case .working: projection.workingOrder
-        case .stopped: projection.states.keys.filter { projection.status(for: $0)?.status == .stopped }
-        case .idle: projection.states.keys.filter { projection.status(for: $0)?.status == .idle }
-        case .done: byId.values.filter { $0.ended != nil }.map(\.id)
-        }
-        let matching = Set(matches)
+    private func referenceEntries(_ tree: WorkTreeProjection, _ query: PortfolioQuery) -> [(WorkId, Int)] {
         var visible: Set<WorkId> = []
-        for id in matches {
-            var next: WorkId? = id
-            while let work = next, visible.insert(work).inserted {
-                next = byId[work]?.parentId
+        for entry in tree.catalog {
+            let work = entry.work
+            let included = switch query.filter {
+            case .all: !query.filtered || work.ended == nil
+            case .waiting: !tree.waitingItems(for: work.id).isEmpty
+            case .done: work.ended != nil
+            default: tree.status(for: work.id)?.status.rawValue == query.filter.rawValue
+            }
+            guard included else { continue }
+            let path = [work] + tree.branchPath(to: work.id).compactMap(tree.work)
+            if query.search.isEmpty || work.id.rawValue.localizedStandardContains(query.search)
+                || path.contains(where: {
+                    $0.title.localizedStandardContains(query.search)
+                        || $0.shortName?.localizedStandardContains(query.search) == true
+                }) {
+                visible.formUnion(path.map(\.id))
             }
         }
-        var result: [(WorkId, Int)] = []
-        func collect(_ id: WorkId, at depth: Int, ancestorMatches: Bool) {
-            guard filter == .all || visible.contains(id), let work = byId[id] else { return }
-            let matches = ancestorMatches || work.title.localizedStandardContains(search)
-                || work.shortName?.localizedStandardContains(search) == true
-            let index = result.count
-            result.append((work.id, depth))
-            for child in children[id] ?? [] { collect(child, at: depth + 1, ancestorMatches: matches) }
-            if result.count == index + 1 {
-                let matchesSearch = matches || id.rawValue.localizedStandardContains(search)
-                if !matchesSearch || (filter != .all && !matching.contains(id)) {
-                    result.removeLast()
-                }
-            }
+        return tree.catalog.compactMap { entry in
+            guard visible.contains(entry.id), entry.depth > 0 || tree.topLevelIds.contains(entry.id) else { return nil }
+            return (entry.id, tree.branchPath(to: entry.id).count)
         }
-        for root in roots { collect(root, at: 0, ancestorMatches: search.isEmpty) }
-        return result
     }
 }

@@ -11,12 +11,12 @@ struct WorkDesktopTests {
 
     @Test func browsingAndChangingAttendanceAreIndependent() async throws {
         try await withLiveFixture { store, _ in
-            let matches = store.projection.entries(.all, search: "record-run")
+            let matches = store.projection.catalog(matching: "record-run")
             #expect(matches.map(\.work.title) == ["My Work", "Studio", "Delivery", "Record one Run"])
             #expect(matches.map(\.depth) == [0, 1, 2, 3])
             let task = try #require(matches.last)
-            #expect(store.projection.entries(.all, search: task.id.rawValue).map(\.id) == matches.map(\.id))
-            #expect(store.projection.entries(.waiting, search: "Delivery").map(\.id) == matches.map(\.id))
+            #expect(store.projection.catalog(matching: task.id.rawValue).map(\.id) == matches.map(\.id))
+            #expect(store.projection.portfolioRows(.init(filter: .waiting, search: "Delivery")).map(\.id) == matches.dropFirst().map(\.id))
             let area = try #require(store.projection.ancestors(of: task.id).first)
             let row = WorkChildrenView(store: store, work: area.id, children: [task.work])
             let sidebar = WorkSidebarView(store: store)
@@ -142,11 +142,11 @@ struct WorkDesktopTests {
                 defer { group.cancelAll() }
                 let studio = try #require(store.machines.first { $0.value.label == "Studio Mac" }?.key)
                 let laptop = try #require(store.machines.first { $0.value.label == "Laptop" }?.key)
-                #expect(store.projection.entries(.working).isEmpty)
+                #expect(store.projection.portfolioRows(.init(filter: .working)).isEmpty)
                 try await awaitWorkChange {
                         store.machines.values.allSatisfy { $0.stateReach.isLive }
                 }
-                let active = store.projection.entries(.working).map(\.work.title)
+                let active = store.projection.portfolioRows(.init(filter: .working)).map(\.work.title)
                 #expect(active.contains("Fixture Work 4"))
                 try await eventually("live state replaces cached evidence") {
                     outlinerWindow.layoutIfNeeded()
@@ -203,7 +203,7 @@ struct WorkDesktopTests {
             let report = try #require(store.projection.unboundSessions.first)
             let machine = report.machine
             let session = ViewAddress.Place.session(machineId: machine, id: report.value.id)
-            let task = try #require(store.projection.entries(.all, search: "record-run").last?.id)
+            let task = try #require(store.projection.catalog(matching: "record-run").last?.id)
             let page = WorkDetailView(store: store, selection: session)
             #expect(throws: (any Error).self) { try page.inspect().find(button: "Bind to Work…") }
             _ = try page.inspect().find(text: "Explore the fixture")
@@ -649,7 +649,7 @@ struct WorkDesktopTests {
 
     @Test func routingUsesPositionalProvenanceAndRendersProducerSpend() async throws {
         try await withFixture { store, _ in
-            let task = try #require(store.projection.entries(.all, search: "record-run").last?.id)
+            let task = try #require(store.projection.catalog(matching: "record-run").last?.id)
             let ancestors = store.projection.ancestors(of: task)
             let repo = try #require(ancestors.first { $0.isRepository })
             let root = try #require(ancestors.last)

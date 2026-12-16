@@ -234,7 +234,7 @@ struct DesktopCheckpointSteerTests {
             #expect(await transport.previewCalls.count == countAfterWork)
 
             // Visiting an idle .work target with zero reachable sessions also fires zero previewSteer calls.
-            let idleWork = try #require(store.projection.entries(.all).first {
+            let idleWork = try #require(store.projection.catalog.first {
                 store.projection.steerReach(for: $0.id).sessions.isEmpty
             }?.id)
             host.rootView = WorkSessionComposerView(store: store, selection: .work(idleWork))

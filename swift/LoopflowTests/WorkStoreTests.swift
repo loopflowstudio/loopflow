@@ -29,22 +29,6 @@ struct WorkStoreTests {
         }
     }
 
-    @Test(.timeLimit(.minutes(1)))
-    func entryListsWalkOncePerQueryAndRepeatReadsAreFree() async throws {
-        let fixture = try WorkFixtureTransport()
-        let directory = try temporaryDirectory()
-        defer { try? FileManager.default.removeItem(at: directory) }
-        try seedWorkCache(await fixture.snapshot(), in: directory)
-        let projection = WorkStore(transport: fixture, directory: directory).projection
-
-        for _ in 0..<5 { _ = projection.entries(.all) }
-        #expect(projection.entryWalks == 1)
-        _ = projection.entries(.all, search: "Delivery")
-        #expect(projection.entryWalks == 2)
-        for _ in 0..<5 { _ = projection.entries(.all, search: "Delivery") }
-        #expect(projection.entryWalks == 2)
-    }
-
     @Test func expandedSidebarReusesRowsAcrossNavigation() async throws {
         let fixture = try WorkFixtureTransport()
         let directory = try temporaryDirectory()
@@ -78,7 +62,7 @@ struct WorkStoreTests {
     }
 
     @Test(.timeLimit(.minutes(1)))
-    func machineFrameCarriesWorkTreeEntryListsButRewalksStateFilters() async throws {
+    func machineFrameRefreshesPortfolioFiltersOnce() async throws {
         let fixture = try WorkFixtureTransport()
         let snapshot = await fixture.snapshot()
         let works = try #require(snapshot.work?.works)
@@ -86,29 +70,22 @@ struct WorkStoreTests {
         let running = try #require(studio.value.state?.works.first)
         let filter = PortfolioQuery(filter: .working)
         let first = WorkTreeProjection(works: works, machines: snapshot.machines)
-        #expect(first.entries(.working).isEmpty)
-        #expect(first.entries(.idle).isEmpty)
-        for _ in 0..<3 {
-            #expect(first.portfolioRows(filter).isEmpty)
-        }
-        #expect(first.entryWalks == 4) // All, Working, Idle, and the repeated Sidebar read.
+        #expect(first.portfolioRows(filter).isEmpty)
+        #expect(first.portfolioRows(.init(filter: .idle)).isEmpty)
 
         var machines = snapshot.machines
         machines[studio.key]?.stateReach = .live
         let next = WorkTreeProjection(works: works, machines: machines, carrying: first)
-        _ = next.entries(.all)
-        #expect(next.entryWalks == 0)
-        #expect(next.entries(.working).contains { $0.id == running.workId })
         for _ in 0..<3 {
             let row = next.portfolioRows(filter).last
             #expect(row?.id == running.workId)
             #expect(row?.execution?.value.status == .working)
         }
-        #expect(next.entryWalks == 2)
+        #expect(next.entryWalks == 1)
         let idle = try #require(studio.value.state?.works.first { $0.status == .idle }?.workId)
-        #expect(next.entries(.idle).last?.id == idle)
-        #expect(!next.entries(.idle).contains { $0.id == running.workId })
-        #expect(next.entries(.idle, search: "Fixture Work 4").isEmpty)
+        #expect(next.portfolioRows(.init(filter: .idle)).last?.id == idle)
+        #expect(!next.portfolioRows(.init(filter: .idle)).contains { $0.id == running.workId })
+        #expect(next.portfolioRows(.init(filter: .idle, search: "Fixture Work 4")).isEmpty)
     }
 
     @Test(.timeLimit(.minutes(1)))
@@ -126,8 +103,8 @@ struct WorkStoreTests {
         let store = WorkStore(transport: fixture, directory: directory, localMachineId: laptop)
         #expect(await fixture.callCount == 0)
         #expect(store.localMachineId == laptop)
-        #expect(store.projection.entries(.all).count == 250)
-        #expect(store.projection.entries(.all).first?.work.title == "My Work")
+        #expect(store.projection.catalog.count == 250)
+        #expect(store.projection.catalog.first?.work.title == "My Work")
         #expect(store.projection.ancestors(of: task).map(\.title) == ["Delivery", "Studio", "My Work"])
         #expect(store.machines.values.allSatisfy { $0.stateReach == .cached(at: nil) })
         #expect(store.machines.count == 2)
@@ -142,7 +119,7 @@ struct WorkStoreTests {
         let unbound = try #require(store.projection.unboundWorkspaces.first { $0.machine == studio })
         #expect(unbound.value.landing?.state == .blocked)
         #expect(store.projection.unboundSessions.first?.machine == laptop)
-        #expect(store.projection.entries(.waiting).isEmpty)
+        #expect(store.projection.portfolioRows(.init(filter: .waiting)).isEmpty)
         let root = try #require(store.projection.ancestors(of: task).last?.id)
         let cachedReach = store.projection.steerReach(for: root)
         #expect(cachedReach.sessions.isEmpty)
@@ -154,7 +131,7 @@ struct WorkStoreTests {
             try await awaitWorkChange {
                 store.machines.values.allSatisfy { $0.stateReach.isLive }
             }
-            #expect(store.projection.entries(.waiting).map(\.id) == store.projection.ancestors(of: task).reversed().map(\.id) + [task])
+            #expect(store.projection.portfolioRows(.init(filter: .waiting)).map(\.id) == store.projection.branchPath(to: task).reversed() + [task])
             let liveReach = store.projection.steerReach(for: root)
             #expect(Set(liveReach.sessions.compactMap(\.machine)) == [laptop, studio])
             #expect(liveReach.unconfirmedMachines.isEmpty)
@@ -618,7 +595,7 @@ struct WorkStoreTests {
         let directory = try temporaryDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let store = WorkStore(transport: fixture, directory: directory)
-        #expect(store.projection.entries(.all).isEmpty)
+        #expect(store.projection.catalog.isEmpty)
         let snapshot = await fixture.snapshot()
         let work = try #require(snapshot.work?.works.first?.id)
         store.navigate(to: .init(place: .work(work)))
@@ -638,7 +615,7 @@ struct WorkStoreTests {
         await store.flushPreferences()
         let relaunched = WorkStore(transport: fixture, directory: directory)
         #expect(relaunched.preferences == store.preferences)
-        #expect(relaunched.projection.entries(.all).count == 250)
+        #expect(relaunched.projection.catalog.count == 250)
         #expect(await fixture.callCount == callCount)
     }
 
@@ -653,7 +630,7 @@ struct WorkStoreTests {
 
         let store = WorkStore(transport: fixture, directory: directory)
         #expect(await fixture.callCount == 0)
-        #expect(store.projection.entries(.all).isEmpty)
+        #expect(store.projection.catalog.isEmpty)
         #expect(store.canvas == .portfolio)
         #expect(!store.canStep(.back) && !store.canStep(.forward))
         #expect(!store.preferences.sidebarCollapsed)

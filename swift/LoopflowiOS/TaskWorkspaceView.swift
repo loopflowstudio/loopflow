@@ -433,14 +433,14 @@ struct TaskWorkspaceView: View {
         return feed.machineLabels[id] ?? id
     }
 
-    private func replyTitle(_ address: TerminalAddress) -> String {
+    private func replyTitle(_ address: TerminalAddress) -> MetaText {
         switch address {
         case .session(let id):
-            return feed.sessionTitle(id).map { "Session · \($0)" } ?? "Session"
+            return MetaText("Session", feed.sessionTitle(id))
         case .shell(let machine, let workspace, _):
             let source = row?.placements.first { $0.machine == machine }
             let branch = source?.execution.workspaces.first { $0.id == workspace }?.branch
-            return ["Shell", branch, feed.machineName(machine)].compactMap { $0 }.joined(separator: " · ")
+            return MetaText("Shell", branch, feed.machineName(machine))
         }
     }
 

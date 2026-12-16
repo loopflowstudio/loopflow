@@ -53,7 +53,7 @@ final class MobileTerminal {
 struct TerminalView: View {
     @Environment(\.theme) private var theme
     let link: TerminalLink
-    let replyTitle: (TerminalAddress) -> String
+    let replyTitle: (TerminalAddress) -> MetaText
     let showChanges: () -> Void
     @State private var actions = TerminalActions()
     @State private var showingKeys = false
@@ -160,9 +160,8 @@ struct TerminalView: View {
 /// The Work can outlive its terminal. Inspecting a saved copy never opens a link.
 struct TerminalRecoveryView: View {
     let replies: TerminalReplies
-    let title: (TerminalAddress) -> String
+    let title: (TerminalAddress) -> MetaText
     var showAttempts = true
-    @Environment(\.palette) private var palette
 
     var body: some View {
         let attempts = showAttempts ? replies.uncertain : []
@@ -180,18 +179,18 @@ struct TerminalRecoveryView: View {
         VStack(alignment: .leading, spacing: Spacing.sm) {
             if let warning = replies.warning {
                 HStack {
-                    Text(verbatim: warning).foregroundStyle(palette.warning)
+                    MetaText(warning, tone: .warning)
                     Button("Retry", action: replies.retryStorage)
                 }
             }
             ForEach(attempts) { attempt in
                 VStack(alignment: .leading, spacing: Spacing.xs) {
                     HStack {
-                        Text("Terminal reply unconfirmed").foregroundStyle(palette.warning)
+                        MetaText("Terminal reply unconfirmed", tone: .warning)
                         Spacer()
                         Button("Dismiss") { replies.dismiss(attempt.id) }
                     }
-                    Text(verbatim: title(attempt.address)).foregroundStyle(palette.textSecondary)
+                    title(attempt.address)
                     Text(verbatim: attempt.text)
                         .font(Typography.text)
                         .textSelection(.enabled)

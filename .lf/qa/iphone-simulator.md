@@ -18,19 +18,13 @@ xcrun xcresulttool export attachments --path "$capture/screens.xcresult" \
 Match the scene names to PNGs in `screens/manifest.json`. The runner creates
 and deletes its own Simulator.
 
-For recovery screens, add the relevant `-only-testing:LoopflowiOSTests/SessionChatTests/<method>`
-selectors to the same invocation. Use `testOfflineWorkRestoresTerminalTextWithoutAttaching`
-for a long shell reply, `testRecoveredSteerShowsFullTextBesideNewDraftAfterStorageRetry`
-for Chat, `testHoldAndCommandReturnWaitForDraftRecovery` for a waking Machine,
-and `testChatKeepsOffscreenWinnerUntilViewedBesideNextGeneration` for
-consecutive checkpoints.
+To capture recovery, add another SessionChatTests selector. Find the current
+methods with `rg 'func test.*(Offline|Recovered|Hold|Winner)' swift/LoopflowiOSTests/SessionChatTests.swift`.
 
-For touch checks, match the capture window in `SimulatorCapture.swift` to the
-Simulator screen (the default is 390 × 844 points). While the window is
-visible, capture menus and confirmation dialogs with `xcrun simctl io "$U"
-screenshot "$capture/screen.png"`. The deck keeps adjacent panels mounted,
-so `axe describe-ui` can report duplicate menu IDs or offscreen buttons.
-Check the frame against the screenshot before tapping.
+For touch checks, match the window in `SimulatorCapture.swift` to the screen
+(default 390 × 844 pt). Capture menus with
+`xcrun simctl io "$U" screenshot "$capture/screen.png"`. Adjacent panels stay
+mounted, so check the frame from `axe describe-ui` against the image before tapping.
 
 # iPhone app in a Simulator, against the live Machine
 

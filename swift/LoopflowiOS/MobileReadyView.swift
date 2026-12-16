@@ -80,9 +80,7 @@ struct MobileReadyView: View {
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 if let failure = ready.failure, !ready.reports.isEmpty || hasRecovery {
                     HStack {
-                        Text(verbatim: failure)
-                            .font(Typography.meta)
-                            .foregroundStyle(palette.textSecondary)
+                        MetaText(failure)
                         Spacer()
                         Button("Retry", action: retry).buttonStyle(LoopflowButtonStyle())
                     }
@@ -158,7 +156,6 @@ struct MobileReadyView: View {
 struct ReadyCheckpointView: View {
     let target: WaitingStop
     let ready: MobileReadyFeed
-    @Environment(\.palette) private var palette
 
     var body: some View {
         let enabled = ready.canReply(to: target)
@@ -175,9 +172,7 @@ struct ReadyCheckpointView: View {
                     .disabled(!enabled)
                 }
                 if !enabled && ready.warning == nil {
-                    Text("Waiting for a live Machine report.")
-                        .font(Typography.meta)
-                        .foregroundStyle(palette.textSecondary)
+                    MetaText("Waiting for a live Machine report.")
                 }
             }
         }
@@ -191,12 +186,11 @@ struct CheckpointReceipts: View {
     var work: WorkId?
     var machine: String?
     private var ready: MobileReadyFeed { feed.ready }
-    @Environment(\.palette) private var palette
 
     var body: some View {
         if let warning = ready.warning {
             HStack {
-                Text(verbatim: warning).font(Typography.meta).foregroundStyle(palette.warning)
+                MetaText(warning, tone: .warning)
                 Button("Retry", action: ready.retryStorage).buttonStyle(LoopflowButtonStyle())
             }
         }
@@ -204,8 +198,7 @@ struct CheckpointReceipts: View {
             if (work == nil || work == reply.target.work) && (machine == nil || machine == reply.target.machine) {
                 VStack(alignment: .leading, spacing: Spacing.xs) {
                     if work == nil, let title = feed.workTitle(reply.target.work) {
-                        Text(verbatim: title)
-                            .font(Typography.meta).foregroundStyle(palette.textSecondary)
+                        MetaText(title)
                     }
                     MobileCheckpointReceiptView(feed: feed, reply: reply, visible: visible)
                         .id(reply.isPending)
@@ -219,7 +212,6 @@ struct MobileCheckpointReceiptView: View {
     let feed: TaskFeed
     let reply: CheckpointReply
     let visible: Bool
-    @Environment(\.palette) private var palette
     @Environment(\.scenePhase) private var scenePhase
     @State private var inViewport = false
 
@@ -239,8 +231,7 @@ struct MobileCheckpointReceiptView: View {
                 if !reply.isPending, let label = ready.attemptedLabel(for: reply) {
                     Text("You chose \(label)")
                 }
-                Text(verbatim: sentence)
-                    .foregroundStyle(palette.textSecondary)
+                MetaText(sentence)
                     .onScrollVisibilityChange(threshold: 0.8) { inViewport = $0 }
                     .onChange(of: visible && scenePhase == .active && inViewport && !reply.isPending,
                               initial: true) { _, seen in

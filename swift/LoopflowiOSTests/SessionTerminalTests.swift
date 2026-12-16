@@ -140,7 +140,7 @@ final class SessionTerminalTests: XCTestCase {
         try await until { carrier.waiting }
         try carrier.attach()
         try await until { link.state == .live }
-        let view = TerminalView(link: link, replyTitle: { _ in "Session" }, showChanges: {})
+        let view = TerminalView(link: link, replyTitle: { _ in MetaText("Session") }, showChanges: {})
         let text = "Check the changed files"
         try view.inspect().find(ViewType.TextField.self).setInput(text)
         // No controller is mounted yet. The button must leave the field alone.

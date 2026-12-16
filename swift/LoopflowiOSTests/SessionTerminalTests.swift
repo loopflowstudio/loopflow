@@ -66,7 +66,7 @@ final class SessionTerminalTests: XCTestCase {
         let link = TerminalLink(client: client, task: task, target: .session(try XCTUnwrap(task.primarySession)))
         defer { link.close() }
         link.fit(columns: 46, rows: 40)
-        try await until { carrier.waiting }
+        try await waitUntil("terminal did not start receiving bytes") { carrier.waiting }
         link.close()
         XCTAssertTrue(carrier.closed)
     }
@@ -96,14 +96,14 @@ final class SessionTerminalTests: XCTestCase {
         let feed = TaskFeed(client: client, notices: NoticeCenter())
         defer { try? feed.forget() }
         await feed.start()
-        try await until { feed.loaded }
+        try await waitUntil("task feed did not load") { feed.loaded }
         return (server, client, MobileTask(try XCTUnwrap(feed.shownRepositories().first?.tasks.first)))
     }
 
-    private func until(_ condition: () -> Bool) async throws {
+    private func waitUntil(_ failure: @autoclosure () -> String, _ ready: () -> Bool) async throws {
         let deadline = ContinuousClock.now + .seconds(5)
-        while !condition() {
-            guard ContinuousClock.now < deadline else { throw RegistryQueryError("The terminal fixture did not respond") }
+        while !ready() {
+            guard ContinuousClock.now < deadline else { throw RegistryQueryError(failure()) }
             try await Task.sleep(for: .milliseconds(10))
         }
     }
@@ -163,14 +163,11 @@ final class SessionTerminalTests: XCTestCase {
     }
 
     private func waitForScroll(_ message: String, until ready: () -> Bool) async throws {
-        let deadline = ContinuousClock.now + .seconds(5)
-        while !ready() {
-            guard ContinuousClock.now < deadline else {
-                throw RegistryQueryError("\(message) (\(scroll), grid rows \(String(describing: grid?.rows)))")
-            }
+        try await waitUntil("\(message) (\(scroll), grid rows \(String(describing: grid?.rows)))") {
+            if ready() { return true }
             // Ghostty publishes the scrollbar on draw. The fixture is offscreen.
             terminal.prepareFrame()
-            try await Task.sleep(for: .milliseconds(10))
+            return false
         }
     }
 

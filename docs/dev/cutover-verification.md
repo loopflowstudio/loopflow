@@ -192,9 +192,9 @@ Never resume a partially promoted installation.
 
 ### Record the baseline and confirm the held server
 
-Immediately after promotion, repeat the writer inventory and check the
-schedule freeze. Keep the rollback bundle and both databases intact.
-Record a baseline before requesting a start. Include nonempty WAL files
+Immediately after promotion, repeat the writer inventory and confirm
+schedules and supervisors are still frozen. Stop on any unexpected launch.
+Record the baseline before starting the candidate. Include nonempty WAL files
 because a committed change can leave the main file untouched. Shared
 memory (`-shm`) is transient.
 
@@ -211,31 +211,14 @@ baseline=$(store_hashes)
 lf server status
 ```
 
-The promotion drains the old server. If the selected server is down, run
-`lf install server` under the hold. Check the socket against the recorded
-target and the digest and protocol against the **staged** candidate.
-
-```bash
-instance=$(lf server status | jq -er --arg sha "$digest" --argjson rev "$revision" '
-  select(.ready and .error == null and .revision == $rev and .executable_sha256 == $sha)
-  | .instance')
-lf machine doctor --json | jq -e '
-  select(
-    any(.checks[]; .name == "verification-hold" and .status == "warn") and
-    any(.checks[]; .name == "store" and .status == "ok") and
-    (.store | .migration_error == null and .latest_known_migration != null and
-      .latest_applied_migration == .latest_known_migration))
-  | .store'
-```
-
-A held server can report `ready`. Confirm the hold with Doctor and the
-subscription probe below. Match Doctor's `store.database_path` and
-`store.build_source_revision` to the approved home and revision.
-
+If the server is down, run `lf install server` under the hold. A held
+server can report `ready`.
 Complete the [held writer checks](cutover-writers.md#5-verify-the-promoted-build-under-the-hold)
-on both Machines. Held Doctor reports only `store` and `verification-hold`.
-Use `cutover_inventory` to match every process and open database handle to
-the approved build. Keep the writer checklist shell for the resume checks.
+on **both Machines**. In the writer checklist shell, match the socket,
+staged digest and protocol with `candidate_instance`, check the database,
+build, ledger and hold with `cutover_doctor held`, and account for every
+process and open database handle with `cutover_inventory`. Keep that shell
+and its `held_instance` for the restart and resume checks.
 
 ### Store integrity, ledger frontier, and current-table checks
 
@@ -404,13 +387,25 @@ PYTHON
 
 ### Repeat across a restart
 
-Use `cutover_inventory` to identify the held server.
-Send `SIGTERM` to the verified PID, wait for its exit and confirm the old
-socket is gone or a new held instance owns it. If the supervisor has not
-restarted it, run `lf install server`. Save `previous=$instance`, repeat
-the status and Doctor checks (without resetting `baseline`), and require
-`test "$instance" != "$previous"`. Repeat the subscription probe and reads,
-then stop that instance the same way. Compare the hashes with the baseline.
+Identify the held server with `cutover_inventory`, send `SIGTERM` to the
+verified PID and wait for its exit. During this requested restart the
+supervisor may replace the server. If the socket disappears and the
+server stays down, run `lf install server`.
+
+In the writer checklist shell, require a new instance of the staged build
+and check the inventory again for old writers.
+
+```bash
+previous=${held_instance:?}
+held_instance=$(candidate_instance) &&
+  test "$held_instance" != "$previous" &&
+  cutover_doctor held &&
+  cutover_inventory
+```
+
+Require the chain to exit zero. In the original verification shell, repeat
+the subscription probe and read checks. Stop the verified instance and
+compare hashes without resetting `baseline`.
 
 ```bash
 after=$(store_hashes)

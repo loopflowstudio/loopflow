@@ -1,0 +1,85 @@
+  PID STAT  %CPU    RSS ELAPSED
+34997 R     99.0 140928   00:49
+721 AG::Subgraph::update(unsigned int)  (in AttributeGraph) + 972
+721 AG::Graph::UpdateStack::update()  (in AttributeGraph) + 496
+721 specialized implicit closure #1 in closure #1 in closure #1 in Attribute.init<A>(_:)  (in SwiftUICore) + 24
+721 specialized LazySubviewPlacements.updateValue()  (in SwiftUICore) + 2524
+721 specialized LazySubviewPlacements.placeSubviews(placementContext:in:nearestVisibleRect:containingVisibleRect:)  (in SwiftUICore) + 600
+721 _LazyLayoutViewCache.withMutableCacheState<A, B>(type:_:)  (in SwiftUICore) + 404
+721 withUnsafeMutablePointer<A, B, C>(to:_:)  (in SwiftUICore) + 160
+721 partial apply for closure #1 in _LazyLayoutViewCache.withMutableCacheState<A, B>(type:_:)  (in SwiftUICore) + 32
+721 partial apply for specialized closure #1 in LazySubviewPlacements.placeSubviews(placementContext:in:nearestVisibleRect:containingVisibleRect:)  (in SwiftUICore) + 52
+721 specialized closure #1 in LazySubviewPlacements.placeSubviews(placementContext:in:nearestVisibleRect:containingVisibleRect:)  (in SwiftUICore) + 216
+721 specialized LazyStack<>.place(subviews:context:cache:in:)  (in SwiftUICore) + 2260
+721 _ViewList_Node.applyNodes(from:style:transform:to:)  (in SwiftUICore) + 192
+721 protocol witness for ViewList.applyNodes(from:style:list:transform:to:) in conformance _ViewList_Group  (in SwiftUICore) + 108
+721 applyNode #1 (start:style:node:transform:) in _LazyLayout_Subviews.applyNodes(from:style:to:)  (in SwiftUICore) + 472
+721 DynamicViewList.WrappedList.applyNodes(from:style:list:transform:to:)  (in SwiftUICore) + 172
+721 _ViewList_TemporarySublistTransform.withPushedItem<A, B>(_:do:)  (in SwiftUICore) + 196
+721 <deduplicated_symbol>  (in SwiftUICore) + 52
+721 <deduplicated_symbol>  (in SwiftUICore) + 156
+721 protocol witness for ViewList.applyNodes(from:style:list:transform:to:) in conformance _ViewList_Group  (in SwiftUICore) + 108
+721 applyNode #1 (start:style:node:transform:) in _LazyLayout_Subviews.applyNodes(from:style:to:)  (in SwiftUICore) + 472
+721 DynamicViewList.WrappedList.applyNodes(from:style:list:transform:to:)  (in SwiftUICore) + 172
+721 _ViewList_TemporarySublistTransform.withPushedItem<A, B>(_:do:)  (in SwiftUICore) + 196
+721 <deduplicated_symbol>  (in SwiftUICore) + 52
+721 <deduplicated_symbol>  (in SwiftUICore) + 156
+721 protocol witness for ViewList.applyNodes(from:style:list:transform:to:) in conformance _ViewList_Group  (in SwiftUICore) + 108
+721 applyNode #1 (start:style:node:transform:) in _LazyLayout_Subviews.applyNodes(from:style:to:)  (in SwiftUICore) + 472
+721 DynamicViewList.WrappedList.applyNodes(from:style:list:transform:to:)  (in SwiftUICore) + 172
+721 _ViewList_TemporarySublistTransform.withPushedItem<A, B>(_:do:)  (in SwiftUICore) + 196
+721 <deduplicated_symbol>  (in SwiftUICore) + 52
+721 <deduplicated_symbol>  (in SwiftUICore) + 156
+721 BaseViewList.applyNodes(from:style:list:transform:to:)  (in SwiftUICore) + 328
+721 applyNode #1 (start:style:node:transform:) in _LazyLayout_Subviews.applyNodes(from:style:to:)  (in SwiftUICore) + 1212
+721 partial apply for specialized closure #1 in StackPlacement.place(subviews:from:position:stopping:style:)  (in SwiftUICore) + 80
+721 specialized closure #1 in StackPlacement.place(subviews:from:position:stopping:style:)  (in SwiftUICore) + 312
+721 _LazyLayout_Subviews.apply(from:style:to:)  (in SwiftUICore) + 228
+721 _ViewList_Node.applyNodes(from:style:transform:to:)  (in SwiftUICore) + 564
+721 closure #1 in closure #1 in _LazyLayout_Subviews.apply(from:style:to:)  (in SwiftUICore) + 488
+721 partial apply for specialized closure #2 in StackPlacement.placeSection(_:from:)  (in SwiftUICore) + 60
+721 specialized closure #1 in closure #1 in StackPlacement.place(subviews:from:position:stopping:style:)  (in SwiftUICore) + 164
+721 specialized StackPlacement.flushMinorGroup()  (in SwiftUICore) + 108
+721 specialized LazyHVStack<>.lengthAndSpacing(subviews:predecessors:minorGeometry:)  (in SwiftUICore) + 360
+721 LayoutEngineBox.lengthThatFits(_:in:)  (in SwiftUICore) + 144
+721 LayoutEngine.lengthThatFits(_:in:)  (in SwiftUICore) + 88
+721 ViewLayoutEngine.sizeThatFits(_:)  (in SwiftUICore) + 872
+721 closure #1 in ViewLayoutEngine.sizeThatFits(_:)  (in SwiftUICore) + 272
+721 <deduplicated_symbol>  (in SwiftUICore) + 92
+721 StackLayout.UnmanagedImplementation.placeChildren(in:)  (in SwiftUICore) + 208
+721 specialized StackLayout.UnmanagedImplementation.placeChildren1(in:minorProposalForChild:)  (in SwiftUICore) + 108
+721 specialized StackLayout.UnmanagedImplementation.sizeChildrenIdeally(in:minorProposalForChild:)  (in SwiftUICore) + 112
+721 StackLayout.UnmanagedImplementation.resize(_:proposal:proxy:)  (in SwiftUICore) + 96
+721 LayoutProxy.dimensions(in:)  (in SwiftUICore) + 248
+721 LayoutEngineBox.sizeThatFits(_:)  (in SwiftUICore) + 144
+721 ViewLayoutEngine.sizeThatFits(_:)  (in SwiftUICore) + 872
+721 closure #1 in ViewLayoutEngine.sizeThatFits(_:)  (in SwiftUICore) + 272
+721 <deduplicated_symbol>  (in SwiftUICore) + 92
+721 StackLayout.UnmanagedImplementation.placeChildren(in:)  (in SwiftUICore) + 208
+721 specialized StackLayout.UnmanagedImplementation.placeChildren1(in:minorProposalForChild:)  (in SwiftUICore) + 108
+721 specialized StackLayout.UnmanagedImplementation.sizeChildrenIdeally(in:minorProposalForChild:)  (in SwiftUICore) + 112
+721 StackLayout.UnmanagedImplementation.resize(_:proposal:proxy:)  (in SwiftUICore) + 96
+721 LayoutProxy.dimensions(in:)  (in SwiftUICore) + 248
+721 LayoutEngineBox.sizeThatFits(_:)  (in SwiftUICore) + 144
+721 StyledTextLayoutEngine.sizeThatFits(_:)  (in SwiftUICore) + 284
+721 ResolvedStyledText.StringDrawing.sizeThatFits(_:)  (in SwiftUICore) + 180
+721 NSAttributedString.MetricsCache.metrics(requestedSize:layoutMargins:wantsNumberOfLineFragments:context:)  (in SwiftUICore) + 1336
+721 -[NSAttributedString(NSExtendedStringDrawing) boundingRectWithSize:options:context:]  (in UIFoundation) + 572
+721 __NSStringDrawingEngine  (in UIFoundation) + 1844
+720 -[NSCoreTypesetter _stringDrawingCoreTextEngineWithOriginalString:rect:padding:graphicsContext:forceClipping:attributes:stringDrawingOptions:drawingContext:stringDrawingInterface:]  (in UIFoundation) + 11092
+! 668 __NSCoreTypesetterCreateBaseLineFromAttributedString  (in UIFoundation) + 704
+! : 666 CTLineCreateWithAttributedString  (in CoreText) + 84
+! : | 666 TTypesetterAttrString::TTypesetterAttrString(__CFAttributedString const*, __CFDictionary const*, bool)  (in CoreText) + 160
+  PID STAT  %CPU    RSS ELAPSED
+39437 R     99.1 145264   00:14
+  PID STAT  %CPU    RSS ELAPSED      TIME
+41557 R    100.0 145840   13:16   0:26.64
+747 specialized LazySubviewPlacements.updateValue()  (in SwiftUICore) + 2524
+747 StyledTextLayoutEngine.sizeThatFits(_:)  (in SwiftUICore) + 284
+! : | + ! 649 TGlyphEncoder::EncodeChars(CFRange, TAttributes const&, TGlyphEncoder::Fallbacks)  (in CoreText) + 1276
+! : | + ! 14 TGlyphEncoder::EncodeChars(CFRange, TAttributes const&, TGlyphEncoder::Fallbacks)  (in CoreText) + 2312
+! : | + ! 11 TGlyphEncoder::EncodeChars(CFRange, TAttributes const&, TGlyphEncoder::Fallbacks)  (in CoreText) + 1404
+  PID STAT  %CPU    RSS ELAPSED      TIME
+42727 R     87.9 136736   00:15   0:14.43
+  PID STAT  %CPU    RSS ELAPSED      TIME
+42727 R     99.7 136640   00:21   0:20.65

@@ -1,0 +1,68 @@
+warning: '--skip-update' option is deprecated and will be removed in a future release
+[0/1] Planning build
+Building for debugging...
+[0/6] Write sources
+[1/6] Write swift-version--58304C5D6DBC2206.txt
+[2/5] Linking LoopflowMac
+[3/5] Applying LoopflowMac
+[5/7] Emitting module LoopflowTests
+/Users/jack/.lf/workspaces/loopflow-306e2db2/c6f90a-make-a-steer/swift/LoopflowTests/TerminalFeedbackTests.swift:138:13: warning: no calls to throwing functions occur within 'try' expression
+136 |         let command = NSEvent.ModifierFlags.command.union(.init(rawValue: UInt(NX_DEVICELCMDKEYMASK)))
+137 |         func mouse(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+138 |             try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+139 |                                            windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+140 |                                            clickCount: 1, pressure: 1))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/c6f90a-make-a-steer/swift/LoopflowTests/TerminalFeedbackTests.swift:143:13: warning: no calls to throwing functions occur within 'try' expression
+141 |         }
+142 |         func modifiers(_ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+143 |             try #require(NSEvent.keyEvent(with: .flagsChanged, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+144 |                                           windowNumber: window.windowNumber, context: nil, characters: "",
+145 |                                           charactersIgnoringModifiers: "", isARepeat: false, keyCode: 0x37))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/c6f90a-make-a-steer/swift/LoopflowTests/TerminalFeedbackTests.swift:216:13: warning: no calls to throwing functions occur within 'try' expression
+214 |         let command = NSEvent.ModifierFlags.command.union(.init(rawValue: UInt(NX_DEVICELCMDKEYMASK)))
+215 |         func mouse(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+216 |             try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+217 |                                            windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+218 |                                            clickCount: 1, pressure: 1))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/c6f90a-make-a-steer/swift/LoopflowTests/TerminalFeedbackTests.swift:221:13: warning: no calls to throwing functions occur within 'try' expression
+219 |         }
+220 |         func modifiers(_ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+221 |             try #require(NSEvent.keyEvent(with: .flagsChanged, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+222 |                                           windowNumber: window.windowNumber, context: nil, characters: "",
+223 |                                           charactersIgnoringModifiers: "", isARepeat: false, keyCode: 0x37))
+[6/7] Compiling LoopflowTests SteerLiveQATests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/c6f90a-make-a-steer/swift/LoopflowTests/SteerLiveQATests.swift:17:30: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+15 |         setenv("LF_BIN", root + "/bin/lf", 1)
+16 |         LoopflowDesign.bootstrapLoopflowApp()
+17 |         NSApplication.shared.accessibilitySetValue(true, forAttribute: NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface"))
+   |                              `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+18 |         let dir = URL(fileURLWithPath: try #require(env["QA_CAPTURE"]))
+19 |         let location = ServerLocation(startsServer: false) { _ in try String(contentsOfFile: root + "/status", encoding: .utf8) }
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[6/8] Write Objects.LinkFileList
+[7/8] Linking LoopflowSwiftPackageTests
+Build complete! (5.93s)
+[0/1] Planning build
+Test Suite 'Selected tests' started at 2026-12-15 15:44:54.436.
+Test Suite 'LoopflowSwiftPackageTests.xctest' started at 2026-12-15 15:44:54.436.
+Test Suite 'LoopflowSwiftPackageTests.xctest' passed at 2026-12-15 15:44:54.437.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.000) seconds
+Test Suite 'Selected tests' passed at 2026-12-15 15:44:54.437.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.001) seconds
+◇ Test run started.
+↳ Testing Library Version: 1501
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite SteerLiveQATests started.
+◇ Test captureLiveReplyLoss() started.
+Unconfirmed Check the second case draft Next, check the third case
+✔ Test captureLiveReplyLoss() passed after 0.847 seconds.
+✔ Suite SteerLiveQATests passed after 0.847 seconds.
+✔ Test run with 1 test in 1 suite passed after 0.847 seconds.

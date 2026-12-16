@@ -1,0 +1,6 @@
+Changed request invalid
+Changed request invalid
+Changed request invalid
+Local measured replay matches after restart {'planning': 63}
+Peer retry {'type': 'error', 'code': 'outcome_unknown', 'message': 'machine "ssh://jack@127.0.0.1:51138": unreachable: run `ssh -o ControlPath=none -- \'ssh://jack@127.0.0.1:51138\'` to check the address, network and SSH service; ssh: connect to host 127.0.0.1 port 51138: Connection refused; inspect the affected work before retrying', 'data': None, 'revisions': None}
+worker Δ steers/comments/events (1, 1, 1)

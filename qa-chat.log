@@ -1,0 +1,39 @@
+[0/1] Planning build
+Test Suite 'Selected tests' started at 2026-12-15 15:45:59.096.
+Test Suite 'LoopflowSwiftPackageTests.xctest' started at 2026-12-15 15:45:59.097.
+Test Suite 'LoopflowSwiftPackageTests.xctest' passed at 2026-12-15 15:45:59.097.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.000) seconds
+Test Suite 'Selected tests' passed at 2026-12-15 15:45:59.097.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.001) seconds
+◇ Test run started.
+↳ Testing Library Version: 1501
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite ServerClientTests started.
+◇ Test workSteerWithAnUnreadableSuccessStaysUnconfirmed() started.
+✔ Test workSteerWithAnUnreadableSuccessStaysUnconfirmed() passed after 0.006 seconds.
+◇ Test workSteerRetriesALostLinkWithOneKeyAndStopsOnAnUnconfirmedReply(code:) started.
+◇ Test case passing 1 argument code → "outcome_unknown" to workSteerRetriesALostLinkWithOneKeyAndStopsOnAnUnconfirmedReply(code:) started.
+◇ Test case passing 1 argument code → "unavailable" to workSteerRetriesALostLinkWithOneKeyAndStopsOnAnUnconfirmedReply(code:) started.
+✔ Test workSteerRetriesALostLinkWithOneKeyAndStopsOnAnUnconfirmedReply(code:) with 2 test cases passed after 0.638 seconds.
+✔ Suite ServerClientTests passed after 0.645 seconds.
+◇ Suite SessionTranscriptStoreTests started.
+◇ Test ambiguousSteerReusesTheOriginalRequestOnlyOnExplicitResend(failure:) started.
+◇ Test case passing 1 argument failure → "outcome_unknown" to ambiguousSteerReusesTheOriginalRequestOnlyOnExplicitResend(failure:) started.
+◇ Test case passing 1 argument failure → "unknown_code" to ambiguousSteerReusesTheOriginalRequestOnlyOnExplicitResend(failure:) started.
+◇ Test case passing 1 argument failure → "link_lost" to ambiguousSteerReusesTheOriginalRequestOnlyOnExplicitResend(failure:) started.
+◇ Test case passing 1 argument failure → "undecodable" to ambiguousSteerReusesTheOriginalRequestOnlyOnExplicitResend(failure:) started.
+✔ Test ambiguousSteerReusesTheOriginalRequestOnlyOnExplicitResend(failure:) with 4 test cases passed after 0.374 seconds.
+◇ Test knownRejectionRestoresDraftAndDoesNotOfferResend() started.
+✔ Test knownRejectionRestoresDraftAndDoesNotOfferResend() passed after 0.024 seconds.
+✔ Suite SessionTranscriptStoreTests passed after 0.400 seconds.
+◇ Suite WorkDesktopTests started.
+◇ Test steerReplyLeavesAReplacementDraftIntact(replacement:) started.
+◇ Test case passing 1 argument replacement → "Check again" to steerReplyLeavesAReplacementDraftIntact(replacement:) started.
+◇ Test case passing 1 argument replacement → "Check again
+
+with the new input" to steerReplyLeavesAReplacementDraftIntact(replacement:) started.
+✔ Test steerReplyLeavesAReplacementDraftIntact(replacement:) with 2 test cases passed after 0.116 seconds.
+◇ Test refusedSteerKeepsItsDraftAndTarget() started.
+✔ Test refusedSteerKeepsItsDraftAndTarget() passed after 0.031 seconds.
+✔ Suite WorkDesktopTests passed after 0.148 seconds.
+✔ Test run with 6 tests in 3 suites passed after 1.194 seconds.

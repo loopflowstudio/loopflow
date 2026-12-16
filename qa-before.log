@@ -1,0 +1,10 @@
+caller Δ steers/comments/events (1, 1, 1)
+Local disconnected before reading any response
+Reconnect {'type': 'response', 'trace_id': '8579bce6-166b-4628-b342-58006c164075', 'result': {'delivery': {'reached': 'owner', 'runs_on': None, 'sentence': 'Saved c1346bb7-e0e2-4a74-a30b-714e28b9ab5e · nothing reads it until e6ecce runs', 'sessions': []}, 'identifier': 'e6ecce', 'steer_id': 'c1346bb7-e0e2-4a74-a30b-714e28b9ab5e'}, 'revisions': {'planning': 63}}
+caller Δ steers/comments/events (1, 1, 1)
+SSH lost reply None 1.0 s {'type': 'error', 'code': 'outcome_unknown', 'message': "cannot confirm the owner's steer receipt", 'data': None, 'revisions': None}
+Owner replies [{'type': 'response', 'id': '43be5a35-22f0-47b7-a9e4-41aa0b4c7ec3', 'trace_id': '2eef0d64-581b-4db1-937a-d34b1ae34a52', 'result': {'delivery': {'reached': 'owner', 'runs_on': None, 'sentence': 'Saved 01cba475-1ac4-4733-972d-5c20e8eb171c · nothing reads it until 3714d2 runs', 'sessions': []}, 'identifier': '3714d2', 'steer_id': '01cba475-1ac4-4733-972d-5c20e8eb171c'}, 'revisions': {'planning': 33}}]
+worker Δ steers/comments/events (1, 1, 1)
+SSH lost reply across1 0.64 s {'type': 'error', 'code': 'outcome_unknown', 'message': "cannot confirm the owner's steer receipt", 'data': None, 'revisions': None}
+Owner replies [{'type': 'response', 'id': '49dbbf4a-7b65-4892-ac61-a53c834ae397', 'trace_id': '45d9f1ca-ec3b-4cc6-a7f7-9be4d8e2a201', 'result': {'delivery': {'reached': 'owner', 'runs_on': None, 'sentence': 'Saved 84f01e47-2755-4cf1-9cea-17c55ec2da2d · nothing reads it until 3714d2 runs', 'sessions': []}, 'identifier': '3714d2', 'steer_id': '84f01e47-2755-4cf1-9cea-17c55ec2da2d'}, 'revisions': {'planning': 37}}]
+worker Δ steers/comments/events (1, 1, 1)

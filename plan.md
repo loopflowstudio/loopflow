@@ -41,3 +41,7 @@ None outstanding. The measured replay target is met in pass 4 above.
 ## Compress evidence
 
 Kept the same cache and durable formats. The server now handles a typed write result through receipt completion. The lost-answer test forces a cache insert failure on the answering connection, without calling the completion helper itself. The first probe used a permanent trigger and changed the schema before open. The temporary trigger leaves the product schema intact. All 15 focused Rust tests passed in `compress.log` and `compress-unkeyed.log`. No Swift edits this pass.
+
+## QA at 3363d9f3a7
+
+See qa.html for socket, SSH, restart, owner change, retraction and Desktop evidence. No retry failure found. Two separate Desktop issues in the unchanged WorkDetailView.swift:412–417 Comments section need a Desktop Flow. A 32 KiB unkeyed comment (4,096 repetitions of 界🎉 plus newline) occupied the main thread in SwiftUI text layout for more than 20 CPU seconds. A 64 KiB ASCII control opened in 6.3 seconds including the 4 second capture delay. See qa-stall.log. The live Brief exposes raw ownership, requester, delivery and steer markers in qa-fresh.png. Preserve the stored and served thread when fixing presentation.

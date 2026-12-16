@@ -43,3 +43,7 @@ Keep the first successful cached response when serving the other shape from a sa
 ## Compress
 
 Keep the private receipt format and the outer operation hash stable. Exercise loss after completion with a SQLite trigger on the isolated command_answers table. This lets the normal save finish before the cache write fails. The earlier interruption still stops immediately after the instruction commits. Keep the existing unkeyed storage callers on their current signatures.
+
+## QA
+
+Use loopback SSH between disposable Homes. The isolated Desktop app opens a Work link. Without a live Session, the UI send control stays disabled. Exercise the mounted Work composer’s submit action on the live transport as a supplemental check. Keep Comments presentation with Desktop. AGENTS.md requires a Desktop Flow for Swift UI changes. This code Flow covers retries and draft retention.

@@ -1,0 +1,12 @@
+empty {'type': 'error', 'code': 'invalid', 'message': 'Task comment cannot be empty', 'data': None, 'revisions': None}
+empty {'type': 'error', 'code': 'invalid', 'message': 'Task comment cannot be empty', 'data': None, 'revisions': None}
+empty {'type': 'error', 'code': 'invalid', 'message': 'Task comment cannot be empty', 'data': None, 'revisions': None}
+caller Δ steers/comments/events (0, 0, 0)
+64KiB Unicode {'type': 'response', 'trace_id': '970a5f81-3b78-401d-bafe-db07d63c81e6', 'result': {'delivery': {'reached': 'owner', 'runs_on': None, 'sentence': 'Saved 3e20afef-31ad-41be-bfd6-84543c2e0338 · nothing reads it until e6ecce runs', 'sessions': []}, 'identifier': 'e6ecce', 'steer_id': '3e20afef-31ad-41be-bfd6-84543c2e0338'}, 'revisions': {'planning': 67}}
+caller Δ steers/comments/events (1, 1, 1)
+Concurrent sends [('ok', {'planning': 71}), ('ok', {'planning': 71}), ('ok', {'planning': 71}), ('ok', {'planning': 71}), ('ok', {'planning': 71}), ('ok', {'planning': 71}), ('ok', {'planning': 71}), ('ok', {'planning': 71}), ('ok', {'planning': 71}), ('ok', {'planning': 71})]
+caller Δ steers/comments/events (1, 1, 1)
+Fresh key fd293695-e2e7-45a3-95fc-1db027f9a92f -> 1a2e2d55-3177-4626-b342-847f1ffb6747
+caller Δ steers/comments/events (2, 2, 2)
+Take it back {'type': 'response', 'trace_id': 'c30fbb3a-d0ba-4204-872c-9c9dd8a04895', 'result': {'at': 1797378208, 'outcome': 'retracted'}, 'revisions': {'planning': 76}}
+Replayed original after retraction. Current retracted_at 1797378208

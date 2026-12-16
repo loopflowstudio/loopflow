@@ -1,0 +1,3 @@
+{'type': 'error', 'code': 'outcome_unknown', 'message': "cannot confirm the owner's steer receipt", 'data': None, 'revisions': None}
+worker Δ steers/comments/events (1, 1, 1)
+Original {'type': 'response', 'id': '989456b6-49ac-4e30-9860-310ac8d6eae9', 'trace_id': '40817fb5-91f5-46d8-94eb-438d1eb7f8bd', 'result': {'delivery': {'reached': 'owner', 'runs_on': None, 'sentence': 'Saved 7db3266a-a23d-4aa5-b3d3-d19d6d1abc04 · nothing reads it until 3714d2 runs', 'sessions': []}, 'identifier': '3714d2', 'steer_id': '7db3266a-a23d-4aa5-b3d3-d19d6d1abc04'}, 'revisions': {'planning': 77}}

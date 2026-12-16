@@ -1,0 +1,35 @@
+[
+  {
+    "density" : "compact",
+    "file" : "loopflow-dark.png",
+    "group" : "desktop",
+    "height" : 228,
+    "host" : "appkit",
+    "surface" : "composer",
+    "theme" : "Loopflow Dark",
+    "view" : "WorkSessionComposerView",
+    "width" : 1240
+  },
+  {
+    "density" : "compact",
+    "file" : "loopflow-light.png",
+    "group" : "desktop",
+    "height" : 228,
+    "host" : "appkit",
+    "surface" : "composer",
+    "theme" : "Loopflow Light",
+    "view" : "WorkSessionComposerView",
+    "width" : 1240
+  },
+  {
+    "density" : "compact",
+    "file" : "terracotta.png",
+    "group" : "desktop",
+    "height" : 228,
+    "host" : "appkit",
+    "surface" : "composer",
+    "theme" : "Terracotta",
+    "view" : "WorkSessionComposerView",
+    "width" : 1240
+  }
+]

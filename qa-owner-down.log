@@ -1,0 +1,6 @@
+move {'type': 'error', 'code': 'outcome_unknown', 'message': 'machine "ssh://jack@127.0.0.1:51138": unreachable: run `ssh -o ControlPath=none -- \'ssh://jack@127.0.0.1:51138\'` to check the address, network and SSH service; ssh: connect to host 127.0.0.1 port 51138: Connection refused; inspect the affected work before retrying', 'data': None, 'revisions': None}
+pinned {'type': 'response', 'trace_id': '30c4bc29-3f72-4281-a1f8-b9e39964bde8', 'result': {'delivery': {'reached': 'owner', 'runs_on': None, 'sentence': 'Saved 817fb335-5ea9-43fe-8956-a5dd8230e052 · nothing reads it until 3714d2 runs', 'sessions': []}, 'identifier': '3714d2', 'steer_id': '817fb335-5ea9-43fe-8956-a5dd8230e052'}, 'revisions': {'planning': 49}}
+pending {'type': 'response', 'trace_id': 'e3c18236-bd38-49ad-b75f-c313d25ed419', 'result': {'delivery': {'reached': 'owner', 'runs_on': {'id': 'home_abaed301e2ca197ec4963539ba4a4680', 'label': 'mini'}, 'sentence': 'mini · Saved 84f01e47-2755-4cf1-9cea-17c55ec2da2d · nothing reads it until 3714d2 runs', 'sessions': []}, 'identifier': '3714d2', 'steer_id': '84f01e47-2755-4cf1-9cea-17c55ec2da2d'}, 'revisions': {'planning': 37}}
+caller Δ steers/comments/events (0, 0, 0)
+worker Δ steers/comments/events (0, 0, 0)
+New owner responses over SSH 0

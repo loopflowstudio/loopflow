@@ -1,0 +1,6 @@
+Pinned unkeyed {'type': 'error', 'code': 'outcome_unknown', 'message': 'mini closed the connection before answering; inspect the affected work before retrying', 'data': None, 'revisions': None}
+worker Δ steers/comments/events (1, 1, 1)
+Pinned keyed {'type': 'error', 'code': 'outcome_unknown', 'message': 'mini closed the connection before answering; inspect the affected work before retrying', 'data': None, 'revisions': None}
+worker Δ steers/comments/events (1, 1, 1)
+Pinned recovery {'type': 'response', 'trace_id': 'b3a75d54-9ea0-424b-beb6-2d9d10f7ae91', 'result': {'delivery': {'reached': 'owner', 'runs_on': None, 'sentence': 'Saved 817fb335-5ea9-43fe-8956-a5dd8230e052 · nothing reads it until 3714d2 runs', 'sessions': []}, 'identifier': '3714d2', 'steer_id': '817fb335-5ea9-43fe-8956-a5dd8230e052'}, 'revisions': {'planning': 49}}
+worker Δ steers/comments/events (1, 1, 1)

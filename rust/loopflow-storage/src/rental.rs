@@ -819,32 +819,76 @@ pub fn free_machine<'a>(
 // Giving back
 // ---------------------------------------------------------------------------
 
+/// What a rented machine currently holds on its own disk and OS process table,
+/// reported by `lf machine holdings` over SSH.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RemoteHoldings {
+    pub live_processes: usize,
+    /// Checkouts, branches, or stashes holding unpushed or uncommitted work.
+    pub unpushed: Vec<String>,
+    /// Repositories, checkouts, or checks that could not be verified clean.
+    pub unknown: Vec<String>,
+}
+
 /// What the rented machine holds right now, read over SSH and from the
 /// ownership log.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Holdings {
     /// It has been handed a Task; until then it is still being prepared.
     pub placed: bool,
     pub tasks: Vec<TaskId>,
-    pub live_processes: usize,
     /// When the last Task it held was completed or abandoned.
     pub finished_at: Option<OffsetDateTime>,
-    /// Worktrees with uncommitted changes or commits not on their upstream.
-    pub unpushed: Vec<String>,
+    pub remote: RemoteHoldings,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum GiveBack {
     /// Keep it: work is still there and no deadline forces the end.
     Keep(String),
-    /// The sandbox holds the only copy of this work; never delete it.
-    Refuse(Vec<String>),
+    /// The sandbox holds the only copy of unpushed work or its inventory could
+    /// not be verified clean; never delete it unforced.
+    Refuse {
+        unpushed: Vec<String>,
+        unknown: Vec<String>,
+    },
     /// Copy records up, then delete.
     End,
 }
 
+/// Whether hub-local lease state alone keeps the rental alive without asking
+/// the sandbox over SSH.
+pub fn keep_locally(
+    rental: &Rental,
+    placed: bool,
+    tasks: &[TaskId],
+    finished_at: Option<OffsetDateTime>,
+    explicit: bool,
+    now: OffsetDateTime,
+) -> Option<String> {
+    if explicit || now >= rental.soft_deadline() {
+        return None;
+    }
+    if rental.by_hand {
+        return Some(format!("rented by hand until {}", rental.deadline));
+    }
+    if !placed {
+        return Some("waiting for its first Task".into());
+    }
+    if !tasks.is_empty() {
+        return Some(format!("{} Task(s) remain", tasks.len()));
+    }
+    let grace_ends = finished_at.map(|at| at + time::Duration::seconds(GRACE_SECONDS));
+    if let Some(ends) = grace_ends.filter(|ends| now < *ends) {
+        return Some(format!("idle until {ends}"));
+    }
+    None
+}
+
 /// Drain plus the grace for Task rentals, the soft deadline for every rental,
-/// and an explicit end. Unpushed work refuses every one of them unless forced.
+/// and an explicit end. Unpushed work or unverifiable inventory refuses every
+/// one of them unless forced.
 pub fn give_back(
     rental: &Rental,
     holdings: &Holdings,
@@ -852,28 +896,28 @@ pub fn give_back(
     force: bool,
     now: OffsetDateTime,
 ) -> GiveBack {
-    let due = explicit || now >= rental.soft_deadline();
-    let drained = holdings.placed && holdings.tasks.is_empty() && holdings.live_processes == 0;
-    let grace_ends = holdings
-        .finished_at
-        .map(|at| at + time::Duration::seconds(GRACE_SECONDS));
-    let in_grace = grace_ends.is_some_and(|ends| now < ends);
-    if !due && (rental.by_hand || !drained || in_grace) {
-        let reason = if rental.by_hand {
-            format!("rented by hand until {}", rental.deadline)
-        } else if drained {
-            format!("idle until {}", grace_ends.expect("in grace has an end"))
-        } else {
-            format!(
-                "{} Task(s) and {} live Process(es) remain",
-                holdings.tasks.len(),
-                holdings.live_processes
-            )
-        };
+    if let Some(reason) = keep_locally(
+        rental,
+        holdings.placed,
+        &holdings.tasks,
+        holdings.finished_at,
+        explicit,
+        now,
+    ) {
         return GiveBack::Keep(reason);
     }
-    if !holdings.unpushed.is_empty() && !force {
-        return GiveBack::Refuse(holdings.unpushed.clone());
+    let due = explicit || now >= rental.soft_deadline();
+    if !due && holdings.remote.live_processes > 0 {
+        return GiveBack::Keep(format!(
+            "{} live Process(es) remain",
+            holdings.remote.live_processes
+        ));
+    }
+    if !force && (!holdings.remote.unpushed.is_empty() || !holdings.remote.unknown.is_empty()) {
+        return GiveBack::Refuse {
+            unpushed: holdings.remote.unpushed.clone(),
+            unknown: holdings.remote.unknown.clone(),
+        };
     }
     GiveBack::End
 }

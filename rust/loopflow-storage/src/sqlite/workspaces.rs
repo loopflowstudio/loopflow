@@ -207,6 +207,11 @@ fn sync_workspace_in(
 }
 
 impl SqliteStore {
+    pub fn live_workspaces(&self) -> StoreResult<Vec<WorkspaceRecord>> {
+        let conn = self.conn.lock().expect("store mutex poisoned");
+        all_live_workspaces_in(&conn)
+    }
+
     pub fn live_workspace(&self, id: &WorkspaceId) -> StoreResult<Option<WorkspaceRecord>> {
         let conn = self.conn.lock().expect("store mutex poisoned");
         live_workspace_in(&conn, id)

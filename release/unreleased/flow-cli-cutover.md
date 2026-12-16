@@ -17,10 +17,20 @@ The Loopflow repository's context and trace area now lives in
 `.lf/wave/context/`. At cutover, rename the live Work with
 `lf work update flow --name context` and rename the corresponding tracker project.
 
+Update Loopflow Desktop, Loopflow Mobile, the CLI, and connected Machine
+servers together to protocol revision 36; older clients receive `incompatible`.
+
 Use `lf run WORK` to start or continue a Run and `lf run show RUN_ID` to read
-it. `lf ready` prints the `lf run` command that continues each waiting
-checkpoint. Update scripts that use `lf work run`, `lf work reply`, or
-`lf machine run` before the hidden spellings are removed.
+it. `lf task reply` and `lf work reply` are removed; only `lf work run` and
+`lf machine run` remain as hidden spellings—update scripts using them before
+they are removed. Run `lf ready` and use the `lf run` command it prints for
+each waiting checkpoint: `lf run <label> --generation <N>` (or
+`lf run <step_id> --generation <N>` when local generations collide) on this
+Machine, and `lf run <run_id>@<N>` on another Machine. When a peer's legacy
+history has more than one checkpoint at that generation, `lf run` refuses and
+prints `lf run <STEP_ID> --generation <N> --work <WORK>`; include
+`--work <WORK>` whenever addressing a remote step ID directly from
+`lf run show`.
 
 For a one-off Flow, write a scratch YAML file and start it with
 `lf run WORK --flow .lf/scratch/flow.yaml`. The Run captures the compiled
@@ -42,7 +52,7 @@ old bare array even if they still invoke `lf wt list --json`.
 
 ## Read Work and attach Sessions
 
-`lf work show WORK --json` now returns the `work.get` contract. The saved
+`lf work show WORK --json` now returns the `work.show` contract. The saved
 Work is in `work`, its parent is in `work.parent_id`, and its thread is in
 `comments`. The nullable `execution` field shows what this Machine observes
 locally. Use `lf machine state --json` for execution across Machines and
@@ -55,17 +65,26 @@ Use `lf session resume`, `lf session ls`, and `lf session restart --on` for the
 other Session commands.
 
 Replace `lf work tree --root WORK_ID --json` with
-`lf work ls --all --work WORK_ID --json` for the saved planning tree.
-Clients that include ended nodes use the server's `work.tree` operation.
-Inside Git, the `lf work ls --json` inventory array keeps planning fields
-under `task`. The
-`execution` field now matches the Work entry in `lf machine state --json`.
-Read the last shared publication from `pr`, and a local hold from `held`.
-The previous roadmap-only fields are no longer part of the inventory. A claim on
-another Machine is visible in `runs_on` without implying its Run was observed.
+`lf work ls --all --work WORK_ID --json` for the saved planning tree (`WorkList`:
+`{ "works": [...], "revisions": {...} }`, matching `work.ls`). Clients that
+include ended nodes use the server's `work.ls` operation with
+`include_ended: true`. `lf work ls` switches output shape by repository
+context:
 
-The `lf wave` command is gone. Use `lf work ls --named`, `lf work show WORK`,
-and `lf machine hub sync`. For scheduled jobs, check the Work's destination with
+- Inside a Git checkout without `--all`, `lf work ls --json` returns the
+  repository inventory array with planning fields under `task`, `execution`
+  matching the Work entry in `lf machine state --json`, the last shared
+  publication in `pr`, and a local hold in `held`. The previous roadmap-only
+  fields are no longer part of the inventory. A claim on another Machine is
+  visible in `runs_on` without implying its Run was observed. Search and
+  inventory filters (`--named`, `--attended`, `--state`, `--project`,
+  `--closed`, and query) apply here.
+- With `--all` or outside Git, `lf work ls --json` returns `WorkList` and
+  rejects search and inventory filters.
+
+The `lf wave` command is gone. Use `lf work ls --named` (inside a Git checkout
+without `--all`), `lf work show WORK`, and `lf machine hub sync`. For scheduled
+jobs, check the Work's destination with
 `lf --work WORK config explain machine.tasks --json`. The effective `value`
 is the Machine ID or `null` if no Machine is configured. The layers still
 show the declared alias. This is a placement preference, not a Task claim.

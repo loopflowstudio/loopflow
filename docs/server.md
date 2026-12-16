@@ -56,10 +56,14 @@ disk or on GitHub.
   last cached view visible, and confirm unchanged baselines on reconnect without
   dropping the watch (incompatible protocol revisions and typed refusals stop
   and surface the error). Task edits (Complete, Claim, Move) show immediately
-  and retry under the same envelope `idempotency_key` (with bounded backoff up
-  to 60 seconds) so each runs at most once. After ~10
-  seconds without the server, edit controls disable until it returns
-  ([Changes show at once](surfaces.md#changes-show-at-once)).
+  and retry lost links under the same envelope `idempotency_key` with
+  exponential backoff (250 ms up to a 4-second delay): Desktop caps retries at a
+  60-second wall-clock deadline before surfacing `outcome_unknown`, while Mobile
+  (and Desktop's Work memory editor) keeps retrying until the Machine answers or
+  the task is cancelled and disables edit controls after ~10 seconds without the
+  server ([Changes show at once](surfaces.md#changes-show-at-once)). Checkpoint
+  replies (`run.answer`) do not auto-retry on link loss; both Desktop and Mobile
+  surface `outcome_unknown` and reconcile via `checkpoint.get`.
 - **Conversations.** Agents run in a **holder** process beside the server, not
   inside it. When `lf install` restarts the server or a connection drops,
   agents keep running, Desktop shows **Reconnecting…**, input pauses, and the
@@ -195,7 +199,7 @@ $ lf work diff LOO-12 src/retry.rs --json
 | Operation | What it returns or changes |
 |---|---|
 | `work.ls` | Subscribable planning tree (`{ root, depth, include_ended }`) returning `WorkList`. Starts at `My Work` when `root` is null. Depth counts levels below the root and is capped at 64. The root stays visible when ended subtrees are pruned (`include_ended: false`). Each `Work` carries optional typed modalities (`repository`, `tracker`, `doc`, `chat`) plus `ended`, `rank`, and `owner`. |
-| `work.show` | Subscribable planning detail for one `work_id` returning `WorkDetail` (`work`, `lineage`, `brief`, `memory`, `settings`, `comments`, `spend`) with no local path, Workspace, or Run. |
+| `work.show` | Subscribable detail for one `work_id` returning `WorkDetail` (`work`, `lineage`, `brief`, `memory`, `settings`, `comments`, `spend`, `execution`). `execution` is nullable and carries what the answering Machine observes locally (Workspaces, primary Run, Sessions, checkpoints) for locally owned or unowned repository Work, never a peer reading. |
 | `work.attend` | Sets `attended` (`true` or `false`) on the owning Machine for `{ work_id, attended, machine }` and returns `WorkAttendance` (`{ machine_id, execution }`). Records the envelope `idempotency_key` atomically with the attendance write so crash recovery or a late retry cannot undo a newer toggle. Clients fence optimistic state on `(machine_id, Response.revisions)` until that owner's live `MachineState.read_at` reaches that `planning` revision. |
 | `work.auto` | Sets Auto (`true` or `false`) on the owning Machine for `{ work_id, auto, reason, machine }`. Turning Auto on admits a Run; turning it off on an unreachable owner returns `unavailable` rather than no-oping locally. Auto (run through checkpoints and merge without waiting) is distinct from Attend (route checkpoints to you). |
 | `work.create` | Takes `creation_id` in the body. Returns `task`, `graph`, `session_id`, `milestone`, `session`, `parent`, `worktree`, and `branch`. |
@@ -207,7 +211,7 @@ $ lf work diff LOO-12 src/retry.rs --json
 | `workspace.*` | `workspace.ls` (`{ work_id, machine }`) lists Workspaces; `workspace.{commit,sync}` commit and sync branch changes; `workspace.files.{ls,watch,find,grep,symbols}` and `workspace.file.{read,save}` browse and edit checkout files (with `max_bytes` truncation support); `workspace.shell.{start,attach,close}` manage server-owned shells keyed by `(workspace_id, shell_id)`. All resolve the checkout path on the hosting Machine from `workspace_id`. File reads, saves and watches require a bound Work. Directory listing and search also work in unbound Workspaces. |
 | `machines.state` | Returns an array of `MachineReading<MachineState>` for this Machine and registered peers with a route. Accepts the same `status` filter as `machine.state` (`waiting`, `working`, `stopped`, `idle`). `lf machine state --json` passes `status: null` and `lf ready --json` passes `status: ["waiting"]`. |
 | `machine.{state,ls,doctor}` | `machine.state` returns local `MachineState` with `observed_at`, `read_at` (the `planning` revision read in the snapshot), `works`, `unbound_workspaces`, `unbound_sessions`, `provider_limits`, and `disk` (`null` when healthy, or `{ condition: "warning" | "unknown", sentence }`). A `status` filter retains matching `works`, clears both unbound lists, and passes active provider waits and `disk` through. `machine.ls` lists registered Machines; `machine.doctor` runs the ledger self-audit. |
-| `run.{admit,continue,ls,show,pause,answer}` | `run.continue` (`{ work_id, flow, from, agent, machine }`, what `lf run <ID> --from` does) continues the Work's primary Run or starts one; `run.admit` refuses while a primary Run stands. `run.admit` admits a primary Run (`{ creation_id, work_id, machine, flow, from, agent, approve }`) without client `directory`; `run.ls` lists Runs (for a `work_id`, an explicit `machine`, or this Machine); `run.show` (`{ run_id, work_id, machine }`) returns a Run with `status`, its named or frozen ephemeral Flow, and steps carrying `session_id`, `exit_code`, `error`, and typed `stop` (`checkpoint` or `external_wait`); `run.pause` holds or stops a Work's Run (`work_id`); `run.answer` atomically answers a waiting checkpoint (`{ work_id, machine, run_step_id, generation, value, session_id }`, with `generation` optional). |
+| `run.{admit,continue,ls,show,pause,answer}` | `run.continue` (`{ work_id, flow, from, agent, machine }`, what `lf run <ID> --from` does) continues the Work's primary Run or starts one; `run.admit` refuses while a primary Run stands. `run.admit` admits a primary Run (`{ creation_id, work_id, machine, flow, from, agent, approve }`) without client `directory`; `run.ls` lists Runs (for a `work_id`, an explicit `machine`, or this Machine); `run.show` (`{ run_id, work_id, machine }`) returns a Run with `status`, its named or frozen ephemeral Flow, and steps carrying `session_id`, `exit_code`, `error`, and typed `stop` (`checkpoint` or `external_wait`); `run.pause` holds or stops a Work's Run (`work_id`); `run.answer` atomically answers a waiting checkpoint (`{ work_id, machine, run_step_id, generation, value, session_id }`, where `generation` is required-nullable (`u64` or `null`; Desktop and Mobile always send the observed `UInt64`)). |
 | `checkpoint.get` | Read-only check for an exact `(run_step_id, generation)` with `work_id` and pinned `machine`. Returns `waiting`, `answered` (with the winning `CheckpointAnswer`), `stale`, or `not_found`. |
 | `steer.{send,preview,get,retract}` | `steer.send` (`{ target, body, delivery, work_id, machine }`; `work_id` is a Session target's Work, so the server finds where it runs, and is `null` otherwise) sends an `immediate` or `after_turn` steer to a Work or Session using the same owner resolver as `steer.preview`. Unpinned remote Tasks fall back locally on pre-connect failure (`reached: "shared" \| "here"`, `runs_on`); an unreachable pinned `machine` returns `unavailable`; a post-transmit drop returns `outcome_unknown` for replay under the same `idempotency_key`. `steer.get` (`{ steer_id, work_id, machine }`) reads or subscribes to delivery status; `steer.retract` (`{ steer_id, work_id, machine }`) retracts before any Session claims it. |
 | `session.*` | Every Session-addressed operation carries `{ session_id, work_id, machine }` inline (`work_id` and `machine` required-nullable). Includes `session.ls` (bounded, optional `work_id`, `headless`, `finished`), `session.show` (subscribable), `session.open`, `session.attach`, `session.restart` (`{ session_id, work_id, machine, agent, fresh_thread, confirm_restart, creation_id }`), `session.{rename,bind}` (typed IDs, no `directory`), and `session.{transcript,transcript.chunk,live_tail,turn_diffs,turn_fork,continuity,draft.set,draft.claim,reading.handoff,image.save,steers}`. |
@@ -269,15 +273,20 @@ Every `request` frame carries three distinct identities with separate roles:
 - **Frame `id`:** matches one request to its response on the current connection.
 - **Envelope `idempotency_key`:** deduplicates retries of writes whose catalog
   entry specifies `x-replay: "idempotency_key"` (for example, `steer.send` and
-  `work.attend`). The server rejects a non-null `idempotency_key` with `invalid`
-  on every read and on every `body` or `never` write.
+  `work.attend`). For generic `idempotency_key` writes, the server records the
+  remembered answer after the write finishes (best-effort if the process crashes
+  before recording); `work.attend` records its `idempotency_key` atomically
+  inside the attendance transaction. The server rejects a non-null
+  `idempotency_key` with `invalid` on every read and on every `body` or `never`
+  write.
 - **Body identity (`x-replay: "body"`):** the operation body itself carries the
   deduplication key or precondition — `creation_id` on creation operations
   (`work.create`, `run.admit`, `session.restart`), `(run_step_id, generation)`
-  on `run.answer`, expected revision on `session.reading.handoff` /
-  `workspace.file.save` / `config.edit`, `request` on `session.open`, and
-  `(workspace_id, shell_id)` on `workspace.shell.start`. Resending the exact
-  same body recovers the outcome without an envelope `idempotency_key`.
+  on `run.answer` (applied atomically by the write itself), expected revision on
+  `session.reading.handoff` / `workspace.file.save` / `config.edit`, `request`
+  on `session.open`, and `(workspace_id, shell_id)` on `workspace.shell.start`.
+  Resending the exact same body recovers the outcome without an envelope
+  `idempotency_key`.
 
 Operations marked `x-replay: "never"` (such as `rental.*`) never accept an
 envelope `idempotency_key` and are not safe to retry automatically.
@@ -425,10 +434,12 @@ Machine when pinning the reply to a specific owner (or `null` to follow `work_id
 without pinning). A pinned `machine` that no longer owns the Work returns
 `conflict` rather than executing on a different Machine. A null `work_id` answers
 locally; a step missing from the local store in that case returns `not_found`
-with the `--work` hint. `generation` is optional (`u64 | null`): UI buttons and
-fenced CLI calls pass the displayed `generation` to fence against races
-(`conflict` if stale), while `generation: null` reads the current waiting
-generation and applies the same atomic `(run_step_id, generation)` compare-and-swap.
+with the `--work` hint. The `generation` key is required and nullable
+(`u64 | null`; omitting the key fails deserialization): Desktop, Mobile, and
+fenced CLI calls pass the displayed `generation` (`UInt64` on Swift clients) to
+fence against races (`conflict` if stale), while `generation: null` reads the
+current waiting generation and applies the same atomic
+`(run_step_id, generation)` compare-and-swap.
 Send `continue` to take the step's proposal. A checkpoint that closes a loop
 also accepts `advance`, `iterate`, or `blocked`. Other values return `invalid`.
 Leave the envelope `idempotency_key` `null` (`run.answer` deduplicates by

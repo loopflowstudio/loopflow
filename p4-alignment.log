@@ -1,0 +1,88 @@
+[0/1] Planning build
+Building for debugging...
+[0/9] Write sources
+[3/9] Write swift-version--58304C5D6DBC2206.txt
+[5/11] Emitting module LoopflowDesign
+[6/11] Compiling LoopflowDesign TreeRow.swift
+[7/14] Compiling LoopflowMac WorkOutlinerTable.swift
+[8/14] Compiling LoopflowMac WorkSidebarView.swift
+[9/14] Emitting module LoopflowMac
+[9/14] Write Objects.LinkFileList
+[10/14] Linking LoopflowMac
+[11/14] Applying LoopflowMac
+[13/17] Compiling LoopflowTests SidebarInspection.swift
+[14/17] Compiling LoopflowTests WorkOutlinerRegressionTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/004ffd-browse-projects-and/swift/LoopflowTests/WorkOutlinerRegressionTests.swift:575:15: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+573 |     private func mountWindow<V: View>(_ view: V, size: CGSize = CGSize(width: 1150, height: 740)) -> (NSWindow, NSView) {
+574 |         _ = NSApplication.shared
+575 |         NSApp.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+    |               `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+576 |         let host = NSHostingView(rootView: view.transaction { $0.disablesAnimations = true })
+577 |         let window = NSWindow(
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[15/17] Emitting module LoopflowTests
+/Users/jack/.lf/workspaces/loopflow-306e2db2/004ffd-browse-projects-and/swift/LoopflowTests/TerminalFeedbackTests.swift:138:13: warning: no calls to throwing functions occur within 'try' expression
+136 |         let command = NSEvent.ModifierFlags.command.union(.init(rawValue: UInt(NX_DEVICELCMDKEYMASK)))
+137 |         func mouse(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+138 |             try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+139 |                                            windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+140 |                                            clickCount: 1, pressure: 1))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/004ffd-browse-projects-and/swift/LoopflowTests/TerminalFeedbackTests.swift:143:13: warning: no calls to throwing functions occur within 'try' expression
+141 |         }
+142 |         func modifiers(_ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+143 |             try #require(NSEvent.keyEvent(with: .flagsChanged, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+144 |                                           windowNumber: window.windowNumber, context: nil, characters: "",
+145 |                                           charactersIgnoringModifiers: "", isARepeat: false, keyCode: 0x37))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/004ffd-browse-projects-and/swift/LoopflowTests/TerminalFeedbackTests.swift:216:13: warning: no calls to throwing functions occur within 'try' expression
+214 |         let command = NSEvent.ModifierFlags.command.union(.init(rawValue: UInt(NX_DEVICELCMDKEYMASK)))
+215 |         func mouse(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+216 |             try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+217 |                                            windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+218 |                                            clickCount: 1, pressure: 1))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/004ffd-browse-projects-and/swift/LoopflowTests/TerminalFeedbackTests.swift:221:13: warning: no calls to throwing functions occur within 'try' expression
+219 |         }
+220 |         func modifiers(_ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+221 |             try #require(NSEvent.keyEvent(with: .flagsChanged, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+222 |                                           windowNumber: window.windowNumber, context: nil, characters: "",
+223 |                                           charactersIgnoringModifiers: "", isARepeat: false, keyCode: 0x37))
+[15/17] Write Objects.LinkFileList
+[16/17] Linking LoopflowSwiftPackageTests
+Build complete! (12.76s)
+Test Suite 'Selected tests' started at 2026-12-15 20:39:14.182.
+Test Suite 'LoopflowSwiftPackageTests.xctest' started at 2026-12-15 20:39:14.183.
+Test Suite 'LoopflowSwiftPackageTests.xctest' passed at 2026-12-15 20:39:14.183.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.000) seconds
+Test Suite 'Selected tests' passed at 2026-12-15 20:39:14.183.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.001) seconds
+◇ Test run started.
+↳ Testing Library Version: 1501
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite ChromaBudgetTests started.
+◇ Suite WorkPortfolioTests started.
+◇ Suite WorkOutlinerRegressionTests started.
+◇ Test inspectSidebar() started.
+◇ Test workChromeKeepsColorInsideSemanticMarks(theme:) started.
+◇ Test sidebarFiltersAndRecoveryLeaveRoutingAlone() started.
+◇ Test case passing 1 argument name → "Loopflow Light" to workChromeKeepsColorInsideSemanticMarks(theme:) started.
+◇ Test case passing 1 argument name → "Loopflow Dark" to workChromeKeepsColorInsideSemanticMarks(theme:) started.
+◇ Test outlinerRightClickChangesAttendanceAndClickOpensWithoutRunReads() started.
+◇ Test case passing 1 argument name → "Terracotta" to workChromeKeepsColorInsideSemanticMarks(theme:) started.
+✔ Test inspectSidebar() passed after 0.689 seconds.
+✔ Test sidebarFiltersAndRecoveryLeaveRoutingAlone() passed after 6.289 seconds.
+✔ Suite WorkPortfolioTests passed after 6.289 seconds.
+✔ Test outlinerRightClickChangesAttendanceAndClickOpensWithoutRunReads() passed after 6.533 seconds.
+◇ Test syntheticPairedBenchmarkSidebar() started.
+BENCH sidebar=1000 expand=59.53 scroll=31.39 jump=131.85
+✔ Test syntheticPairedBenchmarkSidebar() passed after 0.384 seconds.
+✔ Suite WorkOutlinerRegressionTests passed after 6.918 seconds.
+✔ Test workChromeKeepsColorInsideSemanticMarks(theme:) with 3 test cases passed after 13.481 seconds.
+✔ Suite ChromaBudgetTests passed after 13.481 seconds.
+✔ Test run with 5 tests in 3 suites passed after 13.482 seconds.

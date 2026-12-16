@@ -1,0 +1,101 @@
+[0/1] Planning build
+Building for debugging...
+[0/6] Write sources
+[1/6] Write swift-version--58304C5D6DBC2206.txt
+[3/8] Compiling LoopflowMac WorkSidebarView.swift
+[4/8] Emitting module LoopflowMac
+[4/8] Write Objects.LinkFileList
+[5/8] Linking LoopflowMac
+[6/8] Applying LoopflowMac
+[8/9] Emitting module LoopflowTests
+/Users/jack/.lf/workspaces/loopflow-306e2db2/004ffd-browse-projects-and/swift/LoopflowTests/TerminalFeedbackTests.swift:138:13: warning: no calls to throwing functions occur within 'try' expression
+136 |         let command = NSEvent.ModifierFlags.command.union(.init(rawValue: UInt(NX_DEVICELCMDKEYMASK)))
+137 |         func mouse(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+138 |             try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+139 |                                            windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+140 |                                            clickCount: 1, pressure: 1))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/004ffd-browse-projects-and/swift/LoopflowTests/TerminalFeedbackTests.swift:143:13: warning: no calls to throwing functions occur within 'try' expression
+141 |         }
+142 |         func modifiers(_ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+143 |             try #require(NSEvent.keyEvent(with: .flagsChanged, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+144 |                                           windowNumber: window.windowNumber, context: nil, characters: "",
+145 |                                           charactersIgnoringModifiers: "", isARepeat: false, keyCode: 0x37))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/004ffd-browse-projects-and/swift/LoopflowTests/TerminalFeedbackTests.swift:216:13: warning: no calls to throwing functions occur within 'try' expression
+214 |         let command = NSEvent.ModifierFlags.command.union(.init(rawValue: UInt(NX_DEVICELCMDKEYMASK)))
+215 |         func mouse(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+216 |             try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+217 |                                            windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+218 |                                            clickCount: 1, pressure: 1))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/004ffd-browse-projects-and/swift/LoopflowTests/TerminalFeedbackTests.swift:221:13: warning: no calls to throwing functions occur within 'try' expression
+219 |         }
+220 |         func modifiers(_ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+221 |             try #require(NSEvent.keyEvent(with: .flagsChanged, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+222 |                                           windowNumber: window.windowNumber, context: nil, characters: "",
+223 |                                           charactersIgnoringModifiers: "", isARepeat: false, keyCode: 0x37))
+[8/10] Write Objects.LinkFileList
+[9/10] Linking LoopflowSwiftPackageTests
+Build complete! (8.70s)
+Test Suite 'Selected tests' started at 2026-12-15 20:37:15.455.
+Test Suite 'LoopflowSwiftPackageTests.xctest' started at 2026-12-15 20:37:15.456.
+Test Suite 'LoopflowSwiftPackageTests.xctest' passed at 2026-12-15 20:37:15.456.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.000) seconds
+Test Suite 'Selected tests' passed at 2026-12-15 20:37:15.456.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.001) seconds
+◇ Test run started.
+↳ Testing Library Version: 1501
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite WorkDesktopNavigationTests started.
+◇ Suite "Work window frame invariants" started.
+◇ Suite WorkPortfolioTests started.
+◇ Suite WorkDesktopTests started.
+◇ Suite WorkOutlinerRegressionTests started.
+◇ Test inspectSidebar() started.
+◇ Suite ChromaBudgetTests started.
+◇ Test expansionSeedsOnceAndRespectsLegacyCollapsedBranches() started.
+◇ Suite WorkStoreTests started.
+◇ Test bellsExplainTheMachineThatCanAnswerACheckpoint() started.
+◇ Test deepSelectionRevealsTheExistingConversationWithoutWrites() started.
+◇ Test workWindowKeepsItsFrameInEveryState(lowDisk:) started.
+◇ Test readyVisitAndRunningFilterMigrateInSavedPreferences() started.
+◇ Test sidebarBatchUnattendAndUndoYieldToTextTerminalAndWebFocus() started.
+◇ Test countsAndDrillDownUseOneStrongestLiveStatusPerWork() started.
+◇ Test outlinerRightClickChangesAttendanceAndClickOpensWithoutRunReads() started.
+◇ Test case passing 1 argument lowDisk → false to workWindowKeepsItsFrameInEveryState(lowDisk:) started.
+◇ Test browsingAndChangingAttendanceAreIndependent() started.
+◇ Test case passing 1 argument lowDisk → true to workWindowKeepsItsFrameInEveryState(lowDisk:) started.
+◇ Test workChromeKeepsColorInsideSemanticMarks(theme:) started.
+◇ Test sidebarFiltersAndRecoveryLeaveRoutingAlone() started.
+◇ Test projectsRequirePositiveEvidenceOnEveryMachineEvenAfterRelaunch() started.
+◇ Test expandedSidebarReusesRowsAcrossNavigation() started.
+◇ Test case passing 1 argument name → "Loopflow Dark" to workChromeKeepsColorInsideSemanticMarks(theme:) started.
+◇ Test case passing 1 argument name → "Loopflow Light" to workChromeKeepsColorInsideSemanticMarks(theme:) started.
+◇ Test case passing 1 argument name → "Terracotta" to workChromeKeepsColorInsideSemanticMarks(theme:) started.
+✔ Test countsAndDrillDownUseOneStrongestLiveStatusPerWork() passed after 0.218 seconds.
+✔ Test projectsRequirePositiveEvidenceOnEveryMachineEvenAfterRelaunch() passed after 7.856 seconds.
+✔ Test expansionSeedsOnceAndRespectsLegacyCollapsedBranches() passed after 7.861 seconds.
+✔ Test bellsExplainTheMachineThatCanAnswerACheckpoint() passed after 7.883 seconds.
+✔ Test readyVisitAndRunningFilterMigrateInSavedPreferences() passed after 7.883 seconds.
+✔ Test deepSelectionRevealsTheExistingConversationWithoutWrites() passed after 7.886 seconds.
+✔ Test sidebarFiltersAndRecoveryLeaveRoutingAlone() passed after 7.887 seconds.
+✔ Suite WorkPortfolioTests passed after 7.887 seconds.
+✔ Test expandedSidebarReusesRowsAcrossNavigation() passed after 7.887 seconds.
+✔ Suite WorkStoreTests passed after 7.888 seconds.
+✔ Test outlinerRightClickChangesAttendanceAndClickOpensWithoutRunReads() passed after 20.198 seconds.
+✔ Suite WorkOutlinerRegressionTests passed after 20.198 seconds.
+✔ Test browsingAndChangingAttendanceAreIndependent() passed after 20.208 seconds.
+✔ Suite WorkDesktopTests passed after 20.208 seconds.
+✔ Test workChromeKeepsColorInsideSemanticMarks(theme:) with 3 test cases passed after 45.238 seconds.
+✔ Suite ChromaBudgetTests passed after 45.238 seconds.
+✔ Test inspectSidebar() passed after 45.239 seconds.
+✔ Test sidebarBatchUnattendAndUndoYieldToTextTerminalAndWebFocus() passed after 45.288 seconds.
+✔ Suite WorkDesktopNavigationTests passed after 45.288 seconds.
+✔ Test workWindowKeepsItsFrameInEveryState(lowDisk:) with 2 test cases passed after 52.865 seconds.
+✔ Suite "Work window frame invariants" passed after 52.865 seconds.
+✔ Test run with 14 tests in 7 suites passed after 52.865 seconds.

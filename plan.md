@@ -86,10 +86,7 @@ Land as one coherent PR, built and verified in 5 end-to-end passes (riskiest fir
 
 3. **Built in `73911f5a62`** — Fixed-height shared Portfolio table, drill-down, search recovery, per-visit cursor and scroll restoration, unbound rows, context attendance and Brief children (moved here to retire WorkTable). 14 focused Swift tests plus a disposable dark render check passed. Inspected `.lf/scratch/canvas-{580,1080}.png`. At 3,000 Work, mount 50.29 ms, 300-child expand/collapse 20.87/16.62, scroll 8.08/6.81, ID/broad filter 22.40/29.40. Cold projection/refresh 5.48/1.71 ms still exceed 1 ms. Reuse `Work.displayHelp`, `WorkExecution.statusMark`, `projection.waitingWorkCount` and `PortfolioFixture` in the next passes.
 
-4. **Sidebar, attendance controls and remaining pushpin removal.**
-   - In `WorkSidebarView` add `Portfolio` `SidebarRow`, `Attended` chip, quiet `bell.fill` / hover `bell`/`bell.slash`, `N set aside` footer and full-title + tracker help.
-   - Update `WorkDetailView` Brief header (`bell` / `bell.fill` + `Attended`), `WorkStore` help copy and the Portfolio context menu tooltips.
-   - Update affected tests (`WorkDesktopTests`, `WorkDesktopNavigationTests`, `WorkStoreTests`, `WindowFrameInvariantTests`, `ChromaBudgetTests`, `DesignDisciplineTests`, `WorkSearchProjectionTests`).
+4. **Built in `fc6e766a40`** — Sidebar Portfolio, filters, recovery, selection, bell controls and Machine-aware help. Focused Swift, frame and three-theme chroma checks passed. Inspected dark narrow/wide and both `.lf/scratch/sidebar-detail-*.png` after aligning idle titles and restoring project labels. `syntheticPairedBenchmarkSidebar` now runs under the paired filter (1,000 rows, expand/scroll/last-row jump 45.82/25.02/58.11 ms in the focused run, 59.53/31.39/131.85 alongside renders). Use the disposable `.lf/scratch/run-portfolio.py` for Swift tests. Full screenshot matrix remains for pass 5.
 
 5. **Visual verification & guides.**
    - Update `OffscreenSnapshotHarnessTests` (`desktop-portfolio` at `1440×900` and `900×720`, `All records`, sidebar expanded, Brief children) and run `uv run python scripts/loopflow-dev.py screenshots` in `Loopflow Dark`, `Loopflow Light`, and `Terracotta`. Inspect every rendered PNG directly.

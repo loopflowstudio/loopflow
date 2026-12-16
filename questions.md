@@ -49,3 +49,7 @@ None of these is irreversible: `RegistrationStanding` is `#[non_exhaustive]`, no
 21. DesktopSnapshotCache.saveMachines previously dropped Machines without a reading. Keep the label and nil state across relaunch so the first cached frame can't set repositories aside before a missing Machine reports.
 
 22. Brief children moved into the canvas pass because deleting WorkTable removes their renderer. The Portfolio cursor belongs to each visit, stored as a Place so Back also restores unbound rows. At widths where the status chips would crowd out search, a single dropdown offers the same filters.
+
+23. Keep ⌘W as documented. The Portfolio shortcut takes precedence over sidebar type-ahead, while editors, terminals and web views still receive unmodified keys. Attended is a persisted sidebar filter that combines with status and Machine. The set-aside footer clears the Portfolio search and drill-down so all records are reachable in one click.
+
+24. work.attend runs on the owning Machine (rust/loopflow/src/server/README.md). Only name an answering ancestor with reported attendance and a saved primary conversation on that Machine. The checkpoint addressee stays authoritative. If ownership is ambiguous, describe the routing rule without guessing a Machine.

@@ -90,6 +90,18 @@ fn settle_carrier(conn: &Connection, task: &TaskId) -> StoreResult<()> {
     Ok(())
 }
 
+pub(super) fn place_moved_pause_in(
+    tx: &rusqlite::Transaction<'_>,
+    task: &TaskId,
+    pause: Option<&TaskPause>,
+) -> StoreResult<()> {
+    clear_in(tx, task)?;
+    if let Some(pause) = pause {
+        work_local::set_pause_in(tx, task, pause.at, &serde_json::to_string(&pause.by)?, None)?;
+    }
+    Ok(())
+}
+
 impl SqliteStore {
     pub fn require_task_unpaused(&self, task: &TaskId) -> StoreResult<()> {
         require_unpaused_in(&self.conn.lock().expect("store mutex poisoned"), task)
@@ -122,6 +134,7 @@ impl SqliteStore {
         .transpose()
     }
 
+    #[cfg(any(test, feature = "test-support"))]
     pub fn place_moved_task_pause(
         &self,
         task: &TaskId,
@@ -129,16 +142,7 @@ impl SqliteStore {
     ) -> StoreResult<()> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        clear_in(&tx, task)?;
-        if let Some(pause) = pause {
-            work_local::set_pause_in(
-                &tx,
-                task,
-                pause.at,
-                &serde_json::to_string(&pause.by)?,
-                None,
-            )?;
-        }
+        place_moved_pause_in(&tx, task, pause)?;
         tx.commit()?;
         Ok(())
     }

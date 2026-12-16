@@ -294,3 +294,58 @@ fn a_released_queue_delivers_after_its_chapter_projects_collapse() {
         }
     });
 }
+
+#[test]
+fn distinct_comment_ids_survive_linear_delivery_and_a_lost_reply() {
+    use crate::ops::tracker::drain::Scope;
+    for lose_reply in [false, true] {
+        with_planning_task(|runtime, fixture, repo, task, state| {
+            runtime.block_on(async {
+                let store = &fixture.store;
+                state.lock().await.comment_moves_issue = true;
+                let first = fixture.save_retry(task);
+                deliver(store, repo, task).await;
+                state.lock().await.lose_comment = lose_reply;
+                let second = fixture.save_retry(task);
+                let ids = [first.as_str(), second.as_str()];
+                assert_ne!(first, second);
+                fixture.assert_thread(task, &ids, &[&second]);
+                deliver(store, repo, task).await;
+                fixture.assert_thread(task, &ids, &[]);
+
+                let owner = ActionOwner::Task(task.id.clone());
+                crate::ops::tracker_events::refresh_repository(
+                    store,
+                    repo.to_str().unwrap(),
+                    Scope::Only(&owner),
+                )
+                .await;
+                fixture.assert_thread(task, &ids, &[]);
+                let provider = state.lock().await;
+                assert_eq!(provider.operations["SyncComment"], 2);
+                assert_eq!(
+                    provider
+                        .operations
+                        .get("CommentDelivery")
+                        .copied()
+                        .unwrap_or_default(),
+                    usize::from(lose_reply)
+                );
+                assert_eq!(provider.comments.len(), 2);
+                let actions = fixture.comment_actions(task);
+                assert_eq!(actions.len(), 2);
+                for ((action, comment), id) in actions.iter().zip(&provider.comments).zip(ids) {
+                    assert_eq!(action.phase, ActionPhase::Confirmed);
+                    assert_eq!(action.subject.as_deref(), Some(id));
+                    assert_eq!(action.remote_id.as_deref(), Some(id));
+                    assert_eq!(comment["id"], id);
+                    assert_eq!(comment["body"], "retry");
+                    assert_eq!(
+                        comment["issue"]["id"],
+                        task.tracker_id.as_ref().unwrap().as_str()
+                    );
+                }
+            });
+        });
+    }
+}

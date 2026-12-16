@@ -753,8 +753,10 @@ Up** and **Abandon Children**. **Reopen Work** works on both done and abandoned
 Work.
 
 If the Machine pauses briefly, edits still show immediately and flush once it
-reconnects. After ~10 seconds offline, mutation controls disable until the
-connection returns. See [Connect clients](server.md) for connection recovery.
+reconnects. On Mobile and Desktop's Work memory editor, mutation controls
+disable after ~10 seconds offline until the connection returns; Desktop Task
+edits retry lost links up to a 60-second wall-clock cap before surfacing
+`outcome_unknown`. See [Connect clients](server.md) for connection recovery.
 
 ### Settings
 
@@ -1099,12 +1101,19 @@ Each line is `{"answers": null, "unavailable": null, "body": {…}}`, where
 `body` matches `--json` alone (send `{"id": 1, "args": {…}}` on stdin to update
 filters; see [Work](work.md#see-where-everything-stands)).
 
-**Work list rows** from `lf work ls --json` carry saved planning in `task`,
-the local execution reading in `execution` (the same Work entry as in
-`lf machine state --json`), and the last published PR in `pr`. A claim on
-another Machine appears in `runs_on`. Its execution is unobserved here, so
-`lifecycle` is null for that open Work and it does not match a local
-`--state` filter. Closed pages wrap the same rows in `{ "tasks": […], "next": … }`.
+**Work list output** from `lf work ls --json` depends on repository context:
+
+- **Inside a Git checkout without `--all`:** returns an array of repository
+  inventory rows carrying saved planning in `task`, the local execution reading
+  in `execution` (the same Work entry as in `lf machine state --json`), the last
+  published PR in `pr`, and any local hold in `held`. A claim on another Machine
+  appears in `runs_on`; its execution is unobserved here, so `lifecycle` is null
+  for that open Work and it does not match a local `--state` filter. Closed
+  pages wrap the same rows in `{ "tasks": […], "next": … }`.
+- **Outside Git or with `--all`:** returns the saved `My Work` planning tree as
+  `WorkList` (`{ "works": […], "revisions": {…} }`, matching server `work.ls`)
+  and rejects search and inventory filters (`--named`, `--attended`, `--state`,
+  `--project`, `--closed`, query).
 
 **Session record shape** (`lf session ls --json`):
 

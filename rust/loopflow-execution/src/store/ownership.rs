@@ -143,6 +143,25 @@ pub(crate) fn ingest_ownership_marker(
     }
 }
 
+pub(crate) fn arrive_moved_task(
+    store: &SqliteStore,
+    arrival: &loopflow_storage::sqlite::work_moves::MovedTaskArrival<'_>,
+) -> StoreResult<loopflow_storage::sqlite::work_moves::MoveArrival> {
+    let _admission = match arrival.checkout {
+        Some(loopflow_storage::sqlite::work_moves::MovedCheckoutCommit::Place {
+            worktree, ..
+        }) => Some(super::admission::lock_checkout(store, worktree)?),
+        _ => None,
+    };
+    loop {
+        let scope = store.task_scope(arrival.task)?;
+        let facts = acquire(store, scope)?;
+        if let Some(result) = store.arrive_moved_task_prepared(arrival, &facts)? {
+            return Ok(result);
+        }
+    }
+}
+
 pub fn unassign_task(
     store: &SqliteStore,
     task: &TaskId,

@@ -93,23 +93,18 @@ public struct CheckpointCard: View {
                 Text(verbatim: detail).font(Typography.meta).foregroundStyle(palette.textSecondary)
             }
             #if os(macOS)
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: Spacing.xs) { options(answer) }.fixedSize(horizontal: true, vertical: false)
-                VStack(alignment: .leading, spacing: Spacing.xs) { options(answer) }
+            CheckpointOptionsAndReceiptLayout(hasReceipt: answer.receipt != nil) {
+                options(answer)
+                if let receipt = answer.receipt {
+                    receiptRow(receipt, action: answer.action)
+                }
             }
             #else
             VStack(alignment: .leading, spacing: Spacing.xs) { options(answer) }
-            #endif
             if let receipt = answer.receipt {
-                HStack(spacing: Spacing.sm) {
-                    Text(verbatim: receipt).font(Typography.meta).foregroundStyle(palette.textSecondary)
-                    if let action = answer.action {
-                        Button(action.title, action: action.run)
-                            .buttonStyle(LoopflowButtonStyle(.quiet))
-                            .disabled(!action.enabled)
-                    }
-                }
+                receiptRow(receipt, action: answer.action)
             }
+            #endif
         }
         .padding(.horizontal, Spacing.paneInset)
         .padding(.vertical, Spacing.sm)
@@ -159,12 +154,129 @@ public struct CheckpointCard: View {
         }
     }
 
+    private func receiptRow(_ receipt: String, action: (title: String, enabled: Bool, run: () -> Void)?) -> some View {
+        HStack(spacing: Spacing.sm) {
+            Text(verbatim: receipt).font(Typography.meta).foregroundStyle(palette.textSecondary)
+            if let action {
+                Button(action.title, action: action.run)
+                    .buttonStyle(LoopflowButtonStyle(.quiet))
+                    .disabled(!action.enabled)
+            }
+        }
+    }
+
     private func option(at index: Int, in answer: Answer) -> some View {
         Button(answer.options[index]) { answer.select(index) }
             .buttonStyle(LoopflowButtonStyle(.neutral))
             .disabled(!answer.allowsAnswer)
     }
 }
+
+#if os(macOS)
+private struct CheckpointOptionsAndReceiptLayout: Layout {
+    let hasReceipt: Bool
+
+    struct Cache {
+        var optionSizes: [CGSize]
+        var optionsWidth: CGFloat
+        var optionsHeight: CGFloat
+        var receiptNaturalSize: CGSize?
+    }
+
+    func makeCache(subviews: Subviews) -> Cache {
+        let receiptPresent = hasReceipt && !subviews.isEmpty
+        let optionCount = receiptPresent ? subviews.count - 1 : subviews.count
+        let optionSizes = (0..<optionCount).map { subviews[$0].sizeThatFits(.unspecified) }
+        let optionsWidth = optionSizes.reduce(0) { $0 + $1.width }
+            + Spacing.xs * CGFloat(max(optionCount - 1, 0))
+        let optionsHeight = optionSizes.reduce(0) { max($0, $1.height) }
+        return Cache(
+            optionSizes: optionSizes,
+            optionsWidth: optionsWidth,
+            optionsHeight: optionsHeight,
+            receiptNaturalSize: receiptPresent ? subviews[optionCount].sizeThatFits(.unspecified) : nil
+        )
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) -> CGSize {
+        guard !subviews.isEmpty else { return .zero }
+        let availableWidth = proposal.width ?? .infinity
+        let wrappedProposal = ProposedViewSize(width: proposal.width, height: nil)
+
+        if !cache.optionSizes.isEmpty, cache.optionsWidth <= availableWidth {
+            guard let receiptNatural = cache.receiptNaturalSize else {
+                return CGSize(width: cache.optionsWidth, height: cache.optionsHeight)
+            }
+            let inlineWidth = cache.optionsWidth + Spacing.sm + receiptNatural.width
+            if inlineWidth <= availableWidth {
+                return CGSize(width: inlineWidth, height: max(cache.optionsHeight, receiptNatural.height))
+            }
+            let receiptWrapped = subviews[cache.optionSizes.count].sizeThatFits(wrappedProposal)
+            return CGSize(
+                width: max(cache.optionsWidth, receiptWrapped.width),
+                height: cache.optionsHeight + Spacing.xs + receiptWrapped.height
+            )
+        }
+
+        var width: CGFloat = 0
+        var height: CGFloat = 0
+        for index in subviews.indices {
+            let size = subviews[index].sizeThatFits(wrappedProposal)
+            width = max(width, size.width)
+            if index > 0 { height += Spacing.xs }
+            height += size.height
+        }
+        return CGSize(width: width, height: height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout Cache) {
+        guard !subviews.isEmpty else { return }
+        // Absorb floating-point rounding between sizeThatFits and placeSubviews so inline rows do not wrap.
+        let availableWidth = bounds.width + 1e-4
+        let wrappedProposal = ProposedViewSize(width: bounds.width, height: nil)
+
+        if !cache.optionSizes.isEmpty, cache.optionsWidth <= availableWidth {
+            let inlineReceipt = cache.receiptNaturalSize.flatMap {
+                cache.optionsWidth + Spacing.sm + $0.width <= availableWidth ? $0 : nil
+            }
+            let rowHeight = max(cache.optionsHeight, inlineReceipt?.height ?? 0)
+            let midY = bounds.minY + rowHeight / 2
+            var x = bounds.minX
+            for (index, size) in cache.optionSizes.enumerated() {
+                subviews[index].place(at: CGPoint(x: x, y: midY), anchor: .leading, proposal: ProposedViewSize(size))
+                x += size.width + Spacing.xs
+            }
+            if let inlineReceipt {
+                subviews[cache.optionSizes.count].place(
+                    at: CGPoint(x: bounds.minX + cache.optionsWidth + Spacing.sm, y: midY),
+                    anchor: .leading,
+                    proposal: ProposedViewSize(inlineReceipt)
+                )
+            } else if cache.receiptNaturalSize != nil {
+                let receiptView = subviews[cache.optionSizes.count]
+                let size = receiptView.sizeThatFits(wrappedProposal)
+                receiptView.place(
+                    at: CGPoint(x: bounds.minX, y: bounds.minY + cache.optionsHeight + Spacing.xs),
+                    anchor: .topLeading,
+                    proposal: ProposedViewSize(width: bounds.width, height: size.height)
+                )
+            }
+            return
+        }
+
+        var y = bounds.minY
+        for index in subviews.indices {
+            let size = subviews[index].sizeThatFits(wrappedProposal)
+            subviews[index].place(
+                at: CGPoint(x: bounds.minX, y: y),
+                anchor: .topLeading,
+                proposal: ProposedViewSize(width: bounds.width, height: size.height)
+            )
+            y += size.height + Spacing.xs
+        }
+    }
+}
+#endif
 
 public struct CheckpointOptionButton: View {
     private let label: String

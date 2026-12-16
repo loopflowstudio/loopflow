@@ -786,7 +786,8 @@ fn apply_set_with_purpose(
     {
         let parent_history = migration_prefix_fingerprint(&set[..applied.len() + offset]);
         migration_preflight(conn, migration, guards, purpose, observers)?;
-        let sql = if migration_contains(migration, "unify_work_tree") {
+        let unifies_work = migration_contains(migration, "unify_work_tree");
+        let sql = if unifies_work {
             // A released batch can carry other cuts before unification.
             let (before, unify) = migration
                 .sql
@@ -798,6 +799,11 @@ fn apply_set_with_purpose(
         } else {
             migration.sql
         };
+        let splits_settings =
+            migration_contains(migration, "personal_root_key_settings_usage_rollups");
+        if unifies_work || splits_settings {
+            check_pending_plan_sync(conn, splits_settings)?;
+        }
         conn.execute_batch(sql)?;
         convert_released_data(conn, migration.sql)?;
         backfill_known_checksums(conn, set)?;
@@ -870,6 +876,50 @@ fn convert_project_content(conn: &rusqlite::Connection) -> StoreResult<()> {
         )?;
     }
     Ok(())
+}
+
+// Both migrations erase the retry page. Resending under a new sequence can
+// overwrite a newer Hub edit. Even after acknowledgement, a pending v2
+// settings map can omit keys that only the original Hub knows to delete.
+fn check_pending_plan_sync(conn: &rusqlite::Connection, splits_settings: bool) -> StoreResult<()> {
+    let blockers = conn
+        .prepare(
+            "SELECT repository_id,hub_id,seq FROM plan_outgoing
+             WHERE page IS NOT NULL
+             UNION ALL
+             SELECT COALESCE(r.id,'(no selected plan)'),c.peer,NULL FROM plan_carriers c
+             LEFT JOIN repository_plans r ON r.repo=c.repo AND r.selected=1
+             WHERE ?1 AND c.carrier='hub' AND EXISTS (
+                 SELECT 1 FROM plan_unsent u
+                 WHERE u.repo=c.repo AND u.owner_table='tasks' AND u.field='settings'
+             )
+             ORDER BY repository_id",
+        )?
+        .query_map([splits_settings], |row| {
+            let repository: String = row.get(0)?;
+            let hub: String = row.get(1)?;
+            let detail = match row.get::<_, Option<i64>>(2)? {
+                Some(seq) => format!("sequence {seq} (unacknowledged upload)"),
+                None => "unsent settings (upgrading could restore removed keys)".into(),
+            };
+            Ok(format!("  repository {repository}, hub {hub}, {detail}"))
+        })?
+        .collect::<Result<Vec<_>, _>>()?;
+    if blockers.is_empty() {
+        return Ok(());
+    }
+    Err(StoreError::InvalidData(format!(
+        "Finish plan sync before upgrading. The store is unchanged.\n{}\n\
+         Pause edits. If either side already upgraded, a page is unreadable or you cannot verify \
+         the pairing or finish syncing, stop and preserve both stores and backups. Do not clear \
+         the queue, switch hubs or downgrade.\n\
+         On compatible old builds, verify each spoke's original repository (`lf repo`) and remote \
+         hub (`lf repo tracker --json`, hub.machine_id). A local hub can report zero without syncing.\n\
+         Run `lf task sync` (v0.16.1) or `lf work sync` (v2) without an issue ID. Resolve errors \
+         and `not taken` refusals. Repeat until `nothing unsent` and confirm with `lf repo tracker`. \
+         Let the original hub sync rentals. Upgrade together once all senders finish.",
+        blockers.join("\n")
+    )))
 }
 
 fn migration_preflight(
@@ -2269,7 +2319,7 @@ mod tests {
     }
 
     #[test]
-    fn work_settings_cutover_requeues_frozen_intent_and_preserves_machine_local_values() {
+    fn work_settings_cutover_queues_shared_keys_and_keeps_machine_local_values() {
         use loopflow_model::plan::PlanField;
         use serde_json::json;
 
@@ -2292,17 +2342,12 @@ mod tests {
                 VALUES('/repo','hub','hub',99,1);
              INSERT INTO plan_received(repository_id,sender_machine,seq,not_taken) VALUES
                 ('repo_11111111111111111111111111111111','spoke',7,
-                 '[{"kind":"work","id":"repo_11111111111111111111111111111111","reason":"old settings refusal"}]');"#,
-        )
-        .unwrap();
-        let frozen = json!({
-            "records": [{"kind":"work","id":repo,"fields":[
-                {"field":"settings","value":{"yolo":true,"skills":{"implement":{"agent":"codex"}}}}
-            ]}],"next":null
-        });
-        conn.execute(
-            "INSERT INTO plan_outgoing(repository_id,hub_id,seq,page) VALUES(?1,'hub',7,?2)",
-            rusqlite::params![repo, frozen.to_string()],
+                 '[{"kind":"work","id":"repo_11111111111111111111111111111111","reason":"old settings refusal"}]');
+             INSERT INTO plan_outgoing(repository_id,hub_id,seq)
+                VALUES('repo_11111111111111111111111111111111','hub',7);
+             -- A whole record can still bootstrap. Explicit settings edits must sync first.
+             INSERT INTO plan_unsent(repo,owner_table,owner_id,field)
+                VALUES('/repo','tasks','repo_11111111111111111111111111111111','');"#,
         )
         .unwrap();
         upgrade_from_migration(&observers(), &build(), &conn, slug);
@@ -2329,23 +2374,13 @@ mod tests {
             store.plan_carrier("/repo").unwrap().unwrap().seen_seq,
             Some(99)
         );
+        let scope = store.plan_scope("/repo").unwrap().unwrap();
         let page = store
-            .plan_records_since(
-                "/repo",
-                &store.plan_scope("/repo").unwrap().unwrap(),
-                101,
-                usize::MAX,
-            )
+            .plan_records_since("/repo", &scope, 101, usize::MAX)
             .unwrap();
-        assert_eq!(page.records.len(), 4);
+        assert_eq!(page.records.len(), 3);
         let (next, _) = store
-            .stage_plan_upload(
-                "/repo",
-                &store.plan_scope("/repo").unwrap().unwrap(),
-                "hub",
-                None,
-                usize::MAX,
-            )
+            .stage_plan_upload("/repo", &scope, "hub", None, usize::MAX)
             .unwrap()
             .unwrap();
         assert_eq!(next.sender_seq, 8);
@@ -2368,7 +2403,7 @@ mod tests {
         };
         assert_eq!(value("skills.implement.agent"), Some(json!("pi")));
         assert_eq!(value("context.docs"), Some(json!(["a.md", "b.md"])));
-        assert_eq!(value("yolo"), None);
+        assert_eq!(value("context.diff"), Some(json!(true)));
     }
 
     #[test]
@@ -2713,8 +2748,8 @@ mod tests {
               ('/repo','projects','proj_aaaaaaaaaaaa4aaa8aaaaaaaaaaaaaaa','project_name'),
               ('/repo','tasks','task_11111111111111111111111111111111','task_branch');
              INSERT INTO plan_carriers(repo,carrier,peer,seen_seq) VALUES('/repo','hub','hub',12);
-             INSERT INTO plan_outgoing(repository_id,hub_id,seq,page) VALUES
-              ('repo_11111111111111111111111111111111','hub',7,'{\"records\":[],\"next\":null}');",
+             INSERT INTO plan_outgoing(repository_id,hub_id,seq) VALUES
+              ('repo_11111111111111111111111111111111','hub',7);",
         );
         use loopflow_model::plan::{PlanField, PlanRecordKind};
         let store =
@@ -9425,3 +9460,7 @@ mod tests {
 #[cfg(test)]
 #[path = "canonical_ids_tests.rs"]
 mod canonical_ids_tests;
+
+#[cfg(test)]
+#[path = "frozen_upload_upgrade.rs"]
+mod frozen_upload_upgrade;

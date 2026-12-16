@@ -94,13 +94,11 @@ Land as one coherent PR, built and verified in 5 end-to-end passes (riskiest fir
 
 From the built concept review at `8c6f3bd419` (page: `.lf/scratch/concept-review.html`). None blocks the outcome; `ship-review` decides each.
 
-1. **Upgrade note missing (this work, ~6 lines).** `MachineState.repositories` is required and `lf machine state --json` prints it, but protocol revision stays 36. A Machine on an earlier revision-36 build fails to decode, so Portfolio shows every record under "Nothing set aside". Add `release/unreleased/portfolio-repository-standing.md` (precedent: `machine-disk-notice.md`).
-2. **"Nothing set aside" omits the reason (this work, small).** `WorkOutlinerView.swift:56` and `WorkSidebarView.swift:97-107` name the Machine only; `MachineReport.stateReach` holds the unreachable reason.
-3. **Note.** A manually listed temp checkout still reports `temporary` (`checkout_standing`, `ops/machine_state.rs:120`). No real case: this Machine has no `portfolio` key.
-4. **Separate outcome.** Command palette, bind sheet and routing matrix read the full `catalog`, so palette search still offers Work from set-aside records.
-5. **Separate outcome.** The set-aside rule and its execution test (`WorkTreeProjection.swift:363-370`, `721-724`) live only in Swift. Move both onto the Rust fleet reading with the `lf work ls --all` follow-up (question 17).
-6. **Note.** Sidebar `Waiting n` / `Working n` chips count every Machine while the Machine filter narrows the rows.
-7. **Note.** Work opened from `All records` has no selected sidebar row because the sidebar always lists `Projects`.
+1. **Note.** A manually listed temp checkout still reports `temporary` (`checkout_standing`, `ops/machine_state.rs:120`). No real case: this Machine has no `portfolio` key.
+2. **Separate outcome.** Command palette, bind sheet and routing matrix read the full `catalog`, so palette search still offers Work from set-aside records.
+3. **Separate outcome.** The set-aside rule and its execution test (`WorkTreeProjection.swift:363-370`, `721-724`) live only in Swift. Move both onto the Rust fleet reading with the `lf work ls --all` follow-up (question 17).
+4. **Note.** Sidebar `Waiting n` / `Working n` chips count every Machine while the Machine filter narrows the rows.
+5. **Note.** Work opened from `All records` has no selected sidebar row because the sidebar always lists `Projects`.
 
 ## Visual Intent
 

@@ -1,7 +1,9 @@
-at: 8c6f3bd419ab43f290676137a2df535663bca6a7
+at: 6f72cd1a9e294a6a7d519c5f3a0db54ad1e958fc
 first:
   - path: docs/surfaces.md
     why: Portfolio behavior as the guide states it
+  - path: release/unreleased/portfolio-repository-standing.md
+    why: upgrade requirement for revision-36 Machine state
   - path: rust/loopflow-model/src/contract/machine_state.rs
     why: checkout standing wire shape
   - path: rust/loopflow-execution/src/ops/machine_state.rs

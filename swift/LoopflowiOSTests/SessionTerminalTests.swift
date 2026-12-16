@@ -162,29 +162,47 @@ final class SessionTerminalTests: XCTestCase {
         XCTAssertNil(SessionTerminalController.replyBytes("\u{1b}\u{7}", bracketed: true))
     }
 
-    func testEarlierLinesStayPutWhileOutputArrives() {
+    private func waitForScroll(_ message: String, until ready: () -> Bool) async throws {
+        let deadline = ContinuousClock.now + .seconds(5)
+        while !ready() {
+            guard ContinuousClock.now < deadline else {
+                throw RegistryQueryError("\(message) (\(scroll), grid rows \(String(describing: grid?.rows)))")
+            }
+            // Ghostty publishes the scrollbar on draw. The fixture is offscreen.
+            terminal.prepareFrame()
+            try await Task.sleep(for: .milliseconds(10))
+        }
+    }
+
+    private func fillScrollback() async throws {
+        // Layout reports the new grid while the renderer can still be using its initial size.
+        let rows = try XCTUnwrap(grid).rows
+        try await waitForScroll("renderer did not reach the fitted grid") { scroll.visible == rows && rows > 0 }
         feed((1...300).map { "line \($0)\r\n" }.joined())
-        wait("no scrollback reported") { scroll.total > scroll.visible }
+        try await waitForScroll("no scrollback reported") { scroll.total > scroll.visible }
+    }
+
+    func testEarlierLinesStayPutWhileOutputArrives() async throws {
+        try await fillScrollback()
         XCTAssertFalse(scroll.readingEarlier)
 
         terminal.scroll(toRow: 40)
-        wait("did not scroll up") { scroll.offset == 40 }
+        try await waitForScroll("did not scroll up") { scroll.offset == 40 }
         XCTAssertTrue(scroll.readingEarlier)
 
         let before = scroll.total
         feed((301...400).map { "line \($0)\r\n" }.joined())
-        wait("new output was not counted") { scroll.total > before }
+        try await waitForScroll("new output was not counted") { scroll.total > before }
         XCTAssertEqual(scroll.offset, 40)
 
         terminal.scrollToLatest()
-        wait("Latest did not return to the end") { !scroll.readingEarlier }
+        try await waitForScroll("Latest did not return to the end") { !scroll.readingEarlier }
     }
 
-    func testAClearedScreenDropsItsHistory() {
-        feed((1...300).map { "line \($0)\r\n" }.joined())
-        wait("no scrollback reported") { scroll.total > scroll.visible }
+    func testAClearedScreenDropsItsHistory() async throws {
+        try await fillScrollback()
         feed("\u{1b}c")
-        wait("history survived the reset") { scroll.total == scroll.visible }
+        try await waitForScroll("history survived the reset") { scroll.total == scroll.visible }
     }
 
     func testEveryBundledThemeLoadsWithoutComplaint() throws {

@@ -1,0 +1,47 @@
+[0/1] Planning build
+◇ Test run started.
+↳ Testing Library Version: 1501
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite "Offscreen UI snapshots" started.
+◇ Test captureRequestedSnapshots() started.
+[GhosttyManager] CoreVideo display link unavailable (-6661); using timer rendering
+✔ Test captureRequestedSnapshots() passed after 18.683 seconds.
+✔ Suite "Offscreen UI snapshots" passed after 18.683 seconds.
+✔ Test run with 1 test in 1 suite passed after 18.684 seconds.
+/Users/jack/.lf/workspaces/loopflow-306e2db2/004ffd-browse-projects-and/.lf/scratch/loopflow-light/desktop-brief-children-narrow-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/004ffd-browse-projects-and/.lf/scratch/loopflow-light/desktop-brief-children-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/004ffd-browse-projects-and/.lf/scratch/loopflow-light/desktop-chat-narrow-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/004ffd-browse-projects-and/.lf/scratch/loopflow-light/desktop-chat-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/004ffd-browse-projects-and/.lf/scratch/loopflow-light/desktop-checkpoint-narrow-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/004ffd-browse-projects-and/.lf/scratch/loopflow-light/desktop-page-card-narrow-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/004ffd-browse-projects-and/.lf/scratch/loopflow-light/desktop-pinned-diff-narrow-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/004ffd-browse-projects-and/.lf/scratch/loopflow-light/desktop-portfolio-all-records-narrow-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/004ffd-browse-projects-and/.lf/scratch/loopflow-light/desktop-portfolio-all-records-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/004ffd-browse-projects-and/.lf/scratch/loopflow-light/desktop-portfolio-narrow-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/004ffd-browse-projects-and/.lf/scratch/loopflow-light/desktop-portfolio-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/004ffd-browse-projects-and/.lf/scratch/loopflow-light/desktop-provenance-narrow-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/004ffd-browse-projects-and/.lf/scratch/loopflow-light/desktop-settings-window-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/004ffd-browse-projects-and/.lf/scratch/loopflow-light/desktop-shortcuts-window-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/004ffd-browse-projects-and/.lf/scratch/loopflow-light/desktop-stage-1-fresh-repo-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/004ffd-browse-projects-and/.lf/scratch/loopflow-light/desktop-stage-2-live-workspace-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/004ffd-browse-projects-and/.lf/scratch/loopflow-light/desktop-stage-3-empty-changes-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/004ffd-browse-projects-and/.lf/scratch/loopflow-light/desktop-stage-3-task-kickoff-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/004ffd-browse-projects-and/.lf/scratch/loopflow-light/desktop-stage-4-mid-task-checkpoint-diff-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/004ffd-browse-projects-and/.lf/scratch/loopflow-light/desktop-stage-5-ready-to-land-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/004ffd-browse-projects-and/.lf/scratch/loopflow-light/desktop-switcher-popover-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/004ffd-browse-projects-and/.lf/scratch/loopflow-light/desktop-work-area-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/004ffd-browse-projects-and/.lf/scratch/loopflow-light/desktop-work-files-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/004ffd-browse-projects-and/.lf/scratch/loopflow-light/desktop-work-narrow-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/004ffd-browse-projects-and/.lf/scratch/loopflow-light/desktop-work-pages-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/004ffd-browse-projects-and/.lf/scratch/loopflow-light/desktop-work-palette-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/004ffd-browse-projects-and/.lf/scratch/loopflow-light/desktop-work-shell-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/004ffd-browse-projects-and/.lf/scratch/loopflow-light/desktop-work-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/004ffd-browse-projects-and/.lf/scratch/loopflow-light/desktop-work-workflow-narrow-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/004ffd-browse-projects-and/.lf/scratch/loopflow-light/mobile-chat-compact-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/004ffd-browse-projects-and/.lf/scratch/loopflow-light/mobile-checkpoint-compact-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/004ffd-browse-projects-and/.lf/scratch/loopflow-light/mobile-page-card-compact-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/004ffd-browse-projects-and/.lf/scratch/loopflow-light/mobile-pinned-diff-compact-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/004ffd-browse-projects-and/.lf/scratch/loopflow-light/mobile-provenance-compact-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/004ffd-browse-projects-and/.lf/scratch/loopflow-light/mobile-switcher-compact-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/004ffd-browse-projects-and/.lf/scratch/loopflow-light/mobile-task-rows-compact-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/004ffd-browse-projects-and/.lf/scratch/loopflow-light/manifest.json

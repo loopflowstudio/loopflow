@@ -88,10 +88,7 @@ Land as one coherent PR, built and verified in 5 end-to-end passes (riskiest fir
 
 4. **Built in `fc6e766a40`** — Sidebar Portfolio, filters, recovery, selection, bell controls and Machine-aware help. Focused Swift, frame and three-theme chroma checks passed. Inspected dark narrow/wide and both `.lf/scratch/sidebar-detail-*.png` after aligning idle titles and restoring project labels. `syntheticPairedBenchmarkSidebar` now runs under the paired filter (1,000 rows, expand/scroll/last-row jump 45.82/25.02/58.11 ms in the focused run, 59.53/31.39/131.85 alongside renders). Use the disposable `.lf/scratch/run-portfolio.py` for Swift tests. Full screenshot matrix remains for pass 5.
 
-5. **Visual verification & guides.**
-   - Update `OffscreenSnapshotHarnessTests` (`desktop-portfolio` at `1440×900` and `900×720`, `All records`, sidebar expanded, Brief children) and run `uv run python scripts/loopflow-dev.py screenshots` in `Loopflow Dark`, `Loopflow Light`, and `Terracotta`. Inspect every rendered PNG directly.
-   - Run `LOOPFLOW_OUTLINER_BENCH=1 swift test --package-path swift --filter syntheticPairedBenchmark` (outliner + 1,000-row sidebar check).
-   - Verify docs written upfront (`docs/surfaces.md`, `docs/view-ontology.md`, `docs/config.md`, `docs/server.md`, `DESIGN.md`, `docs/dev/reference.md`) match the finished implementation.
+5. **Built in `22b250a9f9` and `b634c8e2a1`** — Inspected all 18 Portfolio, All records and Brief renders. Full workflow passed separately for each theme, 108 PNGs combined in `.lf/scratch/screenshots/`. Single invocation timed out on the embedded review page. Six Portfolio tests and both benchmarks passed. See `.lf/scratch/p5-serial.log` for 3,000 Work mount 32.68 ms, expand/collapse 22.94/16.65, ID/broad filter 22.43/31.45, projection 5.59/1.61 cold/refresh (1 ms missed), 1,000-row sidebar 31.61/19.98/51.57 expand/scroll/jump. Guides checked. Keep auto off through review.
 
 ## Visual Intent
 

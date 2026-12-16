@@ -1,0 +1,15 @@
+[0/1] Planning build
+◇ Test run started.
+↳ Testing Library Version: 1501
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite WorkOutlinerRegressionTests started.
+◇ Test syntheticPairedBenchmark() started.
+BENCH count=1000 cache_decode=32.66 proj_init=1.91 refresh=0.57 cold_id=2.45 warm_title=0.99 mount=37.00 expand=20.09 collapse=15.09 scroll1=7.60 scroll2=5.42 filter_id=44.67 clear_id=17.82 filter_broad=22.29 clear_broad=20.14 palette_open=29.71 palette_id=4.89 palette_broad=5.29
+BENCH count=2000 cache_decode=68.00 proj_init=3.95 refresh=1.11 cold_id=5.15 warm_title=2.06 mount=31.31 expand=21.24 collapse=15.62 scroll1=6.76 scroll2=5.65 filter_id=17.52 clear_id=15.76 filter_broad=25.90 clear_broad=21.36 palette_open=25.38 palette_id=5.19 palette_broad=9.01
+BENCH count=3000 cache_decode=96.72 proj_init=5.59 refresh=1.61 cold_id=7.79 warm_title=2.97 mount=32.68 expand=22.94 collapse=16.65 scroll1=6.51 scroll2=5.76 filter_id=22.43 clear_id=18.51 filter_broad=31.45 clear_broad=23.06 palette_open=33.85 palette_id=6.65 palette_broad=7.92
+✔ Test syntheticPairedBenchmark() passed after 1.909 seconds.
+◇ Test syntheticPairedBenchmarkSidebar() started.
+BENCH sidebar=1000 expand=31.61 scroll=19.98 jump=51.57
+✔ Test syntheticPairedBenchmarkSidebar() passed after 0.233 seconds.
+✔ Suite WorkOutlinerRegressionTests passed after 2.142 seconds.
+✔ Test run with 2 tests in 1 suite passed after 2.142 seconds.

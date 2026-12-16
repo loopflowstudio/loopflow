@@ -53,3 +53,9 @@ None of these is irreversible: `RegistrationStanding` is `#[non_exhaustive]`, no
 23. Keep ⌘W as documented. The Portfolio shortcut takes precedence over sidebar type-ahead, while editors, terminals and web views still receive unmodified keys. Attended is a persisted sidebar filter that combines with status and Machine. The set-aside footer clears the Portfolio search and drill-down so all records are reachable in one click.
 
 24. work.attend runs on the owning Machine (rust/loopflow/src/server/README.md). Only name an answering ancestor with reported attendance and a saved primary conversation on that Machine. The checkpoint addressee stays authoritative. If ownership is ambiguous, describe the routing rule without guessing a Machine.
+
+25. Use the compact Portfolio fixture for screenshots so the four-level branch, same-name projects, and cached Machine fit together. All records shows the collapsed catalog. Keep expansion shared because the sidebar restores the same path after opening a Work. The stress tests still use 3,000 Work.
+
+26. Verify the native table's visible record-run and archive 1 text fields directly. The accessibility walk did not find the numeric button label. Wait for both All children and the verification result on Brief so a loading spinner cannot stand in for the finished pane. The fixture must use the transport's local Machine ID to subscribe to the existing Session.
+
+27. Timings vary with concurrent builds. See p5-paired.log for the loaded sample (364.84 ms expand, 812.77 ms palette open at 3,000 Work), p5-serial.log for the isolated --no-parallel sample and p2-base.log for the earlier outliner. The earlier sample did not time a 300-child expansion. Compare only fields present in both.

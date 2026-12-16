@@ -1,0 +1,47 @@
+[0/1] Planning build
+◇ Test run started.
+↳ Testing Library Version: 1501
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite "Offscreen UI snapshots" started.
+◇ Test captureRequestedSnapshots() started.
+[GhosttyManager] CoreVideo display link unavailable (-6661); using timer rendering
+✔ Test captureRequestedSnapshots() passed after 13.527 seconds.
+✔ Suite "Offscreen UI snapshots" passed after 13.527 seconds.
+✔ Test run with 1 test in 1 suite passed after 13.527 seconds.
+/Users/jack/.lf/workspaces/loopflow-306e2db2/004ffd-browse-projects-and/.lf/scratch/loopflow-dark/desktop-brief-children-narrow-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/004ffd-browse-projects-and/.lf/scratch/loopflow-dark/desktop-brief-children-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/004ffd-browse-projects-and/.lf/scratch/loopflow-dark/desktop-chat-narrow-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/004ffd-browse-projects-and/.lf/scratch/loopflow-dark/desktop-chat-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/004ffd-browse-projects-and/.lf/scratch/loopflow-dark/desktop-checkpoint-narrow-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/004ffd-browse-projects-and/.lf/scratch/loopflow-dark/desktop-page-card-narrow-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/004ffd-browse-projects-and/.lf/scratch/loopflow-dark/desktop-pinned-diff-narrow-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/004ffd-browse-projects-and/.lf/scratch/loopflow-dark/desktop-portfolio-all-records-narrow-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/004ffd-browse-projects-and/.lf/scratch/loopflow-dark/desktop-portfolio-all-records-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/004ffd-browse-projects-and/.lf/scratch/loopflow-dark/desktop-portfolio-narrow-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/004ffd-browse-projects-and/.lf/scratch/loopflow-dark/desktop-portfolio-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/004ffd-browse-projects-and/.lf/scratch/loopflow-dark/desktop-provenance-narrow-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/004ffd-browse-projects-and/.lf/scratch/loopflow-dark/desktop-settings-window-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/004ffd-browse-projects-and/.lf/scratch/loopflow-dark/desktop-shortcuts-window-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/004ffd-browse-projects-and/.lf/scratch/loopflow-dark/desktop-stage-1-fresh-repo-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/004ffd-browse-projects-and/.lf/scratch/loopflow-dark/desktop-stage-2-live-workspace-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/004ffd-browse-projects-and/.lf/scratch/loopflow-dark/desktop-stage-3-empty-changes-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/004ffd-browse-projects-and/.lf/scratch/loopflow-dark/desktop-stage-3-task-kickoff-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/004ffd-browse-projects-and/.lf/scratch/loopflow-dark/desktop-stage-4-mid-task-checkpoint-diff-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/004ffd-browse-projects-and/.lf/scratch/loopflow-dark/desktop-stage-5-ready-to-land-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/004ffd-browse-projects-and/.lf/scratch/loopflow-dark/desktop-switcher-popover-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/004ffd-browse-projects-and/.lf/scratch/loopflow-dark/desktop-work-area-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/004ffd-browse-projects-and/.lf/scratch/loopflow-dark/desktop-work-files-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/004ffd-browse-projects-and/.lf/scratch/loopflow-dark/desktop-work-narrow-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/004ffd-browse-projects-and/.lf/scratch/loopflow-dark/desktop-work-pages-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/004ffd-browse-projects-and/.lf/scratch/loopflow-dark/desktop-work-palette-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/004ffd-browse-projects-and/.lf/scratch/loopflow-dark/desktop-work-shell-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/004ffd-browse-projects-and/.lf/scratch/loopflow-dark/desktop-work-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/004ffd-browse-projects-and/.lf/scratch/loopflow-dark/desktop-work-workflow-narrow-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/004ffd-browse-projects-and/.lf/scratch/loopflow-dark/mobile-chat-compact-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/004ffd-browse-projects-and/.lf/scratch/loopflow-dark/mobile-checkpoint-compact-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/004ffd-browse-projects-and/.lf/scratch/loopflow-dark/mobile-page-card-compact-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/004ffd-browse-projects-and/.lf/scratch/loopflow-dark/mobile-pinned-diff-compact-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/004ffd-browse-projects-and/.lf/scratch/loopflow-dark/mobile-provenance-compact-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/004ffd-browse-projects-and/.lf/scratch/loopflow-dark/mobile-switcher-compact-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/004ffd-browse-projects-and/.lf/scratch/loopflow-dark/mobile-task-rows-compact-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/004ffd-browse-projects-and/.lf/scratch/loopflow-dark/manifest.json

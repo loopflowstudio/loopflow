@@ -1,0 +1,71 @@
+[0/1] Planning build
+Building for debugging...
+[0/5] Write sources
+[1/5] Write swift-version--58304C5D6DBC2206.txt
+[3/6] Emitting module LoopflowMac
+[4/7] Compiling LoopflowTests OffscreenSnapshotHarnessTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/004ffd-browse-projects-and/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift:276:30: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+274 |                                density: InterfaceDensity, page: Bool = false, openPalette: (() -> Void)? = nil,
+275 |                                checkpoint: String? = nil) async throws -> NSBitmapImageRep {
+276 |         NSApplication.shared.accessibilitySetValue(true, forAttribute: NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface"))
+    |                              `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+277 |         // An unseen window runs SwiftUI's view tasks and exposes the actual disclosure buttons.
+278 |         let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: .borderless,
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[5/7] Emitting module LoopflowTests
+/Users/jack/.lf/workspaces/loopflow-306e2db2/004ffd-browse-projects-and/swift/LoopflowTests/TerminalFeedbackTests.swift:138:13: warning: no calls to throwing functions occur within 'try' expression
+136 |         let command = NSEvent.ModifierFlags.command.union(.init(rawValue: UInt(NX_DEVICELCMDKEYMASK)))
+137 |         func mouse(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+138 |             try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+139 |                                            windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+140 |                                            clickCount: 1, pressure: 1))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/004ffd-browse-projects-and/swift/LoopflowTests/TerminalFeedbackTests.swift:143:13: warning: no calls to throwing functions occur within 'try' expression
+141 |         }
+142 |         func modifiers(_ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+143 |             try #require(NSEvent.keyEvent(with: .flagsChanged, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+144 |                                           windowNumber: window.windowNumber, context: nil, characters: "",
+145 |                                           charactersIgnoringModifiers: "", isARepeat: false, keyCode: 0x37))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/004ffd-browse-projects-and/swift/LoopflowTests/TerminalFeedbackTests.swift:216:13: warning: no calls to throwing functions occur within 'try' expression
+214 |         let command = NSEvent.ModifierFlags.command.union(.init(rawValue: UInt(NX_DEVICELCMDKEYMASK)))
+215 |         func mouse(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+216 |             try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+217 |                                            windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+218 |                                            clickCount: 1, pressure: 1))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/004ffd-browse-projects-and/swift/LoopflowTests/TerminalFeedbackTests.swift:221:13: warning: no calls to throwing functions occur within 'try' expression
+219 |         }
+220 |         func modifiers(_ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+221 |             try #require(NSEvent.keyEvent(with: .flagsChanged, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+222 |                                           windowNumber: window.windowNumber, context: nil, characters: "",
+223 |                                           charactersIgnoringModifiers: "", isARepeat: false, keyCode: 0x37))
+[6/7] Compiling LoopflowTests WorkFixtureTransport.swift
+[6/8] Write Objects.LinkFileList
+[7/8] Linking LoopflowSwiftPackageTests
+Build complete! (12.19s)
+Test Suite 'Selected tests' started at 2026-12-15 21:06:22.592.
+Test Suite 'LoopflowSwiftPackageTests.xctest' started at 2026-12-15 21:06:22.599.
+Test Suite 'LoopflowSwiftPackageTests.xctest' passed at 2026-12-15 21:06:22.599.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.000) seconds
+Test Suite 'Selected tests' passed at 2026-12-15 21:06:22.599.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.007) seconds
+◇ Test run started.
+↳ Testing Library Version: 1501
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite WorkOutlinerRegressionTests started.
+◇ Test syntheticPairedBenchmark() started.
+BENCH count=1000 cache_decode=114.19 proj_init=5.34 refresh=1.66 cold_id=5.26 warm_title=1.07 mount=41.89 expand=22.16 collapse=26.35 scroll1=22.01 scroll2=17.70 filter_id=70.59 clear_id=98.07 filter_broad=33.27 clear_broad=60.73 palette_open=64.07 palette_id=16.16 palette_broad=25.60
+BENCH count=2000 cache_decode=127.43 proj_init=19.15 refresh=2.52 cold_id=12.55 warm_title=6.22 mount=37.67 expand=37.73 collapse=19.13 scroll1=23.49 scroll2=20.57 filter_id=45.35 clear_id=23.54 filter_broad=73.02 clear_broad=41.53 palette_open=51.14 palette_id=17.29 palette_broad=17.04
+BENCH count=3000 cache_decode=207.30 proj_init=5.73 refresh=1.66 cold_id=10.64 warm_title=4.79 mount=67.97 expand=364.84 collapse=35.72 scroll1=10.62 scroll2=8.40 filter_id=30.58 clear_id=21.93 filter_broad=54.67 clear_broad=60.84 palette_open=812.77 palette_id=43.40 palette_broad=23.99
+✔ Test syntheticPairedBenchmark() passed after 5.193 seconds.
+◇ Test syntheticPairedBenchmarkSidebar() started.
+BENCH sidebar=1000 expand=95.03 scroll=73.76 jump=225.87
+✔ Test syntheticPairedBenchmarkSidebar() passed after 0.844 seconds.
+✔ Suite WorkOutlinerRegressionTests passed after 6.038 seconds.
+✔ Test run with 2 tests in 1 suite passed after 6.038 seconds.

@@ -1,0 +1,28 @@
+[0/1] Planning build
+◇ Test run started.
+↳ Testing Library Version: 1501
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite "Offscreen UI snapshots" started.
+◇ Test captureRequestedSnapshots() started.
+✔ Test captureRequestedSnapshots() passed after 9.680 seconds.
+✔ Suite "Offscreen UI snapshots" passed after 9.680 seconds.
+✔ Test run with 1 test in 1 suite passed after 9.681 seconds.
+/Users/jack/.lf/workspaces/loopflow-306e2db2/004ffd-browse-projects-and/.lf/scratch/screenshots/desktop-brief-children-narrow-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/004ffd-browse-projects-and/.lf/scratch/screenshots/desktop-brief-children-narrow-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/004ffd-browse-projects-and/.lf/scratch/screenshots/desktop-brief-children-narrow-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/004ffd-browse-projects-and/.lf/scratch/screenshots/desktop-brief-children-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/004ffd-browse-projects-and/.lf/scratch/screenshots/desktop-brief-children-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/004ffd-browse-projects-and/.lf/scratch/screenshots/desktop-brief-children-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/004ffd-browse-projects-and/.lf/scratch/screenshots/desktop-portfolio-all-records-narrow-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/004ffd-browse-projects-and/.lf/scratch/screenshots/desktop-portfolio-all-records-narrow-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/004ffd-browse-projects-and/.lf/scratch/screenshots/desktop-portfolio-all-records-narrow-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/004ffd-browse-projects-and/.lf/scratch/screenshots/desktop-portfolio-all-records-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/004ffd-browse-projects-and/.lf/scratch/screenshots/desktop-portfolio-all-records-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/004ffd-browse-projects-and/.lf/scratch/screenshots/desktop-portfolio-all-records-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/004ffd-browse-projects-and/.lf/scratch/screenshots/desktop-portfolio-narrow-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/004ffd-browse-projects-and/.lf/scratch/screenshots/desktop-portfolio-narrow-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/004ffd-browse-projects-and/.lf/scratch/screenshots/desktop-portfolio-narrow-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/004ffd-browse-projects-and/.lf/scratch/screenshots/desktop-portfolio-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/004ffd-browse-projects-and/.lf/scratch/screenshots/desktop-portfolio-wide-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/004ffd-browse-projects-and/.lf/scratch/screenshots/desktop-portfolio-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/004ffd-browse-projects-and/.lf/scratch/screenshots/manifest.json

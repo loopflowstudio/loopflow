@@ -1,0 +1,12 @@
+[0/1] Planning build
+◇ Test run started.
+↳ Testing Library Version: 1501
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite "Offscreen UI snapshots" started.
+◇ Test captureRequestedSnapshots() started.
+✘ Test captureRequestedSnapshots() recorded an issue at OffscreenSnapshotHarnessTests.swift:26:29: Expectation failed: (ContinuousClock.now → Instant(_value: 948282.717438375 seconds)) < (deadline → Instant(_value: 948281.832642333 seconds))
+↳ Timed out: window shows Resume the conversation after the laptop wakes. Complete the handshake before sending a saved draft, and keep the draft if the connection drops again. 
+✘ Test captureRequestedSnapshots() failed after 11.813 seconds with 1 issue.
+✘ Suite "Offscreen UI snapshots" failed after 11.813 seconds with 1 issue.
+↳ // AppKit layout, WebKit painting and the shared Ghostty theme belong to one capture at a time.
+✘ Test run with 1 test in 1 suite failed after 11.813 seconds with 1 issue.

@@ -153,80 +153,143 @@ Machine is live and healthy.
 ┌───────────────────────────┬────────────────────────────────────────────────────────┐
 │ ● ● ●                  ◧  │ ‹ ›  Studio / Delivery  Wire server         ● 3   ⚠ 1  │
 │ Search                ⌘K  │ ┌──────────────────────────────┐ ┌───────────────────┐ │
-│ Waiting 3  Working 2      │ │ Wire server ▾   Chat│TUI  ⋯  │ │ Brief [± ▤ ⟳ ◫] ⋯ │ │
-│                           │ ├──────────────────────────────┤ ├───────────────────┤ │
-│ ▾ platform                │ │ Added retry backoff and ran  │ │ mini · Run #4     │ │
-│   ● wire-server     mini  │ │ the transport suite.         │ │                   │ │
-│     Wire server transport │ │ ▸ Checkout changes · 3 files │ │ Brief             │ │
+│ Portfolio              M  │ │ Wire server ▾   Chat│TUI  ⋯  │ │ Brief [± ▤ ⟳ ◫] ⋯ │ │
+│ Waiting 3 Working 2 Att.  │ ├──────────────────────────────┤ ├───────────────────┤ │
+│                           │ │ Added retry backoff and ran  │ │ mini · Run #4     │ │
+│ ▾ platform                │ │ the transport suite.         │ │                   │ │
+│   ● wire-server           │ │ ▸ Checkout changes · 3 files │ │ Brief             │ │
 │   ○ delivery              │ │                              │ │ ▸ Proof-of-work   │ │
-│     Ship PR landing       │ ├──────────────────────────────┤ │   receipts · 4    │ │
-│ ▸ billing                 │ │ Checkpoint · ship-review     │ │                   │ │
+│ ▸ billing                 │ ├──────────────────────────────┤ │   receipts · 4    │ │
+│                           │ │ Checkpoint · ship-review     │ │                   │ │
 │                           │ │ [ 1 Continue ] Steer instead │ │ Workflow,         │ │
 │                           │ ├──────────────────────────────┤ │ Children,         │ │
 │                           │ │ Steer …                      │ │ Workspaces,       │ │
-│ ⚙                         │ │ [+]   Claude · opus ▾  [ ↑ ] │ │ Settings & Spend  │ │
+│ ⚙             4 set aside │ │ [+]   Claude · opus ▾  [ ↑ ] │ │ Settings & Spend  │ │
 └───────────────────────────┴────────────────────────────────────────────────────────┘
 ```
 
-Open a Work from the sidebar or press **⌘K** to find it. Use **Companion**
-to review changes, read files and follow the workflow beside your conversation.
+Desktop opens on **Portfolio** (`M`), showing every real project at depth 0
+with right-aligned counts and zero temporary or missing test repositories.
+Expand any project in **Portfolio** or the sidebar—or press **⌘K**—to open a
+Work and its existing conversation without changing attendance or starting a
+Session or Run. Use **Companion** to review changes, read files and follow
+the workflow beside your conversation.
 
-- **Sidebar tree and quiet status.** The sidebar lists your attended Work under
-  its parent hierarchy (unattended ancestors appear as quiet group rows so
-  collapse and status rollup keep working; with none attended, the sidebar
-  reads **Nothing attended.**). Each row shows its short name (or title when
-  unnamed), with the full title below in Comfortable density. Remote Work
-  shows its owning Machine on the right when space permits. Healthy
-  rows carry no trailing status words. A single leading `6 pt` dot marks state
-  from live Machine reports: **amber** for **Waiting** (an unanswered checkpoint
-  addressed to you or a blocked PR landing), **red** for failed **Stopped**
-  (a failed Run or CI incident), a **hollow neutral dot** for **Working**
-  (a live Run moving with no open reply or stop), a **muted neutral dot** for
-  normal **Stopped** (held or interrupted), and blank for **Idle**. Pausing Work
-  clears its failure dot on that Machine. Expanded parents show only their own
-  state. Collapsed parents roll up the highest-priority descendant dot and show
-  a subtle marker when they contain the active Work. Hover any dot for the full
-  status sentence and Machine. Navigate the tree with `↑`/`↓`/`←`/`→`/`Return`/`Space`
-  or prefix type-ahead. The sidebar footer holds Settings (**⌘,**).
-- **Attend and Unattend.** Click **Attend** to add Work to your sidebar.
-  Press **⌘W** on an attended page or hover its row and click **×** to stop
-  attending it. The row can still appear if it groups attended children or
-  matches a status filter.
+- **Portfolio (`M`).** **Portfolio** is Desktop's entry view (replacing the
+  retired **All Work** and **Ready** routes; saved preferences referencing
+  either open **Portfolio**). A single control row offers **Projects │ All
+  records**, status filters (**All**, **Waiting**, **Working**, **Stopped**,
+  **Idle**), and search by title, ID, or Area.
 
-  Unattending the current Work opens the nearest attended ancestor or
-  **All Work**. If you attend both **platform** and **wire-server** above,
-  **⌘W** on **wire-server** opens **platform**. Press **⌘[** to return to
-  your draft without attending **wire-server** again.
+  ```text
+  [ Projects | All records ]   All  Waiting 3  Working 2  Stopped  Idle   [ Search … ]
+
+  Work                            Open  Waiting  Working  Stopped  State
+  ────────────────────────────────────────────────────────────────────────────────────
+  ▾ loopflow                        12        2        1
+    ▾ platform                       5        1        1
+      ● wire-server                                                Waiting
+      ○ delivery                                                   Working
+    ▸ billing                        7        1
+  ▸ api  loopflowstudio/api          3
+  ▸ docs                             1
+  ```
+
+  - **Columns and drill-down.** Wide windows (`>= 700 pt`) show **Work**,
+    **Open**, **Waiting**, **Working**, **Stopped** (right-aligned tabular
+    digits; zero stays blank), and **State** (the leaf state word, a stale
+    Machine `as of HH:MM` notice when a branch is known only from cached
+    reports, or the set-aside reason sentence in **All records**). Clicking a
+    row's **Waiting**, **Working**, or **Stopped** count drills down
+    transiently into that branch. Narrow windows (`< 700 pt`) keep **Work**,
+    **Open**, and **State**, folding counts into phrases such as
+    `2 waiting · 1 stopped`. **Waiting** counts in Portfolio count waiting
+    Work; the header `● N` trigger counts live stops.
+  - **Names and disambiguation.** Every row renders on one line using its short
+    name (or title when unnamed); the full title and tracker identifier appear
+    in tooltips and **Brief**. When two depth-0 projects share a name, Desktop
+    adds a quiet disambiguator—remote `owner/repo`, checkout parent folder,
+    reporting Machine label, or short Work ID—picking the first step that
+    separates them.
+  - **Keyboard and context actions.** Move with `↑`/`↓`, expand or step in with
+    `→`, collapse or step out with `←`, and press `Return` to open the Work.
+    Press **⌘[** (Back) to return to **Portfolio** with your scroll position
+    and cursor restored. Right-click a row to **Attend** or **Unattend**.
+    Unbound Workspaces and Sessions appear at the bottom under **All**, where
+    a local unbound Session can be bound to Work from its Page. Provider limits
+    appear in an inline callout above the table.
+  - **Projects vs. All records.** Each Machine reports the standing of its
+    registered checkouts (`current`, `earlier_id`, `not_selected`,
+    `checkout_missing`, or `temporary`). Desktop sets a repository aside from
+    **Projects** only when every registered Machine has reported, at least one
+    Machine registers that repository ID and none reports it as `current`, and
+    no live or cached reading shows execution in its subtree (attended Work,
+    Sessions, Workspaces, or a primary Run; open planned Work alone does not
+    keep a missing or temporary record). Unreadable checkouts stay `current`.
+    If any Machine has not reported, nothing is set aside and the footer names
+    the missing Machine. Switch to **All records** (or click **N set aside** in
+    the sidebar footer) to inspect set-aside records alongside the verbatim
+    reason sentence from Rust. Searching in **Projects** with zero matches
+    offers a one-click jump (**N matches in set-aside records**) when set-aside
+    records match. Your **Projects │ All records** scope persists in window
+    preferences without entering Back/Forward history.
+- **Sidebar tree and quiet status.** The sidebar renders the same recursive
+  project tree (`project → area → Work → nested Work`, unwrapping `My Work`) in
+  a narrow layout below **Search** (**⌘K**), **Portfolio** (`M`), and the
+  filter chips. Expansion and selection are shared with **Portfolio**, so
+  expanding a branch in either keeps it open in both, and opening any Work
+  reveals its ancestors in the tree without altering attendance. The sidebar
+  always lists **Projects**; set-aside records stay in **Portfolio → All
+  records**. Each row is single-line with its short name (plus any project
+  disambiguator) and carries no trailing status words when healthy. Attended
+  rows show a quiet trailing bell icon; hover or keyboard focus reveals a bell
+  button to **Attend** or **Unattend**. A single leading `6 pt` dot marks state
+  from live Machine reports: **amber** for **Waiting** (an unanswered
+  checkpoint addressed to you or a blocked PR landing), **red** for failed
+  **Stopped** (a failed Run or CI incident), a **hollow neutral dot** for
+  **Working** (a live Run moving with no open reply or stop), a **muted neutral
+  dot** for normal **Stopped** (held or interrupted), and blank for **Idle**.
+  Pausing Work clears its failure dot on that Machine. Expanded parents show
+  only their own state. Collapsed parents roll up the highest-priority
+  descendant dot and show a subtle marker when they contain the active Work.
+  Hover any dot for the full status sentence and Machine. Navigate the tree
+  with `↑`/`↓`/`←`/`→`/`Return`/`Space` or prefix type-ahead. The sidebar
+  footer holds Settings (**⌘,**) on the left and **N set aside** (opening
+  **Portfolio → All records**) or **Nothing set aside** on the right.
+- **Attend and Unattend.** Attending controls checkpoint routing and
+  conversation auto-waking—not sidebar visibility. Click the bell button in the
+  **Brief** header (**Attend** / **Attended**), hover or focus a sidebar row's
+  bell button, right-click a row in **Portfolio**, or press **⌘W** on an
+  attended Work to stop attending it. Toggling attendance updates in place
+  without navigating away.
+
+  - **Attending** a Work routes its own checkpoints to you on this Machine and
+    lets its primary conversation answer for unattended Work beneath it.
+  - **Unattending** a Work routes its checkpoints to the nearest attended
+    ancestor's open primary conversation on this Machine—or keeps routing them
+    to you when no attended ancestor has an open conversation here—and stops
+    auto-waking this Work's conversation.
 
   If the Machine refuses, Desktop restores attendance unless another window
-  already stopped attending that Work. Desktop reopens the previous page
-  unless you selected another page or reselected **All Work**.
-  See [who receives checkpoints](orchestration.md#where-a-person-takes-part).
+  already changed it. See
+  [who receives checkpoints](orchestration.md#where-a-person-takes-part).
 - **Sidebar filters.** **Waiting** carries the live waiting count and lists
   that exact set: every unended Work across live reports in `waiting` state (an
   unanswered checkpoint addressed to you or a blocked PR landing, matching
-  `lf ready`), including Work you aren't attending yet. Checkpoints addressed to
+  `lf ready`), including Work you aren't attending. Checkpoints addressed to
   a parent's Session stay out of Waiting. **Working** lists live working Runs
-  outside Waiting. Failed Runs and CI incidents stay out of **Waiting** and
-  appear under **Stopped** in **All Work** (while keeping their failure dot in
+  outside Waiting. **Attended** narrows the sidebar tree to your attended Work
+  and its ancestors. Failed Runs and CI incidents stay out of **Waiting** and
+  appear under **Stopped** in **Portfolio** (while keeping their failure dot in
   the sidebar and posting notifications when newly failing). When multiple
   Machines are registered, a **Machine** menu filters by Machine (hidden on
-  single-Machine setups). Clearing filters returns to your attended Work tree.
-- **All Work.** **All Work** (`M`) shows the full Work tree plus unbound
-  Sessions and Workspaces in a column-aligned table (replacing the retired
-  **Ready** route; saved preferences referencing Ready open **All Work**).
-  Search by title, ID, or Area, or filter by **All**, **Waiting**, **Working**,
-  **Stopped**, or **Idle** (sharing the same status filter as the sidebar).
-  A status match needs a live Machine report. The table keeps the matching
-  rows’ ancestors for context. Provider limits appear
-  in an inline callout above the table. Empty cells stay blank rather than
-  showing `—`, and clicking a row opens its Work. You can bind a local unbound
-  Session to its Work from its Page.
+  single-Machine setups). Clearing filters returns to the full project tree.
 - **Canvas running head.** The `32 pt` canvas header sits directly above the
   top-row panes with zero vertical gap, aligning top-row framed panes with the
   sidebar search trigger. It carries icon buttons for Back/Forward (`‹ ›`),
-  clickable muted ancestors (`Studio / Delivery`, dropping left ancestors when
-  narrow) beside the active Work title once in crisp semibold sans, a trailing
+  clickable muted ancestors (starting at **Portfolio** and using short names,
+  dropping left ancestors when narrow) beside the active Work's full title once
+  in crisp semibold sans, a trailing
   `● N` waiting trigger (opening the Waiting popover listing every live
   checkpoint and blocked landing across Machines), and a compact warning icon
   plus count when any Machine has a disk notice or cached/unreachable report
@@ -274,10 +337,12 @@ to review changes, read files and follow the workflow beside your conversation.
   the split. Desktop remembers it across Work. Below 840 pt of canvas width,
   use the pane header to switch between **Conversation**, **Companion** and
   an open **Shell**. Resizing and zooming keep terminals mounted.
-  - **Brief (⌥⌘1)** shows the brief, children, Run status, Workspaces,
-    Sessions, verification receipts and routing costs. Use the header to
-    attend Work or manage [memory](work.md#memory). A local unbound Session
-    offers **Bind to Work…**.
+  - **Brief (⌥⌘1)** shows the brief, children (as a single-line list defaulting
+    to **All children**, with a **Reporting here │ All children** switch on
+    attended Work), Run status, Workspaces, Sessions, verification receipts and
+    routing costs. Use the header bell control to **Attend** or unattend Work,
+    or manage [memory](work.md#memory). A local unbound Session offers **Bind
+    to Work…**.
   - **Changes (⌥⌘2)** compares the Workspace to its base. **Open in Changes**
     from Chat pins the comparison to that turn’s snapshots. Unknown line
     counts stay blank. Use `j`/`k` for files and `n`/`p` for hunks. Click a
@@ -346,13 +411,13 @@ to review changes, read files and follow the workflow beside your conversation.
 | **⌘P** | Quick-open a file in **Companion → Files** |
 | **⌘J** | Toggle the full-width workspace **Shell** dock |
 | **⌥⌘1–5** | Switch **Companion** mode (**Brief**, **Changes**, **Files**, **Workflow**, **Pages**) |
-| `M` | Switch to **All Work** |
+| `M` | Switch to **Portfolio** |
 | **⌘\\** | Toggle the sidebar |
 | **⌃Tab** / **⌃⇧Tab** | Open the hold-release recent switcher across Work, Conversations, and Workspaces |
 | **⌘⇧U** | Jump to the next live waiting item (checkpoint addressed to you or blocked landing) |
 | **⌘[** / **⌘]** | Step Back / Forward across Repos, Machines, panes, and scroll positions |
-| **⌘1–9** | Open the 1st–9th Work in sidebar order, even with the sidebar hidden. The count includes **My Work** when its row is hidden above its children. |
-| **⌘W** | Unattend the current Work and open the nearest attended ancestor or **All Work**. On **All Work** or a Page you aren't attending, close the window. |
+| **⌘1–9** | Open the 1st–9th Work in sidebar order, even with the sidebar hidden |
+| **⌘W** | Unattend the current Work in place when attending it. On **Portfolio** or a Page you aren't attending, close the window. |
 | **⌘Z** | Undo the last sidebar **Unattend** or **Complete** batch (when not typing in a text field, terminal, or web view) |
 | **⇧⌘↩** | Toggle pane zoom |
 | **⌘⇧G** | Switch the focused interactive Session pane between **Chat** and **TUI** |

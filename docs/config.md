@@ -437,7 +437,7 @@ on the repository or a Work inside it.
 | Permission prompts | `--yolo` (skip) | `yolo: false` (ask when attended; default skips) |
 | Flow build job cap | — | `machine.jobs: 4` (overrides automatic core sharing across Flow steps) |
 | Machine public name | — | `machine.public: laptop` (Machine-local in `~/.lf/config.yaml`; unset keeps this Machine private) |
-| Desktop portfolio | — | `portfolio` and `repo_root` (Machine-local in `~/.lf/config.yaml`; defaults to folder discovery under `~/src`) |
+| Desktop portfolio | — | `portfolio` and `repo_root` (Machine-local in `~/.lf/config.yaml`; `folder` discovers repositories under `~/src` for Wave registration without setting outside repositories aside; `manual` restricts Desktop's **Portfolio** to the listed repositories) |
 | Workspaces directory | — | `workspaces_dir: /path/to/workspaces` (Machine-local in `~/.lf/config.yaml`; defaults to `~/.lf/workspaces`) |
 | Idle Session shutdown | — | `session.idle_shutdown_seconds: 1800` (`0` disables; Machine-local in `~/.lf/config.yaml`) |
 | Resident Session cap | — | `session.max_resident: 12` (`null` uncapped; Machine-local in `~/.lf/config.yaml`) |

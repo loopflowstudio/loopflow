@@ -558,6 +558,31 @@ final class SessionChatTests: XCTestCase {
         XCTAssertEqual(terminalOperations, [])
     }
 
+    func testOfflineWorkRestoresTerminalTextWithoutAttaching() async throws {
+        let fixture = try await Fixture()
+        defer { fixture.forget() }
+        let row = try XCTUnwrap(fixture.feed.shownRepositories().first?.tasks.last)
+        XCTAssertNil(row.primarySession)
+        let text = "Check the draft before continuing.\nCompare the original response with the saved copy.\nKeep the next edit intact."
+        let saved = TerminalReplies(cache: fixture.cache, task: row.id.rawValue)
+        let address = TerminalAddress.shell(machine: "mini", workspace: WorkspaceId(rawValue: "checkout"), shellID: "review")
+        XCTAssertTrue(saved.submit(text, to: address) { _ in })
+        fixture.feed.stop()
+        fixture.root.deck.select(MobileTask(row))
+        fixture.root.deck.rest(on: .chat)
+        let workspace = try fixture.root.inspect().find(TaskWorkspaceView.self).actualView()
+        let copy = try workspace.inspect().find(TerminalRecoveryView.self)
+        XCTAssertNoThrow(try copy.find(text: "Shell review · checkout · mini"))
+        XCTAssertNoThrow(try copy.find(text: text))
+        let theme = try XCTUnwrap(ThemeDefinition.builtins.first { $0.name == "Terracotta" })
+        try await capture(fixture.root.environment(\.theme, theme).environment(\.palette, theme.palette)
+            .environment(\.colorScheme, theme.colorScheme).environment(\.scenePhase, .inactive), name: "offline-shell")
+        try copy.find(button: "Dismiss").tap()
+        XCTAssertTrue(TerminalReplies(cache: fixture.cache, task: row.id.rawValue).uncertain.isEmpty)
+        let operations = await fixture.server.terminalOperations
+        XCTAssertTrue(operations.isEmpty)
+    }
+
     func testRestoredSteerResendsFromTheSharedComposerOnlyWhenLive() async throws {
         let fixture = try await Fixture(remoteMachine: "mini")
         defer { fixture.forget() }

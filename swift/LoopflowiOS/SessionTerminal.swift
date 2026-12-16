@@ -63,7 +63,6 @@ extension DesktopKey {
 @MainActor
 final class TerminalActions {
     fileprivate weak var controller: SessionTerminalController?
-    @discardableResult
     func reply(_ text: String) -> Bool { controller?.reply(text) ?? false }
     func press(_ key: DesktopKey) { controller?.press(key) }
 }

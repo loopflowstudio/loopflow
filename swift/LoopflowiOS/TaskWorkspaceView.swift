@@ -23,11 +23,9 @@ struct TaskWorkspaceView: View {
     @Environment(\.theme) private var theme
     @Environment(\.scenePhase) private var scenePhase
     @State private var confirmingAbandon = false
-    @State private var terminalDrafts: [String: String] = [:]
     @State private var retryDetails = 0
     @State private var brief = Loaded<WorkDetail>.loading
     @State private var workflow = Loaded<Run>.loading
-    @State private var shellDraft = ""
     /// What the row doesn't carry, read as the screen shows.
     @State private var details = Details()
     /// The Work's unfinished Sessions on the Machine that runs it.
@@ -454,7 +452,8 @@ struct TaskWorkspaceView: View {
     private var chatPanel: some View {
         let raw = rawChatTerminal
         return ZStack {
-            Group {
+            VStack(spacing: 0) {
+                TerminalRecoveryView(replies: client.terminalReplies(for: task.id))
                 if let stream = sessionStream {
                     chat(stream, seed: sessionSeed).id(stream.sessionID)
                 } else if let target = ready.readyTarget(for: work), link == .connected {
@@ -472,10 +471,8 @@ struct TaskWorkspaceView: View {
             .visiblePane(raw == nil)
             .disabled(raw != nil || inSheet || deck.showingOverview || deck.resting != .chat)
 
-            if let raw, case .session(let session) = raw.target {
-                TerminalView(link: raw, draft: Binding(
-                    get: { terminalDrafts[session] ?? "" }, set: { terminalDrafts[session] = $0 }
-                )) {
+            if let raw {
+                TerminalView(link: raw) {
                     deck.mode = .changes
                     showPanel(.companion)
                 }
@@ -550,7 +547,7 @@ struct TaskWorkspaceView: View {
             } else { StateView("No Workspace yet") }
         case .shell:
             if deck.resting == .companion, let link = terminal.link {
-                TerminalView(link: link, draft: $shellDraft) {
+                TerminalView(link: link) {
                     terminal.close()
                     deck.mode = .changes
                 }

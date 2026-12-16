@@ -42,6 +42,8 @@ public final class TerminalReplies {
         record?.attempts.filter { !inFlight.contains($0.id) } ?? []
     }
 
+    public var canEdit: Bool { record != nil }
+
     public func draft(for address: TerminalAddress) -> String {
         record?.drafts[address] ?? ""
     }

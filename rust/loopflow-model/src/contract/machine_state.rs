@@ -26,6 +26,27 @@ pub struct WorkAttendance {
     pub execution: WorkExecution,
 }
 
+/// Evidence about a checkout on one Machine, independent of activity on other Machines.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum RegistrationStanding {
+    Current,
+    EarlierId,
+    NotSelected,
+    CheckoutMissing,
+    Temporary,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RepositoryRegistration {
+    pub repository_id: WorkId,
+    pub path: String,
+    pub standing: RegistrationStanding,
+    pub sentence: String,
+}
+
 /// One Machine's execution side of the planning and execution join.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -34,6 +55,7 @@ pub struct MachineState {
     /// The `planning` revision this reading saw, from its own read snapshot.
     /// A fleet reading holds several Machines, so each carries its own.
     pub read_at: Revisions,
+    pub repositories: Vec<RepositoryRegistration>,
     pub works: Vec<WorkExecution>,
     pub unbound_workspaces: Vec<Workspace>,
     pub unbound_sessions: Vec<SessionStatus>,

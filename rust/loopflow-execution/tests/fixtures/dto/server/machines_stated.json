@@ -11,6 +11,7 @@
         "value": {
           "observed_at": 1796507000,
           "read_at": { "planning": 4 },
+          "repositories": [],
           "works": [],
           "unbound_workspaces": [],
           "unbound_sessions": [],
@@ -28,6 +29,7 @@
         "value": {
           "observed_at": 1796506979,
           "read_at": { "planning": 4 },
+          "repositories": [],
           "works": [],
           "unbound_workspaces": [],
           "unbound_sessions": [],

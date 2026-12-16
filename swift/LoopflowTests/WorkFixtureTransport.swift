@@ -124,6 +124,7 @@ actor WorkFixtureTransport: WorkTransport {
         var second = overlay
         if !providerLimited { second["provider_limits"] = [] }
         if !lowDisk { second["disk"] = NSNull() }
+        second["repositories"] = []
         second["unbound_sessions"] = []
         let primaryWorkId: String = try Self.cast(first["work_id"])
         var running = first
@@ -248,6 +249,7 @@ actor WorkFixtureTransport: WorkTransport {
         routingSeed = try Self.decode(loadFixture("contract_config_explain.json"))
         fixtureUsage = try Self.decode(loadFixture("contract_usage_report.json"))
         var machine = try loadFixture("contract_machine_state.json")
+        machine["repositories"] = []
         machine["provider_limits"] = []
         machine["disk"] = NSNull()
         machine["unbound_sessions"] = []

@@ -95,3 +95,11 @@ Keep the CLI hold check above both offline repository repair and Task launch. A 
 ## CI follow-up on c9f9ace4dd
 
 Apply the identity wait to both publication fixtures that reconnect immediately after restarting mini. Keep generic MachineServer status-only for tests with no Machine registry. Limit explicit Ghostty draws to the two offscreen scrollback tests. Leave the post-change Simulator run to CI while b998f9 uses the laptop. No production changes, longer timeouts or live operations.
+
+## Built review at ff31d976f7
+
+Read the writer checklist’s immediate freeze check as preceding the requested C.2.2 start and restart. The approved supervisor can replace the held instance during that test. Unexpected launches still stop verification. Leave a wording clarification for ship review. Used `lf page show` because this launcher rejects `lf page open`.
+
+## Compress after the CI fixture fixes
+
+Use the writer checklist shell for the held instance, Doctor and inventory checks across the requested restart. Keep the staged digest, protocol, hash baseline and subscription probe in the original shell. The shared Swift wait keeps the five-second deadline and only scrollback tests draw frames. The scoped test build passed without a Simulator run. Stubbed restart checks accepted a new matching instance and rejected the same instance, wrong digest, protocol or socket, missing hold warning, wrong ledger and failed inventory.

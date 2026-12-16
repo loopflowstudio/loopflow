@@ -165,6 +165,9 @@ public enum Typography {
     public static let mono = rampFont(monoFace, mac: monoSize, iPhone: 14, .subheadline)
     /// The Mac text step in points for AppKit fields.
     public static let textSize: CGFloat = 13
+    /// Bundled CoreText faces for native tables outside SwiftUI.
+    public static var textCTFont: CTFont? { AppFontRegistration.font(sansFace, size: textSize) }
+    public static var metaCTFont: CTFont? { AppFontRegistration.font(sansFace, size: metaSize) }
     /// The iPhone body step before Dynamic Type scaling in UIKit fields.
     public static let iPhoneTextSize: CGFloat = 17
     /// Ghostty's `font-size` default; the person's configuration replaces it on the Mac.

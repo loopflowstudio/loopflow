@@ -380,7 +380,9 @@ final class TaskFeedTests: XCTestCase {
         let id = "home_\(UUID().uuidString.lowercased())"
         let server = try HeldServer(machineID: id)
         let client = server.client()
-        let feed = TaskFeed(client: client, notices: NoticeCenter())
+        let root = MachineConnectionView()
+        root.connection.connect(client)
+        let feed = try root.inspect().find(MobileDeckView.self).actualView().feed
         let work = HeldServer.task(1)
         let address = TerminalAddress.session("session")
         let replies = client.terminalReplies(for: work)
@@ -401,8 +403,13 @@ final class TaskFeedTests: XCTestCase {
 
         let link = try await client.connection()
         let replacement = server.client()
-        feed.invalidate()
-        let reopened = TaskFeed(client: replacement, notices: NoticeCenter())
+        let staleMenu = try root.inspect().find(TaskListView.self).actualView()
+        root.connection.connect(replacement)
+        let reopened = try root.inspect().find(MobileDeckView.self).actualView().feed
+        staleMenu.onForget()
+        try root.connection.restore()
+        XCTAssertTrue(root.connection.feed === reopened)
+        XCTAssertTrue(reopened.client === replacement)
         defer { try? reopened.forget() }
         XCTAssertTrue(feed.pendingChanges.changes.isEmpty)
         XCTAssertFalse(feed.pendingChanges.acceptsChanges)
@@ -440,7 +447,10 @@ final class TaskFeedTests: XCTestCase {
         let id = "home_\(UUID().uuidString.lowercased())"
         let server = try HeldServer(machineID: id)
         let client = server.client()
-        let feed = TaskFeed(client: client, notices: NoticeCenter())
+        let root = MachineConnectionView()
+        root.connection.connect(client)
+        let deck = try root.inspect().find(MobileDeckView.self).actualView()
+        let feed = deck.feed
         let cache = SessionTranscriptCache(machineID: id)
         let directory = cache.draftDirectory
         let other = SavedReadings(machine: id + "-other")
@@ -459,12 +469,23 @@ final class TaskFeedTests: XCTestCase {
         chat.model.draft = "delete this"
         chat.persistDraft()
         try files.setAttributes([.posixPermissions: 0o500], ofItemAtPath: directory.path)
-        XCTAssertThrowsError(try feed.forget())
+        let previous = try MachineKeychain.load()
+        defer {
+            if let previous { try? MachineKeychain.save(previous) }
+            else { try? MachineKeychain.forget() }
+        }
+        try MachineKeychain.save(client.savedMachine)
+        try deck.inspect().find(button: "Work").tap()
+        try deck.inspect().find(button: "Forget Machine").tap()
+        XCTAssertTrue(root.connection.feed === feed)
+        XCTAssertEqual(try MachineKeychain.load()?.machineID, id)
         XCTAssertTrue(chat.model.draft.isEmpty)
         XCTAssertFalse(feed.pendingChanges.acceptsChanges)
         XCTAssertNil(saved.load(.works))
         try files.setAttributes([.posixPermissions: 0o700], ofItemAtPath: directory.path)
-        try feed.forget()
+        try deck.inspect().find(button: "Forget Machine").tap()
+        XCTAssertNil(try MachineKeychain.load())
+        XCTAssertNil(root.connection.feed)
         XCTAssertFalse(files.fileExists(atPath: directory.path))
         XCTAssertEqual(other.load(.works), Data("keep".utf8))
 
@@ -541,7 +562,7 @@ final class TaskFeedTests: XCTestCase {
         let id = "HOME_\(UUID().uuidString.lowercased())"
         let server = try HeldServer(machineID: id, paused: true)
         let client = server.client()
-        let root = MobileDeckView(client: client, machineTheme: MachineTheme(), onForget: {}, onChangeAddress: {})
+        let root = MobileDeckView(feed: TaskFeed(client: client, notices: NoticeCenter()), machineTheme: MachineTheme(), onForget: {}, onChangeAddress: {})
         try root.inspect().find(button: "Work").tap()
         let feed = try root.inspect().find(TaskListView.self).actualView().feed
         defer { try? feed.forget() }

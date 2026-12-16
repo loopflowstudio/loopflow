@@ -21,11 +21,11 @@ enum MobileCompanion: Hashable {
 /// One viewport onto Home, Chat and Companion. Moving the track never
 /// changes a panel's identity or layout.
 struct MobileDeckView: View {
-    let client: RemoteMobileClient
+    let feed: TaskFeed
+    private var client: RemoteMobileClient { feed.client }
     let machineTheme: MachineTheme
     let onForget: () -> Void
     let onChangeAddress: () -> Void
-    @State private var feed: TaskFeed
     private var ready: MobileReadyFeed { feed.ready }
     @State private(set) var deck = MobilePanelDeck()
     @State private var panelAsOf: String?
@@ -40,14 +40,6 @@ struct MobileDeckView: View {
     @Environment(\.theme) private var theme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.hardwareKeyboardConnected) private var keyboardConnected
-
-    init(client: RemoteMobileClient, machineTheme: MachineTheme, onForget: @escaping () -> Void, onChangeAddress: @escaping () -> Void) {
-        self.client = client
-        self.machineTheme = machineTheme
-        self.onForget = onForget
-        self.onChangeAddress = onChangeAddress
-        _feed = State(initialValue: TaskFeed(client: client, notices: NoticeCenter()))
-    }
 
     private var repository: Binding<String> {
         Binding(get: {

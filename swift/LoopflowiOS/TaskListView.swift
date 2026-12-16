@@ -35,7 +35,7 @@ final class TaskFeed {
     /// The Wave whose Tasks are listed; nil lists every Wave's.
     var wave: String?
     @ObservationIgnored private var waiting: Interaction?
-    @ObservationIgnored private let client: RemoteMobileClient
+    let client: RemoteMobileClient
     @ObservationIgnored private let saved: SavedReadings
     @ObservationIgnored private var observation: RemoteTaskObservation?
     @ObservationIgnored private var reader: Task<Void, Never>?
@@ -388,14 +388,7 @@ struct TaskListView: View {
                             }
                         }
                         Button("Change address", action: onChangeAddress)
-                        Button("Forget Machine", role: .destructive) {
-                            do {
-                                try feed.forget()
-                                onForget()
-                            } catch {
-                                feed.notices.post(Notice("Couldn’t delete this Machine’s saved transcripts and drafts. Try Forget Machine again."))
-                            }
-                        }
+                        Button("Forget Machine", role: .destructive, action: onForget)
                     } label: { Image(systemName: "desktopcomputer") }
                         .accessibilityLabel("Machine")
                 }

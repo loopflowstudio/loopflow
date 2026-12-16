@@ -861,7 +861,7 @@ final class SessionChatTests: XCTestCase {
             } else {
                 client = server.client()
             }
-            root = MobileDeckView(client: client, machineTheme: MachineTheme(), onForget: {}, onChangeAddress: {})
+            root = MobileDeckView(feed: TaskFeed(client: client, notices: NoticeCenter()), machineTheme: MachineTheme(), onForget: {}, onChangeAddress: {})
             if !waiting { try root.inspect().find(button: "Work").tap() }
             feed = try root.inspect().find(TaskListView.self).actualView().feed
             cache = SessionTranscriptCache(machineID: id)

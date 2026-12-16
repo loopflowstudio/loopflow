@@ -4,9 +4,33 @@ import Loopflow
 import SwiftUI
 import LoopflowMobile
 
+@MainActor
+@Observable
+final class MachineConnection {
+    private(set) var feed: TaskFeed?
+
+    func connect(_ client: RemoteMobileClient) {
+        feed?.invalidate()
+        feed = TaskFeed(client: client, notices: NoticeCenter())
+    }
+
+    func restore() throws {
+        if feed == nil, let saved = try MachineKeychain.load() {
+            connect(RemoteMobileClient(savedMachine: saved))
+        }
+    }
+
+    func forget(_ current: TaskFeed) throws {
+        guard current === feed else { return }
+        try current.forget()
+        try MachineKeychain.forget()
+        feed = nil
+    }
+}
+
 /// The app's root: the paired Machine's Tasks in that Machine's theme, or pairing in Loopflow's.
 struct MachineConnectionView: View {
-    @State private var client: RemoteMobileClient?
+    @State private(set) var connection = MachineConnection()
     @State private var changingAddress = false
     @State private var error: String?
     @State private var machineTheme = MachineTheme()
@@ -16,27 +40,31 @@ struct MachineConnectionView: View {
     var body: some View {
         let theme = machineTheme.theme(dark: colorScheme == .dark)
         Group {
-            if let client {
-                MobileDeckView(client: client,
-                    machineTheme: machineTheme, onForget: forget, onChangeAddress: { changingAddress = true })
-                    .id(client.savedMachine.endpoint)
+            if let feed = connection.feed {
+                MobileDeckView(feed: feed, machineTheme: machineTheme, onForget: {
+                    do { try connection.forget(feed) }
+                    catch { self.error = "Couldn’t finish deleting this Machine’s saved data. Try Forget Machine again." }
+                }, onChangeAddress: { changingAddress = true })
+                .id(ObjectIdentifier(feed))
             } else {
-                MachineAddressView(replacing: nil) { client = RemoteMobileClient(savedMachine: $0) }
+                MachineAddressView(replacing: nil) { connection.connect(RemoteMobileClient(savedMachine: $0)) }
             }
         }
         .sheet(isPresented: $changingAddress) {
-            if let savedMachine = client?.savedMachine {
+            if let savedMachine = connection.feed?.client.savedMachine {
                 MachineAddressView(replacing: savedMachine) { replacement in
-                    client = RemoteMobileClient(savedMachine: replacement)
+                    connection.connect(RemoteMobileClient(savedMachine: replacement))
                     changingAddress = false
                 }
             }
         }
         .task {
-            do { client = try MachineKeychain.load().map(RemoteMobileClient.init(savedMachine:)) }
+            do { try connection.restore() }
             catch { self.error = error.localizedDescription }
         }
-        .onChange(of: client?.savedMachine.machineID, initial: true) { _, id in machineTheme.show(machineID: id) }
+        .onChange(of: connection.feed?.client.savedMachine.machineID, initial: true) { _, id in
+            machineTheme.show(machineID: id)
+        }
         .alert("Machine connection", isPresented: Binding(
             get: { error != nil },
             set: { if !$0 { error = nil } }
@@ -47,13 +75,6 @@ struct MachineConnectionView: View {
         .environment(\.palette, theme.palette)
         .environment(\.hardwareKeyboardConnected, keyboard.connected)
         .environment(\.colorScheme, theme.colorScheme)
-    }
-
-    private func forget() {
-        do {
-            try MachineKeychain.forget()
-            client = nil
-        } catch { self.error = error.localizedDescription }
     }
 }
 

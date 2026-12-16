@@ -14,7 +14,7 @@ use crate::ops::{OpsError, OpsResult};
 use crate::store::ownership::task_pause_route;
 use crate::store::StoreError;
 
-pub(super) fn admission(task: &TaskId) -> OpsResult<File> {
+pub(crate) fn admission(task: &TaskId) -> OpsResult<File> {
     lock(retirement::lock_file(&format!("admit-{task}"))?)
 }
 

@@ -11,7 +11,7 @@ use loopflow_execution::machine::client::{Connection, RequestError};
 use loopflow_execution::machine::wire::{
     PlanReplicaAction, PlanReplicaAnswer, ServerMessage, ServerOperation,
 };
-use loopflow_execution::ops::{plan_hub, work};
+use loopflow_execution::ops::{plan_hub, tracker, work};
 use loopflow_execution::repository::location;
 use loopflow_execution::store;
 use loopflow_model::durable::{Machine, MachineId, RepositoryId};
@@ -20,7 +20,7 @@ use loopflow_model::plan::{
     SyncScope, PLAN_PROTOCOL_VERSION,
 };
 use loopflow_storage::changes::{StoreChanges, StoreWaker};
-use loopflow_storage::planning_sync::TrackerReading;
+use loopflow_storage::planning_sync::{TrackerKind, TrackerReading};
 use loopflow_storage::sqlite::plan_carriers::{NotTaken, PlanCarrier, PERSONAL_CHANNEL};
 use loopflow_storage::sqlite::SqliteStore;
 use loopflow_storage::StoreError;
@@ -118,9 +118,7 @@ async fn watch_trackers(sequence: watch::Receiver<Result<Option<i64>, Error>>) {
                     return Ok::<_, anyhow::Error>(());
                 };
                 for repo in store.sqlite.repository_paths()? {
-                    if loopflow_execution::ops::tracker::local_tracker(&store.sqlite, &repo)
-                        .is_some()
-                    {
+                    if tracker::local_tracker(&store.sqlite, &repo).is_some() {
                         loopflow_execution::ops::tracker_events::sync_repository(
                             &store,
                             &repo.to_string_lossy(),
@@ -945,20 +943,45 @@ pub(super) fn apply_here(
 ) -> Result<PlanApplyResponse> {
     require_version(PLAN_PROTOCOL_VERSION, request.protocol_version)?;
     let repo = channel(store, &request.scope)?;
+    let tracker = upload_tracker(store, &repo, &request.scope)?;
     let not_taken = store
         .receive_plan_upload(
             &repo,
             request,
             &store::ownership::machine_names(store)?,
-            request.scope.repository_id().and_then(|_| {
-                loopflow_execution::ops::tracker::local_tracker(store, Path::new(&repo))
-            }),
+            tracker,
         )
         .map_err(|error| served_store_error(&error, "the hub"))?;
     Ok(PlanApplyResponse {
         protocol_version: PLAN_PROTOCOL_VERSION,
         not_taken,
     })
+}
+
+/// A receipt is final, so distinguish an absent tracker from a failed lookup.
+/// Keep paths and configuration contents out of the response to the spoke.
+fn upload_tracker(
+    store: &SqliteStore,
+    repo: &str,
+    scope: &SyncScope,
+) -> Result<Option<TrackerKind>, Error> {
+    let Some(repository) = scope.repository_id() else {
+        return Ok(None);
+    };
+    let unavailable = |operation: &str| {
+        Error::new(
+            ErrorCode::Unavailable,
+            format!("the hub could not {operation} for repository {repository}"),
+        )
+    };
+    let Some(tracker) = tracker::configured_tracker(Path::new(repo))
+        .map_err(|_| unavailable("read tracker settings"))?
+    else {
+        return Ok(None);
+    };
+    let local = plan_hub::carries_tracker(store, repo)
+        .map_err(|_| unavailable("determine which Machine handles the tracker"))?;
+    Ok(local.then_some(tracker))
 }
 
 /// `plan.changes`: what changed here after the spoke's cursor.
@@ -1252,6 +1275,7 @@ mod tests {
     use rusqlite::Connection;
     use std::path::{Path, PathBuf};
 
+    mod linked_upload;
     mod reconcile_repository;
 
     struct TestHub<'a, F> {

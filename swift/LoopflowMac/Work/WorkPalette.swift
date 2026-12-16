@@ -19,11 +19,26 @@ final class WorkPaletteController {
         let destination: Destination
     }
 
+    private enum CatalogItem {
+        case place(ViewAddress.Place)
+        case command(WorkAction)
+    }
+
+    private struct CatalogEntry {
+        let item: CatalogItem
+        let asciiRange: Range<Int>?
+    }
+
     private(set) var mode: Mode?
     private(set) var index = 0
-    private(set) var results: [Result] = []
+    private(set) var results: [Result] = [] {
+        didSet { rows = results.map(\.row) }
+    }
+    private(set) var rows: [PaletteShell.Row] = []
     private(set) var message: String?
-    private var catalog: [Result] = []
+    @ObservationIgnored private var catalog: [CatalogEntry] = []
+    @ObservationIgnored private var catalogBuffer = ASCIISearchBuffer()
+    @ObservationIgnored private var catalogProjection: WorkTreeProjection?
     private var checkout: WorkspaceAddress?
     private var place: ViewAddress.Place = .allWork
     @ObservationIgnored private weak var previousFirstResponder: NSView?
@@ -34,8 +49,7 @@ final class WorkPaletteController {
         didSet {
             guard mode == .search else { return }
             let query = term
-            let matches = catalog.lazy.filter { query.isEmpty || $0.keywords.localizedStandardContains(query) }
-            results = Array(matches.prefix(80))
+            results = catalogProjection.map { matchCatalog(query: query, in: $0) } ?? []
             index = 0
             message = query.isEmpty || checkout == nil ? (results.isEmpty ? "No matches" : nil) : "Searching files…"
         }
@@ -73,31 +87,49 @@ final class WorkPaletteController {
             return
         }
         if mode != .search {
-            results = recent.map(store.paletteResult)
+            results = recent.map { Self.paletteResult($0, in: store.projection) }
             index = recent.firstIndex(of: place) ?? 0
             message = nil
             return
         }
         checkout = store.projection.workID(for: place) == nil ? nil
             : store.companion(for: place).resolve(store.projection.checkouts(for: place))
-        let commands = WorkAction.commands.filter { $0.enabled(store) }.map { action in
-            let mode = CompanionMode(rawValue: action.title)
-            return Result(row: .init(action.title, symbol: mode?.symbol ?? "command", detail: action.key.display),
-                          keywords: (mode == nil ? "Command " : "Companion ") + action.title,
-                          destination: .command(action))
-        }
+        let projection = store.projection
+        let commands = WorkAction.commands.filter { $0.enabled(store) }
+        let allEntries = projection.entries(.all)
+        let sessions = projection.retainedSessions.sorted { ($0.machine, $0.id) < ($1.machine, $1.id) }
         var seen = Set(recent)
-        catalog = recent.map(store.paletteResult)
-        catalog.insert(contentsOf: commands, at: min(5, recent.count))
-        for entry in store.projection.entries(.all) {
-            let target = ViewAddress.Place.work(entry.id)
-            if seen.insert(target).inserted { catalog.append(store.paletteResult(target)) }
+        var entries: [CatalogEntry] = []
+        entries.reserveCapacity(recent.count + commands.count + allEntries.count + sessions.count)
+        var buffer = ASCIISearchBuffer(minimumCapacity: (recent.count + allEntries.count + sessions.count) * 64 + commands.count * 24)
+
+        let split = min(5, recent.count)
+        for recentPlace in recent.prefix(split) {
+            entries.append(Self.indexPlace(recentPlace, in: projection, buffer: &buffer))
         }
-        let sessions = store.projection.retainedSessions.sorted { ($0.machine, $0.id) < ($1.machine, $1.id) }
+        for action in commands {
+            let range = buffer.appendJoined(Self.commandPrefix(action), action.title)
+            entries.append(CatalogEntry(item: .command(action), asciiRange: range))
+        }
+        for recentPlace in recent.dropFirst(split) {
+            entries.append(Self.indexPlace(recentPlace, in: projection, buffer: &buffer))
+        }
+        for entry in allEntries {
+            let target = ViewAddress.Place.work(entry.id)
+            if seen.insert(target).inserted {
+                let range = PlaceDescriptor(work: entry.work).append(to: &buffer)
+                entries.append(CatalogEntry(item: .place(target), asciiRange: range))
+            }
+        }
         for session in sessions {
             let target = ViewAddress.Place.session(machineId: session.machine, id: session.id)
-            if seen.insert(target).inserted { catalog.append(store.paletteResult(target)) }
+            if seen.insert(target).inserted {
+                entries.append(Self.indexPlace(target, in: projection, buffer: &buffer))
+            }
         }
+        catalogProjection = projection
+        catalogBuffer = buffer
+        catalog = entries
         text = ""
     }
 
@@ -173,6 +205,8 @@ final class WorkPaletteController {
         mode = nil
         results = []
         catalog = []
+        catalogBuffer = ASCIISearchBuffer()
+        catalogProjection = nil
         index = 0
         text = ""
         checkout = nil
@@ -180,6 +214,108 @@ final class WorkPaletteController {
         previousFirstResponder = nil
         selection = nil
         window = nil
+    }
+
+    private func matchCatalog(query: String, in projection: WorkTreeProjection) -> [Result] {
+        if query.isEmpty {
+            return catalog.prefix(80).map { Self.materialize($0.item, in: projection) }
+        }
+        let prepared = PreparedQuery(query)
+        var matched: [Result] = []
+        matched.reserveCapacity(80)
+        catalogBuffer.withScanner(for: prepared.asciiNeedle) { scanner in
+            for entry in catalog {
+                if scanner.canMatchASCII, let range = entry.asciiRange {
+                    if scanner.contains(in: range) {
+                        matched.append(Self.materialize(entry.item, in: projection))
+                        if matched.count == 80 { break }
+                    }
+                } else {
+                    let result = Self.materialize(entry.item, in: projection)
+                    if result.keywords.localizedStandardContains(query) {
+                        matched.append(result)
+                        if matched.count == 80 { break }
+                    }
+                }
+            }
+        }
+        return matched
+    }
+
+    private struct PlaceDescriptor {
+        let title: String
+        let symbol: String
+        let detail: String
+        let k1: String
+        let k2: String?
+        let k3: String?
+
+        init(place: ViewAddress.Place, in projection: WorkTreeProjection) {
+            title = projection.title(for: place)
+            switch place {
+            case .allWork:
+                (symbol, detail, k1, k2, k3) = ("list.bullet", "Work", "", nil, nil)
+            case .work(let id):
+                let work = projection.work(id)
+                (symbol, detail, k1, k2, k3) = ("doc.text", "Work", id.rawValue, work?.title, work?.repository?.remoteUrl)
+            case .workspace(let machine, let id):
+                (symbol, detail, k1, k2, k3) = ("folder", projection.machines[machine]?.label ?? machine, "Workspace", id.rawValue, nil)
+            case .session(let machine, let id):
+                (symbol, detail, k1, k2, k3) = ("bubble.left", projection.machines[machine]?.label ?? machine, "Session", "Conversation", id)
+            }
+        }
+
+        init(work: Work) {
+            title = work.shortName ?? work.title
+            symbol = "doc.text"
+            detail = "Work"
+            k1 = work.id.rawValue
+            k2 = work.title
+            k3 = work.repository?.remoteUrl
+        }
+
+        func append(to buffer: inout ASCIISearchBuffer) -> Range<Int>? {
+            buffer.appendJoined(title, detail, k1, k2, k3)
+        }
+
+        func result(for place: ViewAddress.Place) -> Result {
+            let keywords = [title, detail, k1, k2, k3].compactMap { $0 }.joined(separator: " ")
+            return Result(
+                row: .init(title, symbol: symbol, detail: detail),
+                keywords: keywords,
+                destination: .visit(.init(place: place))
+            )
+        }
+    }
+
+    private static func commandPrefix(_ action: WorkAction) -> String {
+        CompanionMode(rawValue: action.title) == nil ? "Command" : "Companion"
+    }
+
+    private static func indexPlace(
+        _ place: ViewAddress.Place,
+        in projection: WorkTreeProjection,
+        buffer: inout ASCIISearchBuffer
+    ) -> CatalogEntry {
+        CatalogEntry(item: .place(place), asciiRange: PlaceDescriptor(place: place, in: projection).append(to: &buffer))
+    }
+
+    private static func materialize(_ item: CatalogItem, in projection: WorkTreeProjection) -> Result {
+        switch item {
+        case .command(let action):
+            let mode = CompanionMode(rawValue: action.title)
+            return Result(
+                row: .init(action.title, symbol: mode?.symbol ?? "command", detail: action.key.display),
+                keywords: "\(commandPrefix(action)) \(action.title)",
+                destination: .command(action)
+            )
+        case .place(let place):
+            return paletteResult(place, in: projection)
+        }
+    }
+
+    private static func paletteResult(_ place: ViewAddress.Place, in projection: WorkTreeProjection) -> Result {
+        PlaceDescriptor(place: place, in: projection).result(for: place)
     }
 }
 
@@ -191,28 +327,9 @@ struct WorkPaletteView: View {
         @Bindable var controller = store.switcher
         PaletteShell(search: controller.mode == .search ? $controller.text : nil,
                      placeholder: "Search Work, Conversations, files and commands",
-                     rows: controller.results.map(\.row), selection: controller.index, message: controller.message,
+                     rows: controller.rows, selection: controller.index, message: controller.message,
                      choose: { controller.commit($0, in: store) }, cancel: controller.cancel)
             .task(id: controller.text) { await controller.findFiles(using: query) }
             .accessibilityIdentifier(controller.mode == .search ? "work-command-palette" : "work-recent-switcher")
-    }
-}
-
-private extension WorkStore {
-    func paletteResult(_ place: ViewAddress.Place) -> WorkPaletteController.Result {
-        let title = projection.title(for: place)
-        let info: (symbol: String, detail: String, keywords: String)
-        switch place {
-        case .allWork: info = ("list.bullet", "Work", "")
-        case .work(let id):
-            let work = projection.work(id)
-            info = ("doc.text", "Work", [id.rawValue, work?.title, work?.repository?.remoteUrl].compactMap { $0 }.joined(separator: " "))
-        case .workspace(let machine, let id):
-            info = ("folder", machineName(machine), "Workspace " + id.rawValue)
-        case .session(let machine, let id):
-            info = ("bubble.left", machineName(machine), "Session Conversation " + id)
-        }
-        return .init(row: .init(title, symbol: info.symbol, detail: info.detail),
-                     keywords: [title, info.detail, info.keywords].joined(separator: " "), destination: .visit(.init(place: place)))
     }
 }

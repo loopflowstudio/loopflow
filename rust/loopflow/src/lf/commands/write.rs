@@ -343,7 +343,7 @@ writes! {
         target: MemoryTarget,
         body: String,
     } => MemorySaved;
-    { target, body, .. } => memory::write(directory, MemoryChange::Add {
+    { target, body, .. } => memory::write_repository(directory, MemoryChange::Add {
         target,
         text: body,
         source: "server",
@@ -356,7 +356,7 @@ writes! {
         id: String,
         body: String,
     } => MemorySaved;
-    { id, body, .. } => memory::write(directory, MemoryChange::Edit { id, text: body })?,
+    { id, body, .. } => memory::write_repository(directory, MemoryChange::Edit { id, text: body })?,
 
     /// `lf memory promote`: move a note to the selected ancestor; ambient moves it one step up.
     #[serde(rename = "memory.promote")]
@@ -365,12 +365,12 @@ writes! {
         id: String,
         target: MemoryTarget,
     } => MemorySaved;
-    { id, target, .. } => memory::write(directory, MemoryChange::Promote { id, target })?,
+    { id, target, .. } => memory::write_repository(directory, MemoryChange::Promote { id, target })?,
 
     /// `lf memory retire`: stop including a note in default reads and launches.
     #[serde(rename = "memory.retire")]
     MemoryRetire { directory: PathBuf, id: String } => MemorySaved;
-    { id, .. } => memory::write(directory, MemoryChange::Retire { id })?,
+    { id, .. } => memory::write_repository(directory, MemoryChange::Retire { id })?,
 
     /// Reserve a Workspace and start a new Run, or recover this request's Run.
     #[serde(rename = "run.admit")]

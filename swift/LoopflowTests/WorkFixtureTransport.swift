@@ -40,26 +40,37 @@ actor WorkFixtureTransport: WorkTransport {
     private(set) var checkpointWrites: [CheckpointReplyRequest] = []
     private(set) var callCount = 0
     private(set) var runReadCount = 0
+    private(set) var runReadIds: [RunId] = []
     private(set) var workTreeScopes: [Bool] = []
 
-    init(lowDisk: Bool = true, workListFailure: String? = nil, providerLimited: Bool = true) throws {
+    init(
+        lowDisk: Bool = true,
+        workListFailure: String? = nil,
+        providerLimited: Bool = true,
+        workCount: Int = 250,
+        nestedTail: Bool = false
+    ) throws {
         self.workListFailure = workListFailure
         let work = try loadFixture("contract_work.json")
         var listObject: [String: Any] = try Self.cast(work["list"])
         var nodes: [[String: Any]] = try Self.cast(listObject["works"])
         let task: [String: Any] = try Self.cast(nodes.last)
-        for index in nodes.count..<250 {
+        let total = max(workCount, nodes.count)
+        for index in nodes.count..<total {
             var sibling = task
             sibling["id"] = String(format: "00000000-0000-4000-8000-%012d", index + 1)
             sibling["short_name"] = "fixture-\(index)"
             sibling["title"] = "Fixture Work \(index)"
+            if nestedTail && index >= total - 3 && index > 0 {
+                sibling["parent_id"] = nodes[index - 1]["id"]
+            }
             nodes.append(sibling)
         }
         listObject["works"] = nodes
         let workList: WorkList = try Self.decode(listObject)
         list = workList
         var ended = task
-        ended["id"] = "00000000-0000-4000-8000-000000000251"
+        ended["id"] = String(format: "00000000-0000-4000-8000-%012d", total + 1)
         ended["short_name"] = "retired-fixture"
         ended["title"] = "Retired fixture"
         ended["ended"] = ["at": 1_796_000_000, "reason": "completed"]
@@ -383,9 +394,14 @@ actor WorkFixtureTransport: WorkTransport {
         return AsyncThrowingStream { $0.finish() }
     }
 
+    func registerRun(_ run: Run, on machine: String) {
+        runs[machine, default: [:]][run.status.id] = run
+    }
+
     func run(_ id: RunId, on machine: String) throws -> Run {
         callCount += 1
         runReadCount += 1
+        runReadIds.append(id)
         guard isAvailable(machine) else { throw FixtureError.offline }
         guard let run = runs[machine]?[id] else { throw FixtureError.invalidFixture }
         return run

@@ -17,7 +17,7 @@ pub struct Observed {
     pub values: Vec<WorkValue>,
     /// The owner's complete child order, when the provider answered with all of it.
     pub order: Option<Vec<String>>,
-    /// Comment ids, or visible text where the provider keeps no id of ours.
+    /// Caller-supplied comment IDs observed on this Task.
     pub comments: Vec<String>,
     pub deleted: bool,
     /// Whether the state moved since a state action's base, when the provider
@@ -194,15 +194,8 @@ pub fn same_order(left: &[String], right: &[String]) -> bool {
 }
 
 fn comment(action: &TrackerAction, observed: Option<&Observed>) -> Decision {
-    let body = action.comment_body();
-    match observed {
-        Some(observed)
-            if observed.comments.iter().any(|seen| {
-                Some(seen.as_str()) == action.subject.as_deref() || Some(seen.as_str()) == body
-            }) =>
-        {
-            confirmed(observed)
-        }
+    match (&action.subject, observed) {
+        (Some(id), Some(observed)) if observed.comments.contains(id) => confirmed(observed),
         _ => Decision::Send,
     }
 }
@@ -428,7 +421,7 @@ mod tests {
     }
 
     #[test]
-    fn a_comment_resolves_on_its_id_or_its_visible_text() {
+    fn a_comment_resolves_only_on_its_id() {
         let mut note = action(
             ActionKind::Comment,
             ActionPhase::Sent,
@@ -439,8 +432,13 @@ mod tests {
             comments: vec!["first comment".into()],
             ..Observed::default()
         };
+        assert_eq!(decide(&note, Some(&by_text), false), Decision::Send);
+        let by_id = Observed {
+            comments: vec!["comment-1".into()],
+            ..Observed::default()
+        };
         assert!(matches!(
-            decide(&note, Some(&by_text), false),
+            decide(&note, Some(&by_id), false),
             Decision::Resolve(Resolution::Confirmed { .. })
         ));
         assert_eq!(

@@ -874,6 +874,7 @@ impl SqliteStore {
 
     /// Resolve the portable owner against this Machine's hierarchy before
     /// placement. A missing Wave must never turn into a wakeable Task steer.
+    #[cfg(any(test, feature = "test-support"))]
     pub fn place_moved_task_steers(
         &self,
         task: &TaskId,
@@ -884,21 +885,7 @@ impl SqliteStore {
         }
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        for steer in steers {
-            let Some(owner) = work_steer_owner(&tx, &steer.work_id, Some(task))? else {
-                tracing::warn!(source = %steer.source, work = %steer.work_id, %task,
-                    "Skipping moved steer outside the Task's local ancestry");
-                continue;
-            };
-            owner.save(
-                &tx,
-                &steer.source,
-                &steer.revision,
-                &steer.author,
-                &steer.text,
-                steer.delivery,
-            )?;
-        }
+        place_moved_steers_in(&tx, task, steers)?;
         tx.commit()?;
         Ok(())
     }
@@ -1099,6 +1086,29 @@ impl SqliteStore {
 
 /// A Wave also has a tasks row. Its steer belongs to the wider Wave scope.
 /// During a move only owners in the arriving Task's local scope qualify.
+pub(super) fn place_moved_steers_in(
+    tx: &rusqlite::Transaction<'_>,
+    task: &TaskId,
+    steers: &[PendingSteer],
+) -> StoreResult<()> {
+    for steer in steers {
+        let Some(owner) = work_steer_owner(tx, &steer.work_id, Some(task))? else {
+            tracing::warn!(source = %steer.source, work = %steer.work_id, %task,
+                "Skipping moved steer outside the Task's local ancestry");
+            continue;
+        };
+        owner.save(
+            tx,
+            &steer.source,
+            &steer.revision,
+            &steer.author,
+            &steer.text,
+            steer.delivery,
+        )?;
+    }
+    Ok(())
+}
+
 fn work_steer_owner(
     conn: &Connection,
     work: &loopflow_model::id::WorkId,

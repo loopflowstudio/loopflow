@@ -5768,6 +5768,68 @@ mod tests {
     }
 
     #[test]
+    fn served_memory_requires_a_registered_repository_even_without_a_page_grant() {
+        with_empty_home(async {
+            use crate::lf::commands::{memory::Target, write::Write};
+            use loopflow_storage::sqlite::plan_carriers::PERSONAL_CHANNEL;
+
+            let store = home_store();
+            let repo = loopflow_test_support::TestRepo::new();
+            let directory = repo.path().canonicalize().unwrap();
+            let path = directory.to_str().unwrap();
+            let personal = loopflow_execution::ops::work::add_memory(
+                &store,
+                &loopflow_model::id::WorkId::personal_root(),
+                "Private",
+                "fixture",
+            )
+            .unwrap();
+            let mut client = Client::connect();
+            client.hello(REVISION, REVISION).await;
+            let revision = store.planning_revision().unwrap();
+            let reply = memory_request(
+                &mut client,
+                "unregistered",
+                Write::MemoryAdd {
+                    directory: directory.clone(),
+                    target: Target::Repository,
+                    body: "First note".into(),
+                },
+            )
+            .await;
+            assert!(
+                matches!(&reply, ServerMessage::Error { code: ErrorCode::NotFound, message, .. } if message.contains("lf memory add")),
+                "{reply:?}"
+            );
+            assert_eq!(store.repository_id(path).unwrap(), None);
+            assert!(!directory.join(".git/loopflow").exists());
+            assert_eq!(store.planning_revision().unwrap(), revision);
+
+            create_task(&store, &repo, "Registered");
+            let revision = store.planning_revision().unwrap();
+            let reply = memory_request(
+                &mut client,
+                "personal",
+                Write::MemoryRetire {
+                    directory,
+                    id: personal.to_string(),
+                },
+            )
+            .await;
+            assert!(
+                matches!(&reply, ServerMessage::Error { message, .. } if message.contains("No memory entry")),
+                "{reply:?}"
+            );
+            assert_eq!(store.planning_revision().unwrap(), revision);
+            assert!(store
+                .show_memory(PERSONAL_CHANNEL, personal.as_str())
+                .unwrap()
+                .retired_at
+                .is_none());
+        });
+    }
+
+    #[test]
     fn a_memory_watch_follows_served_edits_promotions_and_retirement() {
         with_empty_home(async {
             use crate::lf::commands::memory::{ListArgs, Target};
@@ -5875,11 +5937,11 @@ mod tests {
         });
     }
 
-    async fn write_memory(
+    async fn memory_request(
         client: &mut Client,
         id: &str,
         change: crate::lf::commands::write::Write,
-    ) -> String {
+    ) -> ServerMessage {
         client
             .send(&ClientMessage::Request {
                 id: id.into(),
@@ -5887,7 +5949,15 @@ mod tests {
                 idempotency_key: Some(format!("memory-test-{id}")),
             })
             .await;
-        match client.receive().await.unwrap() {
+        client.receive().await.unwrap()
+    }
+
+    async fn write_memory(
+        client: &mut Client,
+        id: &str,
+        change: crate::lf::commands::write::Write,
+    ) -> String {
+        match memory_request(client, id, change).await {
             ServerMessage::Response {
                 id: of,
                 result,

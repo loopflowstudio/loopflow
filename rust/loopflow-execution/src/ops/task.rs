@@ -1302,16 +1302,54 @@ pub fn admitted_checkout(repo: &Path, issue: &str) -> OpsResult<Task> {
     )
 }
 
-/// Check out a Task that moved here on its carried branch and commit.
-pub(crate) fn check_out_moved_task(repo: &Path, source: remote::TaskSource) -> OpsResult<Task> {
-    let issue = source.task_id.to_string();
-    prepare_task(
-        repo,
-        &issue,
-        TaskProcessOptions::default(),
-        None,
-        Some(source),
-    )
+/// A moved Task checkout staged on disk before its atomic arrival commit.
+#[derive(Debug)]
+pub(crate) struct StagedMovedCheckout {
+    pub(crate) worktree: PathBuf,
+    placement: Option<(String, loopflow_storage::work::task::TaskPr)>,
+}
+
+impl StagedMovedCheckout {
+    pub(crate) fn is_new_placement(&self) -> bool {
+        self.placement.is_some()
+    }
+
+    pub(crate) fn commit(&self) -> loopflow_storage::sqlite::work_moves::MovedCheckoutCommit<'_> {
+        match &self.placement {
+            Some((workspace_slug, pr)) => {
+                loopflow_storage::sqlite::work_moves::MovedCheckoutCommit::Place {
+                    worktree: &self.worktree,
+                    workspace_slug,
+                    pr,
+                }
+            }
+            None => loopflow_storage::sqlite::work_moves::MovedCheckoutCommit::Restored,
+        }
+    }
+}
+
+/// Validate and stage a moved Task's git worktree on disk without mutating
+/// ownership or `workspaces` in SQLite. Safe to retry after a later staging
+/// failure (such as a blocked transcript directory).
+pub(crate) async fn stage_moved_task_checkout(
+    store: &SharedStore,
+    main: &Path,
+    task: &Task,
+    source: &remote::TaskSource,
+) -> OpsResult<StagedMovedCheckout> {
+    source.require_pushed(main)?;
+    if crate::repository::discover(&repository_for_task(store, task)?).map_err(task_error)?
+        != crate::repository::discover(main).map_err(task_error)?
+    {
+        return Err(crate::engine::Error::conflict("Task belongs to another repository").into());
+    }
+    validate_task_preparation(store, task).await?;
+    let (worktree, placement) =
+        super::workspace::stage_moved_task_checkout(store, main, task, source).await?;
+    Ok(StagedMovedCheckout {
+        worktree,
+        placement,
+    })
 }
 
 /// Fetch a Task this Machine has not saved from the repository's tracker.

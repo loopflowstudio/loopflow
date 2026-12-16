@@ -1,0 +1,26 @@
+[
+  {
+    "attachments" : [
+      {
+        "configurationName" : "Test Scheme Action",
+        "deviceId" : "1D751EB8-D82B-45A5-AC0D-B38651A3B875",
+        "deviceName" : "b998f9-ui-37924",
+        "exportedFileName" : "85768AD1-1FDF-4561-BF28-2C3E22225190.png",
+        "isAssociatedWithFailure" : false,
+        "suggestedHumanReadableName" : "read-only-winner_0_D5B8D7D9-FFB7-4445-B2BC-F1182A0A8C51.png",
+        "timestamp" : 1797383911.956
+      },
+      {
+        "configurationName" : "Test Scheme Action",
+        "deviceId" : "1D751EB8-D82B-45A5-AC0D-B38651A3B875",
+        "deviceName" : "b998f9-ui-37924",
+        "exportedFileName" : "ADEA05D6-39C2-4B09-B600-EB6A94A1EC65.png",
+        "isAssociatedWithFailure" : false,
+        "suggestedHumanReadableName" : "chat-covered_0_93C31475-6826-4AAC-9816-6E25DD791642.png",
+        "timestamp" : 1797383911.389
+      }
+    ],
+    "testIdentifier" : "SessionChatTests/testCoveredReadOnlyChatDoesNotRetireTheAnswerUntilTheSheetCloses()",
+    "testIdentifierURL" : "test://com.apple.xcode/LoopflowMobile/LoopflowiOSTests/SessionChatTests/testCoveredReadOnlyChatDoesNotRetireTheAnswerUntilTheSheetCloses"
+  }
+]

@@ -1,0 +1,42 @@
+[0/1] Planning build
+◇ Test run started.
+↳ Testing Library Version: 1501
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite "Offscreen UI snapshots" started.
+◇ Test captureRequestedSnapshots() started.
+[GhosttyManager] CoreVideo display link unavailable (-6661); using timer rendering
+✔ Test captureRequestedSnapshots() passed after 23.684 seconds.
+✔ Suite "Offscreen UI snapshots" passed after 23.684 seconds.
+✔ Test run with 1 test in 1 suite passed after 23.685 seconds.
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/Loopflow Dark/shared/desktop-all-work-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/Loopflow Dark/shared/desktop-chat-narrow-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/Loopflow Dark/shared/desktop-chat-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/Loopflow Dark/shared/desktop-checkpoint-narrow-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/Loopflow Dark/shared/desktop-page-card-narrow-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/Loopflow Dark/shared/desktop-pinned-diff-narrow-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/Loopflow Dark/shared/desktop-provenance-narrow-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/Loopflow Dark/shared/desktop-settings-window-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/Loopflow Dark/shared/desktop-shortcuts-window-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/Loopflow Dark/shared/desktop-stage-1-fresh-repo-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/Loopflow Dark/shared/desktop-stage-2-live-workspace-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/Loopflow Dark/shared/desktop-stage-3-empty-changes-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/Loopflow Dark/shared/desktop-stage-3-task-kickoff-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/Loopflow Dark/shared/desktop-stage-4-mid-task-checkpoint-diff-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/Loopflow Dark/shared/desktop-stage-5-ready-to-land-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/Loopflow Dark/shared/desktop-switcher-popover-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/Loopflow Dark/shared/desktop-work-area-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/Loopflow Dark/shared/desktop-work-files-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/Loopflow Dark/shared/desktop-work-narrow-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/Loopflow Dark/shared/desktop-work-pages-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/Loopflow Dark/shared/desktop-work-palette-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/Loopflow Dark/shared/desktop-work-shell-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/Loopflow Dark/shared/desktop-work-wide-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/Loopflow Dark/shared/desktop-work-workflow-narrow-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/Loopflow Dark/shared/mobile-chat-compact-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/Loopflow Dark/shared/mobile-checkpoint-compact-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/Loopflow Dark/shared/mobile-page-card-compact-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/Loopflow Dark/shared/mobile-pinned-diff-compact-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/Loopflow Dark/shared/mobile-provenance-compact-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/Loopflow Dark/shared/mobile-switcher-compact-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/Loopflow Dark/shared/mobile-task-rows-compact-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/Loopflow Dark/shared/manifest.json

@@ -48,3 +48,10 @@
 - Keep the existing two-line preview for saved and held Chat submissions. In the iPhone captures the original 128 pt area clipped both recovery buttons. Let failed and unconfirmed messages scroll within 192 pt and put the outcome and actions before the full text so a multi-page draft cannot bury Resend or Dismiss. Leave the resting composer alone.
 - Disable the addressed Reply field only when the original record could not be read. Let write failures keep the current field editable and offer Retry. Show shell, workspace and Machine from the original address so a moved Work cannot silently relabel uncertain text.
 - The a7874d Simulator run in scroll-before.log finished at 16:59:28. Released 57D32E72-0949-4DAB-B719-7957DEC09A52 after recovery.log completed. Its subsequent build-for-testing succeeded before the next launch. Use a single disposable Simulator with exact-UDID cleanup and two jobs.
+
+## Mobile implement · second pass
+
+- Reuse SessionChatView’s composerHeader for receipts, including read-only Chat. Pass the live target and answer action through SessionChatActions. A missing Session gets the same receipt header with no Chat controls.
+- Count a settled answer as seen when its sentence is in the scroll viewport of the active, uncovered panel or sheet. Dismiss still retires it explicitly. Keep the attempted label in the feed after presentation. A Waiting detail follows the selected Work and reporting Machine, including a new generation while the detail is open.
+- The plan’s 72–76 pt shared resting composer conflicts with the unchanged 80–84 pt check in SessionChatViewTests.swift at 3c1def20e6. Preserve the current two rows and existing test. Capture iOS separately. The recovery header contributes no resting height.
+- ViewInspector fabricates a zero-filled GeometryProxy for an extracted workspace. It yielded an almost single-character column in the first read-only capture, leaving the result below the viewport. Host MobileDeckView for viewport checks.

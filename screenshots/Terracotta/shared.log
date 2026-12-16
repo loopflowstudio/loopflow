@@ -1,0 +1,42 @@
+[0/1] Planning build
+◇ Test run started.
+↳ Testing Library Version: 1501
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite "Offscreen UI snapshots" started.
+◇ Test captureRequestedSnapshots() started.
+[GhosttyManager] CoreVideo display link unavailable (-6661); using timer rendering
+✔ Test captureRequestedSnapshots() passed after 48.764 seconds.
+✔ Suite "Offscreen UI snapshots" passed after 48.765 seconds.
+✔ Test run with 1 test in 1 suite passed after 48.765 seconds.
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/Terracotta/shared/desktop-all-work-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/Terracotta/shared/desktop-chat-narrow-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/Terracotta/shared/desktop-chat-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/Terracotta/shared/desktop-checkpoint-narrow-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/Terracotta/shared/desktop-page-card-narrow-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/Terracotta/shared/desktop-pinned-diff-narrow-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/Terracotta/shared/desktop-provenance-narrow-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/Terracotta/shared/desktop-settings-window-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/Terracotta/shared/desktop-shortcuts-window-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/Terracotta/shared/desktop-stage-1-fresh-repo-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/Terracotta/shared/desktop-stage-2-live-workspace-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/Terracotta/shared/desktop-stage-3-empty-changes-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/Terracotta/shared/desktop-stage-3-task-kickoff-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/Terracotta/shared/desktop-stage-4-mid-task-checkpoint-diff-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/Terracotta/shared/desktop-stage-5-ready-to-land-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/Terracotta/shared/desktop-switcher-popover-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/Terracotta/shared/desktop-work-area-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/Terracotta/shared/desktop-work-files-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/Terracotta/shared/desktop-work-narrow-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/Terracotta/shared/desktop-work-pages-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/Terracotta/shared/desktop-work-palette-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/Terracotta/shared/desktop-work-shell-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/Terracotta/shared/desktop-work-wide-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/Terracotta/shared/desktop-work-workflow-narrow-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/Terracotta/shared/mobile-chat-compact-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/Terracotta/shared/mobile-checkpoint-compact-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/Terracotta/shared/mobile-page-card-compact-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/Terracotta/shared/mobile-pinned-diff-compact-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/Terracotta/shared/mobile-provenance-compact-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/Terracotta/shared/mobile-switcher-compact-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/Terracotta/shared/mobile-task-rows-compact-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/b998f9-keep-mobile-input/.lf/scratch/screenshots/Terracotta/shared/manifest.json

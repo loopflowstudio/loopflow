@@ -1,0 +1,11 @@
+[0/1] Planning build
+◇ Test run started.
+↳ Testing Library Version: 1501
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite SessionChatViewTests started.
+◇ Test restingComposerFitsTwoRowsAndGrowsUpToFiveLines(density:) started.
+◇ Test case passing 1 argument density → .comfortable to restingComposerFitsTwoRowsAndGrowsUpToFiveLines(density:) started.
+◇ Test case passing 1 argument density → .compact to restingComposerFitsTwoRowsAndGrowsUpToFiveLines(density:) started.
+✔ Test restingComposerFitsTwoRowsAndGrowsUpToFiveLines(density:) with 2 test cases passed after 0.524 seconds.
+✔ Suite SessionChatViewTests passed after 0.524 seconds.
+✔ Test run with 1 test in 1 suite passed after 0.524 seconds.

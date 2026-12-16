@@ -1,0 +1,10 @@
+[0/1] Planning build
+◇ Test run started.
+↳ Testing Library Version: 1501
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite "Design catalog snapshots" started.
+◇ Test captureRequestedCatalog() started.
+✘ Test captureRequestedCatalog() recorded an issue at DesignCatalogSnapshotTests.swift:11:6: Time limit was exceeded: 60.000 seconds
+✘ Test captureRequestedCatalog() failed after 71.011 seconds with 1 issue.
+✘ Suite "Design catalog snapshots" failed after 71.011 seconds with 1 issue.
+✘ Test run with 1 test in 1 suite failed after 71.012 seconds with 1 issue.

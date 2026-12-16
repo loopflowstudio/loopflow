@@ -1,0 +1,7 @@
+{
+  "chat-resting.png": "SessionChatTests/testChatKeepsOffscreenWinnerUntilViewedBesideNextGeneration()",
+  "chat-winner.png": "SessionChatTests/testChatKeepsOffscreenWinnerUntilViewedBesideNextGeneration()",
+  "waiting-winner.png": "SessionChatTests/testWaitingRestoresTheAnswerAfterItsLastRowLeaves()",
+  "read-only-winner.png": "SessionChatTests/testCoveredReadOnlyChatDoesNotRetireTheAnswerUntilTheSheetCloses()",
+  "chat-covered.png": "SessionChatTests/testCoveredReadOnlyChatDoesNotRetireTheAnswerUntilTheSheetCloses()"
+}

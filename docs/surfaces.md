@@ -737,9 +737,8 @@ tabs in the viewing multiplexer. `lf page show` opens pages in the browser.
 
 Actions in Desktop (Complete, Abandon, Reopen, Claim, Unassign, Pause, Move, Rename)
 update the UI on the click, including for remote Machines and the phone. If the
-Machine refuses, the row returns and a single bottom Notice explains why
-(auto-dismissing after 6 seconds; **Complete** posts a Notice with **Undo**,
-which reopens the Task).
+Machine refuses, the row returns and a Notice explains why for six seconds.
+After **Complete**, choose **Undo** to reopen the Task.
 
 Completing a parent with open children asks before writing. In Desktop,
 **Complete Work…** opens a dialog naming the open children: when any open
@@ -749,8 +748,9 @@ descendant would be abandoned, **Complete & Move Children to \<ancestor\>** (or
 already has a merged PR, **Complete & Finish Children** is the default with
 **Complete & Move Children to …** beside it. On iOS, swiping a parent left and
 tapping **Complete** keeps the row in place and asks between **Move Children
-Up** and **Abandon Children**. **Reopen Work** works on both done and abandoned
-Work.
+Up** and **Abandon Children**. The Notice then offers **Reopen** for the
+parent only. Children stay moved or abandoned. **Reopen Work** works on both
+done and abandoned Work.
 
 If the Machine pauses briefly, edits still show immediately and flush once it
 reconnects. On Mobile and Desktop's Work memory editor, mutation controls
@@ -896,10 +896,11 @@ steering and switching Work preserve the terminal grid on your Machine.
   switching. **Auto** runs through checkpoints and merges without waiting;
   **Attend** routes checkpoints to you.
 - **Undo a completion.** Swipe left on a Work, tap **Complete**, then tap
-  **Undo**. The row returns immediately. If the connection drops, Mobile waits
-  for the Machine to confirm completion before reopening the Work. If you quit
-  before it reconnects, check **All** and **Done** when you return. Mobile
-  reads the Machine’s state on launch without replaying either action.
+  **Undo** (or **Reopen** for a parent whose children moved or were abandoned).
+  The row returns immediately. If the connection drops, Mobile waits for the
+  Machine to confirm completion before reopening the Work. If you quit before
+  it reconnects, check **All** and **Done** when you return. Mobile reads the
+  Machine’s state on launch without replaying either action.
 - **Read a conversation.** Switch activity between **Grouped**, **Full**, and
   **Essential** in the Chat `···` menu (or **⌘⇧D** with a hardware keyboard). Scroll
   up or start a text selection to pause auto-follow. **Answering** shows the prompt for the

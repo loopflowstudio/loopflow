@@ -727,6 +727,7 @@ final class TaskFeedTests: XCTestCase {
 
         feed.complete(parent, children: .rehome)
         XCTAssertNil(feed.completing)
+        XCTAssertEqual(feed.notices.current?.action?.title, "Reopen", "Reopening the parent leaves the children where they moved")
         XCTAssertEqual(identifiers(feed), ["LOO-1", "LOO-3"])
         try await until { await server.writes.count == 1 }
         let sent = await server.children

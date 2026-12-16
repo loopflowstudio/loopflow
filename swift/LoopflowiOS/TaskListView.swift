@@ -112,9 +112,10 @@ final class TaskFeed {
         }
         completing = nil
         let issue = task.issue
-        notices.post(Notice("Completed \(task.displayName)", key: "complete-\(work.rawValue)", action: Notice.Action("Undo") { [weak self] in
+        let action = Notice.Action(children == nil ? "Undo" : "Reopen") { [weak self] in
             self?.change(.workReopen(work: work), issue: issue, verb: "reopened")
-        }))
+        }
+        notices.post(Notice("Completed \(task.displayName)", key: "complete-\(work.rawValue)", action: action))
         change(.workComplete(work: work, children: children), issue: issue, verb: "completed",
                show: show.map { Notice.Action("Show", perform: $0) })
     }

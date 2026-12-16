@@ -65,3 +65,11 @@
 - Use a disposable SE and private fixture traffic only. First launch and invalid input run in the debug bundle. The paired journeys use the native Simulator fixtures and the command-only private Machine test. No paired device, Tailscale changes or provider activity.
 - The original on-disk address remains authoritative. The first long shell capture exposed three opaque keys. Resolve labels only from the matching Machine, Workspace or Session. When a label is unavailable, name the kind of source without substituting the current Workspace or exposing its identifiers.
 - QA evidence is in .lf/scratch/qa.html. The realistic address failed before the fix in qa/before.log. The 21 native checks in qa/after.log and 44 shared checks in qa/swift.log passed, including the private Machine race. The temporary gesture harness missed Dismiss twice while scrolling, then captured the button in view and verified a successful tap, a clean disk read and no attach in qa/gesture3.log. Removed the temporary hold and deleted the Simulator. The final labels leave opaque values in storage and use the original identities to look up display names.
+
+## Mobile concept review · 9ff5bddee9
+
+- While a Session’s existing draft cannot be read, prefer leaving the text editable and Hold unavailable until Retry succeeds. A local read failure gives no Machine verdict. Keeping an accepted Hold recoverable separately is also valid. Preserve normal held delivery, the existing draft file and the current attachment lifetime. No public contract decision is needed.
+
+## Sync onto main
+
+- Combined the retry and checkpoint notes in `docs/server.md` with Mobile’s Complete and Undo ordering. Verified the 24-hour retry window in `PendingChanges`; the incoming wording left that cutoff implicit.

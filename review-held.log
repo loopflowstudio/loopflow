@@ -1,0 +1,7 @@
+Initially unreadable false held true
+writes 1 warning after retry false
+in memory ["A"] reopened ["A"] draft "B"
+Initially unreadable true held true
+preserved unreadable bytes true
+writes 0 warning after retry false
+in memory ["A"] reopened [] draft "B\n\nearlier"

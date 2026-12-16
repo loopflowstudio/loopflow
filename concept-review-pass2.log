@@ -1,0 +1,47 @@
+[0/1] Planning build
+Test Suite 'Selected tests' started at 2026-12-15 18:18:18.581.
+Test Suite 'LoopflowSwiftPackageTests.xctest' started at 2026-12-15 18:18:18.582.
+Test Suite 'LoopflowSwiftPackageTests.xctest' passed at 2026-12-15 18:18:18.582.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.000) seconds
+Test Suite 'Selected tests' passed at 2026-12-15 18:18:18.582.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.001) seconds
+◇ Test run started.
+↳ Testing Library Version: 1501
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite MobileReadyTests started.
+◇ Test departureDuringWaitingReadChecksAgainOnceAndKeepsTheNewQuestionIndependent() started.
+✔ Test departureDuringWaitingReadChecksAgainOnceAndKeepsTheNewQuestionIndependent() passed after 0.074 seconds.
+◇ Test liveChoiceAfterWaitingDoesNotLetARefusalSettleTheFirstAttempt() started.
+✔ Test liveChoiceAfterWaitingDoesNotLetARefusalSettleTheFirstAttempt() passed after 0.048 seconds.
+◇ Test reconnectReadsWhileWriteIsStalledAndDismissalSurvivesTheLateFailure() started.
+✔ Test reconnectReadsWhileWriteIsStalledAndDismissalSurvivesTheLateFailure() passed after 0.047 seconds.
+✔ Suite MobileReadyTests passed after 0.170 seconds.
+◇ Suite PendingChangesTests started.
+◇ Test completeThenUndo(commitBeforeDrop:) started.
+◇ Test case passing 1 argument commitBeforeDrop → false to completeThenUndo(commitBeforeDrop:) started.
+◇ Test case passing 1 argument commitBeforeDrop → true to completeThenUndo(commitBeforeDrop:) started.
+✔ Test completeThenUndo(commitBeforeDrop:) with 2 test cases passed after 0.634 seconds.
+✔ Suite PendingChangesTests passed after 0.634 seconds.
+◇ Suite SessionTranscriptStreamTests started.
+◇ Test rejectedSteerSurvivesBesideTheNextDraft(held:edit:) started.
+◇ Test case passing 2 arguments held → false, edit → "text" to rejectedSteerSurvivesBesideTheNextDraft(held:edit:) started.
+◇ Test case passing 2 arguments held → false, edit → "identical" to rejectedSteerSurvivesBesideTheNextDraft(held:edit:) started.
+◇ Test case passing 2 arguments held → false, edit → "attachment" to rejectedSteerSurvivesBesideTheNextDraft(held:edit:) started.
+◇ Test case passing 2 arguments held → true, edit → "text" to rejectedSteerSurvivesBesideTheNextDraft(held:edit:) started.
+◇ Test case passing 2 arguments held → true, edit → "identical" to rejectedSteerSurvivesBesideTheNextDraft(held:edit:) started.
+◇ Test case passing 2 arguments held → true, edit → "attachment" to rejectedSteerSurvivesBesideTheNextDraft(held:edit:) started.
+✔ Test rejectedSteerSurvivesBesideTheNextDraft(held:edit:) with 6 test cases passed after 1.347 seconds.
+◇ Test explicitResendAfterRelaunchReusesOriginalRequestAndNeverAttaches() started.
+✔ Test explicitResendAfterRelaunchReusesOriginalRequestAndNeverAttaches() passed after 0.586 seconds.
+◇ Test unreadableDraftKeepsTheComposerEditableUntilRetry(waking:) started.
+◇ Test case passing 1 argument waking → true to unreadableDraftKeepsTheComposerEditableUntilRetry(waking:) started.
+◇ Test case passing 1 argument waking → false to unreadableDraftKeepsTheComposerEditableUntilRetry(waking:) started.
+✔ Test unreadableDraftKeepsTheComposerEditableUntilRetry(waking:) with 2 test cases passed after 0.362 seconds.
+✔ Suite SessionTranscriptStreamTests passed after 2.298 seconds.
+◇ Suite TerminalRepliesTests started.
+◇ Test onlyAnAnsweredHeartbeatCoversRepliesAlreadyInItsQueue() started.
+✔ Test onlyAnAnsweredHeartbeatCoversRepliesAlreadyInItsQueue() passed after 0.065 seconds.
+◇ Test failedWriterLeavesAllUncoveredRepliesAndNeverDrainsTheQueue() started.
+✔ Test failedWriterLeavesAllUncoveredRepliesAndNeverDrainsTheQueue() passed after 0.040 seconds.
+✔ Suite TerminalRepliesTests passed after 0.106 seconds.
+✔ Test run with 9 tests in 4 suites passed after 3.210 seconds.

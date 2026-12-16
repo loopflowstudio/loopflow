@@ -1076,129 +1076,95 @@ button.lf-btn-quiet[aria-pressed="true"] {
 <body>
 <main class="lf-page">
 <h1>Held store verification</h1>
-<p>Disposable Machine homes on macOS with the debug CLI built from <code>078cd077d1</code> plus the local Doctor fix. The synthetic upgrade used the repository’s migration SQL. No live data, installation, promotion, service change or cutover.</p>
+<p>On <code>f0b57b19d8</code> the held server answered local reads, refused writes and peer traffic, and kept both databases and nonempty WAL files byte-for-byte unchanged through restart. After <code>lf server resume</code> a new instance accepted Work. These walks used a copied debug CLI and disposable macOS Machine homes.</p>
 
-<h2>Integration still pending</h2>
-<p>PR #2192 conflicts with main at <code>3c1def20e6</code>. The merge preview lists <code>history.rs</code>, <code>sqlite.rs</code>, <code>sqlite/usage_rollups.rs</code> and <code>bin/lf.rs</code>. The next Flow step owns the sync. Repeat the reader, hold and pending migration checks after resolution. The results here describe the current checkout.</p>
+<h2>Where the evidence stops</h2>
+<p><strong>Production cutover remains unverified.</strong> No install, promotion, supervisor change, real data, account migration or paired Hub exchange. The writer inventory covered the private databases and the fixture’s owner lock. An authorized rehearsal still needs the staged artifacts, real-size stores and the full writer inventory on both Machines. Keep both held until both checklists pass and resume is approved. The first resume ends the paired rollback window.</p>
 
-<h2>Fixed a false success before verification</h2>
-<p>On a private home one migration behind, Doctor assumed the next read could advance the ledger. A hold prevents that advance. Doctor now fails the store check and names the migration while preserving the hold warning. The CLI transcript below omits the disposable path.</p>
-<div class="lf-before-after">
-  <div class="lf-before-after-pane">
-    <div class="lf-before-after-label">Before</div>
-    <h3>Before</h3><pre>lf machine doctor --json     exit 0
-store                       ok
-verification-hold           warn
-lf session ls --json         exit 1
-needs migration fresh_reopened_checkpoint_generation</pre>
-  </div>
-  <div class="lf-before-after-pane">
-    <div class="lf-before-after-label">After</div>
-    <h3>After</h3><pre>lf machine doctor --json     exit 1
-store                       fail
-verification-hold           warn
-selected database needs migration fresh_reopened_checkpoint_generation before read-only verification</pre>
-  </div>
-</div>
-
-<p>Both held commands left the ledger at 165 and history absent. On a separate ordinary private home Doctor reported the store compatible. The first <code>lf session ls --json</code> advanced the ledger from 165 to 166.</p>
-<details><summary>Doctor’s decision and its regression check</summary>
-<div class="lf-codeblock" data-path="rust/loopflow/src/lf/commands/doctor.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow/src/lf/commands/doctor.rs</span><span class="lf-codeblock-range">:435-465</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-hunk"><td colspan="4">@@ -442,14 +443,23 @@ fn inspect_store(path: &amp;Path) -&gt; StoreReport {</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="442" data-line="443"><td class="lf-ln lf-ln-old">442</td><td class="lf-ln lf-ln-new">443</td><td class="lf-sign"> </td><td>        .and_then(|mut connection| {</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="443" data-line="444"><td class="lf-ln lf-ln-old">443</td><td class="lf-ln lf-ln-new">444</td><td class="lf-sign"> </td><td>            let snapshot = connection.savepoint()?;</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="444" data-line="445"><td class="lf-ln lf-ln-old">444</td><td class="lf-ln lf-ln-new">445</td><td class="lf-sign"> </td><td>            latest_applied_migration = migrations::latest_applied_version_sqlite(&amp;snapshot)?;</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="445"><td class="lf-ln lf-ln-old">445</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            // A private home migrates itself on its next open.</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="446"><td class="lf-ln lf-ln-old">446</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            match migrations::validate_sqlite(&amp;snapshot)? {</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="447"><td class="lf-ln lf-ln-old">447</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                Some(pending) if !custom_home_selected() =&gt; Err(StoreError::InvalidData(format!(</td></tr>
-<tr class="lf-add lf-code-row" data-line="446"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">446</td><td class="lf-sign">+</td><td>            let Some(pending) = migrations::validate_sqlite(&amp;snapshot)? else {</td></tr>
-<tr class="lf-add lf-code-row" data-line="447"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">447</td><td class="lf-sign">+</td><td>                return Ok(());</td></tr>
-<tr class="lf-add lf-code-row" data-line="448"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">448</td><td class="lf-sign">+</td><td>            };</td></tr>
-<tr class="lf-add lf-code-row" data-line="449"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">449</td><td class="lf-sign">+</td><td>            let home = path.parent().expect(&quot;database has a directory&quot;);</td></tr>
-<tr class="lf-add lf-code-row" data-line="450"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">450</td><td class="lf-sign">+</td><td>            if start_mode(home)? == StartMode::Held {</td></tr>
-<tr class="lf-add lf-code-row" data-line="451"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">451</td><td class="lf-sign">+</td><td>                anyhow::bail!(</td></tr>
-<tr class="lf-add lf-code-row" data-line="452"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">452</td><td class="lf-sign">+</td><td>                    &quot;selected database needs migration {} before read-only verification&quot;,</td></tr>
-<tr class="lf-add lf-code-row" data-line="453"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">453</td><td class="lf-sign">+</td><td>                    pending.version</td></tr>
-<tr class="lf-add lf-code-row" data-line="454"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">454</td><td class="lf-sign">+</td><td>                );</td></tr>
-<tr class="lf-add lf-code-row" data-line="455"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">455</td><td class="lf-sign">+</td><td>            }</td></tr>
-<tr class="lf-add lf-code-row" data-line="456"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">456</td><td class="lf-sign">+</td><td>            if !custom_home_selected() {</td></tr>
-<tr class="lf-add lf-code-row" data-line="457"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">457</td><td class="lf-sign">+</td><td>                return Err(StoreError::InvalidData(format!(</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="448" data-line="458"><td class="lf-ln lf-ln-old">448</td><td class="lf-ln lf-ln-new">458</td><td class="lf-sign"> </td><td>                    &quot;selected database is missing {}; run `lf install` to finish installing this build&quot;,</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="449" data-line="459"><td class="lf-ln lf-ln-old">449</td><td class="lf-ln lf-ln-new">459</td><td class="lf-sign"> </td><td>                    pending.version</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="450"><td class="lf-ln lf-ln-old">450</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                )).into()),</td></tr>
-<tr class="lf-del lf-code-row" data-old-line="451"><td class="lf-ln lf-ln-old">451</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                _ =&gt; Ok(()),</td></tr>
-<tr class="lf-add lf-code-row" data-line="460"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">460</td><td class="lf-sign">+</td><td>                )).into());</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="452" data-line="461"><td class="lf-ln lf-ln-old">452</td><td class="lf-ln lf-ln-new">461</td><td class="lf-sign"> </td><td>            }</td></tr>
-<tr class="lf-add lf-code-row" data-line="462"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">462</td><td class="lf-sign">+</td><td>            Ok(())</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="453" data-line="463"><td class="lf-ln lf-ln-old">453</td><td class="lf-ln lf-ln-new">463</td><td class="lf-sign"> </td><td>        });</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="454" data-line="464"><td class="lf-ln lf-ln-old">454</td><td class="lf-ln lf-ln-new">464</td><td class="lf-sign"> </td><td>        validation.err().map(|error| error.to_string())</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="455" data-line="465"><td class="lf-ln lf-ln-old">455</td><td class="lf-ln lf-ln-new">465</td><td class="lf-sign"> </td><td>    } else {</td></tr>
-</tbody></table></div></div>
-<div class="lf-codeblock" data-path="rust/loopflow/tests/served_reads.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow/tests/served_reads.rs</span><span class="lf-codeblock-range">:3964-4013</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-hunk"><td colspan="4">@@ -3978,6 +3978,30 @@ fn held_server_reads_never_initialize_a_missing_file_or_finish_a_migration() {</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="3978" data-line="3978"><td class="lf-ln lf-ln-old">3978</td><td class="lf-ln lf-ln-new">3978</td><td class="lf-sign"> </td><td>    migrations::apply_before_migration(&amp;conn, &quot;unify_work_tree&quot;);</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="3979" data-line="3979"><td class="lf-ln lf-ln-old">3979</td><td class="lf-ln lf-ln-new">3979</td><td class="lf-sign"> </td><td>    let before = migrations::latest_applied_version_sqlite(&amp;conn).unwrap();</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="3980" data-line="3980"><td class="lf-ln lf-ln-old">3980</td><td class="lf-ln lf-ln-new">3980</td><td class="lf-sign"> </td><td>    assert!(open_read_only_validated(&amp;path).is_err());</td></tr>
-<tr class="lf-add lf-code-row" data-line="3981"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">3981</td><td class="lf-sign">+</td><td>    fs::remove_file(home.path().join(&quot;verification-hold&quot;)).unwrap();</td></tr>
-<tr class="lf-add lf-code-row" data-line="3982"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">3982</td><td class="lf-sign">+</td><td>    let doctor = || {</td></tr>
-<tr class="lf-add lf-code-row" data-line="3983"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">3983</td><td class="lf-sign">+</td><td>        let report = read(</td></tr>
-<tr class="lf-add lf-code-row" data-line="3984"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">3984</td><td class="lf-sign">+</td><td>            home.path(),</td></tr>
-<tr class="lf-add lf-code-row" data-line="3985"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">3985</td><td class="lf-sign">+</td><td>            home.path(),</td></tr>
-<tr class="lf-add lf-code-row" data-line="3986"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">3986</td><td class="lf-sign">+</td><td>            &amp;[&quot;machine&quot;, &quot;doctor&quot;, &quot;--json&quot;],</td></tr>
-<tr class="lf-add lf-code-row" data-line="3987"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">3987</td><td class="lf-sign">+</td><td>            None,</td></tr>
-<tr class="lf-add lf-code-row" data-line="3988"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">3988</td><td class="lf-sign">+</td><td>        );</td></tr>
-<tr class="lf-add lf-code-row" data-line="3989"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">3989</td><td class="lf-sign">+</td><td>        serde_json::from_str::&lt;Value&gt;(&amp;report).unwrap()</td></tr>
-<tr class="lf-add lf-code-row" data-line="3990"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">3990</td><td class="lf-sign">+</td><td>    };</td></tr>
-<tr class="lf-add lf-code-row" data-line="3991"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">3991</td><td class="lf-sign">+</td><td>    // An ordinary private home can migrate on first read. A held one cannot.</td></tr>
-<tr class="lf-add lf-code-row" data-line="3992"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">3992</td><td class="lf-sign">+</td><td>    let normal = doctor();</td></tr>
-<tr class="lf-add lf-code-row" data-line="3993"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">3993</td><td class="lf-sign">+</td><td>    assert_eq!(normal[&quot;checks&quot;][0][&quot;status&quot;], &quot;ok&quot;, &quot;{normal}&quot;);</td></tr>
-<tr class="lf-add lf-code-row" data-line="3994"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">3994</td><td class="lf-sign">+</td><td>    read(home.path(), home.path(), &amp;[&quot;server&quot;, &quot;hold&quot;], None);</td></tr>
-<tr class="lf-add lf-code-row" data-line="3995"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">3995</td><td class="lf-sign">+</td><td>    let held = doctor();</td></tr>
-<tr class="lf-add lf-code-row" data-line="3996"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">3996</td><td class="lf-sign">+</td><td>    assert_eq!(held[&quot;checks&quot;][0][&quot;status&quot;], &quot;fail&quot;, &quot;{held}&quot;);</td></tr>
-<tr class="lf-add lf-code-row" data-line="3997"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">3997</td><td class="lf-sign">+</td><td>    assert!(</td></tr>
-<tr class="lf-add lf-code-row" data-line="3998"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">3998</td><td class="lf-sign">+</td><td>        held[&quot;store&quot;][&quot;migration_error&quot;]</td></tr>
-<tr class="lf-add lf-code-row" data-line="3999"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">3999</td><td class="lf-sign">+</td><td>            .as_str()</td></tr>
-<tr class="lf-add lf-code-row" data-line="4000"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">4000</td><td class="lf-sign">+</td><td>            .unwrap()</td></tr>
-<tr class="lf-add lf-code-row" data-line="4001"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">4001</td><td class="lf-sign">+</td><td>            .contains(&quot;unify_work_tree&quot;),</td></tr>
-<tr class="lf-add lf-code-row" data-line="4002"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">4002</td><td class="lf-sign">+</td><td>        &quot;{held}&quot;</td></tr>
-<tr class="lf-add lf-code-row" data-line="4003"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">4003</td><td class="lf-sign">+</td><td>    );</td></tr>
-<tr class="lf-add lf-code-row" data-line="4004"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">4004</td><td class="lf-sign">+</td><td>    assert_eq!(held[&quot;checks&quot;][1][&quot;status&quot;], &quot;warn&quot;);</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="3981" data-line="4005"><td class="lf-ln lf-ln-old">3981</td><td class="lf-ln lf-ln-new">4005</td><td class="lf-sign"> </td><td>    assert_eq!(</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="3982" data-line="4006"><td class="lf-ln lf-ln-old">3982</td><td class="lf-ln lf-ln-new">4006</td><td class="lf-sign"> </td><td>        migrations::latest_applied_version_sqlite(&amp;conn).unwrap(),</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="3983" data-line="4007"><td class="lf-ln lf-ln-old">3983</td><td class="lf-ln lf-ln-new">4007</td><td class="lf-sign"> </td><td>        before</td></tr>
+<h2>Two shells, one restart</h2>
+<p>I ran the Bash blocks from <code>docs/dev/cutover-verification.md</code> and <code>docs/dev/cutover-writers.md</code> with private paths. The original shell retained the subscription probe and baseline. The writer shell retained the instance and functions through restart and resume. I used <code>lf server run</code> for the requested restart, with no installer or service registration.</p>
+<table><thead><tr><th>Action</th><th>Result</th></tr></thead><tbody>
+<tr><td>Hold a running server</td><td>A new instance answered on a mode 0600 Unix socket. The staged SHA-256, protocol 36, source revision, database path and ledger matched. Doctor reported the hold.</td></tr>
+<tr><td>Try to pass without restarting</td><td>The writer chain returned nonzero. It also failed separately for a wrong socket, digest, protocol, source revision or final migration.</td></tr>
+<tr><td>Terminate the verified PID and start again</td><td>The new instance passed Doctor, inventory, the subscription probe and all seven reads. After stop, the socket disappeared and <code>store_hashes</code> still matched the original baseline.</td></tr>
+<tr><td>Resume</td><td>The marker disappeared. Doctor reported <code>ok</code> for store, lf-binaries and strays. The debug build had a separate binary-freshness warning. The writer chain passed, Work creation succeeded and repeating resume kept the same instance.</td></tr>
+</tbody></table>
+<details><summary>Restart check from the operator guide</summary>
+<div class="lf-codeblock" data-path="docs/dev/cutover-verification.md"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">docs/dev/cutover-verification.md</span><span class="lf-codeblock-range">:388-414</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="388"><td class="lf-ln lf-ln-single">388</td><td>### Repeat across a restart</td></tr>
+<tr class="lf-code-row" data-line="389"><td class="lf-ln lf-ln-single">389</td><td></td></tr>
+<tr class="lf-code-row" data-line="390"><td class="lf-ln lf-ln-single">390</td><td>Identify the held server with `cutover_inventory`, send `SIGTERM` to the</td></tr>
+<tr class="lf-code-row" data-line="391"><td class="lf-ln lf-ln-single">391</td><td>verified PID and wait for its exit. During this requested restart the</td></tr>
+<tr class="lf-code-row" data-line="392"><td class="lf-ln lf-ln-single">392</td><td>supervisor may replace the server. If the socket disappears and the</td></tr>
+<tr class="lf-code-row" data-line="393"><td class="lf-ln lf-ln-single">393</td><td>server stays down, run `lf install server`.</td></tr>
+<tr class="lf-code-row" data-line="394"><td class="lf-ln lf-ln-single">394</td><td></td></tr>
+<tr class="lf-code-row" data-line="395"><td class="lf-ln lf-ln-single">395</td><td>In the writer checklist shell, require a new instance of the staged build</td></tr>
+<tr class="lf-code-row" data-line="396"><td class="lf-ln lf-ln-single">396</td><td>and check the inventory again for old writers.</td></tr>
+<tr class="lf-code-row" data-line="397"><td class="lf-ln lf-ln-single">397</td><td></td></tr>
+<tr class="lf-code-row" data-line="398"><td class="lf-ln lf-ln-single">398</td><td>```bash</td></tr>
+<tr class="lf-code-row" data-line="399"><td class="lf-ln lf-ln-single">399</td><td>previous=${held_instance:?}</td></tr>
+<tr class="lf-code-row" data-line="400"><td class="lf-ln lf-ln-single">400</td><td>held_instance=$(candidate_instance) &amp;&amp;</td></tr>
+<tr class="lf-code-row" data-line="401"><td class="lf-ln lf-ln-single">401</td><td>  test &quot;$held_instance&quot; != &quot;$previous&quot; &amp;&amp;</td></tr>
+<tr class="lf-code-row" data-line="402"><td class="lf-ln lf-ln-single">402</td><td>  cutover_doctor held &amp;&amp;</td></tr>
+<tr class="lf-code-row" data-line="403"><td class="lf-ln lf-ln-single">403</td><td>  cutover_inventory</td></tr>
+<tr class="lf-code-row" data-line="404"><td class="lf-ln lf-ln-single">404</td><td>```</td></tr>
+<tr class="lf-code-row" data-line="405"><td class="lf-ln lf-ln-single">405</td><td></td></tr>
+<tr class="lf-code-row" data-line="406"><td class="lf-ln lf-ln-single">406</td><td>Require the chain to exit zero. In the original verification shell, repeat</td></tr>
+<tr class="lf-code-row" data-line="407"><td class="lf-ln lf-ln-single">407</td><td>the subscription probe and read checks. Stop the verified instance and</td></tr>
+<tr class="lf-code-row" data-line="408"><td class="lf-ln lf-ln-single">408</td><td>compare hashes without resetting `baseline`.</td></tr>
+<tr class="lf-code-row" data-line="409"><td class="lf-ln lf-ln-single">409</td><td></td></tr>
+<tr class="lf-code-row" data-line="410"><td class="lf-ln lf-ln-single">410</td><td>```bash</td></tr>
+<tr class="lf-code-row" data-line="411"><td class="lf-ln lf-ln-single">411</td><td>after=$(store_hashes)</td></tr>
+<tr class="lf-code-row" data-line="412"><td class="lf-ln lf-ln-single">412</td><td>test &quot;$baseline&quot; = &quot;$after&quot;</td></tr>
+<tr class="lf-code-row" data-line="413"><td class="lf-ln lf-ln-single">413</td><td>```</td></tr>
+<tr class="lf-code-row" data-line="414"><td class="lf-ln lf-ln-single">414</td><td></td></tr>
 </tbody></table></div></div>
 </details>
 
-<h2>Upgrade with a pending delivery</h2>
-<p>I replayed 158 migrations, added a pending tracker action and a Task creation receipt, then applied the remaining eight migrations. The receipt changed to <code>work.create</code>. The tracker action remained queued. Network access to peers and SSH execution were blocked for the held server.</p>
-<pre>166|fresh_reopened_checkpoint_generation
-broken_parent_paths|0
-broken_successor_paths|0
-duplicate_standing_primary_runs|0
-unmigrated_task_create_receipts|0
+<h2>Replay from migration 158 to 166</h2>
+<p>The synthetic store contained a pending tracker action and a creation receipt. At 165, held Doctor and Session listing refused to advance the ledger. An ordinary private store advanced on its first Session read. After applying the last migration to the held fixture, the receipt read <code>work.create</code>. A separate future reader requirement blocked Doctor, Session and Work lists without creating history.</p>
+<div class="lf-before-after">
+  <div class="lf-before-after-pane">
+    <div class="lf-before-after-label">Before</div>
+    <h3>Held at 165</h3><pre>lf machine doctor --json     exit 1
+store                       fail
+verification-hold           warn
+selected database needs migration
+fresh_reopened_checkpoint_generation
+before read-only verification</pre>
+  </div>
+  <div class="lf-before-after-pane">
+    <div class="lf-before-after-label">After</div>
+    <h3>Held at 166</h3><pre>lf machine doctor --json     exit 0
+store                       ok
+verification-hold           warn
+166|fresh_reopened_checkpoint_generation
 Snapshot comparison passed</pre>
-<p>The comparison also caught a changed action, an altered receipt and cycles in both Work relations. Across two starts, Doctor, Work, Machine state, ready, Sessions, worktrees and config returned JSON. The peer had a route and appeared as <code>unreachable</code> with reason <code>held for store verification</code>. The main database kept the same SHA-256 hash, no history appeared, and both stops removed the socket.</p>
+  </div>
+</div>
 
-<h2>Fresh and returning homes</h2>
-<table>
-<thead><tr><th>Scenario</th><th>Observed result</th></tr></thead>
-<tbody>
-<tr><td>Empty home</td><td>The runbook’s subscription probe confirmed the hold without creating either database. An ordinary fresh home accepted <code>lf work create --title Orchard</code>.</td></tr>
-<tr><td>Stale socket, restart and resume</td><td>A stale socket did not trigger a start. Repeating hold preserved the instance. After SIGTERM a new held instance answered on protocol 36 with the candidate digest. Resume removed the marker and accepted new Work. Repeating resume kept the same normal instance.</td></tr>
-<tr><td>History file changes</td><td>Six clients ran 21 reads per pass with history absent, zero bytes, populated in place with 50,000 synthetic turns at version 6, then after restart. Each pass preserved database and nonempty WAL hashes. The held server had no IP listener.</td></tr>
-<tr><td>Reader reuse</td><td>The storage test measured one SQL statement on idle checkout and one after a write. The lifecycle test saw new token values after in-place initialization and replacement, then empty history after removal. Writes through the reader failed.</td></tr>
-<tr><td>Newer reader required</td><td>Session list, Work list and Doctor rejected a synthetic future migration. The ledger stayed unchanged and no history appeared.</td></tr>
-<tr><td>Discovery</td><td><code>lf help hol</code> opened <code>server hold</code>. Exact <code>holder</code> still resolved. <code>holde</code> was unknown.</td></tr>
-</tbody>
-</table>
+<p>Both integrity checks returned <code>ok</code>. The comparison caught an altered tracker action and receipt, and the SQL checks detected cycles in both parent and successor links. The registered peer with an offline route appeared unreachable with reason <code>held for store verification</code>. Outbound IP and SSH execution were blocked for the replay.</p>
+
+<p>During the original 95-second failure window I left the migrated server idle after its initial status check. A read-only SQLite connection saw no change in <code>PRAGMA data_version</code> across idle time, verification reads and two starts. The queued action and open terminal stayed unchanged. No history file appeared.</p>
+<pre>95 s held idle, no client requests after status
+no commit, queue [('queued', 1)] open holders (1,)
+158 to 166 held through two starts, same hashes {'loopflow.db': '682af084aa15f9'}</pre>
+<h2>First launch, history and interruption</h2>
+<table><thead><tr><th>Scenario</th><th>Observed result</th></tr></thead><tbody>
+<tr><td>Empty home and stale socket</td><td>A held start refused the subscription without creating a database. A leftover socket alone did not trigger a start. The Bash recipe in <code>.lf/qa/server.md</code> created Orchard and listed it while held.</td></tr>
+<tr><td>Concurrent reads</td><td>Six clients made 84 reads over four passes. History was absent, then empty, then initialized in place with 50,000 turns at version 6, then read again after restart. Each pass preserved file hashes. No IP listener was present.</td></tr>
+<tr><td>Interrupted connection</td><td>A client stopped halfway through hello. Another client completed the hold probe. A malformed frame left the server responsive and an obsolete protocol received <code>incompatible</code>.</td></tr>
+<tr><td>Truncated hold marker</td><td>Doctor failed. Starting through <code>lf server connect</code> still enforced the hold. A peer request, plan sync, harness discovery and a Session rename all returned <code>unavailable</code>. Diagnostics reported zero spawns.</td></tr>
+<tr><td>Discovery</td><td><code>lf help hol</code> opened server hold. Exact <code>holder</code> resolved. <code>holde</code> was unknown.</td></tr>
+</tbody></table>
 <pre>lf ready --subscribe --json
 Error: This Machine is held for store verification. Run `lf server resume` to start it.</pre>
-<p>A disposable Work creation was refused with the same message. The operator runbook checks only a subscription. The revised <code>.lf/qa/server.md</code> recipe waits for readiness because an immediate status request sometimes preceded the first listener.</p>
+<p>The disposable CLI write returned the same refusal and created no Work. The runbook uses the subscription probe only.</p>
 
-<h2>Limits</h2>
-<p>No remaining failure reproduced in these scenarios. A real-size migrated store, supervisor restart, live agent hooks, Desktop reconnect and paired Machine recovery remain outside disposable QA. Before either Machine resumes, both still need the writer inventory and held verification checks. The first resume ends the paired rollback window.</p>
+<h2>QA notes</h2>
+<p>No product fix was needed in this pass. The checkout’s target directory disappeared mid-build. I rebuilt in a temporary Cargo target and reran the recipe with that build. Closing the relay’s stdin after its reply let it exit normally. The Swift changes only affect the offscreen terminal test fixture. Further Simulator execution is reserved for CI during the shared Machine contention.</p>
 </main>
-<script type="application/json" id="lf-page">{"directory":"/Users/jack/.lf/workspaces/loopflow-306e2db2/a7874d-a-migrated-store","work":{"kind":"task","issue":"a7874d"},"steer":{"kind":"work","work_id":"a7874d10-a7f6-8266-817d-b3c86c667700"},"operations":[],"base":"HEAD","head":"078cd077d1","path":".lf/scratch/qa.html","build_id":"53349da6bfc5be7f","controls":[],"protocol":{"revision":35,"min_revision":35}}</script>
+<script type="application/json" id="lf-page">{"directory":"/Users/jack/.lf/workspaces/loopflow-306e2db2/a7874d-a-migrated-store","work":{"kind":"task","issue":"a7874d"},"steer":{"kind":"work","work_id":"a7874d10-a7f6-8266-817d-b3c86c667700"},"operations":[],"base":"3c1def20e6c5cd2b4b47119e2f1079e31aae7072","head":"f0b57b19d8","path":".lf/scratch/qa.html","build_id":"6dbea0d4fa955f4a","controls":[],"protocol":{"revision":35,"min_revision":35}}</script>
 <script>
 (function () {
   "use strict";

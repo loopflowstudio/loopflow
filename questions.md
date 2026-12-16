@@ -103,3 +103,7 @@ Read the writer checklist’s immediate freeze check as preceding the requested 
 ## Compress after the CI fixture fixes
 
 Use the writer checklist shell for the held instance, Doctor and inventory checks across the requested restart. Keep the staged digest, protocol, hash baseline and subscription probe in the original shell. The shared Swift wait keeps the five-second deadline and only scrollback tests draw frames. The scoped test build passed without a Simulator run. Stubbed restart checks accepted a new matching instance and rejected the same instance, wrong digest, protocol or socket, missing hold warning, wrong ledger and failed inventory.
+
+## QA of the combined writer checklist
+
+Use a copied debug CLI and disposable private homes. Run the two shell checklists against the private paths, restricting the owner-lock scan to the fixture socket. Skip installation, service registration, live stores and further Simulator use. The Swift diff only changes tests. Use the installed launcher's page show command if page open is unavailable.

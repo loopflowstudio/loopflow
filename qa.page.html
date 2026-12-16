@@ -1,53 +1,53 @@
 <h1>Held store verification</h1>
-<p>Disposable Machine homes on macOS with the debug CLI built from <code>078cd077d1</code> plus the local Doctor fix. The synthetic upgrade used the repository’s migration SQL. No live data, installation, promotion, service change or cutover.</p>
+<p>On <code>f0b57b19d8</code> the held server answered local reads, refused writes and peer traffic, and kept both databases and nonempty WAL files byte-for-byte unchanged through restart. After <code>lf server resume</code> a new instance accepted Work. These walks used a copied debug CLI and disposable macOS Machine homes.</p>
 
-<h2>Integration still pending</h2>
-<p>PR #2192 conflicts with main at <code>3c1def20e6</code>. The merge preview lists <code>history.rs</code>, <code>sqlite.rs</code>, <code>sqlite/usage_rollups.rs</code> and <code>bin/lf.rs</code>. The next Flow step owns the sync. Repeat the reader, hold and pending migration checks after resolution. The results here describe the current checkout.</p>
+<h2>Where the evidence stops</h2>
+<p><strong>Production cutover remains unverified.</strong> No install, promotion, supervisor change, real data, account migration or paired Hub exchange. The writer inventory covered the private databases and the fixture’s owner lock. An authorized rehearsal still needs the staged artifacts, real-size stores and the full writer inventory on both Machines. Keep both held until both checklists pass and resume is approved. The first resume ends the paired rollback window.</p>
 
-<h2>Fixed a false success before verification</h2>
-<p>On a private home one migration behind, Doctor assumed the next read could advance the ledger. A hold prevents that advance. Doctor now fails the store check and names the migration while preserving the hold warning. The CLI transcript below omits the disposable path.</p>
-<lf-component name="before-after">
-<slot name="before"><h3>Before</h3><pre>lf machine doctor --json     exit 0
-store                       ok
-verification-hold           warn
-lf session ls --json         exit 1
-needs migration fresh_reopened_checkpoint_generation</pre></slot>
-<slot name="after"><h3>After</h3><pre>lf machine doctor --json     exit 1
-store                       fail
-verification-hold           warn
-selected database needs migration fresh_reopened_checkpoint_generation before read-only verification</pre></slot>
-</lf-component>
-<p>Both held commands left the ledger at 165 and history absent. On a separate ordinary private home Doctor reported the store compatible. The first <code>lf session ls --json</code> advanced the ledger from 165 to 166.</p>
-<details><summary>Doctor’s decision and its regression check</summary>
-<lf-diff path="rust/loopflow/src/lf/commands/doctor.rs" lines="435-465"></lf-diff>
-<lf-diff path="rust/loopflow/tests/served_reads.rs" lines="3964-4013"></lf-diff>
+<h2>Two shells, one restart</h2>
+<p>I ran the Bash blocks from <code>docs/dev/cutover-verification.md</code> and <code>docs/dev/cutover-writers.md</code> with private paths. The original shell retained the subscription probe and baseline. The writer shell retained the instance and functions through restart and resume. I used <code>lf server run</code> for the requested restart, with no installer or service registration.</p>
+<table><thead><tr><th>Action</th><th>Result</th></tr></thead><tbody>
+<tr><td>Hold a running server</td><td>A new instance answered on a mode 0600 Unix socket. The staged SHA-256, protocol 36, source revision, database path and ledger matched. Doctor reported the hold.</td></tr>
+<tr><td>Try to pass without restarting</td><td>The writer chain returned nonzero. It also failed separately for a wrong socket, digest, protocol, source revision or final migration.</td></tr>
+<tr><td>Terminate the verified PID and start again</td><td>The new instance passed Doctor, inventory, the subscription probe and all seven reads. After stop, the socket disappeared and <code>store_hashes</code> still matched the original baseline.</td></tr>
+<tr><td>Resume</td><td>The marker disappeared. Doctor reported <code>ok</code> for store, lf-binaries and strays. The debug build had a separate binary-freshness warning. The writer chain passed, Work creation succeeded and repeating resume kept the same instance.</td></tr>
+</tbody></table>
+<details><summary>Restart check from the operator guide</summary>
+<lf-file path="docs/dev/cutover-verification.md" lines="388-414"></lf-file>
 </details>
 
-<h2>Upgrade with a pending delivery</h2>
-<p>I replayed 158 migrations, added a pending tracker action and a Task creation receipt, then applied the remaining eight migrations. The receipt changed to <code>work.create</code>. The tracker action remained queued. Network access to peers and SSH execution were blocked for the held server.</p>
-<pre>166|fresh_reopened_checkpoint_generation
-broken_parent_paths|0
-broken_successor_paths|0
-duplicate_standing_primary_runs|0
-unmigrated_task_create_receipts|0
-Snapshot comparison passed</pre>
-<p>The comparison also caught a changed action, an altered receipt and cycles in both Work relations. Across two starts, Doctor, Work, Machine state, ready, Sessions, worktrees and config returned JSON. The peer had a route and appeared as <code>unreachable</code> with reason <code>held for store verification</code>. The main database kept the same SHA-256 hash, no history appeared, and both stops removed the socket.</p>
+<h2>Replay from migration 158 to 166</h2>
+<p>The synthetic store contained a pending tracker action and a creation receipt. At 165, held Doctor and Session listing refused to advance the ledger. An ordinary private store advanced on its first Session read. After applying the last migration to the held fixture, the receipt read <code>work.create</code>. A separate future reader requirement blocked Doctor, Session and Work lists without creating history.</p>
+<lf-component name="before-after">
+<slot name="before"><h3>Held at 165</h3><pre>lf machine doctor --json     exit 1
+store                       fail
+verification-hold           warn
+selected database needs migration
+fresh_reopened_checkpoint_generation
+before read-only verification</pre></slot>
+<slot name="after"><h3>Held at 166</h3><pre>lf machine doctor --json     exit 0
+store                       ok
+verification-hold           warn
+166|fresh_reopened_checkpoint_generation
+Snapshot comparison passed</pre></slot>
+</lf-component>
+<p>Both integrity checks returned <code>ok</code>. The comparison caught an altered tracker action and receipt, and the SQL checks detected cycles in both parent and successor links. The registered peer with an offline route appeared unreachable with reason <code>held for store verification</code>. Outbound IP and SSH execution were blocked for the replay.</p>
 
-<h2>Fresh and returning homes</h2>
-<table>
-<thead><tr><th>Scenario</th><th>Observed result</th></tr></thead>
-<tbody>
-<tr><td>Empty home</td><td>The runbook’s subscription probe confirmed the hold without creating either database. An ordinary fresh home accepted <code>lf work create --title Orchard</code>.</td></tr>
-<tr><td>Stale socket, restart and resume</td><td>A stale socket did not trigger a start. Repeating hold preserved the instance. After SIGTERM a new held instance answered on protocol 36 with the candidate digest. Resume removed the marker and accepted new Work. Repeating resume kept the same normal instance.</td></tr>
-<tr><td>History file changes</td><td>Six clients ran 21 reads per pass with history absent, zero bytes, populated in place with 50,000 synthetic turns at version 6, then after restart. Each pass preserved database and nonempty WAL hashes. The held server had no IP listener.</td></tr>
-<tr><td>Reader reuse</td><td>The storage test measured one SQL statement on idle checkout and one after a write. The lifecycle test saw new token values after in-place initialization and replacement, then empty history after removal. Writes through the reader failed.</td></tr>
-<tr><td>Newer reader required</td><td>Session list, Work list and Doctor rejected a synthetic future migration. The ledger stayed unchanged and no history appeared.</td></tr>
-<tr><td>Discovery</td><td><code>lf help hol</code> opened <code>server hold</code>. Exact <code>holder</code> still resolved. <code>holde</code> was unknown.</td></tr>
-</tbody>
-</table>
+<p>During the original 95-second failure window I left the migrated server idle after its initial status check. A read-only SQLite connection saw no change in <code>PRAGMA data_version</code> across idle time, verification reads and two starts. The queued action and open terminal stayed unchanged. No history file appeared.</p>
+<pre>95 s held idle, no client requests after status
+no commit, queue [('queued', 1)] open holders (1,)
+158 to 166 held through two starts, same hashes {'loopflow.db': '682af084aa15f9'}</pre>
+<h2>First launch, history and interruption</h2>
+<table><thead><tr><th>Scenario</th><th>Observed result</th></tr></thead><tbody>
+<tr><td>Empty home and stale socket</td><td>A held start refused the subscription without creating a database. A leftover socket alone did not trigger a start. The Bash recipe in <code>.lf/qa/server.md</code> created Orchard and listed it while held.</td></tr>
+<tr><td>Concurrent reads</td><td>Six clients made 84 reads over four passes. History was absent, then empty, then initialized in place with 50,000 turns at version 6, then read again after restart. Each pass preserved file hashes. No IP listener was present.</td></tr>
+<tr><td>Interrupted connection</td><td>A client stopped halfway through hello. Another client completed the hold probe. A malformed frame left the server responsive and an obsolete protocol received <code>incompatible</code>.</td></tr>
+<tr><td>Truncated hold marker</td><td>Doctor failed. Starting through <code>lf server connect</code> still enforced the hold. A peer request, plan sync, harness discovery and a Session rename all returned <code>unavailable</code>. Diagnostics reported zero spawns.</td></tr>
+<tr><td>Discovery</td><td><code>lf help hol</code> opened server hold. Exact <code>holder</code> resolved. <code>holde</code> was unknown.</td></tr>
+</tbody></table>
 <pre>lf ready --subscribe --json
 Error: This Machine is held for store verification. Run `lf server resume` to start it.</pre>
-<p>A disposable Work creation was refused with the same message. The operator runbook checks only a subscription. The revised <code>.lf/qa/server.md</code> recipe waits for readiness because an immediate status request sometimes preceded the first listener.</p>
+<p>The disposable CLI write returned the same refusal and created no Work. The runbook uses the subscription probe only.</p>
 
-<h2>Limits</h2>
-<p>No remaining failure reproduced in these scenarios. A real-size migrated store, supervisor restart, live agent hooks, Desktop reconnect and paired Machine recovery remain outside disposable QA. Before either Machine resumes, both still need the writer inventory and held verification checks. The first resume ends the paired rollback window.</p>
+<h2>QA notes</h2>
+<p>No product fix was needed in this pass. The checkout’s target directory disappeared mid-build. I rebuilt in a temporary Cargo target and reran the recipe with that build. Closing the relay’s stdin after its reply let it exit normally. The Swift changes only affect the offscreen terminal test fixture. Further Simulator execution is reserved for CI during the shared Machine contention.</p>

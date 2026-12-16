@@ -957,6 +957,10 @@ steering and switching Work preserve the terminal grid on your Machine.
   stays editable. You can copy the first from **Steer failed** until you tap
   **Dismiss**, even after relaunch. If the composer is empty, Chat puts the
   rejected message back there.
+- **Recover a saved draft.** If Chat can’t read the saved draft or steers,
+  you can keep typing, but the phone can’t save your changes or submit a
+  message yet. Tap **Retry** to restore earlier text below your edits.
+  Once the draft loads, you can hold or send the message yourself.
 - **Check an unconfirmed steer.** If the connection drops before a receipt
   arrives, **Delivery unconfirmed** stays with the saved message across
   relaunches. Only **Resend** retries it, using the original request ID and

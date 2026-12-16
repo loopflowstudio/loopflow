@@ -761,32 +761,56 @@ struct SessionTranscriptStreamTests {
         #expect(try fixture.cache.loadDraft(sessionID) == saved)
     }
 
-    @Test func unreadableDraftBlocksDispatchAndRetryPreservesBothEdits() async throws {
+    @Test(arguments: [true, false])
+    func unreadableDraftKeepsTheComposerEditableUntilRetry(waking: Bool) async throws {
         let peer = TranscriptPeer()
         let fixture = try Fixture(peers: [peer])
         let cache = fixture.cache
-        let foreign = PendingSessionSteer(id: "foreign", body: "other", machineID: "another",
-                                         sessionID: sessionID, task: taskID)
-        try cache.saveDraft(.init(pending: [foreign]), sessionID: sessionID)
+        let pending = PendingSessionSteer(id: "saved", body: "check later", machineID: cache.machineID,
+                                          sessionID: sessionID, task: taskID)
+        if waking {
+            try cache.save("unreadable", file: .chat(sessionID))
+        } else {
+            let foreign = PendingSessionSteer(id: "foreign", body: "other", machineID: "another",
+                                             sessionID: sessionID, task: taskID)
+            try cache.saveDraft(.init(pending: [foreign]), sessionID: sessionID)
+        }
         let file = cache.draftDirectory.appending(path: SessionTranscriptCache.File.chat(sessionID).name)
         let bytes = try Data(contentsOf: file)
         let stream = fixture.stream()
         defer { stream.suspend(); peer.close(); fixture.remove() }
         stream.resume()
         try await peer.waitForMessages("subscribe", kind: "session.transcript")
-        try await peer.reading(page(items: [item(1, "Ready")]))
-        try await eventually("live", timeout: .seconds(2)) { stream.isLive }
+        let tail = try page(items: [item(1, "Ready")])
+        if !waking {
+            try await peer.reading(tail)
+            try await eventually("live", timeout: .seconds(2)) { stream.isLive }
+        }
         #expect(stream.draftWarning != nil)
-        stream.model.draft = "current"
+        stream.model.draft = "A"
+        #expect(!stream.model.canSubmit)
         await stream.model.submit { try await stream.steer(body: $0, requestID: $1, delivery: $2) }
-        #expect(await peer.steerWrites.isEmpty)
-        #expect(stream.model.draft == "current")
+        #expect(stream.model.submissions.isEmpty)
+        #expect(stream.model.draft == "A")
+        stream.model.draft += " B"
+        stream.persistDraft()
+        if waking {
+            try await peer.reading(tail)
+            try await eventually("live", timeout: .seconds(2)) { stream.isLive }
+        }
+        #expect(!stream.model.canSubmit)
         #expect(try Data(contentsOf: file) == bytes)
-        try cache.saveDraft(.init(text: "earlier"), sessionID: sessionID)
+        try cache.saveDraft(.init(text: "earlier", pending: [pending]), sessionID: sessionID)
         stream.retryStorage()
         #expect(stream.draftWarning == nil)
-        #expect(stream.model.draft == "current\n\nearlier")
-        #expect(try cache.loadDraft(sessionID).text == stream.model.draft)
+        #expect(stream.model.canSubmit)
+        #expect(stream.model.draft == "A B\n\nearlier")
+        #expect(stream.model.submissions.map(\.id) == [pending.id])
+        #expect(try cache.loadDraft(sessionID) == .init(text: "A B\n\nearlier", pending: [pending]))
+        let reopened = fixture.stream()
+        #expect(reopened.model.draft == "A B\n\nearlier")
+        #expect(reopened.model.submissions.map(\.id) == [pending.id])
+        #expect(await peer.steerWrites.isEmpty)
     }
 
     @Test(arguments: [true, false])

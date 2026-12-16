@@ -74,6 +74,7 @@ public final class SessionTranscriptStream {
             model.markTranscriptGap(since: saved.receivedAt)
         }
         if showsComposer {
+            model.isDraftLoaded = { [weak self] in self?.draft != nil }
             model.onRecoveryChange = { [weak self] id, state in self?.reconcile(id, state: state) }
             retryStorage()
         }

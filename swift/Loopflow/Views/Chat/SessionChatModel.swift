@@ -106,6 +106,8 @@ public final class SessionChatModel {
     }
     private(set) var stash: ChatDraft?
     public private(set) var submissions: [Submission] = []
+    /// A host restoring saved drafts must be able to keep a held message before we clear the editor.
+    @ObservationIgnored public var isDraftLoaded: () -> Bool = { true }
     /// A nil state retires the separate copy, including when a refusal returns it to the composer.
     @ObservationIgnored public var onRecoveryChange: ((_ id: String, _ state: Submission.State?) -> Void)?
     private var heldSubmission: Submission? { submissions.first { $0.state == .held } }
@@ -730,7 +732,7 @@ public final class SessionChatModel {
     var canSubmit: Bool { canSubmit(including: nil) }
 
     func canSubmit(including comments: ReviewComments?) -> Bool {
-        acceptsSubmission && (awaitingFirstLive != nil || lastReadSucceeded)
+        isDraftLoaded() && acceptsSubmission && (awaitingFirstLive != nil || lastReadSucceeded)
             && (composerDraft.hasContent || comments?.items.isEmpty == false) && !isAttachingImage
     }
 

@@ -233,6 +233,35 @@ final class SessionChatTests: XCTestCase {
         XCTAssertTrue(stream.model.submissions.isEmpty)
     }
 
+    func testHoldAndCommandReturnWaitForDraftRecovery() async throws {
+        let fixture = try await Fixture()
+        defer { fixture.forget() }
+        fixture.save(try fixture.page())
+        try fixture.cache.save("unreadable", file: .chat(fixture.sessionID))
+        let stream = fixture.feed.sessionChats.stream(for: fixture.sessionID, task: fixture.task.id)
+        stream.model.beginWaking()
+        let workspace = try fixture.openWorkspace()
+        let chat = try workspace.inspect().find(SessionChatContainerView.self).actualView()
+        let composer = try chat.inspect().find(ChatComposerControls.self).actualView()
+        let (window, editor) = try Self.hostEditor(composer)
+        defer { window.isHidden = true }
+        editor.insertText("Check the logs")
+        XCTAssertTrue(try chat.inspect().find(button: "Hold").isDisabled())
+        let send = try XCTUnwrap(editor.keyCommands?.first { $0.modifierFlags == .command && $0.input == "\r" })
+        editor.perform(send.action)
+        try await capture(chat, name: "hold-awaiting-draft")
+        XCTAssertTrue(stream.model.submissions.isEmpty)
+        XCTAssertEqual(stream.model.draft, "Check the logs")
+
+        try fixture.cache.saveDraft(.init(text: "Run the tests"), sessionID: fixture.sessionID)
+        try chat.inspect().find(button: "Retry").tap()
+        XCTAssertFalse(try chat.inspect().find(button: "Hold").isDisabled())
+        XCTAssertTrue(stream.model.submissions.isEmpty)
+        editor.perform(send.action)
+        try await Self.until { stream.model.submissions.first?.state == .held }
+        XCTAssertEqual(stream.model.submissions.first?.body, "Check the logs\n\nRun the tests")
+    }
+
     func testNativeComposerContinuesMarkdownAndPastesPlainText() throws {
         let model = SessionChatModel()
         var sends = 0

@@ -1780,17 +1780,18 @@ impl LinkCommand {
 }
 
 impl TaskCommand {
-    /// `lf run` that names a stop (a Run, a step or `--generation`) answers
-    /// it. A plain Work starts or continues its Run.
+    /// Run IDs need a state read before they can become checkpoint answers.
     fn answer_checkpoint(&mut self, work: &mut Option<String>) -> Result<(), clap::Error> {
         use loopflow_model::id::{RunId, RunStepId};
         let Self::Run(run) = self else {
             return Ok(());
         };
-        let names_stop = run.issue.as_deref().is_some_and(|target| {
-            target.contains('@') || RunId::parse(target).is_ok() || RunStepId::parse(target).is_ok()
-        });
-        if !names_stop && run.generation.is_none() {
+        let target = run.issue.as_deref().unwrap_or_default();
+        let (head, fence) = target.split_once('@').unzip();
+        let names_run = RunId::parse(head.unwrap_or(target)).is_ok();
+        let names_stop =
+            fence.is_some() || run.generation.is_some() || RunStepId::parse(target).is_ok();
+        if !names_run && !names_stop {
             return Ok(());
         }
         let launches = run.graph.is_some()
@@ -1811,6 +1812,16 @@ impl TaskCommand {
                 "continuing a checkpoint takes only --decision, --generation and --reason\n",
             ));
         }
+        if names_run {
+            return Ok(());
+        }
+        self.make_reply(work)
+    }
+
+    fn make_reply(&mut self, work: &mut Option<String>) -> Result<(), clap::Error> {
+        let Self::Run(run) = self else {
+            unreachable!("only a run can answer a checkpoint")
+        };
         let (target, work) = match run.issue.take() {
             Some(target) => (target, work.take()),
             None => (

@@ -6,7 +6,7 @@ use std::collections::HashSet;
 
 use serde::{Deserialize, Serialize};
 
-use crate::process::GraphHeld;
+use crate::process::{GraphHeld, RecordedHold};
 use crate::session_record::activity::{self, Activity};
 use crate::store::{ProcessIdentityEvidence, StoreResult};
 use loopflow_model::durable::TaskId;
@@ -91,6 +91,7 @@ pub fn execution_of_latest_graph(
     let step = graph.latest().map(|step| &step.run);
     let input = step.and_then(|step| facts.inputs.get(&step.id));
     let mut snapshot = project_execution(
+        &task.identifier,
         graph,
         held,
         crate::process::RecordedProcess::from(&graph.run).evidence(),
@@ -222,13 +223,14 @@ fn open_graph_execution_from_facts(
     task: &TaskId,
     facts: &GraphExecutionFacts,
 ) -> Option<TaskExecutionSnapshot> {
-    for run in facts.open_graphs.get(task).into_iter().flatten() {
-        let state = match crate::process::RecordedProcess::from(run).evidence() {
+    for open in facts.open_graphs.get(task).into_iter().flatten() {
+        let state = match crate::process::os_process::run_evidence(Some(&open.attempt), &open.steps)
+        {
             ProcessIdentityEvidence::Live => TaskExecutionState::Running,
             ProcessIdentityEvidence::Unknown => TaskExecutionState::Unknown,
             ProcessIdentityEvidence::Dead => continue,
         };
-        let graph = &run.id;
+        let graph = &open.attempt.id;
         return Some(TaskExecutionSnapshot {
             state,
             reason: format!("Graph {graph} has live or unresolved execution in the Task's work; inspect `lf session show {graph} --history` before launching further work"),
@@ -311,6 +313,7 @@ fn apply_limit_recovery(
 /// A Graph runs while a process of its own does. Once both have stopped,
 /// the step or the Graph can say what ended the run.
 fn project_execution(
+    issue: &str,
     graph: &GraphExecution,
     held: bool,
     graph_process: ProcessIdentityEvidence,
@@ -346,7 +349,7 @@ fn project_execution(
             format!("Graph run at {label} has unknown process identity; inspect its effects before launching further work"),
         ),
         (ProcessIdentityEvidence::Dead, ProcessIdentityEvidence::Dead) => {
-            stopped_execution(&graph.run, process, label, held)
+            stopped_execution(issue, &graph.run, process, label, held)
         }
     };
     TaskExecutionSnapshot {
@@ -360,31 +363,37 @@ fn project_execution(
 }
 
 fn stopped_execution(
+    issue: &str,
     graph: &Execution,
     latest: &Execution,
     label: &str,
     held: bool,
 ) -> (TaskExecutionState, String) {
+    for process in [latest, graph] {
+        match GraphHeld::recorded(
+            process.exit_code,
+            process.error.as_deref().unwrap_or("Graph held"),
+        ) {
+            Some(RecordedHold::Blocked(reason)) => {
+                return (
+                    TaskExecutionState::Blocked,
+                    format!("{}{reason}", GraphHeld::BLOCKED_PREFIX),
+                );
+            }
+            Some(RecordedHold::Held(reason)) => {
+                return (TaskExecutionState::Idle, format!("{label} held: {reason}"));
+            }
+            None => {}
+        }
+    }
     let step = latest.result();
     let interrupted =
         step == ExecutionResult::Interrupted || graph.result() == ExecutionResult::Interrupted;
     if step == ExecutionResult::Failed || (!interrupted && step != ExecutionResult::Succeeded) {
-        return failed_execution(latest, label);
+        return failed_execution(issue, latest, label);
     }
     if graph.result() == ExecutionResult::Failed {
-        if graph.exit_code != Some(GraphHeld::EXIT.into()) {
-            return failed_execution(graph, label);
-        }
-        if let Some(reason) = graph
-            .error
-            .as_deref()
-            .filter(|reason| reason.starts_with(GraphHeld::BLOCKED_PREFIX))
-        {
-            return (
-                TaskExecutionState::Blocked,
-                reason.trim_end_matches('.').into(),
-            );
-        }
+        return failed_execution(issue, graph, label);
     }
     if interrupted {
         // A step that drained to exit 0 finished; the Graph stopped after it.
@@ -404,7 +413,7 @@ fn stopped_execution(
     )
 }
 
-fn failed_execution(failed: &Execution, label: &str) -> (TaskExecutionState, String) {
+fn failed_execution(issue: &str, failed: &Execution, label: &str) -> (TaskExecutionState, String) {
     let ended = match (&failed.error, failed.exit_code) {
         (Some(error), _) => error.trim_end_matches('.').to_string(),
         (None, Some(code)) => format!("process exited with status {code}"),
@@ -412,7 +421,7 @@ fn failed_execution(failed: &Execution, label: &str) -> (TaskExecutionState, Str
     };
     (
         TaskExecutionState::Blocked,
-        format!("{label}: {ended}. Inspect its history and effects, then launch fresh work"),
+        format!("{label}: {ended}. Inspect its history and effects, then retry at {label} with `lf run {issue}`"),
     )
 }
 
@@ -471,7 +480,9 @@ pub(super) fn unresolved<'a>(
 fn work_evidence(store: &SqliteStore, work: &OpenWork) -> ProcessIdentityEvidence {
     match work {
         OpenWork::Session { agent, .. } => crate::process::os_process::agent_evidence(store, agent),
-        OpenWork::Graph { run, .. } => crate::process::RecordedProcess::from(run).evidence(),
+        OpenWork::Graph { run, steps, .. } => {
+            crate::process::os_process::run_evidence(Some(run), steps)
+        }
     }
 }
 
@@ -667,7 +678,7 @@ mod tests {
         let mut stopped = |exit, error: Option<&str>| {
             graph.run.exit_code = exit;
             graph.run.error = error.map(str::to_owned);
-            project_execution(&graph, false, Dead, Dead)
+            project_execution("LOO-12", &graph, false, Dead, Dead)
         };
         let held = Some(super::GraphHeld::EXIT.into());
         let blocked = stopped(held, Some("Graph is blocked: dependency unavailable."));
@@ -713,35 +724,38 @@ mod tests {
         };
         let running = graph(None, None);
         assert_eq!(
-            project_execution(&running, false, Live, Live).state,
+            project_execution("LOO-12", &running, false, Live, Live).state,
             TaskExecutionState::Running
         );
         assert_eq!(
-            project_execution(&running, false, Live, Dead).state,
+            project_execution("LOO-12", &running, false, Live, Dead).state,
             TaskExecutionState::Starting
         );
         assert_eq!(
-            project_execution(&running, false, Unknown, Dead).state,
+            project_execution("LOO-12", &running, false, Unknown, Dead).state,
             TaskExecutionState::Unknown
         );
         // A Graph process that died is history: nothing is running or resumable.
         let succeeded = graph(Some("succeeded"), None);
-        let stopped = project_execution(&succeeded, false, Dead, Dead);
+        let stopped = project_execution("LOO-12", &succeeded, false, Dead, Dead);
         assert_eq!(stopped.state, TaskExecutionState::Idle);
         assert_eq!(stopped.step.as_deref(), Some("implement"));
         let failed = graph(Some("failed"), None);
-        let failed = project_execution(&failed, false, Dead, Dead);
+        let failed = project_execution("LOO-12", &failed, false, Dead, Dead);
         assert_eq!(failed.state, TaskExecutionState::Blocked);
         assert!(
-            failed.reason.contains("launch fresh work"),
+            failed
+                .reason
+                .contains("retry at implement with `lf run LOO-12`"),
             "{}",
             failed.reason
         );
         let graph_failure = graph(Some("interrupted"), Some("failed"));
-        let blocked = project_execution(&graph_failure, true, Dead, Dead);
+        let blocked = project_execution("LOO-12", &graph_failure, true, Dead, Dead);
         assert_eq!(blocked.state, TaskExecutionState::Blocked);
         assert!(blocked.reason.contains("it failed"));
         let finished = project_execution(
+            "LOO-12",
             &graph(Some("succeeded"), Some("succeeded")),
             false,
             Dead,

@@ -1,6 +1,7 @@
 //! The primary cursor and its stops. Attempt history does not decide whether
 //! a Run holds a Workspace or which checkpoint it can answer.
 
+use crate::graph_process::Execution;
 use loopflow_model::contract::{
     Checkpoint, CheckpointAnswer, CheckpointOption, CheckpointParty, CheckpointReplyRequest,
     CheckpointReplyResult, UnixSeconds,
@@ -337,10 +338,13 @@ pub struct RunHeader {
 pub enum RunPosition {
     Primary(Box<PrimaryPosition>),
     Ended,
-    Replaced,
+    Replaced(RunId),
     Standalone {
-        attempt: crate::graph_process::Execution,
+        attempt: Execution,
+        steps: Vec<Execution>,
         waiting: bool,
+        cwd: Option<String>,
+        saved_position: Option<String>,
     },
 }
 
@@ -348,7 +352,8 @@ pub enum RunPosition {
 #[derive(Debug)]
 pub struct PrimaryPosition {
     pub saved: task_work::SavedTaskGraphRow,
-    pub latest_attempt: Option<crate::graph_process::Execution>,
+    pub latest_attempt: Option<Execution>,
+    pub steps: Vec<Execution>,
     pub external_wait: bool,
 }
 
@@ -357,8 +362,9 @@ pub struct RunStepRecord {
     pub id: RunStepId,
     /// The compiled node a carried step ran; `None` for a stop.
     pub node: Option<u32>,
+    pub iterations: Vec<Vec<u32>>,
     pub session_id: Option<LfSessionId>,
-    pub ended: bool,
+    pub ended_at: Option<i64>,
     pub exit_code: Option<i32>,
     pub error: Option<String>,
     pub stop: Option<RecordedStop>,
@@ -415,6 +421,12 @@ impl SqliteStore {
         run_in(&tx, run_id)
     }
 
+    pub fn run_header(&self, run_id: &RunId) -> StoreResult<Option<RunHeader>> {
+        let mut conn = self.conn.lock().expect("store mutex poisoned");
+        let tx = conn.savepoint()?;
+        run_header_in(&tx, run_id)
+    }
+
     /// One page in admission order. Read the cursor and headers in the same snapshot.
     pub fn run_headers(
         &self,
@@ -461,9 +473,10 @@ impl SqliteStore {
             )?.query_map(params![before, limit + 1], |row| row.get::<_, String>(0))?
               .collect::<rusqlite::Result<Vec<_>>>()?,
         };
+        let steps = open_steps(&conn)?;
         let mut headers = Vec::with_capacity(ids.len().min(limit as usize));
         for id in ids.iter().take(limit as usize) {
-            headers.extend(run_header_in(&conn, &RunId::from_raw(id))?);
+            headers.extend(read_header(&conn, &RunId::from_raw(id), &steps)?);
         }
         let next = (ids.len() > limit as usize)
             .then(|| headers.last().map(|header| header.run_id.clone()))
@@ -504,13 +517,22 @@ impl SqliteStore {
 }
 
 pub(super) fn run_header_in(conn: &Connection, run_id: &RunId) -> StoreResult<Option<RunHeader>> {
+    read_header(conn, run_id, &open_steps(conn)?)
+}
+
+fn read_header(
+    conn: &Connection,
+    run_id: &RunId,
+    steps: &OpenSteps,
+) -> StoreResult<Option<RunHeader>> {
     let Some((work, workspace_id, graph, displaced, is_primary, superseded)) = conn
         .prepare_cached(
             "SELECT r.task_id,r.workspace_id,r.graph,r.replaced_at IS NOT NULL,r.is_primary=1,
-                    r.is_primary=1 AND r.replaced_at IS NOT NULL AND EXISTS(
-                        SELECT 1 FROM runs later
+                    CASE WHEN r.is_primary=1 AND r.replaced_at IS NOT NULL THEN (
+                        SELECT later.run_id FROM runs later
                         WHERE later.task_id=r.task_id AND later.is_primary=1 AND later.rowid>r.rowid
-                    )
+                        ORDER BY later.rowid DESC LIMIT 1
+                    ) END
              FROM runs r WHERE r.run_id=?1",
         )?
         .query_row([run_id.as_str()], |row| {
@@ -520,7 +542,7 @@ pub(super) fn run_header_in(conn: &Connection, run_id: &RunId) -> StoreResult<Op
                 row.get::<_, String>(2)?,
                 row.get::<_, bool>(3)?,
                 row.get::<_, bool>(4)?,
-                row.get::<_, bool>(5)?,
+                row.get::<_, Option<String>>(5)?.map(RunId::from_raw),
             ))
         })
         .optional()?
@@ -528,24 +550,33 @@ pub(super) fn run_header_in(conn: &Connection, run_id: &RunId) -> StoreResult<Op
         return Ok(None);
     };
     let position = if is_primary {
-        if superseded {
-            RunPosition::Replaced
+        if let Some(next) = superseded {
+            RunPosition::Replaced(next)
         } else if displaced {
             RunPosition::Ended
         } else {
             let work = work.as_ref().ok_or(StoreError::NotFound)?;
-            let primary = primary_position_in(conn, work)?.ok_or(StoreError::NotFound)?;
+            let primary = primary_position_in(conn, work, steps)?.ok_or(StoreError::NotFound)?;
             RunPosition::Primary(Box::new(primary))
         }
     } else {
-        let (attempt, waiting) = conn
+        let (attempt, waiting, cwd, saved_position) = conn
             .prepare_cached(&format!(
-                "SELECT {},json_type(a.parked,'$.graph') IS NOT NULL AND a.continued_by IS NULL
+                "SELECT {},a.parked IS NOT NULL AND a.continued_by IS NULL, a.cwd,
+                    CASE WHEN a.continued_by IS NULL THEN coalesce(a.saved_position,a.parked) END
              FROM run_attempts a WHERE a.run_id=?1 ORDER BY a.rowid DESC LIMIT 1",
                 run_columns("a"),
             ))?
-            .query_row([run_id.as_str()], |row| Ok((read_run(row)?, row.get(7)?)))?;
-        RunPosition::Standalone { attempt, waiting }
+            .query_row([run_id.as_str()], |row| {
+                Ok((read_run(row)?, row.get(7)?, row.get(8)?, row.get(9)?))
+            })?;
+        RunPosition::Standalone {
+            attempt,
+            waiting,
+            cwd,
+            saved_position,
+            steps: steps.get(run_id).cloned().unwrap_or_default(),
+        }
     };
     Ok(Some(RunHeader {
         run_id: run_id.clone(),
@@ -567,9 +598,34 @@ pub(super) const PRIMARY_EXTERNAL_WAIT: &str =
     "EXISTS(SELECT 1 FROM run_steps
             WHERE run_id=p.run_id AND stop_kind='external_wait' AND ended_at IS NULL) AS external_wait";
 
-pub(super) fn read_primary_position(row: &rusqlite::Row<'_>) -> StoreResult<PrimaryPosition> {
+pub(super) type OpenSteps = std::collections::HashMap<RunId, Vec<Execution>>;
+
+// A reserved step without a pid lives only as long as its attempt. Only
+// launched processes can survive it, including ones from earlier attempts.
+pub(super) fn open_steps(conn: &Connection) -> StoreResult<OpenSteps> {
+    let mut query = conn.prepare_cached(&format!(
+        "SELECT {},s.run_id FROM run_steps s INDEXED BY run_steps_unended
+         WHERE s.ended_at IS NULL AND s.lf_process_id IS NOT NULL
+           AND s.pid IS NOT NULL",
+        run_columns("s")
+    ))?;
+    let mut steps = OpenSteps::new();
+    let mut rows = query.query([])?;
+    while let Some(row) = rows.next()? {
+        let run = RunId::from_raw(row.get::<_, String>(7)?);
+        steps.entry(run).or_default().push(read_run(row)?);
+    }
+    Ok(steps)
+}
+
+pub(super) fn read_primary_position(
+    steps: &OpenSteps,
+    row: &rusqlite::Row<'_>,
+) -> StoreResult<PrimaryPosition> {
+    let saved = task_work::read_saved_graph(row)?;
     Ok(PrimaryPosition {
-        saved: task_work::read_saved_graph(row)?,
+        steps: steps.get(&saved.run_id).cloned().unwrap_or_default(),
+        saved,
         latest_attempt: row
             .get::<_, Option<LfProcessId>>(0)?
             .map(|_| read_run(row))
@@ -578,7 +634,11 @@ pub(super) fn read_primary_position(row: &rusqlite::Row<'_>) -> StoreResult<Prim
     })
 }
 
-fn primary_position_in(conn: &Connection, work: &TaskId) -> StoreResult<Option<PrimaryPosition>> {
+fn primary_position_in(
+    conn: &Connection,
+    work: &TaskId,
+    steps: &OpenSteps,
+) -> StoreResult<Option<PrimaryPosition>> {
     let mut query = conn.prepare_cached(&format!(
         "SELECT {}, {}, {PRIMARY_EXTERNAL_WAIT}
          FROM primary_runs p
@@ -590,7 +650,9 @@ fn primary_position_in(conn: &Connection, work: &TaskId) -> StoreResult<Option<P
         task_work::SAVED_GRAPH_COLUMNS,
     ))?;
     let mut rows = query.query([work.as_str()])?;
-    rows.next()?.map(read_primary_position).transpose()
+    rows.next()?
+        .map(|row| read_primary_position(steps, row))
+        .transpose()
 }
 
 fn run_in(conn: &Connection, run_id: &RunId) -> StoreResult<Option<RunRecord>> {
@@ -598,21 +660,21 @@ fn run_in(conn: &Connection, run_id: &RunId) -> StoreResult<Option<RunRecord>> {
         return Ok(None);
     };
     let mut query = conn.prepare_cached(
-        "SELECT id,node,session_id,ended_at IS NOT NULL,exit_code,error,
+        "SELECT id,node,session_id,ended_at,exit_code,error,
                 stop_kind,stop_payload,stop_generation,answered_at,answered_value,answered_from,
-                answered_by_session
+                answered_by_session,iterations
          FROM run_steps WHERE run_id=?1 ORDER BY seq",
     )?;
     let mut rows = query.query([run_id.as_str()])?;
     let mut steps = Vec::new();
     while let Some(row) = rows.next()? {
         let id = RunStepId::from_raw(row.get::<_, String>(0)?);
-        let ended: bool = row.get(3)?;
+        let ended_at: Option<i64> = row.get(3)?;
         let stop = match row.get::<_, Option<String>>(6)?.as_deref() {
             Some("checkpoint") => {
                 let generation = row.get(8)?;
                 let addressee = match &header.work {
-                    Some(work) if !ended => addressee_in(conn, work)?,
+                    Some(work) if ended_at.is_none() => addressee_in(conn, work)?,
                     _ => CheckpointParty::Person,
                 };
                 Some(RecordedStop::Checkpoint {
@@ -630,8 +692,13 @@ fn run_in(conn: &Connection, run_id: &RunId) -> StoreResult<Option<RunRecord>> {
         steps.push(RunStepRecord {
             id,
             node: row.get(1)?,
+            iterations: row
+                .get::<_, Option<String>>(13)?
+                .map(|json| serde_json::from_str(&json))
+                .transpose()?
+                .unwrap_or_default(),
             session_id: row.get(2)?,
-            ended,
+            ended_at,
             exit_code: row.get(4)?,
             error: row.get(5)?,
             stop,
@@ -1098,7 +1165,7 @@ mod tests {
             store.require_new_run(&task).unwrap();
             let ended = store.run(&run).unwrap().unwrap();
             assert!(matches!(ended.header.position, RunPosition::Ended), "{how}");
-            assert!(ended.steps[0].ended, "{how}");
+            assert!(ended.steps[0].ended_at.is_some(), "{how}");
             assert_eq!(ended.steps[0].id, reply.run_step_id, "{how}");
 
             stale(&reply);
@@ -1211,7 +1278,7 @@ mod tests {
                 let Some(RecordedStop::Checkpoint { checkpoint, .. }) = step.stop else {
                     panic!("expected a checkpoint");
                 };
-                (checkpoint.generation, !step.ended)
+                (checkpoint.generation, step.ended_at.is_none())
             })
             .collect();
         assert_eq!(rows, [(1, false), (2, false), (3, true)]);
@@ -1536,13 +1603,13 @@ mod tests {
             .unwrap();
         assert!(matches!(
             store.run(&run).unwrap().unwrap().header.position,
-            RunPosition::Replaced
+            RunPosition::Replaced(current) if current == next
         ));
         store.reopen_task(&task, None).unwrap();
         assert_eq!(store.task_graph_row(&task).unwrap().unwrap().run_id, next);
         assert!(matches!(
             store.run(&run).unwrap().unwrap().header.position,
-            RunPosition::Replaced
+            RunPosition::Replaced(current) if current == next
         ));
     }
 

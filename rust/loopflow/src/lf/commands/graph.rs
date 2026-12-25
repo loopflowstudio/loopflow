@@ -118,29 +118,38 @@ pub struct StandaloneContinuation {
 }
 
 impl StandaloneContinuation {
-    /// Validate the requested move before claiming the parked run.
-    pub fn read(
-        run: &LfProcessId,
+    pub(super) fn read(
+        previous: LfProcessId,
+        cwd: PathBuf,
+        saved: &str,
+        waiting: bool,
         decision: Option<GraphDecision>,
         reason: Option<&str>,
     ) -> Result<Self> {
-        let parked = block_on(open_graph_store())?
-            .sqlite
-            .parked_graph(run)?
-            .with_context(|| format!("Run {run} is not parked at a checkpoint"))?;
-        if let Some(next) = parked.continued_by {
-            anyhow::bail!("Graph run {run} has already been continued by {next}");
-        }
-        let mut checkpoint: GraphCheckpoint = serde_json::from_str(&parked.checkpoint)?;
+        let mut checkpoint: GraphCheckpoint =
+            serde_json::from_str(saved).context("Cannot read the saved Flow position")?;
         let reason = reason.filter(|text| !text.trim().is_empty());
-        checkpoint.cursor = checkpoint.cursor.continue_from_breakpoint(
-            &checkpoint.graph.steps,
-            decision,
-            reason,
-        )?;
+        if waiting {
+            checkpoint.cursor = checkpoint.cursor.continue_from_breakpoint(
+                &checkpoint.graph.steps,
+                decision,
+                reason,
+            )?;
+        } else if let Some(reason) = reason {
+            let handoff = checkpoint
+                .cursor
+                .leaf_mut()
+                .progress
+                .handoff
+                .get_or_insert_default();
+            if !handoff.is_empty() {
+                handoff.push_str("\n\n");
+            }
+            handoff.push_str(reason);
+        }
         Ok(Self {
-            cwd: parked.cwd,
-            previous: run.clone(),
+            cwd,
+            previous,
             checkpoint,
         })
     }
@@ -846,7 +855,25 @@ fn execute(
             .context("could not record the Graph; no steps launched")?;
         journal::mark_run_owner(RunOwner::GraphRun);
         drop(admission);
-        let outcome = drive(&running, &mut cursor).await?;
+        if task_run.is_none() {
+            running.save_position(&cursor)?;
+        }
+        let result = drive(&running, &mut cursor).await;
+        if task_run.is_none()
+            && !matches!(
+                result,
+                Ok(GraphOutcome::Completed | GraphOutcome::StoppedAt(_))
+            )
+        {
+            if let (Some(step), Ok(Some(run))) = (
+                cursor.current_step(items),
+                running.store.sqlite.run_id_for_attempt(&running.process),
+            ) {
+                let step = loopflow_execution::task_graph::step_name(step);
+                eprintln!("Retry at {step} with `lf run {run}`.");
+            }
+        }
+        let outcome = result?;
         if let (Some(carrier), Some(task)) = (task_run, &running.task) {
             let current = cursor.current_step(items);
             let step = match (&outcome, current) {
@@ -1080,6 +1107,28 @@ enum StepKind<'a> {
 }
 
 impl RunningGraph<'_> {
+    fn position(&self, cursor: &ExecutionCursor) -> Result<String> {
+        Ok(serde_json::to_string(&GraphCheckpoint {
+            graph: CapturedGraph {
+                name: self.graph.to_owned(),
+                steps: self.steps.to_vec(),
+                ephemeral: false,
+            },
+            cursor: cursor.clone(),
+            message: self.message.map(str::to_owned),
+            position: (cursor.index < self.steps.len())
+                .then(|| location(self.steps, cursor))
+                .transpose()?,
+        })?)
+    }
+
+    fn save_position(&self, cursor: &ExecutionCursor) -> Result<()> {
+        self.store
+            .sqlite
+            .save_standalone_position(&self.process, &self.position(cursor)?)?;
+        Ok(())
+    }
+
     /// Reserve the step about to spawn under the id minted for it, so the
     /// step finds its row however fast it ends.
     fn reserve_step(&self, step: &LfProcessId, cursor: &ExecutionCursor) -> Result<()> {
@@ -1312,6 +1361,7 @@ impl RunningGraph<'_> {
         }
         match status.code() {
             Some(0) => Ok((StepExit::Finished, step)),
+            Some(130) if !agent => Ok((StepExit::Interrupted, step)),
             // A turn someone else interrupted, such as a native takeover, is held.
             Some(3 | 130) => Ok((StepExit::Held, step)),
             _ => {
@@ -1675,31 +1725,17 @@ impl SkillExecutor for &RunningGraph<'_> {
                 .task_auto(task)?
                 .is_some_and(|mark| mark.state == AutoState::On));
         }
-        let checkpoint = GraphCheckpoint {
-            graph: CapturedGraph {
-                name: self.graph.to_owned(),
-                steps: self.steps.to_vec(),
-                ephemeral: false,
-            },
-            cursor: cursor.clone(),
-            message: self.message.map(str::to_owned),
-            position: Some(location(self.steps, cursor)?),
-        };
         let review = self.breakpoint_review(&stop.name, cursor)?;
         self.store
             .sqlite
-            .park_graph(&self.process, &serde_json::to_string(&checkpoint)?)?;
+            .park_graph(&self.process, &self.position(cursor)?)?;
         eprintln!("{review}");
         let run = self
             .store
             .sqlite
             .run_id_for_attempt(&self.process)?
             .context("a parked attempt belongs to a Run")?;
-        let (_, stop) = self
-            .store
-            .sqlite
-            .parked_attempt_for_run(&run)?
-            .context("a parked attempt is waiting")?;
+        let stop = self.store.sqlite.standalone_generation(&run)?;
         eprintln!("Continue with `lf run {run}@{stop}`.");
         let (body, leaf) = cursor.current_body(self.steps);
         if return_target(body, leaf.index).is_some() {
@@ -1723,6 +1759,8 @@ impl SkillExecutor for &RunningGraph<'_> {
             ) {
                 tracing::warn!(%task, %error, "could not record where the Task run goes on");
             }
+        } else if let Err(error) = self.save_position(cursor) {
+            tracing::warn!(%error, "could not save standalone Flow position");
         }
         Ok(())
     }

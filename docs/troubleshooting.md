@@ -37,7 +37,7 @@ lf machine state --json                      # primary Runs and Workspaces acros
 | Run is heading the wrong way | `lf steer <ID> "address the latest feedback"` |
 | Need to stop it right now | `lf run pause <RUN_ID> --stop` |
 | Need to hold the Flow and keep talking to the Task | `lf run pause <RUN_ID>` (`lf run <ID>` to resume) |
-| Stopped at a failed step, ready to retry | `lf run <ID>` |
+| Stopped at a failed step, ready to retry | `lf run <ID>` or `lf run <RUN_ID>` |
 | Need to redo an earlier step | `lf run <ID> --from <step>` |
 
 ## A Task stopped advancing

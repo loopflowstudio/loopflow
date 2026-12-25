@@ -307,9 +307,9 @@ where `body` matches `--json`. Write `{"id": 1, "args": {"query": "parser"}}`
 to stdin to change parameters or `{"id": 2}` to request a refresh; close stdin
 to stop.
 
-A Run that stopped or crashed stays as history; nothing resumes it in place.
-Inspect `lf work show LOO-12` and `lf run show <run-id>`, fix the cause, and
-run `lf run LOO-12` to continue from the step it stopped on. The Task keeps its
+Inspect a stopped Run with `lf work show LOO-12` and `lf run show <run-id>`.
+Fix the cause, then run `lf run LOO-12` or `lf run <run-id>` to resume the
+frozen Flow at the stopped step. The Task keeps its
 Workspace, branch, and PR throughout.
 
 ## Adopt work already in progress
@@ -604,9 +604,10 @@ probe · saved plan
 ```
 
 The CLI asks peers in parallel with a three-second deadline per peer.
-If a peer fails to answer, the server can use a cached reading from a live
-subscription. If any Machine has no reading, the CLI prints the full tree
-followed by `Nothing set aside. No reading from <machine> (unreachable: …)`.
+If a peer is offline, its [last saved reading](server.md#machine-routing) keeps
+stale repositories set aside across server restarts. If any Machine has no usable
+reading, including after an SSH identity mismatch, the CLI prints the full
+tree followed by `Nothing set aside. No reading from <machine> (unreachable: …)`.
 If the fleet read itself fails, the tree ends with
 `Set-aside standing unavailable: <error>`.
 

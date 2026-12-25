@@ -100,6 +100,16 @@ impl Fixture {
         age(&self.checkout.join("target"));
     }
 
+    fn nested_output(&self) -> PathBuf {
+        let workspace = self.checkout.join("managym");
+        fs::create_dir(&workspace).unwrap();
+        fs::write(workspace.join("Cargo.lock"), "tracked").unwrap();
+        loopflow_execution::git::git_stdout(&self.checkout, &["add", "managym/Cargo.lock"])
+            .unwrap();
+        fs::rename(self.checkout.join("target"), workspace.join("target")).unwrap();
+        workspace
+    }
+
     fn command(&self) -> Command {
         let mut command = Command::new(lf_binary());
         command
@@ -129,11 +139,15 @@ impl Fixture {
     }
 
     fn entry(&self, report: &Value) -> Value {
+        self.entry_at(report, "target")
+    }
+
+    fn entry_at(&self, report: &Value, relative: &str) -> Value {
         report["entries"]
             .as_array()
             .unwrap()
             .iter()
-            .find(|entry| entry["path"] == self.checkout.join("target").to_string_lossy().as_ref())
+            .find(|entry| entry["path"] == self.checkout.join(relative).to_string_lossy().as_ref())
             .unwrap()
             .clone()
     }
@@ -188,6 +202,76 @@ impl Drop for Running {
         }
         let _ = self.0.wait();
     }
+}
+
+#[test]
+fn preview_and_remove_both_tracked_cargo_workspaces() {
+    let fixture = Fixture::new();
+    let workspace = fixture.nested_output();
+    fs::write(fixture.checkout.join("Cargo.lock"), "root").unwrap();
+    loopflow_execution::git::git_stdout(&fixture.checkout, &["add", "Cargo.lock"]).unwrap();
+    fixture.output();
+
+    let preview = fixture.prune(&["--dry-run"]);
+    for path in ["managym/target", "target"] {
+        assert_eq!(
+            fixture.entry_at(&preview, path)["status"],
+            "candidate",
+            "{preview}"
+        );
+        assert!(fixture.checkout.join(path).join("debug/artifact").exists());
+    }
+    let applied = fixture.prune(&[]);
+    for path in ["managym/target", "target"] {
+        assert_eq!(
+            fixture.entry_at(&applied, path)["status"],
+            "removed",
+            "{applied}"
+        );
+        assert!(!fixture.checkout.join(path).exists());
+    }
+    assert_eq!(
+        fs::read_to_string(workspace.join("Cargo.lock")).unwrap(),
+        "tracked"
+    );
+    fixture.preserved();
+}
+
+#[test]
+fn nested_target_is_retained_until_artifact_closes() {
+    let fixture = Fixture::new();
+    let workspace = fixture.nested_output();
+    let artifact = workspace.join("target/debug/artifact");
+    let handle = File::open(&artifact).unwrap();
+    let retained = fixture.entry_at(&fixture.prune(&[]), "managym/target");
+    assert_eq!(retained["status"], "retained");
+    assert!(
+        retained["reason"].as_str().unwrap().contains("open file"),
+        "{retained}"
+    );
+    assert!(artifact.exists());
+    drop(handle);
+    assert_eq!(
+        fixture.entry_at(&fixture.prune(&[]), "managym/target")["status"],
+        "removed"
+    );
+    assert!(!artifact.exists());
+}
+
+#[test]
+fn nested_target_cannot_escape_through_workspace_symlink() {
+    let fixture = Fixture::new();
+    let workspace = fixture.nested_output();
+    let outside = fixture.directory.path().join("outside");
+    fs::rename(&workspace, &outside).unwrap();
+    std::os::unix::fs::symlink(&outside, &workspace).unwrap();
+    let retained = fixture.entry_at(&fixture.prune(&[]), "managym/target");
+    assert_eq!(retained["status"], "retained");
+    assert!(
+        retained["reason"].as_str().unwrap().contains("symlink"),
+        "{retained}"
+    );
+    assert!(outside.join("target/debug/artifact").exists());
 }
 
 #[test]

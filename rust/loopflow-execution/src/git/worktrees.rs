@@ -477,7 +477,7 @@ pub(crate) fn registered_worktrees(repo: &Path) -> Result<Vec<RegisteredWorktree
     Ok(parse_worktree_list(&stdout))
 }
 
-fn parse_worktree_list(bytes: &[u8]) -> Vec<RegisteredWorktree> {
+pub(crate) fn parse_worktree_list(bytes: &[u8]) -> Vec<RegisteredWorktree> {
     let mut worktrees = Vec::new();
     let mut current: Option<RegisteredWorktree> = None;
     for field in bytes.split(|&b| b == 0) {

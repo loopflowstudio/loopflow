@@ -1,0 +1,22 @@
+== builtins: 24
+A text on diff line fill  bar 4.50  failing 0  min 7.67 (Moss)  median 9.82
+B changed word ink on its 18% fill  bar 4.50  failing 22  min 3.49 (Loopflow Dark)  median 3.75
+C text on selected diff line (focus 24%)  bar 4.50  failing 0  min 6.24 (Moss)  median 8.58
+D focus ring on selected Work row  bar 3.00  failing 0  min 3.12 (Contrast Light)  median 3.94
+E selected Work row vs surface  bar 1.25  failing 0  min 1.38 (Loopflow Light)  median 1.84
+F cursor vs terminal background  bar 3.00  failing 0  min 5.95 (Tannin Light)  median 7.67
+G selection bg vs terminal background  bar 1.25  failing 0  min 11.33 (Tannin)  median 13.44
+== ghostty imports: 463
+A text on diff line fill  bar 4.50  failing 0  min 5.53 (ENCOM)  median 9.97
+B changed word ink on its 18% fill  bar 4.50  failing 434  min 3.44 (Blue Dolphin)  median 3.97
+C text on selected diff line (focus 24%)  bar 4.50  failing 4  min 3.75 (Grass)  median 7.35
+D focus ring on selected Work row  bar 3.00  failing 0  min 3.08 (N0Tch2K)  median 3.30
+E selected Work row vs surface  bar 1.25  failing 0  min 1.37 (Borland)  median 1.63
+F cursor vs terminal background  bar 3.00  failing 40  min 1.75 (Kurokula)  median 9.39
+G selection bg vs terminal background  bar 1.25  failing 62  min 1.00 (Everblush)  median 2.06
+files not stating: [:]
+Alien Blood ["Repaired: foreground #637D75 was 4.13:1 on #0F1610; now #6B847C."]
+Catppuccin Latte ["Repaired: cursor-text #EFF1F5 was 2.34:1 on #DC8A78; now #333547.", "Repaired: selection-foreground #4C4F69 was 3.69:1 on #ACB0BE; now #404258."]
+GitHub Light Default ["Repaired: cursor-text #3C9CFF was 1.83:1 on #0969DA; now #FFFFFF."]
+after: applies 463 of 463 repaired files 251 ["foreground": 22, "selection-foreground": 93, "cursor-text": 196]
+sweep 32768 bad 0

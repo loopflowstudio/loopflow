@@ -312,3 +312,12 @@ For `ship-review`. None blocks the outcome.
 - **Loopflow Mobile shows Loopflow Light or Dark for any personal or imported
   theme name** (`MachineTheme` resolves built-ins only). Separate outcome.
 
+- **`GhosttyThemeMapping.palette(_:appearance:)` has two callers, both
+  assertions in `loopflowUsesNeutralWorkSelection`.** It forwards to
+  `palette(background:foreground:indexed:dark:)`, which `ThemeFile` calls.
+  Delete it and point the two assertions at the real function (about 4 lines).
+
+Built review at `46b3c15100`: no finding met the bar for another pass. The
+463-theme measurement and synthetic sweep were rerun on this commit
+(`.lf/scratch/measure-head.log`): 463 of 463 apply, 251 repaired, 0 of 32,768
+refused. Page: `.lf/scratch/concept-review.html`.

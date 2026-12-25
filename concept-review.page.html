@@ -1,119 +1,135 @@
 <h1>LOO-1062 concept review: importing a Ghostty theme</h1>
 
-<p>Area: theme files on one Mac running Loopflow Desktop, from <strong>Import file…</strong> through the saved file in <code>~/.lf/themes</code> to the terminal and Work rows that paint it. No code is on the branch yet, so this reviews the plan against <code>HEAD</code>. The plan's model holds. Three small concept fixes went straight into <code>.lf/scratch/plan.md</code>; five findings wait for ship review; nothing needs an irreversible decision.</p>
+<p>Area: theme files on one Mac running Loopflow Desktop, from <strong>Import file…</strong> through the saved file in <code>~/.lf/themes</code> to the terminal and Work rows that paint it. Reviewed at <code>46b3c15100</code>, with the code built. The code holds the plan's model: one parser, one rule (fills stay, inks move), and the account of a read travelling with the draft it opened. No finding meets the bar for another pass. Six wait for ship review.</p>
 
 <h2>Where domain and code agree</h2>
 
 <table>
-  <thead><tr><th>Domain concept</th><th>Code</th><th>Verdict</th></tr></thead>
+  <thead><tr><th>Domain concept</th><th>Code at HEAD</th><th>Verdict</th></tr></thead>
   <tbody>
     <tr>
       <td>A theme is one file in Ghostty syntax</td>
       <td><code>ThemeFile.parse</code>, shared by built-ins, personal files and imports</td>
-      <td>Matches. Repair belongs here and the plan puts it here.</td>
+      <td>Matches. Repair lives here and nowhere else.</td>
     </tr>
     <tr>
       <td>Loopflow wrote it, or a person supplied it</td>
       <td><code>complete: true</code> / <code>complete: false</code></td>
-      <td>Matches once named that way. Repair and the accent cursor attach to "a person supplied it"; no new flag. Recorded in the noun inventory.</td>
+      <td>Matches. Repair hangs on that one flag: <code>if let stated, complete || stated.contrast(fill) &gt;= 4.5 { return stated }</code>. No new mode.</td>
     </tr>
     <tr>
       <td>Fills stay, inks move</td>
-      <td><code>repair(…)</code> in the plan</td>
-      <td>Matches the mechanism, but the plan's outcome sentence said the ink "moves just far enough". For cursor and selection text the ink is replaced by the file's own background or foreground and may flip polarity (Catppuccin Latte: <code>#EFF1F5</code> → <code>#333547</code>). Wording fixed in the plan.</td>
-    </tr>
-    <tr>
-      <td>The catalogue's rules</td>
-      <td><code>scripts/theme_catalogue.py</code> (OKLCH), <code>GhosttyThemeMapping</code> (sRGB mixes), <code>readabilityErrors</code> (the refusal gate)</td>
-      <td>Three statements of overlapping rules, and the plan adds the 3.05 / 1.25 thresholds to a second one. Two derivations are honest: one starts from a spec, the other from a terminal palette. What should exist once is the check. Fixed in the plan: one test helper runs the same rules over built-ins and fresh derivations.</td>
+      <td>one local function, <code>ink(_:on:using:)</code>, used for <code>foreground</code>, <code>cursor-text</code> and <code>selection-foreground</code></td>
+      <td>Matches, and is tighter than the plan's two helpers (<code>readableInk</code> and <code>repair</code>): deriving an omitted ink and repairing a stated one are the same computation, and only a stated ink earns a <code>Repaired:</code> line.</td>
     </tr>
     <tr>
       <td>The import says what it changed</td>
-      <td><code>ThemeFile.diagnostics</code> → <code>AppearanceStore.diagnostics</code></td>
-      <td>Mismatch, below.</td>
+      <td><code>ThemeFile.diagnostics</code> → <code>ThemeDraft.diagnostics</code> → computed <code>AppearanceStore.diagnostics</code></td>
+      <td>Matches for <strong>Import file…</strong>. The other two entry points stay quiet (finding 1).</td>
+    </tr>
+    <tr>
+      <td>The catalogue's rules</td>
+      <td><code>scripts/theme_catalogue.py</code> generates, <code>GhosttyThemeMapping</code> derives, <code>checkCatalogueContrast</code> in <code>ThemeTests</code> states the shared check once</td>
+      <td>Matches. The same helper runs over all 24 built-ins and over fresh imports. The focus-on-selected-row rule is in that test and not in <code>readabilityErrors</code> (finding 3).</td>
+    </tr>
+    <tr>
+      <td>The selected diff line's tint</td>
+      <td><code>PaletteDefinition.selectedLineOpacity</code>, read by <code>ChatTurnDiffCard</code> and the mapping</td>
+      <td>Matches. One name for the 24%.</td>
     </tr>
     <tr>
       <td>A cursor in the theme's accent</td>
-      <td>accent ink when <code>cursor-color</code> is omitted</td>
-      <td>Correct rule, almost no reach. Measured at <code>HEAD</code>: all 463 themes bundled with Ghostty state all four cursor and selection keys, so the accent cursor changes none of them.</td>
+      <td><code>colors["cursor-color"] ?? palette.accentInk</code></td>
+      <td>Correct rule, no reach into bundled themes: all 463 state <code>cursor-color</code> (finding 2).</td>
     </tr>
   </tbody>
 </table>
 
-<h2>Biggest mismatch: what the read reported lives beside the draft, not in it</h2>
+<h2>Biggest mismatch, now closed: what the read reported lives in the draft</h2>
 
-<p>In the domain, reading a supplied file produces a draft and a short account of what Loopflow did to it. In the code the account is a separate stored field on the store, set in one place and cleared by hand in three. The plan was about to lean harder on that field (repairs are the headline of the demo) while calling it "survives".</p>
+<p>The plan review found the account of a read stored beside the draft and cleared by hand in three places. The built code moved it into the draft.</p>
 
 <lf-component name="before-after">
   <div slot="before">
-    <p>At <code>HEAD</code>: a stored field, set by <code>importTheme</code>, cleared in <code>customize</code>, <code>apply</code> and <code>cancel</code>.</p>
-    <lf-file path="swift/LoopflowMac/Design/AppearanceStore.swift" lines="41-47"></lf-file>
-    <lf-file path="swift/LoopflowMac/Design/AppearanceStore.swift" lines="221-227"></lf-file>
-    <lf-file path="swift/LoopflowMac/Design/AppearanceStore.swift" lines="253-265"></lf-file>
+    <p>At the base: a stored field, cleared in <code>customize</code>, <code>apply</code> and <code>cancel</code>.</p>
+    <lf-file path="swift/LoopflowMac/Design/AppearanceStore.swift" lines="41-47" rev="base"></lf-file>
+    <lf-file path="swift/LoopflowMac/Design/AppearanceStore.swift" lines="60-64" rev="base"></lf-file>
   </div>
   <div slot="after">
-    <p>Proposed (now in the plan): the list is part of the draft and ends with it.</p>
-<pre><code>private struct ThemeDraft {
-    let name: String
-    var theme: ThemeDefinition?
-    var selection: AppearanceSelection
-    var original: [ConfigurationEntry]?
-    var diagnostics: [String] = []
-}
-
-var diagnostics: [String] { draft?.diagnostics ?? [] }
-
-// importTheme
-draft = ThemeDraft(name: theme.name, theme: theme, selection: choice,
-                   original: declaration, diagnostics: file.diagnostics)</code></pre>
-    <p>The three <code>diagnostics = []</code> lines go. <code>ThemeEditor</code> reads the same property and does not change.</p>
+    <p>At HEAD: the list is part of the draft and ends with it.</p>
+    <lf-file path="swift/LoopflowMac/Design/AppearanceStore.swift" lines="42-48"></lf-file>
+    <lf-file path="swift/LoopflowMac/Design/AppearanceStore.swift" lines="61-65"></lf-file>
   </div>
 </lf-component>
 
-<p>What a person sees is unchanged: import Catppuccin Latte, and under the name the editor lists the two <code>Repaired:</code> lines, then <code>Supplied:</code> and <code>Derived:</code>. What changes is that nothing can leave a stale list behind a different draft.</p>
+<lf-diff path="swift/LoopflowMac/Design/AppearanceStore.swift"></lf-diff>
 
-<h2>Fixes applied to the plan</h2>
+<h2>The repair as built</h2>
 
-<ol>
-  <li><strong>Diagnostics ride the draft.</strong> As above. New mechanism section 4, noun inventory row changed from "survives" to "collapses into <code>ThemeDraft</code>".</li>
-  <li><strong>The 24% selected-line tint gets one name.</strong> The plan copied <code>0.24</code> from the view into the mapping. It becomes <code>PaletteDefinition.selectedLineOpacity</code>, read by both.
-    <lf-file path="swift/Loopflow/Views/Chat/ChatTurnDiffCard.swift" lines="277-278"></lf-file>
-  </li>
-  <li><strong>One helper states the catalogue's rules for tests</strong>, run over <code>ThemeDefinition.builtins</code> and over fresh derivations: focus ≥ 3:1 on the selected Work row, selected row ≥ 1.25:1 against the surface, text ≥ 4.5:1 on diff line fills.</li>
-  <li><strong>Outcome wording</strong> now says the cursor and selection ink is replaced and may flip, and that repairs list ahead of <code>Supplied:</code> / <code>Derived:</code>.</li>
-</ol>
+<lf-diff path="swift/LoopflowDesign/Tokens/ThemeFile.swift" lines="139-192">
+  <lf-note line="152">Built-ins and saved personal themes (<code>complete</code>) return here, so nothing Loopflow wrote is ever repaired.</lf-note>
+  <lf-note line="178">The accent cursor reads the palette after <code>loopflow-</code> overrides, so an explicit <code>loopflow-accent-ink</code> carries into the cursor.</lf-note>
+</lf-diff>
 
-<h2>The plan's numbers at <code>HEAD</code></h2>
+<h2>Measured at HEAD</h2>
 
-<p>Reran <code>.lf/scratch/measure.swift</code> against the 463 themes in Ghostty.app. The "today" column reproduces:</p>
+<p>Reran <code>.lf/scratch/measure.swift</code> against this commit and the 463 themes in Ghostty.app (the earlier log predates the last commit). Output saved to <code>.lf/scratch/measure-head.log</code>. <code>scripts/theme_catalogue.py --check</code> exits 0.</p>
 
-<pre><code>D focus ring on selected Work row  bar 3.00  failing 447  min 1.48 (Idea)  median 1.51
-C text on selected diff line (focus 24%)  bar 4.50  failing 51  min 3.52 (Laser)  median 7.35
-F cursor vs terminal background  bar 3.00  failing 40  min 1.75 (Kurokula)  median 9.39
-files not stating: [:]
-after: applies 212 of 463 repaired files 0 [:]</code></pre>
+<pre><code>D focus ring on selected Work row  bar 3.00  failing 0  min 3.08 (N0Tch2K)  median 3.30
+E selected Work row vs surface  bar 1.25  failing 0  min 1.37 (Borland)  median 1.63
+C text on selected diff line (focus 24%)  bar 4.50  failing 4  min 3.75 (Grass)  median 7.35
+Alien Blood ["Repaired: foreground #637D75 was 4.13:1 on #0F1610; now #6B847C."]
+Catppuccin Latte ["Repaired: cursor-text #EFF1F5 was 2.34:1 on #DC8A78; now #333547.", "Repaired: selection-foreground #4C4F69 was 3.69:1 on #ACB0BE; now #404258."]
+GitHub Light Default ["Repaired: cursor-text #3C9CFF was 1.83:1 on #0969DA; now #FFFFFF."]
+after: applies 463 of 463 repaired files 251 ["foreground": 22, "selection-foreground": 93, "cursor-text": 196]
+sweep 32768 bad 0</code></pre>
 
-<p>The "target" column was measured on a prototype that has since been removed; pass 1 of the plan re-proves it. The script's own build line was wrong (top-level code needs <code>main.swift</code>); its header comment is corrected.</p>
+<p>Not rerun in this pass: the Swift tests. The last run on record is <code>.lf/scratch/compress-tests.log</code>, 38 tests in 3 suites passing, written at the same minute as the final commit.</p>
+
+<h2>Outcome against the brief</h2>
+
+<table>
+  <thead><tr><th>Brief</th><th>State</th></tr></thead>
+  <tbody>
+    <tr><td>A typical Ghostty theme imports, previews as a card and applies</td><td>Met: 463 of 463, up from 212.</td></tr>
+    <tr><td>A failing cursor or selection is repaired, not refused</td><td>Met: 251 files repaired, fills untouched.</td></tr>
+    <tr><td>The import says what it changed</td><td>Met on <strong>Import file…</strong>; quiet on folder cards (finding 1).</td></tr>
+    <tr><td>Focus on the selected row from the file's own palette</td><td>Met: minimum 3.08:1, was a median of 1.51:1.</td></tr>
+    <tr><td>A cursor in the theme's accent</td><td>Met for files that omit <code>cursor-color</code>.</td></tr>
+    <tr><td>Separate <code>diff-added</code> / <code>diff-removed</code> roles</td><td>Not built. The brief names them as existing catalogue roles; they exist nowhere at HEAD (finding 4).</td></tr>
+  </tbody>
+</table>
 
 <h2>Findings for ship review</h2>
 
 <lf-component name="decision" id="f1" title="Repairs are reported on one of three entry points" recommendation="Drop">
-  <p><em>This work, note.</em> <strong>Import file…</strong> lists repairs. A card from <code>~/.config/ghostty/themes</code> and a hand-written file in <code>~/.lf/themes</code> are repaired on every read and say nothing; a hand-edited ink that was refused with a notice before is now changed silently. Both folders are empty on this Machine, so there is no real case. If one appears: <strong>Customize</strong> on a non-built-in re-reads the file and carries its <code>Repaired:</code> lines into the draft, about 6 lines with no stored state.</p>
-  <lf-file path="swift/LoopflowMac/Design/ThemeLibrary.swift" lines="47-55"></lf-file>
+  <p><em>This work, note.</em> <strong>Import file…</strong> lists repairs. A card from <code>~/.config/ghostty/themes</code> or a hand-written file in <code>~/.lf/themes</code> is repaired on every read and says nothing; a hand-edited ink that used to be refused with a notice is now changed silently. Neither folder exists on this Machine, so there is no real case. If one appears: <strong>Customize</strong> on a non-built-in re-reads the file and carries its <code>Repaired:</code> lines into the draft, about 6 lines and no stored state. <code>docs/surfaces.md</code> already says cards repair silently.</p>
 </lf-component>
 
 <lf-component name="decision" id="f2" title="The accent cursor reaches no bundled Ghostty theme" recommendation="Drop">
-  <p><em>This work, product call.</em> Kept as planned: the brief asks for it and sparse files get it. The variant that would reach real themes replaces a stated cursor under 3:1 on its background with the accent ink (40 themes, Kurokula at 1.75:1). That makes the cursor an exception to "fills stay, inks move". About 4 lines plus a <code>Repaired: cursor-color</code> line. Reversible either way.</p>
+  <p><em>This work, product call.</em> The variant that would reach real themes replaces a stated cursor under 3:1 on its background with the accent ink (40 themes, Kurokula at 1.75:1). That makes the cursor an exception to "fills stay, inks move". About 4 lines plus a <code>Repaired: cursor-color</code> line. Reversible either way.</p>
 </lf-component>
 
 <lf-component name="decision" id="f3" title="Focus on the selected row is a test, not a gate" recommendation="Drop">
-  <p><em>This work, challenged constraint.</em> <code>readabilityErrors</code> still accepts a selected fill that hides the focus ring, so the editor lets a person save one. Adding the gate would refuse themes saved from earlier imports (about 1.5:1). No saved theme exists on this Machine to weigh that against. Tightening a gate later refuses files people already have, so this is the one choice here that is cheaper to make before more themes are saved.</p>
+  <p><em>This work, challenged constraint.</em> <code>readabilityErrors</code> still accepts a selected fill that hides the focus ring, so the editor lets a person save one. Adding the gate would refuse themes saved by earlier imports (about 1.5:1). Tightening a gate later refuses files people already have, so this is the one choice here that gets more expensive as themes are saved. No saved theme exists on this Machine to weigh it against.</p>
+</lf-component>
+
+<lf-component name="decision" id="f6" title="A public mapping entry point only two test lines call" recommendation="Fix here">
+  <p><em>This work, about 4 lines.</em> <code>GhosttyThemeMapping.palette(_:appearance:)</code> now forwards to the function <code>ThemeFile</code> calls. Its only callers are two assertions in <code>loopflowUsesNeutralWorkSelection</code>. It was kept "for Swift package clients"; none exist in this repository. Deleting it and pointing the two assertions at <code>palette(background:foreground:indexed:dark:)</code> leaves one way to derive app roles.</p>
+  <lf-file path="swift/LoopflowDesign/Tokens/GhosttyThemeMapping.swift" lines="16-21"></lf-file>
 </lf-component>
 
 <lf-component name="decision" id="f4" title="Changed words in diffs sit at 3.5–3.75:1" recommendation="File Task">
-  <p><em>Separate outcome.</em> 22 of 24 built-ins and 434 of 463 imports. The brief lists <code>diff-added</code> / <code>diff-removed</code> as existing catalogue roles; they exist nowhere at <code>HEAD</code>. Adding them touches 24 catalogue files, the generator, the editor and the mapping.</p>
+  <p><em>Separate outcome.</em> 22 of 24 built-ins and 434 of 463 imports. This is where <code>diff-added</code> / <code>diff-removed</code> roles would earn their place: 24 catalogue files, the generator, the editor and the mapping.</p>
 </lf-component>
 
 <lf-component name="decision" id="f5" title="Loopflow Mobile ignores personal and imported themes" recommendation="File Task">
-  <p><em>Separate outcome.</em> <code>MachineTheme</code> resolves built-in names only, so a Machine set to Catppuccin Latte shows Loopflow Light on the phone. Needs the theme's values, not only its name, to travel on the wire.</p>
+  <p><em>Separate outcome.</em> <code>MachineTheme</code> resolves built-in names only, so a Machine set to Catppuccin Latte shows Loopflow Light on the phone. The theme's values, not only its name, would have to travel on the wire.</p>
 </lf-component>
+
+<h2>Notes</h2>
+
+<ul>
+  <li>Four bundled themes (<code>Grass</code>, <code>Blue Dolphin</code>, <code>Fairyfloss</code>, <code>Hot Dog Stand</code>) still put body text under 4.5:1 on a selected diff line; their text is already pure white or black. The README says so.</li>
+  <li>An explicit <code>loopflow-accent-ink</code> changes the selected diff line's tint after <code>text</code> was derived against the derived accent. No real file does this; stated <code>loopflow-</code> roles are literal by design.</li>
+</ul>

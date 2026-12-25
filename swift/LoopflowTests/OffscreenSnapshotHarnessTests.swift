@@ -58,6 +58,7 @@ struct OffscreenSnapshotHarnessTests {
         case pinnedDiff = "Loopflow.SessionChatView · Pinned range note"
         case provenance = "Loopflow.SessionChatView · Turn provenance"
         case settings = "LoopflowMac.SettingsWindow"
+        case fileAccess = "LoopflowMac.SettingsWindow · Machines"
         case files = "LoopflowMac.WorkWindowView · Files"
         case fresh = "LoopflowMac.WorkWindowView · Fresh repository"
         case live = "LoopflowMac.WorkWindowView · Live workspace"
@@ -132,6 +133,8 @@ struct OffscreenSnapshotHarnessTests {
             work,
             workArea,
             settings,
+            Surface(group: "desktop", name: "file-access", scene: .fileAccess,
+                    viewports: [("per-folder", 760, 560), ("granted", 760, 560), ("binary", 760, 560)]),
             Surface(group: "desktop", name: "chat", scene: .chat,
                     viewports: [("narrow", 520, 720), ("wide", 960, 720)]),
             Surface(group: "desktop", name: "shortcuts", scene: .shortcuts, viewports: [("window", 520, 720)]),
@@ -253,7 +256,7 @@ struct OffscreenSnapshotHarnessTests {
                             if surface.scene == .shell { store.toggleShell() }
                         } else {
                             bitmap = try OffscreenSnapshot.render(
-                                Fixtures().view(for: surface.scene, fixture: fixture),
+                                Fixtures().view(for: surface.scene, viewport: viewport.name, fixture: fixture),
                                 size: size, theme: theme, density: density)
                         }
                         let file = "\(surface.id)-\(viewport.name)-\(OffscreenSnapshot.slug(theme.name)).png"
@@ -339,7 +342,7 @@ struct OffscreenSnapshotHarnessTests {
         ]
 
         @ViewBuilder
-        func view(for scene: Scene, fixture: WorkWindowSnapshotFixture) throws -> some View {
+        func view(for scene: Scene, viewport: String, fixture: WorkWindowSnapshotFixture) throws -> some View {
             switch scene {
             case .workArea:
                 WorkWindowView(store: try #require(fixture.page), deck: fixture.deck)
@@ -348,10 +351,27 @@ struct OffscreenSnapshotHarnessTests {
             case .settings:
                 SettingsWindow(navigation: .constant(SettingsNavigation(pane: .appearance)),
                                appearance: AppearanceStore(paths: .temporary(), systemDark: false), checkout: nil)
+            case .fileAccess:
+                try machines(viewport)
             case .shortcuts: KeyboardShortcutsView()
             case .taskRows: mobileTaskRows()
             default: EmptyView()
             }
+        }
+
+        private func machines(_ viewport: String) throws -> SettingsWindow {
+            let readings = try JSONDecoder().decode([FileAccess].self, from: loadFixtureData("contract_file_access.json"))
+            let model = ScopedSettingsModel()
+            let access = try #require(readings.first { reading in
+                switch (viewport, reading.subject, reading.fullDisk) {
+                case ("per-folder", .app, .notGranted), ("granted", .app, .granted), ("binary", .binary, _): true
+                default: false
+                }
+            })
+            model.fileAccess = .success(access)
+            return SettingsWindow(navigation: .constant(SettingsNavigation(pane: .machines)),
+                                  appearance: AppearanceStore(paths: .temporary(), systemDark: false),
+                                  checkout: nil, personal: model)
         }
 
         static func card(for scene: Scene) throws -> CardFixture? {

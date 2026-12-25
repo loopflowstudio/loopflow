@@ -105,10 +105,7 @@ struct WorkSidebarView: View {
                     .help(detail)
                 } else if count > 0 {
                     Button("\(count) set aside") {
-                        store.portfolioFilter = .all
-                        store.portfolioSearch = ""
-                        store.preferences.portfolioScope = .allRecords
-                        WorkAction.portfolio.perform(store)
+                        store.showAllRecords()
                     }
                     .buttonStyle(LoopflowButtonStyle(.quiet))
                     .help("Show all records in Portfolio")

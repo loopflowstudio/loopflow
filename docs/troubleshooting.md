@@ -19,7 +19,7 @@ A crash, a reboot or a closed terminal loses less than it looks like.
 ## 2. Diagnose what happened
 
 ```bash
-lf doctor                                    # installation, store, history policy, lock contention, PTYs, stray processes, disk
+lf doctor                                    # installation, store, history policy, provider retention, lock contention, PTYs, stray processes, disk, macOS file access
 lf doctor --disk                             # read-only Loopflow disk accounting and prune preview
 lf server status --diagnostics --json        # server threads, SQLite opens, spawns, and held facts
 lf work show <ID>                            # saved plan and local execution (with active run_id)
@@ -113,6 +113,25 @@ Contention reads the last day of `logs/lf.log`: `database is locked` failures
 and any write that held the store lock for 3 s or more, grouped by the lf
 binary that logged them, with the holder's pids and the function that held the
 lock. Lines from binaries older than this check group as `unidentified (older lf)`.
+
+## macOS file access
+
+If an agent gets `Operation not permitted` opening a file on Desktop or in
+Documents or Downloads, check **System Settings → Privacy & Security →
+Files & Folders → Loopflow**. Turn on the folder if you previously chose
+**Don’t Allow**.
+
+Run `lf machine doctor` and look for `file-access`. An `ok` result with
+Full Disk Access off is normal. macOS asks for each folder separately, and
+doctor cannot tell which folders you allowed.
+
+If doctor warns that agents run as a binary path, use the installed
+`Loopflow.app`. macOS skips folder prompts for a standalone binary, and
+Loopflow omits the System Settings link for that path.
+
+For broader access, review [what Full Disk Access exposes](security.md#macos-file-access-tcc)
+before choosing **Settings → Machines → Open System Settings** in Loopflow
+Desktop and enabling **Loopflow**.
 
 ## Desktop cannot connect
 

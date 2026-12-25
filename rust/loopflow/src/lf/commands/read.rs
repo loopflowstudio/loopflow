@@ -509,6 +509,10 @@ pub enum Read {
     #[serde(rename = "machine.doctor")]
     #[schemars(extend("x-result" = generator.subschema_for::<crate::lf::commands::doctor::DoctorReport>()))]
     MachineDoctor {},
+    /// File access for a new held agent on this Machine. Null off macOS.
+    #[serde(rename = "machine.file_access")]
+    #[schemars(extend("x-result" = generator.subschema_for::<Option<loopflow_model::contract::FileAccess>>()))]
+    MachineFileAccess {},
     /// `lf repo ci --since <since> [--wave <wave>] [--repo <repo>]`:
     /// how failed CI was detected, repaired and landed on this Machine.
     #[serde(rename = "repo.ci")]
@@ -734,6 +738,7 @@ impl Read {
             }
             Self::RepoPath { id } => words(&["repo", "path", &id.to_string()]),
 
+            Self::MachineFileAccess {} => return None,
             Self::MachineDoctor {} => words(&["machine", "doctor", "--json"]),
             Self::RepoCi { since, wave, repo } => {
                 let mut argv = words(&["repo", "ci", "--since", since]);
@@ -1301,6 +1306,7 @@ impl Read {
                 Ok(repo.to_string().into())
             }
 
+            Self::MachineFileAccess {} => value(&loopflow_execution::file_access::read()),
             Self::MachineDoctor {} => value(&super::doctor::report()?),
             Self::RepoCi { since, wave, repo } => value(&loopflow_execution::engine::repo::ci(
                 since,
@@ -1368,6 +1374,7 @@ impl Read {
             | Self::WorkList { .. }
             | Self::MachineList {}
             | Self::RepoPath { .. }
+            | Self::MachineFileAccess {}
             | Self::MachineDoctor {}
             | Self::RepoCi { .. }
             | Self::ServerStatus {} => None,

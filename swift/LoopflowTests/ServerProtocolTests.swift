@@ -558,6 +558,7 @@ struct ServerProtocolTests {
             ("config_promote", .config(.configPromote(destination: wave, key: "context.diff", work: nil, action: .preview))),
             ("creation_get", .read(.creationGet(requestID: "creation-1", task: nil, machine: nil))),
             ("machine_doctor", .read(.machineDoctor)),
+            ("machine_file_access", .read(.machineFileAccess)),
             ("machine_ls", .read(.machineLs)),
             ("repo_path", .read(.repoPath(id: "id"))),
             ("repo_tracker", .read(.repoTracker(directory: directory))),

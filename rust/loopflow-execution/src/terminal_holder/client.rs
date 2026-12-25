@@ -4,13 +4,13 @@ use std::fs::OpenOptions;
 use std::io::{self, BufRead, BufReader, Write};
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
 use anyhow::{bail, Context, Result};
 
 use super::wire::{self, Answer, ChildIdentity, Decoder, Exit, Held, Request, Start};
 use super::Place;
+use crate::os_process::service::Service;
 
 /// How long one request waits for its answer line.
 const ANSWER: Duration = Duration::from_secs(10);
@@ -231,13 +231,49 @@ thread_local! {
         const { std::cell::RefCell::new(None) };
 }
 
-/// The executable a holder is started from: this process's own.
+/// A bare copy of the installed build can start its holder inside the app.
 fn holder_executable() -> io::Result<PathBuf> {
     #[cfg(test)]
     if let Some(executable) = HOLDER_EXECUTABLE.with_borrow(Clone::clone) {
         return Ok(executable);
     }
-    std::env::current_exe()
+    let current = std::env::current_exe()?;
+    #[cfg(target_os = "macos")]
+    if !crate::installation::is_app_helper(&current) {
+        if let Some(helper) = crate::installation::installed_cli()
+            .ok()
+            .filter(|path| matching_helper(path, &current))
+        {
+            return Ok(helper);
+        }
+    }
+    Ok(current)
+}
+
+#[cfg(target_os = "macos")]
+fn matching_helper(candidate: &Path, current: &Path) -> bool {
+    crate::installation::is_app_helper(candidate)
+        && crate::installation::same_build(candidate, current)
+}
+
+/// Sample a fresh holder even when no session is running.
+#[cfg(target_os = "macos")]
+pub(crate) fn probe_file_access() -> Result<loopflow_model::contract::FileAccess> {
+    let executable = holder_executable()?;
+    let (stdout, out) = io::pipe()?;
+    let (stderr, err) = io::pipe()?;
+    crate::observe::record_spawn();
+    let child = Service::FileAccess.spawn(&executable, out.into(), err.into())?;
+    let output = crate::os_process::collect_pipes(
+        child,
+        [stdout.into(), stderr.into()],
+        Duration::from_secs(3),
+        64 * 1024,
+    )?;
+    if !output.status.success() {
+        bail!("lf holder file-access exited with {}", output.status);
+    }
+    Ok(serde_json::from_slice(&output.stdout)?)
 }
 
 /// Start a holder from `executable` in its own session, so that stopping or
@@ -253,18 +289,11 @@ fn spawn(executable: &Path) -> Result<Option<String>> {
         .append(true)
         .open(logs.join("holder.log"))
         .with_context(|| format!("Cannot open holder log in {}", logs.display()))?;
-    let mut command = Command::new(executable);
-    crate::os_process::detached::configure(&mut command);
-    command
-        .args(["holder", "run"])
-        .stdout(Stdio::piped())
-        .stderr(log);
-    let mut child = command.spawn().context("Start lf holder run")?;
-    let output = child.stdout.take().expect("ready pipe configured");
-    // Reap it when it exits.
-    std::thread::spawn(move || {
-        let _ = child.wait();
-    });
+    let (output, ready) = io::pipe()?;
+    Service::Holder
+        .spawn(executable, ready.into(), log.into())
+        .context("Start lf holder run")?
+        .reap();
     // `<pid> <build>`, or end of file from a holder that found the lock taken.
     let mut line = String::new();
     BufReader::new(output).read_line(&mut line)?;
@@ -273,10 +302,118 @@ fn spawn(executable: &Path) -> Result<Option<String>> {
 
 #[cfg(test)]
 mod tests {
+    use std::fs::{self, Permissions};
     use std::os::unix::fs::PermissionsExt;
+    use std::path::Path;
 
     use super::spawn;
     use crate::terminal_host::HOST_CONTEXT;
+
+    fn write_helper(path: &Path, command: &str, script: &str) {
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(
+            path,
+            format!("#!/bin/sh\n[ \"$*\" = 'holder {command}' ] || exit 1\n{script}\n"),
+        )
+        .unwrap();
+        fs::set_permissions(path, Permissions::from_mode(0o755)).unwrap();
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn only_a_live_helper_of_this_build_can_replace_a_bare_holder() {
+        let dir = tempfile::tempdir().unwrap();
+        let current = dir.path().join("lf");
+        let helper = dir.path().join("Test.app/Contents/MacOS/lf");
+        fs::create_dir_all(helper.parent().unwrap()).unwrap();
+        fs::write(&current, b"first").unwrap();
+        fs::copy(&current, &helper).unwrap();
+        assert!(!super::matching_helper(&current, &current));
+        assert!(super::matching_helper(&helper, &current));
+        fs::write(&helper, b"other").unwrap();
+        assert!(!super::matching_helper(&helper, &current));
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn holder_responsibility_across_server_exit() {
+        use crate::file_access::responsible_pid;
+        use std::{env, process};
+
+        // Run the launcher in a separate process so we can observe its surviving
+        // holder from here after the launcher has exited.
+        if let Some(helper) = env::var_os("TEST_HOLDER_LAUNCHER") {
+            let helper = Path::new(&helper);
+            let pid: u32 = spawn(helper).unwrap().unwrap().parse().unwrap();
+            let before = responsible_pid(pid).unwrap();
+            let parent = responsible_pid(process::id()).unwrap();
+            fs::write(
+                helper.with_extension("json"),
+                serde_json::to_vec(&[pid, before, parent]).unwrap(),
+            )
+            .unwrap();
+            return;
+        }
+
+        for bundled in [false, true] {
+            let dir = tempfile::tempdir().unwrap();
+            let helper = dir.path().join(if bundled {
+                "Test.app/Contents/MacOS/lf"
+            } else {
+                "lf"
+            });
+            write_helper(&helper, "run", "echo $$ $$\nexec /bin/sleep 10");
+            let status = process::Command::new(env::current_exe().unwrap())
+                .args(["--exact", std::thread::current().name().unwrap()])
+                .env("LF_HOME", dir.path())
+                .env("TEST_HOLDER_LAUNCHER", &helper)
+                .status()
+                .unwrap();
+            assert!(status.success());
+            let [pid, before, parent]: [u32; 3] =
+                serde_json::from_slice(&fs::read(helper.with_extension("json")).unwrap()).unwrap();
+            let after = responsible_pid(pid);
+            crate::platform::kill_process(pid);
+            if bundled {
+                assert_eq!(before, pid);
+                assert_eq!(after, Some(pid));
+            } else {
+                assert_ne!(parent, pid);
+                assert_eq!(before, parent);
+            }
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn file_access_refreshes_on_return_and_failed_probes_are_unknown() {
+        use crate::file_access::read;
+        use loopflow_model::contract::{FileAccess, FileAccessSubject, FullDiskAccess};
+
+        let cache = std::sync::Arc::new(crate::observe::Cache::default());
+        let dir = tempfile::tempdir().unwrap();
+        let executable = dir.path().join("Test.app/Contents/MacOS/lf");
+        let access = FileAccess::new(
+            FileAccessSubject::App {
+                name: "Test".into(),
+                bundle_path: "/Test.app".into(),
+            },
+            FullDiskAccess::NotGranted,
+        );
+        let json = serde_json::to_string(&access).unwrap();
+        write_helper(&executable, "file-access", &format!("echo '{json}'"));
+        super::HOLDER_EXECUTABLE.set(Some(executable.clone()));
+        cache.read_once(|| {
+            assert_eq!(read().as_ref(), Some(&access));
+            fs::remove_file(&executable).unwrap();
+            assert_eq!(read().as_ref(), Some(&access));
+        });
+        assert_eq!(
+            cache.read_once(read).unwrap().subject,
+            FileAccessSubject::Unknown
+        );
+        super::HOLDER_EXECUTABLE.set(None);
+    }
 
     #[test]
     fn holder_starts_without_host_context() {
@@ -286,17 +423,15 @@ mod tests {
             std::env::set_var(name, "caller");
         }
         let executable = ledger.home().join("lf");
-        std::fs::write(
+        let names = HOST_CONTEXT.join(" ");
+        write_helper(
             &executable,
-            format!(
-                "#!/bin/sh\n\
-                 for name in {}; do printenv \"$name\" >/dev/null && exit 1; done\n\
-                 printf '%s fixture-build\\n' \"$$\"\n",
-                HOST_CONTEXT.join(" ")
+            "run",
+            &format!(
+                r#"for name in {names}; do printenv "$name" >/dev/null && exit 1; done
+echo $$ fixture-build"#
             ),
-        )
-        .unwrap();
-        std::fs::set_permissions(&executable, std::fs::Permissions::from_mode(0o755)).unwrap();
+        );
         assert_eq!(
             spawn(&executable).unwrap().as_deref(),
             Some("fixture-build")

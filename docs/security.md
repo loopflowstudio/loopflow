@@ -48,6 +48,29 @@ never ask, whatever `yolo` says. Either way the agent can reach anything the OS
 user can; the execution boundary above is the only containment. See
 [Configuration](config.md#permissions-yolo-and-worktree-access).
 
+## macOS file access (TCC)
+
+**Full Disk Access is optional.** With it off, macOS asks separately for
+Desktop, Documents, and Downloads on first access. Enabling it for Loopflow
+also lets agent commands read protected data such as Mail, Messages, and
+Safari history. See [how to restore access to one folder](troubleshooting.md#macos-file-access).
+
+The installed app starts each holder with its own process responsibility.
+macOS attributes its agents to **Loopflow** whether Desktop, `launchd`, or
+the CLI started the server. That attribution survives a server restart.
+A standalone build can inherit the launching terminal’s permissions.
+
+```bash
+lf machine doctor --json | jq .file_access
+```
+
+Doctor and Settings probe a new holder. The probe opens the account’s TCC
+database read-only and closes it without reading records or triggering folder
+prompts. `subject` identifies the responsible app or binary. `full_disk`
+reports the grant. Doctor and Settings warn if the subject is a bare binary
+or either result is unknown. Only app readings include a System Settings link.
+Off macOS, `file_access` is `null`.
+
 ## Credentials over SSH
 
 ```bash

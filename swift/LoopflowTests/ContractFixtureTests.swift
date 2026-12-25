@@ -152,6 +152,14 @@ struct ContractFixtureTests {
         #expect(throws: DecodingError.self) { try JSONDecoder().decode(Steer.self, from: data) }
     }
 
+    @Test func fileAccessPreservesSubjectsAndExplicitlyAbsentLinks() throws {
+        let readings = try check([FileAccess].self, "file_access")
+        #expect(readings.map(\.fullDisk) == [.notGranted, .granted, .notGranted, .unknown, .unknown])
+        #expect(readings[0].subject == .app(name: "Loopflow", bundlePath: "/Applications/Loopflow.app"))
+        #expect(readings[2].subject == .binary(path: "/tmp/target/debug/lf"))
+        #expect(readings[3].subject == .unknown)
+    }
+
     @Test func machineStateJoinsWorkAndKeepsUnboundActivity() throws {
         let overlay = try check(MachineState.self, "machine_state", openObjects: ["/read_at"])
         let work = try #require(overlay.works.first)

@@ -88,13 +88,16 @@ pub struct Launched {
     lines: BufReader<io::PipeReader>,
 }
 
-/// A detached process has its own session and no caller's terminal.
-pub(crate) fn configure(command: &mut Command) {
-    crate::terminal_host::remove_host_context(command);
+/// A detached process has its own session and no caller's terminal or locks.
+pub(super) fn configure(command: &mut Command) {
     command.stdin(Stdio::null());
-    // SAFETY: setsid is async-signal-safe and changes only the child.
+    let descriptors = inherited_descriptors();
+    // SAFETY: setsid and fcntl are async-signal-safe and change only the child.
     unsafe {
-        command.pre_exec(|| {
+        command.pre_exec(move || {
+            for fd in &descriptors {
+                libc::fcntl(*fd, libc::F_SETFD, libc::FD_CLOEXEC);
+            }
             if libc::setsid() < 0 {
                 return Err(io::Error::last_os_error());
             }
@@ -110,15 +113,12 @@ pub(crate) fn configure(command: &mut Command) {
 pub fn spawn(mut command: Command, inherit: &dyn Fn(&mut Command)) -> Result<Launched> {
     let (reader, writer) = io::pipe()?;
     let pipe = writer.as_raw_fd();
+    crate::terminal_host::remove_host_context(&mut command);
     configure(&mut command);
     command.env(LAUNCHER_ENV, pipe.to_string());
-    let descriptors = inherited_descriptors();
     // SAFETY: only async-signal-safe syscalls are used between fork and exec.
     unsafe {
         command.pre_exec(move || {
-            for fd in &descriptors {
-                libc::fcntl(*fd, libc::F_SETFD, libc::FD_CLOEXEC);
-            }
             if libc::fcntl(pipe, libc::F_SETFD, 0) < 0 {
                 return Err(io::Error::last_os_error());
             }
@@ -274,7 +274,7 @@ impl Output {
 /// it must not hold them: a reader waiting for the host's end to close would
 /// wait for as long as the work runs. Marking an already close-on-exec or
 /// closed number (the listing's own) again is harmless.
-pub(crate) fn inherited_descriptors() -> Vec<RawFd> {
+fn inherited_descriptors() -> Vec<RawFd> {
     let Ok(entries) = std::fs::read_dir("/dev/fd").or_else(|_| std::fs::read_dir("/proc/self/fd"))
     else {
         return Vec::new();

@@ -719,8 +719,12 @@ pub fn subscribe_task_status(
     issue: String,
     transport: loopflow_execution::read_stream::Transport,
 ) -> Result<Option<loopflow_execution::read_stream::Subscription>> {
-    watch_task(repo, issue, transport, |store, status| async move {
-        task_detail(&store, status, None).await
+    watch_task(repo, issue, transport, |store, mut status| async move {
+        let task = status
+            .task
+            .take()
+            .context("registered Work missing from status")?;
+        task_detail(&store, task, status, None).await
     })
 }
 
@@ -1241,6 +1245,7 @@ pub(crate) fn task_completed(
 
 /// `lf task status --json`.
 pub fn print_task_detail(
+    task: Task,
     status: loopflow_execution::ops::task::TaskStatus,
     unanswered: Option<String>,
 ) -> Result<()> {
@@ -1248,7 +1253,7 @@ pub fn print_task_detail(
         let store = loopflow_execution::store::read_existing_registry()?
             .map(std::sync::Arc::new)
             .ok_or_else(|| anyhow!("no Loopflow store exists on this Machine"))?;
-        let detail = task_detail(&store, status, unanswered).await?;
+        let detail = task_detail(&store, task, status, unanswered).await?;
         print_detail_json(&detail)
     })
 }
@@ -1263,12 +1268,10 @@ fn print_detail_json(detail: &TaskDetail) -> Result<()> {
 
 async fn task_detail(
     store: &SharedStore,
+    task: Task,
     status: loopflow_execution::ops::task::TaskStatus,
     unanswered: Option<String>,
 ) -> Result<TaskDetail> {
-    let task = status
-        .task
-        .ok_or_else(|| anyhow!("this Task is not registered in Loopflow"))?;
     let family = task_with_family(store, &task).await?;
     let (overview_sessions, graph) = status
         .overview

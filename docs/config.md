@@ -614,10 +614,11 @@ What enters a launch:
   area briefs and active [work memory](work.md#memory) from
   `repository → Areas → Work` (plus the repository's `MEMORY.md`), together
   with Markdown from the launch checkout's `.lf/scratch/`.
-- When active memory fits in the 10,000-byte hook, Loopflow includes it inline.
-  The context manifest lists the complete entries with their IDs, owners and
-  original sources. Hook memory accounting in `lf usage --context` is
-  pending.
+- At Session start, Loopflow includes active Work memory inline if it fits
+  in the 10,000-byte hook. The context manifest always lists the complete
+  entries with their IDs, owners and original sources. If the entries only
+  fit in the manifest, the capture records their byte and token counts as
+  excluded from the first request.
 - `--docs` / `context.docs` enter as complete UTF-8 bodies. `-c` appends the clipboard.
   Documents selected with `lf -b --docs PATH steer SESSION TEXT` enter that turn.
 - `context.diff_files: true` lists changed paths in a reference file. `context.diff: true`

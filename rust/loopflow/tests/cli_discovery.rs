@@ -1597,3 +1597,39 @@ fn public_help_says_work_flow_and_run_and_unique_verbs_stand_alone() {
         ]
     );
 }
+
+#[test]
+fn grouped_work_help_matches_both_entry_points() {
+    let repo = fixture();
+    let home = tempfile::tempdir().unwrap();
+    let help =
+        |args: &[&str]| String::from_utf8(success(run(repo.path(), home.path(), args))).unwrap();
+    let work = help(&["work", "--help"]);
+    assert_eq!(work, help(&["help", "work"]));
+    let headings: Vec<_> = work.lines().filter(|line| line.ends_with(':')).collect();
+    assert_eq!(
+        headings,
+        [
+            "Inspect:",
+            "Create & edit:",
+            "Lifecycle:",
+            "Ownership & Machines:",
+            "Options:"
+        ]
+    );
+    let commands: Vec<_> = work
+        .split("Options:")
+        .next()
+        .unwrap()
+        .lines()
+        .filter_map(|line| line.strip_prefix("  ")?.split_whitespace().next())
+        .collect();
+    assert_eq!(
+        commands,
+        [
+            "ls", "show", "diff", "wait", "create", "update", "link", "complete", "reopen",
+            "abandon", "attend", "unattend", "claim", "unassign", "move"
+        ]
+    );
+    assert!(!work.contains("Task") && !work.contains("Wave"));
+}

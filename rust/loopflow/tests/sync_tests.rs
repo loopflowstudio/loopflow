@@ -3072,7 +3072,8 @@ for line in sys.stdin:
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(!output.status.success());
     assert!(
-        stderr.contains("needs judgment: Keep manual dequeue or re-arm?"),
+        stderr.contains("needs judgment: Keep manual dequeue or re-arm?")
+            && stderr.contains("lf sync --manual"),
         "{stderr}"
     );
     assert_eq!(repo.head_sha(), head);
@@ -3285,6 +3286,44 @@ subprocess.run(['{}','sync','--continue'],check=True,stdout=subprocess.DEVNULL)"
     }
 
     #[test]
+    fn manual_resolution_pushes_after_hand_back() {
+        let fixture = Fixture::new("");
+        fixture.run("needs_judgment");
+        let prompt = fixture.home.path().join("prompt");
+        fs::remove_file(&prompt).unwrap();
+        let repo = &fixture.checkout;
+        let manual = Command::new(env!("CARGO_BIN_EXE_lf"))
+            .args(["sync", "--manual"])
+            .current_dir(repo)
+            .output()
+            .unwrap();
+        assert!(!manual.status.success());
+        assert_eq!(
+            loopflow_execution::git::intervention_state(repo)
+                .unwrap()
+                .as_deref(),
+            Some("merge"),
+            "{}",
+            String::from_utf8_lossy(&manual.stderr)
+        );
+        fs::write(repo.join("conflict.txt"), "keep manual dequeue blocked\n").unwrap();
+        git(repo, &["add", "conflict.txt"]);
+        lf(repo, &["sync", "--continue"]);
+        lf(repo, &["commit"]);
+        assert!(!prompt.exists());
+        assert_eq!(fixture.remote(), git(repo, &["rev-parse", "HEAD"]));
+        assert_eq!(git(repo, &["rev-parse", "HEAD^1"]), fixture.head);
+        assert_eq!(
+            git(repo, &["rev-parse", "HEAD^2"]),
+            git(repo, &["rev-parse", "origin/main"])
+        );
+        assert_eq!(
+            git(repo, &["show", "HEAD:conflict.txt"]),
+            "keep manual dequeue blocked"
+        );
+    }
+
+    #[test]
     fn hands_back_each_failed_head_once() {
         for action in ["", "sys.exit(9)", "pass # unfinished"] {
             let fixture = Fixture::new(action);
@@ -3301,7 +3340,9 @@ subprocess.run(['{}','sync','--continue'],check=True,stdout=subprocess.DEVNULL)"
                     .is_none()
             );
             fs::remove_file(fixture.home.path().join("prompt")).unwrap();
+            let calls = gh_log(fixture.home.path());
             assert_eq!(fixture.run("skipped")["reason"], "already_handed_back");
+            assert_eq!(gh_log(fixture.home.path()), calls);
             assert!(!fixture.home.path().join("prompt").exists());
             let db = loopflow_execution::store::open_sqlite(&fixture.task.database).unwrap();
             let steers = db.task_steers(&fixture.task.task.id).unwrap();
@@ -3309,6 +3350,9 @@ subprocess.run(['{}','sync','--continue'],check=True,stdout=subprocess.DEVNULL)"
             assert_eq!(steers[0].revision, fixture.head);
             assert!(steers[0].source.starts_with("update:-:resync-conflict:"));
             assert!(steers[0].text.contains(report["summary"].as_str().unwrap()));
+            for command in ["lf sync --manual", "lf sync --continue", "lf commit"] {
+                assert!(steers[0].text.contains(command));
+            }
         }
     }
 

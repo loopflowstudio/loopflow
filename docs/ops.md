@@ -143,7 +143,8 @@ $ lf session steers session_21fe…
 pending (waits for next turn):
   Re-sync of PR #1972 onto origin/main needs judgment at a1b2c3d.
   Should manual dequeue block or re-arm auto-merge in pr_landing.rs?
-  Run `lf sync` in the checkout to resolve.
+  Run `lf sync --manual` in the checkout, resolve and stage the conflicts,
+  then run `lf sync --continue` and `lf commit` to push.
 ```
 
 - **Conflicting PRs only.** Background re-sync acts only when GitHub reports the
@@ -160,8 +161,9 @@ pending (waits for next turn):
 - **Once per PR head.** On a policy conflict or a failed conflict resolution,
   Loopflow aborts any open merge so no `MERGE_HEAD` is left behind and posts one
   passive update to the Task conversation without waking an unattended agent.
-  It will not retry that PR head again; run `lf sync` in the checkout to resolve
-  the conflict (or retry after a provider usage limit) and push a new head.
+  Background re-sync waits for a new PR head. To resolve the conflict yourself,
+  run `lf sync --manual`, resolve and stage the files, then run
+  `lf sync --continue` and `lf commit` to push.
 - **Opt out for one Task.** Convert the PR to a draft (`gh pr ready --undo`) or
   unassign the Task (`lf work unassign LOO-12`) to stop background re-sync on
   this Machine.
@@ -279,7 +281,9 @@ leaving generated `.lf/tmp/` telemetry local. Resolve merge conflicts normally,
 then run `lf sync --continue` (or `lf sync --abort`). When automated conflict
 resolution meets a policy or design conflict instead of a mechanical merge, it
 aborts cleanly back to the original `HEAD` and reports the decision needed
-rather than choosing a side.
+before you retry. Run `lf sync --manual` to reopen the merge without the
+resolver. Resolve and stage the files, run `lf sync --continue` to finish the
+merge, then run `lf commit` to push.
 
 In a checkout created with `--stack`, run `lf sync main` to follow the default
 branch for future syncs and new PRs. The base changes when the sync completes.

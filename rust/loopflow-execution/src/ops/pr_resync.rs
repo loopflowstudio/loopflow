@@ -183,11 +183,6 @@ fn attempt(db: &SqliteStore, row: &WorkspaceFacts, pr: &TaskPr, number: u32) -> 
         return Ok(skip("checkout_changed"));
     }
     let head = git::rev_parse(repo, "HEAD")?;
-    match observe(repo, number, &pr.branch, &head)?.as_deref() {
-        Some("dirty") => {}
-        Some("clean" | "behind" | "has_hooks" | "unstable") => return Ok(Outcome::Clean),
-        _ => return Ok(skip("not_actionable")),
-    }
     let source = format!("update:-:resync-conflict:{}", pr.id);
     if db
         .steer_by_source(&source, &head)
@@ -195,6 +190,11 @@ fn attempt(db: &SqliteStore, row: &WorkspaceFacts, pr: &TaskPr, number: u32) -> 
         .is_some()
     {
         return Ok(skip("already_handed_back"));
+    }
+    match observe(repo, number, &pr.branch, &head)?.as_deref() {
+        Some("dirty") => {}
+        Some("clean" | "behind" | "has_hooks" | "unstable") => return Ok(Outcome::Clean),
+        _ => return Ok(skip("not_actionable")),
     }
     let delivery = WorkspaceDelivery::resolve(repo, true)?;
     let super::task::delivery::ManagedTask::Managed { task, .. } = &delivery.task else {
@@ -260,7 +260,10 @@ fn attempt(db: &SqliteStore, row: &WorkspaceFacts, pr: &TaskPr, number: u32) -> 
     match result {
         Ok(done) => Ok(Outcome::Synced { head: done.head }),
         Err(OpsError::SyncNeedsJudgment { onto, summary }) => {
-            let text = format!("Re-sync of PR #{number} onto {onto} needs judgment at {head}. {summary}\nRun `lf sync` in the checkout to resolve.");
+            let text = format!(
+                "Re-sync of PR #{number} onto {onto} needs judgment at {head}. {summary}\n{}",
+                super::error::MANUAL_SYNC
+            );
             db.save_task_update_steer(&pr.task_id, &source, &head, &text)
                 .map_err(task_error)?;
             Ok(Outcome::NeedsJudgment { summary })

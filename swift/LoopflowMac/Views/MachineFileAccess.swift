@@ -7,7 +7,6 @@ struct MachineFileAccess: View {
     let model: ScopedSettingsModel
     let highlightedKey: String?
     @State private var refresh = UUID()
-    @Environment(\.palette) private var palette
     @Environment(\.openURL) private var openURL
 
     var body: some View {
@@ -17,17 +16,13 @@ struct MachineFileAccess: View {
                 EmptyView()
             case .success(let access?):
                 SettingsGroup(SettingsMatch.fileAccess.title) {
-                    SettingRow("This Mac") {
+                    SettingRow("This Mac", description: access.warning ? nil : access.sentence) {
                         if access.fullDisk != .granted, let url = access.settingsURL.flatMap(URL.init(string:)) {
                             Button("Open System Settings") { openURL(url) }
                         }
                     } details: {
                         if access.warning {
                             InlineCallout(access.sentence, tone: .warning)
-                        } else {
-                            Text(verbatim: access.sentence)
-                                .foregroundStyle(access.fullDisk == .granted ? palette.textSecondary : palette.text)
-                                .fixedSize(horizontal: false, vertical: true)
                         }
                     }
                 }

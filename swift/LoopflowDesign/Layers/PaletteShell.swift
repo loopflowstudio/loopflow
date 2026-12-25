@@ -3,12 +3,14 @@ import SwiftUI
 /// One keyboard selection and scroll position for search and held switching.
 public struct PaletteShell: View {
     public struct Row: Equatable, Sendable {
-        let title: String
+        public let title: String
+        let note: String?
         let symbol: String
-        let detail: String
+        public let detail: String
 
-        public init(_ title: String, symbol: String, detail: String = "") {
+        public init(_ title: String, note: String? = nil, symbol: String, detail: String = "") {
             self.title = title
+            self.note = note
             self.symbol = symbol
             self.detail = detail
         }
@@ -97,8 +99,12 @@ private struct PaletteRowView: View, Equatable {
             HStack(spacing: Spacing.sm) {
                 Image(systemName: item.symbol).frame(width: HitTarget.minimum)
                 Text(verbatim: item.title).truncationMode(.middle)
+                if let note = item.note {
+                    Text(verbatim: note).font(Typography.meta).foregroundStyle(palette.textSecondary)
+                        .truncationMode(.tail)
+                }
                 Spacer(minLength: Spacing.sm)
-                Text(verbatim: item.detail).font(Typography.meta).foregroundStyle(palette.textSecondary)
+                Text(verbatim: item.detail).font(Typography.meta).foregroundStyle(palette.textSecondary).fixedSize()
             }
             .foregroundStyle(palette.text)
             .lineLimit(1)
@@ -108,7 +114,7 @@ private struct PaletteRowView: View, Equatable {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(Text(verbatim: item.title))
+        .accessibilityLabel(Text(verbatim: item.note.map { "\(item.title), \($0)" } ?? item.title))
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }

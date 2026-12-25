@@ -3,6 +3,7 @@ import AppKit
 import SwiftUI
 import Testing
 @testable import Loopflow
+@testable import LoopflowDesign
 @testable import LoopflowMac
 
 @MainActor
@@ -131,34 +132,18 @@ struct WorkPaletteShellTests {
         }
     }
 
-    @Test func searchRowsStayInSyncWithResultsAndMatchCrossFieldQueries() async throws {
+    @Test func searchRowsStayInSyncWithResultsAndMatchCommandKeywords() async throws {
         try await WorkWindowSnapshotFixture.use { fixture in
             let store = try #require(fixture.page)
             let palette = store.switcher
-            let targetWork = try #require(store.projection.catalog.last)
 
             WorkAction.search.perform(store)
             #expect(palette.results.count <= 80)
             #expect(palette.rows == palette.results.map(\.row))
 
-            // Cross-field query across detail ("Work") + work ID.
-            palette.text = "Work \(targetWork.id.rawValue)"
-            #expect(palette.rows == palette.results.map(\.row))
-            #expect(palette.results.contains {
-                if case .visit(let address) = $0.destination { return address.place == .work(targetWork.id) }
-                return false
-            })
-
-            // Cross-field command query.
             palette.text = "companion workflow"
             #expect(palette.rows == palette.results.map(\.row))
-            #expect(palette.results.first?.keywords.localizedStandardContains("companion workflow") == true)
-
-            // Every returned result satisfies localizedStandardContains on its keywords.
-            palette.text = "Delivery"
-            #expect(palette.rows == palette.results.map(\.row))
-            #expect(!palette.results.isEmpty)
-            #expect(palette.results.allSatisfy { $0.keywords.localizedStandardContains("Delivery") })
+            #expect(palette.rows.first?.title == "Workflow")
 
             // Cancel clears both results and rows.
             palette.cancel()

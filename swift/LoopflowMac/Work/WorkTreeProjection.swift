@@ -118,23 +118,14 @@ struct ASCIISearchBuffer: Sendable {
         return start..<bytes.count
     }
 
-    mutating func appendJoined(
-        _ p1: String,
-        _ p2: String,
-        _ p3: String? = nil,
-        _ p4: String? = nil,
-        _ p5: String? = nil,
-        separator: UInt8 = 0x20
-    ) -> Range<Int>? {
+    mutating func appendJoined(_ fields: [String]) -> Range<Int>? {
         let start = bytes.count
-        let ok = appendASCII(p1)
-            && appendSeparated(p2, separator: separator)
-            && (p3 == nil || appendSeparated(p3!, separator: separator))
-            && (p4 == nil || appendSeparated(p4!, separator: separator))
-            && (p5 == nil || appendSeparated(p5!, separator: separator))
-        guard ok else {
-            bytes.removeSubrange(start..<bytes.count)
-            return nil
+        for (index, field) in fields.enumerated() {
+            if index > 0 { bytes.append(0x20) }
+            guard appendASCII(field) else {
+                bytes.removeSubrange(start..<bytes.count)
+                return nil
+            }
         }
         return start..<bytes.count
     }
@@ -154,14 +145,8 @@ struct ASCIISearchBuffer: Sendable {
         }
     }
 
-    private mutating func appendSeparated(_ string: String, separator: UInt8) -> Bool {
-        bytes.append(separator)
-        return appendASCII(string)
-    }
-
     private mutating func appendASCII(_ string: String) -> Bool {
         if let result = string.utf8.withContiguousStorageIfAvailable({ buf -> Bool in
-            bytes.reserveCapacity(bytes.count + buf.count)
             for byte in buf {
                 if byte >= 0x80 { return false }
                 bytes.append(PreparedQuery.asciiLowercased(byte))
@@ -183,6 +168,7 @@ struct WorkSearchIndex: Sendable {
         let titleRange: Range<Int>?
         let shortNameRange: Range<Int>?
         let idRange: Range<Int>?
+        let identifierRange: Range<Int>?
     }
 
     struct Matcher {
@@ -203,35 +189,52 @@ struct WorkSearchIndex: Sendable {
             return text.localizedStandardContains(query.raw)
         }
 
-        func matchesTitleOrShortName(_ work: Work) -> Bool {
-            guard !query.isEmpty else { return false }
-            let slot = slots[work.id]
-            if matches(work.title, range: slot?.titleRange) { return true }
-            guard let shortName = work.shortName else { return false }
-            return matches(shortName, range: slot?.shortNameRange)
-        }
+        enum Match { case name, identity }
 
-        func matchesID(_ work: Work) -> Bool {
-            guard !query.isEmpty else { return false }
-            return matches(work.id.rawValue, range: slots[work.id]?.idRange)
+        // Names carry descendants in tree views, even when the identity also matches.
+        func match(_ work: Work) -> Match? {
+            guard !query.isEmpty else { return nil }
+            let slot = slots[work.id]
+            if matches(work.title, range: slot?.titleRange) { return .name }
+            if let name = work.shortName, matches(name, range: slot?.shortNameRange) { return .name }
+            if matches(work.id.rawValue, range: slot?.idRange) { return .identity }
+            if let identifier = work.tracker?.identifier, matches(identifier, range: slot?.identifierRange) {
+                return .identity
+            }
+            return nil
         }
     }
 
     private let buffer: ASCIISearchBuffer
     private let slots: [WorkId: Slot]
+    private let identities: [String: [WorkId]]
 
     init(works: [Work]) {
-        var buffer = ASCIISearchBuffer(minimumCapacity: works.count * 48)
+        var buffer = ASCIISearchBuffer(minimumCapacity: works.count * 96)
+        var identities: [String: [WorkId]] = [:]
+        identities.reserveCapacity(works.count)
         var slots: [WorkId: Slot] = [:]
         slots.reserveCapacity(works.count)
         for work in works where slots[work.id] == nil {
             let titleRange = buffer.append(work.title)
             let shortNameRange = work.shortName.flatMap { buffer.append($0) }
             let idRange = buffer.append(work.id.rawValue)
-            slots[work.id] = Slot(titleRange: titleRange, shortNameRange: shortNameRange, idRange: idRange)
+            let identifier = work.tracker?.identifier
+            slots[work.id] = Slot(titleRange: titleRange, shortNameRange: shortNameRange,
+                                  idRange: idRange, identifierRange: identifier.flatMap { buffer.append($0) })
+            let id = work.id.rawValue.lowercased()
+            identities[id, default: []].append(work.id)
+            if let key = identifier?.lowercased(), key != id {
+                identities[key, default: []].append(work.id)
+            }
         }
         self.buffer = buffer
         self.slots = slots
+        self.identities = identities
+    }
+
+    func exactIdentities(for query: PreparedQuery) -> [WorkId] {
+        identities[query.raw.lowercased()] ?? []
     }
 
     func withMatcher<R>(for query: PreparedQuery, _ body: (Matcher) -> R) -> R {
@@ -419,12 +422,17 @@ struct WorkTreeProjection: Sendable {
         var portfolios: [(query: PortfolioQuery, hiddenSelection: WorkId?, rows: [PortfolioRow])] = []
         var walks = 0
 
+        mutating func index(for works: [Work]) -> WorkSearchIndex {
+            if let searchIndex { return searchIndex }
+            let index = WorkSearchIndex(works: works)
+            searchIndex = index
+            return index
+        }
+
         mutating func withMatcher<T>(for search: String, works: [Work],
                                      _ body: (WorkSearchIndex.Matcher?) -> T) -> T {
             guard !search.isEmpty else { return body(nil) }
-            let index = searchIndex ?? WorkSearchIndex(works: works)
-            searchIndex = index
-            return index.withMatcher(for: PreparedQuery(search), body)
+            return index(for: works).withMatcher(for: PreparedQuery(search), body)
         }
     }
 
@@ -655,6 +663,10 @@ struct WorkTreeProjection: Sendable {
     var entryWalks: Int { memo.withLock { $0.walks } }
     var hasSearchIndex: Bool { memo.withLock { $0.searchIndex != nil } }
 
+    func searchIndex() -> WorkSearchIndex {
+        memo.withLock { $0.index(for: sourceWorks) }
+    }
+
     /// The binding and routing pickers include My Work and every saved record.
     func catalog(matching search: String) -> [Entry] {
         guard !search.isEmpty else { return catalog }
@@ -669,7 +681,7 @@ struct WorkTreeProjection: Sendable {
         }
     }
 
-    // A title match includes descendants. An ID match includes only that Work.
+    // A title match includes descendants. An identity match includes only that Work.
     // Reserve each ancestor's position, then prune it if its entire branch missed.
     private func entries(roots: [WorkId], matcher: WorkSearchIndex.Matcher? = nil,
                          portfolio: PortfolioQuery? = nil) -> [Entry] {
@@ -680,14 +692,14 @@ struct WorkTreeProjection: Sendable {
         func visit(_ id: WorkId, depth: Int, inBranch: Bool, ancestorMatches: Bool) {
             guard let work = works[id] else { return }
             let inBranch = inBranch || filter?.focusBranch == id
-            let titleMatches = ancestorMatches || matcher?.matchesTitleOrShortName(work) == true
-            let matches = inBranch && (titleMatches || matcher?.matchesID(work) == true)
+            let match = ancestorMatches ? .name : matcher?.match(work)
+            let matches = inBranch && match != nil
                 && (filter.map { matchesFilter(work, $0) } ?? true)
             let position = result.count
             result.append(Entry(work: work, depth: depth, isMatch: matches))
             if let children = childIds[id], expanded?.contains(id) != false {
                 for child in children {
-                    visit(child, depth: depth + 1, inBranch: inBranch, ancestorMatches: titleMatches)
+                    visit(child, depth: depth + 1, inBranch: inBranch, ancestorMatches: match == .name)
                 }
             }
             if !matches && result.count == position + 1 { result.removeLast() }
@@ -783,6 +795,12 @@ struct WorkTreeProjection: Sendable {
 
     func setAsideWork(attended: Set<WorkId>) -> [WorkId] {
         setAsideRoots(attended: attended).flatMap(subtree)
+    }
+
+    func projectLabels(attended: Set<WorkId>, alongside recent: [WorkId]) -> [WorkId: String] {
+        let hidden = setAsideIDs(attended: attended)
+        let roots = Set(topLevelIds.filter { !hidden.contains($0) })
+        return disambiguators(for: Array(roots.union(recent)))
     }
 
     private func disambiguators(for roots: [WorkId]) -> [WorkId: String] {

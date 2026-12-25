@@ -69,19 +69,20 @@ pub fn change(repo: &Path, issue: &str, change: OwnershipChange) -> OpsResult<Ta
         }
         // The assignee and its sync run after a served answer, as one job.
         let (repo, id) = (repository.clone(), task.id.clone());
-        let now = crate::journal::request::after_reply(move || {
+        if crate::journal::request::after_reply(move || {
             super::planning_sync::after_reply(|store| async move {
                 sync_claim(&store, &repo, &id).await;
             })
-        });
-        if now.is_some() {
+        })
+        .is_some()
+        {
             sync_claim(&store, &repository, &task.id).await;
+            super::planning_sync::report_pending(
+                &store,
+                &repository.to_string_lossy(),
+                Some(&ActionOwner::Task(task.id.clone())),
+            );
         }
-        super::planning_sync::report_pending(
-            &store,
-            &repository.to_string_lossy(),
-            Some(&ActionOwner::Task(task.id.clone())),
-        );
         crate::store::ownership::task_ownership(&store.sqlite, &task.id).map_err(message)
     })
 }

@@ -120,6 +120,7 @@ a 5-second total budget, shared with assignee lookup and across compound
 commands (`--wave <new>`, `--children`). A send cut at that deadline stays
 `sent` with `request timed out` so a later pass reconciles the lost reply, and
 `report_pending` emits one line when the saved owner is still unconfirmed.
-Served commands report the queue at reply time, before deferred delivery.
+Served commands answer before deferred delivery runs and do not emit the CLI
+pending line.
 Single-Task display reads fall back to saved planning after 5 seconds.
 Credential resolution has its own 5-second deadline.

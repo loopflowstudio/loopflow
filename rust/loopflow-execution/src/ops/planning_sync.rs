@@ -51,9 +51,8 @@ pub async fn sync_after_save(store: &Store, repo: &str, saved: Option<&ActionOwn
     .is_some()
     {
         sync_saved(store, repo, saved, save_deadline()).await;
+        report_pending(store, repo, saved);
     }
-    // A served command reports what is pending at reply time.
-    report_pending(store, repo, saved);
 }
 
 /// Run `sync` on the Machine's store once a served command has answered.

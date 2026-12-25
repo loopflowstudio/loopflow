@@ -3,6 +3,22 @@
 ALTER TABLE runs ADD COLUMN released_on_unassign INTEGER NOT NULL DEFAULT 0
     CHECK (released_on_unassign IN (0,1));
 
+DROP TRIGGER store_revision_runs_update;
+CREATE TRIGGER store_revision_runs_update AFTER UPDATE ON runs
+WHEN NEW.run_id IS NOT OLD.run_id OR NEW.task_id IS NOT OLD.task_id
+    OR NEW.workspace_id IS NOT OLD.workspace_id OR NEW.is_primary IS NOT OLD.is_primary
+    OR NEW.graph IS NOT OLD.graph OR NEW.step IS NOT OLD.step OR NEW.run_start IS NOT OLD.run_start
+    OR NEW.lf_process_id IS NOT OLD.lf_process_id OR NEW.updated_at IS NOT OLD.updated_at
+    OR NEW.run_pid IS NOT OLD.run_pid OR NEW.run_os_started_at IS NOT OLD.run_os_started_at
+    OR NEW.run_died_at IS NOT OLD.run_died_at OR NEW.restarts IS NOT OLD.restarts
+    OR NEW.restarted_at IS NOT OLD.restarted_at OR NEW.continuing_from IS NOT OLD.continuing_from
+    OR NEW.replaced_at IS NOT OLD.replaced_at
+    OR NEW.released_on_unassign IS NOT OLD.released_on_unassign
+BEGIN
+    UPDATE store_revisions SET revision=revision+1 WHERE domain='runs';
+    UPDATE store_revisions SET revision=revision+1 WHERE domain IN ('planning','task_updates') AND NEW.is_primary=1;
+END;
+
 DROP TRIGGER pull_request_history_no_mark;
 CREATE TRIGGER pull_request_history_no_mark BEFORE UPDATE OF historical ON pull_requests
 WHEN NEW.historical<>OLD.historical AND NOT (

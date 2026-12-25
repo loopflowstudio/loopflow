@@ -123,6 +123,9 @@ If doctor warns that agents run as a binary path, use the installed
 `Loopflow.app`. macOS skips folder prompts for a standalone binary, and
 Loopflow omits the System Settings link for that path.
 
+If doctor warns that the running server did not answer, restart it with
+`lf install server` and check `lf server status`.
+
 For broader access, review [what Full Disk Access exposes](security.md#macos-file-access-tcc)
 before choosing **Settings → Machines → Open System Settings** in Loopflow
 Desktop and enabling **Loopflow**.

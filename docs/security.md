@@ -60,16 +60,34 @@ macOS attributes its agents to **Loopflow** whether Desktop, `launchd`, or
 the CLI started the server. That attribution survives a server restart.
 A standalone build can inherit the launching terminal’s permissions.
 
-```bash
-lf machine doctor --json | jq .file_access
+```text
+$ lf machine doctor --json | jq .file_access
+{
+  "subject": {
+    "kind": "app",
+    "name": "Loopflow",
+    "bundle_path": "/Applications/Loopflow.app"
+  },
+  "full_disk": "not_granted",
+  "sentence": "macOS asks before agents open Desktop, Documents, or Downloads, and lists them as Loopflow. Full Disk Access is off.",
+  "warning": false,
+  "settings_url": "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_AllFiles"
+}
 ```
 
-Doctor and Settings probe a new holder. The probe opens the account’s TCC
-database read-only and closes it without reading records or triggering folder
-prompts. `subject` identifies the responsible app or binary. `full_disk`
-reports the grant. Doctor and Settings warn if the subject is a bare binary
-or either result is unknown. Only app readings include a System Settings link.
-Off macOS, `file_access` is `null`.
+When a Machine server is listening for `LF_HOME`, `lf machine doctor` asks it
+via `machine.file_access` so a bare binary or `lf --machine <host> machine doctor`
+reports the server’s attribution, matching **Settings → Machines**. When no
+server is listening, doctor probes a new holder locally. If a listening server
+cannot answer (older build, incompatible protocol, or no reply within 5 s),
+`file_access` reads as `unknown` and the `file-access` check warns with the
+cause instead of falling back to the caller’s process.
+
+The probe opens the account’s TCC database read-only and closes it without
+reading records or triggering folder prompts. `subject` identifies the
+responsible app or binary. `full_disk` reports the grant. Doctor and Settings
+warn if the subject is a bare binary or either result is unknown. Only app
+readings include a System Settings link. Off macOS, `file_access` is `null`.
 
 ## Credentials over SSH
 

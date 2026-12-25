@@ -269,7 +269,10 @@ struct DesignCatalogView: View {
             }
             PaletteShell(search: .constant("resume"), placeholder: "Search", rows: [
                 .init("Resume after sleep", symbol: "doc.text", detail: "Connections"),
-                .init("Resume workflow", symbol: "play")
+                .init("Resume workflow", symbol: "play"),
+                .init("resume", note: "north/resume", symbol: "doc.text", detail: "Work"),
+                .init("Resume interrupted workspace synchronization after an extended network outage",
+                      note: "south/resume", symbol: "doc.text", detail: "Work")
             ], selection: 0, message: nil, choose: { _ in }, cancel: {})
             .frame(height: 180)
         }

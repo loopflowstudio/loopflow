@@ -1782,7 +1782,8 @@ fn served_binding_keeps_the_conversation_in_its_directory() {
     .unwrap();
     assert_ne!(session["cwd"], destination.to_str().unwrap());
     let _server = Server::start(repo.path(), home.path());
-    let before = processes(&home.path().join("loopflow.db"));
+    let database = home.path().join("loopflow.db");
+    let before = processes(&database);
     let bound = server_write(Write::SessionBind {
         session_id: session["id"].as_str().unwrap().into(),
         work_id: None,
@@ -1793,7 +1794,14 @@ fn served_binding_keeps_the_conversation_in_its_directory() {
     assert_eq!(bound["id"], session["id"]);
     assert_eq!(bound["cwd"], session["cwd"]);
     assert_eq!(bound["primary_scope"], "task");
-    assert_eq!(processes(&home.path().join("loopflow.db")), before);
+    assert_eq!(bound.get("agent_process_id"), Some(&Value::Null));
+
+    // The server must leave this prepared Session alone even after any recovery backoff.
+    let store = loopflow_execution::store::open_sqlite(&database).unwrap();
+    let due = loopflow_execution::ops::recovery::due_task_conversations(&store, i64::MAX).unwrap();
+    assert!(due.now.is_empty(), "{due:?}");
+    assert_eq!(due.next_at, None);
+    assert_eq!(processes(&database), before);
 }
 
 /// The repository's own Work, which top-level Work is filed under.

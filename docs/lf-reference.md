@@ -243,6 +243,7 @@ lf config                                    # interactive Skill→Agent routing
 lf config show|get|set|unset|explain|catalog|user
 lf repo [--bind <ID> | --relocate <ID>]      # inspect or bind this checkout's repository identity
 lf repo path|tracker|ci                      # checkout path, hub/tracker status, and CI repair summary
+lf repo tracker claim [<TEAM> | --create <NAME> --key <KEY>]  # claim or create a Linear Team for this repo
 lf repo reconcile --db <COPY> --peer-db <PEER> --from <ID> --to <ID> [--backup <PATH>] [--dry-run]
                   [--preserve-spoke-abandonment <WORK_ID> | --reoffer-spoke-fields <HUB_BACKUP> [--confirm-spoke-cancellation <WORK_ID>]]
 ```

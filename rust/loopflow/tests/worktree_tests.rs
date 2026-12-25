@@ -409,7 +409,7 @@ fn worktree_state_detects_dirty() {
 const EIGHT_DAYS: Duration = Duration::from_secs(8 * 24 * 60 * 60);
 
 fn prune(repo: &TestRepo, ownership: &WorktreeOwnership, all: bool) -> WorktreePruneReport {
-    prune_worktrees(repo.path(), repo.path(), ownership, all, false).expect("prune")
+    prune_worktrees(repo.path(), Some(repo.path()), ownership, all, false).expect("prune")
 }
 
 fn same_path(left: &std::path::Path, right: &std::path::Path) -> bool {
@@ -567,7 +567,7 @@ fn prune_all_saves_source_changes_before_removing() {
 
     let dry = prune_worktrees(
         repo.path(),
-        repo.path(),
+        Some(repo.path()),
         &WorktreeOwnership::default(),
         true,
         true,
@@ -1435,7 +1435,7 @@ fn prune_session_holds_survive_all_but_dormant_releases_finished_work() {
         ..WorktreeOwnership::default()
     };
     fs::create_dir_all(running.join("src")).unwrap();
-    let preview = prune_worktrees(repo.path(), repo.path(), &ownership, false, true).unwrap();
+    let preview = prune_worktrees(repo.path(), Some(repo.path()), &ownership, false, true).unwrap();
     let applied = prune(&repo, &ownership, true);
     for report in [&preview, &applied] {
         assert_eq!(
@@ -1477,7 +1477,7 @@ fn prune_preview_preserves_stale_registration_and_index() {
     let registrations = list_porcelain(repo.path()).unwrap();
     prune_worktrees(
         repo.path(),
-        repo.path(),
+        Some(repo.path()),
         &WorktreeOwnership::default(),
         false,
         true,

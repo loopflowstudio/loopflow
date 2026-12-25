@@ -216,13 +216,13 @@ fn inspect_tree(
 
 fn inspect_candidate(
     repo: &Path,
-    current: &Path,
+    current: Option<&Path>,
     worktree: &Path,
     path: &Path,
     registries: &[PathBuf],
     policy: BuildCleanupPolicy,
 ) -> Result<u64> {
-    if worktree == normalize(repo) || worktree == normalize(current) {
+    if worktree == normalize(repo) || current.is_some_and(|path| worktree == normalize(path)) {
         bail!("primary or current checkout");
     }
     if is_persistent_worktree(worktree)? {
@@ -287,12 +287,12 @@ pub fn prune_builds(
     policy: BuildCleanupPolicy,
     dry_run: bool,
 ) -> Result<BuildCleanupReport> {
-    prune_selected_builds(repo, current, registries, policy, dry_run, |_| true)
+    prune_selected_builds(repo, Some(current), registries, policy, dry_run, |_| true)
 }
 
 pub(crate) fn prune_selected_builds(
     repo: &Path,
-    current: &Path,
+    current: Option<&Path>,
     registries: &[PathBuf],
     policy: BuildCleanupPolicy,
     dry_run: bool,

@@ -184,33 +184,35 @@ impl Scan {
         repos
     }
 
-    fn checkouts(&mut self, database: &Path, apply: bool, report: &mut MachineDiskReport) {
+    fn checkouts(
+        &mut self,
+        database: &Path,
+        apply: bool,
+        current: Option<&Path>,
+        mut report: Option<&mut MachineDiskReport>,
+    ) -> CheckoutPruneSummary {
+        let mut summary = CheckoutPruneSummary::default();
         let repos = self.repositories(database, apply);
-        if repos.is_empty() {
-            return;
-        }
-        let Some(current) = self.step(apply, database, std::env::current_dir()) else {
-            return;
-        };
-        let current = crate::repo::working_directory_in(&current).unwrap_or(current);
         let mut seen = HashSet::new();
         let mut ownership = None;
         let registries = build_cleanup::registries();
         for repo in repos {
             let mut sizes = HashMap::new();
-            let Some(paths) = self.step(apply, &repo, worktrees::list_porcelain(&repo)) else {
-                continue;
-            };
-            for (path, _) in paths {
-                if path.is_dir() {
-                    let mut roots = if path.join(".git").exists() {
-                        self.note(&path, build_cleanup::cargo_targets(&path))
-                            .unwrap_or_default()
-                    } else {
-                        Vec::new()
-                    };
-                    roots.extend(build_cleanup::NON_CARGO_ROOTS.map(PathBuf::from));
-                    sizes.insert(path.clone(), self.sizes(&path, &roots, &mut seen));
+            if report.is_some() {
+                let Some(paths) = self.step(apply, &repo, worktrees::list_porcelain(&repo)) else {
+                    continue;
+                };
+                for (path, _) in paths {
+                    if path.is_dir() {
+                        let mut roots = if path.join(".git").exists() {
+                            self.note(&path, build_cleanup::cargo_targets(&path))
+                                .unwrap_or_default()
+                        } else {
+                            Vec::new()
+                        };
+                        roots.extend(build_cleanup::NON_CARGO_ROOTS.map(PathBuf::from));
+                        sizes.insert(path.clone(), self.sizes(&path, &roots, &mut seen));
+                    }
                 }
             }
             // Only previews can reuse ownership. A Session may start during a long prune.
@@ -222,9 +224,23 @@ impl Scan {
             };
             // Branch names in the registry span unrelated repositories.
             ownership.finished_branches.clear();
-            let result = workspace::prune(&repo, &current, ownership, false, !apply);
-            let mut retained = HashSet::new();
-            if let Some(plan) = self.step(apply, &repo, result) {
+            let result = workspace::prune(&repo, current, ownership, false, !apply);
+            let Some(plan) = self.step(apply, &repo, result) else {
+                continue;
+            };
+            for failure in &plan.failed {
+                self.fail(
+                    apply,
+                    format!("{}: {}", failure.target.path.display(), failure.error),
+                );
+            }
+            let retained: HashSet<_> = plan
+                .retained
+                .iter()
+                .filter(|kept| ownership.running_session(&kept.path).is_none())
+                .map(|kept| kept.path.clone())
+                .collect();
+            if let Some(report) = report.as_deref_mut() {
                 let mut add = |path: PathBuf, branch, verdict, outcome| {
                     let size = sizes.remove(&path).unwrap_or_default();
                     report.worktrees.push(Checkout {
@@ -237,16 +253,7 @@ impl Scan {
                     });
                 };
                 for kept in plan.retained {
-                    if ownership.running_session(&kept.path).is_none() {
-                        retained.insert(kept.path.clone());
-                    }
                     add(kept.path, kept.branch, Verdict::Keep(kept.reason), None);
-                }
-                for failure in &plan.failed {
-                    self.fail(
-                        apply,
-                        format!("{}: {}", failure.target.path.display(), failure.error),
-                    );
                 }
                 for target in plan.candidates {
                     let outcome = apply.then(|| {
@@ -263,10 +270,15 @@ impl Scan {
                         outcome,
                     );
                 }
+            } else {
+                summary.removed.extend(plan.removed);
+            }
+            if retained.is_empty() {
+                continue;
             }
             let builds = build_cleanup::prune_selected_builds(
                 &repo,
-                &current,
+                current,
                 &registries,
                 build_cleanup::BuildCleanupPolicy::default(),
                 !apply,
@@ -278,12 +290,42 @@ impl Scan {
                         self.fail(apply, format!("{}: {}", entry.path.display(), entry.reason));
                     }
                     if entry.status != "retained" {
-                        report.builds.push(entry);
+                        if let Some(report) = report.as_deref_mut() {
+                            report.builds.push(entry);
+                        } else if entry.status == "removed" {
+                            summary.builds.push(entry);
+                        }
                     }
                 }
             }
         }
+        summary
     }
+
+    fn new() -> Self {
+        Self {
+            budget: ScanBudget::new(),
+            truncated: false,
+            warnings: vec![],
+            failures: vec![],
+        }
+    }
+}
+
+#[derive(Debug, Default)]
+pub struct CheckoutPruneSummary {
+    pub removed: Vec<worktrees::WorktreePruneTarget>,
+    pub builds: Vec<build_cleanup::BuildCleanupEntry>,
+    pub warnings: Vec<String>,
+}
+
+/// Apply the doctor's checkout rules without walking trees to measure disk usage.
+pub fn prune_checkouts(database: &Path) -> CheckoutPruneSummary {
+    let mut scan = Scan::new();
+    let mut summary = scan.checkouts(database, true, None, None);
+    summary.warnings = scan.warnings;
+    summary.warnings.extend(scan.failures);
+    summary
 }
 
 pub fn machine_disk(apply: bool) -> anyhow::Result<MachineDiskReport> {
@@ -306,12 +348,7 @@ fn inspect(apply: bool) -> anyhow::Result<MachineDiskReport> {
             0
         },
     );
-    let mut scan = Scan {
-        budget: ScanBudget::new(),
-        truncated: false,
-        warnings: vec![],
-        failures: vec![],
-    };
+    let mut scan = Scan::new();
     if let Some(warning) = policy.warning {
         scan.fail(apply, warning);
     }
@@ -381,7 +418,10 @@ fn inspect(apply: bool) -> anyhow::Result<MachineDiskReport> {
         }
     }
     if database.try_exists()? {
-        scan.checkouts(&database, apply, &mut report);
+        if let Some(current) = scan.step(apply, &database, std::env::current_dir()) {
+            let current = crate::repo::working_directory_in(&current).unwrap_or(current);
+            scan.checkouts(&database, apply, Some(&current), Some(&mut report));
+        }
     } else if apply {
         scan.failures
             .push(format!("no store at {}", database.display()));

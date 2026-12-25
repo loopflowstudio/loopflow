@@ -59,3 +59,7 @@ Assumptions taken headless; each is reversible.
     palettes, the offscreen Settings fixture pinned each host palette around
     the same real Ghostty.app import, then rendered the actual Catppuccin Latte
     preview at minimum window size and its card after Apply in a temporary home.
+
+11. Kept the public GhosttyThemeMapping.palette(_:, appearance:) call in
+    LoopflowDesign for Swift package clients. Imports use only the three
+    color inputs needed before cursor and selection defaults are known.

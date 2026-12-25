@@ -662,7 +662,7 @@ mod tests {
         let answer = store.admitted_workspace(&task, &old).unwrap().unwrap();
         assert!(matches!(
             answer.run.position,
-            super::super::runs::RunPosition::Replaced
+            super::super::runs::RunPosition::Replaced(_)
         ));
         assert_eq!(answer.workspace.workspace.ended_at, None);
         store
@@ -677,7 +677,7 @@ mod tests {
         let answer = store.admitted_workspace(&task, &old).unwrap().unwrap();
         assert!(matches!(
             answer.run.position,
-            super::super::runs::RunPosition::Replaced
+            super::super::runs::RunPosition::Replaced(_)
         ));
         assert_eq!(answer.workspace.workspace.ended_at, Some(42));
     }

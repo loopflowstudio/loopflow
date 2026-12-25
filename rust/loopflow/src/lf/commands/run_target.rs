@@ -5,11 +5,12 @@ use std::path::Path;
 
 use anyhow::{bail, Context, Result};
 use loopflow_model::contract::{
-    Checkpoint, FleetState, MachineReadingValue, Run, RunList, RunStepState, Stop, WorkExecution,
+    Checkpoint, FleetState, MachineReadingValue, Run, RunList, RunState, RunStepState, Stop,
+    WorkExecution,
 };
 use loopflow_model::durable::MachineId;
-use loopflow_model::id::{LfProcessId, RunId, RunStepId, WorkId};
-use loopflow_storage::sqlite::runs::{CheckpointLookup, CheckpointScope};
+use loopflow_model::id::{RunId, RunStepId, WorkId};
+use loopflow_storage::sqlite::runs::{CheckpointLookup, CheckpointScope, RunPosition};
 
 use super::read::Read;
 
@@ -88,35 +89,95 @@ fn current_run(work: &str) -> Result<Option<RunId>> {
         .map(|run| run.id))
 }
 
-/// The parked standalone attempt `lf run` continues, and its loop decision.
-/// `None` when `args` names a primary Run's stop.
-pub fn standalone_attempt(
-    args: &crate::lf::CheckpointAnswerArgs,
-) -> Result<
-    Option<(
-        LfProcessId,
-        Option<loopflow_execution::graph::transitions::GraphDecision>,
-    )>,
-> {
-    let (head, fenced) = split_fence(&args.target)?;
-    let Ok(run) = RunId::parse(head) else {
+/// Resolve a Run before Work routing. Only standalone attempts execute here.
+pub fn resolve_run(
+    cli: &mut crate::lf::Cli,
+) -> Result<Option<super::graph::StandaloneContinuation>> {
+    use crate::lf::{Commands, TaskCommand};
+    let Some(Commands::Task { cmd }) = &mut cli.command else {
+        return Ok(None);
+    };
+    let TaskCommand::Run(args) = cmd else {
+        return Ok(None);
+    };
+    let Some(target) = args.issue.as_deref() else {
+        return Ok(None);
+    };
+    let (head, generation) = split_fence(target, args.generation)?;
+    let Ok(id) = RunId::parse(head) else {
         return Ok(None);
     };
     let store = local_store()?;
-    let Some((attempt, generation, continued_by)) = store.latest_standalone_park(&run)? else {
-        return Ok(None);
-    };
-    if let Some(asked) = fenced.or(args.generation) {
-        if asked != generation {
-            bail!(
-                "Run {run} is at stop {generation}, not {asked}: it was already answered or has moved on"
-            );
+    let (work, state, checkpoint) = if let Some(header) = store.run_header(&id)? {
+        let (state, sentence) = loopflow_execution::ops::run::reading(&header)?;
+        match header.position {
+            RunPosition::Standalone {
+                attempt,
+                waiting,
+                cwd,
+                saved_position,
+                ..
+            } => {
+                if let Some(asked) = generation {
+                    if !waiting || asked != store.standalone_generation(&id)? {
+                        bail!("Run {id} is not waiting at stop {asked}: it was already answered or has moved on");
+                    }
+                }
+                if state == RunState::Running {
+                    bail!("Run {id}: {sentence}");
+                }
+                if state == RunState::Ended {
+                    bail!("Run {id} has ended");
+                }
+                if !waiting && args.decision.is_some() {
+                    bail!("--decision requires a waiting checkpoint");
+                }
+                let saved = saved_position
+                    .with_context(|| format!("Run {id} has no saved position to retry from"))?;
+                return super::graph::StandaloneContinuation::read(
+                    attempt.id,
+                    cwd.context("Run has no recorded directory")?.into(),
+                    &saved,
+                    waiting,
+                    args.decision,
+                    args.reason.as_deref(),
+                )
+                .map(Some);
+            }
+            RunPosition::Replaced(current) => {
+                bail!("Run {id} was replaced. The latest Run is {current}")
+            }
+            RunPosition::Ended => bail!("Run {id} has ended"),
+            RunPosition::Primary(primary) => (
+                header.work.context("Primary Run has no Work")?.to_string(),
+                state,
+                primary.saved.breakpoint.is_some(),
+            ),
         }
+    } else {
+        let (_, work) = works()?
+            .find(|(_, work)| work.primary_run.as_ref().is_some_and(|run| run.id == id))
+            .with_context(|| format!("Run {id} was not found on any Machine"))?;
+        let checkpoint = work
+            .checkpoints
+            .iter()
+            .any(|stop| stop.run_id == id && stop.answer.is_none());
+        (
+            work.work_id.to_string(),
+            work.primary_run.context("Missing primary Run")?.state,
+            checkpoint,
+        )
+    };
+    match state {
+        RunState::Running => bail!("Run {id} is still running"),
+        RunState::Ended => bail!("Run {id} has ended"),
+        RunState::Waiting if checkpoint => cmd.make_reply(&mut cli.work)?,
+        _ if generation.is_some() || args.decision.is_some() => {
+            bail!("@N, --generation and --decision require a waiting checkpoint")
+        }
+        _ => args.issue = Some(work),
     }
-    if let Some(next) = continued_by {
-        bail!("Graph run {attempt} has already been continued by {next}");
-    }
-    Ok(Some((attempt, args.decision)))
+    Ok(None)
 }
 
 fn local_store() -> Result<loopflow_storage::sqlite::SqliteStore> {
@@ -136,30 +197,27 @@ fn usage(message: String) -> anyhow::Error {
 }
 
 /// `RUN_ID@N` split into the name and the generation it fences.
-fn split_fence(target: &str) -> Result<(&str, Option<u64>)> {
+fn split_fence(target: &str, generation: Option<u64>) -> Result<(&str, Option<u64>)> {
     let Some((head, n)) = target.split_once('@') else {
-        return Ok((target, None));
+        return Ok((target, generation));
     };
-    let generation = n.parse::<u64>().map_err(|_| {
+    let fence = n.parse::<u64>().map_err(|_| {
         usage(format!(
             "{target:?}: the fence after @ must be a generation number"
         ))
     })?;
-    Ok((head, Some(generation)))
+    if let Some(other) = generation.filter(|&other| other != fence) {
+        return Err(usage(format!(
+            "{target} conflicts with --generation {other}: name the generation once"
+        )));
+    }
+    Ok((head, Some(fence)))
 }
 
 /// Resolve `target` (`RUN_ID`, `RUN_ID@N`, a step id, or a Work) and
 /// `--generation` to the one stop being answered.
 pub(super) fn resolve(directory: &Path, target: &str, generation: Option<u64>) -> Result<Resolved> {
-    let (head, fenced) = split_fence(target)?;
-    let generation = match (fenced, generation) {
-        (Some(a), Some(b)) if a != b => {
-            return Err(usage(format!(
-                "{target} conflicts with --generation {b}: name the generation once"
-            )))
-        }
-        (a, b) => a.or(b),
-    };
+    let (head, generation) = split_fence(target, generation)?;
     if let Ok(step) = RunStepId::parse(head) {
         let generation = generation.ok_or_else(|| {
             usage(format!(

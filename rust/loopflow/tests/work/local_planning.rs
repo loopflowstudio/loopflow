@@ -1450,6 +1450,22 @@ fn task_creation_and_edits_save_offline_in_both_connection_modes() {
         }
         let project_id = store.seed_project(wave.id()).unwrap().id;
         let conn = rusqlite::Connection::open(&path).unwrap();
+        let update = command(
+            repo.path(),
+            home.path(),
+            &[
+                "work",
+                "update",
+                "product",
+                "--description",
+                "Product brief",
+            ],
+        )
+        .output()
+        .unwrap();
+        let stderr = String::from_utf8_lossy(&update.stderr);
+        assert!(update.status.success(), "{stderr}");
+        assert!(!stderr.contains("Saved locally;"), "{stderr}");
         let create = || {
             let output = command(
                 repo.path(),

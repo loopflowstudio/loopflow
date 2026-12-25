@@ -100,7 +100,7 @@ pub(super) fn report_pending(store: &Store, repo: &str, saved: Option<&ActionOwn
     let Some(provider) = super::tracker::queued_tracker(Path::new(repo)) else {
         return;
     };
-    match store.sqlite.pending_sync(repo, saved) {
+    match store.sqlite.pending_sync(repo, provider, saved) {
         Ok(None) => return,
         Ok(Some(PendingSync::Task(identifier))) => {
             crate::journal::request::diagnostic(format_args!(

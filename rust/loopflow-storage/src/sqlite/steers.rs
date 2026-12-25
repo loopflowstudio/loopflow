@@ -11,8 +11,9 @@ use super::SqliteStore;
 use crate::process::SessionAttachment;
 use crate::steer::{
     ConversationCandidate, Endpoints, Inbox, NativeBoundary, PendingSteer, SavedSteer,
-    SessionSteerPage, SessionSteerStatus, Steer, SteerAdapter, SteerDeliveryMode, SteerOwner,
-    SteerRecipient, SteerRecipients, SteerRetraction, SteerTask, SteerWake,
+    ScopeAddress, SessionSteerPage, SessionSteerStatus, Steer, SteerAdapter, SteerDeliveryMode,
+    SteerMessage, SteerOwner, SteerRecipient, SteerRecipients, SteerRetraction, SteerTask,
+    SteerWake,
 };
 use crate::{StoreError, StoreResult};
 
@@ -808,7 +809,11 @@ impl SqliteStore {
         text: &str,
         delivery: SteerDeliveryMode,
     ) -> StoreResult<Steer> {
-        self.save_scope_steer(("wave", wave.as_str()), author, text, delivery)
+        self.save_scope_steer(
+            ScopeAddress::Wave(wave),
+            author,
+            SteerMessage::unkeyed(text, delivery),
+        )
     }
 
     pub fn save_repository_steer(
@@ -818,7 +823,11 @@ impl SqliteStore {
         text: &str,
         delivery: SteerDeliveryMode,
     ) -> StoreResult<Steer> {
-        self.save_scope_steer(("repository", &repo.to_string()), author, text, delivery)
+        self.save_scope_steer(
+            ScopeAddress::Repository(repo),
+            author,
+            SteerMessage::unkeyed(text, delivery),
+        )
     }
 
     pub fn save_session_steer(
@@ -828,7 +837,11 @@ impl SqliteStore {
         text: &str,
         delivery: SteerDeliveryMode,
     ) -> StoreResult<Steer> {
-        self.save_scope_steer(("session", session), author, text, delivery)
+        self.save_scope_steer(
+            ScopeAddress::Session(session),
+            author,
+            SteerMessage::unkeyed(text, delivery),
+        )
     }
 
     /// Unread Task and ancestor direction, oldest first. Receipts stay here.
@@ -942,24 +955,38 @@ impl SqliteStore {
         Ok(steer)
     }
 
-    fn save_scope_steer(
+    pub fn save_scope_steer(
         &self,
-        owner: (&str, &str),
+        scope: ScopeAddress<'_>,
         author: &str,
-        text: &str,
-        delivery: SteerDeliveryMode,
+        message: SteerMessage<'_>,
     ) -> StoreResult<Steer> {
+        let repo;
+        let owner = match scope {
+            ScopeAddress::Session(id) => ("session", id),
+            ScopeAddress::Wave(wave) => ("wave", wave.as_str()),
+            ScopeAddress::Repository(address) => {
+                repo = address.to_string();
+                ("repository", repo.as_str())
+            }
+        };
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        if let Some(request) = message.request {
+            request.require_new(&tx)?;
+        }
         let steer = save_in(
             &tx,
             owner,
             &uuid::Uuid::new_v4().to_string(),
             "1",
             &loopflow_model::durable::Author::Named(author.into()),
-            text,
-            delivery,
+            message.text,
+            message.delivery,
         )?;
+        if let Some(request) = message.request {
+            request.saved(&tx, &steer.id, None)?;
+        }
         // Reads and callbacks reconcile their own Session, including steers
         // saved before it existed. Publishing need not scan unrelated Sessions.
         tx.commit()?;

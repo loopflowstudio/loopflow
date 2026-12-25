@@ -11,7 +11,6 @@ use loopflow_model::durable::{
     Machine, MachineId, RepositoryId, RepositoryIdentity, TaskId, TaskRunsOn,
 };
 use loopflow_storage::sqlite::SqliteStore;
-use loopflow_storage::work::task::Task;
 
 use super::rental::{release_if_unstarted, PlacedTask};
 
@@ -53,21 +52,6 @@ impl TaskPeer {
                 )
             }
         }
-    }
-
-    pub fn connect(
-        &self,
-        repo: &Path,
-        task: &Task,
-        until: Option<Instant>,
-    ) -> Result<loopflow_execution::machine::client::Connection> {
-        use loopflow_execution::machine::wire::{Secrets, Selection, Sender};
-        let sender = Sender {
-            repository: task.repository_id.clone(),
-            selection: Selection::capture(repo, None)?,
-            secrets: Secrets::default(),
-        };
-        loopflow_execution::machine::client::Connection::open_on(&self.machine()?, sender, until)
     }
 
     pub fn deadline() -> Instant {

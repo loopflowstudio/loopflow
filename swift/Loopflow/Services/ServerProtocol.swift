@@ -133,6 +133,10 @@ extension ServerError {
         return fields["reason"] == .string("not_started")
     }
 
+    public var needsAgentChoice: Bool {
+        code == .unavailable && data["reason"] == .string("agent_selection")
+    }
+
     public var ticketExpired: Bool {
         code == .conflict && data["reason"] == .string("ticket_expired")
     }

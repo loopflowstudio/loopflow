@@ -9,6 +9,8 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use super::{Error, ErrorCode};
+use crate::error::LoadError;
+use crate::ops::OpsError;
 use crate::store::{open_store, storage_config_from_env};
 use loopflow_storage::sqlite::creation::{
     CreationIdentity, CreationReceipt, RecoveryDisposition, WORK_CREATE_KIND,
@@ -176,15 +178,15 @@ pub fn create(id: &str, mut input: TaskCreation) -> Result<Created> {
     let (recorded, filed) = match store.sqlite.creation_receipt(id)? {
         Some(receipt) => (receipt, false),
         None => {
-            if let Some(graph) = input.graph.as_deref() {
-                crate::ops::task::load_graph(graph, "", &input.directory)?;
-            }
             let adoption = crate::ops::task::TaskAdoptionOptions {
                 session: input.session.clone(),
                 worktree: input.worktree.clone(),
             };
             let parent = input.parent.clone();
-            step("file_task", || {
+            let filing = step("file_task", || {
+                if let Some(graph) = input.graph.as_deref() {
+                    crate::ops::task::load_graph(graph, "", &input.directory)?;
+                }
                 if admits {
                     crate::ops::task::admit_task(
                         &input.directory,
@@ -207,12 +209,17 @@ pub fn create(id: &str, mut input: TaskCreation) -> Result<Created> {
                         Some(identity),
                     )
                 }
-            })?;
-            let receipt = store
-                .sqlite
-                .creation_receipt(id)?
-                .context("creation receipt is missing")?;
-            (receipt, true)
+            });
+            // The Task and receipt commit together. Only confirmed absence
+            // under the creation lock lets the caller safely start over.
+            let receipt = store.sqlite.creation_receipt(id);
+            if let Err(error) = filing {
+                return Err(match receipt {
+                    Ok(None) => refused_before_filing(error).into(),
+                    _ => error.into(),
+                });
+            }
+            (receipt?.context("creation receipt is missing")?, true)
         }
     };
     let mut receipt: TaskCreateReceipt = serde_json::from_value(
@@ -259,6 +266,23 @@ pub fn create(id: &str, mut input: TaskCreation) -> Result<Created> {
         Ok(())
     })?;
     answered(&store, receipt)
+}
+
+fn refused_before_filing(error: OpsError) -> Error {
+    if let OpsError::Load(LoadError::AgentSelection) = error {
+        return Error::new(
+            ErrorCode::Unavailable,
+            LoadError::AgentSelection.to_string(),
+        )
+        .with(serde_json::json!({"reason": "agent_selection"}));
+    }
+    let error = anyhow::Error::from(error);
+    let written = Error::written(&error);
+    if written.code == ErrorCode::OutcomeUnknown {
+        Error::new(ErrorCode::Unavailable, error.to_string())
+    } else {
+        written
+    }
 }
 
 /// Start the admitted conversation held and answer. The conversation makes

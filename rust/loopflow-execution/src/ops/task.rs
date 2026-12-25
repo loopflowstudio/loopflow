@@ -2039,8 +2039,7 @@ async fn creation_record(
                 task_id: Some(id.clone()),
                 work_source: Some(crate::session::WorkSource::Declared),
                 request: admit.request,
-                ..crate::session::conversation(main, "task/session", title.to_string(), wave)
-                    .map_err(|error| task_error(format!("{error:#}")))?
+                ..crate::session::conversation(main, "task/session", title.to_string(), wave)?
             };
             crate::store::sessions::discover_session_repo(&mut session).map_err(task_error)?;
             session

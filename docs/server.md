@@ -674,8 +674,9 @@ The `change` object takes one of five actions.
 | `remove` | `path` (checkout path) | Drops explicit membership from `portfolio.paths`. When `path` is missing on disk, forgets its registration on that Machine (`standing: "not_selected"`, `"Removed from this Machine's portfolio (<path>)."`). Refuses a live non-explicit checkout in folder mode; a live checkout also found through folder discovery stays listed with `explicitly_added: false`. |
 | `relocate` | `repository` (`RepositoryId`), `path` (checkout path) | Reconnects `repository` to the main checkout at `path` (including restoring a previously forgotten registration, even at the same path), repairs Git worktrees when moved, and updates `portfolio.paths` when `portfolio:` is already configured. |
 
-See the [add request](../rust/loopflow-execution/tests/fixtures/dto/server/portfolio_set.json)
-and [response](../rust/loopflow-execution/tests/fixtures/dto/server/portfolio_set_answer.json).
+See the [local add request](../rust/loopflow-execution/tests/fixtures/dto/server/portfolio_set.json),
+its [response](../rust/loopflow-execution/tests/fixtures/dto/server/portfolio_set_answer.json),
+and the [peer relocation request](../rust/loopflow-execution/tests/fixtures/dto/server/portfolio_set_relocate.json).
 Adding or relocating a linked worktree resolves its main checkout;
 subdirectories, non-repositories, live source checkouts with a matching
 locator, destinations retaining another repository, and unknown repository IDs

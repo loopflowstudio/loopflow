@@ -890,6 +890,12 @@ fn bare_repository_placement_uses_a_working_checkout_not_metadata_parent() {
     assert!(checkout.starts_with(home.path().canonicalize().unwrap().join("workspaces")));
 }
 
+fn create_notes_checkout(home: &Path, repo: &Path) -> PathBuf {
+    let output = lf_stdout(home, repo, &["wt", "create", "notes", "--json"]);
+    let placed: serde_json::Value = serde_json::from_str(&output).unwrap();
+    PathBuf::from(placed["path"].as_str().unwrap())
+}
+
 fn prune_with_notes(home: &Path, repo: &TestRepo, checkout: &Path, pushed: bool) -> String {
     commit_worktree_at_age(checkout, EIGHT_DAYS);
     let branch = git_stdout(checkout, &["branch", "--show-current"]);
@@ -923,15 +929,7 @@ fn cli_restores_pruned_scratch_with_and_without_a_published_branch() {
     for pushed in [false, true] {
         let repo = TestRepo::new();
         let home = tempfile::tempdir().unwrap();
-        let create = || {
-            let result: serde_json::Value = serde_json::from_str(&lf_stdout(
-                home.path(),
-                repo.path(),
-                &["wt", "create", "notes", "--json"],
-            ))
-            .unwrap();
-            PathBuf::from(result["path"].as_str().unwrap())
-        };
+        let create = || create_notes_checkout(home.path(), repo.path());
         let branch = prune_with_notes(home.path(), &repo, &create(), pushed);
         let checkout = create();
         assert_eq!(
@@ -1021,13 +1019,7 @@ fn cli_restores_published_scratch_when_replacing_a_worktree() {
         &["unset", "--local", "scratch.backup"],
     );
     fs::write(&attributes, "plan.md text eol=crlf\n").unwrap();
-    let placed: serde_json::Value = serde_json::from_str(&lf_stdout(
-        home.path(),
-        repo.path(),
-        &["wt", "create", "notes", "--json"],
-    ))
-    .unwrap();
-    let checkout = Path::new(placed["path"].as_str().unwrap());
+    let checkout = &create_notes_checkout(home.path(), repo.path());
     assert_eq!(
         fs::read(checkout.join(".lf/scratch/plan.md")).unwrap(),
         notes

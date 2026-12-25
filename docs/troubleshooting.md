@@ -310,11 +310,8 @@ lf machine doctor --prune                    # prune expired history (>90 days) 
 `lf worktree prune` never removes unfinished Tasks, active processes, or open PRs.
 Before removing a checkout, it saves unpushed commits under
 `refs/lf/pruned/<branch>/<commit>` and snapshots untracked working notes locally
-under `refs/lf/pruned-scratch/<branch>`. Re-creating the checkout with
-`lf worktree create` restores those notes whenever `origin` has no backup; read
-a saved note directly with `git show refs/lf/pruned-scratch/<branch>:plan.md`,
-or drop the saved copy with `lf worktree rm <branch>` even after the checkout
-and branch are gone.
+under `refs/lf/pruned-scratch/<branch>`. To discard saved notes after the
+checkout and branch are gone, pass the full branch name to `lf worktree rm`.
 `scripts/disk-cleanup.sh` also reclaims idle build caches (`target`,
 `node_modules`, `.venv`, `DerivedData`) not held by any running process; when a
 cleaner warning fires, inspect `~/Library/Logs/loopflow-disk-cleanup.json` or

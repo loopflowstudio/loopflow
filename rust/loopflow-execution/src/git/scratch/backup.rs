@@ -20,10 +20,8 @@ use crate::git::{
 };
 use crate::machine::files::{open_file, parent_directory};
 
-const PREFIX: &str = "refs/lf/scratch";
-
 pub(crate) fn reference(branch: &str) -> String {
-    format!("{PREFIX}/{branch}")
+    format!("refs/lf/scratch/{branch}")
 }
 
 fn pruned_reference(branch: &str) -> String {
@@ -40,9 +38,9 @@ pub(crate) fn back_up(checkout: &Path) {
 /// after this observation survives retirement's deletion lease.
 #[derive(Debug)]
 pub(crate) struct Retirement {
-    reference: String,
+    branch: String,
     local: Option<String>,
-    pruned: Option<(String, String)>,
+    pruned: Option<String>,
     remote: Option<String>,
 }
 
@@ -55,57 +53,77 @@ impl Retirement {
                 None
             }
         };
-        let reference = reference(branch);
-        let pruned = pruned_reference(branch);
         Self {
-            local: observe(&reference),
-            pruned: observe(&pruned).map(|tip| (pruned, tip)),
-            reference,
+            branch: branch.to_owned(),
+            local: observe(&reference(branch)),
+            pruned: observe(&pruned_reference(branch)),
             remote,
         }
     }
 
     pub(crate) fn delete(self, repo: &Path) {
-        if let Some((reference, tip)) = &self.pruned {
-            if let Err(error) =
-                git_stdout(repo, &["update-ref", "--no-deref", "-d", reference, tip])
-            {
-                tracing::warn!(path = %repo.display(), %reference, %error, "pruned scratch deletion failed");
-            }
+        let pruned = pruned_reference(&self.branch);
+        if let Err(error) = delete_local(repo, &pruned, self.pruned) {
+            tracing::warn!(path = %repo.display(), reference = %pruned, %error, "scratch deletion failed");
         }
-        if let Err(error) = self.delete_refs(repo) {
-            tracing::warn!(path = %repo.display(), reference = %self.reference, %error, "scratch deletion failed");
+        let published = reference(&self.branch);
+        if let Err(error) = delete_published(repo, &published, self.remote, self.local) {
+            tracing::warn!(path = %repo.display(), reference = %published, %error, "scratch deletion failed");
         }
     }
+}
 
-    fn delete_refs(&self, repo: &Path) -> anyhow::Result<()> {
-        let reference = &self.reference;
-        if let Some(tip) = &self.remote {
-            let args = [
-                "push",
-                "--no-verify",
-                "--no-follow-tags",
-                &format!("--force-with-lease={reference}:{tip}"),
-                "origin",
-                &format!(":{reference}"),
-            ];
-            check_remote("push deletion", &remote_git(repo, &args)?)?;
-        }
-        if let Some(tip) = &self.local {
-            git_stdout(repo, &["update-ref", "--no-deref", "-d", reference, tip])?;
-        }
-        Ok(())
+fn delete_local(repo: &Path, reference: &str, tip: Option<String>) -> anyhow::Result<()> {
+    if let Some(tip) = tip {
+        git_stdout(repo, &["update-ref", "--no-deref", "-d", reference, &tip])?;
     }
+    Ok(())
+}
+
+fn delete_published(
+    repo: &Path,
+    reference: &str,
+    remote: Option<String>,
+    local: Option<String>,
+) -> anyhow::Result<()> {
+    if let Some(tip) = remote {
+        let args = [
+            "push",
+            "--no-verify",
+            "--no-follow-tags",
+            &format!("--force-with-lease={reference}:{tip}"),
+            "origin",
+            &format!(":{reference}"),
+        ];
+        check_remote("push deletion", &remote_git(repo, &args)?)?;
+    }
+    delete_local(repo, reference, local)
 }
 
 #[derive(Debug)]
-pub(crate) enum RestoreSource {
-    Origin { fetch: bool },
-    LocalPrunedOnly,
+pub(crate) enum OriginBackup {
+    Fetch,
+    Cached,
+    Skip,
 }
 
-pub(crate) fn restore_if_empty(checkout: &Path, source: RestoreSource) {
-    if let Err(error) = restore_snapshot(checkout, source) {
+impl OriginBackup {
+    fn restore_tip(self, checkout: &Path, branch: &str) -> anyhow::Result<Option<String>> {
+        if !matches!(self, Self::Skip) && has_origin(checkout)? {
+            let reference = reference(branch);
+            if matches!(self, Self::Fetch) {
+                fetch_ref(checkout, &reference)?;
+            }
+            if let Some(tip) = ref_tip(checkout, &reference)? {
+                return Ok(Some(tip));
+            }
+        }
+        Ok(ref_tip(checkout, &pruned_reference(branch))?)
+    }
+}
+
+pub(crate) fn restore_if_empty(checkout: &Path, origin: OriginBackup) {
+    if let Err(error) = restore_snapshot(checkout, origin) {
         tracing::warn!(path = %checkout.display(), error = %error, "scratch restore failed");
     }
 }
@@ -158,13 +176,7 @@ fn fetch_ref(checkout: &Path, reference: &str) -> anyhow::Result<()> {
         .lines()
         .any(|line| line == missing)
     {
-        if let Some(previous) = previous {
-            git_stdout(
-                checkout,
-                &["update-ref", "--no-deref", "-d", reference, &previous],
-            )?;
-        }
-        return Ok(());
+        return delete_local(checkout, reference, previous);
     }
     check_remote("fetch", &output)
 }
@@ -351,7 +363,7 @@ fn tree_files(checkout: &Path, snapshot: &str) -> anyhow::Result<Vec<(PathBuf, S
     })
 }
 
-fn restore_snapshot(checkout: &Path, source: RestoreSource) -> anyhow::Result<()> {
+fn restore_snapshot(checkout: &Path, origin: OriginBackup) -> anyhow::Result<()> {
     let root = checked_path(checkout)?;
     if !is_empty(&root)? {
         return Ok(());
@@ -359,24 +371,8 @@ fn restore_snapshot(checkout: &Path, source: RestoreSource) -> anyhow::Result<()
     let Some(branch) = notes_branch(checkout)? else {
         return Ok(());
     };
-    let published = match source {
-        RestoreSource::Origin { fetch } if has_origin(checkout)? => {
-            let reference = reference(&branch);
-            if fetch {
-                fetch_ref(checkout, &reference)?;
-            }
-            ref_tip(checkout, &reference)?
-        }
-        _ => None,
-    };
-    let snapshot = match published {
-        Some(tip) => tip,
-        None => {
-            let Some(tip) = ref_tip(checkout, &pruned_reference(&branch))? else {
-                return Ok(());
-            };
-            tip
-        }
+    let Some(snapshot) = origin.restore_tip(checkout, &branch)? else {
+        return Ok(());
     };
     let tree = tree_files(checkout, &snapshot)?;
     let tracked = tracked_paths(checkout)?;
@@ -421,7 +417,7 @@ mod tests {
 
     use loopflow_test_support::TestRepo;
 
-    use super::{push_snapshot, restore_snapshot, save_pruned, RestoreSource, Retirement};
+    use super::{push_snapshot, restore_snapshot, save_pruned, OriginBackup, Retirement};
     use crate::config::files::{private_file, PRIVATE_FILE};
     use crate::git::scratch::ensure;
     use crate::git::{git_stdout, rev_parse};
@@ -466,13 +462,13 @@ mod tests {
         let retirement = Retirement::observe(path, BRANCH, None);
         fs::remove_file(&note).unwrap();
         fs::remove_file(path.join(".lf/scratch/tracked")).unwrap();
-        restore_snapshot(path, RestoreSource::Origin { fetch: true }).unwrap();
+        restore_snapshot(path, OriginBackup::Fetch).unwrap();
         assert_eq!(fs::read(&note).unwrap(), b"first");
         fs::remove_file(&note).unwrap();
         save_pruned(path, BRANCH).unwrap();
         retirement.delete(path);
         assert_eq!(rev_parse(path, &format!("{reference}^")).unwrap(), first);
-        restore_snapshot(path, RestoreSource::LocalPrunedOnly).unwrap();
+        restore_snapshot(path, OriginBackup::Skip).unwrap();
         assert!(!note.exists());
         Retirement::observe(path, BRANCH, None).delete(path);
         assert!(git(path, &["for-each-ref", &reference]).is_empty());
@@ -491,17 +487,17 @@ mod tests {
         fs::write(&note, "pruned").unwrap();
         save_pruned(path, BRANCH).unwrap();
         fs::remove_file(&note).unwrap();
-        restore_snapshot(path, RestoreSource::LocalPrunedOnly).unwrap();
+        restore_snapshot(path, OriginBackup::Skip).unwrap();
         assert_eq!(fs::read(&note).unwrap(), b"pruned");
         fs::remove_file(&note).unwrap();
-        restore_snapshot(path, RestoreSource::Origin { fetch: true }).unwrap();
+        restore_snapshot(path, OriginBackup::Fetch).unwrap();
         assert_eq!(fs::read(&note).unwrap(), b"published");
         fs::remove_file(&note).unwrap();
         push_snapshot(path).unwrap();
-        restore_snapshot(path, RestoreSource::Origin { fetch: true }).unwrap();
+        restore_snapshot(path, OriginBackup::Fetch).unwrap();
         assert!(!note.exists());
         git(repo.bare_path(), &["update-ref", "-d", REF]);
-        restore_snapshot(path, RestoreSource::Origin { fetch: true }).unwrap();
+        restore_snapshot(path, OriginBackup::Fetch).unwrap();
         assert_eq!(fs::read(&note).unwrap(), b"pruned");
     }
 
@@ -617,7 +613,7 @@ mod tests {
                 ".",
             ],
         );
-        restore_snapshot(checkout, RestoreSource::Origin { fetch: true }).unwrap();
+        restore_snapshot(checkout, OriginBackup::Fetch).unwrap();
         enable_backup(checkout);
         let second = checked_note(checkout, "plan.md");
         assert_eq!(second, b"first");
@@ -635,7 +631,7 @@ mod tests {
 
         // A populated checkout keeps its own notes. A cached fetch can fill it
         // after local notes are cleared even while origin is unavailable.
-        restore_snapshot(first.path(), RestoreSource::Origin { fetch: true }).unwrap();
+        restore_snapshot(first.path(), OriginBackup::Fetch).unwrap();
         assert_eq!(checked_note(first.path(), "plan.md"), b"second");
         fetch_task_refs(first.path()).unwrap();
         git(
@@ -643,7 +639,7 @@ mod tests {
             &["remote", "set-url", "origin", "/missing-scratch-fixture"],
         );
         fs::remove_file(first.path().join(".lf/scratch/plan.md")).unwrap();
-        restore_snapshot(first.path(), RestoreSource::Origin { fetch: false }).unwrap();
+        restore_snapshot(first.path(), OriginBackup::Cached).unwrap();
         assert_eq!(checked_note(first.path(), "plan.md"), [0, 10, 128, 255]);
     }
 
@@ -672,7 +668,7 @@ mod tests {
         );
         let commit = crate::git::commit_tree(repo.path(), &tree, None, "Foreign notes").unwrap();
         git(repo.path(), &["update-ref", REF, &commit]);
-        assert!(restore_snapshot(repo.path(), RestoreSource::Origin { fetch: false }).is_err());
+        assert!(restore_snapshot(repo.path(), OriginBackup::Cached).is_err());
         assert!(!repo.path().join(".lf/scratch").exists());
     }
 
@@ -687,7 +683,7 @@ mod tests {
         push_snapshot(repo.path()).unwrap();
         git(repo.bare_path(), &["update-ref", "-d", REF]);
         fs::remove_file(repo.path().join(".lf/scratch/plan.md")).unwrap();
-        restore_snapshot(repo.path(), RestoreSource::Origin { fetch: true }).unwrap();
+        restore_snapshot(repo.path(), OriginBackup::Fetch).unwrap();
         assert!(!repo.path().join(".lf/scratch/plan.md").exists());
         assert_eq!(git(repo.path(), &["for-each-ref", REF]), "");
     }
@@ -711,7 +707,7 @@ mod tests {
         let tree = git(repo.path(), &["write-tree"]);
         let commit = crate::git::commit_tree(repo.path(), &tree, None, "Foreign notes").unwrap();
         git(repo.path(), &["update-ref", REF, &commit]);
-        restore_snapshot(repo.path(), RestoreSource::Origin { fetch: false }).unwrap();
+        restore_snapshot(repo.path(), OriginBackup::Cached).unwrap();
         assert_eq!(checked_note(repo.path(), "plan.md"), b"regular note");
         let root = repo.path().join(".lf/scratch");
         assert!(fs::symlink_metadata(root.join("link")).is_err());
@@ -738,8 +734,7 @@ mod tests {
         let tree = git(repo.path(), &["write-tree"]);
         let commit = crate::git::commit_tree(repo.path(), &tree, None, "Too many notes").unwrap();
         git(repo.path(), &["update-ref", REF, &commit]);
-        let error =
-            restore_snapshot(repo.path(), RestoreSource::Origin { fetch: false }).unwrap_err();
+        let error = restore_snapshot(repo.path(), OriginBackup::Cached).unwrap_err();
         assert!(error.to_string().contains("scratch entries"), "{error}");
         assert!(!repo.path().join(".lf/scratch").exists());
     }

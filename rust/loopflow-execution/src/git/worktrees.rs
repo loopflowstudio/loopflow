@@ -1332,17 +1332,17 @@ pub(crate) fn materialize_workspace(
     checkout_branch(main, workspace, branch, restore)?;
     super::mark_lf_created(path);
     super::scratch::ensure(path)?;
-    use super::scratch::RestoreSource;
-    let source = match purpose {
-        CheckoutPurpose::Restore { fetch_from_origin } => RestoreSource::Origin {
-            fetch: fetch_from_origin,
-        },
+    use super::scratch::OriginBackup;
+    let origin = match purpose {
         CheckoutPurpose::Placement if matches!(branch, WorktreeBranch::New { .. }) => {
-            RestoreSource::LocalPrunedOnly
+            OriginBackup::Skip
         }
-        CheckoutPurpose::Placement => RestoreSource::Origin { fetch: true },
+        CheckoutPurpose::Restore {
+            fetch_from_origin: false,
+        } => OriginBackup::Cached,
+        _ => OriginBackup::Fetch,
     };
-    super::scratch::restore_if_empty(path, source);
+    super::scratch::restore_if_empty(path, origin);
     Ok(())
 }
 

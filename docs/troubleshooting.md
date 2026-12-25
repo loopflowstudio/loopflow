@@ -405,6 +405,23 @@ repositories and eligible build output in completed worktrees. If the policy
 is unreadable, history and capture expiry pause. Other cleanup continues.
 `--prune` reports configuration and removal failures and exits nonzero.
 
+### Pruning build output
+
+Run `lf wt prune --builds --dry-run` to see each candidate and why other
+directories were retained. Drop `--dry-run` to remove eligible output while
+keeping the checkouts. Add `--json` for machine-readable results.
+
+Pruning and `lf doctor --disk` look beside each tracked `Cargo.lock` for
+`target` (for example, `managym/target`). If a checkout tracks no lockfiles
+named `Cargo.lock`, they check its root `target`. They also check `.build`,
+`swift/.build`, `node_modules`, `website/node_modules`, and `.venv`.
+
+Only ignored, untracked output in completed, idle linked worktrees qualifies.
+Pruning skips the current checkout, open files, paths through symlinks and
+Loopflow state. By default, output must be at least 24 hours old
+(`--retention-hours`). Each run removes up to 8 directories (`--maximum-roots`)
+and 64 GiB (`--maximum-bytes`).
+
 ### Which checkouts stay
 
 `lf doctor --prune` and `lf worktree prune` protect unfinished Tasks, open PRs
@@ -424,34 +441,6 @@ checkout and branch are gone, pass the full branch name to `lf worktree rm`.
 `.venv` and `DerivedData`, run `scripts/disk-cleanup.sh`. It skips caches held
 by running processes. For cleaner warnings, inspect
 `~/Library/Logs/loopflow-disk-cleanup.json`.
-
-### Pruning build output
-
-```bash
-lf worktree prune --builds --dry-run         # preview build directories to remove (`lf wt prune --builds`)
-lf worktree prune --builds                   # remove eligible build output while keeping checkouts
-```
-
-```text
-$ lf worktree prune --builds --dry-run
-candidate /code/app.loo-41/managym/target (5872025600 bytes): completed, idle, ignored output past retention grace
-retained /code/app.loo-88/managym/target (unknown bytes): unfinished Task owns this checkout
-Reclaimed 0 allocated bytes; checkouts retained.
-```
-
-In each linked worktree, `lf worktree prune --builds` (along with
-`lf doctor --disk` and `lf doctor --prune`) discovers a Cargo `target` beside
-every tracked `Cargo.lock`—for example `managym/target`—or checkout-root
-`target` when no `Cargo.lock` is tracked, alongside `.build`, `swift/.build`,
-`node_modules`, `website/node_modules`, and `.venv`.
-
-Cleanup removes only ignored, untracked build directories in completed linked
-worktrees past the retention grace (`--retention-hours`, default `24`) and
-within the per-run budget (`--maximum-roots`, default `8`; `--maximum-bytes`,
-default 64 GiB). Active processes or open files, unfinished Tasks, symlinks
-(including a symlinked parent directory), the primary or current checkout, and
-Loopflow state (`.lf`, `.git`, `loopflow.db`, `agent_sessions`, `runs`) are
-retained. Pass `--json` for machine-readable output.
 
 **Do not rely on the automatic clone for cutover rollback.** `lf install`
 can delete it on settlement when no older build is running. It omits

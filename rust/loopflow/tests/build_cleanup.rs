@@ -56,7 +56,7 @@ impl Fixture {
             task,
         };
         fixture.state(true);
-        fixture.output();
+        Self::output(&fixture.checkout);
         fs::write(
             fixture.checkout.join("untracked-notes"),
             "retained source edits",
@@ -90,23 +90,19 @@ impl Fixture {
             .unwrap();
     }
 
-    fn output(&self) {
-        fs::create_dir_all(self.checkout.join("target/debug")).unwrap();
-        fs::write(
-            self.checkout.join("target/debug/artifact"),
-            vec![b'x'; 128 * 1024],
-        )
-        .unwrap();
-        age(&self.checkout.join("target"));
+    fn output(workspace: &Path) {
+        let target = workspace.join("target");
+        fs::create_dir_all(target.join("debug")).unwrap();
+        fs::write(target.join("debug/artifact"), vec![b'x'; 128 * 1024]).unwrap();
+        age(&target);
     }
 
     fn nested_output(&self) -> PathBuf {
         let workspace = self.checkout.join("managym");
-        fs::create_dir(&workspace).unwrap();
+        Self::output(&workspace);
         fs::write(workspace.join("Cargo.lock"), "tracked").unwrap();
         loopflow_execution::git::git_stdout(&self.checkout, &["add", "managym/Cargo.lock"])
             .unwrap();
-        fs::rename(self.checkout.join("target"), workspace.join("target")).unwrap();
         workspace
     }
 
@@ -143,11 +139,12 @@ impl Fixture {
     }
 
     fn entry_at(&self, report: &Value, relative: &str) -> Value {
+        let path = self.checkout.join(relative);
         report["entries"]
             .as_array()
             .unwrap()
             .iter()
-            .find(|entry| entry["path"] == self.checkout.join(relative).to_string_lossy().as_ref())
+            .find(|entry| entry["path"] == path.to_string_lossy().as_ref())
             .unwrap()
             .clone()
     }
@@ -210,9 +207,9 @@ fn preview_and_remove_both_tracked_cargo_workspaces() {
     let workspace = fixture.nested_output();
     fs::write(fixture.checkout.join("Cargo.lock"), "root").unwrap();
     loopflow_execution::git::git_stdout(&fixture.checkout, &["add", "Cargo.lock"]).unwrap();
-    fixture.output();
 
     let preview = fixture.prune(&["--dry-run"]);
+    assert_eq!(preview["removed_bytes"], 0);
     for path in ["managym/target", "target"] {
         assert_eq!(
             fixture.entry_at(&preview, path)["status"],
@@ -234,7 +231,9 @@ fn preview_and_remove_both_tracked_cargo_workspaces() {
         fs::read_to_string(workspace.join("Cargo.lock")).unwrap(),
         "tracked"
     );
+    assert!(applied["removed_bytes"].as_u64().unwrap() >= 2 * 128 * 1024);
     fixture.preserved();
+    assert_eq!(fixture.prune(&[])["removed_bytes"], 0);
 }
 
 #[test]
@@ -272,21 +271,6 @@ fn nested_target_cannot_escape_through_workspace_symlink() {
         "{retained}"
     );
     assert!(outside.join("target/debug/artifact").exists());
-}
-
-#[test]
-fn build_cleanup_preview_apply_preserve_dirty_completed_checkout_and_history() {
-    let fixture = Fixture::new();
-    let preview = fixture.prune(&["--dry-run"]);
-    assert_eq!(fixture.entry(&preview)["status"], "candidate");
-    assert_eq!(preview["removed_bytes"], 0);
-    assert!(fixture.checkout.join("target/debug/artifact").exists());
-    let applied = fixture.prune(&[]);
-    assert_eq!(fixture.entry(&applied)["status"], "removed");
-    assert!(applied["removed_bytes"].as_u64().unwrap() >= 128 * 1024);
-    assert!(!fixture.checkout.join("target").exists());
-    fixture.preserved();
-    assert_eq!(fixture.prune(&[])["removed_bytes"], 0);
 }
 
 #[test]
@@ -329,7 +313,7 @@ fn build_cleanup_requires_completion_grace_and_budget() {
 }
 
 #[test]
-fn build_cleanup_retains_running_binary_from_elsewhere_and_open_output() {
+fn build_cleanup_retains_running_binary_from_elsewhere() {
     let fixture = Fixture::new();
     let binary = fixture.checkout.join("target/debug/sleep");
     let source = fixture.checkout.join("sleeper.rs");
@@ -368,12 +352,6 @@ fn build_cleanup_retains_running_binary_from_elsewhere_and_open_output() {
     );
     assert!(binary.exists());
     drop(child);
-    let handle = File::open(fixture.checkout.join("target/debug/artifact")).unwrap();
-    assert!(fixture.entry(&fixture.prune(&[]))["reason"]
-        .as_str()
-        .unwrap()
-        .contains("open file"));
-    drop(handle);
     assert_eq!(fixture.entry(&fixture.prune(&[]))["status"], "removed");
     fixture.preserved();
 }

@@ -7,16 +7,76 @@ import ViewInspector
 @testable import LoopflowMac
 
 @MainActor
+func withPalette(
+    _ snapshot: DesktopSnapshotCache.Snapshot,
+    _ test: (WorkStore, WorkPaletteController) async throws -> Void
+) async throws {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let store = WorkStore(transport: try WorkFixtureTransport(), directory: directory, snapshot: snapshot)
+    try await test(store, store.switcher)
+    await store.flushPreferences()
+}
+
+@MainActor
 struct WorkPortfolioTests {
-    private func withPalette(
-        _ snapshot: DesktopSnapshotCache.Snapshot,
-        _ test: (WorkStore, WorkPaletteController) async throws -> Void
-    ) async throws {
-        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        defer { try? FileManager.default.removeItem(at: directory) }
-        let store = WorkStore(transport: try WorkFixtureTransport(), directory: directory, snapshot: snapshot)
-        try await test(store, store.switcher)
-        await store.flushPreferences()
+    @Test func projectLabelsIncludeRecentProjectsOnceAndStayOutOfSearch() throws {
+        let fixture = try PortfolioFixture(largeCatalog: false)
+        let tree = fixture.tree
+        let studio = fixture.list.works[1].id
+        let current = tree.projectLabels(attended: [], alongside: [studio, WorkId("repo_101")])
+        #expect(current[studio] == nil)
+        #expect(current[WorkId("repo_101")] == "north/api")
+        let recent = tree.projectLabels(attended: [], alongside: [studio, WorkId("repo_old1")])
+        #expect(Set([recent[studio], recent[WorkId("repo_old1")]].compactMap { $0 }).count == 2)
+        #expect(tree.portfolioRows(.init(search: "north")).isEmpty)
+        #expect(tree.catalog(matching: "north").isEmpty)
+    }
+
+    @Test func paletteLabelsCurrentAndRecentProjectsWithoutSearchingTheLabels() async throws {
+        try await withPalette(PortfolioFixture(largeCatalog: false).snapshot) { store, palette in
+            let north = ViewAddress.Place.work(WorkId("repo_101"))
+            let south = ViewAddress.Place.work(WorkId("repo_102"))
+            #expect(!store.projection.hasSearchIndex)
+            palette.open(.search, in: store)
+            #expect(!store.projection.hasSearchIndex)
+            palette.text = "api"
+            #expect(palette.rows.map(\.note) == ["north/api", "south/api"])
+            #expect(palette.highlighted == north)
+            palette.move(1)
+            #expect(palette.highlighted == south)
+            for search in ["north", "example.com", "north/api", "Work repo_101"] {
+                palette.text = search
+                #expect(palette.results.isEmpty)
+            }
+            palette.text = "loo-12"
+            #expect(palette.rows.map(\.title) == ["record-run"])
+            palette.cancel()
+            store.navigate(to: .init(place: south))
+            store.navigate(to: .init(place: north))
+            for mode in [WorkPaletteController.Mode.held, .picker, .search] {
+                palette.open(mode, in: store)
+                #expect(palette.rows.prefix(2).map(\.note) == ["north/api", "south/api"])
+                palette.cancel()
+            }
+        }
+    }
+
+    @Test func paletteSearchesStaleVisitsOnlyByID() async throws {
+        try await withPalette(PortfolioFixture(largeCatalog: false).snapshot) { store, palette in
+            let missing = ViewAddress.Place.work(WorkId("gone-123"))
+            store.preferences.visits.record(WorkVisit(canvas: missing))
+            palette.open(.search, in: store)
+            palette.text = "gone"
+            #expect(palette.highlighted == missing)
+            #expect(palette.rows == [.init("gone-123", symbol: "doc.text", detail: "Work")])
+            palette.text = "work"
+            let works = palette.results.compactMap { result -> ViewAddress.Place? in
+                guard case .visit(let address) = result.destination, case .work = address.place else { return nil }
+                return address.place
+            }
+            #expect(works == [.work(store.projection.catalog[0].id), .work(WorkId("working"))])
+        }
     }
 
     @Test func paletteGroupsSetAsideMatchesEvenWhenPortfolioShowsAllRecords() async throws {
@@ -27,6 +87,8 @@ struct WorkPortfolioTests {
             palette.text = "studio"
             #expect(palette.highlighted == .work(fixture.list.works[1].id))
             #expect(palette.rows.map(\.title) == ["studio", "Outside studio", "4 matches in set-aside records"])
+            palette.text = "LOO-913"
+            #expect(palette.rows.map(\.title) == ["1 match in set-aside records"])
             palette.text = "archive"
             #expect(palette.rows.map(\.title) == ["60 matches in set-aside records"])
             palette.text = "a"
@@ -103,6 +165,8 @@ struct WorkPortfolioTests {
             palette.open(.search, in: store)
             palette.text = "studio"
             #expect(palette.rows.map(\.title) == ["studio", "Outside studio", "studio", "studio", "studio", "studio"])
+            #expect(Set(palette.rows.compactMap(\.note)).count == 5)
+            #expect(palette.rows[1].note == nil)
         }
     }
 
@@ -327,8 +391,8 @@ struct PortfolioFixture {
         add("intermediate", "Sprint", to: area)
         add("working", "Stream build logs", to: area)
         add("failed", "Verify release notes", to: area)
-        project("repo_north", "api", "/src/api", "current", remote: "git@example.com:north/api.git")
-        project("repo_south", "api", "/src/api", "current", remote: "https://example.com/south/api.git")
+        project("repo_101", "api", "/src/api", "current", remote: "git@example.com:north/api.git")
+        project("repo_102", "api", "/src/api", "current", remote: "https://example.com/south/api.git")
         project("repo_one", "local", "/first/local", "current")
         project("repo_two", "local", "/second/local", "current")
         project("repo_offline", "offline", "/src/offline", "checkout_missing")
@@ -339,6 +403,12 @@ struct PortfolioFixture {
         for i in 1...(largeCatalog ? 30 : 3) {
             project("repo_temp\(i)", "archive \(i)", "/tmp/\(i)", "checkout_missing")
             add("task_old\(i)", "Orphan plan \(i)", to: "repo_temp\(i)")
+            if i == 1 {
+                nodes[nodes.count - 1]["tracker"] = [
+                    "provider": "linear", "kind": "issue", "external_id": "issue-913",
+                    "identifier": "LOO-913", "url": NSNull(),
+                ] as Fields
+            }
         }
         for i in 1...(largeCatalog ? 4 : 1) { project("repo_old\(i)", "studio", "/src/app", "earlier_id") }
         while largeCatalog && nodes.count < 3000 { add("plan\(nodes.count)", "Planned work", to: area) }

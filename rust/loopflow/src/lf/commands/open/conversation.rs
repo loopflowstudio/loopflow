@@ -231,14 +231,49 @@ impl RoutedTerminal {
         target: &Resolved,
         returns: &loopflow_execution::transport::ReturnCommand,
     ) -> Result<()> {
-        loopflow_execution::transport::relay_socket(self.socket, Some(returns))?;
+        use loopflow_execution::engine::{Error, ErrorCode};
+        use loopflow_execution::transport::{relay_socket, TicketView};
+        let session = self.session.clone();
+        let owner = self.terminal_id.clone();
+        let work = target
+            .task
+            .as_ref()
+            .map(|task| loopflow_model::id::WorkId::parse(task.id.as_str()))
+            .transpose()?;
+        let machine = target.url.machine.clone();
+        let reconnect = move || {
+            let socket = loopflow_execution::machine::socket_path()?;
+            let mut client = Connection::open_at(&socket)?;
+            client.set_read_timeout(Some(loopflow_execution::machine::client::HANDSHAKE))?;
+            let issued = match client.session_ticket(
+                &session,
+                Some(owner.clone()),
+                work.as_ref(),
+                machine.as_ref(),
+            ) {
+                Err(error)
+                    if error.downcast_ref::<Error>().is_some_and(|e| {
+                        e.code == ErrorCode::NotFound
+                            && e.data
+                                .as_ref()
+                                .and_then(|data| data["terminal_id"].as_str())
+                                == Some(owner.as_str())
+                    }) =>
+                {
+                    return Ok(None)
+                }
+                answer => answer?,
+            };
+            loopflow_execution::machine::client::redeem_terminal(&socket, issued).map(Some)
+        };
+        relay_socket(self.socket, TicketView::Session(returns), reconnect.clone())?;
         if !self.started || std::env::var_os("LF_SERVER_STATUS").is_some() {
             return Ok(());
         }
         let Some(socket) = follow_running_terminal(target, &self.session, &self.terminal_id) else {
             return Ok(());
         };
-        loopflow_execution::transport::relay_socket(socket, Some(returns))
+        relay_socket(socket, TicketView::Session(returns), reconnect)
     }
 }
 

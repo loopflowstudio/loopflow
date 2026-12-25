@@ -5,13 +5,30 @@ use std::os::fd::{AsRawFd, FromRawFd};
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
 use std::process::Stdio;
-use std::sync::mpsc;
+use std::sync::{mpsc, Arc};
 use std::time::{Duration, Instant};
 
 use anyhow::Result;
+use loopflow_model::id::{LfSessionId, TerminalId};
 use serde::{Deserialize, Serialize};
 
 const MAX_ATTEMPTS: u32 = 8;
+
+/// A new ticket can only attach the original owner. None confirms its exit.
+type Attach = Arc<dyn Fn() -> Result<Option<UnixStream>> + Send + Sync>;
+
+#[derive(Clone)]
+pub(super) enum Connector {
+    Local(TerminalId, LfSessionId),
+    Remote(Attach),
+    Shell(Attach),
+}
+
+impl Connector {
+    pub fn shell(&self) -> bool {
+        matches!(self, Self::Shell(_))
+    }
+}
 
 #[derive(Debug)]
 pub struct Status {
@@ -189,7 +206,8 @@ impl Status {
         self.publish("connecting", Some(message));
     }
 
-    pub fn connected(&mut self) {
+    pub fn connected(&mut self, shell: bool) {
+        self.reading.native_ready = shell;
         self.connected_once = true;
         self.attempts = 0;
         self.publish("connected", None);
@@ -212,10 +230,9 @@ impl Status {
 
     /// Returns the bridge and whether it is a recovery: connection failure
     /// consumed the first attempt.
-    pub fn connect(
+    pub(super) fn connect(
         &mut self,
-        terminal: &loopflow_model::id::TerminalId,
-        session: &loopflow_model::id::LfSessionId,
+        connector: &Connector,
         initial: bool,
         input: &mut super::RelayInput,
     ) -> Result<Option<(UnixStream, bool)>> {
@@ -263,10 +280,17 @@ impl Status {
                         return Ok(None);
                     }
                 }
-                let (terminal, session) = (terminal.clone(), session.clone());
+                let route = connector.clone();
                 let (send, receive) = mpsc::sync_channel(1);
                 std::thread::spawn(move || {
-                    let result = super::registry::connect(&terminal);
+                    let (terminal, session) = match route {
+                        Connector::Local(terminal, session) => (terminal, session),
+                        Connector::Remote(attach) | Connector::Shell(attach) => {
+                            let _ = send.send((attach(), None));
+                            return;
+                        }
+                    };
+                    let result = super::registry::connect(&terminal).map(Some);
                     // Presentation cannot prevent the terminal from reconnecting.
                     let transition = crate::store::read_existing_registry()
                         .ok()
@@ -293,7 +317,11 @@ impl Status {
                         return Ok(None);
                     }
                     match receive.try_recv() {
-                        Ok((Ok(socket), mut transition)) => {
+                        Ok((Ok(None), _)) => {
+                            self.ended(connector.shell().then_some("Shell ended"));
+                            return Ok(None);
+                        }
+                        Ok((Ok(Some(socket)), mut transition)) => {
                             if let Some(next) = transition.as_mut() {
                                 if self.reading.transition.as_ref().is_some_and(|old| {
                                     old.to_agent_process == next.to_agent_process
@@ -323,7 +351,11 @@ impl Status {
                 .as_ref()
                 .map(|error| format!("Initial setup failed: {error}. "))
                 .unwrap_or_default();
-            let message = format!("Session unavailable. Last screen is stale. {setup}{reason}. Check the selected Loopflow installation and Background Items, then Retry. Retry only reconnects. No provider was restarted.");
+            let message = if connector.shell() {
+                format!("Shell unavailable. Last screen is stale. {reason}. Retry only reconnects.")
+            } else {
+                format!("Session unavailable. Last screen is stale. {setup}{reason}. Check the selected Loopflow installation and Background Items, then Retry. Retry only reconnects. No provider was restarted.")
+            };
             self.publish("unavailable", Some(&message));
             loop {
                 if !self.wait(Duration::from_millis(100))? {

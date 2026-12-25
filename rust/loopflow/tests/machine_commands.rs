@@ -7968,7 +7968,7 @@ fn open_remote_workspace() {
         .unwrap();
     }
     let _peer = served_mini(&fixture);
-    let (_server, _) = served(&fixture);
+    let (server, _) = served(&fixture);
     let _ended = EndRecorded(vec![local.clone(), remote.join("store")]);
 
     let threads = [
@@ -8165,7 +8165,7 @@ echo %local-tab
             }
         }
     });
-    let mut pane = fixture
+    let pane = fixture
         .command(&["open", "--work", task.as_str(), "--here"])
         .current_dir(&plan.local_path)
         .env("LF_SERVER_STATUS", &status)
@@ -8174,10 +8174,28 @@ echo %local-tab
         .stderr(Stdio::null())
         .spawn()
         .unwrap();
-    let reading = readings.recv_timeout(std::time::Duration::from_secs(30));
-    pane.kill().unwrap();
-    pane.wait().unwrap();
-    reading.expect("the bridged viewer reports a connected, ready terminal");
+    let _pane = Child(pane);
+    let ready = || {
+        readings
+            .recv_timeout(std::time::Duration::from_secs(30))
+            .expect("the bridged viewer reports a connected, ready terminal")
+    };
+    let first = ready();
+    let held = client
+        .session_ticket(&primary, None, None, None)
+        .unwrap()
+        .terminal_id;
+    drop(server);
+    let (_replacement, _) = served(&fixture);
+    let recovered = ready();
+    assert!(recovered["generation"].as_u64() > first["generation"].as_u64());
+    assert_eq!(
+        client
+            .session_ticket(&primary, None, None, None)
+            .unwrap()
+            .terminal_id,
+        held
+    );
 }
 
 #[test]

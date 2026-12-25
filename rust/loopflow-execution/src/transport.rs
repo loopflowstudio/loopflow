@@ -12,7 +12,7 @@ mod native;
 mod output;
 mod relay;
 use relay::{attach_with_terminal, RelayInput, STDOUT_HOLDS_RECORD};
-pub use relay::{relay, relay_over, relay_socket, ReturnCommand};
+pub use relay::{relay, relay_over, relay_socket, ReturnCommand, TicketView};
 pub mod registry;
 pub use output::local_directory_report;
 mod snapshot;

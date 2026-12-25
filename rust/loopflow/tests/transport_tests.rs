@@ -2279,6 +2279,64 @@ fn desktop_shell_reopens_an_unbound_workspace_from_outside_the_repo() {
 }
 
 #[test]
+fn desktop_shell_reconnect_keeps_the_same_process_and_reports_exit() {
+    let fixture = Fixture::new();
+    let mut service = ServerProof::start(&fixture, false);
+    let task = "task_5e55105e000040008000000000000009";
+    let machine = fixture.shell_task(task);
+    let shell = fixture.shell(task, "reconnect");
+    let status = ConnectionStatus::new(fixture.home.path().join("connection.sock"));
+    let bootstrap = json!({"script": "exec /bin/sh -i", "files": {}});
+    let mut cmd = service.command(&[
+        "server",
+        "shell",
+        "--workspace",
+        shell.workspace.as_str(),
+        "--machine",
+        machine.as_str(),
+        "--id",
+        &shell.id,
+        "--bootstrap",
+        &bootstrap.to_string(),
+    ]);
+    cmd.env("LF_SERVER_STATUS", &status.path);
+    let mut view = Terminal::spawn_with_placement(cmd, Some(true));
+    wait_server_status(&status, "connected", 0);
+    assert_eq!(status.reading().unwrap()["native_ready"], true);
+    view.keyboard
+        .as_mut()
+        .unwrap()
+        .write_all(b"echo $$ > $HOME/before\r")
+        .unwrap();
+    let pid = fixture.wait_file("before");
+    let owner = shell.ticket().unwrap().terminal_id;
+    service.stop();
+    wait_server_status(&status, "reconnecting", 1);
+    view.keyboard
+        .as_mut()
+        .unwrap()
+        .write_all(b"touch $HOME/replayed\r")
+        .unwrap();
+    service.restart();
+    service.ready();
+    wait_server_status(&status, "connected", 1);
+    assert_eq!(status.reading().unwrap()["native_ready"], true);
+    assert_eq!(shell.ticket().unwrap().terminal_id, owner);
+    view.wait_text("\x1b[5n");
+    view.keyboard
+        .as_mut()
+        .unwrap()
+        .write_all(b"\x1b[0necho $$ > $HOME/after; exit\r")
+        .unwrap();
+    assert_eq!(fixture.wait_file("after"), pid);
+    assert!(!fixture.home.path().join("replayed").exists());
+    view.wait_exit();
+    wait_server_status(&status, "ended", 1);
+    assert_eq!(status.reading().unwrap()["message"], "Shell ended");
+    fixture.shell_settles(owner.as_str());
+}
+
+#[test]
 fn desktop_shell_reconnects_without_replay_and_close_settles_its_jobs() {
     shell_reconnects_and_settles(false);
     shell_reconnects_and_settles(true);

@@ -207,20 +207,27 @@ fn shell(
             command: Vec::new(),
         })?;
     }
-    let attached = server.query(ServerOperation::WorkspaceShellAttach {
+    let name = format!("{workspace}.{id}");
+    let attach = ServerOperation::WorkspaceShellAttach {
         workspace_id: workspace.clone(),
         machine: Some(machine.clone()),
         shell_id: id.to_owned(),
-    });
-    let issued = match attached {
-        Ok(answer) => serde_json::from_value(answer.result)
-            .context("Loopflow server answered workspace.shell.attach without a ticket")?,
+    };
+    let ticket = move |server: &mut Connection| -> Result<loopflow_execution::machine::wire::SessionAttached> {
+        serde_json::from_value(server.query(&attach)?.result)
+            .context("Loopflow server answered workspace.shell.attach without a ticket")
+    };
+    let ended = move |error: &anyhow::Error| {
+        error.downcast_ref::<Error>().is_some_and(|e| {
+            e.code == ErrorCode::NotFound
+                && e.data.as_ref().and_then(|data| data["shell_id"].as_str()) == Some(name.as_str())
+        })
+    };
+    let issued = match ticket(&mut server) {
+        Ok(issued) => issued,
         Err(error) => {
-            // An ended shell here still paints its last screen.
-            let ended = error
-                .downcast_ref::<Error>()
-                .filter(|e| e.code == ErrorCode::NotFound);
-            if let Some(ended) = ended {
+            if ended(&error) {
+                let ended = error.downcast_ref::<Error>().expect("shell refusal");
                 transport::report_shell_ended();
                 if let Some(terminal) = ended
                     .data
@@ -234,7 +241,23 @@ fn shell(
             return Err(error);
         }
     };
-    transport::relay_socket(client::redeem_terminal(&socket, issued)?, None)
+    let owner = issued.terminal_id.clone();
+    transport::relay_socket(
+        client::redeem_terminal(&socket, issued)?,
+        transport::TicketView::Shell,
+        move || {
+            let mut server = Connection::open_at(&socket)?;
+            server.set_read_timeout(Some(client::HANDSHAKE))?;
+            let next = match ticket(&mut server) {
+                Err(error) if ended(&error) => return Ok(None),
+                answer => answer?,
+            };
+            if next.terminal_id != owner {
+                return Ok(None);
+            }
+            client::redeem_terminal(&socket, next).map(Some)
+        },
+    )
 }
 
 #[cfg(test)]

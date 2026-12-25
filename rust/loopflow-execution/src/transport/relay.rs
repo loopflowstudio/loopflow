@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 use anyhow::{bail, Context, Result};
 use loopflow_model::id::{LfSessionId, TerminalId};
 
+use super::connection::Connector;
 use super::input::{self, Paste};
 use super::wire::{
     self, Close, CloseReason, Decoder, Event, Outgoing, Reply, Request, Scanner, Tag,
@@ -242,15 +243,17 @@ pub(super) fn attach_with_terminal(
     terminal: Option<ViewerTerminal>,
     input: &mut RelayInput,
 ) -> Result<()> {
-    let mut status = connection::Status::from_env();
-    let mut recovering = false;
-    let socket = if let Some(status) = &mut status {
-        let Some((socket, recovered)) =
-            status.connect(id, bridged_session(session)?, true, input)?
-        else {
+    let mut route = None;
+    let socket = if let Some(mut status) = connection::Status::from_env() {
+        let connector = Connector::Local(id.clone(), bridged_session(session)?.clone());
+        let Some((socket, recovering)) = status.connect(&connector, true, input)? else {
             return Ok(());
         };
-        recovering = recovered;
+        route = Some(RelayRoute {
+            status,
+            connector,
+            recovering,
+        });
         socket
     } else {
         match registry::connect(id) {
@@ -267,12 +270,8 @@ pub(super) fn attach_with_terminal(
     };
     view(
         stream::Stream::socket(socket)?,
-        Some(id),
-        Some(RelayRoute {
-            session,
-            status,
-            recovering,
-        }),
+        Some((id, session)),
+        route,
         terminal,
         ATTACH_TIMEOUT,
         input,
@@ -280,11 +279,21 @@ pub(super) fn attach_with_terminal(
     )
 }
 
+#[derive(Debug, Clone, Copy)]
+#[non_exhaustive]
+pub enum TicketView<'a> {
+    Shell,
+    Session(&'a ReturnCommand),
+}
+
 /// View a terminal ticket redeemed on this Machine's server. A viewer on
 /// another Machine (`LF_VIEWER_STREAM`) receives the protocol itself.
-/// `returns` names how to come back from here when the terminal runs on
-/// another Machine, whose own lines name its local command.
-pub fn relay_socket(socket: UnixStream, returns: Option<&ReturnCommand>) -> Result<()> {
+/// Desktop asks for a fresh bridge to the same terminal on interruption.
+pub fn relay_socket(
+    socket: UnixStream,
+    target: TicketView<'_>,
+    attach: impl Fn() -> Result<Option<UnixStream>> + Send + Sync + 'static,
+) -> Result<()> {
     if std::env::var_os(STREAM_ENV).is_some() {
         return stream::bridge_socket(socket);
     }
@@ -293,15 +302,21 @@ pub fn relay_socket(socket: UnixStream, returns: Option<&ReturnCommand>) -> Resu
     view(
         stream::Stream::socket(socket)?,
         None,
-        Some(RelayRoute {
-            session: None,
-            status: connection::Status::from_env(),
+        connection::Status::from_env().map(|status| RelayRoute {
+            status,
+            connector: match target {
+                TicketView::Session(_) => Connector::Remote(std::sync::Arc::new(attach)),
+                TicketView::Shell => Connector::Shell(std::sync::Arc::new(attach)),
+            },
             recovering: false,
         }),
         None,
         COMMAND_ATTACH_TIMEOUT,
         &mut RelayInput::new(initial_focus(false)),
-        returns,
+        match target {
+            TicketView::Session(returns) => Some(returns),
+            TicketView::Shell => None,
+        },
     )
 }
 
@@ -393,12 +408,10 @@ pub fn relay_over(argv: &[String], unfocused: bool) -> Result<()> {
     result
 }
 
-/// How a viewer reports to Desktop and recovers. Only a known held terminal
-/// reconnects through the server; a redeemed ticket and a command pipe
-/// (including SSH) have no local route back.
-struct RelayRoute<'a> {
-    session: Option<&'a LfSessionId>,
-    status: Option<connection::Status>,
+/// Desktop keeps the same recovery route for the lifetime of the view.
+struct RelayRoute {
+    status: connection::Status,
+    connector: Connector,
     /// The first connection already failed once; attach as a recovery.
     recovering: bool,
 }
@@ -429,18 +442,16 @@ fn record_viewer_placement(terminal: &TerminalId) {
 
 fn view(
     mut socket: stream::Stream,
-    id: Option<&TerminalId>,
-    route: Option<RelayRoute<'_>>,
+    local: Option<(&TerminalId, Option<&LfSessionId>)>,
+    mut route: Option<RelayRoute>,
     mut terminal: Option<ViewerTerminal>,
     attach_timeout: Duration,
     input: &mut RelayInput,
     returns: Option<&ReturnCommand>,
 ) -> Result<()> {
-    let server = id.is_some();
-    let (session, mut status, mut recovering) = match route {
-        Some(route) => (route.session, route.status, route.recovering),
-        None => (None, None, false),
-    };
+    let id = local.map(|(id, _)| id);
+    let can_reconnect = local.is_some() || route.is_some();
+    let mut recovering = route.as_ref().is_some_and(|route| route.recovering);
     let mut resume_input = true;
     let mut acknowledgement_deadline = Some(Instant::now() + attach_timeout);
     let (rows, cols) = size();
@@ -448,7 +459,7 @@ fn view(
     let initial = send(&mut socket, output.attachment(input.focused));
     let mut interrupted = match initial {
         Ok(()) => None,
-        Err(error) if server => Some(error.to_string()),
+        Err(error) if can_reconnect => Some(error.to_string()),
         Err(error) => return Err(error),
     };
     let mut decoder = Decoder::default();
@@ -465,19 +476,19 @@ fn view(
         if replay.expired() {
             replay = Replay::Live;
         }
-        let mut can_reconnect = server;
-        if status.as_ref().is_some_and(connection::Status::closed) {
+        if route.as_ref().is_some_and(|route| route.status.closed()) {
             return Ok(());
         }
         if let Some(reason) = interrupted.take() {
             // Close the old bridge before asking the terminal for its free claims.
             socket.shutdown();
-            let held = id.context("only a known terminal reconnects")?;
-            let next = if let Some(status) = &mut status {
-                status
-                    .connect(held, bridged_session(session)?, false, input)?
+            let next = if let Some(route) = &mut route {
+                route
+                    .status
+                    .connect(&route.connector, false, input)?
                     .map(|(socket, _)| socket)
             } else {
+                let (held, session) = local.context("only a known terminal reconnects")?;
                 tracing::debug!(%reason, terminal = %held, "view reconnecting");
                 let next = reconnect_held(held, input);
                 if let Some(skew) = next
@@ -586,8 +597,11 @@ fn view(
                                 Some("Session terminal retired; resume when needed.")
                             }
                         };
-                        if let Some(status) = &mut status {
-                            status.ended(message);
+                        if let Some(route) = &mut route {
+                            route.status.ended(
+                                message
+                                    .or_else(|| route.connector.shell().then_some("Shell ended")),
+                            );
                         }
                         if let Some(message) = message {
                             write_output(
@@ -611,7 +625,6 @@ fn view(
                                 ..
                             } => {
                                 acknowledgement_deadline = None;
-                                can_reconnect |= id.is_some() && is_terminal;
                                 attached = true;
                                 let recovered = std::mem::take(&mut recovering);
                                 let continued = output.acknowledged(&nonce);
@@ -620,12 +633,12 @@ fn view(
                                 } else {
                                     Replay::Live
                                 };
-                                if recovered || status.is_some() {
+                                if recovered || route.is_some() {
                                     discard_reconnect_input(input)?;
                                     fds[1].revents = 0;
                                 }
                                 // A continued screen shows the agent's output and nothing else.
-                                if recovered && status.is_none() && !continued {
+                                if recovered && route.is_none() && !continued {
                                     output.drew();
                                     write_output(
                                         &mut terminal,
@@ -650,8 +663,8 @@ fn view(
                                     // when it asked for focus reports itself.
                                     terminal.report_focus()?;
                                 }
-                                if let Some(status) = &mut status {
-                                    status.connected();
+                                if let Some(route) = &mut route {
+                                    route.status.connected(route.connector.shell());
                                 }
                             }
                             Reply::Busy
@@ -732,8 +745,8 @@ fn view(
                             if attached && acknowledged {
                                 answer_open("attached");
                             }
-                            if let Some(status) = &mut status {
-                                status.native_ready();
+                            if let Some(route) = &mut route {
+                                route.status.native_ready();
                             }
                             // This marker comes from the acknowledged live relay, never
                             // the terminal's saved screen. Desktop consumes it as readiness.
@@ -783,8 +796,8 @@ fn view(
             }
             bail!("Held terminal stopped answering; outcome is unknown, no provider was restarted and no input was replayed");
         }
-        if let Some(status) = &mut status {
-            if status.closed() {
+        if let Some(route) = &mut route {
+            if route.status.closed() {
                 return Ok(());
             }
         }

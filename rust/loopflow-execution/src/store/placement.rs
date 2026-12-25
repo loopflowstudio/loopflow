@@ -114,9 +114,11 @@ fn resolved_placement(
                     .map(|work| work.depth)
             })
             .unwrap_or(depth);
-        let (path, prefix) =
+        let (file, prefix) =
             crate::config::placement::location_at(home, scope).map_err(preference_error)?;
-        let document = crate::config::placement::read_at(home, scope).map_err(preference_error)?;
+        let document = crate::config::placement::read_location(home, &file, &prefix)
+            .map_err(preference_error)?;
+        let path = file.path;
         let mut value = serde_yaml_ng::Value::Mapping(Default::default());
         if let Some(machine) = document.get("machine") {
             crate::config::settings::insert(&mut value, &["machine"], machine.clone());
@@ -311,7 +313,7 @@ fn edit_placement(
 ) -> StoreResult<bool> {
     let (file, prefix) =
         crate::config::placement::location_at(home, Some(scope)).map_err(preference_error)?;
-    crate::config::files::update(&file, |document| {
+    crate::config::files::update(&file.path, |document| {
         let path: Vec<_> = prefix
             .iter()
             .map(String::as_str)

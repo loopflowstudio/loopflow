@@ -224,8 +224,9 @@ impl SqliteStore {
             .lock()
             .expect("store mutex poisoned")
             .execute_batch(OPTIMIZE)?;
-        self.history
-            .write("statistics", |tx| Ok(tx.execute_batch(OPTIMIZE)?));
+        let _ = self
+            .history
+            .maintain("statistics", |tx| Ok(tx.execute_batch(OPTIMIZE)?));
         Ok(())
     }
 
@@ -291,6 +292,12 @@ impl SqliteStore {
         }
     }
 
+    fn history_conn(&self) -> std::sync::MutexGuard<'_, Connection> {
+        let conn = self.conn.lock().expect("store mutex poisoned");
+        crate::history::catch_up(&conn);
+        conn
+    }
+
     /// Run `write` on this store's `history.db`, never under the store's write
     /// lock. A failure is a recording gap for `what`, and `None`.
     pub(crate) fn write_history<T>(
@@ -298,7 +305,12 @@ impl SqliteStore {
         what: &str,
         write: impl FnOnce(&rusqlite::Transaction<'_>) -> StoreResult<T>,
     ) -> Option<T> {
-        self.history.write(what, write)
+        let value = self.history.write(what, write)?;
+        // Never block recording on a busy reader. Its next read catches up.
+        if let Ok(conn) = self.conn.try_lock() {
+            crate::history::catch_up(&conn);
+        }
+        Some(value)
     }
 
     /// Run `sql` on this store's history file, with the store attached as

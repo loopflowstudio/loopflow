@@ -118,13 +118,16 @@ impl SqliteStore {
     /// Upgrade an older history file before taking the export snapshot.
     /// Normal reads tolerate a missing history file. A final copy must see the real one.
     pub fn prepare_history_export(&self) -> StoreResult<()> {
-        let conn = self.conn.lock().expect("store mutex poisoned");
+        let conn = self.history_conn();
         let file: String = conn.query_row(
             "SELECT file FROM pragma_database_list WHERE name='history'",
             [],
             |row| row.get(0),
         )?;
         if file.is_empty() {
+            if self.history.absent() {
+                return Ok(());
+            }
             return Err(StoreError::InvalidData(
                 "history.db is unavailable for export".into(),
             ));
@@ -135,13 +138,13 @@ impl SqliteStore {
         )?;
         if !current {
             let store = conn.path().expect("the exporter uses a file-backed store");
-            crate::history::open_writer(std::path::Path::new(store))?;
+            crate::history::upgrade_existing(std::path::Path::new(store))?;
         }
         Ok(())
     }
 
     pub fn export_cursor(&self) -> StoreResult<CopyCursor> {
-        let conn = self.conn.lock().expect("store mutex poisoned");
+        let conn = self.history_conn();
         Ok(conn.query_row(
             "SELECT
             COALESCE((SELECT MAX(position) FROM session_export_changes),0),
@@ -164,7 +167,7 @@ impl SqliteStore {
         since: i64,
         after: Option<CopyCursor>,
     ) -> StoreResult<Vec<String>> {
-        let conn = self.conn.lock().expect("store mutex poisoned");
+        let conn = self.history_conn();
         let (sql, bounds) = match after {
             Some(after) => ("SELECT session_id FROM session_export_changes WHERE position>?1
                 UNION SELECT session_id FROM history.session_export_changes WHERE position>?2",
@@ -193,7 +196,7 @@ impl SqliteStore {
     }
 
     pub fn export_session_records(&self, session: &str) -> StoreResult<Vec<Record>> {
-        let conn = self.conn.lock().expect("store mutex poisoned");
+        let conn = self.history_conn();
         let mut records = Vec::new();
         for (kind, key, table, filter) in [
             (RecordKind::Session, "id", "agent_sessions", "id=?1"),
@@ -424,7 +427,7 @@ impl SqliteStore {
         origin: &MachineId,
         session: &str,
     ) -> StoreResult<Vec<crate::session::Turn>> {
-        let conn = self.conn.lock().expect("store mutex poisoned");
+        let conn = self.history_conn();
         let mut statement = conn.prepare(&format!(
             "SELECT row FROM ({COLLECTED_TURNS}) WHERE origin_machine_id=?1 AND session_id=?2"
         ))?;
@@ -444,7 +447,7 @@ impl SqliteStore {
         scope: (Option<&str>, Option<&str>, Option<&str>),
     ) -> StoreResult<Vec<crate::session::Turn>> {
         let task = scope.2.map(loopflow_model::id::WorkSelector::parse);
-        let conn = self.conn.lock().expect("store mutex poisoned");
+        let conn = self.history_conn();
         let mut statement = conn.prepare(&format!(
             "SELECT row FROM ({COLLECTED_TURNS}) WHERE origin_machine_id=?1 AND session_id=?2
                 AND json_extract(row,'$.captured_event')=?3
@@ -483,7 +486,7 @@ impl SqliteStore {
         session: &str,
         captured: i64,
     ) -> StoreResult<Vec<Option<crate::session::TurnContext>>> {
-        let conn = self.conn.lock().expect("store mutex poisoned");
+        let conn = self.history_conn();
         let mut statement = conn.prepare(&format!(
             "SELECT row FROM ({COLLECTED_TURNS}) WHERE origin_machine_id=?1 AND session_id=?2
                 AND json_extract(row,'$.captured_event')=?3

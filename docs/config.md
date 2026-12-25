@@ -39,9 +39,12 @@ in the selected window (`7d`, `30d`, or `all`).
   repository). Press `q` to quit.
 - **Deterministic non-TTY and JSON output:** when stdout/stdin is not a TTY,
   or the terminal is smaller than 80×24, `lf config` prints a plain table.
-  `lf config --json` returns `routes` keyed by Skill and a `usage` report
+  `lf config --json` returns `routes` keyed by Skill, a `usage` report
   (`skills`, `total_cost_usd`, `top_works`, `average_work_cost_usd`,
-  `priced_work_count`, `work_count`). Each entry in `skills` and `top_works`
+  `priced_work_count`, `work_count`), and `ignored_private_file` (`null`, or
+  `{ path, reason, message }` when `.lf/config.local.yaml` is
+  [ignored as untrusted](#untrusted-local-settings-files)). Each entry in
+  `skills` and `top_works`
   carries a shared `usage` object (`{ input_tokens, cached_input_tokens,
   output_tokens, cost_usd }`). A removed Skill can still appear in usage
   without a current route.
@@ -343,6 +346,30 @@ supply its value. **Reset** removes the key.
 | `.lf/config.yaml` | Repository defaults (strict YAML, edited in Git) | Git |
 | `.lf/wave/<path>/config.yaml` | Legacy Wave defaults before import | Read from the checkout |
 
+### Untrusted local settings files
+
+Loopflow ignores the whole `.lf/config.local.yaml` file, including `machine`,
+`scratch.backup` and nested `waves:` overrides, if a branch could supply it.
+`lf config` and `lf config show` explain why. `lf config explain` prints the
+same notice on stderr.
+
+In `lf config --json` and each selection in `lf config show --json`,
+`ignored_private_file` is `null` for a missing or trusted file. Otherwise it
+contains `path`, `message` and one of these `reason` values.
+
+| Reason | What Loopflow found |
+|---|---|
+| `tracked` | Git tracks the path, including staged additions and ASCII case variants on macOS and Windows. |
+| `symlink` | The file is a symlink, even if its target is missing. |
+| `symlinked_parent` | The checkout's `.lf` directory is a symlink. |
+| `unverified` | Git could not determine whether it tracks the path. |
+
+`lf config set --local` also refuses to create a file under a symlinked
+`.lf` or replace a deleted file still in Git's index. Review the contents
+before replacing a symlink or running `git rm --cached .lf/config.local.yaml`.
+If the repository tracks this file intentionally, keep personal overrides in
+`~/.lf/config.yaml` or synced Work settings.
+
 ### YAML syntax errors
 
 When reading personal, local or legacy Wave settings, Loopflow skips malformed
@@ -634,9 +661,11 @@ What enters a launch:
   instructions. Untracked notes travel with the checkout through
   `lf work move`, `lf session send` and `lf session receive`, and rented runs.
   Remote backup is off by default. Use `lf set --local scratch.backup true` to opt in
-  for this clone and its linked worktrees, or `lf set --global scratch.backup true`
-  for all clones on this Machine. The preference belongs in
-  `.lf/config.local.yaml` or `~/.lf/config.yaml`.
+  for this clone and its linked worktrees, `lf set --global scratch.backup true`
+  for all clones on this Machine, or `LF_SETTINGS='{scratch: {backup: true}}'`
+  for a single command. The saved preference belongs in a trusted
+  `.lf/config.local.yaml` or `~/.lf/config.yaml` (never `.lf/config.yaml` or
+  forwarded launch profiles).
   [Working notes](ops.md#working-notes)
 
 ## Skill and Flow discovery

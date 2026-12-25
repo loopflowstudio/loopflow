@@ -216,6 +216,9 @@ final class GhosttyManager: ObservableObject {
     image-storage-limit = 67108864
     keybind = super+arrow_up=jump_to_prompt:-1
     keybind = super+arrow_down=jump_to_prompt:1
+    keybind = super+c=unbind
+    keybind = loopflow-copy/
+    keybind = loopflow-copy/super+c=ignore
     keybind = super+j=unbind
     keybind = super+q=unbind
     keybind = super+,=unbind

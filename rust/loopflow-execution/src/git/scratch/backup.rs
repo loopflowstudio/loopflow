@@ -366,7 +366,7 @@ mod tests {
     use loopflow_test_support::TestRepo;
 
     use super::{push_snapshot, restore_snapshot};
-    use crate::config::files::{private_path, PRIVATE_FILE};
+    use crate::config::files::{private_file, PRIVATE_FILE};
     use crate::git::scratch::ensure;
     use crate::git::{git_stdout, rev_parse};
     use crate::ops::task::fetch_task_refs;
@@ -383,7 +383,7 @@ mod tests {
     }
 
     fn enable_backup(repo: &Path) {
-        let path = private_path(repo).unwrap();
+        let path = private_file(repo).unwrap().path;
         crate::git::exclude(repo, &format!("/{PRIVATE_FILE}")).unwrap();
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(path, "scratch: {backup: true}\n").unwrap();

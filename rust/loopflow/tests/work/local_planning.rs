@@ -3187,7 +3187,6 @@ fn work_telemetry_follows_the_subtree_before_limiting_activity() {
     let sibling = create(repo.path(), "ops", "none");
     let other = create(outside.path(), "platform", "none");
     let store = loopflow_execution::store::open_sqlite(&home.path().join("loopflow.db")).unwrap();
-    let history = rusqlite::Connection::open(home.path().join("history.db")).unwrap();
     let now = time::OffsetDateTime::now_utc().unix_timestamp() - 60;
     for (offset, (name, task, wave, cost)) in [
         ("area", None, Some(&area), Some(1.0)),
@@ -3212,8 +3211,8 @@ fn work_telemetry_follows_the_subtree_before_limiting_activity() {
                 rusqlite::params![session.id.as_str(), task.or(wave)],
             )
             .unwrap();
-        history
-            .execute(
+        store
+            .execute_history(
                 "INSERT INTO turns(session_id,provider_thread,provider_turn,task_id,wave_id,
                  started_at,ended_at,usage_at,total_input_tokens,usage_final,usage_partial,cost_usd)
              VALUES(?1,?1,?1,?2,?3,?4,?4,?4,10,1,0,?5)",

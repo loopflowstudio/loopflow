@@ -158,11 +158,15 @@ loopback browser pages receive a per-page scoped capability instead.
   or 14 days. `loopflow://` file links (`?path=<repo-relative>&line=<n>`) are
   validated in Rust (rejecting `..`, absolute paths, control characters, and
   `line=0`) and resolved inside the target checkout on the owning Machine.
+- Loopflow skips [untrusted local settings files](config.md#untrusted-local-settings-files)
+  for all keys in local and standalone launches, Machine placement, and remote
+  profiles. It refuses edits when Git tracks `.lf/config.local.yaml`, tracking
+  cannot be verified, or the file or its `.lf` directory is a symlink.
 - Recursive Markdown under `.lf/scratch/` enters descendant agent prompts
   automatically. Task moves, Session transfers, and rentals carry untracked notes
   directly. The personal `scratch.backup` setting lets `lf` branch pushes
   publish untracked notes to `refs/lf/scratch/<branch>` on `origin`.
-  Shared repository settings, tracked or symlinked private settings files, and
+  Shared repository settings, untrusted `.lf/config.local.yaml` files, and
   forwarded launch profiles cannot enable this Machine's backup.
   Anyone who can read the repository can fetch those refs. Public repositories
   make the refs available to everyone. Remotes or mirrors can cache history

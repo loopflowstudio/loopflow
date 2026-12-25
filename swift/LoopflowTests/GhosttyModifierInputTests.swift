@@ -177,6 +177,39 @@ struct GhosttyModifierInputTests {
         }
     }
 
+    @Test("Command-C reaches a mouse-capturing program only through Kitty", arguments: [
+        ("\u{1b}[>7u\u{1b}[?1000h\u{1b}[?1006h", "", "\u{1b}[99;9u"),
+        ("\u{1b}[>7u\u{1b}[?1000h", "keybind = super+c=copy_to_clipboard", "\u{1b}[99;9u"),
+        ("\u{1b}[?1000h", "", ""),
+        ("\u{1b}[>4;2m\u{1b}[?1000h", "", ""),
+        ("\u{1b}[>7u", "", ""),
+        ("\u{1b}[?1000h", "key-remap = super=ctrl", ""),
+        ("\u{1b}[>7u\u{1b}[?1000h", "key-remap = super=ctrl", ""),
+        ("\u{1b}[?1000h", "key-remap = super=ctrl\nkeybind = loopflow-copy/ctrl+c=ignore", ""),
+    ])
+    func programCopy(mode: String, config: String, bytes: String) async throws {
+        try await expectInput(bytes, after: mode, userConfig: config, focused: true) { view in
+            let copy = try terminalKeyEvent("c", 8, .command)
+            #expect(view.performKeyEquivalent(with: copy) == !bytes.isEmpty)
+            #expect(view.copyConfirmation == nil)
+            #expect(!view.performBinding("deactivate_key_table"))
+        }
+    }
+
+    @Test("A terminal selection takes precedence over program copy")
+    func terminalCopy() async throws {
+        try await expectInput("", after: "\u{1b}[>7u\u{1b}[?1000hhello", focused: true) { view in
+            let pasteboard = NSPasteboard.general
+            let restore = preservePasteboard(pasteboard)
+            defer { restore() }
+            view.selectAll(nil)
+            let copy = try terminalKeyEvent("c", 8, .command)
+            #expect(view.performKeyEquivalent(with: copy))
+            #expect(pasteboard.string(forType: .string) == "hello")
+            #expect(view.copyConfirmation != nil)
+        }
+    }
+
     @Test("Control-/ reaches the program in its keyboard protocol", arguments: [
         ("", "\u{1f}"), ("\u{1b}[>1u", "\u{1b}[47;5u"),
     ])

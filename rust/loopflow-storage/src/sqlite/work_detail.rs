@@ -601,7 +601,7 @@ mod tests {
             .append_task_comment(&TaskId::from_raw(leaf.as_str()), &comment)
             .unwrap();
         let path = store.path().unwrap();
-        let history = Connection::open(crate::history::history_path(&path)).unwrap();
+        let history = crate::history::fixture_writer(&path);
         for (turn, task, input, output, cost) in [
             ("leaf", &leaf, 20, Some(5), Some(0.25)),
             ("child", &child, 4, None, None),
@@ -702,7 +702,7 @@ mod tests {
         let (_home, store, root) = fixture();
         let path = store.path().unwrap();
         drop(store);
-        let mut history = Connection::open(crate::history::history_path(&path)).unwrap();
+        let mut history = crate::history::fixture_writer(&path);
         // WAL writers don't prevent reads. An exclusive rollback-journal lock does.
         history
             .execute_batch("PRAGMA journal_mode=DELETE;")
@@ -725,7 +725,7 @@ mod tests {
     fn work_detail_seeks_attributed_turns_without_filtering_out_missing_cost() {
         let (_home, store, root) = fixture();
         let path = store.path().unwrap();
-        let old = Connection::open(crate::history::history_path(&path)).unwrap();
+        let old = crate::history::fixture_writer(&path);
         old.execute_batch(
             "DROP INDEX turns_work;
              CREATE INDEX turns_work_cost ON turns(COALESCE(task_id,wave_id,repository))
@@ -740,7 +740,7 @@ mod tests {
         )
         .unwrap();
         drop(old);
-        drop(crate::history::open_writer(&path).unwrap());
+        drop(crate::history::fixture_writer(&path));
         let mut conn = super::super::open_unmigrated(&path).unwrap();
         let snapshot = conn.savepoint().unwrap();
         crate::history::attach_existing(&snapshot, &path).unwrap();

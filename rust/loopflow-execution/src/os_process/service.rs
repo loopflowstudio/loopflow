@@ -63,12 +63,14 @@ impl Service<'_> {
 
 #[cfg(target_os = "macos")]
 mod macos {
-    use super::*;
+    use super::Spawned;
     use rustix::process::Pid;
     use std::ffi::CString;
     use std::fs::File;
-    use std::os::fd::AsRawFd;
+    use std::io;
+    use std::os::fd::{AsRawFd, OwnedFd};
     use std::os::unix::ffi::OsStrExt;
+    use std::process::Command;
     use std::ptr;
 
     unsafe extern "C" {

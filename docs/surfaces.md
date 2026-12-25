@@ -1076,10 +1076,31 @@ steering and switching Work preserve the terminal grid on your Machine.
   automatically on launch, on reconnect and when you pull to refresh. The
   Task replaces the request when it appears. Search and repository filters
   apply. **Done** and individual Waves hide pending requests.
-- **Retry a refused request.** If **New Work** is still open, edit your
-  draft there. Otherwise tap **Not started** to edit and retry, or swipe
-  left and tap **Delete**. If the Machine refuses again, the row keeps
-  your latest request and shows the new reason. Any separate draft stays
+- **Choose a default agent when starting Work.** If the Machine has more than
+  one harness installed and no `default_agent` configured, **New Work** keeps
+  your draft and asks you to pick from the Machine’s installed harnesses:
+
+  ```text
+  Laptop has no default agent.
+  Choose one to start this Work. Loopflow uses it on this Machine from now on.
+  [ Claude ]  [ Codex ]
+  ```
+
+  Tap a harness to save it as `default_agent` in that Machine’s global config
+  (`~/.lf/config.yaml`) and start the Work immediately—no server restart
+  needed. If no supported harness is installed on the Machine, or Mobile
+  cannot read its harness list, **New Work** shows the Machine’s explanation
+  instead. If saving fails, the harness buttons stay visible beside the error
+  so you can tap again.
+- **Retry a refused request.** If the Machine refuses a request before filing
+  it—for example, a missing default agent, an unknown Flow, or an invalid
+  agent setting—nothing is filed and the request does not stay stuck in
+  **Waiting for Laptop**. If **New Work** is still open, edit your draft or
+  pick a harness there. Otherwise the row becomes **Not started** with the
+  Machine’s explanation; tap **Not started** to edit and retry (tapping
+  **Create & start** reaches the harness choice when no default agent is set),
+  or swipe left and tap **Delete**. If the Machine refuses again, the row
+  keeps your latest request and shows the new reason. Any separate draft stays
   intact.
 - **Check an unconfirmed start.** Before the Task appears in a live list
   reading, the pending row shows **Start unconfirmed** with the Machine’s

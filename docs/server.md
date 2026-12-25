@@ -94,6 +94,31 @@ Machine reports no receipt or returns `continue`. A failed lookup leaves
 the request pending. For `inspect`, [Mobile](surfaces.md#loopflow-mobile)
 shows the explanation on the Task or in a Notice if the Task is gone.
 
+If `work.create` fails before its creation receipt commits (for example, no
+`default_agent` configured, an unknown Flow, or an invalid agent), the Machine
+checks `creation_receipts` under its creation lock and returns a definite
+refusal instead of `outcome_unknown`. Nothing is filed and the client does not
+keep retrying. When `run: true` cannot pick a default agent, the refusal uses
+`code: "unavailable"` with `data.reason: "agent_selection"`:
+
+```json
+{
+  "type": "error",
+  "id": "wc-1",
+  "code": "unavailable",
+  "message": "No agent selected. Use `-a <harness>` for this command or `lf set --global default_agent <harness>` to save a preference (claude, codex, opencode, pi, agy). Without a preference, exactly one supported harness must be installed.",
+  "data": { "reason": "agent_selection" },
+  "revisions": null
+}
+```
+
+A client can recover by querying `harness.catalog` for installed harnesses,
+saving `default_agent` via `config.set` (`personal_global`), and resubmitting
+`work.create` without restarting the server. Other pre-record failures return
+their named error code (or `unavailable` instead of `outcome_unknown`) with
+their underlying message. Only a failure after the receipt commits—or an
+unreadable receipt—returns `outcome_unknown`.
+
 Before forwarding `run.admit`, the gateway records the destination Machine.
 Retries and `creation.get` lookups go to that Machine even if the Work moves.
 If the original Machine is unreachable, the gateway reports an unknown outcome.
@@ -230,7 +255,7 @@ $ lf work diff LOO-12 src/retry.rs --json
 | `work.show` | Subscribable detail for one `work_id` returning `WorkDetail` (`work`, `lineage`, `brief`, `memory`, `settings`, `comments`, `spend`, `execution`). `execution` is nullable and carries what the answering Machine observes locally (Workspaces, primary Run, Sessions, checkpoints) for locally owned or unowned repository Work, never a peer reading. |
 | `work.attend` | Sets `attended` (`true` or `false`) on the owning Machine for `{ work_id, attended, machine }` and returns `WorkAttendance` (`{ machine_id, execution }`). Records the envelope `idempotency_key` atomically with the attendance write so crash recovery or a late retry cannot undo a newer toggle. Clients fence optimistic state on `(machine_id, Response.revisions)` until that owner's live `MachineState.read_at` reaches that `planning` revision. |
 | `work.auto` | Sets Auto (`true` or `false`) on the owning Machine for `{ work_id, auto, reason, machine }`. Turning Auto on admits a Run; turning it off on an unreachable owner returns `unavailable` rather than no-oping locally. Auto (run through checkpoints and merge without waiting) is distinct from Attend (route checkpoints to you). |
-| `work.create` | Takes `creation_id` in the body. Returns `task`, `graph`, `session_id`, `milestone`, `session`, `parent`, `worktree`, and `branch`. |
+| `work.create` | Takes `creation_id` in the body. Returns `task`, `graph`, `session_id`, `milestone`, `session`, `parent`, `worktree`, and `branch`. Failures before the creation receipt commits return a definite refusal rather than `outcome_unknown`; a missing `default_agent` with `run: true` returns `unavailable` with `data: { "reason": "agent_selection" }`. |
 | `work.{update,complete,abandon,reopen,claim,unassign,move}` | ID-only Work planning mutations. `work.move` takes `{ work_id, machine }`. |
 | `work.link.{ls,add,rm,sync,resolve}` | Lists, attaches, removes, and syncs external tracker links on a `work_id`, or resolves a `loopflow://` address (`work.link.resolve`) through the same Rust resolver as `lf open --link --json` (including `?path=<file>&line=<n>`). |
 | `work.changes` | `lf work diff <ID> --files --json` lists changed files, commits, and scratch paths for `{ work_id, base, head, machine }`. Each file includes `old_path` or an explicit `null`. |

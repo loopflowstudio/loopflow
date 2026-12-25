@@ -1121,11 +1121,39 @@ keeps its checkout, Sessions, Flow, and PR.
 `lf abandon <WORK>` (`lf work abandon <WORK>`) is the single canceled ending,
 symmetric with `lf work complete`:
 
+```text
+$ lf abandon LOO-18 --reason "Superseded"
+LOO-18: canceled; PRs and branches removed
+
+$ lf abandon LOO-19
+LOO-19 is canceled; retained checkout/PR: worktree has uncommitted changes; use --force to discard them
+LOO-19: canceled; checkout and branches retained
+
+$ lf abandon LOO-19 --force
+LOO-19: canceled; PRs and branches removed
+```
+
 ```bash
 lf abandon platform/sync --children rehome --reason "Fold into platform"
 lf abandon platform/sync --children abandon --reason "Superseded"
 lf work complete platform/sync --children rehome
 ```
+
+Abandoning placed Work closes any open PRs, deletes the worktree, local branch,
+remote branch head, and any `refs/lf/scratch/<branch>` backup ref (local and on
+`origin`), and retires its Workspace immediately — whether or not a PR was
+opened. Unstarted Work (no PR, checkout, or branch) cancels offline without
+touching Git or GitHub.
+
+When cleanup cannot run — uncommitted changes without `--force`, `gh`
+unavailable, an untracked open PR on the tracker issue, or a branch whose PR
+merged outside Loopflow — the Work still marks canceled while its worktree,
+branches, and scratch ref stay in place and output reports
+`canceled; checkout and branches retained`. Pass `--force` to discard
+uncommitted changes, or clear the blocker and retry `lf abandon <WORK>` (the
+background retirement sweep also removes clean retained checkouts on its next
+pass). A branch whose PR merged outside Loopflow is never deleted; reconcile
+its Task instead.
 
 Bare `lf abandon` on Work with open children refuses without writing and lists
 the open descendants, just like `lf work complete`. Pass `--children rehome`
@@ -1276,10 +1304,14 @@ Flow, headless run, or active turn, or if the parent's own PR is unmerged).
 `lf work complete --json` carries `children`: each affected child's row, its
 `outcome` (`done`, `abandoned`, or `rehomed`), and its own `children` (`[]`
 when none or when `rehomed`). `lf work abandon <WORK>` cancels the Work,
-closes its PRs, removes its branches and checkout, and accepts the same
-`--children rehome|abandon` and `--reason` flags (refusing open children without
-`--children` and always refusing the repository root). See [Finish](#finish) for
-reopening.
+closes any open PRs, removes its checkout, local and remote branches, and
+scratch backup ref (whether or not a PR was opened), and accepts `--force`
+(discard uncommitted changes) alongside `--children rehome|abandon` and
+`--reason` (refusing open children without `--children` and always refusing the
+repository root). When cleanup is blocked (dirty worktree without `--force`,
+unreachable `gh`, or a PR merged outside Loopflow), the Work still cancels and
+retains its checkout and branches. See [End Work](#end-work) and
+[Finish](#finish) for reopening.
 
 **Idempotent creation (`--request-id`).** Scripts and Desktop can pass
 `--request-id <id>` to `lf work create` so a lost reply never creates a

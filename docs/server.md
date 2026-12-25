@@ -440,8 +440,10 @@ and `processes` revisions. Moving Work between repositories can change
 - `machines` lists this Machine first, then peers in Machine ID order, excluding
   ended rentals and peers without a route. Each `MachineReading<MachineState>`
   carries `machine`, `label`, and `reading`. A peer identity mismatch always
-  yields `unreachable`. A local failure yields `cached` or `unreachable` for
-  this Machine and leaves healthy peer rows visible.
+  yields `unreachable` and never falls back to a saved reading. This Machine's
+  own reading stays in memory only: a local failure yields `cached` while an
+  active subscription holds a prior reading, or `unreachable` on a cold start,
+  leaving healthy peer rows visible.
 - When all readings are live or cached, `set_aside` is
   `{"state": "known", "repositories": […]}`. The sorted Work IDs identify
   registered repositories with no `current` checkout and no execution in
@@ -449,16 +451,18 @@ and `processes` revisions. Moving Work between repositories can change
   `{"state": "unknown", "sentence": "No reading from …"}` and keeps every
   repository visible.
 - One-shot reads contact peers concurrently with a three-second deadline.
-  The reader marks each answer `live { value }`. On failure it returns
-  `cached { at, value }` if an active subscription holds the last reading, or
-  `unreachable { last_seen_at, reason }` otherwise. Restarting the server
-  clears cached peer readings.
+  Both one-shot reads (including offline CLI reads) and subscriptions save
+  each peer's unfiltered `MachineState` at
+  `~/.lf/machines/<machine_id>/reading.json` (atomic rename, mode `0600`).
+  If a peer stops answering, its last reading returns as `cached { at, value }`
+  even after a restart. `at` is the peer's original `observed_at`. A missing
+  or unreadable file yields `unreachable { last_seen_at, reason }`.
 - `--subscribe` watches local store revisions and shares one unfiltered
-  `machine.state` stream per peer across all subscribers (including filtered
-  `lf ready` and unfiltered `lf machine state` consumers). Disconnected
-  streams retry every five seconds. Under steady writes, the Machine feed groups
-  changes into one snapshot with a cooldown of up to one second. An explicit
-  subscription checkpoint requests a fresh snapshot immediately. A newer
+  `machine.state` stream per peer across all subscribers. It loads saved
+  readings and waits up to 500 ms for live answers before the first frame.
+  Disconnected streams retry every five seconds. Under steady writes, the feed
+  groups changes into one snapshot with a cooldown of up to one second. An
+  explicit checkpoint requests a fresh snapshot immediately. A newer
   `observed_at` alone does not emit a reading. A subscription freshness check
   (`mark`) reuses peer readings confirmed in the past five seconds. It gives
   older live peers two seconds to confirm in parallel, then marks unconfirmed
@@ -607,7 +611,8 @@ $ lf work abandon LOO-12
 $ lf machine state
 Laptop
   LOO-14: Checked out at /Users/you/.lf/workspaces/app-30115cfb/loo-14.
-mini: unreachable (Connection refused)
+mini: as of 14:22
+  LOO-15 (attended): Waiting for your reply at explore.
 
 $ lf run show run_00000000000000000000000000000012
 feature ended.

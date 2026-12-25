@@ -1035,8 +1035,8 @@ If a Machine goes offline, **Waiting** keeps its last report with an **as of**
 time. You can reply again when a live report arrives. In **Work**, choose
 **All** for open Work or **Done** for completed Work. **Waiting**, **Working**,
 **Stopped** and **Idle** use live Run status. Mobile's repository and Wave
-lists omit repositories that the fleet has set aside (`FleetState.set_aside`);
-direct links and ID lookups (`work.show`) still open any record.
+lists omit repositories that the fleet has set aside. You can still open a
+Task in one of those repositories through a direct Task link.
 
 [Connect your phone](server.md#phone-access) over Tailscale. Work opens in
 **Chat** when it has a conversation and in **Companion** otherwise. Reading,

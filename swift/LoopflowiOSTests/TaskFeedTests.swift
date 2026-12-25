@@ -27,7 +27,7 @@ actor HeldServer: ServerCarrier {
     private var outgoing: [Data] = []
     private var receiving: CheckedContinuation<Data?, any Error>?
     private(set) var writes: [String] = []
-    private var heldWrites: [String] = []
+    private(set) var heldWrites: [String] = []
     /// Each keyed write's operation, in order.
     private(set) var commands: [JSONValue] = []
     private(set) var sessionSteers: [JSONValue] = []
@@ -39,6 +39,9 @@ actor HeldServer: ServerCarrier {
     /// Each write's `children`, `"null"` when it sent none.
     private(set) var children: [String] = []
     private var refusal: String?
+    private var unconfirmed: UUID?
+
+    func inspectCreation(_ id: UUID) { unconfirmed = id }
 
     static let repository = "repo_fixture"
     static let run = "run_00000000000040008000000000000001"
@@ -242,6 +245,19 @@ actor HeldServer: ServerCarrier {
             deliveryReaders = deliveryReaders.filter { $0.value != id }
         case "mark":
             if let id, let kind = listReaders[id] { listReading(id, kind: kind, answers: json["mark"]) }
+        case "request" where kind == "creation.get":
+            guard let unconfirmed, operation?["creation_id"] as? String == unconfirmed.uuidString.lowercased() else {
+                notFound(id)
+                return
+            }
+            answer(id, result: [
+                "creation_id": unconfirmed.uuidString.lowercased(), "kind": "work.create", "milestone": "run_requested",
+                "disposition": "inspect", "explanation": "Task created; start unconfirmed", "run": true,
+                "task_id": Self.task(3), "session_id": NSNull(), "artifact_key": NSNull(),
+                "result": NSNull(), "launch": NSNull(), "created_at": 1, "updated_at": 1
+            ] as [String: Any])
+        case "request" where kind == "work.create":
+            heldWrites.append(try XCTUnwrap(id))
         case "request" where kind == "run.answer":
             checkpointWrites += 1
             XCTAssertTrue(json["idempotency_key"] is NSNull)

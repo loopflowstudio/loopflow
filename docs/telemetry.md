@@ -9,7 +9,7 @@ Desktop's Telemetry view shows the same records; it keeps no copy of its own.
 
 In **Go → Telemetry**, Desktop shows 30-day usage by Skill and Top Work (`—`
 for unpriced cost) beside Ledger Health (`machine.doctor`); check provider
-transcript retention with `lf machine doctor`.
+transcript retention with `lf machine doctor --retention`.
 
 Missing evidence stays missing. Usage a provider never reported reads as `-`,
 never as zero, and a process with no exit record is unknown, not still running.
@@ -143,7 +143,7 @@ lf session show <id> --context                                # what input was a
 lf session show <id> --transcript                             # full conversation from the provider's files
 lf session show <id> --instructions                           # which skills/guidance were included and why
 lf session search "cleanupPeriodDays" --since 30d             # search recent and collected conversations
-lf machine doctor                                             # includes what providers still keep and what expires next
+lf machine doctor --retention                                 # what providers still keep and what expires next
 ```
 
 On the execution Machine, Loopflow reads conversations on demand from Claude,
@@ -277,10 +277,12 @@ required-nullable `subject`, and required-nullable `duration_ms`:
   Both fallback kinds carry a `reason` and recorded turn `facts`.
   [Example pages and text chunks](../tests/fixtures/dto/session_transcript.json)
 
-Loopflow stores its own lightweight records separately from active state in
-`~/.lf/history.db`: one row per provider turn (kept permanently) and 90 days of
-Session history (retries, failures, provider switches), pruned hourly by the
-server or on demand with `lf machine doctor --prune`. Resumable Session inputs live in the main store separately from `history.db`, so
+Loopflow permanently records provider turns in `~/.lf/history.db`. Session
+history (retries, failures, provider switches) and request captures share the
+[Machine's retention window](config.md#loopflow-history-retention), which
+defaults to 90 days.
+
+Resumable Session inputs live in the main store separately from `history.db`, so
 deleting or locking `history.db` degrades missing live usage to `null` (never `0`)
 without blocking Session resume, Run admission, checkpoints, or steers, and
 recreating `history.db` preserves prior synced daily and hourly rollups under their earlier
@@ -299,13 +301,17 @@ lf session replay <run-id>
 lf session ls            # live Sessions on this Machine (OS-confirmed PIDs)
 lf run ls                # active and recent Runs (`--work W`, `--current`, `--limit N`)
 lf run show <RUN_ID>     # step-by-step results, session_id, exit_code, and error
-lf machine doctor        # installation, store, lock contention, PTYs, provider retention, and stray processes
-lf machine doctor --plan # read-only check of repository planning
+lf machine doctor             # installation, store, Loopflow history policy, lock contention, PTYs, and stray processes
+lf machine doctor --plan      # read-only check of repository planning
+lf machine doctor --retention # what providers (Claude, Codex, OpenCode, Pi) still keep in their native transcripts
+lf machine doctor --disk      # read-only Loopflow disk accounting and prune preview
+lf machine doctor --prune     # reclaim expired Loopflow history, captures, stale Home files, and abandoned worktrees
 ```
 
 `lf machine doctor` checks each subsystem (`ok`, `warn`, or `fail`, plus
-`--json`), reports provider transcript retention, and lists any stray agent
-processes left behind after a crash so you can inspect and stop them by PID.
+`--json`) and lists any stray agent processes left behind after a crash so you
+can inspect and stop them by PID. See [disk cleanup](troubleshooting.md#disk-filling-up-stale-worktrees-and-branches)
+for the files and worktrees covered by `--prune`.
 
 ## Reference
 
@@ -320,7 +326,7 @@ processes left behind after a crash so you can inspect and stop them by PID.
 | `lf session show ID` | Inspect a live, dormant, finished, or copied Session (`--final`, `--input`, `--context`, `--transcript`, `--instructions`) |
 | `lf session search TEXT [--since D] [--work SELECTOR]` | Search recorded and collected conversations |
 | `lf session ls`, `lf run ls` | Live Sessions and recent Runs |
-| `lf machine doctor [--plan\|--retention\|--prune]` | Health audit, provider retention, or prune expired history and compact DBs |
+| `lf machine doctor [--plan\|--retention\|--disk\|--prune]` | Health audit, provider transcript retention, read-only Loopflow disk accounting, or reclaim expired history, Home files, and abandoned worktrees |
 
 `lf doctor` resolves to `lf machine doctor`. Full flags:
 [`lf session`](lf-reference.md#lf-session).

@@ -46,6 +46,10 @@ public struct TaskRowStatus: Equatable, Sendable {
                              tone: tone, detail: sentence, ask: nil)
     }
 
+    public static func pending(_ word: String, tone: WorkTone? = nil, detail: String? = nil) -> TaskRowStatus {
+        TaskRowStatus(source: .condition, word: word, tone: tone, detail: detail, ask: nil, reason: detail)
+    }
+
     /// The Task's reading says it cannot be opened; `reasons` say why.
     public static func unavailable(_ reasons: [String]) -> TaskRowStatus {
         TaskRowStatus(source: .program, word: "Unavailable", tone: nil, detail: reasons.joined(separator: "\n"), ask: nil)
@@ -74,6 +78,7 @@ public struct TaskRow<Trailing: View>: View {
     let muted: Bool
     let trailing: Trailing
     @Environment(\.palette) private var palette
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     /// - Parameters:
     ///   - id: names the row's accessibility identifiers.
@@ -111,20 +116,26 @@ public struct TaskRow<Trailing: View>: View {
                         .help("Auto is on: the run continues through breakpoints and lands the Task")
                         .accessibilityIdentifier("work-task-auto-\(id)")
                 }
-                if let context {
-                    Text(context).lineLimit(1)
+                if let context, !typeSize.isAccessibilitySize {
+                    Text(context)
                 }
                 Spacer(minLength: 0)
                 trailing
             }
             .font(Typography.meta)
             .foregroundStyle(secondary)
-            .lineLimit(1)
+            .lineLimit(typeSize.isAccessibilitySize ? nil : 1)
+            if let context, typeSize.isAccessibilitySize {
+                Text(context)
+                    .font(Typography.meta)
+                    .foregroundStyle(secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             if let line = status?.line {
                 Text(verbatim: line)
                     .font(Typography.text)
                     .foregroundStyle(secondary)
-                    .lineLimit(2)
+                    .lineLimit(typeSize.isAccessibilitySize ? nil : 2)
                     .allowsHitTesting(false)
                     .accessibilityIdentifier("work-task-ask-\(id)")
             }

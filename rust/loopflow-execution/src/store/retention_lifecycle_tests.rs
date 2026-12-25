@@ -52,7 +52,12 @@ fn a_killed_runner_ends_unknown_and_its_task_stops_moving() {
     assert_eq!(store.task_state(&task).unwrap(), TaskState::Moving);
 
     run(live, Some(own), Some(own_start), now);
-    assert_eq!(prune(&path, now).unwrap().ended_owners, 3);
+    assert_eq!(
+        prune(&path, now, super::retention::HistoryRetention::Forever)
+            .unwrap()
+            .ended_owners,
+        3
+    );
 
     let result = |id: &str| {
         conn.query_row(

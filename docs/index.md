@@ -187,7 +187,7 @@ Each page picks up where the previous one leaves off:
 ~/.lf/                    # Global config, skills, managed Workspaces, and local SQLite stores
   workspaces/             # Managed Git worktrees (<repo>/<slot>; override with workspaces_dir)
   loopflow.db             # Active state: Work, Runs, Workspaces, work memory, Sessions, rollups
-  history.db              # Turns (kept) and Session history (90 days)
+  history.db              # Turns (kept) and Session history (default 90 days; history.retention_days)
 ```
 
 ## Context at a glance

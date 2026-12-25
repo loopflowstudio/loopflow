@@ -97,6 +97,45 @@ fn managed_agent_symlink_still_fails_launch() {
 }
 
 #[test]
+fn checkout_ownership_releases_only_confirmed_dead_agents() {
+    let home = tempfile::tempdir().unwrap();
+    let path = home.path().join("loopflow.db");
+    let store = crate::store::opening::open_ephemeral(&path).unwrap();
+    let pid = std::process::id();
+    let started = crate::process::os_process::process_started_at(pid)
+        .unwrap()
+        .unwrap();
+    for (id, os_start) in [
+        ("live", Some(started)),
+        ("unknown", None),
+        ("reused", Some(started - 60)),
+    ] {
+        store.test_session(id, &crate::session_record::new_artifact_key());
+        let conn = store.conn.lock().unwrap();
+        conn.execute(
+            "UPDATE agent_sessions SET agent_process_id='agent-'||id WHERE id=?1",
+            [id],
+        )
+        .unwrap();
+        conn.execute(
+            "UPDATE agent_sessions SET cwd='/'||id, agent_pid=?2,
+             agent_started_at=?3, agent_os_started_at=?4 WHERE id=?1",
+            rusqlite::params![id, pid, started, os_start],
+        )
+        .unwrap();
+    }
+    let mut ownership = WorktreeOwnership::default();
+    add_session_checkouts(&mut ownership, &path).unwrap();
+    assert_eq!(
+        ownership.running_session_checkouts,
+        std::collections::HashMap::from([
+            (PathBuf::from("/live"), "live".into()),
+            (PathBuf::from("/unknown"), "unknown".into()),
+        ])
+    );
+}
+
+#[test]
 fn temporary_checkout_keeps_default_agent_on_main() {
     let Some(home) = loopflow_storage::test_fixture::persistent_home() else {
         return;

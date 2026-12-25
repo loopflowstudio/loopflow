@@ -1,6 +1,9 @@
 //! Selected planning identity, separate from a machine's local repository path.
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
-use std::{collections::BTreeMap, path::PathBuf};
+use std::{
+    collections::BTreeMap,
+    path::{Path, PathBuf},
+};
 
 use crate::{StoreError, StoreResult};
 use loopflow_model::durable::{MachineId, RepositoryId, RepositoryIdentity, TaskId};
@@ -26,10 +29,22 @@ pub struct RepositoryRegistration {
     pub checkouts: Vec<(String, String)>,
 }
 
+fn refusing_store<'a>(conn: &'a Connection, repo: &Path) -> Option<&'a str> {
+    let database = conn.path().filter(|path| !path.is_empty())?;
+    let roots = crate::address::TemporaryRoots::new(|path| path.canonicalize().ok());
+    (roots.contains_resolving_links(repo) && !roots.contains_resolving_links(Path::new(database)))
+        .then_some(database)
+}
+
 pub(super) fn registration_in(
     conn: &Connection,
     repo: &str,
 ) -> StoreResult<RepositoryRegistration> {
+    if let Some(database) = refusing_store(conn, Path::new(repo)) {
+        return Err(StoreError::InvalidData(format!(
+            "refusing to register temporary checkout {repo} in persistent store {database}. Move the checkout out of temporary storage or point LF_HOME at a temporary directory"
+        )));
+    }
     let mut identities =
         conn.prepare_cached("SELECT id FROM repository_plans WHERE repo=?1 ORDER BY id")?;
     let identities = identities
@@ -124,6 +139,11 @@ pub(super) fn repository_paths_in(conn: &Connection) -> StoreResult<Vec<PathBuf>
 /// Routing and transactional preparation use the same sharing boundary.
 /// Shared mutation routes are planning evidence, never an execution reservation.
 impl SqliteStore {
+    pub fn refuses_temporary_checkout(&self, repo: &Path) -> bool {
+        let conn = self.conn.lock().expect("store mutex poisoned");
+        refusing_store(&conn, repo).is_some()
+    }
+
     /// Move current addresses together. Captures and provider history retain
     /// the paths at which they were recorded.
     pub fn relocate_repository(&self, id: &RepositoryId, destination: &str) -> StoreResult<()> {
@@ -420,6 +440,55 @@ impl SqliteStore {
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
+    #[test]
+    fn temporary_checkout_registration_rechecks_prepared_writes() {
+        use crate::test_fixture::{build, key, observers, open};
+        use crate::work::wave::Wave;
+        use loopflow_model::id::WaveId;
+
+        let temp = tempfile::tempdir().unwrap();
+        let repo = temp.path().join("repo");
+        let repo = repo.to_str().unwrap();
+        let disposable = open(&temp.path().join("db")).unwrap();
+        let conn = Connection::open_in_memory().unwrap();
+        crate::migration_runner::apply_sqlite(&build(), &conn, &observers()).unwrap();
+        let memory = SqliteStore::with_history(conn, key, None);
+        let id = RepositoryId::new();
+        let wave = Wave::new(WaveId::new(), "sample".into(), repo.into());
+        for store in [&memory, &disposable] {
+            let inputs = store.wave_bootstrap_inputs(repo, &[]).unwrap();
+            assert!(store
+                .register_repository(repo, &inputs.repository, &id, false, None)
+                .unwrap());
+            let saved = store.repository_registration(repo).unwrap();
+            assert!(store
+                .upsert_wave_prepared(&wave, Some((&saved, &id)))
+                .unwrap());
+        }
+
+        let Some(home) = crate::test_fixture::persistent_home() else {
+            return;
+        };
+        let store = open(&home.path().join("db")).unwrap();
+        let link = home.path().join("link");
+        std::os::unix::fs::symlink(temp.path(), &link).unwrap();
+        assert!(store.refuses_temporary_checkout(&link.join("missing")));
+        let inputs = store.wave_bootstrap_inputs("/normal", &[]).unwrap();
+        let registration = Some((&inputs.repository, &id));
+        for result in [
+            store.register_repository(repo, &inputs.repository, &id, false, None),
+            store.upsert_wave_prepared(&wave, registration),
+            store.commit_wave_bootstrap(repo, &inputs, registration, &[], &[], None),
+        ] {
+            assert!(result
+                .unwrap_err()
+                .to_string()
+                .contains("temporary checkout"));
+        }
+        assert!(store.repository_paths().unwrap().is_empty());
+    }
 
     #[test]
     fn relocation_rolls_back_and_moves_nested_checkouts() {

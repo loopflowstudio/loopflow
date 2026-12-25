@@ -48,6 +48,22 @@ pub fn key() -> Result<[u8; 32], super::token_crypto::TokenCryptoError> {
     Ok([7; 32])
 }
 
+/// Exercise persistent-store policy even when Cargo builds under /tmp.
+pub fn persistent_home() -> Option<tempfile::TempDir> {
+    let roots = crate::address::TemporaryRoots::new(|path| path.canonicalize().ok());
+    let binary = std::env::current_exe().unwrap();
+    let target = binary.parent().unwrap().to_path_buf();
+    let home = [Some(target), std::env::home_dir()]
+        .into_iter()
+        .flatten()
+        .filter(|path| !roots.contains_resolving_links(path))
+        .find_map(|path| tempfile::tempdir_in(path).ok());
+    if home.is_none() {
+        eprintln!("No writable directory outside temporary storage for persistent-store test");
+    }
+    home
+}
+
 pub fn open(path: &Path) -> StoreResult<SqliteStore> {
     SqliteStore::open_ephemeral_prepared(path, &build(), &observers(), key)
 }

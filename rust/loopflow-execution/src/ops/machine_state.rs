@@ -12,6 +12,7 @@ use loopflow_model::delivery::PrLandingState;
 use loopflow_model::durable::TaskId;
 use loopflow_model::id::WorkId;
 use loopflow_model::session::{SessionAvailability, SessionState};
+use loopflow_storage::address::TemporaryRoots;
 use loopflow_storage::sqlite::machine_state::{ProviderWait, WorkFacts, WorkspaceFacts};
 use loopflow_storage::sqlite::{Revisions, SqliteStore};
 
@@ -87,15 +88,7 @@ fn repository_registrations(
 ) -> anyhow::Result<Vec<RepositoryRegistration>> {
     let plans = store.repository_plan_facts()?;
     let manual = crate::portfolio::manual_paths(home);
-    let temp = std::env::temp_dir();
-    let mut roots = vec![
-        temp.clone(),
-        PathBuf::from("/tmp"),
-        PathBuf::from("/private/tmp"),
-        PathBuf::from("/var/tmp"),
-        PathBuf::from("/private/var/tmp"),
-    ];
-    roots.extend(crate::observe::try_canonicalize(&temp).ok().flatten());
+    let roots = TemporaryRoots::new(|path| crate::observe::try_canonicalize(path).ok().flatten());
     Ok(plans
         .into_iter()
         .map(|plan| {
@@ -120,7 +113,7 @@ fn repository_registrations(
 fn checkout_standing(
     path: &str,
     manual: Option<&BTreeSet<PathBuf>>,
-    temp_roots: &[PathBuf],
+    temp_roots: &TemporaryRoots,
 ) -> (RegistrationStanding, String) {
     use RegistrationStanding::*;
     let raw = Path::new(path);
@@ -137,11 +130,7 @@ fn checkout_standing(
     match resolved {
         Ok(None) => (CheckoutMissing, format!("Checkout missing at {path}.")),
         Err(_) => (Current, format!("Checkout unreadable at {path}.")),
-        Ok(Some(canonical))
-            if temp_roots
-                .iter()
-                .any(|root| raw.starts_with(root) || canonical.starts_with(root)) =>
-        {
+        Ok(Some(canonical)) if temp_roots.contains(raw) || temp_roots.contains(&canonical) => {
             (Temporary, format!("Temporary checkout at {path}."))
         }
         Ok(Some(_)) => (Current, format!("Checkout at {path}.")),
@@ -466,7 +455,9 @@ mod tests {
     #[test]
     fn checkout_standing_needs_positive_evidence_to_hide_an_existing_path() {
         use RegistrationStanding::*;
-        let home = tempfile::tempdir().unwrap();
+        let Some(home) = loopflow_storage::test_fixture::persistent_home() else {
+            return;
+        };
         let checkout = home.path().join("test-repo");
         std::fs::create_dir(&checkout).unwrap();
         let alias = home.path().join("alias");
@@ -474,14 +465,22 @@ mod tests {
         let path = alias.to_str().unwrap();
         let canonical = checkout.canonicalize().unwrap();
         let manual = BTreeSet::from([canonical.clone()]);
-        assert_eq!(checkout_standing(path, Some(&manual), &[]).0, Current);
-        assert_eq!(checkout_standing(path, None, &[canonical]).0, Temporary);
+        assert_eq!(
+            checkout_standing(path, Some(&manual), &TemporaryRoots::new(|_| None)).0,
+            Current
+        );
+        let roots = TemporaryRoots::new(|_| Some(canonical));
+        assert_eq!(checkout_standing(path, None, &roots).0, Temporary);
 
         // A symlink loop returns an error even when tests run as root.
         std::fs::remove_file(&alias).unwrap();
         std::os::unix::fs::symlink(&alias, &alias).unwrap();
         assert_eq!(
-            checkout_standing(path, None, &[home.path().into()]),
+            checkout_standing(
+                path,
+                None,
+                &TemporaryRoots::new(|_| Some(home.path().into()))
+            ),
             (Current, format!("Checkout unreadable at {path}."))
         );
     }

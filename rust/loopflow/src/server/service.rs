@@ -3469,8 +3469,10 @@ mod tests {
         with_empty_home(async {
             let store = create_store();
             let discovered = TestRepo::new();
-            discovered.create_file(".lf/wave/demo/GOAL.md", "Unselected");
+            let authored = TestRepo::new();
+            authored.create_file(".lf/wave/demo/GOAL.md", "Demo");
             let root = tempfile::tempdir().unwrap();
+            std::os::unix::fs::symlink(authored.path(), root.path().join("authored")).unwrap();
             std::os::unix::fs::symlink(discovered.path(), root.path().join("discovered")).unwrap();
             std::fs::write(
                 loopflow_execution::store::lf_home_dir().join("config.yaml"),
@@ -3481,10 +3483,15 @@ mod tests {
             client.hello(REVISION, REVISION).await;
             let initial = request(&mut client, "initial", Read::PortfolioGet {}).await;
             assert_eq!(initial["configured"], false);
-            assert_eq!(
-                initial["repos"][0]["path"],
-                discovered.path().canonicalize().unwrap().to_str().unwrap()
-            );
+            for repo in [&discovered, &authored] {
+                let path = repo.path().canonicalize().unwrap();
+                assert!(initial["repos"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|r| r["path"] == path.to_str().unwrap()));
+                assert!(!path.join(".git/loopflow").exists());
+            }
 
             let outside = TestRepo::new();
             let manual = TestRepo::new();
@@ -3550,6 +3557,26 @@ mod tests {
                             && w["repository"].is_object()),
                     "{work}"
                 );
+                if mode == "folder" {
+                    let path = authored.path().canonicalize().unwrap();
+                    let id = store
+                        .repository_id(path.to_str().unwrap())
+                        .unwrap()
+                        .unwrap();
+                    let works = work["works"].as_array().unwrap();
+                    assert!(
+                        works
+                            .iter()
+                            .any(|w| w["id"] == id.as_str() && w["repository"].is_object()),
+                        "{work}"
+                    );
+                    assert!(
+                        works
+                            .iter()
+                            .any(|w| w["parent_id"] == id.as_str() && w["short_name"] == "demo"),
+                        "{work}"
+                    );
+                }
                 assert!(!discovered.path().join(".git/loopflow").exists());
                 assert!(store.machine_sessions(None).unwrap().is_empty());
                 assert!(store

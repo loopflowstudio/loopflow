@@ -203,8 +203,7 @@ pub fn change(command: &PortfolioCommand, directory: &Path) -> Result<Portfolio>
     register_joined(&config, directory)
 }
 
-/// Importing a Wave can create a Git locator. Only explicit membership
-/// can register a new checkout, even when discovery finds authored Waves.
+/// Explicit paths join even without Waves. Discovery leaves registration to Wave import.
 pub(crate) fn register_joined(
     config: &serde_yaml_ng::Value,
     directory: &Path,
@@ -216,11 +215,7 @@ pub(crate) fn register_joined(
     let mut repos = portfolio
         .repos
         .iter()
-        .filter(|repo| {
-            let path = Path::new(&repo.path);
-            repo.error.is_none()
-                && (explicit.contains(path) || crate::observe::is_dir(&path.join(".lf/wave")))
-        })
+        .filter(|repo| repo.error.is_none())
         .peekable();
     if repos.peek().is_none() {
         return Ok(portfolio);
@@ -229,8 +224,6 @@ pub(crate) fn register_joined(
     for repo in repos {
         if explicit.contains(Path::new(&repo.path)) {
             crate::repository::location::ensure_repository(&store.sqlite, &repo.path)?;
-        } else if store.sqlite.repository_id(&repo.path)?.is_none() {
-            continue;
         }
         if let Err(error) =
             crate::work::wave::bootstrap::register_authored_waves(&store.sqlite, &repo.path)

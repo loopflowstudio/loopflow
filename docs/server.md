@@ -732,9 +732,13 @@ Adding a path resolves a repository checkout or linked worktree to its main
 checkout (rejecting non-repositories and subdirectories) and registers a minimal
 repository plan plus any authored Waves, so even a brand-new checkout with zero
 Tasks appears immediately in `work.ls` and `portfolio.get`—in `folder` mode as
-well as `manual` mode—without starting a Session or Run. Discovered checkouts
-under `root` that were never explicitly added appear in `portfolio.get` without
-writing `.git/loopflow/` locators into them. If folder discovery fails, `error`
+well as `manual` mode—without starting a Session or Run.
+
+In folder mode, `portfolio.get` lists discovered checkouts without changing
+them. On `folder` or `add`, `portfolio.set` also registers discovered checkouts
+with authored Waves under `.lf/wave/` and imports those Waves into `work.ls`.
+Discovery leaves checkouts without Waves untouched, including their `.git/`
+directories. If folder discovery fails, `error`
 describes the failure and `repos` still lists explicit paths. Removing a path
 drops explicit membership while preserving files, Workspaces, and retained Work.
 

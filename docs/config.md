@@ -756,8 +756,9 @@ checkouts belong to this Machine's portfolio (also served over
 - **Folder mode (default):** lists immediate main checkouts under `repo_root`
   (default `~/src`) plus any paths explicitly added to `portfolio.paths`.
   If the folder is unavailable, explicitly added paths remain visible alongside
-  the folder error. Discovery leaves unregistered checkouts untouched, even
-  when they contain authored Waves.
+  the folder error. Setting the portfolio or repository root registers
+  discovered checkouts with authored Waves under `.lf/wave/` and imports
+  those Waves. Discovery leaves other checkouts untouched.
 - **Explicit membership:** adding a repository through `lf config set --global portfolio`
   or `portfolio.set` resolves linked worktrees to the main checkout and
   registers its repository plan and authored Waves. Even an empty checkout

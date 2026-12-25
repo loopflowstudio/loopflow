@@ -22,10 +22,9 @@ and deletes its own Simulator.
 To capture recovery, add another SessionChatTests selector. Find the current
 methods with `rg 'func test.*(Offline|Recovered|Hold|Winner)' swift/LoopflowiOSTests/SessionChatTests.swift`.
 
-For touch checks, match the window in `SimulatorCapture.swift` to the screen
-(default 390 × 844 pt). Capture menus with
-`xcrun simctl io "$U" screenshot "$capture/screen.png"`. Adjacent panels stay
-mounted, so check the frame from `axe describe-ui` against the image before tapping.
+For touch checks, match `SimulatorCapture.swift` to the screen (390 × 844 pt by
+default). Check `axe describe-ui` frames against a screenshot before tapping.
+Adjacent panels stay mounted.
 
 # iPhone app in a Simulator, against the live Machine
 
@@ -65,44 +64,36 @@ needed. Wire-shape changes also need `xcodebuild test` with the same flags
 (`swift test` never runs `LoopflowiOSTests`, whose fake server reads operation
 keys by name).
 
-Drive it with `axe … --udid $U`: `describe-ui` (JSON tree with labels,
-identifiers and frames in points), `tap --label` / `--id` / `-x -y`, `type`,
-`swipe`, `button home`. `xcrun simctl io $U screenshot f.png`,
-`xcrun simctl ui $U appearance dark`, `xcrun simctl ui $U content_size
-accessibility-large`. `axe type` types through the hardware keyboard, so the
-software keyboard stays down.
+Use `axe … --udid $U` for `describe-ui`, `tap`, `type` and `swipe`. Capture with
+`xcrun simctl io "$U" screenshot screen.png`. Try `xcrun simctl ui "$U" appearance
+dark` and `xcrun simctl ui "$U" content_size accessibility-large`.
 
 - Pair: tap "Enter address", type the endpoint from `lf server mobile
   --status` (`configuration.endpoint`; read it into a file, don't print it),
-  tap `machine-address-continue`, then "Connect Machine". Relaunching goes
-  straight to the list.
-- Menus (filter, Task actions, Machine) appear in the tree as Buttons once
-  open. The New Task sheet and its repository picker do not appear in the
-  tree at all: tap by coordinates from a screenshot.
+  tap `machine-address-continue`, then "Connect Machine".
+- Open menus expose Buttons. Tap New Work sheet and picker controls by
+  screenshot coordinates. Expand “N without a conversation” to see seeded Tasks.
+  For Backlog, tap the filter by coordinates, then use `--label Backlog`.
 - A swipe from x=330 to x=120 on a row shows "Complete".
 
 ## Disposable Tasks on the live Machine
 
-New Task lists the Machine's portfolio (`lf config get portfolio --json`). In
-`folder` mode a clone placed in that folder joins it and leaves when deleted;
-a repository under `/tmp` never appears. Give the clone a local bare origin, a
-local Git identity, `graph: qa` and a Graph whose agent steps cannot do
-anything:
+Give the clone a local bare origin and Git identity. New Work lists the
+Machine’s portfolio (`lf config get portfolio --json`). In folder mode, put
+the clone in that folder. Set `graph: qa` in the clone’s `.lf/config.yaml`
+and use a Flow with no agent steps.
 
 ```yaml
-# .lf/skills/pause.md: "Reply with the single line "pause reached" and stop."
-# .lf/graphs/qa.yaml
+# .lf/flows/qa.yaml
 - cmd: help work
-- breakpoint: first-stop
-- pause
-- breakpoint: second-stop
+- checkpoint: first-stop
+- cmd: help work
+- checkpoint: second-stop
 ```
 
-Do not put a single terminal breakpoint with nothing after it there: continuing
-past the last breakpoint ends the Graph and requests completion. `lf task
-create '<words>'` in the clone (stdin closed) seeds an unstarted Task for
-Backlog; Create & start on the phone makes one with a conversation, on the
-repository's default agent.
+Stop at the first checkpoint. Continuing past the last requests completion.
+`lf work create '<words>'` with stdin closed seeds an unstarted Task. On the
+phone, Create & start also opens a conversation on the default agent.
 
 Never open a personal Task's conversation from the phone: the view touched
 last sizes the terminal. Changes and the workflow sentence of a Task with no
@@ -114,10 +105,8 @@ phone shows the Session; the phone resumes drawing when that view leaves.
 
 To see a refused action, `mv` a started Task's checkout out of the folder
 while its screen shows: Run and Auto-Ship grey and the reason appears under
-the sentence within seconds; `mv` it back to clear it. Auto-Ship on an
-unstarted Task starts it and runs this Graph to its end in under a minute.
-The provider stops at its trust prompt for the new clone; Return from the
-key row answers "No, exit" and ends the conversation.
+the sentence within seconds. Move it back to clear the refusal.
+If a provider asks whether to trust the clone, decline to exit.
 
 iPad: the same build installs on any iPad Simulator (`simctl list devices`),
 which pairs the same way and shows the full workflow line. `simctl uninstall`
@@ -128,18 +117,26 @@ Do not list processes with `pgrep -fl`: it prints every agent's whole prompt.
 Use `ps -axo pid,command | grep <clone name> | cut -c1-110`.
 
 Clean up: type `/exit` and Return into each conversation through a PTY
-`lf session resume <id>`, `lf task abandon <id>` each Task that is not done,
+`lf session resume <id>`, `lf work abandon <id>` each Task that is not done,
 delete the clone, its `.<task>` checkouts and `.ready`, then `xcrun simctl
 shutdown` and `delete` the Simulator by UDID. Done Tasks cannot be abandoned
 and stay in the store as Done.
 
-## Private Machine notes
+## Creation recovery on a private Machine
 
-Clone the fake origin under `$HOME/src/<name>` (with `insteadOf`) and seed Tasks
-there, or the feed stays empty. Backlog is under the filter button (tap 38,42,
-then `--label Backlog`); Tasks without a conversation sit under "N without a
-conversation". Notice "Show" matches the filter's `--label Show`, so tap by
-coordinates. Keep Work foregrounded across restarts to verify reconnect without
-Retry; for lost creation replies, stop the server right after `creation_receipts`
-commits and confirm restart settles into one Task. For a silent peer, `kill -STOP`
-during a send (`keepAlive` detects it in ≤ 25 s) then `kill -CONT`. Run `lf server mobile --off` when done.
+Clone under `$HOME/src/<name>` with `insteadOf` pointing at the local origin.
+With several harnesses installed, Create & start can fail before filing.
+Run `lf config set default_agent <harness> --global` in the private home.
+
+1. In Work, tap **+** and **Create & start** with a unique request. Kill the
+   private server by PID as soon as its `creation_receipts` row commits.
+   Expect `Waiting for <Machine>`. Restart the server with Work visible.
+2. Repeat, relaunching the app while offline. Switch from Waiting to Work
+   to see the restored request before restarting the server.
+3. For a silent peer, `kill -STOP <pid>` during the send. Close the sheet to
+   watch **Starting…** change to `Waiting for <Machine>` within 25 seconds,
+   then `kill -CONT <pid>`.
+
+Each case should settle without Retry. Match the UUID in
+`Loopflow/submissions/<machineID>/<uuid>.json` to one receipt and one Task. The
+file clears even if the interrupted Run shows Stopped. Finish with `lf server mobile --off`.

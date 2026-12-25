@@ -1,0 +1,10 @@
+at: 6bd4d6be2fda87793808028d58228906954026d8
+first:
+  - path: docs/work.md
+    why: The matching rule in words
+  - path: tests/fixtures/work_id_search.json
+    why: Shared cases for SQLite and Swift
+  - path: rust/loopflow-storage/src/sqlite/work_tree.rs
+    why: lf work ls matcher
+  - path: swift/LoopflowMac/Work/WorkTreeProjection.swift
+    why: Desktop matcher

@@ -5011,33 +5011,38 @@ mod tests {
 
     #[test]
     fn step6_contract_requires_the_catalog_that_retired_the_tables() {
-        let (_dir, conn) = current_store();
+        let conn = open();
         let build = build();
         let expand = "retire_step6_remnants";
-        let older = &MIGRATIONS[..section(expand).index];
-        let contract = apply_newer_migration(
-            &observers(),
-            &build,
-            &conn,
-            crate::test_fixture::STEP6_CONTRACT,
-        )
-        .unwrap();
+        let index = section(expand).index;
+        let older = &MIGRATIONS[..index];
+        let expanded = &MIGRATIONS[..=index];
+        let contract = Migration {
+            version: "step6_contract",
+            sql: crate::test_fixture::STEP6_CONTRACT,
+            merged: true,
+        };
+        // Later breaking migrations have their own floors.
+        let contracted: Vec<_> = expanded.iter().copied().chain([contract]).collect();
+        apply_set(&observers(), &build, &conn, &contracted, &mut Vec::new()).unwrap();
 
-        assert_eq!(recorded_floor(&conn, &contract).as_deref(), Some(expand));
+        assert_eq!(
+            recorded_floor(&conn, contract.version).as_deref(),
+            Some(expand)
+        );
         let message = apply_set(&observers(), &build, &conn, older, &mut Vec::new())
             .unwrap_err()
             .to_string();
         for expected in [
             expand,
-            &contract,
+            contract.version,
             "lf install",
             older.last().unwrap().version,
         ] {
             assert!(message.contains(expected), "{message}");
         }
-        validate_sqlite(&build, &conn).unwrap();
-        super::check_reader_floor(&conn).unwrap();
-        assert!(!requires_migration_sqlite(&build, &conn).unwrap());
+        apply_set(&observers(), &build, &conn, expanded, &mut Vec::new()).unwrap();
+        validate_foreign_keys(&conn).unwrap();
     }
 
     #[test]

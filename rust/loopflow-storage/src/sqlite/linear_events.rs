@@ -734,17 +734,16 @@ fn apply_items(
     let item_ids = serde_json::to_string(&items.iter().map(|item| &item.id).collect::<Vec<_>>())?;
     // Admission and refresh share one accepted observation. Linear sends the
     // issue UUID. Asana sends its external UUID after acquisition.
-    let handle = super::work_records::project_handle("binding.work_id");
-    let mut query = tx.prepare_cached(&format!(
+    let mut query = tx.prepare_cached(
         "WITH arriving AS (SELECT DISTINCT value FROM json_each(?3))
-         SELECT target.id,i.observed_at,{handle},i.id,
+         SELECT target.id,i.observed_at,binding.work_id,i.id,
              i.revision,i.identifier,
              i.name,i.description,
              i.rank,i.url,
              i.branch_name,i.team_id,
              i.assignee,i.due_date,
              i.state,i.completed,
-             i.completed_at,binding.work_id FROM arriving a
+             i.completed_at FROM arriving a
          CROSS JOIN tracker_items i ON (i.repo,i.tracker,i.id)=(?1,?2,a.value)
          JOIN repository_plans r ON r.repo=i.repo AND r.selected=1
          LEFT JOIN work_links binding ON binding.repo_id=r.id AND binding.external_id=i.project_id
@@ -759,7 +758,7 @@ fn apply_items(
          AND (target.id IS NULL OR target.repository_id=r.id)
          AND NOT EXISTS(SELECT 1 FROM tracker_events c WHERE c.issue_id=i.id
              AND c.removed=1)",
-    ))?;
+    )?;
     let observations = query
         .query_map(params![repo, tracker, item_ids], |row| {
             Ok((
@@ -768,7 +767,6 @@ fn apply_items(
                 row.get::<_, String>(3)?,
                 row.get::<_, Option<String>>(4)?,
                 row.get::<_, Option<String>>(2)?,
-                row.get::<_, Option<String>>(17)?,
                 vec![
                     Edit::TaskLinearId(Some(row.get(3)?)),
                     Edit::TaskIdentifier(row.get(5)?),
@@ -790,16 +788,17 @@ fn apply_items(
         })?
         .collect::<Result<Vec<_>, _>>()?;
     drop(query);
-    for (existing, observed_at, external, revision, handle, project, mut edits, disposition) in
-        observations
+    let handle = super::work_records::project_handle("?1");
+    let mut project_handle = tx.prepare_cached(&format!("SELECT {handle}"))?;
+    for (existing, observed_at, external, revision, project, mut edits, disposition) in observations
     {
         let id = existing.as_ref().map_or_else(
             || loopflow_model::durable::TaskId::from_issue(&external),
             loopflow_model::durable::TaskId::from_raw,
         );
         edits.push(Edit::Disposition(disposition.clone()));
+        edits.push(Edit::TaskProject(project));
         if existing.is_some() {
-            edits.push(Edit::TaskProject(project));
             let retired = tracker_actions::reconcile_in(
                 tx,
                 &tracker_actions::ActionOwner::Task(id.clone()),
@@ -808,11 +807,15 @@ fn apply_items(
                 state_history,
             )?;
             record_retirements(tx, &id, &retired, Some(&disposition))?;
-            edits.retain(|edit| !matches!(edit, Edit::TaskRank(_) | Edit::TaskProject(_)));
         }
-        // Reconcile against Work IDs, then project the observed link into the
-        // released tasks.project_id foreign key. Placement lives on parent_task_id.
-        edits.push(Edit::TaskProject(handle));
+        // Reconcile against Work IDs, then write the matching legacy foreign key.
+        let Some(Edit::TaskProject(project)) = edits.last_mut() else {
+            unreachable!("membership reconciliation preserves the field");
+        };
+        *project = project_handle.query_row([project.as_deref()], |row| row.get(0))?;
+        if existing.is_some() {
+            edits.retain(|edit| !matches!(edit, Edit::TaskRank(_)));
+        }
         planning_write::create(
             tx,
             repo,

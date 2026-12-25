@@ -1865,7 +1865,9 @@ fn moving_saves_membership_offline_and_retains_inbound_changes() {
         }
         assert_eq!(
             changes[0].value,
-            serde_json::json!(WorkValue::TaskProject(Some(destination.id.to_string())))
+            serde_json::json!(WorkValue::TaskProject(Some(
+                destination.wave_id.to_string()
+            )))
         );
         // Repeating the move cannot enqueue another tracker action.
         let before = store.task(&task.id).unwrap().unwrap();

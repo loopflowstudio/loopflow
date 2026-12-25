@@ -3960,9 +3960,9 @@ mod tests {
         );
         let next = link(
             "link_22222222-2222-4222-8222-222222222222",
-            "asana",
-            "task",
-            "next-task",
+            "linear",
+            "project",
+            "next-project",
         );
         assert!(crate::test_fixture::upload(&hub, REPO, vec![first.clone()])
             .unwrap()

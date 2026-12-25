@@ -255,15 +255,24 @@ fn strays(database: &Path) -> Result<Vec<OsProcess>> {
 
 const CONTENTION_WINDOW_SECONDS: i64 = 86_400;
 
-/// `history.db` grows with use: its size and oldest rows. A history row past
-/// retention means no prune has run on this Machine.
+/// Allow two days for hourly maintenance to catch up after a policy change.
 fn check_history(database: &Path, now: i64) -> Check {
     const NAME: &str = "history";
+    use loopflow_execution::store::retention::{HistoryPolicy, HistoryRetention};
+    let policy = HistoryPolicy::from_home(database.parent().expect("database has a parent"));
+    if let Some(warning) = policy.warning {
+        return Check::warn(NAME, warning);
+    }
+    let duration = if let HistoryRetention::Days(days) = policy.retention {
+        format!("{days} days")
+    } else {
+        "forever".to_owned()
+    };
     let path = loopflow_storage::history::history_path(database);
     let Ok(metadata) = std::fs::metadata(&path) else {
-        return Check::ok(NAME, "history.db absent");
+        return Check::ok(NAME, format!("history.db absent, retention {duration}"));
     };
-    let retained = now - (loopflow_storage::sqlite::retention::HISTORY_DAYS + 2) * 86_400;
+    let retained = policy.retention.cutoff(now.saturating_sub(2 * 86_400));
     let conn =
         rusqlite::Connection::open_with_flags(&path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY);
     let oldest = |query: &str| -> Option<i64> {
@@ -279,9 +288,11 @@ fn check_history(database: &Path, now: i64) -> Check {
     };
     let history = oldest("SELECT MIN(observed_at) FROM session_history");
     let turns = oldest("SELECT MIN(COALESCE(started_at,ended_at)) FROM turns");
-    let stale = history.is_some_and(|at| at < retained);
+    let stale = history
+        .zip(retained)
+        .is_some_and(|(at, cutoff)| at < cutoff);
     let detail = format!(
-        "history.db {:.1} MB; Session history {}; turns {}",
+        "history.db {:.1} MB, retention {duration}; Session history {}; turns {}",
         metadata.len() as f64 / 1_000_000.0,
         since(history),
         since(turns)
@@ -624,6 +635,26 @@ mod tests {
     }
 
     /// Headroom is the room left under the limit; little of it warns.
+    #[test]
+    fn history_retention_warns_only_after_grace_or_on_invalid_policy() {
+        let home = tempfile::tempdir().unwrap();
+        let db = home.path().join("loopflow.db");
+        let config = home.path().join("config.yaml");
+        let conn =
+            rusqlite::Connection::open(loopflow_storage::history::history_path(&db)).unwrap();
+        conn.execute_batch("CREATE TABLE session_history(observed_at INTEGER); INSERT INTO session_history VALUES(0)").unwrap();
+        let check = |days: i64| super::check_history(&db, days * 86400);
+        assert!(check(45).detail.contains("90 days"));
+        std::fs::write(&config, "history: {retention_days: 30}").unwrap();
+        assert_eq!(check(32).status, Status::Ok);
+        assert_eq!(check(33).status, Status::Warn);
+        std::fs::write(&config, "history: {retention_days: 0}").unwrap();
+        assert_eq!(check(100).status, Status::Ok);
+        assert!(check(100).detail.contains("forever"));
+        std::fs::write(&config, "history: [").unwrap();
+        assert_eq!(check(100).status, Status::Warn);
+    }
+
     #[test]
     fn pty_headroom_counts_what_is_left_and_warns_when_little_is() {
         let usage = |in_use| PtyUsage {

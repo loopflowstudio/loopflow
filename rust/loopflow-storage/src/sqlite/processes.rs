@@ -19,6 +19,9 @@ use super::{SessionCaller, SqliteStore};
 pub struct ActiveFileOwners {
     pub active_process_ids: HashSet<String>,
     pub live_session_agents: HashMap<String, Option<i64>>,
+    pub active_artifact_keys: HashSet<String>,
+    pub active_shell_terminals: HashSet<String>,
+    pub active_retirements: HashSet<String>,
     pub active_session_ids: HashSet<String>,
     pub active_fence_locators: HashSet<String>,
     pub active_creation_requests: HashSet<String>,
@@ -720,8 +723,23 @@ impl SqliteStore {
 
     /// Active execution, Session, and creation owners used by hourly file retention.
     pub fn active_file_owners(&self) -> StoreResult<ActiveFileOwners> {
-        let conn = self.conn.lock().expect("store mutex poisoned");
+        let mut connection = self.conn.lock().expect("store mutex poisoned");
+        let conn = connection.savepoint()?;
         let mut owners = ActiveFileOwners::default();
+        {
+            let mut stmt = conn.prepare_cached(&format!(
+                "SELECT receipt_key FROM session_inputs WHERE session_id IN ({})",
+                super::sessions::active_session_ids_sql()
+            ))?;
+            owners.active_artifact_keys = stmt
+                .query_map([], |row| row.get(0))?
+                .collect::<Result<_, _>>()?;
+            let mut stmt =
+                conn.prepare_cached("SELECT task_id FROM task_retirements WHERE phase!='retired'")?;
+            owners.active_retirements = stmt
+                .query_map([], |row| row.get(0))?
+                .collect::<Result<_, _>>()?;
+        }
 
         {
             let mut stmt = conn.prepare_cached(
@@ -805,11 +823,16 @@ impl SqliteStore {
         }
         {
             let mut stmt = conn.prepare_cached(
-                "SELECT launcher_lf_process_id FROM desktop_shells WHERE jobs_settled = 0 AND launcher_lf_process_id IS NOT NULL",
+                "SELECT launcher_lf_process_id, terminal_id FROM desktop_shells WHERE jobs_settled = 0",
             )?;
             let mut rows = stmt.query([])?;
             while let Some(row) = rows.next()? {
-                owners.active_process_ids.insert(row.get(0)?);
+                if let Some(pid) = row.get(0)? {
+                    owners.active_process_ids.insert(pid);
+                }
+                if let Some(id) = row.get(1)? {
+                    owners.active_shell_terminals.insert(id);
+                }
             }
         }
         {

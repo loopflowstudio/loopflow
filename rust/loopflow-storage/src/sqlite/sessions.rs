@@ -34,21 +34,28 @@ pub struct SessionCheckout {
     pub holder: CheckoutHolder,
 }
 
+// Each arm can use a partial index, including when joined to captured inputs.
+pub(super) fn active_session_ids_sql() -> String {
+    format!(
+        "SELECT s.id FROM agent_sessions s WHERE {RUNNING_AGENT}
+             UNION ALL SELECT s.id FROM agent_sessions s WHERE {DORMANT_SESSION}
+             UNION ALL SELECT s.id FROM agent_sessions s
+                 JOIN held_terminals h ON h.id=s.held_terminal_id
+                 WHERE s.held_terminal_id IS NOT NULL AND h.ended_at IS NULL"
+    )
+}
+
 pub fn read_session_checkouts(path: &Path) -> StoreResult<Vec<SessionCheckout>> {
     let conn = super::open_unmigrated(path)?;
-    // Each arm reads a partial index. A single OR over the join scans Session history.
     let mut stmt = conn.prepare(&format!(
         "SELECT {SESSION_PROCESS_IDENTITY}, s.id, s.cwd, t.id IS NOT NULL AS terminal,
                 ({RUNNING_AGENT}) AS running
          FROM agent_sessions s
          LEFT JOIN held_terminals t ON t.id=s.held_terminal_id AND t.ended_at IS NULL
          WHERE s.id IN (
-             SELECT s.id FROM agent_sessions s WHERE {RUNNING_AGENT}
-             UNION ALL SELECT s.id FROM agent_sessions s WHERE {DORMANT_SESSION}
-             UNION ALL SELECT s.id FROM agent_sessions s
-                 JOIN held_terminals h ON h.id=s.held_terminal_id
-                 WHERE s.held_terminal_id IS NOT NULL AND h.ended_at IS NULL
-         )"
+             {}
+         )",
+        active_session_ids_sql()
     ))?;
     let rows = stmt.query_map([], |row| {
         let holder = if row.get("terminal")? {

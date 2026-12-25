@@ -1,5 +1,5 @@
 //! What happened in a Session lives in `history.db` beside `loopflow.db`:
-//! observations a person reads later (`session_history`, 90 days) and one
+//! observations a person reads later (`session_history`, 90 days by default) and one
 //! row per provider turn (`turns`, kept). It has its own write lock, WAL and
 //! revision row. A write never takes the store's write lock, and one that
 //! fails is a [`RecordingGap`] in `logs/lf.log`, never a failed turn. Nothing
@@ -674,7 +674,13 @@ mod tests {
         let reader = SqliteStore::open_read_only(&path, crate::test_fixture::key).unwrap();
         assert_eq!(reader.revisions().unwrap().history, 0);
         store.refresh_statistics().unwrap();
-        crate::sqlite::retention::prune(&path, &[], 0).unwrap();
+        crate::sqlite::retention::prune(
+            &path,
+            &[],
+            0,
+            crate::sqlite::retention::HistoryRetention::Forever,
+        )
+        .unwrap();
         reader.prepare_history_export().unwrap();
         assert_eq!(reader.export_cursor().unwrap().history, 0);
         assert!(!history_path(&path).exists());

@@ -4,7 +4,7 @@
 //! without recording its exit, the liveness pass SQL readers rely on: a Task
 //! reads moving while its carrier's pid is set. It moves the
 //! history an earlier lf kept in `loopflow.db` into `history.db`, its turns
-//! into `history.turns`, and forgets history older than [`HISTORY_DAYS`]. Each step
+//! into `history.turns`, and forgets history past the configured cutoff. Each step
 //! is one short transaction on its own connection, so live writers wait well
 //! under their busy timeout. The Machine server runs it every hour.
 
@@ -24,9 +24,25 @@ const ROW_BATCH: i64 = 10_000;
 const VACUUM_PAGES: i64 = 10_000;
 /// Every live writer waits this long; each prune transaction stays well under.
 const BUSY_TIMEOUT: Duration = Duration::from_secs(15);
-/// Session history is kept this long after it was observed. Turns and the
+/// By default Session history is kept this long after it was observed. Turns and the
 /// inputs in `loopflow.db` are kept.
-pub const HISTORY_DAYS: i64 = 90;
+pub const DEFAULT_HISTORY_DAYS: u32 = 90;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum HistoryRetention {
+    Days(u32),
+    Forever,
+}
+
+impl HistoryRetention {
+    pub fn cutoff(self, now: i64) -> Option<i64> {
+        match self {
+            Self::Days(days) => Some(now.saturating_sub(i64::from(days) * 86_400)),
+            Self::Forever => None,
+        }
+    }
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct RetentionReport {
@@ -36,7 +52,7 @@ pub struct RetentionReport {
     pub moved_observations: u64,
     /// Turns an earlier lf kept as three rows, now one row in `history.turns`.
     pub converted_turns: u64,
-    /// Rows past [`HISTORY_DAYS`], and rows nothing reads, deleted.
+    /// Rows past the configured cutoff, and rows nothing reads, deleted.
     pub forgotten_history: u64,
     pub vacuumed: bool,
 }
@@ -49,6 +65,7 @@ pub fn prune(
     database: &Path,
     dead: &[(RunningOwner, i64)],
     now: i64,
+    retention: HistoryRetention,
 ) -> StoreResult<RetentionReport> {
     let conn = Connection::open(database)?;
     conn.busy_timeout(BUSY_TIMEOUT)?;
@@ -57,7 +74,7 @@ pub fn prune(
     conn.execute_batch("PRAGMA foreign_keys = OFF;")?;
     let history = crate::history::HistoryFile::beside(Some(database));
     let ended_owners = end_dead_owners(&conn, dead)?;
-    let cutoff = now - HISTORY_DAYS * 86_400;
+    let cutoff = retention.cutoff(now);
     let mut forgotten_history = forget_unread_rows(&conn, cutoff)?;
     let moved_observations = move_observations(&conn, &history)?;
     let converted_turns = super::turns::convert_turn_rows(database)?;
@@ -102,7 +119,7 @@ const UNREAD_OBSERVATION: &str = "e.kind='observed' AND (
 /// owners, then delete what nothing reads in `loopflow.db`: unread
 /// observations, history past `cutoff` (turn rows excepted: they convert),
 /// and copies of the provider's last message past `cutoff`.
-fn forget_unread_rows(conn: &Connection, cutoff: i64) -> StoreResult<u64> {
+fn forget_unread_rows(conn: &Connection, cutoff: Option<i64>) -> StoreResult<u64> {
     let tx = rusqlite::Transaction::new_unchecked(conn, TransactionBehavior::Immediate)?;
     // The newest resume reference an input observed, as the migration did.
     tx.execute(
@@ -189,7 +206,7 @@ fn move_observations(conn: &Connection, history: &crate::history::HistoryFile) -
 fn forget_old_history(
     history: &crate::history::HistoryFile,
     database: &Path,
-    cutoff: i64,
+    cutoff: Option<i64>,
 ) -> StoreResult<u64> {
     let mut forgotten = 0;
     loop {
@@ -420,9 +437,24 @@ mod observation_tests {
             [],
         )
         .unwrap();
-        assert_eq!(prune(&path, &[(saved, 10)], 10).unwrap().ended_owners, 0);
+        assert_eq!(
+            prune(&path, &[(saved, 10)], 10, super::HistoryRetention::Forever)
+                .unwrap()
+                .ended_owners,
+            0
+        );
         let current = running_owners(&path).unwrap().remove(0);
-        assert_eq!(prune(&path, &[(current, 10)], 10).unwrap().ended_owners, 1);
+        assert_eq!(
+            prune(
+                &path,
+                &[(current, 10)],
+                10,
+                super::HistoryRetention::Forever
+            )
+            .unwrap()
+            .ended_owners,
+            1
+        );
         let ended: (Option<i64>, Option<u32>, Option<i32>) = conn
             .query_row(
                 "SELECT agent_ended_at,agent_pid,agent_exit_code FROM agent_sessions WHERE id='session'",
@@ -439,7 +471,7 @@ mod observation_tests {
 mod history_tests {
     use rusqlite::{params, Connection};
 
-    use super::{prune, HISTORY_DAYS};
+    use super::{prune, HistoryRetention};
 
     /// An earlier lf's store: one Session whose history sits in
     /// `loopflow.db` beside its input, and a `history.db` with one row past
@@ -454,7 +486,7 @@ mod history_tests {
         let captured = session.captured.unwrap();
         let now = 2_000_000_000;
         let recent = now - 86_400;
-        let aged = now - (HISTORY_DAYS + 1) * 86_400;
+        let aged = now - 45 * 86_400;
 
         let conn = Connection::open(&path).unwrap();
         let observe = |kind: &str, receipt: String, at: i64, payload: serde_json::Value| {
@@ -555,7 +587,7 @@ mod history_tests {
             )
             .unwrap();
 
-        let first = prune(&path, &[], now).unwrap();
+        let first = prune(&path, &[], now, HistoryRetention::Days(30)).unwrap();
         assert_eq!((first.moved_observations, first.converted_turns), (2, 1));
 
         let main: Vec<(String, String)> = conn
@@ -601,11 +633,16 @@ mod history_tests {
         assert_eq!(moved, expected);
 
         // A second pass finds nothing left to move and keeps what it moved.
-        let second = prune(&path, &[], now).unwrap();
+        let second = prune(&path, &[], now, HistoryRetention::Days(30)).unwrap();
         assert_eq!(
             (second.moved_observations, second.forgotten_history),
             (0, 0)
         );
         assert_eq!(history(), moved);
+        let later = now + 100 * 86_400;
+        prune(&path, &[], later, HistoryRetention::Forever).unwrap();
+        assert_eq!(history(), moved);
+        prune(&path, &[], later, HistoryRetention::Days(30)).unwrap();
+        assert!(history().is_empty());
     }
 }

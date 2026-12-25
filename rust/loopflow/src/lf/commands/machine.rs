@@ -219,7 +219,13 @@ fn prune(json: bool) -> anyhow::Result<()> {
         anyhow::bail!("no store at {}", database.display());
     }
     let now = time::OffsetDateTime::now_utc().unix_timestamp();
-    let report = loopflow_execution::store::retention::prune(&database, now)?;
+    let policy = loopflow_execution::store::retention::HistoryPolicy::from_home(
+        database.parent().expect("database has a parent"),
+    );
+    let report = loopflow_execution::store::retention::prune(&database, now, policy.retention)?;
+    if let Some(warning) = policy.warning {
+        anyhow::bail!("{warning}");
+    }
     if json {
         println!("{}", serde_json::to_string_pretty(&report)?);
     } else {

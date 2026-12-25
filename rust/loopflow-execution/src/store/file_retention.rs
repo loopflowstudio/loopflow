@@ -1,9 +1,11 @@
 //! Bounded files in a Loopflow home: diagnostic log rotation and pruning of
-//! old process logs, context deliveries, migration backups, and lock files.
+//! expired captures, terminal snapshots, process logs, deliveries, backups and locks.
 
-use std::collections::HashSet;
+use super::retention::HistoryRetention;
+use std::collections::{HashMap, HashSet};
 use std::fs;
-use std::path::Path;
+use std::os::unix::fs::MetadataExt;
+use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
 use loopflow_storage::lock_file;
@@ -27,6 +29,13 @@ const LIVE_DELIVERY_GRACE_SECS: i64 = 60;
 
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct FileRetentionReport {
+    pub captures_removed: usize,
+    pub capture_allocated_bytes: u64,
+    pub screens_removed: usize,
+    pub removed_allocated_bytes: u64,
+    pub by_entry: HashMap<PathBuf, u64>,
+    pub warnings: Vec<String>,
+    pub truncated: bool,
     pub log_rotated: bool,
     pub process_logs_removed: usize,
     pub deliveries_removed: usize,
@@ -36,7 +45,10 @@ pub struct FileRetentionReport {
 
 impl FileRetentionReport {
     pub fn any(&self) -> bool {
-        self.log_rotated
+        !self.warnings.is_empty()
+            || self.captures_removed > 0
+            || self.screens_removed > 0
+            || self.log_rotated
             || self.process_logs_removed > 0
             || self.deliveries_removed > 0
             || self.backups_removed > 0
@@ -45,27 +57,226 @@ impl FileRetentionReport {
 }
 
 /// Rotate `logs/lf.log` and prune stale files for the home owning `database`.
-pub fn prune(database: &Path, now: i64) -> StoreResult<FileRetentionReport> {
+pub fn prune(
+    database: &Path,
+    now: i64,
+    retention: HistoryRetention,
+    dry_run: bool,
+) -> StoreResult<FileRetentionReport> {
     let Some(home) = database.parent() else {
         return Ok(FileRetentionReport::default());
     };
-    let mut report = FileRetentionReport::default();
-    match rotate_diagnostic_log(home, LF_LOG_MAX_BYTES, LF_LOG_KEEP_FILES) {
-        Ok(rotated) => report.log_rotated = rotated,
-        Err(error) => tracing::warn!(%error, "diagnostic log rotation failed"),
+    let mut cleanup = Cleanup::new(home, dry_run);
+    match rotate(home, LF_LOG_MAX_BYTES, LF_LOG_KEEP_FILES, &mut cleanup) {
+        Ok(rotated) => cleanup.report.log_rotated = rotated,
+        Err(error) => cleanup
+            .report
+            .warnings
+            .push(format!("diagnostic log rotation failed: {error}")),
     }
     if !database.exists() {
-        return Ok(report);
+        return Ok(cleanup.report);
     }
     let store = crate::store::opening::open_read_only_validated(database)?;
     let owners = store.active_file_owners()?;
     drop(store);
 
-    report.process_logs_removed = prune_process_logs(home, &owners, now);
-    report.deliveries_removed = prune_context_deliveries(home, &owners, now);
-    report.backups_removed = prune_backups(database, &owners, now);
-    report.lock_files_removed = prune_lock_files(database, home, &owners, now);
-    Ok(report)
+    cleanup.report.process_logs_removed = prune_process_logs(&mut cleanup, home, &owners, now);
+    cleanup.report.deliveries_removed = prune_context_deliveries(&mut cleanup, home, &owners, now);
+    cleanup.report.backups_removed = prune_backups(&mut cleanup, database, &owners, now);
+    cleanup.report.lock_files_removed =
+        prune_lock_files(&mut cleanup, database, home, &owners, now);
+    cleanup.screens(&owners, now);
+    if let Some(cutoff) = retention.cutoff(now) {
+        cleanup.captures(home, &owners, cutoff);
+        for origin in directories(&home.join("machines")) {
+            cleanup.captures(&origin, &owners, cutoff);
+        }
+    }
+    Ok(cleanup.report)
+}
+
+struct Cleanup<'a> {
+    home: &'a Path,
+    dry_run: bool,
+    report: FileRetentionReport,
+    seen: HashSet<(u64, u64)>,
+    remaining: usize,
+    start: std::time::SystemTime,
+}
+
+fn directory(path: &Path) -> bool {
+    path.symlink_metadata().is_ok_and(|m| m.is_dir())
+}
+
+fn directories(path: &Path) -> impl Iterator<Item = PathBuf> {
+    directory(path)
+        .then(|| fs::read_dir(path).ok())
+        .flatten()
+        .into_iter()
+        .flatten()
+        .filter_map(Result::ok)
+        .map(|e| e.path())
+        .filter(|path| directory(path))
+}
+
+impl<'a> Cleanup<'a> {
+    fn new(home: &'a Path, dry_run: bool) -> Self {
+        Self {
+            home,
+            dry_run,
+            report: FileRetentionReport::default(),
+            seen: HashSet::new(),
+            remaining: 2_000_000,
+            start: std::time::SystemTime::now(),
+        }
+    }
+
+    fn credit(&mut self, path: &Path, meta: &fs::Metadata) {
+        if !self.seen.insert((meta.dev(), meta.ino())) {
+            return;
+        }
+        let bytes = meta.blocks() * 512;
+        self.report.removed_allocated_bytes += bytes;
+        if let Some(name) = path
+            .strip_prefix(self.home)
+            .ok()
+            .and_then(|p| p.iter().next())
+        {
+            *self.report.by_entry.entry(name.into()).or_default() += bytes;
+        }
+    }
+
+    fn remove(&mut self, path: &Path, lock: bool) -> bool {
+        let Ok(meta) = path.symlink_metadata() else {
+            return false;
+        };
+        if !meta.is_file() {
+            return false;
+        }
+        let result = if lock {
+            lock_file::try_remove_if_unlocked(path, self.dry_run)
+        } else if self.dry_run {
+            Ok(true)
+        } else {
+            fs::remove_file(path).map(|_| true)
+        };
+        match result {
+            Ok(true) => {
+                self.credit(path, &meta);
+                true
+            }
+            Ok(false) => false,
+            Err(err) => {
+                self.report
+                    .warnings
+                    .push(format!("{}: {err}", path.display()));
+                false
+            }
+        }
+    }
+
+    fn screens(&mut self, owners: &ActiveFileOwners, now: i64) {
+        let dir = self.home.join("screens");
+        if !directory(&dir) {
+            return;
+        }
+        let Ok(entries) = fs::read_dir(dir) else {
+            return;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            let Some(name) = path.file_name().and_then(|s| s.to_str()) else {
+                continue;
+            };
+            let Some(mtime) = modified_unix(&path) else {
+                continue;
+            };
+            let age = now.saturating_sub(mtime);
+            let expired = name.ends_with(".ghostsnp")
+                || (name.ends_with(".screen.draft") && age >= TRANSIENT_LOCK_GRACE_SECS)
+                || name.strip_suffix(".screen").is_some_and(|id| {
+                    age >= PROCESS_LOG_MAX_AGE_SECS
+                        && !owners.active_session_ids.contains(id)
+                        && !owners.active_shell_terminals.contains(id)
+                });
+            if expired && self.remove(&path, false) {
+                self.report.screens_removed += 1;
+            }
+        }
+    }
+
+    fn captures(&mut self, root: &Path, owners: &ActiveFileOwners, cutoff: i64) {
+        for shard in directories(&root.join("runs")) {
+            let mut removed = false;
+            for path in directories(&shard) {
+                if self.report.truncated {
+                    return;
+                }
+                let Some(key) = path.file_name().and_then(|s| s.to_str()) else {
+                    continue;
+                };
+                if owners.active_artifact_keys.contains(key)
+                    || crate::session_record::record_dir(root, key).as_ref() != Some(&path)
+                {
+                    continue;
+                }
+                match self.expire_capture(&path, cutoff) {
+                    Ok(true) => removed = true,
+                    Ok(false) => {}
+                    Err(err) => self
+                        .report
+                        .warnings
+                        .push(format!("{}: {err}", path.display())),
+                }
+            }
+            if removed && !self.dry_run {
+                let _ = fs::remove_dir(&shard);
+            }
+        }
+    }
+
+    fn expire_capture(&mut self, path: &Path, cutoff: i64) -> std::io::Result<bool> {
+        // A finite policy is at least one day, so this also covers launch grace.
+        let mut pending = vec![path.to_path_buf()];
+        let mut files = Vec::new();
+        while let Some(item) = pending.pop() {
+            if self.remaining == 0 || self.start.elapsed().is_ok_and(|t| t.as_secs() >= 120) {
+                self.report.truncated = true;
+                self.report
+                    .warnings
+                    .push("Capture scan reached its limit".into());
+                return Ok(false);
+            }
+            self.remaining -= 1;
+            let meta = item.symlink_metadata()?;
+            if meta.mtime() >= cutoff || meta.is_symlink() {
+                return Ok(false);
+            }
+            if meta.is_dir() {
+                for entry in fs::read_dir(&item)? {
+                    if pending.len() >= self.remaining {
+                        self.report.truncated = true;
+                        return Err(std::io::Error::other("capture exceeds scan limit"));
+                    }
+                    pending.push(entry?.path());
+                }
+            } else if !meta.is_file() {
+                return Ok(false);
+            }
+            files.push(meta);
+        }
+        if !self.dry_run {
+            fs::remove_dir_all(path)?;
+        }
+        let before = self.report.removed_allocated_bytes;
+        for meta in files {
+            self.credit(path, &meta);
+        }
+        self.report.capture_allocated_bytes += self.report.removed_allocated_bytes - before;
+        self.report.captures_removed += 1;
+        Ok(true)
+    }
 }
 
 /// Rotate `<home>/logs/lf.log` when it reaches `max_bytes`, keeping at most
@@ -74,15 +285,20 @@ pub fn prune(database: &Path, now: i64) -> StoreResult<FileRetentionReport> {
 /// Uses atomic renames (never truncating in place): writers that open per event
 /// create a fresh `lf.log` on their next line, and any writer holding an open
 /// descriptor finishes writing cleanly into `lf.log.1`.
-pub fn rotate_diagnostic_log(
+fn rotate(
     home: &Path,
     max_bytes: u64,
     keep_files: usize,
+    cleanup: &mut Cleanup<'_>,
 ) -> std::io::Result<bool> {
     let logs = home.join("logs");
+    if !directory(&logs) {
+        return Ok(false);
+    }
     let active = logs.join("lf.log");
-    let size = match fs::metadata(&active) {
-        Ok(meta) => meta.len(),
+    let size = match fs::symlink_metadata(&active) {
+        Ok(meta) if meta.is_file() => meta.len(),
+        Ok(_) => return Ok(false),
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(false),
         Err(error) => return Err(error),
     };
@@ -91,7 +307,7 @@ pub fn rotate_diagnostic_log(
     }
     let max_rotated = keep_files.saturating_sub(1);
     if max_rotated == 0 {
-        let _ = fs::remove_file(&active);
+        cleanup.remove(&active, false);
         return Ok(true);
     }
     // Remove any excess rotated generations first.
@@ -104,15 +320,18 @@ pub fn rotate_diagnostic_log(
                 .and_then(|n| n.parse::<usize>().ok())
             {
                 if index >= max_rotated {
-                    let _ = fs::remove_file(entry.path());
+                    cleanup.remove(&entry.path(), false);
                 }
             }
         }
     }
+    if cleanup.dry_run {
+        return Ok(true);
+    }
     for idx in (1..max_rotated).rev() {
         let from = logs.join(format!("lf.log.{idx}"));
         let to = logs.join(format!("lf.log.{}", idx + 1));
-        if from.exists() {
+        if from.symlink_metadata().is_ok_and(|m| m.is_file()) {
             fs::rename(&from, &to)?;
         }
     }
@@ -121,7 +340,11 @@ pub fn rotate_diagnostic_log(
 }
 
 fn modified_unix(path: &Path) -> Option<i64> {
-    let modified = fs::metadata(path).ok()?.modified().ok()?;
+    let meta = path.symlink_metadata().ok()?;
+    if !meta.is_file() {
+        return None;
+    }
+    let modified = meta.modified().ok()?;
     let duration = modified.duration_since(UNIX_EPOCH).ok()?;
     i64::try_from(duration.as_secs()).ok()
 }
@@ -141,8 +364,16 @@ fn process_id_active(stem: &str, active: &HashSet<String>) -> bool {
     false
 }
 
-fn prune_process_logs(home: &Path, owners: &ActiveFileOwners, now: i64) -> usize {
+fn prune_process_logs(
+    cleanup: &mut Cleanup<'_>,
+    home: &Path,
+    owners: &ActiveFileOwners,
+    now: i64,
+) -> usize {
     let logs = home.join("logs");
+    if !directory(&logs) {
+        return 0;
+    }
     let Ok(entries) = fs::read_dir(&logs) else {
         return 0;
     };
@@ -169,7 +400,7 @@ fn prune_process_logs(home: &Path, owners: &ActiveFileOwners, now: i64) -> usize
         if process_id_active(stem, &owners.active_process_ids) {
             continue;
         }
-        if fs::remove_file(&path).is_ok() {
+        if cleanup.remove(&path, false) {
             removed += 1;
         }
     }
@@ -186,8 +417,16 @@ struct DeliverySessionOnly {
     session: String,
 }
 
-fn prune_context_deliveries(home: &Path, owners: &ActiveFileOwners, now: i64) -> usize {
+fn prune_context_deliveries(
+    cleanup: &mut Cleanup<'_>,
+    home: &Path,
+    owners: &ActiveFileOwners,
+    now: i64,
+) -> usize {
     let dir = home.join("context-deliveries");
+    if !directory(&dir) {
+        return 0;
+    }
     let Ok(entries) = fs::read_dir(&dir) else {
         return 0;
     };
@@ -221,14 +460,19 @@ fn prune_context_deliveries(home: &Path, owners: &ActiveFileOwners, now: i64) ->
         if launch_active {
             continue;
         }
-        if fs::remove_file(&path).is_ok() {
+        if cleanup.remove(&path, false) {
             removed += 1;
         }
     }
     removed
 }
 
-fn prune_backups(database: &Path, owners: &ActiveFileOwners, now: i64) -> usize {
+fn prune_backups(
+    cleanup: &mut Cleanup<'_>,
+    database: &Path,
+    owners: &ActiveFileOwners,
+    now: i64,
+) -> usize {
     let before = migration_runner::migration_backups(database);
     if before.is_empty() {
         return 0;
@@ -243,16 +487,48 @@ fn prune_backups(database: &Path, owners: &ActiveFileOwners, now: i64) -> usize 
     } else {
         return 0;
     };
-    migration_runner::prune_migration_backups(database, kept);
-    let after = migration_runner::migration_backups(database);
-    before.len().saturating_sub(after.len())
+    before
+        .iter()
+        .take(before.len() - kept)
+        .filter(|path| {
+            if !cleanup.remove(path, false) {
+                return false;
+            }
+            for suffix in ["-shm", "-wal"] {
+                let mut sidecar = path.as_os_str().to_owned();
+                sidecar.push(suffix);
+                cleanup.remove(Path::new(&sidecar), false);
+            }
+            true
+        })
+        .count()
 }
 
-fn prune_lock_files(database: &Path, home: &Path, owners: &ActiveFileOwners, now: i64) -> usize {
+fn prune_lock_files(
+    cleanup: &mut Cleanup<'_>,
+    database: &Path,
+    home: &Path,
+    owners: &ActiveFileOwners,
+    now: i64,
+) -> usize {
     let mut removed = 0;
     let canonical_db = database
         .canonicalize()
         .unwrap_or_else(|_| database.to_path_buf());
+
+    let active = owners
+        .active_retirements
+        .iter()
+        .map(|id| format!("{id}.lock"))
+        .collect();
+    removed += prune_lock_dir_matching(
+        cleanup,
+        &home.join("workspace-locks"),
+        &active,
+        |name| name.ends_with(".lock"),
+        Some(TRANSIENT_LOCK_GRACE_SECS),
+        now,
+    );
 
     // 1. `<db>.session-locks/<sha256(fence_locator)>`
     let active_fences: HashSet<String> = owners
@@ -261,6 +537,7 @@ fn prune_lock_files(database: &Path, home: &Path, owners: &ActiveFileOwners, now
         .map(|locator| hex::encode(Sha256::digest(locator.as_bytes())))
         .collect();
     removed += prune_lock_dir(
+        cleanup,
         &canonical_db.with_extension("session-locks"),
         &active_fences,
         None,
@@ -277,6 +554,7 @@ fn prune_lock_files(database: &Path, home: &Path, owners: &ActiveFileOwners, now
         })
         .collect();
     removed += prune_lock_dir_matching(
+        cleanup,
         &home.join("human-sessions"),
         &active_human_locks,
         |name| name.starts_with('.') && name.ends_with(".launch.lock"),
@@ -291,6 +569,7 @@ fn prune_lock_files(database: &Path, home: &Path, owners: &ActiveFileOwners, now
         .map(|id| hex::encode(Sha256::digest(id.as_bytes())))
         .collect();
     removed += prune_lock_dir(
+        cleanup,
         &home.join("creation-locks"),
         &active_creations,
         Some(TRANSIENT_LOCK_GRACE_SECS),
@@ -309,6 +588,7 @@ fn prune_lock_files(database: &Path, home: &Path, owners: &ActiveFileOwners, now
         }
     }
     removed += prune_lock_dir(
+        cleanup,
         &canonical_db.with_extension("admission"),
         &active_admissions,
         Some(TRANSIENT_LOCK_GRACE_SECS),
@@ -319,21 +599,26 @@ fn prune_lock_files(database: &Path, home: &Path, owners: &ActiveFileOwners, now
 }
 
 fn prune_lock_dir(
+    cleanup: &mut Cleanup<'_>,
     dir: &Path,
     active_names: &HashSet<String>,
     grace_secs: Option<i64>,
     now: i64,
 ) -> usize {
-    prune_lock_dir_matching(dir, active_names, |_| true, grace_secs, now)
+    prune_lock_dir_matching(cleanup, dir, active_names, |_| true, grace_secs, now)
 }
 
 fn prune_lock_dir_matching(
+    cleanup: &mut Cleanup<'_>,
     dir: &Path,
     active_names: &HashSet<String>,
     matches_name: impl Fn(&str) -> bool,
     grace_secs: Option<i64>,
     now: i64,
 ) -> usize {
+    if !directory(dir) {
+        return 0;
+    }
     let Ok(entries) = fs::read_dir(dir) else {
         return 0;
     };
@@ -352,7 +637,7 @@ fn prune_lock_dir_matching(
                 continue;
             }
         }
-        if matches!(lock_file::try_remove_if_unlocked(&path), Ok(true)) {
+        if cleanup.remove(&path, true) {
             removed += 1;
         }
     }
@@ -383,8 +668,7 @@ mod tests {
     use sha2::{Digest, Sha256};
 
     use super::{
-        prune, rotate_diagnostic_log, set_mtime, BACKUP_FRONTIER_AGE_SECS, DELIVERY_MAX_AGE_SECS,
-        PROCESS_LOG_MAX_AGE_SECS,
+        prune, set_mtime, BACKUP_FRONTIER_AGE_SECS, DELIVERY_MAX_AGE_SECS, PROCESS_LOG_MAX_AGE_SECS,
     };
     use crate::context_block::{ContextDelivery, SessionIdentity};
 
@@ -400,8 +684,9 @@ mod tests {
         fs::write(&active, "first-generation-payload\n").unwrap();
         let mut open_writer = fs::OpenOptions::new().append(true).open(&active).unwrap();
 
-        assert!(!rotate_diagnostic_log(home.path(), 1024, 4).unwrap());
-        assert!(rotate_diagnostic_log(home.path(), 10, 4).unwrap());
+        let mut cleanup = super::Cleanup::new(home.path(), false);
+        assert!(!super::rotate(home.path(), 1024, 4, &mut cleanup).unwrap());
+        assert!(super::rotate(home.path(), 10, 4, &mut cleanup).unwrap());
 
         writeln!(open_writer, "late-line-on-old-fd").unwrap();
         drop(open_writer);
@@ -414,7 +699,7 @@ mod tests {
         // New writers create a fresh lf.log; rotating 4 more times keeps only 3 rotated + active (4 files).
         for gen in 2..=6 {
             fs::write(&active, format!("generation-{gen}-payload\n")).unwrap();
-            assert!(rotate_diagnostic_log(home.path(), 10, 4).unwrap());
+            assert!(super::rotate(home.path(), 10, 4, &mut cleanup).unwrap());
         }
         fs::write(&active, "current-active\n").unwrap();
 
@@ -431,6 +716,82 @@ mod tests {
             fs::read_to_string(logs.join("lf.log.3")).unwrap(),
             "generation-4-payload\n"
         );
+    }
+
+    #[test]
+    fn preview_and_prune_preserve_owned_recent_and_linked_captures() {
+        use super::HistoryRetention::{Days, Forever};
+        use crate::session_record::{new_artifact_key, record_dir};
+        use std::os::unix::fs::symlink;
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path();
+        let db = home.join("loopflow.db");
+        let store = crate::store::opening::open_ephemeral(&db).unwrap();
+        let now = time::OffsetDateTime::now_utc().unix_timestamp() + 45 * 86400;
+        let capture = |root: &std::path::Path| {
+            let key = new_artifact_key();
+            let path = record_dir(root, &key).unwrap();
+            fs::create_dir_all(&path).unwrap();
+            fs::write(path.join("manifest"), "capture").unwrap();
+            (key, path)
+        };
+        let (key, live) = capture(home);
+        let (idle_key, idle) = capture(home);
+        let (_, old) = capture(home);
+        let (_, remote) = capture(&home.join("machines/origin"));
+        let (_, recent) = capture(home);
+        set_mtime(&recent.join("manifest"), now - 10 * 86400);
+        let outside = tempfile::tempdir().unwrap();
+        let (_, external) = capture(outside.path());
+        symlink(outside.path(), home.join("machines/linked")).unwrap();
+        let (_, linked) = capture(home);
+        symlink(&external, linked.join("link")).unwrap();
+        store.test_session("live", &key);
+        store.test_session("idle", &idle_key);
+        store.conn.lock().unwrap().execute_batch(
+            "UPDATE agent_sessions SET agent_process_id='agent',attachment_token='agent',agent_started_at=1 WHERE id='live';
+             UPDATE agent_sessions SET interactive=1,agent_started_at=1,idle_stopped_at=2,agent_ended_at=2 WHERE id='idle';"
+        ).unwrap();
+        assert_eq!(
+            store.active_file_owners().unwrap().active_artifact_keys,
+            std::collections::HashSet::from([key, idle_key])
+        );
+        assert_eq!(
+            super::modified_unix(&recent.join("manifest")),
+            Some(now - 10 * 86400)
+        );
+        drop(store);
+        let screens = home.join("screens");
+        let locks = home.join("workspace-locks");
+        fs::create_dir(&screens).unwrap();
+        fs::create_dir(&locks).unwrap();
+        for name in [
+            "live.screen",
+            "ended.screen",
+            "old.ghostsnp",
+            "old.screen.draft",
+        ] {
+            fs::write(screens.join(name), "screen").unwrap();
+        }
+        let busy = lock_file::lock_exclusive_verified(&locks.join("busy.lock")).unwrap();
+        fs::write(locks.join("old.lock"), "").unwrap();
+        assert_eq!(prune(&db, now, Forever, true).unwrap().captures_removed, 0);
+        let preview = prune(&db, now, Days(30), true).unwrap();
+        assert!(old.exists() && remote.exists() && locks.join("old.lock").exists());
+
+        assert!(preview.capture_allocated_bytes > 0);
+        assert_eq!(preview.screens_removed, 3);
+        assert_eq!(preview.lock_files_removed, 1);
+        assert_eq!(preview, prune(&db, now, Days(30), false).unwrap());
+        assert!(!old.exists() && !remote.exists() && !locks.join("old.lock").exists());
+        assert!(locks.join("busy.lock").exists() && screens.join("live.screen").exists());
+        drop(busy);
+        assert!(live.exists(), "live");
+        assert!(idle.exists(), "idle");
+        assert!(recent.exists(), "recent");
+        assert!(linked.exists(), "linked");
+        assert!(external.exists(), "external");
+        assert_eq!(preview.captures_removed, 2);
     }
 
     #[test]
@@ -617,7 +978,10 @@ mod tests {
         set_mtime(&stale_admission, now - 600);
         set_mtime(&active_admission, now - 600);
 
-        let report = prune(&db, now).unwrap();
+        let preview = prune(&db, now, super::HistoryRetention::Days(30), true).unwrap();
+        assert!(old_ended_log.exists() && backup.exists() && stale_creation.exists());
+        let report = prune(&db, now, super::HistoryRetention::Days(30), false).unwrap();
+        assert_eq!(preview, report);
         assert_eq!(report.process_logs_removed, 2);
         assert_eq!(report.deliveries_removed, 1);
         assert_eq!(report.backups_removed, 1);

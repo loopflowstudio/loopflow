@@ -67,6 +67,7 @@ pub fn host_local_setting(key: &str) -> bool {
                 | "approvers"
                 | "scratch"
                 | "session"
+                | "history"
                 | "logs",
             ..
         ] | ["context", "paste", ..]

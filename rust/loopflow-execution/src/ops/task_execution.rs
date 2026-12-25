@@ -19,6 +19,9 @@ use loopflow_storage::work::task::Task;
 
 use super::error::{OpsError, OpsResult};
 
+/// Identical failures before a Task run or landing watch stops retrying.
+pub const TASK_RUN_ATTEMPTS: u32 = 3;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum TaskExecutionState {

@@ -33,14 +33,15 @@ https://github.com/acme/app/pull/1972
 Pull request merged; Task completion can proceed.
 ```
 
-The watcher checks GitHub every 15 seconds until the PR merges or closes.
-It launches `ci-fix` for a failed required check or a merge request GitHub
-evicted. A blocked repair leaves the watcher running. Press `Ctrl+C` to
-stop watching and keep the merge request. Run `lf land` again from the same
-checkout to resume. If you push a different head and run `lf land` again, the
-old watcher stops and the new attempt watches the same PR. An admitted
-`ci-fix` re-arms its existing attempt. A new Workspace at the same path cannot
-repair the old Workspace's landing.
+The watcher checks GitHub every 15 seconds. It launches `ci-fix` for a failed
+required check or a merge request GitHub evicted. The watch ends when the
+PR merges and Task settlement finishes, or when the PR closes.
+
+Press `Ctrl+C` to stop watching and keep the merge request. Run `lf land`
+again from the same checkout to resume. If you push a different
+head and run `lf land` again, the old watcher stops and the new attempt
+watches the same PR. An admitted `ci-fix` re-arms its existing attempt.
+A new Workspace at the same path cannot repair the old Workspace's landing.
 
 With `--no-wait`, the last line identifies the armed head.
 
@@ -48,10 +49,37 @@ With `--no-wait`, the last line identifies the armed head.
 PR #1972 armed for auto-merge at a1b2c3d; nothing is watching. Run `lf land` to watch and repair CI.
 ```
 
-If a Task's Run dies, the Machine server starts it again within a minute,
-up to five times. Repeated failed repairs back off from 1
-to 30 minutes. Set `automation: {retries: 1}` in `.lf/config.yaml` to cap
-startup retries per repair. To stop repairs on one Task, use
+`lf land` records the cause, stops watching, and exits with code `3` when
+three checks in one watch report the same problem.
+
+- `ci-fix` cannot launch or exits before opening a Session.
+- Someone removed the PR from the merge queue or disabled auto-merge.
+  One removal is enough if all three checks see it.
+
+```text
+$ lf work show LOO-12
+Landing blocked: landing watch stopped after 3 identical failures: ci-fix exited before opening a Session: unknown setting agents in [REDACTED_PATH]; run `lf land` to resume
+```
+
+The blocker also appears in `lf ready`, `lf machine state`, Loopflow Desktop
+and Loopflow Mobile. In a Flow the Run waits at the `land` step. Stopping the
+watch leaves the Task's pause and auto settings alone and keeps any existing
+GitHub merge request in place.
+
+**To resume**, fix the cause and run `lf land` in the checkout, or
+`lf run LOO-12` for a Flow. A new watch starts at zero. During a watch, a
+new head, passing or pending checks, or a repair that opens a Session clears
+the count. A different failure starts a new count at one.
+
+GitHub request errors, including timeouts, rate limits and server errors,
+retry without changing the count. After merge, the watcher keeps retrying
+Task settlement. Elapsed time alone never ends the watch.
+
+If a Task's Run dies unexpectedly, the Machine server starts it again within
+a minute, up to five times. Exit code `3` leaves the Run waiting.
+Failed repair attempts back off from 1 to 30 minutes. Set
+`automation: {retries: 1}` in `.lf/config.yaml` to cap startup retries per
+repair. To stop repairs on one Task, use
 `lf work unassign LOO-12`. Inspect past repairs with `lf repo ci --since 7d`.
 
 Auto-merge uses the repository's allowed merge method (squash, then merge,

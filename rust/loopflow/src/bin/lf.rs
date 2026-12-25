@@ -3004,14 +3004,13 @@ fn finish_command<T>(result: anyhow::Result<T>) -> anyhow::Result<T> {
                 )
                 .into(),
             ));
-            // Clap prints a raw message verbatim, so it carries its own newline.
-            let error = clap::Error::raw(
+            // Keep the lookup refusal in the journal even though Clap already printed it.
+            let diagnostic = error.to_string();
+            let exit = usage_exit(clap::Error::raw(
                 clap::error::ErrorKind::InvalidSubcommand,
-                format!("{error}\n"),
-            );
-            let code = u8::try_from(error.exit_code()).expect("Clap exit status fits a byte");
-            let _ = error.print();
-            return Err(loopflow_execution::process::CommandExit(code).into());
+                format!("{diagnostic}\n"),
+            ));
+            return Err(anyhow::Error::new(exit).context(diagnostic));
         }
     }
     result

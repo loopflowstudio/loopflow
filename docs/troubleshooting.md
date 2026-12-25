@@ -286,6 +286,28 @@ lf work show <ID> --json
 lf run ls --work <ID>
 ```
 
+## Temporary-directory checkout refused
+
+If you see `refusing to register temporary checkout`, Loopflow has kept a
+throwaway checkout out of your persistent Work list. This applies to `/tmp`,
+`/var/tmp`, `$TMPDIR`, macOS `/var/folders/*/*/T`, and symlinks into them.
+
+Move the checkout outside temporary storage to track it in your usual store.
+For a disposable experiment, run the commands in a subshell so they share a
+temporary store and leave your regular `LF_HOME` unchanged.
+
+```bash
+(
+  LF_HOME="$(mktemp -d)" || exit 1
+  export LF_HOME
+  lf repo
+  lf work create "Try an idea"
+)
+```
+
+Plain `lf` on `main` and Git delivery commands such as `lf ws commit` work in
+place without registering the checkout.
+
 ## Context too large
 
 ```bash

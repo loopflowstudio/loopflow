@@ -495,9 +495,11 @@ struct WorkDesktopNavigationTests {
             let waitingTrigger = try WorkTopBarView(store: store).inspect()
                 .find(viewWithAccessibilityIdentifier: "work-waiting")
             _ = try waitingTrigger.find(text: "2")
-            _ = try WorkSidebarView(store: store).inspect().find(text: "2")
-            store.preferences.sidebarFilter.run = .waiting
-            #expect(store.sidebarEntries.last?.execution?.value.status == .waiting)
+            let waitingFilter = try WorkSidebarView(store: store).inspect().find(button: "Waiting")
+            _ = try waitingFilter.find(text: "1")
+            try waitingFilter.tap()
+            #expect(store.preferences.sidebarFilter.run == .waiting)
+            #expect(store.sidebarEntries.filter { $0.execution?.value.status == .waiting }.map(\.id) == [reply.work])
             store.navigate(to: .init(place: .portfolio))
             for item in store.projection.waiting + [store.projection.waiting[0]] {
                 #expect(WorkAction.nextWaiting.perform(store))

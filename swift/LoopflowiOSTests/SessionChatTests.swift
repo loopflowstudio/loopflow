@@ -41,13 +41,9 @@ final class SessionChatTests: XCTestCase {
                 .environment(\.theme, theme).environment(\.colorScheme, theme.colorScheme)
                 .environment(\.palette, theme.palette)
             try await capture(chat, name: "chat-history-\(theme.name)") { window in
-                @MainActor func transcript(in view: UIView) -> UIScrollView? {
-                    if let scroll = view as? UIScrollView, scroll.contentSize.height > scroll.bounds.height {
-                        return scroll
-                    }
-                    return view.subviews.lazy.compactMap { transcript(in: $0) }.first
-                }
-                let scroll = try XCTUnwrap(transcript(in: window))
+                let scroll = try XCTUnwrap(window.firstView(UIScrollView.self) {
+                    $0.contentSize.height > $0.bounds.height
+                })
                 @MainActor func atBottom() -> Bool {
                     abs(scroll.bounds.maxY - scroll.contentSize.height - scroll.adjustedContentInset.bottom) < 1
                 }
@@ -157,7 +153,7 @@ final class SessionChatTests: XCTestCase {
         try await capture(root.scene(.light), name: "mobile-pages", width: 375) { window in
             var loaded: WKWebView?
             try await Self.until {
-                guard let page = self.webView(in: window), page.url != nil, !page.isLoading else { return false }
+                guard let page = window.firstView(WKWebView.self), page.url != nil, !page.isLoading else { return false }
                 loaded = page
                 return true
             }
@@ -490,10 +486,7 @@ final class SessionChatTests: XCTestCase {
         let list = TaskListView(feed: feed, onForget: {}, onChangeAddress: {}, open: { _ in }, repository: .constant(""))
             .environment(\.dynamicTypeSize, .accessibility3)
         try await capture(list, name: "work-scrolled-large-text") { window in
-            @MainActor func collection(in view: UIView) -> UICollectionView? {
-                (view as? UICollectionView) ?? view.subviews.lazy.compactMap { collection(in: $0) }.first
-            }
-            let rows = try XCTUnwrap(collection(in: window))
+            let rows = try XCTUnwrap(window.firstView(UICollectionView.self))
             let first = IndexPath(item: 0, section: 0)
             XCTAssertNoThrow(try list.inspect().find(ViewType.List.self).find(text: name))
             XCTAssertTrue(rows.indexPathsForVisibleItems.contains(first))
@@ -1140,10 +1133,7 @@ final class SessionChatTests: XCTestCase {
         window.rootViewController = controller
         window.isHidden = false
         controller.view.layoutIfNeeded()
-        func findEditor(in view: UIView) -> ChatComposerInputIOS.Editor? {
-            (view as? ChatComposerInputIOS.Editor) ?? view.subviews.lazy.compactMap { findEditor(in: $0) }.first
-        }
-        return (window, try XCTUnwrap(findEditor(in: controller.view)))
+        return (window, try XCTUnwrap(controller.view.firstView(ChatComposerInputIOS.Editor.self)))
     }
 
     private static func sampleImage() -> UIImage {

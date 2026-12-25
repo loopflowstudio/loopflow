@@ -26,31 +26,33 @@ For touch checks, match `SimulatorCapture.swift` to the screen (390 × 844 pt by
 default). Check `axe describe-ui` frames against a screenshot before tapping.
 Adjacent panels stay mounted.
 
-# iPhone app in a Simulator, against the live Machine
+# Pair a Simulator
 
-Needs `lf server mobile --status` to say `"ready":true` and
-`~/.lf/mobile-same-device` to exist; both are the person's settings, so read
-them and stop if they are off. Paired that way, the phone talks to the
-installed server and the real store.
+**Live Machine.** Use the real store only if `lf server mobile --status` reports
+`"ready":true` and `~/.lf/mobile-same-device` exists. Leave both settings alone.
 
-To run against a private Machine, use an `lf` containing the server change under
-test: if `git diff --stat <build>..HEAD -- rust` (`<build>` from
-`/Applications/Loopflow.app/Contents/MacOS/lf --version`) leaves the server
-untouched, use the installed signed `lf`. Ad-hoc branch binaries hit a per-build
-macOS firewall prompt (connect timeout, not headless; see `.lf/qa/mobile.md`).
-With private `LF_HOME`/`HOME` (`tailscale` on `PATH`, `~/.local/bin` here), seed
-a Task (`lf work create 'Check the harvest'`) for Machine identity, start
-`lf server run` (exits after 10 min idle, `CUSTOM_HOME_IDLE`),
-`touch $LF_HOME/mobile-same-device`, and run `lf server mobile` (no launchd job;
-takes another tailnet port from `--status`). Put `theme:` in
-`$LF_HOME/config.yaml`; repos outside `$HOME/src` need `lf config set portfolio
-'{mode: manual, paths: [<repo>]}' --global`. "Forget Machine" unpairs; pairing
-survives `simctl uninstall`.
+**Private Machine.** For recovery tests, use fresh `HOME` and `LF_HOME`.
+Choose one [server binary](mobile.md#phone-access-against-the-macs-real-tailscale)
+for all commands. Clone under `$HOME/src/<name>` with `insteadOf` pointing at
+the local origin. For repos elsewhere, use
+`lf config set portfolio '{mode: manual, paths: [<repo>]}' --global`.
+
+1. In the private clone, seed the Machine with `lf work create 'Check the harvest'`.
+   With several harnesses, set `lf config set default_agent <harness> --global`
+   in the private home so Create & start can file. Put `theme:` in `$LF_HOME/config.yaml`.
+2. Start `lf server run` with `tailscale` on `PATH` and save its PID.
+3. When `lf server status` reports ready, run `touch "$LF_HOME/mobile-same-device"`
+   and `lf server mobile` for a separate tailnet port.
+
+“Forget Machine” unpairs. Pairing survives `simctl uninstall`.
+
+Build the app in a separate shell with `LF_*` unset. No Simulator window is needed.
 
 ```sh
 brew install cameroncooke/axe/axe          # taps, typing, swipes and the accessibility tree, headless
 U=$(xcrun simctl create "QA SE" com.apple.CoreSimulator.SimDeviceType.iPhone-SE-3rd-generation com.apple.CoreSimulator.SimRuntime.iOS-26-2)
 xcrun simctl boot $U
+xcodegen generate --spec swift/ios.yml
 xcodebuild build -project swift/LoopflowMobile.xcodeproj -scheme LoopflowiOS \
   -destination "platform=iOS Simulator,id=$U" -derivedDataPath swift/.build/ios \
   -skipPackagePluginValidation CODE_SIGNING_ALLOWED=YES CODE_SIGN_IDENTITY=- < /dev/null
@@ -58,11 +60,8 @@ xcrun simctl install $U swift/.build/ios/Build/Products/Debug-iphonesimulator/Lo
 xcrun simctl launch $U com.loopflow.ios.dev
 ```
 
-Run `xcodegen generate --spec swift/ios.yml` first (stale projects miss files
-added on main) and run `xcodebuild` with `LF_*` unset; no Simulator window is
-needed. Wire-shape changes also need `xcodebuild test` with the same flags
-(`swift test` never runs `LoopflowiOSTests`, whose fake server reads operation
-keys by name).
+Wire-shape changes also need `xcodebuild test` with the same flags.
+`swift test` skips `LoopflowiOSTests`, whose fake server reads operation keys by name.
 
 Use `axe … --udid $U` for `describe-ui`, `tap`, `type` and `swipe`. Capture with
 `xcrun simctl io "$U" screenshot screen.png`. Try `xcrun simctl ui "$U" appearance
@@ -124,11 +123,10 @@ and stay in the store as Done.
 
 ## Creation recovery on a private Machine
 
-Clone under `$HOME/src/<name>` with `insteadOf` pointing at the local origin.
-With several harnesses installed, Create & start can fail before filing.
-Run `lf config set default_agent <harness> --global` in the private home.
+For each trial use a unique request. Before reconnecting, record its UUID
+from `Loopflow/submissions/<machineID>/<uuid>.json`.
 
-1. In Work, tap **+** and **Create & start** with a unique request. Kill the
+1. In Work, tap **+** and **Create & start**. Kill the
    private server by PID as soon as its `creation_receipts` row commits.
    Expect `Waiting for <Machine>`. Restart the server with Work visible.
 2. Repeat, relaunching the app while offline. Switch from Waiting to Work
@@ -137,6 +135,6 @@ Run `lf config set default_agent <harness> --global` in the private home.
    watch **Starting…** change to `Waiting for <Machine>` within 25 seconds,
    then `kill -CONT <pid>`.
 
-Each case should settle without Retry. Match the UUID in
-`Loopflow/submissions/<machineID>/<uuid>.json` to one receipt and one Task. The
-file clears even if the interrupted Run shows Stopped. Finish with `lf server mobile --off`.
+Each case should settle without Retry. Match that UUID to one receipt and one
+Task. The file clears even if the interrupted Run shows Stopped. Run
+`lf server mobile --off` and stop the private server by its saved PID.

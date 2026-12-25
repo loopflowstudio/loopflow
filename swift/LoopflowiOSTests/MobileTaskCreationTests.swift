@@ -113,7 +113,7 @@ final class MobileTaskCreationTests: XCTestCase {
         }
         try await capture(NavigationStack { MobileRepositoryPicker(model: model) },
                           name: "repository-picker-search") { window in
-            let search = try XCTUnwrap(self.searchField(in: window))
+            let search = try XCTUnwrap(window.firstView(UITextField.self))
             XCTAssertTrue(search.becomeFirstResponder())
             search.insertText("experiments")
             try await Task.sleep(for: .milliseconds(250))
@@ -432,11 +432,6 @@ final class MobileTaskCreationTests: XCTestCase {
         XCTAssertNotNil(model.error)
         XCTAssertEqual(model.draft.text, "Don’t send without recovery")
         XCTAssertTrue(client.requests.isEmpty)
-    }
-
-    private func searchField(in view: UIView) -> UITextField? {
-        if let search = view as? UITextField { return search }
-        return view.subviews.lazy.compactMap { self.searchField(in: $0) }.first
     }
 }
 

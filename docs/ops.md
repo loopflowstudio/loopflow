@@ -33,14 +33,50 @@ https://github.com/acme/app/pull/1972
 Pull request merged; Task completion can proceed.
 ```
 
-The watcher checks GitHub every 15 seconds. It launches `ci-fix` for a failed
-required check or a merge request GitHub evicted. The watch ends when the
-PR merges and Task settlement finishes, or when the PR closes.
+The watcher checks GitHub every 15 seconds. For a failed required check,
+required integration, or an evicted merge request, repair follows whoever holds
+the checkout so two agents never edit it at once:
+
+- **Open interactive conversation (only live work in the checkout):** works for
+  both a Task's primary conversation and a standalone chat in an unbound
+  checkout. The watcher hands the failure to that Session once as an
+  `after_turn` steer (preferring the Task's primary conversation, else the most
+  recently opened). If the conversation is idle and `lf server` is running with
+  no unsent terminal draft, `lf server` wakes it; if it is mid-turn, the steer
+  waits in its queue until the turn ends. One steer is sent per `(failed head,
+  failing checks)` incident while that Session stays open. When it pushes a fix
+  and runs `lf land --no-wait`, it joins and re-arms the active landing instead
+  of superseding the watcher.
+- **Other live work in the checkout (Flow Run, batch Session, or unresolved
+  Process):** repair waits even if an idle interactive conversation is also
+  open. Wait time starts when repair first defers and keeps counting if one
+  blocking Process is replaced by another; it clears once repair hands off,
+  starts `ci-fix`, or the failure clears. When that work ends, the next check
+  hands off to an open conversation or launches `ci-fix`.
+- **Unheld checkout, or after a holding conversation closes without pushing a
+  fix:** the watcher launches a detached `ci-fix` batch run.
+
+```text
+$ lf session steers session_21fe…
+pending (waits for next turn):
+  PR #1972 CI failed at a1b2c3d (test / rust).
+  Fix the failure in this checkout, run `lf commit`, then `lf land --no-wait`.
+
+$ lf work show LOO-12
+PR #1972 repair waiting 4 min on Graph run run_4a1b…
+```
+
+Handed-off and deferred landings also appear on `lf land` stderr,
+`lf machine state` (including unbound checkouts), `lf worktree ls --json`,
+Loopflow Desktop, and Loopflow Mobile, showing which Session owns the repair or
+which Process it has waited on and for how long. The watch ends when the PR
+merges and Task settlement finishes, or when the PR closes.
 
 Press `Ctrl+C` to stop watching and keep the merge request. Run `lf land`
 again from the same checkout to resume. If you push a different
 head and run `lf land` again, the old watcher stops and the new attempt
-watches the same PR. An admitted `ci-fix` re-arms its existing attempt.
+watches the same PR. An admitted `ci-fix` or the holding conversation owning
+an incident re-arms its existing landing.
 A new Workspace at the same path cannot repair the old Workspace's landing.
 
 With `--no-wait`, the last line identifies the armed head.
@@ -72,7 +108,9 @@ new head, passing or pending checks, or a repair that opens a Session clears
 the count. A different failure starts a new count at one.
 
 GitHub request errors, including timeouts, rate limits and server errors,
-retry without changing the count. After merge, the watcher keeps retrying
+retry without changing the count. Waiting on live work in the checkout or a
+holding conversation closing without pushing a fix never counts toward the
+three-failure limit. After merge, the watcher keeps retrying
 Task settlement. Elapsed time alone never ends the watch.
 
 If a Task's Run dies unexpectedly, the Machine server starts it again within
@@ -638,7 +676,7 @@ Asana, Doppler and OpenCode. See [Native authentication](subscriptions.md).
 |---|---|
 | `lf publish` | Push, create or update a ready PR with Task copy, targeting the stack parent (no sync) |
 | `lf submit` | Sync with base, publish the exact head, and mark ready for a person to merge |
-| `lf land [--no-wait]` | Sync, arm exact-head auto-merge, watch CI and run `ci-fix` until merged (`--no-wait` arms and returns) |
+| `lf land [--no-wait]` | Sync, arm exact-head auto-merge, watch CI and repair failures until merged (`--no-wait` arms and returns) |
 | `lf work update <WORK> --auto on\|off [--reason TEXT]` | Set or hold [auto](orchestration.md#auto) on a Work (`off` also disarms auto-merge; `lf run` starts the Run) |
 | `lf repo ci [--since 7d]` | Report CI failures and automated repairs |
 | `lf release-run`, `lf release-notes <version>` | Run your repository's release workflow or draft `release/v<version>/NOTES.md` |

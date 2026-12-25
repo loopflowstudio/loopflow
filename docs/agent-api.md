@@ -130,7 +130,7 @@ Pick the verb by who merges and whether the branch is synced:
 ```bash
 lf publish           # push, create or update a ready PR targeting the stack parent; no sync
 lf submit            # sync, publish the exact head, mark ready for a person to merge
-lf land              # sync, arm exact-head auto-merge, watch CI and run ci-fix until merged
+lf land              # sync, arm exact-head auto-merge, watch CI and repair failures until merged
 lf land --no-wait    # arm the exact head and return; nothing watches
 ```
 

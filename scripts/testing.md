@@ -22,4 +22,5 @@ uv run python scripts/test.py --reuse-passing --rust-filter 'test(skills::catalo
 - `syspolicyd` stalls under rapid test-binary execution: use `cargo nextest` or focused filters rather than spawning dozens of test binaries at once.
 - Nextest filterset `-` binds tighter than `|`: parenthesize unions (`(a | b) - c`).
 - Shared build cache (`sccache` via `scripts/build_cache.py install`) lives in `~/.cargo/config.toml`; pass `--isolated-build` if debugging cache issues.
+- `lf wt prune --builds` checks `target` beside each tracked `Cargo.lock`, or the root `target` when none is tracked. See [Pruning build output](../docs/troubleshooting.md#pruning-build-output) for other build directories and limits.
 - Account routing fixtures read repo-scoped preferences; run the built binary from an empty dir with isolated `HOME` (keeping `CARGO_HOME`) if local machine routes interfere.

@@ -125,7 +125,12 @@ impl Scan {
             .ok()
     }
 
-    fn sizes(&mut self, root: &Path, seen: &mut HashSet<(u64, u64)>) -> Sizes {
+    fn sizes(
+        &mut self,
+        root: &Path,
+        build_roots: &[PathBuf],
+        seen: &mut HashSet<(u64, u64)>,
+    ) -> Sizes {
         let mut sizes = Sizes::default();
         let mut pending = vec![root.to_owned()];
         while let Some(path) = pending.pop() {
@@ -142,7 +147,7 @@ impl Scan {
             let bytes = meta.blocks() * 512;
             sizes.allocated += bytes;
             let relative = path.strip_prefix(root).expect("walk stays under root");
-            if build_cleanup::ROOTS.iter().any(|p| relative.starts_with(p)) {
+            if build_roots.iter().any(|p| relative.starts_with(p)) {
                 sizes.builds += bytes;
             }
             if meta.is_dir() {
@@ -198,7 +203,14 @@ impl Scan {
             };
             for (path, _) in paths {
                 if path.is_dir() {
-                    sizes.insert(path.clone(), self.sizes(&path, &mut seen));
+                    let mut roots = if path.join(".git").exists() {
+                        self.note(&path, build_cleanup::cargo_targets(&path))
+                            .unwrap_or_default()
+                    } else {
+                        Vec::new()
+                    };
+                    roots.extend(build_cleanup::NON_CARGO_ROOTS.map(PathBuf::from));
+                    sizes.insert(path.clone(), self.sizes(&path, &roots, &mut seen));
                 }
             }
             // Only previews can reuse ownership. A Session may start during a long prune.
@@ -327,7 +339,7 @@ fn inspect(apply: bool) -> anyhow::Result<MachineDiskReport> {
         for entry in entries {
             if let Some(entry) = scan.note(home, entry) {
                 let name = entry.file_name().to_string_lossy().into_owned();
-                let allocated_bytes = scan.sizes(&entry.path(), &mut seen).allocated;
+                let allocated_bytes = scan.sizes(&entry.path(), &[], &mut seen).allocated;
                 report.home.push(HomeEntry {
                     name,
                     allocated_bytes,

@@ -126,7 +126,7 @@ final class DesktopLatencyMeasurement {
             var write: Task<Bool, Never>?
             var echoed = false
             let timing = window.measureFramePhases {
-                write = attend ? store.attend(work) : store.unattend(work)
+                write = store.setAttended(attend, for: work)
                 echoed = store.isAttended(work) == attend && store.canvas == target
             }
             try #require(echoed)

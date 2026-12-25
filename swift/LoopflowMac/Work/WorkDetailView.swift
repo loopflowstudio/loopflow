@@ -38,14 +38,14 @@ struct WorkDetailView: View {
                 if let work, companion.mode == .brief {
                     Group {
                         if store.isAttended(work.id) {
-                            Button { store.unattend(work.id) } label: {
+                            Button { store.setAttended(false, for: work.id) } label: {
                                 Label("Attended", systemImage: "bell.fill")
                             }
                             .buttonStyle(LoopflowButtonStyle(.quiet))
                             .accessibilityLabel("Unattend \(work.displayName)")
                             .help(store.attendanceHelp(work.id))
                         } else {
-                            RexIconButton("bell", store.attendanceHelp(work.id)) { store.attend(work.id) }
+                            RexIconButton("bell", store.attendanceHelp(work.id)) { store.setAttended(true, for: work.id) }
                         }
                     }
                     .disabled(store.triaging || !store.canSetAttended(work.id))

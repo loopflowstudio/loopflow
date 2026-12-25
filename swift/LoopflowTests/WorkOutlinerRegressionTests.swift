@@ -57,8 +57,7 @@ struct WorkOutlinerRegressionTests {
         let transport = try WorkFixtureTransport()
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
-        let store = WorkStore(transport: transport, directory: directory,
-                              snapshot: .init(work: fixture.list, machines: fixture.machines))
+        let store = WorkStore(transport: transport, directory: directory, snapshot: fixture.snapshot)
         let (window, host) = mountWindow(WorkOutlinerView(store: store))
         defer { teardownWindow(window) }
         flushLayout(window)
@@ -103,8 +102,8 @@ struct WorkOutlinerRegressionTests {
         let fixture = try PortfolioFixture()
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
-        let store = WorkStore(transport: try WorkFixtureTransport(), directory: directory,
-                              snapshot: .init(work: fixture.list, machines: fixture.machines))
+        let transport = try WorkFixtureTransport()
+        let store = WorkStore(transport: transport, directory: directory, snapshot: fixture.snapshot)
         let (window, host) = mountWindow(WorkOutlinerView(store: store), size: CGSize(width: 699, height: 600))
         defer { teardownWindow(window) }
         flushLayout(window)
@@ -136,7 +135,7 @@ struct WorkOutlinerRegressionTests {
         #expect(table.numberOfRows == 60)
         #expect(visibleStaticLabels(in: table).contains { $0.hasPrefix("Checkout missing at /tmp/1.") })
         #expect(!store.canStep(.back))
-        #expect(store.runReadCounts.requests == 0)
+        #expect(await transport.runReadCount == 0)
     }
 
     @Test func outlinerRightClickChangesAttendanceAndClickOpensWithoutRunReads() async throws {

@@ -540,7 +540,7 @@ struct WorkDesktopNavigationTests {
             let works = try [4, 5, 6].map { index in
                 try #require(store.projection.catalog.first { $0.work.shortName == "fixture-\(index)" }?.id)
             }
-            for work in works { try #require(await store.attend(work)?.value == true) }
+            for work in works { try #require(await store.setAttended(true, for: work)?.value == true) }
             store.reveal(works[0])
             let ordered = store.sidebarEntries.map(\.id)
             store.selectSidebarWork(works[0], ordered: ordered, extending: false, toggling: false)
@@ -585,10 +585,10 @@ struct WorkDesktopNavigationTests {
         try await withThrowingTaskGroup(of: Void.self) { group in
             group.addTask { await store.observe() }
             defer { group.cancelAll() }
-            try await awaitWorkChange { store.localMachineId != nil && store.projection.catalog.count == 250 }
+            try await awaitWorkChange { store.localMachineId.map(store.isLive) == true && store.projection.catalog.count == 250 }
             let first = try #require(store.projection.catalog.first { $0.work.shortName == "fixture-4" }?.id)
             let second = try #require(store.projection.catalog.first { $0.work.shortName == "fixture-5" }?.id)
-            for work in [first, second] { try #require(await store.attend(work)?.value == true) }
+            try await awaitWorkChange { store.projection.status(for: first)?.status == .working }
             store.reveal(first)
             let ordered = store.sidebarEntries.map(\.id)
             @MainActor func selectBoth() {

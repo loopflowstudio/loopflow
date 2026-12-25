@@ -603,8 +603,7 @@ final class WorkWindowSnapshotFixture {
         let local = await transport.localMachine()
         let sample = try PortfolioFixture(attended: scene == .portfolio, conductor: scene == .children,
                                           largeCatalog: false, deskId: local)
-        let store = WorkStore(transport: transport, directory: directory,
-                              snapshot: .init(work: sample.list, machines: sample.machines), localMachineId: local)
+        let store = WorkStore(transport: transport, directory: directory, snapshot: sample.snapshot, localMachineId: local)
         if scene == .allRecords { store.preferences.portfolioScope = .allRecords }
         if scene == .children {
             let area = try #require(sample.list.works.first { $0.shortName == "delivery" })

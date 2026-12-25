@@ -41,7 +41,6 @@ final class WorkStore {
     @ObservationIgnored private var companions: [ViewAddress.Place: WorkCompanionStore] = [:]
     @ObservationIgnored private var composers: [ViewAddress.Place: WorkComposer] = [:]
     @ObservationIgnored private var runReads: [WorkTreeProjection.RunPosition: RunReading] = [:]
-    @ObservationIgnored private(set) var runReadCounts = RunReadCounts()
     private var selectionAnchor: WorkId?
     private var selectedWorkIDs: Set<WorkId> = []
     private var undoBatches: [(action: WorkTriageAction, works: [WorkId])] = []
@@ -55,12 +54,6 @@ final class WorkStore {
         fileprivate(set) var value: Run?
         fileprivate(set) var failure: String?
         @ObservationIgnored fileprivate var request: Task<Void, Never>?
-    }
-
-    struct RunReadCounts {
-        var requests = 0
-        var cacheHits = 0
-        var inFlightJoins = 0
     }
 
     private struct AttendanceChange {
@@ -256,7 +249,7 @@ final class WorkStore {
             do {
                 switch action {
                 case .unattend:
-                    guard let write = changeAttendance(id, to: false, failureAction: "Unattend"), await write.value else { continue }
+                    guard let write = setAttended(false, for: id, failureAction: "Unattend"), await write.value else { continue }
                 case .pause:
                     guard let run = currentRun(of: id) else { continue }
                     try await transport.pauseWork(id, run: run)
@@ -284,7 +277,7 @@ final class WorkStore {
         for id in batch.works.reversed() {
             if batch.action == .unattend {
                 guard !isAttended(id) else { continue }
-                guard canSetAttended(id), let write = changeAttendance(id, to: true, failureAction: "Undo Unattend") else {
+                guard canSetAttended(id), let write = setAttended(true, for: id, failureAction: "Undo Unattend") else {
                     reportTriageFailure("Undo Unattend", work: id, detail: "Work is unavailable for this action.")
                     remaining.append(id)
                     continue
@@ -630,19 +623,9 @@ final class WorkStore {
         return projection.attendedOwners[work] ?? pendingAttendance[work]?.owners ?? []
     }
 
-    @discardableResult func attend(_ id: WorkId) -> Task<Bool, Never>? {
-        changeAttendance(id, to: true)
-    }
-
-    @discardableResult func unattend(_ id: WorkId) -> Task<Bool, Never>? {
-        changeAttendance(id, to: false)
-    }
-
-    private func changeAttendance(
-        _ id: WorkId, to attended: Bool, failureAction: String? = nil
-    ) -> Task<Bool, Never>? {
-        if pendingAttendance[id]?.isSending == true { return nil }
-        guard isAttended(id) != attended else { return nil }
+    @discardableResult
+    func setAttended(_ attended: Bool, for id: WorkId, failureAction: String? = nil) -> Task<Bool, Never>? {
+        guard pendingAttendance[id]?.isSending != true, isAttended(id) != attended else { return nil }
         let previousChange = pendingAttendance[id]
         let change = AttendanceChange(owners: attendedOwners(for: id), attended: attended)
         pendingAttendance[id] = change
@@ -696,19 +679,13 @@ final class WorkStore {
     }
 
     func readRun(at position: WorkTreeProjection.RunPosition) async {
-        guard !Task.isCancelled, let reading = runReading(at: position) else { return }
-        if reading.value != nil {
-            runReadCounts.cacheHits += 1
-            return
-        }
+        guard !Task.isCancelled, let reading = runReading(at: position), reading.value == nil else { return }
         if let request = reading.request {
-            runReadCounts.inFlightJoins += 1
             await request.value
             return
         }
 
-        let request = Task { [weak self, weak reading, transport] in
-            self?.runReadCounts.requests += 1
+        let request = Task { [weak reading, transport] in
             do {
                 let run = try await transport.run(position.status.id, on: position.machine)
                 guard !Task.isCancelled else { return }

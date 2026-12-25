@@ -17,7 +17,7 @@ struct WorkDesktopTests {
 
         try await withLiveFixture { store, _ in
             let work = try #require(store.projection.waiting.first?.work)
-            try #require(await store.attend(work)?.value == true)
+            try #require(await store.setAttended(true, for: work)?.value == true)
             store.navigate(to: .init(place: .work(work)))
             let monitor = WorkKeyMonitor.Coordinator(store: store)
             let window = NSWindow(contentRect: .zero, styleMask: [.titled, .closable], backing: .buffered, defer: false)
@@ -69,7 +69,7 @@ struct WorkDesktopTests {
             _ = try sidebar.inspect().find(text: "delivery")
             _ = try sidebar.inspect().find(text: "studio")
 
-            try #require(await store.attend(task.id)?.value == true)
+            try #require(await store.setAttended(true, for: task.id)?.value == true)
             #expect(store.isAttended(area.id))
             store.navigate(to: .init(place: .work(task.id)))
             #expect(store.isAttended(task.id))
@@ -102,7 +102,7 @@ struct WorkDesktopTests {
             let work = try #require(store.projection.waiting.first?.work)
             let ancestors = store.projection.ancestors(of: work)
             let area = try #require(ancestors.first)
-            try #require(await store.attend(area.id)?.value == true)
+            try #require(await store.setAttended(true, for: area.id)?.value == true)
             try await awaitWorkChange { store.projection.states[area.id]?.contains(where: \.value.attended) == true }
             for node in ancestors {
                 let page = WorkDetailView(store: store, selection: .work(node.id))
@@ -300,7 +300,6 @@ struct WorkDesktopTests {
             host.layoutSubtreeIfNeeded()
             try await awaitWorkChange { store.runReading(at: waiting)?.value != nil }
             #expect(await fixture.runReadCount == 1)
-            #expect(store.runReadCounts.requests == 1)
 
             host.rootView = row(nil)
             host.layoutSubtreeIfNeeded()
@@ -308,11 +307,8 @@ struct WorkDesktopTests {
             host.layoutSubtreeIfNeeded()
             #expect(try host.rootView.inspect().find(text: "waiting").string() == "waiting")
             // Check the request path even if SwiftUI has yet to schedule the new row's task.
-            let cacheHits = store.runReadCounts.cacheHits
             await store.readRun(at: waiting)
-            #expect(store.runReadCounts.cacheHits == cacheHits + 1)
             #expect(await fixture.runReadCount == 1)
-            #expect(store.runReadCounts.requests == 1)
 
             await store.answerCheckpoint("hold", at: checkpoint)
             try await awaitWorkChange {
@@ -328,7 +324,6 @@ struct WorkDesktopTests {
             try await awaitWorkChange { store.runReading(at: ended)?.value != nil }
             #expect(try host.rootView.inspect().find(text: "succeeded").string() == "succeeded")
             #expect(await fixture.runReadCount == 2)
-            #expect(store.runReadCounts.requests == 2)
         }
     }
 

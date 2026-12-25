@@ -242,7 +242,7 @@ struct WorkStoreTests {
             let fence = planning(opened) + 1
             let closedReceipt = try receipt(closed, on: owner, planning: fence)
             await fixture.handleAttendWrites { _, _, _ in closedReceipt }
-            let closing = try #require(store.unattend(work))
+            let closing = try #require(store.setAttended(false, for: work))
             #expect(await closing.value)
             #expect(!store.attendedWork.contains(work))
             let peerState = try #require(seed.machines[peer]?.state)
@@ -287,7 +287,7 @@ struct WorkStoreTests {
             defer { group.cancelAll() }
             try await awaitWorkChange { store.navigationTargets.contains(page) && store.canSetAttended(work) }
             store.navigate(to: .init(place: page))
-            let closing = try #require(store.unattend(work))
+            let closing = try #require(store.setAttended(false, for: work))
             #expect(!store.attendedWork.contains(work))
             #expect(store.navigationTargets.contains(page))
             #expect(store.canvas == page)
@@ -321,7 +321,7 @@ struct WorkStoreTests {
         store.navigate(to: .init(place: .portfolio))
         let previousVisits = store.preferences.visits
 
-        let opening = try #require(store.attend(work))
+        let opening = try #require(store.setAttended(true, for: work))
         #expect(store.attendedWork.contains(work))
         #expect(store.canvas == .portfolio)
         #expect(!(await opening.value))
@@ -356,16 +356,16 @@ struct WorkStoreTests {
             try await awaitWorkChange { store.isLive(machine) && store.projection.work(work) != nil }
 
             let before = store.preferences
-            try #require(await store.attend(work)?.value == true)
+            try #require(await store.setAttended(true, for: work)?.value == true)
             #expect(store.preferences == before)
-            #expect(store.attend(work) == nil)
+            #expect(store.setAttended(true, for: work) == nil)
             #expect(store.canSetAttended(work))
 
-            let closing = try #require(store.unattend(work))
+            let closing = try #require(store.setAttended(false, for: work))
             #expect(store.canvas == .portfolio)
             try #require(await closing.value)
             #expect(!store.isAttended(work))
-            #expect(store.unattend(work) == nil)
+            #expect(store.setAttended(false, for: work) == nil)
             #expect(store.canSetAttended(work))
 
             #expect(store.preferences == before)
@@ -404,7 +404,7 @@ struct WorkStoreTests {
             defer { group.cancelAll() }
             try await awaitWorkChange { store.attendedWork.contains(work) && store.canSetAttended(work) }
             store.navigate(to: .init(place: .work(work)))
-            let closing = try #require(store.unattend(work))
+            let closing = try #require(store.setAttended(false, for: work))
             #expect(!store.attendedWork.contains(work))
             #expect(!(await closing.value))
             #expect(!store.attendedWork.contains(work))
@@ -449,7 +449,7 @@ struct WorkStoreTests {
             group.addTask { await store.observe() }
             defer { group.cancelAll() }
             try await awaitWorkChange { store.isLive(owner) }
-            let opening = try #require(store.attend(work))
+            let opening = try #require(store.setAttended(true, for: work))
             defer { opening.cancel() }
             #expect(store.attendedWork.contains(work))
             try await awaitWorkChange { store.machines[owner]?.state == opened }
@@ -485,7 +485,7 @@ struct WorkStoreTests {
             group.addTask { await store.observe() }
             defer { group.cancelAll() }
             try await awaitWorkChange { store.isLive(owner) }
-            let opening = try #require(store.attend(work))
+            let opening = try #require(store.setAttended(true, for: work))
             #expect(await opening.value)
             #expect(store.attendedWork.contains(work))
 
@@ -534,8 +534,8 @@ struct WorkStoreTests {
             defer { group.cancelAll() }
             try await awaitWorkChange { store.isLive(owner) && store.projection.work(work) != nil }
             store.navigate(to: .init(place: .work(work)))
-            try #require(await store.attend(work)?.value == true)
-            let closing = try #require(store.unattend(work))
+            try #require(await store.setAttended(true, for: work)?.value == true)
+            let closing = try #require(store.setAttended(false, for: work))
             #expect(store.canvas == .work(work))
             #expect(!store.isAttended(work))
             if coveredDuringWrite {

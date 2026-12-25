@@ -17,7 +17,6 @@ struct WorkPortfolioTests {
         try await cache.saveMachines(machines)
         let restored = try #require(DesktopSnapshotCache.load(from: directory))
         let unknown = WorkTreeProjection(works: fixture.list.works, machines: restored.machines)
-        #expect(unknown.unreportedMachines == ["Travel"])
         #expect(unknown.unreportedDetail == "No reading from Travel (awaiting report)")
         #expect(unknown.setAsideCount(attended: []) == 0)
         #expect(unknown.portfolioRows(.init()).count == 42)
@@ -27,7 +26,6 @@ struct WorkPortfolioTests {
         #expect(unreachable.unreportedDetail == "No reading from Travel (unreachable: version mismatch)")
 
         let tree = fixture.tree
-        #expect(tree.unreportedMachines.isEmpty)
         #expect(tree.unreportedDetail == nil)
         #expect(tree.setAsideCount(attended: []) == 34)
         let projects = tree.portfolioRows(.init())
@@ -56,8 +54,7 @@ struct WorkPortfolioTests {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
         let transport = try WorkFixtureTransport()
-        let store = WorkStore(transport: transport, directory: directory,
-                              snapshot: .init(work: fixture.list, machines: fixture.machines))
+        let store = WorkStore(transport: transport, directory: directory, snapshot: fixture.snapshot)
         #expect(store.canvas == .portfolio)
         #expect(store.preferences.expandedWork == [])
         let tree = store.projection
@@ -101,8 +98,7 @@ struct WorkPortfolioTests {
         let fixture = try PortfolioFixture()
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
-        let store = WorkStore(transport: try WorkFixtureTransport(), directory: directory,
-                              snapshot: .init(work: fixture.list, machines: fixture.machines))
+        let store = WorkStore(transport: try WorkFixtureTransport(), directory: directory, snapshot: fixture.snapshot)
         let tree = store.projection
         let studio = try #require(store.sidebarEntries.first)
         let counts = try #require(studio.rollup)
@@ -128,8 +124,7 @@ struct WorkPortfolioTests {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
         let transport = try WorkFixtureTransport()
-        let store = WorkStore(transport: transport, directory: directory,
-                              snapshot: .init(work: fixture.list, machines: fixture.machines))
+        let store = WorkStore(transport: transport, directory: directory, snapshot: fixture.snapshot)
         let sidebar = WorkSidebarView(store: store)
         let leaf = fixture.list.works[3]
         let expansion = store.preferences.expandedWork
@@ -158,8 +153,7 @@ struct WorkPortfolioTests {
         let fixture = try PortfolioFixture(conductor: true)
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
-        let store = WorkStore(transport: try WorkFixtureTransport(), directory: directory,
-                              snapshot: .init(work: fixture.list, machines: fixture.machines), localMachineId: "desk")
+        let store = WorkStore(transport: try WorkFixtureTransport(), directory: directory, snapshot: fixture.snapshot, localMachineId: "desk")
         let area = fixture.list.works[2].id
         let child = fixture.list.works[3].id
         let parentSession = try #require(store.projection.states[area]?.first?.value.primarySessionId)
@@ -193,6 +187,7 @@ struct WorkPortfolioTests {
 struct PortfolioFixture {
     let list: WorkList
     let machines: [String: MachineReport]
+    var snapshot: DesktopSnapshotCache.Snapshot { .init(work: list, machines: machines) }
     var tree: WorkTreeProjection { WorkTreeProjection(works: list.works, machines: machines) }
 
     init(attended: Bool = false, conductor: Bool = false, largeCatalog: Bool = true, deskId: String = "desk") throws {

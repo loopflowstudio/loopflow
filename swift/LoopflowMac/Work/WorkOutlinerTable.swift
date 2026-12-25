@@ -296,7 +296,7 @@ struct WorkOutlinerTable: NSViewRepresentable {
             // The fleet can refresh while the menu is open. Honor the action shown.
             guard let (id, attend) = sender.representedObject as? (WorkId, Bool),
                   !store.triaging, store.canSetAttended(id) else { return }
-            if attend { store.attend(id) } else { store.unattend(id) }
+            store.setAttended(attend, for: id)
         }
     }
 }

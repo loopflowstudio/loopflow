@@ -360,31 +360,14 @@ struct WorkTreeProjection: Sendable {
         var staleMachines: [String: UnixSeconds] = [:]
         fileprivate var hasExecution = false
 
-        fileprivate mutating func include(_ reports: [Report<WorkExecution>], ended: Bool) -> WorkExecutionStatus? {
-            var best: Report<WorkExecution>?
-            for report in reports {
-                let work = report.value
-                if work.attended || !work.sessions.isEmpty || !work.workspaces.isEmpty
-                    || work.primaryRun != nil || work.status != .idle {
-                    hasExecution = true
-                }
-                if !ended, report.cachedAt == nil, work.statusPriority > (best?.value.statusPriority ?? -1) {
-                    best = report
-                }
-            }
-            guard !ended else { return nil }
-            guard let best else {
-                for report in reports { staleMachines[report.machine] = report.cachedAt }
-                return nil
-            }
-            switch best.value.status {
+        fileprivate mutating func include(_ report: Report<WorkExecution>) {
+            switch report.value.status {
             case .waiting: waiting += 1
             case .working: working += 1
             case .stopped: stopped += 1
             case .idle: break
             }
-            prefer(best)
-            return best.value.status
+            prefer(report)
         }
 
         fileprivate mutating func include(_ branch: Self) {
@@ -448,16 +431,11 @@ struct WorkTreeProjection: Sendable {
     private let rootIds: [WorkId]
     private let personalRoot: WorkId?
     let topLevelIds: [WorkId]
-    private(set) var unreportedMachines: [String] = []
+    private var missingReadings: [String] = []
     var unreportedDetail: String? {
-        guard !unreportedMachines.isEmpty else { return nil }
-        let parts = machines.keys.sorted().compactMap { id -> String? in
-            guard let machine = machines[id], machine.state == nil else { return nil }
-            let reach = machine.stateReach.freshness(observedAt: nil)
-            return "\(machine.label) (\(reach))"
-        }
-        return "No reading from " + parts.joined(separator: ", ")
+        missingReadings.isEmpty ? nil : "No reading from " + missingReadings.joined(separator: ", ")
     }
+
     private(set) var rollups: [WorkId: Rollup] = [:]
     private var registrations: [WorkId: [Report<RepositoryRegistration>]] = [:]
     private var setAside: Set<WorkId> = []
@@ -519,10 +497,10 @@ struct WorkTreeProjection: Sendable {
             catalog = entries(roots: roots)
         }
 
-        for id in machines.keys.sorted() {
-            guard let machine = machines[id] else { continue }
+        for (id, machine) in machines.sorted(by: { $0.key < $1.key }) {
             guard let body = machine.state else {
-                unreportedMachines.append(machine.label)
+                let reach = machine.stateReach.freshness(observedAt: nil)
+                missingReadings.append("\(machine.label) (\(reach))")
                 continue
             }
             let state = Report(machine: id, label: machine.label, cachedAt: machine.stateReach.cachedAt(observedAt: body.observedAt),
@@ -531,16 +509,15 @@ struct WorkTreeProjection: Sendable {
                 registrations[record.repositoryId, default: []].append(state.withValue(record))
             }
             for session in body.unboundSessions {
-                let address = SessionAddress(machine: id, id: session.id)
-                sessionStatuses[address] = state.withValue(session)
+                let report = state.withValue(session)
+                unboundSessions.append(report)
+                sessionStatuses[SessionAddress(machine: id, id: session.id)] = report
             }
-            for work in state.value.works {
+            for work in body.works {
                 let report = state.withValue(work)
                 states[work.workId, default: []].append(report)
-                if report.cachedAt == nil {
-                    if let status = work.primaryRun {
-                        liveRunPositions.insert(RunPosition(machine: id, status: status))
-                    }
+                if report.cachedAt == nil, let status = work.primaryRun {
+                    liveRunPositions.insert(RunPosition(machine: id, status: status))
                 }
                 if work.attended { attendedOwners[work.workId, default: []].insert(id) }
                 for session in work.sessions {
@@ -552,12 +529,11 @@ struct WorkTreeProjection: Sendable {
                     workspaces[id, default: [:]][workspace.id] = state.withValue(workspace)
                 }
             }
-            for workspace in state.value.unboundWorkspaces {
+            for workspace in body.unboundWorkspaces {
                 let report = state.withValue(workspace)
                 unboundWorkspaces.append(report)
                 workspaces[id, default: [:]][workspace.id] = report
             }
-            unboundSessions += state.value.unboundSessions.map(state.withValue)
             providerLimits += body.providerLimits.map(state.withValue)
         }
         summarize(catalog)
@@ -572,8 +548,12 @@ struct WorkTreeProjection: Sendable {
     }
 
     private func execution(for id: WorkId, machine: String?) -> Report<WorkExecution>? {
-        guard let work = works[id], work.ended == nil else { return nil }
-        return states[id]?.lazy.filter { $0.cachedAt == nil && (machine == nil || $0.machine == machine) }
+        guard let reports = states[id], let work = works[id], work.ended == nil else { return nil }
+        return strongestLive(reports, machine: machine)
+    }
+
+    private func strongestLive(_ reports: [Report<WorkExecution>], machine: String? = nil) -> Report<WorkExecution>? {
+        reports.lazy.filter { $0.cachedAt == nil && (machine == nil || $0.machine == machine) }
             .max { $0.value.statusPriority < $1.value.statusPriority }
     }
 
@@ -690,25 +670,33 @@ struct WorkTreeProjection: Sendable {
         var index = 0
         func includeReports(_ entry: Entry, in branch: inout Rollup) {
             guard let reports = states[entry.id] else { return }
-            switch branch.include(reports, ended: entry.work.ended != nil) {
-            case .working: workingWorkCount += 1
-            case .waiting:
-                let start = waiting.count
-                for report in reports where report.cachedAt == nil && report.value.status == .waiting {
-                    for stop in report.value.waitingStops(on: report.machine) {
-                        let item = WaitingItem.stop(stop)
-                        if seen.insert(item.id).inserted { waiting.append(item) }
-                    }
-                    for workspace in report.value.workspaces where workspace.endedAt == nil {
-                        guard let landing = workspace.landing, landing.state == .blocked else { continue }
-                        let item = WaitingItem.landing(work: entry.id, machine: report.machine, workspace: workspace.id,
-                                                      sentence: landing.sentence)
-                        if seen.insert(item.id).inserted { waiting.append(item) }
-                    }
-                }
-                if start < waiting.count { waitingRanges[entry.id] = start..<waiting.count }
-            default: break
+            // Cached and ended activity protects a project, but only live Work contributes to counts.
+            branch.hasExecution = branch.hasExecution || reports.contains { report in
+                let work = report.value
+                return work.attended || !work.sessions.isEmpty || !work.workspaces.isEmpty
+                    || work.primaryRun != nil || work.status != .idle
             }
+            guard entry.work.ended == nil else { return }
+            guard let best = strongestLive(reports) else {
+                for report in reports { branch.staleMachines[report.machine] = report.cachedAt }
+                return
+            }
+            branch.include(best)
+            guard best.value.status == .waiting else { return }
+            let start = waiting.count
+            for report in reports where report.cachedAt == nil && report.value.status == .waiting {
+                for stop in report.value.waitingStops(on: report.machine) {
+                    let item = WaitingItem.stop(stop)
+                    if seen.insert(item.id).inserted { waiting.append(item) }
+                }
+                for workspace in report.value.workspaces where workspace.endedAt == nil {
+                    guard let landing = workspace.landing, landing.state == .blocked else { continue }
+                    let item = WaitingItem.landing(work: entry.id, machine: report.machine, workspace: workspace.id,
+                                                  sentence: landing.sentence)
+                    if seen.insert(item.id).inserted { waiting.append(item) }
+                }
+            }
+            if start < waiting.count { waitingRanges[entry.id] = start..<waiting.count }
         }
 
         func visit(depth: Int, parent: inout Rollup) {
@@ -727,7 +715,7 @@ struct WorkTreeProjection: Sendable {
                     visit(depth: depth + 1, parent: &branch)
                     rollups[entry.id] = branch
                 }
-                if entry.work.isRepository, !branch.hasExecution, unreportedMachines.isEmpty,
+                if entry.work.isRepository, !branch.hasExecution, missingReadings.isEmpty,
                    let records = registrations[entry.id], records.allSatisfy({ $0.value.standing != .current }) {
                     setAside.insert(entry.id)
                 }
@@ -736,6 +724,7 @@ struct WorkTreeProjection: Sendable {
         }
         var forest = Rollup()
         visit(depth: 0, parent: &forest)
+        workingWorkCount = forest.working
     }
 
     // A pending Attend is evidence even before a Machine reports the write.

@@ -75,11 +75,11 @@ struct LiveWorkTransportTests {
                 let created = WorkId(try #require((new["task"] as? [String: Any])?["id"] as? String))
                 try await awaitWorkChange { store.projection.work(created)?.title == "Created while observing" }
 
-                let opening = try #require(store.attend(work))
+                let opening = try #require(store.setAttended(true, for: work))
                 #expect(store.attendedWork.contains(work))
                 #expect(await opening.value)
                 try await awaitWorkChange { store.projection.states[work]?.contains { $0.value.attended } == true }
-                let closing = try #require(store.unattend(work))
+                let closing = try #require(store.setAttended(false, for: work))
                 #expect(!store.attendedWork.contains(work))
                 #expect(await closing.value)
                 try await awaitWorkChange { store.projection.states[work]?.contains { $0.value.attended } != true }

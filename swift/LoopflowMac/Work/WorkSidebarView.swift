@@ -297,7 +297,7 @@ private struct WorkSidebarRow: View {
         let attended = store.isAttended(entry.id)
         if hover.isHovered || keyboardCursor {
             RexIconButton(attended ? "bell.slash" : "bell", store.attendanceHelp(entry.id)) {
-                if attended { store.unattend(entry.id) } else { store.attend(entry.id) }
+                store.setAttended(!attended, for: entry.id)
             }
             .disabled(store.triaging || !store.canSetAttended(entry.id))
         } else if attended {

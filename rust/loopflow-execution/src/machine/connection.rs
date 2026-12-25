@@ -1,4 +1,5 @@
-use crate::machine::ssh::lf_remote_path;
+use crate::build_identity;
+use crate::machine::ssh::{lf_remote_path, sh_quote};
 use crate::store::Store;
 use anyhow::{anyhow, Context};
 use loopflow_model::durable::{Machine, MachineId};
@@ -24,10 +25,7 @@ pub struct ConnectionFailure {
 }
 
 pub(crate) fn connection_failure(target: &str, kind: FailureKind, detail: &str) -> anyhow::Error {
-    let ssh = format!(
-        "ssh -o ControlPath=none -- {}",
-        crate::machine::ssh::sh_quote(target)
-    );
+    let ssh = format!("ssh -o ControlPath=none -- {}", sh_quote(target));
     let guidance = match kind {
         FailureKind::NeedsSignIn => format!("needs-sign-in: run `{ssh}` to set up SSH key access, then retry"),
         FailureKind::HostKeyUnknown => format!("host-key unknown: run `{ssh}` and verify the host fingerprint before accepting it"),
@@ -76,13 +74,14 @@ fn transport_failure_kind(detail: &str) -> FailureKind {
     }
 }
 
-pub fn install_command(target: &str) -> String {
-    format!(
-        "ssh -- {} {}",
-        crate::machine::ssh::sh_quote(target),
-        crate::machine::ssh::sh_quote(crate::machine::connection::INSTALL_COMMAND)
-    )
+fn ssh_command(target: &str, command: &str) -> String {
+    format!("ssh -- {} {}", sh_quote(target), sh_quote(command))
 }
+
+pub fn install_command(target: &str) -> String {
+    ssh_command(target, INSTALL_COMMAND)
+}
+
 pub async fn find_machine(store: &Store, selector: &str) -> anyhow::Result<Machine> {
     store
         .machines()
@@ -176,17 +175,12 @@ async fn probe_as(
     }
     let text = String::from_utf8(output.stdout)?;
     let mut lines = text.lines();
-    // `lf --version` prints the build version, then a label such as
-    // `(build 3f3153d95 on v0.15.3)`; only the version compares.
-    let version = lines
-        .next()
-        .and_then(|line| line.strip_prefix("lf "))
-        .and_then(|line| line.split_whitespace().next());
+    let version = lines.next().and_then(build_identity::parse_version);
     if text.trim() == "lf-not-installed" && output.status.code() == Some(127) {
         return Err(connection_failure(
             diagnostic_target,
             FailureKind::MissingLf,
-            detail.trim(),
+            detail,
         ));
     }
     let update = || label.map_or_else(|| ssh_update_command(target), update_command);
@@ -213,7 +207,7 @@ async fn probe_as(
 }
 
 pub fn report_version(name: &str, remote: &str) {
-    let local = crate::build_identity::version();
+    let local = build_identity::version();
     if remote == local {
         return;
     }
@@ -225,34 +219,29 @@ pub fn report_version(name: &str, remote: &str) {
 
 pub(crate) fn repair_commands(name: &str, version: Option<&str>, local_first: bool) -> String {
     let remote = update_command(name);
-    let (verb, action) = match version.and_then(pinned_install_command) {
-        Some(command) => ("install", format!("{name}'s build here: {command}")),
-        None => ("update", "this Machine: lf install".to_owned()),
+    let (install, update) = if local_first {
+        ("Install", "Update")
+    } else {
+        ("install", "update")
+    };
+    let local = match version.and_then(pinned_install_command) {
+        Some(command) => format!("{install} {name}'s build here: {command}"),
+        None => format!("{update} this Machine: lf install"),
     };
     if local_first {
-        let first = if verb == "install" {
-            "Install"
-        } else {
-            "Update"
-        };
-        format!("  {first} {action}\n  Or update {name}: {remote}")
+        format!("  {local}\n  Or update {name}: {remote}")
     } else {
-        format!("  Update {name}: {remote}\n  Or {verb} {action}")
+        format!("  Update {name}: {remote}\n  Or {local}")
     }
 }
 
 pub fn pinned_install_command(version: &str) -> Option<String> {
-    let (tag, revision) = match version.split_once('+') {
-        Some((tag, revision)) => (tag, Some(revision)),
-        None => (version, None),
-    };
-    crate::build_identity::release_tag(tag)?;
-    match revision {
-        Some(sha) => {
-            crate::build_identity::revision_pin(sha).then(|| format!("lf install --revision {sha}"))
-        }
-        None => Some(format!("lf install --version {tag}")),
+    if let Some((tag, sha)) = version.split_once('+') {
+        build_identity::release_tag(tag)?;
+        return build_identity::revision_pin(sha).then(|| format!("lf install --revision {sha}"));
     }
+    build_identity::release_tag(version)?;
+    Some(format!("lf install --version {version}"))
 }
 
 pub fn update_command(name: &str) -> String {
@@ -265,17 +254,12 @@ pub(crate) fn status_command(name: &str) -> String {
 
 fn machine_command(verb: &str, name: &str) -> String {
     let separator = if name.starts_with('-') { " --" } else { "" };
-    let label =
-        shlex::try_quote(name).unwrap_or_else(|_| crate::machine::ssh::sh_quote(name).into());
+    let label = shlex::try_quote(name).unwrap_or_else(|_| sh_quote(name).into());
     format!("lf machine {verb}{separator} {label}")
 }
 
 fn ssh_update_command(target: &str) -> String {
-    format!(
-        "ssh -- {} {}",
-        crate::machine::ssh::sh_quote(target),
-        crate::machine::ssh::sh_quote(&format!("{}; lf install", lf_remote_path()))
-    )
+    ssh_command(target, &format!("{}; lf install", lf_remote_path()))
 }
 
 pub async fn resolve_target(
@@ -305,14 +289,14 @@ async fn verify_target_as(
     private: bool,
 ) -> anyhow::Result<()> {
     let probe = probe_machine(machine, forward_agent, private).await?;
-    verify_identity(&machine.id, probe.id?)?;
+    verify_identity(&machine.id, &probe.id?)?;
     report_version(&machine.name(), &probe.version);
     Ok(())
 }
 
-pub fn verify_identity(expected: &MachineId, reached: MachineId) -> anyhow::Result<()> {
+pub fn verify_identity(expected: &MachineId, reached: &MachineId) -> anyhow::Result<()> {
     anyhow::ensure!(
-        reached == *expected,
+        reached == expected,
         "remote machine identity changed: expected {expected}, reached {reached}; remove and add the connection again"
     );
     Ok(())

@@ -624,9 +624,9 @@ fn attach(
             .with_context(|| format!("install private lf on {}", rental.provider_name))?;
             digest
         }
-        None => super::install::install_matching_remote(
+        None => super::install::bootstrap_rental(
             first_contact(route),
-            super::install::RemoteTarget::RentalBootstrap { arch: arch.trim() },
+            arch.trim(),
             has_lease,
         )
         .with_context(|| format!(

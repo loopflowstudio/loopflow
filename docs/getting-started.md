@@ -166,15 +166,14 @@ stable v0.16.0 is not newer than the installed 0.17.0; keeping it
 stream: stable (recorded in ~/.lf/config.yaml)
 ```
 
-The stream flags (`--stable`, `--preview`, `--dev`) record your choice even when
-Loopflow keeps the installed build, and `lf install` without a flag follows that
-choice. `--version <tag>` (such as `0.17.0` or `v0.17.0-rc.1`) and
-`--revision <sha>` (a 7–40 character `main` commit SHA with CI packages still
-available) install that exact build without changing the recorded stream, so
-scheduled updates keep following it. Promotion still refuses a build that
-cannot read this Machine's store. To move an added remote Machine to this build
-instead, run `lf machine update <name>`
-([Keep remote Machines on the same build](ops.md#keep-remote-machines-on-the-same-build)).
+`--stable`, `--preview`, and `--dev` record your choice even when Loopflow
+keeps the installed build. Plain `lf install` and scheduled updates follow it.
+
+For a one-time install, use `--version` with a release tag such as `v0.17.0-rc.1`
+or `--revision` with 7–40 hex digits of a `main` commit whose CI packages are
+still available. These flags leave the stream unchanged. To
+[update a remote Machine](ops.md#keep-remote-machines-on-the-same-build)
+to this build, run `lf machine update <name>`.
 
 `lf install` also keeps the local client server (used by Loopflow Desktop and
 held Task conversations) in sync without interrupting running agents. Check it

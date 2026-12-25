@@ -100,14 +100,9 @@ and read the store. An inactive server stays off until needed.
 - If replacement startup fails after commit, the new build stays selected.
   Inspect `lf server status`, then run `lf install server` to retry.
 
-When an added remote Machine runs a different build or an incompatible protocol
-revision, errors name both repair directions: `lf machine update <name>` moves
-the remote Machine to this build (running `lf install promote` there so held
-conversations and running Graphs survive and migration-ahead stores refuse
-cleanly), and `lf install --version <tag>` or `lf install --revision <sha>`
-moves this Machine to the remote's build without changing your recorded update
-stream. See
-[Keep remote Machines on the same build](ops.md#keep-remote-machines-on-the-same-build).
+If a remote Machine refuses the protocol revision, run `lf machine update <name>`
+to install this build there. To match its build here, follow the
+[install command in the warning](ops.md#keep-remote-machines-on-the-same-build).
 
 To restore disabled background access, enable Loopflow in macOS System
 Settings or enable its user service on Linux. Status checks, Retry, and

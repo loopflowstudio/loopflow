@@ -11,7 +11,7 @@ use loopflow_execution::machine::connection::verify_identity;
 use loopflow_execution::machine::ssh::{lf_remote_path, sh_quote};
 use loopflow_model::durable::MachineId;
 
-use super::published::{matching_package, require_revision};
+use super::published::{checked, matching_package, require_revision};
 
 #[derive(Debug)]
 pub(in crate::lf::commands) struct RemoteInstall {
@@ -37,23 +37,16 @@ impl RemoteInstall {
             private,
             Duration::from_secs(20),
         )?;
-        let mut fields = std::str::from_utf8(&output)?.split_terminator('\0');
-        let [id, version, os, arch, cli, app] = std::array::from_fn(|_| fields.next());
-        let [Some(id), Some(version), Some(os), Some(arch), Some(cli), Some(app)] =
-            [id, version, os, arch, cli, app]
-        else {
+        let fields: Vec<_> = std::str::from_utf8(&output)?
+            .split_terminator('\0')
+            .collect();
+        let [id, version, os, arch, cli, app] = fields[..] else {
             bail!("remote did not return its installation details");
         };
-        ensure!(
-            fields.next().is_none(),
-            "unexpected remote installation details"
-        );
         let id = MachineId::parse(id)
             .map_err(|_| anyhow!("remote did not return its Machine identity"))?;
-        verify_identity(expected, id.clone())?;
-        let version = version
-            .strip_prefix("lf ")
-            .and_then(|line| line.split_whitespace().next())
+        verify_identity(expected, &id)?;
+        let version = loopflow_execution::build_identity::parse_version(version)
             .context("remote did not return its lf version")?;
         let os = match os {
             "Darwin" => "macos",
@@ -65,22 +58,39 @@ impl RemoteInstall {
             "x86_64" => "x86_64",
             _ => bail!("remote must run on arm64 or x86_64"),
         };
-        let app = (!app.is_empty()).then(|| app.to_owned());
+        let app = (!app.is_empty()).then_some(app);
+        for path in std::iter::once(cli).chain(app) {
+            ensure!(
+                Path::new(path).is_absolute() && !path.contains(['\0', '\n', '\r']),
+                "remote install paths must be absolute and on one line"
+            );
+        }
         Ok(Self {
             id,
             version: version.to_owned(),
             os,
             arch,
             cli: cli.to_owned(),
-            app,
+            app: app.map(str::to_owned),
         })
     }
-}
 
-#[derive(Debug)]
-pub(in crate::lf::commands) enum RemoteTarget<'a> {
-    RentalBootstrap { arch: &'a str },
-    Registered(&'a RemoteInstall),
+    pub(in crate::lf::commands) fn update(&self, ssh: Command, private: bool) -> Result<()> {
+        let directory = tempfile::tempdir()?;
+        let cli = matching_package(self.os, self.arch, self.app.is_some(), directory.path())?;
+        let payload = if self.app.is_some() {
+            checked(Command::new("tar").current_dir(directory.path()).args([
+                "-cf",
+                "payload.tar",
+                "lf",
+                "Loopflow.dmg",
+            ]))?;
+            directory.path().join("payload.tar")
+        } else {
+            cli
+        };
+        promote_remote(ssh, &payload, Some(self), private)
+    }
 }
 
 // Keep the public CLI entry. Resolving a symlink is only for finding its app,
@@ -105,67 +115,38 @@ fi
 printf '%s\000' "$id" "$version" "$os" "$arch" "$cli" "$app"
 "#;
 
-/// Return the digest of the transferred CLI for rental server readiness.
-pub(in crate::lf::commands) fn install_matching_remote(
+/// A new rental has no Machine ID yet. Its server must serve this exact binary.
+pub(in crate::lf::commands) fn bootstrap_rental(
     ssh: Command,
-    target: RemoteTarget<'_>,
+    arch: &str,
     private: bool,
 ) -> Result<String> {
-    let (os, arch, cli, app, id) = match target {
-        RemoteTarget::RentalBootstrap { arch } => ("linux", arch, None, None, None),
-        RemoteTarget::Registered(remote) => (
-            remote.os,
-            remote.arch,
-            Some(remote.cli.as_str()),
-            remote.app.as_deref(),
-            Some(&remote.id),
-        ),
-    };
-    let script = promotion_script(
-        cli,
-        app,
-        id,
-        crate::build_info::BUILD_VERSION,
-        crate::build_info::source_revision(),
-    )?;
-    let temporary = tempfile::tempdir()?;
-    let package = matching_package(os, arch, app.is_some(), temporary.path())?;
-    let digest = file_sha256(&package.cli)?;
-    // Stream from disk instead of buffering a CLI or a DMG in the driver.
-    let payload = if package.dmg.is_some() {
-        let archive = temporary.path().join("payload.tar");
-        let status = Command::new("tar")
-            .current_dir(temporary.path())
-            .arg("-cf")
-            .arg(&archive)
-            .args(["lf", "Loopflow.dmg"])
-            .status()
-            .context("pack remote installation")?;
-        ensure!(
-            status.success(),
-            "could not pack remote installation ({status})"
-        );
-        archive
-    } else {
-        package.cli
-    };
-    let output = run_remote(ssh, &script, Stdio::from(File::open(payload)?), private)?;
-    let verify = || {
-        let installed: super::BinaryPreflight = serde_json::from_slice(&output)
-            .context("read the installed remote build's identity")?;
-        require_revision(
-            &installed.candidate.source_revision,
-            crate::build_info::source_revision(),
-        )
-    };
-    verify().map_err(|error| {
-        if private {
-            anyhow!("could not verify the installed remote build's identity")
-        } else {
-            error
-        }
-    })?;
+    let directory = tempfile::tempdir()?;
+    let cli = matching_package("linux", arch, false, directory.path())?;
+    let digest = file_sha256(&cli)?;
+    promote_remote(ssh, &cli, None, private)?;
     Ok(digest)
+}
+
+fn promote_remote(
+    ssh: Command,
+    payload: &Path,
+    remote: Option<&RemoteInstall>,
+    private: bool,
+) -> Result<()> {
+    let revision = crate::build_info::source_revision();
+    let script = promotion_script(remote, crate::build_info::BUILD_VERSION, revision);
+    let output = run_remote(ssh, &script, Stdio::from(File::open(payload)?), private)?;
+    serde_json::from_slice::<super::BinaryPreflight>(&output)
+        .context("read the installed remote build's identity")
+        .and_then(|installed| require_revision(&installed.candidate.source_revision, revision))
+        .map_err(|error| {
+            if private {
+                anyhow!("could not verify the installed remote build's identity")
+            } else {
+                error
+            }
+        })
 }
 
 pub(in crate::lf::commands) fn run_remote(
@@ -217,32 +198,22 @@ fn run_ssh(
     Ok(output.stdout)
 }
 
-fn validate_paths(cli_target: Option<&str>, app_target: Option<&str>) -> Result<()> {
-    for path in cli_target.into_iter().chain(app_target) {
-        ensure!(
-            Path::new(path).is_absolute() && !path.contains(['\0', '\n', '\r']),
-            "remote install paths must be absolute and on one line"
-        );
-    }
-    Ok(())
-}
-
-fn promotion_script(
-    cli_target: Option<&str>,
-    app_target: Option<&str>,
-    machine: Option<&MachineId>,
-    version: &str,
-    revision: &str,
-) -> Result<String> {
-    validate_paths(cli_target, app_target)?;
-    Ok(format!(
-        "cli_target={}\napp_target={}\nexpected_machine={}\nversion={}\nrevision={}\n{PROMOTE}",
-        cli_target.map_or_else(|| "\"$HOME/.local/bin/lf\"".into(), sh_quote),
-        sh_quote(app_target.unwrap_or_default()),
-        sh_quote(machine.map_or("", MachineId::as_str)),
+fn promotion_script(remote: Option<&RemoteInstall>, version: &str, revision: &str) -> String {
+    let (cli, app, id) = match remote {
+        Some(remote) => (
+            sh_quote(&remote.cli),
+            remote.app.as_deref().unwrap_or(""),
+            remote.id.as_str(),
+        ),
+        None => (r#""$HOME/.local/bin/lf""#.into(), "", ""),
+    };
+    format!(
+        "cli_target={cli}\napp_target={}\nexpected_machine={}\nversion={}\nrevision={}\n{PROMOTE}",
+        sh_quote(app),
+        sh_quote(id),
         sh_quote(version),
         sh_quote(revision),
-    ))
+    )
 }
 
 const PROMOTE: &str = r#"set -e
@@ -372,14 +343,15 @@ mod tests {
         std::fs::set_permissions(&target, std::fs::Permissions::from_mode(0o700)).unwrap();
         let run = |expected: &MachineId, revision: &str, refusal: bool| {
             use std::io::{Seek, Write};
-            let script = promotion_script(
-                target.to_str(),
-                None,
-                Some(expected),
-                "0.17.0+123456789",
-                "wanted",
-            )
-            .unwrap();
+            let remote = RemoteInstall {
+                id: expected.clone(),
+                version: "0.16.0".into(),
+                os: "linux",
+                arch: "x86_64",
+                cli: target.to_str().unwrap().into(),
+                app: None,
+            };
+            let script = promotion_script(Some(&remote), "0.17.0+123456789", "wanted");
             let mut input = tempfile::tempfile().unwrap();
             let promote = if refusal {
                 "echo 'store is ahead' >&2; exit 1"

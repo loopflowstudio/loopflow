@@ -45,7 +45,7 @@ mod epoch_fence_tests;
 mod published;
 mod remote;
 pub use published::{parse_release_pin, parse_revision_pin, Selection, Stream};
-pub(super) use remote::{install_matching_remote, run_remote, RemoteInstall, RemoteTarget};
+pub(super) use remote::{bootstrap_rental, run_remote, RemoteInstall};
 
 pub fn run(selection: Option<Selection<'_>>, command: Option<&InstallCommand>) -> Result<()> {
     let private_bin = select_private_bin()?;

@@ -77,21 +77,21 @@ pub(super) fn install(selection: Option<Selection<'_>>, private_bin: Option<&Pat
     }
     let directory = install_dir(private_bin)?;
     let home = loopflow_execution::store::lf_home_dir();
-    let updated = match selection {
-        Some(Selection::Release(tag)) => {
+    let target = match selection {
+        Some(target) => target,
+        None => Selection::Stream(recorded_stream(&home)?.unwrap_or(Stream::Stable)),
+    };
+    let updated = match target {
+        Selection::Release(tag) => {
             install_release_tag(&http_client()?, tag, &directory, private)?;
             true
         }
-        Some(Selection::Revision(pin)) => {
+        Selection::Revision(pin) => {
             let revision = resolve_revision(pin)?;
             main_build(Some(&revision), &directory, private)?;
             true
         }
-        selected => {
-            let stream = match selected {
-                Some(Selection::Stream(stream)) => stream,
-                _ => recorded_stream(&home)?.unwrap_or(Stream::Stable),
-            };
+        Selection::Stream(stream) => {
             eprintln!("Checking the {} stream…", stream.as_str());
             if stream == Stream::Dev {
                 main_build(None, &directory, private)?;
@@ -130,10 +130,7 @@ fn kept_release_version(cli: &Path, tag: &str, private: bool) -> Result<Option<S
         return Ok(None);
     };
     let stdout = String::from_utf8_lossy(&output.stdout);
-    let version = stdout
-        .strip_prefix("lf ")
-        .and_then(|line| line.split_whitespace().next());
-    Ok(version
+    Ok(build_identity::parse_version(&stdout)
         .filter(|version| version_key(version).is_some_and(|installed| installed > release))
         .map(str::to_owned))
 }
@@ -223,8 +220,8 @@ fn install_release_tag(client: &Client, tag: &str, directory: &Path, private: bo
         let temporary = tempfile::tempdir()?;
         let target = package_target(std::env::consts::OS, std::env::consts::ARCH)
             .context("no release package is built for this platform")?;
-        let package = download_release_package(client, tag, target, false, temporary.path())?;
-        return super::install_private_cli(&package.cli, &cli);
+        let candidate = download_release_package(client, tag, target, false, temporary.path())?;
+        return super::install_private_cli(&candidate, &cli);
     }
     let app = app_destination(&cli);
     if is_current(directory, tag, app.as_deref()) {
@@ -339,9 +336,7 @@ fn record_stream(home: &Path, stream: Stream) -> Result<()> {
     })
 }
 
-/// Install the package CI built for the newest green main commit, with its
-/// Loopflow.app on a Mac. GitHub keeps those artifacts behind authentication,
-/// so this uses the `gh` login.
+/// Install a green main build using the Machine's `gh` login.
 fn main_build(pin: Option<&str>, directory: &Path, private: bool) -> Result<()> {
     let target = package_target(std::env::consts::OS, std::env::consts::ARCH)
         .ok_or_else(|| anyhow!("no main package is built for this platform"))?;
@@ -393,7 +388,7 @@ fn resolve_revision(pin: &str) -> Result<String> {
     .with_context(|| format!("resolve Loopflow revision {pin}"))?;
     let revision = revision.trim();
     anyhow::ensure!(
-        revision.len() == 40 && revision_pin(revision) && revision.starts_with(pin),
+        build_identity::is_revision(revision) && revision.starts_with(pin),
         "GitHub did not resolve {pin} to a matching commit"
     );
     Ok(revision.to_owned())
@@ -437,19 +432,14 @@ fn main_run(revision: Option<&str>) -> Result<(u64, String)> {
     run
 }
 
-#[derive(Debug)]
-pub(super) struct Package {
-    pub cli: PathBuf,
-    pub dmg: Option<PathBuf>,
-}
-
-/// Fetch this build's counterpart before the target has any GitHub logins.
+/// Return this build's CLI for the target and stage Loopflow.dmg beside it
+/// when the Machine also has the app.
 pub(super) fn matching_package(
     os: &str,
     arch: &str,
     needs_app: bool,
     directory: &Path,
-) -> Result<Package> {
+) -> Result<PathBuf> {
     let target =
         package_target(os, arch).with_context(|| format!("no Loopflow package for {os}/{arch}"))?;
     let version = crate::build_info::BUILD_VERSION;
@@ -459,27 +449,26 @@ pub(super) fn matching_package(
         }
     }
     let revision = crate::build_info::source_revision();
-    let download = || -> Result<Package> {
+    let download = || -> Result<PathBuf> {
         anyhow::ensure!(
-            revision.len() == 40 && revision_pin(revision),
+            build_identity::is_revision(revision),
             "this executable has no published source revision"
         );
         let run = match option_env!("LOOPFLOW_MAIN_PACKAGE_RUN").filter(|run| !run.is_empty()) {
             Some(run) => run.parse()?,
             None => main_run(Some(revision))?.0,
         };
-        Ok(Package {
-            cli: download_main_cli(run, target, directory)?,
-            dmg: needs_app
-                .then(|| download_main_dmg(run, directory))
-                .transpose()?,
-        })
+        let cli = download_main_cli(run, target, directory)?;
+        if needs_app {
+            download_main_dmg(run, directory)?;
+        }
+        Ok(cli)
     };
     match download() {
         Ok(package) => Ok(package),
         Err(error) if !needs_app && os == std::env::consts::OS && arch == std::env::consts::ARCH => {
             eprintln!("No CI package available for {revision}; transferring this executable ({error:#})");
-            Ok(Package { cli: std::env::current_exe()?, dmg: None })
+            Ok(std::env::current_exe()?)
         }
         Err(error) => Err(error).with_context(|| format!(
             "CI packages for {revision} are unavailable for {os}/{arch}; update this Machine with `lf install --dev` first"
@@ -493,13 +482,13 @@ fn download_release_package(
     target: &str,
     needs_app: bool,
     directory: &Path,
-) -> Result<Package> {
+) -> Result<PathBuf> {
     let manifest = release_asset(client, tag, "SHA256SUMS")
         .send()?
         .error_for_status()?
         .text()?;
     let name = format!("lf-{target}.tar.gz");
-    let asset = |name: &str| -> Result<PathBuf> {
+    let asset = |name: &str| -> Result<()> {
         let expected = manifest_digest(&manifest, name)
             .with_context(|| format!("published SHA256SUMS does not name {name}"))?;
         let path = directory.join(name);
@@ -514,13 +503,14 @@ fn download_release_package(
             actual == expected,
             "digest mismatch for {name}: expected {expected}, downloaded {actual}"
         );
-        Ok(path)
+        Ok(())
     };
     asset(&name)?;
-    Ok(Package {
-        cli: unpack_cli(directory, &name)?,
-        dmg: needs_app.then(|| asset("Loopflow.dmg")).transpose()?,
-    })
+    let cli = unpack_cli(directory, &name)?;
+    if needs_app {
+        asset("Loopflow.dmg")?;
+    }
+    Ok(cli)
 }
 
 fn download_main_cli(run: u64, target: &str, directory: &Path) -> Result<PathBuf> {
@@ -618,7 +608,7 @@ impl Drop for DiskImage {
     }
 }
 
-fn checked(command: &mut Command) -> Result<()> {
+pub(super) fn checked(command: &mut Command) -> Result<()> {
     let output = command
         .output()
         .with_context(|| format!("start {:?}", command.get_program()))?;
@@ -1821,8 +1811,7 @@ esac
         let _path = EnvVarGuard::set("PATH", temp.path().to_str().unwrap());
         let (os, arch) = (std::env::consts::OS, std::env::consts::ARCH);
         let package = super::matching_package(os, arch, false, temp.path()).unwrap();
-        assert_eq!(package.cli, std::env::current_exe().unwrap());
-        assert!(package.dmg.is_none());
+        assert_eq!(package, std::env::current_exe().unwrap());
         assert!(super::matching_package(os, arch, true, temp.path()).is_err());
         let other_os = if os == "macos" { "linux" } else { "macos" };
         assert!(super::matching_package(other_os, arch, false, temp.path()).is_err());

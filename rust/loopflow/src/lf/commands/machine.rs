@@ -576,7 +576,7 @@ async fn connection_status(store: &Store, machine: Machine) -> anyhow::Result<Ma
         match probe_machine(&machine, false, rental.is_some()).await {
             Ok(probe) => {
                 let version = Some(probe.version);
-                match probe.id.and_then(|id| verify_identity(&machine.id, id)) {
+                match probe.id.and_then(|id| verify_identity(&machine.id, &id)) {
                     Ok(()) => (ConnectionState::Reachable, version, None),
                     Err(error) => (ConnectionState::Error, version, Some(error.to_string())),
                 }
@@ -595,7 +595,7 @@ async fn connection_status(store: &Store, machine: Machine) -> anyhow::Result<Ma
 }
 
 fn update(label: &str) -> anyhow::Result<()> {
-    use super::install::{install_matching_remote, RemoteInstall, RemoteTarget};
+    use super::install::RemoteInstall;
 
     let local_only = || anyhow!("run `lf install` to update this Machine");
     if label == "local" {
@@ -638,15 +638,12 @@ fn update(label: &str) -> anyhow::Result<()> {
         return Ok(());
     }
     println!("{name}: {} → {local}", remote.version);
-    install_matching_remote(ssh(), RemoteTarget::Registered(&remote), private).with_context(
-        || match pin {
-            Some(command) => format!(
-                "could not update {name}; to install its build on this Machine, run `{command}`"
-            ),
-            None => format!("could not update {name}; to update this Machine, run `lf install`"),
-        },
-    )?;
-    Ok(())
+    remote.update(ssh(), private).with_context(|| match pin {
+        Some(command) => format!(
+            "could not update {name}; to install its build on this Machine, run `{command}`"
+        ),
+        None => format!("could not update {name}; to update this Machine, run `lf install`"),
+    })
 }
 
 #[derive(Debug, Serialize, Deserialize, schemars::JsonSchema)]

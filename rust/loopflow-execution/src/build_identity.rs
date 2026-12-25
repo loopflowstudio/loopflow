@@ -90,7 +90,13 @@ pub fn short_revision(revision: &str) -> &str {
     revision.get(..9).unwrap_or(revision)
 }
 
-fn is_revision(value: &str) -> bool {
+/// Only the first word of `lf --version` after `lf` names the build.
+/// A development build may append a label in parentheses.
+pub fn parse_version(output: &str) -> Option<&str> {
+    output.strip_prefix("lf ")?.split_whitespace().next()
+}
+
+pub fn is_revision(value: &str) -> bool {
     value.len() == 40 && revision_pin(value)
 }
 

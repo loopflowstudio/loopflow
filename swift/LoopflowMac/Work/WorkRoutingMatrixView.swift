@@ -240,7 +240,7 @@ private struct WorkRoutingScopeSheet: View {
         VStack(alignment: .leading, spacing: Spacing.md) {
             Text("Routing scope").font(Typography.lede)
             InputField("Filter by title, ID, or Area", text: $query, leadingIcon: "magnifyingglass")
-            List(store.projection.entries(.all, search: query.trimmingCharacters(in: .whitespacesAndNewlines))) { entry in
+            List(store.projection.catalog(matching: query.trimmingCharacters(in: .whitespacesAndNewlines))) { entry in
                 Button {
                     scope = entry.id
                     dismiss()

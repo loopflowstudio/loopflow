@@ -61,6 +61,7 @@ pub(in crate::ops) async fn release(
             item.label()
         )));
     }
+    let branch = db.task_issue_branch(id).map_err(task_error)?;
     let present = match checkout {
         Some(root) if root.try_exists()? => Some(root),
         _ => None,
@@ -90,6 +91,15 @@ pub(in crate::ops) async fn release(
         wt::release_checkout(repo, &task.branch, root)?;
     }
     ownership::unassign_task(db, id).map_err(task_error)?;
+    if let Some(suggested) = branch
+        .suggested
+        .filter(|name| checkout.is_some() && name != &task.branch && branch.released.is_none())
+    {
+        crate::journal::request::diagnostic(format_args!(
+            "Saved origin/{}. The tracker suggests {suggested} for the next checkout.",
+            task.branch
+        ));
+    }
     Ok(())
 }
 

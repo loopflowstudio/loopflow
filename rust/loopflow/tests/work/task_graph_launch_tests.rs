@@ -1486,9 +1486,10 @@ fn lf_shim(dir: &Path, script: &str) -> PathBuf {
     lf
 }
 
-#[test]
-fn checkout_leaves_graph_selection_to_the_first_run() {
-    let fixture = GraphTask::new();
+fn unplaced_issue(
+    fixture: &GraphTask,
+    branch: Option<&str>,
+) -> loopflow_execution::work::task::Task {
     let runtime = tokio::runtime::Runtime::new().unwrap();
     let store = &fixture.registered.store;
     let scope = fixture
@@ -1498,8 +1499,6 @@ fn checkout_leaves_graph_selection_to_the_first_run() {
         .unwrap()
         .display()
         .to_string();
-    let sqlite =
-        loopflow_execution::store::open_sqlite(&fixture.home.path().join("loopflow.db")).unwrap();
     let mut observation: crate::test_linear_input::IssueFixture =
         loopflow_test_support::retained_task_input(
             &fixture.registered.database,
@@ -1509,14 +1508,21 @@ fn checkout_leaves_graph_selection_to_the_first_run() {
     observation.item.id = "unplaced-issue".into();
     observation.item.identifier = "INF-124".into();
     observation.item.name = "Graph chosen at first run".into();
-    observation.item.branch_name = None;
+    observation.item.branch_name = branch.map(String::from);
     runtime
         .block_on(store.seed_issue(&scope, "linear", observation, None))
         .unwrap();
-    let task = runtime
+    runtime
         .block_on(store.get_task_by_issue("INF-124"))
         .unwrap()
-        .unwrap();
+        .unwrap()
+}
+
+#[test]
+fn checkout_leaves_graph_selection_to_the_first_run() {
+    let fixture = GraphTask::new();
+    let task = unplaced_issue(&fixture, None);
+    let sqlite = &fixture.registered.store.sqlite;
     let wave = sqlite
         .get_wave(task.wave_id.as_ref().unwrap())
         .unwrap()
@@ -1552,7 +1558,7 @@ fn checkout_leaves_graph_selection_to_the_first_run() {
     let placed: serde_json::Value = serde_json::from_slice(&placed.stdout).unwrap();
     let checkout = Path::new(placed["worktree"].as_str().unwrap());
     assert!(loopflow_execution::store::task_work::task_work(
-        &sqlite,
+        sqlite,
         &task.id,
         crate::lf::navigation::command_merges
     )
@@ -1562,7 +1568,7 @@ fn checkout_leaves_graph_selection_to_the_first_run() {
     select(checkout, "at-first-run");
     fixture.task_run_ok(&["task", "run", "INF-124"]);
     let captured = loopflow_execution::store::task_work::task_work(
-        &sqlite,
+        sqlite,
         &task.id,
         crate::lf::navigation::command_merges,
     )
@@ -1577,7 +1583,7 @@ fn checkout_leaves_graph_selection_to_the_first_run() {
     select(checkout, "after-first-run");
     fixture.task_run_ok(&["task", "run", "INF-124"]);
     let retained = loopflow_execution::store::task_work::task_work(
-        &sqlite,
+        sqlite,
         &task.id,
         crate::lf::navigation::command_merges,
     )
@@ -4693,6 +4699,135 @@ fn a_task_run_whose_carrier_died_is_carried_again_and_gives_up_after_five() {
         support::recorded_graphs(task.home.path()).len(),
         graphs + 1,
         "nothing carried it again"
+    );
+}
+
+#[test]
+fn unassign_reclaims_the_custom_pr_branch_and_runs_from_the_beginning() {
+    let fixture = GraphTask::with_tools(&[(
+        "gh",
+        r#"#!/bin/sh
+case "$*" in
+  --version) echo "gh fixture" ;;
+  "pr list --head "*inf-124-custom" "*) echo '[{"number":42,"state":"OPEN","url":"https://github.com/fixture/repo/pull/42"}]' ;;
+  *) exit 1 ;;
+esac
+"#,
+    )]);
+    let task = unplaced_issue(&fixture, Some("tracker-name"));
+    let db = &fixture.registered.store.sqlite;
+    fixture.repo.push_new_branch("main");
+    fixture.ok(&[
+        "worktree", "create", "--work", "INF-124", "--name", "custom",
+    ]);
+    let placed = db.task(&task.id).unwrap().unwrap();
+    assert!(placed.branch.ends_with("inf-124-custom"));
+    let workspace = db
+        .live_task_workspace(&task.id, &task.repository_id)
+        .unwrap()
+        .unwrap();
+    let now = time::OffsetDateTime::now_utc();
+    db.reserve_workspace_pr(&workspace.id, now).unwrap();
+    db.attach_workspace_pr(
+        &workspace.id,
+        &GithubPr {
+            number: 42,
+            url: "https://github.com/fixture/repo/pull/42".into(),
+            head_sha: None,
+        },
+        false,
+        now,
+    )
+    .unwrap();
+    let review = || {
+        let graph = loopflow_execution::store::task_work::task_work(
+            db,
+            &task.id,
+            crate::lf::navigation::command_merges,
+        )
+        .unwrap()
+        .graph
+        .unwrap();
+        assert!(at_breakpoint(
+            &serde_json::to_value(graph.position).unwrap(),
+            "review"
+        ));
+    };
+    fixture.task_run_ok(&["task", "run", "INF-124", "feature"]);
+    review();
+    fs::write(placed.worktree.unwrap().join("handoff"), "saved").unwrap();
+    fixture.ok(&["work", "unassign", "INF-124"]);
+    assert!(db.task_graph_record(&task.id).unwrap().is_none());
+    assert_eq!(
+        db.task_issue_branch(&task.id).unwrap().suggested.as_deref(),
+        Some("tracker-name")
+    );
+    fixture.ok(&["work", "claim", "INF-124"]);
+    fixture.task_run_ok(&["task", "run", "INF-124", "feature"]);
+    review();
+    let reclaimed = db.task(&task.id).unwrap().unwrap();
+    assert_eq!(reclaimed.branch, placed.branch);
+    assert_eq!(
+        fs::read_to_string(reclaimed.worktree.unwrap().join("handoff")).unwrap(),
+        "saved"
+    );
+    fixture.ok(&["work", "unassign", "INF-124"]);
+    fixture.ok(&[
+        "worktree", "create", "--work", "INF-124", "--name", "another",
+    ]);
+    let release = fixture.run(&["work", "unassign", "INF-124"]);
+    assert!(release.status.success(), "{release:?}");
+    let notice = String::from_utf8_lossy(&release.stderr);
+    assert!(
+        notice.contains("inf-124-another") && notice.contains("tracker-name"),
+        "{notice}"
+    );
+    fixture.ok(&["worktree", "create", "--work", "INF-124"]);
+    assert_eq!(db.task(&task.id).unwrap().unwrap().branch, "tracker-name");
+}
+
+#[test]
+fn unassign_on_another_machine_recovers_the_published_head_without_local_history() {
+    let fixture = GraphTask::with_tools(&[(
+        "gh",
+        r#"#!/bin/sh
+case "$*" in
+  --version) echo "gh fixture" ;;
+  "pr view 42 --json "*) echo '{"state":"OPEN","headRefName":"custom-head","isCrossRepository":false}' ;;
+  "pr list --head custom-head "*) echo '[{"number":42,"state":"OPEN","url":"https://github.com/fixture/repo/pull/42"}]' ;;
+  *) exit 1 ;;
+esac
+"#,
+    )]);
+    let task = unplaced_issue(&fixture, Some("tracker-name"));
+    let db = &fixture.registered.store.sqlite;
+    db.conn
+        .lock()
+        .unwrap()
+        .execute(
+            "UPDATE tasks SET planning_pull_request=?1 WHERE id=?2",
+            [
+                r#"{"number":42,"url":"https://github.com/fixture/repo/pull/42","phase":"open"}"#,
+                task.id.as_str(),
+            ],
+        )
+        .unwrap();
+    fixture.repo.push_new_branch("main");
+    loopflow_execution::git::git_stdout(
+        fixture.repo.path(),
+        &["push", "origin", "HEAD:refs/heads/custom-head"],
+    )
+    .unwrap();
+    fixture.ok(&["worktree", "create", "--work", "INF-124"]);
+    assert_eq!(db.task(&task.id).unwrap().unwrap().branch, "custom-head");
+    assert_eq!(
+        db.active_task_pr(&task.id)
+            .unwrap()
+            .unwrap()
+            .github()
+            .unwrap()
+            .number,
+        42
     );
 }
 

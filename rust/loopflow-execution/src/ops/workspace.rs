@@ -146,7 +146,7 @@ pub(super) async fn prepare_new_checkout(
     options: &TaskProcessOptions,
     source: Option<&remote::TaskSource>,
 ) -> OpsResult<TaskPlacement> {
-    let branch = options.checkout_branch(&store.sqlite, task, source)?;
+    let branch = options.checkout_branch(main, &store.sqlite, task, source)?;
     prepare_task_placement(store, main, task, branch.as_deref(), options).await
 }
 

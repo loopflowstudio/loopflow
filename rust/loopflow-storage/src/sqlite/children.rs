@@ -345,6 +345,13 @@ fn admit_in(
     Ok((graph, session))
 }
 
+#[derive(Debug)]
+pub struct TaskBranch {
+    pub suggested: Option<String>,
+    pub released: Option<String>,
+    pub lookup: Option<u32>,
+}
+
 impl SqliteStore {
     /// Apply the placement transaction's admission rule before preparing Git work.
     pub fn validate_task_planning(&self, task: &Task) -> StoreResult<()> {
@@ -752,18 +759,27 @@ impl SqliteStore {
         )?)
     }
 
-    pub fn task_issue_branch(&self, id: &TaskId) -> StoreResult<Option<String>> {
+    pub fn task_issue_branch(&self, id: &TaskId) -> StoreResult<TaskBranch> {
         let conn = self.conn.lock().expect("store mutex poisoned");
+        // A fresh --name checkout may have no PR row. Only reuse the
+        // published head if the latest Workspace still used that branch.
         Ok(conn.query_row(
-            // A tracker can suggest a different branch from the one carrying
-            // the released PR. Only the latest delivery can supply its head.
-            "SELECT coalesce((
-                SELECT CASE WHEN historical AND github_number IS NOT NULL
-                    AND merge_commit IS NULL AND abandoned_at IS NULL THEN branch END
-                FROM pull_requests WHERE task_id=?1 ORDER BY sequence DESC LIMIT 1
-             ), planning_branch_name) FROM tasks WHERE id=?1",
+            "SELECT t.planning_branch_name,
+                    CASE WHEN json_extract(t.planning_pull_request,'$.phase')='open'
+                         AND p.merge_commit IS NULL AND p.abandoned_at IS NULL
+                         AND p.branch=w.branch THEN p.branch END,
+                    CASE WHEN p.id IS NULL AND json_extract(t.planning_pull_request,'$.phase')='open'
+                         THEN json_extract(t.planning_pull_request,'$.number') END
+             FROM tasks t
+             LEFT JOIN workspaces w ON w.rowid=(
+                 SELECT rowid FROM workspaces WHERE work_id=?1 ORDER BY rowid DESC LIMIT 1)
+             LEFT JOIN pull_requests p ON p.id=(
+                 SELECT id FROM pull_requests WHERE task_id=?1
+                   AND github_number=json_extract(t.planning_pull_request,'$.number')
+                 ORDER BY sequence DESC LIMIT 1)
+             WHERE t.id=?1",
             [id.as_str()],
-            |row| row.get(0),
+            |row| Ok(TaskBranch { suggested: row.get(0)?, released: row.get(1)?, lookup: row.get(2)? }),
         )?)
     }
 

@@ -127,6 +127,7 @@ pub struct TaskProcessOptions {
 impl TaskProcessOptions {
     pub(super) fn checkout_branch(
         &self,
+        repo: &Path,
         store: &SqliteStore,
         task: &Task,
         source: Option<&remote::TaskSource>,
@@ -137,7 +138,16 @@ impl TaskProcessOptions {
         if self.name.is_some() {
             return Ok(None);
         }
-        store.task_issue_branch(&task.id).map_err(task_error)
+        let branch = store.task_issue_branch(&task.id).map_err(task_error)?;
+        Ok(branch
+            .released
+            .or_else(|| {
+                branch
+                    .lookup
+                    .filter(|_| !self.from_last_fetch)
+                    .and_then(|number| super::pr::open_pr_head(repo, number))
+            })
+            .or(branch.suggested))
     }
 
     pub(super) fn validate_directive(&self, existing: Option<&Task>) -> OpsResult<()> {

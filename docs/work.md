@@ -239,10 +239,14 @@ a checkout (so it works offline, on a hub, or from Mobile). The next
 The next Run begins at `start`. Pass `--name fresh` to create a new branch
 from the default branch instead.
 
-A tracker can suggest a different branch from the one you pushed. On the
-Machine that released an open PR, Loopflow remembers its head branch.
-Without that record, the next checkout uses the tracker's suggestion. The
-custom branch remains on `origin`.
+A tracker can suggest a different branch from the one you pushed. Loopflow
+remembers an open PR's branch on the Machine that released it. On a Machine
+without that PR history, Loopflow asks GitHub for the published PR's branch
+when online. Only open PRs in the same repository qualify.
+
+If you release a custom branch without a PR, `lf work unassign` prints the
+saved branch and the tracker's suggestion when they differ. The next checkout
+uses the suggestion. The custom branch stays on `origin`.
 
 ## See where everything stands
 

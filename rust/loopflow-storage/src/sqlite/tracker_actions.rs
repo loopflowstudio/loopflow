@@ -1604,7 +1604,7 @@ mod tests {
         ).unwrap();
         store.unassign_task_prepared(&task, &me).unwrap().unwrap();
         assert_eq!(
-            store.task_issue_branch(&task).unwrap().as_deref(),
+            store.task_issue_branch(&task).unwrap().suggested.as_deref(),
             Some("tracker-name")
         );
         let actions = store.tracker_actions_for(&ActionOwner::Task(task)).unwrap();

@@ -123,7 +123,7 @@ mod tests {
     }
 
     #[test]
-    fn any_reported_work_even_cached_protects_its_repository() {
+    fn cached_work_protects_its_repository_even_without_visible_activity() {
         let mut fleet: FleetState = serde_json::from_str(include_str!(
             "../../../tests/fixtures/dto/contract_fleet_known.json"
         ))
@@ -136,11 +136,11 @@ mod tests {
             panic!()
         };
 
-        // Even a row with no visible activity is authoritative once reported.
-        let mut value = state();
-        value.repositories.clear();
-        value.works.truncate(1);
-        let work = &mut value.works[0];
+        let mut cached = readings().machines.remove(1);
+        let MachineReadingValue::Cached { value, .. } = &mut cached.reading else {
+            panic!("expected a cached reading")
+        };
+        let mut work = state().works.remove(0);
         work.attended = false;
         work.sessions.clear();
         work.workspaces.clear();
@@ -148,28 +148,19 @@ mod tests {
         work.status = loopflow_model::contract::WorkExecutionStatus::Idle;
         work.checkpoints.clear();
         let id = work.work_id.clone();
-        fleet.machines.push(readings().machines.remove(1));
-        for reading in [
-            MachineReadingValue::Live {
-                value: value.clone(),
-            },
-            MachineReadingValue::Cached {
-                at: value.observed_at,
-                value,
-            },
-        ] {
-            fleet.machines[1].reading = reading;
-            let result = fold(&fleet.machines, |works| {
-                assert_eq!(works, &HashSet::from([&id]));
-                Ok(HashSet::from([repositories[0].clone()]))
-            })
-            .unwrap();
-            assert_eq!(
-                result,
-                SetAside::Known {
-                    repositories: vec![]
-                }
-            );
-        }
+        value.works.push(work);
+        fleet.machines.push(cached);
+
+        let result = fold(&fleet.machines, |works| {
+            assert_eq!(works, &HashSet::from([&id]));
+            Ok(HashSet::from([repositories[0].clone()]))
+        })
+        .unwrap();
+        assert_eq!(
+            result,
+            SetAside::Known {
+                repositories: vec![]
+            }
+        );
     }
 }

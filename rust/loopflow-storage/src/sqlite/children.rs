@@ -2670,11 +2670,19 @@ mod local_planning_tests {
             )
             .unwrap();
         let desired = membership(kept.as_str());
+        let work_membership = membership(coverage.as_str());
         assert_eq!(
             serde_json::from_str::<serde_json::Value>(&actions).unwrap(),
             serde_json::json!([
                 ["create", "queued", [unknown, desired], null, null, null],
-                ["move", "sent", desired, old_remote, old_remote, null],
+                [
+                    "move",
+                    "sent",
+                    work_membership,
+                    old_remote,
+                    old_remote,
+                    null
+                ],
                 ["lost", "retired", desired, null, old_remote, old_remote],
             ])
         );

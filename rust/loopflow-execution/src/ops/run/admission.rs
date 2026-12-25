@@ -7,7 +7,7 @@ use anyhow::{Context, Result};
 use loopflow_model::contract::{FlowSelector, RunAdmitRequest, RunAdmitResult, RunState};
 use loopflow_model::durable::TaskId;
 use loopflow_model::id::{LfProcessId, WorkId};
-use loopflow_storage::graph_process::{Execution, ExecutionResult, ExecutionStart, RunOwner};
+use loopflow_storage::graph_process::{ExecutionStart, RunOwner};
 use loopflow_storage::sqlite::creation::{CreationReceipt, RecoveryDisposition};
 use loopflow_storage::sqlite::run_admission::{
     AdmissionCarrier, InitialRun, PreparedRunAdmission, PrimaryRun, RunAdmissionIds, KIND,
@@ -357,25 +357,22 @@ pub(in crate::ops) fn primary_state(
             .graph
             .step_name_of(cursor)
             .unwrap_or_else(|| graph.step.clone());
-        let attempt_alive = latest_attempt.is_some_and(|attempt| {
-            crate::process::RecordedProcess::from(attempt).evidence()
-                == crate::store::ProcessIdentityEvidence::Live
-        });
-        if carrier_may_run(carrier) || attempt_alive {
-            (
+        use crate::store::ProcessIdentityEvidence::{Dead, Live, Unknown};
+        match crate::process::os_process::run_evidence(latest_attempt, &primary.steps) {
+            Dead if !carrier_may_run(carrier) => {
+                super::read::stopped(&graph.graph.name, Some(&at), latest_attempt)
+            }
+            Unknown if !carrier_may_run(carrier) => (
+                RunState::Running,
+                format!(
+                    "Cannot confirm whether {at} on {} is still running.",
+                    graph.graph.name
+                ),
+            ),
+            Live | Dead | Unknown => (
                 RunState::Running,
                 format!("Running {at} on {}.", graph.graph.name),
-            )
-        } else if latest_attempt.map(Execution::result) == Some(ExecutionResult::Failed) {
-            (
-                RunState::Failed,
-                format!("{} failed at {at}.", graph.graph.name),
-            )
-        } else {
-            (
-                RunState::Interrupted,
-                format!("{} stopped at {at}.", graph.graph.name),
-            )
+            ),
         }
     } else if graph.step == crate::task_graph::END {
         (

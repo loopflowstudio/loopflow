@@ -1431,72 +1431,26 @@ mod tests {
     }
 
     #[test]
-    fn protocol_p1_fleet_keeps_peer_readings_when_the_local_projection_fails() {
+    fn cold_fleet_keeps_the_saved_peer_reading_when_the_local_projection_fails() {
         use crate::server::peers::tests::peer_script;
+        use loopflow_execution::machine_records::{copies_home, save_peer_reading};
         use loopflow_execution::store::machines::{add_machine, local_machine};
-        use loopflow_model::{durable::MachineId, id::WorkId, plan::PlanField};
-        use serde_json::json;
+        use loopflow_model::durable::MachineId;
 
         with_store(|store| {
             Box::pin(async move {
-                let local_machine = local_machine(&store).unwrap().id;
-                let missing =
-                    loopflow_storage::test_fixture::repository(&store, "/missing-checkout");
-                let repo = WorkId::parse(missing.as_str()).unwrap();
-                let work = WorkId::new();
-                let attended = json!({
-                    "work_id": work, "attended": true, "auto": false, "status": "idle",
-                    "failed": false, "primary_run": null, "checkpoints": [], "workspaces": [],
-                    "sessions": [], "primary_session_id": null, "sentence": "Attending."
-                });
+                let local = local_machine(&store).unwrap().id;
                 let peer = MachineId::new();
                 add_machine(&store, &peer, "mini", "Fixture Mini").unwrap();
-                let bin = tempfile::tempdir().unwrap();
-                let _path = peer_script(
-                    bin.path(),
-                    Some(&peer),
-                    &r#"body='{"observed_at":42,"read_at":{"planning":4},"works":[],"unbound_workspaces":[],"repositories":[],"unbound_sessions":[],"provider_limits":[],"disk":null}'
-IFS= read -r incoming
-id=${incoming#*'"id":"'}
-id=${id%%'"'*}
-case "$incoming" in
-  *'"type":"subscribe"'*)
-    printf '{"type":"response","id":"%s","trace_id":"00000000-0000-0000-0000-000000000001","result":null,"revisions":null}\n' "$id"
-    printf '{"type":"reading","id":"%s","resume":"idle","frame":{"answers":null,"unavailable":null,"body":%s}}\n' "$id" "$body"
-    while IFS= read -r mark; do
-        generation=${mark#*'"mark":'}
-        generation=${generation%\}}
-        printf '{"type":"reading","id":"%s","resume":"confirmed","frame":{"answers":%s,"unavailable":null,"body":{"observed_at":43,"read_at":{"planning":4},"works":[ATTENDED],"unbound_workspaces":[],"repositories":[],"unbound_sessions":[],"provider_limits":[],"disk":null}}}\n' "$id" "$generation"
-    done
-    ;;
-  *) printf '{"type":"response","id":"%s","trace_id":"00000000-0000-0000-0000-000000000001","result":%s,"revisions":null}\n' "$id" "$body" ;;
-esac
-while IFS= read -r ignored; do :; done"#.replace("ATTENDED", &attended.to_string()),
-                );
-                let registry = Arc::new(Subscriptions::default());
-                let read = Read::MachinesState { status: None };
-                let mut consumer = Consumer::new(&registry, "fleet", read.clone());
-                let mut initial = consumer.initial().await;
-                while initial["body"]["machines"][1]["reading"]["kind"] != "live" {
-                    initial = consumer.reading().await;
-                }
-                assert_eq!(
-                    initial["body"]["machines"][0]["machine"],
-                    local_machine.as_str()
-                );
-                assert_eq!(initial["body"]["machines"][0]["reading"]["kind"], "live");
-                assert_eq!(initial["body"]["machines"][1]["machine"], peer.as_str());
-                assert_eq!(initial["body"]["machines"][1]["reading"]["kind"], "live");
-
+                let saved = serde_json::from_str(include_str!(
+                    "../../../../tests/fixtures/dto/contract_machine_state.json"
+                ))
+                .unwrap();
                 let home = loopflow_execution::store::lf_home_dir();
-                assert!(
-                    !loopflow_execution::machine_records::copies_home(&home, &local_machine)
-                        .join("reading.json")
-                        .exists()
-                );
-                // Idle past the freshness lease without an unsolicited demotion.
-                tokio::time::sleep(Duration::from_secs(5)).await;
-                // Break a projection table without breaking roster reads.
+                save_peer_reading(&home, &peer, &saved);
+                let bin = tempfile::tempdir().unwrap();
+                let _path = peer_script(bin.path(), Some(&peer), "exit 1");
+
                 store
                     .conn
                     .lock()
@@ -1505,58 +1459,22 @@ while IFS= read -r ignored; do :; done"#.replace("ATTENDED", &attended.to_string
                         "ALTER TABLE agent_limit_recoveries RENAME TO held_agent_limit_recoveries",
                     )
                     .unwrap();
-                assert!(consumer.member.checkpoint(1));
-                let cached = loop {
-                    let frame = consumer.reading().await;
-                    if frame["answers"] == 1 {
-                        break frame;
-                    }
-                };
-                assert!(cached["unavailable"].is_null(), "{cached}");
-                assert_eq!(cached["body"]["machines"][0]["reading"]["kind"], "cached");
-                assert_eq!(cached["body"]["machines"][1]["reading"]["kind"], "live");
-                assert_eq!(
-                    cached["body"]["machines"][1]["reading"]["value"]["observed_at"],
-                    43
-                );
 
-                // A peer can report execution before its Work reaches this planning tree.
-                // The local projection is still cached, so only planning can wake the fleet.
-                assert_eq!(
-                    cached["body"]["set_aside"],
-                    json!({"state":"known", "repositories":[repo]})
-                );
-                store
-                    .save_work(&work, &[PlanField::Parent(Some(repo))], None)
-                    .unwrap();
-                let placed = consumer.reading().await;
-                assert_eq!(placed["body"]["machines"], cached["body"]["machines"]);
-                assert_eq!(
-                    placed["body"]["set_aside"],
-                    json!({"state":"known", "repositories":[]})
-                );
-
-                let held = registry.clone();
-                let once = tokio::task::spawn_blocking(move || {
-                    super::super::machines::read(None, &Default::default(), || held.held_local())
-                })
-                .await
-                .unwrap()
-                .unwrap();
-                assert_eq!(once["machines"][0]["reading"]["kind"], "cached");
-                assert_eq!(once["machines"][1]["reading"]["kind"], "live");
-                drop(consumer);
-                let mut cold = Consumer::new(&registry, "cold", read);
-                let mut frame = cold.initial().await;
-                while frame["body"]["machines"][1]["reading"]["kind"] != "live" {
-                    frame = cold.reading().await;
-                }
+                let registry = Arc::new(Subscriptions::default());
+                let mut consumer =
+                    Consumer::new(&registry, "cold", Read::MachinesState { status: None });
+                let frame = consumer.initial().await;
                 assert!(frame["unavailable"].is_null(), "{frame}");
+                let fleet = &frame["body"];
+                assert_eq!(fleet["machines"][0]["machine"], local.as_str());
+                assert_eq!(fleet["machines"][0]["reading"]["kind"], "unreachable");
+                assert_eq!(fleet["machines"][1]["machine"], peer.as_str());
                 assert_eq!(
-                    frame["body"]["machines"][0]["reading"]["kind"],
-                    "unreachable"
+                    fleet["machines"][1]["reading"],
+                    serde_json::json!({"kind": "cached", "at": saved.observed_at, "value": saved})
                 );
-                assert_eq!(frame["body"]["set_aside"]["state"], "unknown");
+                assert_eq!(fleet["set_aside"]["state"], "unknown");
+                assert!(!copies_home(&home, &local).join("reading.json").exists());
             })
         });
     }

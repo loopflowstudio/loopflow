@@ -37,3 +37,7 @@ Each has an assumption the plan already takes; all are reversible.
 7. **Scope of normalization.** Keep the optional search spellings local to
    search. Task label creation and shortening retain the released behavior,
    since they also run on stored IDs outside search.
+
+8. **CI repair scope.** The move-back test should check whether the source Run
+   carrier exited. The stored PID can remain until exit bookkeeping settles,
+   so use OS process identity evidence, as the adjacent recovery test does.

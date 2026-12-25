@@ -5,7 +5,6 @@ use crate::git::worktrees::main_repo_root;
 use crate::ops::{NullProgress, OpsResult, Progress};
 use crate::store::SharedStore;
 use loopflow_model::durable::{WorkRef, WorkStatus};
-use loopflow_storage::sqlite::tracker_actions::ActionOwner;
 use loopflow_storage::sqlite::TaskRetirement;
 use loopflow_storage::work::task::{Task, TaskPr};
 
@@ -142,6 +141,9 @@ async fn abandon(
     if let Some(settled) = &settled {
         super::settle_children(&store, &settled.children).await;
     }
+    if let Err(error) = super::sync_completion(&store, &task).await {
+        tracing::warn!(%error, "could not sync abandoned Task");
+    }
     // Failed cleanup cannot undo the decision or grant control over live work.
     let cleanup = finish_abandon(&store, &task, force).await;
     if let Err(error) = &cleanup {
@@ -181,12 +183,6 @@ pub(super) async fn finish_abandon(store: &SharedStore, task: &Task, force: bool
     }
     let close = super::retirement::close_conversations(&store.sqlite, &task.id);
     let repo = repository_for_task(store, task)?;
-    crate::ops::planning_sync::sync_after_save(
-        store,
-        &repo.to_string_lossy(),
-        Some(&ActionOwner::Task(task.id.clone())),
-    )
-    .await;
     let intent = super::retirement::reconcile(&store.sqlite, &task.id)?;
     let cleanup = cleanup_abandoned(&repo, store, task, intent.as_ref(), force).await;
     close.and(cleanup.map(drop))

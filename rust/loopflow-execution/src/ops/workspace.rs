@@ -1093,6 +1093,9 @@ pub fn move_default_agent_to_worktree(repo: &Path) -> OpsResult<Option<Worktree>
     }
 
     let store = placement_store()?;
+    if store.refuses_temporary_checkout(&main) {
+        return Ok(None);
+    }
     let id = register_placement(&store, &main)?;
     let _main_lease = crate::git::acquire_worktree_lease_wait(
         &main,
@@ -1441,6 +1444,11 @@ fn admit_linked_checkout(
         return Ok(None);
     }
     let store = crate::store::open_sqlite(&database).map_err(task_error)?;
+    if store.refuses_temporary_checkout(&main)
+        && store.workspace_at(path).map_err(task_error)?.is_none()
+    {
+        return Ok(None);
+    }
     check_checkout_registration(&store, &main)?;
     let _lease = (write && path != main)
         .then(|| {

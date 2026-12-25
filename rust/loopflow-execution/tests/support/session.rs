@@ -20,11 +20,7 @@ impl SessionHome {
         let home = tempfile::tempdir().unwrap();
         let previous = ["LF_HOME", "LF_BIN"]
             .into_iter()
-            .map(|name| {
-                let value = std::env::var_os(name);
-                std::env::remove_var(name);
-                (name, value)
-            })
+            .map(|name| (name, std::env::var_os(name)))
             .collect();
         std::env::set_var("LF_HOME", home.path());
         std::env::set_var("LF_BIN", std::env::current_exe().unwrap());

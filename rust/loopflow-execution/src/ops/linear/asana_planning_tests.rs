@@ -760,11 +760,17 @@ fn asana_tasks_coworkers_delete_leave_the_plan() {
 }
 
 #[test]
+fn asana_new_wave_save_spends_one_deadline() {
+    with_asana(|runtime, fixture, repo, state| {
+        // Every request to the stand-in waits for this lock.
+        let _stall = runtime.block_on(state.lock());
+        fixture.assert_pending_wave_task(repo, "Asana");
+    });
+}
+
+#[test]
 fn asana_only_creates_work_projects_on_request() {
     with_asana(|runtime, fixture, repo, state| {
-        runtime
-            .block_on(crate::ops::wave_lifecycle::add(repo, "unlinked", None))
-            .unwrap();
         let unlinked = crate::ops::task::task_create(
             repo,
             Some("unlinked"),
@@ -784,9 +790,17 @@ fn asana_only_creates_work_projects_on_request() {
                 asana.projects[0]["gid"]
             );
         }
+        let wave = crate::work::wave::bootstrap::ensure_wave(
+            &fixture.store.sqlite,
+            repo.to_str().unwrap(),
+            "product",
+        )
+        .unwrap();
         runtime
-            .block_on(crate::ops::wave_lifecycle::add_with_tracker(
-                repo, "product", None, true,
+            .block_on(crate::ops::tracker::create_wave_project(
+                &fixture.store,
+                repo,
+                &wave,
             ))
             .unwrap();
         let saved = crate::ops::task::task_create(
@@ -971,8 +985,10 @@ fn retrying_the_project_request_binds_the_asana_project_a_lost_reply_left() {
             "modified_at": "2026-10-19T11:00:00.000Z",
         }));
         runtime
-            .block_on(crate::ops::wave_lifecycle::add_with_tracker(
-                repo, "product", None, true,
+            .block_on(crate::ops::tracker::create_wave_project(
+                &fixture.store,
+                repo,
+                wave.id(),
             ))
             .unwrap();
         let saved = crate::ops::task::task_create(
@@ -1145,7 +1161,7 @@ fn distinct_comment_ids_keep_both_asana_stories_and_a_coworkers_identical_reply(
             let first = fixture.save_retry(&task);
             let second = fixture.save_retry(&task);
             assert_ne!(first, second);
-            drain_repository(&fixture.store, repo, Scope::All)
+            drain_repository(&fixture.store, repo, Scope::All, None)
                 .await
                 .unwrap();
             fixture.assert_thread(&task, &[&first, &second], &[]);
@@ -1189,7 +1205,7 @@ fn distinct_comment_ids_keep_the_second_asana_send_uncertain() {
             let task = comment_task(repo, "Discuss retries");
             let repo = repo.to_str().unwrap();
             runtime.block_on(async {
-                let drain = || drain_repository(&fixture.store, repo, Scope::All);
+                let drain = || drain_repository(&fixture.store, repo, Scope::All, None);
                 let first = fixture.save_retry(&task);
                 drain().await.unwrap();
                 state.lock().await.next_story_failure = Some(failure);
@@ -1255,7 +1271,7 @@ fn distinct_comment_ids_preserve_legacy_asana_echo_suppression_without_claiming_
             refresh_task_comments(&fixture.store, &task).await.unwrap();
             fixture.assert_thread(&task, &[&first], &[]);
             let second = fixture.save_retry(&task);
-            drain_repository(&fixture.store, repo.to_str().unwrap(), Scope::All)
+            drain_repository(&fixture.store, repo.to_str().unwrap(), Scope::All, None)
                 .await
                 .unwrap();
             assert_eq!(state.lock().await.story_posts, 1);
@@ -1284,7 +1300,8 @@ fn distinct_comment_ids_retry_a_rate_limited_asana_post() {
         let id = fixture.save_retry(&task);
         runtime.block_on(async {
             state.lock().await.next_story_failure = Some(StoryFailure::RateLimit);
-            let drain = || drain_repository(&fixture.store, repo.to_str().unwrap(), Scope::All);
+            let drain =
+                || drain_repository(&fixture.store, repo.to_str().unwrap(), Scope::All, None);
             drain().await.unwrap();
             assert_eq!(fixture.comment_actions(&task)[0].phase, ActionPhase::Queued);
             fixture.assert_thread(&task, &[&id], &[&id]);

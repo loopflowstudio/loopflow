@@ -1450,6 +1450,22 @@ fn task_creation_and_edits_save_offline_in_both_connection_modes() {
         }
         let project_id = store.seed_project(wave.id()).unwrap().id;
         let conn = rusqlite::Connection::open(&path).unwrap();
+        let update = command(
+            repo.path(),
+            home.path(),
+            &[
+                "work",
+                "update",
+                "product",
+                "--description",
+                "Product brief",
+            ],
+        )
+        .output()
+        .unwrap();
+        let stderr = String::from_utf8_lossy(&update.stderr);
+        assert!(update.status.success(), "{stderr}");
+        assert!(!stderr.contains("Saved locally;"), "{stderr}");
         let create = || {
             let output = command(
                 repo.path(),
@@ -1474,8 +1490,10 @@ fn task_creation_and_edits_save_offline_in_both_connection_modes() {
                 String::from_utf8_lossy(&output.stderr)
             );
             assert_eq!(
-                String::from_utf8_lossy(&output.stderr).contains("pending Linear sync"),
-                connected
+                String::from_utf8_lossy(&output.stderr)
+                    .matches("pending Linear sync")
+                    .count(),
+                usize::from(connected)
             );
             let created: Value = serde_json::from_slice(&output.stdout).unwrap();
             let task = &created["task"];

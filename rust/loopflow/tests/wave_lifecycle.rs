@@ -76,13 +76,19 @@ impl Lab {
         );
     }
 
-    fn create_wave(&self, name: &str) -> Value {
+    fn create_wave(&self, name: &str) -> String {
         let _env = crate::support::EnvGuard::with_lf_home(&[], self.home.path());
-        let added = loopflow_execution::runtime::block_on(
-            loopflow_execution::ops::wave_lifecycle::add(self.path(), name, None),
+        let store = loopflow_execution::runtime::block_on(
+            loopflow_execution::ops::planning_sync::planning_store(),
         )
         .unwrap();
-        serde_json::to_value(added).unwrap()
+        let id = loopflow_execution::work::wave::bootstrap::ensure_wave(
+            &store.sqlite,
+            self.path().to_str().unwrap(),
+            name,
+        )
+        .unwrap();
+        id.to_string()
     }
 
     fn task(&self, wave: &str, title: &str) -> String {
@@ -141,9 +147,9 @@ fn rename_keeps_identity_and_store_settings_and_refuses_a_taken_name() {
     assert_eq!(lab.live_waves(), ["ops", "product"]);
 
     let renamed = lab.lf(&["work", "update", "product", "--name", "prod", "--json"]);
-    assert_eq!(renamed["task"]["id"], added["id"]);
+    assert_eq!(renamed["task"]["id"], added);
     assert_eq!(renamed["task"]["short_name"], "prod");
-    assert_eq!(lab.wave_of(&task), added["id"]);
+    assert_eq!(lab.wave_of(&task), added);
     assert_eq!(
         lab.lf(&["work", "status", "prod", "--json"])["task"]["description"],
         "Keep the product working.\n"
@@ -171,7 +177,7 @@ fn a_repository_joining_the_portfolio_registers_its_authored_waves_but_not_remov
     lab.repo.stage_all();
     lab.repo.commit("Legacy archived Wave");
     let archive = lab.create_wave("archive");
-    assert_eq!(archive["id"], archive_id);
+    assert_eq!(archive, archive_id);
     let clone_root = tempfile::tempdir().unwrap();
     let clone = clone_root.path().join("clone");
     let cloned = Command::new("git")
@@ -203,9 +209,7 @@ fn a_repository_joining_the_portfolio_registers_its_authored_waves_but_not_remov
     assert_eq!(lab.live_waves_in(&clone), ["research"]);
     let listing = lab.lf_in(&clone, &["work", "list", "--named", "--json"]);
     assert!(
-        !listing
-            .to_string()
-            .contains(archive["id"].as_str().unwrap()),
+        !listing.to_string().contains(&archive),
         "the removed Wave's directory stays removed"
     );
     assert!(lab.path().join(".lf/wave/archive/GOAL.md").is_file());

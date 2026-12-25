@@ -623,8 +623,8 @@ fn read_only_uri(path: &Path) -> String {
     format!("file:{path}?mode=ro")
 }
 
-#[cfg(test)]
-pub(crate) fn fixture_writer(store: &Path) -> Connection {
+#[cfg(any(test, feature = "test-support"))]
+pub fn fixture_writer(store: &Path) -> Connection {
     let conn = open_writer(store, OpenFlags::SQLITE_OPEN_CREATE).unwrap();
     conn.execute_batch("DETACH DATABASE store").unwrap();
     conn

@@ -254,10 +254,7 @@ while [ ! -f "$LF_HOME/release" ]; do sleep 0.02; done
         )
         .unwrap();
     // Irrelevant history must not become a scan in the launch path.
-    let history = rusqlite::Connection::open(loopflow_storage::history::history_path(
-        &home.join("loopflow.db"),
-    ))
-    .unwrap();
+    let history = loopflow_storage::history::fixture_writer(&home.join("loopflow.db"));
     history
         .execute(
             "INSERT INTO session_history(session_id,receipt_key,observed_at,payload,captured_event)

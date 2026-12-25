@@ -4362,7 +4362,7 @@ fn seed_cold_codex_thread(fixture: &Fixture, session: &str, old_thread: &str) {
         ]}})
     )
     .unwrap();
-    let history = rusqlite::Connection::open(home.join("history.db")).unwrap();
+    let history = loopflow_storage::history::fixture_writer(&home.join("loopflow.db"));
     assert_eq!(
         history
             .execute(
@@ -4762,8 +4762,7 @@ fn held_inbox_providers_roll_over_cold_threads_and_keep_drafts() {
              ON CONFLICT(session_id) DO UPDATE SET yielded=1",
             [&session],
         ).unwrap();
-        rusqlite::Connection::open(home.join("history.db"))
-            .unwrap()
+        loopflow_storage::history::fixture_writer(&home.join("loopflow.db"))
             .execute(
                 "INSERT INTO turns(session_id,provider_thread,provider_turn,started_at,ended_at,
                 usage_at,usage_final,usage_partial,peak_input_tokens)

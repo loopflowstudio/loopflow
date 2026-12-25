@@ -1806,28 +1806,6 @@ fn run() -> anyhow::Result<()> {
             ));
         }
     }
-    // Read the saved plan before ordinary Work commands reconcile locators or
-    // open a ledger. Those paths can initialize a missing history database.
-    if !cli.explain {
-        if matches!(
-            &cli.command,
-            Some(Commands::Task {
-                cmd: TaskCommand::List(_)
-            })
-        ) {
-            loopflow::lf::commands::work_route::resolve_repository_selection(&mut cli)?;
-        }
-        if let Some(Commands::Task {
-            cmd:
-                command @ (TaskCommand::Show { .. }
-                | TaskCommand::List(_)
-                | TaskCommand::ClosedTasks { .. }
-                | TaskCommand::SyncStatus { .. }),
-        }) = &cli.command
-        {
-            return run_task_command(&cli, &std::env::current_dir()?, command);
-        }
-    }
     let reads_work = cli.may_launch_agent()
         || cli.task.is_some()
         || cli.wave.is_some()
@@ -2938,11 +2916,12 @@ fn execute_command(
                     repo,
                 },
         }) => loopflow::lf::commands::ops::run_sync_skills(*yes, *no_prune, *repo),
-        // Local document access owns no Run lifecycle. Placement and the recorded
-        // Git base come from the Task registry inside these operations.
+        // These reads can answer from the saved plan outside a Git checkout.
         Some(Commands::Task {
             cmd:
-                cmd @ (TaskCommand::Diff { .. }
+                cmd @ (TaskCommand::List(_)
+                | TaskCommand::SyncStatus { .. }
+                | TaskCommand::Diff { .. }
                 | TaskCommand::Show { .. }
                 | TaskCommand::Pane { .. }
                 | TaskCommand::Detail { .. }),

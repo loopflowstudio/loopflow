@@ -162,7 +162,7 @@ extension RepositoriesTests {
         #expect(changed.seats.map(\.id) == expected)
         #expect(changed.seats.first { $0.id == WorkId("repo_one") }?.monthTotal == "153 tokens")
         await store.change(.folder(path: nil))
-        #expect(await transport.portfolioChanges == [.folder(path: nil)])
+        #expect(await transport.portfolioChanges.map(\.change) == [.folder(path: nil)])
         #expect(store.order.first == selection)
         #expect(store.curationError == nil)
     }
@@ -192,7 +192,7 @@ extension RepositoriesTests {
         let unlisted = try #require(stage.seats.first { $0.id == WorkId("repo_one") })
         #expect(unlisted.membership(in: .manual) == .retained("Checkout at /first/local."))
         await store.useManualList(stage)
-        #expect(await transport.portfolioChanges == [.add(paths: ["/first/local", "/second/local", "/src/api"]), .manual])
+        #expect(await transport.portfolioChanges.map(\.change) == [.add(paths: ["/first/local", "/second/local", "/src/api"]), .manual])
     }
 
     @MainActor @Test(.timeLimit(.minutes(1)))

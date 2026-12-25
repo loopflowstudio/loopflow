@@ -198,14 +198,15 @@ final class RepositoriesStore {
         }
     }
 
-    func change(_ changes: PortfolioChange...) async {
+    func change(_ changes: PortfolioChange..., on machine: String? = nil) async {
         guard !changing else { return }
         generation += 1
         changing = true
         curationError = nil
         do {
             for change in changes {
-                portfolio = .available(try await work.transport.changePortfolio(change))
+                let result = try await work.transport.changePortfolio(change, on: machine)
+                if machine == nil || machine == work.localMachineId { portfolio = .available(result) }
             }
         } catch {
             curationError = error.localizedDescription

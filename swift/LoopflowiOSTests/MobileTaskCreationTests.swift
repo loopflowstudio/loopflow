@@ -204,14 +204,14 @@ final class MobileTaskCreationTests: XCTestCase {
         client.machineID = "machine-b"
         let other = submissions(client)
         XCTAssertTrue(other.pending.isEmpty)
-        await other.reconcile()
+        await other.reconcile()?.value
         XCTAssertTrue(client.lookups.isEmpty)
 
         client.machineID = "machine-a"
         let restored = submissions(client)
         XCTAssertTrue(MobileTaskCreation(submissions: restored).draft.text.isEmpty)
         client.dispositions = [.complete]
-        await restored.reconcile()
+        await restored.reconcile()?.value
         XCTAssertEqual(client.requests.count, 1)
         XCTAssertEqual(client.lookups, client.requests.map(\.id))
         XCTAssertEqual(client.refreshes, 1)
@@ -229,20 +229,20 @@ final class MobileTaskCreationTests: XCTestCase {
             client.failure = URLError(.networkConnectionLost)
             _ = try await pending.start(request).value
             client.lookupFailure = true
-            await pending.reconcile()
+            await pending.reconcile()?.value
             XCTAssertEqual(client.requests, [request])
             client.lookupFailure = false
             client.failure = nil
             client.dispositions = [disposition]
             pending.observed(client.list(client.task))
-            await pending.reconcile()
+            await pending.reconcile()?.value
             XCTAssertEqual(client.requests, [request, request])
             XCTAssertTrue(pending.pending.isEmpty)
         }
     }
 
     func testRefusedContinuationChecksForAnUpdatedReceiptBeforeShowingExplanation() async throws {
-        for updated in [CreationLookup.Disposition.complete, .inspect, .continue] {
+        for updated in [CreationLookup.Disposition?.none, .complete, .inspect, .continue] {
             let client = CreationClient()
             let request = client.request()
             try submissions(client).store.save(request)
@@ -250,7 +250,7 @@ final class MobileTaskCreationTests: XCTestCase {
             client.dispositions = [.continue, updated]
             client.failure = client.refusal
             restored.observed(client.list(client.task))
-            await restored.reconcile()
+            await restored.reconcile()?.value
             XCTAssertEqual(client.requests, [request])
             XCTAssertEqual(client.lookups, [request.id, request.id])
             XCTAssertTrue(restored.rows.isEmpty)
@@ -274,7 +274,7 @@ final class MobileTaskCreationTests: XCTestCase {
             client.dispositions = [.inspect]
             client.unnamed = result == "unnamed"
             let posted = notices.posted
-            await pending.reconcile()
+            await pending.reconcile()?.value
             if !client.unnamed {
                 XCTAssertEqual(pending.rows.count, 1)
                 XCTAssertEqual(notices.posted, posted)
@@ -320,7 +320,7 @@ final class MobileTaskCreationTests: XCTestCase {
         await client.started()
         XCTAssertEqual(model.instructions, "Try this")
         XCTAssertEqual(submissions(client).pending.count, 1, "Save before sending")
-        await pending.reconcile()
+        await pending.reconcile()?.value
         XCTAssertTrue(client.lookups.isEmpty)
         action.cancel()
         let newer = MobileTaskCreation(submissions: pending)
@@ -328,8 +328,9 @@ final class MobileTaskCreationTests: XCTestCase {
         XCTAssertTrue(newer.saveDraft())
         client.release()
         await action.value
+        XCTAssertTrue(model.saveDraft(), "A late onDisappear must leave the newer draft alone")
         let restored = submissions(client)
-        await restored.reconcile()
+        await restored.reconcile()?.value
         XCTAssertTrue(client.lookups.isEmpty)
         let refused = try XCTUnwrap(restored.rows.first)
         XCTAssertEqual(refused.state, .refused(client.refusal.message))

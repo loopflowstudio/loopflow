@@ -248,9 +248,7 @@ public final class MobileSubmissions {
             guard let index = activeIndex(of: id) else { return .waiting }
             if let task = pending[index].task {
                 // A refused continuation cannot undo the filing. The receipt may have advanced.
-                if let updated = try? await lookup(id), updated.disposition != .continue {
-                    apply(updated, to: id)
-                } else {
+                if (try? await resolveReceipt(id)) != true {
                     resolve(id, task: task, explanation: error.message)
                 }
                 return .waiting
@@ -265,18 +263,18 @@ public final class MobileSubmissions {
         }
     }
 
-    public func reconcile() async {
-        guard active, !pending.isEmpty else { return }
-        if checking != nil { recheck = true; return }
-        let check = Task {
+    @discardableResult
+    public func reconcile() -> Task<Void, Never>? {
+        guard active, !pending.isEmpty else { return nil }
+        if let checking { recheck = true; return checking }
+        checking = Task {
             repeat {
                 recheck = false
                 await checkPending()
             } while active && recheck
             checking = nil
         }
-        checking = check
-        await check.value
+        return checking
     }
 
     private func checkPending() async {
@@ -285,36 +283,35 @@ public final class MobileSubmissions {
             guard sends[id] == nil, let index = activeIndex(of: id) else { continue }
             if case .refused = pending[index].state { continue }
             do {
-                let receipt = try await lookup(id)
-                if let receipt, receipt.disposition != .continue {
-                    apply(receipt, to: id)
-                } else if let index = activeIndex(of: id) {
-                    pending[index].state = .sending
-                    if let task = receipt?.taskId { pending[index].task = WorkId(task) }
-                    _ = await send(pending[index].submission)
-                }
+                if try await resolveReceipt(id) { continue }
+                guard let index = activeIndex(of: id) else { continue }
+                pending[index].state = .sending
+                _ = await send(pending[index].submission)
             } catch {
-                // Only a successful null reading authorizes a fresh send.
                 if ServerLink.lostLink(error) { return }
             }
         }
     }
 
-    private func lookup(_ id: UUID) async throws -> CreationLookup? {
-        guard let receipt = try await client.receipt(id) else { return nil }
+    /// Only a missing receipt or an explicit continuation permits another send.
+    private func resolveReceipt(_ id: UUID) async throws -> Bool {
+        guard let receipt = try await client.receipt(id) else { return false }
         guard receipt.creationId == id.uuidString.lowercased(), receipt.kind == "work.create",
               receipt.taskId != nil || receipt.disposition == .inspect else {
             throw RegistryQueryError("The Machine returned a different creation receipt")
         }
-        return receipt
-    }
-
-    private func apply(_ receipt: CreationLookup, to id: UUID) {
-        if let task = receipt.taskId {
-            resolve(id, task: WorkId(task), explanation: receipt.disposition == .inspect ? receipt.explanation : nil)
-        } else {
+        guard let task = receipt.taskId.map(WorkId.init) else {
             removed(id, explanation: receipt.explanation)
+            return true
         }
+        switch receipt.disposition {
+        case .continue:
+            if let index = activeIndex(of: id) { pending[index].task = task }
+            return false
+        case .complete: resolve(id, task: task)
+        case .inspect: resolve(id, task: task, explanation: receipt.explanation)
+        }
+        return true
     }
 
     private func resolve(_ id: UUID, task: WorkId, explanation: String? = nil) {

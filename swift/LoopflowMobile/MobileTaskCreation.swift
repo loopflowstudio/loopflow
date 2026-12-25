@@ -120,6 +120,7 @@ public final class MobileTaskCreation: Identifiable {
     @discardableResult
     public func saveDraft() -> Bool {
         guard !storageUnavailable else { return false }
+        guard hasUnsavedChanges else { return true }
         do {
             if retryID == nil { try MobileSubmissionStore.write(draft, to: submissions.store.draftURL) }
             savedDraft = draft

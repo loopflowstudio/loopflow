@@ -163,7 +163,7 @@ final class TaskFeed {
             client.observeTasks()
         }
         self.observation = observation
-        Task { await submissions.reconcile() }
+        submissions.reconcile()
         reader = InteractionTrace.$current.withValue(waiting) { Task { [weak self] in
             do {
                 for try await update in observation.readings {
@@ -207,7 +207,7 @@ final class TaskFeed {
 
     func refresh() async {
         guard let observation else { await start(); return }
-        Task { await submissions.reconcile() }
+        submissions.reconcile()
         do { try await observation.refresh() } catch {
             guard self.observation === observation, !Task.isCancelled else { return }
             failed(machineConnectionMessage(error))
@@ -324,11 +324,7 @@ struct TaskListView: View {
             List {
                 if !pending.isEmpty {
                     Section {
-                        ForEach(pending) { item in
-                            PendingTaskRow(item: item, retry: {
-                                creation = MobileTaskCreation(submissions: feed.submissions, retrying: item.submission)
-                            }, delete: { feed.submissions.discard(item.id) })
-                        }
+                        ForEach(pending) { pendingRow($0) }
                     }
                 }
                 ForEach(sections, id: \.repository) { section in
@@ -469,6 +465,29 @@ struct TaskListView: View {
         feed.repositories.first { $0.repository == repository }?.name ?? "Repository"
     }
 
+    private func pendingRow(_ item: PendingCreation) -> some View {
+        let request = item.submission
+        let status: TaskRowStatus = switch item.state {
+        case .sending: .pending("Starting…")
+        case .waiting: .pending("Waiting for \(request.machineName)")
+        case .refused(let reason): .pending("Not started", tone: .warning, detail: reason)
+        case .unconfirmed(let explanation): .pending("Start unconfirmed", tone: .warning, detail: explanation)
+        }
+        let row = TaskRow(id: item.id.uuidString, title: request.displayTitle, identifier: nil, status: status)
+        return Group {
+            if case .refused = item.state {
+                row.opening { creation = MobileTaskCreation(submissions: feed.submissions, retrying: request) }
+                    .swipeActions {
+                        Button("Delete", role: .destructive) { feed.submissions.discard(item.id) }
+                    }
+            } else {
+                row
+            }
+        }
+        .listRowInsets(EdgeInsets(top: Spacing.xs, leading: Spacing.xs, bottom: Spacing.xs, trailing: Spacing.xs))
+        .listRowBackground(theme.palette.stage)
+    }
+
     func link(_ task: MobileTaskRow) -> some View {
         Button {
             open(MobileTask(task))
@@ -488,37 +507,5 @@ struct TaskListView: View {
             // With the row's own padding the title starts where the section header does.
             .listRowInsets(EdgeInsets(top: Spacing.xs, leading: Spacing.xs, bottom: Spacing.xs, trailing: Spacing.xs))
             .listRowBackground(theme.palette.stage)
-    }
-}
-
-private struct PendingTaskRow: View {
-    let item: PendingCreation
-    let retry: () -> Void
-    let delete: () -> Void
-    @Environment(\.theme) private var theme
-
-    private var status: TaskRowStatus {
-        switch item.state {
-        case .sending: .pending("Starting…")
-        case .waiting: .pending("Waiting for \(item.submission.machineName)")
-        case .refused(let reason): .pending("Not started", tone: .warning, detail: reason)
-        case .unconfirmed(let explanation): .pending("Start unconfirmed", tone: .warning, detail: explanation)
-        }
-    }
-
-    var body: some View {
-        let row = TaskRow(id: item.id.uuidString, title: item.submission.displayTitle, identifier: nil, status: status)
-        Group {
-            if case .refused = item.state {
-                row.opening(retry)
-                    .swipeActions(edge: .trailing) {
-                        Button("Delete", role: .destructive, action: delete)
-                    }
-            } else {
-                row
-            }
-        }
-        .listRowInsets(EdgeInsets(top: Spacing.xs, leading: Spacing.xs, bottom: Spacing.xs, trailing: Spacing.xs))
-        .listRowBackground(theme.palette.stage)
     }
 }

@@ -140,9 +140,8 @@ struct MobileDeckView: View {
         .onChange(of: feed.pendingChanges.link) { _, link in
             if link == .connected {
                 ready.checkPending()
-                Task { await feed.submissions.reconcile() }
-            }
-            else { ready.markCached() }
+                feed.submissions.reconcile()
+            } else { ready.markCached() }
         }
         .onDisappear {
             terminal.close()

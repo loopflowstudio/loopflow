@@ -484,7 +484,6 @@ fn send_inbox(socket: &mut UnixStream, token: &str, thread: &str, text: &str) ->
 mod tests {
     use loopflow_execution::engine::steer::SteerDeliveryContext;
     use loopflow_execution::process::attachment;
-    use loopflow_execution::terminal_holder::{serve_for_home, Place};
     use loopflow_harness::HarnessKind;
 
     use super::{start_stopped, wake_idle, Registry, Watcher};
@@ -492,6 +491,7 @@ mod tests {
     use loopflow_execution::context_block::ContextDelivery;
     use loopflow_execution::harness::step_lines;
     use loopflow_execution::steer::{self, Inbox, NativeBoundary, SteerAdapter};
+    use loopflow_execution::terminal_holder::{with_test_holder, TEST_BUILD};
     use loopflow_storage::sqlite::SqliteStore;
     use std::io::Read;
     use std::os::unix::net::UnixListener;
@@ -1009,28 +1009,6 @@ mod tests {
         }
     }
 
-    const BUILD: &str = "feedfacefeedfacefeedfacefeedfacefeedfacefeedfacefeedfacefeedface";
-
-    fn with_holder(check: impl FnOnce(&Place, &Registry)) {
-        let place = Place::of(BUILD).unwrap();
-        std::thread::scope(|threads| {
-            // Removing this directory stops the holder before the scope joins, even on panic.
-            let watched = tempfile::tempdir().unwrap();
-            let path = watched.path().to_owned();
-            let served = &place;
-            let (ready, listening) = std::sync::mpsc::channel();
-            threads.spawn(move || {
-                serve_for_home(served, BUILD, Some(&path), || ready.send(()).unwrap()).unwrap();
-            });
-            listening
-                .recv_timeout(std::time::Duration::from_secs(10))
-                .unwrap();
-            let registry = Registry::open(BUILD, Default::default()).unwrap();
-            check(&place, &registry);
-            registry.close();
-        });
-    }
-
     #[test]
     fn holder_input_racing_a_wake_keeps_the_steer_pending_without_a_start_failure() {
         use loopflow_execution::terminal_holder::{client::Client, wire::Frame};
@@ -1041,7 +1019,9 @@ mod tests {
         let fixture = fixture("waiting-agy");
         let session = &fixture.adapter.session;
         let _home = pin_lf_home(fixture.home.path());
-        with_holder(|place, registry| {
+        with_test_holder(|place| {
+            let registry = Registry::open(TEST_BUILD, Default::default()).unwrap();
+            let delivery = SteerDeliveryContext::Server(Some(&registry));
             let argv = vec![
                 "/bin/sh".into(),
                 "-c".into(),
@@ -1064,11 +1044,8 @@ mod tests {
                     cols: 80,
                 })
                 .unwrap();
-            let child = Client::connect(place).unwrap().list().unwrap().remove(0);
-            let pid = child.child.pid;
-            let started = loopflow_execution::process::os_process::process_started_at(pid)
-                .unwrap()
-                .unwrap();
+            let held_child = || Client::connect(place).unwrap().list().unwrap()[0].child;
+            let child = held_child();
             let store = &fixture.store;
             store
                 .conn
@@ -1077,16 +1054,13 @@ mod tests {
                 .execute(
                     "UPDATE agent_sessions SET provider='agy',provider_thread=NULL,held_terminal_id=?2,
                     agent_pid=?3,agent_os_started_at=?4 WHERE id=?1",
-                    rusqlite::params![session, terminal.as_str(), pid, started],
+                    rusqlite::params![session, terminal.as_str(), child.pid, child.started_at.unwrap()],
                 )
                 .unwrap();
             store.record_first_boundary(&fixture.adapter).unwrap();
             fixture.comment(store, 1, "PR: https://example.test/pr/1");
-            wake_idle(store, Some(session), Some(registry));
-            assert_eq!(
-                Client::connect(place).unwrap().list().unwrap()[0].child.pid,
-                pid
-            );
+            wake_idle(store, Some(session), Some(&registry));
+            assert_eq!(held_child(), child);
             assert_eq!(store.session_steers(session, 0, 8).unwrap().pending, 1);
             let steer = store
                 .save_session_steer(
@@ -1097,9 +1071,7 @@ mod tests {
                 )
                 .unwrap();
 
-            let receipt = SteerDeliveryContext::Server(Some(registry))
-                .read(store, &steer.id)
-                .unwrap();
+            let receipt = delivery.read(store, &steer.id).unwrap();
             assert!(receipt.sessions[0].sentence.contains("is set to wake"));
 
             let mut output = Client::connect(place)
@@ -1111,38 +1083,33 @@ mod tests {
                 .set_read_timeout(Some(Duration::from_secs(5)))
                 .unwrap();
 
-            let mut bytes = Vec::new();
-            while !bytes.ends_with(b"ready") {
-                match output.frame().unwrap() {
-                    Frame::Out(out) => bytes.extend(out),
-                    Frame::Mode(_) => {}
-                    frame => panic!("unexpected frame while waiting for ready: {frame:?}"),
+            let mut wait_for = |expected: &[u8]| {
+                let mut bytes = Vec::new();
+                while !bytes.ends_with(expected) {
+                    match output.frame().unwrap() {
+                        Frame::Out(out) => bytes.extend(out),
+                        Frame::Mode(_) => {}
+                        frame => panic!("unexpected frame waiting for {expected:?}: {frame:?}"),
+                    }
                 }
-            }
-            // Write directly to the holder rather than through the server
-            // relay. Cat echoes it only once the holder observes the paste.
+            };
+            wait_for(b"ready");
+            // Cat echoes the paste only once the holder has seen it, bypassing the relay.
             let mut writer = Client::connect(place)
                 .unwrap()
                 .write(terminal.as_str())
                 .unwrap();
-            writer.write_all(b"\x1b[200~draft").unwrap();
-            while !bytes.ends_with(b"\x1b[200~draft") {
-                match output.frame().unwrap() {
-                    Frame::Out(out) => bytes.extend(out),
-                    Frame::Mode(_) => {}
-                    frame => panic!("expected the outgoing child's echo: {frame:?}"),
-                }
-            }
-            wake_idle(store, Some(session), Some(registry));
+            let paste = b"\x1b[200~draft";
+            writer.write_all(paste).unwrap();
+            wait_for(paste);
+
+            wake_idle(store, Some(session), Some(&registry));
             assert_eq!(
                 store.session_steer_waiter(session).unwrap().start_failure,
                 None
             );
-            assert_eq!(
-                Client::connect(place).unwrap().list().unwrap()[0].child.pid,
-                pid
-            );
-            let page = SteerDeliveryContext::Server(Some(registry))
+            assert_eq!(held_child(), child);
+            let page = delivery
                 .page(store, &session.as_str().into(), 0, 8)
                 .unwrap();
             assert_eq!(page.pending, 2);
@@ -1151,6 +1118,7 @@ mod tests {
                 store.has_undelivered_steers(session).unwrap(),
                 "the next hook can claim it"
             );
+            registry.close();
         });
     }
 
@@ -2079,7 +2047,7 @@ mod tests {
     fn a_denied_wakeup_shows_its_start_failure_until_a_later_steer_starts_it() {
         let fixture = fixture("wake-denied");
         let _home = pin_lf_home(fixture.home.path());
-        let registry = Registry::open(BUILD, Default::default()).unwrap();
+        let registry = Registry::open(TEST_BUILD, Default::default()).unwrap();
         let delivery = SteerDeliveryContext::Server(Some(&registry));
         let store = &fixture.store;
         let session = "wake-denied";

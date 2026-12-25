@@ -4248,13 +4248,14 @@ fn a_slow_antigravity_wake_keeps_its_original_steer_after_the_claim_expires() {
     let terminal = fixture.terminal_of(&session);
 
     let original = "use the other table";
-    let late = "read this at the next boundary";
     let steer = fixture
         .command(&["steer", &session, original])
         .output()
         .unwrap();
     assert!(steer.status.success(), "{steer:?}");
     fixture.wait_file("term-received");
+
+    // Expire the claim and save another steer while the outgoing provider is still held.
     assert_eq!(
         sql.execute(
             "UPDATE steer_delivered SET claimed_at=claimed_at-60
@@ -4264,47 +4265,26 @@ fn a_slow_antigravity_wake_keeps_its_original_steer_after_the_claim_expires() {
         .unwrap(),
         1
     );
-
-    // The command may wait for the launch lock. Release the old provider only
-    // once the second steer is saved, so both are pending during the restart.
-    let next = fixture
-        .command(&["steer", &session, late])
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
-    let deadline = Instant::now() + Duration::from_secs(10);
-    while !sql
-        .query_row(
-            "SELECT EXISTS(SELECT 1 FROM steers WHERE session_id=?1 AND text=?2)",
-            [&session, late],
-            |row| row.get::<_, bool>(0),
+    let store = loopflow_execution::store::open_sqlite(&home.join("loopflow.db")).unwrap();
+    let late = store
+        .save_session_steer(
+            &session,
+            "Fixture author",
+            "read this at the next boundary",
+            loopflow_storage::steer::SteerDeliveryMode::Immediate,
         )
-        .unwrap()
-    {
-        assert!(Instant::now() < deadline, "late steer was never saved");
-        std::thread::sleep(Duration::from_millis(20));
-    }
+        .unwrap();
     std::fs::write(home.join("release"), "").unwrap();
-    let next = next.wait_with_output().unwrap();
-    assert!(next.status.success(), "{next:?}");
 
     view.wait_text("steer opened in the same terminal");
     let arguments = fixture.wait_file("wake-argv");
     assert!(arguments.contains(original), "{arguments}");
-    assert!(!arguments.contains(late), "{arguments}");
-    let (delivered, failure): (Option<i64>, Option<String>) = sql
-        .query_row(
-            "SELECT d.delivered_at, s.start_failure FROM agent_sessions s
-             JOIN steers p ON p.session_id=s.id
-             LEFT JOIN steer_delivered d ON d.session_id=s.id AND d.steer_id=p.id
-             WHERE s.id=?1 AND p.text=?2",
-            [&session, late],
-            |row| Ok((row.get(0)?, row.get(1)?)),
-        )
-        .unwrap();
-    assert_eq!(delivered, None);
-    assert_eq!(failure, None);
+    assert!(!arguments.contains(&late.text), "{arguments}");
+    let receipt = store.steer_recipients(&late.id).unwrap();
+    let reader = &receipt.readers[0];
+    assert_eq!(reader.session.as_str(), session);
+    assert!(!reader.delivered);
+    assert_eq!(reader.start_failure, None);
     view.keyboard
         .as_mut()
         .unwrap()

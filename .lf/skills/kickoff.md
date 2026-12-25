@@ -9,7 +9,8 @@ in `.lf/scratch/plan.md` before implementation. Follow `DESIGN.md`'s Visual Inte
 Check earlier Tasks and PRs. Plan a redesign for a superseded model or a third
 patch. Start the redesign with workflows people use and what they leave to
 other tools. Sketch the records, commands and busiest reads those workflows
-would need from scratch. Then plan the migration.
+would need from scratch. Judge each noun in `## Noun inventory` against that
+sketch. Then plan the migration.
 
 Trace the reported case across sibling providers, harnesses, trackers or hosts.
 Explain differences, including chat versus work session launches.

@@ -166,6 +166,30 @@ mod tests {
         assert_eq!(depth, 0, "base.css leaves {depth} blocks open");
     }
 
+    #[test]
+    fn loop_deciders_share_one_blocked_rule() {
+        let rule = |name| {
+            get_builtin_skill(name)
+                .unwrap()
+                .lines()
+                .find(|line| line.starts_with("- **`blocked`:**"))
+                .expect("loop decision needs a blocked rule")
+        };
+        let blocked = rule("concept-review");
+        assert_eq!(blocked, rule("realign"));
+        assert!(blocked.contains("## Deferred findings"));
+        assert!(!blocked.contains("legacy"));
+    }
+
+    #[test]
+    fn kickoff_and_concept_review_share_the_noun_inventory() {
+        let kickoff = get_builtin_skill("kickoff").unwrap();
+        let review = get_builtin_skill("concept-review").unwrap();
+        assert!(kickoff.contains("## Noun inventory"));
+        assert!(review.contains("## Noun inventory"));
+        assert!(!review.contains("flag it for a person"));
+    }
+
     /// Builtins run in repositories without this one's files; `docs:` belongs
     /// to repository skills.
     #[test]

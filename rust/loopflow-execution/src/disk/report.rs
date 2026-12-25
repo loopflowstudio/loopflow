@@ -188,17 +188,27 @@ impl Scan {
         &mut self,
         database: &Path,
         apply: bool,
-        current: Option<&Path>,
         mut report: Option<&mut MachineDiskReport>,
-    ) -> CheckoutPruneSummary {
-        let mut summary = CheckoutPruneSummary::default();
+    ) {
         let repos = self.repositories(database, apply);
+        if repos.is_empty() {
+            return;
+        }
+        let current = if report.is_some() {
+            let Some(path) = self.step(apply, database, std::env::current_dir()) else {
+                return;
+            };
+            Some(crate::repo::working_directory_in(&path).unwrap_or(path))
+        } else {
+            None
+        };
         let mut seen = HashSet::new();
         let mut ownership = None;
         let registries = build_cleanup::registries();
         for repo in repos {
+            // The server protects the primary checkout and skips the doctor's size walk.
             let mut sizes = HashMap::new();
-            if report.is_some() {
+            if current.is_some() {
                 let Some(paths) = self.step(apply, &repo, worktrees::list_porcelain(&repo)) else {
                     continue;
                 };
@@ -215,6 +225,7 @@ impl Scan {
                     }
                 }
             }
+            let current = current.as_deref().unwrap_or(&repo);
             // Only previews can reuse ownership. A Session may start during a long prune.
             if apply || ownership.is_none() {
                 ownership = self.step(apply, database, workspace::worktree_ownership());
@@ -241,37 +252,11 @@ impl Scan {
                 .map(|kept| kept.path.clone())
                 .collect();
             if let Some(report) = report.as_deref_mut() {
-                let mut add = |path: PathBuf, branch, verdict, outcome| {
-                    let size = sizes.remove(&path).unwrap_or_default();
-                    report.worktrees.push(Checkout {
-                        path,
-                        branch,
-                        allocated_bytes: size.allocated,
-                        build_allocated_bytes: size.builds,
-                        verdict,
-                        outcome,
-                    });
-                };
-                for kept in plan.retained {
-                    add(kept.path, kept.branch, Verdict::Keep(kept.reason), None);
-                }
-                for target in plan.candidates {
-                    let outcome = apply.then(|| {
-                        if plan.removed.iter().any(|t| t.path == target.path) {
-                            Outcome::Removed
-                        } else {
-                            Outcome::Failed
-                        }
-                    });
-                    add(
-                        target.path,
-                        target.branch,
-                        Verdict::Prune(target.reason),
-                        outcome,
-                    );
-                }
+                report.record_worktrees(plan, sizes, apply);
             } else {
-                summary.removed.extend(plan.removed);
+                for target in plan.removed {
+                    tracing::info!(path = %target.path.display(), reason = ?target.reason, "pruned worktree");
+                }
             }
             if retained.is_empty() {
                 continue;
@@ -293,13 +278,12 @@ impl Scan {
                         if let Some(report) = report.as_deref_mut() {
                             report.builds.push(entry);
                         } else if entry.status == "removed" {
-                            summary.builds.push(entry);
+                            tracing::info!(path = %entry.path.display(), "pruned build output");
                         }
                     }
                 }
             }
         }
-        summary
     }
 
     fn new() -> Self {
@@ -312,20 +296,52 @@ impl Scan {
     }
 }
 
-#[derive(Debug, Default)]
-pub struct CheckoutPruneSummary {
-    pub removed: Vec<worktrees::WorktreePruneTarget>,
-    pub builds: Vec<build_cleanup::BuildCleanupEntry>,
-    pub warnings: Vec<String>,
+impl MachineDiskReport {
+    fn record_worktrees(
+        &mut self,
+        plan: worktrees::WorktreePruneReport,
+        mut sizes: HashMap<PathBuf, Sizes>,
+        apply: bool,
+    ) {
+        let mut add = |path: PathBuf, branch, verdict, outcome| {
+            let size = sizes.remove(&path).unwrap_or_default();
+            self.worktrees.push(Checkout {
+                path,
+                branch,
+                allocated_bytes: size.allocated,
+                build_allocated_bytes: size.builds,
+                verdict,
+                outcome,
+            });
+        };
+        for kept in plan.retained {
+            add(kept.path, kept.branch, Verdict::Keep(kept.reason), None);
+        }
+        for target in plan.candidates {
+            let outcome = apply.then(|| {
+                if plan.removed.iter().any(|t| t.path == target.path) {
+                    Outcome::Removed
+                } else {
+                    Outcome::Failed
+                }
+            });
+            add(
+                target.path,
+                target.branch,
+                Verdict::Prune(target.reason),
+                outcome,
+            );
+        }
+    }
 }
 
 /// Apply the doctor's checkout rules without walking trees to measure disk usage.
-pub fn prune_checkouts(database: &Path) -> CheckoutPruneSummary {
+pub fn prune_checkouts(database: &Path) {
     let mut scan = Scan::new();
-    let mut summary = scan.checkouts(database, true, None, None);
-    summary.warnings = scan.warnings;
-    summary.warnings.extend(scan.failures);
-    summary
+    scan.checkouts(database, true, None);
+    for warning in scan.warnings.into_iter().chain(scan.failures) {
+        tracing::warn!("{warning}");
+    }
 }
 
 pub fn machine_disk(apply: bool) -> anyhow::Result<MachineDiskReport> {
@@ -418,10 +434,7 @@ fn inspect(apply: bool) -> anyhow::Result<MachineDiskReport> {
         }
     }
     if database.try_exists()? {
-        if let Some(current) = scan.step(apply, &database, std::env::current_dir()) {
-            let current = crate::repo::working_directory_in(&current).unwrap_or(current);
-            scan.checkouts(&database, apply, Some(&current), Some(&mut report));
-        }
+        scan.checkouts(&database, apply, Some(&mut report));
     } else if apply {
         scan.failures
             .push(format!("no store at {}", database.display()));

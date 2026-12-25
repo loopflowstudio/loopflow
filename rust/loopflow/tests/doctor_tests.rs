@@ -651,7 +651,7 @@ fn server_maintenance_prunes_finished_worktrees_and_keeps_protected_checkouts() 
 case "$*" in
   *offline*) touch "$LF_HOME/offline-called"; exit 1 ;;
   *review*) touch "$LF_HOME/review-called"
-    echo '{"data":{"repository":{"b0":{"nodes":[{"number":1,"state":"OPEN","headRefOid":"different"}]}}}}' ;;
+    echo '{"data":{"repository":{"b0":{"pageInfo":{"hasNextPage":false},"nodes":[{"number":1,"state":"OPEN","headRefOid":"different"}]}}}}' ;;
   *) exit 2 ;;
 esac
 "#).unwrap();

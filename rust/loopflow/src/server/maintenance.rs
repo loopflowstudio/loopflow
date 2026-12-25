@@ -74,16 +74,7 @@ fn retain(path: &Path) -> anyhow::Result<()> {
         tracing::info!(?files, "file retention");
     }
     if path.exists() {
-        let summary = loopflow_execution::disk::prune_checkouts(path);
-        for target in summary.removed {
-            tracing::info!(path = %target.path.display(), reason = ?target.reason, "pruned worktree");
-        }
-        for build in summary.builds {
-            tracing::info!(path = %build.path.display(), "pruned build output");
-        }
-        for warning in summary.warnings {
-            tracing::warn!("{warning}");
-        }
+        loopflow_execution::disk::prune_checkouts(path);
     }
     Ok(())
 }

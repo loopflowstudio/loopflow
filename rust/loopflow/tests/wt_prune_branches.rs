@@ -82,7 +82,7 @@ if sys.argv[1:3] == ["pr", "list"]:
 query = next(arg[6:] for arg in sys.argv if arg.startswith("query="))
 repository = {{}}
 for index, branch in re.findall(r'b(\d+): pullRequests\(first: 100, headRefName: "([^"]+)"', query):
-    repository["b" + index] = {{"nodes": pulls.get(branch, [])}}
+    repository["b" + index] = {{"pageInfo": {{"hasNextPage": False}}, "nodes": pulls.get(branch, [])}}
 print(json.dumps({{"data": {{"repository": repository}}}}))
 "#,
         pulls = serde_json::to_string(pulls).unwrap(),
@@ -263,7 +263,7 @@ else:
     query = next(arg[6:] for arg in args if arg.startswith("query="))
     repository = {{}}
     for index, branch in re.findall(r'b(\d+): pullRequests\(first: 100, headRefName: "([^"]+)"', query):
-        repository["b" + index] = {{"nodes": [{{key: node[key] for key in ("number", "headRefOid", "state")}} for node in pulls.get(branch, [])]}}
+        repository["b" + index] = {{"pageInfo": {{"hasNextPage": False}}, "nodes": [{{key: node[key] for key in ("number", "headRefOid", "state")}} for node in pulls.get(branch, [])]}}
     print(json.dumps({{"data": {{"repository": repository}}}}))
 json.dump(pulls, open(state_path, "w"))
 "#,

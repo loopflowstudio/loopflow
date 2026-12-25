@@ -948,15 +948,12 @@ fn parse_pull_request_nodes(
         .enumerate()
         .map(|(index, branch)| {
             let page = repository.get(format!("b{index}"))?;
-            let nodes = page.get("nodes")?.as_array()?;
-            if page
-                .pointer("/pageInfo/hasNextPage")
-                .and_then(|v| v.as_bool())
-                .unwrap_or(nodes.len() >= 100)
-            {
+            if page.pointer("/pageInfo/hasNextPage")?.as_bool()? {
                 return None;
             }
-            let nodes = nodes
+            let nodes = page
+                .get("nodes")?
+                .as_array()?
                 .iter()
                 .map(|node| {
                     Some(PullRequestNode {
@@ -1174,7 +1171,7 @@ enum LocalCheckout {
 fn inspect_checkout(
     path: &Path,
     branch: Option<&str>,
-    current_path: Option<&Path>,
+    current_path: &Path,
     default_branch: &str,
     ownership: &WorktreeOwnership,
 ) -> Result<LocalCheckout, GitError> {
@@ -1182,7 +1179,7 @@ fn inspect_checkout(
     // The release registry still lists a departed Task's checkout and branch
     // as unfinished, so departure outranks both.
     let departed = held_by(path, &ownership.departed_checkouts);
-    let held = if Some(path) == current_path {
+    let held = if path == current_path {
         Some(Keep::Current)
     } else if branch == Some(default_branch) {
         Some(Keep::DefaultBranch)
@@ -1297,7 +1294,7 @@ fn classify(
 /// Unpushed commits and source changes are saved under `refs/lf/pruned/` before removal.
 pub fn prune_worktrees(
     repo: &Path,
-    current_path: Option<&Path>,
+    current_path: &Path,
     ownership: &WorktreeOwnership,
     all: bool,
     dry_run: bool,
@@ -1814,12 +1811,13 @@ mod tests {
             "data": {
                 "repository": {
                     "b0": {
+                        "pageInfo": {"hasNextPage": false},
                         "nodes": [
                             {"number": 3, "headRefOid": "current", "state": "OPEN"},
                             {"number": 2, "headRefOid": "previous", "state": "MERGED"}
                         ]
                     },
-                    "b1": {"nodes": [{"number": 1, "headRefOid": "closed", "state": "CLOSED"}]}
+                    "b1": {"pageInfo": {"hasNextPage": false}, "nodes": [{"number": 1, "headRefOid": "closed", "state": "CLOSED"}]}
                 }
             }
         });
@@ -1860,7 +1858,8 @@ mod tests {
     fn incomplete_github_pages_cannot_release_a_checkout() {
         for response in [
             serde_json::json!({"data":{"repository":{"b0":{"nodes":[],"pageInfo":{"hasNextPage":true}}}}}),
-            serde_json::json!({"errors":[{"message":"failed"}],"data":{"repository":{"b0":{"nodes":[]}}}}),
+            serde_json::json!({"data":{"repository":{"b0":{"nodes":[]}}}}),
+            serde_json::json!({"errors":[{"message":"failed"}],"data":{"repository":{"b0":{"nodes":[],"pageInfo":{"hasNextPage":false}}}}}),
         ] {
             assert!(parse_pull_request_nodes(&response.to_string(), &["review".into()]).is_none());
         }
@@ -1982,7 +1981,8 @@ mod tests {
             .departed_checkouts
             .insert(path.clone(), ("INF-1".into(), "mini".into()));
         let local =
-            super::inspect_checkout(&path, Some("moved"), None, "main", &ownership).unwrap();
+            super::inspect_checkout(&path, Some("moved"), fixture.path(), "main", &ownership)
+                .unwrap();
         let classify = |pulls| {
             super::classify(&path, Some("moved"), &local, pulls, &ownership, false).unwrap()
         };

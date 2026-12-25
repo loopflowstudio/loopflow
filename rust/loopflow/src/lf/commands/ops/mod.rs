@@ -538,7 +538,7 @@ pub(crate) fn prune_repo_worktrees(
     }
     Ok(loopflow_execution::ops::workspace::prune(
         main_repo,
-        Some(current),
+        current,
         &loopflow_execution::ops::workspace::worktree_ownership()?,
         all,
         dry_run,

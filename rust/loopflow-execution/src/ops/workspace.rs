@@ -1937,7 +1937,7 @@ pub(super) fn end_removed_workspaces(ids: impl IntoIterator<Item = WorkspaceId>)
 
 pub fn prune(
     main: &Path,
-    current: Option<&Path>,
+    current: &Path,
     ownership: &crate::git::worktrees::WorktreeOwnership,
     all: bool,
     dry_run: bool,

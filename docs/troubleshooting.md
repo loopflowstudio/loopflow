@@ -390,8 +390,8 @@ attempted worktree removal. Run `--disk` again to measure what remains.
 
 ### What cleanup removes
 
-Hourly server maintenance (at startup and every hour while `lf server` runs)
-and `lf doctor --prune` share these rules:
+At startup and every hour, the Machine server applies the same cleanup rules
+as `lf doctor --prune`.
 
 - Expire Session history, legacy observations and request captures after the
   [configured retention window](config.md#loopflow-history-retention). Keep
@@ -401,21 +401,16 @@ and `lf doctor --prune` share these rules:
   30 days without changes. Remove legacy `screens/*.ghostsnp` files immediately.
 - Remove completed `context-deliveries/*.json` after seven days, migration
   backups seven days after the next schema takes over, and stale unlocked locks.
-- Prune abandoned Git worktrees (along with their local branches) across
-  registered repositories, plus eligible idle build output in retained
-  completed worktrees.
+- Remove abandoned worktrees and their local branches across registered
+  repositories. Clean up idle build output in completed worktrees that stay.
 
-Deleting remote branches (`lf worktree prune --branches`), refreshing the
-primary checkout's default branch (`lf worktree prune`), and force-pruning
-with `--all` stay manual.
+Refreshing the default branch, deleting remote branches (`--branches`) and
+forcing removal (`--all`) require a manual `lf worktree prune`.
 
-If `history.retention_days` is unreadable, history and capture expiry pause
-while other cleanup continues. `lf doctor --prune` reports configuration and
-removal failures and exits nonzero; hourly maintenance logs removed checkouts,
-removed build directories, and warnings to `~/.lf/logs/lf.log`, continues to
-other repositories on per-repo errors, and retries on the next hourly tick.
-If open-file inspection (`lsof`) is unavailable, worktree and build pruning
-fail closed and remove nothing.
+An unreadable history policy pauses history and capture expiry. If `lsof`
+cannot inspect open files, worktrees and builds stay. `lf doctor --prune`
+reports configuration and removal failures and exits nonzero. The server logs
+removals and warnings to `~/.lf/logs/lf.log` and continues to the next repository.
 
 ### Pruning build output
 
@@ -436,40 +431,30 @@ and 64 GiB (`--maximum-bytes`).
 
 ### Which checkouts stay
 
-Hourly server maintenance, `lf doctor --prune`, and `lf worktree prune` share
-one set of retention rules. They protect unfinished Tasks, active processes,
-uncommitted source changes, detached HEADs, and open PRs. Before removing a
-checkout, they save unpushed commits under `refs/lf/pruned/<branch>/<commit>`
-and snapshot working notes locally under `refs/lf/pruned-scratch/<branch>`.
-To discard saved notes after the checkout and branch are gone, pass the full
-branch name to `lf worktree rm`.
+The server, `lf doctor --prune` and `lf worktree prune` keep unfinished Tasks,
+dirty checkouts, detached HEADs and open PRs. Run `lf worktree prune --dry-run`
+to see why each checkout stays.
 
-```text
-$ lf worktree prune --dry-run
-keep    main  /code/app  (current checkout)
-keep    jack/loo-41  /Users/you/.lf/workspaces/app-30115cfb/loo-41  (GitHub PR state unavailable)
-0 to remove, 2 kept.
-```
+- An agent, held terminal or process using the checkout as its working
+  directory or holding a file or mapped binary there protects it even after
+  Task completion or with `--all`.
+- An open PR protects its branch even if the Task finished, moved to another
+  Machine or has newer local commits. A merged or closed PR releases a
+  checkout only when its head matches the local commit.
+- If `gh` cannot return a complete answer for a GitHub origin, candidates stay
+  with `GitHub PR state unavailable`. Other origins skip the GitHub check.
+  Manual `--all` overrides PR, dirty checkout, detached HEAD and age checks.
+- A dormant Session protects a stale checkout even with `--all`. A finished
+  Task, merge, closed PR or move can still release it. Never-launched Sessions
+  and exited interactive Sessions hold no checkout.
+- Clean standalone worktrees without a Task or PR expire after seven days
+  without HEAD or scratch changes. Use `lf worktree create --persistent`
+  to keep one indefinitely.
 
-- **Active processes:** a running agent, live held terminal, or any OS process
-  with its working directory, mapped binary, or an open file in the checkout
-  protects it even after Task completion or with `lf worktree prune --all`.
-- **Open PRs:** an open PR on the branch keeps the checkout (`open PR`) even if
-  its Task finished, moved to another Machine, or has newer local commits.
-  Hourly maintenance removes it on the first tick after the PR merges or closes.
-- **Unreachable GitHub PR state:** on a repository whose `origin` is on GitHub,
-  if `gh` cannot read PR state (offline, auth failure, rate limit, or timeout),
-  candidate checkouts stay as `GitHub PR state unavailable` instead of assuming
-  no open PR exists. `lf worktree prune --all` still removes them when no
-  unfinished Task or running process holds them. Non-GitHub remotes skip the
-  GitHub check.
-- **Dormant Sessions and standalone worktrees:** a dormant Session protects a
-  stale checkout even with `--all` (a finished Task, merge, closed PR, or move
-  can still release it). Never-launched Sessions and exited interactive
-  Sessions hold no checkout. Standalone worktrees with no Task or PR stay while
-  touched within seven days (including `.lf/scratch/` edits), or indefinitely
-  when created with `lf worktree create --persistent`; otherwise clean idle
-  standalone worktrees are pruned after seven days.
+Before removal, pruning saves unpushed commits under
+`refs/lf/pruned/<branch>/<commit>` and working notes under
+`refs/lf/pruned-scratch/<branch>`. Ignored files can be lost. To discard
+saved notes after removal, pass the full branch name to `lf worktree rm`.
 
 `--disk` includes unfinished Tasks' build output in `build_allocated_bytes`.
 `--prune` leaves it in place. For idle caches such as `target`, `node_modules`,

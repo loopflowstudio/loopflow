@@ -124,13 +124,18 @@ mod macos {
             FileAccessSubject::Binary { path } => format!("Agents run as {path}. macOS lists this binary separately from Loopflow and does not prompt for folder access."),
             _ => "Could not determine which application macOS attributes agents to.".into(),
         };
-        let settings_url =
-            matches!(subject, FileAccessSubject::App { .. }).then(|| SETTINGS.to_owned());
+        let app = matches!(subject, FileAccessSubject::App { .. });
+        let warning = !app
+            || !matches!(
+                full_disk,
+                FullDiskAccess::Granted | FullDiskAccess::NotGranted
+            );
         FileAccess {
             subject,
             full_disk,
             sentence,
-            settings_url,
+            warning,
+            settings_url: app.then(|| SETTINGS.to_owned()),
         }
     }
 

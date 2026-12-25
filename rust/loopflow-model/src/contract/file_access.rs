@@ -26,6 +26,7 @@ pub struct FileAccess {
     pub subject: FileAccessSubject,
     pub full_disk: FullDiskAccess,
     pub sentence: String,
+    pub warning: bool,
     #[serde(deserialize_with = "Option::deserialize")]
     pub settings_url: Option<String>,
 }

@@ -59,6 +59,7 @@ lf machine doctor --json | jq .file_access
   "subject": { "kind": "app", "name": "Loopflow", "bundle_path": "/Applications/Loopflow.app" },
   "full_disk": "not_granted",
   "sentence": "macOS asks before agents open Desktop, Documents, or Downloads, and lists them as Loopflow. Full Disk Access is off.",
+  "warning": false,
   "settings_url": "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_AllFiles"
 }
 ```
@@ -67,7 +68,9 @@ On macOS, held agent sessions launched from an installed `Loopflow.app`
 disclaim their caller's process responsibility so macOS attributes
 protected-folder reads (`~/Desktop`, `~/Documents`, `~/Downloads`) to
 **Loopflow** instead of whichever terminal started `lf`, and keeps that
-attribution across server restarts.
+attribution across server restarts. Doctor and Settings share the same
+`warning` value. It is true when macOS attributes access to a bare binary
+or the probe cannot verify the app or its Full Disk Access status.
 
 - **Per-folder consent is sufficient.** macOS prompts on Loopflow's behalf the
   first time an agent opens Desktop, Documents, or Downloads. `lf machine doctor`

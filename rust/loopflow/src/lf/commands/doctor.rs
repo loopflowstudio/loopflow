@@ -10,7 +10,7 @@ use loopflow_execution::process::diagnosis::{Check, Status};
 use loopflow_execution::process::OsProcess;
 use loopflow_execution::store::contention::read_contention;
 use loopflow_execution::store::{custom_home_selected, migrations, StoreError};
-use loopflow_model::contract::{FileAccess, FileAccessSubject, FullDiskAccess};
+use loopflow_model::contract::FileAccess;
 
 /// Exits non-zero when any check fails, so a caller can gate on it.
 /// What `lf doctor --json` prints.
@@ -91,11 +91,10 @@ pub fn report() -> Result<DoctorReport> {
 }
 
 fn file_access_check(access: &FileAccess) -> Check {
-    match (&access.subject, access.full_disk) {
-        (FileAccessSubject::App { .. }, FullDiskAccess::Granted | FullDiskAccess::NotGranted) => {
-            Check::ok("file-access", &access.sentence)
-        }
-        _ => Check::warn("file-access", &access.sentence),
+    if access.warning {
+        Check::warn("file-access", &access.sentence)
+    } else {
+        Check::ok("file-access", &access.sentence)
     }
 }
 
@@ -631,21 +630,21 @@ mod tests {
 
     #[test]
     fn file_access_accepts_per_folder_consent_and_warns_on_uncertainty() {
-        let mut cases: Vec<super::FileAccess> = serde_json::from_str(include_str!(
+        let cases: Vec<super::FileAccess> = serde_json::from_str(include_str!(
             "../../../../../tests/fixtures/dto/contract_file_access.json"
         ))
         .unwrap();
-        for (access, status) in
-            cases
-                .iter()
-                .zip([Status::Ok, Status::Ok, Status::Warn, Status::Warn])
-        {
+        for (access, status) in cases.iter().zip([
+            Status::Ok,
+            Status::Ok,
+            Status::Warn,
+            Status::Warn,
+            Status::Warn,
+        ]) {
             let check = super::file_access_check(access);
             assert_eq!(check.status, status);
             assert_eq!(check.detail, access.sentence);
         }
-        cases[0].full_disk = super::FullDiskAccess::Unknown;
-        assert_eq!(super::file_access_check(&cases[0]).status, Status::Warn);
     }
 
     const STRAY_CHILD: &str = "LOOPFLOW_DOCTOR_STRAY_CHILD";

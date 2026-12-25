@@ -6,6 +6,7 @@ enum SettingsMatch: Identifiable {
     case pane(SettingsPane)
     case chatBusySendMode, chatActivity, appearanceMode, theme, interfaceDensity, mobileAccess
     case chatFindCorner, chatLiveTail, contentSize, codeSize, notifications
+    case fileAccess
     case shortcut(DesktopShortcut)
     case setting(ConfigurationDefinition, SettingsPane)
 
@@ -16,6 +17,7 @@ enum SettingsMatch: Identifiable {
         case .appearanceMode, .theme, .interfaceDensity, .contentSize, .codeSize: .appearance
         case .shortcut: .shortcuts
         case .mobileAccess: .mobile
+        case .fileAccess: .machines
         case .setting(_, let pane): pane
         }
     }
@@ -35,6 +37,7 @@ enum SettingsMatch: Identifiable {
         case .notifications: AttentionNotificationService.enabledKey
         case .shortcut(let shortcut): shortcut.settingsKey
         case .mobileAccess: "mobile-access"
+        case .fileAccess: "file-access"
         case .setting(let definition, _): definition.key
         }
     }
@@ -61,6 +64,7 @@ enum SettingsMatch: Identifiable {
         case .notifications: "Notifications"
         case .shortcut(let shortcut): shortcut.title
         case .mobileAccess: "Mobile access"
+        case .fileAccess: "File access"
         case .setting(let definition, _): definition.title
         }
     }
@@ -81,6 +85,7 @@ enum SettingsMatch: Identifiable {
         case .theme: [title, "Customize or import a theme"]
         case .interfaceDensity: [title, "Compact Comfortable"]
         case .mobileAccess: [title, "Tailscale iPhone pairing QR code and Machine address"]
+        case .fileAccess: [title, "Full Disk Access Desktop Documents Downloads Privacy & Security"]
         case .setting(let definition, _):
             [title, definition.key, definition.description, definition.lifecycle, definition.section?.rawValue,
              definition.editedField.map { definition.key + "." + $0 }].compactMap { $0 } + definition.shorthands
@@ -94,7 +99,7 @@ extension SettingsNavigation {
         guard !query.isEmpty else { return [] }
         var rows = SettingsPane.allCases.map(SettingsMatch.pane)
         rows += [.chatBusySendMode, .chatActivity, .appearanceMode, .theme, .interfaceDensity, .mobileAccess]
-        rows += [.chatFindCorner, .chatLiveTail, .contentSize, .codeSize, .notifications]
+        rows += [.chatFindCorner, .chatLiveTail, .contentSize, .codeSize, .notifications, .fileAccess]
         let shortcuts = WorkAction.all.map(\.shortcut)
         let bindings = Dictionary(grouping: shortcuts, by: \.settingsKey)
         rows += shortcuts.filter { bindings[$0.settingsKey]?.first?.id == $0.id }.map(SettingsMatch.shortcut)

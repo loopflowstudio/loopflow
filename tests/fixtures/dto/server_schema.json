@@ -2684,12 +2684,16 @@
         },
         "subject": {
           "$ref": "#/$defs/FileAccessSubject"
+        },
+        "warning": {
+          "type": "boolean"
         }
       },
       "required": [
         "subject",
         "full_disk",
         "sentence",
+        "warning",
         "settings_url"
       ],
       "type": "object"

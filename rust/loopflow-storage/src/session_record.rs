@@ -283,18 +283,19 @@ impl SessionHistory {
             return "mixed/unknown · see provider history".into();
         }
         if let Some(task) = &self.task_id {
-            return format!(
-                "task/{}",
-                self.task_identifier.as_deref().unwrap_or(task.as_str())
-            );
+            return self
+                .task_identifier
+                .as_deref()
+                .unwrap_or(task.as_str())
+                .to_owned();
         }
         self.wave_id
             .as_ref()
             .map(|wave| {
-                format!(
-                    "wave/{}",
-                    self.wave_name.as_deref().unwrap_or(wave.as_str())
-                )
+                self.wave_name
+                    .as_deref()
+                    .unwrap_or(wave.as_str())
+                    .to_owned()
             })
             .unwrap_or_else(|| "-".into())
     }

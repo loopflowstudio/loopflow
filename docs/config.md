@@ -437,7 +437,7 @@ on the repository or a Work inside it.
 | Permission prompts | `--yolo` (skip) | `yolo: false` (ask when attended; default skips) |
 | Flow build job cap | — | `machine.jobs: 4` (overrides automatic core sharing across Flow steps) |
 | Machine public name | — | `machine.public: laptop` (Machine-local in `~/.lf/config.yaml`; unset keeps this Machine private) |
-| Desktop portfolio | — | `portfolio` and `repo_root` (Machine-local in `~/.lf/config.yaml`; defaults to folder discovery under `~/src`) |
+| Repository portfolio | — | `portfolio` and `repo_root` (Machine-local in `~/.lf/config.yaml`; defaults to folder discovery under `~/src`) |
 | Workspaces directory | — | `workspaces_dir: /path/to/workspaces` (Machine-local in `~/.lf/config.yaml`; defaults to `~/.lf/workspaces`) |
 | Idle Session shutdown | — | `session.idle_shutdown_seconds: 1800` (`0` disables; Machine-local in `~/.lf/config.yaml`) |
 | Resident Session cap | — | `session.max_resident: 12` (`null` uncapped; Machine-local in `~/.lf/config.yaml`) |
@@ -736,6 +736,34 @@ lf unset --global workspaces_dir
 New worktrees default to `$LF_HOME/workspaces/<repo>/<slot>`, normally under
 `~/.lf/workspaces/`. The override applies to new worktrees on this Machine.
 Existing checkouts keep their paths, and remote Machines use their own settings.
+
+## Repository portfolio
+
+```bash
+lf config set --global repo_root ~/code
+lf config set --global portfolio '{mode: manual, paths: [~/src/loopflow, /Volumes/work/payments]}'
+lf config get --global portfolio
+# mode: manual
+# paths:
+#   - ~/src/loopflow
+#   - /Volumes/work/payments
+```
+
+`portfolio` and `repo_root` live in `~/.lf/config.yaml` and control which main
+checkouts belong to this Machine's portfolio (also served over
+[`portfolio.get` and `portfolio.set`](server.md#repository-usage-and-portfolio)).
+
+- **Folder mode (default):** lists immediate main checkouts under `repo_root`
+  (default `~/src`) plus any paths explicitly added to `portfolio.paths`.
+  Discovered repositories that were never explicitly added are listed without
+  writing `.git/loopflow/` locators into them.
+- **Explicit membership:** adding a repository through `lf config set --global portfolio`
+  or `portfolio.set` resolves a main checkout (or linked worktree, via
+  `portfolio.set`) and registers its repository plan and authored Waves, so a
+  brand-new checkout with zero Tasks appears immediately in `lf work ls --all`
+  (`work.ls`) and `portfolio.get` without starting a Session or Run.
+- **Removal:** removing a path drops manual membership only; files, Workspaces,
+  and retained Work stay untouched.
 
 ## Remote work
 

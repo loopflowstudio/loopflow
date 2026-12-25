@@ -138,7 +138,10 @@ struct MobileDeckView: View {
             if followsReady { await ready.follow(client) }
         }
         .onChange(of: feed.pendingChanges.link) { _, link in
-            if link == .connected { ready.checkPending() }
+            if link == .connected {
+                ready.checkPending()
+                Task { await feed.submissions.reconcile() }
+            }
             else { ready.markCached() }
         }
         .onDisappear {
@@ -310,6 +313,7 @@ struct MobileDeckView: View {
     }
 
     private func open(_ task: MobileTask) {
+        feed.submissions.opened(WorkId(task.id))
         incomingLink = nil
         selectedSession = nil
         terminal.close()

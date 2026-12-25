@@ -22,6 +22,9 @@ final class TaskFeed {
     let notices = NoticeCenter()
     let sessionChats: SessionChats
     let ready: MobileReadyFeed
+    @ObservationIgnored private(set) lazy var submissions = MobileSubmissions(client: client, notices: notices) { [weak self] in
+        Task { @MainActor [weak self] in try? await self?.observation?.refresh() }
+    }
     var filter = WorkStatusFilter.all {
         didSet {
             guard filter != oldValue else { return }
@@ -160,6 +163,7 @@ final class TaskFeed {
             client.observeTasks()
         }
         self.observation = observation
+        Task { await submissions.reconcile() }
         reader = InteractionTrace.$current.withValue(waiting) { Task { [weak self] in
             do {
                 for try await update in observation.readings {
@@ -173,6 +177,9 @@ final class TaskFeed {
                     }
                     guard self.tasks.yields(to: update) else { continue }
                     if update != self.tasks { self.tasks = update }
+                    if let tree = update.current {
+                        self.submissions.observed(tree.repositories.flatMap(\.tasks), live: true)
+                    }
                     self.receivedAt = .now
                     Perf.launch("tasks_current")
                     self.reading += 1
@@ -200,6 +207,7 @@ final class TaskFeed {
 
     func refresh() async {
         guard let observation else { await start(); return }
+        Task { await submissions.reconcile() }
         do { try await observation.refresh() } catch {
             guard self.observation === observation else { return }
             stop()
@@ -224,6 +232,7 @@ final class TaskFeed {
         stop()
         pendingChanges.invalidate()
         ready.invalidate()
+        submissions.invalidate()
         sessionChats.invalidate()
         client.invalidate()
         completing = nil
@@ -265,6 +274,21 @@ struct TaskListView: View {
     @State private var captureError: String?
     @Environment(\.theme) private var theme
 
+    private var pending: [PendingCreation] {
+        guard feed.filter != .done, feed.wave == nil else { return [] }
+        let term = search.trimmingCharacters(in: .whitespacesAndNewlines)
+        return feed.submissions.rows.filter {
+            let request = $0.submission
+            return (repository.isEmpty || repository == request.repository.rawValue)
+                && (term.isEmpty || request.request.localizedStandardContains(term)
+                    || request.repositoryName.localizedStandardContains(term))
+        }
+    }
+
+    private func quiet(_ task: MobileTaskRow) -> Bool {
+        task.primarySession == nil && feed.submissions.note(for: task.id) == nil
+    }
+
     private var sections: [RepositoryTasks] {
         feed.project()
         let term = search.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -288,12 +312,22 @@ struct TaskListView: View {
 
     var body: some View {
         @Bindable var feed = feed
+        let pending = pending
         return NavigationStack {
             List {
-                ForEach(sections, id: \.repository) { section in
-                    let quiet = section.tasks.filter { $0.primarySession == nil }
+                if !pending.isEmpty {
                     Section {
-                        ForEach(section.tasks.filter { $0.primarySession != nil }) { link($0) }
+                        ForEach(pending) { item in
+                            PendingTaskRow(item: item, retry: {
+                                creation = MobileTaskCreation(submissions: feed.submissions, retrying: item.submission)
+                            }, delete: { feed.submissions.discard(item.id) })
+                        }
+                    }
+                }
+                ForEach(sections, id: \.repository) { section in
+                    let quiet = section.tasks.filter { self.quiet($0) }
+                    Section {
+                        ForEach(section.tasks.filter { !self.quiet($0) }) { link($0) }
                         if !quiet.isEmpty {
                             // Started Tasks nobody has opened a conversation for stay one tap away.
                             DisclosureGroup("\(quiet.count) without a conversation") {
@@ -317,9 +351,9 @@ struct TaskListView: View {
             .scrollContentBackground(.hidden)
             .background(theme.palette.stage)
             .overlay {
-                if !feed.loaded && !feed.failed {
+                if pending.isEmpty && !feed.loaded && !feed.failed {
                     ProgressView()
-                } else if sections.isEmpty && feed.loaded {
+                } else if pending.isEmpty && sections.isEmpty && feed.loaded {
                     if search.isEmpty {
                         StateView(feed.emptyTitle) {
                             Button("New Work", action: newTask).buttonStyle(LoopflowButtonStyle(.accent))
@@ -349,9 +383,9 @@ struct TaskListView: View {
                 if let created { open(created) }
                 created = nil
             }) { model in
-                MobileNewTaskView(model: model) { opening in
-                    opening.presented()
-                    created = opening.task
+                MobileNewTaskView(model: model) { task in
+                    guard creation === model else { return }
+                    created = task
                     creation = nil
                 }
             }
@@ -419,7 +453,7 @@ struct TaskListView: View {
 
     private func newTask() {
         created = nil
-        creation = MobileTaskCreation(client: feed.client)
+        creation = MobileTaskCreation(submissions: feed.submissions)
     }
 
     /// A repository's folder name; one the Machine cannot place keeps its short ID,
@@ -434,7 +468,7 @@ struct TaskListView: View {
         } label: {
             // The list reading carries no issue link: the whole row opens the Task.
             TaskRow(id: task.id.rawValue, title: task.title, identifier: task.identifier, status: task.status,
-                    auto: task.auto, context: task.context)
+                    auto: task.auto, context: task.context ?? feed.submissions.note(for: task.id))
                 .contentShape(Rectangle())
                 .accessibilityElement(children: .combine)
         }
@@ -447,5 +481,37 @@ struct TaskListView: View {
             // With the row's own padding the title starts where the section header does.
             .listRowInsets(EdgeInsets(top: Spacing.xs, leading: Spacing.xs, bottom: Spacing.xs, trailing: Spacing.xs))
             .listRowBackground(theme.palette.stage)
+    }
+}
+
+private struct PendingTaskRow: View {
+    let item: PendingCreation
+    let retry: () -> Void
+    let delete: () -> Void
+    @Environment(\.theme) private var theme
+
+    private var status: TaskRowStatus {
+        switch item.state {
+        case .sending: .pending("Starting…")
+        case .waiting: .pending("Waiting for \(item.submission.machineName)")
+        case .refused(let reason): .pending("Not started", tone: .warning, detail: reason)
+        case .unconfirmed(let explanation): .pending("Start unconfirmed", tone: .warning, detail: explanation)
+        }
+    }
+
+    var body: some View {
+        let row = TaskRow(id: item.id.uuidString, title: item.submission.displayTitle, identifier: nil, status: status)
+        Group {
+            if case .refused = item.state {
+                row.opening(retry)
+                    .swipeActions(edge: .trailing) {
+                        Button("Delete", role: .destructive, action: delete)
+                    }
+            } else {
+                row
+            }
+        }
+        .listRowInsets(EdgeInsets(top: Spacing.xs, leading: Spacing.xs, bottom: Spacing.xs, trailing: Spacing.xs))
+        .listRowBackground(theme.palette.stage)
     }
 }

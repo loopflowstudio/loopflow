@@ -7,29 +7,20 @@ struct MobileNewTaskView: View {
     @State private var model: MobileTaskCreation
     @State private var action: Task<Void, Never>?
     @Environment(\.theme) private var theme
-    let onOpen: (MobileTaskOpening) -> Void
+    let onFinish: (MobileTask?) -> Void
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
     @FocusState private var editing: Bool
 
-    init(model: MobileTaskCreation, onOpen: @escaping (MobileTaskOpening) -> Void) {
+    init(model: MobileTaskCreation, onFinish: @escaping (MobileTask?) -> Void) {
         _model = State(initialValue: model)
-        self.onOpen = onOpen
+        self.onFinish = onFinish
     }
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: Spacing.xxl) {
-                    if !model.draft.savedRequests.isEmpty {
-                        NavigationLink {
-                            MobileSavedRequestsView(model: model, onOpen: onOpen)
-                        } label: {
-                            Label("Saved requests (\(model.draft.savedRequests.count))", systemImage: "tray")
-                                .font(Typography.textStrong)
-                                .frame(minHeight: HitTarget.touch)
-                        }
-                    }
                     VStack(alignment: .leading, spacing: Spacing.md) {
                         Text("What do you want?")
                             .font(Typography.lede)
@@ -37,7 +28,7 @@ struct MobileNewTaskView: View {
                         Text("Type or use your keyboard’s microphone to dictate. You can edit before starting.")
                             .font(Typography.meta)
                             .foregroundStyle(theme.palette.textSecondary)
-                        TextEditor(text: Binding(get: { model.draft.text }, set: { model.editText($0) }))
+                        TextEditor(text: Binding(get: { model.instructions }, set: { model.editText($0) }))
                             .font(Typography.lede)
                             .scrollContentBackground(.hidden)
                             .frame(minHeight: 170)
@@ -45,7 +36,7 @@ struct MobileNewTaskView: View {
                             .background(theme.palette.surface, in: RoundedRectangle(cornerRadius: CornerRadius.pane))
                             .overlay(RoundedRectangle(cornerRadius: CornerRadius.pane).stroke(theme.palette.border))
                             .focused($editing)
-                            .disabled(model.draft.submission != nil || model.storageUnavailable)
+                            .disabled(model.starting || model.storageUnavailable)
                             .accessibilityLabel("Work instructions")
                         if model.instructionsTooLong {
                             Text("Shorten these instructions before starting.")
@@ -53,12 +44,6 @@ struct MobileNewTaskView: View {
                         }
                     }
                     destination
-                    if let outcome = model.draft.outcome {
-                        MobileCreationResult(outcome: outcome)
-                    } else if model.draft.submission != nil {
-                        Text("Your request may already be running. Check its status now or save it for later. Saving does not cancel work on your Machine.")
-                            .font(Typography.text)
-                    }
                     if let error = model.error {
                         Text(error).font(Typography.text).foregroundStyle(theme.palette.warning)
                             .accessibilityLabel("\(error)")
@@ -98,10 +83,10 @@ struct MobileNewTaskView: View {
     private var destination: some View {
         VStack(alignment: .leading, spacing: Spacing.md) {
             Text("On your Machine").font(Typography.meta).foregroundStyle(theme.palette.textSecondary)
-            Label(model.draft.submission?.machineName ?? model.context?.name
+            Label(model.context?.name
                 ?? (model.busy ? "Connecting…" : "Machine unavailable"), systemImage: "desktopcomputer")
                 .font(Typography.textStrong)
-            if model.draft.submission == nil, let context = model.context {
+            if let context = model.context {
                 NavigationLink {
                     MobileRepositoryPicker(model: model)
                 } label: {
@@ -123,7 +108,7 @@ struct MobileNewTaskView: View {
                         .font(Typography.text)
                 }
             }
-            if let detail = model.draft.submission?.repositoryName ?? model.selectedRepository?.path {
+            if let detail = model.selectedRepository?.path {
                 Text(detail)
                     .font(Typography.meta).foregroundStyle(theme.palette.textSecondary)
                     .textSelection(.enabled)
@@ -137,17 +122,10 @@ struct MobileNewTaskView: View {
     private var actions: some View {
         VStack(spacing: Spacing.sm) {
             if model.busy {
-                ProgressView(model.starting ? "Starting…"
-                    : model.draft.submission == nil ? "Loading destinations…" : "Checking your Work…")
+                ProgressView(model.starting ? "Starting…" : "Loading destinations…")
                     .frame(minHeight: HitTarget.touch)
-            } else if model.settled {
-                Button("Open Work") { action = Task { if let task = await model.openTask() { onOpen(task) } } }
-                    .buttonStyle(LoopflowButtonStyle(.accent))
-            } else if model.draft.submission != nil {
-                Button("Check status") { editing = false; action = Task { await submit() } }
-                    .buttonStyle(LoopflowButtonStyle(.accent))
             } else {
-                Button("Create & start") { editing = false; action = Task { await submit() } }
+                Button("Create & start") { editing = false; action = Task { await model.submit(finish: onFinish) } }
                     .buttonStyle(LoopflowButtonStyle(.accent))
                     .disabled(!model.canCreate)
                 if model.context == nil && !model.storageUnavailable {
@@ -155,148 +133,8 @@ struct MobileNewTaskView: View {
                         .buttonStyle(LoopflowButtonStyle())
                 }
             }
-            if !model.busy && model.draft.submission != nil {
-                Button("Save for later") { editing = false; model.saveForLater() }
-                    .buttonStyle(LoopflowButtonStyle())
-            }
         }
         .frame(maxWidth: .infinity).padding(Spacing.lg)
         .background(theme.palette.background)
-    }
-
-    private func submit() async {
-        await model.submit()
-        if model.draft.outcome?.state == .started, let task = await model.openTask() {
-            onOpen(task)
-        }
-    }
-}
-
-private struct MobileCreationResult: View {
-    let outcome: MobileTaskOutcome
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: Spacing.sm) {
-            Label(Self.title(outcome), systemImage: outcome.state == .started ? "checkmark.circle" : "info.circle")
-                .font(Typography.textStrong)
-            if let receipt = outcome.receipt {
-                Text("\(receipt.task.identifier) · \(receipt.task.title)").font(Typography.text)
-            }
-            if let message = outcome.message { Text(message).font(Typography.text) }
-        }
-    }
-
-    static func title(_ outcome: MobileTaskOutcome) -> String {
-        switch outcome.state {
-        case .inProgress: "Your Work is starting"
-        case .started: "Work started"
-        case .failed: "Work created. Start needs attention."
-        case .unknown: "Work created. Start could not be confirmed."
-        }
-    }
-}
-
-struct MobileSavedRequestsView: View {
-    let model: MobileTaskCreation
-    @Environment(\.theme) private var theme
-    let onOpen: (MobileTaskOpening) -> Void
-
-    var body: some View {
-        List {
-            Section {
-                ForEach(model.draft.savedRequests) { request in
-                    NavigationLink {
-                        MobileSavedTaskRequestView(id: request.id, model: model, onOpen: onOpen)
-                    } label: {
-                        VStack(alignment: .leading, spacing: Spacing.sm) {
-                            Text(request.outcome?.receipt?.task.title ?? request.submission.request)
-                                .font(Typography.textStrong).lineLimit(3)
-                            Label(request.submission.machineName, systemImage: "desktopcomputer")
-                                .font(Typography.meta).foregroundStyle(theme.palette.textSecondary)
-                            Text(request.outcome.map(MobileCreationResult.title) ?? "Result not confirmed")
-                                .font(Typography.meta).foregroundStyle(theme.palette.textSecondary)
-                        }
-                        .padding(.vertical, Spacing.xs)
-                    }
-                    .listRowBackground(theme.palette.surface)
-                }
-            } footer: {
-                Text("Saving a request does not cancel it. Reconnect its original Machine to check the result or open the Work. Your new draft stays separate.")
-                    .font(Typography.meta)
-            }
-        }
-        .scrollContentBackground(.hidden)
-        .background(theme.palette.background)
-        .foregroundStyle(theme.palette.text)
-        .navigationTitle("Saved requests")
-        .navigationBarTitleDisplayMode(.inline)
-    }
-}
-
-struct MobileSavedTaskRequestView: View {
-    let id: UUID
-    let model: MobileTaskCreation
-    @Environment(\.theme) private var theme
-    let onOpen: (MobileTaskOpening) -> Void
-    @State private var action: Task<Void, Never>?
-
-    var body: some View {
-        ScrollView {
-            if let request = model.savedRequest(id) {
-                VStack(alignment: .leading, spacing: Spacing.xl) {
-                    Label(request.submission.machineName, systemImage: "desktopcomputer")
-                        .font(Typography.textStrong)
-                    Text(request.submission.repositoryName)
-                        .font(Typography.meta).foregroundStyle(theme.palette.textSecondary)
-                        .textSelection(.enabled)
-                    Text(request.submission.request).font(Typography.text).textSelection(.enabled)
-                    if let outcome = request.outcome {
-                        MobileCreationResult(outcome: outcome)
-                    } else {
-                        Text("The result hasn’t been confirmed. Checking status recovers this exact request on its original Machine.")
-                            .font(Typography.text)
-                    }
-                    if let context = model.context, context.machineID != request.submission.machineID {
-                        Text("Reconnect \(request.submission.machineName) to continue. Nothing will be sent to \(context.name).")
-                            .font(Typography.meta).foregroundStyle(theme.palette.textSecondary)
-                    }
-                    if let error = model.error {
-                        Text(error).font(Typography.text).foregroundStyle(theme.palette.warning)
-                    }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading).padding(Spacing.xl)
-            }
-        }
-        .background(theme.palette.background)
-        .foregroundStyle(theme.palette.text)
-        .navigationTitle("Saved request")
-        .navigationBarTitleDisplayMode(.inline)
-        .safeAreaInset(edge: .bottom) {
-            VStack {
-                if model.busy {
-                    ProgressView("Checking your Work…").frame(minHeight: HitTarget.touch)
-                } else if let request = model.savedRequest(id) {
-                    if let outcome = request.outcome, outcome.state != .inProgress {
-                        Button("Open Work") { action = Task { await open() } }
-                            .buttonStyle(LoopflowButtonStyle(.accent))
-                    } else {
-                        Button("Check status") {
-                            action = Task {
-                                await model.submit(savedRequestID: id)
-                                if model.savedRequest(id)?.outcome?.state == .started { await open() }
-                            }
-                        }
-                        .buttonStyle(LoopflowButtonStyle(.accent))
-                    }
-                }
-            }
-            .frame(maxWidth: .infinity).padding(Spacing.lg).background(theme.palette.background)
-        }
-        .onAppear { model.clearError() }
-        .onDisappear { action?.cancel(); model.clearError() }
-    }
-
-    private func open() async {
-        if let task = await model.openTask(savedRequestID: id) { onOpen(task) }
     }
 }

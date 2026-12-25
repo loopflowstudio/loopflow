@@ -80,20 +80,7 @@ public final class RemoteMobileClient: MobileTaskCreationClient {
         return SavedMachine(endpoint: endpoint, machineID: machineID)
     }
 
-    /// Creations saved before their first send, for this Machine.
-    private lazy var journal = creationJournal()
-
-    private func creationJournal() -> CreationSubmissions {
-        let directory = URL.applicationSupportDirectory.appending(path: "submissions-\(savedMachine.machineID)")
-        let machineID = savedMachine.machineID
-        return CreationSubmissions(directory: directory, machine: { machineID }, lookup: { [self] id, task in
-            try await connection().read(.creationGet(requestID: id, task: task), deadline: ServerLink.readDeadline)
-        }, send: { [self] payload in
-            let creation = try JSONDecoder().decode(JSONValue.self, from: payload)
-            return String(decoding: try await connection().request(.submittedCreation(creation)).bytes,
-                          as: UTF8.self)
-        })
-    }
+    public var machineID: String { savedMachine.machineID }
 
     /// The Machine's typed reads and writes, as Desktop makes them.
     public var query: RegistryQuery {
@@ -275,62 +262,25 @@ public final class RemoteMobileClient: MobileTaskCreationClient {
                                      repositories: repositories)
     }
 
-    /// Saved before it is sent, then sent once; the answer names the Task and
-    /// its conversation, so opening it reads nothing more.
-    public func startTask(_ submission: MobileTaskSubmission) async throws -> MobileTaskStart {
-        try verifySubmission(submission)
+    public func create(_ submission: MobileTaskSubmission) async throws -> TaskCreated {
+        guard submission.machineID == machineID else {
+            throw RegistryQueryError("Reconnect the original Machine to recover this request.")
+        }
         let id = submission.id.uuidString.lowercased()
-        let answer = try await journal.submit(workCreate(submission, requestID: id), requestID: id)
-        do { return MobileTaskStart(try RegistryQuery.decode(TaskCreated.self, from: answer)) }
-        catch { throw SubmittedCreationError(requestID: id, cause: error) }
+        let change = ServedWrite.workCreate(creationID: id, parent: submission.repository, title: nil,
+                                            request: submission.request, flow: nil, session: nil, run: true)
+        return try await connection().write(change, requestID: id).result.decode(TaskCreated.self)
     }
 
-    /// A saved request asks the Machine first and resends the same payload
-    /// only when the Machine says to continue.
-    public func recoverTask(_ submission: MobileTaskSubmission) async throws -> MobileTaskOutcome {
-        try verifySubmission(submission)
-        let id = submission.id.uuidString.lowercased()
-        let record = try await journal.record(workCreate(submission, requestID: id), requestID: id)
-        guard let lookup = try await journal.reconcile(record) else {
-            throw RegistryQueryError("This request is already being sent")
-        }
-        guard lookup.kind == "work.create", lookup.run, let taskID = lookup.taskId else {
-            throw RegistryQueryError("The Machine returned a different creation receipt")
-        }
-        let receipt = try lookup.result.map { try JSONDecoder().decode(TaskCreateReceipt.self, from: JSONEncoder().encode($0)) }
-        guard receipt == nil || receipt?.task.id == taskID else {
-            throw RegistryQueryError("The creation receipt names a different Work")
-        }
-        return MobileTaskOutcome(taskId: taskID,
-            state: lookup.disposition == .complete ? .started : .unknown,
-            receipt: receipt, message: lookup.disposition == .inspect ? lookup.explanation : nil)
-    }
-
-    private func workCreate(_ submission: MobileTaskSubmission, requestID: String) -> ServedWrite {
-        .workCreate(creationID: requestID, parent: submission.repository, title: nil,
-                    request: submission.request, flow: nil, session: nil, run: true)
-    }
-
-    /// The created Task is on screen: its saved creation is done.
-    public func taskPresented(_ submission: MobileTaskSubmission) async throws {
-        try await journal.presented(submission.id.uuidString.lowercased())
-    }
-
-    public func createdTask(_ submission: MobileTaskSubmission, taskID: String) async throws -> MobileTask {
-        try verifySubmission(submission)
-        return try await task(id: taskID)
+    public func receipt(_ id: UUID) async throws -> CreationLookup? {
+        try await connection().read(.creationGet(requestID: id.uuidString.lowercased(), task: nil),
+                                    deadline: ServerLink.readDeadline).decode(CreationLookup?.self)
     }
 
     /// One Task as `work.show` reads it, with the conversation it has now.
     public func task(id: String) async throws -> MobileTask {
         let detail = try await query.workDetail(id)
         return MobileTask(detail, primarySession: try await primarySession(of: detail.work))
-    }
-
-    private func verifySubmission(_ submission: MobileTaskSubmission) throws {
-        guard submission.machineID == savedMachine.machineID else {
-            throw RegistryQueryError("Reconnect \(submission.machineName) to recover this request. Nothing was sent to this Machine.")
-        }
     }
 
     /// The Machine's identity from its welcome. The negotiated revision is the

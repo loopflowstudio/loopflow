@@ -19,8 +19,9 @@ final class TaskFeed {
     /// This Machine's changes shown before the reading that shows them.
     let pendingChanges: PendingChanges
     /// The app's one Notice.
-    let notices: NoticeCenter
+    let notices = NoticeCenter()
     let sessionChats: SessionChats
+    let ready: MobileReadyFeed
     var filter = WorkStatusFilter.all {
         didSet {
             guard filter != oldValue else { return }
@@ -34,24 +35,39 @@ final class TaskFeed {
     /// The Wave whose Tasks are listed; nil lists every Wave's.
     var wave: String?
     @ObservationIgnored private var waiting: Interaction?
-    @ObservationIgnored private let client: RemoteMobileClient
-    @ObservationIgnored private let saved: SavedReadings
+    let client: RemoteMobileClient
     @ObservationIgnored private var observation: RemoteTaskObservation?
     @ObservationIgnored private var reader: Task<Void, Never>?
     @ObservationIgnored private var generation = 0
+    private enum Lifetime { case active, replaced, forgetting, forgotten }
+    @ObservationIgnored private var lifetime = Lifetime.active
 
-    init(client: RemoteMobileClient, notices: NoticeCenter) {
+    init(client: RemoteMobileClient) {
         self.client = client
-        self.notices = notices
         sessionChats = SessionChats(client: client)
-        saved = SavedReadings(machine: client.savedMachine.machineID)
         pendingChanges = PendingChanges(send: { try await client.change($0, requestID: $1) },
                                         describe: machineConnectionMessage, transportReportsLink: true)
+        ready = MobileReadyFeed(client: client, changes: pendingChanges, notices: notices)
     }
 
     var repositories: [RepositoryTasks] { tasks.value?.repositories ?? [] }
     var waves: [MobileWave] { tasks.value?.waves ?? [] }
     var machineLabels: [String: String] { tasks.value?.machineLabels ?? [:] }
+
+    func workTitle(_ work: WorkId) -> String? {
+        ready.titles[work] ?? content(for: work)?.title
+    }
+
+    func machineName(_ id: String) -> String {
+        machineLabels[id] ?? ready.reports[id]?.label
+            ?? (id == client.savedMachine.machineID ? "the paired Machine" : "another Machine")
+    }
+
+    func sessionTitle(_ id: String) -> String? {
+        repositories.lazy.flatMap(\.tasks).flatMap(\.placements).flatMap(\.execution.sessions)
+            .first { $0.id == id }?.title
+    }
+
     var loaded: Bool { tasks.value != nil }
     var failed: Bool { tasks.failure != nil }
     var emptyTitle: String {
@@ -74,56 +90,42 @@ final class TaskFeed {
     }
 
     /// One Task with this phone's pending changes made.
-    func row(_ id: String) -> MobileTaskRow? {
+    func row(_ id: WorkId) -> MobileTaskRow? {
         content(for: id).flatMap { pendingChanges.apply(to: [$0], readAt: tasks.readAt).first }
     }
 
     /// The nearest Wave above the Task.
     func wave(of work: WorkId) -> String? {
-        guard let row = content(for: work.rawValue) else { return nil }
+        guard let row = content(for: work) else { return nil }
         return row.lineage.first { id in waves.contains { $0.id == id.rawValue } }?.rawValue
     }
 
-    /// The parent a swipe is asking about: what happens to its open children.
+    /// The parent awaiting a decision about its open children.
     var completing: MobileTaskRow?
 
-    /// The row leaves the list at once and the Notice offers Undo; a refusal brings
-    /// it back and says why, its Show running `show` to open the Task. A swipe on a
-    /// parent sends no `children`: the row stays and `completing` asks what happens to them.
-    func complete(_ task: MobileTaskRow, children: TaskChildPolicy? = nil, show: @escaping @MainActor () -> Void) {
-        completing = nil
-        if children == nil, task.openChildren > 0 {
-            completing = task
-            return
-        }
-        complete(task.id, issue: task.identifier ?? task.id.rawValue, children: children,
-                 show: Notice.Action("Show", perform: show))
-    }
-
-    func complete(_ work: WorkId, issue: String, children: TaskChildPolicy? = nil, show: Notice.Action? = nil) {
-        if children == nil, let parent = content(for: issue), parent.openChildren > 0 {
+    func complete(_ task: MobileTaskRow, children: TaskChildPolicy? = nil, show: (@MainActor () -> Void)? = nil) {
+        let work = task.id
+        let parent = task.openChildren > 0 ? task : content(for: work)
+        if children == nil, let parent, parent.openChildren > 0 {
             completing = parent
             return
         }
-        notices.post(Notice("\(issue) completed", key: "complete-\(issue)", action: Notice.Action("Undo") { [weak self] in
-            self?.change(.reopen(task: issue), issue: issue, verb: "reopened",
-                         write: .workReopen(work: work))
-        }))
-        pendingChanges.make(.complete(task: issue), subject: issue, verb: "completed",
-                            write: .workComplete(work: work, children: children), notices: notices,
-                            show: show) { [weak self] in
-            try? await self?.observation?.refresh()
+        completing = nil
+        let issue = task.issue
+        let action = Notice.Action(children == nil ? "Undo" : "Reopen") { [weak self] in
+            self?.change(.workReopen(work: work), issue: issue, verb: "reopened")
         }
+        notices.post(Notice("Completed \(task.displayName)", key: "complete-\(work.rawValue)", action: action))
+        change(.workComplete(work: work, children: children), issue: issue, verb: "completed",
+               show: show.map { Notice.Action("Show", perform: $0) })
     }
 
-    private func content(for issue: String) -> MobileTaskRow? {
-        repositories.lazy.flatMap(\.tasks).first { $0.identifier == issue || $0.id.rawValue == issue }
+    private func content(for work: WorkId) -> MobileTaskRow? {
+        repositories.lazy.flatMap(\.tasks).first { $0.id == work }
     }
 
-    /// Show `command` on the Task now and send `write`; a refusal undoes it and
-    /// the Notice says "LOO-4 couldn't be `verb`: …".
-    func change(_ command: PendingCommand, issue: String, verb: String, write: ServedWrite) {
-        pendingChanges.make(command, subject: issue, verb: verb, write: write, notices: notices, show: nil) { [weak self] in
+    func change(_ write: ServedWrite, issue: String, verb: String, show: Notice.Action? = nil) {
+        pendingChanges.make(write, subject: issue, verb: verb, notices: notices, show: show) { [weak self] in
             try? await self?.observation?.refresh()
         }
     }
@@ -134,15 +136,16 @@ final class TaskFeed {
     }
 
     func start() async {
+        guard lifetime == .active else { return }
         client.reportControlLink(to: pendingChanges)
         stop()
         let current = generation
         waiting = requested ?? Perf.begin("find_work", scenario: filter.rawValue)
         requested = nil
         // The last reading, shown at once while the Machine answers.
-        let (saved, machine) = (saved, client.savedMachine.machineID)
+        let saved = client.savedReadings
         let (restored, savedAt) = await Task.detached(priority: .userInitiated) {
-            (RemoteTaskObservation.restore(saved, machine: machine), saved.savedAt("works"))
+            (RemoteTaskObservation.restore(saved), saved.savedAt(.works))
         }.value
         guard current == generation else { return }
         if let restored {
@@ -154,7 +157,7 @@ final class TaskFeed {
             receivedAt = nil
         }
         let observation = InteractionTrace.$current.withValue(waiting) {
-            client.observeTasks(saved: saved)
+            client.observeTasks()
         }
         self.observation = observation
         reader = InteractionTrace.$current.withValue(waiting) { Task { [weak self] in
@@ -198,6 +201,7 @@ final class TaskFeed {
     func refresh() async {
         guard let observation else { await start(); return }
         do { try await observation.refresh() } catch {
+            guard self.observation === observation else { return }
             stop()
             failed(machineConnectionMessage(error))
         }
@@ -214,16 +218,42 @@ final class TaskFeed {
         pendingChanges.ended("tasks")
     }
 
-    /// Removes what this Machine's readings left on the phone.
-    func forget() throws {
+    /// Retire the old pairing before a verified replacement opens the same files.
+    func invalidate() {
+        lifetime = .replaced
         stop()
-        saved.forget()
-        try sessionChats.forget()
+        pendingChanges.invalidate()
+        ready.invalidate()
+        sessionChats.invalidate()
+        client.invalidate()
+        completing = nil
+        tasks = .loading
+        receivedAt = nil
+    }
+
+    func forget() throws {
+        switch lifetime {
+        case .active:
+            invalidate()
+            lifetime = .forgetting
+        case .forgetting: break
+        case .forgotten: return
+        case .replaced: throw CancellationError()
+        }
+        // Attempt both stores. The Machine stays paired until both deletions succeed.
+        let recovery = Result { try sessionChats.forget() }
+        try client.savedReadings.forget()
+        try recovery.get()
+        lifetime = .forgotten
     }
 }
 
+extension MobileTaskRow {
+    var displayName: String { identifier ?? title }
+    var issue: String { identifier ?? "Work" }
+}
+
 struct TaskListView: View {
-    let client: RemoteMobileClient
     let feed: TaskFeed
     let onForget: () -> Void
     let onChangeAddress: () -> Void
@@ -350,7 +380,7 @@ struct TaskListView: View {
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
-                        Text(client.savedMachine.endpoint.host ?? "Machine")
+                        Text(feed.client.savedMachine.endpoint.host ?? "Machine")
                         Button(InteractionFrame.isEnabled ? "Stop visual timing" : "Start visual timing…") {
                             Task {
                                 do {
@@ -360,21 +390,14 @@ struct TaskListView: View {
                             }
                         }
                         Button("Change address", action: onChangeAddress)
-                        Button("Forget Machine", role: .destructive) {
-                            do {
-                                try feed.forget()
-                                onForget()
-                            } catch {
-                                feed.notices.post(Notice("Couldn’t delete this Machine’s saved transcripts and drafts. Try Forget Machine again."))
-                            }
-                        }
+                        Button("Forget Machine", role: .destructive, action: onForget)
                     } label: { Image(systemName: "desktopcomputer") }
                         .accessibilityLabel("Machine")
                 }
             }
         }
         .confirmationDialog(
-            feed.completing.map { TaskChildPolicy.question(issue: $0.identifier ?? $0.id.rawValue, openChildren: $0.openChildren) }
+            feed.completing.map { TaskChildPolicy.question(issue: $0.displayName, openChildren: $0.openChildren) }
                 ?? "Complete Work?",
             isPresented: Binding(get: { feed.completing != nil }, set: { if !$0 { feed.completing = nil } }),
             titleVisibility: .visible,
@@ -396,7 +419,7 @@ struct TaskListView: View {
 
     private func newTask() {
         created = nil
-        creation = MobileTaskCreation(client: client)
+        creation = MobileTaskCreation(client: feed.client)
     }
 
     /// A repository's folder name; one the Machine cannot place keeps its short ID,

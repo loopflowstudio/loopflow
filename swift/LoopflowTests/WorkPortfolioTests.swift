@@ -3,10 +3,116 @@ import Testing
 import ViewInspector
 
 @testable import Loopflow
+@testable import LoopflowDesign
 @testable import LoopflowMac
 
 @MainActor
 struct WorkPortfolioTests {
+    @Test func paletteGroupsSetAsideMatchesEvenWhenPortfolioShowsAllRecords() async throws {
+        let fixture = try PortfolioFixture()
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = WorkStore(transport: try WorkFixtureTransport(), directory: directory, snapshot: fixture.snapshot)
+        store.preferences.portfolioScope = .allRecords
+        let palette = store.switcher
+        palette.open(.search, in: store)
+        palette.text = "studio"
+        #expect(palette.highlighted == .work(fixture.list.works[1].id))
+        #expect(palette.rows.map(\.title) == ["studio", "Outside studio", "4 matches in set-aside records"])
+        palette.text = "archive"
+        #expect(palette.rows.map(\.title) == ["60 matches in set-aside records"])
+        palette.text = "a"
+        #expect(palette.rows.count == 80)
+        #expect(!palette.rows.contains { $0.detail == "All records" })
+        #expect(store.projection.catalog(matching: "archive").contains { $0.id == WorkId("task_old1") })
+        await store.flushPreferences()
+    }
+
+    @Test func paletteOpensSetAsideSearchAheadOfFileHits() async throws {
+        let fixture = try PortfolioFixture()
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = WorkStore(transport: try WorkFixtureTransport(), directory: directory, snapshot: fixture.snapshot)
+        store.drillDown(fixture.list.works[1].id, .working)
+        store.navigate(to: .init(place: .work(fixture.list.works[3].id)))
+        let palette = store.switcher
+        palette.open(.search, in: store)
+        palette.text = " Orphan plan "
+        #expect(palette.rows == [.init("30 matches in set-aside records", symbol: "list.bullet", detail: "All records")])
+        #expect(palette.highlighted == nil)
+        await palette.findFiles(using: RegistryQuery(serve: { _ in
+            ReadOutput(#"{"paths":["Orphan plan.md"],"scratch":[],"latest_scratch_page":null,"truncated":false}"#)
+        }))
+        #expect(palette.rows.map(\.title) == ["30 matches in set-aside records", "Orphan plan.md"])
+        #expect(palette.message == nil)
+        palette.commit(in: store)
+        #expect(palette.mode == nil)
+        #expect(store.canvas == .portfolio)
+        #expect(store.preferences.portfolioScope == .allRecords)
+        #expect(store.portfolioSearch == "Orphan plan")
+        #expect(store.portfolioFilter == .all)
+        #expect(store.portfolioFocus == nil)
+        #expect(store.projection.portfolioRows(store.portfolioQuery).count == 60)
+        await store.flushPreferences()
+    }
+
+    @Test func paletteKeepsRecentVisitsAndRescuesPendingAttendance() async throws {
+        let fixture = try PortfolioFixture(largeCatalog: false)
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = WorkStore(transport: try WorkFixtureTransport(), directory: directory, snapshot: fixture.snapshot)
+        let recent = ViewAddress.Place.work(WorkId("task_old1"))
+        store.navigate(to: .init(place: recent))
+        store.navigate(to: .init(place: .portfolio))
+        let palette = store.switcher
+        palette.open(.held, in: store)
+        #expect(palette.highlighted == recent)
+        palette.cancel()
+        let pending = try #require(store.setAttended(true, for: WorkId("task_old2")))
+        palette.open(.search, in: store)
+        palette.text = "Orphan plan"
+        #expect(palette.highlighted == recent)
+        #expect(palette.rows.map(\.title) == ["Orphan plan 1", "Orphan plan 2", "2 matches in set-aside records"])
+        palette.text = "repo_temp2"
+        #expect(palette.highlighted == .work(WorkId("repo_temp2")))
+        _ = await pending.value
+        await store.flushPreferences()
+    }
+
+    @Test func paletteRevealsTheTemporaryCheckoutReason() async throws {
+        let fixture = try PortfolioFixture(largeCatalog: false)
+        // Only Away reports a current checkout of repo_test.
+        var machines = fixture.machines
+        machines.removeValue(forKey: "away")
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = WorkStore(transport: try WorkFixtureTransport(), directory: directory,
+                              snapshot: .init(work: fixture.list, machines: machines))
+        let palette = store.switcher
+        palette.open(.search, in: store)
+        palette.text = "repo_test"
+        #expect(palette.rows.map(\.title) == ["1 match in set-aside records"])
+        #expect(palette.message == nil)
+        palette.commit(in: store)
+        let rows = store.projection.portfolioRows(store.portfolioQuery)
+        #expect(rows.first?.setAside.first?.value.sentence == "Temporary checkout at /tmp/test.")
+        #expect(!store.canStep(.back))
+        await store.flushPreferences()
+    }
+
+    @Test func paletteKeepsEveryProjectWhenAMachineHasNotReported() throws {
+        let fixture = try PortfolioFixture()
+        var machines = fixture.machines
+        machines["travel"] = MachineReport(label: "Travel", state: nil)
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = WorkStore(transport: try WorkFixtureTransport(), directory: directory,
+                              snapshot: .init(work: fixture.list, machines: machines))
+        store.switcher.open(.search, in: store)
+        store.switcher.text = "studio"
+        #expect(store.switcher.rows.map(\.title) == ["studio", "Outside studio", "studio", "studio", "studio", "studio"])
+    }
+
     @Test func projectsRequirePositiveEvidenceOnEveryMachineEvenAfterRelaunch() async throws {
         let fixture = try PortfolioFixture()
         var machines = fixture.machines

@@ -309,21 +309,20 @@ beside your conversation.
   modes, files in the selected bound Workspace and available commands. **⌘K**
   omits the same set-aside repositories and their descendant Work that
   **Portfolio → Projects** omits, regardless of Portfolio's **Projects │ All
-  records** scope. For example, typing `studio` when one current checkout and
-  four earlier-ID or temporary checkouts share that name returns the live
-  `studio` project followed by **4 matches in set-aside records**
-  (`All records`) after catalog matches and before file hits. The row appears
-  for any typed query with fewer than 80 catalog matches; choosing it opens
-  **Portfolio → All records** with the query prefilled and status and branch
-  filters cleared. `My Work`, ended Work under live projects, attended Work
-  (which rescues its repository from set-aside) and recent places (matching
-  **⌃Tab**) remain in **⌘K**; if any Machine has not reported, nothing is set
-  aside and **⌘K** searches every record. The row's count uses Portfolio's
-  matcher (open Work by title, short name or ID, counting open descendants of a
-  matching parent) so it equals what **Portfolio → All records** shows after
-  the jump. Ended Work under set-aside repositories, set-aside records matching
-  only by remote URL or `Work`, and set-aside matches past the 80-row cap stay
-  unannounced. **Esc** returns focus to the previous pane or terminal.
+  records** scope. Recent visits stay in both **⌘K** and **⌃Tab**. You can
+  still find `My Work` and ended Work under live projects. Attending Work keeps
+  its repository visible. If any Machine hasn't reported, **⌘K** searches every
+  record. **Esc** returns focus to the previous pane or terminal.
+  - If one current project and four set-aside records match `studio`, you’ll
+    see the current project and **4 matches in set-aside records**. This row
+    follows catalog matches and precedes files. Choose it to open **Portfolio
+    → All records** with the search filled in and status and branch filters
+    cleared.
+  - The count follows Portfolio search. It includes open Work matching by
+    title, short name or ID and open descendants of a matching title or short
+    name. It excludes ancestors shown only for context, ended Work and matches
+    only on a remote URL or the `Work` label. The row stays hidden when 80
+    catalog results already match.
 - **Recent visits.** Hold **Control** and press **Tab** to cycle through
   recent destinations across repositories and Machines. Add **Shift** to go
   backward. Release **Control** to open the selection or press **Esc** to cancel.

@@ -169,6 +169,13 @@ final class WorkStore {
         portfolioFocus = branch
     }
 
+    func showAllRecords(search: String = "", filter: WorkStatusFilter = .all) {
+        portfolioFilter = filter
+        portfolioSearch = search
+        preferences.portfolioScope = .allRecords
+        WorkAction.portfolio.perform(self)
+    }
+
     var sidebarQuery: PortfolioQuery {
         let filter = preferences.sidebarFilter
         return PortfolioQuery(filter: filter.run, attendedOnly: filter.attendedOnly, attended: attendedWork,

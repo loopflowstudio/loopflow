@@ -81,8 +81,8 @@ struct WorkOutlinerView: View {
                         StateView(query.search.isEmpty ? "No Work in this view" : "No matching Work", compact: true)
                         let hits = store.projection.setAsideMatchCount(query)
                         if hits > 0 {
-                            Button(hits == 1 ? "1 match in set-aside records" : "\(hits) matches in set-aside records") {
-                                store.preferences.portfolioScope = .allRecords
+                            Button(WorkTreeProjection.setAsideMatchLabel(hits)) {
+                                store.showAllRecords(search: store.portfolioSearch, filter: store.portfolioFilter)
                             }
                             .buttonStyle(LoopflowButtonStyle(.quiet))
                         }

@@ -2300,15 +2300,23 @@ esac
                 .unwrap(),
         )
     };
-    let wait_for_open = |waiter: &mut Waiter, generation: i64| {
+    // A clean release preserves the generation. Observe the end of this
+    // waiter's own check so a retry cannot reuse the first observation.
+    database
+        .execute_batch(
+            "CREATE TABLE observations(pid INTEGER);
+         CREATE TRIGGER observed AFTER UPDATE OF supervisor_process_id ON pr_landings
+         WHEN OLD.supervisor_process_id IS NOT NULL AND NEW.supervisor_process_id IS NULL
+              AND NEW.state='watching'
+         BEGIN INSERT INTO observations VALUES(OLD.supervisor_process_id); END;",
+        )
+        .unwrap();
+    let wait_for_open = |waiter: &mut Waiter| {
         let deadline = Instant::now() + Duration::from_secs(30);
-        // A completed finite observation advances the generation and releases
-        // its claim. Interrupt during the waiting interval, not arm/preflight.
         while !database
             .query_row(
-                "SELECT EXISTS(SELECT 1 FROM pr_landings WHERE state='watching'
-             AND generation>?1 AND supervisor_process_id IS NULL)",
-                [generation],
+                "SELECT EXISTS(SELECT 1 FROM observations WHERE pid=?1)",
+                [waiter.0.id()],
                 |row| row.get::<_, bool>(0),
             )
             .unwrap()
@@ -2349,7 +2357,7 @@ esac
     };
 
     let mut first = spawn();
-    wait_for_open(&mut first, 1);
+    wait_for_open(&mut first);
     let request = runtime
         .block_on(fixture.store.active_task_pr(&fixture.task.id))
         .unwrap()
@@ -2375,11 +2383,8 @@ esac
     );
     pending();
 
-    let generation: i64 = database
-        .query_row("SELECT generation FROM pr_landings", [], |row| row.get(0))
-        .unwrap();
     let mut retry = spawn();
-    wait_for_open(&mut retry, generation);
+    wait_for_open(&mut retry);
 
     // Advance the real Git remote and then publish the authoritative GitHub fact.
     for args in [

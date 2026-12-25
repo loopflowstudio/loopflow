@@ -107,7 +107,7 @@ fn idle(db: &SqliteStore, pr: &TaskPr, repo: &Path) -> OpsResult<bool> {
         return Ok(false);
     }
     let work = db
-        .task_and_checkout_open_work(&pr.task_id, Some(repo))
+        .task_and_checkout_open_work(Some(&pr.task_id), Some(repo))
         .map_err(task_error)?;
     for (item, evidence) in super::task_execution::unresolved(db, work.iter()) {
         let (OpenWork::Session { id, agent, .. }, ProcessIdentityEvidence::Live) = (item, evidence)

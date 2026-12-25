@@ -15,7 +15,7 @@ use loopflow_storage::pr_landing::{
     LandingPlacement, LandingSupervisor, NewPrLanding, PrLanding, PrLandingId, PrLandingState,
     SUPERVISOR_STALE_AFTER,
 };
-use loopflow_storage::sqlite::ci_incidents::RepairAttempt;
+use loopflow_storage::sqlite::ci_incidents::{RepairAttempt, RepairLifetime};
 use loopflow_storage::work::task::{CiCheck, CiIncident};
 
 use super::error::{OpsError, OpsResult};
@@ -117,17 +117,29 @@ fn repair_windows(store: &SharedStore, repo: &str, pr_number: u32) -> OpsResult<
         .pr_repair_lifetimes(repo, pr_number)
         .map_err(repair_error)?
         .into_iter()
-        .filter_map(|run| {
-            let start = at(run.started_at)?;
-            match run.ended_at {
-                Some(ended) => Some(RepairWindow {
-                    start,
-                    end: Some(at(ended)?),
-                }),
-                None => (crate::process::RecordedProcess::from(&run).evidence()
-                    != crate::store::ProcessIdentityEvidence::Dead)
-                    .then_some(RepairWindow { start, end: None }),
-            }
+        .filter_map(|repair| {
+            let (start, end) = match repair {
+                RepairLifetime::Process(run) => {
+                    if run.ended_at.is_none()
+                        && crate::process::RecordedProcess::from(&run).evidence()
+                            == crate::store::ProcessIdentityEvidence::Dead
+                    {
+                        return None;
+                    }
+                    (run.started_at, run.ended_at)
+                }
+                RepairLifetime::Session {
+                    started_at,
+                    ended_at,
+                } => (started_at, ended_at),
+            };
+            Some(RepairWindow {
+                start: at(start)?,
+                end: match end {
+                    Some(seconds) => Some(at(seconds)?),
+                    None => None,
+                },
+            })
         })
         .collect())
 }
@@ -1201,7 +1213,7 @@ pub(super) fn calling_repair() -> OpsResult<Option<PrLandingId>> {
         landing_store()
             .await?
             .sqlite
-            .repair_landing_for_process(&caller.origin_lf_process_id)
+            .repair_landing_for_caller(&caller.origin_lf_process_id, &caller.session_id)
             .map_err(repair_error)
     })
 }

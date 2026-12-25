@@ -1806,7 +1806,7 @@ fn waited_task_landing(destination: &str, failed_startup: bool) {
         ("feature.txt", "keep the feature"),
         (
             ".lf/config.yaml",
-            "agent: codex\nplanning:\n  provider: linear\n  team: team-task-pr-tests\n",
+            "agent: codex\nautomation: {retries: 3}\nplanning:\n  provider: linear\n  team: team-task-pr-tests\n",
         ),
         (".gitignore", ".lf/prompts/\n"),
         (".lf/graphs/delivery-proof.yaml", graph.as_str()),
@@ -1953,6 +1953,59 @@ git rev-parse HEAD > "$LF_TEST_REPAIR_PROOF"
     }
     let out = home.path().join("run.stdout");
     let err = home.path().join("run.stderr");
+    let original_head = repo.head_sha();
+    if failed_startup {
+        let mut land = Waiter(
+            command()
+                .args([
+                    "--work",
+                    "INF-123",
+                    "land",
+                    "--strict",
+                    "--title",
+                    "waited-repair",
+                    "--body",
+                    "Repair-without-Desktop",
+                ])
+                .stdout(fs::File::create(&out).unwrap())
+                .stderr(fs::File::create(&err).unwrap())
+                .spawn()
+                .unwrap(),
+            home.path().join("loopflow.db"),
+        );
+        let deadline = Instant::now() + Duration::from_secs(75);
+        while land.0.try_wait().unwrap().is_none() {
+            assert!(
+                Instant::now() < deadline,
+                "{}",
+                fs::read_to_string(&err).unwrap()
+            );
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        let error = fs::read_to_string(&err).unwrap();
+        assert_eq!(
+            error.matches("ended without a repair").count(),
+            3,
+            "{error}"
+        );
+        assert_eq!(land.0.wait().unwrap().code(), Some(3), "{error}");
+        assert!(!launches.exists());
+        assert_eq!(repo.head_sha(), original_head);
+        let reason: String = db.query_row(
+            "SELECT blocked_reason FROM pr_landings WHERE state='blocked' AND merge_commit IS NULL",
+            [], |row| row.get(0),
+        ).unwrap();
+        assert!(reason.contains("3 identical failures: ci-fix exited before opening a Session"));
+        assert!(reason.contains("absent-ci-fix"), "{reason}");
+        assert!(error.contains(&reason));
+        let status = command()
+            .args(["work", "show", "INF-123"])
+            .output()
+            .unwrap();
+        let shown = String::from_utf8_lossy(&status.stdout);
+        assert!(shown.contains(&reason), "{shown}");
+        fs::write(&launcher, "#!/bin/sh\nexec \"$LF_TEST_BIN\" \"$@\"\n").unwrap();
+    }
     // A bare run parks at review. Batch crosses the breakpoint and waits for end.
     let mut args = vec!["task", "run", "INF-123", "delivery-proof"];
     if destination == "end" {
@@ -1996,40 +2049,6 @@ git rev-parse HEAD > "$LF_TEST_REPAIR_PROOF"
         .ok()
         .flatten()
     };
-    let wait_for = |reported: &str| {
-        let deadline = Instant::now() + Duration::from_secs(60);
-        while !read().1.contains(reported) {
-            let (output, error) = read();
-            assert!(
-                Instant::now() < deadline,
-                "waited Task never reported {reported:?}: {output}\n{error}"
-            );
-            std::thread::sleep(Duration::from_millis(25));
-        }
-    };
-    let original_head = repo.head_sha();
-    if failed_startup {
-        wait_for("exited before opening a Session");
-        assert!(!launches.exists());
-        assert_eq!(repo.head_sha(), original_head);
-        // The attempt ended; the next one backs off rather than blocking.
-        let deadline = Instant::now() + Duration::from_secs(60);
-        let retained = loop {
-            let retained: (String, String, Option<String>) = db
-                .query_row(
-                    "SELECT state,requested_head_sha,merge_commit FROM pr_landings",
-                    [],
-                    |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
-                )
-                .unwrap();
-            if retained.0 == "repairing" || Instant::now() > deadline {
-                break retained;
-            }
-            std::thread::sleep(Duration::from_millis(25));
-        };
-        assert_eq!(retained, ("repairing".into(), original_head, None));
-        return;
-    }
     let deadline = Instant::now() + Duration::from_secs(120);
     let succeeded = loop {
         if let Some(code) = carrier_exit() {

@@ -1885,25 +1885,18 @@ async fn waited_landing_survives_pending_and_repair_then_completes_requested_tas
     }
     tokio::time::advance(Duration::from_secs(24 * 60 * 60)).await;
     assert!(!waiter.is_finished());
+    let repairing = store.get_pr_landing(&landing.id).await.unwrap().unwrap();
+    assert_eq!(repairing.state, PrLandingState::Repairing);
     let competing = reconcile_pr_landing(
         store.clone(),
-        landing.clone(),
+        repairing.clone(),
         LandingIo::scripted(observe, repair),
     )
     .await
     .unwrap();
     assert_eq!(
-        competing, landing,
+        competing, repairing,
         "the competing observer cannot claim the landing"
-    );
-    assert_eq!(
-        store
-            .get_pr_landing(&landing.id)
-            .await
-            .unwrap()
-            .unwrap()
-            .state,
-        PrLandingState::Repairing
     );
     assert_eq!(repairs.load(Ordering::SeqCst), 1);
     release.send(()).unwrap();

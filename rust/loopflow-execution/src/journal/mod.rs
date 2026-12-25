@@ -141,29 +141,34 @@ static READ: AtomicBool = AtomicBool::new(false);
 
 /// Set by a Graph on the step it starts, and only on that child.
 pub const GRAPH_STEP_ENV: &str = "LF_GRAPH_STEP";
-static GRAPH_STEP: AtomicBool = AtomicBool::new(false);
-static WORKER_STEP: AtomicBool = AtomicBool::new(false);
-/// Whether a Graph started this process as its step. Clears the mark, so the
-/// step's own children are not steps.
+enum Step {
+    Bare,
+    Worker,
+    Repair(String),
+}
+
+static GRAPH_STEP: OnceLock<Step> = OnceLock::new();
+
+/// Consume the mark so the step's own children do not inherit its role.
 pub fn take_graph_step() -> bool {
-    let value = std::env::var_os(GRAPH_STEP_ENV);
-    let step = value.is_some();
-    WORKER_STEP.fetch_or(
-        value.is_some_and(|value| value == "worker"),
-        Ordering::Relaxed,
-    );
+    if let Ok(value) = std::env::var(GRAPH_STEP_ENV) {
+        let step = match value.strip_prefix("repair:") {
+            Some(identity) => Step::Repair(identity.to_owned()),
+            None if value == "worker" => Step::Worker,
+            None => Step::Bare,
+        };
+        let _ = GRAPH_STEP.set(step);
+    }
     std::env::remove_var(GRAPH_STEP_ENV);
-    GRAPH_STEP.fetch_or(step, Ordering::Relaxed) || step
+    graph_step()
 }
 
-/// Whether a Graph started this process as its step, once taken.
 pub(crate) fn graph_step() -> bool {
-    GRAPH_STEP.load(Ordering::Relaxed)
+    GRAPH_STEP.get().is_some()
 }
 
-/// Whether Task delivery started this Graph step as a headless worker.
 pub(crate) fn worker_step() -> bool {
-    WORKER_STEP.load(Ordering::Relaxed)
+    matches!(GRAPH_STEP.get(), Some(Step::Worker | Step::Repair(_)))
 }
 
 /// A command that changes no Work writes no journal trace. Admission still
@@ -646,7 +651,8 @@ pub(crate) fn current_holder(
 
 /// A run writes its own end on the records it owns, at its terminal event:
 /// the step its Graph minted it for, and any Graph run, Task run or Project
-/// activation it recorded. A command that owns none writes nothing. Never
+/// activation it recorded. A repair leaves its error on the incident for settlement.
+/// A command that owns none writes nothing. Never
 /// fails the run: the first failure warns, later ones log at debug.
 fn record_end(context: &ProcessContext, event: &LfEvent, exit_code: Option<i32>) {
     if event.node != LfNode::Process {
@@ -663,7 +669,11 @@ fn record_end(context: &ProcessContext, event: &LfEvent, exit_code: Option<i32>)
         .lock()
         .expect("run owner mutex poisoned")
         .clone();
-    if owners.is_empty() {
+    let repair_error = match GRAPH_STEP.get() {
+        Some(Step::Repair(identity)) => event.error.as_deref().map(|error| (identity, error)),
+        _ => None,
+    };
+    if owners.is_empty() && repair_error.is_none() {
         return;
     }
     let store = match context.ledger.get().cloned().map_or_else(
@@ -684,6 +694,16 @@ fn record_end(context: &ProcessContext, event: &LfEvent, exit_code: Option<i32>)
             return;
         }
     };
+    if let Some((identity, error)) = repair_error {
+        if let Err(error) = store.record_repair_error(
+            identity,
+            &context.lf_process_id,
+            context.parent_lf_process_id.as_ref(),
+            &crate::security::sanitize_operator_message(error),
+        ) {
+            warn!(%error, "could not record ci-fix failure");
+        }
+    }
     let ended_at = event.ts.unix_timestamp();
     for owner in owners {
         if let Err(error) = store.finish_run(

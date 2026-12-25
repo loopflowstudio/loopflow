@@ -223,8 +223,7 @@ pub fn auto_off(issue: &str, reason: Option<&str>) -> Result<AutoOff> {
 pub async fn steer(
     store: &crate::store::Store,
     task: &crate::work::task::Task,
-    message: &str,
-    delivery_mode: loopflow_storage::steer::SteerDeliveryMode,
+    message: loopflow_storage::steer::SteerMessage<'_>,
     participant: Option<String>,
     elsewhere: Option<(loopflow_model::durable::MachineRef, String)>,
     read_delivery: impl FnOnce(
@@ -234,29 +233,23 @@ pub async fn steer(
 ) -> anyhow::Result<SteerReceipt> {
     use crate::ops::{
         planning_sync,
-        task::{append_task_comment_as, repository_for_task},
+        task::{append_direction, repository_for_task},
     };
     use loopflow_storage::sqlite::tracker_actions::ActionOwner;
     let repo = repository_for_task(store, task)?;
     let repo = repo.to_string_lossy();
     let owner = ActionOwner::Task(task.id.clone());
     // Callers validate before any peer is dialed; the append validates again.
-    let comment = append_task_comment_as(store, task, message, Some(delivery_mode), || {
-        Ok(participant)
-    })?;
-    let steer = store
-        .sqlite
-        .steer_by_source(&format!("comment:{comment}"), "local")?
-        .ok_or_else(|| {
-            Error::new(
-                ErrorCode::OutcomeUnknown,
-                format!("comment {comment} derived no steer"),
-            )
-        })?;
-    let id = &steer.id;
+    let (comment, id) = append_direction(
+        store,
+        task,
+        message,
+        participant,
+        elsewhere.as_ref().map(|(machine, _)| machine),
+    )?;
     let delivery = match elsewhere {
         None => {
-            let delivery = SteerDelivery::saved(id, read_delivery(&store.sqlite, id));
+            let delivery = SteerDelivery::saved(&id, read_delivery(&store.sqlite, &id));
             planning_sync::sync_after_save(store, &repo, Some(&owner)).await;
             delivery
         }
@@ -297,7 +290,7 @@ pub async fn steer(
     };
     Ok(SteerReceipt {
         identifier: Some(task.identifier.clone()),
-        steer_id: steer.id,
+        steer_id: id,
         delivery,
     })
 }

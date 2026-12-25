@@ -269,7 +269,7 @@ lf run ls --work <ID>
 ```console
 $ cd /tmp/scratch-repo
 $ lf work create "try an idea"
-Error: refusing to register temporary checkout /tmp/scratch-repo in persistent store /Users/you/.lf/loopflow.db; move the checkout out of temporary storage or point LF_HOME at a temporary directory
+Error: invalid data: refusing to register temporary checkout /tmp/scratch-repo in persistent store /Users/you/.lf/loopflow.db. Move the checkout out of temporary storage or point LF_HOME at a temporary directory
 ```
 
 Loopflow refuses to register repositories under temporary directories
@@ -282,7 +282,7 @@ store.
 
 Explicit registration, planning, and managed-worktree commands (`lf repo`,
 `lf work create`, `lf worktree create`, repo-scoped `lf memory add`, and
-repo-scoped `lf config set`) exit non-zero without writing to the store.
+repo-scoped `lf config set`) exit non-zero without registering the repository.
 Either move the checkout to a normal directory or isolate the run in a
 disposable `LF_HOME`:
 

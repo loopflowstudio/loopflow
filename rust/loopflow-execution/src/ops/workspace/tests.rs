@@ -95,3 +95,21 @@ fn managed_agent_symlink_still_fails_launch() {
     let error = move_default_agent_to_worktree(&main).unwrap_err();
     assert!(error.to_string().contains("is a symlink"), "{error}");
 }
+
+#[test]
+fn temporary_checkout_keeps_default_agent_on_main() {
+    let Some(home) = loopflow_storage::test_fixture::persistent_home() else {
+        return;
+    };
+    let _guard = crate::test_support::EnvGuard::with_lf_home(&[], home.path());
+    crate::test_support::seed_store(home.path());
+    let repo = TestRepo::new();
+    assert!(move_default_agent_to_worktree(repo.path())
+        .unwrap()
+        .is_none());
+    assert!(placement_store()
+        .unwrap()
+        .repository_paths()
+        .unwrap()
+        .is_empty());
+}

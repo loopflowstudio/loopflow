@@ -144,7 +144,7 @@ actor HeldServer: ServerCarrier {
         return [["machine": machineID, "label": "studio",
                  "reading": ["kind": "live", "value": [
                     "observed_at": 1_796_507_000, "read_at": ["planning": 4], "works": rows,
-                    "unbound_workspaces": [Any](), "unbound_sessions": [Any](), "provider_limits": [Any](),
+                    "repositories": [Any](), "unbound_workspaces": [Any](), "unbound_sessions": [Any](), "provider_limits": [Any](),
                     "disk": NSNull()] as [String: Any]] as [String: Any]]]
     }
 

@@ -4,7 +4,7 @@ use std::collections::HashMap;
 
 use loopflow_model::contract::Checkpoint;
 use loopflow_model::durable::TaskId;
-use loopflow_model::id::{LfSessionId, RunId, RunStepId, WorkspaceId};
+use loopflow_model::id::{LfSessionId, RunId, RunStepId, WorkId, WorkspaceId};
 use rusqlite::{Connection, Params};
 
 use super::graph_inventory::run_columns;
@@ -44,6 +44,13 @@ pub struct WorkFacts {
     pub current_step: Option<(RunStepId, bool)>,
     pub checkpoints: Vec<Checkpoint>,
     pub workspaces: Vec<WorkspaceFacts>,
+}
+
+#[derive(Debug)]
+pub struct RepositoryPlanFacts {
+    pub id: WorkId,
+    pub path: String,
+    pub selected_instead: Option<WorkId>,
 }
 
 #[derive(Debug)]
@@ -159,6 +166,24 @@ pub(super) fn workspace_facts_in(
 }
 
 impl SqliteStore {
+    /// A locator alone does not establish that a checkout selected another ID.
+    pub fn repository_plan_facts(&self) -> StoreResult<Vec<RepositoryPlanFacts>> {
+        let conn = self.conn.lock().expect("store mutex poisoned");
+        let mut query = conn.prepare_cached(
+            "SELECT p.id,p.repo,s.id FROM repository_plans p
+             LEFT JOIN repository_plans s ON p.selected=0 AND s.repo=p.repo AND s.selected=1
+             ORDER BY p.id",
+        )?;
+        let rows = query.query_map([], |row| {
+            Ok(RepositoryPlanFacts {
+                id: row.get(0)?,
+                path: row.get(1)?,
+                selected_instead: row.get(2)?,
+            })
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+
     pub fn live_workspace_facts(&self) -> StoreResult<Vec<WorkspaceFacts>> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let tx = conn.savepoint()?;

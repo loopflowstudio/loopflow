@@ -1,3 +1,4 @@
+use loopflow_model::{durable::MachineRef, id::SteerId, session::SessionDelivery};
 use serde::{Deserialize, Serialize};
 
 /// Belongs to one agent; replacement creates another capability.
@@ -48,6 +49,30 @@ pub struct PendingSteer {
     // promoting ancestor direction to a Task steer. Fail closed there.
     #[serde(rename = "delivery_mode")]
     pub delivery: SteerDeliveryMode,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct SteerMessage<'a> {
+    pub text: &'a str,
+    pub delivery: SteerDeliveryMode,
+    pub request: Option<&'a crate::sqlite::steer_receipts::SteerRequest>,
+}
+
+impl<'a> SteerMessage<'a> {
+    pub fn unkeyed(text: &'a str, delivery: SteerDeliveryMode) -> Self {
+        Self {
+            text,
+            delivery,
+            request: None,
+        }
+    }
+}
+
+#[derive(Debug)]
+pub enum ScopeAddress<'a> {
+    Session(&'a str),
+    Wave(&'a loopflow_model::id::WaveId),
+    Repository(&'a crate::address::CanonicalRepo),
 }
 
 /// When a steer reaches a running conversation: at its next hook, or only
@@ -232,4 +257,54 @@ pub struct SteerWake {
     pub steer: String,
     pub session: String,
     pub identity: Option<(u32, i64)>,
+}
+
+/// Where the steer has been saved so far.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum SteerReached {
+    Owner,
+    Shared,
+    Here,
+}
+
+#[derive(Debug, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SteerDelivery {
+    pub reached: SteerReached,
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub runs_on: Option<MachineRef>,
+    pub sentence: String,
+    pub sessions: Vec<SessionDelivery>,
+}
+
+#[derive(Debug, Serialize, Deserialize, schemars::JsonSchema)]
+pub struct SteerReceipt {
+    /// The Task's identifier, when a steer was sent to a Task.
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub identifier: Option<String>,
+    pub steer_id: SteerId,
+    pub delivery: SteerDelivery,
+}
+
+impl SteerDelivery {
+    pub fn saved(steer: &SteerId, delivery: anyhow::Result<Self>) -> Self {
+        // Saving succeeded. A failed reading cannot turn it into a refused write.
+        match delivery {
+            Ok(delivery) => delivery,
+            Err(error) => {
+                tracing::warn!(%steer, %error, "saved steer delivery unread");
+                Self::owner(steer, "delivery status is unavailable", Vec::new())
+            }
+        }
+    }
+
+    pub fn owner(steer: &SteerId, next: &str, sessions: Vec<SessionDelivery>) -> Self {
+        Self {
+            reached: SteerReached::Owner,
+            runs_on: None,
+            sentence: format!("Saved {steer} · {next}"),
+            sessions,
+        }
+    }
 }

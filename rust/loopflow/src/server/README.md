@@ -50,7 +50,9 @@ Two catalog fields stay internal.
   [frame reference](../../../../docs/server.md#client-envelope-idempotency-and-replay).
 - `pipe` controls SSH reuse in `peers.rs`. `Pooled` connections expire after
   60 seconds idle. A `Fresh` write opens a new connection and never retries
-  after losing the reply.
+  after losing the reply. A pooled connection can retry a read or a write
+  with a durable replay guarantee. A cached answer alone cannot make a
+  disconnected write safe to repeat.
 
 ## Work read, attendance, and Run admission
 
@@ -175,10 +177,37 @@ per live peer across all local subscribers, filtering each subscriber's
 
 ## Steer send and read
 
-`steer.send` (`{ target, body, delivery, work_id, machine }`) replaces `task.steer` and
-`session.steer`, sharing `steer.preview`'s `work_steer_owner` resolver and
-supporting `immediate` and `after_turn` delivery on both Work and Session
-targets (`SteerTarget`).
+If a peer saves a keyed Task steer and the SSH reply drops, [retry the same
+`steer.send`](../../../../docs/server.md#retry-a-steer-after-a-lost-reply)
+through the original gateway. The Task gets one comment, one event and one
+steer. Each eligible Session can still read it.
+
+An explicit Machine pin on `steer.send` or `steer.preview` selects that
+Machine, even when it is the gateway. Only a new, unpinned Task send
+can fall back to a local save if the initial connection fails to open.
+For keyed requests, look up the saved route before resolving the current owner.
+
+- Bind the envelope `idempotency_key` to the exact `steer.send` and origin
+  (local or peer with repository). Check caller and scope before replay.
+  A mismatch under the same key returns `invalid`. Adding or removing
+  `performance.write` changes only how the server returns a saved receipt.
+- Reserve the destination in the gateway's `creation_receipts` before
+  forwarding. Both the pooled and fresh connections carry the original
+  key and pin the receiving Machine. The reservation and a local save
+  compete for the same row. Neither holds a transaction open during SSH.
+  An explicit retry with a pending reservation returns to that Machine
+  even after a move. A dispatch alone cannot confirm a save.
+- On a lost peer reply, return `outcome_unknown` even with a key. The
+  handshake verifies Machine identity without establishing support for
+  durable receipts. Neither connection automatically retries the steer.
+  An unkeyed send has no recovery record.
+- Save the steer ID and planning revision in a private `creation_receipts`
+  row in the same transaction as the steer. Record the first delivery
+  receipt before replying. Replay it with the original revision even after
+  the `command_answers` entry expires.
+  If only the save survived, report the saved ID with delivery unconfirmed.
+  Neither recovery path repeats delivery or sync. `creation.get` excludes
+  steer receipts.
 
 `steer.get` returns the current receipt sentence and per-Session deliveries.
 A database commit that changes delivery sends an updated reading. After retraction the sentence reads `Retracted <id>.`

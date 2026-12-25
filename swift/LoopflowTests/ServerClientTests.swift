@@ -291,6 +291,63 @@ struct ServerClientTests {
         #expect(effects.get() == 1)
     }
 
+    @Test(.timeLimit(.minutes(1))) @MainActor
+    func workSteerWithAnUnreadableSuccessStaysUnconfirmed() async throws {
+        let peer = try ServerPeer()
+        peer.serve { message, respond in
+            respond(["type": "response", "revisions": ["planning": 7], "id": message["id"]!,
+                     "trace_id": "trace", "result": NSNull()])
+            return false
+        }
+        let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = WorkStore(transport: LiveWorkTransport(location: peer.location), directory: directory)
+        let work = WorkId("task_fixture")
+        let composer = store.composer(for: .work(work))
+        composer.edit("Check again", to: WorkSteerTarget(.work(workId: work), title: "Review", machine: nil))
+        await composer.submit(to: store)
+        guard case .unconfirmed("Check again") = composer.receipt else {
+            Issue.record("An unreadable success should leave the original text unconfirmed")
+            return
+        }
+        #expect(composer.draft.isEmpty && composer.draftTarget == nil)
+    }
+
+    @Test(.timeLimit(.minutes(1)), arguments: ["outcome_unknown", "unavailable"])
+    func workSteerRetriesALostLinkWithOneKeyAndStopsOnAnUnconfirmedReply(code: String) async throws {
+        let peer = try ServerPeer()
+        let requests = Mutex(0)
+        let target = SteerTarget.session(sessionId: "session_fixture")
+        let change = ServedWrite.steerSend(target: target, body: "Check again", delivery: .afterTurn,
+                                           work: "task_fixture", machine: "studio")
+        let expected = try JSONEncoder().encode(change)
+        @Sendable func check(_ message: [String: Any]) {
+            _ = requests.increment()
+            #expect(message["idempotency_key"] as? String == "retry-steer")
+            let operation = try? JSONSerialization.jsonObject(with: expected) as? NSDictionary
+            #expect(message["operation"] as? NSDictionary == operation)
+        }
+        peer.serve { message, _ in
+            check(message)
+            peer.serve { retry, respond in
+                check(retry)
+                respond(["type": "error", "revisions": NSNull(), "id": retry["id"]!, "code": code,
+                         "message": "Could not confirm delivery", "data": NSNull()])
+                return false
+            }
+            return false
+        }
+        let transport = LiveWorkTransport(location: peer.location)
+        do {
+            _ = try await transport.sendSteer("Check again", to: target, task: WorkId("task_fixture"), on: "studio",
+                                               delivery: .afterTurn, requestID: "retry-steer")
+            Issue.record("An unknown outcome was reported as saved")
+        } catch let error as ServerError {
+            #expect(error.code == .outcomeUnknown)
+        }
+        #expect(requests.get() == 2)
+    }
+
     @Test(arguments: ["busy", "outcome_unknown"])
     func aDispatchedFailureIsNeverRetried(code: String) async throws {
         let peer = try ServerPeer()

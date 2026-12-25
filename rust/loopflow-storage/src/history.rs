@@ -628,7 +628,7 @@ fn upgrade(conn: &Connection) -> StoreResult<()> {
 }
 
 /// A `file:` URI opening `path` read-only.
-fn read_only_uri(path: &Path) -> String {
+pub(crate) fn read_only_uri(path: &Path) -> String {
     let path = path
         .to_string_lossy()
         .replace('%', "%25")

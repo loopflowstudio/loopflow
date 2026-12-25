@@ -57,6 +57,32 @@ pub struct RetentionReport {
     pub vacuumed: bool,
 }
 
+pub fn expired_rows(database: &Path, cutoff: i64) -> StoreResult<u64> {
+    let legacy: u64 = super::open_unmigrated(database)?.query_row(
+        "SELECT count(*) FROM session_events WHERE kind IN ('observed','output') AND observed_at < ?1",
+        [cutoff], |r| r.get(0))?;
+    let history = crate::history::history_path(database);
+    if !history
+        .try_exists()
+        .map_err(|e| crate::StoreError::InvalidData(e.to_string()))?
+    {
+        return Ok(legacy);
+    }
+    let rows: u64 = super::read_connection(&history)?.query_row(
+        "SELECT count(*) FROM session_history WHERE observed_at < ?1",
+        [cutoff],
+        |r| r.get(0),
+    )?;
+    Ok(legacy + rows)
+}
+
+pub fn checkout_roots(database: &Path) -> StoreResult<Vec<std::path::PathBuf>> {
+    let conn = super::open_unmigrated(database)?;
+    let mut query = conn.prepare("SELECT repo FROM repository_plans UNION SELECT path FROM workspaces WHERE ended_at IS NULL")?;
+    let paths = query.query_map([], |r| r.get::<_, String>(0).map(std::path::PathBuf::from))?;
+    Ok(paths.collect::<Result<_, _>>()?)
+}
+
 /// Prune `database` once, at `now` in seconds.
 ///
 /// # Errors

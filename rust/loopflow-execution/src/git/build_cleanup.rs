@@ -35,6 +35,7 @@ const INSPECTION_DEADLINE: Duration = Duration::from_secs(180);
 pub struct BuildCleanupEntry {
     pub worktree: PathBuf,
     pub path: PathBuf,
+    #[serde(deserialize_with = "Option::deserialize")]
     pub allocated_bytes: Option<u64>,
     pub status: String,
     pub reason: String,
@@ -52,6 +53,20 @@ pub struct BuildCleanupPolicy {
     pub retention: Duration,
     pub maximum_roots: usize,
     pub maximum_bytes: u64,
+}
+
+pub fn registries() -> Vec<PathBuf> {
+    let selected = crate::store::default_db_path();
+    let production = crate::store::production_database_path();
+    // A missing or unreadable selected registry is unknown, not permission
+    // to rely exclusively on another Home's completed ownership.
+    let mut registries = vec![selected.clone()];
+    if production != selected
+        && !matches!(std::fs::metadata(&production), Err(error) if error.kind() == std::io::ErrorKind::NotFound)
+    {
+        registries.push(production);
+    }
+    registries
 }
 
 fn output(command: &mut Command) -> Result<Vec<u8>> {
@@ -237,6 +252,17 @@ pub fn prune_builds(
     policy: BuildCleanupPolicy,
     dry_run: bool,
 ) -> Result<BuildCleanupReport> {
+    prune_selected_builds(repo, current, registries, policy, dry_run, |_| true)
+}
+
+pub(crate) fn prune_selected_builds(
+    repo: &Path,
+    current: &Path,
+    registries: &[PathBuf],
+    policy: BuildCleanupPolicy,
+    dry_run: bool,
+    selected: impl Fn(&Path) -> bool,
+) -> Result<BuildCleanupReport> {
     let mut report = BuildCleanupReport {
         dry_run,
         entries: Vec::new(),
@@ -257,6 +283,9 @@ pub fn prune_builds(
         .filter_map(|field| field.strip_prefix("worktree "))
     {
         let worktree = normalize(Path::new(worktree));
+        if !selected(&worktree) {
+            continue;
+        }
         for relative in ROOTS {
             let path = worktree.join(relative);
             match fs::symlink_metadata(&path) {
@@ -271,7 +300,9 @@ pub fn prune_builds(
                 reason: String::new(),
             };
             let result = (|| -> Result<()> {
-                let _lease = acquire_worktree_lease(repo, &worktree, "build-output cleanup")?;
+                let _lease = (!dry_run)
+                    .then(|| acquire_worktree_lease(repo, &worktree, "build-output cleanup"))
+                    .transpose()?;
                 let mut bytes =
                     inspect_candidate(repo, current, &worktree, &path, registries, policy)?;
                 entry.allocated_bytes = Some(bytes);

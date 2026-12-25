@@ -38,7 +38,7 @@ pub fn run(cmd: &MachineCommand, batch: bool, args: &[String], json: bool) -> an
         MachineCommand::Ondemand { cmd } => {
             return super::rental::run_ondemand(cmd, batch, args, json)
         }
-        MachineCommand::Doctor { prune: true, .. } => return prune(json),
+        MachineCommand::Doctor { prune: true, .. } => return disk(json, true),
         // The exchange drives the shared runtime itself.
         MachineCommand::Hub {
             cmd: Some(crate::lf::HubCommand::Sync),
@@ -212,31 +212,98 @@ fn shell_word(label: &str) -> String {
     }
 }
 
-/// `lf machine doctor --prune`: store retention, as the Machine server runs it hourly.
-fn prune(json: bool) -> anyhow::Result<()> {
-    let database = loopflow_execution::store::database_path_from_env()?;
-    if !database.exists() {
-        anyhow::bail!("no store at {}", database.display());
-    }
-    let now = time::OffsetDateTime::now_utc().unix_timestamp();
-    let policy = loopflow_execution::store::retention::HistoryPolicy::from_home(
-        database.parent().expect("database has a parent"),
-    );
-    let report = loopflow_execution::store::retention::prune(&database, now, policy.retention)?;
-    if let Some(warning) = policy.warning {
-        anyhow::bail!("{warning}");
-    }
+pub fn disk(json: bool, apply: bool) -> anyhow::Result<()> {
+    use loopflow_execution::disk::{machine_disk, Outcome, Verdict};
+    let report = machine_disk(apply)?;
     if json {
         println!("{}", serde_json::to_string_pretty(&report)?);
     } else {
-        println!(
-            "ended {} runs and agents nobody saw exit · moved {} observations · converted {} turns · forgot {} history rows{}",
-            report.ended_owners,
-            report.moved_observations,
-            report.converted_turns,
-            report.forgotten_history,
-            if report.vacuumed { " · vacuumed" } else { "" },
-        );
+        let size = |n: u64| format!("{:.1} MiB", n as f64 / 1048576.);
+        if let Some(free) = report.volume_free_bytes {
+            println!("Home · {} free", size(free));
+        }
+        for entry in &report.home {
+            let reclaim = entry
+                .reclaimable_bytes
+                .filter(|n| *n > 0)
+                .map(|n| {
+                    format!(
+                        " · {} {}",
+                        size(n),
+                        if apply { "removed" } else { "reclaimable" }
+                    )
+                })
+                .unwrap_or_default();
+            println!(
+                "  {:>14}  {}{}",
+                size(entry.allocated_bytes),
+                entry.name,
+                reclaim
+            );
+        }
+        if let Some(days) = report.history_policy.retention_days {
+            println!(
+                "History · {}",
+                if days == 0 {
+                    "keep forever".into()
+                } else {
+                    format!("{days} days")
+                }
+            );
+        }
+        if let Some(rows) = report.expired_history_rows {
+            println!("  {rows} expired rows");
+        }
+        if let Some(c) = &report.expired_captures {
+            println!(
+                "  {} expired captures · {}",
+                c.count,
+                size(c.allocated_bytes)
+            );
+        }
+        if let Some(store) = &report.store {
+            println!(
+                "  ended {} owners · moved {} observations · converted {} turns · forgot {} rows",
+                store.ended_owners,
+                store.moved_observations,
+                store.converted_turns,
+                store.forgotten_history
+            );
+        }
+        for tree in &report.worktrees {
+            let (action, reason) = match &tree.verdict {
+                Verdict::Keep(reason) => ("keep", reason.to_string()),
+                Verdict::Prune(reason) => (
+                    match tree.outcome {
+                        Some(Outcome::Removed) => "removed",
+                        Some(_) => "failed",
+                        None => "prune",
+                    },
+                    reason.to_string(),
+                ),
+                _ => continue,
+            };
+            println!(
+                "{action}  {} · {} · {} build output · {reason}",
+                tree.path.display(),
+                size(tree.allocated_bytes),
+                size(tree.build_allocated_bytes)
+            );
+        }
+        for build in &report.builds {
+            println!(
+                "{}  {} · {}",
+                build.status,
+                build.path.display(),
+                build.reason
+            );
+        }
+        for warning in &report.warnings {
+            eprintln!("{warning}");
+        }
+    }
+    if apply && !report.warnings.is_empty() {
+        anyhow::bail!("Machine cleanup incomplete")
     }
     Ok(())
 }

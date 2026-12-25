@@ -1881,11 +1881,14 @@ fn run() -> anyhow::Result<()> {
             loopflow::lf::MachineCommand::Doctor {
                 planning: false,
                 prune: false,
+                disk,
                 retention,
             },
     }) = &cli.command
     {
-        return if *retention {
+        return if *disk {
+            loopflow::lf::commands::machine::disk(cli.json, false)
+        } else if *retention {
             loopflow::lf::commands::history_transcript::retention(cli.json)
         } else {
             loopflow::lf::commands::doctor::run(cli.json)

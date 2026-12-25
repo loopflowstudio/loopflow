@@ -63,10 +63,42 @@ pub fn prune(
     retention: HistoryRetention,
     dry_run: bool,
 ) -> StoreResult<FileRetentionReport> {
+    prune_with_budget(database, now, retention, dry_run, &mut ScanBudget::new())
+}
+
+pub(crate) struct ScanBudget {
+    pub remaining: usize,
+    start: std::time::SystemTime,
+}
+
+impl ScanBudget {
+    pub fn new() -> Self {
+        Self {
+            remaining: 2_000_000,
+            start: std::time::SystemTime::now(),
+        }
+    }
+
+    pub fn visit(&mut self) -> bool {
+        if self.remaining == 0 || self.start.elapsed().is_ok_and(|t| t.as_secs() >= 120) {
+            return false;
+        }
+        self.remaining -= 1;
+        true
+    }
+}
+
+pub(crate) fn prune_with_budget(
+    database: &Path,
+    now: i64,
+    retention: HistoryRetention,
+    dry_run: bool,
+    budget: &mut ScanBudget,
+) -> StoreResult<FileRetentionReport> {
     let Some(home) = database.parent() else {
         return Ok(FileRetentionReport::default());
     };
-    let mut cleanup = Cleanup::new(home, dry_run);
+    let mut cleanup = Cleanup::new(home, dry_run, budget);
     match rotate(home, LF_LOG_MAX_BYTES, LF_LOG_KEEP_FILES, &mut cleanup) {
         Ok(rotated) => cleanup.report.log_rotated = rotated,
         Err(error) => cleanup
@@ -101,8 +133,7 @@ struct Cleanup<'a> {
     dry_run: bool,
     report: FileRetentionReport,
     seen: HashSet<(u64, u64)>,
-    remaining: usize,
-    start: std::time::SystemTime,
+    budget: &'a mut ScanBudget,
 }
 
 fn directory(path: &Path) -> bool {
@@ -121,14 +152,13 @@ fn directories(path: &Path) -> impl Iterator<Item = PathBuf> {
 }
 
 impl<'a> Cleanup<'a> {
-    fn new(home: &'a Path, dry_run: bool) -> Self {
+    fn new(home: &'a Path, dry_run: bool, budget: &'a mut ScanBudget) -> Self {
         Self {
             home,
             dry_run,
             report: FileRetentionReport::default(),
             seen: HashSet::new(),
-            remaining: 2_000_000,
-            start: std::time::SystemTime::now(),
+            budget,
         }
     }
 
@@ -241,21 +271,20 @@ impl<'a> Cleanup<'a> {
         let mut pending = vec![path.to_path_buf()];
         let mut files = Vec::new();
         while let Some(item) = pending.pop() {
-            if self.remaining == 0 || self.start.elapsed().is_ok_and(|t| t.as_secs() >= 120) {
+            if !self.budget.visit() {
                 self.report.truncated = true;
                 self.report
                     .warnings
                     .push("Capture scan reached its limit".into());
                 return Ok(false);
             }
-            self.remaining -= 1;
             let meta = item.symlink_metadata()?;
             if meta.mtime() >= cutoff || meta.is_symlink() {
                 return Ok(false);
             }
             if meta.is_dir() {
                 for entry in fs::read_dir(&item)? {
-                    if pending.len() >= self.remaining {
+                    if pending.len() >= self.budget.remaining {
                         self.report.truncated = true;
                         return Err(std::io::Error::other("capture exceeds scan limit"));
                     }
@@ -684,7 +713,8 @@ mod tests {
         fs::write(&active, "first-generation-payload\n").unwrap();
         let mut open_writer = fs::OpenOptions::new().append(true).open(&active).unwrap();
 
-        let mut cleanup = super::Cleanup::new(home.path(), false);
+        let mut budget = super::ScanBudget::new();
+        let mut cleanup = super::Cleanup::new(home.path(), false, &mut budget);
         assert!(!super::rotate(home.path(), 1024, 4, &mut cleanup).unwrap());
         assert!(super::rotate(home.path(), 10, 4, &mut cleanup).unwrap());
 

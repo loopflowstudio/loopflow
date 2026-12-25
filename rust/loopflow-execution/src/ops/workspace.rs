@@ -1921,7 +1921,7 @@ pub(super) fn end_removed_workspaces(ids: impl IntoIterator<Item = WorkspaceId>)
     if ids.peek().is_some() {
         let store = placement_store()?;
         for id in ids {
-            store.end_unowned_workspace(&id).map_err(task_error)?;
+            store.end_pruned_workspace(&id).map_err(task_error)?;
         }
     }
     Ok(())

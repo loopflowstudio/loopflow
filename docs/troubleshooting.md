@@ -315,17 +315,18 @@ lf worktree prune --branches --dry-run       # preview merged branch cleanup
 
 ```text
 $ lf machine doctor --disk
-Home (~/.lf) — 1.4 GB free on volume:
-  workspaces/          78.2 GB
-  runs/                312 MB   (48 MB reclaimable across 142 expired captures)
-  scratch/             187 MB
-  history.db            42 MB   (1,840 expired rows; policy: 90 days)
-  loopflow.db           18 MB
-
-Worktrees (2 repositories):
-  prune  ~/.lf/workspaces/app/loo-41    340 MB  (finished-task)
-  keep   ~/.lf/workspaces/app/loo-88   22.1 GB  (unfinished-task; 19.8 GB build output)
-  keep   ~/src/app.spike                610 MB  (dormant-session)
+Home · 1433.6 MiB free
+     80076.8 MiB  workspaces
+       312.0 MiB  runs · 48.0 MiB reclaimable
+       187.0 MiB  scratch
+        42.0 MiB  history.db
+        18.0 MiB  loopflow.db
+History · 90 days
+  1840 expired rows
+  142 expired captures · 48.0 MiB
+prune  /code/app.loo-41 · 340.0 MiB · 0.0 MiB build output · Task LOO-41 finished
+keep  /code/app.loo-88 · 22630.4 MiB · 20275.2 MiB build output · Task LOO-88 is unfinished
+keep  /code/app.spike · 610.0 MiB · 0.0 MiB build output · Session spike can be resumed
 ```
 
 `lf machine doctor --disk` (shortcut `lf doctor --disk`, `--json` supported) is
@@ -336,7 +337,10 @@ clones, summed allocated bytes are an upper bound on free space recovered),
 reports the active `history.retention_days` policy and expired Loopflow history
 or captures, and classifies every worktree across this Machine's repositories
 (both under `workspaces_dir` and beside main checkouts) alongside its ignored
-build output (`build_allocated_bytes`).
+build output (`build_allocated_bytes`). Worktrees under Home appear in both
+breakdowns. Count them once. The prune report shows sizes before cleanup and
+an outcome for each attempted worktree removal. Run `--disk` again to see
+the remaining allocation. A truncated scan reports partial sizes.
 
 `lf machine doctor --prune` (`lf doctor --prune`, `--json` supported) reclaims
 unused Loopflow disk space in one pass:

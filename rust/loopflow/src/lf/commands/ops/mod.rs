@@ -484,7 +484,7 @@ fn wt_prune_builds(
 ) -> Result<()> {
     let repo = find_repo_root()?;
     let main = main_repo_root(&repo)?;
-    let registries = build_cleanup_registries();
+    let registries = loopflow_execution::git::build_cleanup::registries();
     let retention = std::time::Duration::from_secs(
         retention_hours
             .checked_mul(3600)
@@ -526,20 +526,6 @@ fn wt_prune_builds(
 
 /// Registries whose completed Task ownership authorizes build-output cleanup.
 /// This path never opens a registry for writes or advances its frontier.
-pub(crate) fn build_cleanup_registries() -> Vec<PathBuf> {
-    let selected = loopflow_execution::store::default_db_path();
-    let production = loopflow_execution::store::production_database_path();
-    // A missing or unreadable selected registry is unknown, not permission
-    // to rely exclusively on another Home's completed ownership.
-    let mut registries = vec![selected.clone()];
-    if production != selected
-        && !matches!(std::fs::metadata(&production), Err(error) if error.kind() == std::io::ErrorKind::NotFound)
-    {
-        registries.push(production);
-    }
-    registries
-}
-
 /// Remove worktrees no unfinished Task, running process or open work explains.
 pub(crate) fn prune_repo_worktrees(
     main_repo: &Path,

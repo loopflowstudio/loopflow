@@ -75,7 +75,7 @@ pub enum PullRequestState {
 }
 
 /// Why prune removes a checkout.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "reason", rename_all = "kebab-case")]
 #[non_exhaustive]
 pub enum WorktreePruneReason {
@@ -83,6 +83,7 @@ pub enum WorktreePruneReason {
     ClosedPullRequest,
     /// A Done or Abandoned Task owns the checkout or its branch.
     FinishedTask {
+        #[serde(deserialize_with = "Option::deserialize")]
         task: Option<String>,
     },
     /// No Task or PR, and neither HEAD nor its notes changed for this many days.
@@ -113,7 +114,7 @@ impl std::fmt::Display for WorktreePruneReason {
 }
 
 /// Why prune keeps a checkout.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "reason", rename_all = "kebab-case")]
 #[non_exhaustive]
 pub enum WorktreeKeepReason {
@@ -122,6 +123,7 @@ pub enum WorktreeKeepReason {
     DefaultBranch,
     Persistent,
     UnfinishedTask {
+        #[serde(deserialize_with = "Option::deserialize")]
         task: Option<String>,
     },
     UnfinishedTaskBranch,

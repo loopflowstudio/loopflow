@@ -597,10 +597,10 @@ reconnects. It also polls about every 15 seconds and backs off up to 60 seconds
 on errors.
 
 Run `lf machine hub sync` to ask the local server to exchange with a remote hub now.
-An explicit hub sync waits at most 5 seconds from command start for the hub's
-first answer — including any time spent behind a background exchange stalled on
-the same outage — before reporting the hub unavailable. Once the hub answers,
-multi-page exchanges continue as long as each request answers within 5 seconds.
+The local server waits up to 5 seconds for the hub's first answer, including
+time queued behind a background exchange. If the hub stays silent, the command
+reports it unavailable. Once the hub answers, multi-page exchanges continue
+as long as each request answers within 5 seconds.
 A Machine that is its own hub already holds the plan. If using a
 remote hub and the local server is stopped, check `lf server status` or run
 `lf install server`.

@@ -55,10 +55,10 @@ tracker, `plan.apply` returns `unavailable`. The spoke retries the whole page
 with the same sequence. Repositories without a tracker still sync. Personal
 uploads skip the lookup.
 
-An explicit hub sync (`Handle::sync`, used by `lf machine hub sync`, `lf work move`,
-`lf ssh`, `lf run --pool/--rent`, and spoke `lf work link sync`) bounds the wait
-for the hub's first answer to 5 seconds from command start, covering queue wait
-behind an in-flight background `tick()`, connect, and the first RPC. If the
+`lf machine hub sync`, `lf work move`, `lf ssh`, `lf run --pool/--rent`, and
+spoke `lf work link sync` request an explicit hub sync. `Handle::sync` starts
+a 5-second timer for the hub's first answer before queueing the request. This
+covers time behind a background `tick()`, connection setup, and the first RPC. If the
 caller times out before the worker starts the request, the worker drops it
 without dialing. Once the hub answers, subsequent RPCs in that exchange keep
 their 5-second per-request deadline so multi-page catch-up completes.

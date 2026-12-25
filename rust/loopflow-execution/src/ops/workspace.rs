@@ -13,7 +13,8 @@ use sha2::{Digest, Sha256};
 use crate::git::worktree_name::WorktreeName;
 use crate::git::worktrees::{
     branch_exists, checkout_path_exists, materialize_workspace, plan_branch_placement,
-    CheckoutPurpose, PlacementPlan, PlacementStrategy, Worktree, WorktreeBranch, WorktreeSegment,
+    CheckoutPurpose, PlacementPlan, PlacementStrategy, Worktree, WorktreeBranch, WorktreeOwnership,
+    WorktreeSegment,
 };
 use crate::git::{fetch, merge_base, ref_exists, rev_parse};
 use crate::naming::git_user;
@@ -1810,13 +1811,125 @@ pub(super) fn require_landing_workspace(
     Ok(())
 }
 
+fn add_session_checkouts(ownership: &mut WorktreeOwnership, path: &Path) -> anyhow::Result<()> {
+    use crate::store;
+    use anyhow::Context;
+    use loopflow_storage::sqlite::sessions::{read_session_checkouts, CheckoutHolder};
+
+    for checkout in read_session_checkouts(path).with_context(|| {
+        format!(
+            "cannot verify Session ownership from {} before pruning",
+            path.display()
+        )
+    })? {
+        let holds = match checkout.holder {
+            CheckoutHolder::Dormant => &mut ownership.dormant_session_checkouts,
+            CheckoutHolder::Agent(agent)
+                if store::session_projection::agent_evidence(&agent)
+                    == store::ProcessIdentityEvidence::Dead =>
+            {
+                continue
+            }
+            CheckoutHolder::Terminal | CheckoutHolder::Agent(_) => {
+                &mut ownership.running_session_checkouts
+            }
+        };
+        holds.insert(checkout.cwd, checkout.session);
+    }
+    Ok(())
+}
+
+/// Read both registries without migrating either. Checkout ownership does not
+/// depend on which rows the current schema can present as Tasks.
+pub fn worktree_ownership() -> anyhow::Result<WorktreeOwnership> {
+    use super::branch_prune::TaskBranches;
+    use crate::store;
+    use anyhow::Context;
+
+    let mut ownership = WorktreeOwnership {
+        process_paths: crate::git::build_cleanup::running_paths()?,
+        ..WorktreeOwnership::default()
+    };
+    let mut named = Vec::new();
+    let selected = store::default_db_path();
+    let production = store::production_database_path();
+    let unreadable = |path: &Path| {
+        format!(
+            "cannot verify Task ownership from {} before pruning",
+            path.display()
+        )
+    };
+    if selected
+        .try_exists()
+        .with_context(|| unreadable(&selected))?
+    {
+        let store = store::read_existing_registry()
+            .with_context(|| unreadable(&selected))?
+            .with_context(|| unreadable(&selected))?;
+        named.extend(store::read_task_branches(&selected).with_context(|| unreadable(&selected))?);
+        add_session_checkouts(&mut ownership, &selected)?;
+        let local = store.sqlite.saved_local_machine()?.id;
+        for (checkout, unfinished) in store
+            .sqlite
+            .prune_checkouts()
+            .with_context(|| unreadable(&selected))?
+        {
+            let loopflow_storage::sqlite::TaskCheckout {
+                task_id,
+                issue_identifier,
+                worktree,
+            } = checkout;
+            if unfinished {
+                // A move pushed the branch before handing the Task off.
+                let owned = store::ownership::task_ownership(&store.sqlite, &task_id)
+                    .with_context(|| unreadable(&selected))?;
+                if let Some(machine) = owned.owner_elsewhere(&local) {
+                    ownership
+                        .departed_checkouts
+                        .insert(worktree, (issue_identifier, machine.name()));
+                } else {
+                    ownership
+                        .unfinished_checkouts
+                        .insert(worktree, Some(issue_identifier));
+                }
+            } else {
+                ownership
+                    .finished_checkouts
+                    .insert(worktree, issue_identifier);
+            }
+        }
+    }
+
+    // A private Home cannot erase release-owned work.
+    if production != selected
+        && production
+            .try_exists()
+            .with_context(|| unreadable(&production))?
+    {
+        add_session_checkouts(&mut ownership, &production)?;
+        for path in store::read_nonterminal_task_worktrees(&production)
+            .with_context(|| unreadable(&production))?
+        {
+            ownership.finished_checkouts.remove(&path);
+            ownership.unfinished_checkouts.entry(path).or_insert(None);
+        }
+        named.extend(
+            store::read_task_branches(&production).with_context(|| unreadable(&production))?,
+        );
+    }
+    let TaskBranches { live, finished } = named.into_iter().collect();
+    ownership.live_branches = live;
+    ownership.finished_branches = finished;
+    Ok(ownership)
+}
+
 /// End only the identities observed before removing their Git worktrees.
 pub(super) fn end_removed_workspaces(ids: impl IntoIterator<Item = WorkspaceId>) -> OpsResult<()> {
     let mut ids = ids.into_iter().peekable();
     if ids.peek().is_some() {
         let store = placement_store()?;
         for id in ids {
-            store.end_unowned_workspace(&id).map_err(task_error)?;
+            store.end_pruned_workspace(&id).map_err(task_error)?;
         }
     }
     Ok(())

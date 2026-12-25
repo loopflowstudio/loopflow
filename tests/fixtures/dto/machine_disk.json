@@ -1,0 +1,17 @@
+{
+  "home": [{"name":"runs","allocated_bytes":8192,"reclaimable_bytes":4096}],
+  "reclaimable_allocated_bytes":8192,
+  "history_policy":{"retention_days":30},
+  "expired_history_rows":1,
+  "expired_captures":{"count":1,"allocated_bytes":4096},
+  "worktrees":[
+    {"path":"/code/finished","branch":"finished","allocated_bytes":4096,"build_allocated_bytes":0,"action":"prune","reason":"finished-task","task":"INF-123","outcome":"removed"},
+    {"path":"/code/idle","branch":"idle","allocated_bytes":8192,"build_allocated_bytes":4096,"action":"keep","reason":"dormant-session","session":"idle","outcome":null}
+  ],
+  "builds":[],
+  "volume_free_bytes":123456789,
+  "truncated":false,
+  "warnings":[],
+  "failures":[],
+  "store":{"ended_owners":0,"moved_observations":0,"converted_turns":0,"forgotten_history":1,"vacuumed":false}
+}

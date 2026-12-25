@@ -1412,3 +1412,77 @@ cat "$HOME/prs"
         assert_present(false);
     }
 }
+
+#[test]
+fn prune_session_holds_survive_all_but_dormant_releases_finished_work() {
+    let repo = TestRepo::new();
+    let running = repo.create_named_worktree("running");
+    let idle = repo.create_named_worktree("idle");
+    let done = repo.create_named_worktree("done");
+    for path in [&running, &idle, &done] {
+        commit_worktree_at_age(path, EIGHT_DAYS);
+    }
+    let ownership = WorktreeOwnership {
+        finished_checkouts: HashMap::from([
+            (running.clone(), "LOO-1".into()),
+            (done.clone(), "LOO-2".into()),
+        ]),
+        running_session_checkouts: HashMap::from([(running.join("src"), "live".into())]),
+        dormant_session_checkouts: HashMap::from([
+            (idle.clone(), "idle".into()),
+            (done.clone(), "done".into()),
+        ]),
+        ..WorktreeOwnership::default()
+    };
+    fs::create_dir_all(running.join("src")).unwrap();
+    let preview = prune_worktrees(repo.path(), repo.path(), &ownership, false, true).unwrap();
+    let applied = prune(&repo, &ownership, true);
+    for report in [&preview, &applied] {
+        assert_eq!(
+            kept(report, &running),
+            WorktreeKeepReason::RunningSession {
+                session: "live".into()
+            }
+        );
+        assert_eq!(
+            kept(report, &idle),
+            WorktreeKeepReason::DormantSession {
+                session: "idle".into()
+            }
+        );
+    }
+    assert_eq!(
+        removed(&applied, &done).reason,
+        WorktreePruneReason::FinishedTask {
+            task: Some("LOO-2".into())
+        }
+    );
+}
+
+#[test]
+fn prune_preview_preserves_stale_registration_and_index() {
+    let repo = TestRepo::new();
+    let gone = repo.create_named_worktree("gone");
+    let path = repo.create_named_worktree("kept");
+    commit_worktree_at_age(&path, EIGHT_DAYS);
+    let index =
+        PathBuf::from(git_stdout(&path, &["rev-parse", "--absolute-git-dir"])).join("index");
+    let before = fs::read(&index).unwrap();
+    fs::File::open(path.join("work.txt"))
+        .unwrap()
+        .set_modified(SystemTime::now() - EIGHT_DAYS)
+        .unwrap();
+    fs::remove_dir_all(gone).unwrap();
+    git_stdout(repo.path(), &["config", "gc.worktreePruneExpire", "now"]);
+    let registrations = list_porcelain(repo.path()).unwrap();
+    prune_worktrees(
+        repo.path(),
+        repo.path(),
+        &WorktreeOwnership::default(),
+        false,
+        true,
+    )
+    .unwrap();
+    assert_eq!(list_porcelain(repo.path()).unwrap(), registrations);
+    assert_eq!(fs::read(index).unwrap(), before);
+}

@@ -126,7 +126,7 @@ lf wt create --work EXP-12 --stack-on EXP-11         # place a local checkout fo
 lf worktree ls                                       # list managed worktrees on this Machine
 lf worktree path spike                               # print the worktree's path
 lf worktree rm spike                                 # remove a managed worktree
-lf worktree prune --dry-run                          # preview cleanup of finished worktrees
+lf worktree prune --dry-run                          # preview worktree cleanup and see which Sessions hold checkouts
 lf commit -m "retry budget"                          # `lf ws commit` — current-checkout delivery
 lf sync                                              # `lf ws sync` — merge main or stack parent
 lf publish                                           # `lf ws publish`
@@ -221,7 +221,9 @@ lf machine auth logout codex mini            # sign out (shortcut: `lf logout`)
 lf machine auth ls [mini]                    # check provider logins on a Machine
 lf machine auth forward modal-1 --work LOO-12  # refresh configured `forward.files` on a live Machine
 lf machine state [--subscribe --json]        # live Work, Workspaces, Sessions, and set-aside standing across Machines (`FleetState` with `--json`)
-lf machine doctor [--plan|--retention|--prune] # health audit, provider retention, or store pruning (shortcut: `lf doctor`)
+lf machine doctor [--plan|--retention]       # health audit, planning check, or provider transcript retention (shortcut: `lf doctor`)
+lf machine doctor --disk [--json]            # read-only Loopflow disk accounting and prune preview
+lf machine doctor --prune [--json]           # reclaim expired Loopflow history, Home files, and abandoned worktrees
 lf machine pool …                            # manage owned Machine pools
 lf machine ondemand [… | end <label> [--force]] # manage on-demand rentals; return clean ones or `--force` discard
 ```

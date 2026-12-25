@@ -1,10 +1,22 @@
-at: a16ede1258df0a61a826b7dbe662d3c47c1a4da3
+at: 96a3c8a6cda422642d7589e24c169296c5e752fa
 first:
   - path: swift/LoopflowDesign/Themes/README.md
-    why: Import and repair rules, stated
-  - path: swift/LoopflowDesign/Tokens/GhosttyThemeMapping.swift
-    why: Mapping and ink repair
+    why: Import, ink-repair, and role-mapping rules
+  - path: docs/surfaces.md
+    why: Desktop Appearance import workflow
   - path: swift/LoopflowDesign/Tokens/ThemeFile.swift
-    why: Theme file parsing
+    why: Partial-read ink repair and sparse accent cursor
+  - path: swift/LoopflowDesign/Tokens/GhosttyThemeMapping.swift
+    why: Neutral Work selection and selected-diff-line text contrast
+  - path: swift/LoopflowDesign/Tokens/BrandColors.swift
+    why: Named 24% selected-diff-line opacity constant
+  - path: swift/Loopflow/Views/Chat/ChatTurnDiffCard.swift
+    why: Reads shared selectedLineOpacity constant
+  - path: swift/LoopflowMac/Design/AppearanceStore.swift
+    why: Import diagnostics move onto ThemeDraft
+  - path: swift/LoopflowMac/Views/ThemeEditor.swift
+    why: Diagnostics shown directly under the theme name
   - path: swift/LoopflowTests/ThemeTests.swift
-    why: Behavior pinned
+    why: Named imports, sparse files, and contrast sweep
+  - path: swift/LoopflowTests/ThemeWorkflowTests.swift
+    why: Shared import helper in workflow tests

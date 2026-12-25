@@ -78,6 +78,40 @@ struct WorkSearchProjectionTests {
         }
     }
 
+    @MainActor @Test func workIDPrefixesAgreeAcrossWorkSearches() async throws {
+        struct Case: Decodable {
+            let id: WorkId
+            let term: String
+            let matches: Bool
+        }
+        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .appendingPathComponent("../../tests/fixtures/work_id_search.json")
+        let cases = try JSONDecoder().decode([Case].self, from: Data(contentsOf: url))
+        let works = try Set(cases.map(\.id)).map {
+            try makeWork(id: $0.rawValue, parent: nil, shortName: nil, title: "Queue", rank: 0)
+        }
+        let list = WorkList(works: works, revisions: Revisions([:]))
+        try await withPalette(.init(work: list)) { store, palette in
+            palette.open(.search, in: store)
+            for test in cases {
+                let id = test.id
+                let query = PreparedQuery(test.term, locale: Locale(identifier: "tr_TR"))
+                #expect(query.leadsID(NSString(string: id.rawValue) as String) == test.matches, "\(test)")
+                let catalog = store.projection.catalog(matching: test.term)
+                #expect(catalog.contains { $0.id == id } == test.matches, "\(test)")
+                let rows = store.projection.portfolioRows(.init(search: test.term))
+                #expect(rows.contains { $0.id == id } == test.matches, "\(test)")
+                palette.text = test.term
+                let found = palette.results.contains { result in
+                    guard case .visit(let address) = result.destination else { return false }
+                    return address.place == .work(id)
+                }
+                #expect(found == test.matches, "\(test)")
+            }
+        }
+        #expect(PreparedQuery("ITEM", locale: Locale(identifier: "tr_TR")).leadsID("item"))
+    }
+
     @MainActor @Test func projectionSearchMatchesReferenceSemanticsAcrossTreeAndFilters() async throws {
         let works = try [
             makeWork(id: "root_alpha", parent: nil, shortName: "platform", title: "Alpha Root", rank: 1),
@@ -121,6 +155,8 @@ struct WorkSearchProjectionTests {
             "⌘k",
             "zeta",
             "loo-913",
+            "913",
+            "target_99",
             "parent_id_only",
             "deep_target_99",
             "straße",
@@ -139,8 +175,10 @@ struct WorkSearchProjectionTests {
                     guard case .visit(let address) = result.destination, case .work(let id) = address.place else { return nil }
                     return id
                 }
+                let prepared = PreparedQuery(query)
                 let expected = works.filter { work in
-                    query.isEmpty || [work.title, work.shortName, work.tracker?.identifier, work.id.rawValue]
+                    query.isEmpty || prepared.leadsID(work.id.rawValue)
+                        || [work.title, work.shortName, work.tracker?.identifier]
                         .contains { $0?.localizedStandardContains(query) == true }
                 }
                 #expect(hits == expected.map(\.id), "Palette mismatch for \(query)")
@@ -256,6 +294,7 @@ struct WorkSearchProjectionTests {
 
     private func referenceEntries(_ tree: WorkTreeProjection, _ query: PortfolioQuery) -> [(WorkId, Int)] {
         var visible: Set<WorkId> = []
+        let prepared = PreparedQuery(query.search)
         for entry in tree.catalog {
             let work = entry.work
             let included = switch query.filter {
@@ -266,7 +305,7 @@ struct WorkSearchProjectionTests {
             }
             guard included else { continue }
             let path = [work] + tree.branchPath(to: work.id).compactMap(tree.work)
-            if query.search.isEmpty || work.id.rawValue.localizedStandardContains(query.search)
+            if query.search.isEmpty || prepared.leadsID(work.id.rawValue)
                 || work.tracker?.identifier?.localizedStandardContains(query.search) == true
                 || path.contains(where: {
                     $0.title.localizedStandardContains(query.search)

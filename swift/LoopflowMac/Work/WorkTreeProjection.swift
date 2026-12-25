@@ -6,14 +6,42 @@ import os
 struct PreparedQuery: Sendable {
     let raw: String
     let asciiNeedle: [UInt8]?
+    private let idNeedle: [UInt8]
 
     init(_ raw: String, locale: Locale = .current) {
         self.raw = raw
-        if !raw.isEmpty, Self.supportsASCIIFastPath(locale: locale) {
-            self.asciiNeedle = Self.asciiLowercasedBytes(of: raw)
-        } else {
-            self.asciiNeedle = nil
+        let bytes = Self.asciiLowercasedBytes(of: raw)
+        asciiNeedle = !raw.isEmpty && Self.supportsASCIIFastPath(locale: locale) ? bytes : nil
+        // IDs use ASCII even where prose needs localized collation.
+        let term = bytes ?? []
+        let key = term.starts(with: "lf-".utf8) ? term.dropFirst(3) : Self.withoutKind(term)
+        idNeedle = key.filter { $0 != 0x2D }
+    }
+
+    private static let kindPrefixes = ["task_", "repo_", "proj_"].map(\.utf8)
+
+    private static func withoutKind<Bytes: Collection>(_ bytes: Bytes) -> Bytes.SubSequence
+    where Bytes.Element == UInt8 {
+        for prefix in kindPrefixes {
+            if bytes.starts(with: prefix, by: { asciiLowercased($0) == $1 }) {
+                return bytes.dropFirst(prefix.count)
+            }
         }
+        return bytes[...]
+    }
+
+    func leadsID(_ id: String) -> Bool {
+        guard !idNeedle.isEmpty else { return false }
+        func matches<Bytes: Collection>(_ bytes: Bytes) -> Bool where Bytes.Element == UInt8 {
+            var index = 0
+            for byte in Self.withoutKind(bytes) where byte != 0x2D {
+                guard Self.asciiLowercased(byte) == idNeedle[index] else { return false }
+                index += 1
+                if index == idNeedle.count { return true }
+            }
+            return false
+        }
+        return id.utf8.withContiguousStorageIfAvailable { matches($0) } ?? matches(id.utf8)
     }
 
     func matches(_ haystack: String) -> Bool {
@@ -153,7 +181,6 @@ struct WorkSearchIndex: Sendable {
     fileprivate struct Slot: Sendable {
         let titleRange: Range<Int>?
         let shortNameRange: Range<Int>?
-        let idRange: Range<Int>?
         let identifierRange: Range<Int>?
     }
 
@@ -182,7 +209,7 @@ struct WorkSearchIndex: Sendable {
             let slot = slots[work.id]
             if matches(work.title, range: slot?.titleRange) { return .name }
             if let name = work.shortName, matches(name, range: slot?.shortNameRange) { return .name }
-            if matches(work.id.rawValue, range: slot?.idRange) { return .identity }
+            if query.leadsID(work.id.rawValue) { return .identity }
             if let identifier = work.tracker?.identifier, matches(identifier, range: slot?.identifierRange) {
                 return .identity
             }
@@ -194,14 +221,13 @@ struct WorkSearchIndex: Sendable {
     private let slots: [WorkId: Slot]
 
     init(works: [Work]) {
-        var buffer = ASCIISearchBuffer(minimumCapacity: works.count * 96)
+        var buffer = ASCIISearchBuffer(minimumCapacity: works.count * 60)
         var slots: [WorkId: Slot] = [:]
         slots.reserveCapacity(works.count)
         for work in works where slots[work.id] == nil {
             slots[work.id] = Slot(
                 titleRange: buffer.append(work.title),
                 shortNameRange: work.shortName.flatMap { buffer.append($0) },
-                idRange: buffer.append(work.id.rawValue),
                 identifierRange: work.tracker?.identifier.flatMap { buffer.append($0) }
             )
         }

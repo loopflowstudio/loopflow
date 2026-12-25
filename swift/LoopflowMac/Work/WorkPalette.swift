@@ -22,6 +22,7 @@ final class WorkPaletteController {
 
     private enum CatalogItem {
         case work(Work)
+        case missingWork(WorkId)
         case keywords(Result, String)
     }
 
@@ -41,8 +42,7 @@ final class WorkPaletteController {
             switch place {
             case .work(let id):
                 if let work = projection.work(id) { return .work(work) }
-                // A visit missing from this snapshot has only its ID.
-                return visit(.init(id.rawValue, symbol: "doc.text", detail: "Work"), id.rawValue)
+                return .missingWork(id)
             case .portfolio:
                 let title = projection.title(for: place)
                 return visit(.init(title, symbol: "list.bullet", detail: "Work"), "\(title) Work")
@@ -62,6 +62,9 @@ final class WorkPaletteController {
             case .work(let work):
                 let row = PaletteShell.Row(work.displayName, note: labels[work.id], symbol: "doc.text", detail: "Work")
                 return Result(row: row, destination: .visit(.init(place: .work(work.id))))
+            case .missingWork(let id):
+                return Result(row: .init(id.rawValue, symbol: "doc.text", detail: "Work"),
+                              destination: .visit(.init(place: .work(id))))
             case .keywords(let result, _): return result
             }
         }
@@ -91,6 +94,8 @@ final class WorkPaletteController {
                     switch item {
                     case .work(let work):
                         guard matcher.match(work) != nil, !exact.contains(position) else { continue }
+                    case .missingWork(let id):
+                        guard prepared.leadsID(id.rawValue) else { continue }
                     case .keywords(_, let keywords):
                         guard prepared.matches(keywords) else { continue }
                     }

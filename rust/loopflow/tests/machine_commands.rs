@@ -2681,8 +2681,7 @@ fn a_published_pull_request_reaches_the_laptop_through_the_hub() {
         String::from_utf8(output.stdout).unwrap()
     };
     let lf = env!("CARGO_BIN_EXE_lf");
-    let mini_home = fixture.root.path().join("remote/store");
-    let mini = MachineServer::start(lf, &mini_home);
+    let mini = served_mini(&fixture);
     let _laptop = MachineServer::start_with_path(
         lf,
         &fixture.root.path().join("local"),
@@ -2765,7 +2764,7 @@ fn a_published_pull_request_reaches_the_laptop_through_the_hub() {
     plan.remote.settle_task_pr(&pr).unwrap();
     shown("open");
 
-    let _mini = MachineServer::start(lf, &mini_home);
+    let _mini = served_mini(&fixture);
     fs::remove_file(flags.join("down")).unwrap();
     laptop(&["machine", "hub", "sync"]);
     shown("merged");

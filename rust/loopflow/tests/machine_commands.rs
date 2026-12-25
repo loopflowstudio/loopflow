@@ -1902,6 +1902,7 @@ fn tracker_status_reads_retirements_locally_while_task_sync_uses_the_hub() {
 
 #[test]
 fn explicit_hub_sync_bounds_silence_but_allows_slow_pages() {
+    use loopflow_execution::durable::TaskId;
     use loopflow_test_support::MachineServer;
     use std::time::{Duration, Instant};
 
@@ -1932,14 +1933,8 @@ fn explicit_hub_sync_bounds_silence_but_allows_slow_pages() {
         std::thread::sleep(Duration::from_millis(20));
     }
     let save = |args: &[&str]| {
-        let start = Instant::now();
         let output = run(args);
         assert_success(&output);
-        assert!(
-            start.elapsed() < Duration::from_secs(1),
-            "{args:?} waited {:?}",
-            start.elapsed()
-        );
         assert!(!String::from_utf8_lossy(&output.stderr).contains("Saved locally"));
         serde_json::from_slice::<Value>(&output.stdout).unwrap()
     };
@@ -1951,12 +1946,10 @@ fn explicit_hub_sync_bounds_silence_but_allows_slow_pages() {
         "Hanging save",
         "--json",
     ]);
-    save(&[
-        "work",
-        "claim",
-        created["task"]["id"].as_str().unwrap(),
-        "--json",
-    ]);
+    let task = TaskId::parse(created["task"]["id"].as_str().unwrap()).unwrap();
+    save(&["work", "claim", task.as_str(), "--json"]);
+    assert!(plan.local.task(&task).unwrap().is_some());
+    assert!(plan.remote.task(&task).unwrap().is_none());
 
     let sync = &["machine", "hub", "sync"];
     let start = Instant::now();
@@ -1976,6 +1969,7 @@ fn explicit_hub_sync_bounds_silence_but_allows_slow_pages() {
     fs::remove_file(flags.join("slow-pages")).unwrap();
     assert_success(&recovered);
     assert!(start.elapsed() > Duration::from_secs(5));
+    assert!(plan.remote.task(&task).unwrap().is_some());
 }
 
 #[test]

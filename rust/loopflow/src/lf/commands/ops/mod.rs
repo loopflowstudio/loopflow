@@ -617,7 +617,7 @@ fn print_prune_report(report: &WorktreePruneReport, all: bool, dry_run: bool) {
         .count();
     if !all && releasable > 0 {
         println!(
-            "{releasable} kept only for local changes, open PRs or recent activity; \
+            "{releasable} kept for local changes, detached HEADs, open or unverified PRs, or recent activity. \
              `lf worktree prune --all` removes them and saves unpushed work under refs/lf/pruned/."
         );
     }

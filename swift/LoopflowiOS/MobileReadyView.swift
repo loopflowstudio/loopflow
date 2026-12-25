@@ -33,6 +33,7 @@ struct MobileReadyView: View {
                         let works = report.state?.works ?? []
                         if !works.isEmpty || !report.stateReach.isLive {
                             Section {
+                                MobileListHeading(title: report.label)
                                 if !report.stateReach.isLive {
                                     Text(report.stateReach.freshness(observedAt: report.state?.observedAt))
                                         .font(Typography.meta)
@@ -52,11 +53,6 @@ struct MobileReadyView: View {
                                     }
                                     .listRowBackground(palette.stage)
                                 }
-                            } header: {
-                                Text(report.label)
-                                    .font(Typography.meta)
-                                    .foregroundStyle(palette.textSecondary)
-                                    .textCase(nil)
                             }
                         }
                     }

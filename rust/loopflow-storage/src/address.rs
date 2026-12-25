@@ -48,35 +48,44 @@ pub fn worktree_root(dir: &Path) -> Option<PathBuf> {
     (!dir.starts_with(root.join(".git"))).then(|| root.to_path_buf())
 }
 
-/// Include the caller's resolved temp directory so served reads can observe it.
-pub fn temporary_roots(resolved_temp: Option<PathBuf>) -> Vec<PathBuf> {
-    let mut roots = vec![
-        std::env::temp_dir(),
-        PathBuf::from("/tmp"),
-        PathBuf::from("/private/tmp"),
-        PathBuf::from("/var/tmp"),
-        PathBuf::from("/private/var/tmp"),
-    ];
-    roots.extend(resolved_temp);
-    roots
+#[derive(Debug)]
+pub struct TemporaryRoots {
+    temp: PathBuf,
+    resolved: Option<PathBuf>,
 }
 
-pub fn is_temporary_path_with_roots(path: &Path, roots: &[PathBuf]) -> bool {
-    if roots.iter().any(|root| path.starts_with(root)) {
-        return true;
+impl TemporaryRoots {
+    /// Served reads supply their observed canonicalization.
+    pub fn new(resolve: impl FnOnce(&Path) -> Option<PathBuf>) -> Self {
+        let temp = std::env::temp_dir();
+        let resolved = resolve(&temp);
+        Self { temp, resolved }
     }
-    // macOS assigns a different TMPDIR to each account.
-    ["/var/folders", "/private/var/folders"].iter().any(|base| {
-        path.strip_prefix(base)
-            .is_ok_and(|tail| tail.iter().nth(2).is_some_and(|name| name == "T"))
-    })
-}
 
-pub fn is_temporary_path(path: &Path) -> bool {
-    let roots = temporary_roots(std::env::temp_dir().canonicalize().ok());
-    is_temporary_path_with_roots(path, &roots)
-        || crate::copy::canonicalize_with_missing_tail(path)
-            .is_ok_and(|resolved| is_temporary_path_with_roots(&resolved, &roots))
+    pub fn contains(&self, path: &Path) -> bool {
+        if path.starts_with(&self.temp)
+            || self
+                .resolved
+                .as_ref()
+                .is_some_and(|root| path.starts_with(root))
+        {
+            return true;
+        }
+        // macOS assigns a different TMPDIR to each account.
+        ["/tmp", "/private/tmp", "/var/tmp", "/private/var/tmp"]
+            .iter()
+            .any(|root| path.starts_with(root))
+            || ["/var/folders", "/private/var/folders"].iter().any(|base| {
+                path.strip_prefix(base)
+                    .is_ok_and(|tail| tail.iter().nth(2).is_some_and(|name| name == "T"))
+            })
+    }
+
+    pub(crate) fn contains_resolving_links(&self, path: &Path) -> bool {
+        self.contains(path)
+            || crate::copy::canonicalize_with_missing_tail(path)
+                .is_ok_and(|resolved| self.contains(&resolved))
+    }
 }
 
 #[cfg(test)]
@@ -85,8 +94,9 @@ mod tests {
 
     #[test]
     fn temporary_checkout_roots_match_components() {
-        let roots = temporary_roots(None);
+        let roots = TemporaryRoots::new(|_| Some("/custom/temp".into()));
         for path in [
+            "/custom/temp/r",
             "/tmp/r",
             "/private/tmp/r",
             "/var/tmp/r",
@@ -94,20 +104,14 @@ mod tests {
             "/var/folders/ab/other/T/r",
             "/private/var/folders/ab/other/T/r",
         ] {
-            assert!(
-                is_temporary_path_with_roots(Path::new(path), &roots),
-                "{path}"
-            );
+            assert!(roots.contains(Path::new(path)), "{path}");
         }
         for path in [
             "/tmp2/r",
             "/var/folders/ab/other/C/r",
             "/var/folders/ab/other/Temp/r",
         ] {
-            assert!(
-                !is_temporary_path_with_roots(Path::new(path), &roots),
-                "{path}"
-            );
+            assert!(!roots.contains(Path::new(path)), "{path}");
         }
     }
 }

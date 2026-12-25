@@ -266,35 +266,25 @@ lf run ls --work <ID>
 
 ## Temporary-directory checkout refused
 
-```console
-$ cd /tmp/scratch-repo
-$ lf work create "try an idea"
-Error: invalid data: refusing to register temporary checkout /tmp/scratch-repo in persistent store /Users/you/.lf/loopflow.db. Move the checkout out of temporary storage or point LF_HOME at a temporary directory
-```
+If you see `refusing to register temporary checkout`, Loopflow has kept a
+throwaway checkout out of your persistent Work list. This applies to `/tmp`,
+`/var/tmp`, `$TMPDIR`, macOS `/var/folders/*/*/T`, and symlinks into them.
 
-Loopflow refuses to register repositories under temporary directories
-(`/tmp`, `/var/tmp`, `$TMPDIR`, macOS `/var/folders/*/*/T`, or symlinks into
-them) in a persistent store (`~/.lf/loopflow.db` or any `LF_HOME` outside
-temporary storage). This prevents throwaway clones and test fixtures from
-creating repository Work rows or writing
-`.git/loopflow/<machine>/loopflow-repository` locators against a persistent
-store.
-
-Explicit registration, planning, and managed-worktree commands (`lf repo`,
-`lf work create`, `lf worktree create`, repo-scoped `lf memory add`, and
-repo-scoped `lf config set`) exit non-zero without registering the repository.
-Either move the checkout to a normal directory or isolate the run in a
-disposable `LF_HOME`:
+Move the checkout outside temporary storage to track it in your usual store.
+For a disposable experiment, run the commands in a subshell so they share a
+temporary store and leave your regular `LF_HOME` unchanged.
 
 ```bash
-mv /tmp/scratch-repo ~/src/scratch-repo              # track it in ~/.lf
-LF_HOME="$(mktemp -d)" lf work create "try an idea"  # isolate in a temporary store
+(
+  LF_HOME="$(mktemp -d)" || exit 1
+  export LF_HOME
+  lf repo
+  lf work create "Try an idea"
+)
 ```
 
-For throwaway Git work without registering the repository, `lf commit`,
-`lf sync`, `lf publish`, `lf submit`, `lf land`, and plain `lf` on `main` keep
-working unmanaged in place without registering the repository or creating
-managed worktrees.
+Plain `lf` on `main` and Git delivery commands such as `lf ws commit` work in
+place without registering the checkout.
 
 ## Context too large
 

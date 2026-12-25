@@ -31,9 +31,9 @@ pub struct RepositoryRegistration {
 
 fn refusing_store<'a>(conn: &'a Connection, repo: &Path) -> Option<&'a str> {
     let database = conn.path().filter(|path| !path.is_empty())?;
-    (crate::address::is_temporary_path(repo)
-        && !crate::address::is_temporary_path(Path::new(database)))
-    .then_some(database)
+    let roots = crate::address::TemporaryRoots::new(|path| path.canonicalize().ok());
+    (roots.contains_resolving_links(repo) && !roots.contains_resolving_links(Path::new(database)))
+        .then_some(database)
 }
 
 pub(super) fn registration_in(

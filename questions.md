@@ -1,17 +1,15 @@
 # LOO-796 open questions
 
-Assumptions taken headless on 2026-12-25; each is reversible.
+Updated during kickoff on 2026-12-25 after code and runtime probes. Questions 3, 4, 6, and 7 from design were answered by probes and folded into `plan.md`; the reversible assumptions below remain.
 
-1. **Does "host/server replacement" include relaunching Desktop itself?** Assumed no: it means the local server (and the relay's host process) being replaced under a running Desktop. If a Desktop relaunch counts, the Mac needs an on-disk draft, which carries a duplicate-send hazard (a restored draft another seat already claimed and sent). Left as a follow-up in the plan.
+1. **Does "host/server replacement" include relaunching Desktop itself?** Assumed no: it means replacing the local server / relay host under a running Desktop. Persisting Mac drafts across a Desktop quit/relaunch carries a duplicate-send hazard if another seat claimed and sent the draft while offline; left as a follow-up Task that pairs on-disk drafts with confirmed draft revision + flush-on-submit.
 
-2. **An ended Session in TUI mode keeps its final screen** under "Session ended." until the person switches to Chat or the Session leaves a fresh projection. Today it swaps to Chat immediately. Assumed the retained screen is wanted, since the brief asks that ended execution be distinguished without clearing the workspace.
+2. **An ended Session in TUI mode keeps its final screen** under `"Session ended."` until the person switches to Chat or leaves the page (rather than auto-swapping to Chat). Reversible in one check on `GhosttyMetalView.handleSurfaceClose` / `WorkSessionPresentation`.
 
-3. **Control held elsewhere.** Desktop has a "Sized by … · N views" line and the continuity notice for a draft held by another seat, and no Take back control in Swift (the Wave memory names one). Assumed this Task proves the existing line holds through reconnect and adds no takeover control. Not checked: what the relay's status stream reports to Desktop when a second viewer takes control. If it reports `unavailable`, the bar's copy would be wrong for that case.
+3. **LOO-779 and LOO-719 were abandoned.** The brief defers the native restoration matrix to LOO-779. This PR covers the reading, selection, copy, draft, and focus behavior inside this Task's proof and leaves the broader restoration matrix unowned.
 
-4. **Should every Session watch retry forever?** Moving the Session reading, transcript and continuity to `.persistent()` means a pane keeps trying while the server is down, like the Work tree and fleet already do. `.afterBaseline` may exist for a reason not visible in the code (the comment says "a failed live link never chooses a new route"). Persistent retry reopens the same route, so assumed compatible.
+4. **Raw `.shell` test fixtures vs uniform `LF_SERVER_STATUS`.** Opening `ServerConnection` uniformly for `.session` and `.shell` in `GhosttyMetalView.createSurface` requires adding the 1-line `connected` status handshake (matching `echoingSessionRelay`) to the raw `.shell` Ghostty tests (`GhosttyTerminalInputTests`, `GhosttyModifierInputTests`, `TerminalFeedbackTests`, `WorkFixtureTransport.shellAttachment`) rather than adding a production flag. Reversible if we prefer gating `ServerConnection` on `GhosttyTerminalView` only.
 
-5. **LOO-779 and LOO-719 were abandoned.** The brief defers the native restoration matrix to LOO-779. This plan covers only the reading, selection and focus behaviour inside this Task's proof and names the matrix as unowned.
+5. **A terminal whose relay dies without reporting `ended` keeps its screen** under `"Terminal disconnected."` with Reattach / reopen, the same as a reported end (concept review, 2026-12-25). Previously such exits freed the surface and showed a text excerpt. Reversible in `GhosttyMetalView.handleSurfaceClose`.
 
-6. **Ghostty read-only.** The plan relies on Ghostty's read-only mode to refuse PTY writes from binding actions while paused. Unverified against the pinned Ghostty; slice 4 starts with that check and falls back to running only scroll, jump and selection actions.
-
-7. The five gaps in the plan were found by reading the code at `b2a9dbae8c`. None was reproduced by running Desktop. Slice 1 starts with a failing test for the first.
+6. **Desktop persistent line watches signal an outage in-band only**; `SessionTranscriptStore.reconnecting` is deleted rather than guarded. Rests on the ordering test in Pass 1; if it fails, keep the handler with the idempotence guard.

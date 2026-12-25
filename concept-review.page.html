@@ -1,0 +1,118 @@
+<h1>LOO-796 concept review · Desktop panes through a server outage</h1>
+
+<p>Area: every Desktop pane that shows served or held content (Session TUI, Session Chat, Shell dock, Changes / Source / Files / Pages / Workflow) on one laptop whose local server stops, restarts, or is replaced while a person is reading. Plan review at <code>b2a9dbae8c</code>; no code exists on the branch yet, so fixes went straight into <code>.lf/scratch/plan.md</code>.</p>
+
+<p><strong>Verdict.</strong> The plan's rule is the right concept: <em>what is on screen is decided by what the person chose and what has been read; staleness only changes what can be started or sent.</em> Its probes hold against source. In three places the plan then patches around the rule instead of applying it. All three are reversible and are now fixed in the plan. Nothing here is irreversible; no question needs a person.</p>
+
+<h2>Domain vs code concepts</h2>
+
+<table>
+<thead><tr><th>Domain concept</th><th>Code today</th><th>Plan as written</th><th>Verdict</th></tr></thead>
+<tbody>
+<tr>
+  <td>What a pane shows (chosen + last read)</td>
+  <td><code>showsTerminal = mode == .tui &amp;&amp; canOpenTerminal</code>: capability decides display, so a cached fleet report unmounts the TUI</td>
+  <td>Splits entry gate (<code>canOpenTerminal</code>) from display (<code>holdsTerminal</code>)</td>
+  <td>Aligned. <code>holdsTerminal</code> earns its place: without it a pane returning mid-outage would launch a relay into an empty terminal instead of showing the cached Chat.</td>
+</tr>
+<tr>
+  <td>A terminal screen stays until the person leaves it</td>
+  <td>Surface lifetime = child-process lifetime. Child exit frees the surface and hands the dock a 16 KB text excerpt</td>
+  <td>Keeps the screen for a clean <code>ended</code> only; "crashed/non-ended exits still free the surface"</td>
+  <td><strong>Mismatch 1.</strong> The rule gets an exception exactly where content is most at risk.</td>
+</tr>
+<tr>
+  <td>One outage, announced once</td>
+  <td><code>LineSubscription.onReconnect</code> callback (non-persistent watches) <em>or</em> in-band <code>.unavailable</code> (persistent watches)</td>
+  <td>Persistent line watches get both, plus the subscription's own checkpoint, plus two dedup guards</td>
+  <td><strong>Mismatch 2.</strong> Three announcements of one fact.</td>
+</tr>
+<tr>
+  <td>Last good content with a state line above it</td>
+  <td><code>Reading&lt;T&gt;</code> already carries value + failure; six panes each decide what to draw from it, and several blank</td>
+  <td>Reshapes the six panes one by one</td>
+  <td><strong>Mismatch 3</strong> (small). The rule has six owners.</td>
+</tr>
+<tr>
+  <td>Freshness of a terminal</td>
+  <td><code>ServerConnectionReading.State</code> (connecting / connected / reconnecting / unavailable / ended), owned by the Session view; the Shell dock owns a second copy</td>
+  <td>One owner in <code>GhosttyMetalView</code> for both kinds</td>
+  <td>Aligned.</td>
+</tr>
+<tr>
+  <td>Reconnect restores the exact owner</td>
+  <td>Local Sessions reconnect by terminal ID; Shells and remote Sessions exit (<code>relay_socket</code> passes <code>id: None</code>)</td>
+  <td>One reconnect loop, three connectors; never <code>session_open</code> or <code>WorkspaceShellStart</code></td>
+  <td>Aligned. Verified in <code>relay.rs</code>, <code>connection.rs</code>, <code>server.rs</code>, <code>conversation.rs</code>.</td>
+</tr>
+<tr>
+  <td>Control held elsewhere</td>
+  <td>Every viewer types; only size ownership moves</td>
+  <td>"Sized by … · 2 views" in the options menu; no take-back button</td>
+  <td>Aligned with how the holder works. Whether a menu line is visible enough is a product call, deferred.</td>
+</tr>
+</tbody>
+</table>
+
+<h2>Review targets</h2>
+<p>None recorded in <code>plan.md</code>; this is the first review and no code exists. None added: the fixes below are plan edits, already applied.</p>
+
+<h2>Biggest mismatch: a terminal's screen dies with its child process</h2>
+
+<p>The plan retains the surface when the relay reports <code>ended</code>, and keeps the old free-on-exit path for every other exit. So a relay that is killed, or exits before it can report, still blanks the pane. That is the case the Task is about. It also keeps alive everything that exists only to compensate for the freed surface.</p>
+
+<lf-component name="before-after">
+<div slot="before">
+<p><strong>Today (and, for non-<code>ended</code> exits, the plan).</strong> A getter that frees memory; a close handler that copies the screen into a string because the screen is about to be destroyed.</p>
+<lf-file path="swift/LoopflowMac/Services/Ghostty/GhosttyTerminalView.swift" lines="329-340"></lf-file>
+<lf-file path="swift/LoopflowMac/Services/Ghostty/GhosttyTerminalView.swift" lines="919-938"></lf-file>
+<p>The one consumer of that notification and excerpt:</p>
+<lf-file path="swift/LoopflowMac/Work/WorkShellDock.swift" lines="204-207"></lf-file>
+</div>
+<div slot="after">
+<p><strong>Proposed (now in the plan).</strong> One lifetime rule: a surface lives until deliberate release (leave the page, switch to Chat, Close shell, New shell, reopen, detach). Any child exit keeps the screen readable and copyable under one line in the existing bar.</p>
+<ul>
+<li><code>handleSurfaceClose()</code>: keeps the surface, marks the child exited, shows the bar. The <code>detaching</code> branch still frees.</li>
+<li>Bar text: the relay's <code>ended</code> message when one arrived; otherwise "Terminal disconnected." The trailing slot carries the pane's own action (Shell: "New shell" for ended, "Reattach" otherwise; Session: its existing reopen).</li>
+<li><code>hasSurface</code> becomes a pure getter. <code>hasRunningRelays</code> stays the liveness question for Quit.</li>
+<li><strong>Deleted:</strong> <code>.ghosttySurfaceClosed</code>, its <code>output</code> excerpt read, <code>GhosttySurfacePool.discard</code>, the dock's <code>failure</code>-from-close path, and the ended-vs-crashed branch the plan was about to add.</li>
+</ul>
+<p>What a person sees: kill the relay under a Shell with output on screen. Before: the output is replaced by "Shell unavailable" and a pasted excerpt. After: the same screen, still scrollable and selectable, with "Terminal disconnected." and Reattach above it.</p>
+</div>
+</lf-component>
+
+<p><code>hasSurface</code> has no production caller at <code>b2a9dbae8c</code>; the plan's <code>holdsTerminal</code> would be its first. Making it side-effect free before a SwiftUI <code>body</code> starts calling it is part of the same fix.</p>
+
+<h2>Findings</h2>
+
+<lf-component name="decision" id="f1" title="1 · Surface lifetime: keep the screen on every child exit" recommendation="Fix here">
+<p><em>This work.</em> Applied to the plan (noun inventory, What goes, Pass 2, Pass 3 verify). Removes a notification, a 16 KB Swift-side screen copy, a pool method, and one branch; adds nothing. Reversible.</p>
+</lf-component>
+
+<lf-component name="decision" id="f2" title="2 · One outage signal on persistent line watches" recommendation="Fix here">
+<p><em>This work.</em> The plan moves Desktop's line subscriptions to <code>.persistent()</code>, then adds a synthetic <code>unavailable</code> line <em>and</em> keeps firing <code>onReconnect</code>, dedups it "once per outage" in <code>ServerLink.lines</code>, and adds an idempotence guard to the handler below. A persistent subscription already does all of it in-band:</p>
+<lf-file path="swift/Loopflow/Services/ServerLink.swift" lines="726-738"></lf-file>
+<lf-file path="swift/Loopflow/Services/ServerLink.swift" lines="686-700"></lf-file>
+<p><code>.unavailable</code> is delivered once per distinct reason under the subscription lock, readings from a dead link are dropped (<code>self.link === link</code>), and re-registration sends checkpoint 0 to force a fresh reading. So on a persistent stream the first reading after an <code>unavailable</code> line is fresh by construction, and this handler has nothing left to do:</p>
+<lf-file path="swift/LoopflowMac/SessionTranscriptStore.swift" lines="217-225"></lf-file>
+<p>Plan now says: under <code>.persistent</code>, <code>ServerLink.lines</code> emits the in-band <code>unavailable</code> line and never calls <code>onReconnect</code>. <code>SessionTranscriptStore.reconnecting</code> and its reconnect use of <code>awaitingCheckpoint</code> are deleted; continuity recovers on its own persistent watch instead of being stopped and started. <code>onReconnect</code> survives only for the <code>.afterBaseline</code> path Mobile still uses. The fail-first test in Pass 1 pins the ordering this relies on; if it fails, the fallback is the plan's original guard.</p>
+</lf-component>
+
+<lf-component name="decision" id="f3" title="3 · One presenter for a Reading in the companion panes" recommendation="Fix here">
+<p><em>This work.</em> Changes, Diff, Source, Files directory, Files search, Pages and Workflow all hold a <code>Reading&lt;T&gt;</code> and each re-derive "callout above retained value; empty state only when there is no value". Pass 3 now starts with one small view over <code>Reading</code> that draws that rule, and the panes call it. A pane that blanks on a failed reload stops being something one can write by accident. The reset-to-<code>.loading</code> fixes in each pane's load function still happen per pane.</p>
+</lf-component>
+
+<lf-component name="decision" id="f4" title="4 · .afterBaseline now has only Mobile callers" recommendation="File Task">
+<p><em>Separate outcome</em> (small; one Swift change plus Mobile verification). After this PR every Desktop watch is persistent, leaving <code>ServerWatchRetry.afterBaseline</code>, <code>LineSubscription.onReconnect</code> and <code>SessionLiveTailController</code>'s reconnect hook alive for <code>RemoteMobileClient.observe</code> and <code>RegistryQuery.served</code>. Mobile's other four watches are already persistent. Collapsing to one retry policy deletes the enum and the hook. Out of scope here because the brief keeps Mobile's renderer behavior untouched.</p>
+</lf-component>
+
+<h3>Notes (not fixes)</h3>
+<ul>
+<li><strong><code>WorkPage.readings</code> holds bare <code>Session</code>, not <code>Reading&lt;Session&gt;</code>.</strong> Staleness for a Session pane comes from the fleet report's <code>cachedAt</code>, which is one owner and fine. The name collides with the type it does not hold; rename when the file is open.</li>
+<li><strong><code>requires_native_ready: bool</code></strong> on the generalized relay is a caller-supplied fact about the terminal kind. The holder cannot currently say "never has a native client" as opposed to "not ready yet", so the flag stays. If the attach reply ever carries the terminal kind, the flag goes.</li>
+<li><strong>"Control held elsewhere"</strong> is shown as "Sized by … · 2 views" inside the pane options menu. Correct for a model where every viewer types; whether it should be visible without opening a menu is for ship-review.</li>
+<li><strong>Full subscription buffer during an outage.</strong> <code>ServerSubscription</code> ends even a persistent stream when its 8-slot buffer drops an update. Existing behavior, prompt consumers do not hit it; speculative.</li>
+</ul>
+
+<h2>Open questions</h2>
+<p>None new. The four reversible assumptions in <code>.lf/scratch/questions.md</code> stand; assumption 2 (an ended Session in TUI keeps its final screen until the person switches) is now the general rule from finding 1 rather than a special case.</p>

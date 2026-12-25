@@ -262,7 +262,7 @@ rental. See [Connect clients](server.md) for server lifecycle and phone access.
 
 ```bash
 lf machine add mini                              # register an SSH host; offers to install lf
-lf machine ls --check mini                           # check reachability and compare builds
+lf machine ls --check mini                       # check reachability and compare builds
 lf machine update mini                           # update mini to this Machine's exact build
 lf machine auth login codex mini                 # approve here; mini keeps its own login
 lf --machine mini work ls                               # run any lf command on mini

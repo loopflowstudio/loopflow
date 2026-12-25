@@ -35,7 +35,7 @@ Each surface has one role.
 The Desktop frame uses `WindowHeader` for icon navigation, muted clickable ancestors beside the active Work title (`Typography.headerTitle`), the `● N` waiting trigger, and the compact warning icon + count for Machine health. A window-wide stream error replaces the title/crumb slot at the same height with a **Retry** action. `WorkSidebarView` hosts the shared recursive project tree on `TreeRow` and `SidebarRow`, with a quiet Settings icon and set-aside summary in its footer. Loopflow Mobile keeps full-bleed panel switching, bottom `DeckTabBar` (`Work · Chat · Companion`), thumb-zone Companion `ModeStrip`, and connection status in `MobileDeckView`.
 
 **Auxiliary scenes and OS panels (beside the primary Place grammar):**
-Desktop also owns independent scenes and native system panels (Settings, About, Open Source Licenses, Keyboard Shortcuts, Telemetry, update dialogs, the open-Work error panel, native open/save panels, and application menus). Each keeps its own open, close and return-focus path.
+Desktop also owns independent scenes and native system panels (Repositories, Settings, About, Open Source Licenses, Keyboard Shortcuts, update dialogs, the open-Work error panel, native open/save panels, and application menus). Each keeps its own open, close and return-focus path.
 
 ---
 
@@ -161,6 +161,7 @@ Loopflow Desktop and Loopflow Mobile share the same server operations.
 |---|---|---|
 | **Waiting & states** | `work.ls`, `work.show`, `machines.state` (`FleetState { machines, set_aside }`; `WorkExecution.status`: `waiting \| working \| stopped \| idle`, `failed: bool`, `primary_run`, `stops`, `addressee`, `attendance`, `reach`, `observed_at`; `lf ready` filters `status: ["waiting"]`). | Enumerate all live, unanswered, person-addressed stops and blocked landings in one `WorkTreeProjection.waiting` list keyed by `(machine, runStepId, generation)`. Keep cached rows labeled and non-actionable. Unknown reach is never `Idle`. Failed is `stopped` with `failed: true`, separate from Waiting and normal Stopped. |
 | **Portfolio & set aside** | `FleetState.set_aside` (`known { repositories }` \| `unknown { sentence }`) alongside `MachineState.repositories` (`repository_id`, `path`, `standing`: `current \| earlier_id \| not_selected \| checkout_missing \| temporary`, verbatim `sentence`). | Rust folds `set_aside` from every Machine's standings, execution, and planning ancestry (`unknown` whenever any Machine is `unreachable`); Desktop Projects/sidebar/⌘K/Chat `#`, Mobile Work lists, and `lf work ls --all` consume that conclusion without recomputing it. Desktop adds only its local pending-Attend lift and renders each reporting Machine's `sentence` verbatim in **All records**. |
+| **Repositories & usage** | `usage.repositories` (`hours_24`, `days_7`, `days_30`, `unattributed`, `machines`, `sync_error`), `portfolio.get`, `portfolio.set`, `harness.catalog`, `repo.tracker`. | Use repository rows from Portfolio's **Projects** scope (`WorkTreeProjection.portfolioRows`). Unmetered buckets (`metered_turns == 0`, `null` tokens) draw no bar. Offer **Remove from Loopflow** only in manual mode for `explicitly_added` checkouts, and send `add` for displayed local checkouts before switching from folder to manual mode. |
 | **Checkpoints** | `question`, ordered `value`/`label` options, `page_path`, `addressee`, `generation`, `answer`; `run.answer` (`accepted`/`already_answered`) and `checkpoint.get` (`waiting`/`answered`/`stale`/`not_found`). | The protocol has no `default_option`, no expiry, and no checkpoint Undo RPC. Ship neutral ordered options (never accent index `0`) and a winner receipt; keep `steer.retract` strictly for steers. |
 | **Machine health** | `DiskNotice` (`condition`, verbatim `sentence`), provider limits, `stateReach`, `observed_at`. | No structured free/total bytes or cleaner last-success timestamps. Render the supplied sentence and `as of` time verbatim. Never classify auth/protocol causes from untyped error strings. |
 | **Run** | `run.show` (Flow name, ordered executed steps, execution ordinal, current step, exit/error, stop, optional Session), `run.ls`, `session.turn_diffs`. | No universal future branching step rail, per-step duration, or unbounded per-step stdout reader. Render ordered executed attempts, exit/error, and links to Session/checkpoint. |
@@ -191,7 +192,7 @@ Runs. Each app supplies the current Run and its own checkpoint navigation.
 
 ---
 
-## 8. File-by-file accountability ledger (82 Mac + 24 iOS = 106 files)
+## 8. File-by-file accountability ledger
 
 Every Swift source file in `swift/LoopflowMac/` and `swift/LoopflowiOS/` has an explicit kind and frame status:
 
@@ -199,7 +200,7 @@ Every Swift source file in `swift/LoopflowMac/` and `swift/LoopflowiOS/` has an 
 - **`not yet`:** UI surface awaiting migration onto the `LoopflowDesign` frame and closed controls.
 - **`non-view`:** state store, transport, native renderer, theme engine, or diagnostic infrastructure outside SwiftUI framing.
 
-### `swift/LoopflowMac/` (82 files)
+### `swift/LoopflowMac/`
 
 | File | Ontology Kind / Role | Frame Status |
 |---|---|---|
@@ -207,7 +208,7 @@ Every Swift source file in `swift/LoopflowMac/` and `swift/LoopflowiOS/` has an 
 | `AppUpdater.swift` | Auxiliary OS panel (Sparkle updater) | `non-view` |
 | `ChatShellRunner.swift` | Local shell command service for Chat | `non-view` |
 | `DesktopShortcutStore.swift` | Remappable shortcut store | `non-view` |
-| `LoopflowApp.swift` | App scenes & menus (Work, Settings, About, Licenses, Shortcuts, Telemetry, error) | `not yet` |
+| `LoopflowApp.swift` | App scenes & menus (Work, Repositories, Settings, About, Licenses, Shortcuts, error) | `not yet` |
 | `LoopflowState.swift` | App-level state & selected repository | `non-view` |
 | `MacLocalWaveAgentLauncher.swift` | Local agent launch service | `non-view` |
 | `OpenSourceLicenses.swift` | Auxiliary scene (licenses text reader) | `not yet` |
@@ -218,6 +219,12 @@ Every Swift source file in `swift/LoopflowMac/` and `swift/LoopflowiOS/` has an 
 | `Design/GhosttyThemeConfiguration.swift` | Ghostty terminal palette bridge | `non-view` |
 | `Design/NativeTextPalette.swift` | AppKit text palette bridge | `non-view` |
 | `Design/ThemeLibrary.swift` | Theme catalog & personal-theme import/export store | `non-view` |
+| `Repositories/RepositoriesStore.swift` | Repository usage, membership, Run actions and seat order | `non-view` |
+| `Repositories/RepositoriesWindowView.swift` | Auxiliary scene (`Repositories` window on `WindowScaffold`, `WindowHeader`, `StudioLayout`, `Pane`) | `framed` |
+| `Repositories/RepositoryGraph.swift` | Token totals, time scales, mirrored usage graph and month brush | `framed` |
+| `Repositories/RepositorySettings.swift` | Repository Work overrides and tracker status | `non-view` |
+| `Repositories/RepositorySetup.swift` | Checkout, settings and membership controls | `framed` |
+| `Repositories/RepositoryWaiting.swift` | Waiting and stopped Work, inline checkpoint replies and Run actions | `framed` |
 | `Services/ConfigurationScope.swift` | Settings scope resolution service | `non-view` |
 | `Services/DesktopLog.swift` | Diagnostic logging service | `non-view` |
 | `Services/DesktopPaths.swift` | Local Desktop path resolver | `non-view` |
@@ -246,6 +253,7 @@ Every Swift source file in `swift/LoopflowMac/` and `swift/LoopflowiOS/` has an 
 | `Services/Ghostty/TerminalSearchBar.swift` | Transient Find bar inside terminal pane | `not yet` |
 | `Views/KeyboardShortcutsView.swift` | Auxiliary scene / Settings pane (Shortcuts) | `framed` |
 | `Views/MachineConnections.swift` | Settings pane (Machines status & actions) | `framed` |
+| `Views/MachineFileAccess.swift` | Settings pane (file access on this Mac) | `framed` |
 | `Views/MobileSettings.swift` | Settings pane (Mobile pairing & QR) | `framed` |
 | `Views/ScopedSettingRow.swift` | Settings transaction row (`SettingRow`) | `framed` |
 | `Views/ScopedSettings.swift` | Settings scoped editor view | `framed` |
@@ -253,7 +261,6 @@ Every Swift source file in `swift/LoopflowMac/` and `swift/LoopflowiOS/` has an 
 | `Views/SettingsTargetPicker.swift` | Settings scope target picker | `not yet` |
 | `Views/SettingsWindow.swift` | Auxiliary scene (`SettingsWindow`, `desk` sidebar + framed `stage` `Pane`) | `framed` |
 | `Views/TaskHTMLView.swift` | Interactive review page view | `not yet` |
-| `Views/TelemetryDashboardView.swift` | Auxiliary scene (Telemetry diagnostics) | `not yet` |
 | `Views/ThemeChooser.swift` | Settings pane (Theme chooser & import) | `framed` |
 | `Views/ThemeEditor.swift` | Layer (sheet for editing custom themes) | `framed` |
 | `Views/WorkMemoryView.swift` | Layer (sheet for editing Work memory) | `not yet` |
@@ -269,6 +276,7 @@ Every Swift source file in `swift/LoopflowMac/` and `swift/LoopflowiOS/` has an 
 | `Work/WorkDetailView.swift` | Companion `PaneHeader`, `ModeStrip` and Brief | `framed` |
 | `Work/WorkDrop.swift` | Drag-and-drop payload staging helper | `non-view` |
 | `Work/WorkFilesView.swift` | Paged Workspace tree, search and source reader | `framed` |
+| `Work/WorkOutlinerTable.swift` | Native Portfolio table renderer | `non-view` |
 | `Work/WorkOutlinerView.swift` | Place (`Portfolio` outliner on `SegmentedSwitch`, `FilterChip`, `InputField`, `InlineCallout`, and `NSTableView`) | `framed` |
 | `Work/WorkPagesView.swift` | Compiled page discovery and embedded review reader | `framed` |
 | `Work/WorkPalette.swift` | Command search and held recent visits in `PaletteShell` | `framed` |
@@ -286,7 +294,7 @@ Every Swift source file in `swift/LoopflowMac/` and `swift/LoopflowiOS/` has an 
 | `Work/WorkWorkflowView.swift` | Executed steps, checkpoint links and Run history | `framed` |
 | `Work/WorkspaceActionsView.swift` | Brief workspace action controls and confirmations | `not yet` |
 
-### `swift/LoopflowiOS/` (24 files)
+### `swift/LoopflowiOS/`
 
 | File | Ontology Kind / Role | Frame Status |
 |---|---|---|
@@ -300,7 +308,7 @@ Every Swift source file in `swift/LoopflowMac/` and `swift/LoopflowiOS/` has an 
 | `MachineKeychain.swift` | Paired Machine credential storage | `non-view` |
 | `MachineTheme.swift` | iOS `LoopflowDesign` theme bootstrap & appearance bridge | `non-view` |
 | `MobileDeckView.swift` | Swipeable panel host with DeckTabBar, ModeStrip and connection status | `framed` |
-| `MobileNewTaskView.swift` | Layer (sheet for New Work creation and saved requests) | `not yet` |
+| `MobileNewTaskView.swift` | Layer (sheet for New Work creation) | `not yet` |
 | `MobileReadyView.swift` | Place (Mobile waiting list and decision cards) | `not yet` |
 | `MobileRepositoryPicker.swift` | Layer (sheet for repository selection) | `not yet` |
 | `MobileReviewPage.swift` | Mode / Layer (interactive review page & bridge) | `not yet` |
@@ -311,6 +319,6 @@ Every Swift source file in `swift/LoopflowMac/` and `swift/LoopflowiOS/` has an 
 | `SessionOverviewGridView.swift` | Layer (pinch-out Session overview grid) | `not yet` |
 | `SessionTerminal.swift` | Mode (Session TUI container and takeover) | `not yet` |
 | `TaskFilesTreeView.swift` | Mode (Workspace directory tree) | `not yet` |
-| `TaskListView.swift` | Place (Mobile Work list, filters and completion sheets) | `not yet` |
+| `TaskListView.swift` | Place (Mobile Work list, pending creations, filters and completion sheets) | `not yet` |
 | `TaskWorkspaceView.swift` | Chat and Companion panels with nested readers | `framed` |
 | `TerminalView.swift` | UIKit terminal view & software accessory bar | `non-view` |

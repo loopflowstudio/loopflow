@@ -87,10 +87,12 @@ disk or on GitHub.
 
 ## Recover a submitted creation
 
-Loopflow Mobile saves each Work creation before sending it. If the reply is
-lost, **Check status** looks up the receipt on the original Machine. Mobile
-resends the saved request only when the Machine has no receipt or returns
-`continue`.
+Loopflow Mobile saves each Work request before sending it. After a lost
+reply, Mobile checks `creation.get` on the original Machine at launch, on
+reconnect and on pull-to-refresh. It resends with the same ID only if the
+Machine reports no receipt or returns `continue`. A failed lookup leaves
+the request pending. For `inspect`, [Mobile](surfaces.md#loopflow-mobile)
+shows the explanation on the Task or in a Notice if the Task is gone.
 
 Before forwarding `run.admit`, the gateway records the destination Machine.
 Retries and `creation.get` lookups go to that Machine even if the Work moves.

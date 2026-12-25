@@ -14,6 +14,10 @@ actor WorkFixtureTransport: WorkTransport {
     private var workProofs: [WorkId: WorkProof]
     private let routingSeed: ConfigExplain
     private let fixtureUsage: UsageReport
+    private var usageSeries: RepositoryUsageSeries?
+    private var membership: Portfolio?
+    private(set) var portfolioChanges: [PortfolioChange] = []
+    private(set) var continuedRuns: [(WorkId, String)] = []
     private var routeChanges: [WorkId: [String: ConfigValue]] = [:]
     private let localMachineId: String
     private var runs: [String: [RunId: Run]]
@@ -32,6 +36,8 @@ actor WorkFixtureTransport: WorkTransport {
     var closeFailure: ServerError?
     private(set) var attachmentCalls = 0
     private var attachmentFailures: [ServerError] = []
+    private(set) var previewCalls: [SteerTarget] = []
+    private var onCheckpointReply: (@MainActor @Sendable () async -> Void)?
     private var onSteerSaved: (@MainActor @Sendable () async throws -> Void)?
     private var steers: [String: Steer] = [:]
     private var steerFeeds: [String: [UUID: AsyncThrowingStream<Steer, any Error>.Continuation]] = [:]
@@ -583,7 +589,14 @@ extension WorkFixtureTransport {
         return checkpoint.answer.map { .answered(answer: $0) } ?? .waiting
     }
 
-    func reply(_ value: String, to target: WaitingStop, requestID: String) throws -> CheckpointReplyResult {
+    func beforeCheckpointReply(_ action: @escaping @MainActor @Sendable () async -> Void) {
+        onCheckpointReply = action
+    }
+
+    func reply(_ value: String, to target: WaitingStop, requestID: String) async throws -> CheckpointReplyResult {
+        let check = onCheckpointReply
+        onCheckpointReply = nil
+        await check?()
         callCount += 1
         let request = target.answerRequest(value)
         let machine = target.machine
@@ -666,6 +679,7 @@ extension WorkFixtureTransport {
     }
 
     func previewSteer(_ target: SteerTarget, on machine: String?) throws -> SteerReaders? {
+        previewCalls.append(target)
         callCount += 1
         return try Self.decode(["sessions": steerReaders(target, on: machine).map { ["session": $0, "sentence": "Saved for its next turn."] },
                                 "summary": NSNull()])
@@ -810,7 +824,7 @@ extension WorkFixtureTransport {
 extension WorkFixtureTransport {
     func routing(for work: WorkId) throws -> [ConfigExplain] {
         callCount += 1
-        return try fixtureUsage.skills.map { try explainAgent("agents.\($0.skill)", in: work) }
+        return try fixtureUsage.skills.map { try setting("agents.\($0.skill)", in: work) }
     }
 
     func usage(for work: WorkId) throws -> UsageReport? {
@@ -822,14 +836,48 @@ extension WorkFixtureTransport {
         return fixtureUsage
     }
 
-    func setAgent(_ agent: String?, for key: String, in work: WorkId) throws -> ConfigExplain {
-        callCount += 1
-        guard works[work] != nil else { throw FixtureError.missingWork }
-        routeChanges[work, default: [:]][key] = agent.map { .set(value: .string($0)) } ?? .cleared
-        return try explainAgent(key, in: work)
+    func reportUsage(_ series: RepositoryUsageSeries, portfolio: Portfolio? = nil) {
+        usageSeries = series
+        membership = portfolio
     }
 
-    private func explainAgent(_ key: String, in work: WorkId) throws -> ConfigExplain {
+    func repositoryUsage(asOf: UnixSeconds) throws -> RepositoryUsageSeries {
+        callCount += 1
+        if let usageSeries { return usageSeries }
+        return try Self.decode(loadFixture("contract_repository_usage.json"))
+    }
+
+    func portfolio() throws -> Portfolio {
+        callCount += 1
+        if let membership { return membership }
+        return try Self.decode(loadFixture("portfolio.json"))
+    }
+
+    func changePortfolio(_ change: PortfolioChange) throws -> Portfolio {
+        portfolioChanges.append(change)
+        return try portfolio()
+    }
+
+    func continueRun(_ work: WorkId, on machine: String) {
+        continuedRuns.append((work, machine))
+    }
+
+    func harnessCatalog() throws -> HarnessCatalog {
+        try Self.decode(loadFixture("harness_models.json"))
+    }
+
+    func trackerStatus(at directory: String) throws -> RepoTrackerStatus {
+        try Self.decode(["tracker": "linear", "hub": NSNull(), "actions": []])
+    }
+
+    func setSetting(_ value: String?, for key: String, in work: WorkId) throws -> ConfigExplain {
+        callCount += 1
+        guard works[work] != nil else { throw FixtureError.missingWork }
+        routeChanges[work, default: [:]][key] = value.map { .set(value: .string($0)) } ?? .cleared
+        return try setting(key, in: work)
+    }
+
+    func setting(_ key: String, in work: WorkId) throws -> ConfigExplain {
         guard let leaf = works[work] else { throw FixtureError.missingWork }
         let chain = Array(sequence(first: leaf) { $0.parentId.flatMap { self.works[$0] } })
         func declared(_ source: ConfigLayerSource) -> ConfigValue {
@@ -837,6 +885,9 @@ extension WorkFixtureTransport {
         }
         func personal(_ id: WorkId) -> ConfigValue {
             if let changed = routeChanges[id]?[key] { return changed }
+            if key == "repo.tracker", works[id]?.isRepository == true {
+                return .set(value: .object(["provider": .string("asana"), "team": .string("Design")]))
+            }
             guard let saved = fixtureDetail.settings.first(where: { $0.workId == id && $0.key == key }) else {
                 return .inherited
             }
@@ -856,7 +907,12 @@ extension WorkFixtureTransport {
             let source = ConfigLayerSource.personalRoot
             sources.append((source, personal(root.id)))
         }
-        sources.append((.builtin, declared(.builtin)))
+        let builtin: ConfigValue = switch key {
+        case "machine.tasks": .set(value: .string(localMachineId))
+        case "repo.tracker": .inherited
+        default: declared(.builtin)
+        }
+        sources.append((.builtin, builtin))
         let values = sources.compactMap { _, declaration -> JSONValue? in
             if case .set(let value) = declaration { return value }
             return nil

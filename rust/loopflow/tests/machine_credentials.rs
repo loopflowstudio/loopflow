@@ -74,6 +74,20 @@ fn unadded_machine_is_rejected_before_any_local_credential_command() {
     assert!(!home.path().join("credential-command-ran").exists());
 }
 
+fn receive_linear(mut cli: Command) -> Output {
+    let mut child = cli
+        .args(["machine", "credentials", "receive"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child.stdin.take().unwrap().write_all(
+            br#"{"provider":"linear","login":"fixture-viewer","access_token":"fixture-tracker-token","expires_at":null}"#,
+        ).unwrap();
+    child.wait_with_output().unwrap()
+}
+
 async fn authenticated_graphql(
     state: State<Arc<Mutex<PlanningState>>>,
     headers: HeaderMap,
@@ -132,19 +146,7 @@ async fn headless_linear_credentials_publish_and_recover_without_keychain() {
             .find(|row| row.provider == provider)
             .unwrap()
     };
-    let receive = || {
-        let mut child = cli()
-            .args(["machine", "credentials", "receive"])
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()
-            .unwrap();
-        child.stdin.take().unwrap().write_all(
-            br#"{"provider":"linear","login":"fixture-viewer","access_token":"fixture-tracker-token","expires_at":null}"#,
-        ).unwrap();
-        child.wait_with_output().unwrap()
-    };
+    let receive = || receive_linear(cli());
     let queue = |title: &str| {
         fixture
             .store
@@ -241,4 +243,87 @@ async fn headless_linear_credentials_publish_and_recover_without_keychain() {
     assert!(!home.join("keychain-was-read").exists());
     server.abort();
     let _ = server.await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn tracker_claim_uses_the_hub_and_leaves_repository_config_to_git() {
+    use loopflow_execution::ops::plan_hub;
+    use loopflow_model::durable::MachineId;
+
+    let fixture = Fixture::new().await;
+    let home = fixture.directory.path();
+    let (repo, _) = planning_repo(&fixture).await;
+
+    let config = repo.join(".lf/config.yaml");
+    let notes = Arc::new(Mutex::new(String::from("Keep this.")));
+    let app = Router::new()
+        .route(
+            "/",
+            post(
+                |State(notes): State<Arc<Mutex<String>>>, Json(request): Json<Value>| async move {
+                    let mut description = notes.lock().await;
+                    match operation_name(request["query"].as_str().unwrap()).as_str() {
+                        "Viewer" => Json(json!({"data":{"viewer":{"id":"fixture-viewer"}}})),
+                        "ListTeams" => Json(json!({"data":{"teams":{"nodes":[{
+                            "id":"team-1", "key":"FIX", "name":"Fixture", "description":*description
+                        }]}}})),
+                        "UpdateTeamDescription" => {
+                            *description = request["variables"]["description"]
+                                .as_str()
+                                .unwrap()
+                                .to_string();
+                            Json(json!({"data":{"teamUpdate":{"team":{"id":"team-1"}}}}))
+                        }
+                        other => panic!("unexpected Linear request {other}"),
+                    }
+                },
+            ),
+        )
+        .with_state(notes.clone());
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let cli = || {
+        let mut cli = command(home);
+        cli.current_dir(&repo)
+            .env("LF_TEST_MACHINE_LINEAR_URL", &url);
+        cli
+    };
+    success(receive_linear(cli()));
+    let run = |args: &[&str]| {
+        cli()
+            .args(["repo", "tracker", "claim"])
+            .args(args)
+            .output()
+            .unwrap()
+    };
+
+    let refuses = |args: &[&str], expected: &str| {
+        let message = failure(run(args));
+        assert!(message.contains(expected), "{message}");
+    };
+    refuses(&["--create", "App", "--key", "APP"], "already bound");
+    refuses(&["BAD"], "already bound");
+    assert_eq!(
+        success(run(&[])),
+        "Claimed Linear Team FIX (team-1) for loopflowstudio/fixture.\n"
+    );
+    assert_eq!(
+        *notes.lock().await,
+        "Keep this.\n\n<!-- loopflow-repository: loopflowstudio/fixture -->"
+    );
+    fs::remove_file(&config).unwrap();
+    refuses(&["BAD"], "no Linear Team");
+    let result: Value = serde_json::from_str(&success(run(&["fix", "--json"]))).unwrap();
+    assert_eq!(result["configured"], false);
+    assert_eq!(result["team_id"], "team-1");
+    assert!(success(run(&["team-1"])).contains(result["config_yaml"].as_str().unwrap()));
+    assert!(!config.exists());
+
+    fs::write(&config, "tracker: {asana: {team: '123'}}").unwrap();
+    refuses(&["FIX"], "Asana teams do not require claiming");
+    fs::remove_file(&config).unwrap();
+    plan_hub::set_hub(&fixture.store.sqlite, Some(&MachineId::from_raw("peer"))).unwrap();
+    refuses(&["FIX"], "plan hub");
+    server.abort();
 }

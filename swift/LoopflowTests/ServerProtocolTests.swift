@@ -59,6 +59,36 @@ struct ServerProtocolTests {
         #expect(try encoded(.request(id: "run_pause", operation: .command(pause), idempotencyKey: nil)) == value("run_pause"))
     }
 
+    @Test func repositoryReadsAndChangesMatchTheWire() throws {
+        let asOf = UnixSeconds(rawValue: 1_796_428_800)
+        let change = ServedWrite.portfolioSet(.add(paths: ["/Volumes/work/payments"]))
+        let key = change.idempotencyKey("019a0000-0000-7000-8000-000000000003")
+        #expect(try encoded(.request(id: "usage-2", operation: .read(.usageRepositories(asOf: asOf)), idempotencyKey: nil))
+                == value("usage_repositories"))
+        #expect(try encoded(.request(id: "pf-0", operation: .read(.portfolioGet), idempotencyKey: nil))
+                == value("portfolio_get"))
+        #expect(try encoded(.request(id: "pf-1", operation: .command(change), idempotencyKey: key))
+                == value("portfolio_set"))
+        guard case .response(_, _, let usage, _) = try message("usage_repositories_answer"),
+              case .response(_, _, let before, _) = try message("portfolio_get_answer"),
+              case .response(_, _, let after, _) = try message("portfolio_set_answer") else {
+            Issue.record("Missing repository answers")
+            return
+        }
+        #expect(try usage.decode(RepositoryUsageSeries.self).asOf == asOf)
+        #expect(try before.decode(Portfolio.self).repos.map(\.explicitlyAdded) == [false])
+        #expect(try after.decode(Portfolio.self).repos.map(\.explicitlyAdded) == [false, true])
+        let cases: [(PortfolioChange, JSONValue)] = [
+            (.folder(path: nil), .object(["action": .string("folder"), "path": .null])),
+            (.manual, .object(["action": .string("manual")])),
+            (.remove(path: "/src/a"), .object(["action": .string("remove"), "path": .string("/src/a")])),
+        ]
+        for (command, expected) in cases {
+            let data = try JSONEncoder().encode(command)
+            #expect(try JSONDecoder().decode(JSONValue.self, from: data) == expected)
+        }
+    }
+
     @Test func harnessCatalogAndSessionSwitchMatchTheWire() throws {
         let read = ServedRead.harnessCatalog(task: nil, machine: nil, refresh: false)
         let change = ServerOperation.sessionRestart(

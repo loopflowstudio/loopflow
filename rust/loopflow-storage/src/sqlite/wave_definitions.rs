@@ -243,12 +243,7 @@ pub(super) fn supersede_work_in(
         let ids = std::slice::from_ref(&id);
         plan_carriers::moved(conn, repo, "work_links", "work_id", ids)?;
         plan_carriers::moved(conn, repo, "work_links", "unlinked_at", ids)?;
-        super::work_records::project_link(
-            conn,
-            winner,
-            &binding,
-            planning_write::WriteOrigin::Hub,
-        )?;
+        super::work_records::project_link(conn, winner, &binding)?;
     }
     if let Some(project) = previous_project {
         move_memory(conn, repo, project.as_str(), winner)?;

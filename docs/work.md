@@ -913,19 +913,46 @@ and changes stay synchronized both ways:
 lf machine auth login linear                    # or: lf machine auth login asana
 ```
 
-For Linear, use the stable ID of the Team claimed for this repository.
-Merge the following setting into `.lf/config.yaml` and commit the file in Git.
-If you already use `tracker.linear.team` or `planning: {provider: linear, team: …}`,
-keep that spelling.
+For Linear, each repository claims one Linear Team (1:1) by writing a
+`<!-- loopflow-repository: owner/repo -->` marker in that Team's description.
+Run `lf repo tracker claim` on the repository's plan hub to claim an existing
+unmarked Team by key or ID, or pass `--create` to create a new claimed Team:
 
-```yaml
+```text
+$ lf repo tracker claim LOO
+Claimed Linear Team LOO (9b4f2e10-3a6c-4d1e-8f2a-1c5e7b9d0a4f) for acme/app.
+Add to .lf/config.yaml and commit in Git:
+
 repo:
   tracker:
     linear:
-      team: "<team-id>"
+      team: "9b4f2e10-3a6c-4d1e-8f2a-1c5e7b9d0a4f"
 ```
 
-For Asana, add your team to the same file.
+```bash
+lf repo tracker claim                              # claim the Team already set in .lf/config.yaml
+lf repo tracker claim LOO                          # claim an existing unmarked Team by key or ID
+lf repo tracker claim --create "App" --key APP     # create a new claimed Team
+lf repo tracker claim LOO --json                   # machine-readable Team ID, key, and YAML snippet
+```
+
+`lf repo tracker claim` never edits `.lf/config.yaml` (the shared config file
+stays read-only to `lf`): merge the printed `repo.tracker.linear.team` block
+into `.lf/config.yaml` and commit it in Git. If you already use
+`tracker.linear.team` or `planning: {provider: linear, team: …}`, keep that
+spelling.
+
+- Claiming an existing Team never creates one — a mistyped key or ID fails
+  instead of adding a Team to your workspace.
+- `--create <NAME> --key <KEY>` requires both values and refuses if `.lf/config.yaml`
+  already binds a Team or if the name or key already exists.
+- Repeating a claim for the same repository is a no-op. If the Team is claimed
+  by another repository (for example after renaming the Git `origin`), the
+  command refuses and names the owning repository; update the
+  `loopflow-repository:` marker in the Team's Linear description to move it.
+
+Asana teams do not need claiming (`lf repo tracker claim` refuses in an
+Asana-configured repository). Commit your team gid or URL in `.lf/config.yaml`:
 
 ```yaml
 # .lf/config.yaml
@@ -949,8 +976,9 @@ tracker:
 | Start work on the Task | Issue moves to In Progress |
 | Open, land, or abandon its PR | One linked PR on the issue, updated as its state changes |
 
-Link a [tracker Project](#tracker-links) to place Work there. An unlinked
-descendant inherits the nearest Project. A remote parent issue takes
+Link a [tracker Project](#tracker-links) to place descendant Work there. A
+Work's own issue belongs to the closest Project linked on a strict ancestor,
+never to a Project linked on the Work itself. A remote parent issue takes
 precedence over Project membership when both are present. Child Work linked
 to the same tracker as its parent can appear as a Linear sub-issue or an
 Asana subtask.
@@ -1133,32 +1161,48 @@ and routes its checkpoints to you: use `lf attend platform/sync`,
 
 ### Tracker links
 
-A Project is an external Linear or Asana object linked to Work. Create a
-Project explicitly with `lf work create --name platform --project` or link it
-after filing the Work.
+A Project is an external Linear or Asana object linked to any Work — a named
+area or a Task that already carries a tracker issue. Create a Project with
+`lf work create --name platform --project` or link one afterward:
 
 ```bash
 lf work link add platform linear:project
 lf work link add platform/sync linear:project "Sync delivery"
 lf work link add platform/sync asana:project 1200000000000099
-lf work link ls platform/sync
+lf work link add LOO-12 linear:project "Retry rollout"
+lf work link ls LOO-12
+lf work link sync LOO-12
 lf work link rm platform/sync linear:project
-lf work link sync platform/sync
+```
+
+```text
+$ lf work link ls LOO-12
+linear:issue https://linear.app/acme/issue/LOO-12
+linear:project https://linear.app/acme/project/retry-rollout-…
 ```
 
 Run link changes on the repository's plan hub using its configured tracker.
-Omit the Project selector to create one. If a create loses its reply, repeat
-`lf work link add` for the same Work. Descendants inherit the nearest Project
-link, so a nested Work can link its own Project when needed. Removing a link
-deletes the direct `work_links` entry in Loopflow and leaves the tracker
-Project intact.
+Omit the Project selector to create a new Project. If a create loses its reply,
+repeat `lf work link add` for the same Work.
 
-Delta sync keeps Work under its existing parent while the remote Project
-matches the nearest linked ancestor. New issues with no Project link go to
-Linear as Team issues or to Asana in the repository's team project.
+Linking a Project to LOO-12 keeps its issue link and moves its descendants
+into the Project. Each issue inherits the closest Project linked above it.
+If a child links its own Project, its issue stays in the outer Project and
+its descendants use the child's Project. With no Project above it, a new issue
+goes to the Linear Team or the Asana repository team project.
 
-Refile with `lf work update <item> --parent <destination>`. The selected Work
-keeps its checkout, Sessions, Flow, and PR.
+Delta sync keeps Work under its current parent while the remote Project
+matches the inherited one. To move Work, run
+`lf work update <item> --parent <destination>`. Descendants whose inherited
+Project changes move too. The Work keeps its checkout, Sessions, Flow, and PR.
+
+Linear syncs Project renames, title, description, status, and child board order.
+Clearing the Work's short name leaves the Project name intact. Asana copies
+Project details at creation and continues to sync membership.
+
+`lf work link sync <WORK>` syncs both links and scans the linked Linear Project.
+`lf work link rm <WORK> <provider>:project` removes the link and retires queued
+Project edits. The remote Project and its issues stay intact.
 
 ### End Work
 
@@ -1357,8 +1401,9 @@ if setup fails, `lf resume <ID>` retries it). See
 **Tracker and hub sync notes.** `lf machine hub sync` asks the local Machine
 server to exchange the repository's plan and [work memory](#memory) with a
 remote hub now. A Machine that is its own hub already holds its plan.
-`lf work link sync LOO-12` also asks the hub to exchange that Task with Linear
-or Asana. The local server exchanges plan edits before the hub checks the Task.
+`lf work link sync <WORK>` (for a Task, named area, or dual issue+Project Work)
+also asks the hub to exchange that Work's issue and Project actions with Linear
+or Asana. The local server exchanges plan edits before the hub checks the Work.
 
 Background refreshes, including Desktop, read Linear Team changes and drain
 pending saves on each tick. Task edits, comments, completions, and moves arrive

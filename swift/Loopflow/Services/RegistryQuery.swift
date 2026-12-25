@@ -39,6 +39,8 @@ public enum ServedRead: Equatable, Sendable, Encodable {
     case runShow(RunId, task: String?, machine: String? = nil)
     /// One page of a Work's unfinished Sessions, on the Machine that runs it.
     case sessionLs(work: WorkId?, headless: Bool, machine: String?, limit: Int)
+    case usageRepositories(asOf: UnixSeconds)
+    case portfolioGet
     case usageReport(work: WorkId?, from: String, before: String)
     case configExplain(destination: JSONValue, key: String)
     case configScope(directory: String?, workId: WorkId?, target: ConfigurationTarget)
@@ -115,6 +117,8 @@ public enum ServedRead: Equatable, Sendable, Encodable {
         case .sessionLs(let work, let headless, let machine, let limit):
             TaggedFields("session.ls", ["work_id": work, "machine": machine, "headless": headless, "finished": false,
                                         "since": String?.none, "after": String?.none, "limit": limit])
+        case .usageRepositories(let asOf): TaggedFields("usage.repositories", ["as_of": asOf])
+        case .portfolioGet: TaggedFields("portfolio.get")
         case .usageReport(let work, let from, let before):
             TaggedFields("usage.report", ["work_id": work, "from": from, "before": before])
         case .configExplain(let destination, let key):
@@ -176,6 +180,7 @@ public enum ServedWrite: Equatable, Sendable, Encodable {
     case runPause(work: WorkId, run: RunId, stop: Bool = false, machine: String?)
     /// Continue the Work's primary Run, or start one; nil keeps what runs next.
     case runContinue(work: WorkId, flow: String? = nil, from: String? = nil, agent: String? = nil, machine: String? = nil)
+    case portfolioSet(PortfolioChange)
     case runAdmit(RunAdmitRequest)
     case workAttend(work: WorkId, attended: Bool, machine: String?)
     case workAuto(work: WorkId, auto: Bool, reason: String?, machine: String?)
@@ -251,6 +256,7 @@ public enum ServedWrite: Equatable, Sendable, Encodable {
             TaggedFields("run.continue", ["work_id": work, "flow": flow, "from": from, "agent": agent, "machine": machine])
         case .workMove(let work, let machine):
             TaggedFields("work.move", ["work_id": work, "machine": machine])
+        case .portfolioSet(let change): TaggedFields("portfolio.set", ["change": change])
         case .runAdmit(let request):
             TaggedFields("run.admit", ["creation_id": request.creationId,
                 "work_id": request.workId, "machine": request.machine, "flow": request.flow, "from": request.from, "agent": request.agent,
@@ -574,10 +580,6 @@ public struct RegistryQuery: Sendable {
         try await write(.sessionTurnFork(session: session, afterOID: afterOID, task: task, machine: machine))
     }
 
-    public func usageReport() async throws -> UsageReport {
-        try await serve(.recentUsage(work: nil)).decode(UsageReport.self)
-    }
-
     /// The checkout this Machine holds for a repository.
     public func repositoryPath(_ id: String) async throws -> String {
         try await serve(.repoPath(id: id)).decode(String.self)
@@ -585,11 +587,6 @@ public struct RegistryQuery: Sendable {
 
     public func works() async throws -> [Work] {
         try await serve(.workLs(includeEnded: true)).decode(WorkList.self).works
-    }
-
-    /// The ledger's self-audit, including continuity and lineage tripwires.
-    public func doctor() async throws -> DoctorReport {
-        try await serve(.machineDoctor).decode(DoctorReport.self)
     }
 
     /// Decode retained wire text through the decoder live reads use.
@@ -657,16 +654,4 @@ public struct Machine: Decodable, Sendable, Hashable {
         case createdAt = "created_at"
         case observedAt = "observed_at"
     }
-}
-
-public struct DoctorReport: Decodable, Sendable {
-    public let checks: [DoctorCheck]
-}
-
-public struct DoctorCheck: Decodable, Sendable, Identifiable {
-    public var id: String { name }
-
-    public let name: String
-    public let status: String
-    public let detail: String
 }

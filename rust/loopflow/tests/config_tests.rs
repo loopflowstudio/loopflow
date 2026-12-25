@@ -1006,6 +1006,67 @@ fn config_matrix_joins_scoped_rollups_and_edits_the_same_route_in_a_terminal() {
 }
 
 #[test]
+fn graph_defaults_name_the_same_layer_in_config_and_run_errors() {
+    use crate::isolated_lf::{isolated_lf, isolated_read};
+
+    let repo = TestRepo::new();
+    let home = tempfile::tempdir_in("/tmp").unwrap();
+    repo.create_file(".lf/config.yaml", "agent: codex\n");
+    let store = loopflow_execution::store::open_sqlite(&home.path().join("loopflow.db")).unwrap();
+    loopflow_execution::work::wave::bootstrap::ensure_wave(
+        &store,
+        repo.path().to_str().unwrap(),
+        "apps",
+    )
+    .unwrap();
+    drop(store);
+    // Bootstrap imports existing Wave defaults into synced Work settings.
+    repo.create_file(".lf/wave/apps/config.yaml", "graph: missing-shared\n");
+    repo.stage_all();
+    repo.commit("Set a Wave Flow default");
+    let _server = MachineServer::start(env!("CARGO_BIN_EXE_lf"), home.path());
+    let read = |args: &[&str]| isolated_read(repo.path(), home.path(), args, None);
+    let graph = |args: &[&str]| {
+        let output = read(args);
+        let row = output
+            .lines()
+            .find(|line| line.trim_start().starts_with("graph "))
+            .unwrap_or_else(|| panic!("{output}"));
+        row.split_whitespace().collect::<Vec<_>>().join(" ")
+    };
+    let missing = |args: &[&str], expected: &str| {
+        let output = isolated_lf(repo.path(), home.path(), args)
+            .wait_with_output()
+            .unwrap();
+        let error = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            !output.status.success() && error.contains(expected),
+            "{args:?}: {error}"
+        );
+    };
+    let project = &["config", "show", "--all"];
+    let apps = &["--work", "apps", "config", "show", "--all"];
+    assert_eq!(graph(project), "graph code Built-in");
+    assert_eq!(graph(apps), "graph missing-shared Shared Wave");
+    missing(
+        &["work", "create", "Build app", "--parent", "apps", "--run"],
+        r#"Shared Wave default Flow "missing-shared" was not found"#,
+    );
+    read(&[
+        "--work", "apps", "config", "set", "--local", "graph", "feature",
+    ]);
+    assert_eq!(graph(apps), "graph feature Personal Wave");
+
+    repo.create_file(".lf/config.local.yaml", "graph: missing-private\n");
+    assert_eq!(graph(project), "graph missing-private Personal project");
+    read(&["work", "create", "--name", "standalone"]);
+    missing(
+        &["run", "standalone"],
+        r#"Personal project default Flow "missing-private" was not found"#,
+    );
+}
+
+#[test]
 fn config_explain_keeps_the_requested_key() {
     let repo = TestRepo::new();
     let home = tempfile::tempdir_in("/tmp").unwrap();

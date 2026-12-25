@@ -220,11 +220,8 @@ public enum ServerOperation: Encodable, Sendable {
     case read(ServedRead)
     case measuredRead(ServedRead)
     case measuredWrite(ServedWrite)
-    case measuredSubmission(JSONValue)
     case command(ServedWrite)
     case config(ConfigOperation)
-    /// The unchanged payload of a submitted creation; never arbitrary command replay.
-    case submittedCreation(JSONValue)
     case sessionDraftSet(session: String, task: String?, seat: ContinuitySeat, text: String, machine: String? = nil)
     case sessionDraftClaim(session: String, task: String?, seat: ContinuitySeat, machine: String? = nil)
     case sessionReadingHandoff(session: String, task: String?, seat: ContinuitySeat, lastReadKey: TranscriptItemKey,
@@ -268,16 +265,11 @@ public enum ServerOperation: Encodable, Sendable {
             var box = encoder.container(keyedBy: Keys.self)
             try box.encode("performance.write", forKey: .kind)
             try box.encode(change, forKey: .change)
-        case .measuredSubmission(let payload):
-            var box = encoder.container(keyedBy: Keys.self)
-            try box.encode("performance.write", forKey: .kind)
-            try box.encode(payload, forKey: .change)
         case .command(let change): try change.encode(to: encoder)
         case .requestUpload(let bytes):
             var box = encoder.container(keyedBy: Keys.self)
             try box.encode("request.upload", forKey: .kind)
             try box.encode(bytes, forKey: .bytes)
-        case .submittedCreation(let payload): try payload.encode(to: encoder)
         case .config(let operation): try operation.encode(to: encoder)
         case .sessionDraftSet(let session, let task, let seat, let text, let machine):
             try TaggedFields("session.draft.set", ["session_id": session, "work_id": task, "machine": machine, "seat": seat, "text": text])

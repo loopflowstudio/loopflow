@@ -7,7 +7,7 @@ import SwiftUI
 /// These specimens compile against the same public controls as the apps.
 struct DesignCatalogView: View {
     enum Page: String, CaseIterable {
-        case foundations, chrome = "frame-and-chrome", controls, companion, themes = "theme-contact-sheet"
+        case foundations, chrome = "frame-and-chrome", controls, companion, repositories, shelf, themes = "theme-contact-sheet"
 
         var size: CGSize {
             switch self {
@@ -15,6 +15,8 @@ struct DesignCatalogView: View {
             case .chrome: CGSize(width: 820, height: 410)
             case .controls: CGSize(width: 720, height: 700)
             case .companion: CGSize(width: 980, height: 640)
+            case .repositories: CGSize(width: 1120, height: 576)
+            case .shelf: CGSize(width: 820, height: 762)
             case .themes: CGSize(width: 1000, height: 690)
             }
         }
@@ -25,6 +27,8 @@ struct DesignCatalogView: View {
             case .chrome: "Frame and chrome"
             case .controls: "Controls"
             case .companion: "Companion and navigation"
+            case .repositories: "Repository usage"
+            case .shelf: "Repository shelf"
             case .themes: "Bundled themes"
             }
         }
@@ -55,6 +59,7 @@ struct DesignCatalogView: View {
             case .chrome: chrome
             case .controls: controls
             case .companion: companion
+            case .repositories, .shelf: repositories
             case .themes: themes
             }
         }
@@ -63,6 +68,51 @@ struct DesignCatalogView: View {
         .padding(Spacing.xl)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(palette.desk)
+    }
+
+    private struct SampleRepository: Identifiable {
+        let id: String
+        let status: [MetaLine.Fact]
+        let total: String
+        let bars: [UsageButterfly.Bar?]
+    }
+
+    private var repositories: some View {
+        let samples: [Double] = [10, 4, 0, 0, 2, 12, 18, 14, 29, 64, 56, 83, 71, 27, 32,
+                                 30, 58, 75, 90, 34, 66, 79, 52, 24, 39, 69, 45, 62, 28, 14]
+        let month: [UsageButterfly.Bar?] = samples.map { value in
+            value == 0 ? nil
+                : UsageButterfly.Bar(above: value, below: value * 0.05)
+        }
+        let others = [
+            SampleRepository(id: "manabot", status: [.init("1 waiting", tone: .warning), .init("2 working")],
+                             total: "178M tokens", bars: month),
+            SampleRepository(id: "metronome", status: [.init("1 stopped", tone: .failure)],
+                             total: "42K tokens", bars: samples.reversed().map { .init(above: $0, below: $0 * 0.2) }),
+            SampleRepository(id: "cadenza", status: [.init("No sessions yet")], total: "No tokens this month", bars: []),
+        ]
+        return StudioLayout(others) {
+            VStack(alignment: .leading, spacing: Spacing.md) {
+                Text("loopflow").font(Typography.lede)
+                Text("16.5B tokens in 7,106 turns, 95% from cache").monospacedDigit()
+                UsageButterfly(bars: Array(month.prefix(24)),
+                               ticks: [.init(0, "Midnight"), .init(6, "6 am"), .init(12, "Noon"),
+                                       .init(18, "6 pm"), .init(23, "11 pm")],
+                               label: "Last 24 hours")
+                Text("Above the line, tokens from cache. Below it, new tokens at 10 times the height.")
+                    .metadataStyle(palette)
+                UsageBrush(bars: month, shaded: (29.0 / 30)...1, label: "Last day of the month")
+                StudioColumns {
+                    StudioSection("Waiting for you") { Text("Approve the release notes") }
+                } trailing: {
+                    StudioSection("Setup") { Text("~/src/loopflow").font(Typography.mono) }
+                }
+            }
+        } card: { repo in
+            RepositoryCard(title: repo.id, status: repo.status, total: repo.total, bars: repo.bars) {}
+        } footer: {
+            Text("3 set aside").metadataStyle(palette)
+        }
     }
 
     private var foundations: some View {

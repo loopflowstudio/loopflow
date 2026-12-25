@@ -409,7 +409,15 @@ pub async fn planning_response(
         let normalize_markdown = state.normalize_markdown;
         let sort_keys = state.next_sort_keys.take();
         let target = if is_project {
-            state.project_fields.get_or_insert(project)
+            if let Some(index) = state
+                .extra_projects
+                .iter()
+                .position(|p| p["id"] == vars["id"])
+            {
+                &mut state.extra_projects[index]
+            } else {
+                state.project_fields.get_or_insert(project)
+            }
         } else {
             state
                 .issues

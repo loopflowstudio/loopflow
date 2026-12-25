@@ -16,7 +16,7 @@ pub(crate) async fn accept_linear_inventory(
     locks: Option<Arc<PlanningLocks>>,
 ) -> StoreResult<()> {
     run_planning_write(&store.sqlite, locks, move |store| {
-        accept_linear_inventory_in(&store, &wave, &inventory, observed_at)
+        accept_linear_inventory_in(&store, wave.as_str(), &inventory, observed_at)
     })
     .await
 }

@@ -882,6 +882,34 @@ fn standalone_retry_after_interruption_keeps_the_first_step() {
 }
 
 #[test]
+fn standalone_retry_after_checkout_removal_names_missing_directory() {
+    let repo = loopflow_test_support::TestRepo::new();
+    let home = TempDir::new().unwrap();
+    let elsewhere = TempDir::new().unwrap();
+    write_graph(repo.path(), "gone", "- cmd: flow show missing\n");
+    let failed = run_lf(repo.path(), home.path(), &["flow", "run", "gone"], None);
+    assert!(!failed.status.success(), "{failed:?}");
+    let listed = lf_json(repo.path(), home.path(), &["run", "ls", "--json"]);
+    let id = listed["entries"][0]["run_id"].as_str().unwrap();
+    let gone = repo.path().to_path_buf();
+    drop(repo);
+    let retry = run_lf(elsewhere.path(), home.path(), &["run", id], None);
+    let stderr = String::from_utf8_lossy(&retry.stderr);
+    assert!(!retry.status.success(), "{retry:?}");
+    assert!(
+        stderr.contains(&gone.display().to_string()),
+        "expected missing directory {} in {stderr}",
+        gone.display()
+    );
+    let still_failed = lf_json(
+        elsewhere.path(),
+        home.path(),
+        &["run", "show", id, "--json"],
+    );
+    assert_eq!(still_failed["status"]["state"], "failed", "{still_failed}");
+}
+
+#[test]
 fn standalone_graph_continues_its_capture_once_from_another_directory() {
     let repo = loopflow_test_support::TestRepo::new();
     let home = TempDir::new().unwrap();

@@ -549,7 +549,7 @@ fn adopting_a_checkout_with_a_running_graph_prevents_another_run() {
     let graph = fixture.store.sqlite.test_graph(
         "code",
         adopted.path().to_str().unwrap(),
-        &[("implement", None)],
+        &[("implement", Some("succeeded"))],
         None,
     );
     // The Task, with no checkout here, takes the one the Graph is running in.
@@ -583,11 +583,6 @@ fn adopting_a_checkout_with_a_running_graph_prevents_another_run() {
     ];
     conn.execute(
         "UPDATE run_attempts SET pid=?1,os_started_at=?2 WHERE lf_process_id=?3",
-        live,
-    )
-    .unwrap();
-    conn.execute(
-        "UPDATE run_steps SET pid=?1,os_started_at=?2 WHERE graph_lf_process_id=?3",
         live,
     )
     .unwrap();
@@ -639,8 +634,7 @@ fn adopting_a_checkout_with_a_running_graph_prevents_another_run() {
     )
     .unwrap();
     assert_running(crate::ops::task_execution::TaskExecutionState::Unknown);
-    // The Graph run's end is the end of its execution in the Task's work; a
-    // step still running is a Session of its own.
+    // Once the carrier ends, the adopted checkout has no live execution.
     conn.execute(
         "UPDATE run_attempts SET ended_at=started_at,exit_code=130 WHERE lf_process_id=?1",
         [&graph],

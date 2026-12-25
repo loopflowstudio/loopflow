@@ -803,36 +803,73 @@ fn status_reads_the_same_build_as_the_same_version() {
 #[test]
 fn status_reports_version_mismatch_and_unreachable_without_prompting() {
     let fixture = Machines::new();
-    fixture.remote("0.0.1", "home_11111111111111111111111111111111");
+    let version = "0.0.1+e7966415a";
+    fixture.remote(version, "home_11111111111111111111111111111111");
     let output = fixture.run(&["machine", "add", "ssh://jack@mini:2222"]);
     assert_success(&output);
     assert!(String::from_utf8_lossy(&output.stderr).contains("versions differ"));
-    let statuses = fixture.json(&["machine", "ls", "--check", "mini", "--json"]);
-    assert_eq!(statuses[0]["remote_version"], "0.0.1");
-    assert!(statuses[0]["update_command"]
-        .as_str()
-        .unwrap()
-        .contains("lf install"));
+    assert_success(&fixture.run(&["machine", "add", "mini", "--label", "builder"]));
+    let output = fixture.run(&["machine", "ls", "--check", "builder"]);
+    assert_success(&output);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("Update builder: lf machine update builder"),
+        "{stderr}"
+    );
+    assert!(
+        stderr.contains("Or install builder's build here: lf install --revision e7966415a"),
+        "{stderr}"
+    );
+    assert!(!stderr.contains("ssh"), "{stderr}");
+    let statuses = fixture.json(&["machine", "ls", "--check", "builder", "--json"]);
+    assert_eq!(statuses[0]["remote_version"], version);
+    assert_eq!(statuses[0]["update_command"], "lf machine update builder");
     executable(&fixture.root.path().join("remote/.local/bin/lf"), "#!/bin/sh\nif [ \"$1\" = --version ]; then echo 'lf 0.0.1'; else echo 'unknown machine command' >&2; exit 2; fi\n");
-    let statuses = fixture.json(&["machine", "ls", "--check", "mini", "--json"]);
+    let statuses = fixture.json(&["machine", "ls", "--check", "builder", "--json"]);
     assert_eq!(statuses[0]["remote_version"], "0.0.1");
     assert!(statuses[0]["error"]
         .as_str()
         .unwrap()
         .contains("identity probe failed"));
-    let connect = fixture.run(&["--machine", "mini", "session", "list"]);
+    let connect = fixture.run(&["--machine", "builder", "session", "list"]);
     assert!(!connect.status.success());
     assert!(String::from_utf8_lossy(&connect.stderr).contains("unknown machine command"));
     executable(
         &fixture.root.path().join("bin/ssh"),
         "#!/bin/sh\necho 'key unavailable' >&2\nexit 255\n",
     );
-    let statuses = fixture.json(&["machine", "ls", "--check", "--json"]);
-    assert!(statuses[0]["error"]
-        .as_str()
-        .unwrap()
-        .contains("key unavailable"));
+    let statuses = fixture.json(&["machine", "ls", "--check", "builder", "--json"]);
+    let error = statuses[0]["error"].as_str().unwrap();
+    assert!(error.contains("key unavailable"), "{error}");
+    assert!(
+        error.contains("ssh -o ControlPath=none -- 'ssh://jack@mini:2222'"),
+        "{error}"
+    );
     assert!(statuses[0]["remote_version"].is_null());
+}
+
+#[test]
+fn machine_update_refuses_unregistered_local_and_changed_identities() {
+    let fixture = Machines::new();
+    for (label, expected) in [
+        ("missing", "is not added"),
+        ("local", "run `lf install` to update this Machine"),
+    ] {
+        let output = fixture.run(&["machine", "update", label]);
+        assert!(!output.status.success());
+        let error = String::from_utf8_lossy(&output.stderr);
+        assert!(error.contains(expected), "{error}");
+    }
+    assert_success(&fixture.run(&["machine", "add", "mini"]));
+    fixture.remote("0.17.0+0c85961b13", "home_22222222222222222222222222222222");
+    let entry = fixture.root.path().join("remote/.local/bin/lf");
+    let previous = fs::read(&entry).unwrap();
+    let output = fixture.run(&["machine", "update", "mini"]);
+    assert!(!output.status.success());
+    let error = String::from_utf8_lossy(&output.stderr);
+    assert!(error.contains("remote machine identity changed"), "{error}");
+    assert!(output.stdout.is_empty(), "{output:?}");
+    assert_eq!(fs::read(&entry).unwrap(), previous);
 }
 
 #[test]
@@ -2207,7 +2244,7 @@ esac
     let failed_status = mini_cli(&["machine", "ls", "--check", "code-1", "--json"]);
     assert_success(&failed_status);
     let output = String::from_utf8(failed_status.stdout).unwrap();
-    assert!(output.contains("permission denied"), "{output}");
+    assert!(output.contains("needs-sign-in"), "{output}");
     assert!(!output.contains("fixture-lease-token"));
     assert!(!String::from_utf8_lossy(&failed_status.stderr).contains("fixture-lease-token"));
     fs::remove_file(fail_lease).unwrap();
@@ -4213,8 +4250,12 @@ fn task_move_carries_unread_ancestor_direction() {
             .is_none());
     }
 
+    let started_at = loopflow_execution::process::OsProcess::read(std::process::id())
+        .unwrap()
+        .unwrap()
+        .started_at;
     let deliver = |store: &SqliteStore, id: &str, thread: &str| {
-        let adapter = attach_steer_session(store, id, thread);
+        let adapter = attach_steer_session(store, id, thread, started_at);
         let (steers, remaining) = store.claim_session_steers(&adapter, thread).unwrap();
         assert_eq!(remaining, 0);
         let ids = steers.iter().map(|s| s.id.clone()).collect::<Vec<_>>();
@@ -6347,12 +6388,16 @@ fn moved_run_resumes_once_after_interrupted_placement_and_lost_reply() {
             .map(|s| (s.source, s.revision))
             .collect::<Vec<_>>()
     };
+    let started_at = loopflow_execution::process::OsProcess::read(std::process::id())
+        .unwrap()
+        .unwrap()
+        .started_at;
     let deliver = |store: &SqliteStore, id: &str, thread_id: &str| {
-        let adapter = attach_steer_session(store, id, thread_id);
+        let adapter = attach_steer_session(store, id, thread_id, started_at);
         deliver_with(store, id, &adapter, thread_id)
     };
     let key = |s: &loopflow_storage::steer::Steer| (s.source.clone(), s.revision.clone());
-    let session_adapter = attach_steer_session(&plan.remote, &session, thread);
+    let session_adapter = attach_steer_session(&plan.remote, &session, thread, started_at);
     let delivered = deliver_with(&plan.remote, &session, &session_adapter, thread);
     assert_eq!(delivered.len(), 4, "{delivered:?}");
     assert_eq!(&delivered[..3], &[key(&ancestor), key(&repo), key(&direct)]);
@@ -7410,6 +7455,7 @@ read -r answer < /dev/tty
     use loopflow_execution::machine::wire::{BoundaryMoment, SessionBoundary};
     let delivery = home.join("switch-stop.json");
     ContextDelivery {
+        capture_key: None,
         identity: None,
         repository: None,
         repo: repo.path().to_owned(),
@@ -10707,10 +10753,57 @@ esac
     assert!(!output.status.success());
     let error = String::from_utf8_lossy(&output.stderr);
     assert!(
-        error.contains("mini runs lf 0.15.2, which cannot take this operation; update it with `ssh -- 'mini' 'lf install'`"),
+        error.contains("mini runs lf 0.15.2: lf does not support `server connect`"),
+        "{error}"
+    );
+    assert!(
+        error.contains("Update mini: lf machine update mini"),
+        "{error}"
+    );
+    assert!(
+        error.contains("Or install mini's build here: lf install --version 0.15.2"),
         "{error}"
     );
     assert!(!ran.exists());
+}
+
+#[test]
+fn a_peer_protocol_refusal_names_both_exact_build_repairs() {
+    let fixture = preview_machines();
+    let (plan, task) = task_on_mini(&fixture);
+    let mini = loopflow_execution::store::machines::local_machine(&plan.remote)
+        .unwrap()
+        .id;
+    let refusal = serde_json::json!({
+        "type": "error", "id": null, "code": "incompatible", "revisions": null,
+        "message": "Server speaks protocol revisions 99–99",
+        "data": {"server": {"revision": 99, "min_revision": 99}, "update": "client"}
+    });
+    executable(
+        &fixture.root.path().join("remote/.local/bin/lf"),
+        &format!(
+            r#"#!/bin/sh
+case "$1" in
+--version) echo 'lf 99.0.0-rc.1';;
+machine) echo '{mini}';;
+server) read -r hello; printf '%s\n' '{refusal}';;
+esac
+"#
+        ),
+    );
+    let output = fixture.run(&["work", "update", task.as_str(), "--auto", "off", "--json"]);
+    assert!(!output.status.success());
+    let error = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        error.contains("mini runs lf 99.0.0-rc.1: Server speaks protocol revisions 99–99"),
+        "{error}"
+    );
+    assert!(error.contains("Install mini's build here: lf install --version 99.0.0-rc.1\n  Or update mini: lf machine update mini"), "{error}");
+    assert_eq!(
+        error.matches("lf machine update mini").count(),
+        1,
+        "{error}"
+    );
 }
 
 #[test]
@@ -10732,7 +10825,7 @@ fn an_lf_that_dies_before_answering_says_so_and_what_it_printed() {
     let error = String::from_utf8_lossy(&output.stderr);
     assert!(
         error.contains(
-            "lf --machine mini exited with status 101 before answering; the destination said: panicked at main.rs; check `ssh mini lf server status`"
+            "lf --machine mini exited with status 101 before answering; the destination said: panicked at main.rs; check `lf machine ls --check mini`"
         ),
         "{error}"
     );
@@ -11156,6 +11249,10 @@ fn ending_a_rental_its_provider_terminated_settles_and_leaves_the_default_listin
         fixture.json(&["machine", "ls", "--check", "mini", "--json"])[0]["state"],
         "ended_rental"
     );
+    let update = fixture.run(&["machine", "update", "mini"]);
+    assert!(!update.status.success());
+    let error = String::from_utf8_lossy(&update.stderr);
+    assert!(error.contains("mini: rental ended"), "{error}");
     let ondemands = fixture.json(&["ondemand", "list", "--json"]);
     let rentals = &ondemands[0]["rentals"];
     assert_eq!(rentals[0]["machine"], "mini", "{ondemands}");

@@ -169,8 +169,9 @@ paused, its review waits for your next turn in the primary conversation.
 The Task keeps its branch, dirty files,
 PR, and auto setting (any auto-merge Loopflow armed on GitHub is disarmed
 without writing a hold mark). Worker retries stay quiet across Machine restarts.
-Paused Tasks appear as **Idle** in **Working** and stay out of Ready.
-`lf work ls --json` marks them with `held: true`.
+Paused Tasks appear as **Stopped** (`Stopped · Held` in `lf work ls`, matching
+`--state stopped`) and stay out of `lf ready` and **Waiting**.
+`lf work ls --json` marks them with `lifecycle: "stopped"` and `held: true`.
 
 Once cleanup settles, `lf run LOO-12` or ▶ continues from the saved
 position. At a checkpoint it accepts the saved decision, or applies the
@@ -208,19 +209,31 @@ Filter the Work inventory:
 lf work ls                                     # open Tasks in this repository
 lf work ls loo-60                              # filter by identifier or title
 lf work ls --work platform --depth 2           # limit tree depth under platform
-lf work ls --work platform --state idle        # includes all descendants of platform
+lf work ls --work platform --state working     # filter by Run state across descendants of platform
 lf work ls --attended                          # Work attended on this Machine
 lf work ls --all --work studio --depth 1       # My Work planning tree scoped to studio
 lf work ls --closed --work platform --since 7d # closed in the last week
 lf work ls --subscribe --json                  # stream a JSON line on every change
 ```
 
+```text
+$ lf work ls --work platform --state stopped
+loopflow · open Work
+LOO-12 · Stopped · Held · Retry budget
+```
+
 Inside a Git repository without `--all`, `lf work ls` prints the repository's
 open Work under a `<repo>` heading (`--json` returns the inventory array or
-closed page). With `--all`, or from any directory outside Git, `lf work ls`
-prints a plain indented `My Work · saved plan` tree (`--json` returns
-`WorkList`). Repo-only filters (`--named`, `--attended`, `--project`, `--state`,
-`--since`, `--after`) require a repository checkout.
+closed page). `--state` filters by the canonical state words shared with
+Desktop: `waiting`, `working`, `stopped`, `idle`, and `unstarted` for open
+local Work, plus `done` and `abandoned` with `--closed`. Each row prints its
+state word and reports the same word in `--json` `lifecycle` (`null` for open
+Work owned by another Machine, whose local execution is unobserved here and
+does not match local open `--state` filters). With `--all`, or from any
+directory outside Git, `lf work ls` prints a plain indented
+`My Work · saved plan` tree (`--json` returns `WorkList`). Repo-only filters
+(`--named`, `--attended`, `--project`, `--state`, `--since`, `--after`) require
+a repository checkout.
 
 `lf ready` shows Work with a checkpoint you can answer or
 a blocked PR landing on one of its live Workspaces. Attended Work appears too.
@@ -1057,7 +1070,20 @@ including open children of ended Work. Combine `--named`, `--attended`, `--state
 `--work` to narrow the list. Use `--closed` to page ended Work.
 
 Use `lf work ls --named` for areas, and `lf work link ls platform/sync` to see
-the nearest tracker link of each kind. Attending Work pins it on this Machine
+the nearest tracker link of each kind (printing `No links on <work>.` in text
+mode and `[]` in `--json` when unlinked). When a matching named area sits
+under an unnamed or ended parent, `lf work ls --named` prints that parent as
+`<label> · <title>` (with ` (ended)` when ended) for tree context while
+`--json` returns only matching rows:
+
+```text
+$ lf work ls --named
+loopflow · open Work
+LOO-40 · Q4 cleanup (ended)
+  platform/sync · Unstarted · Sync delivery
+```
+
+Attending Work pins it on this Machine
 and routes its checkpoints to you: use `lf attend platform/sync`,
 `lf work ls --attended`, and `lf unattend platform/sync`.
 
@@ -1280,7 +1306,9 @@ A save that stays queued shows in status with its last error when available.
 without bumping `updatedAt`, Loopflow adopts the fresh reading and keeps your
 local edits queued.
 
-See the [command reference](lf-reference.md) for all flags.
+Run `lf work --help` (or `lf help work`) for the public commands grouped under
+**Inspect**, **Create & edit**, **Lifecycle**, and **Ownership & Machines**, or
+see the [command reference](lf-reference.md) for all flags.
 
 Next: [Sessions](sessions.md): persistent conversations, multi-view attach,
 and crash recovery.

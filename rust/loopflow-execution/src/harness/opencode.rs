@@ -114,7 +114,13 @@ impl Driver {
         super::configure_agent_env(&mut command, config, self.kind.mode());
         command.env(
             "OPENCODE_CONFIG_CONTENT",
-            settings(config, config.cwd.as_deref(), None, self.kind, Some(thread))?,
+            settings(
+                config,
+                config.cwd.as_deref(),
+                None,
+                self.kind,
+                Some((thread, &self.owner)),
+            )?,
         );
         super::configure_vendor_std_env(command.as_std_mut())?;
         let stderr = Stderr::pipe(&mut command, config, "opencode")?;
@@ -214,10 +220,7 @@ impl StreamDriver for Driver {
             &mut self.config,
         )?;
         let owner = self.owner.clone();
-        let mut config = self.config.clone();
-        if let Some(context) = &mut config.conversation_context {
-            context.identify(&owner.store, &owner.session)?;
-        }
+        let config = self.config.clone();
         let (command, stderr) = self.command(&config, &thread)?;
         owner.record_agent(&config)?;
         let mut child = super::agent_process::spawn(command, None, &owner, self.kind)?;
@@ -267,7 +270,7 @@ pub(super) fn settings(
     cwd: Option<&std::path::Path>,
     context_file: Option<&std::path::Path>,
     kind: LaunchKind,
-    thread: Option<&AgentSessionId>,
+    binding: Option<(&AgentSessionId, &Recording)>,
 ) -> Result<String> {
     // An inherited value is the calling OpenCode conversation's, with its plugin.
     let mut settings: serde_json::Value = config
@@ -287,15 +290,16 @@ pub(super) fn settings(
         settings["permissions"] =
             serde_json::json!([{ "action":"*", "resource":"*", "effect":"allow" }]);
     }
-    if let Some(context) = &config.conversation_context {
+    if let Some(mut context) = config.launch_delivery() {
+        let (thread, owner) =
+            binding.context("OpenCode context delivery requires a recorded thread")?;
+        context.identify(&owner.store, &owner.session)?;
         crate::harness::context::add_opencode_context(
             &mut settings,
-            context,
+            &context,
             &crate::agent::system_prompt_with_structured_replies(config),
             kind,
-            thread
-                .context("OpenCode context delivery requires a recorded thread")?
-                .as_str(),
+            thread.as_str(),
         )?;
     } else {
         let instructions = match context_file {
@@ -439,7 +443,7 @@ impl super::Launcher for loopflow_harness::OpenCode {
                     Some(&context.cwd),
                     launch.context_file,
                     launch.kind,
-                    Some(&thread),
+                    Some((&thread, launch.recording)),
                 )?,
             )
             .args(["--standalone", "--session", thread.as_str()]);
@@ -539,7 +543,7 @@ mod tests {
             None,
             Some(std::path::Path::new("/tmp/context.md")),
             LaunchKind::WorkSession,
-            Some(&loopflow_model::id::AgentSessionId::from("ses_model")),
+            None,
         )
         .unwrap();
         let settings: serde_json::Value = serde_json::from_str(&settings).unwrap();

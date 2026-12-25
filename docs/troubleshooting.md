@@ -158,6 +158,8 @@ lf doctor          # installation and store health
 - **This Loopflow (…) can't read what the server (…) sent**: the app and the
   server are different builds. Run `lf install` (do not start a second
   `lf server run` by hand).
+- **Remote Machine runs a different build or protocol revision.** Run
+  `lf machine update <name>` or [match the remote build here](ops.md#keep-remote-machines-on-the-same-build).
 
 ## "Loopflow server is not running"
 

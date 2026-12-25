@@ -263,15 +263,11 @@ impl PeerSubscription {
                 client: client::identity(MACHINE_CLIENT, "lf"),
             }))
             .await?;
-            let ServerMessage::Welcome(welcome) = peer.receive().await? else {
-                anyhow::bail!("expected peer welcome");
-            };
-            client::require_compatible(&welcome)?;
-            client::verify_welcome(machine, &welcome)?;
-            anyhow::Ok(peer)
+            let welcome = peer.receive().await?;
+            anyhow::Ok((peer, welcome))
         };
         let subscribe = async {
-            let mut peer = tokio::time::timeout(client::HANDSHAKE, connect)
+            let (mut peer, welcome) = tokio::time::timeout(client::HANDSHAKE, connect)
                 .await
                 .map_err(|_| {
                     anyhow::anyhow!(
@@ -279,6 +275,13 @@ impl PeerSubscription {
                         client::HANDSHAKE.as_secs()
                     )
                 })??;
+            let welcome = match client::accept_welcome(welcome) {
+                Ok(welcome) => welcome,
+                Err(error) => {
+                    return Err(client::incompatible_on(machine, error, None).await.into())
+                }
+            };
+            client::verify_welcome(machine, &welcome)?;
             peer.send(ClientMessage::watch("task".into(), read, repository, None))
                 .await?;
             anyhow::ensure!(

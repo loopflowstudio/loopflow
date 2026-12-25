@@ -132,13 +132,17 @@ lf -b : 'printf "rex=%s tmux=%s\n" "${REX_BLOCK:-}" "${TMUX_PANE:-}"'
 Reopen a held work session in another pane and `lf open --focus` follows
 you there. [Terminal-host variables and viewer placement](dev/environment.md#terminal-host-context)
 
+### Work session environment and launch flags
+
 A work session runs in its Machine server's environment on every start,
 including recovery and idle wake. Before accepting requests, the server waits
 for your interactive login shell to report its exports, including variables set
 in `.zshrc` and tool directories added to `PATH`. If the shell fails or takes
-more than 15 seconds, the server uses its inherited environment and a repaired
-`PATH`. Restarting the Machine server picks up changes to startup files for
-future launches. Already-running providers keep their environment.
+more than 15 seconds, the server still answers `ready: true`, logs
+`Using inherited environment for held terminals` to `~/.lf/logs/lf.log`, and
+uses its inherited environment with a repaired `PATH`. Run `lf server restart`
+to pick up changes to startup files for future launches. Already-running
+providers keep their environment.
 
 Exports made only in the terminal you opened and per-checkout environment
 changes do not travel with `lf resume`. A chat runs in the shell that opens it.
@@ -170,7 +174,7 @@ newest 2 MiB of output per conversation.
 
 | Event | Running agents | Open views |
 |---|---|---|
-| `lf install` or server crash | Keep running | Pause, then catch up from buffered output |
+| `lf install`, `lf server restart`, or server crash | Keep running | Pause, then catch up from buffered output |
 | Agent process killed | That agent ends; attended manual Task conversations restart automatically | Report exit, then reconnect |
 | Holder killed or reboot | End; attended manual Task conversations and recoverable Runs restart automatically | Close / reconnect |
 

@@ -1118,11 +1118,14 @@ filters; see [Work](work.md#see-where-everything-stands)).
 
 - **Inside a Git checkout without `--all`:** returns an array of repository
   inventory rows carrying saved planning in `task`, the local execution reading
-  in `execution` (the same Work entry as in `lf machine state --json`), the last
-  published PR in `pr`, and any local hold in `held`. A claim on another Machine
-  appears in `runs_on`; its execution is unobserved here, so `lifecycle` is null
-  for that open Work and it does not match a local `--state` filter. Closed
-  pages wrap the same rows in `{ "tasks": […], "next": … }`.
+  in `execution` (the same Work entry as in `lf machine state --json`), the
+  row's canonical state word in `lifecycle` (`waiting`, `working`, `stopped`,
+  `idle`, or `unstarted` for open local Work; `done` or `abandoned` for closed
+  Work; matching `--state`), the last published PR in `pr`, and any local hold
+  in `held`. A claim on another Machine appears in `runs_on`; its execution is
+  unobserved here, so `lifecycle` is `null` for that open Work and it does not
+  match a local `--state` filter. Closed pages wrap the same rows in
+  `{ "tasks": […], "next": … }`.
 - **Outside Git or with `--all`:** returns the saved `My Work` planning tree as
   `WorkList` (`{ "works": […], "revisions": {…} }`, matching server `work.ls`)
   and rejects search and inventory filters (`--named`, `--attended`, `--state`,

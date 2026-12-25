@@ -782,8 +782,9 @@ lf config get --global portfolio
 ```
 
 `portfolio` and `repo_root` live in `~/.lf/config.yaml` and control which main
-checkouts belong to this Machine's portfolio (also served over
-[`portfolio.get` and `portfolio.set`](server.md#repository-usage-and-portfolio)).
+checkouts belong to this Machine's portfolio. Manage them in Desktop's
+[Go → Repositories](surfaces.md#repositories) window or through
+[`portfolio.get` and `portfolio.set`](server.md#repository-usage-and-portfolio).
 
 - **Folder mode (default):** lists immediate main checkouts under `repo_root`
   (default `~/src`) plus any paths explicitly added to `portfolio.paths`.

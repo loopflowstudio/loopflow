@@ -240,7 +240,7 @@ fn parents_named(action: &TrackerAction) -> Vec<ActionOwner> {
 }
 
 /// The tracker id an owner is bound to.
-fn bound(store: &Store, owner: &ActionOwner) -> OpsResult<Option<String>> {
+fn bound(store: &Store, owner: &ActionOwner, tracker: TrackerKind) -> OpsResult<Option<String>> {
     Ok(match owner {
         ActionOwner::Task(id) => store
             .sqlite
@@ -248,12 +248,7 @@ fn bound(store: &Store, owner: &ActionOwner) -> OpsResult<Option<String>> {
             .map_err(message)?
             .and_then(|task| task.tracker_id)
             .map(|id| id.as_str().to_owned()),
-        ActionOwner::Project(id) => store
-            .sqlite
-            .project(id)
-            .map_err(message)?
-            .and_then(|project| project.tracker_id)
-            .map(|id| id.as_str().to_owned()),
+        ActionOwner::Project(id) => store.sqlite.work_project(id, tracker).map_err(message)?,
         ActionOwner::Wave(_) => None,
     })
 }
@@ -331,7 +326,7 @@ impl Drain<'_> {
         parents_named(action)
             .iter()
             .filter(|parent| self.creating.contains(parent))
-            .any(|parent| !matches!(bound(self.store, parent), Ok(Some(_))))
+            .any(|parent| !matches!(bound(self.store, parent, action.tracker), Ok(Some(_))))
     }
 
     /// Whether this action relates its Task to one with no tracker object yet.
@@ -339,7 +334,10 @@ impl Drain<'_> {
         let Some(TaskLink::Relation { target, .. }) = action.task_link() else {
             return false;
         };
-        !matches!(bound(self.store, &ActionOwner::Task(target)), Ok(Some(_)))
+        !matches!(
+            bound(self.store, &ActionOwner::Task(target), action.tracker),
+            Ok(Some(_))
+        )
     }
 
     // Another lf on this store may be sending for the same object; the lock
@@ -401,7 +399,7 @@ impl Drain<'_> {
         // An owner bound some other way (adopted, linked by hand) already has its
         // tracker object; sending the creation would make a second one.
         if action.kind == ActionKind::Create {
-            if let Some(remote) = bound(self.store, &action.owner)? {
+            if let Some(remote) = bound(self.store, &action.owner, action.tracker)? {
                 let resolution = Resolution::Confirmed {
                     revision: None,
                     remote_id: Some(remote),
@@ -467,7 +465,7 @@ impl Drain<'_> {
             if self
                 .store
                 .sqlite
-                .project_destination(project, action.tracker)
+                .work_project(project, action.tracker)
                 .map_err(message)?
                 .as_deref()
                 != Some(destination)

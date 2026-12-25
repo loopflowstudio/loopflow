@@ -35,17 +35,15 @@ them and stop if they are off. Paired that way, the phone talks to the
 installed server and the real store.
 
 To put a branch server behind the phone, give a private Machine its own
-listener: start the branch `lf server run` with that `LF_HOME` (and `HOME`),
-`touch $LF_HOME/mobile-same-device`, then run the same binary's `lf server
-mobile`. Its server already answers with the same executable, so no launchd
-job is registered; the listener takes another port on the same tailnet name,
-and `lf server mobile --status` in that home prints the endpoint to type.
-Machine settings for the phone to read (`theme:`) go in `$LF_HOME/config.yaml`;
-the default portfolio discovers repositories under `$HOME/src`. A private
-repository outside it appears in the feed after
-`lf config set portfolio '{mode: manual, paths: [<repo>]}' --global` on the
-private Machine. "Forget Machine"
-in the Machine menu unpairs; the pairing survives `simctl uninstall`.
+listener: in the private clone, run the branch binary with private `LF_HOME`
+and `HOME` to seed an unstarted Task (`lf work create 'Check the harvest'`) so
+its Machine identity exists. Start `lf server run` with the same environment,
+`touch $LF_HOME/mobile-same-device`, and run `lf server mobile` (no launchd job
+is registered; it takes another port on the tailnet name, printed by
+`lf server mobile --status`). Put Machine settings (`theme:`) in
+`$LF_HOME/config.yaml`; repositories outside `$HOME/src` appear after
+`lf config set portfolio '{mode: manual, paths: [<repo>]}' --global`. "Forget
+Machine" unpairs; pairing survives `simctl uninstall`.
 
 ```sh
 brew install cameroncooke/axe/axe          # taps, typing, swipes and the accessibility tree, headless
@@ -136,14 +134,12 @@ and stay in the store as Done.
 
 ## A branch server on a private Machine, step by step
 
-`lf server mobile` needs `tailscale` on `PATH` (`~/.local/bin` here); with it
-the private home gets its own port on the Mac's tailnet name. The phone lists
-only repositories in the portfolio, `$HOME/src` of the private `HOME`: clone
-the fake origin there (`git clone …/origin.git $HOME/src/<name>`, then the
-`insteadOf` rewrite) and create Tasks in that clone, or the list stays empty.
-Backlog is under the filter button (tap 38,42, then `--label Backlog`); Tasks
-without a conversation sit under "N without a conversation", collapsed. The
-expanded Notice's "Show" opens the Task; `--label Show` also matches the
-filter button, so tap the Notice's action by coordinates. Restarting the
-private server leaves the app "away" until `simctl terminate` and `launch`.
-`lf server mobile --off` in the private home when done.
+`lf server mobile` needs `tailscale` on `PATH` (`~/.local/bin` here). Clone the
+fake origin under `$HOME/src/<name>` (with the `insteadOf` rewrite) and seed
+Tasks there, or the feed stays empty. Backlog is under the filter button (tap
+38,42, then `--label Backlog`); Tasks without a conversation sit collapsed
+under "N without a conversation". The Notice's "Show" matches the filter
+button's `--label Show`, so tap it by coordinates. Leave Work foregrounded when
+restarting the private server to verify reconnect without Retry; for lost
+creation replies, stop the server right after `creation_receipts` commits and
+confirm restart settles into one Task. Run `lf server mobile --off` when done.

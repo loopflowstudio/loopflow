@@ -86,7 +86,7 @@ struct LiveWorkTransportTests {
                 _ = try await transport.attendWork(work, attended: true, requestID: UUID().uuidString)
                 try await awaitWorkChange { store.attendedWork.contains(work) }
 
-                let usage = try #require(try await store.usage(for: work))
+                let usage = try #require(try await transport.usage(for: work))
                 #expect(usage.totalCostUsd == nil)
                 let config = try await ServerClient.read(
                     .configExplain(destination: .object(["kind": .string("personal_global")]), key: "agent"),
@@ -97,7 +97,7 @@ struct LiveWorkTransportTests {
                 // Core clicks ride the served link: Open/Close, detail and usage never spawn `lf`.
                 #expect(await spawns.count == 0)
 
-                let route = try await store.setAgent("codex", for: "agent", in: work)
+                let route = try await transport.setSetting("codex", for: "agent", in: work)
                 #expect(route.value == .string("codex"))
                 #expect(route.layers.contains { $0.source == .workSetting(workId: work) })
             }

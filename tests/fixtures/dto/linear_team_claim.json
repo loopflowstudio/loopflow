@@ -1,0 +1,7 @@
+{
+  "team_id": "team-123",
+  "key": "FIX",
+  "repository": "loopflowstudio/fixture",
+  "configured": false,
+  "config_yaml": "repo:\n  tracker:\n    linear:\n      team: \"team-123\""
+}

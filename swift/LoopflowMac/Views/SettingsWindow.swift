@@ -37,6 +37,7 @@ struct SettingsNavigation {
     }
     var selectedResult: String?
     var highlightedKey: String?
+    var checkout: String?
 
     var isSearching: Bool { !search.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
@@ -50,7 +51,8 @@ struct SettingsNavigation {
         selectedResult = matches[min(max(current + offset, 0), matches.count - 1)].id
     }
 
-    mutating func open(_ pane: SettingsPane, row: String? = nil) {
+    mutating func open(_ pane: SettingsPane, row: String? = nil, checkout: String? = nil) {
+        self.checkout = checkout
         self.pane = pane
         search = ""
         highlightedKey = row
@@ -90,6 +92,11 @@ struct SettingsWindow: View {
         .task(id: personal.observation) { await personal.observe() }
         .onChange(of: checkout ?? projects.checkouts.first, initial: true) { _, path in
             if project.work.checkout == nil { project.select(checkout: path) }
+        }
+        .onChange(of: navigation.checkout, initial: true) { _, path in
+            guard let path else { return }
+            project.work = SettingsWork(checkout: path)
+            navigation.checkout = nil
         }
         .task(id: project.observation) {
             if project.work.checkout != nil { await project.observe() }
@@ -158,6 +165,7 @@ struct SettingsWindow: View {
 
     private var scrollTarget: String? {
         guard let key = navigation.highlightedKey else { return nil }
+        if navigation.pane == .project, navigation.checkout != nil || project.reading.isLoading { return nil }
         if key == SettingsMatch.appearanceMode.id && appearance.editing { return nil }
         let scope = model(for: navigation.pane)
         if personal.catalogue.contains(where: { $0.key == key && $0.pane != .appearance }),

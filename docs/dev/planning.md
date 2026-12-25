@@ -103,16 +103,15 @@ effective links. The link's owning Work and tracker identify the reorder
 group. When there is no Project link, the nearest named Work or repository
 root supplies that group.
 
-A Wave sync reads the Linear Team delta and drains pending
-saves. A linked Wave scans its full Project inventory on first sync and when
-the saved inventory is an hour old. Inventory
+`lf work link sync <WORK>` reads the Linear Team delta and drains pending
+saves. If the Work links a Linear Project, it also scans that Project. Inventory
 pages hold up to 250 issues and pick up manual reorders. The delta carries edits,
 comments, completions, and moves. A tracker event or an exact read confirms removal.
 
 Each tracker shares a pooled HTTP client with a 5-second connect timeout and a
 15-second timeout per request. The request timeout applies separately to each
 page of a scan, and explicit or background tracker syncs (`lf work link sync`,
-`refresh_wave`, `watch_trackers`, `check_directory`) keep this 15-second
+`watch_trackers`, `check_directory`) keep this 15-second
 per-request timeout and 20-attempt pass budget.
 
 Short planning saves (`sync_after_save`) make one tracker delivery attempt with

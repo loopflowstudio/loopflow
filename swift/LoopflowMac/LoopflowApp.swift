@@ -131,6 +131,7 @@ struct LoopflowApp: App {
                 .onAppear {
                     let openWindow = openWindow
                     delegate.openWorkWindow = { openWindow(id: "workspace") }
+                    delegate.workStore.openRepositoriesWindow = { openWindow(id: "repositories") }
                 }
                 .task { await selectLaunchRepo(launchRepoURL) }
             .task { openCaptureViewIfNeeded() }
@@ -160,9 +161,7 @@ struct LoopflowApp: App {
                     if !AppTestMode.shouldBypassRegistry { WorkAction.portfolio.perform(delegate.workStore) }
                     delegate.showWorkWindow()
                 }
-                Button("Telemetry") {
-                    openWindow(id: "telemetry")
-                }
+                Button("Repositories") { openWindow(id: "repositories") }
             }
         }
 
@@ -194,13 +193,15 @@ struct LoopflowApp: App {
         Window("Keyboard Shortcuts", id: "keyboard-shortcuts") { KeyboardShortcutsView().modifier(appAppearance) }
             .defaultSize(width: 540, height: 480)
 
-        Window("Telemetry", id: "telemetry") {
-            TelemetryDashboardView()
+        Window("Repositories", id: "repositories") {
+            RepositoriesWindowView(store: RepositoriesStore(work: delegate.workStore),
+                                   showWorkWindow: delegate.showWorkWindow, settings: $settings)
+                .persistedInterfaceDensity()
                 .modifier(appAppearance)
                 .onOpenURL { handleDeepLink($0) }
         }
-        .defaultSize(width: 1180, height: 860)
-
+        .windowStyle(.hiddenTitleBar)
+        .defaultSize(width: 1180, height: 820)
     }
 
     private var appAppearance: AppAppearance {

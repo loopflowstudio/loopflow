@@ -16,13 +16,14 @@ enum Perf {
     static let signposter = PerfClock.signposter
 
     enum Interval: Hashable {
-        case coldStart, workspaceCurrent, hierarchyInteraction, taskWorkspaceReady
+        case coldStart, repositoriesReady, workspaceCurrent, hierarchyInteraction, taskWorkspaceReady
         case workflowReady, workFrameApply, retainedWorkspaceAction, startTask, completeTask, newConversation, reconnect, openFile, firstWord
 
         var signpost: StaticString {
             switch self {
             case .coldStart: "cold_start"
             case .workspaceCurrent: "workspace_current"
+            case .repositoriesReady: "repositories_ready"
             case .hierarchyInteraction: "hierarchy_interaction"
             case .taskWorkspaceReady: "task_workspace_ready"
             case .workflowReady: "workflow_ready"
@@ -39,7 +40,7 @@ enum Perf {
         var recordsInteraction: Bool {
             switch self {
             case .coldStart, .hierarchyInteraction, .taskWorkspaceReady, .retainedWorkspaceAction, .startTask, .completeTask, .newConversation, .reconnect, .openFile, .firstWord: true
-            case .workspaceCurrent, .workflowReady, .workFrameApply: false
+            case .repositoriesReady, .workspaceCurrent, .workflowReady, .workFrameApply: false
             }
         }
         func experience(_ scenario: String) -> String {

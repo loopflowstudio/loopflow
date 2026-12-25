@@ -206,11 +206,7 @@ impl Matrix {
                         .and_then(|agent| agent.selected());
                     Route {
                         agent: resolved.config.agent().ok().map(str::to_owned),
-                        source: source
-                            .map(serde_json::to_value)
-                            .transpose()?
-                            .as_ref()
-                            .map(super::source),
+                        source: source.map(super::source),
                         error: None,
                     }
                 }

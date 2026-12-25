@@ -19,7 +19,7 @@ final class WorkStore {
     private let imageDirectory: URL
     private let attentionNotifications: AttentionNotificationService?
     @ObservationIgnored weak var window: NSWindow?
-    @ObservationIgnored private var publishedWorkTree: Bool
+    private(set) var publishedWorkTree: Bool
     private let logger = Logger(subsystem: "studio.loopflow", category: "work")
 
     private var workList: WorkList?
@@ -32,6 +32,7 @@ final class WorkStore {
     private var waitingSelection: WaitingItem?
     var selectedWaitingItem: WaitingItem.ID? { waitingSelection?.id }
     private var checkpointReplies: [WorkId: [CheckpointReply]] = [:]
+    @ObservationIgnored var openRepositoriesWindow: (() -> Void)?
     let switcher = WorkPaletteController()
     var shellDock: WorkShellDockStore?
     @ObservationIgnored var narrowCanvas = false
@@ -337,18 +338,6 @@ final class WorkStore {
 
     func proof(for work: WorkId) async throws -> WorkProof {
         try await transport.workProof(work)
-    }
-
-    func routing(for work: WorkId) async throws -> [ConfigExplain] {
-        try await transport.routing(for: work)
-    }
-
-    func usage(for work: WorkId) async throws -> UsageReport? {
-        try await transport.usage(for: work)
-    }
-
-    func setAgent(_ agent: String?, for key: String, in work: WorkId) async throws -> ConfigExplain {
-        try await transport.setAgent(agent, for: key, in: work)
     }
 
     func companion(for place: ViewAddress.Place) -> WorkCompanionStore {

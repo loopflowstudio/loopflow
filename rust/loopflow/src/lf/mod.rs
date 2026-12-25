@@ -1001,6 +1001,22 @@ fn parse_hook_harness(name: &str) -> Result<loopflow_harness::HarnessKind, Strin
     loopflow_harness::HarnessKind::parse(name).ok_or_else(|| format!("unknown harness {name}"))
 }
 
+#[derive(Subcommand, Debug)]
+pub enum TrackerCommand {
+    /// Claim an existing Linear Team for this Git origin, or create one
+    Claim {
+        /// Existing Team ID or key. Defaults to the configured Team
+        #[arg(conflicts_with = "create")]
+        team: Option<String>,
+        /// Create a new Team with this name
+        #[arg(long, value_name = "NAME", requires = "key")]
+        create: Option<String>,
+        /// Issue prefix for the new Team
+        #[arg(long, requires = "create")]
+        key: Option<String>,
+    },
+}
+
 /// One repository’s planning exchange, CI, and checkout.
 #[derive(Subcommand, Debug)]
 pub enum RepoCommand {
@@ -1008,9 +1024,12 @@ pub enum RepoCommand {
     Reconcile(commands::repo_reconcile::Reconcile),
     /// Show the repository's hub, tracker, and pending changes
     #[command(
+        args_conflicts_with_subcommands = true,
         after_help = "--requests reads where this Machine's Linear requests went. They are recorded only on a Machine whose ~/.lf/config.yaml sets\n\n  logs:\n    linear_requests: true"
     )]
     Tracker {
+        #[command(subcommand)]
+        cmd: Option<TrackerCommand>,
         /// Print a JSON line now and each time the status changes, until stdin closes
         #[arg(short = 's', long, conflicts_with = "requests")]
         subscribe: bool,
@@ -1065,7 +1084,15 @@ impl Commands {
             Self::Worktree { cmd } => cmd.changes_work(),
             Self::Machine { cmd } => cmd.changes_work(),
             Self::Server { .. } | Self::Holder { .. } | Self::Ready { .. } => false,
-            Self::Repo { bind, relocate, .. } => bind.is_some() || relocate.is_some(),
+            Self::Repo {
+                bind,
+                relocate,
+                cmd,
+            } => {
+                bind.is_some()
+                    || relocate.is_some()
+                    || matches!(cmd, Some(RepoCommand::Tracker { cmd: Some(_), .. }))
+            }
             Self::Steer { .. } => true,
             Self::Config { cmd, .. } => cmd.as_ref().is_some_and(ConfigCommand::changes_work),
             Self::Self_ { cmd } => cmd.changes_work(),
@@ -3288,6 +3315,34 @@ mod tests {
             error.to_string(),
             format!("lf {}\n", crate::build_info::VERSION_LINE)
         );
+    }
+
+    #[test]
+    fn tracker_claim_is_a_mutation_and_excludes_status_options() {
+        let parse = |args: &[&str]| {
+            Cli::try_parse_from(
+                ["lf", "repo", "tracker"]
+                    .into_iter()
+                    .chain(args.iter().copied()),
+            )
+        };
+        assert!(!parse(&[]).unwrap().command.unwrap().changes_work());
+        for args in [
+            &["claim"][..],
+            &["claim", "loo", "--json"],
+            &["claim", "--create", "App", "--key", "APP"],
+        ] {
+            assert!(parse(args).unwrap().command.unwrap().changes_work());
+        }
+        for args in [
+            &["claim", "--key", "APP"][..],
+            &["claim", "--create", "App"],
+            &["claim", "LOO", "--create", "App", "--key", "APP"],
+            &["--requests", "claim"],
+            &["--subscribe", "claim", "--json"],
+        ] {
+            assert!(parse(args).is_err(), "{args:?}");
+        }
     }
 
     #[test]

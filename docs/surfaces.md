@@ -225,20 +225,18 @@ beside your conversation.
     a local unbound Session can be bound to Work from its Page. Provider limits
     appear above the table. Machines reporting an identical limit share one
     callout with their names and any cached reading times.
-  - **Projects vs. All records.** Each Machine reports the standing of its
-    registered checkouts (`current`, `earlier_id`, `not_selected`,
-    `checkout_missing`, or `temporary`). Desktop sets a repository aside from
-    **Projects** only when every registered Machine has reported, at least one
-    Machine registers that repository ID and none reports it as `current`, and
-    no live or cached reading shows execution in its subtree (attended Work,
-    Sessions, Workspaces, a primary Run or a non-idle status). Open plans alone
-    do not keep a missing or temporary record. Unreadable checkouts stay
-    `current` unless removed, excluded by manual membership or superseded
+  - **Projects vs. All records.** Desktop, Mobile, and `lf work ls --all`
+    share the [server's set-aside list](server.md#machine-routing).
+    A registered repository stays in **Projects** if any Machine reports a
+    current checkout or execution in its subtree (attended Work, Sessions,
+    Workspaces, a primary Run or a non-idle status). Open plans alone do
+    not keep a missing or temporary checkout visible. Unreadable checkouts
+    stay current unless removed, excluded by manual membership, or superseded
     by another ID. Deleted temporary checkouts report `temporary`.
-    If any Machine has not reported, nothing is set aside and the footer names
-    the missing Machine. Switch to **All records** (or click **N set aside** in
-    the sidebar footer) to inspect set-aside records alongside the verbatim
-    reason from the reporting Machine. Hover a clipped reason to read it in full.
+    If a Machine has no live or cached reading, every repository stays
+    visible and the footer names each missing Machine.
+    Switch to **All records** or click **N set aside** in the sidebar footer
+    to see each Machine's reason. Hover a clipped reason to read it in full.
     Searching in **Projects** with zero matches
     offers a one-click jump (**N matches in set-aside records**) when set-aside
     records match. Your **Projects │ All records** scope persists in window
@@ -651,7 +649,8 @@ Each completed reference stays editable at the caret and travels as typed.
 - **Complete a reference.** `@` searches files in a local or remote Task checkout
   with the same ranking as **⌘P**. `#` searches Work and pull requests in
   repository windows. In the primary Desktop window, it searches tracked
-  Work and the Session checkout’s pull request. `$` searches Skills in a local
+  Work (skipping repositories and Work set aside from **Projects**, matching
+  **⌘K**) and the Session checkout’s pull request. `$` searches Skills in a local
   checkout. You can type any reference by hand. Use `↑` and `↓` to choose,
   `Tab` or `Enter` to accept, and `Esc`
   to dismiss.
@@ -1061,7 +1060,9 @@ question as stale or missing, the card says it’s no longer waiting.
 If a Machine goes offline, **Waiting** keeps its last report with an **as of**
 time. You can reply again when a live report arrives. In **Work**, choose
 **All** for open Work or **Done** for completed Work. **Waiting**, **Working**,
-**Stopped** and **Idle** use live Run status.
+**Stopped** and **Idle** use live Run status. Mobile's repository and Wave
+lists omit repositories that the fleet has set aside. You can still open a
+Task in one of those repositories through a direct Task link.
 
 [Connect your phone](server.md#phone-access) over Tailscale. Work opens in
 **Chat** when it has a conversation and in **Companion** otherwise. Reading,

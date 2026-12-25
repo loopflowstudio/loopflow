@@ -1,14 +1,14 @@
 //! All-Machines reads ask each peer only for its own execution.
 use std::cell::LazyCell;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
 
 use anyhow::{Context, Result};
 use loopflow_execution::machine::client::Connection;
-use loopflow_execution::{observe, store};
+use loopflow_execution::{observe, set_aside, store};
 use loopflow_model::contract::{
-    MachineReading, MachineReadingValue, MachineState, UnixSeconds, WorkExecutionStatus,
+    FleetState, MachineReading, MachineReadingValue, MachineState, UnixSeconds, WorkExecutionStatus,
 };
 use loopflow_model::durable::Machine;
 use serde_json::Value;
@@ -84,7 +84,7 @@ pub(super) fn read(
         (local, answers)
     });
     let mut cached = LazyCell::new(held);
-    let mut readings = std::iter::once(&local)
+    let readings = std::iter::once(&local)
         .chain(&peers)
         .zip(std::iter::once(state).chain(answers))
         .map(|(machine, answer)| {
@@ -94,8 +94,27 @@ pub(super) fn read(
             )
         })
         .collect::<Vec<_>>();
-    filter(&mut readings, status);
-    Ok(serde_json::to_value(readings)?)
+    assemble(readings, status)
+}
+
+pub(super) fn assemble(
+    machines: Vec<MachineReading<MachineState>>,
+    status: Option<&[WorkExecutionStatus]>,
+) -> Result<Value> {
+    let set_aside = set_aside::fold(&machines, |works| {
+        let Some(store) = store::read_existing_registry()? else {
+            return Ok(HashSet::new());
+        };
+        store.sqlite.repository_ancestors(works)
+    })?;
+    let mut fleet = FleetState {
+        machines,
+        set_aside,
+    };
+    if let Some(status) = status {
+        fleet.filter(status);
+    }
+    Ok(serde_json::to_value(fleet)?)
 }
 
 pub(super) fn resolve(
@@ -108,21 +127,6 @@ pub(super) fn resolve(
         Err(error) if wrong_machine(&error) => unreachable(machine, error.to_string()),
         Err(error) => {
             cached().map_or_else(|| unreachable(machine, error.to_string()), cached_reading)
-        }
-    }
-}
-
-pub(super) fn filter(
-    readings: &mut [MachineReading<MachineState>],
-    status: Option<&[WorkExecutionStatus]>,
-) {
-    if let Some(status) = status {
-        for reading in readings {
-            if let MachineReadingValue::Live { value } | MachineReadingValue::Cached { value, .. } =
-                &mut reading.reading
-            {
-                value.filter(status);
-            }
         }
     }
 }

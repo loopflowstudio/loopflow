@@ -359,7 +359,9 @@ extension PortfolioFixture {
         records.append(record("repo_temp1", "/src/removed", .notSelected))
         var machines = [desk: try machine("Desk", records)]
         if let peer { machines["away"] = try machine("Away", [record(studio, "/work/app", peer)]) }
-        return .init(work: list, machines: machines)
+        var hidden = archives.map { WorkId($0) } + [WorkId("repo_test"), WorkId("repo_temp1")]
+        if local != .current, peer != .current { hidden.append(WorkId(studio)) }
+        return .init(work: list, machines: machines, setAside: .known(repositories: hidden))
     }
 }
 
@@ -383,6 +385,10 @@ extension RepositoriesTests {
         #expect(store.removalSentence(for: local) == "This card stays in Repositories. Files and Work history stay.")
         #expect(stage.setAside == 7)
         #expect(stage.missingSetAside.map(\.value.count) == [5])
+        let last = try repositories(.current, .checkoutMissing)
+        let lastSeat = try #require(last.stage(usage).seats.first)
+        let lastCheckout = try #require(lastSeat.registrations.first)
+        #expect(last.removalSentence(for: lastCheckout) == "This card will be set aside. Files and Work history stay.")
         let missing = try repositories(.checkoutMissing, .checkoutMissing)
         let hidden = missing.stage(usage)
         #expect(hidden.seats.isEmpty)
@@ -439,6 +445,7 @@ extension RepositoriesTests {
         var snapshot = try PortfolioFixture.checkouts(local: .current, peer: .checkoutMissing)
         let live = WorkTreeProjection(works: try #require(snapshot.work).works, machines: snapshot.machines)
         snapshot.machines["away"]?.stateReach = .unreachable(lastSeenAt: nil, reason: "Offline")
+        snapshot.setAside = .unknown(sentence: "No reading from Away (unreachable: Offline)")
         let transport = try WorkFixtureTransport()
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }

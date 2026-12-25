@@ -83,7 +83,9 @@ WRITER_LOAD = f"{WRITERS} synthetic Session-row writers at {WRITE_HZ} Hz each"
 NATIVE_METRICS = {
     "cached_tree_draw": Metric("draw", "cache decode through first tree draw", 100),
     "work_page_switch_draw": Metric("draw", "Portfolio to Work Page without PTY load", 16),
-    "outliner_return_draw": Metric("draw", "Work Page to Portfolio without an attendance write", 16),
+    "outliner_return_draw": Metric(
+        "draw", "Work Page to Portfolio without an attendance write", 16
+    ),
     "streaming_work_switch_draw": Metric("draw", "sidebar switch under output", 16, STREAMS),
     "open_echo_draw": Metric("draw", "Attend through optimistic draw", 16),
     "open_echo_action": Metric("echo", "Attend in place", 16),
@@ -657,7 +659,7 @@ def _measure_native(
     endpoints: dict[str, Path],
     work: str,
     tree: dict,
-    fleet: list[dict],
+    fleet: dict,
     runs: int,
     samples: dict[str, Samples],
 ) -> list[str]:
@@ -666,9 +668,10 @@ def _measure_native(
     snapshot = json.dumps(
         {
             "work": tree,
+            "setAside": fleet["set_aside"],
             "machines": {
                 row["machine"]: {"label": row["label"], "state": row["reading"]["value"]}
-                for row in fleet
+                for row in fleet["machines"]
                 if row["reading"]["kind"] in ("live", "cached")
             },
         },
@@ -788,9 +791,10 @@ def _measure(
         facts["active_works"] = len(works) + max(1, args.min_works - len(works))
         detail_work = works[-1]["id"] if works else work
         fleet = first_reading(feed, MACHINES_STATE, "fleet")["body"]
-        live = [item["reading"]["value"] for item in fleet if item["reading"]["kind"] == "live"]
+        machines = fleet["machines"]
+        live = [item["reading"]["value"] for item in machines if item["reading"]["kind"] == "live"]
         facts["live_machines"] = len(live)
-        facts["unreachable_machines"] = len(fleet) - len(live)
+        facts["unreachable_machines"] = len(machines) - len(live)
         if len(live) != (2 if args.peer_db else 1):
             raise RuntimeError("copied fleet did not produce the expected live Machine readings")
         facts["machine_execution_works"] = sum(len(machine["works"]) for machine in live)

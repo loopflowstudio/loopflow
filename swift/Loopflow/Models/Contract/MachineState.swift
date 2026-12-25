@@ -1,3 +1,62 @@
+/// All Machines, with repository visibility determined before filtering execution.
+public struct FleetState: Codable, Equatable, Sendable {
+    public let machines: [MachineReading<MachineState>]
+    public let setAside: SetAside
+
+    private enum CodingKeys: String, CodingKey, CaseIterable {
+        case machines
+        case setAside = "set_aside"
+    }
+
+    public init(machines: [MachineReading<MachineState>], setAside: SetAside) {
+        self.machines = machines
+        self.setAside = setAside
+    }
+
+    public init(from decoder: Decoder) throws {
+        let fields = try decoder.contractFields(CodingKeys.self)
+        machines = try fields.decode([MachineReading<MachineState>].self, forKey: .machines)
+        setAside = try fields.decode(SetAside.self, forKey: .setAside)
+    }
+}
+
+public enum SetAside: Codable, Equatable, Sendable {
+    case known(repositories: [WorkId])
+    case unknown(sentence: String)
+
+    private enum CodingKeys: String, CodingKey {
+        case state, repositories, sentence
+    }
+
+    private enum State: String, Codable {
+        case known, unknown
+    }
+
+    public init(from decoder: Decoder) throws {
+        let fields = try decoder.container(keyedBy: CodingKeys.self)
+        switch try fields.decode(State.self, forKey: .state) {
+        case .known:
+            try decoder.rejectUnknownContractFields(except: [CodingKeys.state, .repositories])
+            self = .known(repositories: try fields.decode([WorkId].self, forKey: .repositories))
+        case .unknown:
+            try decoder.rejectUnknownContractFields(except: [CodingKeys.state, .sentence])
+            self = .unknown(sentence: try fields.decode(String.self, forKey: .sentence))
+        }
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var fields = encoder.container(keyedBy: CodingKeys.self)
+        switch self {
+        case .known(let repositories):
+            try fields.encode(State.known, forKey: .state)
+            try fields.encode(repositories, forKey: .repositories)
+        case .unknown(let sentence):
+            try fields.encode(State.unknown, forKey: .state)
+            try fields.encode(sentence, forKey: .sentence)
+        }
+    }
+}
+
 /// One Machine's execution side of the planning and execution join.
 public struct MachineState: Codable, Equatable, Sendable {
     public let observedAt: UnixSeconds

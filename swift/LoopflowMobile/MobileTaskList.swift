@@ -156,7 +156,7 @@ public struct MobileWave: Equatable, Identifiable, Sendable {
     public let repository: String
 }
 
-/// Every Task the paired Machine lists, with the Machines that run them.
+/// Tasks and Waves in visible repositories, with the Machines that run them.
 public struct MobileTaskTree: Equatable, Sendable {
     public let repositories: [RepositoryTasks]
     public let waves: [MobileWave]
@@ -164,7 +164,11 @@ public struct MobileTaskTree: Equatable, Sendable {
 
     /// A Task is Work with a tracker issue, or with nothing under it. A tracker
     /// project, or untracked Work with children, is a Wave.
-    init(works: [Work], machines: [MachineReading<MachineState>]) {
+    init(works: [Work], fleet: FleetState) {
+        let hidden: Set<WorkId> = switch fleet.setAside {
+        case .known(let repositories): Set(repositories)
+        case .unknown: []
+        }
         let byID = Dictionary(works.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         var children: [WorkId: [Work]] = [:]
         for work in works {
@@ -173,7 +177,7 @@ public struct MobileTaskTree: Equatable, Sendable {
         var placements: [WorkId: [MobileTaskRow.Placement]] = [:]
         var unread: [String: String] = [:]
         var labels: [String: String] = [:]
-        for machine in machines {
+        for machine in fleet.machines {
             labels[machine.machine] = machine.label
             let state: MachineState
             let cachedAt: UnixSeconds?
@@ -205,7 +209,7 @@ public struct MobileTaskTree: Equatable, Sendable {
                 if parent.isRepository { repository = id; break }
                 next = parent.parentId
             }
-            guard let repository else { continue }
+            guard let repository, !hidden.contains(repository) else { continue }
             let below = children[work.id] ?? []
             let tracked = work.tracker.map { $0.kind != "project" }
             if tracked == false || (tracked == nil && !below.isEmpty) {

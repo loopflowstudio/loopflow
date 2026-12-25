@@ -333,7 +333,6 @@ struct WorkTreeProjection: Sendable {
         var stopped = 0
         var strongestExecution: Report<WorkExecution>?
         var staleMachines: [String: UnixSeconds] = [:]
-        fileprivate var hasExecution = false
 
         fileprivate mutating func include(_ report: Report<WorkExecution>) {
             switch report.value.status {
@@ -350,7 +349,6 @@ struct WorkTreeProjection: Sendable {
             waiting += branch.waiting
             working += branch.working
             stopped += branch.stopped
-            hasExecution = hasExecution || branch.hasExecution
             if let strongest = branch.strongestExecution { prefer(strongest) }
             staleMachines.merge(branch.staleMachines) { first, _ in first }
         }
@@ -419,14 +417,11 @@ struct WorkTreeProjection: Sendable {
     private let rootIds: [WorkId]
     private let personalRoot: WorkId?
     let topLevelIds: [WorkId]
-    private var missingReadings: [String] = []
-    var unreportedDetail: String? {
-        missingReadings.isEmpty ? nil : "No reading from " + missingReadings.joined(separator: ", ")
-    }
+    private(set) var unreportedDetail: String?
 
     private(set) var rollups: [WorkId: Rollup] = [:]
     private(set) var registrations: [WorkId: [Report<RepositoryRegistration>]] = [:]
-    private var setAside: Set<WorkId> = []
+    private var setAside: Set<WorkId>?
     private let childIds: [WorkId: [WorkId]]
     private(set) var states: [WorkId: [Report<WorkExecution>]] = [:]
     private(set) var liveRunPositions: Set<RunPosition> = []
@@ -441,7 +436,7 @@ struct WorkTreeProjection: Sendable {
     private var workspaces: [String: [WorkspaceId: Report<Workspace>]] = [:]
 
     /// Reuse the planning tree and search index across Machine frames.
-    init(works: [Work], machines: [String: MachineReport],
+    init(works: [Work], machines: [String: MachineReport], setAside: SetAside? = nil,
          carrying previous: WorkTreeProjection? = nil) {
         self.machines = machines
         self.sourceWorks = works
@@ -485,12 +480,17 @@ struct WorkTreeProjection: Sendable {
             catalog = entries(roots: roots)
         }
 
+        switch setAside {
+        case .known(let repositories):
+            self.setAside = Set(repositories).intersection(topLevelIds)
+        case .unknown(let sentence):
+            unreportedDetail = sentence
+        case nil:
+            break
+        }
+
         for (id, machine) in machines.sorted(by: { $0.key < $1.key }) {
-            guard let body = machine.state else {
-                let reach = machine.stateReach.freshness(observedAt: nil)
-                missingReadings.append("\(machine.label) (\(reach))")
-                continue
-            }
+            guard let body = machine.state else { continue }
             let state = Report(machine: id, label: machine.label, cachedAt: machine.stateReach.cachedAt(observedAt: body.observedAt),
                                value: body)
             for record in body.repositories {
@@ -685,9 +685,7 @@ struct WorkTreeProjection: Sendable {
         var seen: Set<WaitingItem.ID> = []
         var index = 0
         func includeReports(_ entry: Entry, in branch: inout Rollup) {
-            guard let reports = states[entry.id] else { return }
-            branch.hasExecution = branch.hasExecution || reports.contains(where: Self.hasExecution)
-            guard entry.work.ended == nil else { return }
+            guard entry.work.ended == nil, let reports = states[entry.id] else { return }
             guard let best = strongestLive(reports) else {
                 for report in reports { branch.staleMachines[report.machine] = report.cachedAt }
                 return
@@ -715,20 +713,14 @@ struct WorkTreeProjection: Sendable {
                 let entry = entries[index]
                 index += 1
                 if entry.work.ended == nil { parent.open += 1 }
-                let hasChildren = index < entries.count && entries[index].depth > depth
-                if !hasChildren && !entry.work.isRepository {
+                guard index < entries.count, entries[index].depth > depth else {
                     includeReports(entry, in: &parent)
                     continue
                 }
                 var branch = Rollup()
                 includeReports(entry, in: &branch)
-                if hasChildren {
-                    visit(depth: depth + 1, parent: &branch)
-                    rollups[entry.id] = branch
-                }
-                if entry.work.isRepository, shouldSetAside(entry.id, hasExecution: branch.hasExecution) {
-                    setAside.insert(entry.id)
-                }
+                visit(depth: depth + 1, parent: &branch)
+                rollups[entry.id] = branch
                 parent.include(branch)
             }
         }
@@ -737,26 +729,29 @@ struct WorkTreeProjection: Sendable {
         workingWorkCount = forest.working
     }
 
-    // Cached and ended activity protects a project, but only live Work contributes to counts.
-    private static func hasExecution(_ report: Report<WorkExecution>) -> Bool {
-        let work = report.value
-        return work.attended || !work.sessions.isEmpty || !work.workspaces.isEmpty
-            || work.primaryRun != nil || work.status != .idle
-    }
+    private func wouldSetAside(removing report: Report<RepositoryRegistration>) -> Bool {
+        let id = report.value.repositoryId
+        guard setAside != nil, topLevelIds.contains(id), report.value.standing == .current,
+              let records = registrations[id] else { return false }
+        let current = records.filter { $0.value.standing == .current }
+        guard current.count == 1, current.first?.machine == report.machine,
+              current.first?.value == report.value else { return false }
 
-    private func shouldSetAside(_ id: WorkId, hasExecution: Bool, removing machine: String? = nil) -> Bool {
-        guard !hasExecution, missingReadings.isEmpty, let records = registrations[id] else { return false }
-        return records.allSatisfy { $0.machine == machine || $0.value.standing != .current }
+        // Cached execution and execution on ended Work still hold the card.
+        return !subtree(id).contains { child in
+            states[child]?.contains { report in
+                let work = report.value
+                return work.attended || !work.sessions.isEmpty || !work.workspaces.isEmpty
+                    || work.primaryRun != nil || work.status != .idle
+            } == true
+        }
     }
 
     // A pending Attend is evidence even before a Machine reports the write.
     func setAsideIDs(attended: Set<WorkId>, removing report: Report<RepositoryRegistration>? = nil) -> Set<WorkId> {
-        var hidden = setAside
-        if let report, report.value.standing == .current {
-            let id = report.value.repositoryId
-            // Leaf repositories have no disclosure rollup.
-            let active = rollups[id]?.hasExecution ?? (states[id] ?? []).contains(where: Self.hasExecution)
-            if shouldSetAside(id, hasExecution: active, removing: report.machine) { hidden.insert(id) }
+        var hidden = setAside ?? []
+        if let report, wouldSetAside(removing: report) {
+            hidden.insert(report.value.repositoryId)
         }
         guard !hidden.isEmpty else { return hidden }
         for id in attended where attendedOwners[id] == nil {
@@ -766,14 +761,14 @@ struct WorkTreeProjection: Sendable {
         return hidden
     }
 
-    private func setAsideRoots(attended: Set<WorkId>) -> [WorkId] {
-        let hidden = setAsideIDs(attended: attended)
-        guard !hidden.isEmpty else { return [] }
-        return topLevelIds.filter(hidden.contains)
+    func setAsideCount(attended: Set<WorkId>) -> Int {
+        setAsideIDs(attended: attended).count
     }
 
-    func setAsideWork(attended: Set<WorkId>) -> [WorkId] {
-        setAsideRoots(attended: attended).flatMap(subtree)
+    /// Search and Chat share Projects visibility. Binding and routing keep the full catalog.
+    func projectCatalog(attended: Set<WorkId>) -> some Sequence<Entry> {
+        let hidden = Set(setAsideIDs(attended: attended).flatMap(subtree))
+        return catalog.lazy.filter { !hidden.contains($0.id) }
     }
 
     func projectLabels(attended: Set<WorkId>, alongside recent: [WorkId]) -> [WorkId: String] {
@@ -861,11 +856,11 @@ struct WorkTreeProjection: Sendable {
     /// Count Portfolio matches under omitted roots, excluding ancestors shown only for context.
     func setAsideMatchLabel(_ query: PortfolioQuery) -> String? {
         guard query.scope == .projects, !query.search.isEmpty else { return nil }
-        let roots = setAsideRoots(attended: query.attended)
+        let roots = setAsideIDs(attended: query.attended)
         guard !roots.isEmpty else { return nil }
         let count = memo.withLock { cache in
             cache.withMatcher(for: query.search, works: sourceWorks) { matcher in
-                entries(roots: roots, matcher: matcher, portfolio: query).count(where: \.isMatch)
+                entries(roots: Array(roots), matcher: matcher, portfolio: query).count(where: \.isMatch)
             }
         }
         guard count > 0 else { return nil }

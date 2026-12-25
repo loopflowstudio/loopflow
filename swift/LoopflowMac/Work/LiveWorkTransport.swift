@@ -16,11 +16,11 @@ actor LiveWorkTransport: WorkTransport {
     }
 
     nonisolated func observeWorkTree(includeEnded: Bool) -> AsyncThrowingStream<Reading<WorkList>, any Error> {
-        readings(.workLs(includeEnded: includeEnded), retry: .persistent())
+        readings(.workLs(includeEnded: includeEnded))
     }
 
     nonisolated func observeFleet() -> AsyncThrowingStream<Reading<FleetState>, any Error> {
-        readings(.machinesState(), retry: .persistent())
+        readings(.machinesState())
     }
 
     func workDetail(_ work: WorkId) async throws -> WorkDetail {
@@ -157,15 +157,7 @@ actor LiveWorkTransport: WorkTransport {
     }
 
     nonisolated func observeSteer(_ id: String, on machine: String?) -> AsyncThrowingStream<Steer, any Error> {
-        let updates: AsyncThrowingStream<Reading<Steer?>, any Error> = readings(.steerGet(steer: id, task: nil, machine: machine))
-        return Self.stream { continuation in
-            for try await reading in updates {
-                if let value = reading.current, let steer = value { continuation.yield(steer) }
-                else if let failure = reading.failure, failure != ServerLink.disconnected {
-                    throw RegistryQueryError(failure)
-                }
-            }
-        }
+        values(.steerGet(steer: id, task: nil, machine: machine))
     }
 
     func retractSteer(_ id: String, on machine: String?, requestID: String) async throws -> SteerRetraction {
@@ -174,7 +166,7 @@ actor LiveWorkTransport: WorkTransport {
 
     nonisolated func observeFiles(_ workspace: WorkspaceId, on machine: String)
         -> AsyncThrowingStream<Reading<TaskFilesRevision>, any Error> {
-        readings(.workspaceFilesWatch(workspace, machine: machine), retry: .persistent())
+        readings(.workspaceFilesWatch(workspace, machine: machine))
     }
 
     func run(_ id: RunId, on machine: String) async throws -> Run {
@@ -182,16 +174,7 @@ actor LiveWorkTransport: WorkTransport {
     }
 
     nonisolated func observeSession(_ id: String, on machine: String) -> AsyncThrowingStream<Session, any Error> {
-        let updates: AsyncThrowingStream<Reading<Session>, any Error> = readings(.sessionShow(session: id, task: nil, machine: machine))
-        return Self.stream { continuation in
-            for try await reading in updates {
-                if let session = reading.current { continuation.yield(session) }
-                else if let failure = reading.failure, failure != ServerLink.disconnected {
-                    throw RegistryQueryError(failure)
-                }
-                // The Session subscription resumes on reconnect without remounting the Page.
-            }
-        }
+        values(.sessionShow(session: id, task: nil, machine: machine))
     }
 
     func bindSession(_ id: String, on machine: String, to work: WorkId) async throws {
@@ -331,60 +314,37 @@ actor LiveWorkTransport: WorkTransport {
                           data: .null)
     }
 
-    private nonisolated func readings<Value: Decodable & Sendable>(_ query: ServedRead,
-                                                                   retry: ServerWatchRetry = .afterBaseline)
+    private nonisolated func readings<Value: Decodable & Sendable>(_ query: ServedRead)
         -> AsyncThrowingStream<Reading<Value>, any Error>
     {
-        Self.stream { continuation in
-            if case .persistent = retry {
-                let watch = ServerClient.watchReadings(query, as: Value.self, location: self.location, retry: retry)
-                defer { watch.cancel() }
-                for try await frame in watch.updates {
-                    Self.deliver(frame, to: continuation)
-                }
-                return
+        watch(query) { (frame: SubscriptionFrame<Value>) in
+            if let failure = frame.unavailable {
+                return .unavailable(lastGood: nil, reason: failure, readAt: frame.readAt)
             }
-            let subscription = ServerClient.subscribe(query, location: self.location)
-            let checkpoint = subscription.checkpoint
-            defer { subscription.onReconnect({}) }
-            subscription.onReconnect {
-                continuation.yield(.unavailable(lastGood: nil, reason: ServerLink.disconnected))
-                checkpoint(0)
-            }
-            do {
-                for try await line in subscription.lines {
-                    let frame: SubscriptionFrame<Value>
-                    do { frame = try JSONDecoder().decode(SubscriptionFrame<Value>.self, from: line) }
-                    catch {
-                        throw RegistryQueryError(subscription.unreadable() ?? error.localizedDescription)
-                    }
-                    Self.deliver(frame, to: continuation)
-                }
-            } catch {
-                await subscription.cancel()
-                throw error
-            }
-            await subscription.cancel()
+            return frame.body.map { .available($0, readAt: frame.readAt) }
         }
     }
 
-    private nonisolated static func deliver<Value: Decodable & Sendable>(
-        _ frame: SubscriptionFrame<Value>, to continuation: AsyncThrowingStream<Reading<Value>, any Error>.Continuation
-    ) {
-        if let failure = frame.unavailable {
-            continuation.yield(.unavailable(lastGood: nil, reason: failure, readAt: frame.readAt))
-        } else if let value = frame.body {
-            continuation.yield(.available(value, readAt: frame.readAt))
+    /// Filter outages before buffering so a disconnect cannot displace the last Session or steer.
+    private nonisolated func values<Value: Decodable & Sendable>(_ query: ServedRead)
+        -> AsyncThrowingStream<Value, any Error>
+    {
+        watch(query) { (frame: SubscriptionFrame<Value>) in
+            frame.unavailable == nil ? frame.body : nil
         }
     }
 
-    private nonisolated static func stream<Value: Sendable>(
-        _ produce: @escaping @Sendable (AsyncThrowingStream<Value, any Error>.Continuation) async throws -> Void
-    ) -> AsyncThrowingStream<Value, any Error> {
+    private nonisolated func watch<Value: Decodable & Sendable, Output: Sendable>(
+        _ query: ServedRead, project: @escaping @Sendable (SubscriptionFrame<Value>) -> Output?
+    ) -> AsyncThrowingStream<Output, any Error> {
         AsyncThrowingStream(bufferingPolicy: .bufferingNewest(1)) { continuation in
             let task = Task {
+                let watch = ServerClient.watchReadings(query, as: Value.self, location: self.location)
+                defer { watch.cancel() }
                 do {
-                    try await produce(continuation)
+                    for try await frame in watch.updates {
+                        if let output = project(frame) { continuation.yield(output) }
+                    }
                     continuation.finish()
                 } catch {
                     continuation.finish(throwing: error)

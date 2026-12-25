@@ -77,13 +77,13 @@ enum ServerClient {
     /// A subscription on the location's connection; `checkpoint` confirms a reading,
     /// `cancel` ends it. After a reading, connection loss resumes the same stream.
     static func subscribe(_ query: ServedRead, location: ServerLocation = .shared) -> LineSubscription {
-        ServerLink.lines(query) { try await links.link(for: location) }
+        ServerLink.lines(query, retry: .persistent()) { try await links.link(for: location) }
     }
 
     static func watchReadings<Value: Decodable & Sendable>(
-        _ query: ServedRead, as type: Value.Type, location: ServerLocation, retry: ServerWatchRetry
+        _ query: ServedRead, as type: Value.Type, location: ServerLocation
     ) -> ServerWatch<SubscriptionFrame<Value>> {
-        ServerLink.watchReadings(query, as: type, retry: retry) { try await links.link(for: location) }
+        ServerLink.watchReadings(query, as: type, retry: .persistent()) { try await links.link(for: location) }
     }
 
     private static let links = ServerLinks()

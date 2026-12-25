@@ -469,12 +469,10 @@ struct ServerClientTests {
                 #expect(error.localizedDescription.contains("did not answer in time"))
             }
         }
-        do {
-            _ = try await frames.next()
-            Issue.record("A stalled connection kept its subscription")
-        } catch {
-            #expect(!(error is CancellationError))
-        }
+        let outage = try #require(try await frames.next())
+        let frame = try JSONDecoder().decode(SubscriptionFrame<WorkList>.self, from: outage)
+        #expect(frame.unavailable != nil)
+        await subscription.cancel()
     }
 
     @Test func refusedWriteThrowsItsCodeAndWritesReturnTheirValue() async throws {
@@ -591,6 +589,8 @@ struct ServerClientTests {
         }
         // Only the newest confirmation needs replay; it answers every earlier request.
         for id in 1...100 { subscription.checkpoint(id) }
+        let outage = try #require(try await frames.next())
+        #expect(try JSONDecoder().decode(SubscriptionFrame<String>.self, from: outage).unavailable == ServerLink.disconnected)
         let confirmed = try #require(try await frames.next())
         let value = try JSONSerialization.jsonObject(with: confirmed) as! [String: Any]
         #expect(value["body"] as? String == "confirmed")
@@ -608,7 +608,14 @@ struct ServerClientTests {
                      "frame": ["answers": NSNull(), "unavailable": NSNull(), "body": "baseline"]])
             return false
         }
-        let subscription = ServerClient.subscribe(.workLs(), location: peer.location)
+        let attempts = Mutex(0)
+        let subscription = ServerLink.lines(.workLs(), retry: .persistent()) {
+            switch attempts.increment() {
+            case 2, 3: throw ServerWatchUnavailable(ServerLink.disconnected)
+            default: return try await ServerLink.open(.unix(path: peer.path))
+            }
+        }
+        subscription.onReconnect { Issue.record("Persistent lines already report the outage in order") }
         defer { Task { await subscription.cancel() } }
         peer.waitForMessage { $0["type"] as? String == "subscribe" }
         let resumed = Mutex(false)
@@ -635,11 +642,13 @@ struct ServerClientTests {
         let value = try JSONSerialization.jsonObject(with: baseline) as! [String: Any]
         #expect(value["body"] as? String == "baseline")
         #expect(value["answers"] is NSNull)
-        subscription.checkpoint(1)
+        let outage = try #require(try await frames.next())
+        #expect(try JSONDecoder().decode(SubscriptionFrame<String>.self, from: outage).unavailable == ServerLink.disconnected)
         let confirmed = try #require(try await frames.next())
         let confirmation = try JSONSerialization.jsonObject(with: confirmed) as! [String: Any]
         #expect(confirmation["body"] as? String == "baseline")
-        #expect(confirmation["answers"] as? Int == 1)
+        #expect(confirmation["answers"] as? Int == 0)
+        #expect(attempts.get() == 4)
         await subscription.cancel()
         #expect(try await frames.next() == nil)
     }

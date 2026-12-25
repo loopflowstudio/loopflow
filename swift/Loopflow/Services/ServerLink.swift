@@ -349,12 +349,12 @@ public actor ServerLink {
         }
     }
 
-    public nonisolated static func lines(_ query: ServedRead,
+    public nonisolated static func lines(_ query: ServedRead, retry: ServerWatchRetry = .afterBaseline,
                                          connect: @escaping @Sendable () async throws -> ServerLink) -> LineSubscription {
         // The newest link's sentence for a reading this build can't decode; nil before one connects.
         let unreadable = Mutex<String?>(nil)
         let reconnected = Mutex<(@Sendable () async -> Void)?>(nil)
-        let watch = ServerLink.subscribe(query, connect: {
+        let watch = ServerLink.subscribe(query, retry: retry, connect: {
             if unreadable.withLock({ $0 != nil }) {
                 let notify = reconnected.withLock { $0 }
                 await notify?()
@@ -363,14 +363,21 @@ public actor ServerLink {
             unreadable.withLock { $0 = link.unreadable }
             return link
         }) { update -> Data? in
-            guard case .reading(let frame) = update else { return nil }
-            return Data(frame.bytes)
+            switch update {
+            case .reading(let frame):
+                return Data(frame.bytes)
+            case .unavailable(let reason):
+                // Keep the outage ordered after queued readings and before the next link's baseline.
+                return try JSONEncoder().encode(["answers": JSONValue.null, "unavailable": .string(reason),
+                                                 "body": .null, "read_at": .null])
+            }
         }
         return LineSubscription(lines: watch.updates, checkpoint: { id in
             guard let number = UInt64(exactly: id) else { watch.cancel(); return }
             watch.checkpoint(number)
         }, cancel: watch.cancel, unreadable: { unreadable.withLock { $0 } }, onReconnect: { notify in
-            reconnected.withLock { $0 = notify }
+            // Persistent watches already deliver outages and confirm the next baseline.
+            if case .afterBaseline = retry { reconnected.withLock { $0 = notify } }
         })
     }
 

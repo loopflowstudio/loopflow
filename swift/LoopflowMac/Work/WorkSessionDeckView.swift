@@ -42,7 +42,8 @@ final class WorkSessionDeckStore {
         let key = SessionTranscriptKey(machineId: owner == address.machine ? nil : address.machine,
                                        sessionId: address.id, task: work?.rawValue)
         return WorkSessionPresentation(key: key, status: status, reading: reading,
-                                        transcript: transcripts.store(for: key), mode: mode(for: address))
+                                        transcript: transcripts.store(for: key), mode: mode(for: address),
+                                        holdsTerminal: surfaces.hasSurface(address.terminal))
     }
 
     func mode(for address: WorkTreeProjection.SessionAddress) -> SessionChatStateStore.Mode {
@@ -112,7 +113,6 @@ final class WorkSessionDeckStore {
         for address in sessionAddresses.subtracting(sessions) {
             attachments.removeValue(forKey: address)
             surfaces.release(address.terminal)
-            terminalModes.remove(address)
         }
         sessionAddresses = sessions
     }
@@ -130,6 +130,7 @@ struct WorkSessionPresentation {
     let reading: Session?
     let transcript: SessionTranscriptStore?
     let mode: SessionChatStateStore.Mode
+    let holdsTerminal: Bool
 
     var address: WorkTreeProjection.SessionAddress { .init(machine: status.machine, id: status.value.id) }
 
@@ -140,7 +141,7 @@ struct WorkSessionPresentation {
         // a parked one wakes when its terminal opens.
         status.cachedAt == nil && WorkTreeProjection.isWakeable(status.value) && interactive == true
     }
-    var showsTerminal: Bool { mode == .tui && canOpenTerminal }
+    var showsTerminal: Bool { mode == .tui && (canOpenTerminal || holdsTerminal) }
     var isEndedHeadless: Bool { ended && interactive == false }
     // Chat owns the composer before the async transcript cache read finishes.
     var ownsChatComposer: Bool { !showsTerminal && !isEndedHeadless }
@@ -187,10 +188,7 @@ struct WorkPage: View {
         .background {
             let readsAll = if case .workspace = selection { true } else { false }
             ForEach(readsAll ? candidates : mounted, id: \.self) { address in
-                let live = store.isLive(address.machine)
-                Color.clear.task(id: live) {
-                    if live { await read(address) }
-                }
+                Color.clear.task { await read(address) }
             }
         }
         .onChange(of: candidates) { _, current in
@@ -399,11 +397,9 @@ struct WorkPage: View {
                 errors.removeValue(forKey: address)
             }
             guard !Task.isCancelled else { return }
-            readings.removeValue(forKey: address)
             errors[address] = "Session feed closed."
         } catch {
             guard !Task.isCancelled else { return }
-            readings.removeValue(forKey: address)
             errors[address] = error.localizedDescription
         }
     }
@@ -466,7 +462,7 @@ private struct WorkSessionPane: View {
                 WorkSessionHeader(presence: presentation.status.value, viewers: presentation.reading?.viewers,
                     machine: remote ? store.machineName(address.machine) : nil,
                     zoomed: zoomed, toggleZoom: toggleZoom,
-                    mode: presentation.canOpenTerminal ? presentation.mode : nil,
+                    mode: presentation.canOpenTerminal || showsTerminal ? presentation.mode : nil,
                     model: transcript?.model, focused: focused,
                     sessionSwitcher: titleControl, narrow: destinationSwitcher != nil,
                     terminalModel: showsTerminal ? terminalModel : nil,

@@ -102,9 +102,6 @@ final class SessionTranscriptStore {
 
     @ObservationIgnored private var tailRevision = 0
     @ObservationIgnored private var readingTask: Task<Void, Never>?
-    @ObservationIgnored private var checkpoint: (@Sendable (Int) -> Void)?
-    @ObservationIgnored private var checkpointSequence = 0
-    @ObservationIgnored private var awaitingCheckpoint: Int?
     @ObservationIgnored private var sleeping = false
     @ObservationIgnored private var remote = false
     @ObservationIgnored private var paging = false
@@ -208,24 +205,12 @@ final class SessionTranscriptStore {
         paging = false
         readingTask?.cancel()
         readingTask = nil
-        checkpoint = nil
-        awaitingCheckpoint = nil
         continuity.stop()
         liveTail.setVisible(false)
     }
 
-    private func reconnecting(generation: Int) {
-        guard self.generation == generation else { return }
-        failed("Reconnecting for a fresh transcript", explicit: false)
-        continuity.stop()
-        continuity.start()
-        checkpointSequence += 1
-        awaitingCheckpoint = checkpointSequence
-        checkpoint?(checkpointSequence)
-    }
-
     private func follow() {
-        readingTask = Task { [weak self, query, key, generation] in
+        readingTask = Task { [weak self, query, key] in
             guard !Task.isCancelled else { return }
             // RegistryQuery only throws here when live reads aren't implemented
             // by this transport. A failed live link never chooses a new route.
@@ -238,19 +223,10 @@ final class SessionTranscriptStore {
                 }
                 return
             }
-            self?.checkpoint = stream.checkpoint
-            stream.onReconnect { [weak self] in
-                guard !Task.isCancelled else { return }
-                await self?.reconnecting(generation: generation)
-            }
             do {
                 for try await bytes in stream.lines {
                     let (frame, anchor) = try await Self.decodeFrame(bytes)
                     guard let self, !Task.isCancelled else { break }
-                    if let awaitingCheckpoint {
-                        guard let answers = frame.answers, answers >= awaitingCheckpoint else { continue }
-                        self.awaitingCheckpoint = nil
-                    }
                     if let reason = frame.unavailable { failed(reason) }
                     else if let page = frame.body { acceptTail(page, anchor: anchor, readAt: frame.readAt) }
                     else { failed("The Machine did not return a transcript") }

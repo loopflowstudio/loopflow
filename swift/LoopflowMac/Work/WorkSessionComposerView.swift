@@ -35,6 +35,9 @@ final class WorkComposer {
             if hasDraft != next { hasDraft = next }
         }
     }
+    // Drops append to this revision. Editing or clearing replaces it.
+    @ObservationIgnored private var editRevision = 0
+    private static let dropSeparator = "\n\n"
     private var steerMachine: String?
     @ObservationIgnored private var retracting = false {
         didSet { updateBusy() }
@@ -70,11 +73,12 @@ final class WorkComposer {
 
     func edit(_ value: String, to target: WorkSteerTarget) {
         guard value.utf8.count <= WorkDrop.textLimit else { return }
+        if value.isEmpty { clear(); return }
+        editRevision += 1
         if draftTarget == nil { draftTarget = target }
         draft = value
         if let pendingDrop { self.pendingDrop = PendingDrop(session: pendingDrop.session, text: value) }
-        if value.isEmpty { clear() }
-        else { syncStagedDraft(value) }
+        syncStagedDraft(value)
     }
 
     func clear() {
@@ -83,6 +87,7 @@ final class WorkComposer {
     }
 
     private func resetStagedDraft() {
+        editRevision += 1
         draftWriter = nil
         pendingDrop = nil
         draft = ""
@@ -91,7 +96,7 @@ final class WorkComposer {
 
     func stage(_ text: String, to target: WorkSteerTarget, session: WorkTreeProjection.SessionAddress?,
                write: (@MainActor (String) async -> Void)?) throws {
-        let staged = hasDraft ? draft + "\n\n" + text : text
+        let staged = hasDraft ? draft + Self.dropSeparator + text : text
         guard staged.utf8.count <= WorkDrop.textLimit else { throw WorkDrop.Failure.tooLarge }
         if draftTarget == nil { draftTarget = target }
         draftWriter = draftWriter ?? write
@@ -131,6 +136,7 @@ final class WorkComposer {
     func submit(to store: WorkStore, delivery: SteerDeliveryMode = .immediate) async {
         guard !busy, let target = draftTarget, hasDraft else { return }
         let text = draft
+        let revision = editRevision
         let previous = receipt
         receipt = .sending(text)
         do {
@@ -138,17 +144,16 @@ final class WorkComposer {
                                                  delivery: delivery, requestID: UUID().uuidString)
             steerMachine = target.machine ?? (saved.delivery.reached == .owner ? saved.delivery.runsOn?.id : nil)
             receipt = .saved(saved)
-        } catch let error as ServerError where error.mayHaveHappened {
-            receipt = .unconfirmed(text)
-        } catch {
+        } catch let error as ServerError where error.isDefiniteRefusal {
             receipt = previous
             store.notices.post(Notice(error.localizedDescription))
             return
+        } catch {
+            receipt = .unconfirmed(text)
         }
-        // Keep a newer drop if it arrived while this draft was being sent.
-        guard draftTarget == target else { return }
+        guard editRevision == revision else { return }
         if draft == text { clear() }
-        else if draft.hasPrefix(text + "\n\n") { edit(String(draft.dropFirst(text.count + 2)), to: target) }
+        else { edit(String(draft.dropFirst((text + Self.dropSeparator).count)), to: target) }
     }
 
     func trackSteer(_ id: String, from store: WorkStore) async {

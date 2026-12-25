@@ -8,6 +8,35 @@ import Testing
 @MainActor
 @Suite("Work window frame invariants")
 struct WindowFrameInvariantTests {
+    @Test func repositoriesClearTheTitleBarWithOnlyOneStage() async throws {
+        LoopflowDesign.bootstrapLoopflowApp()
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let transport = try WorkFixtureTransport()
+        await transport.reportUsage(try PortfolioFixture.usage())
+        let work = WorkStore(transport: transport, directory: directory,
+                             snapshot: try PortfolioFixture(largeCatalog: false).snapshot, localMachineId: "desk")
+        let store = RepositoriesStore(work: work)
+        await store.refresh()
+        let view = RepositoriesWindowView(store: store, showWorkWindow: {}, settings: .constant(.init()))
+        for width in [1180, 820] {
+            let size = CGSize(width: width, height: 720)
+            let frame = try FrameCapture(view, size: size, theme: .dark, density: .compact)
+            let stage = try frame.rect(.stage)
+            let header = try frame.rect(.header)
+            #expect(header.height == OffscreenSnapshot.windowMetrics.topInset)
+            #expect(stage.minX == Spacing.gutter)
+            #expect(stage.maxY == size.height - Spacing.gutter)
+            if width == 1180 {
+                #expect(stage.minY == header.maxY)
+                #expect(try frame.guttersMatch(stage: stage, checkLeading: true))
+            } else {
+                #expect(stage.minY > header.maxY)
+                #expect(stage.maxX == size.width - Spacing.gutter)
+            }
+        }
+    }
+
     @Test func fullScreenIgnoresTransientTitlebarAndTrafficLights() {
         let merged: NSWindow.StyleMask = [.titled, .fullSizeContentView]
         let windowed = WindowChrome(styleMask: merged, titlebarHeight: 40, zoomButtonMaxX: 69)

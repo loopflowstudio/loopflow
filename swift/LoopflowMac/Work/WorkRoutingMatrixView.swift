@@ -44,11 +44,11 @@ private struct WorkRoutingScopeView: View {
             if let usageError { Text("Spend unavailable · \(usageError)") }
         }
         .task {
-            do { routes = try await store.routing(for: scope) }
+            do { routes = try await store.transport.routing(for: scope) }
             catch { if !Task.isCancelled { routingError = error.localizedDescription } }
         }
         .task {
-            do { usage = try await store.usage(for: scope) }
+            do { usage = try await store.transport.usage(for: scope) }
             catch { if !Task.isCancelled { usageError = error.localizedDescription } }
         }
         .sheet(isPresented: Binding(get: { editing != nil }, set: { if !$0 { editing = nil } })) {
@@ -103,7 +103,7 @@ struct WorkRoutingTable: View {
                         GridRow {
                             Text(skill).font(Typography.textStrong)
                             Text(workAgent(route?.value)).font(Typography.mono)
-                            Text(route?.layers.first(where: { if case .set = $0.value { true } else { false } })
+                            Text(route?.winningLayer
                                 .map { "Set by \(store.routingSource($0.source))" } ?? "—")
                             Text(stats?.turns.formatted() ?? "—")
                             Text(tokens?.formatted() ?? "—")
@@ -221,7 +221,7 @@ private struct WorkRoutingEditSheet: View {
         Task {
             defer { saving = false }
             do {
-                updated(try await store.setAgent(agent, for: route.key, in: scope))
+                updated(try await store.transport.setSetting(agent, for: route.key, in: scope))
                 dismiss()
             } catch {
                 self.error = error.localizedDescription
@@ -260,6 +260,12 @@ private struct WorkRoutingScopeSheet: View {
         }
         .padding(Spacing.lg)
         .frame(width: 480, height: 420)
+    }
+}
+
+extension ConfigExplain {
+    var winningLayer: ConfigLayer? {
+        layers.first { if case .set = $0.value { true } else { false } }
     }
 }
 

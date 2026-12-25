@@ -12,6 +12,7 @@ final class WorkPaletteController {
         case command(WorkAction)
         case shell(WorkspaceAddress)
         case setAsideRecords(search: String)
+        case repositories
     }
 
     struct Result {
@@ -22,6 +23,7 @@ final class WorkPaletteController {
 
     private enum CatalogItem {
         case place(ViewAddress.Place)
+        case repositories
         case command(WorkAction)
     }
 
@@ -117,6 +119,10 @@ final class WorkPaletteController {
             let range = buffer.appendJoined(Self.commandPrefix(action), action.title)
             entries.append(CatalogEntry(item: .command(action), asciiRange: range))
         }
+        if store.openRepositoriesWindow != nil {
+            let range = buffer.appendJoined("Command", Self.repositoriesTitle)
+            entries.append(CatalogEntry(item: .repositories, asciiRange: range))
+        }
         for recentPlace in recent.dropFirst(split) {
             entries.append(Self.indexPlace(recentPlace, in: projection, buffer: &buffer))
         }
@@ -188,6 +194,7 @@ final class WorkPaletteController {
         case .shell(let checkout):
             if place == store.canvas { store.openShell(in: checkout) }
         case .command(let action): action.choose(in: store)
+        case .repositories: store.openRepositoriesWindow?()
         case .setAsideRecords(let search): store.showAllRecords(search: search)
         }
     }
@@ -310,8 +317,13 @@ final class WorkPaletteController {
         CatalogEntry(item: .place(place), asciiRange: PlaceDescriptor(place: place, in: projection).append(to: &buffer))
     }
 
+    private static let repositoriesTitle = "Open Repositories"
+
     private static func materialize(_ item: CatalogItem, in projection: WorkTreeProjection) -> Result {
         switch item {
+        case .repositories:
+            return Result(row: .init(repositoriesTitle, symbol: "folder"),
+                          keywords: "Command " + repositoriesTitle, destination: .repositories)
         case .command(let action):
             let mode = CompanionMode(rawValue: action.title)
             return Result(

@@ -857,6 +857,60 @@ disable after ~10 seconds offline until the connection returns; Desktop Task
 edits retry lost links up to a 60-second wall-clock cap before surfacing
 `outcome_unknown`. See [Connect clients](server.md) for connection recovery.
 
+### Repositories
+
+Choose **Go → Repositories** or search for **Open Repositories** in **⌘K**.
+The window shows the same repositories as **Portfolio → Projects**. It opens
+on the repository with the most measured tokens in the last 24 hours, or the
+first in display order if none were measured.
+
+Click a card or use **↑** and **↓** then **Return** to swap repositories.
+Cards show 30-day totals and move above the graph in narrow windows. Each
+refresh sorts them by waiting and stopped Work, then by weekly usage, monthly
+usage and name. Answering a checkpoint leaves the cards in place.
+
+#### Read the graph
+
+Switch between **Last 24 hours**, **Last week** and **Last month**. Cached
+reads rise above the line. New tokens (uncached input plus output) extend
+below it. The caption gives the multiplier for the lower bars. Hover a bar
+for its time range and total. The strip underneath highlights the selected
+period within the month.
+
+Unmetered turns count toward the summary but contribute no bar. The footer
+reports missing hourly detail, Machines that haven't reported, sync errors,
+and turns from set-aside or unknown repositories. Usage and membership
+refresh when you open or focus the window, press **⌘R**, or edit membership.
+Work counts update live.
+
+#### Act on Work
+
+**Open Work window** takes you to the selected repository. **Waiting for you**
+lists checkpoints and blocked landings first, then stopped Work. Choose a
+title to open that Work or **Show N more** to see rows beyond the first four.
+**Reply** opens a checkpoint inline and holds your answer if its Machine is
+offline. **Steer instead** opens the Work window. Use **Run again** for a
+failed Run or **Continue** for an interrupted Run.
+
+#### Manage repositories on this Mac
+
+In **Setup**, reveal the checkout in Finder or open its tracker configuration
+in **Settings**. Without a local checkout you can still see the configured
+tracker. **Default agent** and **New Runs start on** save personal overrides
+for the repository's Work, including when it inherits a repository default.
+
+- **Add repo** registers one or more main checkouts, including empty ones.
+- **Scan** imports authored Waves from the [portfolio folder](config.md#repository-portfolio).
+  Option-click to change folders. Choose **Add them** in the footer to
+  register the other untracked checkouts it finds.
+- **Use a manual list** saves the displayed local checkouts before switching
+  modes. **Remove from Loopflow** then removes an explicit entry and keeps
+  its files and Work history. **Show every repository again** restores folder mode.
+- **N set aside** opens **Portfolio → All records** to inspect missing,
+  temporary or excluded checkouts. A repository stays visible while any
+  Machine has a current checkout, a Machine reading is missing, or live or
+  cached activity keeps it in Projects.
+
 ### Settings
 
 Press **⌘,** to open Settings (styled on Loopflow's desk sidebar and framed

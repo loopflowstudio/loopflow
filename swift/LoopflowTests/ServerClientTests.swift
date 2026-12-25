@@ -7,6 +7,29 @@ import Testing
 
 @Suite(.serialized)
 struct ServerClientTests {
+    @Test func reopeningRepositoriesSharesOnlyThePendingAgentDiscovery() async throws {
+        let peer = try ServerPeer()
+        let requests = Mutex(0)
+        peer.serve { message, respond in
+            guard message["type"] as? String == "request" else { return true }
+            let result: [String: Any] = ["harnesses": [], "observed_at": requests.increment()]
+            respond(["type": "response", "revisions": NSNull(), "id": message["id"]!,
+                     "trace_id": "trace", "result": result])
+            return true
+        }
+        func reopen(_ transport: isolated LiveWorkTransport) async throws {
+            // Start both reads on the transport actor before it can receive a response.
+            let first = Task.immediate { try await transport.harnessCatalog() }
+            let reopened = Task.immediate { try await transport.harnessCatalog() }
+            first.cancel()
+            #expect(try await reopened.value.observedAt == 1)
+            _ = try? await first.value
+            #expect(try await transport.harnessCatalog().observedAt == 2)
+            #expect(requests.get() == 2)
+        }
+        try await reopen(LiveWorkTransport(location: peer.location))
+    }
+
     @Test(.timeLimit(.minutes(1)))
     func workRecoversBeforeBaselineAndConfirmsAnUnchangedReadingAfterReopen() async throws {
         let first = try ServerPeer()

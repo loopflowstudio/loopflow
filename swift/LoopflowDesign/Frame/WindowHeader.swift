@@ -33,14 +33,14 @@ public struct WindowHeader<Destination: Hashable & Sendable, Signal: View>: View
     }
 
     private let location: WindowHeaderLocation<Destination>
-    private let navigation: Navigation
+    private let navigation: Navigation?
     private let perform: @MainActor (WindowHeaderCommand) -> Void
     private let openCrumb: @MainActor (Destination) -> Void
     private let signal: Signal
     @Environment(\.windowMetrics) private var metrics
     @Environment(\.palette) private var palette
 
-    public init(location: WindowHeaderLocation<Destination>, navigation: Navigation,
+    public init(location: WindowHeaderLocation<Destination>, navigation: Navigation? = nil,
                 perform: @escaping @MainActor (WindowHeaderCommand) -> Void, openCrumb: @escaping @MainActor (Destination) -> Void,
                 @ViewBuilder signal: () -> Signal) {
         self.location = location
@@ -52,14 +52,16 @@ public struct WindowHeader<Destination: Hashable & Sendable, Signal: View>: View
 
     public var body: some View {
         HStack(spacing: Spacing.sm) {
-            HStack(spacing: 0) {
-                if navigation.sidebarCollapsed {
-                    icon("sidebar.left", "Toggle Sidebar (⌘\\)", .showSidebar)
-                        .frame(minWidth: HitTarget.minimum)
-                        .frameAnchor(.sidebarToggle)
+            if let navigation {
+                HStack(spacing: 0) {
+                    if navigation.sidebarCollapsed {
+                        icon("sidebar.left", "Toggle Sidebar (⌘\\)", .showSidebar)
+                            .frame(minWidth: HitTarget.minimum)
+                            .frameAnchor(.sidebarToggle)
+                    }
+                    icon("chevron.left", "Back (⌘[)", .back).disabled(!navigation.canGoBack)
+                    icon("chevron.right", "Forward (⌘])", .forward).disabled(!navigation.canGoForward)
                 }
-                icon("chevron.left", "Back (⌘[)", .back).disabled(!navigation.canGoBack)
-                icon("chevron.right", "Forward (⌘])", .forward).disabled(!navigation.canGoForward)
             }
             locationSlot
             Spacer(minLength: 0)
@@ -70,7 +72,7 @@ public struct WindowHeader<Destination: Hashable & Sendable, Signal: View>: View
         .buttonStyle(.plain)
         .font(Typography.meta)
         .padding(.trailing, Spacing.sm)
-        .padding(.leading, navigation.sidebarCollapsed && metrics.isMergedTitleBar
+        .padding(.leading, navigation?.sidebarCollapsed != false && metrics.isMergedTitleBar
                  ? max(Spacing.sm, metrics.leadingControlsMaxX + Spacing.sm) : Spacing.sm)
         .frame(height: metrics.topInset)
         .background(palette.desk)
@@ -157,5 +159,11 @@ private struct WindowAlert: View {
                 .padding(Spacing.lg)
                 .frame(width: 360, alignment: .leading)
         }
+    }
+}
+
+public extension WindowHeader where Destination == Never {
+    init(title: String, @ViewBuilder signal: () -> Signal) {
+        self.init(location: .runningHead([], title: title), perform: { _ in }, openCrumb: { _ in }, signal: signal)
     }
 }

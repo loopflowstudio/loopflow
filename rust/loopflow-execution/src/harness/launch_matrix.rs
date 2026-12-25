@@ -145,34 +145,8 @@ fn holder_launches_every_prepared_provider_in_the_supplied_environment() {
         input_directory: None,
         steers: None,
     };
-    with_holder(|place| check_prepared_providers(&home, cwd, &context, place));
-}
-
-fn with_holder(check: impl FnOnce(&crate::terminal_holder::Place)) {
-    use crate::terminal_holder::Place;
-    use std::time::Duration;
-
-    std::thread::scope(|threads| {
-        let holder_home = tempfile::Builder::new()
-            .prefix("lf-provider")
-            .tempdir_in("/tmp")
-            .unwrap();
-        let place = Place {
-            socket: holder_home.path().join("holder.sock"),
-            lock: holder_home.path().join("holder.lock"),
-            state: holder_home.path().join("state"),
-        };
-        let (ready, listening) = std::sync::mpsc::channel();
-        let (served, watched) = (place.clone(), holder_home.path().to_owned());
-        threads.spawn(move || {
-            crate::terminal_holder::TEST_IDLE.set(Duration::from_secs(60));
-            crate::terminal_holder::serve_for_home(&served, "fixture", Some(&watched), || {
-                ready.send(()).unwrap()
-            })
-            .unwrap();
-        });
-        listening.recv_timeout(Duration::from_secs(5)).unwrap();
-        check(&place);
+    crate::terminal_holder::with_test_holder(|place| {
+        check_prepared_providers(&home, cwd, &context, place)
     });
 }
 

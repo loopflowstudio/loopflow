@@ -7,7 +7,6 @@ import select
 import signal
 import subprocess
 import sys
-import threading
 import time
 from pathlib import Path
 from types import SimpleNamespace
@@ -252,57 +251,57 @@ def test_manual_gate_recovery_preserves_saved_and_recent_evidence(tmp_path, prot
     assert artifact.exists()
 
 
-def test_uv_cleanup_preserves_busy_cache_then_prunes_when_idle(tmp_path: Path, monkeypatch) -> None:
+@pytest.fixture
+def unused_uv_archive(tmp_path: Path, monkeypatch) -> Path:
     cache = tmp_path / "uv-cache"
-    unused = cache / "archive-v0" / "unused"
-    unused.mkdir(parents=True)
-    payload = unused / "payload"
-    payload.write_bytes(b"unused cache entry" * 4096)
+    for key in tuple(os.environ):
+        if key.startswith(("UV_", "_UV_")) or key == "VIRTUAL_ENV":
+            monkeypatch.delenv(key)
     monkeypatch.setenv("UV_CACHE_DIR", str(cache))
-    monkeypatch.delenv("UV_LOCK_TIMEOUT", raising=False)
+    monkeypatch.setenv("UV_OFFLINE", "1")
+    monkeypatch.setenv("UV_PYTHON_DOWNLOADS", "never")
+    monkeypatch.setenv("UV_NO_CONFIG", "1")
+    # Let uv write its cache tag before adding an unreferenced archive.
+    subprocess.run(
+        ["uv", "run", "--no-project", "--python", sys.executable, "python", "-c", "pass"],
+        check=True,
+    )
+    archive = cache / "archive-v0" / "unused"
+    archive.mkdir(parents=True)
+    (archive / "module.py").write_bytes(b"x" * 4096)
+    return archive
+
+
+def test_uv_cleanup_preserves_busy_cache_then_prunes_when_idle(
+    tmp_path: Path, unused_uv_archive: Path
+) -> None:
+    cache = tmp_path / "uv-cache"
+    payload = unused_uv_archive / "module.py"
 
     with (cache / ".lock").open("a+") as lock:
         fcntl.flock(lock, fcntl.LOCK_SH)
-        # Bound the regression: a waiting cleaner would prune after this unlock.
-        release = threading.Timer(3, lambda: fcntl.flock(lock, fcntl.LOCK_UN))
-        release.start()
-        try:
-            busy = resources._prune_uv_cache()
-        finally:
-            release.cancel()
-            release.join()
+        busy = resources._prune_uv_cache()
         assert busy.status == "failed"
         assert busy.removed_bytes == 0
         assert payload.exists()
         assert "lock" in busy.detail.lower()
 
     idle = resources._prune_uv_cache()
-    assert idle.status == "pruned"
+    assert idle.status == "pruned", idle.detail
     assert idle.removed_bytes > 0
     assert not payload.exists()
 
 
 @pytest.mark.parametrize("busy", [False, True], ids=["unlocked", "busy"])
 def test_disk_pressure_recovers_builds_even_when_uv_cache_is_busy(
-    tmp_path: Path, monkeypatch, busy: bool, build_owner
+    tmp_path: Path, busy: bool, unused_uv_archive: Path, build_owner
 ) -> None:
     cache = tmp_path / "uv-cache"
-    archive = cache / "archive-v0" / "unused"
-    archive.mkdir(parents=True)
-    (archive / "module.py").write_bytes(b"x" * 4096)
     project = tmp_path / "project"
     project.mkdir()
     (project / "pyproject.toml").write_text(
         '[project]\nname = "cache-lock-fixture"\nversion = "0.0.0"\n'
     )
-    for key in tuple(os.environ):
-        if key.startswith(("UV_", "_UV_", "LF_", "LOOPFLOW_")) or key == "VIRTUAL_ENV":
-            monkeypatch.delenv(key)
-    monkeypatch.setenv("UV_CACHE_DIR", str(cache))
-    monkeypatch.setenv("LF_BIN", "fixture-lf")
-    monkeypatch.setenv("UV_OFFLINE", "1")
-    monkeypatch.setenv("UV_PYTHON_DOWNLOADS", "never")
-    monkeypatch.setenv("UV_NO_CONFIG", "1")
     policy = _policy(minimum_free_disk_bytes=1_000)
     sources = [
         _source(cache, id="cache:uv", kind="cache", owner="uv", budget=1_000_000),
@@ -320,8 +319,7 @@ def test_disk_pressure_recovers_builds_even_when_uv_cache_is_busy(
                     sys.executable,
                     "python",
                     "-c",
-                    "import select, sys; print('ready', flush=True); "
-                    "select.select([sys.stdin], [], [], 10)",
+                    "import sys; print('ready', flush=True); sys.stdin.read()",
                 ],
                 stdin=subprocess.PIPE,
                 stdout=subprocess.PIPE,
@@ -335,8 +333,8 @@ def test_disk_pressure_recovers_builds_even_when_uv_cache_is_busy(
         actions = resources.recover_resources(policy, _snapshot(policy, sources, free=100))
 
         assert actions[0].source == "cache:uv"
-        assert actions[0].status == ("failed" if busy else "pruned")
-        assert archive.exists() is busy
+        assert actions[0].status == ("failed" if busy else "pruned"), actions[0].detail
+        assert unused_uv_archive.exists() is busy
         assert actions[1].removed_paths == ("/completed/target",)
         assert actions[1].removed_bytes == 4096
         assert (project / "pyproject.toml").exists()
@@ -356,8 +354,8 @@ def test_disk_pressure_recovers_builds_even_when_uv_cache_is_busy(
 
     if busy:
         action = resources._prune_uv_cache()
-        assert action.status == "pruned"
-        assert not archive.exists()
+        assert action.status == "pruned", action.detail
+        assert not unused_uv_archive.exists()
 
 
 def test_inventory_warns_for_oversized_builds_and_gates_on_disk_pressure(

@@ -55,6 +55,16 @@ pub struct BuildCleanupPolicy {
     pub maximum_bytes: u64,
 }
 
+impl Default for BuildCleanupPolicy {
+    fn default() -> Self {
+        Self {
+            retention: Duration::from_secs(24 * 3600),
+            maximum_roots: 8,
+            maximum_bytes: 64 * 1024 * 1024 * 1024,
+        }
+    }
+}
+
 pub fn registries() -> Vec<PathBuf> {
     let selected = crate::store::default_db_path();
     let production = crate::store::production_database_path();

@@ -167,6 +167,8 @@ impl Scan {
         };
         let current = crate::repo::working_directory_in(&current).unwrap_or(current);
         let mut seen = HashSet::new();
+        let mut ownership = None;
+        let registries = build_cleanup::registries();
         for repo in repos {
             let mut sizes = HashMap::new();
             let Some(paths) = self.record(&repo, worktrees::list_porcelain(&repo)) else {
@@ -177,12 +179,16 @@ impl Scan {
                     sizes.insert(path.clone(), self.sizes(&path, &mut seen));
                 }
             }
-            let Some(mut ownership) = self.record(&repo, workspace::worktree_ownership()) else {
+            // Only previews can reuse ownership. A Session may start during a long prune.
+            if apply || ownership.is_none() {
+                ownership = self.record(database, workspace::worktree_ownership());
+            }
+            let Some(ownership) = ownership.as_mut() else {
                 continue;
             };
             // Branch names in the registry span unrelated repositories.
             ownership.finished_branches.clear();
-            let result = workspace::prune(&repo, &current, &ownership, false, !apply);
+            let result = workspace::prune(&repo, &current, ownership, false, !apply);
             let mut retained = HashSet::new();
             if let Some(plan) = self.record(&repo, result) {
                 let mut add = |path: PathBuf, branch, verdict, outcome| {
@@ -197,11 +203,7 @@ impl Scan {
                     });
                 };
                 for kept in plan.retained {
-                    if !ownership
-                        .running_session_checkouts
-                        .keys()
-                        .any(|cwd| cwd.starts_with(&kept.path))
-                    {
+                    if ownership.running_session(&kept.path).is_none() {
                         retained.insert(kept.path.clone());
                     }
                     add(kept.path, kept.branch, Verdict::Keep(kept.reason), None);
@@ -229,16 +231,11 @@ impl Scan {
                     );
                 }
             }
-            let policy = build_cleanup::BuildCleanupPolicy {
-                retention: std::time::Duration::from_secs(86400),
-                maximum_roots: 8,
-                maximum_bytes: 64 * 1024 * 1024 * 1024,
-            };
             let builds = build_cleanup::prune_selected_builds(
                 &repo,
                 &current,
-                &build_cleanup::registries(),
-                policy,
+                &registries,
+                build_cleanup::BuildCleanupPolicy::default(),
                 !apply,
                 |path| retained.contains(path),
             );
@@ -337,27 +334,7 @@ fn inspect(apply: bool) -> anyhow::Result<MachineDiskReport> {
             allocated_bytes: files.capture_allocated_bytes,
         });
         for entry in &mut report.home {
-            entry.reclaimable_bytes =
-                files
-                    .by_entry
-                    .get(Path::new(&entry.name))
-                    .copied()
-                    .or_else(|| {
-                        matches!(
-                            entry.name.as_str(),
-                            "runs"
-                                | "machines"
-                                | "screens"
-                                | "logs"
-                                | "context-deliveries"
-                                | "workspace-locks"
-                                | "loopflow.session-locks"
-                                | "human-sessions"
-                                | "creation-locks"
-                                | "loopflow.admission"
-                        )
-                        .then_some(0)
-                    });
+            entry.reclaimable_bytes = files.by_entry.get(Path::new(&entry.name)).copied();
         }
     }
     if database.try_exists()? {

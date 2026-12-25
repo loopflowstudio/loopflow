@@ -784,23 +784,18 @@ history:
   retention_days: 30
 ```
 
-`history.retention_days` sets how long this Machine keeps Loopflow's own
-history: `session_history` rows in `~/.lf/history.db`, legacy observations in
-`~/.lf/loopflow.db`, and capture directories under `$LF_HOME/runs/` (and
-collected `$LF_HOME/machines/*/runs/`). It defaults to `90` days; `0` disables
-age-based expiry. The setting lives in `~/.lf/config.yaml`, never syncs across
-Machines, and takes effect on the next read.
+Set `history.retention_days` in `~/.lf/config.yaml` on each Machine. Changes
+take effect on the next read. The default is 90 days. Zero disables expiry.
 
-Permanent turn records (`history.db::turns`) and daily spend rollups are always
-kept, and captures referenced by a live or dormant Session are preserved until
-that Session ends. This setting governs Loopflow's own history, not what
-providers such as Claude keep (inspect provider history with
-`lf machine doctor --retention`). If `~/.lf/config.yaml` or
-`history.retention_days` cannot be read, age-based expiry pauses and
-`lf machine doctor` warns on the `history` check rather than deleting under an
-unreadable policy. Preview and apply retention on demand with
-`lf machine doctor --disk` and `lf machine doctor --prune`
-([Disk filling up](troubleshooting.md#disk-filling-up-stale-worktrees-and-branches)).
+The server applies this window hourly to Session history in `history.db`,
+legacy observations in `loopflow.db`, and captures in `$LF_HOME/runs/` and
+`$LF_HOME/machines/*/runs/`. It keeps turns and daily spend rollups permanently
+and protects captures referenced by live or dormant Sessions. If the policy
+is unreadable, expiry pauses and `lf doctor` warns on the `history` check.
+
+[Preview cleanup](troubleshooting.md#disk-filling-up-stale-worktrees-and-branches)
+with `lf doctor --disk`. Use `lf doctor --retention` to inspect providers' own
+transcript policies.
 
 ## Remote work
 

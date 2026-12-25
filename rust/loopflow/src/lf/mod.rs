@@ -3,6 +3,7 @@
 use std::path::PathBuf;
 
 use clap::{Args, Parser, Subcommand, ValueEnum};
+use loopflow_execution::git::build_cleanup::BuildCleanupPolicy;
 
 pub mod commands;
 pub mod navigation;
@@ -2913,13 +2914,13 @@ pub enum WorktreeCommand {
         #[arg(long, conflicts_with = "builds")]
         branches: bool,
         /// Keep output modified within this many hours
-        #[arg(long, requires = "builds", default_value_t = 24)]
+        #[arg(long, requires = "builds", default_value_t = BuildCleanupPolicy::default().retention.as_secs() / 3600)]
         retention_hours: u64,
         /// Maximum generated roots removed per invocation
-        #[arg(long, requires = "builds", default_value_t = 8)]
+        #[arg(long, requires = "builds", default_value_t = BuildCleanupPolicy::default().maximum_roots)]
         maximum_roots: usize,
         /// Maximum allocated bytes removed per invocation
-        #[arg(long, requires = "builds", default_value_t = 64 * 1024 * 1024 * 1024)]
+        #[arg(long, requires = "builds", default_value_t = BuildCleanupPolicy::default().maximum_bytes)]
         maximum_bytes: u64,
     },
     /// Remove a Workspace and its local and remote branch, retaining PR and Work outcomes

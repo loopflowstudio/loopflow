@@ -32,7 +32,6 @@ pub struct FileRetentionReport {
     pub captures_removed: usize,
     pub capture_allocated_bytes: u64,
     pub screens_removed: usize,
-    pub removed_allocated_bytes: u64,
     pub by_entry: HashMap<PathBuf, u64>,
     pub warnings: Vec<String>,
     pub truncated: bool,
@@ -99,7 +98,7 @@ pub(crate) fn prune_with_budget(
         return Ok(FileRetentionReport::default());
     };
     let mut cleanup = Cleanup::new(home, dry_run, budget);
-    match rotate(home, LF_LOG_MAX_BYTES, LF_LOG_KEEP_FILES, &mut cleanup) {
+    match rotate(&mut cleanup, LF_LOG_MAX_BYTES, LF_LOG_KEEP_FILES) {
         Ok(rotated) => cleanup.report.log_rotated = rotated,
         Err(error) => cleanup
             .report
@@ -113,15 +112,17 @@ pub(crate) fn prune_with_budget(
     let owners = store.active_file_owners()?;
     drop(store);
 
-    cleanup.report.process_logs_removed = prune_process_logs(&mut cleanup, home, &owners, now);
-    cleanup.report.deliveries_removed = prune_context_deliveries(&mut cleanup, home, &owners, now);
+    cleanup.report.process_logs_removed = prune_process_logs(&mut cleanup, &owners, now);
+    cleanup.report.deliveries_removed = prune_context_deliveries(&mut cleanup, &owners, now);
     cleanup.report.backups_removed = prune_backups(&mut cleanup, database, &owners, now);
-    cleanup.report.lock_files_removed =
-        prune_lock_files(&mut cleanup, database, home, &owners, now);
+    cleanup.report.lock_files_removed = prune_lock_files(&mut cleanup, database, &owners, now);
     cleanup.screens(&owners, now);
+    cleanup.track(&home.join("runs"));
+    let machines = home.join("machines");
+    cleanup.track(&machines);
     if let Some(cutoff) = retention.cutoff(now) {
         cleanup.captures(home, &owners, cutoff);
-        for origin in directories(&home.join("machines")) {
+        for origin in directories(&machines) {
             cleanup.captures(&origin, &owners, cutoff);
         }
     }
@@ -140,13 +141,17 @@ fn directory(path: &Path) -> bool {
     path.symlink_metadata().is_ok_and(|m| m.is_dir())
 }
 
-fn directories(path: &Path) -> impl Iterator<Item = PathBuf> {
+fn entries(path: &Path) -> impl Iterator<Item = fs::DirEntry> {
     directory(path)
         .then(|| fs::read_dir(path).ok())
         .flatten()
         .into_iter()
         .flatten()
         .filter_map(Result::ok)
+}
+
+fn directories(path: &Path) -> impl Iterator<Item = PathBuf> {
+    entries(path)
         .map(|e| e.path())
         .filter(|path| directory(path))
 }
@@ -162,12 +167,18 @@ impl<'a> Cleanup<'a> {
         }
     }
 
-    fn credit(&mut self, path: &Path, meta: &fs::Metadata) {
+    // A covered entry with no removals reports zero. Unmanaged entries stay null.
+    fn track(&mut self, path: &Path) {
+        if let Ok(relative) = path.strip_prefix(self.home) {
+            self.report.by_entry.entry(relative.into()).or_default();
+        }
+    }
+
+    fn credit(&mut self, path: &Path, meta: &fs::Metadata) -> u64 {
         if !self.seen.insert((meta.dev(), meta.ino())) {
-            return;
+            return 0;
         }
         let bytes = meta.blocks() * 512;
-        self.report.removed_allocated_bytes += bytes;
         if let Some(name) = path
             .strip_prefix(self.home)
             .ok()
@@ -175,6 +186,7 @@ impl<'a> Cleanup<'a> {
         {
             *self.report.by_entry.entry(name.into()).or_default() += bytes;
         }
+        bytes
     }
 
     fn remove(&mut self, path: &Path, lock: bool) -> bool {
@@ -208,13 +220,8 @@ impl<'a> Cleanup<'a> {
 
     fn screens(&mut self, owners: &ActiveFileOwners, now: i64) {
         let dir = self.home.join("screens");
-        if !directory(&dir) {
-            return;
-        }
-        let Ok(entries) = fs::read_dir(dir) else {
-            return;
-        };
-        for entry in entries.flatten() {
+        self.track(&dir);
+        for entry in entries(&dir) {
             let path = entry.path();
             let Some(name) = path.file_name().and_then(|s| s.to_str()) else {
                 continue;
@@ -298,11 +305,9 @@ impl<'a> Cleanup<'a> {
         if !self.dry_run {
             fs::remove_dir_all(path)?;
         }
-        let before = self.report.removed_allocated_bytes;
         for meta in files {
-            self.credit(path, &meta);
+            self.report.capture_allocated_bytes += self.credit(path, &meta);
         }
-        self.report.capture_allocated_bytes += self.report.removed_allocated_bytes - before;
         self.report.captures_removed += 1;
         Ok(true)
     }
@@ -314,13 +319,9 @@ impl<'a> Cleanup<'a> {
 /// Uses atomic renames (never truncating in place): writers that open per event
 /// create a fresh `lf.log` on their next line, and any writer holding an open
 /// descriptor finishes writing cleanly into `lf.log.1`.
-fn rotate(
-    home: &Path,
-    max_bytes: u64,
-    keep_files: usize,
-    cleanup: &mut Cleanup<'_>,
-) -> std::io::Result<bool> {
-    let logs = home.join("logs");
+fn rotate(cleanup: &mut Cleanup<'_>, max_bytes: u64, keep_files: usize) -> std::io::Result<bool> {
+    let logs = cleanup.home.join("logs");
+    cleanup.track(&logs);
     if !directory(&logs) {
         return Ok(false);
     }
@@ -393,21 +394,10 @@ fn process_id_active(stem: &str, active: &HashSet<String>) -> bool {
     false
 }
 
-fn prune_process_logs(
-    cleanup: &mut Cleanup<'_>,
-    home: &Path,
-    owners: &ActiveFileOwners,
-    now: i64,
-) -> usize {
-    let logs = home.join("logs");
-    if !directory(&logs) {
-        return 0;
-    }
-    let Ok(entries) = fs::read_dir(&logs) else {
-        return 0;
-    };
+fn prune_process_logs(cleanup: &mut Cleanup<'_>, owners: &ActiveFileOwners, now: i64) -> usize {
+    let logs = cleanup.home.join("logs");
     let mut removed = 0;
-    for entry in entries.filter_map(Result::ok) {
+    for entry in entries(&logs) {
         let name = entry.file_name();
         let Some(name) = name.to_str() else {
             continue;
@@ -448,19 +438,13 @@ struct DeliverySessionOnly {
 
 fn prune_context_deliveries(
     cleanup: &mut Cleanup<'_>,
-    home: &Path,
     owners: &ActiveFileOwners,
     now: i64,
 ) -> usize {
-    let dir = home.join("context-deliveries");
-    if !directory(&dir) {
-        return 0;
-    }
-    let Ok(entries) = fs::read_dir(&dir) else {
-        return 0;
-    };
+    let dir = cleanup.home.join("context-deliveries");
+    cleanup.track(&dir);
     let mut removed = 0;
-    for entry in entries.filter_map(Result::ok) {
+    for entry in entries(&dir) {
         let path = entry.path();
         // `.thread` and `.store-gap` markers carry state and stay.
         if path.extension().and_then(|ext| ext.to_str()) != Some("json") {
@@ -536,7 +520,6 @@ fn prune_backups(
 fn prune_lock_files(
     cleanup: &mut Cleanup<'_>,
     database: &Path,
-    home: &Path,
     owners: &ActiveFileOwners,
     now: i64,
 ) -> usize {
@@ -550,9 +533,9 @@ fn prune_lock_files(
         .iter()
         .map(|id| format!("{id}.lock"))
         .collect();
-    removed += prune_lock_dir_matching(
+    removed += prune_lock_dir(
         cleanup,
-        &home.join("workspace-locks"),
+        &cleanup.home.join("workspace-locks"),
         &active,
         |name| name.ends_with(".lock"),
         Some(TRANSIENT_LOCK_GRACE_SECS),
@@ -569,6 +552,7 @@ fn prune_lock_files(
         cleanup,
         &canonical_db.with_extension("session-locks"),
         &active_fences,
+        |_| true,
         None,
         now,
     );
@@ -582,9 +566,9 @@ fn prune_lock_files(
             format!(".{digest}.launch.lock")
         })
         .collect();
-    removed += prune_lock_dir_matching(
+    removed += prune_lock_dir(
         cleanup,
-        &home.join("human-sessions"),
+        &cleanup.home.join("human-sessions"),
         &active_human_locks,
         |name| name.starts_with('.') && name.ends_with(".launch.lock"),
         None,
@@ -599,8 +583,9 @@ fn prune_lock_files(
         .collect();
     removed += prune_lock_dir(
         cleanup,
-        &home.join("creation-locks"),
+        &cleanup.home.join("creation-locks"),
         &active_creations,
+        |_| true,
         Some(TRANSIENT_LOCK_GRACE_SECS),
         now,
     );
@@ -620,6 +605,7 @@ fn prune_lock_files(
         cleanup,
         &canonical_db.with_extension("admission"),
         &active_admissions,
+        |_| true,
         Some(TRANSIENT_LOCK_GRACE_SECS),
         now,
     );
@@ -631,28 +617,13 @@ fn prune_lock_dir(
     cleanup: &mut Cleanup<'_>,
     dir: &Path,
     active_names: &HashSet<String>,
-    grace_secs: Option<i64>,
-    now: i64,
-) -> usize {
-    prune_lock_dir_matching(cleanup, dir, active_names, |_| true, grace_secs, now)
-}
-
-fn prune_lock_dir_matching(
-    cleanup: &mut Cleanup<'_>,
-    dir: &Path,
-    active_names: &HashSet<String>,
     matches_name: impl Fn(&str) -> bool,
     grace_secs: Option<i64>,
     now: i64,
 ) -> usize {
-    if !directory(dir) {
-        return 0;
-    }
-    let Ok(entries) = fs::read_dir(dir) else {
-        return 0;
-    };
+    cleanup.track(dir);
     let mut removed = 0;
-    for entry in entries.filter_map(Result::ok) {
+    for entry in entries(dir) {
         let name = entry.file_name();
         let Some(name) = name.to_str() else {
             continue;
@@ -715,8 +686,8 @@ mod tests {
 
         let mut budget = super::ScanBudget::new();
         let mut cleanup = super::Cleanup::new(home.path(), false, &mut budget);
-        assert!(!super::rotate(home.path(), 1024, 4, &mut cleanup).unwrap());
-        assert!(super::rotate(home.path(), 10, 4, &mut cleanup).unwrap());
+        assert!(!super::rotate(&mut cleanup, 1024, 4).unwrap());
+        assert!(super::rotate(&mut cleanup, 10, 4).unwrap());
 
         writeln!(open_writer, "late-line-on-old-fd").unwrap();
         drop(open_writer);
@@ -729,7 +700,7 @@ mod tests {
         // New writers create a fresh lf.log; rotating 4 more times keeps only 3 rotated + active (4 files).
         for gen in 2..=6 {
             fs::write(&active, format!("generation-{gen}-payload\n")).unwrap();
-            assert!(super::rotate(home.path(), 10, 4, &mut cleanup).unwrap());
+            assert!(super::rotate(&mut cleanup, 10, 4).unwrap());
         }
         fs::write(&active, "current-active\n").unwrap();
 
@@ -805,7 +776,11 @@ mod tests {
         }
         let busy = lock_file::lock_exclusive_verified(&locks.join("busy.lock")).unwrap();
         fs::write(locks.join("old.lock"), "").unwrap();
-        assert_eq!(prune(&db, now, Forever, true).unwrap().captures_removed, 0);
+        let forever = prune(&db, now, Forever, true).unwrap();
+        assert_eq!(forever.captures_removed, 0);
+        for name in ["runs", "machines"] {
+            assert_eq!(forever.by_entry[std::path::Path::new(name)], 0);
+        }
         let preview = prune(&db, now, Days(30), true).unwrap();
         assert!(old.exists() && remote.exists() && locks.join("old.lock").exists());
 

@@ -126,7 +126,7 @@ lf wt create --work EXP-12 --stack-on EXP-11         # place a local checkout fo
 lf worktree ls                                       # list managed worktrees on this Machine
 lf worktree path spike                               # print the worktree's path
 lf worktree rm spike                                 # remove a managed worktree
-lf worktree prune --dry-run                          # read-only preview of finished worktree cleanup (preserves live/dormant Sessions)
+lf worktree prune --dry-run                          # preview worktree cleanup and see which Sessions hold checkouts
 lf commit -m "retry budget"                          # `lf ws commit` — current-checkout delivery
 lf sync                                              # `lf ws sync` — merge main or stack parent
 lf publish                                           # `lf ws publish`

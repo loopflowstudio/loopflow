@@ -329,69 +329,52 @@ keep  /code/app.loo-88 · 22630.4 MiB · 20275.2 MiB build output · Task LOO-88
 keep  /code/app.spike · 610.0 MiB · 0.0 MiB build output · Session spike can be resumed
 ```
 
-`lf machine doctor --disk` (shortcut `lf doctor --disk`, `--json` supported) is
-strictly read-only — it writes nothing to `$LF_HOME`, SQLite, or Git metadata —
-and serves as the preview for `--prune`. It lists every top-level entry of
-`$LF_HOME` by allocated bytes (`st_blocks`, hardlink-deduplicated; on APFS
-clones, summed allocated bytes are an upper bound on free space recovered),
-reports the active `history.retention_days` policy and expired Loopflow history
-or captures, and classifies every worktree across this Machine's repositories
-(both under `workspaces_dir` and beside main checkouts) alongside its ignored
-build output (`build_allocated_bytes`). Worktrees under Home appear in both
-breakdowns. Count them once. The prune report shows sizes before cleanup and
-an outcome for each attempted worktree removal. Run `--disk` again to see
-the remaining allocation. A truncated scan reports partial sizes.
+Use `lf doctor --disk` to preview cleanup without writing to Home, SQLite,
+or Git. Check the paths marked `prune`, including side checkouts outside
+`workspaces_dir`. Both `--disk` and `--prune` support `--json`.
 
-`lf machine doctor --prune` (`lf doctor --prune`, `--json` supported) reclaims
-unused Loopflow disk space in one pass:
+The report counts allocated bytes once per hardlink within each breakdown.
+Worktrees under Home appear in both breakdowns. APFS clones can share blocks,
+so actual space recovered may be lower. Truncated scans show partial sizes.
 
-- Expired `history.db::session_history` rows and legacy `loopflow.db`
-  observations past `history.retention_days` (default `90` days in
-  `~/.lf/config.yaml`; `0` keeps forever — see
-  [Loopflow history retention](config.md#loopflow-history-retention)). Permanent
-  `history.db::turns` rows and daily spend rollups are never removed.
-- Expired capture directories under `$LF_HOME/runs/` and
-  `$LF_HOME/machines/*/runs/` past the same retention window (never removing a
-  capture referenced by a live or dormant Session).
-- Stale Home files: rotated `logs/lf.log` (32 MB, 4 files), finished
-  `terminal-*.log` and `graph-*.log` untouched for 30 days, completed
-  `context-deliveries/*.json` after 7 days, legacy `screens/*.ghostsnp` and
-  inactive `screens/*.screen` untouched for 30 days, old `loopflow.db.backup-*`
-  snapshots 7 days after the next schema took over, and unlocked stale lock
-  files under `workspace-locks/` and lock directories.
-- Abandoned worktrees across this Machine's registered repositories, plus build
-  output in completed worktrees.
+`lf doctor --prune` shows sizes before cleanup and the outcome of each
+attempted worktree removal. Run `--disk` again to measure what remains.
 
-Worktree pruning (`lf machine doctor --prune` and `lf worktree prune`) saves
-unpushed commits under `refs/lf/pruned/<branch>/<commit>` first and preserves
-unfinished Tasks, active processes, open PRs, and live Sessions' checkouts:
+### What cleanup removes
 
-- A **running agent** (or live held terminal) is a hard keep: its checkout is
-  never removed, even if its Task finished or `--all` is passed.
-- A **dormant Session** (idle-stopped, resumable) keeps a stale unowned checkout
-  (including under `--all`), but does not block removing a finished Task's,
-  merged, closed-PR, or moved checkout.
-- A never-launched primary Session row or an exited interactive Session does
-  not hold a checkout.
+Hourly maintenance and `lf doctor --prune` share these rules.
 
-If `~/.lf/config.yaml` cannot be parsed, `--prune` skips age-based history and
-capture expiry, still runs the non-age cleanup (dead-owner liveness, non-history
-Home files, and worktrees), reports the config error, and exits non-zero. If an
-individual worktree removal fails, it is reported without aborting the rest of
-the pass and `--prune` exits non-zero.
+- Expire Session history, legacy observations and request captures after the
+  [configured retention window](config.md#loopflow-history-retention). Keep
+  turns, daily spend rollups and captures held by live or dormant Sessions.
+- Rotate `logs/lf.log` at 32 MiB, keeping four files. Remove finished
+  `terminal-*.log`, `graph-*.log` and inactive `screens/*.screen` files after
+  30 days without changes. Remove legacy `screens/*.ghostsnp` files immediately.
+- Remove completed `context-deliveries/*.json` after seven days, migration
+  backups seven days after the next schema takes over, and stale unlocked locks.
 
-Build output inside unfinished Tasks' checkouts appears as
-`build_allocated_bytes` in `--disk` but is not removed by `--prune` (which
-cleans build directories only for completed ownership). `scripts/disk-cleanup.sh`
-reclaims idle build caches (`target`, `node_modules`, `.venv`, `DerivedData`)
-not held by any running process; when a cleaner warning fires, inspect
-`~/Library/Logs/loopflow-disk-cleanup.json` or run `scripts/disk-cleanup.sh`
-directly.
+Only the manual command also prunes abandoned worktrees across registered
+repositories and eligible build output in completed worktrees. If the policy
+is unreadable, history and capture expiry pause. Other cleanup continues.
+`--prune` reports configuration and removal failures and exits nonzero.
 
-The server's hourly maintenance runs the same `history.retention_days` and Home
-file retention rules automatically (rotating logs, pruning expired history,
-captures, screens, backups, and stale locks), and never prunes Git worktrees on
-its own.
+### Which checkouts stay
+
+`lf doctor --prune` and `lf worktree prune` protect unfinished Tasks, open PRs
+and active processes. Before removing a checkout, they save unpushed commits
+under `refs/lf/pruned/<branch>/<commit>`.
+
+- A running agent or live held terminal protects its checkout even after
+  Task completion or with `lf worktree prune --all`.
+- A dormant Session protects a stale checkout even with `--all`. A finished
+  Task, merge, closed PR or move can still release that checkout.
+- Never-launched Sessions and exited interactive Sessions hold no checkout.
+
+`--disk` includes unfinished Tasks' build output in `build_allocated_bytes`.
+`--prune` leaves it in place. For idle caches such as `target`, `node_modules`,
+`.venv` and `DerivedData`, run `scripts/disk-cleanup.sh`. It skips caches held
+by running processes. For cleaner warnings, inspect
+`~/Library/Logs/loopflow-disk-cleanup.json`.
 
 **Do not rely on the automatic clone for cutover rollback.** `lf install`
 can delete it on settlement when no older build is running. It omits

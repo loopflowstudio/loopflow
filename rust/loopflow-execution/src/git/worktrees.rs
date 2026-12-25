@@ -198,6 +198,12 @@ pub struct WorktreeOwnership {
     pub process_paths: HashSet<PathBuf>,
 }
 
+impl WorktreeOwnership {
+    pub(crate) fn running_session(&self, path: &Path) -> Option<&String> {
+        held_by(path, &self.running_session_checkouts)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct WorktreePruneTarget {
     pub path: PathBuf,
@@ -1139,7 +1145,7 @@ fn classify(
         && branch.is_some_and(|branch| ownership.live_branches.contains(branch))
     {
         Some(Keep::UnfinishedTaskBranch)
-    } else if let Some(session) = held_by(path, &ownership.running_session_checkouts) {
+    } else if let Some(session) = ownership.running_session(path) {
         Some(Keep::RunningSession {
             session: session.clone(),
         })

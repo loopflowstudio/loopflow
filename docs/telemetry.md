@@ -269,15 +269,11 @@ required-nullable `subject`, and required-nullable `duration_ms`:
   Both fallback kinds carry a `reason` and recorded turn `facts`.
   [Example pages and text chunks](../tests/fixtures/dto/session_transcript.json)
 
-Loopflow stores its own lightweight records separately from active state in
-`~/.lf/history.db`: one row per provider turn (kept permanently) and
-Session history (retries, failures, provider switches) retained together with
-`$LF_HOME/runs/` capture artifacts for `history.retention_days` (default `90`
-days in `~/.lf/config.yaml`; `0` keeps forever — see
-[Loopflow history retention](config.md#loopflow-history-retention)). The server
-applies this policy hourly (leaving live and dormant Sessions' captures intact),
-and `lf machine doctor --prune` applies it on demand alongside Home file and
-abandoned worktree cleanup (preview first with `lf machine doctor --disk`).
+Loopflow permanently records provider turns in `~/.lf/history.db`. Session
+history (retries, failures, provider switches) and request captures share the
+[Machine's retention window](config.md#loopflow-history-retention), which
+defaults to 90 days.
+
 Resumable Session inputs live in the main store separately from `history.db`, so
 deleting or locking `history.db` degrades missing live usage to `null` (never `0`)
 without blocking Session resume, Run admission, checkpoints, or steers, and
@@ -306,10 +302,8 @@ lf machine doctor --prune     # reclaim expired Loopflow history, captures, stal
 
 `lf machine doctor` checks each subsystem (`ok`, `warn`, or `fail`, plus
 `--json`) and lists any stray agent processes left behind after a crash so you
-can inspect and stop them by PID. `--retention` reports provider transcript
-retention (separate from Loopflow's own `history.retention_days`); `--disk`
-accounts for `$LF_HOME` and worktree disk usage without modifying disk, and
-`--prune` reclaims what `--disk` marks prunable.
+can inspect and stop them by PID. See [disk cleanup](troubleshooting.md#disk-filling-up-stale-worktrees-and-branches)
+for the files and worktrees covered by `--prune`.
 
 ## Reference
 

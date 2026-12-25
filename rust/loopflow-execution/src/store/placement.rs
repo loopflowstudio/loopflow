@@ -89,6 +89,7 @@ fn resolved_placement(
             )
         };
         layers.push(ConfigDeclarations {
+            skipped_tracker: false,
             source: ConfigSource::Personal,
             scope,
             position,
@@ -121,6 +122,7 @@ fn resolved_placement(
             crate::config::settings::insert(&mut value, &["machine"], machine.clone());
         }
         layers.push(crate::config::ConfigDeclarations {
+            skipped_tracker: false,
             source: ConfigSource::Personal,
             position: if scope.is_some() {
                 crate::config::settings::Position::Work(depth, None)

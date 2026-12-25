@@ -282,7 +282,23 @@ changes, shells and Sessions from mini through your local server. `lf work show`
 the saved plan and execution on the Machine answering. `lf machine state` and
 `lf ready` read this Machine and every live registered Machine together
 (including mini's Runs, Sessions, and checkpoints), and `lf attend` and
-`lf run` forward straight to the Machine running the Work.
+`lf run` forward straight to the Machine running the Work. `lf machine rm mini`
+forgets the connection without stopping work running there.
+
+```text
+$ lf work move LOO-12 --to mini
+Checked mini: it can take LOO-12
+Stopped LOO-12 at `implement`
+Committed and pushed LOO-12 on loo-12
+Arrived on mini (Graph at `implement`); its Session moved with it
+Running on mini as Run run_a1b2c3
+  follow: lf run show run_a1b2c3
+
+$ lf work move LOO-12 --to mini                  # retry after an interrupted transfer or lost reply
+Carrying on LOO-12's move to mini
+Arrived on mini (Graph at `implement`); its Session moved with it
+```
+
 Moving a Task (`lf work move LOO-12 --to mini`) fences source writers
 before transfer and carries its Workspace branch, checked `.lf/scratch/` notes
 (up to 2,000 entries, rejecting symlinks),
@@ -290,12 +306,21 @@ before transfer and carries its Workspace branch, checked `.lf/scratch/` notes
 `attended`/pause state, and the frozen Run with its waiting checkpoint while
 leaving `git status` clean. Across non-portable harnesses such as Antigravity (`agy`),
 the destination seeds a fresh provider conversation from the conversation log
-instead of failing on missing transcript files. The
-source settles only after receiving the destination's exact arrival receipt: if
-the destination is unreachable after send, the source stays fenced
-(`sent, arrival unknown`), and retrying the same move returns the stored receipt
-without duplicating the Workspace, Run, Session, or steers. `lf machine rm
-mini` forgets the connection without stopping work running there.
+instead of failing on missing transcript files.
+
+The destination stages the checkout and conversation before committing
+ownership, Workspace placement, Run, steers, pause/`auto` state, and its arrival
+receipt together, so an interruption mid-receive (such as a failed transcript
+import) leaves no half-placed Task on the destination; retrying
+`lf work move LOO-12 --to mini` reuses the staged worktree and completes once.
+The source settles only after receiving that exact arrival receipt: if the reply
+is lost after send, the source stays fenced (`sent, arrival unknown`), and
+retrying the same move settles the source from the stored receipt without
+duplicating the Workspace, Run, Session, or steers. If the destination already
+resumed, advanced, paused, finished, or moved the Run, retrying leaves it
+untouched with no rewind; if the reply dropped before the stopped Run resumed
+and nothing on the destination has touched it yet, retrying resumes it once from
+its saved step (otherwise it rests at that step until `lf run LOO-12` runs).
 
 This Machine is its own hub by default. Name an always-on Machine as your hub
 (`lf machine hub mini`) to share plans and work memory across Machines. The hub

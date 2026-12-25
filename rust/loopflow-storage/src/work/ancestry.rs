@@ -173,7 +173,7 @@ pub(crate) fn select_in_scope(
     }
 }
 
-fn select_exact(
+pub(crate) fn select_exact(
     conn: &Connection,
     repository: Option<&str>,
     id: &str,

@@ -93,12 +93,13 @@ fn load_user_name(directory: &Path) -> Result<Option<String>, LoadError> {
 /// as `logs.linear_requests`; never read from a repository. Absent, unreadable
 /// or not a boolean is off.
 pub(crate) fn machine_flag(home: &Path, path: &[&str]) -> bool {
-    let Ok(Some(mut value)) = load_yaml_file(&home.join("config.yaml")) else {
+    let Ok(Some(file)) = load_yaml_file(&home.join("config.yaml")) else {
         return false;
     };
+    let mut value = &file.value;
     for key in path {
         match value.get(*key) {
-            Some(child) => value = child.clone(),
+            Some(child) => value = child,
             None => return false,
         }
     }
@@ -534,8 +535,13 @@ pub fn parse_agent(agent: &str) -> (String, Option<String>) {
     }
 }
 
+struct PersonalFile {
+    value: serde_yaml_ng::Value,
+    skipped_tracker: bool,
+}
+
 /// Load YAML file, returning None if not present or empty.
-fn load_yaml_file(path: &Path) -> Result<Option<serde_yaml_ng::Value>, LoadError> {
+fn load_yaml_file(path: &Path) -> Result<Option<PersonalFile>, LoadError> {
     let content = match crate::observe::read_to_string(path) {
         Ok(content) => content,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
@@ -544,9 +550,13 @@ fn load_yaml_file(path: &Path) -> Result<Option<serde_yaml_ng::Value>, LoadError
     if content.trim().is_empty() {
         return Ok(None);
     }
-    let mut value = serde_yaml_ng::Value::Mapping(reader::parse(&content, path));
+    let (mapping, skipped_tracker) = reader::parse_preferences(&content, path);
+    let mut value = serde_yaml_ng::Value::Mapping(mapping);
     normalize_preferences(&mut value);
-    Ok(Some(value))
+    Ok(Some(PersonalFile {
+        value,
+        skipped_tracker,
+    }))
 }
 
 /// Repository YAML is authored in Git. Report malformed syntax and duplicate
@@ -722,9 +732,13 @@ fn selected_wave(
 
 /// The repository's tracker, resolved once per bounded planning hook.
 pub fn load_planning_transport(repo_root: &Path) -> Result<Option<TrackerConfig>, LoadError> {
-    Ok(load_config(Some(repo_root))?
-        .unwrap_or_default()
-        .planning_transport())
+    let settings = resolved(Some(repo_root), None)?;
+    if settings.invalid_tracker {
+        return Err(LoadError::InvalidSetting(
+            "invalid repository tracker settings".into(),
+        ));
+    }
+    Ok(settings.config.planning_transport())
 }
 
 /// A position's declarations with their authoring provenance.
@@ -733,6 +747,7 @@ pub struct ConfigDeclarations {
     pub source: ConfigSource,
     pub scope: settings::SettingScope,
     pub(crate) position: Position,
+    pub(crate) skipped_tracker: bool,
     pub path: PathBuf,
     pub value: serde_yaml_ng::Value,
 }
@@ -852,6 +867,7 @@ fn layers_for_work<'a>(
     if let Some(repo_root) = repo_root {
         let path = repo_root.join(".lf/config.yaml");
         layers.push(ConfigDeclarations {
+            skipped_tracker: false,
             source: ConfigSource::Repository,
             scope: SettingScope::Repository,
             position: Position::RepoGit(0, repo_id.clone()),
@@ -869,6 +885,7 @@ fn layers_for_work<'a>(
                         .map_err(|error| LoadError::InvalidGraph(error.to_string()))?
                 {
                     layers.push(ConfigDeclarations {
+                        skipped_tracker: false,
                         source: ConfigSource::Repository,
                         scope: SettingScope::Work,
                         position: Position::RepoGit(depth + 1, repo_id.clone()),
@@ -921,6 +938,7 @@ fn layers_for_work<'a>(
             .map_err(|error| LoadError::InvalidSetting(error.to_string()))?;
         files::overlay(&mut value, &settings::cleared_preferences(&item.cleared));
         layers.push(ConfigDeclarations {
+            skipped_tracker: false,
             source: ConfigSource::Personal,
             scope,
             position,
@@ -953,23 +971,25 @@ enum PrivateWaves<'a> {
 /// and Wave positions. Released Waves can still be addressed by name.
 fn private_repository_layers(
     path: &Path,
-    mut document: serde_yaml_ng::Value,
+    mut file: PersonalFile,
     repository: Option<&loopflow_model::id::WorkId>,
     selection: PrivateWaves<'_>,
 ) -> Result<Vec<ConfigDeclarations>, LoadError> {
     use settings::SettingScope;
 
-    let waves = document
+    let waves = file
+        .value
         .as_mapping_mut()
         .and_then(|map| map.remove("waves"));
     let mut layers = vec![ConfigDeclarations {
+        skipped_tracker: file.skipped_tracker,
         source: ConfigSource::Personal,
         scope: SettingScope::Repository,
         position: repository.map_or(Position::Work(0, None), |id| {
             Position::LocalWork(0, id.clone())
         }),
         path: path.to_owned(),
-        value: document,
+        value: file.value,
     }];
     let Some(waves) = waves else {
         return Ok(layers);
@@ -977,6 +997,7 @@ fn private_repository_layers(
     let mut add = |depth, id: &str| {
         if let Some(value) = waves.get(id) {
             layers.push(ConfigDeclarations {
+                skipped_tracker: false,
                 source: ConfigSource::Personal,
                 scope: SettingScope::Work,
                 position: id.parse().map_or(Position::Work(depth, None), |id| {
@@ -1021,11 +1042,11 @@ fn personal_file_layers(
             crate::observe::exists(&repo.join(".git"));
             let path = files::private_path(repo)
                 .map_err(|error| LoadError::InvalidGraph(error.to_string()))?;
-            let mut value = load_yaml_file(&path)?;
-            if let Some(value) = &mut value {
-                files::filter_scratch_backup(&path, value);
+            let mut file = load_yaml_file(&path)?;
+            if let Some(file) = &mut file {
+                files::filter_scratch_backup(&path, &mut file.value);
             }
-            Ok::<_, LoadError>((path, value))
+            Ok::<_, LoadError>((path, file))
         })
         .transpose()?;
     // Export happens on writes. Until the checkout can receive the file,
@@ -1042,9 +1063,9 @@ fn personal_file_layers(
             let parts: Vec<_> = typed.split('.').collect();
             if local
                 .as_ref()
-                .and_then(|(_, document)| {
+                .and_then(|(_, file)| {
                     let work = (!item.is_repository()).then_some(&item.id);
-                    let owner = files::local_slot(document.as_ref()?, work)?;
+                    let owner = files::local_slot(&file.as_ref()?.value, work)?;
                     parts.iter().try_fold(owner, |node, key| node.get(*key))
                 })
                 .is_none()
@@ -1058,6 +1079,7 @@ fn personal_file_layers(
             }
         }
         layers.push(ConfigDeclarations {
+            skipped_tracker: false,
             source: ConfigSource::Personal,
             scope: if depth == 0 {
                 settings::SettingScope::Repository
@@ -1078,18 +1100,19 @@ fn personal_file_layers(
         return Ok(layers);
     }
     let path = home.join("config.yaml");
-    if let Some(value) = load_yaml_file(&path)? {
+    if let Some(file) = load_yaml_file(&path)? {
         layers.push(ConfigDeclarations {
+            skipped_tracker: file.skipped_tracker,
             source: ConfigSource::Personal,
             scope: settings::SettingScope::Global,
             position: Position::PersonalGlobal,
             path,
-            value,
+            value: file.value,
         });
     }
-    if let Some((path, Some(value))) = local {
+    if let Some((path, Some(file))) = local {
         layers.extend(private_repository_layers(
-            &path, value, repository, selection,
+            &path, file, repository, selection,
         )?);
     }
     Ok(layers)
@@ -1123,10 +1146,10 @@ pub fn resolved_standalone(
     let outside = settings::outside()?;
     let mut layers = global_file_layers(&outside)?;
     let path = directory.join(files::PRIVATE_FILE);
-    if let Some(value) = load_yaml_file(&path)? {
+    if let Some(file) = load_yaml_file(&path)? {
         layers.extend(private_repository_layers(
             &path,
-            value,
+            file,
             None,
             PrivateWaves::Lineage(&[]),
         )?);
@@ -1348,7 +1371,10 @@ mod tests {
         let path = repo.path().join(".lf/config.local.yaml");
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         let read = |wave| {
-            let document = serde_yaml_ng::from_str("waves: {}\n").unwrap();
+            let document = super::PersonalFile {
+                value: serde_yaml_ng::from_str("waves: {}\n").unwrap(),
+                skipped_tracker: false,
+            };
             super::private_repository_layers(
                 &path,
                 document,
@@ -1805,7 +1831,7 @@ summaries:
         let result = load_yaml_file(&config_path);
         assert!(result.is_ok());
         let value = result.unwrap().expect("should have value");
-        assert!(value.is_mapping());
+        assert!(value.value.is_mapping());
     }
 
     #[test]

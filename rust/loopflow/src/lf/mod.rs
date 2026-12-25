@@ -208,11 +208,10 @@ impl Cli {
             let Some(Commands::Run(args)) = self.command.take() else {
                 unreachable!("matched the Run command");
             };
-            let mut command = args.into_command(self.work.as_deref())?;
-            if let Commands::Task { cmd } = &mut command {
-                cmd.answer_checkpoint(&mut self.work)?;
-            }
-            self.command = Some(command);
+            self.command = Some(args.into_command(self.work.as_deref())?);
+        }
+        if let Some(Commands::Task { cmd }) = &mut self.command {
+            cmd.answer_checkpoint(&mut self.work)?;
         }
         if let Some(Commands::Worktree {
             cmd: WorktreeCommand::Create(place),
@@ -3753,12 +3752,16 @@ mod tests {
         }
         assert!(!steer.json);
 
-        for removed in ["acknowledge", "decide", "request-decision"] {
+        for removed in ["acknowledge", "decide", "request-decision", "reply"] {
             assert!(
                 Cli::try_parse_from(["lf", "task", removed, "INF-123"]).is_err(),
                 "{removed} must not remain as a compatibility command"
             );
         }
+        assert!(
+            Cli::try_parse_from(["lf", "work", "reply", "INF-123"]).is_err(),
+            "work reply must not remain as a compatibility command"
+        );
     }
 
     /// The server carries a `run.answer` as `lf run --decision=<value>`.
@@ -3768,6 +3771,47 @@ mod tests {
             let decision = format!("--decision={decision}");
             Cli::try_parse_from(["lf", "run", "--generation=1", &decision, "--", "step_1"])
                 .expect("carried decision");
+        }
+    }
+
+    #[test]
+    fn checkpoint_run_addresses_normalize_for_lf_run_and_hidden_work_run() {
+        let step_id = "step_00000000000040008000000000000001";
+        let work_id = "task_00000000000040008000000000000001";
+
+        for (argv, expected_target, expected_work) in [
+            (
+                vec!["lf", "--work", work_id, "run", step_id, "--generation", "1"],
+                step_id,
+                Some(work_id),
+            ),
+            (
+                vec!["lf", "work", "run", work_id, "--generation", "1"],
+                work_id,
+                None,
+            ),
+            (
+                vec!["lf", "task", "run", work_id, "--generation", "1"],
+                work_id,
+                None,
+            ),
+        ] {
+            let cli = Cli::try_parse_from(argv)
+                .expect("parse checkpoint reply")
+                .checked()
+                .expect("normalize checkpoint reply");
+            assert!(!cli.may_launch_agent());
+            assert!(matches!(
+                cli.command,
+                Some(Commands::Task {
+                    cmd: TaskCommand::Reply(CheckpointAnswerArgs {
+                        ref target,
+                        generation: Some(1),
+                        ref work,
+                        ..
+                    })
+                }) if target == expected_target && work.as_deref() == expected_work
+            ));
         }
     }
 

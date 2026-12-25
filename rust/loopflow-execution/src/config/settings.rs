@@ -171,6 +171,7 @@ impl EffectiveSetting {
 pub struct ResolvedSettings {
     pub config: Config,
     pub settings: BTreeMap<String, EffectiveSetting>,
+    pub(super) invalid_tracker: bool,
 }
 
 impl ResolvedSettings {
@@ -726,24 +727,31 @@ fn leaves(value: &Value, path: &mut Vec<String>, result: &mut Vec<(Vec<String>, 
     }
 }
 
-// File mistakes must not stop unrelated work. Keep usable preferences;
-// explicit setters and invocation overrides remain strict.
+/// Keep usable preferences. Report a malformed tracker separately so a Hub
+/// cannot mistake recovery for a decision to sync without a tracker.
 pub(crate) fn filter_file_preferences(
     value: &mut Value,
     file: &std::path::Path,
     source: ConfigSource,
     scope: SettingScope,
-) {
+) -> bool {
     if !value.is_mapping() && !value.is_null() {
         super::reader::warn(file, None, "skipping settings that are not a mapping");
         *value = Value::Mapping(Default::default());
     }
     super::normalize_preferences(value);
+    let planning = value.get("planning").cloned();
     _filter_file_structure(value, &mut Vec::new(), file, source, scope);
     let Some(root) = value.as_mapping_mut() else {
-        return;
+        return false;
     };
+    // Structure filtering removes clears and out-of-scope declarations.
+    let planning = planning.filter(|_| root.contains_key("planning"));
     _validate_or_filter_block(root, Vec::new(), file);
+    let invalid_tracker = planning.is_some_and(|declaration| {
+        root.get("planning") != Some(&declaration)
+            && serde_yaml_ng::from_value::<super::TrackerConfig>(declaration).is_err()
+    });
     if let Some(skills) = root.get_mut("skills").and_then(Value::as_mapping_mut) {
         for (skill_key, target) in skills.iter_mut() {
             if let (Some(skill_name), Some(skill_map)) =
@@ -787,6 +795,7 @@ pub(crate) fn filter_file_preferences(
             }
         }
     }
+    invalid_tracker
 }
 
 /// Account routing preferences the released lf still reads from personal
@@ -1077,6 +1086,7 @@ pub(crate) fn resolve_with(
             target: SettingTarget::General,
             value: defaults,
         },
+        false,
     ));
     if let Some(skill) = skill {
         candidates.extend(
@@ -1087,12 +1097,14 @@ pub(crate) fn resolve_with(
                     (
                         Position::file(candidate.source, candidate.scope, 0),
                         candidate,
+                        false,
                     )
                 }),
         );
     }
     let invocation = [
         ConfigDeclarations {
+            skipped_tracker: false,
             source: ConfigSource::Environment,
             scope: SettingScope::Global,
             position: Position::Invocation,
@@ -1100,6 +1112,7 @@ pub(crate) fn resolve_with(
             value: outside.environment.clone(),
         },
         ConfigDeclarations {
+            skipped_tracker: false,
             source: ConfigSource::CommandLine,
             scope: SettingScope::Global,
             position: Position::Invocation,
@@ -1128,17 +1141,19 @@ pub(crate) fn resolve_with(
                         .map_err(|error| invalid(error.to_string()))?;
                 }
             }
+            if stored.get("planning").is_some() {
+                layer.skipped_tracker = false;
+            }
             super::files::remove_leaves(&mut layer.value, &stored);
         }
         if file_filtered {
-            filter_file_preferences(&mut layer.value, &layer.path, layer.source, layer.scope);
+            layer.skipped_tracker |=
+                filter_file_preferences(&mut layer.value, &layer.path, layer.source, layer.scope);
         } else {
             super::normalize_preferences(&mut layer.value);
-        }
-        if layer.value.is_null() {
-            continue;
-        }
-        if !file_filtered {
+            if layer.value.is_null() {
+                continue;
+            }
             validate_preferences(&layer.value, false, true)
                 .map_err(|error| invalid(format!("{}: {error}", layer.path.display())))?;
             if let Some(values) = layer.value.as_mapping() {
@@ -1163,6 +1178,7 @@ pub(crate) fn resolve_with(
                     target,
                     value: value.clone(),
                 },
+                layer.skipped_tracker,
             ));
         }
     }
@@ -1181,11 +1197,18 @@ pub(crate) fn resolve_with(
             (*position == Position::PersonalGlobal) == is_work_locator(&candidate.locator),
         )
     };
-    candidates.sort_by_key(|(position, candidate)| priority(position, candidate));
+    candidates.sort_by_key(|(position, candidate, _)| priority(position, candidate));
     let mut explanations: BTreeMap<String, EffectiveSetting> = BTreeMap::new();
     let mut ranks = BTreeMap::new();
     let mut merged = Value::Mapping(Default::default());
-    for (position, mut candidate) in candidates {
+    let mut invalid_tracker = false;
+    for (position, mut candidate, skipped_tracker) in candidates {
+        // A higher declaration replaces the entire tracker, including any error.
+        if candidate.target == SettingTarget::General
+            && (skipped_tracker || candidate.value.get("planning").is_some())
+        {
+            invalid_tracker = skipped_tracker;
+        }
         let mut values = std::mem::replace(&mut candidate.value, Value::Null);
         if let Some(map) = values.as_mapping_mut() {
             if let Some(value) = map.get_mut("machine") {
@@ -1367,6 +1390,7 @@ pub(crate) fn resolve_with(
     Ok(ResolvedSettings {
         config,
         settings: explanations,
+        invalid_tracker,
     })
 }
 
@@ -1404,6 +1428,7 @@ pub fn resolve(config: &Config, skill: Option<&Skill>) -> Result<ResolvedSetting
     }
     resolve_layers(
         &[ConfigDeclarations {
+            skipped_tracker: false,
             source: ConfigSource::Repository,
             scope: SettingScope::Repository,
             position: Position::RepoGit(0, None),
@@ -1556,6 +1581,7 @@ mod tests {
 
     fn layer(kind: ConfigSource, scope: SettingScope, text: &str) -> ConfigDeclarations {
         ConfigDeclarations {
+            skipped_tracker: false,
             position: super::Position::file(kind, scope, 0),
             source: kind,
             scope,
@@ -1993,6 +2019,31 @@ mod tests {
             resolved.explain("yolo", None).unwrap().layers[1].value,
             ConfigValue::Cleared
         );
+    }
+
+    #[test]
+    fn my_work_can_clear_a_malformed_global_tracker() {
+        use crate::config::{environment::EnvVarGuard, resolved_with_work_settings};
+        use loopflow_model::id::WorkId;
+        use loopflow_storage::sqlite::WorkSettings;
+
+        let _lock = loopflow_test_support::env_lock().lock().unwrap();
+        let home = tempfile::tempdir().unwrap();
+        let _home = EnvVarGuard::set("LF_HOME", home.path().to_str().unwrap());
+        std::fs::write(home.path().join("config.yaml"), "planning: [broken").unwrap();
+        let resolve = |work| resolved_with_work_settings(None, None, work, None).unwrap();
+        assert!(resolve(&[]).invalid_tracker);
+        let cleared = resolve(&[WorkSettings {
+            id: WorkId::personal_root(),
+            repository_id: None,
+            short_name: None,
+            values: Default::default(),
+            cleared: vec!["planning".into()],
+            local: Default::default(),
+            legacy_imported: false,
+        }]);
+        assert!(!cleared.invalid_tracker);
+        assert_eq!(cleared.config.planning_transport(), None);
     }
 
     #[test]

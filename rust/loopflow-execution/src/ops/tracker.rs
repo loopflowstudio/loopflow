@@ -409,16 +409,6 @@ impl Tracker {
         }
     }
 
-    /// Asana comments carry no caller identity, so a Loopflow comment is its
-    /// visible text as the tracker reads it back. Linear comments keep their
-    /// Loopflow ids.
-    pub(crate) fn claimed_comment(&self, body: &str) -> Option<String> {
-        match self {
-            Self::Asana(_) => Some(crate::asana::comment_markdown(&visible_text(body))),
-            _ => None,
-        }
-    }
-
     pub(crate) async fn issue_ownership(
         &self,
         id: &str,
@@ -511,22 +501,6 @@ async fn asana(store: &Store, repo: &Path, team: &str) -> OpsResult<Tracker> {
     Ok(Tracker::Asana(
         AsanaClient::new(token, team, repository).with_project_links(links),
     ))
-}
-
-/// A comment without Loopflow's hidden `<!-- loopflow-… -->` markers, which
-/// trackers without comment IDs would otherwise show.
-pub(crate) fn visible_text(body: &str) -> String {
-    let mut text = String::new();
-    let mut rest = body;
-    while let Some(start) = rest.find("<!-- loopflow-") {
-        text.push_str(&rest[..start]);
-        rest = match rest[start..].find("-->") {
-            Some(end) => &rest[start + end + 3..],
-            None => "",
-        };
-    }
-    text.push_str(rest);
-    text.trim().to_string()
 }
 
 // ---- Shared by both trackers: owners and events in store words ----
@@ -840,7 +814,7 @@ pub(crate) mod fake {
 
 #[cfg(test)]
 mod tests {
-    use super::{creation_id, visible_text};
+    use super::creation_id;
     use loopflow_model::durable::TaskId;
 
     #[test]
@@ -881,17 +855,6 @@ mod tests {
                 task
             );
         }
-    }
-
-    #[test]
-    fn visible_text_hides_loopflow_markers() {
-        assert_eq!(
-            visible_text(
-                "Ship it\n\n<!-- loopflow-requester:\"Jack\" -->\n\n<!-- loopflow-steer:1 -->"
-            ),
-            "Ship it"
-        );
-        assert_eq!(visible_text("<!-- other --> kept"), "<!-- other --> kept");
     }
 
     #[test]

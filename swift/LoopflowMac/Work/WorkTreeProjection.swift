@@ -1,5 +1,245 @@
+import Darwin
 import Foundation
 import Loopflow
+import Synchronization
+
+struct PreparedQuery: Sendable {
+    let raw: String
+    let asciiNeedle: [UInt8]?
+
+    var isEmpty: Bool { raw.isEmpty }
+
+    init(_ raw: String, locale: Locale = .current) {
+        self.raw = raw
+        if !raw.isEmpty, Self.supportsASCIIFastPath(locale: locale) {
+            self.asciiNeedle = Self.asciiLowercasedBytes(of: raw)
+        } else {
+            self.asciiNeedle = nil
+        }
+    }
+
+    func matches(_ haystack: String) -> Bool {
+        guard !raw.isEmpty else { return false }
+        guard let needle = asciiNeedle else {
+            return haystack.localizedStandardContains(raw)
+        }
+        return Self.asciiCaseInsensitiveContains(haystack, needle: needle)
+            ?? haystack.localizedStandardContains(raw)
+    }
+
+    static func supportsASCIIFastPath(locale: Locale = .current) -> Bool {
+        let identifier = locale.identifier.lowercased()
+        if identifier.contains("trad") || identifier.contains("phonebk") {
+            return false
+        }
+        guard let language = locale.language.languageCode?.identifier.lowercased() else {
+            return true
+        }
+        return !nonASCIIFastPathLanguages.contains(language)
+    }
+
+    /// Languages with non-1:1 ASCII primary collation (Turkic dotted/dotless I
+    /// or ICU ASCII digraph/trigraph contractions).
+    private static let nonASCIIFastPathLanguages: Set<String> = [
+        "tr", "az",
+        "da", "nb", "nn", "fo", "kl",
+        "cs", "sk", "hu", "hr", "bs", "sr",
+        "cy", "sq", "mt"
+    ]
+
+    @inline(__always)
+    static func asciiLowercased(_ byte: UInt8) -> UInt8 {
+        (byte >= 0x41 && byte <= 0x5A) ? (byte &+ 0x20) : byte
+    }
+
+    static func asciiLowercasedBytes(of string: String) -> [UInt8]? {
+        var bytes: [UInt8] = []
+        bytes.reserveCapacity(string.utf8.count)
+        for byte in string.utf8 {
+            if byte >= 0x80 { return nil }
+            bytes.append(asciiLowercased(byte))
+        }
+        return bytes
+    }
+
+    private static func asciiCaseInsensitiveContains(_ haystack: String, needle: [UInt8]) -> Bool? {
+        haystack.utf8.withContiguousStorageIfAvailable { buf -> Bool? in
+            for byte in buf where byte >= 0x80 { return nil }
+            let needleCount = needle.count
+            guard buf.count >= needleCount else { return false }
+            let first = needle[0]
+            let limit = buf.count - needleCount
+            for i in 0...limit where asciiLowercased(buf[i]) == first {
+                var j = 1
+                while j < needleCount && asciiLowercased(buf[i &+ j]) == needle[j] {
+                    j &+= 1
+                }
+                if j == needleCount { return true }
+            }
+            return false
+        } ?? nil
+    }
+}
+
+struct ASCIISearchBuffer: Sendable {
+    struct Scanner {
+        private let hayBase: UnsafePointer<UInt8>?
+        private let needleBase: UnsafePointer<UInt8>?
+        private let needleCount: Int
+
+        fileprivate init(hayBase: UnsafePointer<UInt8>?, needleBase: UnsafePointer<UInt8>?, needleCount: Int) {
+            self.hayBase = hayBase
+            self.needleBase = needleBase
+            self.needleCount = needleCount
+        }
+
+        var canMatchASCII: Bool { hayBase != nil && needleBase != nil }
+
+        @inline(__always)
+        func contains(in range: Range<Int>) -> Bool {
+            guard needleCount > 0, range.count >= needleCount,
+                  let hayBase, let needleBase else { return false }
+            return Darwin.memmem(hayBase + range.lowerBound, range.count, needleBase, needleCount) != nil
+        }
+    }
+
+    private var bytes: [UInt8] = []
+
+    init(minimumCapacity: Int = 0) {
+        if minimumCapacity > 0 { bytes.reserveCapacity(minimumCapacity) }
+    }
+
+    mutating func append(_ string: String) -> Range<Int>? {
+        let start = bytes.count
+        guard appendASCII(string) else {
+            bytes.removeSubrange(start..<bytes.count)
+            return nil
+        }
+        return start..<bytes.count
+    }
+
+    mutating func appendJoined(
+        _ p1: String,
+        _ p2: String,
+        _ p3: String? = nil,
+        _ p4: String? = nil,
+        _ p5: String? = nil,
+        separator: UInt8 = 0x20
+    ) -> Range<Int>? {
+        let start = bytes.count
+        let ok = appendASCII(p1)
+            && appendSeparated(p2, separator: separator)
+            && (p3 == nil || appendSeparated(p3!, separator: separator))
+            && (p4 == nil || appendSeparated(p4!, separator: separator))
+            && (p5 == nil || appendSeparated(p5!, separator: separator))
+        guard ok else {
+            bytes.removeSubrange(start..<bytes.count)
+            return nil
+        }
+        return start..<bytes.count
+    }
+
+    func contains(_ needle: [UInt8], in range: Range<Int>) -> Bool {
+        withScanner(for: needle) { $0.contains(in: range) }
+    }
+
+    func withScanner<R>(for needle: [UInt8]?, _ body: (Scanner) -> R) -> R {
+        guard let needle else {
+            return body(Scanner(hayBase: nil, needleBase: nil, needleCount: 0))
+        }
+        return bytes.withUnsafeBufferPointer { hayBuf in
+            needle.withUnsafeBufferPointer { needleBuf in
+                body(Scanner(hayBase: hayBuf.baseAddress, needleBase: needleBuf.baseAddress, needleCount: needleBuf.count))
+            }
+        }
+    }
+
+    private mutating func appendSeparated(_ string: String, separator: UInt8) -> Bool {
+        bytes.append(separator)
+        return appendASCII(string)
+    }
+
+    private mutating func appendASCII(_ string: String) -> Bool {
+        if let result = string.utf8.withContiguousStorageIfAvailable({ buf -> Bool in
+            bytes.reserveCapacity(bytes.count + buf.count)
+            for byte in buf {
+                if byte >= 0x80 { return false }
+                bytes.append(PreparedQuery.asciiLowercased(byte))
+            }
+            return true
+        }) {
+            return result
+        }
+        for byte in string.utf8 {
+            if byte >= 0x80 { return false }
+            bytes.append(PreparedQuery.asciiLowercased(byte))
+        }
+        return true
+    }
+}
+
+struct WorkSearchIndex: Sendable {
+    fileprivate struct Slot: Sendable {
+        let titleRange: Range<Int>?
+        let shortNameRange: Range<Int>?
+        let idRange: Range<Int>?
+    }
+
+    struct Matcher {
+        private let query: PreparedQuery
+        private let scanner: ASCIISearchBuffer.Scanner
+        private let slots: [WorkId: Slot]
+
+        fileprivate init(query: PreparedQuery, scanner: ASCIISearchBuffer.Scanner, slots: [WorkId: Slot]) {
+            self.query = query
+            self.scanner = scanner
+            self.slots = slots
+        }
+
+        private func matches(_ text: String, range: Range<Int>?) -> Bool {
+            if scanner.canMatchASCII, let range {
+                return scanner.contains(in: range)
+            }
+            return text.localizedStandardContains(query.raw)
+        }
+
+        func matchesTitleOrShortName(_ work: Work) -> Bool {
+            guard !query.isEmpty else { return false }
+            let slot = slots[work.id]
+            if matches(work.title, range: slot?.titleRange) { return true }
+            guard let shortName = work.shortName else { return false }
+            return matches(shortName, range: slot?.shortNameRange)
+        }
+
+        func matchesID(_ work: Work) -> Bool {
+            guard !query.isEmpty else { return false }
+            return matches(work.id.rawValue, range: slots[work.id]?.idRange)
+        }
+    }
+
+    private let buffer: ASCIISearchBuffer
+    private let slots: [WorkId: Slot]
+
+    init(works: [Work]) {
+        var buffer = ASCIISearchBuffer(minimumCapacity: works.count * 48)
+        var slots: [WorkId: Slot] = [:]
+        slots.reserveCapacity(works.count)
+        for work in works where slots[work.id] == nil {
+            let titleRange = buffer.append(work.title)
+            let shortNameRange = work.shortName.flatMap { buffer.append($0) }
+            let idRange = buffer.append(work.id.rawValue)
+            slots[work.id] = Slot(titleRange: titleRange, shortNameRange: shortNameRange, idRange: idRange)
+        }
+        self.buffer = buffer
+        self.slots = slots
+    }
+
+    func withMatcher<R>(for query: PreparedQuery, _ body: (Matcher) -> R) -> R {
+        buffer.withScanner(for: query.asciiNeedle) { scanner in
+            body(Matcher(query: query, scanner: scanner, slots: slots))
+        }
+    }
+}
 
 enum WaitingItem: Identifiable, Sendable {
     case stop(WaitingStop)
@@ -116,24 +356,50 @@ struct WorkTreeProjection: Sendable {
     }
 
     private final class EntryMemo: @unchecked Sendable {
+        struct Carried {
+            let lists: [EntryKey: [Entry]]
+            let searchIndex: WorkSearchIndex?
+        }
+
         private let lock = NSLock()
         private var lists: [EntryKey: [Entry]] = [:]
         private var sidebar: (key: SidebarKey, entries: [SidebarEntry])?
+        private var searchIndex: WorkSearchIndex?
         private var walkCount = 0
 
         var walks: Int { lock.withLock { walkCount } }
+        var hasSearchIndex: Bool { lock.withLock { searchIndex != nil } }
 
-        init(carrying lists: [EntryKey: [Entry]] = [:]) { self.lists = lists }
-
-        /// Lists that read only the Work tree, so a Machine frame leaves them valid.
-        var machineIndependent: [EntryKey: [Entry]] {
-            lock.withLock { lists.filter { $0.key.filter == .all } }
+        init(carrying carried: Carried? = nil) {
+            self.lists = carried?.lists ?? [:]
+            self.searchIndex = carried?.searchIndex
         }
 
-        func entries(_ key: EntryKey, compute: () -> [Entry]) -> [Entry] {
+        /// Lists and search index that read only the Work tree, so a Machine frame leaves them valid.
+        var machineIndependent: Carried {
+            lock.withLock {
+                Carried(lists: lists.filter { $0.key.filter == .all }, searchIndex: searchIndex)
+            }
+        }
+
+        func entries(
+            _ key: EntryKey,
+            makeSearchIndex: () -> WorkSearchIndex,
+            compute: (WorkSearchIndex?) -> [Entry]
+        ) -> [Entry] {
             lock.withLock {
                 if let list = lists[key] { return list }
-                let list = compute()
+                let index: WorkSearchIndex?
+                if key.search.isEmpty {
+                    index = nil
+                } else if let existing = searchIndex {
+                    index = existing
+                } else {
+                    let built = makeSearchIndex()
+                    searchIndex = built
+                    index = built
+                }
+                let list = compute(index)
                 walkCount += 1
                 lists[key] = list
                 return list
@@ -151,6 +417,9 @@ struct WorkTreeProjection: Sendable {
         }
     }
 
+    private static let nextRevision = Atomic<UInt64>(0)
+
+    let revision: UInt64
     private let memo: EntryMemo
     private let sourceWorks: [Work]
     let machines: [String: MachineReport]
@@ -161,6 +430,9 @@ struct WorkTreeProjection: Sendable {
     private let rootIds: [WorkId]
     private let childIds: [WorkId: [WorkId]]
     private(set) var states: [WorkId: [Report<WorkExecution>]] = [:]
+    private(set) var hasAnyState = false
+    private(set) var hasAnyFlow = false
+    private(set) var hasAnyOpenCheckpoint = false
     private(set) var liveRunPositions: Set<RunPosition> = []
     private(set) var attendedOwners: [WorkId: Set<String>] = [:]
     private(set) var waiting: [WaitingItem] = []
@@ -175,6 +447,7 @@ struct WorkTreeProjection: Sendable {
     /// Carry only Work-tree lists when the source Works have not changed.
     init(works: [Work], machines: [String: MachineReport],
          carrying previous: WorkTreeProjection? = nil) {
+        self.revision = Self.nextRevision.wrappingAdd(1, ordering: .relaxed).newValue
         self.machines = machines
         self.sourceWorks = works
         if let previous, previous.sourceWorks == works {
@@ -182,11 +455,16 @@ struct WorkTreeProjection: Sendable {
         } else {
             memo = EntryMemo()
         }
-        self.works = Dictionary(works.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        var workById: [WorkId: Work] = [:]
+        workById.reserveCapacity(works.count)
+        for work in works where workById[work.id] == nil {
+            workById[work.id] = work
+        }
+        self.works = workById
         var roots: [WorkId] = []
         var children: [WorkId: [WorkId]] = [:]
         for work in works {
-            if let parent = work.parentId, self.works[parent] != nil {
+            if let parent = work.parentId, workById[parent] != nil {
                 children[parent, default: []].append(work.id)
             } else {
                 roots.append(work.id)
@@ -195,6 +473,7 @@ struct WorkTreeProjection: Sendable {
         rootIds = roots
         childIds = children
 
+        var hasLiveWorkReport = false
         for id in machines.keys.sorted() {
             guard let machine = machines[id], let body = machine.state else { continue }
             let state = Report(machine: id, label: machine.label, cachedAt: machine.stateReach.cachedAt(observedAt: body.observedAt),
@@ -206,8 +485,18 @@ struct WorkTreeProjection: Sendable {
             for work in state.value.works {
                 let report = state.withValue(work)
                 states[work.workId, default: []].append(report)
-                if report.cachedAt == nil, let status = work.primaryRun {
-                    liveRunPositions.insert(RunPosition(machine: id, status: status))
+                if workById[work.workId] != nil {
+                    hasAnyState = true
+                    if !hasAnyFlow && work.primaryRun != nil { hasAnyFlow = true }
+                    if !hasAnyOpenCheckpoint && work.checkpoints.contains(where: { $0.answer == nil }) {
+                        hasAnyOpenCheckpoint = true
+                    }
+                }
+                if report.cachedAt == nil {
+                    hasLiveWorkReport = true
+                    if let status = work.primaryRun {
+                        liveRunPositions.insert(RunPosition(machine: id, status: status))
+                    }
                 }
                 if work.attended { attendedOwners[work.workId, default: []].insert(id) }
                 for session in work.sessions {
@@ -227,23 +516,34 @@ struct WorkTreeProjection: Sendable {
             unboundSessions += state.value.unboundSessions.map(state.withValue)
             providerLimits += body.providerLimits.map(state.withValue)
         }
-        var seen: Set<WaitingItem.ID> = []
-        for entry in entries(.all) where entry.work.ended == nil {
-            let start = waiting.count
-            for report in states[entry.id] ?? [] where report.cachedAt == nil && report.value.status == .waiting {
-                for stop in report.value.waitingStops(on: report.machine) {
-                    let item = WaitingItem.stop(stop)
-                    if seen.insert(item.id).inserted { waiting.append(item) }
+        let allEntries = entries(.all)
+        if hasLiveWorkReport {
+            var seen: Set<WaitingItem.ID> = []
+            for entry in allEntries where entry.work.ended == nil {
+                guard let reports = states[entry.id] else { continue }
+                let start = waiting.count
+                var bestExecution: WorkExecution?
+                for report in reports where report.cachedAt == nil {
+                    let execution = report.value
+                    if bestExecution.map({ $0.statusPriority < execution.statusPriority }) ?? true {
+                        bestExecution = execution
+                    }
+                    if execution.status == .waiting {
+                        for stop in execution.waitingStops(on: report.machine) {
+                            let item = WaitingItem.stop(stop)
+                            if seen.insert(item.id).inserted { waiting.append(item) }
+                        }
+                        for workspace in execution.workspaces where workspace.endedAt == nil {
+                            guard let landing = workspace.landing, landing.state == .blocked else { continue }
+                            let item = WaitingItem.landing(work: entry.id, machine: report.machine, workspace: workspace.id,
+                                                          sentence: landing.sentence)
+                            if seen.insert(item.id).inserted { waiting.append(item) }
+                        }
+                    }
                 }
-                for workspace in report.value.workspaces where workspace.endedAt == nil {
-                    guard let landing = workspace.landing, landing.state == .blocked else { continue }
-                    let item = WaitingItem.landing(work: entry.id, machine: report.machine, workspace: workspace.id,
-                                                  sentence: landing.sentence)
-                    if seen.insert(item.id).inserted { waiting.append(item) }
-                }
+                if start < waiting.count { waitingRanges[entry.id] = start..<waiting.count }
+                if bestExecution?.status == .working { workingOrder.append(entry.id) }
             }
-            if start < waiting.count { waitingRanges[entry.id] = start..<waiting.count }
-            if status(for: entry.id)?.status == .working { workingOrder.append(entry.id) }
         }
     }
 
@@ -320,15 +620,22 @@ struct WorkTreeProjection: Sendable {
     }
 
     func entries(_ filter: WorkStatusFilter, search: String = "") -> [Entry] {
-        memo.entries(EntryKey(filter: filter, search: search)) {
-            computeEntries(filter, search: search)
-        }
+        memo.entries(
+            EntryKey(filter: filter, search: search),
+            makeSearchIndex: { WorkSearchIndex(works: sourceWorks) },
+            compute: { searchIndex in computeEntries(filter, search: search, searchIndex: searchIndex) }
+        )
     }
 
     /// Entry-list walks since this projection was built; tests read it.
     var entryWalks: Int { memo.walks }
+    var hasSearchIndex: Bool { memo.hasSearchIndex }
 
-    private func computeEntries(_ filter: WorkStatusFilter, search: String) -> [Entry] {
+    private func computeEntries(
+        _ filter: WorkStatusFilter,
+        search: String,
+        searchIndex: WorkSearchIndex?
+    ) -> [Entry] {
         let matches: [WorkId] = switch filter {
         case .all: []
         case .waiting: Array(waitingRanges.keys)
@@ -339,28 +646,52 @@ struct WorkTreeProjection: Sendable {
         }
         let matching = Set(matches)
         var visible: Set<WorkId> = []
-        for id in matches {
-            var next: WorkId? = id
-            while let work = next, visible.insert(work).inserted {
-                next = works[work]?.parentId
-            }
-        }
-        var result: [Entry] = []
-        func collect(_ id: WorkId, at depth: Int, ancestorMatches: Bool) {
-            guard filter == .all || visible.contains(id), let work = works[id] else { return }
-            let matches = ancestorMatches || work.title.localizedStandardContains(search)
-                || work.shortName?.localizedStandardContains(search) == true
-            let index = result.count
-            result.append(Entry(work: work, depth: depth))
-            for child in childIds[id] ?? [] { collect(child, at: depth + 1, ancestorMatches: matches) }
-            if result.count == index + 1 {
-                let matchesSearch = matches || id.rawValue.localizedStandardContains(search)
-                if !matchesSearch || (filter != .all && !matching.contains(id)) {
-                    result.removeLast()
+        if filter != .all {
+            visible.reserveCapacity(matches.count)
+            for id in matches {
+                var next: WorkId? = id
+                while let work = next, visible.insert(work).inserted {
+                    next = works[work]?.parentId
                 }
             }
         }
-        for root in rootIds { collect(root, at: 0, ancestorMatches: search.isEmpty) }
+        var result: [Entry] = []
+        guard let index = searchIndex else {
+            result.reserveCapacity(filter == .all ? works.count : visible.count)
+            func collectAll(_ id: WorkId, at depth: Int) {
+                guard filter == .all || visible.contains(id), let work = works[id] else { return }
+                let index = result.count
+                result.append(Entry(work: work, depth: depth))
+                if let children = childIds[id] {
+                    for child in children { collectAll(child, at: depth + 1) }
+                }
+                if result.count == index + 1 && filter != .all && !matching.contains(id) {
+                    result.removeLast()
+                }
+            }
+            for root in rootIds { collectAll(root, at: 0) }
+            return result
+        }
+
+        let query = PreparedQuery(search)
+        index.withMatcher(for: query) { matcher in
+            func collect(_ id: WorkId, at depth: Int, ancestorMatches: Bool) {
+                guard filter == .all || visible.contains(id), let work = works[id] else { return }
+                let matches = ancestorMatches || matcher.matchesTitleOrShortName(work)
+                let entryIndex = result.count
+                result.append(Entry(work: work, depth: depth))
+                if let children = childIds[id] {
+                    for child in children { collect(child, at: depth + 1, ancestorMatches: matches) }
+                }
+                if result.count == entryIndex + 1 {
+                    let matchesSearch = matches || matcher.matchesID(work)
+                    if !matchesSearch || (filter != .all && !matching.contains(id)) {
+                        result.removeLast()
+                    }
+                }
+            }
+            for root in rootIds { collect(root, at: 0, ancestorMatches: false) }
+        }
         return result
     }
 

@@ -20,7 +20,8 @@ struct WorkDesktopTests {
             let area = try #require(store.projection.ancestors(of: task.id).first)
             let row = WorkTable(store: store, rows: [.work(task)])
             let sidebar = WorkSidebarView(store: store)
-            let outliner = WorkOutlinerView(store: store)
+            let (outlinerWindow, outlinerHost) = mountOutliner(store)
+            defer { outlinerWindow.contentView = nil }
             let sentence = "Land the checked head?"
             try row.inspect().find(button: task.work.title).tap()
             #expect(store.canvas == .work(task.id))
@@ -55,7 +56,7 @@ struct WorkDesktopTests {
             let attention = try #require(store.sidebarEntries.last?.execution)
             #expect(attention.value.status == .waiting)
             #expect(throws: (any Error).self) { try sidebar.inspect().find(text: "Checkpoint") }
-            _ = try outliner.inspect().find(text: sentence)
+            try await outlinerHost.waitForAX(sentence)
             try await awaitWorkChange { store.canSetAttended(task.id) && store.projection.states[task.id]?.contains { $0.value.attended } == true }
             try taskPage.inspect().find(RexIconButton.self).button().tap()
             #expect(store.canvas == .work(area.id))
@@ -68,8 +69,8 @@ struct WorkDesktopTests {
             store.navigate(to: .init(place: .allWork))
             #expect(store.canvas == .allWork)
             #expect(store.selectedAttendedWork == nil)
-            _ = try outliner.inspect().find(text: task.work.title)
-            _ = try outliner.inspect().find(text: sentence)
+            try await outlinerHost.waitForAX(task.work.title)
+            try await outlinerHost.waitForAX(sentence)
             WorkAction.allWork.perform(store)
             #expect(store.canvas == .allWork)
         }
@@ -115,11 +116,14 @@ struct WorkDesktopTests {
             store.navigate(to: .init(place: .allWork))
             #expect(store.canvas == .allWork)
             let outliner = WorkOutlinerView(store: store)
-            let content = try outliner.inspect()
-            _ = try content.find(text: "Land the checked head?")
-            let labels = content.findAll(ViewType.Text.self).compactMap { try? $0.string() }
-            #expect(labels.filter { $0 == "claude: Rate limit. Retrying at 12:25." }.count == 2)
-            #expect(!labels.contains("—"))
+            let (outlinerWindow, outlinerHost) = mountOutliner(store)
+            defer { outlinerWindow.contentView = nil }
+            try await outlinerHost.waitForAX("Land the checked head?")
+            let swiftUILabels = try outliner.inspect().findAll(ViewType.Text.self).compactMap { try? $0.string() }
+            let tableLabels = visibleOutlinerLabels(in: outlinerHost)
+            #expect(swiftUILabels.filter { $0 == "claude: Rate limit. Retrying at 12:25." }.count == 2)
+            #expect(!swiftUILabels.contains("—"))
+            #expect(!tableLabels.contains("—"))
             let health = WorkHealthSummary(machines: store.machines)
             let disks = health.rows.filter { $0.id.kind == .diskLow }
             #expect(health.machineCount == 2)
@@ -141,8 +145,8 @@ struct WorkDesktopTests {
                 }
                 let active = store.projection.entries(.working).map(\.work.title)
                 #expect(active.contains("Fixture Work 4"))
-                _ = try outliner.inspect().find(text: "Waiting for review.")
-                _ = try outliner.inspect().find(text: "Land the checked head?")
+                try await outlinerHost.waitForAX("Waiting for review.")
+                try await outlinerHost.waitForAX("Land the checked head?")
                 await fixture.disconnect(studio)
                 try await awaitWorkChange {
                     if case .unreachable = store.machines[studio]?.stateReach { return true }
@@ -728,6 +732,29 @@ struct WorkDesktopTests {
             }
             #expect(!store.canOperateWorkspace(other))
         }
+    }
+
+    private func mountOutliner(_ store: WorkStore) -> (NSWindow, NSView) {
+        NSApplication.shared.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+        let frame = NSRect(x: 0, y: 0, width: 1000, height: 800)
+        let host = NSHostingView(rootView: WorkOutlinerView(store: store))
+        let window = NSWindow(contentRect: frame, styleMask: .borderless, backing: .buffered, defer: false)
+        window.contentView = host
+        window.layoutIfNeeded()
+        return (window, host)
+    }
+
+    private func visibleOutlinerLabels(in root: NSView) -> [String] {
+        var result: [String] = []
+        func walk(_ view: NSView) {
+            guard !view.isHidden else { return }
+            if let field = view as? NSTextField, !field.isEditable {
+                result.append(field.stringValue)
+            }
+            for child in view.subviews { walk(child) }
+        }
+        walk(root)
+        return result
     }
 
     private func withLiveFixture(

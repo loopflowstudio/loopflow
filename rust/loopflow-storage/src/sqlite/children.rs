@@ -253,6 +253,20 @@ fn record_task_branch_in(
     Ok(())
 }
 
+pub(super) fn task_checkout_ready_in(conn: &Connection, task: &TaskId) -> StoreResult<bool> {
+    Ok(conn
+        .query_row(
+            "SELECT kind IN ('checkout_ready','pr_started') FROM
+                (SELECT json_extract(kind_json,'$.kind') AS kind FROM task_events
+                 WHERE task_id=?1 AND kind IN ('checkout_initializing','checkout_ready','pr_started')
+                 ORDER BY id DESC LIMIT 1)",
+            [task.as_str()],
+            |row| row.get(0),
+        )
+        .optional()?
+        .unwrap_or(false))
+}
+
 pub(super) fn place_task_in(
     conn: &Connection,
     task_id: &TaskId,
@@ -1061,14 +1075,7 @@ impl SqliteStore {
     /// Whether the latest checkout finished placement, including older PR-backed checkouts.
     pub fn task_checkout_ready(&self, task: &TaskId) -> StoreResult<bool> {
         let conn = self.conn.lock().expect("store mutex poisoned");
-        Ok(conn.query_row(
-            "SELECT kind IN ('checkout_ready','pr_started') FROM
-                (SELECT json_extract(kind_json,'$.kind') AS kind FROM task_events
-                 WHERE task_id=?1 AND kind IN ('checkout_initializing','checkout_ready','pr_started')
-                 ORDER BY id DESC LIMIT 1)",
-            [task.as_str()],
-            |row| row.get(0),
-        ).optional()?.unwrap_or(false))
+        task_checkout_ready_in(&conn, task)
     }
 
     pub fn task_events_after(&self, task_id: &TaskId, cursor: i64) -> StoreResult<Vec<TaskEvent>> {

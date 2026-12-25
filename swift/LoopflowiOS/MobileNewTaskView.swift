@@ -11,6 +11,7 @@ struct MobileNewTaskView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
     @FocusState private var editing: Bool
+    @State private var scroll = ScrollPosition()
 
     var body: some View {
         NavigationStack {
@@ -39,12 +40,35 @@ struct MobileNewTaskView: View {
                         }
                     }
                     destination
+                    if let choices = model.agentChoices, let context = model.context {
+                        InlineCallout("\(context.name) has no default agent.",
+                                      detail: "Choose one to start this Work. Loopflow uses it on this Machine from now on.",
+                                      tone: .neutral) {
+                            AgentButtons {
+                                ForEach(choices, id: \.harness) { agent in
+                                    Button(agent.label) {
+                                        editing = false
+                                        action = Task { await model.chooseAgent(agent.harness, finish: onFinish) }
+                                    }
+                                    .accessibilityHint("Save as the default on \(context.name) and start this Work")
+                                }
+                            }
+                            .disabled(!model.canCreate)
+                        }
+                    }
                     if let error = model.error {
                         Text(error).font(Typography.text).foregroundStyle(theme.palette.warning)
                             .accessibilityLabel("\(error)")
                     }
                 }
                 .padding(Spacing.xl)
+            }
+            .scrollPosition($scroll)
+            .onChange(of: model.agentChoices) { _, choices in
+                if choices != nil { scroll.scrollTo(edge: .bottom) }
+            }
+            .onChange(of: model.error) { _, error in
+                if error != nil { scroll.scrollTo(edge: .bottom) }
             }
             .scrollDismissesKeyboard(.interactively)
             .background(theme.palette.background)
@@ -130,5 +154,36 @@ struct MobileNewTaskView: View {
         }
         .frame(maxWidth: .infinity).padding(Spacing.lg)
         .background(theme.palette.background)
+    }
+}
+
+/// Keep each harness label intact, moving whole buttons to the next line.
+private struct AgentButtons: Layout {
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        arrange(subviews, width: proposal.width ?? .infinity, origin: nil)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        _ = arrange(subviews, width: bounds.width, origin: bounds.origin)
+    }
+
+    private func arrange(_ subviews: Subviews, width: CGFloat, origin: CGPoint?) -> CGSize {
+        var size = CGSize.zero
+        var x: CGFloat = 0
+        var y: CGFloat = 0
+        for button in subviews {
+            let ideal = button.sizeThatFits(.unspecified)
+            if x > 0 && x + ideal.width > width {
+                x = 0
+                y = size.height + Spacing.sm
+            }
+            if let origin {
+                button.place(at: CGPoint(x: origin.x + x, y: origin.y + y), proposal: .unspecified)
+            }
+            size.width = max(size.width, x + ideal.width)
+            size.height = max(size.height, y + ideal.height)
+            x += ideal.width + Spacing.sm
+        }
+        return size
     }
 }

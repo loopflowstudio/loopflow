@@ -303,6 +303,111 @@ final class MobileTaskCreationTests: XCTestCase {
         }
     }
 
+    func testAgentChoicePreservesTheDraftAndRetriesOnlyAfterSaving() async throws {
+        let client = CreationClient()
+        client.failure = client.noAgent
+        client.agents = try installedAgents()
+        let pending = submissions(client)
+        let model = MobileTaskCreation(submissions: pending)
+        await model.prepare()
+        model.editText("Fix the retry test")
+        await model.submit { _ in XCTFail("Choosing a default stays in the sheet") }
+        XCTAssertEqual(model.agentChoices, client.agents)
+        XCTAssertNil(model.error)
+        XCTAssertEqual(MobileTaskCreation(submissions: submissions(client)).draft.text, model.instructions)
+        XCTAssertTrue(pending.pending.isEmpty)
+
+        client.saveFailure = "Couldn’t save settings"
+        await model.chooseAgent("codex") { _ in XCTFail("A failed save must not submit") }
+        XCTAssertEqual(model.agentChoices, client.agents)
+        XCTAssertEqual(model.error, client.saveFailure)
+        XCTAssertEqual(client.requests.count, 1)
+
+        client.saveFailure = nil
+        var opened: MobileTask?
+        await model.chooseAgent("codex") { opened = $0 }
+        XCTAssertEqual(client.defaultAgent, "codex")
+        XCTAssertEqual(opened?.primarySession, "session_fixture")
+        XCTAssertEqual(client.requests.map(\.request), ["Fix the retry test", "Fix the retry test"])
+        XCTAssertNotEqual(client.requests.first?.id, client.requests.last?.id)
+        XCTAssertNil(model.agentChoices)
+        XCTAssertNil(model.error)
+        pending.opened(client.task.id)
+        XCTAssertTrue(submissions(client).pending.isEmpty)
+    }
+
+    func testAgentChoiceFallsBackToTheMachineSentenceWithoutACatalog() async {
+        let client = CreationClient()
+        client.failure = client.noAgent
+        let model = MobileTaskCreation(submissions: submissions(client))
+        await model.prepare()
+        model.editText("Keep this idea")
+        for offline in [false, true] {
+            client.catalogOffline = offline
+            await model.submit { _ in XCTFail() }
+            XCTAssertEqual(model.error, client.noAgent.message)
+            XCTAssertNil(model.agentChoices)
+            XCTAssertEqual(model.instructions, "Keep this idea")
+            XCTAssertTrue(model.canCreate)
+        }
+    }
+
+    func testWaitingForAnAgentBecomesRetryableAndSurvivesClosingTheChoice() async throws {
+        let client = CreationClient()
+        client.failure = client.noAgent
+        client.agents = try installedAgents()
+        let request = client.request()
+        try submissions(client).store.save(request)
+        let pending = submissions(client)
+        await pending.reconcile()?.value
+        await pending.reconcile()?.value
+        XCTAssertEqual(client.requests, [request])
+        XCTAssertEqual(pending.rows.first?.state, .refused(client.noAgent.message))
+
+        let retry = MobileTaskCreation(submissions: pending, retrying: request)
+        await retry.prepare()
+        await retry.submit { _ in XCTFail() }
+        XCTAssertEqual(retry.agentChoices, client.agents)
+        let saved = submissions(client).rows
+        XCTAssertEqual(saved.map(\.state), [.refused(client.noAgent.message)])
+        XCTAssertEqual(saved.first?.submission.request, request.request)
+        await retry.chooseAgent("claude") { task in XCTAssertEqual(task?.id, client.task.id.rawValue) }
+        pending.opened(client.task.id)
+        XCTAssertTrue(submissions(client).pending.isEmpty)
+    }
+
+    private func installedAgents() throws -> [HarnessDetail] {
+        let url = try XCTUnwrap(Bundle(for: Self.self)
+            .url(forResource: "harness_catalog_answer", withExtension: "json", subdirectory: "server"))
+        guard case .response(_, _, let result, _) = try ServerMessage(line: Data(contentsOf: url)) else {
+            throw RegistryQueryError("Missing catalog response")
+        }
+        return try result.decode(HarnessCatalog.self).harnesses.filter(\.installed)
+    }
+
+    func testAgentChoiceAcrossThemesAndLargeText() async throws {
+        let client = CreationClient()
+        client.failure = client.noAgent
+        let pending = submissions(client)
+        let agents = try installedAgents()
+        let terracotta = try XCTUnwrap(ThemeDefinition.builtins.first { $0.name == "Terracotta" })
+        for theme in [ThemeDefinition.light, .dark, terracotta] {
+            for size in [DynamicTypeSize.large, .accessibility3] {
+                client.agents = size == .large ? Array(agents.prefix(2)) : agents
+                let model = MobileTaskCreation(submissions: pending)
+                model.editText("Make the Task sidebar easier to scan.")
+                let sheet = MobileNewTaskView(model: model, onFinish: { _ in XCTFail() })
+                    .environment(\.theme, theme).environment(\.palette, theme.palette)
+                    .environment(\.colorScheme, theme.colorScheme).environment(\.dynamicTypeSize, size)
+                try await capture(sheet, name: "agent-choice-\(theme.name)-\(size)") { _ in
+                    await model.submit { _ in XCTFail() }
+                    XCTAssertEqual(model.agentChoices, client.agents)
+                    try await Task.sleep(for: .milliseconds(250))
+                }
+            }
+        }
+    }
+
     func testRefusalWhileOpenKeepsDraftButAfterCloseLeavesRetryableRow() async throws {
         let client = CreationClient()
         let pending = submissions(client)
@@ -450,6 +555,12 @@ private final class CreationClient: MobileTaskCreationClient {
     let task = MobileTaskRow(id: WorkId(HeldServer.task(1)), title: "Created")
     let explanation = "Task created; start unconfirmed"
     let refusal = ServerError(code: "invalid", message: "Choose a repository with a checkout.", data: .null)
+    let noAgent = ServerError(code: "unavailable", message: "Select a default agent.",
+                              data: .object(["reason": .string("agent_selection")]))
+    var agents: [HarnessDetail] = []
+    var catalogOffline = false
+    var saveFailure: String?
+    var defaultAgent: String?
     var hold = false
     private var reply: CheckedContinuation<Void, Never>?
     private var waiting: CheckedContinuation<Void, Never>?
@@ -476,6 +587,17 @@ private final class CreationClient: MobileTaskCreationClient {
     func creationContext() async throws -> MobileCreationContext {
         if let contextFailure { throw RegistryQueryError(contextFailure) }
         return MobileCreationContext(machineID: machineID, name: "Development Mac", repositories: repositories)
+    }
+
+    func installedAgents() async throws -> [HarnessDetail] {
+        if catalogOffline { throw URLError(.networkConnectionLost) }
+        return agents
+    }
+
+    func setDefaultAgent(_ harness: String) async throws {
+        if let saveFailure { throw RegistryQueryError(saveFailure) }
+        defaultAgent = harness
+        failure = nil
     }
 
     func create(_ submission: MobileTaskSubmission) async throws -> TaskCreated {

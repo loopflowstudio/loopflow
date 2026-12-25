@@ -3,6 +3,7 @@
 use std::path::PathBuf;
 
 use clap::{Args, Parser, Subcommand, ValueEnum};
+use loopflow_execution::git::build_cleanup::BuildCleanupPolicy;
 
 pub mod commands;
 pub mod navigation;
@@ -2630,18 +2631,19 @@ pub enum MachineCommand {
     },
     /// Diagnose installation, storage and stray lf processes
     #[command(
-        after_help = "--prune ends runs and agents nobody saw exit, expires Session history past 90 \
-                      days and reclaims the space. The Machine server runs it every hour. Turns are \
-                      kept; history an earlier lf wrote into loopflow.db moves to history.db."
+        after_help = "Loopflow keeps its own history for history.retention_days (default 90, 0 keeps forever). Turns are permanent. Hourly maintenance skips Git worktrees."
     )]
     Doctor {
         /// Diagnose repository planning without changing it
         #[arg(long = "plan")]
         planning: bool,
-        /// Show how much Session history providers still keep, and what they remove next
+        /// Show provider history retention and what providers remove next
         #[arg(long, conflicts_with = "planning")]
         retention: bool,
-        /// Apply store retention now
+        /// Preview disk usage and cleanup without changing files
+        #[arg(long, conflicts_with_all = ["planning", "retention", "prune"])]
+        disk: bool,
+        /// Reclaim expired history, stale Home files and abandoned worktrees
         #[arg(long, conflicts_with_all = ["planning", "retention"])]
         prune: bool,
     },
@@ -2917,13 +2919,13 @@ pub enum WorktreeCommand {
         #[arg(long, conflicts_with = "builds")]
         branches: bool,
         /// Keep output modified within this many hours
-        #[arg(long, requires = "builds", default_value_t = 24)]
+        #[arg(long, requires = "builds", default_value_t = BuildCleanupPolicy::default().retention.as_secs() / 3600)]
         retention_hours: u64,
         /// Maximum generated roots removed per invocation
-        #[arg(long, requires = "builds", default_value_t = 8)]
+        #[arg(long, requires = "builds", default_value_t = BuildCleanupPolicy::default().maximum_roots)]
         maximum_roots: usize,
         /// Maximum allocated bytes removed per invocation
-        #[arg(long, requires = "builds", default_value_t = 64 * 1024 * 1024 * 1024)]
+        #[arg(long, requires = "builds", default_value_t = BuildCleanupPolicy::default().maximum_bytes)]
         maximum_bytes: u64,
     },
     /// Remove a Workspace and its local and remote branch, retaining PR and Work outcomes

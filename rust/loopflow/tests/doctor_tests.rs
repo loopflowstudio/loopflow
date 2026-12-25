@@ -166,3 +166,362 @@ fn doctor_warns_about_a_cleaner_that_removed_nothing_and_still_succeeds() {
         .unwrap()
         .contains("removed nothing against a 66.8 GB shortfall"));
 }
+
+#[test]
+fn disk_report_wire() {
+    let value: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../tests/fixtures/dto/machine_disk.json"
+    ))
+    .unwrap();
+    let report: loopflow_execution::disk::MachineDiskReport =
+        serde_json::from_value(value.clone()).unwrap();
+    assert_eq!(serde_json::to_value(report).unwrap(), value);
+}
+
+#[test]
+fn disk_preview_and_prune() {
+    use crate::support::{register_sibling_task, register_task_without_pr};
+    use loopflow_storage::session_record::new_artifact_key;
+    use sha2::Digest;
+    use std::time::{Duration, SystemTime};
+    let repo = TestRepo::new();
+    fs::write(repo.path().join(".gitignore"), "target/\n").unwrap();
+    repo.stage_all();
+    repo.commit("ignore builds");
+    let checkout = |name| repo.create_named_worktree(name).canonicalize().unwrap();
+    let done = checkout("finished");
+    let idle = checkout("idle");
+    let active = checkout("unfinished");
+    let live = checkout("live");
+    for path in [&done, &active] {
+        fs::create_dir(path.join("target")).unwrap();
+        fs::write(path.join("target/cache"), vec![42; 1048576]).unwrap();
+    }
+    let other = TestRepo::new();
+    let same_branch = other
+        .create_named_worktree("finished")
+        .canonicalize()
+        .unwrap();
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path();
+    let db = home.join("loopflow.db");
+    let history = home.join("history.db");
+    let registered = register_task_without_pr(home, &done, "finished", "HEAD");
+    register_sibling_task(&registered, "INF-124", "unfinished", &active);
+    let task = registered.task.id.to_string();
+    drop(registered);
+    fs::write(home.join("config.yaml"), "history:\n  retention_days: 30\n").unwrap();
+    let store = loopflow_execution::store::open_sqlite(&db).unwrap();
+    loopflow_execution::repository::location::ensure_repository(
+        &store,
+        other.path().to_str().unwrap(),
+    )
+    .unwrap();
+    let capture = |id: &str, days| {
+        let key = new_artifact_key();
+        store.test_session(id, &key);
+        let path = loopflow_execution::session_record::record_dir(home, &key).unwrap();
+        fs::create_dir_all(&path).unwrap();
+        let file = path.join("manifest");
+        fs::write(&file, "capture").unwrap();
+        for item in [&file, &path] {
+            fs::File::open(item)
+                .unwrap()
+                .set_modified(SystemTime::now() - Duration::from_secs(days * 86400u64))
+                .unwrap();
+        }
+        path
+    };
+    let expired = capture("old", 45);
+    let recent = capture("recent", 10);
+    let held = capture("running", 45);
+    for id in ["idle", "finished-idle", "primary"] {
+        store.test_session(id, &new_artifact_key());
+    }
+    drop(store);
+    let conn = rusqlite::Connection::open(&db).unwrap();
+    conn.execute(
+        "UPDATE tasks SET planning_state='completed' WHERE id=?1",
+        [task],
+    )
+    .unwrap();
+    conn.execute(
+        "UPDATE agent_sessions SET completed_at=1 WHERE id IN ('old','recent')",
+        [],
+    )
+    .unwrap();
+    conn.execute("UPDATE agent_sessions SET cwd=?1, agent_process_id='agent',attachment_token='agent',agent_started_at=unixepoch(),agent_pid=?2 WHERE id='running'",rusqlite::params![live.to_str().unwrap(),std::process::id()]).unwrap();
+    conn.execute(
+        "UPDATE agent_sessions SET cwd=?1 WHERE id='primary'",
+        [done.to_str().unwrap()],
+    )
+    .unwrap();
+    for (id, path) in [("idle", &idle), ("finished-idle", &done)] {
+        conn.execute("UPDATE agent_sessions SET cwd=?1,interactive=1,agent_started_at=1,idle_stopped_at=2,agent_ended_at=2 WHERE id=?2",[path.to_str().unwrap(),id]).unwrap();
+    }
+    drop(conn);
+    loopflow_storage::history::fixture_writer(&db).execute_batch(
+        "INSERT INTO session_history(session_id,receipt_key,observed_at,payload) VALUES ('old','old',unixepoch()-45*86400,'{}'),('recent','recent',unixepoch()-10*86400,'{}');
+        INSERT INTO turns(session_id,provider_thread,provider_turn,started_at) VALUES ('old','thread','turn',unixepoch()-45*86400);"
+    ).unwrap();
+    let run = |flag: &str| {
+        let output = Command::new(env!("CARGO_BIN_EXE_lf"))
+            .env_clear()
+            .env("PATH", std::env::var_os("PATH").unwrap())
+            .env("HOME", home)
+            .env("LF_HOME", home)
+            .env("GIT_ALLOW_PROTOCOL", "file")
+            .current_dir(repo.path())
+            .args(["machine", "doctor", flag, "--json"])
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{} {}",
+            String::from_utf8_lossy(&output.stderr),
+            String::from_utf8_lossy(&output.stdout)
+        );
+        let value: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(value["warnings"], serde_json::json!([]), "{value}");
+        assert_eq!(value["failures"], serde_json::json!([]), "{value}");
+        let _: loopflow_execution::disk::MachineDiskReport =
+            serde_json::from_value(value.clone()).unwrap();
+        value
+    };
+    let snapshot = || {
+        let mut files = std::collections::BTreeMap::new();
+        let mut pending = vec![repo.path().join(".git"), db.clone(), history.clone()];
+        while let Some(path) = pending.pop() {
+            if path.is_dir() {
+                pending.extend(fs::read_dir(path).unwrap().map(|e| e.unwrap().path()));
+            } else {
+                files.insert(path.clone(), sha2::Sha256::digest(fs::read(path).unwrap()));
+            }
+        }
+        files
+    };
+    let entries = || {
+        fs::read_dir(home)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect::<std::collections::BTreeSet<_>>()
+    };
+    let names = entries();
+    let before = snapshot();
+    let preview = run("--disk");
+    assert_eq!(before, snapshot());
+    assert_eq!(names, entries());
+    assert_eq!(
+        names,
+        preview["home"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|e| e["name"].as_str().unwrap().to_owned())
+            .collect()
+    );
+    assert!(
+        preview["worktrees"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|e| e["path"] == same_branch.to_str().unwrap() && e["action"] == "keep"),
+        "{preview}"
+    );
+    assert_eq!(preview["history_policy"]["retention_days"], 30);
+    assert_eq!(preview["expired_history_rows"], 1);
+    assert_eq!(preview["expired_captures"]["count"], 1);
+    assert!(expired.exists() && done.exists());
+    let tree = |name: &str| {
+        preview["worktrees"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|t| t["branch"] == name && t["path"] != same_branch.to_str().unwrap())
+            .unwrap()
+    };
+    assert_eq!(tree("finished")["reason"], "finished-task", "{preview}");
+    assert_eq!(tree("idle")["reason"], "dormant-session");
+    assert_eq!(tree("live")["reason"], "running-session");
+    assert!(
+        tree("unfinished")["build_allocated_bytes"]
+            .as_u64()
+            .unwrap()
+            >= 1048576
+    );
+    let expected_reclaimable = preview["expired_captures"]["allocated_bytes"]
+        .as_u64()
+        .unwrap()
+        + tree("finished")["allocated_bytes"].as_u64().unwrap();
+    assert_eq!(
+        preview["reclaimable_allocated_bytes"].as_u64().unwrap(),
+        expected_reclaimable
+    );
+    let applied = run("--prune");
+    assert_eq!(
+        applied["reclaimable_allocated_bytes"].as_u64().unwrap(),
+        expected_reclaimable
+    );
+    assert_eq!(applied["store"]["forgotten_history"], 1);
+    assert!(!expired.exists() && !done.exists());
+    assert!(
+        recent.exists()
+            && held.exists()
+            && idle.exists()
+            && live.exists()
+            && active.join("target/cache").exists()
+    );
+    let conn = rusqlite::Connection::open(&db).unwrap();
+    assert!(conn
+        .query_row(
+            "SELECT ended_at IS NOT NULL FROM workspaces WHERE branch='finished'",
+            [],
+            |r| r.get::<_, bool>(0)
+        )
+        .unwrap());
+    let conn = rusqlite::Connection::open(&history).unwrap();
+    assert_eq!(
+        conn.query_row("SELECT session_id FROM session_history", [], |r| r
+            .get::<_, String>(0))
+            .unwrap(),
+        "recent"
+    );
+    assert_eq!(
+        conn.query_row("SELECT count(*) FROM turns", [], |r| r.get::<_, u64>(0))
+            .unwrap(),
+        1
+    );
+    let after = run("--disk");
+    assert!(same_branch.exists());
+    let total = |r: &serde_json::Value| {
+        r["worktrees"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|t| t["allocated_bytes"].as_u64().unwrap())
+            .sum::<u64>()
+    };
+    assert!(total(&after) < total(&preview));
+    assert_eq!(after["expired_captures"]["count"], 0);
+    assert_eq!(after["expired_history_rows"], 0);
+    assert_eq!(after["reclaimable_allocated_bytes"], 0);
+    assert!(after["worktrees"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .all(|t| t["action"] == "keep"));
+}
+
+#[test]
+fn prune_reports_sizing_warnings_without_failing_and_counts_home_worktrees_once() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let repo = TestRepo::new();
+    fs::write(repo.path().join(".gitignore"), "target/\n").unwrap();
+    repo.stage_all();
+    repo.commit("ignore builds");
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path();
+    let db = home.join("loopflow.db");
+    let under_home = home.join("workspaces/repo/done");
+    fs::create_dir_all(under_home.parent().unwrap()).unwrap();
+    let status = Command::new("git")
+        .args([
+            "-C",
+            repo.path().to_str().unwrap(),
+            "worktree",
+            "add",
+            "-b",
+            "done",
+            under_home.to_str().unwrap(),
+            "HEAD",
+        ])
+        .status()
+        .unwrap();
+    assert!(status.success());
+    let done = under_home.canonicalize().unwrap();
+    fs::create_dir(done.join("target")).unwrap();
+    fs::write(done.join("target/payload"), vec![7u8; 65536]).unwrap();
+    let registered = crate::support::register_task_without_pr(home, &done, "done", "HEAD");
+    let task = registered.task.id.to_string();
+    drop(registered);
+    rusqlite::Connection::open(&db)
+        .unwrap()
+        .execute(
+            "UPDATE tasks SET planning_state='completed' WHERE id=?1",
+            [task],
+        )
+        .unwrap();
+
+    // Unreadable directory outside managed cleanup produces a sizing warning, not a cleanup failure.
+    let unreadable = home.join("scratch/blocked");
+    fs::create_dir_all(&unreadable).unwrap();
+    fs::set_permissions(&unreadable, fs::Permissions::from_mode(0o000)).unwrap();
+
+    let run = |flag: &str| {
+        Command::new(env!("CARGO_BIN_EXE_lf"))
+            .env_clear()
+            .env("PATH", std::env::var_os("PATH").unwrap())
+            .env("HOME", home)
+            .env("LF_HOME", home)
+            .env("GIT_ALLOW_PROTOCOL", "file")
+            .current_dir(repo.path())
+            .args(["machine", "doctor", flag, "--json"])
+            .output()
+            .unwrap()
+    };
+
+    let preview_out = run("--disk");
+    assert!(preview_out.status.success());
+    let preview: serde_json::Value = serde_json::from_slice(&preview_out.stdout).unwrap();
+    let ws = preview["home"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|e| e["name"] == "workspaces")
+        .unwrap();
+    let tree_bytes = preview["worktrees"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["branch"] == "done")
+        .unwrap()["allocated_bytes"]
+        .as_u64()
+        .unwrap();
+    assert!(tree_bytes >= 65536);
+    assert_eq!(ws["reclaimable_bytes"].as_u64().unwrap(), tree_bytes);
+    // Home worktree is counted once in the report total, not doubled.
+    assert_eq!(
+        preview["reclaimable_allocated_bytes"].as_u64().unwrap(),
+        tree_bytes
+    );
+
+    let prune_out = run("--prune");
+    let _ = fs::set_permissions(&unreadable, fs::Permissions::from_mode(0o755));
+    assert!(
+        prune_out.status.success(),
+        "{} {}",
+        String::from_utf8_lossy(&prune_out.stderr),
+        String::from_utf8_lossy(&prune_out.stdout)
+    );
+    let applied: serde_json::Value = serde_json::from_slice(&prune_out.stdout).unwrap();
+    assert!(
+        !applied["warnings"].as_array().unwrap().is_empty(),
+        "expected sizing warning for unreadable dir: {applied}"
+    );
+    assert_eq!(applied["failures"], serde_json::json!([]));
+    assert!(!done.exists());
+
+    // Invalid config pauses expiry and fails --prune, while --disk still exits 0 with a warning.
+    fs::write(home.join("config.yaml"), "history: [\n").unwrap();
+    let bad_preview = run("--disk");
+    assert!(bad_preview.status.success());
+    let bad_preview_json: serde_json::Value = serde_json::from_slice(&bad_preview.stdout).unwrap();
+    assert!(!bad_preview_json["warnings"].as_array().unwrap().is_empty());
+    assert_eq!(bad_preview_json["failures"], serde_json::json!([]));
+
+    let bad_prune = run("--prune");
+    assert!(!bad_prune.status.success());
+    let bad_prune_json: serde_json::Value = serde_json::from_slice(&bad_prune.stdout).unwrap();
+    assert!(!bad_prune_json["failures"].as_array().unwrap().is_empty());
+}

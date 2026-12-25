@@ -67,10 +67,10 @@ disk or on GitHub.
   replies (`run.answer`) do not auto-retry on link loss; both Desktop and Mobile
   surface `outcome_unknown` and reconcile via `checkpoint.get`.
 - **Conversations.** Agents run in a **holder** process beside the server, not
-  inside it. When `lf server restart` or `lf install` restarts the server, or a
-  connection drops, agents keep running, Desktop shows **Reconnecting…**, input
-  pauses, and the pane catches up from buffered output once reconnected. Selection, copy, Find,
-  and scrollback stay usable throughout. Click **Retry connection** if automatic
+  inside it. Agents keep running through server restarts and connection drops.
+  Desktop shows **Reconnecting…** and pauses input. The pane catches up from
+  buffered output once reconnected. Selection, copy, Find, and scrollback stay
+  usable throughout. Click **Retry connection** if automatic
   retries stop, or **Refresh session** in the pane title menu if the status
   connection is lost; neither restarts the agent or replays uncertain
   keystrokes.
@@ -555,27 +555,16 @@ tracker and Tasks canceled only upstream stay open here.
 
 ## Restart the server
 
-```console
-$ lf server restart
-{"socket":"/private/tmp/lf-501-a1b2c3d4e5f60718/machine.sock","ready":true,"listening":true,"instance":"5b2c8e14-7f3a-4c9d-9a0b-1e4d6c8f2a10","revision":36,"executable_sha256":"...","clients":[],"error":null}
-```
+Run `lf server restart` after editing shell startup files such as `.zshrc`
+or if the server started without held terminals. New work sessions and Desktop
+shells use the [refreshed environment](sessions.md#work-session-environment-and-launch-flags). Running agents keep
+their environment while [Desktop reconnects](#keep-working-through-a-connection-loss).
+Reopen [browser review pages](#browser-review-pages) with `lf page show <path>`.
 
-`lf server restart` replaces the running Machine server even when the same build
-is already listening, starts one if none is running, and waits up to 25 seconds
-for the new instance to finish reading your interactive login shell and answer
-ready. It prints the new server's `Status` JSON (with or without `--json`),
-including its fresh `instance` ID. Use `lf --machine <machine> server restart`
-to restart a remote Machine's server.
-
-Run it after editing shell startup files (such as `.zshrc`) so future work
-sessions and Desktop shells pick up the updated environment, or to recover a
-server that started without held terminals. Running agents and open views behave
-the same as during an update
-([Conversations](#keep-working-through-a-connection-loss)): holders keep
-existing conversations alive with their original environment, Desktop shows
-**Reconnecting…**, and open [browser review pages](#browser-review-pages) must
-be reopened with `lf page show`. Like `lf install`, `lf server restart` respects
-disabled background access rather than re-enabling it.
+The command starts a new server even if the same build is running. It respects
+disabled background access settings. It waits up to 25 seconds for
+readiness and prints status JSON with the new `instance` ID, with or without
+`--json`. For a remote Machine, run `lf --machine <machine> server restart`.
 
 ## Updates and disabled background access
 
@@ -647,8 +636,8 @@ declared action buttons speak directly to `lf server` over WebSocket.
   `work.create`, `work.update`, `steer.send`, and `memory.*` are ever granted)
   (pages without `#lf-page` receive zero WebSocket operations).
 - `lf server status` never prints tokens, and tokens are never written to disk.
-- Restarting or stopping `lf server` (with `lf server restart` or during `lf install`) invalidates
-  all page tokens. Any open browser tab shows a banner
+- Restarting or stopping the server invalidates all page tokens. Any open
+  browser tab shows a banner
   (`Loopflow server disconnected — run lf page show <path>`) and falls back to
   copying replies to the clipboard until reopened. The port stays the same, so
   the reopened page keeps your unsent notes and the receipts of actions it ran.

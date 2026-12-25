@@ -3294,19 +3294,13 @@ mod tests {
             .unwrap();
             assert_eq!(machine, "worker");
             assert_eq!(remote, ["server", verb]);
+            let command = Cli::try_parse_from(["lf", "server", verb, "--json"])
+                .unwrap()
+                .command
+                .unwrap();
+            assert!(command.supports_json());
+            assert!(!command.changes_work());
         }
-        let restart = Cli::try_parse_from(["lf", "server", "restart", "--json"])
-            .unwrap()
-            .command
-            .unwrap();
-        assert!(restart.supports_json());
-        assert!(!restart.changes_work());
-        assert!(matches!(
-            restart,
-            Commands::Server {
-                cmd: ServerCommand::Restart
-            }
-        ));
     }
 
     #[test]

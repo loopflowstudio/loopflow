@@ -132,6 +132,8 @@ lf -b : 'printf "rex=%s tmux=%s\n" "${REX_BLOCK:-}" "${TMUX_PANE:-}"'
 Reopen a held work session in another pane and `lf open --focus` follows
 you there. [Terminal-host variables and viewer placement](dev/environment.md#terminal-host-context)
 
+### Work session environment and launch flags
+
 A work session runs in its Machine server's environment on every start,
 including recovery and idle wake. Before accepting requests, the server waits
 for your interactive login shell to report its exports, including variables set

@@ -3918,8 +3918,9 @@ printf 'still=%s\n' "${LOOPFLOW_QA_SNAPSHOT-unset}"
         let status: client::Status = serde_json::from_slice(&output.stdout).unwrap();
         assert!(status.ready);
         assert_eq!(status.executable_sha256.as_ref(), Some(&selected));
-        assert_eq!(status.instance.as_ref(), Some(&service.ready()));
-        status.instance.unwrap()
+        let instance = status.instance.unwrap();
+        assert_eq!(instance, service.connect().welcome().instance);
+        instance
     };
     std::fs::write(home.join("profile-value"), "at-boot").unwrap();
     let before = restart(&["server", "restart"]);

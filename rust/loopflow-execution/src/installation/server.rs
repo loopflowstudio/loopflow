@@ -1,6 +1,7 @@
 //! The selected lf entry owns service setup. Only the default Machine (`~/.lf`)
 //! is registered with launchd or systemd; custom `LF_HOME` servers run as
 //! detached processes and exit when idle or when their home is removed.
+use crate::machine::client::{status_at, Status};
 use anyhow::{Context, Result};
 use fs2::FileExt;
 use sha2::{Digest, Sha256};
@@ -18,15 +19,15 @@ mod linux;
 #[cfg(target_os = "linux")]
 use linux::SupervisorJob;
 
-pub fn ensure() -> Result<crate::machine::client::Status> {
+pub fn ensure() -> Result<Status> {
     start(false)
 }
 
-pub fn restart() -> Result<crate::machine::client::Status> {
+pub fn restart() -> Result<Status> {
     start(true)
 }
 
-fn start(restart: bool) -> Result<crate::machine::client::Status> {
+fn start(restart: bool) -> Result<Status> {
     let home = crate::store::lf_home_dir();
     fs::create_dir_all(&home).with_context(|| format!("create Machine home {}", home.display()))?;
     let home = home.canonicalize()?;
@@ -34,7 +35,7 @@ fn start(restart: bool) -> Result<crate::machine::client::Status> {
     let _lock = install_lock(&socket)?;
     let selected = super::file_sha256(&std::env::current_exe()?)?;
     super::authorize_server_start(&selected)?;
-    let before = crate::machine::client::status_at(&socket)?;
+    let before = status_at(&socket)?;
     if !restart && readiness(&before, &selected, None).is_ok() {
         return Ok(before);
     }
@@ -44,7 +45,7 @@ fn start(restart: bool) -> Result<crate::machine::client::Status> {
 }
 
 fn readiness<'a>(
-    status: &'a crate::machine::client::Status,
+    status: &'a Status,
     sha256: &str,
     prior_instance: Option<&str>,
 ) -> Result<(), &'a str> {
@@ -62,16 +63,12 @@ fn readiness<'a>(
     Ok(())
 }
 
-fn wait_until_ready(
-    socket: &Path,
-    sha256: &str,
-    prior_instance: Option<&str>,
-) -> Result<crate::machine::client::Status> {
+fn wait_until_ready(socket: &Path, sha256: &str, prior_instance: Option<&str>) -> Result<Status> {
     // The server does not listen until its login-shell probe finishes.
     let startup = crate::os_process::SHELL_DEADLINE + Duration::from_secs(10);
     let deadline = Instant::now() + startup;
     loop {
-        let status = crate::machine::client::status_at(socket)?;
+        let status = status_at(socket)?;
         let Err(reason) = readiness(&status, sha256, prior_instance) else {
             return Ok(status);
         };
@@ -251,7 +248,7 @@ impl EpochFence {
             wait_until_ready(&self.socket, &prior.sha256, None)?;
             return Ok(());
         }
-        let before = crate::machine::client::status_at(&self.socket)?;
+        let before = status_at(&self.socket)?;
         if readiness(&before, &prior.sha256, None).is_ok() {
             return Ok(());
         }
@@ -485,14 +482,14 @@ pub(crate) fn readiness_command() -> Result<std::process::Command> {
 
 #[cfg(test)]
 mod tests {
-    use super::{is_legacy_custom_label, label, open_lock, EpochFence};
+    use super::{is_legacy_custom_label, label, open_lock, EpochFence, Status};
     use fs2::FileExt;
     use std::io::ErrorKind;
     use std::path::Path;
 
     #[test]
     fn restart_waits_for_a_new_instance_of_the_selected_build() {
-        let status = crate::machine::client::Status {
+        let status = Status {
             socket: "machine.sock".into(),
             ready: true,
             listening: true,

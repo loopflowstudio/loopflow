@@ -513,19 +513,6 @@ impl StackedSync {
     }
 }
 
-/// The stack parent's PR as people think of it: the recorded row, unless it
-/// closed without merging; then the parent Task's current row.
-async fn current_parent_pr(store: &SharedStore, recorded: TaskPr) -> OpsResult<TaskPr> {
-    if recorded.abandoned_at.is_none() || recorded.merge_commit.is_some() {
-        return Ok(recorded);
-    }
-    Ok(store
-        .active_task_pr(&recorded.task_id)
-        .await
-        .map_err(task_error)?
-        .unwrap_or(recorded))
-}
-
 /// Resolve a Task's current cross-Task stack from durable ids, consulting
 /// GitHub because an out-of-band parent merge can precede registry reconcile.
 /// A worktree that is not a Task worktree yields `None`; a Task worktree whose
@@ -561,12 +548,11 @@ pub(super) fn task_stack_for(
         // resolution used to enumerate every PR on the branch independently,
         // bypassing both the Task cache and outage-tolerant reconcile.
         reconcile_task_pr(&store, &mut parent_task).await?;
-        let recorded = store
-            .get_task_pr(&parent_id)
-            .await
-            .map_err(task_error)?
-            .ok_or_else(|| task_error(format!("stack parent {parent_id} disappeared")))?;
-        let parent = current_parent_pr(&store, recorded).await?;
+        let parent =
+            crate::store::run_sqlite(&store.sqlite, move |db| db.current_parent_pr(&parent_id))
+                .await
+                .map_err(task_error)?
+                .ok_or_else(|| task_error("stack parent disappeared"))?;
         let state = if parent.merge_commit.is_some() {
             StackParentPr::Merged
         } else if parent.abandoned_at.is_some() {

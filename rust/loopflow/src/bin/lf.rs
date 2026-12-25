@@ -1814,6 +1814,10 @@ fn run() -> anyhow::Result<()> {
     {
         let cwd = std::env::current_dir()?;
         if loopflow_execution::repo::discover_repo_root(&cwd)?.is_none() {
+            // Outside Git we return before dispatch_here takes the launch report.
+            if matches!(cli.command, Some(Commands::Skill { .. })) {
+                loopflow_execution::engine::launch::expect();
+            }
             // No inherited execution receipt belongs to this conversation.
             std::env::remove_var(journal::LF_EXECUTION_ID_ENV);
             let invocation = definition_invocation(&cli)?;

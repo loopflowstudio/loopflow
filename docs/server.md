@@ -101,9 +101,9 @@ receipt exists or the check fails, the outcome may still be unknown.
 
 When `work.create` (`run: true`), `run.admit`, `run.continue`, `flow.run`, or
 `skill.run` cannot select an agent, the refusal has `code: "unavailable"` and
-`data.reason: "agent_selection"` before writing state. See
-[Missing default agent](#missing-default-agent) for the error shape and
-recovery steps.
+`data.reason: "agent_selection"` before the owning Machine writes a receipt
+or starts execution. See [Missing default agent](#missing-default-agent) for the
+error shape and recovery steps.
 
 Before forwarding `run.admit`, the gateway records the destination Machine.
 Retries and `creation.get` lookups go to that Machine even if the Work moves.
@@ -431,8 +431,9 @@ peer reply and stops. Check the Task or Session before sending again.
 
 ### Missing default agent
 
-When a Machine has no resolved agent preference and either zero or multiple
-supported harnesses are installed, `work.create` (`run: true`), `run.admit`,
+When a Skill needs an agent and no preference resolves it, the Machine can
+choose automatically only if exactly one supported harness is installed.
+Otherwise, `work.create` (`run: true`), `run.admit`,
 `run.continue`, `flow.run`, and `skill.run` refuse before writing any
 Workspace, Run, receipt, or checkout on the owning Machine:
 
@@ -472,9 +473,10 @@ Workspace, Run, receipt, or checkout on the owning Machine:
   If no choices are available, show the Machine’s message.
 - **When no default is needed:** Flows with no reachable Skill steps from
   their starting place (command-only or checkpoint-only Flows, `from` past all
-  Skills, or already `Waiting`/`Ended` Runs) and steps whose Skill,
+  Skills, or admissions that immediately park or end) and steps whose Skill,
   occurrence, or request `agent` pins a harness proceed without a Machine
-  default.
+  default. The check includes routers, all possible branches, loop targets,
+  and Skills beyond checkpoints when execution starts.
 - **Replays and forwarding:** replaying a `creation_id` that already has a
   receipt recovers that receipt without re-checking agent selection. For a
   forwarded `run.admit` that refused before writing a receipt, the gateway

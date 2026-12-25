@@ -5,6 +5,23 @@ import Testing
 
 @MainActor
 struct MobileReadyTests {
+    @Test func taskTreeOmitsSetAsideRepositoriesAndTheirWavesUntilStandingIsUnknown() throws {
+        let data = try JSONSerialization.data(withJSONObject: #require(loadFixture("contract_work.json")["list"]))
+        let works = try JSONDecoder().decode(WorkList.self, from: data).works
+        let repository = try #require(works.first { $0.isRepository })
+        func tree(_ setAside: SetAside) -> MobileTaskTree {
+            MobileTaskTree(works: works, fleet: FleetState(machines: [], setAside: setAside))
+        }
+
+        let hidden = tree(.known(repositories: [repository.id]))
+        #expect(hidden.repositories.isEmpty)
+        #expect(hidden.waves.isEmpty)
+        let visible = tree(.unknown(sentence: "No reading from Mini"))
+        #expect(visible.repositories.first?.tasks.map(\.title) == ["Record one Run"])
+        #expect(visible.waves.map(\.name) == ["delivery"])
+        #expect(tree(.known(repositories: [WorkId("repo_elsewhere")])) == visible)
+    }
+
     @Test func filtersUseLiveExecutionEvenWhenATerminalIsAvailable() throws {
         let state = try JSONDecoder().decode(MachineState.self, from: loadFixtureData("contract_machine_state.json"))
         let execution = try #require(state.works.first)

@@ -13,7 +13,7 @@ fn fixture(name: &str) -> Value {
 
 #[test]
 fn machine_identity_and_freshness_live_outside_the_execution_body() {
-    let wire = fixture("machine_reading");
+    let wire = &fixture("machine_reading")["machines"];
     let mut live = wire[0].clone();
     assert!(serde_json::from_value::<MachineReading<MachineState>>(live.clone()).is_ok());
     live["reading"]["value"]["machine"] = live["machine"].clone();
@@ -170,7 +170,11 @@ fn contract_execution_round_trips_and_requires_keys() {
 
 #[test]
 fn contract_machine_readings_round_trip_and_require_keys() {
-    assert_contract::<Vec<MachineReading<MachineState>>>(&fixture("machine_reading"));
+    assert_contract::<FleetState>(&fixture("machine_reading"));
+    let mut known = fixture("fleet_known");
+    assert_contract::<FleetState>(&known);
+    known["set_aside"]["state"] = json!("pending");
+    assert!(serde_json::from_value::<FleetState>(known).is_err());
 }
 
 #[test]

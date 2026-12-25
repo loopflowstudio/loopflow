@@ -7,8 +7,8 @@ import XCTest
 @testable import LoopflowMobile
 
 /// A Machine that speaks the server protocol from memory: it welcomes the phone,
-/// answers the Task subscriptions with `LOO-1`…`LOO-3`, and holds every write
-/// unanswered, or refuses it.
+/// reports `LOO-1`…`LOO-3` plus `LOO-4` in a set-aside repository, and holds
+/// every write unanswered or refuses it.
 actor HeldServer: ServerCarrier {
     private nonisolated let machineID: String
     private let works: [[String: Any]]
@@ -44,6 +44,7 @@ actor HeldServer: ServerCarrier {
     func inspectCreation(_ id: UUID) { unconfirmed = id }
 
     static let repository = "repo_fixture"
+    static let archive = "repo_archive"
     static let run = "run_00000000000040008000000000000001"
     static func task(_ number: Int) -> String { "task_fixture_\(number)" }
 
@@ -79,11 +80,13 @@ actor HeldServer: ServerCarrier {
             executions[0]["sentence"] = "Waiting for review before publishing."
             executions[0]["checkpoints"] = [Self.checkpoint]
         }
+        works.append(Self.work(Self.archive, parent: nil, title: "archive", repository: true))
+        works.append(Self.work(Self.task(4), parent: Self.archive, title: "Archived study", identifier: "LOO-4"))
         if let leadingRepository {
             let repository = "repo_leading"
             var group = [Self.work(repository, parent: nil, title: leadingRepository.name, repository: true)]
-            for title in leadingRepository.titles {
-                let number = executions.count + 1
+            for (index, title) in leadingRepository.titles.enumerated() {
+                let number = index + 5 // Tasks 1–4 belong to fixture and archive.
                 group.append(Self.work(Self.task(number), parent: repository, title: title, owner: machineID))
                 executions.append(Self.execution(number, status: "idle", session: "session_fixture_\(number)",
                                                  workspace: nil, sentence: "Idle."))
@@ -156,11 +159,17 @@ actor HeldServer: ServerCarrier {
     private func listBody(_ kind: String) -> Any {
         if kind == "work.ls" { return ["works": works, "revisions": ["planning": 4]] }
         let rows = kind == "waiting" ? executions.filter { $0["status"] as? String == "waiting" } : executions
-        return [["machine": machineID, "label": "studio",
-                 "reading": ["kind": "live", "value": [
-                    "observed_at": 1_796_507_000, "read_at": ["planning": 4], "works": rows,
-                    "repositories": [Any](), "unbound_workspaces": [Any](), "unbound_sessions": [Any](), "provider_limits": [Any](),
-                    "disk": NSNull()] as [String: Any]] as [String: Any]]]
+        let state: [String: Any] = [
+            "observed_at": 1_796_507_000, "read_at": ["planning": 4], "works": rows,
+            "repositories": [["repository_id": Self.archive, "path": "/src/archive",
+                              "standing": "checkout_missing", "sentence": "Checkout missing at /src/archive."]],
+            "unbound_workspaces": [Any](), "unbound_sessions": [Any](),
+            "provider_limits": [Any](), "disk": NSNull(),
+        ]
+        let machine: [String: Any] = ["machine": machineID, "label": "studio",
+                                      "reading": ["kind": "live", "value": state] as [String: Any]]
+        let setAside: [String: Any] = ["state": "known", "repositories": [Self.archive]]
+        return ["machines": [machine], "set_aside": setAside] as [String: Any]
     }
 
     private func listReading(_ id: String, kind: String, answers: Any?) {
@@ -663,6 +672,17 @@ final class TaskFeedTests: XCTestCase {
         try workspace.inspect().find(button: "Back to Chat").tap()
         XCTAssertNoThrow(try workspace.inspect().find(SessionChatView.self))
         XCTAssertThrowsError(try workspace.inspect().find(TerminalView.self))
+    }
+
+    func testSetAsideTaskIsAvailableByIDOnly() async throws {
+        let server = try HeldServer(machineID: "HOME_\(UUID().uuidString.lowercased())")
+        let feed = TaskFeed(client: server.client())
+        defer { try? feed.forget() }
+        await feed.start()
+        try await until { feed.loaded }
+        XCTAssertEqual(feed.repositories.map(\.repository), [HeldServer.repository])
+        let archived = try await feed.client.task(id: HeldServer.task(4))
+        XCTAssertEqual(archived.title, "Archived study")
     }
 
     func testEachFilterReadsTheTreeAlreadyHeld() async throws {

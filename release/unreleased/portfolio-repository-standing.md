@@ -1,7 +1,19 @@
-# Portfolio repository standing needs matching builds
+# Repository visibility across Machines
 
-Protocol revision 36 adds required `repositories` records to each Machine's
-state (`lf machine state --json`), so Loopflow Desktop, Loopflow Mobile, the
-CLI, and every registered Machine server must be updated together. Until an
-earlier revision-36 Machine server is updated and restarted, its reading fails
-to decode and Desktop shows every repository under **Nothing set aside**.
+Update Loopflow Desktop, Loopflow Mobile, the CLI and every connected Machine
+server together. Protocol revision 37 requires an exact match. Older clients
+receive `incompatible`.
+
+**Update scripts that read Machine state.** `lf machine state --json` and
+`lf ready --json` now return a `FleetState` object with `machines` and
+`set_aside`. In `jq`, change `.[]` to `.machines[]`. Each Machine reports its
+registered checkouts in `reading.value.repositories`.
+
+Desktop Projects, the sidebar, ⌘K, Chat `#` completions and Mobile's Work list
+omit repositories the fleet has set aside. Find them in **Portfolio → All
+records** or at the end of `lf work ls --all`, with each Machine's reasons.
+Use `lf work ls --all --json` for the saved tree without waiting on peers.
+
+**Restarting off the tailnet.** The server keeps peer readings in memory.
+If it restarts while a peer is unreachable, `set_aside` is `unknown` and
+the repositories reappear until the server can reach that peer again.

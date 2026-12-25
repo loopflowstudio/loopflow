@@ -25,6 +25,7 @@ final class WorkStore {
     private var workList: WorkList?
     var machines: [String: MachineReport] { projection.machines }
     @ObservationIgnored private var fleet: [String: MachineReport] = [:]
+    @ObservationIgnored private var setAside: SetAside?
     private var pendingAttendance: [WorkId: AttendanceChange] = [:]
     private var projectionGeneration = 0
     private(set) var navigationGeneration = 0
@@ -124,7 +125,9 @@ final class WorkStore {
         workList = snapshot?.work
         publishedWorkTree = snapshot?.work != nil
         fleet = cachedMachines
-        projection = WorkTreeProjection(works: snapshot?.work?.works ?? [], machines: cachedMachines)
+        setAside = snapshot?.setAside
+        projection = WorkTreeProjection(works: snapshot?.work?.works ?? [], machines: cachedMachines,
+                                        setAside: snapshot?.setAside)
         preferences.seedExpansion(in: projection)
     }
 
@@ -839,12 +842,13 @@ final class WorkStore {
             for try await reading in await transport.observeFleet() {
                 try Task.checkCancellation()
                 fleetError = reading.failure
-                if let rows = reading.current {
-                    let latest = MachineReport.merge(rows, holding: fleet)
-                    guard latest != fleet else { continue }
+                if let state = reading.current {
+                    let latest = MachineReport.merge(state.machines, holding: fleet)
+                    guard latest != fleet || state.setAside != setAside else { continue }
                     fleet = latest
+                    setAside = state.setAside
                     await rebuildProjection()
-                    await persist { try await self.cache.saveMachines(latest) }
+                    await persist { try await self.cache.saveMachines(latest, setAside: state.setAside) }
                 } else {
                     await markFleetCached()
                 }
@@ -882,10 +886,10 @@ final class WorkStore {
         projectionGeneration += 1
         let generation = projectionGeneration
         let works = workList?.works ?? []
-        let machines = fleet
+        let machines = fleet, setAside = self.setAside
         let previous = projection
         let next = await Task.detached(priority: .userInitiated) {
-            WorkTreeProjection(works: works, machines: machines, carrying: previous)
+            WorkTreeProjection(works: works, machines: machines, setAside: setAside, carrying: previous)
         }.value
         guard generation == projectionGeneration else { return }
         reconcileAttendance(with: next)

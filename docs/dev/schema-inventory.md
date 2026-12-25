@@ -22,6 +22,7 @@ foreign keys.
 | `work_settings` | `work_settings` | Work settings transaction | Leaf-key Hub records with clearing tombstones on their owner’s channel. Imported Wave defaults use the same write. |
 | `local_work_settings` | Checkout-local config file | Schema cutover | Keeps old Machine-local settings out of Hub records pending export. |
 | `usage_daily_rollups` | `usage_daily_rollups` | Origin Machine | Daily aggregates for the Personal channel. No raw history or local paths. |
+| `usage_hourly_rollups` | `usage_hourly_rollups` | Origin Machine | UTC hours derived from the same turns as daily Personal aggregates. |
 | `work_memories` | `work_memory` | Work memory transaction | Carry note IDs and resolved owner ancestry from the existing rows. |
 | `task_comments` | `work_comments` | Work comment reconciliation | Keep IDs, authors, and provider revisions. Comments sync independently of local Steers. |
 | `task_ownership` | `work_claims` | Claim log append | Preserve append order and provenance. Adopting a log does not end this Machine's open claim. |
@@ -164,7 +165,7 @@ both trigger directions plus dependent foreign keys in the contract migration.
 | Table | Destination | Single writer | Upgrade source or blocker |
 | --- | --- | --- | --- |
 | `session_history` | `session_history` | Session history recorder | Retain immutable receipts and attribution. Payload files stay outside SQLite. |
-| `turns` | `turns`, daily Hub usage rollups derived from it | Provider turn recorder | Preserve unique Session/thread/turn and recorded usage. Missing usage stays unknown. |
+| `turns` | `turns`, daily and hourly Hub usage rollups derived from it | Provider turn recorder | Preserve unique Session/thread/turn and recorded usage. Missing usage stays unknown. |
 | `session_export_changes` | History-side export position | History export triggers | Preserve the independent position when reconciling with main-store exports. |
 | `history_revision` | `history_revision` | History revision triggers | Retain the independent revision or reinitialize readers across the cutover. |
 

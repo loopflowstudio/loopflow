@@ -424,10 +424,12 @@ writes! {
     WorkReopen { work_id: WorkId } => loopflow_storage::work::task::Task;
     { work_id } => loopflow_execution::ops::task::task_reopen(work_id.as_str(), None)?,
 
-    /// `lf work abandon`: cancels the Work and removes its PRs and branches.
+    /// `lf work abandon`: cancels the Work and attempts checkout and PR cleanup.
     #[serde(rename = "work.abandon")]
     WorkAbandon { work_id: WorkId } => String;
-    { work_id } => abandon(&work_repository(work_id)?, work_id.as_str())?,
+    { work_id } => loopflow_execution::ops::task::task_abandon(
+        &work_repository(work_id)?, work_id.as_str(), false, None, None,
+    )?.label,
 
     /// `lf work edit`: a new brief, a new position in its Project, or both.
     #[serde(rename = "work.update")]
@@ -807,6 +809,11 @@ writes! {
         ..
     } => loopflow_execution::engine::skill::run(directory, name, message.as_deref(), agent.as_deref())?,
 
+    /// Change Machine-local repository membership and register explicit checkouts.
+    #[serde(rename = "portfolio.set")]
+    PortfolioSet { change: loopflow_execution::portfolio::PortfolioCommand } => loopflow_execution::portfolio::Portfolio;
+    { change } => loopflow_execution::portfolio::change(change, directory)?,
+
     /// `lf config set <key> <value> <destination flags> --json`: declare a
     /// setting at the destination. The value is YAML.
     #[serde(rename = "config.set")]
@@ -916,6 +923,7 @@ macro_rules! directory_of {
             | Write::SessionTurnFork { .. }
             | Write::SessionBind { .. }
             | Write::SessionStatus { .. }
+            | Write::PortfolioSet { .. }
             | Write::ConfigSet { .. }
             | Write::ConfigPromote { .. }
             | Write::ConfigPreview { .. }
@@ -1317,12 +1325,6 @@ fn update(
         None,
         super::mutation::task_edit_update(&None, notes, rank, &None),
         None,
-    )?)
-}
-
-fn abandon(repository: &Path, issue: &str) -> anyhow::Result<String> {
-    Ok(loopflow_execution::ops::task::task_abandon(
-        repository, issue, false, None, None,
     )?)
 }
 

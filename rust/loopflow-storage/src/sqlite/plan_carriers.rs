@@ -17,7 +17,9 @@ use loopflow_model::plan::{
     DecodedPlanRecord, NotTakenRecord, PlanApplyRequest, PlanChangesResponse, PlanField,
     PlanRecord, PlanRecordId, PlanRecordKind, SyncScope, WorkValue, PLAN_PROTOCOL_VERSION,
 };
-use PlanRecordKind::{Comment, UsageDailyRollup, Work, WorkLink, WorkMemory, WorkSetting};
+use PlanRecordKind::{
+    Comment, UsageDailyRollup, UsageHourlyRollup, Work, WorkLink, WorkMemory, WorkSetting,
+};
 
 pub const PERSONAL_CHANNEL: &str = "personal";
 
@@ -100,7 +102,8 @@ pub(crate) fn table(kind: PlanRecordKind) -> &'static str {
         Comment => "task_comments",
         WorkMemory => "work_memories",
         WorkSetting => "work_settings",
-        UsageDailyRollup => usage_rollups::TABLE,
+        UsageDailyRollup => usage_rollups::DAILY,
+        UsageHourlyRollup => usage_rollups::HOURLY,
     }
 }
 
@@ -111,7 +114,8 @@ pub(crate) fn kind(table: &str) -> PlanRecordKind {
         "task_comments" => Comment,
         "work_memories" => WorkMemory,
         "work_settings" => WorkSetting,
-        usage_rollups::TABLE => UsageDailyRollup,
+        usage_rollups::DAILY => UsageDailyRollup,
+        usage_rollups::HOURLY => UsageHourlyRollup,
         _ => unreachable!("Work tables are exhaustive"),
     }
 }
@@ -199,7 +203,7 @@ pub struct Unsent {
 }
 
 pub(super) fn owner_repo(conn: &Connection, table: &str, id: &str) -> StoreResult<Option<String>> {
-    if table == usage_rollups::TABLE {
+    if matches!(table, usage_rollups::DAILY | usage_rollups::HOURLY) {
         return Ok(Some(PERSONAL_CHANNEL.into()));
     }
     if matches!(table, "tasks" | "waves" | "work_settings") {
@@ -1129,7 +1133,7 @@ fn import_hub_page(
             "INSERT INTO plan_unsent(repo,owner_table,owner_id,field)
                  SELECT repo,owner_table,owner_id,'' FROM plan_changes
                  WHERE repo=?1 AND owner_table NOT IN ('waves','projects')
-                   AND (owner_table<>'usage_daily_rollups' OR
+                   AND (owner_table NOT IN ('usage_daily_rollups','usage_hourly_rollups') OR
                         json_extract(owner_id,'$[0]')=(SELECT id FROM machines WHERE is_local=1))",
             [repo],
         )?;
@@ -1152,7 +1156,7 @@ fn import_hub_page(
         for record in records {
             let kind = record.id().kind();
             // A Hub copy of our own rollup cannot clear our local offer.
-            if kind == UsageDailyRollup {
+            if matches!(kind, UsageDailyRollup | UsageHourlyRollup) {
                 continue;
             }
             let table = table(kind);
@@ -1350,8 +1354,10 @@ fn apply_records(
             PlanRecordId::WorkSetting(_) => {
                 work_records::apply_setting(conn, repo, id, &fields, origin)?
             }
-            PlanRecordId::UsageDailyRollup { key, .. } => {
-                let [PlanField::UsageRollup(state)] = fields.as_slice() else {
+            PlanRecordId::UsageRollup { key, .. } => {
+                let [PlanField::UsageRollup(state) | PlanField::UsageHourlyRollup(state)] =
+                    fields.as_slice()
+                else {
                     return Err(StoreError::InvalidData(
                         "usage rollup measurement missing".into(),
                     ));
@@ -1613,6 +1619,7 @@ mod tests {
             "work_links",
             "work_settings",
             "usage_daily_rollups",
+            "usage_hourly_rollups",
             "work_memories",
             "task_comments",
             "plan_changes",

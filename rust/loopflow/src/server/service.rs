@@ -3464,6 +3464,220 @@ mod tests {
     }
 
     #[test]
+    fn portfolio_writes_register_empty_checkouts_without_starting_work() {
+        use crate::lf::commands::write::Write;
+        use loopflow_execution::{config::files::Destination, portfolio::PortfolioCommand};
+        use loopflow_test_support::TestRepo;
+        with_empty_home(async {
+            let store = create_store();
+            let discovered = TestRepo::new();
+            let authored = TestRepo::new();
+            authored.create_file(".lf/wave/demo/GOAL.md", "Demo");
+            let root = tempfile::tempdir().unwrap();
+            std::os::unix::fs::symlink(authored.path(), root.path().join("authored")).unwrap();
+            std::os::unix::fs::symlink(discovered.path(), root.path().join("discovered")).unwrap();
+            std::fs::write(
+                loopflow_execution::store::lf_home_dir().join("config.yaml"),
+                format!("repo_root: {}\n", root.path().display()),
+            )
+            .unwrap();
+            let mut client = Client::connect();
+            client.hello(REVISION, REVISION).await;
+            let initial = request(&mut client, "initial", Read::PortfolioGet {}).await;
+            assert_eq!(initial["configured"], false);
+            for repo in [&discovered, &authored] {
+                let path = repo.path().canonicalize().unwrap();
+                assert!(
+                    initial["repos"]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .any(|r| r["path"] == path.to_str().unwrap()
+                            && r["explicitly_added"] == false)
+                );
+                assert!(!path.join(".git/loopflow").exists());
+            }
+
+            let outside = TestRepo::new();
+            let manual = TestRepo::new();
+            for (mode, repo, change) in [
+                (
+                    "folder",
+                    &outside,
+                    Write::PortfolioSet {
+                        change: PortfolioCommand::Add {
+                            paths: vec![outside.path().to_owned()],
+                        },
+                    },
+                ),
+                (
+                    "manual",
+                    &manual,
+                    Write::ConfigSet {
+                        destination: Destination::PersonalGlobal {},
+                        key: "portfolio".into(),
+                        value: format!("{{mode: manual, paths: [{}]}}", manual.path().display()),
+                    },
+                ),
+            ] {
+                let reply = write_request(&mut client, mode, change).await;
+                let ServerMessage::Response { result, .. } = reply else {
+                    panic!("{reply:?}")
+                };
+                let portfolio =
+                    request(&mut client, &format!("read-{mode}"), Read::PortfolioGet {}).await;
+                if mode == "folder" {
+                    assert_eq!(result, portfolio);
+                }
+                assert_eq!(portfolio["mode"], mode);
+                let path = repo.path().canonicalize().unwrap();
+                let path = path.to_str().unwrap();
+                assert!(
+                    portfolio["repos"]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .any(|r| r["path"] == path
+                            && r["explicitly_added"] == true
+                            && r["error"].is_null()),
+                    "{portfolio}"
+                );
+                let id = store.repository_id(path).unwrap().unwrap();
+                let work = request(
+                    &mut client,
+                    &format!("work-{mode}"),
+                    Read::WorkList {
+                        root: None,
+                        depth: None,
+                        include_ended: false,
+                    },
+                )
+                .await;
+                assert!(
+                    work["works"]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .any(|w| w["id"] == id.as_str()
+                            && w["parent_id"]
+                                == loopflow_model::id::WorkId::personal_root().as_str()
+                            && w["repository"].is_object()),
+                    "{work}"
+                );
+                if mode == "folder" {
+                    let path = authored.path().canonicalize().unwrap();
+                    let id = store
+                        .repository_id(path.to_str().unwrap())
+                        .unwrap()
+                        .unwrap();
+                    let works = work["works"].as_array().unwrap();
+                    assert!(
+                        works
+                            .iter()
+                            .any(|w| w["id"] == id.as_str() && w["repository"].is_object()),
+                        "{work}"
+                    );
+                    assert!(
+                        works
+                            .iter()
+                            .any(|w| w["parent_id"] == id.as_str() && w["short_name"] == "demo"),
+                        "{work}"
+                    );
+                }
+                assert!(!discovered.path().join(".git/loopflow").exists());
+                assert!(store.machine_sessions(None).unwrap().is_empty());
+                assert!(store
+                    .run_headers(None, None, None, None, 1)
+                    .unwrap()
+                    .0
+                    .is_empty());
+            }
+        });
+    }
+
+    #[test]
+    fn repository_usage_serves_partial_personal_exchange() {
+        use loopflow_model::contract::{RepositoryUsageSeries, UnixSeconds, UsageMachineStatus};
+        use loopflow_model::plan::{PlanRecordKind, SyncScope};
+        use loopflow_storage::sqlite::plan_carriers::PERSONAL_CHANNEL;
+
+        with_empty_home(async {
+            let spoke = create_store();
+            let root = tempfile::tempdir().unwrap();
+            let hub = loopflow_execution::store::opening::open_ephemeral(
+                &root.path().join("loopflow.db"),
+            )
+            .unwrap();
+            let peer = hub.saved_local_machine().unwrap().id;
+            spoke.register_machine(&peer).unwrap();
+            let repo = loopflow_storage::test_fixture::repository(&spoke, "/studio");
+            for store in [&hub, &spoke] {
+                store.execute_history(
+                    "INSERT INTO turns(session_id,provider_thread,provider_turn,task_id,started_at)
+                     VALUES('fixture','native','turn',?1,1796428800)",
+                    [repo.as_str()],
+                ).unwrap();
+                store.refresh_local_usage_rollups().unwrap();
+            }
+            // A pre-upgrade peer supplied the day but no hours.
+            let scope = SyncScope::personal_root();
+            spoke
+                .select_carrier(PERSONAL_CHANNEL, &scope, peer.as_str())
+                .unwrap();
+            let mut page = hub
+                .plan_records_since(PERSONAL_CHANNEL, &scope, 0, usize::MAX)
+                .unwrap();
+            page.records
+                .retain(|r| r.kind != PlanRecordKind::UsageHourlyRollup);
+            assert!(spoke
+                .apply_replica_page(
+                    PERSONAL_CHANNEL,
+                    &scope,
+                    &page,
+                    &Default::default(),
+                    peer.as_str()
+                )
+                .unwrap()
+                .is_empty());
+
+            let mut client = Client::connect();
+            client.hello(REVISION, REVISION).await;
+            let response = request(
+                &mut client,
+                "usage",
+                Read::UsageRepositories {
+                    as_of: UnixSeconds(1796428800),
+                },
+            )
+            .await;
+            let usage: RepositoryUsageSeries = serde_json::from_value(response).unwrap();
+            let row = usage
+                .repositories
+                .iter()
+                .find(|r| r.repository_id == repo)
+                .unwrap();
+            for (scale, count, turns) in [
+                (&row.series.hours_24, 24, 1),
+                (&row.series.days_7, 28, 1),
+                (&row.series.days_30, 30, 2),
+            ] {
+                assert_eq!(scale.buckets.len(), count);
+                assert_eq!(scale.buckets[count - 1].totals.turns, turns);
+                assert_eq!(scale.totals.turns, turns);
+                assert_eq!(scale.totals.cached_input_tokens, None);
+                assert_eq!(scale.totals.cost_usd, None);
+            }
+            let machine = usage
+                .machines
+                .iter()
+                .find(|m| m.machine_id == peer)
+                .unwrap();
+            assert_eq!(machine.status, UsageMachineStatus::HourlyMissing);
+            assert_eq!(machine.missing_hourly_turns, 1);
+        });
+    }
+
+    #[test]
     fn measured_read_returns_the_ordinary_result_and_a_request_work_receipt() {
         with_empty_home(async {
             let mut client = Client::connect();
@@ -5787,7 +6001,7 @@ mod tests {
             let mut client = Client::connect();
             client.hello(REVISION, REVISION).await;
             let revision = store.planning_revision().unwrap();
-            let reply = memory_request(
+            let reply = write_request(
                 &mut client,
                 "unregistered",
                 Write::MemoryAdd {
@@ -5807,7 +6021,7 @@ mod tests {
 
             create_task(&store, &repo, "Registered");
             let revision = store.planning_revision().unwrap();
-            let reply = memory_request(
+            let reply = write_request(
                 &mut client,
                 "personal",
                 Write::MemoryRetire {
@@ -5937,7 +6151,7 @@ mod tests {
         });
     }
 
-    async fn memory_request(
+    async fn write_request(
         client: &mut Client,
         id: &str,
         change: crate::lf::commands::write::Write,
@@ -5946,7 +6160,7 @@ mod tests {
             .send(&ClientMessage::Request {
                 id: id.into(),
                 operation: Operation::Write(change),
-                idempotency_key: Some(format!("memory-test-{id}")),
+                idempotency_key: Some(format!("write-test-{id}")),
             })
             .await;
         client.receive().await.unwrap()
@@ -5957,7 +6171,7 @@ mod tests {
         id: &str,
         change: crate::lf::commands::write::Write,
     ) -> String {
-        match memory_request(client, id, change).await {
+        match write_request(client, id, change).await {
             ServerMessage::Response {
                 id: of,
                 result,

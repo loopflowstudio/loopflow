@@ -1145,8 +1145,29 @@ keeps its checkout, Sessions, Flow, and PR.
 
 ### End Work
 
-`lf abandon <WORK>` (`lf work abandon <WORK>`) is the single canceled ending,
-symmetric with `lf work complete`:
+`lf abandon <WORK>` (also `lf work abandon <WORK>`) cancels Work and closes
+any open PRs. Even without a PR, it removes the checkout, local and remote
+branches, and `refs/lf/scratch/<branch>` locally and on `origin`. Successful
+cleanup retires the Workspace immediately. Unstarted Work with no checkout,
+branch, or PR skips Git and GitHub.
+
+**Save commits you want to keep on another branch first.** A clean checkout
+can be removed even if its commits were never pushed.
+
+If cleanup is blocked, cancellation still takes effect. For example, with
+uncommitted changes:
+
+```text
+$ lf abandon LOO-19
+LOO-19 is canceled; retained checkout/PR: worktree has uncommitted changes; use --force to discard them
+LOO-19: canceled; checkout and branches retained
+```
+
+Save the changes or retry with `lf abandon LOO-19 --force` to discard them.
+The background sweep also retries cleanup. If `gh` is unavailable or the
+tracker links an unrecorded open PR, resolve that first. If a PR merged
+outside Loopflow, reconcile its Task. `--force` only bypasses the dirty
+checkout check.
 
 ```bash
 lf abandon platform/sync --children rehome --reason "Fold into platform"
@@ -1302,11 +1323,9 @@ direct open children up to the nearest open ancestor (or top level) or
 Flow, headless run, or active turn, or if the parent's own PR is unmerged).
 `lf work complete --json` carries `children`: each affected child's row, its
 `outcome` (`done`, `abandoned`, or `rehomed`), and its own `children` (`[]`
-when none or when `rehomed`). `lf work abandon <WORK>` cancels the Work,
-closes its PRs, removes its branches and checkout, and accepts the same
-`--children rehome|abandon` and `--reason` flags (refusing open children without
-`--children` and always refusing the repository root). See [Finish](#finish) for
-reopening.
+when none or when `rehomed`). `lf work abandon <WORK>` accepts the same
+`--children rehome|abandon` and `--reason` flags. See [End Work](#end-work)
+for checkout cleanup and `--force`, and [Finish](#finish) for reopening.
 
 **Idempotent creation (`--request-id`).** Scripts and Desktop can pass
 `--request-id <id>` to `lf work create` so a lost reply never creates a

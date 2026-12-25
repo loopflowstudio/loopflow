@@ -44,8 +44,21 @@ final class DesktopAppDelegate: NSObject, NSApplicationDelegate, UNUserNotificat
 
     private func openNotification(work: WorkId) {
         workStore.navigate(to: .init(place: .work(work)))
-        NSApp.activate()
+        showWorkWindow()
+    }
+
+    func showWorkWindow() {
+        if let window = workStore.window, window.isMiniaturized { window.deminiaturize(nil) }
         openWorkWindow?()
+        NSApp.activate()
+    }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
+        // A hidden app also reports invisible windows. Let AppKit restore their order.
+        guard openWorkWindow != nil, !sender.isHidden else { return true }
+        if let window = workStore.window, window.isVisible, !window.isMiniaturized { return true }
+        showWorkWindow()
+        return false
     }
 
     /// Quit can start inside a MainActor job (the UI-test snapshot's `.task`).
@@ -145,7 +158,7 @@ struct LoopflowApp: App {
             CommandMenu("Go") {
                 WorkGoActions {
                     if !AppTestMode.shouldBypassRegistry { WorkAction.portfolio.perform(delegate.workStore) }
-                    openWindow(id: "workspace")
+                    delegate.showWorkWindow()
                 }
                 Button("Telemetry") {
                     openWindow(id: "telemetry")
@@ -254,7 +267,7 @@ struct LoopflowApp: App {
                     // A later link wins over a slower earlier one.
                     guard request == linkRequest else { return }
                     delegate.workStore.navigate(to: address)
-                    openWindow(id: "workspace")
+                    delegate.showWorkWindow()
                 } catch {
                     guard request == linkRequest else { return }
                     reportOpeningError(error)

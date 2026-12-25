@@ -1,0 +1,167 @@
+{
+  "as_of": 1796428800,
+  "repositories": [
+    {
+      "repository_id": "repo_30115cfb3a8ecb51494082029703a1fa",
+      "last_activity_at": 1796428800,
+      "series": {
+        "hours_24": {
+          "bucket_seconds": 3600,
+          "buckets": [
+            {
+              "start": 1796428800,
+              "turns": 1,
+              "metered_turns": 0,
+              "priced_turns": 0,
+              "cached_input_tokens": null,
+              "uncached_input_tokens": null,
+              "output_tokens": null,
+              "cost_usd": null
+            }
+          ],
+          "totals": {
+            "turns": 1,
+            "metered_turns": 0,
+            "priced_turns": 0,
+            "cached_input_tokens": null,
+            "uncached_input_tokens": null,
+            "output_tokens": null,
+            "cost_usd": null
+          }
+        },
+        "days_7": {
+          "bucket_seconds": 21600,
+          "buckets": [
+            {
+              "start": 1796428800,
+              "turns": 1,
+              "metered_turns": 0,
+              "priced_turns": 0,
+              "cached_input_tokens": null,
+              "uncached_input_tokens": null,
+              "output_tokens": null,
+              "cost_usd": null
+            }
+          ],
+          "totals": {
+            "turns": 1,
+            "metered_turns": 0,
+            "priced_turns": 0,
+            "cached_input_tokens": null,
+            "uncached_input_tokens": null,
+            "output_tokens": null,
+            "cost_usd": null
+          }
+        },
+        "days_30": {
+          "bucket_seconds": 86400,
+          "buckets": [
+            {
+              "start": 1796428800,
+              "turns": 2,
+              "metered_turns": 0,
+              "priced_turns": 0,
+              "cached_input_tokens": null,
+              "uncached_input_tokens": null,
+              "output_tokens": null,
+              "cost_usd": null
+            }
+          ],
+          "totals": {
+            "turns": 2,
+            "metered_turns": 0,
+            "priced_turns": 0,
+            "cached_input_tokens": null,
+            "uncached_input_tokens": null,
+            "output_tokens": null,
+            "cost_usd": null
+          }
+        }
+      }
+    }
+  ],
+  "unattributed": {
+    "hours_24": {
+      "bucket_seconds": 3600,
+      "buckets": [
+        {
+          "start": 1796428800,
+          "turns": 0,
+          "metered_turns": 0,
+          "priced_turns": 0,
+          "cached_input_tokens": null,
+          "uncached_input_tokens": null,
+          "output_tokens": null,
+          "cost_usd": null
+        }
+      ],
+      "totals": {
+        "turns": 0,
+        "metered_turns": 0,
+        "priced_turns": 0,
+        "cached_input_tokens": null,
+        "uncached_input_tokens": null,
+        "output_tokens": null,
+        "cost_usd": null
+      }
+    },
+    "days_7": {
+      "bucket_seconds": 21600,
+      "buckets": [
+        {
+          "start": 1796428800,
+          "turns": 0,
+          "metered_turns": 0,
+          "priced_turns": 0,
+          "cached_input_tokens": null,
+          "uncached_input_tokens": null,
+          "output_tokens": null,
+          "cost_usd": null
+        }
+      ],
+      "totals": {
+        "turns": 0,
+        "metered_turns": 0,
+        "priced_turns": 0,
+        "cached_input_tokens": null,
+        "uncached_input_tokens": null,
+        "output_tokens": null,
+        "cost_usd": null
+      }
+    },
+    "days_30": {
+      "bucket_seconds": 86400,
+      "buckets": [
+        {
+          "start": 1796428800,
+          "turns": 0,
+          "metered_turns": 0,
+          "priced_turns": 0,
+          "cached_input_tokens": null,
+          "uncached_input_tokens": null,
+          "output_tokens": null,
+          "cost_usd": null
+        }
+      ],
+      "totals": {
+        "turns": 0,
+        "metered_turns": 0,
+        "priced_turns": 0,
+        "cached_input_tokens": null,
+        "uncached_input_tokens": null,
+        "output_tokens": null,
+        "cost_usd": null
+      }
+    }
+  },
+  "machines": [
+    {
+      "machine_id": "home_00000000000000000000000000000002",
+      "status": "hourly_missing",
+      "daily_synced_at": 1796428800,
+      "hourly_synced_at": null,
+      "missing_hourly_turns": 1
+    }
+  ],
+  "sync_error": null
+}

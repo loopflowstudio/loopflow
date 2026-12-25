@@ -19,7 +19,7 @@ use loopflow_model::id::WorkId;
 use loopflow_storage::sqlite::WorkSettings;
 
 use crate::config::catalog::Definition;
-use crate::config::files::{edit, Destination, IgnoredPrivateFile, ResolvedDestination};
+use crate::config::files::{self, edit, Destination, IgnoredPrivateFile, ResolvedDestination};
 use crate::config::settings::{EffectiveSetting, ResolvedSettings};
 use crate::graph::Skill;
 use crate::repository::CanonicalRepo;
@@ -458,7 +458,7 @@ pub fn destination_declaration(
 
 /// Write synced keys to My Work and keep host-local bootstrap settings in its file.
 fn global_declaration(key: &str, edit: SettingEdit<'_>) -> Result<Declaration> {
-    use crate::config::{catalog, files, keys, settings};
+    use crate::config::{catalog, keys, settings};
     let preference = settings::preference_path(key)?.join(".");
     let address = Destination::PersonalGlobal {}.resolve()?;
     if catalog::definition(&preference)
@@ -473,7 +473,7 @@ fn global_declaration(key: &str, edit: SettingEdit<'_>) -> Result<Declaration> {
         if matches!(edit, SettingEdit::Set(_))
             && matches!(preference.as_str(), "portfolio" | "repo_root")
         {
-            crate::portfolio::register_authored_waves(Path::new("/"))?;
+            crate::portfolio::register_joined(&address.read()?, Path::new("/"))?;
         }
         return Ok(declaration);
     }

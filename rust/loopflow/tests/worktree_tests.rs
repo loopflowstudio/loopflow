@@ -1201,3 +1201,130 @@ fn cli_creation_follows_named_remote_default_and_its_tracking_branch() {
         .unwrap();
     assert_eq!(git_stdout(next, &["rev-parse", "HEAD"]), expected);
 }
+
+#[test]
+fn task_abandonment_without_a_pr_retires_checkout_and_backups() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let repo = TestRepo::new();
+    let home = tempfile::tempdir().unwrap();
+    let home = home.path();
+    let bin = home.join("bin");
+    fs::create_dir(&bin).unwrap();
+    let gh = bin.join("gh");
+    fs::write(
+        &gh,
+        r#"#!/bin/sh
+echo "$@" >> "$HOME/gh.log"
+[ "$1 $2" = "pr list" ] || exit 1
+cat "$HOME/prs"
+"#,
+    )
+    .unwrap();
+    fs::set_permissions(&gh, fs::Permissions::from_mode(0o755)).unwrap();
+    let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap());
+    let create = |title: &str| {
+        let created: serde_json::Value = serde_json::from_str(&lf_stdout(
+            home,
+            repo.path(),
+            &["task", "create", title, "--json"],
+        ))
+        .unwrap();
+        created["task"]["id"].as_str().unwrap().to_owned()
+    };
+    let abandon = |id: &str, extra: &[&str], expected: &str| {
+        let output = lf_command(home)
+            .current_dir(repo.path())
+            .env("PATH", &path)
+            .args(["task", "abandon", id])
+            .args(extra)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+        assert!(
+            String::from_utf8_lossy(&output.stdout).contains(expected),
+            "{output:?}"
+        );
+        String::from_utf8(output.stderr).unwrap()
+    };
+    abandon(&create("Unstarted"), &[], "canceled");
+    assert!(!home.join("gh.log").exists());
+
+    for blocked in [false, true] {
+        let id = create("Retire notes");
+        let placed: serde_json::Value = serde_json::from_str(&lf_stdout(
+            home,
+            repo.path(),
+            &["task", "checkout", &id, "--json"],
+        ))
+        .unwrap();
+        let checkout = Path::new(placed["worktree"].as_str().unwrap());
+        let branch = placed["branch"].as_str().unwrap();
+        lf_stdout(
+            home,
+            checkout,
+            &["set", "--local", "scratch.backup", "true"],
+        );
+        loopflow_execution::git::scratch::ensure(checkout).unwrap();
+        fs::write(checkout.join(".lf/scratch/plan.md"), "notes").unwrap();
+        fs::write(checkout.join("work.txt"), "work").unwrap();
+        lf_stdout(home, checkout, &["commit", "-m", "Add work"]);
+        git_stdout(checkout, &["push", "origin", branch]);
+        let head = format!("refs/heads/{branch}");
+        let scratch = format!("refs/lf/scratch/{branch}");
+        let assert_present = |present: bool| {
+            assert_eq!(checkout.exists(), present);
+            assert_eq!(
+                git_stdout(repo.path(), &["worktree", "list", "--porcelain"]).contains(&head),
+                present
+            );
+            for dir in [repo.path(), repo.bare_path()] {
+                for reference in [&head, &scratch] {
+                    assert_eq!(
+                        !git_stdout(dir, &["for-each-ref", "--format=%(refname)", reference])
+                            .is_empty(),
+                        present,
+                        "{dir:?} {reference}"
+                    );
+                }
+            }
+        };
+        assert_present(true);
+        if blocked {
+            let owner = loopflow_execution::repository::RepoId::discover(repo.path()).unwrap();
+            let merged = serde_json::json!([{
+                "number": 7,
+                "state": "MERGED",
+                "headRepository": {"nameWithOwner": owner.as_str()}
+            }]);
+            fs::write(home.join("prs"), merged.to_string()).unwrap();
+            let retained = "canceled; checkout and branches retained";
+            let error = abandon(&id, &[], retained);
+            assert!(error.contains("merged outside Loopflow"), "{error}");
+            assert_present(true);
+            fs::write(checkout.join("dirty"), "pending").unwrap();
+            let error = abandon(&id, &[], retained);
+            assert!(error.contains("uncommitted changes"), "{error}");
+            assert_present(true);
+        }
+        fs::write(home.join("prs"), "[]").unwrap();
+        let removed = "canceled; PRs and branches removed";
+        abandon(&id, if blocked { &["--force"] } else { &[] }, removed);
+        assert_present(false);
+        let db = rusqlite::Connection::open(home.join("loopflow.db")).unwrap();
+        let retired: bool = db
+            .query_row(
+                "SELECT r.phase='retired' AND w.ended_at IS NOT NULL
+             FROM task_retirements r JOIN workspaces w ON w.work_id=r.task_id
+             WHERE r.task_id=?1",
+                [&id],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert!(retired);
+        // Retry can still find the pinned branch after the Workspace has ended.
+        git_stdout(repo.path(), &["push", "origin", &format!("HEAD:{scratch}")]);
+        abandon(&id, &[], removed);
+        assert_present(false);
+    }
+}

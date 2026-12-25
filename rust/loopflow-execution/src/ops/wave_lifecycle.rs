@@ -50,14 +50,3 @@ pub(crate) async fn add_local(
         main_checkout: main.to_path_buf(),
     })
 }
-
-/// Register the authored Wave directories of `repo`'s main checkout that the
-/// planning store does not know yet. Desktop lists only what the store knows, so
-/// this runs when a repository joins the portfolio or all its Waves are connected
-/// to Linear. A directory of a removed Wave stays removed.
-pub async fn register_authored(repo: &Path) -> OpsResult<()> {
-    let main = crate::repository::discover(repo).map_err(lifecycle_error)?;
-    let store = super::planning_sync::planning_store().await?;
-    crate::work::wave::bootstrap::register_authored_waves(&store.sqlite, &main.to_string())
-        .map_err(lifecycle_error)
-}

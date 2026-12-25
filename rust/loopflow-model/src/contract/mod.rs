@@ -51,7 +51,11 @@ pub use system::{
     MachineReadingValue, SyncChannelStatus, SyncScope, SyncStatus,
 };
 pub use time::{ProviderTimestamp, UnixMillis, UnixSeconds};
-pub use usage::{SkillUsage, TokenUsage, UsageReport, WorkUsage};
+pub use usage::{
+    RepositoryUsage, RepositoryUsageSeries, SkillUsage, TokenUsage, UsageBucket, UsageBucketTotals,
+    UsageMachineAttribution, UsageMachineStatus, UsageMultiScale, UsageReport, UsageScaleSeries,
+    WorkUsage,
+};
 pub use work::{
     ChatBinding, Comment, DocBinding, MachineSpend, MemoryNote, Repository, Setting,
     SpendCompleteness, TrackerBinding, Work, WorkDetail, WorkEnd, WorkEndReason, WorkList,

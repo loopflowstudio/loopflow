@@ -2674,15 +2674,16 @@ fn server_operations_match_their_lf_commands() {
             continue;
         };
         if matches!(query, Read::MachineDoctor {}) {
-            // The CLI and server read the Machine's PTY usage at different times.
+            // PTY usage and free disk space can change between the two reads.
             for report in [&mut served, &mut printed] {
-                let ptys = report["checks"]
-                    .as_array_mut()
-                    .unwrap()
-                    .iter_mut()
-                    .find(|check| check["name"] == "ptys")
-                    .expect("machine doctor reports PTY usage");
-                *ptys = serde_json::json!({"name": "ptys"});
+                let checks = report["checks"].as_array_mut().unwrap();
+                for name in ["ptys", "disk"] {
+                    let check = checks
+                        .iter_mut()
+                        .find(|check| check["name"] == name)
+                        .unwrap_or_else(|| panic!("machine doctor reports {name}"));
+                    *check = serde_json::json!({"name": name});
+                }
             }
         }
         assert_eq!(without_clock(served), without_clock(printed), "{argv:?}");

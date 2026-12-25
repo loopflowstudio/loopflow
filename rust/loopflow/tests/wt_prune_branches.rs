@@ -82,7 +82,7 @@ if sys.argv[1:3] == ["pr", "list"]:
 query = next(arg[6:] for arg in sys.argv if arg.startswith("query="))
 repository = {{}}
 for index, branch in re.findall(r'b(\d+): pullRequests\(first: 100, headRefName: "([^"]+)"', query):
-    repository["b" + index] = {{"nodes": pulls.get(branch, [])}}
+    repository["b" + index] = {{"pageInfo": {{"hasNextPage": False}}, "nodes": pulls.get(branch, [])}}
 print(json.dumps({{"data": {{"repository": repository}}}}))
 "#,
         pulls = serde_json::to_string(pulls).unwrap(),
@@ -263,7 +263,7 @@ else:
     query = next(arg[6:] for arg in args if arg.startswith("query="))
     repository = {{}}
     for index, branch in re.findall(r'b(\d+): pullRequests\(first: 100, headRefName: "([^"]+)"', query):
-        repository["b" + index] = {{"nodes": [{{key: node[key] for key in ("number", "headRefOid", "state")}} for node in pulls.get(branch, [])]}}
+        repository["b" + index] = {{"pageInfo": {{"hasNextPage": False}}, "nodes": [{{key: node[key] for key in ("number", "headRefOid", "state")}} for node in pulls.get(branch, [])]}}
     print(json.dumps({{"data": {{"repository": repository}}}}))
 json.dump(pulls, open(state_path, "w"))
 "#,
@@ -553,10 +553,9 @@ fn worktree_prune_preserves_unfinished_tasks_and_unknown_inspection() {
     let home = tempfile::tempdir().unwrap();
     let path = repo.create_named_worktree("unfinished");
     crate::support::register_task_without_pr(&home.path().join(".lf"), &path, "unfinished", "HEAD");
-    let gh = gh_stub(&HashMap::from([(
-        "unfinished",
-        serde_json::json!([pull(1, &repo.head_sha(), "MERGED")]),
-    )]));
+    let dirty = repo.create_named_worktree("dirty");
+    fs::write(dirty.join("edit"), "keep").unwrap();
+    let gh = String::from("#!/bin/sh\ntouch \"$HOME/gh-called\"\nexit 1\n");
     let run = run_lf_at_home(&repo, &gh, &["wt", "prune"], home.path());
     assert!(
         run.status.success(),
@@ -565,6 +564,7 @@ fn worktree_prune_preserves_unfinished_tasks_and_unknown_inspection() {
     );
     assert!(path.exists());
 
+    assert!(!home.path().join("gh-called").exists());
     let database = home.path().join(".lf/loopflow.db");
     fs::write(&database, "unreadable registry").unwrap();
     let run = run_lf_at_home(&repo, &gh, &["wt", "prune"], home.path());
@@ -749,4 +749,51 @@ fn wt_placement_uses_workspace_registry_and_lists_legacy_worktrees_unregistered(
         registrations
     );
     assert_eq!(local_heads(&repo), refs);
+}
+
+#[test]
+fn worktree_prune_protects_finished_work_until_review_is_verified() {
+    let repo = github_fixture();
+    let home = tempfile::tempdir().unwrap();
+    let checkout = repo.create_named_worktree("review");
+    let store = home.path().join(".lf");
+    crate::support::register_task_without_pr(&store, &checkout, "review", "HEAD");
+    rusqlite::Connection::open(store.join("loopflow.db"))
+        .unwrap()
+        .execute("UPDATE tasks SET planning_state='completed'", [])
+        .unwrap();
+    let open = gh_stub(&HashMap::from([(
+        "review",
+        serde_json::json!([
+            pull(1, &repo.head_sha(), "MERGED"),
+            pull(2, "another-head", "OPEN")
+        ]),
+    )]));
+    let unavailable = "#!/bin/sh\nexit 1\n";
+    for (gh, reason) in [
+        (open.as_str(), "open PR"),
+        (unavailable, "GitHub PR state unavailable"),
+    ] {
+        let run = run_lf_at_home(&repo, gh, &["wt", "prune"], home.path());
+        assert!(
+            run.status.success(),
+            "{}",
+            String::from_utf8_lossy(&run.stderr)
+        );
+        assert!(
+            String::from_utf8_lossy(&run.stdout).contains(reason),
+            "{run:?}"
+        );
+        let doctor = run_lf_at_home(
+            &repo,
+            gh,
+            &["machine", "doctor", "--prune", "--json"],
+            home.path(),
+        );
+        assert!(doctor.status.success(), "{doctor:?}");
+        assert!(checkout.is_dir());
+    }
+    let all = run_lf_at_home(&repo, unavailable, &["wt", "prune", "--all"], home.path());
+    assert!(all.status.success(), "{all:?}");
+    assert!(!checkout.exists());
 }

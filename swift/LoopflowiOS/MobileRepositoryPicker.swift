@@ -10,70 +10,59 @@ struct MobileRepositoryPicker: View {
     @State private var refresh: Task<Void, Never>?
     @Environment(\.dismiss) private var dismiss
 
-    private var repositories: [MobileRepository] {
+    var body: some View {
+        let repositories = model.context?.repositories
         let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
-        return (model.context?.repositories ?? []).filter {
+        let matches = (repositories ?? []).filter {
             query.isEmpty || $0.name.localizedStandardContains(query)
                 || $0.path?.localizedStandardContains(query) == true
         }.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
-    }
 
-    var body: some View {
         List {
             if let error = model.error {
-                Section {
-                    Text(error).font(Typography.text).foregroundStyle(theme.palette.warning)
-                        .listRowBackground(theme.palette.surface)
-                }
+                Text(error).font(Typography.text).foregroundStyle(theme.palette.warning)
+                    .listRowBackground(theme.palette.surface)
             }
-            Section {
-                ForEach(repositories) { repository in
-                    Button {
-                        model.selectRepository(repository.id)
-                        if model.saveDraft() { dismiss() }
-                    } label: {
-                        HStack(alignment: .top, spacing: Spacing.md) {
-                            VStack(alignment: .leading, spacing: Spacing.xs) {
-                                Text(repository.name).font(Typography.textStrong)
-                                    .foregroundStyle(theme.palette.text)
-                                if let path = repository.path {
-                                    Text(path).font(Typography.meta)
-                                        .foregroundStyle(theme.palette.textSecondary)
-                                }
-                                if let error = repository.error {
-                                    Label(error, systemImage: "exclamationmark.circle")
-                                        .font(Typography.text).foregroundStyle(theme.palette.warning)
-                                }
+            ForEach(matches) { repository in
+                Button {
+                    model.selectRepository(repository.id)
+                    if model.saveDraft() { dismiss() }
+                } label: {
+                    HStack(alignment: .top, spacing: Spacing.md) {
+                        VStack(alignment: .leading, spacing: Spacing.xs) {
+                            Text(repository.name).font(Typography.textStrong)
+                                .foregroundStyle(theme.palette.text)
+                            if let path = repository.path {
+                                Text(path).font(Typography.meta)
+                                    .foregroundStyle(theme.palette.textSecondary)
                             }
-                            .fixedSize(horizontal: false, vertical: true)
-                            Spacer(minLength: 0)
-                            if repository.id == model.draft.repository {
-                                Image(systemName: "checkmark").foregroundStyle(theme.palette.accentInk)
-                                    .accessibilityHidden(true)
+                            if let error = repository.error {
+                                Label(error, systemImage: "exclamationmark.circle")
+                                    .font(Typography.text).foregroundStyle(theme.palette.warning)
                             }
                         }
-                        .frame(maxWidth: .infinity, minHeight: HitTarget.touch, alignment: .leading)
-                        .contentShape(Rectangle())
-                        .padding(.vertical, Spacing.xs)
+                        .fixedSize(horizontal: false, vertical: true)
+                        Spacer(minLength: 0)
+                        if repository.id == model.draft.repository {
+                            Image(systemName: "checkmark").foregroundStyle(theme.palette.accentInk)
+                                .accessibilityHidden(true)
+                        }
                     }
-                    .disabled(repository.error != nil || model.busy)
-                    .accessibilityAddTraits(repository.id == model.draft.repository ? .isSelected : [])
-                    .listRowBackground(theme.palette.background)
+                    .frame(maxWidth: .infinity, minHeight: HitTarget.touch, alignment: .leading)
+                    .contentShape(Rectangle())
+                    .padding(.vertical, Spacing.xs)
                 }
-            } header: {
-                // An empty list is the state's to describe; a header would sit under its title.
-                if !repositories.isEmpty {
-                    Text(model.context?.name ?? "Paired Machine")
-                        .font(Typography.meta).foregroundStyle(theme.palette.textSecondary).textCase(nil)
-                }
+                .disabled(repository.error != nil || model.busy)
+                .accessibilityAddTraits(repository.id == model.draft.repository ? .isSelected : [])
+                .listRowBackground(theme.palette.background)
             }
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
         .background(theme.palette.background)
         .overlay {
-            if repositories.isEmpty && model.error == nil {
-                if model.context?.repositories.isEmpty == true {
+            if matches.isEmpty && model.error == nil {
+                if repositories?.isEmpty == true {
                     StateView("No repositories",
                               sentence: "Add a repository in Loopflow on this Machine, then refresh this list.") {
                         Button("Refresh") { Task { await model.prepare() } }.buttonStyle(LoopflowButtonStyle(.accent))

@@ -227,7 +227,6 @@ impl HomeOverride {
         let ambient = ambient::EnvGuard::new();
         let temp = TempDir::new().expect("temp home dir");
         let previous_lf_home = env::var_os("LF_HOME");
-        env::remove_var("LF_HOME");
         env::set_var("LF_HOME", temp.path());
         Self {
             _ambient: ambient,
@@ -468,7 +467,6 @@ impl EnvGuard {
         let previous_lf_bin = env::var_os("LF_BIN");
         env::set_var("LF_BIN", cli);
         let lf_home = TempDir::new().expect("temp lf machine dir");
-        env::remove_var("LF_HOME");
         if let Some(home) = home {
             // Keep HOME-based config discovery intact while isolating its store.
             env::set_var("LF_HOME", home.join(".lf"));

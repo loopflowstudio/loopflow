@@ -116,152 +116,6 @@ fn read_task_graph(row: TaskGraphRow, merges: impl FnMut(&[String]) -> bool) -> 
     )
 }
 
-#[cfg(test)]
-mod tests {
-    use super::read_task_graph;
-    use super::TaskGraphRow;
-    use crate::task_graph::{CapturedGraph, TaskGraphPosition};
-
-    #[test]
-    fn a_run_reads_running_while_its_carrier_lives() {
-        let row = |pid: Option<u32>| TaskGraphRow {
-            stored_graph: String::new(),
-            converted: false,
-            released_wait: None,
-            breakpoint: None,
-            graph: CapturedGraph {
-                name: "proof".into(),
-                steps: Vec::new(),
-                ephemeral: false,
-            },
-            step: "implement".into(),
-            run: Some((
-                Default::default(),
-                loopflow_storage::graph_process::TaskCarrier {
-                    id: loopflow_model::id::LfProcessId::new(),
-                    pid,
-                    os_started_at: pid.map(|pid| {
-                        crate::process::os_process::process_started_at(pid)
-                            .unwrap()
-                            .unwrap()
-                    }),
-                    died_at: None,
-                },
-            )),
-            auto: None,
-            pause: None,
-        };
-        let running = |row| match read_task_graph(row, |_| false).position {
-            TaskGraphPosition::Run { running, .. } => running,
-            TaskGraphPosition::Breakpoint { .. } | TaskGraphPosition::At { .. } => {
-                panic!("the Task is on a run")
-            }
-        };
-        assert!(running(row(Some(std::process::id()))));
-
-        let mut child = std::process::Command::new("sleep")
-            .arg("5")
-            .spawn()
-            .unwrap();
-        let dead = row(Some(child.id()));
-        child.kill().unwrap();
-        child.wait().unwrap();
-        assert!(!running(dead));
-        // Its end cleared the carrier's OS process: the run stopped.
-        assert!(!running(row(None)));
-    }
-    #[test]
-    fn a_released_wait_reads_as_the_worker_its_next_run_starts() {
-        let skill = |name, human| {
-            serde_json::json!({"Skill":{"skill":{"name":name}, "id":null, "human":human,
-                "returns":null, "sources":["legacy"]}})
-        };
-        let graph =
-            serde_json::json!({"name":"legacy","steps":[skill("note",true), skill("echo",false)]});
-        let row = super::decode_row(loopflow_storage::sqlite::task_work::SavedTaskGraphRow {
-            run_id: loopflow_model::id::RunId::new(),
-            breakpoint: None,
-            graph: graph.to_string(),
-            step: "note".into(),
-            run: None,
-            auto: None,
-            pause: None,
-        })
-        .unwrap();
-        assert_eq!(
-            row.released_wait.as_ref().map(|cursor| cursor.index),
-            Some(0)
-        );
-        let read = read_task_graph(row, |_| false);
-        assert_eq!(read.sentence, "Waiting at note.");
-        assert_eq!(read.control.label, "Run: note");
-        let track: Vec<_> = read.steps.iter().map(|step| step.name.as_str()).collect();
-        assert_eq!(track, ["note", "after-note", "echo"]);
-    }
-
-    #[test]
-    fn moved_task_graph_json_keeps_nested_values_and_stored_bytes() {
-        let home = tempfile::tempdir().unwrap();
-        let store = crate::store::opening::open_ephemeral(&home.path().join("store.db")).unwrap();
-        let task = loopflow_model::durable::TaskId::new();
-        let carrier = loopflow_model::id::LfProcessId::new();
-        {
-            let conn = store.conn.lock().unwrap();
-            conn.execute("INSERT INTO repository_plans(id,repo,selected) VALUES('repo_11111111111111111111111111111111','/repo',1)", []).unwrap();
-            conn.execute("INSERT INTO tasks(id,repository_id,issue_identifier,created_at) VALUES(?1,'repo_11111111111111111111111111111111','GRAPH-1',1)", [task.as_str()]).unwrap();
-        }
-        store
-            .conn
-            .lock()
-            .unwrap()
-            .execute(
-                "INSERT INTO processes(id,trace_id,started_at) VALUES(?1,?2,1)",
-                rusqlite::params![carrier, loopflow_model::id::TraceId::new()],
-            )
-            .unwrap();
-        let record = super::TaskGraphRecord {
-            breakpoint: None,
-            graph: CapturedGraph {
-                name: "proof".into(),
-                steps: Vec::new(),
-                ephemeral: false,
-            },
-            step: "review".into(),
-            run_start: Some(Default::default()),
-        };
-        let json = serde_json::to_value(&record).unwrap();
-        assert_eq!(
-            json["graph"],
-            serde_json::json!({"name":"proof", "steps":[]})
-        );
-        super::place_moved_task_graph(&store, &task, &record, Some(&carrier)).unwrap();
-        assert_eq!(
-            json["run_start"],
-            serde_json::to_value(record.run_start.as_ref().unwrap()).unwrap()
-        );
-        let saved = store.task_graph_record(&task).unwrap().unwrap();
-        assert_eq!(saved.graph, serde_json::to_string(&record.graph).unwrap());
-        assert_eq!(
-            saved.run_start,
-            Some(serde_json::to_string(record.run_start.as_ref().unwrap()).unwrap())
-        );
-        assert_eq!(
-            super::task_graph_record(&store, &task).unwrap(),
-            Some(record)
-        );
-        store.take_up_task_graph(&task, "{}").unwrap();
-        // SQL stores valid JSON; application reads retain typed decoding failures.
-        assert!(matches!(
-            super::task_graph_row(&store, &task),
-            Err(crate::store::StoreError::Serde(_))
-        ));
-        assert!(matches!(
-            super::task_graph_record(&store, &task),
-            Err(crate::store::StoreError::Serde(_))
-        ));
-    }
-}
-
 /// The Task's Graph row: the graph it took up, the step it stands at or its
 /// run left, and that run with the cursor its next attempt sets out from: where
 /// it began, then the step after the last one it finished.
@@ -457,4 +311,150 @@ pub fn advance_task_graph_run(
     cursor: &ExecutionCursor,
 ) -> StoreResult<()> {
     store.advance_task_graph_run(task, carrier, &serde_json::to_string(cursor)?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::read_task_graph;
+    use super::TaskGraphRow;
+    use crate::task_graph::{CapturedGraph, TaskGraphPosition};
+
+    #[test]
+    fn a_run_reads_running_while_its_carrier_lives() {
+        let row = |pid: Option<u32>| TaskGraphRow {
+            stored_graph: String::new(),
+            converted: false,
+            released_wait: None,
+            breakpoint: None,
+            graph: CapturedGraph {
+                name: "proof".into(),
+                steps: Vec::new(),
+                ephemeral: false,
+            },
+            step: "implement".into(),
+            run: Some((
+                Default::default(),
+                loopflow_storage::graph_process::TaskCarrier {
+                    id: loopflow_model::id::LfProcessId::new(),
+                    pid,
+                    os_started_at: pid.map(|pid| {
+                        crate::process::os_process::process_started_at(pid)
+                            .unwrap()
+                            .unwrap()
+                    }),
+                    died_at: None,
+                },
+            )),
+            auto: None,
+            pause: None,
+        };
+        let running = |row| match read_task_graph(row, |_| false).position {
+            TaskGraphPosition::Run { running, .. } => running,
+            TaskGraphPosition::Breakpoint { .. } | TaskGraphPosition::At { .. } => {
+                panic!("the Task is on a run")
+            }
+        };
+        assert!(running(row(Some(std::process::id()))));
+
+        let mut child = std::process::Command::new("sleep")
+            .arg("5")
+            .spawn()
+            .unwrap();
+        let dead = row(Some(child.id()));
+        child.kill().unwrap();
+        child.wait().unwrap();
+        assert!(!running(dead));
+        // Its end cleared the carrier's OS process: the run stopped.
+        assert!(!running(row(None)));
+    }
+    #[test]
+    fn a_released_wait_reads_as_the_worker_its_next_run_starts() {
+        let skill = |name, human| {
+            serde_json::json!({"Skill":{"skill":{"name":name}, "id":null, "human":human,
+                "returns":null, "sources":["legacy"]}})
+        };
+        let graph =
+            serde_json::json!({"name":"legacy","steps":[skill("note",true), skill("echo",false)]});
+        let row = super::decode_row(loopflow_storage::sqlite::task_work::SavedTaskGraphRow {
+            run_id: loopflow_model::id::RunId::new(),
+            breakpoint: None,
+            graph: graph.to_string(),
+            step: "note".into(),
+            run: None,
+            auto: None,
+            pause: None,
+        })
+        .unwrap();
+        assert_eq!(
+            row.released_wait.as_ref().map(|cursor| cursor.index),
+            Some(0)
+        );
+        let read = read_task_graph(row, |_| false);
+        assert_eq!(read.sentence, "Waiting at note.");
+        assert_eq!(read.control.label, "Run: note");
+        let track: Vec<_> = read.steps.iter().map(|step| step.name.as_str()).collect();
+        assert_eq!(track, ["note", "after-note", "echo"]);
+    }
+
+    #[test]
+    fn moved_task_graph_json_keeps_nested_values_and_stored_bytes() {
+        let home = tempfile::tempdir().unwrap();
+        let store = crate::store::opening::open_ephemeral(&home.path().join("store.db")).unwrap();
+        let task = loopflow_model::durable::TaskId::new();
+        let carrier = loopflow_model::id::LfProcessId::new();
+        {
+            let conn = store.conn.lock().unwrap();
+            conn.execute("INSERT INTO repository_plans(id,repo,selected) VALUES('repo_11111111111111111111111111111111','/repo',1)", []).unwrap();
+            conn.execute("INSERT INTO tasks(id,repository_id,issue_identifier,created_at) VALUES(?1,'repo_11111111111111111111111111111111','GRAPH-1',1)", [task.as_str()]).unwrap();
+        }
+        store
+            .conn
+            .lock()
+            .unwrap()
+            .execute(
+                "INSERT INTO processes(id,trace_id,started_at) VALUES(?1,?2,1)",
+                rusqlite::params![carrier, loopflow_model::id::TraceId::new()],
+            )
+            .unwrap();
+        let record = super::TaskGraphRecord {
+            breakpoint: None,
+            graph: CapturedGraph {
+                name: "proof".into(),
+                steps: Vec::new(),
+                ephemeral: false,
+            },
+            step: "review".into(),
+            run_start: Some(Default::default()),
+        };
+        let json = serde_json::to_value(&record).unwrap();
+        assert_eq!(
+            json["graph"],
+            serde_json::json!({"name":"proof", "steps":[]})
+        );
+        super::place_moved_task_graph(&store, &task, &record, Some(&carrier)).unwrap();
+        assert_eq!(
+            json["run_start"],
+            serde_json::to_value(record.run_start.as_ref().unwrap()).unwrap()
+        );
+        let saved = store.task_graph_record(&task).unwrap().unwrap();
+        assert_eq!(saved.graph, serde_json::to_string(&record.graph).unwrap());
+        assert_eq!(
+            saved.run_start,
+            Some(serde_json::to_string(record.run_start.as_ref().unwrap()).unwrap())
+        );
+        assert_eq!(
+            super::task_graph_record(&store, &task).unwrap(),
+            Some(record)
+        );
+        store.take_up_task_graph(&task, "{}").unwrap();
+        // SQL stores valid JSON; application reads retain typed decoding failures.
+        assert!(matches!(
+            super::task_graph_row(&store, &task),
+            Err(crate::store::StoreError::Serde(_))
+        ));
+        assert!(matches!(
+            super::task_graph_record(&store, &task),
+            Err(crate::store::StoreError::Serde(_))
+        ));
+    }
 }

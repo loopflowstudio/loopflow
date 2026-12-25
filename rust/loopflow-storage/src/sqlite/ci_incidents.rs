@@ -454,6 +454,23 @@ impl super::SqliteStore {
             WHERE identity=?1 AND repair_lf_process_id=?2 AND repair_finished_at IS NULL", params![identity,launcher.as_str(),worker.as_str(),time::OffsetDateTime::now_utc().unix_timestamp_nanos() as i64,start.started_at,start.pid,start.os_started_at])? == 1)
     }
 
+    /// A worker can exit just after acknowledging, before its launcher has
+    /// handed off the reservation. Neither write settles the repair.
+    pub fn record_repair_error(
+        &self,
+        identity: &str,
+        worker: &LfProcessId,
+        launcher: Option<&LfProcessId>,
+        error: &str,
+    ) -> StoreResult<()> {
+        self.conn.lock().expect("store mutex poisoned").execute(
+            "UPDATE ci_incidents SET repair_error=?4 WHERE identity=?1
+             AND repair_lf_process_id IN (?2,?3) AND repair_finished_at IS NULL",
+            params![identity, worker, launcher, error],
+        )?;
+        Ok(())
+    }
+
     /// Settle an exited run: its Session, if any, and its conclusion or the
     /// reason it reached none. The run's exit already completed the Session.
     pub fn finish_repair(

@@ -33,8 +33,8 @@ https://github.com/acme/app/pull/1972
 Pull request merged; Task completion can proceed.
 ```
 
-The watcher checks GitHub every 15 seconds until the PR merges, closes, or
-stops on repeated identical failures. It launches `ci-fix` for a failed
+The watcher checks GitHub every 15 seconds until the PR merges, the PR
+closes, or the watcher stops. It launches `ci-fix` for a failed
 required check or a merge request GitHub evicted. Press `Ctrl+C` to stop
 watching and keep the merge request. Run `lf land` again from the same
 checkout to resume. If you push a different head and run `lf land` again, the
@@ -48,47 +48,30 @@ With `--no-wait`, the last line identifies the armed head.
 PR #1972 armed for auto-merge at a1b2c3d; nothing is watching. Run `lf land` to watch and repair CI.
 ```
 
-When repair cannot start for the same reason 3 times in one watch, the watcher
-stops instead of retrying indefinitely, records the landing as `blocked` with
-the cause, and exits `3`:
+After three identical repair startup failures in one watch, `lf land`
+records the cause, stops watching, and exits with code `3`. This includes a
+refused `ci-fix` launch or a repair that exits before opening a Session.
+Seeing the same manual removal from the merge queue or cancellation of
+auto-merge three times also stops the watch.
 
 ```text
-$ lf land
-Updating PR...
-Enabling auto-merge...
-
-https://github.com/acme/app/pull/1972
-
-Error: landing watch stopped after 3 identical failures: ci-fix exited before opening a Session: ~/.lf/config.yaml: unknown setting agents; run `lf land` to resume
-
-$ lf ready
-mini
-  LOO-12: landing watch stopped after 3 identical failures: ci-fix exited before opening a Session: ~/.lf/config.yaml: unknown setting agents; run `lf land` to resume
-
-# After fixing ~/.lf/config.yaml:
-$ lf land                            # clears the block and starts a new watch (or `lf run LOO-12` in a Flow)
+$ lf work show LOO-12
+Landing blocked: landing watch stopped after 3 identical failures: ci-fix exited before opening a Session: unknown setting agents in [REDACTED_PATH]; run `lf land` to resume
 ```
 
-- **What stops the watch:** 3 identical failures in one watch where repair
-  cannot start — a refused `ci-fix` launch, a `ci-fix` run that exits before
-  opening a Session (for example, invalid config, missing harness, or missing
-  provider login), or a human dequeue. The recorded blocker appears in
-  `lf work show`, `lf ready`, `lf machine state`, and Loopflow Desktop and
-  Mobile.
-- **What keeps retrying:** GitHub and network request errors (connection
-  failures, GitHub 5xx responses, rate limits, timeouts) keep retrying every
-  15 seconds without affecting the count. An already-merged PR waiting on
-  settlement never stops, and elapsed time alone never ends the watch.
-- **What clears the count:** Pushing a new head, checks returning to passing
-  or pending, or a `ci-fix` run opening a Session resets the count; a
-  different failure cause starts a new count at 1.
-- **Not a pause or `--auto off`:** Stopping leaves GitHub auto-merge armed
-  (required checks still hold a failing PR) and leaves `lf run pause` and
-  `auto` untouched. In a Flow, the `land` step holds (`Waiting`) rather than
-  restarting automatically.
-- **How to resume:** Fix the cause and run `lf land` in the checkout (or
-  `lf run LOO-12` for a Flow). Resuming clears the blocked state and starts a
-  fresh watch whose count starts at zero.
+The blocker also appears in `lf ready`, `lf machine state`, Loopflow Desktop
+and Loopflow Mobile. In a Flow the Run waits at the `land` step. Stopping the
+watch leaves the Task's pause and auto settings alone and keeps any existing
+GitHub merge request in place.
+
+**To resume**, fix the cause and run `lf land` in the checkout, or
+`lf run LOO-12` for a Flow. A new watch starts at zero. During a watch, a
+new head, passing or pending checks, or a repair that opens a Session clears
+the count. A different failure starts a new count at one.
+
+GitHub request errors, including timeouts, rate limits and server errors,
+retry without changing the count. After merge, the watcher keeps retrying
+Task settlement. Elapsed time alone never ends the watch.
 
 If a Task's Run dies unexpectedly, the Machine server starts it again within
 a minute, up to five times (a stopped watch exits cleanly with code `3` and

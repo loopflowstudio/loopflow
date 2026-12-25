@@ -337,10 +337,11 @@ fn admit_ci_fix(landing: &PrLanding, incident: &CiIncident, checks: &[CiCheck]) 
             Some(&repair_conclusion_schema()),
             command,
         ));
+        let worker_step = format!("repair:{}", incident.identity);
         let environment = [
             (crate::ops::WORK_DECLARATION_ENV, ""),
             ("LF_USER_NAME", ""),
-            (crate::journal::GRAPH_STEP_ENV, "worker"),
+            (crate::journal::GRAPH_STEP_ENV, worker_step.as_str()),
         ];
         let worker = crate::os_process::detached::start_lf(&landing.worktree, &argv, &environment)
             .map_err(repair_error)?;
@@ -493,12 +494,8 @@ fn settle_repairs(
         };
         let (conclusion, error) = match (&session, answer) {
             (None, _) => {
-                let detail = store
-                    .sqlite
-                    .lf_process(&owner)
-                    .map_err(repair_error)?
-                    .and_then(|process| process.error)
-                    .map(|error| crate::security::sanitize_operator_message(&error))
+                let detail = run
+                    .error
                     .unwrap_or_else(|| "inspect logs/detached.log".into());
                 (
                     None,
@@ -1379,7 +1376,7 @@ mod tests {
     use loopflow_model::durable::TaskId;
     use loopflow_storage::pr_landing::{NewPrLanding, PrLanding, PrLandingState};
     use loopflow_storage::work::task::{
-        CiCheck, LinearWritebackState, Observation, Task, TaskPr, TaskPrId,
+        CiCheck, GithubPr, LinearWritebackState, Observation, PrPublication, Task, TaskPr, TaskPrId,
     };
     use std::path::{Path, PathBuf};
 
@@ -1642,7 +1639,16 @@ mod tests {
             branch: task.branch.clone(),
             base_commit: task.base_commit.clone(),
             parent_pr_id: None,
-            publication: None,
+            publication: Some(PrPublication {
+                requested_at: now,
+                presentation: None,
+                github: Some(GithubPr {
+                    number: 248,
+                    url: "https://github.com/loopflowstudio/loopflow/pull/248".into(),
+                    head_sha: Some("head".into()),
+                }),
+                merge: None,
+            }),
             merge_commit: None,
             abandoned_at: None,
             ci_observation: None,
@@ -1768,10 +1774,104 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
+    async fn github_request_failures_keep_retrying_until_merge() {
+        let (_directory, store, landing) = fixture().await;
+        let errors = Mutex::new(VecDeque::from([
+            "connect: no route to host",
+            "HTTP 503",
+            "rate limit exceeded",
+            "timeout",
+        ]));
+        let observe: ObservePr = Arc::new(move |_| match errors.lock().unwrap().pop_front() {
+            Some(error) => Err(super::repair_error(error)),
+            None => Ok(merged()),
+        });
+        let io = LandingIo::scripted(observe, script(vec![]).repair());
+        wait_for_landing(&store, &landing.id, io).await.unwrap();
+        assert_eq!(
+            store
+                .get_pr_landing(&landing.id)
+                .await
+                .unwrap()
+                .unwrap()
+                .state,
+            PrLandingState::Merged
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn changed_cause_head_and_recovered_checks_each_break_a_streak() {
+        let (_directory, store, landing) = fixture().await;
+        // Each refusal needs a failing observation and confirmation.
+        let mut reads = vec![failure("head"); 6];
+        reads.extend(vec![failure("next"); 4]);
+        for recovered in [
+            LandingObservation::Passing {
+                head_sha: "next".into(),
+            },
+            LandingObservation::Pending {
+                head_sha: "next".into(),
+            },
+        ] {
+            reads.push(recovered);
+            reads.extend(vec![failure("next"); 4]);
+        }
+        reads.push(merged());
+        let script = script(reads);
+        let repairs = script.clone();
+        let repair: RepairCi = Arc::new(move |_, _, _| {
+            let mut count = repairs.repairs.lock().unwrap();
+            *count += 1;
+            Err(super::repair_error(if *count == 1 {
+                "missing skill"
+            } else {
+                "invalid config"
+            }))
+        });
+        wait_for_landing(
+            &store,
+            &landing.id,
+            LandingIo::scripted(script.observe(), repair),
+        )
+        .await
+        .unwrap();
+        assert_eq!(*script.repairs.lock().unwrap(), 9);
+    }
+
+    #[tokio::test]
+    async fn repeated_settlement_holds_after_merge_do_not_count_as_repair_failures() {
+        let (_directory, store, landing) = fixture_for(true).await;
+        let _mutation = crate::ops::task::lock_task_pr_mutation(&landing.worktree).unwrap();
+        let script = script(vec![merged()]);
+        let io = LandingIo::scripted(script.observe(), script.repair());
+        let mut repeated = super::RepeatedFailure::default();
+        for _ in 0..=super::TASK_RUN_ATTEMPTS {
+            let current = store.get_pr_landing(&landing.id).await.unwrap().unwrap();
+            let result =
+                super::check_landing(store.clone(), current, io.clone(), &mut repeated).await;
+            assert!(
+                matches!(result, Err(OpsError::DeliveryHeld(ref reason)) if reason.contains("Task settlement is pending")),
+                "{result:?}"
+            );
+            assert!(!repeated.stopped());
+        }
+        assert_eq!(
+            store
+                .get_pr_landing(&landing.id)
+                .await
+                .unwrap()
+                .unwrap()
+                .merge_commit
+                .as_deref(),
+            Some("merge")
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
     async fn third_pre_session_exit_stops_before_launching_a_fourth_repair() {
         use loopflow_storage::graph_process::ExecutionStart;
 
-        let (directory, store, landing) = fixture().await;
+        let (_directory, store, landing) = fixture().await;
         // Distinct incidents are due immediately, with no wall-clock backoff.
         let mut observations = Vec::new();
         for name in ["rust", "python", "swift", "swift"] {
@@ -1786,7 +1886,6 @@ mod tests {
         }
         observations.push(merged());
         let script = script(observations);
-        let db = directory.path().join("registry.db");
         let repair: RepairCi = {
             let store = store.clone();
             let script = script.clone();
@@ -1794,11 +1893,8 @@ mod tests {
                 *script.repairs.lock().unwrap() += 1;
                 assert_eq!(landing.state, PrLandingState::Repairing);
                 assert!(landing.blocked_reason.is_none());
-                let owner = store.sqlite.test_lf_process();
-                rusqlite::Connection::open(&db).unwrap().execute(
-                    "UPDATE processes SET error='unknown setting agents',completed_at=2,exit_code=1 WHERE id=?1",
-                    [&owner],
-                ).unwrap();
+                let launcher = loopflow_model::id::LfProcessId::new();
+                let worker = loopflow_model::id::LfProcessId::new();
                 let start = ExecutionStart {
                     started_at: 1,
                     pid: Some(std::process::id()),
@@ -1807,8 +1903,26 @@ mod tests {
                 };
                 assert!(store
                     .sqlite
-                    .reserve_repair(&incident.identity, landing, &owner, &start, false)
+                    .reserve_repair(&incident.identity, landing, &launcher, &start, false)
                     .unwrap());
+                // The child can finish before the launcher receives its acknowledgement.
+                store
+                    .sqlite
+                    .record_repair_error(
+                        &incident.identity,
+                        &worker,
+                        Some(&launcher),
+                        "unknown setting agents",
+                    )
+                    .unwrap();
+                assert!(store
+                    .sqlite
+                    .handoff_repair(&incident.identity, &launcher, &worker, &start)
+                    .unwrap());
+                store
+                    .sqlite
+                    .record_repair_error(&incident.identity, &launcher, None, "stale launcher")
+                    .unwrap();
                 Ok(())
             })
         };

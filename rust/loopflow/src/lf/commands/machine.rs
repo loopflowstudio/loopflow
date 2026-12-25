@@ -219,8 +219,17 @@ pub fn disk(json: bool, apply: bool) -> anyhow::Result<()> {
         println!("{}", serde_json::to_string_pretty(&report)?);
     } else {
         let size = |n: u64| format!("{:.1} MiB", n as f64 / 1048576.);
-        if let Some(free) = report.volume_free_bytes {
-            println!("Home · {} free", size(free));
+        let total = if apply {
+            format!("removed about {}", size(report.reclaimable_allocated_bytes))
+        } else {
+            format!(
+                "--prune reclaims about {}",
+                size(report.reclaimable_allocated_bytes)
+            )
+        };
+        match report.volume_free_bytes {
+            Some(free) => println!("Home · {} free · {total}", size(free)),
+            None => println!("Home · {total}"),
         }
         for entry in &report.home {
             let reclaim = entry
@@ -301,8 +310,11 @@ pub fn disk(json: bool, apply: bool) -> anyhow::Result<()> {
         for warning in &report.warnings {
             eprintln!("{warning}");
         }
+        for failure in &report.failures {
+            eprintln!("{failure}");
+        }
     }
-    if apply && !report.warnings.is_empty() {
+    if apply && !report.failures.is_empty() {
         anyhow::bail!("Machine cleanup incomplete")
     }
     Ok(())

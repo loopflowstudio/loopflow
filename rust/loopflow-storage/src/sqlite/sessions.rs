@@ -36,9 +36,19 @@ pub struct SessionCheckout {
 
 // Each arm can use a partial index, including when joined to captured inputs.
 pub(super) fn active_session_ids_sql() -> String {
+    active_session_ids_with_dormant(true)
+}
+
+fn active_session_ids_with_dormant(include_dormant: bool) -> String {
+    let dormant = if include_dormant {
+        format!(
+            "\n             UNION ALL SELECT s.id FROM agent_sessions s WHERE {DORMANT_SESSION}"
+        )
+    } else {
+        String::new()
+    };
     format!(
-        "SELECT s.id FROM agent_sessions s WHERE {RUNNING_AGENT}
-             UNION ALL SELECT s.id FROM agent_sessions s WHERE {DORMANT_SESSION}
+        "SELECT s.id FROM agent_sessions s WHERE {RUNNING_AGENT}{dormant}
              UNION ALL SELECT s.id FROM agent_sessions s
                  JOIN held_terminals h ON h.id=s.held_terminal_id
                  WHERE s.held_terminal_id IS NOT NULL AND h.ended_at IS NULL"
@@ -46,7 +56,17 @@ pub(super) fn active_session_ids_sql() -> String {
 }
 
 pub fn read_session_checkouts(path: &Path) -> StoreResult<Vec<SessionCheckout>> {
-    let conn = super::open_unmigrated(path)?;
+    let mut conn = super::open_unmigrated(path)?;
+    let conn = conn.savepoint()?;
+    let has_col = |name: &str| -> StoreResult<bool> {
+        Ok(conn
+            .prepare("SELECT 1 FROM pragma_table_info('agent_sessions') WHERE name=?1")?
+            .exists([name])?)
+    };
+    if !has_col("agent_started_at")? || !has_col("held_terminal_id")? {
+        return Ok(Vec::new());
+    }
+    let include_dormant = has_col("idle_stopped_at")?;
     let mut stmt = conn.prepare(&format!(
         "SELECT {SESSION_PROCESS_IDENTITY}, s.id, s.cwd, t.id IS NOT NULL AS terminal,
                 ({RUNNING_AGENT}) AS running
@@ -55,7 +75,7 @@ pub fn read_session_checkouts(path: &Path) -> StoreResult<Vec<SessionCheckout>> 
          WHERE s.id IN (
              {}
          )",
-        active_session_ids_sql()
+        active_session_ids_with_dormant(include_dormant)
     ))?;
     let rows = stmt.query_map([], |row| {
         let holder = if row.get("terminal")? {

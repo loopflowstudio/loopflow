@@ -283,6 +283,7 @@ fn disk_preview_and_prune() {
         );
         let value: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
         assert_eq!(value["warnings"], serde_json::json!([]), "{value}");
+        assert_eq!(value["failures"], serde_json::json!([]), "{value}");
         let _: loopflow_execution::disk::MachineDiskReport =
             serde_json::from_value(value.clone()).unwrap();
         value
@@ -348,7 +349,19 @@ fn disk_preview_and_prune() {
             .unwrap()
             >= 1048576
     );
+    let expected_reclaimable = preview["expired_captures"]["allocated_bytes"]
+        .as_u64()
+        .unwrap()
+        + tree("finished")["allocated_bytes"].as_u64().unwrap();
+    assert_eq!(
+        preview["reclaimable_allocated_bytes"].as_u64().unwrap(),
+        expected_reclaimable
+    );
     let applied = run("--prune");
+    assert_eq!(
+        applied["reclaimable_allocated_bytes"].as_u64().unwrap(),
+        expected_reclaimable
+    );
     assert_eq!(applied["store"]["forgotten_history"], 1);
     assert!(!expired.exists() && !done.exists());
     assert!(
@@ -391,9 +404,124 @@ fn disk_preview_and_prune() {
     assert!(total(&after) < total(&preview));
     assert_eq!(after["expired_captures"]["count"], 0);
     assert_eq!(after["expired_history_rows"], 0);
+    assert_eq!(after["reclaimable_allocated_bytes"], 0);
     assert!(after["worktrees"]
         .as_array()
         .unwrap()
         .iter()
         .all(|t| t["action"] == "keep"));
+}
+
+#[test]
+fn prune_reports_sizing_warnings_without_failing_and_counts_home_worktrees_once() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let repo = TestRepo::new();
+    fs::write(repo.path().join(".gitignore"), "target/\n").unwrap();
+    repo.stage_all();
+    repo.commit("ignore builds");
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path();
+    let db = home.join("loopflow.db");
+    let under_home = home.join("workspaces/repo/done");
+    fs::create_dir_all(under_home.parent().unwrap()).unwrap();
+    let status = Command::new("git")
+        .args([
+            "-C",
+            repo.path().to_str().unwrap(),
+            "worktree",
+            "add",
+            "-b",
+            "done",
+            under_home.to_str().unwrap(),
+            "HEAD",
+        ])
+        .status()
+        .unwrap();
+    assert!(status.success());
+    let done = under_home.canonicalize().unwrap();
+    fs::create_dir(done.join("target")).unwrap();
+    fs::write(done.join("target/payload"), vec![7u8; 65536]).unwrap();
+    let registered = crate::support::register_task_without_pr(home, &done, "done", "HEAD");
+    let task = registered.task.id.to_string();
+    drop(registered);
+    rusqlite::Connection::open(&db)
+        .unwrap()
+        .execute(
+            "UPDATE tasks SET planning_state='completed' WHERE id=?1",
+            [task],
+        )
+        .unwrap();
+
+    // Unreadable directory outside managed cleanup produces a sizing warning, not a cleanup failure.
+    let unreadable = home.join("scratch/blocked");
+    fs::create_dir_all(&unreadable).unwrap();
+    fs::set_permissions(&unreadable, fs::Permissions::from_mode(0o000)).unwrap();
+
+    let run = |flag: &str| {
+        Command::new(env!("CARGO_BIN_EXE_lf"))
+            .env_clear()
+            .env("PATH", std::env::var_os("PATH").unwrap())
+            .env("HOME", home)
+            .env("LF_HOME", home)
+            .env("GIT_ALLOW_PROTOCOL", "file")
+            .current_dir(repo.path())
+            .args(["machine", "doctor", flag, "--json"])
+            .output()
+            .unwrap()
+    };
+
+    let preview_out = run("--disk");
+    assert!(preview_out.status.success());
+    let preview: serde_json::Value = serde_json::from_slice(&preview_out.stdout).unwrap();
+    let ws = preview["home"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|e| e["name"] == "workspaces")
+        .unwrap();
+    let tree_bytes = preview["worktrees"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["branch"] == "done")
+        .unwrap()["allocated_bytes"]
+        .as_u64()
+        .unwrap();
+    assert!(tree_bytes >= 65536);
+    assert_eq!(ws["reclaimable_bytes"].as_u64().unwrap(), tree_bytes);
+    // Home worktree is counted once in the report total, not doubled.
+    assert_eq!(
+        preview["reclaimable_allocated_bytes"].as_u64().unwrap(),
+        tree_bytes
+    );
+
+    let prune_out = run("--prune");
+    let _ = fs::set_permissions(&unreadable, fs::Permissions::from_mode(0o755));
+    assert!(
+        prune_out.status.success(),
+        "{} {}",
+        String::from_utf8_lossy(&prune_out.stderr),
+        String::from_utf8_lossy(&prune_out.stdout)
+    );
+    let applied: serde_json::Value = serde_json::from_slice(&prune_out.stdout).unwrap();
+    assert!(
+        !applied["warnings"].as_array().unwrap().is_empty(),
+        "expected sizing warning for unreadable dir: {applied}"
+    );
+    assert_eq!(applied["failures"], serde_json::json!([]));
+    assert!(!done.exists());
+
+    // Invalid config pauses expiry and fails --prune, while --disk still exits 0 with a warning.
+    fs::write(home.join("config.yaml"), "history: [\n").unwrap();
+    let bad_preview = run("--disk");
+    assert!(bad_preview.status.success());
+    let bad_preview_json: serde_json::Value = serde_json::from_slice(&bad_preview.stdout).unwrap();
+    assert!(!bad_preview_json["warnings"].as_array().unwrap().is_empty());
+    assert_eq!(bad_preview_json["failures"], serde_json::json!([]));
+
+    let bad_prune = run("--prune");
+    assert!(!bad_prune.status.success());
+    let bad_prune_json: serde_json::Value = serde_json::from_slice(&bad_prune.stdout).unwrap();
+    assert!(!bad_prune_json["failures"].as_array().unwrap().is_empty());
 }

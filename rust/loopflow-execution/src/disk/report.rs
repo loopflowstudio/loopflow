@@ -20,6 +20,7 @@ use crate::store::{
 #[derive(Debug, Serialize, Deserialize)]
 pub struct MachineDiskReport {
     pub home: Vec<HomeEntry>,
+    pub reclaimable_allocated_bytes: u64,
     pub history_policy: DiskPolicy,
     #[serde(deserialize_with = "Option::deserialize")]
     pub expired_history_rows: Option<u64>,
@@ -31,6 +32,7 @@ pub struct MachineDiskReport {
     pub volume_free_bytes: Option<u64>,
     pub truncated: bool,
     pub warnings: Vec<String>,
+    pub failures: Vec<String>,
     #[serde(deserialize_with = "Option::deserialize")]
     pub store: Option<RetentionReport>,
 }
@@ -94,12 +96,32 @@ struct Scan {
     budget: ScanBudget,
     truncated: bool,
     warnings: Vec<String>,
+    failures: Vec<String>,
 }
 
 impl Scan {
-    fn record<T, E: std::fmt::Display>(&mut self, path: &Path, result: Result<T, E>) -> Option<T> {
+    fn note<T, E: std::fmt::Display>(&mut self, path: &Path, result: Result<T, E>) -> Option<T> {
         result
             .map_err(|error| self.warnings.push(format!("{}: {error}", path.display())))
+            .ok()
+    }
+
+    fn fail(&mut self, apply: bool, message: String) {
+        if apply {
+            self.failures.push(message);
+        } else {
+            self.warnings.push(message);
+        }
+    }
+
+    fn step<T, E: std::fmt::Display>(
+        &mut self,
+        apply: bool,
+        path: &Path,
+        result: Result<T, E>,
+    ) -> Option<T> {
+        result
+            .map_err(|error| self.fail(apply, format!("{}: {error}", path.display())))
             .ok()
     }
 
@@ -111,7 +133,7 @@ impl Scan {
                 self.truncated = true;
                 break;
             }
-            let Some(meta) = self.record(&path, path.symlink_metadata()) else {
+            let Some(meta) = self.note(&path, path.symlink_metadata()) else {
                 continue;
             };
             if meta.nlink() > 1 && !seen.insert((meta.dev(), meta.ino())) {
@@ -124,13 +146,13 @@ impl Scan {
                 sizes.builds += bytes;
             }
             if meta.is_dir() {
-                if let Some(entries) = self.record(&path, fs::read_dir(&path)) {
+                if let Some(entries) = self.note(&path, fs::read_dir(&path)) {
                     for entry in entries {
                         if pending.len() >= self.budget.remaining {
                             self.truncated = true;
                             break;
                         }
-                        if let Some(child) = self.record(&path, entry) {
+                        if let Some(child) = self.note(&path, entry) {
                             pending.push(child.path());
                         }
                     }
@@ -140,17 +162,17 @@ impl Scan {
         sizes
     }
 
-    fn repositories(&mut self, database: &Path) -> BTreeSet<PathBuf> {
+    fn repositories(&mut self, database: &Path, apply: bool) -> BTreeSet<PathBuf> {
         let mut repos = BTreeSet::new();
         for path in self
-            .record(database, retention::checkout_roots(database))
+            .step(apply, database, retention::checkout_roots(database))
             .unwrap_or_default()
         {
             // Never let Git walk up from a retired checkout into an unrelated repo.
             if !path.is_absolute() || !path.join(".git").exists() {
                 continue;
             }
-            if let Some(main) = self.record(&path, worktrees::main_repo_root(&path)) {
+            if let Some(main) = self.step(apply, &path, worktrees::main_repo_root(&path)) {
                 repos.insert(main);
             }
         }
@@ -158,11 +180,11 @@ impl Scan {
     }
 
     fn checkouts(&mut self, database: &Path, apply: bool, report: &mut MachineDiskReport) {
-        let repos = self.repositories(database);
+        let repos = self.repositories(database, apply);
         if repos.is_empty() {
             return;
         }
-        let Some(current) = self.record(database, std::env::current_dir()) else {
+        let Some(current) = self.step(apply, database, std::env::current_dir()) else {
             return;
         };
         let current = crate::repo::working_directory_in(&current).unwrap_or(current);
@@ -171,7 +193,7 @@ impl Scan {
         let registries = build_cleanup::registries();
         for repo in repos {
             let mut sizes = HashMap::new();
-            let Some(paths) = self.record(&repo, worktrees::list_porcelain(&repo)) else {
+            let Some(paths) = self.step(apply, &repo, worktrees::list_porcelain(&repo)) else {
                 continue;
             };
             for (path, _) in paths {
@@ -181,7 +203,7 @@ impl Scan {
             }
             // Only previews can reuse ownership. A Session may start during a long prune.
             if apply || ownership.is_none() {
-                ownership = self.record(database, workspace::worktree_ownership());
+                ownership = self.step(apply, database, workspace::worktree_ownership());
             }
             let Some(ownership) = ownership.as_mut() else {
                 continue;
@@ -190,7 +212,7 @@ impl Scan {
             ownership.finished_branches.clear();
             let result = workspace::prune(&repo, &current, ownership, false, !apply);
             let mut retained = HashSet::new();
-            if let Some(plan) = self.record(&repo, result) {
+            if let Some(plan) = self.step(apply, &repo, result) {
                 let mut add = |path: PathBuf, branch, verdict, outcome| {
                     let size = sizes.remove(&path).unwrap_or_default();
                     report.worktrees.push(Checkout {
@@ -209,11 +231,10 @@ impl Scan {
                     add(kept.path, kept.branch, Verdict::Keep(kept.reason), None);
                 }
                 for failure in &plan.failed {
-                    self.warnings.push(format!(
-                        "{}: {}",
-                        failure.target.path.display(),
-                        failure.error
-                    ));
+                    self.fail(
+                        apply,
+                        format!("{}: {}", failure.target.path.display(), failure.error),
+                    );
                 }
                 for target in plan.candidates {
                     let outcome = apply.then(|| {
@@ -239,11 +260,10 @@ impl Scan {
                 !apply,
                 |path| retained.contains(path),
             );
-            if let Some(builds) = self.record(&repo, builds) {
+            if let Some(builds) = self.step(apply, &repo, builds) {
                 for entry in builds.entries {
                     if entry.status == "failed" {
-                        self.warnings
-                            .push(format!("{}: {}", entry.path.display(), entry.reason));
+                        self.fail(apply, format!("{}: {}", entry.path.display(), entry.reason));
                     }
                     if entry.status != "retained" {
                         report.builds.push(entry);
@@ -267,39 +287,45 @@ fn inspect(apply: bool) -> anyhow::Result<MachineDiskReport> {
     let home = database.parent().expect("database has a parent");
     let now = time::OffsetDateTime::now_utc().unix_timestamp();
     let policy = HistoryPolicy::from_home(home);
-    let retention_days = policy.warning.is_none().then(|| {
+    let retention_days = policy.warning.is_none().then_some(
         if let HistoryRetention::Days(days) = policy.retention {
             days
         } else {
             0
-        }
-    });
+        },
+    );
     let mut scan = Scan {
         budget: ScanBudget::new(),
         truncated: false,
-        warnings: policy.warning.into_iter().collect(),
+        warnings: vec![],
+        failures: vec![],
     };
+    if let Some(warning) = policy.warning {
+        scan.fail(apply, warning);
+    }
     let mut report = MachineDiskReport {
         home: vec![],
+        reclaimable_allocated_bytes: 0,
         history_policy: DiskPolicy { retention_days },
         expired_history_rows: match policy.retention.cutoff(now) {
             Some(cutoff) if database.exists() => {
-                scan.record(&database, retention::expired_rows(&database, cutoff))
+                scan.note(&database, retention::expired_rows(&database, cutoff))
             }
             _ => Some(0),
         },
         expired_captures: None,
         worktrees: vec![],
         builds: vec![],
-        volume_free_bytes: scan.record(home, super::free_bytes(home)),
+        volume_free_bytes: scan.note(home, super::free_bytes(home)),
         truncated: false,
         warnings: vec![],
+        failures: vec![],
         store: None,
     };
     let mut seen = HashSet::new();
-    if let Some(entries) = scan.record(home, fs::read_dir(home)) {
+    if let Some(entries) = scan.note(home, fs::read_dir(home)) {
         for entry in entries {
-            if let Some(entry) = scan.record(home, entry) {
+            if let Some(entry) = scan.note(home, entry) {
                 let name = entry.file_name().to_string_lossy().into_owned();
                 let allocated_bytes = scan.sizes(&entry.path(), &mut seen).allocated;
                 report.home.push(HomeEntry {
@@ -314,11 +340,13 @@ fn inspect(apply: bool) -> anyhow::Result<MachineDiskReport> {
         .home
         .sort_by_key(|e| std::cmp::Reverse(e.allocated_bytes));
     if apply && database.try_exists()? {
-        report.store = scan.record(
+        report.store = scan.step(
+            apply,
             &database,
             store::retention::prune(&database, now, policy.retention),
         );
     }
+    let mut file_reclaimable = 0u64;
     let files = file_retention::prune_with_budget(
         &database,
         now,
@@ -326,9 +354,12 @@ fn inspect(apply: bool) -> anyhow::Result<MachineDiskReport> {
         !apply,
         &mut scan.budget,
     );
-    if let Some(files) = scan.record(home, files) {
+    if let Some(files) = scan.step(apply, home, files) {
         scan.truncated |= files.truncated;
-        scan.warnings.extend(files.warnings);
+        for warning in files.warnings {
+            scan.fail(apply, warning);
+        }
+        file_reclaimable = files.by_entry.values().sum();
         report.expired_captures = Some(Captures {
             count: files.captures_removed,
             allocated_bytes: files.capture_allocated_bytes,
@@ -340,14 +371,57 @@ fn inspect(apply: bool) -> anyhow::Result<MachineDiskReport> {
     if database.try_exists()? {
         scan.checkouts(&database, apply, &mut report);
     } else if apply {
-        scan.warnings
+        scan.failures
             .push(format!("no store at {}", database.display()));
     }
+    let canonical_home = home.canonicalize().unwrap_or_else(|_| home.to_path_buf());
+    let home_entry = |path: &Path| {
+        path.strip_prefix(&canonical_home)
+            .or_else(|_| path.strip_prefix(home))
+            .ok()
+            .and_then(|rel| rel.iter().next())
+            .and_then(|name| name.to_str())
+            .map(str::to_owned)
+    };
+    let mut worktree_reclaimable = 0u64;
+    for tree in &report.worktrees {
+        let reclaimable = if apply {
+            matches!(tree.outcome, Some(Outcome::Removed))
+        } else {
+            matches!(tree.verdict, Verdict::Prune(_))
+        };
+        let bytes = if reclaimable { tree.allocated_bytes } else { 0 };
+        if let Some(name) = home_entry(&tree.path) {
+            if let Some(entry) = report.home.iter_mut().find(|e| e.name == name) {
+                *entry.reclaimable_bytes.get_or_insert(0) += bytes;
+            }
+        }
+        worktree_reclaimable += bytes;
+    }
+    let mut build_reclaimable = 0u64;
+    for build in &report.builds {
+        let reclaimable =
+            (apply && build.status == "removed") || (!apply && build.status == "candidate");
+        let bytes = if reclaimable {
+            build.allocated_bytes.unwrap_or(0)
+        } else {
+            0
+        };
+        if let Some(name) = home_entry(&build.path) {
+            if let Some(entry) = report.home.iter_mut().find(|e| e.name == name) {
+                *entry.reclaimable_bytes.get_or_insert(0) += bytes;
+            }
+        }
+        build_reclaimable += bytes;
+    }
+    report.reclaimable_allocated_bytes =
+        file_reclaimable + worktree_reclaimable + build_reclaimable;
     if scan.truncated {
         scan.warnings
             .push("Disk scan reached its limit. Allocated bytes are partial.".into())
     }
     report.truncated = scan.truncated;
     report.warnings = scan.warnings;
+    report.failures = scan.failures;
     Ok(report)
 }

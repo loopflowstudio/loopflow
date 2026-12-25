@@ -315,8 +315,8 @@ lf worktree prune --branches --dry-run       # preview merged branch cleanup
 
 ```text
 $ lf machine doctor --disk
-Home · 1433.6 MiB free
-     80076.8 MiB  workspaces
+Home · 1433.6 MiB free · --prune reclaims about 388.0 MiB
+     80076.8 MiB  workspaces · 340.0 MiB reclaimable
        312.0 MiB  runs · 48.0 MiB reclaimable
        187.0 MiB  scratch
         42.0 MiB  history.db
@@ -333,9 +333,11 @@ Use `lf doctor --disk` to preview cleanup without writing to Home, SQLite,
 or Git. Check the paths marked `prune`, including side checkouts outside
 `workspaces_dir`. Both `--disk` and `--prune` support `--json`.
 
-The report counts allocated bytes once per hardlink within each breakdown.
-Worktrees under Home appear in both breakdowns. APFS clones can share blocks,
-so actual space recovered may be lower. Truncated scans show partial sizes.
+The report counts allocated bytes once per hardlink within each breakdown, and
+the `reclaimable_allocated_bytes` total counts each reclaimable file, worktree,
+and build root once (Home entries containing prunable worktrees also show their
+share). APFS clones can share blocks, so actual space recovered may be lower.
+Truncated scans show partial sizes.
 
 `lf doctor --prune` shows sizes before cleanup and the outcome of each
 attempted worktree removal. Run `--disk` again to measure what remains.

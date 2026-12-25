@@ -26,15 +26,15 @@ struct WorkTopBarView: View {
         if let message = Self.alert(workList: store.workListError, fleet: store.fleetError) {
             return .alert(message)
         }
-        guard let selection = store.canvas.selection else { return .runningHead([], title: "All Work") }
+        guard let selection = store.canvas.selection else { return .runningHead([], title: "Portfolio") }
         let ancestors: [Work]
         if case .work(let id) = selection, store.projection.work(id) != nil {
             ancestors = store.projection.ancestors(of: id).reversed().filter { $0.parentId != nil || $0.isRepository }
         } else {
             ancestors = store.projection.workID(for: selection).flatMap(store.projection.work).map { [$0] } ?? []
         }
-        let crumbs = [.init(.allWork, "All Work")] + ancestors.map {
-            WindowHeaderLocation<ViewAddress.Place>.Crumb(.work($0.id), $0.title)
+        let crumbs = [.init(.portfolio, "Portfolio")] + ancestors.map {
+            WindowHeaderLocation<ViewAddress.Place>.Crumb(.work($0.id), $0.displayName)
         }
         let title: String
         if case .work(let id) = selection, let work = store.projection.work(id) { title = work.title }

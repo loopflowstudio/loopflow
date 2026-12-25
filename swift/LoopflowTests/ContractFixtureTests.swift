@@ -171,6 +171,10 @@ struct ContractFixtureTests {
         #expect(overlay.unboundWorkspaces.first?.workId == nil)
         #expect(overlay.unboundSessions.first?.state == .active)
         #expect(overlay.providerLimits.first?.provider == "claude")
+        #expect(overlay.repositories.map(\.standing) == [.current, .earlierId, .notSelected, .checkoutMissing, .temporary])
+        let current = try #require(overlay.repositories.first)
+        #expect(current.repositoryId == WorkId("repo_00000000000000000000000000000002"))
+        #expect(current.path == "/src/app" && current.sentence == "Checkout at /src/app.")
         #expect(overlay.disk?.condition == .warning)
         #expect(overlay.disk?.sentence == "Disk is low: 1.7 GB free.")
     }

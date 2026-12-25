@@ -41,8 +41,7 @@ actor DesktopSnapshotCache {
 
     func saveMachines(_ machines: [String: MachineReport]) throws {
         try update { snapshot in
-            snapshot.machines = machines.compactMapValues { machine in
-                guard machine.state != nil else { return nil }
+            snapshot.machines = machines.mapValues { machine in
                 return MachineReport(label: machine.label, state: machine.state)
             }
         }

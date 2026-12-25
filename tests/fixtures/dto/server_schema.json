@@ -3906,6 +3906,12 @@
           "$ref": "#/$defs/Revisions",
           "description": "The `planning` revision this reading saw, from its own read snapshot.\nA fleet reading holds several Machines, so each carries its own."
         },
+        "repositories": {
+          "items": {
+            "$ref": "#/$defs/RepositoryRegistration"
+          },
+          "type": "array"
+        },
         "unbound_sessions": {
           "items": {
             "$ref": "#/$defs/SessionStatus"
@@ -3928,6 +3934,7 @@
       "required": [
         "observed_at",
         "read_at",
+        "repositories",
         "works",
         "unbound_workspaces",
         "unbound_sessions",
@@ -7061,6 +7068,38 @@
             "read_at": {
               "planning": 4
             },
+            "repositories": [
+              {
+                "path": "/src/app",
+                "repository_id": "repo_00000000000000000000000000000002",
+                "sentence": "Checkout at /src/app.",
+                "standing": "current"
+              },
+              {
+                "path": "/src/app",
+                "repository_id": "repo_00000000000000000000000000000003",
+                "sentence": "Earlier ID at /src/app. Checkout selects repo_00000000000000000000000000000002.",
+                "standing": "earlier_id"
+              },
+              {
+                "path": "/src/other",
+                "repository_id": "repo_00000000000000000000000000000004",
+                "sentence": "Not in this Machine's portfolio (/src/other).",
+                "standing": "not_selected"
+              },
+              {
+                "path": "/src/old",
+                "repository_id": "repo_00000000000000000000000000000005",
+                "sentence": "Checkout missing at /src/old.",
+                "standing": "checkout_missing"
+              },
+              {
+                "path": "/tmp/demo",
+                "repository_id": "repo_00000000000000000000000000000006",
+                "sentence": "Temporary checkout at /tmp/demo.",
+                "standing": "temporary"
+              }
+            ],
             "unbound_sessions": [
               {
                 "availability": null,
@@ -7237,6 +7276,7 @@
                   "read_at": {
                     "planning": 4
                   },
+                  "repositories": [],
                   "unbound_sessions": [],
                   "unbound_workspaces": [],
                   "works": []
@@ -7256,6 +7296,7 @@
                   "read_at": {
                     "planning": 4
                   },
+                  "repositories": [],
                   "unbound_sessions": [],
                   "unbound_workspaces": [],
                   "works": []
@@ -8977,6 +9018,17 @@
       ],
       "type": "string"
     },
+    "RegistrationStanding": {
+      "description": "Evidence about a checkout on one Machine, independent of activity on other Machines.",
+      "enum": [
+        "current",
+        "earlier_id",
+        "not_selected",
+        "checkout_missing",
+        "temporary"
+      ],
+      "type": "string"
+    },
     "RelatedWork": {
       "description": "Saved Work with execution evidence when the read includes it.",
       "properties": {
@@ -9412,6 +9464,30 @@
       },
       "required": [
         "remote_url"
+      ],
+      "type": "object"
+    },
+    "RepositoryRegistration": {
+      "additionalProperties": false,
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "repository_id": {
+          "$ref": "#/$defs/WorkId"
+        },
+        "sentence": {
+          "type": "string"
+        },
+        "standing": {
+          "$ref": "#/$defs/RegistrationStanding"
+        }
+      },
+      "required": [
+        "repository_id",
+        "path",
+        "standing",
+        "sentence"
       ],
       "type": "object"
     },

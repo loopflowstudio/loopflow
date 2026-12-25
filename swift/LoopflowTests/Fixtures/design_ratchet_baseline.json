@@ -10,10 +10,10 @@
   "LoopflowMac": {
     "plainButtonStyle": 7,
     "literalFrameDimension": 35,
-    "middleDotJoin": 14,
+    "middleDotJoin": 11,
     "progressView": 8,
     "shapeConstructor": 19,
-    "paletteReference": 130
+    "paletteReference": 129
   },
   "LoopflowMobile": {
     "plainButtonStyle": 0,

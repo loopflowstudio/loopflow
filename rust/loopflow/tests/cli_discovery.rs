@@ -944,6 +944,7 @@ fn installation_configuration_and_app_commands_have_distinct_owners() {
             "ls",
             "ondemand",
             "pool",
+            "resync",
             "rm",
             "run",
             "runs",

@@ -6,6 +6,8 @@ import Observation
 public protocol MobileTaskCreationClient {
     var machineID: String { get }
     func creationContext() async throws -> MobileCreationContext
+    func installedAgents() async throws -> [HarnessDetail]
+    func setDefaultAgent(_ harness: String) async throws
     func create(_ submission: MobileTaskSubmission) async throws -> TaskCreated
     func receipt(_ id: UUID) async throws -> CreationLookup?
 }
@@ -148,7 +150,7 @@ struct MobileSubmissionStore {
 @Observable
 public final class MobileSubmissions {
     enum Answer: Sendable {
-        case created(MobileTask), refused(String), waiting
+        case created(MobileTask), refused(ServerError), waiting
     }
 
     let client: any MobileTaskCreationClient
@@ -256,7 +258,7 @@ public final class MobileSubmissions {
             pending[index].state = .refused(error.message)
             do { try store.save(submission, refusal: error.message) }
             catch { notices.post(Notice("Couldn’t save the refusal. \(error.localizedDescription)")) }
-            return .refused(error.message)
+            return .refused(error)
         } catch {
             if let index = activeIndex(of: id) { pending[index].state = .waiting }
             return .waiting

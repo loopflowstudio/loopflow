@@ -494,6 +494,21 @@ struct ServerProtocolTests {
         #expect(ServerError(code: "throttled", message: "later", data: .null).code == nil)
     }
 
+    @Test func onlyTheAgentSelectionRefusalOffersAChoice() throws {
+        guard case .error(let id, let code, let text, let data, let revisions) = try message("error_agent_selection") else {
+            Issue.record("Missing agent selection error")
+            return
+        }
+        let error = ServerError(code: code, message: text, data: data, revisions: revisions)
+        #expect(id == "wc-1")
+        #expect(error.needsAgentChoice)
+        #expect(!error.mayHaveHappened)
+        #expect(error.localizedDescription == text)
+        #expect(error.revisions == nil)
+        #expect(!ServerError(code: code, message: text, data: .null).needsAgentChoice)
+        #expect(!ServerError(code: "outcome_unknown", message: text, data: data).needsAgentChoice)
+    }
+
     @Test func subscriptionsCarryTheirRequestId() throws {
         let request = ServerClientMessage.subscribe(id: "tasks-1", operation:
             .workLs(includeEnded: true), resume: "fixture-checkpoint")

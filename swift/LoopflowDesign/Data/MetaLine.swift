@@ -1,5 +1,11 @@
 import SwiftUI
 
+public extension View {
+    func metadataStyle(_ palette: LoopflowPalette) -> some View {
+        font(Typography.meta).foregroundStyle(palette.textSecondary)
+    }
+}
+
 /// Wrapping metadata for receipts where every fact must stay visible.
 public struct MetaText: View {
     private let text: String
@@ -19,6 +25,11 @@ public struct MetaText: View {
 }
 
 public struct MetaLine: View {
+    /// A single string for native table cells and help text.
+    public nonisolated static func plainText(_ facts: [String?]) -> String {
+        facts.lazy.compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
+    }
+
     public struct Fact {
         let text: String
         let mono: Bool

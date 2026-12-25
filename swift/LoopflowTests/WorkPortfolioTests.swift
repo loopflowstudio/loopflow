@@ -1,0 +1,302 @@
+import Foundation
+import Testing
+import ViewInspector
+
+@testable import Loopflow
+@testable import LoopflowMac
+
+@MainActor
+struct WorkPortfolioTests {
+    @Test func projectsRequirePositiveEvidenceOnEveryMachineEvenAfterRelaunch() async throws {
+        let fixture = try PortfolioFixture()
+        var machines = fixture.machines
+        machines["travel"] = MachineReport(label: "Travel", state: nil)
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let cache = DesktopSnapshotCache(directory: directory, snapshot: nil)
+        try await cache.saveMachines(machines)
+        let restored = try #require(DesktopSnapshotCache.load(from: directory))
+        let unknown = WorkTreeProjection(works: fixture.list.works, machines: restored.machines)
+        #expect(unknown.unreportedDetail == "No reading from Travel (awaiting report)")
+        #expect(unknown.setAsideCount(attended: []) == 0)
+        #expect(unknown.portfolioRows(.init()).count == 42)
+        var unreachableMachines = restored.machines
+        unreachableMachines["travel"]?.stateReach = .unreachable(lastSeenAt: nil, reason: "version mismatch")
+        let unreachable = WorkTreeProjection(works: fixture.list.works, machines: unreachableMachines)
+        #expect(unreachable.unreportedDetail == "No reading from Travel (unreachable: version mismatch)")
+
+        let tree = fixture.tree
+        #expect(tree.unreportedDetail == nil)
+        #expect(tree.setAsideCount(attended: []) == 34)
+        let projects = tree.portfolioRows(.init())
+        #expect(projects.map(\.work.displayName) == ["studio", "api", "api", "local", "local", "offline", "test", "Notes"])
+        #expect(projects.allSatisfy { $0.depth == 0 })
+        #expect(projects.compactMap(\.disambiguator) == ["north/api", "south/api", "first", "second"])
+        let all = tree.portfolioRows(.init(scope: .allRecords))
+        #expect(all.count == 42)
+        let earlier = all.filter { $0.work.displayName == "studio" }
+        #expect(Set(earlier.compactMap(\.disambiguator)).count == 5)
+        for row in earlier.dropFirst() {
+            #expect(row.setAside.first?.value.sentence == "Earlier ID at /src/app. Checkout selects \(projects[0].id.rawValue).")
+        }
+        let search = PortfolioQuery(search: "Orphan plan")
+        #expect(tree.portfolioRows(search).isEmpty)
+        #expect(tree.setAsideMatchCount(search) == 30)
+        let recovered = tree.portfolioRows(.init(scope: .allRecords, search: search.search))
+        #expect(recovered.count == 60)
+        let pending = try #require(recovered.last?.id)
+        #expect(tree.setAsideCount(attended: [pending]) == 33)
+        #expect(tree.portfolioRows(.init(attendedOnly: true, attended: [pending])).last?.id == pending)
+    }
+
+    @Test func deepSelectionRevealsTheExistingConversationWithoutWrites() async throws {
+        let fixture = try PortfolioFixture()
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let transport = try WorkFixtureTransport()
+        let store = WorkStore(transport: transport, directory: directory, snapshot: fixture.snapshot)
+        #expect(store.canvas == .portfolio)
+        #expect(store.preferences.expandedWork == [])
+        let tree = store.projection
+        let leaf = fixture.list.works[3]
+        #expect(leaf.title.count == 300)
+        #expect(leaf.displayName == "record-run")
+        let path = tree.branchPath(to: leaf.id).reversed()
+        let hits = tree.portfolioRows(.init(search: leaf.id.rawValue))
+        #expect(hits.map(\.id) == Array(path) + [leaf.id])
+        #expect(hits.map(\.depth) == [0, 1, 2, 3])
+        #expect(hits.last?.rollup == nil)
+        #expect(tree.portfolioRows(.init(search: "launch sequence")).last?.id == leaf.id)
+        #expect(store.preferences.expandedWork == [])
+        for id in path {
+            #expect(store.sidebarEntries.contains { $0.id == id && $0.expanded == false })
+            store.toggleBranch(id)
+        }
+        #expect(store.sidebarEntries.contains { $0.id == leaf.id })
+        let root = try #require(path.first)
+        store.toggleBranch(root)
+        store.preferences.portfolioScope = .allRecords
+        #expect(!store.canStep(.back))
+        store.noteScroll(123, on: .portfolio)
+        store.navigate(to: .init(place: .work(leaf.id)))
+        #expect(store.canvas == .work(leaf.id))
+        #expect(store.preferences.expandedWork == Set(path))
+        #expect(store.sidebarEntries.contains { $0.id == leaf.id })
+        let primary = try #require(tree.states[leaf.id]?.first?.value.primarySessionId)
+        #expect(tree.chatSessions(for: store.canvas).first == .init(machine: "desk", id: primary))
+        store.step(.back)
+        #expect(store.canvas == .portfolio)
+        #expect(store.restoringVisit.scrollOffsetY == 123)
+        #expect(store.preferences.portfolioScope == .allRecords)
+        #expect(store.attendedWork.isEmpty)
+        await store.flushPreferences()
+        #expect(DesktopPreferencesStore.load(from: directory) == store.preferences)
+        #expect(await transport.callCount == 0)
+    }
+
+    @Test func countsAndDrillDownUseOneStrongestLiveStatusPerWork() async throws {
+        let fixture = try PortfolioFixture()
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = WorkStore(transport: try WorkFixtureTransport(), directory: directory, snapshot: fixture.snapshot)
+        let tree = store.projection
+        let studio = try #require(store.sidebarEntries.first)
+        let counts = try #require(studio.rollup)
+        #expect(counts.open == 2925)
+        #expect(counts.waiting == 1 && counts.working == 1 && counts.stopped == 1)
+        #expect(studio.execution?.value.status == .waiting)
+        #expect(tree.waiting.count == 2)
+        #expect(tree.waitingWorkCount == 1)
+        let stale = try #require(store.sidebarEntries.first { $0.work.displayName == "offline" }?.rollup)
+        #expect(stale.working == 0 && stale.strongestExecution == nil)
+        #expect(stale.staleMachines["away"] == fixture.machines["away"]?.state?.observedAt)
+        store.drillDown(studio.id, .working)
+        let hits = tree.portfolioRows(store.portfolioQuery)
+        #expect(hits.map(\.work.displayName) == ["studio", "delivery", "Stream build logs"])
+        #expect(store.preferences.expandedWork == [])
+        #expect(store.sidebarEntries.first?.expanded == false)
+        #expect(tree.portfolioRows(.init(filter: .working)).last?.work.title == "Outside studio")
+        #expect(tree.portfolioRows(.init(filter: .idle)).isEmpty)
+    }
+
+    @Test func sidebarFiltersAndRecoveryLeaveRoutingAlone() async throws {
+        let fixture = try PortfolioFixture(attended: true)
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let transport = try WorkFixtureTransport()
+        let store = WorkStore(transport: transport, directory: directory, snapshot: fixture.snapshot)
+        let sidebar = WorkSidebarView(store: store)
+        let leaf = fixture.list.works[3]
+        let expansion = store.preferences.expandedWork
+        store.preferences.expandedWork = []
+        try sidebar.inspect().find(button: "Attended").tap()
+        #expect(store.sidebarEntries.map(\.work.displayName) == ["studio", "delivery", "Sprint", "record-run"])
+        #expect(store.sidebarEntries.allSatisfy { $0.expanded == nil })
+        #expect(store.preferences.expandedWork == [])
+        try sidebar.inspect().find(button: "record-run").tap()
+        #expect(store.canvas == .work(leaf.id))
+        #expect(store.preferences.expandedWork == expansion)
+        store.drillDown(leaf.id, .working)
+        store.portfolioSearch = "impossible"
+        try sidebar.inspect().find(button: "34 set aside").tap()
+        #expect(store.canvas == .portfolio)
+        #expect(!store.portfolioQuery.filtered)
+        #expect(store.portfolioQuery.scope == .allRecords)
+        #expect(store.sidebarQuery.scope == .projects)
+        #expect(store.attendedWork == [leaf.id])
+        await store.flushPreferences()
+        #expect(DesktopPreferencesStore.load(from: directory).sidebarFilter.attendedOnly)
+        #expect(await transport.callCount == 0)
+    }
+
+    @Test func bellsExplainTheMachineThatCanAnswerACheckpoint() throws {
+        let fixture = try PortfolioFixture(conductor: true)
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = WorkStore(transport: try WorkFixtureTransport(), directory: directory, snapshot: fixture.snapshot, localMachineId: "desk")
+        let area = fixture.list.works[2].id
+        let child = fixture.list.works[3].id
+        let parentSession = try #require(store.projection.states[area]?.first?.value.primarySessionId)
+        let stop = try #require(store.projection.states[child]?.first?.value.checkpoints.first)
+        #expect(stop.addressee == .session(sessionId: parentSession))
+        #expect(store.projection.waitingWorkCount == 0)
+        #expect(store.attendanceHelp(child) == "Attend · Its checkpoints come to you on this Mac. Its conversation can answer for unattended Work beneath it.")
+        #expect(store.attendanceHelp(area) == "Unattend · Checkpoints still come to you. This conversation stops waking automatically.")
+        #expect(store.attendanceHelp(WorkId("working")) == "Unattend · delivery’s conversation can answer its checkpoints while open on this Mac. Otherwise they come to you.")
+        #expect(store.attendanceHelp(WorkId("failed")) == store.attendanceHelp(area))
+    }
+
+    @Test func expansionSeedsOnceAndRespectsLegacyCollapsedBranches() throws {
+        let fixture = try PortfolioFixture(attended: true)
+        let decoder = JSONDecoder()
+        let saved = Data(#"{"collapsedWork":["repo_00000000000000000000000000000002"]}"#.utf8)
+        var preferences = try decoder.decode(DesktopPreferences.self, from: saved)
+        preferences.seedExpansion(in: WorkTreeProjection(works: fixture.list.works, machines: [:]))
+        #expect(preferences.expandedWork == nil)
+        preferences.seedExpansion(in: fixture.tree)
+        #expect(preferences.expandedWork == [fixture.list.works[2].id, WorkId("intermediate")])
+        preferences.expandedWork = []
+        let data = try JSONEncoder().encode(preferences)
+        #expect(!String(decoding: data, as: UTF8.self).contains("collapsedWork"))
+        var restored = try decoder.decode(DesktopPreferences.self, from: data)
+        restored.seedExpansion(in: fixture.tree)
+        #expect(restored.expandedWork == [])
+    }
+}
+
+struct PortfolioFixture {
+    let list: WorkList
+    let machines: [String: MachineReport]
+    var snapshot: DesktopSnapshotCache.Snapshot { .init(work: list, machines: machines) }
+    var tree: WorkTreeProjection { WorkTreeProjection(works: list.works, machines: machines) }
+
+    init(attended: Bool = false, conductor: Bool = false, largeCatalog: Bool = true, deskId: String = "desk") throws {
+        typealias Fields = [String: Any]
+        let work = try loadFixture("contract_work.json")
+        var body = try #require(work["list"] as? Fields)
+        var nodes = try #require(body["works"] as? [Fields])
+        let root = try #require(nodes[0]["id"] as? String)
+        let studio = try #require(nodes[1]["id"] as? String)
+        let area = try #require(nodes[2]["id"] as? String)
+        var state = try loadFixture("contract_machine_state.json")
+        state["provider_limits"] = []
+        state["disk"] = NSNull()
+        state["unbound_workspaces"] = []
+        state["unbound_sessions"] = []
+        var records: [Fields] = []
+        func add(_ id: String, _ title: String, to parent: String) {
+            var item = nodes[0]
+            item["id"] = id
+            item["parent_id"] = parent
+            item["title"] = title
+            nodes.append(item)
+        }
+        func project(_ id: String, _ name: String, _ path: String, _ standing: String, remote: String? = nil) {
+            add(id, name, to: root)
+            nodes[nodes.count - 1]["repository"] = ["remote_url": remote as Any? ?? NSNull()]
+            let sentence = switch standing {
+            case "earlier_id": "Earlier ID at \(path). Checkout selects \(studio)."
+            case "checkout_missing": "Checkout missing at \(path)."
+            case "temporary": "Temporary checkout at \(path)."
+            default: "Checkout at \(path)."
+            }
+            records.append(["repository_id": id, "path": path, "standing": standing, "sentence": sentence])
+        }
+        nodes[3]["title"] = "Launch sequence" + String(repeating: "x", count: 285)
+        nodes[3]["parent_id"] = "intermediate"
+        add("intermediate", "Sprint", to: area)
+        add("working", "Stream build logs", to: area)
+        add("failed", "Verify release notes", to: area)
+        project("repo_north", "api", "/src/api", "current", remote: "git@example.com:north/api.git")
+        project("repo_south", "api", "/src/api", "current", remote: "https://example.com/south/api.git")
+        project("repo_one", "local", "/first/local", "current")
+        project("repo_two", "local", "/second/local", "current")
+        project("repo_offline", "offline", "/src/offline", "checkout_missing")
+        add("stale", "Held reading", to: "repo_offline")
+        project("repo_test", "test", "/tmp/test", "temporary")
+        add("notes", "Notes", to: root)
+        add("outside", "Outside studio", to: "notes")
+        for i in 1...(largeCatalog ? 30 : 3) {
+            project("repo_temp\(i)", "archive \(i)", "/tmp/\(i)", "checkout_missing")
+            add("task_old\(i)", "Orphan plan \(i)", to: "repo_temp\(i)")
+        }
+        for i in 1...(largeCatalog ? 4 : 1) { project("repo_old\(i)", "studio", "/src/app", "earlier_id") }
+        while largeCatalog && nodes.count < 3000 { add("plan\(nodes.count)", "Planned work", to: area) }
+        body["works"] = nodes
+        list = try JSONDecoder().decode(WorkList.self, from: JSONSerialization.data(withJSONObject: body))
+
+        var waiting = try #require((state["works"] as? [Fields])?.first)
+        waiting["attended"] = attended
+        var checkpoints = try #require(waiting["checkpoints"] as? [Fields])
+        if !conductor { checkpoints[0]["addressee"] = ["kind": "person"] }
+        waiting["checkpoints"] = checkpoints
+        func execution(_ id: String, _ status: String) -> Fields {
+            var report = waiting
+            report["work_id"] = id
+            report["status"] = status
+            report["failed"] = status == "stopped"
+            report["attended"] = false
+            report["sessions"] = []
+            report["checkpoints"] = []
+            report["workspaces"] = []
+            report["primary_run"] = NSNull()
+            report["primary_session_id"] = NSNull()
+            return report
+        }
+        func machine(_ name: String, _ registrations: [Fields], _ executions: [Fields]) throws -> MachineReport {
+            state["works"] = executions
+            state["repositories"] = registrations
+            let reading = try JSONDecoder().decode(MachineState.self, from: JSONSerialization.data(withJSONObject: state))
+            var report = MachineReport(label: name, state: reading)
+            report.stateReach = .live
+            return report
+        }
+        records.append(["repository_id": studio, "path": "/src/app", "standing": "not_selected", "sentence": "Excluded."])
+        var away = try machine("Away", [["repository_id": "repo_test", "path": "/src/test", "standing": "current",
+                                        "sentence": "Checkout at /src/test."]], [execution("stale", "working")])
+        away.stateReach = .unreachable(lastSeenAt: nil, reason: "Offline")
+        var working = execution("working", "working")
+        var remote = execution("failed", "working")
+        var desk: [Fields] = []
+        if conductor {
+            var parent = execution(area, "idle")
+            parent["attended"] = true
+            parent["primary_session_id"] = waiting["primary_session_id"]
+            parent["sessions"] = waiting["sessions"]
+            desk.append(parent)
+            waiting["sessions"] = []
+            waiting["primary_session_id"] = NSNull()
+            waiting["workspaces"] = []
+            waiting["status"] = "working"
+            working["attended"] = true
+            // Delivery's primary Session on Desk cannot accept checkpoints on Travel.
+            remote["attended"] = true
+        }
+        desk += [waiting, working, execution("failed", "stopped")]
+        machines = [
+            deskId: try machine("Desk", records, desk),
+            "travel": try machine("Travel", [], [remote, execution("outside", "working")]),
+            "away": away,
+        ]
+    }
+}

@@ -3,6 +3,7 @@ public struct MachineState: Codable, Equatable, Sendable {
     public let observedAt: UnixSeconds
     /// The `planning` revision this reading saw. Mirrors Rust's `MachineState.read_at`.
     public let readAt: Revisions
+    public let repositories: [RepositoryRegistration]
     public let works: [WorkExecution]
     public let unboundWorkspaces: [Workspace]
     public let unboundSessions: [SessionStatus]
@@ -10,7 +11,7 @@ public struct MachineState: Codable, Equatable, Sendable {
     public let disk: DiskNotice?
 
     private enum CodingKeys: String, CodingKey, CaseIterable {
-        case works, disk
+        case works, disk, repositories
         case providerLimits = "provider_limits"
         case observedAt = "observed_at"
         case readAt = "read_at"
@@ -22,6 +23,7 @@ public struct MachineState: Codable, Equatable, Sendable {
         let fields = try decoder.contractFields(CodingKeys.self)
         observedAt = try fields.decode(UnixSeconds.self, forKey: .observedAt)
         readAt = try fields.decode(Revisions.self, forKey: .readAt)
+        repositories = try fields.decode([RepositoryRegistration].self, forKey: .repositories)
         works = try fields.decode([WorkExecution].self, forKey: .works)
         unboundWorkspaces = try fields.decode([Workspace].self, forKey: .unboundWorkspaces)
         unboundSessions = try fields.decode([SessionStatus].self, forKey: .unboundSessions)
@@ -33,12 +35,40 @@ public struct MachineState: Codable, Equatable, Sendable {
         var fields = encoder.container(keyedBy: CodingKeys.self)
         try fields.encode(observedAt, forKey: .observedAt)
         try fields.encode(readAt, forKey: .readAt)
+        try fields.encode(repositories, forKey: .repositories)
         try fields.encode(works, forKey: .works)
         try fields.encode(unboundWorkspaces, forKey: .unboundWorkspaces)
         try fields.encode(unboundSessions, forKey: .unboundSessions)
         try fields.encode(providerLimits, forKey: .providerLimits)
         try fields.encode(disk, forKey: .disk)
     }
+}
+
+public struct RepositoryRegistration: Codable, Equatable, Sendable {
+    public let repositoryId: WorkId
+    public let path: String
+    public let standing: RegistrationStanding
+    public let sentence: String
+
+    private enum CodingKeys: String, CodingKey, CaseIterable {
+        case repositoryId = "repository_id"
+        case path, standing, sentence
+    }
+
+    public init(from decoder: Decoder) throws {
+        let fields = try decoder.contractFields(CodingKeys.self)
+        repositoryId = try fields.decode(WorkId.self, forKey: .repositoryId)
+        path = try fields.decode(String.self, forKey: .path)
+        standing = try fields.decode(RegistrationStanding.self, forKey: .standing)
+        sentence = try fields.decode(String.self, forKey: .sentence)
+    }
+}
+
+public enum RegistrationStanding: String, Codable, Equatable, Sendable {
+    case current, temporary
+    case earlierId = "earlier_id"
+    case notSelected = "not_selected"
+    case checkoutMissing = "checkout_missing"
 }
 
 /// One sentence about a Machine's free space or disk cleaner; absent when healthy.

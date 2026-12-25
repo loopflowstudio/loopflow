@@ -699,7 +699,7 @@ private struct WorkSessionPane: View {
                     }
                 case .work:
                     return SessionChatCompletions.work(matching: trigger.query,
-                        works: store.projection.entries(.all).lazy.map(\.work), pullRequest: self.checkout?.pullRequest)
+                        works: store.projection.catalog.lazy.map(\.work), pullRequest: self.checkout?.pullRequest)
                 case .skill:
                     guard let checkout, directory != nil else {
                         return ChatCompletions([], note: "Skill completion needs a local checkout.")

@@ -10,7 +10,7 @@ use tracing_subscriber::EnvFilter;
 
 use loopflow::lf::commands::mutation::{selected_task_repository, task_edit_update};
 use loopflow::lf::commands::read::Read;
-use loopflow::lf::{Cli, Commands, SkillCommand, TaskCommand};
+use loopflow::lf::{Cli, Commands, ConfigCommand, SkillCommand, TaskCommand};
 use loopflow_execution::context_block::ContextMoment;
 use loopflow_execution::definition::DefinitionKind;
 use loopflow_execution::journal::{self, with_runtime, LfEventFields, LfEventType, LfNode};
@@ -1373,6 +1373,55 @@ fn checkout_task(directory: &Path, wave: Option<&str>) -> anyhow::Result<Option<
     }
 }
 
+// Some CLI commands admit a Process, reconnect a repository, or execute
+// locally before they reach server admission. Check before those paths too.
+fn verification_command(cli: &Cli) -> bool {
+    use loopflow::lf::{
+        MachineCommand, SelfCommand, ServerCommand, SessionCommand, WorktreeCommand,
+    };
+    match &cli.command {
+        Some(
+            Commands::Server {
+                cmd:
+                    ServerCommand::Hold
+                    | ServerCommand::Resume
+                    | ServerCommand::Run
+                    | ServerCommand::Connect
+                    | ServerCommand::Status { .. }
+                    | ServerCommand::Describe { .. },
+            }
+            | Commands::Self_ {
+                cmd: SelfCommand::Install { .. },
+            }
+            | Commands::Help { .. }
+            | Commands::Machine {
+                cmd:
+                    MachineCommand::Doctor {
+                        planning: false,
+                        prune: false,
+                        retention: false,
+                    }
+                    | MachineCommand::State { subscribe: false },
+            }
+            | Commands::Ready { subscribe: false }
+            | Commands::Config {
+                cmd: Some(ConfigCommand::Show { .. }),
+                ..
+            }
+            | Commands::Worktree {
+                cmd: WorktreeCommand::Ls { sync: false },
+            },
+        ) => true,
+        Some(Commands::Task {
+            cmd: TaskCommand::List(args),
+        }) => !args.subscribe,
+        Some(Commands::Session {
+            cmd: SessionCommand::List(args),
+        }) => !args.subscribe && !args.finished && args.work.is_none(),
+        _ => false,
+    }
+}
+
 fn run() -> anyhow::Result<()> {
     loopflow_execution::installation::dispatch_entry_gate(
         &loopflow_execution::installation::ArtifactRole::Cli,
@@ -1436,10 +1485,13 @@ fn run() -> anyhow::Result<()> {
         repository.is_none() || remote_repo.is_none(),
         "select one destination repository"
     );
+    use loopflow_execution::installation::server::{start_mode, StartMode, HELD};
+    let held = start_mode(&loopflow_execution::store::lf_home_dir())? == StartMode::Held;
     let mut local_address = None;
     if let Some((machine, command)) =
         loopflow::lf::navigation::machine_invocation(&raw_args).map_err(usage_exit)?
     {
+        anyhow::ensure!(!held, HELD);
         anyhow::ensure!(
             std::env::var_os(EXPECTED_MACHINE_ID_ENV).is_none(),
             "an addressed Machine command cannot select a second Machine"
@@ -1476,97 +1528,12 @@ fn run() -> anyhow::Result<()> {
         }
     }
     let _local_address = local_address;
-    let select_repository = |cli: &mut Cli| {
-        cli.repository.clone_from(&repository);
-        cli.remote_repo.clone_from(&remote_repo);
-    };
-    if let Ok(normalized) = loopflow::lf::navigation::normalize_args(raw_args.clone()) {
-        if let Ok(mut cli) = Cli::try_parse_from(reorder_args(normalized)).and_then(Cli::checked) {
-            select_repository(&mut cli);
-            match &cli.command {
-                Some(Commands::Config { cmd: None, matrix }) => {
-                    let _settings = loopflow_execution::config::settings::select_invocation(
-                        cli.setting_values()?,
-                    );
-                    return loopflow::lf::commands::config::matrix(
-                        &configuration_directory(&cli)?,
-                        cli.work.as_deref(),
-                        matrix,
-                        cli.json,
-                    );
-                }
-                Some(Commands::Config { cmd: Some(cmd), .. }) if cmd.is_declaration() => {
-                    let _settings = loopflow_execution::config::settings::select_invocation(
-                        cli.setting_values()?,
-                    );
-                    if !cmd.changes_work() {
-                        journal::mark_effect_free_read();
-                    }
-                    let repo = configuration_directory(&cli)?;
-                    return loopflow::lf::commands::config::declaration(
-                        cmd,
-                        &repo,
-                        cli.wave.as_deref(),
-                        cli.work.as_deref(),
-                        cli.json,
-                    );
-                }
-                Some(Commands::Config {
-                    cmd: Some(loopflow::lf::ConfigCommand::Catalog {}),
-                    ..
-                }) => {
-                    journal::mark_effect_free_read();
-                    return loopflow::lf::commands::config::catalog(cli.json);
-                }
-                Some(Commands::Config {
-                    cmd:
-                        Some(loopflow::lf::ConfigCommand::Show {
-                            skill,
-                            graph,
-                            step,
-                            output,
-                        }),
-                    ..
-                }) => {
-                    journal::mark_effect_free_read();
-                    let _settings = loopflow_execution::config::settings::select_invocation(
-                        cli.setting_values()?,
-                    );
-                    let repo = configuration_directory(&cli)?;
-                    return loopflow::lf::commands::config::show(
-                        &repo,
-                        &cli,
-                        skill.as_deref(),
-                        graph.as_deref(),
-                        step.as_deref(),
-                        output,
-                    );
-                }
-                _ => {}
-            }
-        }
-    }
-    // Keep presentation in the initiating CLI, outside both the execution
-    // transport (which execs its relay) and remote Machine dispatch.
-    if raw_args.iter().any(|arg| arg == "--open") {
-        if let Ok(normalized) = loopflow::lf::navigation::normalize_args(raw_args.clone()) {
-            if let Ok(cli) = Cli::try_parse_from(reorder_args(normalized)).and_then(Cli::checked) {
-                if let Some(open) = task_run_open_args(&cli) {
-                    return run_task_and_open(
-                        &raw_args,
-                        open,
-                        repository.as_ref(),
-                        remote_repo.as_deref(),
-                    );
-                }
-            }
-        }
-    }
     // Reorder args so flags can appear after the skill name
-    let normalized = loopflow::lf::navigation::normalize_args(raw_args).map_err(usage_exit)?;
+    let normalized =
+        loopflow::lf::navigation::normalize_args(raw_args.clone()).map_err(usage_exit)?;
     let mut args = reorder_args(normalized);
 
-    let mut cli = match Cli::try_parse_from(args.clone()).and_then(Cli::checked) {
+    let mut cli = match Cli::try_parse_from(&args).and_then(Cli::checked) {
         Ok(cli) => cli,
         // A hook an earlier lf installed may name a value this build removed;
         // it must not fail its turn (Claude reads exit 2 at Stop as "keep working").
@@ -1583,6 +1550,10 @@ fn run() -> anyhow::Result<()> {
         }
         Err(error) => return Err(usage_exit(error).into()),
     };
+    if held {
+        anyhow::ensure!(verification_command(&cli), HELD);
+        journal::mark_effect_free_read();
+    }
     if let Some(Commands::Repo {
         cmd: Some(loopflow::lf::RepoCommand::Reconcile(repair)),
         ..
@@ -1597,6 +1568,10 @@ fn run() -> anyhow::Result<()> {
             "repo reconcile uses offline copies only. Use --dry-run to preview the repair"
         );
         return repair.run(cli.cwd.as_deref());
+    }
+    // Keep presentation in the initiating CLI, outside the execution transport.
+    if let Some(open) = task_run_open_args(&cli) {
+        return run_task_and_open(&raw_args, open, repository.as_ref(), remote_repo.as_deref());
     }
     if let Some(Commands::Step(step)) = &mut cli.command {
         args = reorder_args(
@@ -1638,7 +1613,49 @@ fn run() -> anyhow::Result<()> {
             },
         });
     }
-    select_repository(&mut cli);
+    cli.repository = repository;
+    cli.remote_repo = remote_repo;
+    if let Some(Commands::Config { cmd, matrix }) = &cli.command {
+        use loopflow::lf::commands::config;
+        match cmd {
+            Some(ConfigCommand::User {}) => {}
+            Some(ConfigCommand::Catalog {}) => {
+                journal::mark_effect_free_read();
+                return config::catalog(cli.json);
+            }
+            _ => {
+                let _settings =
+                    loopflow_execution::config::settings::select_invocation(cli.setting_values()?);
+                if cmd.as_ref().is_some_and(|command| !command.changes_work()) {
+                    journal::mark_effect_free_read();
+                }
+                let repo = configuration_directory(&cli)?;
+                return match cmd {
+                    None => config::matrix(&repo, cli.work.as_deref(), matrix, cli.json),
+                    Some(ConfigCommand::Show {
+                        skill,
+                        graph,
+                        step,
+                        output,
+                    }) => config::show(
+                        &repo,
+                        &cli,
+                        skill.as_deref(),
+                        graph.as_deref(),
+                        step.as_deref(),
+                        output,
+                    ),
+                    Some(command) => config::declaration(
+                        command,
+                        &repo,
+                        cli.wave.as_deref(),
+                        cli.work.as_deref(),
+                        cli.json,
+                    ),
+                };
+            }
+        }
+    }
     // Read an ephemeral Flow at the caller before --ws or the Run
     // carrier changes directories. The typed request carries YAML, not a path.
     if let Some(Commands::Task {
@@ -1693,15 +1710,7 @@ fn run() -> anyhow::Result<()> {
     }
     if cli.agent.is_some()
         && !cli.may_launch_agent()
-        && !matches!(
-            cli.command,
-            Some(
-                Commands::Config {
-                    cmd: None | Some(loopflow::lf::ConfigCommand::Show { .. }),
-                    ..
-                } | Commands::Open(_)
-            )
-        )
+        && !matches!(cli.command, Some(Commands::Open(_)))
     {
         eprintln!("This command does not start an agent; --agent has no effect.");
     }
@@ -1846,7 +1855,7 @@ fn run() -> anyhow::Result<()> {
             )
         )
         || matches!(&cli.command, Some(Commands::Session { .. }));
-    if reads_work && !cli.explain && !reads_task_checkout(&cli) {
+    if !held && reads_work && !cli.explain && !reads_task_checkout(&cli) {
         loopflow_execution::repository::location::reconnect_current()?;
     }
     loopflow::lf::commands::work_route::resolve_repository_selection(&mut cli)?;
@@ -1932,6 +1941,7 @@ fn run() -> anyhow::Result<()> {
                 dev,
                 preview,
                 stable,
+                hold,
                 cmd,
             },
     }) = &cli.command
@@ -1944,7 +1954,7 @@ fn run() -> anyhow::Result<()> {
         ]
         .into_iter()
         .find_map(|(chosen, stream)| chosen.then_some(stream));
-        return loopflow::lf::commands::install::run(stream, cmd.as_ref(), cli.json);
+        return loopflow::lf::commands::install::run(stream, cmd.as_ref(), *hold, cli.json);
     }
 
     {
@@ -2665,27 +2675,6 @@ fn dispatch_here(
             json,
         );
     }
-    if let Some(Commands::Config { cmd, matrix }) = &cli.command {
-        if cmd.is_none() {
-            return loopflow::lf::commands::config::matrix(
-                &configuration_directory(&cli)?,
-                cli.work.as_deref(),
-                matrix,
-                cli.json,
-            );
-        }
-        if let Some(cmd) = cmd.as_ref().filter(|cmd| cmd.is_declaration()) {
-            return in_directory_runtime(args, |repo| {
-                loopflow::lf::commands::config::declaration(
-                    cmd,
-                    repo,
-                    cli.wave.as_deref(),
-                    cli.work.as_deref(),
-                    cli.json,
-                )
-            });
-        }
-    }
     // Task run/checkout own preparation above; ordinary invocations bind existing
     // Work. Admit this Process at the directory reached, even if binding fails.
     let mut _work_declaration = None;
@@ -2833,38 +2822,11 @@ fn execute_command(
         Some(Commands::Open(_) | Commands::Page { .. } | Commands::Usage(_)) => {
             unreachable!("Open, page, and usage dispatch precede Work preparation")
         }
-        Some(Commands::Config { cmd: Some(cmd), .. }) => match cmd {
-            loopflow::lf::ConfigCommand::Catalog {} => {
-                loopflow::lf::commands::config::catalog(json)
-            }
-            loopflow::lf::ConfigCommand::Show {
-                skill,
-                graph,
-                step,
-                output,
-            } => in_directory_runtime(args, |repo| {
-                loopflow::lf::commands::config::show(
-                    repo,
-                    cli,
-                    skill.as_deref(),
-                    graph.as_deref(),
-                    step.as_deref(),
-                    output,
-                )
-            }),
-            loopflow::lf::ConfigCommand::User {} => {
-                loopflow::lf::commands::config::print_user(json)
-            }
-            loopflow::lf::ConfigCommand::Get { .. }
-            | loopflow::lf::ConfigCommand::Set { .. }
-            | loopflow::lf::ConfigCommand::Unset { .. }
-            | loopflow::lf::ConfigCommand::Explain { .. } => {
-                unreachable!("settings dispatch precedes Work binding")
-            }
-        },
-        Some(Commands::Config { cmd: None, .. }) => {
-            unreachable!("matrix dispatch precedes Work binding")
-        }
+        Some(Commands::Config {
+            cmd: Some(ConfigCommand::User {}),
+            ..
+        }) => loopflow::lf::commands::config::print_user(json),
+        Some(Commands::Config { .. }) => unreachable!("settings dispatch precedes Work binding"),
         Some(Commands::ContextBlock {
             delivery,
             moment,

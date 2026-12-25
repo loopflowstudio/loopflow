@@ -236,6 +236,7 @@ Configure the Machine's repository portfolio with
 ```bash
 lf server status                             # local server readiness (JSON)
 lf server status --diagnostics [--json]      # live server threads, SQLite opens, spawns, and held facts
+lf server hold | resume                      # hold a Machine for read-only store verification, or resume normal service
 lf server mobile [--status | --off]          # configure private phone access over Tailscale
 lf config                                    # interactive Skill→Agent routing & spend matrix
 lf config show|get|set|unset|explain|catalog|user

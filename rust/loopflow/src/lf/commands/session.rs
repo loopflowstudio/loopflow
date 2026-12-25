@@ -13,7 +13,7 @@ use loopflow_execution::ops::session::{
     SessionState,
 };
 use loopflow_execution::session_record::SessionTitleSource;
-use loopflow_execution::store::{open_store, storage_config_from_env, Store};
+use loopflow_execution::store::{open_read_only_store, open_store, storage_config_from_env, Store};
 
 /// Run a `lf session` command. Opening a conversation whose input starts fresh
 /// returns its launch, which the caller runs in this process.
@@ -631,10 +631,23 @@ pub fn list_sessions(args: &SessionListArgs, json: bool) -> anyhow::Result<()> {
         let _transcripts = loopflow_execution::transcript::watch::watch(&observations);
         return subscribe_list(filter, loopflow_execution::read_stream::Transport::Stdio).map(drop);
     }
-    loopflow_execution::runtime::block_on(async {
-        let store = open_shared_store().await?;
-        list(&store, json, &filter).await
-    })
+    if json || filter.after.is_some() {
+        let answer = loopflow_execution::read_stream::selected_answer(&read_once(&filter)?)?;
+        println!("{}", serde_json::to_string_pretty(&answer)?);
+        return Ok(());
+    }
+    let store = Arc::new(open_read_only_store(&storage_config_from_env()?)?);
+    let sessions = loopflow_execution::runtime::block_on(loopflow_execution::ops::session::list(
+        &store, &filter,
+    ))?;
+    // Sessions copied from given-back Machines are history, never available here.
+    let copied = if filter.available || filter.orphan {
+        Vec::new()
+    } else {
+        copied_sessions(&store, &filter)?
+    };
+    print_sessions(sessions, copied);
+    Ok(())
 }
 
 /// `lf session list`'s selection: the repository containing `directory`
@@ -807,10 +820,8 @@ pub(crate) fn bound(id: &str, task: &str, preview: bool) -> anyhow::Result<Sessi
 pub(crate) fn read_once(
     filter: &loopflow_execution::session::SessionFilter,
 ) -> anyhow::Result<serde_json::Value> {
-    loopflow_execution::runtime::block_on(async {
-        let store = open_shared_store().await?;
-        read_list(&store, filter).await
-    })
+    let store = Arc::new(open_read_only_store(&storage_config_from_env()?)?);
+    loopflow_execution::runtime::block_on(read_list(&store, filter))
 }
 
 /// What `lf session list --json` prints: a page with `--page`, else every
@@ -849,31 +860,6 @@ async fn read_list(
             next,
         },
     )?)
-}
-
-async fn list(
-    store: &Arc<Store>,
-    json: bool,
-    filter: &loopflow_execution::session::SessionFilter,
-) -> anyhow::Result<()> {
-    if json || filter.after.is_some() {
-        println!(
-            "{}",
-            serde_json::to_string_pretty(&loopflow_execution::read_stream::selected_answer(
-                &read_list(store, filter).await?
-            )?)?
-        );
-        return Ok(());
-    }
-    let sessions = loopflow_execution::ops::session::list(store, filter).await?;
-    // Sessions copied from given-back Machines are history, never available here.
-    let copied = if filter.available || filter.orphan {
-        Vec::new()
-    } else {
-        copied_sessions(store, filter)?
-    };
-    print_sessions(sessions, copied);
-    Ok(())
 }
 
 /// `lf session list --task <task>` for a Task another Machine runs, from that

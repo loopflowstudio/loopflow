@@ -1,5 +1,5 @@
 //! Process-wide SQLite connection pool keyed by database identity `(canonical
-//! path, dev, ino)` and access mode (`Write` vs `ReadOnly`).
+//! path, dev, ino)`, history file identity and access mode (`Write` vs `ReadOnly`).
 //!
 //! Pooled entries carry `(Connection, Arc<HistoryFile>, Option<ValidatedStamp>)`
 //! and never `token_key`, which callers supply per hand-out. `PoolLease::drop`
@@ -13,7 +13,7 @@ use std::sync::{Arc, LazyLock, Mutex};
 
 use rusqlite::Connection;
 
-use crate::history::HistoryFile;
+use crate::history::{self, FileId, HistoryFile};
 
 /// Prepared statement LRU cache size per pooled connection (rusqlite default is 16).
 pub(crate) const STATEMENT_CACHE_CAPACITY: usize = 256;
@@ -39,47 +39,40 @@ impl PoolMode {
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub(crate) struct PoolKey {
-    pub(crate) path: PathBuf,
-    pub(crate) dev: u64,
-    pub(crate) ino: u64,
-    pub(crate) mode: PoolMode,
+    path: PathBuf,
+    store_id: FileId,
+    pub(crate) history_id: Option<FileId>,
+    mode: PoolMode,
 }
 
 impl PoolKey {
     pub(crate) fn for_path(path: &Path, mode: PoolMode) -> Option<Self> {
         let canonical = std::fs::canonicalize(path).ok()?;
-        let metadata = std::fs::metadata(&canonical).ok()?;
-        #[cfg(unix)]
-        let (dev, ino) = {
-            use std::os::unix::fs::MetadataExt;
-            (metadata.dev(), metadata.ino())
-        };
-        #[cfg(not(unix))]
-        let (dev, ino) = (0, 0);
+        let store_id = FileId::read(&canonical).ok()?;
         #[cfg(unix)]
         if !is_accessible(&canonical, mode) {
             // Drop any idle pooled connections for this inode so SQLite flushes
             // its per-inode `pUnused` fd list instead of reusing an open fd on
             // the fresh open fallback.
-            evict_inode(&canonical, dev, ino);
+            evict_inode(&canonical, store_id);
             return None;
         }
         Some(Self {
             path: canonical,
-            dev,
-            ino,
+            store_id,
+            history_id: history::file_id(path).ok()?,
             mode,
         })
     }
 }
 
 #[cfg(unix)]
-fn evict_inode(path: &Path, dev: u64, ino: u64) {
+fn evict_inode(path: &Path, store_id: FileId) {
     let evicted = {
         let Ok(mut pool) = POOL.lock() else {
             return;
         };
-        pool.evict_inode(path, dev, ino)
+        pool.evict_inode(path, store_id)
     };
     drop(evicted);
 }
@@ -172,6 +165,13 @@ impl Drop for PoolLease {
         if !conn.is_autocommit() {
             return;
         }
+        // Only cache a private schema while the file is absent. An existing
+        // empty file can gain tables without changing its inode.
+        match (self.key.history_id, conn.is_readonly("history")) {
+            (Some(_), Ok(true)) => {}
+            (None, Ok(false)) if self.key.mode == PoolMode::ReadOnly => {}
+            _ => return,
+        }
         // Skip pooling if the database file was removed or replaced on disk.
         if PoolKey::for_path(&self.key.path, self.key.mode).as_ref() != Some(&self.key) {
             return;
@@ -241,11 +241,11 @@ impl PoolState {
     }
 
     #[cfg(unix)]
-    fn evict_inode(&mut self, path: &Path, dev: u64, ino: u64) -> Vec<PooledConn> {
+    fn evict_inode(&mut self, path: &Path, store_id: FileId) -> Vec<PooledConn> {
         let keys: Vec<PoolKey> = self
             .buckets
             .keys()
-            .filter(|key| key.path == path && key.dev == dev && key.ino == ino)
+            .filter(|key| key.path == path && key.store_id == store_id)
             .cloned()
             .collect();
         let mut evicted = Vec::new();

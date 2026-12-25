@@ -17,8 +17,6 @@ use crate::pool::{ValidatedStamp, Validation};
 use crate::{RecordingGap, StoreResult};
 
 const FILE: &str = "history.db";
-/// The schema store connections attach the file as.
-const ALIAS: &str = "history";
 const VERSION: i64 = 7;
 
 /// The file's schema. A new version creates what it lacks without rewriting
@@ -265,6 +263,26 @@ pub struct HistoryFile {
     pub(crate) usage_reader: Mutex<Option<HistoryReader>>,
 }
 
+/// Device and inode identify the same file across ordinary writes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) struct FileId(u64, u64);
+
+impl FileId {
+    pub(crate) fn read(path: &Path) -> std::io::Result<Self> {
+        use std::os::unix::fs::MetadataExt;
+        let meta = path.metadata()?;
+        Ok(Self(meta.dev(), meta.ino()))
+    }
+}
+
+pub(crate) fn file_id(store: &Path) -> std::io::Result<Option<FileId>> {
+    match FileId::read(&history_path(store)) {
+        Ok(id) => Ok(Some(id)),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error),
+    }
+}
+
 #[derive(Debug, Default)]
 pub(crate) struct RollupState {
     pub(crate) published: Option<FileStamp>,
@@ -273,7 +291,7 @@ pub(crate) struct RollupState {
 
 #[derive(Debug)]
 pub(crate) struct HistoryReader {
-    history_id: Option<(u64, u64)>,
+    history_id: Option<FileId>,
     conn: Connection,
     validated: Option<ValidatedStamp>,
 }
@@ -283,10 +301,7 @@ pub(crate) fn reader<'a>(
     slot: &'a mut Option<HistoryReader>,
     path: &Path,
 ) -> StoreResult<&'a mut Connection> {
-    use std::os::unix::fs::MetadataExt;
-    let history_id = std::fs::metadata(history_path(path))
-        .ok()
-        .map(|meta| (meta.dev(), meta.ino()));
+    let history_id = file_id(path).ok().flatten();
     if slot
         .as_ref()
         .is_none_or(|held| held.history_id != history_id)
@@ -430,13 +445,23 @@ fn commit<T>(
 
 /// Attach the history of the store at `store` to `conn` read-only as
 /// `history`, so readers name `history.session_history` and `history.turns`,
-/// making a missing file and its schema first. A file a store cannot reach is
-/// a recording gap, never a failed open: readers then see it empty.
+/// initializing absent or empty history only on a writable open. Readers
+/// see an unreachable file as empty and we record the gap.
 pub(crate) fn attach(conn: &Connection, store: &Path) {
     let attached = (|| -> StoreResult<()> {
-        if !history_path(store).exists() {
-            open_writer(store)?;
+        if history_path(store).exists() {
+            attach_existing(conn, store)?;
+            // SQLite can attach a file before its creator commits the schema.
+            if !uninitialized(conn)? {
+                return Ok(());
+            }
+            conn.execute_batch("DETACH history")?;
         }
+        if conn.is_readonly("main")? {
+            attach_empty(conn);
+            return Ok(());
+        }
+        open_writer(store)?;
         attach_existing(conn, store)
     })();
     if let Err(error) = attached {
@@ -449,10 +474,18 @@ pub(crate) fn attach(conn: &Connection, store: &Path) {
 /// missing or unreadable one. Never create a file or attach an empty substitute.
 pub(crate) fn attach_existing(conn: &Connection, store: &Path) -> StoreResult<()> {
     conn.execute(
-        &format!("ATTACH ?1 AS {ALIAS}"),
+        "ATTACH ?1 AS history",
         [read_only_uri(&history_path(store))],
     )?;
     Ok(())
+}
+
+/// A new file can be attached without any tables. Keep a partial or
+/// incompatible schema visible so a read error isn't mistaken for no data.
+pub(crate) fn uninitialized(conn: &Connection) -> StoreResult<bool> {
+    Ok(!conn
+        .prepare_cached("SELECT 1 FROM history.sqlite_schema LIMIT 1")?
+        .exists([])?)
 }
 
 /// The generation of the attached file, absent on pre-v6 history.
@@ -479,18 +512,12 @@ pub(crate) fn upgrade_existing(store: &Path) -> StoreResult<()> {
 /// An empty in-memory history, for a store without a file beside which to
 /// keep it.
 pub(crate) fn attach_empty(conn: &Connection) {
-    // A read-only store connection is `query_only`; its empty history is not
-    // a write to anything the person keeps.
-    let attached = (|| -> StoreResult<()> {
-        let query_only: bool = conn.pragma_query_value(None, "query_only", |row| row.get(0))?;
-        conn.execute_batch(&format!(
-            "PRAGMA query_only=OFF; ATTACH ':memory:' AS {ALIAS}; {} PRAGMA query_only={};",
-            schema(&format!("{ALIAS}.")),
-            if query_only { "ON" } else { "OFF" },
-        ))?;
-        Ok(())
-    })();
-    if let Err(error) = attached {
+    // A plain ':memory:' attachment inherits SQLITE_OPEN_READ_ONLY from
+    // main. Explicit memory mode lets us build just this private schema.
+    if let Err(error) = conn.execute_batch(&format!(
+        "ATTACH 'file::memory:?mode=memory' AS history; {}",
+        schema("history."),
+    )) {
         RecordingGap::default().note(&format!("empty {FILE}"), &error);
     }
 }
@@ -566,7 +593,7 @@ mod tests {
 
     use super::history_path;
     use crate::sqlite::SqliteStore;
-    use rusqlite::Connection;
+    use rusqlite::{Connection, OptionalExtension};
 
     fn append(store: &SqliteStore, receipt: &str) -> Option<i64> {
         store.write_history("session history", |tx| {
@@ -580,6 +607,67 @@ mod tests {
             )?;
             Ok(tx.last_insert_rowid())
         })
+    }
+
+    #[test]
+    fn readers_follow_history_through_initialization_replacement_and_removal() {
+        use crate::test_fixture;
+
+        const INSERT: &str =
+            "INSERT INTO turns(session_id,provider_thread,provider_turn,input_tokens)
+             VALUES('s','chat','first',?1)";
+        let home = tempfile::tempdir().unwrap();
+        let path = home.path().join("loopflow.db");
+        crate::test_database::copy(&path).unwrap();
+        let history = history_path(&path);
+        let read = |expected: Option<u64>| {
+            let check = |store: SqliteStore| {
+                assert_eq!(store.session_usage("s").unwrap().input_tokens, expected);
+                let conn = store.conn.lock().unwrap();
+                let tokens: Option<u64> = conn
+                    .query_row("SELECT input_tokens FROM history.turns", [], |r| r.get(0))
+                    .optional()
+                    .unwrap();
+                assert_eq!(tokens, expected);
+                if expected.is_some() {
+                    assert!(conn.is_readonly("history").unwrap());
+                }
+                assert!(conn.execute("DELETE FROM history.turns", []).is_err());
+                assert!(conn.execute("CREATE TEMP TABLE probe(x)", []).is_err());
+            };
+            check(SqliteStore::open_read_only(&path, test_fixture::key).unwrap());
+            let validated = SqliteStore::open_read_only_validated(
+                &path,
+                true,
+                false,
+                &test_fixture::build(),
+                &test_fixture::observers(),
+                test_fixture::key,
+            );
+            check(validated.unwrap());
+        };
+        let initialize = |file: &std::path::Path, tokens: i64| {
+            let conn = Connection::open(file).unwrap();
+            super::upgrade(&conn).unwrap();
+            conn.execute(INSERT, [tokens]).unwrap();
+        };
+
+        std::fs::write(&history, []).unwrap();
+        read(None);
+        assert_eq!(std::fs::metadata(&history).unwrap().len(), 0);
+        initialize(&history, 12);
+        read(Some(12));
+        let replacement = home.path().join("replacement.db");
+        initialize(&replacement, 34);
+        std::fs::rename(replacement, &history).unwrap();
+        read(Some(34));
+        std::fs::remove_file(&history).unwrap();
+        read(None);
+        assert!(!history.exists());
+
+        let writer = test_fixture::open(&path).unwrap();
+        writer.execute_history(INSERT, [56]).unwrap();
+        read(Some(56));
     }
 
     #[test]

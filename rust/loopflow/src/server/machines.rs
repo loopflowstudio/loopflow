@@ -55,17 +55,26 @@ pub(super) fn roster() -> Result<Roster> {
 }
 
 pub(crate) fn read_offline(status: Option<&[WorkExecutionStatus]>) -> Result<Value> {
-    observe::Cache::shared().read_once(|| read(status, &PeerPool::default(), HashMap::new))
+    use loopflow_execution::installation::server::{start_mode, StartMode};
+    let pool = (start_mode(&store::lf_home_dir())? == StartMode::Normal).then(PeerPool::default);
+    observe::Cache::shared().read_once(|| read(status, pool.as_ref(), HashMap::new))
 }
 
 pub(super) fn read(
     status: Option<&[WorkExecutionStatus]>,
-    pool: &PeerPool,
+    pool: Option<&PeerPool>,
     held: impl FnOnce() -> HashMap<String, MachineState>,
 ) -> Result<Value> {
     let Roster { local, peers } = roster()?;
     let source = Read::MachineStateGet { status: None };
     let (state, answers) = std::thread::scope(|scope| {
+        let Some(pool) = pool else {
+            let answers = peers
+                .iter()
+                .map(|_| Err(anyhow::anyhow!("held for store verification")))
+                .collect();
+            return (loopflow_execution::ops::machine_state::machine(), answers);
+        };
         let source = &source;
         let reads = peers
             .iter()

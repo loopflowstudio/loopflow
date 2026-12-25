@@ -8,18 +8,21 @@ pub fn isolated_lf(
     home: &Path,
     args: &[impl AsRef<std::ffi::OsStr>],
 ) -> std::process::Child {
-    std::process::Command::new(env!("CARGO_BIN_EXE_lf"))
+    isolated_command(repo, home).args(args).spawn().unwrap()
+}
+
+pub fn isolated_command(repo: &Path, home: &Path) -> std::process::Command {
+    let mut command = std::process::Command::new(env!("CARGO_BIN_EXE_lf"));
+    command
         .env_clear()
         .env("HOME", home)
         .env("LF_HOME", home)
         .env("PATH", "/usr/bin:/bin")
         .current_dir(repo)
-        .args(args)
         .stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::piped())
-        .spawn()
-        .unwrap()
+        .stderr(std::process::Stdio::piped());
+    command
 }
 
 /// What `lf <args>` prints. `doctor` prints its report before exiting 1 on a

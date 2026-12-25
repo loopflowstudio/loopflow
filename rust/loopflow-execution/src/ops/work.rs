@@ -6,7 +6,7 @@ use std::path::Path;
 use crate::engine::{Error, ErrorCode};
 use loopflow_model::comment::TaskComment;
 use loopflow_model::contract::{
-    RunState, SyncStatus, WorkAttendance, WorkDetail, WorkExecution, WorkList, WorkSpend,
+    SyncStatus, WorkAttendance, WorkDetail, WorkExecution, WorkExecutionStatus, WorkList, WorkSpend,
 };
 use loopflow_model::durable::{MemoryId, RepositoryId, TaskId};
 use loopflow_model::id::WorkId;
@@ -164,11 +164,21 @@ pub fn tree_in(
     }
 }
 
+pub const INVENTORY_STATES: [&str; 7] = [
+    WorkExecutionStatus::Waiting.label(),
+    WorkExecutionStatus::Working.label(),
+    WorkExecutionStatus::Stopped.label(),
+    WorkExecutionStatus::Idle.label(),
+    TaskState::Unstarted.label(),
+    TaskState::Done.label(),
+    TaskState::Abandoned.label(),
+];
+
 #[derive(Debug)]
 pub struct InventoryRow {
     pub planning: ListedWork,
     pub execution: Option<WorkExecution>,
-    pub lifecycle: Option<TaskState>,
+    pub lifecycle: Option<&'static str>,
     pub section: TaskSection,
     pub moving: Option<String>,
 }
@@ -206,31 +216,34 @@ pub fn inventory_in(
     let mut inventory = Vec::with_capacity(rows.len());
     for mut planning in rows {
         let execution = states.remove(&planning.work.id);
-        let started = execution.as_ref().is_some_and(|state| {
-            !state.workspaces.is_empty()
-                || !state.sessions.is_empty()
-                || state.primary_run.is_some()
-        });
-        let run = execution
-            .as_ref()
-            .and_then(|state| state.primary_run.as_ref());
-        let local = match run.map(|run| run.state) {
-            _ if planning.held => TaskState::Idle,
-            Some(RunState::Running) => TaskState::Moving,
-            Some(RunState::Waiting) => TaskState::Active,
-            _ if started => TaskState::Idle,
-            _ => TaskState::Unstarted,
-        };
         let remote = planning.runs_on.is_some();
-        let lifecycle = planning.closed.or_else(|| (!remote).then_some(local));
-        if query
-            .state
-            .is_some_and(|state| lifecycle.is_none_or(|observed| observed.label() != state))
-        {
+        let local = if planning.held {
+            Some(WorkExecutionStatus::Stopped)
+        } else {
+            execution
+                .as_ref()
+                .filter(|state| {
+                    !state.workspaces.is_empty()
+                        || !state.sessions.is_empty()
+                        || state.primary_run.is_some()
+                        || !state.checkpoints.is_empty()
+                })
+                .map(|state| state.status)
+        };
+        let lifecycle = match planning.closed {
+            Some(closed) => Some(closed.label()),
+            None if remote => None,
+            None => Some(local.map_or(TaskState::Unstarted.label(), WorkExecutionStatus::label)),
+        };
+        if query.state.is_some_and(|state| lifecycle != Some(state)) {
             continue;
         }
         let section = match TaskSection::of(
-            planning.closed.unwrap_or(local),
+            planning.closed.unwrap_or(if local.is_some() {
+                TaskState::Idle
+            } else {
+                TaskState::Unstarted
+            }),
             planning.owner.is_some(),
             remote,
             planning.held,
@@ -320,8 +333,14 @@ pub fn edit_task(
     store.edit_task(id, revision, patch)
 }
 
-pub fn append_comment(store: &SqliteStore, id: &TaskId, comment: &TaskComment) -> StoreResult<()> {
-    store.append_task_comment(id, comment)
+pub(super) fn append_comment(
+    store: &SqliteStore,
+    id: &TaskId,
+    comment: &TaskComment,
+    request: Option<&loopflow_storage::sqlite::steer_receipts::SteerRequest>,
+    fallback: Option<&loopflow_model::durable::MachineRef>,
+) -> StoreResult<Option<loopflow_model::id::SteerId>> {
+    store.append_comment(id, comment, request, fallback)
 }
 
 pub(super) fn link_project(

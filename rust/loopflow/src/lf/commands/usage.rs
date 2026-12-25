@@ -229,7 +229,7 @@ fn print_report(runs: &[SessionHistory], days: u32) {
             "{time:<12}  {repo:<REPO_WIDTH$}  {work:<WORK_WIDTH$}  {run:<SESSION_WIDTH$}  {input:>NUM_WIDTH$}  {output:>NUM_WIDTH$}  {cache:>NUM_WIDTH$}  {cost:>9}  {finality:>9}  {gaps:>5}  {id}{origin}",
             time = loopflow_execution::output::format_time(run.observed_at),
             repo = truncate(&display_repo(run.repo.as_deref()), REPO_WIDTH),
-            work = truncate(&run.work_label(), WORK_WIDTH),
+            work = truncate(run.work_label(), WORK_WIDTH),
             run = truncate(run.label(), SESSION_WIDTH),
             input = format_optional(run.usage.input_tokens),
             output = format_optional(run.usage.output_tokens),

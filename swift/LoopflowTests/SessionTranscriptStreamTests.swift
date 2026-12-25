@@ -29,6 +29,12 @@ struct SessionTranscriptStreamTests {
         #expect(reads.allSatisfy { $0["session_id"] == .string(sessionID) && $0["machine"] == .string("mini") && $0["work_id"] == .null })
         #expect(!operations.contains { $0["kind"] == .string("session.continuity") })
         #expect(!operations.contains { $0["kind"] == .string("session.live_tail") })
+
+        try chats.forget()
+        #expect(!stream.isLive)
+        stream.resume()
+        #expect(stream.model.awaitingFirstLive == nil)
+        #expect(fixture.cache.tails.load(sessionID) == nil)
     }
 
     @Test func modelSwitchUsesTheTaskRouteAndKeepsTheSavedPhoneDraft() async throws {
@@ -273,9 +279,7 @@ struct SessionTranscriptStreamTests {
         }
         #expect(stream.model.canSubmit)
         #expect(stream.model.session?.isHeadless == true)
-        await stream.model.submit { body, requestID, delivery in
-            try await stream.steer(body: body, requestID: requestID, delivery: delivery)
-        }
+        await stream.model.submit(using: stream.steer)
         stream.model.draft = "Keep this draft"
         let receivedAt = stream.model.receivedAt
 
@@ -383,10 +387,7 @@ struct SessionTranscriptStreamTests {
         try await peer.waitForMessages("subscribe", kind: "session.transcript")
         #expect(stream.model.awaitingFirstLive != nil)
         stream.model.draft = "Held on iPhone"
-        await stream.model.submit { [weak stream] body, requestID, delivery in
-            let stream = try #require(stream)
-            return try await stream.steer(body: body, requestID: requestID, delivery: delivery)
-        }
+        await stream.model.submit(using: stream.steer)
         let submission = try #require(stream.model.submissions.first)
         stream.model.draft = "Still editing"
         stream.persistDraft()
@@ -406,6 +407,63 @@ struct SessionTranscriptStreamTests {
         let writes = await peer.steerWrites
         #expect(writes.map { $0["idempotency_key"] } == [.string(submission.id)])
         #expect(try fixture.cache.loadDraft(sessionID) == .init(text: "Still editing"))
+    }
+
+    @Test(arguments: [false, true], ["text", "identical", "attachment"])
+    func rejectedSteerSurvivesBesideTheNextDraft(held: Bool, edit: String) async throws {
+        let peer = TranscriptPeer()
+        await peer.replyToSteer(.deferred)
+        let fixture = try Fixture(peers: [peer])
+        let stream = fixture.stream()
+        defer { stream.suspend(); peer.close(); fixture.remove() }
+        stream.resume()
+        try await peer.waitForMessages("subscribe", kind: "session.transcript")
+        let tail = try page(items: [item(1, "Ready")], interactive: !held)
+        if !held {
+            try await peer.reading(tail)
+            try await eventually("live", timeout: .seconds(2)) { stream.isLive }
+        }
+
+        let first = edit == "text" ? String(repeating: "Check the logs.\n", count: 200) : "Run the tests"
+        let next = switch edit {
+        case "identical": ChatDraft(text: first)
+        case "attachment": ChatDraft(attachments: [.paste("A second draft")])
+        default: ChatDraft(text: "Keep typing")
+        }
+        stream.model.draft = first
+        let send = Task {
+            await stream.model.submit(delivery: .afterTurn, using: stream.steer)
+        }
+        if held {
+            await send.value
+            stream.model.composerDraft = next
+            try await peer.reading(tail)
+        }
+        try await peer.waitForMessages("request", kind: "steer.send")
+        let id = try #require(stream.model.submissions.first?.id)
+        if !held { stream.model.composerDraft = next }
+        stream.suspend()
+        let dispatched = try fixture.cache.loadDraft(sessionID)
+        #expect(dispatched.pending.map(\.id) == [id])
+        #expect(dispatched.text == next.text)
+
+        try await peer.finishLastSteer(.error("invalid"))
+        await send.value
+        try await eventually("rejection after closing Chat", timeout: .seconds(2)) {
+            if case .failed = stream.model.submissions.first?.state { return true }
+            return false
+        }
+        #expect(stream.model.composerDraft == next)
+        let reopened = fixture.stream()
+        #expect(reopened.model.draft == next.text)
+        let failed = try #require(reopened.model.submissions.first)
+        #expect(failed.id == id)
+        #expect(failed.body == first)
+        #expect(failed.delivery == .afterTurn)
+        guard case .failed = failed.state else { Issue.record("Expected a definite rejection"); return }
+        reopened.model.dismiss(id)
+        #expect(try fixture.cache.loadDraft(sessionID) == .init(text: next.text))
+        #expect(await peer.steerWrites.count == 1)
     }
 
     @Test func showingAndClosingAChildChatKeepsTheDeckTranscriptLive() async throws {
@@ -457,6 +515,11 @@ struct SessionTranscriptStreamTests {
         chats.show(deck: nil, sheet: nil)
         #expect(stream.model.reading.current == nil)
         #expect(rows(stream) == ["é"])
+
+        chats.invalidate()
+        #expect(await chats.cachedSnippet(for: child.sessionID) == .none)
+        let replacement = SessionChats(client: fixture.client, cache: fixture.cache)
+        #expect(await replacement.cachedSnippet(for: child.sessionID) == .cached("child", asOf: cachedAt))
     }
 
     @Test func reconnectAsksForFreshReadingEvenWhenTailIsUnchanged() async throws {
@@ -506,11 +569,16 @@ struct SessionTranscriptStreamTests {
         try await first.waitForMessages("subscribe", kind: "session.transcript")
         try await first.reading(tail)
         try await eventually("first live page", timeout: .seconds(2)) { stream.isLive }
-        await first.replyToSteer(.disconnect)
+        await first.replyToSteer(.deferred)
         stream.model.draft = "please keep it wide"
-        await stream.model.submit(delivery: .afterTurn) {
-            try await stream.steer(body: $0, requestID: $1, delivery: $2)
+        let send = Task {
+            await stream.model.submit(delivery: .afterTurn, using: stream.steer)
         }
+        try await first.waitForMessages("request", kind: "steer.send")
+        stream.model.draft = "next message"
+        first.close()
+        await send.value
+        #expect(try fixture.cache.loadDraft(sessionID).text == "next message")
         guard case .unconfirmed = try #require(stream.model.submissions.first).state else {
             Issue.record("The answer was lost after dispatch")
             return
@@ -528,6 +596,7 @@ struct SessionTranscriptStreamTests {
 
         let restarted = fixture.stream()
         defer { restarted.suspend() }
+        #expect(restarted.model.draft == "next message")
         let restored = try #require(restarted.model.submissions.first)
         #expect(restored.id == stored.id)
         #expect(restored.body == stored.body)
@@ -536,10 +605,7 @@ struct SessionTranscriptStreamTests {
             Issue.record("An unacknowledged write returns to the composer as unconfirmed")
             return
         }
-        let steer: SessionChatModel.Steer = {
-            try await restarted.steer(body: $0, requestID: $1, delivery: $2)
-        }
-        await restarted.model.resend(restored.id, using: steer)
+        await restarted.model.resend(restored.id, using: restarted.steer)
         #expect(await second.steerWrites.isEmpty)
         #expect(restarted.model.submissions == [restored])
         restarted.resume()
@@ -547,7 +613,13 @@ struct SessionTranscriptStreamTests {
         try await second.reading(tail)
         try await eventually("live after app relaunch", timeout: .seconds(2)) { restarted.model.canResend(restored) }
         #expect(await second.steerWrites.isEmpty)
-        await restarted.model.resend(restored.id, using: steer)
+        await second.replyToSteer(.deferred)
+        let retry = Task { await restarted.model.resend(restored.id, using: restarted.steer) }
+        try await second.waitForMessages("request", kind: "steer.send")
+        restarted.model.draft += " edited during resend"
+        try await second.finishLastSteer(.saved)
+        await retry.value
+        #expect(try fixture.cache.loadDraft(sessionID) == .init(text: "next message edited during resend"))
         let resend = try #require(await second.steerWrites.first)
         #expect(resend["idempotency_key"] == firstWrite["idempotency_key"])
         #expect(resend["operation"] == firstWrite["operation"])
@@ -555,7 +627,6 @@ struct SessionTranscriptStreamTests {
             Issue.record("The resend receipt stays in the composer")
             return
         }
-        #expect(try fixture.cache.loadDraft(sessionID).pending.isEmpty)
         let sentence = try await second.deliveryReading()
         try await eventually("the restored steer follows delivery", timeout: .seconds(2)) {
             guard case .saved(let receipt) = restarted.model.submissions.first?.state else { return false }
@@ -584,7 +655,7 @@ struct SessionTranscriptStreamTests {
         try await eventually("live transcript", timeout: .seconds(2)) { stream.isLive }
         #expect(await peer.steerWrites.isEmpty)
 
-        await stream.model.resend("legacy") { try await stream.steer(body: $0, requestID: $1, delivery: $2) }
+        await stream.model.resend("legacy", using: stream.steer)
         let resend = try #require(await peer.steerWrites.first)
         #expect(resend["idempotency_key"] == .string("legacy"))
         #expect(resend["operation"] == .object([
@@ -631,10 +702,147 @@ struct SessionTranscriptStreamTests {
 
         let stream = fixture.stream()
         stream.model.dismiss(dismissed.id)
-        stream.persistDraft()
 
         #expect(try fixture.cache.loadDraft(sessionID) == .init(text: "draft", pending: [kept]))
         #expect(fixture.stream().model.submissions.map(\.id) == [kept.id])
+    }
+
+    @Test func exactReceiptRetiresOnlyItsPendingCopyWhileChatIsClosed() throws {
+        let fixture = try Fixture(peers: [])
+        defer { fixture.remove() }
+        let first = PendingSessionSteer(id: "first", body: "same", machineID: fixture.cache.machineID,
+                                       sessionID: sessionID, task: taskID)
+        let other = PendingSessionSteer(id: "second", body: first.body, machineID: first.machineID,
+                                       sessionID: sessionID, task: taskID)
+        try fixture.cache.saveDraft(.init(pending: [first, other]), sessionID: sessionID)
+        let stream = fixture.stream()
+        stream.model.draft = "new draft"
+        let receipt = ChatSteerReceipt(steerID: "receipt", sentence: "Saved", task: taskID)
+        stream.model.apply(receipt, forRequest: first.id)
+        #expect(stream.model.submissions.first?.state == .saved(receipt))
+        #expect(try fixture.cache.loadDraft(sessionID) == .init(text: "new draft", pending: [other]))
+    }
+
+    @Test func resendCannotChangeWorkOrRetryARefusal() async throws {
+        let peer = TranscriptPeer()
+        let fixture = try Fixture(peers: [peer])
+        let original = PendingSessionSteer(id: "original", body: "retry", machineID: fixture.cache.machineID,
+                                          sessionID: sessionID, task: "previous-work", delivery: .afterTurn)
+        let failed = PendingSessionSteer(id: "failed", body: "refused", machineID: original.machineID,
+                                        sessionID: sessionID, task: taskID, failed: true)
+        let saved = SessionTranscriptCache.Draft(text: "new draft", pending: [original, failed])
+        try fixture.cache.saveDraft(saved, sessionID: sessionID)
+        let stream = fixture.stream()
+        defer { stream.suspend(); peer.close(); fixture.remove() }
+        stream.resume()
+        try await peer.waitForMessages("subscribe", kind: "session.transcript")
+        try await peer.reading(page(items: [item(1, original.body)]))
+        try await eventually("live", timeout: .seconds(2)) { stream.isLive }
+        for id in [original.id, failed.id] {
+            await stream.model.resend(id, using: stream.steer)
+        }
+        #expect(await peer.steerWrites.isEmpty)
+        guard case .unconfirmed = stream.model.submissions.first?.state else {
+            Issue.record("The original request remains unresolved")
+            return
+        }
+        #expect(try fixture.cache.loadDraft(sessionID) == saved)
+    }
+
+    @Test(arguments: [true, false])
+    func unreadableDraftKeepsTheComposerEditableUntilRetry(waking: Bool) async throws {
+        let peer = TranscriptPeer()
+        let fixture = try Fixture(peers: [peer])
+        let cache = fixture.cache
+        let pending = PendingSessionSteer(id: "saved", body: "check later", machineID: cache.machineID,
+                                          sessionID: sessionID, task: taskID)
+        if waking {
+            try cache.save("unreadable", file: .chat(sessionID))
+        } else {
+            let foreign = PendingSessionSteer(id: "foreign", body: "other", machineID: "another",
+                                             sessionID: sessionID, task: taskID)
+            try cache.saveDraft(.init(pending: [foreign]), sessionID: sessionID)
+        }
+        let file = cache.draftDirectory.appending(path: SessionTranscriptCache.File.chat(sessionID).name)
+        let bytes = try Data(contentsOf: file)
+        let stream = fixture.stream()
+        defer { stream.suspend(); peer.close(); fixture.remove() }
+        stream.resume()
+        try await peer.waitForMessages("subscribe", kind: "session.transcript")
+        let tail = try page(items: [item(1, "Ready")])
+        if !waking {
+            try await peer.reading(tail)
+            try await eventually("live", timeout: .seconds(2)) { stream.isLive }
+        }
+        #expect(stream.draftWarning != nil)
+        stream.model.draft = "A"
+        #expect(!stream.model.canSubmit)
+        await stream.model.submit(using: stream.steer)
+        #expect(stream.model.submissions.isEmpty)
+        #expect(stream.model.draft == "A")
+        stream.model.draft += " B"
+        stream.persistDraft()
+        if waking {
+            try await peer.reading(tail)
+            try await eventually("live", timeout: .seconds(2)) { stream.isLive }
+        }
+        #expect(!stream.model.canSubmit)
+        #expect(try Data(contentsOf: file) == bytes)
+        try cache.saveDraft(.init(text: "earlier", pending: [pending]), sessionID: sessionID)
+        stream.retryStorage()
+        #expect(stream.draftWarning == nil)
+        #expect(stream.model.canSubmit)
+        #expect(stream.model.draft == "A B\n\nearlier")
+        #expect(stream.model.submissions.map(\.id) == [pending.id])
+        #expect(try cache.loadDraft(sessionID) == .init(text: "A B\n\nearlier", pending: [pending]))
+        let reopened = fixture.stream()
+        #expect(reopened.model.draft == "A B\n\nearlier")
+        #expect(reopened.model.submissions.map(\.id) == [pending.id])
+        #expect(await peer.steerWrites.isEmpty)
+    }
+
+    @Test(arguments: [true, false])
+    func retiringAStreamFencesLateReplies(forget: Bool) async throws {
+        let peer = TranscriptPeer()
+        await peer.replyToSteer(.deferred)
+        let fixture = try Fixture(peers: [peer])
+        let chats = SessionChats(client: fixture.client, cache: fixture.cache)
+        let stream = chats.stream(for: sessionID, task: taskID)
+        defer { stream.suspend(); peer.close(); fixture.remove() }
+        stream.resume()
+        try await peer.waitForMessages("subscribe", kind: "session.transcript")
+        try await peer.reading(page(items: [item(1, "Ready")]))
+        try await eventually("live", timeout: .seconds(2)) { stream.isLive }
+        stream.model.draft = "in flight"
+        let send = Task {
+            await stream.model.submit(using: stream.steer)
+        }
+        try await peer.waitForMessages("request", kind: "steer.send")
+        stream.model.draft = "second draft"
+        let pending = try #require(fixture.cache.loadDraft(sessionID).pending.first)
+        let other = SessionTranscriptCache(machineID: "another", support: fixture.cache.support)
+        try other.saveDraft(.init(text: "other Machine"), sessionID: sessionID)
+        if forget {
+            try chats.forget()
+        } else {
+            chats.invalidate()
+            let replacement = fixture.stream()
+            #expect(replacement.model.draft == "second draft")
+            #expect(replacement.model.submissions.first?.id == pending.id)
+            replacement.model.draft = "replacement draft"
+            replacement.persistDraft()
+        }
+        try await peer.finishLastSteer(.error("invalid"))
+        await send.value
+        stream.suspend()
+        #expect(stream.model.submissions.isEmpty)
+        #expect(stream.model.draft.isEmpty)
+        #expect(try other.loadDraft(sessionID).text == "other Machine")
+        if forget {
+            #expect(!FileManager.default.fileExists(atPath: fixture.cache.draftDirectory.path))
+        } else {
+            #expect(try fixture.cache.loadDraft(sessionID) == .init(text: "replacement draft", pending: [pending]))
+        }
     }
 
     @Test func rejectionRestoresDraftButLostReceiptStaysPendingAndFollowsDeliveryAfterResend() async throws {
@@ -651,8 +859,7 @@ struct SessionTranscriptStreamTests {
 
         await peer.replyToSteer(.error("invalid"))
         stream.model.draft = "keep my draft"
-        let steer: SessionChatModel.Steer = { try await stream.steer(body: $0, requestID: $1, delivery: $2) }
-        await stream.model.submit(using: steer)
+        await stream.model.submit(using: stream.steer)
         #expect(stream.model.draft == "keep my draft")
         #expect(try fixture.cache.loadDraft(sessionID).text == "keep my draft")
         #expect(try fixture.cache.loadDraft(sessionID).pending.isEmpty)
@@ -661,18 +868,18 @@ struct SessionTranscriptStreamTests {
         }
 
         await peer.replyToSteer(.error("outcome_unknown"))
-        await stream.model.submit(using: steer)
+        await stream.model.submit(using: stream.steer)
         let pending = try #require(stream.model.submissions.last)
         guard case .unconfirmed = pending.state else { Issue.record("Expected unknown outcome"); return }
         await peer.replyToSteer(.error("conflict"))
-        await stream.model.resend(pending.id) { try await stream.steer(body: $0, requestID: $1, delivery: $2) }
+        await stream.model.resend(pending.id, using: stream.steer)
         guard case .unconfirmed = try #require(stream.model.submissions.last).state else {
             Issue.record("A failed resend is not evidence about the first write"); return
         }
         #expect(try fixture.cache.loadDraft(sessionID).pending.first?.id == pending.id)
 
         await peer.replyToSteer(.saved)
-        await stream.model.resend(pending.id) { try await stream.steer(body: $0, requestID: $1, delivery: $2) }
+        await stream.model.resend(pending.id, using: stream.steer)
         let writes = await peer.steerWrites
         #expect(writes.suffix(3).allSatisfy { $0["idempotency_key"] == .string(pending.id) })
         #expect(writes.suffix(3).allSatisfy { $0["operation"] == writes.suffix(3).first?["operation"] })
@@ -701,7 +908,7 @@ struct SessionTranscriptStreamTests {
         try FileManager.default.createDirectory(at: fixture.root, withIntermediateDirectories: true)
         try Data().write(to: fixture.cache.support)
         stream.model.draft = "don't lose this"
-        await stream.model.submit { try await stream.steer(body: $0, requestID: $1, delivery: $2) }
+        await stream.model.submit(using: stream.steer)
         #expect(await peer.steerWrites.isEmpty)
         #expect(stream.model.draft == "don't lose this")
         guard case .failed(let reason) = try #require(stream.model.submissions.first).state else {
@@ -709,6 +916,11 @@ struct SessionTranscriptStreamTests {
             return
         }
         #expect(reason.hasSuffix("Nothing was sent."))
+        #expect(stream.draftWarning != nil)
+        try FileManager.default.removeItem(at: fixture.cache.support)
+        stream.retryStorage()
+        #expect(stream.draftWarning == nil)
+        #expect(try fixture.cache.loadDraft(sessionID) == .init(text: "don't lose this"))
     }
 
     @Test func dismissCancelsDeliveryEvenWhileTheSubscriptionIsBeingSent() async throws {
@@ -724,7 +936,7 @@ struct SessionTranscriptStreamTests {
         try await eventually("live transcript", timeout: .seconds(2)) { stream.isLive }
 
         stream.model.draft = "Check the receipt"
-        await stream.model.submit { try await stream.steer(body: $0, requestID: $1, delivery: $2) }
+        await stream.model.submit(using: stream.steer)
         try await peer.waitForMessages("subscribe", kind: "steer.get")
         let delivery = try #require(await peer.deliverySubscription)
         stream.model.dismiss(try #require(stream.model.submissions.first).id)
@@ -905,7 +1117,7 @@ private struct Fixture {
 }
 
 private actor TranscriptPeer: ServerCarrier {
-    enum SteerReply { case saved, error(String), disconnect }
+    enum SteerReply { case saved, error(String), deferred }
 
     private let responses: AsyncStream<Data>
     private nonisolated let replies: AsyncStream<Data>.Continuation
@@ -940,6 +1152,15 @@ private actor TranscriptPeer: ServerCarrier {
     func answer(_ cursor: String, with page: SessionTranscriptPage) { byCursor[cursor] = page }
     func replyToSteer(_ reply: SteerReply) { steerReply = reply }
     func refuseSession() { absent = true }
+
+    func finishLastSteer(_ reply: SteerReply) throws {
+        guard case .string(let id) = steerWrites.last?["id"] else { throw RegistryQueryError("Missing steer") }
+        switch reply {
+        case .saved: try response(id, loadFixture("task_steer_receipt.json"))
+        case .error(let code): try refusal(id, code, "fixture \(code)")
+        case .deferred: break
+        }
+    }
 
     func send(_ bytes: Data) async throws {
         let msg = try JSONDecoder().decode(JSONValue.self, from: bytes)
@@ -1006,11 +1227,7 @@ private actor TranscriptPeer: ServerCarrier {
             try response(id, ["session_id": sessionID, "outcome": "switched_live", "harness": "pi",
                               "model": "anthropic/sonnet", "receipt": NSNull()])
         case (.string("request"), .string("steer.send")):
-            switch steerReply {
-            case .saved: try response(id, loadFixture("task_steer_receipt.json"))
-            case .error(let code): try refusal(id, code, "fixture \(code)")
-            case .disconnect: close()
-            }
+            try finishLastSteer(steerReply)
         case (.string("subscribe"), .string("steer.get")):
             try response(id, NSNull())
             if let deliveryRegistration {

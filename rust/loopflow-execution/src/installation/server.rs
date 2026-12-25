@@ -1,6 +1,7 @@
 //! The selected lf entry owns service setup. Only the default Machine (`~/.lf`)
 //! is registered with launchd or systemd; custom `LF_HOME` servers run as
 //! detached processes and exit when idle or when their home is removed.
+use crate::machine::client::{status_at, Status};
 use anyhow::{Context, Result};
 use fs2::FileExt;
 use sha2::{Digest, Sha256};
@@ -18,52 +19,69 @@ mod linux;
 #[cfg(target_os = "linux")]
 use linux::SupervisorJob;
 
-pub fn ensure() -> Result<crate::machine::client::Status> {
+pub fn ensure() -> Result<Status> {
+    start(false)
+}
+
+pub fn restart() -> Result<Status> {
+    start(true)
+}
+
+fn start(restart: bool) -> Result<Status> {
     let home = crate::store::lf_home_dir();
     fs::create_dir_all(&home).with_context(|| format!("create Machine home {}", home.display()))?;
     let home = home.canonicalize()?;
     let socket = crate::machine::socket_path_at(&home)?;
     let _lock = install_lock(&socket)?;
-    // A server that answers is ready for every client; only this command
-    // also asks that it be the selected installation, replacing one left
-    // running by the build before a promotion.
     let selected = super::file_sha256(&std::env::current_exe()?)?;
     super::authorize_server_start(&selected)?;
-    let before = crate::machine::client::status_at(&socket)?;
-    if ready_at_build(&before, &selected) {
+    let before = status_at(&socket)?;
+    if !restart && readiness(&before, &selected, None).is_ok() {
         return Ok(before);
     }
     let executable = crate::os_process::resolve_lf_binary()?;
-    register(&home, &executable, before.listening)?;
-    wait_until_ready(&socket, &selected)
+    register(&home, &executable, restart || before.listening)?;
+    wait_until_ready(&socket, &selected, before.instance.as_deref())
 }
 
-fn ready_at_build(status: &crate::machine::client::Status, sha256: &str) -> bool {
-    status.ready && status.executable_sha256.as_deref() == Some(sha256)
+fn readiness<'a>(
+    status: &'a Status,
+    sha256: &str,
+    prior_instance: Option<&str>,
+) -> Result<(), &'a str> {
+    if !status.ready {
+        return Err(status.error.as_deref().unwrap_or("server is not ready"));
+    }
+    // Supervisor replacement is asynchronous. The old server may still
+    // answer with the selected executable before the new shell probe runs.
+    if prior_instance.is_some() && status.instance.as_deref() == prior_instance {
+        return Err("previous server instance still answers");
+    }
+    if status.executable_sha256.as_deref() != Some(sha256) {
+        return Err("another executable still answers");
+    }
+    Ok(())
 }
 
-fn wait_until_ready(socket: &Path, sha256: &str) -> Result<crate::machine::client::Status> {
+fn wait_until_ready(socket: &Path, sha256: &str, prior_instance: Option<&str>) -> Result<Status> {
     // The server does not listen until its login-shell probe finishes.
     let startup = crate::os_process::SHELL_DEADLINE + Duration::from_secs(10);
     let deadline = Instant::now() + startup;
     loop {
-        let status = crate::machine::client::status_at(socket)?;
-        if ready_at_build(&status, sha256) {
+        let status = status_at(socket)?;
+        let Err(reason) = readiness(&status, sha256, prior_instance) else {
             return Ok(status);
-        }
+        };
         if Instant::now() >= deadline {
             let message = format!(
                 "Loopflow server did not start within {}s",
                 startup.as_secs()
             );
-            if status.ready {
-                anyhow::bail!("{message}: another executable still answers");
-            }
             // A socket that never listened has no reason beyond the wait.
-            match status.error.filter(|_| status.listening) {
-                Some(error) => anyhow::bail!("{message}: {error}"),
-                None => anyhow::bail!("{message}"),
+            if status.listening {
+                anyhow::bail!("{message}: {reason}");
             }
+            anyhow::bail!("{message}");
         }
         std::thread::sleep(Duration::from_millis(100));
     }
@@ -227,17 +245,17 @@ impl EpochFence {
         drop(self.admission.take());
         #[cfg(target_os = "linux")]
         if linux::restore_enablement(&self.home, true)? {
-            wait_until_ready(&self.socket, &prior.sha256)?;
+            wait_until_ready(&self.socket, &prior.sha256, None)?;
             return Ok(());
         }
-        let before = crate::machine::client::status_at(&self.socket)?;
-        if ready_at_build(&before, &prior.sha256) {
+        let before = status_at(&self.socket)?;
+        if readiness(&before, &prior.sha256, None).is_ok() {
             return Ok(());
         }
         // A released macOS installer cannot restore an unloaded but still
         // approved SMAppService. Resume the verified prior executable directly.
         detached::start(&self.home, &prior.path, false)?;
-        wait_until_ready(&self.socket, &prior.sha256)?;
+        wait_until_ready(&self.socket, &prior.sha256, None)?;
         Ok(())
     }
 
@@ -464,10 +482,37 @@ pub(crate) fn readiness_command() -> Result<std::process::Command> {
 
 #[cfg(test)]
 mod tests {
-    use super::{is_legacy_custom_label, label, open_lock, EpochFence};
+    use super::{is_legacy_custom_label, label, open_lock, EpochFence, Status};
     use fs2::FileExt;
     use std::io::ErrorKind;
     use std::path::Path;
+
+    #[test]
+    fn restart_waits_for_a_new_instance_of_the_selected_build() {
+        let status = Status {
+            socket: "machine.sock".into(),
+            ready: true,
+            listening: true,
+            instance: Some("old".into()),
+            revision: None,
+            executable_sha256: Some("selected".into()),
+            clients: vec![],
+            error: None,
+        };
+        assert_eq!(super::readiness(&status, "selected", None), Ok(()));
+        assert_eq!(
+            super::readiness(&status, "selected", Some("old")),
+            Err("previous server instance still answers")
+        );
+        assert_eq!(
+            super::readiness(&status, "other", Some("earlier")),
+            Err("another executable still answers")
+        );
+        assert_eq!(
+            super::readiness(&status, "selected", Some("earlier")),
+            Ok(())
+        );
+    }
 
     #[test]
     fn legacy_custom_label_matches_only_hashed_labels() {

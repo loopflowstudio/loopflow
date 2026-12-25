@@ -6,50 +6,78 @@ import SwiftUI
 /// Chat uses the paired Machine's control connection. The raw terminal is
 /// created by the workspace only after the phone confirms a grid takeover.
 struct SessionChatContainerView: View {
-    let notices: NoticeCenter
+    let feed: TaskFeed
     let stream: SessionTranscriptStream
     let session: TranscriptSession?
     let machine: String?
     let checkout: String?
     let directory: () -> String?
     let pullRequest: URL?
-    let link: PendingChanges.Link
+    private var link: PendingChanges.Link { feed.pendingChanges.link }
     let openFile: (String) -> Void
     var openDeepLink: ((URL) -> Void)?
     var reviewComments: ReviewComments?
     var readPage: ((String, UInt64) async throws -> TaskFileSnapshot)?
     var openPage: ((String) -> Void)?
     var readPatch: ((String, String) async throws -> TaskDiffSnapshot)?
-    var readyCheckpoint: WaitingStop?
-    var checkpoint: (submit: CheckpointReply.Submit, read: CheckpointReply.Read)?
+    var visible: Bool
+    @State private var receiptHeight: CGFloat?
 
+    @Environment(\.interfaceDensity) private var density
     @Environment(\.palette) private var palette
     @Environment(\.openURL) private var openURL
 
     var body: some View {
         VStack(spacing: 0) {
+            if let warning = stream.draftWarning {
+                HStack {
+                    message(warning, ink: palette.warning)
+                    Button("Retry", action: stream.retryStorage).buttonStyle(LoopflowButtonStyle())
+                }
+                .background(palette.surfaceMuted)
+            }
             if stream.sessionMissing {
                 StateView("Session not found", sentence: "The Work’s Machine couldn’t find this conversation.") {
                     if link == .connected {
                         Button("Retry", action: stream.retry).buttonStyle(LoopflowButtonStyle())
                     }
                 }
+                receiptHeader
             } else {
-                if let warning = stream.draftWarning { message(warning, ink: palette.warning) }
                 if let notice = stream.notice { message(notice, ink: palette.textSecondary) }
                 SessionChatView(model: stream.model, actions: actions, session: session, link: link,
-                                showsComposer: stream.showsComposer, readyCheckpoint: readyCheckpoint)
+                                showsComposer: stream.showsComposer, composerHeader: receiptHeader)
             }
         }
         .onChange(of: stream.model.draft) { _, _ in stream.persistDraft() }
-        .onChange(of: stream.model.submissions.map(\.id)) { _, _ in stream.persistDraft() }
+    }
+
+    private var receiptHeader: AnyView? {
+        guard let work = stream.work, feed.ready.hasRecovery(for: work) else { return nil }
+        return AnyView(ScrollView {
+            VStack(alignment: .leading, spacing: Spacing.sm) {
+                CheckpointReceipts(feed: feed, visible: visible, work: work)
+            }
+            .padding(.horizontal, Spacing.paneInset)
+            .readingColumn(density)
+            .padding(.vertical, Spacing.sm)
+            .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { receiptHeight = $0 }
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .frame(height: receiptHeight.map { min($0, Spacing.xxxl * 6) }))
+    }
+
+    private var liveCheckpoint: SessionChatActions.MobileCheckpoint? {
+        let ready = feed.ready
+        guard let work = stream.work, let target = ready.readyTarget(for: work), ready.canReply(to: target) else { return nil }
+        return (target.checkpoint, { value in
+            guard stream.isLive else { return }
+            await ready.answer(value, at: target)
+        })
     }
 
     private var actions: SessionChatActions {
-        SessionChatActions(steer: { [weak stream] body, requestID, delivery in
-            guard let stream else { throw SessionChatModel.SteerRejected("The Session closed.") }
-            return try await stream.steer(body: body, requestID: requestID, delivery: delivery)
-        }, loadEarlier: {
+        SessionChatActions(steer: stream.steer, loadEarlier: {
             Task { await stream.loadEarlier() }
         }, loadMore: { key in
             Task { await stream.loadMore(key) }
@@ -57,7 +85,7 @@ struct SessionChatContainerView: View {
             reviewComments: reviewComments, readPage: readPage, openPage: openPage,
             readTurnDiffs: stream.loadTurnDiffs, readPatch: readPatch, attachImage: stream.saveImage, modelSwitcher: machine.map { machine in
             (machine, { refresh in try await stream.loadHarnessCatalog(machine: machine, refresh: refresh) }, stream.switchAgent)
-        }, mobileCheckpoint: checkpoint,
+        }, mobileCheckpoint: liveCheckpoint,
             forkTurn: { try await stream.forkTurn(afterOID: $0) })
     }
 
@@ -75,13 +103,13 @@ struct SessionChatContainerView: View {
         switch reference {
         case .file(let path, _):
             guard let relative = Self.relativePath(path, checkout: checkout) else {
-                notices.post(Notice("This file reference is outside the Workspace.", key: "session-reference"))
+                feed.notices.post(Notice("This file reference is outside the Workspace.", key: "session-reference"))
                 return
             }
             openFile(relative)
         case .pullRequest(let number):
             guard let url = Self.pullRequestURL(number, from: pullRequest) else {
-                notices.post(Notice("GitHub repository unknown for PR #\(number).", key: "session-reference"))
+                feed.notices.post(Notice("GitHub repository unknown for PR #\(number).", key: "session-reference"))
                 return
             }
             openURL(url)

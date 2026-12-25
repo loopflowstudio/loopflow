@@ -277,21 +277,25 @@ actor LiveWorkTransport: WorkTransport {
     /// click the person has long moved past, so the outcome is then unknown.
     private nonisolated func answer(_ change: ServedWrite, requestID: String) async throws -> ServerAnswer {
         var delay = Duration.milliseconds(250)
+        var retryingSteer = false
         // Wall time: a continuous Mac sleep must count against the minute.
         let deadline = Date.now.addingTimeInterval(60)
         while true {
             do {
                 return try await ServerClient.change(change, requestID: requestID, location: location)
+            } catch let error as ServerError where retryingSteer && error.isDefiniteRefusal {
+                // A refused retry says nothing about the first send.
+                break
             } catch where ServerLink.lostLink(error) {
-                guard Date.now < deadline else {
-                    throw ServerError(code: ServerErrorCode.outcomeUnknown.rawValue,
-                                      message: "The server link was lost before the change was confirmed",
-                                      data: .null)
-                }
+                guard Date.now < deadline else { break }
+                if case .steerSend = change { retryingSteer = true }
                 try await Task.sleep(for: delay)
                 delay = min(delay * 2, .seconds(4))
             }
         }
+        throw ServerError(code: ServerErrorCode.outcomeUnknown.rawValue,
+                          message: "The server link was lost before the change was confirmed",
+                          data: .null)
     }
 
     private nonisolated func readings<Value: Decodable & Sendable>(_ query: ServedRead,

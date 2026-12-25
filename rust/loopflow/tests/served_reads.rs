@@ -640,6 +640,294 @@ fn session_transcript_tracks_the_effective_agent_and_its_model_socket() {
 }
 
 #[test]
+fn keyed_steer_survives_reconnect_end_and_answer_expiry() {
+    use loopflow::lf::commands::{read::Read, write::Write};
+    use loopflow::server::wire::MeasuredOperation;
+    use loopflow_execution::engine::{Error, ErrorCode};
+    use loopflow_execution::machine::client::Connection;
+    use loopflow_model::contract::SteerTarget;
+    use loopflow_storage::steer::SteerDeliveryMode;
+
+    let home = tempfile::tempdir_in(std::env::temp_dir().canonicalize().unwrap()).unwrap();
+    let _env = EnvGuard::with_home(&[], Some(home.path()));
+    std::env::set_var("LF_HOME", home.path());
+    let repo = TestRepo::new();
+    let database = home.path().join("loopflow.db");
+    let store = loopflow_execution::store::open_sqlite(&database).unwrap();
+    let session = "session_00000000000040008000000000000000";
+    store.test_session(
+        session,
+        &loopflow_storage::session_record::new_artifact_key(),
+    );
+    let ledger = rusqlite::Connection::open(&database).unwrap();
+    ledger
+        .execute(
+            "UPDATE agent_sessions SET interactive=0, skill='implement' WHERE id=?1",
+            [session],
+        )
+        .unwrap();
+    let change = Write::SteerSend {
+        target: SteerTarget::Session {
+            session_id: session.into(),
+        },
+        body: "Keep it readable".into(),
+        delivery: SteerDeliveryMode::Immediate,
+        work_id: None,
+        machine: None,
+    };
+    let send = || {
+        Connection::open()
+            .unwrap()
+            .request_with_key(&change, "one")
+            .unwrap()
+    };
+    let server = Server::start(repo.path(), home.path());
+    let (first, again) = std::thread::scope(|scope| {
+        let first = scope.spawn(send);
+        let again = send();
+        (first.join().unwrap(), again)
+    });
+    assert_eq!(again.result, first.result);
+    assert_eq!(again.revisions, first.revisions);
+    assert!(first.revisions.is_some());
+    let id = serde_json::from_value(first.result["steer_id"].clone()).unwrap();
+    store.deliver_session_steers(session, &[id]).unwrap();
+    let private: String = ledger
+        .query_row(
+            "SELECT request_id FROM creation_receipts WHERE kind='steer.send'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert!(loopflow_execution::engine::creation::lookup(&private)
+        .unwrap()
+        .is_none());
+    assert_eq!(
+        Connection::open()
+            .unwrap()
+            .query(Read::CreationGet {
+                creation_id: private,
+                work_id: None,
+                machine: None,
+            })
+            .unwrap()
+            .result,
+        Value::Null
+    );
+
+    let measured = MeasuredOperation::Write {
+        change: change.clone(),
+    };
+    let replay_measured = || {
+        let reply = Connection::open()
+            .unwrap()
+            .request_with_key(&measured, "one")
+            .unwrap();
+        assert_eq!(reply.result["result"], first.result);
+        assert!(reply.result["work"].is_object());
+        assert_eq!(reply.revisions, first.revisions);
+    };
+    let replay_plain = || {
+        let reply = send();
+        assert_eq!(reply.result, first.result);
+        assert_eq!(reply.revisions, first.revisions);
+    };
+    let invalid = |operation: Value| {
+        let err = Connection::open()
+            .unwrap()
+            .request_with_key(operation, "one")
+            .unwrap_err();
+        assert_eq!(
+            err.downcast_ref::<Error>().unwrap().code,
+            ErrorCode::Invalid
+        );
+    };
+    replay_measured();
+    replay_plain();
+    drop(server);
+    drop(store);
+    ledger
+        .execute_batch(
+            "UPDATE agent_sessions SET agent_ended_at=42;
+        UPDATE store_revisions SET revision=revision+1 WHERE domain='planning';
+        UPDATE command_answers SET answered_at=answered_at-86400;",
+        )
+        .unwrap();
+    let store = loopflow_execution::store::open_sqlite(&database).unwrap();
+    let _server = Server::start(repo.path(), home.path());
+    // Another write sweeps the stale answer, even when that write is refused.
+    assert!(Connection::open()
+        .unwrap()
+        .request_with_key(&change, "fresh")
+        .is_err());
+    assert_eq!(
+        ledger
+            .query_row(
+                "SELECT COUNT(*) FROM command_answers WHERE request_id='one'",
+                [],
+                |row| row.get::<_, i64>(0)
+            )
+            .unwrap(),
+        0
+    );
+    for (field, value) in [
+        ("body", serde_json::json!("Keep it readable ")),
+        ("delivery", serde_json::json!("after_turn")),
+        (
+            "work_id",
+            serde_json::json!(loopflow_model::durable::TaskId::new()),
+        ),
+        (
+            "machine",
+            serde_json::json!(store.saved_local_machine().unwrap().id),
+        ),
+        (
+            "target",
+            serde_json::json!({"kind":"session","session_id":"session_00000000000040008000000000000001"}),
+        ),
+    ] {
+        let mut other = serde_json::json!(change);
+        other[field] = value;
+        invalid(other);
+        assert!(store.command_answer("one").unwrap().is_none());
+    }
+    replay_measured();
+    replay_plain();
+    assert_ne!(
+        first.revisions,
+        Some(loopflow_model::revisions::Revisions::planning(
+            store.planning_revision().unwrap()
+        ))
+    );
+    assert_eq!(store.session_steers(session, 0, 10).unwrap().items.len(), 1);
+    assert!(!store.has_undelivered_steers(session).unwrap());
+}
+
+#[test]
+fn keyed_work_steers_recover_the_original_owner_and_direction_after_retraction() {
+    use loopflow::lf::commands::write::Write;
+    use loopflow_execution::machine::client::Connection;
+    use loopflow_model::contract::SteerTarget;
+    use loopflow_model::id::WorkId;
+
+    let home = tempfile::tempdir_in(std::env::temp_dir().canonicalize().unwrap()).unwrap();
+    let _env = EnvGuard::with_home(&[], Some(home.path()));
+    std::env::set_var("LF_HOME", home.path());
+    let repo = TestRepo::new();
+    let registered =
+        support::register_task_without_pr(home.path(), repo.path(), "main", &repo.head_sha());
+    let store = &registered.store.sqlite;
+    let task = &registered.task;
+    let ledger = rusqlite::Connection::open(&registered.database).unwrap();
+    ledger
+        .execute("DELETE FROM task_primary_sessions", [])
+        .unwrap();
+    let events = || store.task_events_after(&task.id, 0).unwrap().len();
+    let before = events();
+    let comments = || store.task_comment_thread(&task.id).unwrap().thread.comments;
+    let existing = comments().len();
+    let _server = Server::start(repo.path(), home.path());
+    // The private socket accepts peer frames from Machine clients. Neither
+    // an unrelated repository nor a different origin can reuse a local key.
+    let check_peer = |change: &Write, key: &str| {
+        use loopflow::server::wire::REVISION;
+        use loopflow_execution::machine::wire::{Secrets, Selection, Sender, MACHINE_CLIENT};
+        use std::io::Write as _;
+        use std::os::unix::net::UnixStream;
+        let mut socket = UnixStream::connect(loopflow::server::socket_path().unwrap()).unwrap();
+        socket
+            .set_read_timeout(Some(Duration::from_secs(10)))
+            .unwrap();
+        let mut reader = BufReader::new(socket.try_clone().unwrap());
+        let mut exchange = |frame: Value| -> Value {
+            writeln!(socket, "{frame}").unwrap();
+            let mut answer = String::new();
+            reader.read_line(&mut answer).unwrap();
+            serde_json::from_str(&answer).unwrap()
+        };
+        let welcome = exchange(
+            serde_json::json!({"type":"hello","revision":REVISION,"min_revision":REVISION,
+            "client":{"kind":MACHINE_CLIENT,"platform":"test","name":"peer","version":"0"}}),
+        );
+        assert_eq!(welcome["type"], "welcome");
+        for (repository, expected) in [
+            (loopflow_model::durable::RepositoryId::new(), "not_found"),
+            (task.repository_id.clone(), "invalid"),
+        ] {
+            let sender = Sender {
+                repository,
+                selection: Selection::origin_only().unwrap(),
+                secrets: Secrets::default(),
+            };
+            let refused = exchange(
+                serde_json::json!({"type":"peer_request","id":"peer","operation":change,
+                "sender":sender,"idempotency_key":key}),
+            );
+            assert_eq!(refused["code"], expected, "{refused}");
+        }
+    };
+    for key in [
+        task.id.as_str(),
+        task.wave_id.as_ref().unwrap().as_str(),
+        task.repository_id.as_str(),
+    ] {
+        let change = Write::SteerSend {
+            target: SteerTarget::Work {
+                work_id: WorkId::parse(key).unwrap(),
+            },
+            body: "After this turn".into(),
+            delivery: loopflow_storage::steer::SteerDeliveryMode::AfterTurn,
+            work_id: None,
+            machine: None,
+        };
+        let send = || {
+            Connection::open()
+                .unwrap()
+                .request_with_key(&change, key)
+                .unwrap()
+        };
+        let first = send();
+        if key == task.id.as_str() {
+            check_peer(&change, key);
+        }
+        let id = serde_json::from_value(first.result["steer_id"].clone()).unwrap();
+        assert!(matches!(
+            store.retract_steer(&id).unwrap(),
+            Some(loopflow_storage::steer::SteerRetraction::Retracted { .. })
+        ));
+        ledger
+            .execute("DELETE FROM command_answers WHERE request_id=?1", [key])
+            .unwrap();
+        if key == task.id.as_str() {
+            check_peer(&change, key);
+        }
+        let again = send();
+        assert_eq!(again.result, first.result);
+        assert_eq!(again.revisions, first.revisions);
+    }
+    assert_eq!(events(), before + 1);
+    let comments = comments();
+    assert_eq!(comments.len(), existing + 1);
+    assert_eq!(
+        comments
+            .iter()
+            .filter(|comment| comment.body.starts_with("After this turn"))
+            .count(),
+        1
+    );
+    assert_eq!(
+        ledger
+            .query_row(
+                "SELECT COUNT(*) FROM steers WHERE delivery_mode='after_turn'",
+                [],
+                |row| row.get::<_, i64>(0)
+            )
+            .unwrap(),
+        3
+    );
+}
+
+#[test]
 fn headless_session_transcript_and_steering_follow_the_recorded_end() {
     use loopflow::lf::commands::{read::Read, write::Write};
     use loopflow::server::wire::ServerOperation;
@@ -1757,7 +2045,7 @@ fn served_binding_keeps_the_conversation_in_its_directory() {
         .create_named_worktree("delivery")
         .canonicalize()
         .unwrap();
-    let task: Value = serde_json::from_str::<serde_json::Value>(&read(
+    let created: Value = serde_json::from_str(&read(
         repo.path(),
         home.path(),
         &[
@@ -1771,8 +2059,7 @@ fn served_binding_keeps_the_conversation_in_its_directory() {
         ],
         None,
     ))
-    .unwrap()["task"]
-        .clone();
+    .unwrap();
     let session: Value = serde_json::from_str(&read(
         repo.path(),
         home.path(),
@@ -1782,18 +2069,26 @@ fn served_binding_keeps_the_conversation_in_its_directory() {
     .unwrap();
     assert_ne!(session["cwd"], destination.to_str().unwrap());
     let _server = Server::start(repo.path(), home.path());
-    let before = processes(&home.path().join("loopflow.db"));
+    let database = home.path().join("loopflow.db");
+    let before = processes(&database);
     let bound = server_write(Write::SessionBind {
         session_id: session["id"].as_str().unwrap().into(),
         work_id: None,
         machine: None,
-        task: task["id"].as_str().unwrap().into(),
+        task: created["task"]["id"].as_str().unwrap().into(),
         preview: false,
     });
     assert_eq!(bound["id"], session["id"]);
     assert_eq!(bound["cwd"], session["cwd"]);
     assert_eq!(bound["primary_scope"], "task");
-    assert_eq!(processes(&home.path().join("loopflow.db")), before);
+    assert_eq!(bound.get("agent_process_id"), Some(&Value::Null));
+
+    // The server must leave this prepared Session alone even after any recovery backoff.
+    let store = loopflow_execution::store::open_sqlite(&database).unwrap();
+    let due = loopflow_execution::ops::recovery::due_task_conversations(&store, i64::MAX).unwrap();
+    assert!(due.now.is_empty(), "{due:?}");
+    assert_eq!(due.next_at, None);
+    assert_eq!(processes(&database), before);
 }
 
 /// The repository's own Work, which top-level Work is filed under.
@@ -2668,15 +2963,16 @@ fn server_operations_match_their_lf_commands() {
             continue;
         };
         if matches!(query, Read::MachineDoctor {}) {
-            // The CLI and server read the Machine's PTY usage at different times.
+            // PTY usage and free disk space can change between the two reads.
             for report in [&mut served, &mut printed] {
-                let ptys = report["checks"]
-                    .as_array_mut()
-                    .unwrap()
-                    .iter_mut()
-                    .find(|check| check["name"] == "ptys")
-                    .expect("machine doctor reports PTY usage");
-                *ptys = serde_json::json!({"name": "ptys"});
+                let checks = report["checks"].as_array_mut().unwrap();
+                for name in ["ptys", "disk"] {
+                    let check = checks
+                        .iter_mut()
+                        .find(|check| check["name"] == name)
+                        .unwrap_or_else(|| panic!("machine doctor reports {name}"));
+                    *check = serde_json::json!({"name": name});
+                }
             }
         }
         assert_eq!(without_clock(served), without_clock(printed), "{argv:?}");

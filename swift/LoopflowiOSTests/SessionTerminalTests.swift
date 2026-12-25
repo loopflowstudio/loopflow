@@ -3,6 +3,8 @@ import LoopflowDesign
 import Loopflow
 import XCTest
 import UIKit
+import SwiftUI
+import ViewInspector
 @testable import LoopflowMobile
 @testable import LoopflowiOS
 
@@ -90,11 +92,128 @@ final class SessionTerminalTests: XCTestCase {
         XCTAssertFalse(controller.terminal.isFirstResponder)
     }
 
+    func testOpeningSheetWhileReplyStallsLeavesOriginalInChat() async throws {
+        let carrier = HeldTerminal()
+        let server = try HeldServer(machineID: "home_\(UUID().uuidString.lowercased())", terminalTicket: true)
+        let client = server.client(openTerminal: { _, _ in carrier })
+        let feed = TaskFeed(client: client)
+        defer { try? feed.forget() }
+        await feed.start()
+        try await until { feed.loaded }
+        let task = MobileTask(try XCTUnwrap(feed.shownRepositories().first?.tasks.first))
+        let session = try XCTUnwrap(task.primarySession)
+        let root = MobileDeckView(feed: feed, machineTheme: MachineTheme(), onForget: {}, onChangeAddress: {})
+        root.deck.select(task)
+        let workspace = try root.inspect().find(TaskWorkspaceView.self).actualView()
+        workspace.terminal.open(.session(session), client: client, task: task)
+        defer { workspace.terminal.close() }
+        let link = try XCTUnwrap(workspace.terminal.link)
+        try await ViewHosting.host(root.environment(\.scenePhase, .active)) {
+            try await self.until { carrier.waiting }
+            try carrier.attach()
+            try await self.until { link.state == .live }
+            let original = "Check the last command"
+            link.replies.edit(original, for: .session(session))
+            XCTAssertTrue(link.reply(original, bracketed: false))
+            try await self.until { carrier.stalled }
+            workspace.sheet.present(.headlessSessions)
+            try await self.until { workspace.terminal.link == nil }
+            workspace.sheet.dismissAll()
+            let copy = try workspace.inspect().find(TerminalRecoveryView.self)
+            XCTAssertNoThrow(try copy.find(text: original))
+            XCTAssertNoThrow(try copy.find(text: "Session · Chat"))
+            XCTAssertThrowsError(try workspace.inspect().find(TerminalView.self))
+        }
+        XCTAssertTrue(carrier.closed)
+        XCTAssertEqual(carrier.inputs.count, 1)
+        let operations = await server.terminalOperations
+        XCTAssertEqual(operations, ["session.attach"])
+    }
+
+    func testReplyFieldKeepsRejectedTextAndShowsDisconnectedCopy() async throws {
+        let carrier = HeldTerminal()
+        let (server, client, task) = try await remoteTask(terminal: carrier)
+        let session = try XCTUnwrap(task.primarySession)
+        let link = TerminalLink(client: client, task: task, target: .session(session))
+        defer { link.close() }
+        link.fit(columns: 46, rows: 40)
+        try await until { carrier.waiting }
+        try carrier.attach()
+        try await until { link.state == .live }
+        let view = TerminalView(link: link, replyTitle: { _ in MetaText("Session") }, showChanges: {})
+        let text = "Check the changed files"
+        try view.inspect().find(ViewType.TextField.self).setInput(text)
+        // No controller is mounted yet. The button must leave the field alone.
+        try view.inspect().find(ViewType.Button.self) { try $0.accessibilityLabel().string() == "Send reply" }.tap()
+        XCTAssertEqual(try view.inspect().find(ViewType.TextField.self).input(), text)
+        XCTAssertEqual(link.replies.draft(for: .session(session)), text)
+        let directory = SessionTranscriptCache(machineID: client.savedMachine.machineID).draftDirectory
+        try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: directory.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: directory.path) }
+        XCTAssertFalse(link.reply(text, bracketed: false))
+        XCTAssertEqual(try view.inspect().find(ViewType.TextField.self).input(), text)
+        XCTAssertTrue(carrier.inputs.isEmpty)
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: directory.path)
+        try view.inspect().find(button: "Retry").tap()
+        XCTAssertNil(link.replies.warning)
+        XCTAssertTrue(link.reply(text, bracketed: false))
+        XCTAssertEqual(try view.inspect().find(ViewType.TextField.self).input(), "")
+        try await until { carrier.stalled }
+        carrier.close()
+        try await until { if case .disconnected = link.state { return true }; return false }
+        XCTAssertNoThrow(try view.inspect().find(text: text))
+        try view.inspect().find(button: "Dismiss").tap()
+        XCTAssertTrue(link.replies.uncertain.isEmpty)
+        XCTAssertEqual(carrier.inputs.count, 1)
+        let operations = await server.terminalOperations
+        XCTAssertEqual(operations, ["session.attach"])
+    }
+
+    func testCloseWithReplyStalled() async throws {
+        for stall in [0, 1] {
+            let carrier = HeldTerminal()
+            carrier.stall = stall
+            let (server, client, task) = try await remoteTask(terminal: carrier)
+            let session = try XCTUnwrap(task.primarySession)
+            let link = TerminalLink(client: client, task: task, target: .session(session))
+            let controller = SessionTerminalController(link: link)
+            defer { link.close(); controller.terminal.close() }
+            link.fit(columns: 46, rows: 40)
+            try await until { carrier.waiting }
+            try carrier.attach()
+            try await until { link.state == .live }
+            let original = "one\ntwo\u{1b}"
+            link.replies.edit(original, for: .session(session))
+            XCTAssertFalse(TerminalActions().reply(original))
+            XCTAssertFalse(controller.reply("\u{1b}"))
+            XCTAssertEqual(link.replies.draft(for: .session(session)), original)
+            XCTAssertTrue(controller.reply(original))
+            XCTAssertEqual(link.replies.draft(for: .session(session)), "")
+            XCTAssertTrue(link.replies.uncertain.isEmpty)
+            link.replies.edit("next", for: .session(session))
+            try await until { carrier.stalled || carrier.written == 1 }
+            link.close()
+            XCTAssertFalse(controller.reply("next"))
+            XCTAssertEqual(link.replies.uncertain.map(\.text), [original])
+            let restored = server.client().terminalReplies(for: task.id)
+            XCTAssertEqual(restored.uncertain.map(\.address), [.session(session)])
+            XCTAssertEqual(restored.uncertain.map(\.text), [original])
+            XCTAssertEqual(restored.draft(for: .session(session)), "next")
+            let operations = await server.terminalOperations
+            XCTAssertEqual(operations, ["session.attach"])
+            XCTAssertEqual(carrier.inputs, [try OwnerStream.input(Data("one two\r".utf8))])
+            XCTAssertEqual(carrier.written, stall)
+            let directory = SessionTranscriptCache(machineID: client.savedMachine.machineID).draftDirectory
+            XCTAssertEqual(try directory.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup, true)
+        }
+    }
+
     private func remoteTask(terminal: HeldTerminal? = nil) async throws -> (HeldServer, RemoteMobileClient, MobileTask) {
         let server = try HeldServer(machineID: "home_\(UUID().uuidString.lowercased())", terminalTicket: terminal != nil)
         let client = terminal.map { terminal in server.client(openTerminal: { _, _ in terminal }) } ?? server.client()
-        let feed = TaskFeed(client: client, notices: NoticeCenter())
-        defer { try? feed.forget() }
+        let feed = TaskFeed(client: client)
+        addTeardownBlock { @MainActor in try feed.forget() }
+        defer { feed.stop() }
         await feed.start()
         try await until { feed.loaded }
         return (server, client, MobileTask(try XCTUnwrap(feed.shownRepositories().first?.tasks.first)))
@@ -113,13 +232,34 @@ final class SessionTerminalTests: XCTestCase {
         var waiting: Bool { receive != nil }
         private(set) var closed = false
 
-        func sendBytes(_ bytes: Data) async throws {}
+        var stall = 0
+        private var write: CheckedContinuation<Void, any Error>?
+        var stalled: Bool { write != nil }
+        private(set) var inputs: [Data] = []
+        private(set) var written = 0
+
+        func attach() throws {
+            let reply = Data(#"{"answers":1,"seq":2,"kind":"attached","viewer":"phone","nonce":"fixture","terminal":true,"owner":"phone"}"#.utf8)
+            let resize = Data("\u{1b}_lf1;fixture;{\"seq\":3,\"type\":\"resize\",\"rows\":40,\"cols\":46}\u{1b}\\".utf8)
+            receive?.resume(returning: try OwnerStream.frame(.reply, body: reply) + OwnerStream.frame(.out, body: resize))
+            receive = nil
+        }
+
+        func sendBytes(_ bytes: Data) async throws {
+            guard bytes.first == OwnerTag.input.rawValue else { return }
+            inputs.append(bytes)
+            if written == stall { try await withCheckedThrowingContinuation { write = $0 } }
+            written += 1
+        }
+
         func receiveBytes() async throws -> Data {
             try await withCheckedThrowingContinuation { receive = $0 }
         }
 
         func close() {
             closed = true
+            write?.resume(throwing: CancellationError())
+            write = nil
             receive?.resume(throwing: CancellationError())
             receive = nil
         }
@@ -156,10 +296,10 @@ final class SessionTerminalTests: XCTestCase {
         XCTAssertFalse(terminal.bracketedPaste)
         feed("\u{1b}[?2004h")
         XCTAssertTrue(terminal.bracketedPaste)
-        XCTAssertEqual(SessionTerminalController.replyBytes("one\ntwo\u{1b}", bracketed: true),
-                       Data("\u{1b}[200~one\ntwo\u{1b}[201~".utf8))
-        XCTAssertEqual(SessionTerminalController.replyBytes("one\ntwo", bracketed: false), Data("one two".utf8))
-        XCTAssertNil(SessionTerminalController.replyBytes("\u{1b}\u{7}", bracketed: true))
+        XCTAssertEqual(RemoteAttachment.replyBytes("one\ntwo\u{1b}", bracketed: true),
+                       Data("\u{1b}[200~one\ntwo\u{1b}[201~\r".utf8))
+        XCTAssertEqual(RemoteAttachment.replyBytes("one\ntwo", bracketed: false), Data("one two\r".utf8))
+        XCTAssertNil(RemoteAttachment.replyBytes("\u{1b}\u{7}", bracketed: true))
     }
 
     func testEarlierLinesStayPutWhileOutputArrives() {

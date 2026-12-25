@@ -163,7 +163,7 @@ fn validate_edit(
         if let Some(refusal) =
             super::planning_write::parent_refusal(conn, id.as_str(), parent.as_str())?
         {
-            return Err(StoreError::InvalidAuthority(refusal.into()));
+            return Err(refusal);
         }
     }
     Ok(task)

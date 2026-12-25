@@ -262,6 +262,8 @@ rental. See [Connect clients](server.md) for server lifecycle and phone access.
 
 ```bash
 lf machine add mini                              # register an SSH host; offers to install lf
+lf machine ls --check mini                       # check reachability and compare builds
+lf machine update mini                           # update mini to this Machine's exact build
 lf machine auth login codex mini                 # approve here; mini keeps its own login
 lf --machine mini work ls                               # run any lf command on mini
 lf --machine mini -b run API-12                         # run a Task on mini
@@ -425,15 +427,74 @@ Returned modal-1 (2 sessions copied; ceiling estimate $0.24)
   and its token and cost totals with `lf usage <id>`.
 - A Task sent directly to a rental brings its checkout notes. A rental
   requested through a hub starts from the hub's checkout of the repository.
-  Task rentals return 15 minutes after their last Task finishes. Give-back
+  Task rentals return automatically 15 minutes after their last Task finishes,
+  or 15 minutes before their hard deadline (the soft deadline). Give-back
   copies Session history and checkout notes to the Machine that rented it
-  and drains unsent plan records. Unpushed work or a failed copy blocks
-  return unless you pass `--force`. A rental preempted before the final copy
-  can lose notes still on the sandbox.
+  and drains unsent plan records.
+- **Give-back protection.** Before deleting a rental — on either
+  `lf machine ondemand end <label>` or automatic return — Loopflow inspects
+  every registered repository, live Workspace, and linked Git worktree on
+  the sandbox. Unforced return is refused when any checkout holds uncommitted
+  edits, untracked files, local-only commits (including on a linked checkout,
+  detached `HEAD`, unchecked-out local branch, or `refs/lf/pruned/*`), or Git
+  stashes; when the rental's checkout inventory cannot be verified (for
+  example, an unreachable sandbox, broken `.git` directory, or missing/prunable
+  worktree); or when the final copy fails:
+
+  ```text
+  $ lf machine ondemand end modal-1
+  modal-1 holds the only copy of: /home/ubuntu/.lf/workspaces/app/loo-570 1 commit(s) not on a remote; push it, or `lf machine ondemand end modal-1 --force` discards it
+
+  $ lf machine ondemand end modal-2
+  modal-2 could not verify clean inventory: /home/ubuntu/.lf/workspaces/app/loo-571 prunable worktree; check it, or `lf machine ondemand end modal-2 --force` discards it
+  ```
+
+  Gitignored working notes under `.lf/scratch/` (which are copied home from
+  every inspected checkout before deletion) and internal `refs/lf/scratch/*`
+  and `refs/lf/turns/*` refs do not block give-back. Pass `--force` to discard
+  listed unpushed or unverified work and delete the sandbox anyway. Refusal
+  keeps the sandbox running only until its provider hard deadline or spending
+  cap; a provider deadline or preemption still ends the sandbox and can lose
+  unpushed work or uncopied notes.
 - If the provider already ended the sandbox, `lf machine ondemand end modal-1` settles it
   without `--force` and brings its Tasks back to your Machine. Ended rentals
   leave `lf machine ls` and `lf machine ls --check`; `lf machine ls --check modal-1`
   and `lf machine ondemand ls` still show them.
+
+### Keep remote Machines on the same build
+
+Run `lf machine ls --check <name>` to compare builds. If they differ or protocol
+negotiation fails, Loopflow suggests a command for each direction.
+
+```text
+$ lf machine ls --check mini
+mini  reachable  remote lf 0.17.0+0c85961b1 / local lf 0.17.0+e7966415a
+lf versions differ: remote 0.17.0+0c85961b1, local 0.17.0+e7966415a.
+  Update mini: lf machine update mini
+  Or install mini's build here: lf install --revision 0c85961b1
+
+$ lf machine update mini
+mini: 0.17.0+0c85961b1 → 0.17.0+e7966415a
+
+$ lf machine ls --check mini
+mini  reachable  remote lf 0.17.0+e7966415a / local lf 0.17.0+e7966415a
+```
+
+`lf machine update <name>` installs this build on an added Mac, Linux host,
+or live rental over SSH, even if the remote runs a newer build. The remote
+runs `lf install promote` to refresh its server. If its store has migrations
+this build cannot read, promotion leaves the installation unchanged.
+
+To match the remote here, use the suggested `lf install --version <tag>` or
+`lf install --revision <sha>`. Neither direction changes the recorded update
+stream. If the remote build cannot be identified, the hint suggests plain
+`lf install`, which follows your stream and may select a different build.
+
+A Mac with `Loopflow.app` needs a signed `Loopflow.dmg` from a release or
+a `Packages (main)` run. Use the Mac's main Home. If the matching disk image
+is unavailable, run `lf install --dev` here first. For CLI-only Machines with
+the same OS and architecture, Loopflow can copy this Machine's own `lf`
+when the development package is unavailable.
 
 ## Updates and scheduling
 
@@ -485,7 +546,7 @@ Asana, Doppler and OpenCode. See [Native authentication](subscriptions.md).
 | `lf repo ci [--since 7d]` | Report CI failures and automated repairs |
 | `lf release-run`, `lf release-notes <version>` | Run your repository's release workflow or draft `release/v<version>/NOTES.md` |
 | `lf commit`, `lf sync [TASK\|BRANCH]`, `lf ws …`, `lf worktree …` | Local Git worktrees (`lf wt`) and current-checkout delivery with Task and stack awareness |
-| `lf machine …`, `lf pool …`, `lf ondemand …` | SSH machines, pools, and cloud rentals |
+| `lf machine …`, `lf pool …`, `lf ondemand …` | SSH machines, remote updates, pools, and cloud rentals |
 | `lf machine auth [login\|logout\|ls\|forward]` | Manage provider logins and refresh `forward.files` on a Machine |
 | `lf server status [--diagnostics]`, `lf install` | Local client server, runtime counters, and updates |
 

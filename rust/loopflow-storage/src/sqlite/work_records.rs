@@ -819,7 +819,7 @@ pub(super) fn apply_work(
             && field!(fields, Parent).is_some()
     }) {
         if let Some(refusal) = planning_write::parent_refusal(conn, id, parent.as_str())? {
-            return Err(StoreError::InvalidAuthority(refusal.into()));
+            return Err(refusal);
         }
     }
     let mut columns = BTreeMap::new();

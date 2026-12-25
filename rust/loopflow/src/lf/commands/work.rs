@@ -32,14 +32,16 @@ fn read_saved<T>(
         checkout.as_deref(),
         address,
     )?
-    .ok_or_else(|| {
-        loopflow_execution::engine::Error::new(
-            loopflow_execution::engine::ErrorCode::NotFound,
-            format!("Work {address:?} was not found"),
-        )
-        .with(json!({ "work": address }))
-        .into()
-    })
+    .ok_or_else(|| not_found(address))
+}
+
+pub fn not_found(address: &str) -> anyhow::Error {
+    loopflow_execution::engine::Error::new(
+        loopflow_execution::engine::ErrorCode::NotFound,
+        format!("Work {address:?} was not found"),
+    )
+    .with(json!({ "work": address }))
+    .into()
 }
 
 pub(super) fn detail(directory: Option<&Path>, address: &str) -> Result<WorkDetail> {
@@ -209,7 +211,7 @@ impl InventoryFilters {
 struct InventoryItem {
     task: super::task_row::TaskRow,
     execution: Option<WorkExecution>,
-    lifecycle: Option<loopflow_storage::execution::TaskState>,
+    lifecycle: Option<&'static str>,
     section: loopflow_storage::execution::TaskSection,
     owner: Option<loopflow_model::durable::TaskOwner>,
     runs_on: Option<loopflow_model::durable::TaskRunsOn>,
@@ -317,7 +319,8 @@ pub fn list(directory: &Path, args: &crate::lf::TaskListArgs, json: bool) -> Res
                     .ended_at
                     .map(loopflow_execution::output::format_time)
                     .unwrap_or_else(|| "-".into());
-                println!("{} · {ended} · {}", task.identifier, task.title);
+                let state = inventory_state(row.lifecycle, "");
+                println!("{}{state} · {ended} · {}", task.identifier, task.title);
             }
             if let Some(next) = next {
                 println!("more: lf work ls --closed --after {next} (keep the same filters)");
@@ -401,6 +404,22 @@ fn list_saved(directory: &Path, args: &crate::lf::TaskListArgs, json: bool) -> R
     Ok(())
 }
 
+fn inventory_state(lifecycle: Option<&str>, detail: &str) -> String {
+    let mut output = String::new();
+    if let Some(word) = lifecycle {
+        let mut label = word.to_owned();
+        label[..1].make_ascii_uppercase();
+        if !detail.starts_with(&label) {
+            output = format!(" · {label}");
+        }
+    }
+    if !detail.is_empty() {
+        output.push_str(" · ");
+        output.push_str(detail);
+    }
+    output
+}
+
 fn print_tree(rows: &[work::InventoryRow]) {
     use std::collections::{HashMap, HashSet};
 
@@ -416,36 +435,34 @@ fn print_tree(rows: &[work::InventoryRow]) {
         }
     }
     let mut stack: Vec<_> = roots.into_iter().rev().map(|row| (row, 0)).collect();
-    let mut previous_ended = None;
+    let mut previous_parent = None;
     while let Some((row, mut depth)) = stack.pop() {
         let work = &row.planning.work;
         if depth == 0 {
-            let ended = work
-                .parent_id
-                .as_ref()
-                .filter(|_| row.planning.ended_parent);
-            if let Some(parent) = ended {
-                if ended != previous_ended {
-                    println!("{parent} (ended)");
+            if let Some(parent) = &row.planning.context_parent {
+                if work.parent_id.as_ref() != previous_parent {
+                    let suffix = if parent.ended { " (ended)" } else { "" };
+                    println!("{} · {}{suffix}", parent.label, parent.title);
                 }
                 depth += 1;
             }
-            previous_ended = ended;
+            previous_parent = work.parent_id.as_ref();
         }
         let indent = "  ".repeat(depth);
-        let state = match (&row.moving, &row.planning.runs_on) {
-            (Some(moving), _) => format!(" · {moving}"),
-            (None, Some(remote)) => format!(
-                " · {} (execution unobserved)",
+        let detail = match (&row.moving, &row.planning.runs_on) {
+            (Some(moving), _) => moving.as_str(),
+            (None, Some(remote)) => &format!(
+                "{} (execution unobserved)",
                 loopflow_execution::ops::task_ownership::runs_elsewhere(remote)
             ),
-            (None, None) if row.planning.held => " · Held".into(),
+            (None, None) if row.planning.held => "Held",
             (None, None) => row
                 .execution
                 .as_ref()
                 .filter(|_| row.section != loopflow_storage::execution::TaskSection::Area)
-                .map_or_else(String::new, |state| format!(" · {}", state.sentence)),
+                .map_or("", |state| state.sentence.as_str()),
         };
+        let state = inventory_state(row.lifecycle, detail);
         let owner = row
             .planning
             .owner
@@ -565,6 +582,7 @@ pub(crate) fn create_named(
     parent: Option<&str>,
     project: bool,
 ) -> Result<WorkRow> {
+    loopflow_storage::work::edit::validate_work_name(name)?;
     let repo = discover(directory)?;
     block_on(async {
         let store = planning_sync::planning_store().await?;
@@ -666,14 +684,6 @@ pub(crate) fn update(
     })
 }
 
-fn links_in(directory: &Path, address: &str) -> Result<(WorkId, Vec<WorkLink>)> {
-    let repo = discover(directory)?;
-    let store = read_existing_registry()?.context("no saved Work")?;
-    let work = require_work(&store, &repo.to_string(), address)?;
-    let links = store.sqlite.work_links(&work.id)?;
-    Ok((work.id, links))
-}
-
 /// The tracker links on Work and its ancestors.
 pub(crate) fn work_links(work: &WorkId) -> Result<Vec<WorkLink>> {
     let store = read_existing_registry()?.context("no saved Work")?;
@@ -681,12 +691,17 @@ pub(crate) fn work_links(work: &WorkId) -> Result<Vec<WorkLink>> {
 }
 
 pub fn links(directory: &Path, address: &str, json: bool) -> Result<()> {
-    let (id, links) = links_in(directory, address)?;
+    let repo = discover(directory)?;
+    let store = read_existing_registry()?.context("no saved Work")?;
+    let work = require_work(&store, &repo.to_string(), address)?;
+    let links = store.sqlite.work_links(&work.id)?;
     if json {
         println!("{}", serde_json::to_string_pretty(&links)?);
+    } else if links.is_empty() {
+        println!("No links on {}.", work.identifier);
     } else {
         for link in links {
-            let inherited = if link.work_id == id {
+            let inherited = if link.work_id == work.id {
                 ""
             } else {
                 " (inherited)"

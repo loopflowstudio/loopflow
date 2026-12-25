@@ -3,6 +3,7 @@
 ```bash
 lf server status               # check local client server readiness and any connection error
 lf server status --diagnostics --json   # live threads, SQLite opens, spawned commands, and held facts
+lf server restart              # replace the local server and refresh its login-shell environment snapshot
 lf install                     # update Loopflow and keep its server registration in sync
 ```
 
@@ -28,8 +29,10 @@ Each operation lists its permitted callers (`x-callers`), visibility
 | You want to… | Use |
 |---|---|
 | Run work on another computer | `lf machine add mini`, then `lf --machine mini …` |
+| Update an added remote Machine to this build | `lf machine update mini` |
 | Check Desktop's connection to Loopflow | `lf server status` |
 | Check server threads, store opens, and spawns | `lf server status --diagnostics --json` |
+| Restart the server to pick up shell startup changes | `lf server restart` |
 | Install or update Loopflow and its server | `lf install` |
 
 Machine commands choose **where work runs**. The server opens a Task's files,
@@ -56,19 +59,24 @@ disk or on GitHub.
   last cached view visible, and confirm unchanged baselines on reconnect without
   dropping the watch (incompatible protocol revisions and typed refusals stop
   and surface the error). Task edits (Complete, Claim, Move) show immediately
-  and retry lost links under the same envelope `idempotency_key` with
-  exponential backoff (250 ms up to a 4-second delay): Desktop caps retries at a
-  60-second wall-clock deadline before surfacing `outcome_unknown`, while Mobile
-  (and Desktop's Work memory editor) keeps retrying until the Machine answers or
-  the task is cancelled and disables edit controls after ~10 seconds without the
-  server ([Changes show at once](surfaces.md#changes-show-at-once)). Checkpoint
-  replies (`run.answer`) do not auto-retry on link loss; both Desktop and Mobile
-  surface `outcome_unknown` and reconcile via `checkpoint.get`.
+  and retry after link loss with the same envelope `idempotency_key` so the
+  server can return a saved answer. The retry delay starts at 250 ms and doubles
+  up to 4 seconds. Desktop Task edits have a 60-second wall-clock retry deadline
+  before surfacing `outcome_unknown`. Mobile and Desktop's Work memory editor
+  retry for up to 24 hours or until the Machine answers or the edit is cancelled.
+  Their edit controls disable after about 10 seconds offline
+  ([Changes show at once](surfaces.md#changes-show-at-once)). On iPhone, tapping
+  **Undo** immediately restores the row. Mobile sends Reopen with its own key
+  only after Complete succeeds, even across a reconnect. If the Machine can’t
+  confirm completion, Mobile refreshes the Work and leaves Reopen unsent.
+- **Checkpoint replies.** After a link loss during `run.answer`, Desktop and
+  Mobile mark the reply as unconfirmed and use `checkpoint.get` to check what
+  was recorded. Automatic recovery only reads the original checkpoint.
 - **Conversations.** Agents run in a **holder** process beside the server, not
-  inside it. When `lf install` restarts the server or a connection drops,
-  agents keep running, Desktop shows **Reconnecting…**, input pauses, and the
-  pane catches up from buffered output once reconnected. Selection, copy, Find,
-  and scrollback stay usable throughout. Click **Retry connection** if automatic
+  inside it. Agents keep running through server restarts and connection drops.
+  Desktop shows **Reconnecting…** and pauses input. The pane catches up from
+  buffered output once reconnected. Selection, copy, Find, and scrollback stay
+  usable throughout. Click **Retry connection** if automatic
   retries stop, or **Refresh session** in the pane title menu if the status
   connection is lost; neither restarts the agent or replays uncertain
   keystrokes.
@@ -107,13 +115,16 @@ Desktop, iPhone, and browser review pages use the same execution reads and
 writes as the CLI. For example, Laptop can show a checkpoint on mini and
 forward the reply.
 
-On iPhone, **Ready** subscribes to `machines.state` with `status: ["waiting"]`
+On iPhone, **Waiting** subscribes to `machines.state` with `status: ["waiting"]`
 over the paired Machine's existing connection. It keeps the last report from
 each offline Machine and enables answers only when that Machine reports live.
 The phone sends `run.answer` with `work_id`, the reporting `machine`,
-the displayed `run_step_id` and `generation`, and `session_id: null`. If a reply drops in
-flight, iPhone checks `checkpoint.get` on the origin Machine instead of
-auto-resending. Opening a reported Session's transcript pins the read to the
+the displayed `run_step_id` and `generation`, and `session_id: null`. If the link
+drops before confirmation, Mobile keeps the question and calls `checkpoint.get`
+with the same Machine, Work, step and generation on reconnect or relaunch,
+even after the checkpoint leaves **Waiting**. A `waiting` result can precede
+the original write. Mobile keeps the reply unconfirmed and never resends it
+automatically. Opening a reported Session's transcript pins the read to the
 reporting Machine.
 
 ```text
@@ -213,7 +224,7 @@ $ lf work diff LOO-12 src/retry.rs --json
 | `machine.{state,ls,doctor}` | `machine.state` returns local `MachineState` with `observed_at`, `read_at` (the `planning` revision read in the snapshot), `works`, `unbound_workspaces`, `unbound_sessions`, `provider_limits`, and `disk` (`null` when healthy, or `{ condition: "warning" | "unknown", sentence }`). A `status` filter retains matching `works`, clears both unbound lists, and passes active provider waits and `disk` through. `machine.ls` lists registered Machines; `machine.doctor` runs the ledger self-audit. |
 | `run.{admit,continue,ls,show,pause,answer}` | `run.continue` (`{ work_id, flow, from, agent, machine }`, what `lf run <ID> --from` does) continues the Work's primary Run or starts one; `run.admit` refuses while a primary Run stands. `run.admit` admits a primary Run (`{ creation_id, work_id, machine, flow, from, agent, approve }`) without client `directory`; `run.ls` lists Runs (for a `work_id`, an explicit `machine`, or this Machine); `run.show` (`{ run_id, work_id, machine }`) returns a Run with `status`, its named or frozen ephemeral Flow, and steps carrying `session_id`, `exit_code`, `error`, and typed `stop` (`checkpoint` or `external_wait`); `run.pause` holds or stops a Work's Run (`work_id`); `run.answer` atomically answers a waiting checkpoint (`{ work_id, machine, run_step_id, generation, value, session_id }`, where `generation` is required-nullable (`u64` or `null`; Desktop and Mobile always send the observed `UInt64`)). |
 | `checkpoint.get` | Read-only check for an exact `(run_step_id, generation)` with `work_id` and pinned `machine`. Returns `waiting`, `answered` (with the winning `CheckpointAnswer`), `stale`, or `not_found`. |
-| `steer.{send,preview,get,retract}` | `steer.send` (`{ target, body, delivery, work_id, machine }`; `work_id` is a Session target's Work, so the server finds where it runs, and is `null` otherwise) sends an `immediate` or `after_turn` steer to a Work or Session using the same owner resolver as `steer.preview`. Unpinned remote Tasks fall back locally on pre-connect failure (`reached: "shared" \| "here"`, `runs_on`); an unreachable pinned `machine` returns `unavailable`; a post-transmit drop returns `outcome_unknown` for replay under the same `idempotency_key`. `steer.get` (`{ steer_id, work_id, machine }`) reads or subscribes to delivery status; `steer.retract` (`{ steer_id, work_id, machine }`) retracts before any Session claims it. |
+| `steer.{send,preview,get,retract}` | `steer.send` sends an `immediate` or `after_turn` steer to a Work or Session. Set `work_id` to the Session's Work for routing, or `null` for a Work target. A `machine` pin on either `steer.preview` or `steer.send` selects that Machine, including the gateway itself. On the first attempt, an unpinned remote Task can fall back locally if the connection fails to open (`reached: "shared" \| "here"`, `runs_on`). An unreachable pinned Machine returns `unavailable` before dispatch. [Retry a steer after a lost reply](#retry-a-steer-after-a-lost-reply). `steer.get` (`{ steer_id, work_id, machine }`) reads or subscribes to delivery status. `steer.retract` takes the same fields and retracts before any Session claims it. |
 | `session.*` | Every Session-addressed operation carries `{ session_id, work_id, machine }` inline (`work_id` and `machine` required-nullable). Includes `session.ls` (bounded, optional `work_id`, `headless`, `finished`), `session.show` (subscribable), `session.open`, `session.attach`, `session.restart` (`{ session_id, work_id, machine, agent, fresh_thread, confirm_restart, creation_id }`), `session.{rename,bind}` (typed IDs, no `directory`), and `session.{transcript,transcript.chunk,live_tail,turn_diffs,turn_fork,continuity,draft.set,draft.claim,reading.handoff,image.save,steers}`. |
 | `skill.*`, `flow.*` | `skill.{ls,show,customize,run}` and `flow.{ls,show,customize,run}` inspect, customize, and run Skills and Flows. |
 | `config.*` | `config.{catalog,show,get,set,unset,explain,edit,theme,scope,preview,promote}`. Explain, scope, and promote accept `work_id`. Shared `.lf/config.yaml` is read-only, including for previews. `config.scope` reports `editable` per file and `can_promote` per slot. `config.promote` moves a Wave override to the repository section of `.lf/config.local.yaml` and previews a single `path` and `patch`. |
@@ -303,6 +314,13 @@ A refused write also returns `{ "planning": N }` if `planning` advanced while
 it ran. Otherwise it returns `revisions: null` and clients roll back immediately.
 Reads also return `revisions: null`.
 
+#### Retry a steer after a lost reply
+
+Suppose Laptop forwards this instruction to mini for LOO-15. The reply
+gets lost after mini saves it. Reconnect to Laptop and repeat the request
+with `id: "st-2"`, keeping the same `idempotency_key` and exact `operation`.
+LOO-15 gets one comment and one steer, even if the Task has since moved.
+
 ```json
 {
   "type": "request",
@@ -318,6 +336,28 @@ Reads also return `revisions: null`.
   }
 }
 ```
+
+The retry returns the original `steer_id`, delivery receipt and mini's
+`revisions.planning`, even after a server restart or the 24-hour answer cache
+expires. If mini stopped after saving but before recording delivery details,
+the receipt confirms only the save. For current delivery after a move,
+use `steer.get` with the original Machine's ID in `machine`. A Work lookup
+alone follows the current owner.
+
+Retry through the same gateway. Both Machines must have been upgraded
+before the original send and still have their receipts. Changing any
+`steer.send` field under the same key returns `invalid`. Wrapping the same
+saved steer in `performance.write` adds work counts to the reply. A fresh
+key sends a second instruction, even with identical text.
+
+If Laptop cannot confirm the result with mini, it returns `outcome_unknown`.
+Keep the keyed request for explicit retry. Treat an unreadable receipt the
+same way. A refusal on a later connection cannot rule out an earlier save.
+
+With `idempotency_key: null`, Laptop reports `outcome_unknown` on a lost
+peer reply and stops. Check the Task or Session before sending again.
+
+#### Attend example
 
 ```json
 {
@@ -357,6 +397,8 @@ Reads also return `revisions: null`.
   "revisions": { "planning": 13 }
 }
 ```
+
+### Machine routing
 
 An explicit `machine` pins an operation to that Machine. With `machine: null`,
 operations that accept `work_id` follow the Work to its owner. A gateway
@@ -600,6 +642,19 @@ Adding a linked worktree registers its main checkout. Subdirectories and
 non-repositories are rejected. See [Repository portfolio](config.md#repository-portfolio)
 for discovery, Wave import, and how empty checkouts appear in `work.ls`.
 
+## Restart the server
+
+Run `lf server restart` after editing shell startup files such as `.zshrc`
+or if the server started without held terminals. New work sessions and Desktop
+shells use the [refreshed environment](sessions.md#work-session-environment-and-launch-flags). Running agents keep
+their environment while [Desktop reconnects](#keep-working-through-a-connection-loss).
+Reopen [browser review pages](#browser-review-pages) with `lf page show <path>`.
+
+The command starts a new server even if the same build is running. It respects
+disabled background access settings. It waits up to 25 seconds for
+readiness and prints status JSON with the new `instance` ID, with or without
+`--json`. For a remote Machine, run `lf --machine <machine> server restart`.
+
 ## Updates and disabled background access
 
 `lf install` updates the Machine without ending compatible held conversations
@@ -617,6 +672,10 @@ and read the store. An inactive server stays off until needed.
 - If the update is interrupted, run `lf install` to finish recovery.
 - If replacement startup fails after commit, the new build stays selected.
   Inspect `lf server status`, then run `lf install server` to retry.
+
+If a remote Machine refuses the protocol revision, run `lf machine update <name>`
+to install this build there. To match its build here, follow the
+[install command in the warning](ops.md#keep-remote-machines-on-the-same-build).
 
 To restore disabled background access, enable Loopflow in macOS System
 Settings or enable its user service on Linux. Status checks, Retry, and
@@ -670,8 +729,8 @@ declared action buttons speak directly to `lf server` over WebSocket.
   `work.create`, `work.update`, `steer.send`, and `memory.*` are ever granted)
   (pages without `#lf-page` receive zero WebSocket operations).
 - `lf server status` never prints tokens, and tokens are never written to disk.
-- Restarting or stopping `lf server` (including during `lf install`) invalidates
-  all page tokens. Any open browser tab shows a banner
+- Restarting or stopping the server invalidates all page tokens. Any open
+  browser tab shows a banner
   (`Loopflow server disconnected — run lf page show <path>`) and falls back to
   copying replies to the clipboard until reopened. The port stays the same, so
   the reopened page keeps your unsent notes and the receipts of actions it ran.

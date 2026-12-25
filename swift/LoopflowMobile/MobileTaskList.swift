@@ -238,21 +238,21 @@ extension PendingChanges {
     public func apply(to rows: [MobileTaskRow], readAt: Revisions?) -> [MobileTaskRow] {
         var rows = rows
         for change in uncovered(at: readAt) {
-            guard let task = change.command.task else { continue }
-            for index in rows.indices where rows[index].id.rawValue == task || rows[index].identifier == task {
-                switch change.command {
-                case .complete, .abandon: rows[index].ended = true
-                case .reopen: rows[index].ended = false
-                case .claim: rows[index].owned = true
-                case .unassign: rows[index].owned = false
-                case .auto(_, let on): rows[index].auto = on
-                case .attend(_, let on): rows[index].attended = on
-                case .pause:
+            for index in rows.indices {
+                let work = rows[index].id
+                switch change.write {
+                case .workComplete(work, _), .workAbandon(work): rows[index].ended = true
+                case .workReopen(work): rows[index].ended = false
+                case .workClaim(work): rows[index].owned = true
+                case .workUnassign(work): rows[index].owned = false
+                case .workAuto(work, let on, _, _): rows[index].auto = on
+                case .workAttend(work, let on, _): rows[index].attended = on
+                case .runPause(work, _, false, _):
                     for placement in rows[index].placements.indices {
                         rows[index].placements[placement].execution.status = .stopped
                         rows[index].placements[placement].execution.failed = false
                     }
-                case .run, .interrupt, .memory: break
+                default: break
                 }
             }
         }

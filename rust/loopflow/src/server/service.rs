@@ -36,11 +36,11 @@ use super::wire::{
     MAX_MESSAGE, MIN_REVISION, REVISION, TICKET_LIFETIME,
 };
 use crate::lf::commands::read::Read;
+use crate::lf::commands::write::{WriteContext, WriteResult};
 use loopflow_execution::engine::{Error, ErrorCode};
 use loopflow_execution::machine::client::PeerScope;
 use loopflow_execution::transport::registry::Registry;
 use loopflow_model::durable::{Machine, RepositoryId};
-use loopflow_model::revisions::Revisions;
 
 /// How long a connection has to send its first message.
 const FIRST_MESSAGE: Duration = Duration::from_secs(5);
@@ -1657,7 +1657,7 @@ async fn shell_here(
 fn no_held_terminals() -> Error {
     Error::new(
         ErrorCode::Unavailable,
-        "this server hosts no held terminals; see logs/lf.log and restart the Machine server",
+        "this server hosts no held terminals; see logs/lf.log and run `lf server restart`",
     )
     .with(serde_json::json!({ "resource": "held_terminals" }))
 }
@@ -2267,10 +2267,10 @@ async fn request(
     }
 }
 
-fn measured_result(
+pub(super) fn measured_result<E>(
     measured: bool,
-    run: impl FnOnce() -> Result<serde_json::Value>,
-) -> Result<serde_json::Value> {
+    run: impl FnOnce() -> Result<serde_json::Value, E>,
+) -> Result<serde_json::Value, E> {
     if !measured {
         return run();
     }
@@ -2291,9 +2291,13 @@ async fn operate(
     hosted: Arc<super::HostedSessions>,
 ) -> Answer {
     let measured = matches!(&operation, Operation::Measured(_));
-    let remembered = idempotency_key
-        .as_ref()
-        .map(|key| Remembered::new(key.clone(), &operation));
+    let remembered = idempotency_key.map(|key| {
+        let peer = match &origin {
+            Origin::Peer(PeerScope::Sender(sender)) => Some(&sender.repository),
+            _ => None,
+        };
+        Remembered::new(key, &operation, peer)
+    });
     let operation = match operation {
         Operation::Write(change)
         | Operation::Measured(super::wire::MeasuredOperation::Write { change }) => {
@@ -2301,38 +2305,43 @@ async fn operate(
                 Ok(target) => target,
                 Err(error) => return Answer::read(Err(unavailable(error))),
             };
-            return effect(
-                target,
-                remembered,
-                id,
-                instance,
-                trace_id,
-                measured,
-                move |owner| {
-                    let _held = reservation;
-                    let steering = hosted.steering();
-                    Ok(serde_json::to_value(match origin {
-                        Origin::Local { peers, .. } => change.run_with(
-                            steering,
-                            idempotency_key.as_deref(),
-                            |machine, sender, write| {
-                                let mut response =
-                                    peers.save(machine, sender, write, idempotency_key.clone())?;
-                                *owner = response.revisions.take();
-                                Ok(response)
-                            },
-                        )?,
-                        Origin::Peer(PeerScope::Sender(sender)) => {
-                            change.run_here(&sender, steering, idempotency_key.as_deref())?
+            let (id, instance, trace_id) = (id.to_owned(), instance.to_owned(), trace_id.clone());
+            return tokio::task::spawn_blocking(move || {
+                let _held = reservation;
+                if let Origin::Peer(PeerScope::Sender(sender)) = &origin {
+                    if let Err(error) = change.check_peer_steer(sender) {
+                        return Answer::read(Err(Error::written(&error)));
+                    }
+                }
+                effect(
+                    target,
+                    remembered.as_ref(),
+                    &id,
+                    &instance,
+                    &trace_id,
+                    measured,
+                    |context| {
+                        let steering = hosted.steering();
+                        match origin {
+                            Origin::Local { peers, .. } => {
+                                let key = context.key;
+                                change.run_with(steering, context, |machine, sender, write| {
+                                    peers.save(machine, sender, write, key.map(str::to_owned))
+                                })
+                            }
+                            Origin::Peer(PeerScope::Sender(sender)) => {
+                                change.run_here(&sender, steering, context)
+                            }
+                            Origin::Peer(PeerScope::Resident) => change.run_resident(steering),
+                            Origin::Peer(PeerScope::Repository(_)) => {
+                                unreachable!("peer_read rejects writes")
+                            }
                         }
-                        Origin::Peer(PeerScope::Resident) => change.run_resident(steering)?,
-                        Origin::Peer(PeerScope::Repository(_)) => {
-                            unreachable!("peer_read rejects writes")
-                        }
-                    })?)
-                },
-            )
-            .await;
+                    },
+                )
+            })
+            .await
+            .unwrap_or_else(|join| Answer::read(Err(Error::outcome_unknown(&join.into()))));
         }
         operation => operation,
     };
@@ -3099,35 +3108,28 @@ async fn session_boundary(
 /// disconnection releases the client; the effect finishes, and a repeat under
 /// its request ID gets this answer. Diagnostics the shared functions print go
 /// to the request's log.
-async fn effect(
+fn effect(
     target: serde_json::Value,
-    remembered: Option<Remembered>,
+    remembered: Option<&Remembered>,
     id: &str,
     instance: &str,
     trace_id: &loopflow_model::id::TraceId,
     measured: bool,
-    run: impl FnOnce(&mut Option<Revisions>) -> Result<serde_json::Value> + Send + 'static,
+    run: impl FnOnce(&mut WriteContext<'_>) -> Result<WriteResult>,
 ) -> Answer {
-    let (id, instance, trace_id) = (id.to_owned(), instance.to_owned(), trace_id.clone());
-    tokio::task::spawn_blocking(move || {
-        super::answers::write(remembered, |owner| {
-            let mut diagnostics = Vec::new();
-            let result = measured_result(measured, || {
-                loopflow_execution::journal::request::run(&trace_id, &target, || {
-                    loopflow_execution::journal::request::answer_first(|| {
-                        loopflow_execution::journal::request::diagnostics(&mut diagnostics, || run(owner))
-                    })
-                })
-            });
-            for line in String::from_utf8_lossy(&diagnostics).lines() {
-                tracing::info!(request = %id, %trace_id, diagnostic = line, "Server command diagnostic");
-            }
-            tracing::info!(request = %id, %instance, %trace_id, ok = result.is_ok(), "Server command finished");
-            result.map_err(|error| Error::written(&error))
-        })
+    super::answers::write(remembered, measured, |context| {
+        let mut diagnostics = Vec::new();
+        let result = loopflow_execution::journal::request::run(trace_id, &target, || {
+            loopflow_execution::journal::request::answer_first(|| {
+                loopflow_execution::journal::request::diagnostics(&mut diagnostics, || run(context))
+            })
+        });
+        for line in String::from_utf8_lossy(&diagnostics).lines() {
+            tracing::info!(request = %id, %trace_id, diagnostic = line, "Server command diagnostic");
+        }
+        tracing::info!(request = %id, %instance, %trace_id, ok = result.is_ok(), "Server command finished");
+        result.map_err(|error| Error::written(&error))
     })
-    .await
-    .unwrap_or_else(|join| Answer::read(Err(Error::outcome_unknown(&join.into()))))
 }
 
 fn busy(id: &str, limit: &str, max: usize) -> ServerMessage {

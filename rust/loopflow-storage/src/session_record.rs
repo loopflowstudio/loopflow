@@ -274,29 +274,20 @@ impl SessionHistory {
             .and_then(|(input, output)| input.checked_add(output))
     }
 
-    pub fn work_label(&self) -> String {
+    pub fn work_label(&self) -> &str {
         if self
             .providers
             .iter()
             .any(|provider| provider.task_id != self.task_id || provider.wave_id != self.wave_id)
         {
-            return "mixed/unknown · see provider history".into();
+            return "mixed/unknown · see provider history";
         }
         if let Some(task) = &self.task_id {
-            return format!(
-                "task/{}",
-                self.task_identifier.as_deref().unwrap_or(task.as_str())
-            );
+            return self.task_identifier.as_deref().unwrap_or(task.as_str());
         }
-        self.wave_id
-            .as_ref()
-            .map(|wave| {
-                format!(
-                    "wave/{}",
-                    self.wave_name.as_deref().unwrap_or(wave.as_str())
-                )
-            })
-            .unwrap_or_else(|| "-".into())
+        self.wave_id.as_ref().map_or("-", |wave| {
+            self.wave_name.as_deref().unwrap_or(wave.as_str())
+        })
     }
 }
 

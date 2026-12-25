@@ -260,6 +260,13 @@ pub fn running_owners(database: &Path) -> StoreResult<Vec<RunningOwner>> {
     running_owners_in(&conn)
 }
 
+impl super::SqliteStore {
+    pub fn running_owners(&self) -> StoreResult<Vec<RunningOwner>> {
+        let conn = self.conn.lock().expect("store mutex poisoned");
+        running_owners_in(&conn)
+    }
+}
+
 fn running_owners_in(conn: &Connection) -> StoreResult<Vec<RunningOwner>> {
     let mut statement = conn.prepare(RUNNING_OWNERS)?;
     let rows = statement.query_map([], |row| {

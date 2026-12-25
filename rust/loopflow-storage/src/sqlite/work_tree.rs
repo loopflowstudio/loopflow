@@ -61,12 +61,19 @@ const TASK_CLOSED_AT: &str = "CASE WHEN w.abandoned_at IS NOT NULL
     THEN strftime('%Y-%m-%dT%H:%M:%SZ',w.abandoned_at,'unixepoch')
     ELSE COALESCE(w.planning_completed_at,strftime('%Y-%m-%dT%H:%M:%SZ',w.updated_at,'unixepoch')) END";
 
+#[derive(Debug)]
+pub struct ContextParent {
+    pub label: String,
+    pub title: String,
+    pub ended: bool,
+}
+
 /// The planning facts and recorded claim behind one Work inventory row.
 #[derive(Debug)]
 pub struct ListedWork {
     pub work: WorkRow,
     pub closed: Option<TaskState>,
-    pub ended_parent: bool,
+    pub context_parent: Option<ContextParent>,
     pub held: bool,
     pub owner: Option<TaskOwner>,
     pub runs_on: Option<TaskRunsOn>,
@@ -286,7 +293,11 @@ impl SqliteStore {
         let sql = format!(
             "{} SELECT {WORK_COLUMNS},{LIST_COLUMNS},{area},{address} AS named_address,
                     w.abandoned_at IS NOT NULL AS abandoned,
-                    parent.id IS NOT NULL AND NOT {parent_open} AS ended_parent,
+                    parent.id IS NOT parent.repository_id AND
+                        (NOT {parent_open} OR (?3 AND parent.short_name IS NULL)) AS context_parent,
+                    NOT {parent_open} AS ended_parent,
+                    COALESCE(parent.short_name,parent.issue_identifier) AS parent_label,
+                    COALESCE(parent.issue_title,parent.issue_identifier) AS parent_title,
                     w.planning_pull_request,
                     EXISTS(SELECT 1 FROM work_local p WHERE p.work_id=w.id AND p.paused_at IS NOT NULL) AS held
              FROM subtree b CROSS JOIN tasks w ON w.id=b.id
@@ -323,7 +334,15 @@ impl SqliteStore {
                         work_row(row)?,
                         row.get::<_, Option<String>>("named_address")?,
                         row.get::<_, bool>("abandoned")?,
-                        row.get::<_, bool>("ended_parent")?,
+                        if row.get::<_, bool>("context_parent")? {
+                            Some(ContextParent {
+                                label: row.get("parent_label")?,
+                                title: row.get("parent_title")?,
+                                ended: row.get("ended_parent")?,
+                            })
+                        } else {
+                            None
+                        },
                         row.get::<_, Option<String>>("planning_pull_request")?,
                         row.get::<_, bool>("held")?,
                     ))
@@ -341,11 +360,19 @@ impl SqliteStore {
         rows.into_iter()
             .zip(ids)
             .map(
-                |((mut work, address, abandoned, ended_parent, pr, held), id)| {
+                |((mut work, address, abandoned, mut context_parent, pr, held), id)| {
                     work.identifier = match address {
                         Some(address) => address,
                         None => super::children::shorten_task_label(&conn, &id, work.identifier)?,
                     };
+                    if let (Some(parent), Some(parent_id)) = (&mut context_parent, &work.parent_id)
+                    {
+                        parent.label = super::children::shorten_task_label(
+                            &conn,
+                            &TaskId::from_raw(parent_id.as_str()),
+                            std::mem::take(&mut parent.label),
+                        )?;
+                    }
                     let ownership = owners.remove(&id);
                     Ok(ListedWork {
                         work,
@@ -354,7 +381,7 @@ impl SqliteStore {
                         } else {
                             TaskState::Done
                         }),
-                        ended_parent,
+                        context_parent,
                         held,
                         runs_on: ownership
                             .as_ref()

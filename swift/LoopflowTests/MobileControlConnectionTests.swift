@@ -32,6 +32,8 @@ struct MobileControlConnectionTests {
         do {
             let attachment = try await client.terminalAttachment(.shell, task: "task_phone") { current }
             #expect(next == "redeem")
+            #expect(attachment.address == .shell(machine: "paired-machine", workspace: WorkspaceId(rawValue: "ws_replacement"),
+                                                shellID: "mobile-task_phone"))
             attachment.close()
         } catch {
             if next == "closed" { #expect(error is CancellationError) }
@@ -44,6 +46,29 @@ struct MobileControlConnectionTests {
         // Each ticket first looks up which Machine and Workspace hold the shell.
         let attach = ["work.show", "workspace.ls", "workspace.shell.attach"].map(JSONValue.string)
         #expect(await peer.operations == (next == "closed" ? attach : attach + attach))
+    }
+
+    @Test func replacementDuringControlOpenClosesTheLateConnectionWithoutSending() async throws {
+        let peer = PhoneControlPeer(machine: "paired-machine")
+        defer { peer.close() }
+        let opening = AsyncStream<CheckedContinuation<Void, Never>>.makeStream()
+        let endpoint = ServerEndpoint(
+            client: ServerClientIdentity(kind: "mobile", platform: "ios", name: "Loopflow", version: "test"),
+            control: {
+                await withCheckedContinuation { opening.continuation.yield($0) }
+                return peer
+            }, ticketed: { throw RegistryQueryError("Unexpected ticket") })
+        let address = try #require(URL(string: "https://machine.invalid"))
+        let client = RemoteMobileClient(savedMachine: SavedMachine(endpoint: address, machineID: "paired-machine"),
+                                        endpoint: endpoint)
+        let read = Task { try await client.themeChoice() }
+        var attempts = opening.stream.makeAsyncIterator()
+        let admit = try #require(await attempts.next(isolation: MainActor.shared))
+        client.invalidate()
+        admit.resume()
+        await #expect(throws: (any Error).self) { try await read.value }
+        try await eventually("retired control closes", timeout: .seconds(2)) { peer.closed }
+        #expect(await peer.operations.isEmpty)
     }
 
     @Test func idleControlLossAndReturnDoNotNeedATaskListReading() async throws {
@@ -148,7 +173,7 @@ private actor PhoneControlPeer: ServerCarrier {
                 } else if kind == .string("work.show") {
                     try Self.fixture("contract_work", key: "detail")
                 } else if kind == .string("workspace.ls") {
-                    try Self.fixture("contract_workspace")
+                    try Self.workspaces(moved: attaches > 0)
                 } else {
                     ["path": "/config.yaml", "key": "theme", "value": "fixture-theme", "lifecycle": "live"]
                 }
@@ -160,6 +185,16 @@ private actor PhoneControlPeer: ServerCarrier {
 
     func receive() async -> Data? {
         await responses.first { _ in true }
+    }
+
+    private static func workspaces(moved: Bool) throws -> [String: Any] {
+        var result = try fixture("contract_workspace")
+        if moved {
+            var rows = try #require(result["workspaces"] as? [[String: Any]])
+            rows[0]["id"] = "ws_replacement"
+            result["workspaces"] = rows
+        }
+        return result
     }
 
     private static func fixture(_ name: String, key: String? = nil) throws -> [String: Any] {

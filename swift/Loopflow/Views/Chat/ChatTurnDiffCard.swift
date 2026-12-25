@@ -274,7 +274,7 @@ private struct ChatTurnDiffFile: View {
         .font(Typography.mono)
         .foregroundStyle(tone?.ink ?? palette.textSecondary)
         .padding(.vertical, Spacing.xxs)
-        .background(selected ? palette.keyboardFocus.opacity(0.24) : (tone?.fill ?? .clear),
+        .background(selected ? palette.keyboardFocus.opacity(PaletteDefinition.selectedLineOpacity) : (tone?.fill ?? .clear),
                     in: RoundedRectangle(cornerRadius: CornerRadius.row))
         .contentShape(Rectangle())
     }

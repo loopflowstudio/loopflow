@@ -14,15 +14,19 @@ public enum GhosttyThemeMapping {
     }
 
     public static func palette(_ terminal: TerminalPalette, appearance: Bool? = nil) -> PaletteDefinition {
-        let textEnd = terminal.background.contrastingText
+        palette(background: terminal.background, foreground: terminal.foreground, indexed: terminal.indexed,
+                dark: appearance ?? terminal.background.prefersLightText)
+    }
+
+    static func palette(background base: ThemeRGB, foreground ink: ThemeRGB, indexed: [ThemeRGB], dark: Bool) -> PaletteDefinition {
+        let textEnd = base.contrastingText
         let lightInk = textEnd.hex != 0
-        let dark = appearance ?? lightInk
         let opacity = PaletteDefinition.selectionOpacity(dark: dark)
         let groundEnd = ThemeRGB(textEnd.hex ^ 0xFFFFFF)
         // Near middle gray there may be no readable ink on the derived overlays.
         // Move only the app ground far enough to make room for the full paint.
         let background = (0...255).lazy.map {
-            terminal.background.mixed(with: groundEnd, amount: Double($0) / 255)
+            base.mixed(with: groundEnd, amount: Double($0) / 255)
         }.first { ground in
             let stage = dark ? ground : ground.mixed(with: textEnd, amount: 0.025)
             return [stage, Self.desk(for: stage)].allSatisfy {
@@ -48,17 +52,18 @@ public enum GhosttyThemeMapping {
         let stageUnfocused = stage.mixed(with: desk, amount: 0.5)
         let stageGrounds = [desk, stage, stageUnfocused]
         let grounds = surfaces + [desk, stageUnfocused]
-        let foreground = quiet(terminal.foreground, retaining: 0.15)
-        let text = foreground.readable(on: grounds + stageGrounds.map { $0.mixed(with: textEnd, amount: opacity) },
-                                       dark: lightInk)
+        let seed = quiet(indexed[4], retaining: 0.55)
+        let accentInk = seed.readable(on: grounds, dark: lightInk)
+        let selectedLine = stage.mixed(with: accentInk, amount: PaletteDefinition.selectedLineOpacity)
+        let foreground = quiet(ink, retaining: 0.15)
+        let overlays = stageGrounds.map { $0.mixed(with: textEnd, amount: opacity) }
+        let text = foreground.readable(on: grounds + overlays + [selectedLine], dark: lightInk)
         let selected = stageGrounds.map { $0.mixed(with: text, amount: opacity) }
         let insets = [PaletteDefinition.wellOpacity, PaletteDefinition.requestOpacity].map {
             stage.mixed(with: text, amount: $0)
         }
         let secondary = foreground.mixed(with: background, amount: 0.22).readable(on: grounds + selected, dark: lightInk)
         let tertiary = foreground.mixed(with: background, amount: 0.38).readable(on: grounds + insets, dark: lightInk)
-        let seed = quiet(terminal.indexed[4], retaining: 0.55)
-        let accentInk = seed.readable(on: grounds, dark: lightInk)
         // A solid control needs its own ramp; readable accent text is not its fill.
         let accentText = ThemeRGB(0xFAF8F5)
         let accent = seed.readable(on: [accentText], dark: false)
@@ -73,9 +78,12 @@ public enum GhosttyThemeMapping {
             }
             return ThemeTone(inkRGB: seed.readable(on: grounds + [fill], dark: lightInk), fillRGB: fill)
         }
-        // Large Work rows keep the accepted filled geometry, independently of terminal selection.
-        let selectedFill = background.mixed(with: seed, amount: 0.16)
-            .readable(on: surfaces, dark: lightInk, ratio: 3)
+        // Keep the row distinct from its surface without hiding the focus ring.
+        let selectedFill = stride(from: 18, through: 7, by: -1).lazy
+            .map { stage.mixed(with: textEnd, amount: Double($0) / 100) }
+            .first { accentInk.contrast($0) >= 3.05 && $0.contrast(surfaces[1]) >= 1.25 }
+            // Saturated grounds such as pure blue need more than 18% to reach 1.25:1.
+            ?? stage.readable(on: [surfaces[1]], dark: lightInk, ratio: 1.25)
         let selectedDark = selectedFill.prefersLightText
         let selectedText = foreground.readable(on: [selectedFill], dark: selectedDark)
         return PaletteDefinition(
@@ -87,10 +95,10 @@ public enum GhosttyThemeMapping {
             accentText: accentText, emphasisInk: text,
             workSelectedFill: selectedFill, workSelectedText: selectedText,
             workSelectedSecondaryText: selectedText.mixed(with: selectedFill, amount: 0.16).readable(on: [selectedFill], dark: selectedDark),
-            shadow: terminal.indexed[0], selectionFill: ThemePaint(rgb: text, opacity: opacity),
-            workingTone: tone(terminal.indexed[4], retaining: 0.25), warningTone: tone(terminal.indexed[3]),
-            availableTone: tone(terminal.indexed[5]),
-            failureTone: tone(terminal.indexed[1]), successTone: tone(terminal.indexed[2]), stoppedTone: tone(secondary)
+            shadow: indexed[0], selectionFill: ThemePaint(rgb: text, opacity: opacity),
+            workingTone: tone(indexed[4], retaining: 0.25), warningTone: tone(indexed[3]),
+            availableTone: tone(indexed[5]),
+            failureTone: tone(indexed[1]), successTone: tone(indexed[2]), stoppedTone: tone(secondary)
         )
     }
 }

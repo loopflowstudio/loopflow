@@ -1757,7 +1757,7 @@ fn served_binding_keeps_the_conversation_in_its_directory() {
         .create_named_worktree("delivery")
         .canonicalize()
         .unwrap();
-    let task: Value = serde_json::from_str::<serde_json::Value>(&read(
+    let created: Value = serde_json::from_str(&read(
         repo.path(),
         home.path(),
         &[
@@ -1771,8 +1771,7 @@ fn served_binding_keeps_the_conversation_in_its_directory() {
         ],
         None,
     ))
-    .unwrap()["task"]
-        .clone();
+    .unwrap();
     let session: Value = serde_json::from_str(&read(
         repo.path(),
         home.path(),
@@ -1788,7 +1787,7 @@ fn served_binding_keeps_the_conversation_in_its_directory() {
         session_id: session["id"].as_str().unwrap().into(),
         work_id: None,
         machine: None,
-        task: task["id"].as_str().unwrap().into(),
+        task: created["task"]["id"].as_str().unwrap().into(),
         preview: false,
     });
     assert_eq!(bound["id"], session["id"]);

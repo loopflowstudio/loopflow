@@ -103,9 +103,12 @@ fn render_explanation(explained: &loopflow_model::contract::ConfigExplain) -> St
         .as_ref()
         .map_or_else(|| "unset".into(), display_value);
     let mut out = format!("{} = {effective}\n", explained.key);
-    let host_local = definition(&explained.key).is_some_and(|definition| {
-        definition.portability == loopflow_execution::config::catalog::Portability::HostLocal
-    });
+    let host_local = loopflow_execution::config::settings::preference_path(&explained.key)
+        .ok()
+        .and_then(|path| definition(&path.join(".")))
+        .is_some_and(|definition| {
+            definition.portability == loopflow_execution::config::catalog::Portability::HostLocal
+        });
     for layer in &explained.layers {
         let source = match &layer.source {
             ConfigLayerSource::Invocation => "Invocation".into(),

@@ -686,7 +686,81 @@ exit 23
         let end = start + text[start..].find('"').unwrap();
         serde_json::from_slice(&fs::read(repo.path().join(&text[start..end])).unwrap()).unwrap()
     };
+    let delivery = loopflow_execution::context_block::ContextDelivery::load(Path::new(
+        &fs::read_to_string(home.path().join("delivery-path")).unwrap(),
+    ))
+    .unwrap();
+    let dir = loopflow_execution::session_record::record_dir(
+        &home.path().join("machine"),
+        delivery.capture_key.as_deref().unwrap(),
+    )
+    .unwrap();
+    let launch = fs::read(dir.join("context.json")).unwrap();
+    let mut foreign = delivery.clone();
+    foreign.identity.as_mut().unwrap().session = "another-session".into();
+    let foreign_path = foreign.save_for_launch().unwrap();
+    let hook = dir.join("hook-context.json");
+    let output = Command::new(env!("CARGO_BIN_EXE_lf"))
+        .env_clear()
+        .env("PATH", "/usr/bin:/bin")
+        .env("HOME", home.path())
+        .env("LF_HOME", home.path().join("machine"))
+        .current_dir(repo.path())
+        .args(["__context-block", "--moment", "start", "--delivery"])
+        .arg(foreign_path)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(String::from_utf8_lossy(&output.stdout).contains("another-session"));
+    assert!(!hook.exists());
     let first = invoke("start");
+    let bytes = fs::read(&hook).unwrap();
+    assert_eq!(
+        fs::metadata(&hook).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
+    let artifact: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(artifact["context"]["system"]["text"], first);
+    let context_report = |args: &[&str]| {
+        let output = Command::new(env!("CARGO_BIN_EXE_lf"))
+            .env_clear()
+            .env("PATH", "/usr/bin:/bin")
+            .env("HOME", home.path())
+            .env("LF_HOME", home.path().join("machine"))
+            .current_dir(repo.path())
+            .args(args)
+            .args(["--context", "--json"])
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        serde_json::from_slice::<serde_json::Value>(&output.stdout).unwrap()
+    };
+    let report = context_report(&["usage"]);
+    let step = context_report(&[
+        "session",
+        "show",
+        &adapter.session,
+        "--input",
+        delivery.capture_key.as_deref().unwrap(),
+    ]);
+    assert_eq!(step, report["steps"][0]);
+    for source in ["memory", "scratch"] {
+        let row = report["totals"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["source"] == source)
+            .unwrap();
+        assert!(row["tokens"].as_u64().unwrap() > 0, "{report}");
+    }
     assert!(first.starts_with(&identity), "{first}");
     assert!(first.contains("CURRENT_SCRATCH"));
     assert!(first.contains("Memory (fixture, source cli)\n\nCURRENT_WAVE_MEMORY"));
@@ -721,6 +795,28 @@ exit 23
     assert!(compact.contains("Saved active skill."));
     assert!(!compact.contains("Find the bug."));
     assert!(compact.len() <= 10_000);
+    let repeated = invoke("start");
+    assert!(repeated.contains("Read work memory in the complete context listing."));
+    assert_eq!(fs::read(hook).unwrap(), bytes);
+    assert_eq!(fs::read(dir.join("context.json")).unwrap(), launch);
+    let overflow_context = delivery
+        .block(loopflow_execution::context_block::ContextMoment::Start)
+        .unwrap()
+        .submitted(None, loopflow_execution::trace::ContextChannel::System);
+    let excluded = overflow_context
+        .decisions
+        .iter()
+        .find(|decision| decision.kind == loopflow_execution::trace::ContextAssetKind::Memory)
+        .unwrap();
+    assert_eq!(
+        excluded.decision,
+        loopflow_execution::trace::ContextDecisionKind::Excluded
+    );
+    assert_eq!(
+        excluded.original_bytes.unwrap() as usize,
+        overflow.len() + "Keep inherited direction".len()
+    );
+    assert!(excluded.original_tokens.unwrap() > 0);
     let listed = manifest(&compact)["memory"][1].clone();
     assert_eq!(listed, edited);
     assert_eq!(listed["body"], overflow);
@@ -2035,9 +2131,11 @@ fn work_context_walk_unifies_config_prompt_memory_and_workspace_scratch() {
     });
     let block = delivery.block(ContextMoment::Start).unwrap();
     for harness in loopflow_harness::HarnessKind::ALL {
-        let reply = loopflow_execution::harness::launcher(harness)
-            .hook_reply("SessionStart", &delivery, ContextMoment::Start, "")
-            .unwrap();
+        let reply = loopflow_execution::harness::launcher(harness).hook_reply(
+            "SessionStart",
+            Some(&block.text),
+            "",
+        );
         let text = reply
             .pointer("/hookSpecificOutput/additionalContext")
             .or_else(|| reply.pointer("/injectSteps/0/systemMessage/systemMessage"))

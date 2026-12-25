@@ -4250,8 +4250,12 @@ fn task_move_carries_unread_ancestor_direction() {
             .is_none());
     }
 
+    let started_at = loopflow_execution::process::OsProcess::read(std::process::id())
+        .unwrap()
+        .unwrap()
+        .started_at;
     let deliver = |store: &SqliteStore, id: &str, thread: &str| {
-        let adapter = attach_steer_session(store, id, thread);
+        let adapter = attach_steer_session(store, id, thread, started_at);
         let (steers, remaining) = store.claim_session_steers(&adapter, thread).unwrap();
         assert_eq!(remaining, 0);
         let ids = steers.iter().map(|s| s.id.clone()).collect::<Vec<_>>();
@@ -6384,12 +6388,16 @@ fn moved_run_resumes_once_after_interrupted_placement_and_lost_reply() {
             .map(|s| (s.source, s.revision))
             .collect::<Vec<_>>()
     };
+    let started_at = loopflow_execution::process::OsProcess::read(std::process::id())
+        .unwrap()
+        .unwrap()
+        .started_at;
     let deliver = |store: &SqliteStore, id: &str, thread_id: &str| {
-        let adapter = attach_steer_session(store, id, thread_id);
+        let adapter = attach_steer_session(store, id, thread_id, started_at);
         deliver_with(store, id, &adapter, thread_id)
     };
     let key = |s: &loopflow_storage::steer::Steer| (s.source.clone(), s.revision.clone());
-    let session_adapter = attach_steer_session(&plan.remote, &session, thread);
+    let session_adapter = attach_steer_session(&plan.remote, &session, thread, started_at);
     let delivered = deliver_with(&plan.remote, &session, &session_adapter, thread);
     assert_eq!(delivered.len(), 4, "{delivered:?}");
     assert_eq!(&delivered[..3], &[key(&ancestor), key(&repo), key(&direct)]);
@@ -7447,6 +7455,7 @@ read -r answer < /dev/tty
     use loopflow_execution::machine::wire::{BoundaryMoment, SessionBoundary};
     let delivery = home.join("switch-stop.json");
     ContextDelivery {
+        capture_key: None,
         identity: None,
         repository: None,
         repo: repo.path().to_owned(),

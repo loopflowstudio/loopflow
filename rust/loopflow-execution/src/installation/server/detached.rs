@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 pub(super) fn start(home: &Path, executable: &Path, replace: bool) -> Result<()> {
     if replace {
         let socket = crate::machine::socket_path_at(home)?;
-        if let Some(server) = ServerProcess::listening(&socket)? {
+        if let Some(server) = super::serving_process(&socket)? {
             server.retire()?;
         }
     }

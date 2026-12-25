@@ -125,7 +125,7 @@ pub fn explain(destination: &Destination, key: &str) -> Result<ConfigExplain> {
             .explain(&preference, Some(skill))?,
         None => resolved.explain(&preference, None)?,
     };
-    explain_placement(explained, &preference, &home)
+    finish_explanation(explained, key, &preference, &home)
 }
 
 /// Resolve the selected Work's lineage and checkout, if this Machine has one.
@@ -150,11 +150,15 @@ pub fn explain_work(
         skill.as_ref(),
     )?
     .explain(&preference, skill.as_ref())?;
-    Ok((explain_placement(explained, &preference, &home)?, missing))
+    Ok((
+        finish_explanation(explained, key, &preference, &home)?,
+        missing,
+    ))
 }
 
-fn explain_placement(
+fn finish_explanation(
     mut explained: ConfigExplain,
+    key: &str,
     preference: &str,
     home: &Path,
 ) -> Result<ConfigExplain> {
@@ -166,6 +170,7 @@ fn explain_placement(
             explained.value = Some(serde_json::Value::String(id.to_string()));
         }
     }
+    explained.key = key.to_owned();
     Ok(explained)
 }
 

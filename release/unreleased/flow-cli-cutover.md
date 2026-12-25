@@ -78,7 +78,12 @@ context:
   fields are no longer part of the inventory. A claim on another Machine is
   visible in `runs_on` without implying its Run was observed. Search and
   inventory filters (`--named`, `--attended`, `--state`, `--project`,
-  `--closed`, and query) apply here.
+  `--closed`, and query) apply here. `--state` and inventory-row JSON
+  `lifecycle` retire `active` and `moving` in favor of the canonical Run-state
+  words (`waiting`, `working`, `stopped`, `idle`, `unstarted`, plus closed
+  `done` and `abandoned`; `null` when open Work runs on another Machine)—update
+  scripts using `--state active|moving` or switching on `lifecycle == "active"`
+  / `"moving"`.
 - With `--all` or outside Git, `lf work ls --json` returns `WorkList` and
   rejects search and inventory filters.
 

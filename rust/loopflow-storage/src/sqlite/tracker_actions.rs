@@ -135,6 +135,14 @@ impl ActionPhase {
     }
 }
 
+/// What a short save still needs to synchronize at reply time.
+#[derive(Debug)]
+#[non_exhaustive]
+pub enum PendingSync {
+    Task(String),
+    Repository,
+}
+
 /// The tracker object a request addresses.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum ActionOwner {
@@ -1016,21 +1024,29 @@ pub(crate) fn attach_in(
     Ok(())
 }
 
-/// Unnamed Work made on this Machine with no live tracker creation.
+/// A spoke still expects the hub to create the issue even though it cannot queue it.
+fn expects_creation() -> String {
+    let stranded = stranded_task("?2");
+    format!(
+        "t.external_issue_id IS NULL AND t.planning_deleted_at IS NULL
+         AND t.short_name IS NULL AND t.parent_task_id IS NOT NULL
+         AND EXISTS(SELECT 1 FROM task_creation_intents c WHERE c.task_id=t.id)
+         AND NOT ({stranded})
+         AND NOT EXISTS(SELECT 1 FROM tracker_actions e WHERE e.task_id=t.id AND e.kind='create' AND e.phase!='retired')"
+    )
+}
+
 fn uncreated(
     conn: &Connection,
     column: &str,
     value: &str,
     tracker: TrackerKind,
 ) -> StoreResult<Vec<TaskId>> {
-    let stranded = stranded_task("?2");
+    let expected = expects_creation();
     let mut query = conn.prepare_cached(&format!(
         "SELECT t.id FROM tasks t JOIN repository_plans r ON r.id=t.repository_id
-         WHERE {column}=?1 AND t.external_issue_id IS NULL AND t.planning_deleted_at IS NULL
-         AND NOT EXISTS(SELECT 1 FROM plan_carriers h WHERE h.repo=r.repo AND h.carrier='hub')
-         AND EXISTS(SELECT 1 FROM task_creation_intents c WHERE c.task_id=t.id)
-         AND t.short_name IS NULL AND t.parent_task_id IS NOT NULL AND NOT ({stranded})
-         AND NOT EXISTS(SELECT 1 FROM tracker_actions e WHERE e.task_id=t.id AND e.kind='create' AND e.phase!='retired')",
+         WHERE {column}=?1 AND {expected}
+         AND NOT EXISTS(SELECT 1 FROM plan_carriers h WHERE h.repo=r.repo AND h.carrier='hub')",
     ))?;
     let rows = query.query_map(params![value, tracker.as_str()], |row| {
         Ok(TaskId::from_raw(row.get::<_, String>(0)?))
@@ -1213,6 +1229,44 @@ impl SqliteStore {
             .optional()?
             .transpose()?;
         Ok(action.and_then(Result::ok))
+    }
+
+    pub fn pending_sync(
+        &self,
+        repo: &str,
+        tracker: TrackerKind,
+        owner: Option<&ActionOwner>,
+    ) -> StoreResult<Option<PendingSync>> {
+        let mut conn = self.conn.lock().expect("store mutex poisoned");
+        let conn = conn.savepoint()?;
+        if let Some(ActionOwner::Task(id)) = owner {
+            let expected = expects_creation();
+            let pending = conn
+                .prepare_cached(&format!(
+                    "SELECT t.issue_identifier FROM tasks t WHERE t.id=?1 AND
+                     (EXISTS(SELECT 1 FROM tracker_actions WHERE task_id=t.id AND phase IN ('queued','sent'))
+                      OR ({expected}))"
+                ))?
+                .query_row(
+                    params![id.as_str(), tracker.as_str()],
+                    |row| row.get::<_, String>(0),
+                )
+                .optional()?;
+            return pending
+                .map(|label| {
+                    super::children::shorten_task_label(&conn, id, label).map(PendingSync::Task)
+                })
+                .transpose();
+        }
+        let (scope, key) = match owner {
+            Some(owner) => (format!("e.{}=?1", owner.column()), owner.id()),
+            None => (IN_REPO.to_owned(), repo),
+        };
+        let pending: bool = conn.query_row(
+            &format!("SELECT EXISTS(SELECT 1 FROM tracker_actions e WHERE {scope} AND e.phase IN ('queued','sent'))"),
+            [key], |row| row.get(0),
+        )?;
+        Ok(pending.then_some(PendingSync::Repository))
     }
 
     /// Unconfirmed actions for `repo` in send order.
@@ -1601,9 +1655,20 @@ mod tests {
                 .map(|action| action.phase)
                 .collect::<Vec<_>>()
         };
+        let pending = |task: &TaskId| {
+            store
+                .pending_sync(
+                    "/repo",
+                    TrackerKind::Linear,
+                    Some(&ActionOwner::Task(task.clone())),
+                )
+                .unwrap()
+                .is_some()
+        };
         // Removed after its creates queued: they retire, and later passes
         // queue none again.
         let (queued, before) = removed("queued");
+        assert!(pending(&before));
         store
             .enqueue_tracker_creations("/repo", TrackerKind::Linear)
             .unwrap();
@@ -1623,6 +1688,8 @@ mod tests {
         );
         assert_eq!(creates(&before), vec![ActionPhase::Retired]);
         assert!(creates(&after).is_empty());
+        assert!(!pending(&before));
+        assert!(!pending(&after));
         assert!(store
             .unconfirmed_tracker_actions("/repo")
             .unwrap()

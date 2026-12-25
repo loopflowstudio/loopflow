@@ -463,7 +463,9 @@ fn connecting_after_an_offline_rename_keeps_the_linear_projects_name() {
         runtime.block_on(async {
             fixture.store.delete_provider_token("linear").await.unwrap();
             // Offline, the Wave is added without its Linear Project.
-            let sales = wave_lifecycle::add(repo, "sales", None).await.unwrap();
+            let sales = wave_lifecycle::add_local(&fixture.store, repo, "sales", None)
+                .await
+                .unwrap();
             crate::work::wave::relocate::relocate_wave(
                 &fixture.store,
                 &sales.id,
@@ -548,16 +550,17 @@ fn wave_creation_requires_an_explicit_linear_project_request() {
         super::test_fixture::commit_planning_repo(repo);
         runtime.block_on(async {
             state.lock().await.export_mode = true;
-            let added = wave_lifecycle::add(repo, "billing", None).await.unwrap();
+            let added = wave_lifecycle::add_local(&fixture.store, repo, "billing", None)
+                .await
+                .unwrap();
             assert!(!state
                 .lock()
                 .await
                 .operations
                 .contains_key("DeliverProjectCreation"));
-            let explicit = wave_lifecycle::add_with_tracker(repo, "billing", None, true)
+            crate::ops::tracker::create_wave_project(&fixture.store, repo, &added.id)
                 .await
                 .unwrap();
-            assert_eq!(added.id, explicit.id);
             let project = fixture
                 .store
                 .project_of_wave(&added.id)
@@ -616,20 +619,15 @@ fn an_offline_project_request_can_be_retried_after_creating_the_wave() {
         runtime.block_on(async {
             state.lock().await.export_mode = true;
             fixture.store.delete_provider_token("linear").await.unwrap();
-            wave_lifecycle::add_with_tracker(repo, "billing", None, true)
+            let wave = wave_lifecycle::add_local(&fixture.store, repo, "billing", None)
+                .await
+                .unwrap();
+            crate::ops::tracker::create_wave_project(&fixture.store, repo, &wave.id)
                 .await
                 .unwrap_err();
-            let wave = fixture
-                .store
-                .sqlite
-                .list_waves(None)
-                .unwrap()
-                .into_iter()
-                .find(|wave| wave.slug() == "billing")
-                .unwrap();
             let project = fixture
                 .store
-                .project_of_wave(wave.id())
+                .project_of_wave(&wave.id)
                 .await
                 .unwrap()
                 .unwrap();
@@ -646,12 +644,12 @@ fn an_offline_project_request_can_be_retried_after_creating_the_wave() {
                 .is_empty());
 
             fixture.seed(now() + 3600).await;
-            wave_lifecycle::add_with_tracker(repo, "billing", None, true)
+            crate::ops::tracker::create_wave_project(&fixture.store, repo, &wave.id)
                 .await
                 .unwrap();
             let project = fixture
                 .store
-                .project_of_wave(wave.id())
+                .project_of_wave(&wave.id)
                 .await
                 .unwrap()
                 .unwrap();

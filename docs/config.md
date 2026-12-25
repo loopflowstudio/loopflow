@@ -660,6 +660,7 @@ What enters a launch:
   worktree. Git continues tracking files already in its index. Notes stay visible to agents, `lf page show`, and Desktop. Name `.lf/scratch/` in skill
   instructions. Untracked notes travel with the checkout through
   `lf work move`, `lf session send` and `lf session receive`, and rented runs.
+  `lf worktree prune` saves notes locally without any configuration.
   Remote backup is off by default. Use `lf set --local scratch.backup true` to opt in
   for this clone and its linked worktrees, `lf set --global scratch.backup true`
   for all clones on this Machine, or `LF_SETTINGS='{scratch: {backup: true}}'`

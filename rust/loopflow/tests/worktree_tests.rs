@@ -890,6 +890,90 @@ fn bare_repository_placement_uses_a_working_checkout_not_metadata_parent() {
     assert!(checkout.starts_with(home.path().canonicalize().unwrap().join("workspaces")));
 }
 
+fn create_notes_checkout(home: &Path, repo: &Path) -> PathBuf {
+    let output = lf_stdout(home, repo, &["wt", "create", "notes", "--json"]);
+    let placed: serde_json::Value = serde_json::from_str(&output).unwrap();
+    PathBuf::from(placed["path"].as_str().unwrap())
+}
+
+fn prune_with_notes(home: &Path, repo: &TestRepo, checkout: &Path, pushed: bool) -> String {
+    commit_worktree_at_age(checkout, EIGHT_DAYS);
+    let branch = git_stdout(checkout, &["branch", "--show-current"]);
+    if pushed {
+        git_stdout(checkout, &["push", "-u", "origin", &branch]);
+    }
+    let note = loopflow_execution::git::scratch::ensure(checkout)
+        .unwrap()
+        .join("plan.md");
+    fs::write(&note, b"local notes\r\n").unwrap();
+    fs::File::open(note)
+        .unwrap()
+        .set_modified(SystemTime::now() - EIGHT_DAYS)
+        .unwrap();
+    let report = lf_stdout(home, repo.path(), &["wt", "prune"]);
+    assert!(!checkout.exists(), "{report}");
+    assert!(git_stdout(repo.path(), &["branch", "--list", &branch]).is_empty());
+    assert_eq!(
+        git_stdout(
+            repo.path(),
+            &["show", &format!("refs/lf/pruned-scratch/{branch}:plan.md")]
+        ),
+        "local notes"
+    );
+    assert!(git_stdout(repo.bare_path(), &["for-each-ref", "refs/lf/"]).is_empty());
+    branch
+}
+
+#[test]
+fn cli_restores_pruned_scratch_with_and_without_a_published_branch() {
+    for pushed in [false, true] {
+        let repo = TestRepo::new();
+        let home = tempfile::tempdir().unwrap();
+        let create = || create_notes_checkout(home.path(), repo.path());
+        let branch = prune_with_notes(home.path(), &repo, &create(), pushed);
+        let checkout = create();
+        assert_eq!(
+            fs::read(checkout.join(".lf/scratch/plan.md")).unwrap(),
+            b"local notes\r\n"
+        );
+        assert!(git_stdout(&checkout, &["status", "--porcelain"]).is_empty());
+        if !pushed {
+            lf_stdout(home.path(), repo.path(), &["wt", "prune", "--all"]);
+            assert!(!checkout.exists());
+        }
+        lf_stdout(home.path(), repo.path(), &["wt", "delete", &branch]);
+        assert!(git_stdout(repo.path(), &["for-each-ref", "refs/lf/pruned-scratch/"]).is_empty());
+    }
+}
+
+#[test]
+fn task_checkout_restores_pruned_scratch_after_fetch() {
+    let repo = TestRepo::new();
+    let home = tempfile::tempdir().unwrap();
+    let created: serde_json::Value = serde_json::from_str(&lf_stdout(
+        home.path(),
+        repo.path(),
+        &["task", "create", "Recover notes", "--json"],
+    ))
+    .unwrap();
+    let label = created["task"]["identifier"].as_str().unwrap();
+    // Prune before placement since an unfinished Task protects its live checkout.
+    let branch = format!("jack/{}-notes", label.to_ascii_lowercase());
+    let checkout = repo.create_named_worktree(&branch);
+    prune_with_notes(home.path(), &repo, &checkout, false);
+    let placed: serde_json::Value = serde_json::from_str(&lf_stdout(
+        home.path(),
+        repo.path(),
+        &["task", "checkout", label, "--name", "notes", "--json"],
+    ))
+    .unwrap();
+    let checkout = Path::new(placed["worktree"].as_str().unwrap());
+    assert_eq!(
+        fs::read(checkout.join(".lf/scratch/plan.md")).unwrap(),
+        b"local notes\r\n"
+    );
+}
+
 #[test]
 fn cli_restores_published_scratch_when_replacing_a_worktree() {
     let repo = TestRepo::new();
@@ -935,13 +1019,7 @@ fn cli_restores_published_scratch_when_replacing_a_worktree() {
         &["unset", "--local", "scratch.backup"],
     );
     fs::write(&attributes, "plan.md text eol=crlf\n").unwrap();
-    let placed: serde_json::Value = serde_json::from_str(&lf_stdout(
-        home.path(),
-        repo.path(),
-        &["wt", "create", "notes", "--json"],
-    ))
-    .unwrap();
-    let checkout = Path::new(placed["path"].as_str().unwrap());
+    let checkout = &create_notes_checkout(home.path(), repo.path());
     assert_eq!(
         fs::read(checkout.join(".lf/scratch/plan.md")).unwrap(),
         notes
@@ -1272,7 +1350,13 @@ cat "$HOME/prs"
         git_stdout(checkout, &["push", "origin", branch]);
         let head = format!("refs/heads/{branch}");
         let scratch = format!("refs/lf/scratch/{branch}");
+        let pruned = format!("refs/lf/pruned-scratch/{branch}");
+        git_stdout(repo.path(), &["update-ref", &pruned, &scratch]);
         let assert_present = |present: bool| {
+            assert_eq!(
+                !git_stdout(repo.path(), &["for-each-ref", &pruned]).is_empty(),
+                present
+            );
             assert_eq!(checkout.exists(), present);
             assert_eq!(
                 git_stdout(repo.path(), &["worktree", "list", "--porcelain"]).contains(&head),

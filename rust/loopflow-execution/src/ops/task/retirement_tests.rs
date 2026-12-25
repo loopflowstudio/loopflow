@@ -595,6 +595,8 @@ fn retirement_retries_after_remote_deletion_and_worktree_failure() {
         let notes = crate::git::scratch::ensure(&fixture.checkout).unwrap();
         std::fs::write(notes.join("plan.md"), "retain until retirement").unwrap();
         crate::git::scratch::back_up(&fixture.checkout);
+        crate::git::scratch::save_pruned(&fixture.checkout, &fixture.branch).unwrap();
+        let pruned = format!("refs/lf/pruned-scratch/{}", fixture.branch);
         assert_eq!(
             git(&fixture.remote, &["show", &format!("{scratch}:plan.md")]),
             "retain until retirement"
@@ -630,6 +632,7 @@ fn retirement_retries_after_remote_deletion_and_worktree_failure() {
         .is_empty());
         assert!(fixture.checkout.join("discard-me").exists());
         assert!(!git(&fixture.remote, &["for-each-ref", &scratch]).is_empty());
+        assert!(!git(fixture.repo.path(), &["for-each-ref", &pruned]).is_empty());
         assert_eq!(
             fixture
                 .store
@@ -661,6 +664,7 @@ fn retirement_retries_after_remote_deletion_and_worktree_failure() {
         assert!(!fixture.checkout.exists());
         assert!(git(&fixture.remote, &["for-each-ref", &scratch]).is_empty());
         assert!(git(fixture.repo.path(), &["for-each-ref", &scratch]).is_empty());
+        assert!(git(fixture.repo.path(), &["for-each-ref", &pruned]).is_empty());
         assert!(git(fixture.repo.path(), &["branch", "--list", &fixture.branch]).is_empty());
         assert!(fixture.repo.path().join(".git").exists());
         assert!(fixture

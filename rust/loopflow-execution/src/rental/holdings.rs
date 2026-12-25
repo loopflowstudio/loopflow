@@ -1215,14 +1215,13 @@ mod tests {
         let tree = git(&fx.repo, &["rev-parse", "HEAD^{tree}"]);
         let scratch_commit = git(&fx.repo, &["commit-tree", &tree, "-m", "scratch snapshot"]);
         let turn_commit = git(&fx.repo, &["commit-tree", &tree, "-m", "turn snapshot"]);
-        git(
-            &fx.repo,
-            &["update-ref", "refs/lf/scratch/loo-570", &scratch_commit],
-        );
-        git(
-            &fx.repo,
-            &["update-ref", "refs/lf/turns/loo-570/1", &turn_commit],
-        );
+        for (reference, commit) in [
+            ("refs/lf/scratch/loo-570", &scratch_commit),
+            ("refs/lf/pruned-scratch/loo-570", &scratch_commit),
+            ("refs/lf/turns/loo-570/1", &turn_commit),
+        ] {
+            git(&fx.repo, &["update-ref", reference, commit]);
+        }
 
         let holdings = super::local_holdings_with_home(&fx.store, Some(&fx.home)).unwrap();
         assert!(holdings.unpushed.is_empty(), "{holdings:?}");

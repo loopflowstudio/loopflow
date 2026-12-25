@@ -71,7 +71,6 @@ impl TestLedgerGuard {
         let lock = test_env_lock();
         let home = tempfile::TempDir::new().expect("test ledger home");
         let previous_lf_home = std::env::var_os("LF_HOME");
-        std::env::remove_var("LF_HOME");
         std::env::set_var("LF_HOME", home.path());
         let previous_test_path =
             TEST_LEDGER_DB_PATH.with(|path| path.replace(Some(home.path().join("loopflow.db"))));

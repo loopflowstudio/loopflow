@@ -1,0 +1,1 @@
+{"type":"error","id":"wc-1","code":"unavailable","message":"No agent selected. Use `-a <harness>` for this command or `lf set --global default_agent <harness>` to save a preference (claude, codex, opencode, pi, agy). Without a preference, exactly one supported harness must be installed.","data":{"reason":"agent_selection"},"revisions":null}

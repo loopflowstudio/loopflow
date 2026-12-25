@@ -1925,7 +1925,7 @@ pub fn admit_task(
     request: Option<String>,
     adoption: TaskAdoptionOptions,
     parent: Option<String>,
-    graph: Option<&str>,
+    graph: Option<crate::task_graph::CapturedGraph>,
     receipt: loopflow_storage::sqlite::creation::CreationIdentity,
 ) -> OpsResult<Task> {
     let main = crate::git::worktrees::main_repo_root(repo).map_err(task_error)?;
@@ -1974,13 +1974,13 @@ pub(crate) fn sync_admitted(main: &Path, task: &loopflow_model::durable::TaskId)
 }
 
 /// A creation's receipt, and for a started one what its admission commits.
-struct Receipt<'a> {
+struct Receipt {
     identity: loopflow_storage::sqlite::creation::CreationIdentity,
-    admit: Option<Admit<'a>>,
+    admit: Option<Admit>,
 }
 
-struct Admit<'a> {
-    graph: Option<&'a str>,
+struct Admit {
+    graph: Option<crate::task_graph::CapturedGraph>,
     request: Option<String>,
 }
 
@@ -1990,14 +1990,13 @@ struct Admit<'a> {
 #[allow(clippy::too_many_arguments)]
 async fn creation_record(
     store: &SharedStore,
-    repo: &Path,
     main: &Path,
     existing: Option<&Task>,
     id: &loopflow_model::durable::TaskId,
     title: &str,
     wave: Option<&str>,
     source: &adoption::Source,
-    receipt: Option<Receipt<'_>>,
+    receipt: Option<Receipt>,
 ) -> OpsResult<Option<loopflow_storage::sqlite::creation::TaskCreationRecord>> {
     let Some(Receipt { identity, admit }) = receipt else {
         return Ok(None);
@@ -2018,7 +2017,7 @@ async fn creation_record(
     };
     let graph = match (taken, admit.graph) {
         (true, _) => None,
-        (false, Some(name)) => Some(load_graph(name, "", repo)?),
+        (false, Some(graph)) => Some(graph),
         (false, None) => {
             let scope = existing.map(|task| task.id.as_str()).or(wave);
             let resolved = crate::config::resolved(Some(main), scope).map_err(task_error)?;
@@ -2039,8 +2038,7 @@ async fn creation_record(
                 task_id: Some(id.clone()),
                 work_source: Some(crate::session::WorkSource::Declared),
                 request: admit.request,
-                ..crate::session::conversation(main, "task/session", title.to_string(), wave)
-                    .map_err(|error| task_error(format!("{error:#}")))?
+                ..crate::session::conversation(main, "task/session", title.to_string(), wave)?
             };
             crate::store::sessions::discover_session_repo(&mut session).map_err(task_error)?;
             session
@@ -2072,7 +2070,7 @@ async fn file_task_in(
     report: Option<String>,
     adoption: TaskAdoptionOptions,
     parent: Option<String>,
-    receipt: Option<Receipt<'_>>,
+    receipt: Option<Receipt>,
 ) -> OpsResult<Task> {
     let input = resolve_task_create_input(title.as_deref(), report.as_deref())?;
     let source = adoption::resolve_source(store, repo, &adoption).await?;
@@ -2115,7 +2113,6 @@ async fn file_task_in(
         }
         let receipt = creation_record(
             store,
-            repo,
             main,
             Some(task),
             &task.id,
@@ -2172,7 +2169,6 @@ async fn file_task_in(
     };
     let receipt = creation_record(
         store,
-        repo,
         main,
         None,
         &creation.id,

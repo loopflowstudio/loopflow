@@ -7,8 +7,6 @@ struct PreparedQuery: Sendable {
     let raw: String
     let asciiNeedle: [UInt8]?
 
-    var isEmpty: Bool { raw.isEmpty }
-
     init(_ raw: String, locale: Locale = .current) {
         self.raw = raw
         if !raw.isEmpty, Self.supportsASCIIFastPath(locale: locale) {
@@ -118,18 +116,6 @@ struct ASCIISearchBuffer: Sendable {
         return start..<bytes.count
     }
 
-    mutating func appendJoined(_ fields: [String]) -> Range<Int>? {
-        let start = bytes.count
-        for (index, field) in fields.enumerated() {
-            if index > 0 { bytes.append(0x20) }
-            guard appendASCII(field) else {
-                bytes.removeSubrange(start..<bytes.count)
-                return nil
-            }
-        }
-        return start..<bytes.count
-    }
-
     func contains(_ needle: [UInt8], in range: Range<Int>) -> Bool {
         withScanner(for: needle) { $0.contains(in: range) }
     }
@@ -193,7 +179,6 @@ struct WorkSearchIndex: Sendable {
 
         // Names carry descendants in tree views, even when the identity also matches.
         func match(_ work: Work) -> Match? {
-            guard !query.isEmpty else { return nil }
             let slot = slots[work.id]
             if matches(work.title, range: slot?.titleRange) { return .name }
             if let name = work.shortName, matches(name, range: slot?.shortNameRange) { return .name }
@@ -207,34 +192,21 @@ struct WorkSearchIndex: Sendable {
 
     private let buffer: ASCIISearchBuffer
     private let slots: [WorkId: Slot]
-    private let identities: [String: [WorkId]]
 
     init(works: [Work]) {
         var buffer = ASCIISearchBuffer(minimumCapacity: works.count * 96)
-        var identities: [String: [WorkId]] = [:]
-        identities.reserveCapacity(works.count)
         var slots: [WorkId: Slot] = [:]
         slots.reserveCapacity(works.count)
         for work in works where slots[work.id] == nil {
-            let titleRange = buffer.append(work.title)
-            let shortNameRange = work.shortName.flatMap { buffer.append($0) }
-            let idRange = buffer.append(work.id.rawValue)
-            let identifier = work.tracker?.identifier
-            slots[work.id] = Slot(titleRange: titleRange, shortNameRange: shortNameRange,
-                                  idRange: idRange, identifierRange: identifier.flatMap { buffer.append($0) })
-            let id = work.id.rawValue.lowercased()
-            identities[id, default: []].append(work.id)
-            if let key = identifier?.lowercased(), key != id {
-                identities[key, default: []].append(work.id)
-            }
+            slots[work.id] = Slot(
+                titleRange: buffer.append(work.title),
+                shortNameRange: work.shortName.flatMap { buffer.append($0) },
+                idRange: buffer.append(work.id.rawValue),
+                identifierRange: work.tracker?.identifier.flatMap { buffer.append($0) }
+            )
         }
         self.buffer = buffer
         self.slots = slots
-        self.identities = identities
-    }
-
-    func exactIdentities(for query: PreparedQuery) -> [WorkId] {
-        identities[query.raw.lowercased()] ?? []
     }
 
     func withMatcher<R>(for query: PreparedQuery, _ body: (Matcher) -> R) -> R {
@@ -663,7 +635,7 @@ struct WorkTreeProjection: Sendable {
     var entryWalks: Int { memo.withLock { $0.walks } }
     var hasSearchIndex: Bool { memo.withLock { $0.searchIndex != nil } }
 
-    func searchIndex() -> WorkSearchIndex {
+    var searchIndex: WorkSearchIndex {
         memo.withLock { $0.index(for: sourceWorks) }
     }
 
@@ -681,7 +653,6 @@ struct WorkTreeProjection: Sendable {
         }
     }
 
-    // A title match includes descendants. An identity match includes only that Work.
     // Reserve each ancestor's position, then prune it if its entire branch missed.
     private func entries(roots: [WorkId], matcher: WorkSearchIndex.Matcher? = nil,
                          portfolio: PortfolioQuery? = nil) -> [Entry] {

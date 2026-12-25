@@ -22,48 +22,87 @@ final class WorkPaletteController {
 
     private enum CatalogItem {
         case work(Work)
-        case keywords(Result, fields: [String], range: Range<Int>?)
+        case keywords(Result, String)
     }
 
-    @MainActor private struct Catalog {
+    private struct Catalog {
         let projection: WorkTreeProjection
         let attended: Set<WorkId>
         let labels: [WorkId: String]
         var items: [CatalogItem] = []
-        var positions: [WorkId: Int] = [:]
-        var buffer = ASCIISearchBuffer()
+        var identityPositions: [String: [Int]] = [:]
+
+        func item(for place: ViewAddress.Place) -> CatalogItem {
+            let destination = Destination.visit(.init(place: place))
+            func visit(_ row: PaletteShell.Row, _ keywords: String) -> CatalogItem {
+                .keywords(Result(row: row, destination: destination), keywords)
+            }
+
+            switch place {
+            case .work(let id):
+                if let work = projection.work(id) { return .work(work) }
+                // A visit missing from this snapshot has only its ID.
+                return visit(.init(id.rawValue, symbol: "doc.text", detail: "Work"), id.rawValue)
+            case .portfolio:
+                let title = projection.title(for: place)
+                return visit(.init(title, symbol: "list.bullet", detail: "Work"), "\(title) Work")
+            case .workspace(let machine, let id):
+                let title = projection.title(for: place)
+                let label = projection.machines[machine]?.label ?? machine
+                return visit(.init(title, symbol: "folder", detail: label), "\(title) \(label) Workspace \(id.rawValue)")
+            case .session(let machine, let id):
+                let title = projection.title(for: place)
+                let label = projection.machines[machine]?.label ?? machine
+                return visit(.init(title, symbol: "bubble.left", detail: label), "\(title) \(label) Session Conversation \(id)")
+            }
+        }
 
         func result(_ item: CatalogItem) -> Result {
             switch item {
             case .work(let work):
-                WorkPaletteController.placeResult(.work(work.id), in: projection, labels: labels)
-            case .keywords(let result, _, _): result
+                let row = PaletteShell.Row(work.displayName, note: labels[work.id], symbol: "doc.text", detail: "Work")
+                return Result(row: row, destination: .visit(.init(place: .work(work.id))))
+            case .keywords(let result, _): return result
             }
         }
 
-        mutating func append(_ work: Work) {
-            positions[work.id] = items.count
-            items.append(.work(work))
+        mutating func append(_ item: CatalogItem) {
+            if case .work(let work) = item {
+                let id = work.id.rawValue.lowercased()
+                identityPositions[id, default: []].append(items.count)
+                if let tracker = work.tracker?.identifier?.lowercased(), tracker != id {
+                    identityPositions[tracker, default: []].append(items.count)
+                }
+            }
+            items.append(item)
         }
 
-        mutating func append(_ result: Result, fields: [String]) {
-            items.append(.keywords(result, fields: fields, range: buffer.appendJoined(fields)))
-        }
+        func matches(_ query: String) -> [Result] {
+            let limit = 80
+            if query.isEmpty { return items.prefix(limit).map(result) }
 
-        mutating func append(_ place: ViewAddress.Place) {
-            if case .work(let id) = place, let work = projection.work(id) {
-                append(work)
-                return
+            // Exact identities already follow visit then tree order, even beyond the cap.
+            let exact = identityPositions[query.lowercased()] ?? []
+            var matched = exact.prefix(limit).map { result(items[$0]) }
+            let prepared = PreparedQuery(query)
+            projection.searchIndex.withMatcher(for: prepared) { matcher in
+                for (position, item) in items.enumerated() {
+                    if matched.count == limit { break }
+                    switch item {
+                    case .work(let work):
+                        guard matcher.match(work) != nil, !exact.contains(position) else { continue }
+                    case .keywords(_, let keywords):
+                        guard prepared.matches(keywords) else { continue }
+                    }
+                    matched.append(result(item))
+                }
             }
-            let result = WorkPaletteController.placeResult(place, in: projection, labels: labels)
-            let row = result.row
-            let fields = switch place {
-            case .portfolio: [row.title, row.detail]
-            case .work(let id): [id.rawValue] // A visit missing from this snapshot.
-            case .workspace(_, let id): [row.title, row.detail, "Workspace", id.rawValue]
-            case .session(_, let id): [row.title, row.detail, "Session", "Conversation", id]
+            if matched.count < limit,
+               let title = projection.setAsideMatchLabel(.init(attended: attended, search: query)) {
+                matched.append(Result(row: .init(title, symbol: "list.bullet", detail: "All records"),
+                                      destination: .setAsideRecords(search: query)))
             }
-            append(result, fields: fields)
+            return matched
         }
     }
 
@@ -85,7 +124,7 @@ final class WorkPaletteController {
         didSet {
             guard mode == .search else { return }
             let query = term
-            results = matchCatalog(query)
+            results = catalog?.matches(query) ?? []
             index = 0
             message = query.isEmpty || checkout == nil ? (results.isEmpty ? "No matches" : nil) : "Searching files…"
         }
@@ -99,7 +138,8 @@ final class WorkPaletteController {
     }
 
     func open(_ mode: Mode, in store: WorkStore) {
-        guard mode == .search || mode == .shell || !store.recent.isEmpty else { return }
+        let recent = store.recent
+        guard mode == .search || mode == .shell || !recent.isEmpty else { return }
         if self.mode == nil {
             window = store.window
             let responder = window?.firstResponder as? NSView
@@ -112,7 +152,6 @@ final class WorkPaletteController {
         }
         self.mode = mode
         place = store.canvas
-        let recent = store.recent
         if mode == .shell {
             results = store.projection.checkouts(for: place).map { checkout in
                 Result(row: .init(store.checkoutLabel(checkout), symbol: "terminal", detail: "Open Shell"),
@@ -129,8 +168,10 @@ final class WorkPaletteController {
             return nil
         }
         let labels = projection.projectLabels(attended: attended, alongside: recentWork)
+        var catalog = Catalog(projection: projection, attended: attended, labels: labels)
+        let visits = recent.map(catalog.item)
         if mode != .search {
-            results = recent.map { Self.placeResult($0, in: projection, labels: labels) }
+            results = visits.map(catalog.result)
             index = recent.firstIndex(of: place) ?? 0
             message = nil
             return
@@ -139,31 +180,30 @@ final class WorkPaletteController {
             : store.companion(for: place).resolve(projection.checkouts(for: place))
         let commands = WorkAction.commands.filter { $0.enabled(store) }
         let sessions = projection.retainedSessions.sorted { ($0.machine, $0.id) < ($1.machine, $1.id) }
-        var catalog = Catalog(projection: projection, attended: attended, labels: labels)
         catalog.items.reserveCapacity(recent.count + commands.count + projection.catalog.count + sessions.count)
-        catalog.positions.reserveCapacity(projection.catalog.count)
-        catalog.buffer = ASCIISearchBuffer(minimumCapacity: (recent.count + sessions.count) * 64 + commands.count * 24)
+        catalog.identityPositions.reserveCapacity(projection.catalog.count)
 
-        for place in recent.prefix(5) { catalog.append(place) }
+        for visit in visits.prefix(5) { catalog.append(visit) }
         for action in commands {
             let mode = CompanionMode(rawValue: action.title)
             let row = PaletteShell.Row(action.title, symbol: mode?.symbol ?? "command", detail: action.key.display)
-            catalog.append(Result(row: row, destination: .command(action)),
-                           fields: [mode == nil ? "Command" : "Companion", action.title])
+            let prefix = mode == nil ? "Command" : "Companion"
+            catalog.append(.keywords(Result(row: row, destination: .command(action)), "\(prefix) \(action.title)"))
         }
         if store.openRepositoriesWindow != nil {
-            let row = PaletteShell.Row("Open Repositories", symbol: "folder")
-            catalog.append(Result(row: row, destination: .repositories), fields: ["Command", row.title])
+            let title = "Open Repositories"
+            let row = PaletteShell.Row(title, symbol: "folder")
+            catalog.append(.keywords(Result(row: row, destination: .repositories), "Command \(title)"))
         }
-        for place in recent.dropFirst(5) { catalog.append(place) }
-        let hidden = Set(projection.setAsideWork(attended: attended))
-        for entry in projection.catalog where catalog.positions[entry.id] == nil && !hidden.contains(entry.id) {
-            catalog.append(entry.work)
-        }
+        for visit in visits.dropFirst(5) { catalog.append(visit) }
         let visited = Set(recent)
+        let hidden = Set(projection.setAsideWork(attended: attended))
+        for entry in projection.catalog where !hidden.contains(entry.id) && !visited.contains(.work(entry.id)) {
+            catalog.append(.work(entry.work))
+        }
         for session in sessions {
             let target = ViewAddress.Place.session(machineId: session.machine, id: session.id)
-            if !visited.contains(target) { catalog.append(target) }
+            if !visited.contains(target) { catalog.append(catalog.item(for: target)) }
         }
         self.catalog = catalog
         text = ""
@@ -250,57 +290,6 @@ final class WorkPaletteController {
         previousFirstResponder = nil
         selection = nil
         window = nil
-    }
-
-    private func matchCatalog(_ query: String) -> [Result] {
-        guard let catalog else { return [] }
-        let limit = 80
-        let projection = catalog.projection
-        if query.isEmpty {
-            return catalog.items.prefix(limit).map(catalog.result)
-        }
-        let prepared = PreparedQuery(query)
-        let index = projection.searchIndex()
-        // Resolve only visible identities, in visit then tree order, before applying the cap.
-        let exact = index.exactIdentities(for: prepared).compactMap { catalog.positions[$0] }.sorted()
-        var matched = exact.prefix(limit).map { catalog.result(catalog.items[$0]) }
-        matched.reserveCapacity(limit)
-        index.withMatcher(for: prepared) { matcher in
-            catalog.buffer.withScanner(for: prepared.asciiNeedle) { scanner in
-                for position in catalog.items.indices {
-                    if matched.count == limit { break }
-                    switch catalog.items[position] {
-                    case .work(let work):
-                        guard matcher.match(work) != nil, !exact.contains(position) else { continue }
-                    case .keywords(_, let fields, let range):
-                        if scanner.canMatchASCII, let range {
-                            guard scanner.contains(in: range) else { continue }
-                        } else {
-                            guard fields.joined(separator: " ").localizedStandardContains(query) else { continue }
-                        }
-                    }
-                    matched.append(catalog.result(catalog.items[position]))
-                }
-            }
-        }
-        if matched.count < limit,
-           let title = projection.setAsideMatchLabel(.init(attended: catalog.attended, search: query)) {
-            matched.append(Result(row: .init(title, symbol: "list.bullet", detail: "All records"),
-                                  destination: .setAsideRecords(search: query)))
-        }
-        return matched
-    }
-
-    private static func placeResult(_ place: ViewAddress.Place, in projection: WorkTreeProjection,
-                                    labels: [WorkId: String]) -> Result {
-        let title = projection.title(for: place)
-        let row: PaletteShell.Row = switch place {
-        case .portfolio: .init(title, symbol: "list.bullet", detail: "Work")
-        case .work(let id): .init(title, note: labels[id], symbol: "doc.text", detail: "Work")
-        case .workspace(let machine, _): .init(title, symbol: "folder", detail: projection.machines[machine]?.label ?? machine)
-        case .session(let machine, _): .init(title, symbol: "bubble.left", detail: projection.machines[machine]?.label ?? machine)
-        }
-        return Result(row: row, destination: .visit(.init(place: place)))
     }
 }
 

@@ -67,18 +67,6 @@ struct WorkSearchProjectionTests {
         }
     }
 
-    @Test func asciiSearchBufferAppendJoinedPreservesCrossFieldSpacesAndRollback() {
-        var buffer = ASCIISearchBuffer()
-        let commandRange = buffer.appendJoined(["Companion", "Workflow"])
-        let nonASCIIRange = buffer.appendJoined(["Session", "Café"])
-        let sessionRange = buffer.appendJoined(["Notes", "Desk", "Session", "Conversation", "123"])
-
-        #expect(nonASCIIRange == nil)
-        #expect(sessionRange?.lowerBound == commandRange?.upperBound)
-        #expect(buffer.contains(Array("companion workflow".utf8), in: commandRange!))
-        #expect(buffer.contains(Array("conversation 123".utf8), in: sessionRange!))
-    }
-
     @Test func localeGuardDisablesASCIIFastPathForSpecialCollationLocales() {
         for id in ["en_US", "en_GB", "fr_FR", "de_DE", "ja_JP", "es_ES"] {
             #expect(PreparedQuery.supportsASCIIFastPath(locale: Locale(identifier: id)), "Expected fast path for \(id)")

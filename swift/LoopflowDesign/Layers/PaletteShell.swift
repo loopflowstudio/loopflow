@@ -3,10 +3,10 @@ import SwiftUI
 /// One keyboard selection and scroll position for search and held switching.
 public struct PaletteShell: View {
     public struct Row: Equatable, Sendable {
-        public let title: String
+        let title: String
         let note: String?
         let symbol: String
-        public let detail: String
+        let detail: String
 
         public init(_ title: String, note: String? = nil, symbol: String, detail: String = "") {
             self.title = title

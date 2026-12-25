@@ -1,0 +1,138 @@
+<h1>LOO-1062 ship review: imported Ghostty themes</h1>
+
+<p>Any Ghostty theme file with a valid <code>background</code> and <code>foreground</code> now imports, previews as a card, and applies. Across all 463 themes bundled with Ghostty.app, applying themes jump from <strong>212 / 463</strong> to <strong>463 / 463</strong> (251 repaired, 0 errors on complete round-trip). Tour: <a href="tour.yaml">.lf/scratch/tour.yaml</a> · Concept review: <a href="concept-review.html">.lf/scratch/concept-review.html</a>.</p>
+
+<h2>What changes</h2>
+
+<p><strong>Try it in Desktop:</strong> Settings → Appearance → <strong>Import file…</strong> → <code>/Applications/Ghostty.app/Contents/Resources/ghostty/themes/Catppuccin Latte</code>. The window recolors immediately, lists each contrast repair directly under the theme name, enables <strong>Apply</strong>, and saves the complete theme to <code>~/.lf/themes/Catppuccin Latte</code>.</p>
+
+<pre><code># Verify offline against the catalogue and test suite
+swift test --package-path swift --filter "ThemeTests|WorkPaletteTests|ThemeWorkflowTests"
+uv run python scripts/theme_catalogue.py --check</code></pre>
+
+<p>Real repair diagnostics from bundled Ghostty themes (verified at HEAD via <code>.lf/scratch/measure-head.log</code>):</p>
+
+<pre><code>Catppuccin Latte
+  Repaired: cursor-text #EFF1F5 was 2.34:1 on #DC8A78; now #333547.
+  Repaired: selection-foreground #4C4F69 was 3.69:1 on #ACB0BE; now #404258.
+
+GitHub Light Default
+  Repaired: cursor-text #3C9CFF was 1.83:1 on #0969DA; now #FFFFFF.
+
+Alien Blood
+  Repaired: foreground #637D75 was 4.13:1 on #0F1610; now #6B847C.</code></pre>
+
+<table>
+  <thead><tr><th>Metric across 463 Ghostty.app themes</th><th>Before</th><th>After</th></tr></thead>
+  <tbody>
+    <tr><td>Themes applying (0 <code>readabilityErrors</code>)</td><td>212 / 463</td><td><strong>463 / 463</strong></td></tr>
+    <tr><td>Refused on <code>cursor-text</code> / <code>selection-foreground</code> / <code>foreground</code></td><td>196 / 93 / 22</td><td><strong>0 / 0 / 0</strong></td></tr>
+    <tr><td>Focus ring &lt; 3:1 on selected Work row</td><td>447 (median 1.51)</td><td><strong>0</strong> (min 3.08, median 3.30)</td></tr>
+    <tr><td>Selected Work row &lt; 1.25:1 vs surface</td><td>0</td><td><strong>0</strong> (min 1.37, median 1.63)</td></tr>
+    <tr><td>Body text &lt; 4.5:1 on selected diff line (24% focus tint)</td><td>51 (min 3.52)</td><td><strong>4</strong> (min 3.75, Grass)</td></tr>
+  </tbody>
+</table>
+
+<h3>Rendered UI verification</h3>
+
+<p>Inspected all five captures in <code>.lf/scratch/screenshots/</code> across dark (<strong>Loopflow Dark</strong>), light (<strong>Loopflow Light</strong>), non-default bundled (<strong>Terracotta</strong>), live 760×560 preview (<strong>Catppuccin Latte</strong>), and post-Apply chooser card. Verified: top-edge alignment between sidebar and Appearance header matches across themes; <code>ThemeEditor</code> uses only <code>LoopflowDesign</code> controls (<code>Typography.lede</code>, <code>Typography.meta</code>, <code>Spacing.xs</code>, <code>SettingRow</code>, <code>LoopflowButtonStyle(.accent)</code>); theme name dominates with the <code>Repaired:</code> / <code>Supplied:</code> / <code>Derived:</code> block grouped directly beneath it and wrapping cleanly at 760×560; <strong>Apply</strong> is enabled; saved <strong>Catppuccin Latte</strong> appears under <strong>Light themes · Yours</strong> with neutral selected-row preview and crisp focus border; zero leaked internal IDs or raw filesystem paths.</p>
+
+<figure>
+  <img src="screenshots/editor-loopflow-dark.png" alt="ThemeEditor in Loopflow Dark showing Catppuccin Latte repairs under the theme name" />
+  <figcaption>Loopflow Dark — <code>ThemeEditor</code> with grouped repair diagnostics directly under the theme name.</figcaption>
+</figure>
+
+<figure>
+  <img src="screenshots/editor-loopflow-light.png" alt="ThemeEditor in Loopflow Light showing Catppuccin Latte repairs" />
+  <figcaption>Loopflow Light — same hierarchy and tight <code>Spacing.xs</code> meta block on warm cream surfaces.</figcaption>
+</figure>
+
+<figure>
+  <img src="screenshots/editor-terracotta.png" alt="ThemeEditor in Terracotta showing Catppuccin Latte repairs" />
+  <figcaption>Terracotta — non-default bundled theme with legible secondary text and accent button contrast.</figcaption>
+</figure>
+
+<figure>
+  <img src="screenshots/preview-catppuccin-latte.png" alt="Live Catppuccin Latte preview at 760x560 minimum window size" />
+  <figcaption>Catppuccin Latte live preview at 760×560 — diagnostics wrap cleanly without clipping.</figcaption>
+</figure>
+
+<figure>
+  <img src="screenshots/applied-catppuccin-latte.png" alt="Appearance chooser after applying Catppuccin Latte" />
+  <figcaption>After Apply — Catppuccin Latte card under <strong>Light themes · Yours</strong> beside <strong>Import file…</strong>.</figcaption>
+</figure>
+
+<h2>How it works</h2>
+
+<p>Four boundaries carry the change; no schema, SQLite table, wire DTO, or bundled catalogue file changed:</p>
+
+<table>
+  <thead><tr><th>Boundary</th><th>Role</th></tr></thead>
+  <tbody>
+    <tr><td><code>ThemeFile.parse(_:name:complete:)</code></td><td>One parser for built-ins (<code>complete: true</code>, literal) and person-supplied files (<code>complete: false</code>). Repairs stated terminal inks below 4.5:1 while keeping fills authored; derives missing <code>cursor-color</code> from <code>palette.accentInk</code> after <code>loopflow-</code> overrides apply.</td></tr>
+    <tr><td><code>GhosttyThemeMapping.palette(background:foreground:indexed:dark:)</code></td><td>Single app-role derivation entry point. Computes <code>accentInk</code> before <code>text</code> so body text clears the 24% selected diff line, and picks a stepped neutral <code>workSelectedFill</code> (18%…7%, fallback to 1.25:1) so the focus ring reads at ≥ 3:1.</td></tr>
+    <tr><td><code>PaletteDefinition.selectedLineOpacity</code></td><td>Named <code>0.24</code> constant shared by <code>ChatTurnDiffCard</code> and <code>GhosttyThemeMapping</code>.</td></tr>
+    <tr><td><code>ThemeDraft.diagnostics</code> &amp; <code>ThemeEditor</code></td><td>Import diagnostics live on the active draft (computed <code>AppearanceStore.diagnostics</code>) and render directly under the theme name.</td></tr>
+  </tbody>
+</table>
+
+<lf-diff path="swift/LoopflowDesign/Tokens/ThemeFile.swift" lines="139-192">
+  <lf-note line="152">Built-ins (<code>complete: true</code>) and already-readable stated inks return untouched; nothing Loopflow wrote is ever altered.</lf-note>
+  <lf-note line="178">Missing <code>cursor-color</code> falls back to <code>palette.accentInk</code> after explicit <code>loopflow-</code> overrides apply, so <code>loopflow-accent-ink</code> carries into the cursor.</lf-note>
+</lf-diff>
+
+<lf-diff path="swift/LoopflowDesign/Tokens/GhosttyThemeMapping.swift" lines="40-90">
+  <lf-note line="52"><code>accentInk</code> and the 24% selected diff line are computed before <code>text</code> so body text stays legible on highlighted diff lines.</lf-note>
+  <lf-note line="79">Neutral stepped <code>selectedFill</code> replaces the old accent-tinted fill that hid the focus ring on 447/463 Ghostty themes; saturated grounds fall back to <code>readable(on: [surface], ratio: 1.25)</code>.</lf-note>
+</lf-diff>
+
+<lf-diff path="swift/LoopflowMac/Design/AppearanceStore.swift"></lf-diff>
+
+<lf-diff path="swift/LoopflowMac/Views/ThemeEditor.swift"></lf-diff>
+
+<h2>Trade-offs &amp; security</h2>
+
+<ul>
+  <li><strong>Fills stay, inks move.</strong> Only terminal text inks (<code>foreground</code>, <code>cursor-text</code>, <code>selection-foreground</code>) are nudged; authored fills (<code>background</code>, <code>cursor-color</code>, <code>selection-background</code>) remain untouched to match Ghostty.</li>
+  <li><strong>One parser flag (<code>complete:</code>), no new mode.</strong> Built-ins read literally with <code>complete: true</code>; <strong>Import file…</strong>, <code>~/.config/ghostty/themes</code>, and <code>~/.lf/themes</code> read with <code>complete: false</code>. Once <strong>Apply</strong> writes a theme to <code>~/.lf/themes</code>, every color is already readable so subsequent reads repair nothing.</li>
+  <li><strong>Neutral Work selection fill.</strong> Replacing the accent-tinted selection fill changes the tint of selected Work rows for themes derived from Ghostty files so the <code>accentInk</code> focus ring reads at ≥ 3:1 across all 463 imports.</li>
+  <li><strong>Explicit <code>loopflow-</code> overrides stay literal.</strong> Hand-written unreadable <code>loopflow-</code> roles are not silently repaired; they still surface in <code>InlineCallout</code> and disable <strong>Apply</strong>.</li>
+  <li><strong>Security &amp; review scope.</strong> Theme files keep the 256 KiB cap, UTF-8 and six-digit ASCII hex checks, and drop all non-color Ghostty keys before <code>GhosttyThemeConfiguration</code> validates every compiled color. No auth, credentials, outbound data, schemas, or public wire contracts changed — neither <code>lf security-review</code> nor <code>lf tech-review</code> is warranted.</li>
+</ul>
+
+<h2>Fixed here</h2>
+
+<ul>
+  <li>Deleted the unused <code>GhosttyThemeMapping.palette(_:appearance:)</code> forwarding overload and updated its two test assertions in <code>swift/LoopflowTests/ThemeTests.swift</code> to call <code>palette(background:foreground:indexed:dark:)</code> directly; tightened <code>GhosttyThemeMapping</code> to internal.</li>
+  <li>Updated <code>.lf/scratch/tour.yaml</code> to match HEAD and point accurately to each file's responsibility.</li>
+</ul>
+
+<h2>Outside findings</h2>
+
+<lf-component name="decision" id="f1" title="1. Changed-word contrast in diffs (3.5–3.75:1) and diff-added / diff-removed roles" recommendation="File Task">
+  <p><code>ChatTurnDiffCard</code> paints changed words in <code>tone.ink</code> over 18% <code>tone.ink</code> on <code>tone.fill</code>, which lands at 3.5–3.75:1 in 22 of 24 built-ins and 434 of 463 imports. Separate <code>diff-added</code> / <code>diff-removed</code> roles do not exist in the catalogue yet; adding them touches 24 catalogue files, <code>scripts/theme_catalogue.py</code>, <code>ThemeEditor</code>, and <code>GhosttyThemeMapping</code>.</p>
+  <button data-lf='{"kind":"work.create","title":"Add diff-added and diff-removed theme roles with 4.5:1 changed-word contrast"}'>File Task</button>
+</lf-component>
+
+<lf-component name="decision" id="f2" title="2. Loopflow Mobile ignores personal and imported themes" recommendation="File Task">
+  <p><code>MachineTheme</code> on iOS resolves built-in names only, so a Machine set to <strong>Catppuccin Latte</strong> displays Loopflow Light on the phone. Supporting imported or personal themes requires sending theme palette values (not just the theme name) on the wire.</p>
+  <button data-lf='{"kind":"work.create","title":"Sync personal and imported theme palettes to Loopflow Mobile"}'>File Task</button>
+</lf-component>
+
+<lf-component name="decision" id="f3" title="3. Focus-on-selected-row stays a test, not a readabilityErrors gate" recommendation="Drop">
+  <p><code>PaletteDefinition.readabilityErrors</code> still accepts a <code>workSelectedFill</code> that hides the focus ring so themes saved by earlier releases keep applying. Tightening the gate later will refuse any custom fill saved in the meantime; unit tests currently enforce ≥ 3:1 on all built-ins and fresh imports.</p>
+</lf-component>
+
+<lf-component name="decision" id="f4" title="4. Repairs report on Import file… only; folder cards repair silently" recommendation="Drop">
+  <p>Selecting a card from <code>~/.config/ghostty/themes</code> or loading a hand-edited file in <code>~/.lf/themes</code> repairs low-contrast inks on read without a banner (documented in <code>docs/surfaces.md</code>). If silent repair on hand-edited files surprises anyone later, <strong>Customize</strong> on a non-built-in can re-read the file and attach its <code>Repaired:</code> lines to the draft (~6 lines, no stored state).</p>
+</lf-component>
+
+<lf-component name="decision" id="f5" title="5. Accent cursor applies only when cursor-color is omitted" recommendation="Drop">
+  <p>All 463 themes bundled with Ghostty.app state <code>cursor-color</code>, so the accent-cursor rule reaches hand-written sparse files only. Extending it to replace stated cursors under 3:1 against background (40 themes, e.g. Kurokula at 1.75:1) would break "fills stay, inks move" for cursors (~4 lines + a <code>Repaired: cursor-color</code> diagnostic).</p>
+</lf-component>
+
+<h3>Clear drops</h3>
+
+<ul>
+  <li><strong>Four mid-tone Ghostty themes on 24% selected diff lines</strong> (<code>Grass</code> 3.75:1, <code>Blue Dolphin</code> 4.05:1, <code>Fairyfloss</code> 4.17:1, <code>Hot Dog Stand</code> 4.20:1): body text is already pure white or black; documented as a known limit in <code>swift/LoopflowDesign/Themes/README.md</code>.</li>
+</ul>

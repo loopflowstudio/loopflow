@@ -101,8 +101,7 @@ struct WorkSidebarView: View {
                         Text("Nothing set aside")
                         Text(detail).lineLimit(1)
                     }
-                    .font(Typography.meta)
-                    .foregroundStyle(palette.textSecondary)
+                    .metadataStyle(palette)
                     .help(detail)
                 } else if count > 0 {
                     Button("\(count) set aside") {
@@ -131,7 +130,7 @@ struct WorkSidebarView: View {
                     case .working: "Nothing working."
                     default: "No matching Work."
                     }
-                    Text(title).font(Typography.meta).foregroundStyle(palette.textSecondary)
+                    Text(title).metadataStyle(palette)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.horizontal, Spacing.sm)
                         .padding(.vertical, Spacing.md)
@@ -253,12 +252,11 @@ private struct WorkSidebarRow: View {
             status
         } facts: {
             if let label = entry.disambiguator {
-                Text(label).font(Typography.meta).foregroundStyle(palette.textSecondary).lineLimit(1)
+                Text(label).metadataStyle(palette).lineLimit(1)
             } else if let machine = entry.machine, machine != store.localMachineId {
                 ViewThatFits(in: .horizontal) {
                     Text(store.machineName(machine))
-                        .font(Typography.meta)
-                        .foregroundStyle(palette.textSecondary)
+                        .metadataStyle(palette)
                         .lineLimit(1)
                         .fixedSize()
                     Color.clear.frame(width: 0, height: 0)

@@ -272,7 +272,7 @@ struct WorkDetailView: View {
 
     private func runFacet(_ report: WorkTreeProjection.Report<WorkExecution>) -> some View {
         WorkFacet("Workflow") {
-            Text(workEvidence(report)).font(Typography.meta).foregroundStyle(palette.textSecondary)
+            Text(workEvidence(report)).metadataStyle(palette)
             Text(report.value.sentence)
             Button("View Workflow") {
                 store.navigate(to: .init(place: selection, target: .workflow(machineId: report.machine)))
@@ -304,7 +304,7 @@ struct WorkDetailView: View {
     private func workspaceFacet(_ report: WorkTreeProjection.Report<Workspace>) -> some View {
         let workspace = report.value
         return WorkFacet("Workspace") {
-            Text(workEvidence(report)).font(Typography.meta).foregroundStyle(palette.textSecondary)
+            Text(workEvidence(report)).metadataStyle(palette)
             if case .work = selection {
                 Button { store.navigate(to: .init(place: .workspace(machineId: report.machine, id: workspace.id))) } label: {
                     HStack(spacing: Spacing.xs) {
@@ -340,8 +340,7 @@ struct WorkDetailView: View {
         VStack(alignment: .leading, spacing: Spacing.xs) {
             Text(session.title)
             Text("\(evidence) · \(session.state.rawValue)")
-                .font(Typography.meta)
-                .foregroundStyle(palette.textSecondary)
+                .metadataStyle(palette)
         }
     }
 
@@ -404,7 +403,7 @@ struct WorkChildrenView: View {
                                 Text(verbatim: child.displayName)
                                     .frame(maxWidth: .infinity, alignment: .leading)
                                 if let state = execution?.statusWord {
-                                    Text(state).font(Typography.meta).foregroundStyle(palette.textSecondary)
+                                    Text(state).metadataStyle(palette)
                                 }
                                 if let count = store.projection.rollups[child.id]?.open, count > 0 {
                                     Text("\(count)").monospacedDigit().accessibilityLabel("\(count) open")
@@ -433,7 +432,7 @@ struct WorkPlanningFacets: View {
             WorkFacet("Memory") {
                 ForEach(detail.memory, id: \.id) { note in
                     VStack(alignment: .leading, spacing: Spacing.xs) {
-                        Text(source(note.workId)).font(Typography.meta).foregroundStyle(palette.textSecondary)
+                        Text(source(note.workId)).metadataStyle(palette)
                         Text(note.body).textSelection(.enabled)
                     }
                 }
@@ -443,7 +442,7 @@ struct WorkPlanningFacets: View {
             WorkFacet("Comments") {
                 ForEach(detail.comments, id: \.id) { comment in
                     VStack(alignment: .leading, spacing: Spacing.xs) {
-                        Text(author(comment.author)).font(Typography.meta).foregroundStyle(palette.textSecondary)
+                        Text(author(comment.author)).metadataStyle(palette)
                         Text(comment.body).textSelection(.enabled)
                     }
                 }
@@ -453,8 +452,7 @@ struct WorkPlanningFacets: View {
             WorkFacet("Spend by Machine") {
                 ForEach(detail.spend.machines, id: \.machineId) { spend in
                     let machine = spend.machineId == store.localMachineId ? "This Mac" : store.machineName(spend.machineId)
-                    let source = [machine, spend.syncedAt.map(MachineReport.asOf)]
-                        .compactMap { $0 }.joined(separator: " · ")
+                    let source = MetaLine.plainText([machine, spend.syncedAt.map(MachineReport.asOf)])
                     spendLine(source, spend.usage.costUsd)
                 }
             }

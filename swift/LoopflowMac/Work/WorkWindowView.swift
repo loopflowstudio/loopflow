@@ -70,7 +70,7 @@ func workMachineName(_ machine: MachineRef) -> String {
 }
 
 func workEvidence<Value: Sendable>(_ report: WorkTreeProjection.Report<Value>) -> String {
-    [report.label, report.cachedAt.map(MachineReport.asOf)].compactMap { $0 }.joined(separator: " · ")
+    MetaLine.plainText([report.label, report.cachedAt.map(MachineReport.asOf)])
 }
 
 func workFlowName(_ run: Run) -> String {

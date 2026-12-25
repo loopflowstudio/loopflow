@@ -44,13 +44,13 @@ struct OutlinerColumnLayout {
 extension WorkTreeProjection.PortfolioRow {
     func state(in tree: WorkTreeProjection, narrow: Bool) -> String {
         if !setAside.isEmpty {
-            return setAside.map { "\($0.value.sentence) · \(workEvidence($0))" }.joined(separator: " · ")
+            return MetaLine.plainText(setAside.map { "\($0.value.sentence) · \(workEvidence($0))" })
         }
         guard let rollup else {
             if let execution { return execution.value.statusWord ?? "" }
             let reports = tree.states[id] ?? []
             guard !reports.contains(where: { $0.cachedAt == nil }) else { return "" }
-            return reports.map(workEvidence).joined(separator: " · ")
+            return MetaLine.plainText(reports.map(workEvidence))
         }
         var parts: [String] = []
         if narrow {
@@ -62,7 +62,7 @@ extension WorkTreeProjection.PortfolioRow {
         for (id, at) in rollup.staleMachines.sorted(by: { $0.key < $1.key }) {
             parts.append("\(tree.machines[id]?.label ?? id) · \(MachineReport.asOf(at))")
         }
-        return parts.joined(separator: " · ")
+        return MetaLine.plainText(parts)
     }
 }
 
@@ -425,17 +425,7 @@ private final class OutlinerCell: NSTableCellView {
         columns = layout.columns
         textHeight = palette.textHeight
         metaHeight = palette.metaHeight
-        if let labelDetail = row?.disambiguator {
-            let label = NSMutableAttributedString(string: title, attributes: [.font: palette.textFont, .foregroundColor: palette.text])
-            label.append(NSAttributedString(string: "   \(labelDetail)", attributes: [
-                .font: palette.metaFont, .foregroundColor: palette.textSecondary
-            ]))
-            name.attributedStringValue = label
-        } else {
-            name.stringValue = title
-            name.font = palette.textFont
-            name.textColor = palette.text
-        }
+        palette.applyTitle(title, disambiguator: row?.disambiguator, to: name)
         name.toolTip = row?.work.displayHelp ?? title
         if detail.isEmpty {
             state?.isHidden = true
@@ -446,16 +436,14 @@ private final class OutlinerCell: NSTableCellView {
                 state = label
             }
             label.isHidden = false
-            label.font = palette.metaFont
-            label.textColor = palette.textSecondary
+            palette.applyDetail(to: label)
             label.stringValue = detail
             label.toolTip = detail
         }
         if let expanded = row?.expanded {
             if !disclosable { addSubview(disclosure) }
             disclosable = true
-            disclosure.image = expanded ? palette.expanded : palette.collapsed
-            disclosure.contentTintColor = palette.textSecondary
+            palette.applyDisclosure(to: disclosure, isExpanded: expanded)
             disclosure.setAccessibilityLabel((expanded ? "Collapse " : "Expand ") + title)
         } else if disclosable {
             disclosure.removeFromSuperview()
@@ -463,8 +451,7 @@ private final class OutlinerCell: NSTableCellView {
         }
         if attended {
             if !self.attended { addSubview(bell) }
-            bell.image = palette.bell
-            bell.contentTintColor = palette.textTertiary
+            palette.applyAttendance(to: bell)
         } else if self.attended {
             bell.removeFromSuperview()
         }
@@ -485,8 +472,7 @@ private final class OutlinerCell: NSTableCellView {
                 if count == 0 { continue }
                 let button = countButton(column.id)
                 button.isHidden = false
-                button.font = palette.countFont
-                button.contentTintColor = palette.textSecondary
+                palette.applyCount(to: button)
                 button.title = String(count)
                 let help = "\(count) \(column.title.lowercased()) in \(title)"
                 button.setAccessibilityLabel(help)

@@ -2,24 +2,24 @@ import LoopflowDesign
 import AppKit
 import Loopflow
 
+@MainActor
 struct OutlinerTablePalette {
-    let text: NSColor
-    let textSecondary: NSColor
-    let textTertiary: NSColor
+    private let text: NSColor
+    private let textSecondary: NSColor
+    private let textTertiary: NSColor
     let selectionFill: NSColor
     let source: LoopflowPalette
-    let textFont: NSFont
-    let metaFont: NSFont
-    let countFont: NSFont
+    private let textFont: NSFont
+    private let metaFont: NSFont
+    private let countFont: NSFont
     let textHeight: CGFloat
     let metaHeight: CGFloat
-    let bell: NSImage?
-    let expanded: NSImage?
-    let collapsed: NSImage?
+    private let bell: NSImage?
+    private let expanded: NSImage?
+    private let collapsed: NSImage?
 
-    @MainActor private static var lastCached: OutlinerTablePalette?
+    private static var lastCached: OutlinerTablePalette?
 
-    @MainActor
     static func cached(_ palette: LoopflowPalette) -> OutlinerTablePalette {
         if let last = lastCached, last.source.definition == palette.definition {
             return last
@@ -51,6 +51,40 @@ struct OutlinerTablePalette {
         bell = Self.makeSymbol("bell.fill", description: "Attended", configuration: config)
         expanded = Self.makeSymbol("chevron.down", description: "Collapse", configuration: config)
         collapsed = Self.makeSymbol("chevron.right", description: "Expand", configuration: config)
+    }
+
+    func applyTitle(_ title: String, disambiguator: String?, to field: NSTextField) {
+        guard let disambiguator else {
+            field.stringValue = title
+            field.font = textFont
+            field.textColor = text
+            return
+        }
+        let label = NSMutableAttributedString(string: title, attributes: [.font: textFont, .foregroundColor: text])
+        label.append(NSAttributedString(string: "   \(disambiguator)", attributes: [
+            .font: metaFont, .foregroundColor: textSecondary
+        ]))
+        field.attributedStringValue = label
+    }
+
+    func applyDetail(to field: NSTextField) {
+        field.font = metaFont
+        field.textColor = textSecondary
+    }
+
+    func applyDisclosure(to button: NSButton, isExpanded: Bool) {
+        button.image = isExpanded ? expanded : collapsed
+        button.contentTintColor = textSecondary
+    }
+
+    func applyAttendance(to image: NSImageView) {
+        image.image = bell
+        image.contentTintColor = textTertiary
+    }
+
+    func applyCount(to button: NSButton) {
+        button.font = countFont
+        button.contentTintColor = textSecondary
     }
 
     private static func makeSymbol(

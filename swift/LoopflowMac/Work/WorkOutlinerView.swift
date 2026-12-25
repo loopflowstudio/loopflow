@@ -4,7 +4,7 @@ import SwiftUI
 
 extension Work {
     var displayHelp: String {
-        [title, tracker?.identifier].compactMap { $0 }.joined(separator: " · ")
+        MetaLine.plainText([title, tracker?.identifier])
     }
 }
 
@@ -137,8 +137,7 @@ struct WorkOutlinerView: View {
         let workspaces = store.projection.unboundWorkspaces.compactMap { report -> UnboundRow? in
             let workspace = report.value
             guard matches(prepared, workspace.branch, workspace.id.rawValue, workspace.path) else { return nil }
-            let facts = ["Unbound Workspace", workEvidence(report), workspace.landing?.sentence]
-                .compactMap { $0 }.joined(separator: " · ")
+            let facts = MetaLine.plainText(["Unbound Workspace", workEvidence(report), workspace.landing?.sentence])
             return .init(place: .workspace(machineId: report.machine, id: workspace.id), title: workspace.branch, detail: facts)
         }
         let sessions = store.projection.unboundSessions.compactMap { report -> UnboundRow? in

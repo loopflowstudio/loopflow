@@ -389,8 +389,9 @@ pub fn reconcile(
                     "repair moved repository worktrees: {}",
                     String::from_utf8_lossy(&repaired.stderr)
                 );
-                store.relocate_repository(id, &destination)?;
             }
+            // Restoring a forgotten checkout in place needs no Git repair.
+            store.relocate_repository(id, &destination)?;
         } else if relocate.is_some() {
             return Err(anyhow!(
                 "repository {id} has no retained local Work to relocate"
@@ -475,10 +476,29 @@ pub fn reconnect_current() -> Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::{bind_repository, ensure_repository, git_locator, read_locator};
+    use super::{bind_repository, ensure_repository, git_locator, read_locator, reconcile};
 
     use loopflow_model::durable::RepositoryId;
     use loopflow_test_support::TestRepo;
+
+    #[test]
+    fn reconcile_restores_a_forgotten_checkout_at_its_original_path() {
+        let home = tempfile::tempdir().unwrap();
+        let store = crate::store::opening::open_ephemeral(&home.path().join("store.db")).unwrap();
+        let checkout = TestRepo::new();
+        let repo = crate::repository::discover(checkout.path()).unwrap();
+        let id = reconcile(&store, &repo, None, None).unwrap();
+        let moved = home.path().join("moved");
+        for requested in [Some(&id), None] {
+            std::fs::rename(repo.as_path(), &moved).unwrap();
+            assert!(store.remove_registration(&repo.to_string()).unwrap());
+            std::fs::rename(&moved, repo.as_path()).unwrap();
+            assert_eq!(reconcile(&store, &repo, None, requested).unwrap(), id);
+            assert!(store.repository_plan_facts().unwrap()[0]
+                .removed_at
+                .is_none());
+        }
+    }
 
     #[test]
     fn registration_retry_reuses_the_locator_published_before_a_failed_commit() {

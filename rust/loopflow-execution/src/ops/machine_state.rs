@@ -98,6 +98,10 @@ fn repository_registrations(
                     RegistrationStanding::EarlierId,
                     format!("Earlier ID at {path}. Checkout selects {id}."),
                 ),
+                None if plan.removed_at.is_some() => (
+                    RegistrationStanding::NotSelected,
+                    format!("Removed from this Machine's portfolio ({path})."),
+                ),
                 None => checkout_standing(&path, manual.as_ref(), &roots),
             };
             RepositoryRegistration {
@@ -128,6 +132,9 @@ fn checkout_standing(
         }
     }
     match resolved {
+        Ok(None) if temp_roots.contains(raw) => {
+            (Temporary, format!("Temporary checkout at {path} is gone."))
+        }
         Ok(None) => (CheckoutMissing, format!("Checkout missing at {path}.")),
         Err(_) => (Current, format!("Checkout unreadable at {path}.")),
         Ok(Some(canonical)) if temp_roots.contains(raw) || temp_roots.contains(&canonical) => {
@@ -396,7 +403,11 @@ mod tests {
         assert_eq!(find(&selected).standing, Temporary);
         assert_eq!(find(&earlier).standing, EarlierId);
         assert!(find(&earlier).sentence.contains(selected.as_str()));
-        assert_eq!(find(&locator).standing, CheckoutMissing);
+        assert_eq!(find(&locator).standing, Temporary);
+        assert_eq!(
+            find(&locator).sentence,
+            format!("Temporary checkout at {} is gone.", missing.display())
+        );
         assert_eq!(find(&locator).path, missing.to_str().unwrap());
         let before = state.repositories.clone();
         state.filter(&[WorkExecutionStatus::Waiting]);
@@ -405,12 +416,49 @@ mod tests {
     }
 
     #[test]
+    fn forgotten_locator_takes_precedence_over_manual_membership_until_restored() {
+        use loopflow_model::durable::RepositoryId;
+        use RegistrationStanding::*;
+
+        let Some(home) = loopflow_storage::test_fixture::persistent_home() else {
+            return;
+        };
+        let store = loopflow_storage::test_fixture::open(&home.path().join("db")).unwrap();
+        let missing = home.path().join("missing");
+        let path = missing.to_str().unwrap();
+        let id = RepositoryId::new();
+        assert!(store.locate_repository(path, &id).unwrap());
+        let read = || {
+            repository_registrations(&store, home.path())
+                .unwrap()
+                .pop()
+                .unwrap()
+        };
+        assert_eq!(read().standing, CheckoutMissing);
+        assert!(store.remove_registration(path).unwrap());
+        assert_eq!(read().standing, NotSelected);
+        let config = home.path().join("config.yaml");
+        std::fs::write(&config, "portfolio: {mode: manual, paths: []}").unwrap();
+        assert_eq!(
+            read().sentence,
+            format!("Removed from this Machine's portfolio ({path}).")
+        );
+        std::fs::remove_file(config).unwrap();
+        std::fs::create_dir(&missing).unwrap();
+        assert_eq!(read().standing, NotSelected);
+        store.relocate_repository(&id, path).unwrap();
+        assert_eq!(read().standing, Current);
+    }
+
+    #[test]
     fn registration_observes_manual_membership_and_symlink_changes() {
         use loopflow_storage::test_fixture::{open, repository};
         use std::os::unix::fs::symlink;
         use RegistrationStanding::*;
 
-        let home = tempfile::tempdir().unwrap();
+        let Some(home) = loopflow_storage::test_fixture::persistent_home() else {
+            return;
+        };
         let store = open(&home.path().join("db")).unwrap();
         let checkout = home.path().join("app");
         let alias = home.path().join("alias");
@@ -422,7 +470,7 @@ mod tests {
         let read =
             || cache.capture(|| repository_registrations(&store, home.path()).unwrap()[0].standing);
         let (initial, dependencies) = read();
-        assert_eq!(initial, Temporary);
+        assert_eq!(initial, Current);
 
         std::fs::write(
             &config,
@@ -435,7 +483,7 @@ mod tests {
         cache.refresh_all();
         assert!(dependencies.changed());
         let (included, dependencies) = read();
-        assert_eq!(included, Temporary);
+        assert_eq!(included, Current);
         std::fs::remove_file(&alias).unwrap();
         symlink(home.path(), &alias).unwrap();
         cache.refresh_all();
@@ -445,7 +493,7 @@ mod tests {
         for mode in ["folder", "invalid"] {
             std::fs::write(&config, format!("portfolio: {{mode: {mode}, paths: []}}")).unwrap();
             cache.refresh_all();
-            assert_eq!(read().0, Temporary);
+            assert_eq!(read().0, Current);
         }
         std::fs::remove_dir(&checkout).unwrap();
         cache.refresh_all();

@@ -320,7 +320,8 @@ def test_modal_mounts_only_the_compiler_cache(modal):
     commands = image.env.return_value.run_commands
     assert args["image"] is commands.return_value
     install = next(cmd for cmd in commands.call_args.args if "sccache" in cmd)
-    assert "mozilla/sccache/releases/download/v0.23.0/" in install
+    assert "mozilla/sccache/releases/download/$version" in install
+    assert "version=v0.23.0" in install
     assert install.index("sha256sum -c") < install.index("tar -x")
     assert "sccache" not in bridge.SETUP
 
@@ -341,9 +342,8 @@ def ssh_environment(tmp_path):
 def test_modal_ssh_enables_cache_only_after_lf_can_write(modal, ssh_environment, writable):
     bridge._modal("create", {**REQUEST, "modal_sizing": "burst"})
     boot = modal.Sandbox.create.call_args.args[2]
-    # Substitute the privileged steps and run the actual write probe under a temp root.
-    # A regular file in place of the directory makes mktemp fail even as root.
-    block = "" if writable else 'rmdir "$cache" && touch "$cache" && '
+    # A regular file makes the real mktemp probe fail even as root.
+    block = "" if writable else "rmdir ./cache/build/sccache && touch ./cache/build/sccache && "
     boot = (
         boot.replace(bridge.AUTHORIZE, f'sudo() {{ shift 2 && {block}"$@"; }}\n')
         .replace(bridge.SSHD, "echo sshd")
@@ -357,19 +357,16 @@ def test_modal_ssh_enables_cache_only_after_lf_can_write(modal, ssh_environment,
         ["sh", "-c", boot], cwd=ssh_environment.parent, check=True, capture_output=True, text=True
     )
     assert result.stdout.strip() == "sshd"
-    settings = dict(line.split("=", 1) for line in ssh_environment.read_text().splitlines())
-    assert settings["CARGO_HOME"] == "/usr/local/cargo"
-    assert settings["RUSTUP_HOME"] == "/usr/local/rustup"
-    assert "CARGO_TARGET_DIR" not in settings
-    assert settings["PATH"] == dict(line.split("=", 1) for line in before.splitlines())["PATH"]
-    cache = {k: v for k, v in settings.items() if k.startswith(("RUSTC_WRAPPER", "SCCACHE_"))}
+    after = ssh_environment.read_text()
     if not writable:
-        assert cache == {}
+        assert after == before
         assert "plain rustc" in result.stderr
         return
-    assert cache == {
+    assert after.startswith(before)
+    added = after.removeprefix(before).splitlines()
+    assert dict(line.split("=", 1) for line in added) == {
         "RUSTC_WRAPPER": "/usr/local/bin/sccache",
-        "SCCACHE_DIR": "/cache/build/sccache",
+        "SCCACHE_DIR": "./cache/build/sccache",
         "SCCACHE_SERVER_UDS": "/home/lf/.cache/sccache.sock",
         "SCCACHE_CLIENT_SIDE": "1",
         "SCCACHE_CACHE_PROC_MACROS": "1",
@@ -382,6 +379,9 @@ def test_modal_ssh_enables_cache_only_after_lf_can_write(modal, ssh_environment,
 
 def test_non_login_ssh_finds_the_uploaded_cli_and_provider_tools(ssh_environment):
     settings = dict(line.split("=", 1) for line in ssh_environment.read_text().splitlines())
+    assert settings["CARGO_HOME"] == "/usr/local/cargo"
+    assert settings["RUSTUP_HOME"] == "/usr/local/rustup"
+    assert "CARGO_TARGET_DIR" not in settings
     assert {"/root/.local/bin", "/home/lf/.local/bin"} <= set(settings["PATH"].split(":"))
     packages = next(
         command.split("npm install -g ")[1].split()

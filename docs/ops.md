@@ -399,36 +399,22 @@ Returned modal-1 (2 sessions copied; ceiling estimate $0.24)
   in `lf machine ondemand ls` and `lf machine ondemand end` is labeled as a ceiling estimate.
   In rental JSON, `ceiling_estimate_usd` gives that estimate. Rentals created
   before Modal limits were recorded keep their original `cost_usd`.
-- **Modal build cache:** Modal rentals mount a shared Modal Volume v2 named
-  `loopflow-build-cache` at `/cache/build` and compile Rust crates through
-  `sccache` (`SCCACHE_DIR=/cache/build/sccache`, `SCCACHE_CACHE_SIZE=20G` per
-  sandbox view) with no setup required. Loopflow creates the Volume on the first
-  Modal rental; Daytona, RunPod, and AWS rentals do not use it.
+- The first Modal rental creates a **shared build cache** on Modal Volume v2
+  `loopflow-build-cache`. Every Modal rental mounts it at `/cache/build`.
+  If a v1 Volume already has that name, rename or delete it before renting.
+  Modal bills storage separately from `--max-usd` and `--max-usd-per-hour`.
+  The 20 GB cache limit applies to each sandbox's view of the Volume.
 
-  ```text
-  $ sccache --show-stats                     # inside a second Modal rental, after cargo build
-  Compile requests                    148
-  Compile requests executed           148
-  Cache hits                          126
-  Cache misses                         22
-  Cache location                  Local disk: "/cache/build/sccache"
+  Rust builds reuse registry dependencies and proc macros through `sccache`.
+  Expect workspace crates and binaries to rebuild. Crate downloads,
+  `CARGO_HOME`, and `target/` stay local. If the write probe fails at boot,
+  SSH still starts and builds use plain `rustc`. The same compiler fallback
+  applies if the cache server is unreachable.
 
-  $ modal volume delete loopflow-build-cache # reset the shared cache; the next rental recreates it
-  ```
-
-  The cache covers third-party registry dependencies and proc-macro crates. It
-  does not cover the repository's own workspace crates, binary (`bin`) crates,
-  or crate downloads; `CARGO_HOME` and each checkout's `target/` stay on the
-  sandbox's own disk. If the mount is unusable at boot or `sccache` hits an I/O
-  error, the rental still boots, admits SSH, and compiles with plain `rustc`.
-  If a Volume named `loopflow-build-cache` already exists in the Modal account
-  as v1, sandbox creation fails until it is deleted or renamed. Modal bills
-  Volume storage daily outside any rental's `--max-usd` or `--max-usd-per-hour`
-  cap. Because `loopflow-build-cache` is writable compiled-artifact state shared
-  across every Modal rental in the account, a sandbox that runs untrusted code
-  can leave an artifact a later rental links, including rentals carrying
-  different per-run secrets; credentials, checkouts, and SSH keys never touch
-  the Volume. See [Security](security.md#stored-and-transmitted-data).
+  To check for hits, build the same project in a second rental and run
+  `sccache --show-stats`. Look for `Cache hits` and the cache location
+  `/cache/build/sccache`. All rentals in the account can write to this cache.
+  See [Security](security.md#stored-and-transmitted-data) before running untrusted code.
 - A rental receives the repository plan before it runs the Task. It can file
   follow-ups in other Waves and Tasks with no Wave.
 - If a remote launch fails, Loopflow asks the destination whether a Flow

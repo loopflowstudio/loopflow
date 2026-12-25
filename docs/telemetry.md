@@ -95,8 +95,14 @@ Raw conversations started outside `lf` are shown live without recording usage
 rows.
 
 `--context` breaks each step's input into instructions, memory, scratch, goal,
-steers, carried conversation, and tool output. Check or adjust your authoring
-targets with `lf memory budget` ([Context budgets](config.md#context-budgets-and-assembly)).
+steers, carried conversation, and tool output. Across all harnesses, Work
+memory inlined by the start hook counts in `MEMORY` and `ASSEMBLED` (in both
+`lf usage --context` and `lf session show --context`); memory that overflows
+the 10,000-byte hook and stays in the context manifest is recorded as excluded
+rather than inflating request-1 `MEMORY` tokens. The `WORK` column in
+`lf usage` prints bare Work labels (`LOO-12`, `platform/sync`) without `task/`
+or `wave/` prefixes. Check or adjust your authoring targets with
+`lf memory budget` ([Context budgets](config.md#context-budgets-and-assembly)).
 
 ### Interactive TUI turns
 

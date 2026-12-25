@@ -321,3 +321,8 @@ fn disk_notice_says_warning_or_unknown_and_nothing_else() {
     healthy_word["disk"]["condition"] = json!("healthy");
     assert!(serde_json::from_value::<MachineState>(healthy_word).is_err());
 }
+
+#[test]
+fn file_access_requires_a_settings_url_key_even_without_a_link() {
+    assert_contract::<Vec<FileAccess>>(&fixture("file_access"));
+}

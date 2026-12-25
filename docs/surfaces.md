@@ -839,11 +839,12 @@ Command, Control, or Option to keep them clear of typing.
 **Mobile** shows a green dot and pairing code when
 [phone access](server.md#phone-access) is ready. On macOS, **Machines** starts
 with a **File access** row for this Mac showing which application macOS
-attributes held agent sessions to (**Loopflow**, or a bare binary path outside
-`Loopflow.app`) and whether Full Disk Access is on (searchable under *File
-access*, *Full Disk Access*, *Desktop*, or *Privacy*). Per-folder prompts for
-Desktop, Documents, and Downloads work without Full Disk Access; while Full
-Disk Access is off for `Loopflow.app`, **Open System Settings** jumps to
+attributes held agent sessions to and whether Full Disk Access is on.
+Installed copies show **Loopflow**. A local build can show the launching
+terminal or a binary path. Search for *File access*, *Full Disk Access*,
+*Desktop*, or *Privacy*. Per-folder prompts for Desktop, Documents, and
+Downloads work without Full Disk Access. When Full Disk Access is off for
+`Loopflow.app`, **Open System Settings** jumps to
 **Privacy & Security → Full Disk Access**, and the row refreshes automatically
 when you return to Desktop. While **Machines** is open,
 it checks up to four registered identities at once and distinguishes

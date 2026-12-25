@@ -1,0 +1,26 @@
+[
+  {
+    "subject": { "kind": "app", "name": "Loopflow", "bundle_path": "/Applications/Loopflow.app" },
+    "full_disk": "not_granted",
+    "sentence": "macOS asks before agents open Desktop, Documents, or Downloads, and lists them as Loopflow. Full Disk Access is off.",
+    "settings_url": "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_AllFiles"
+  },
+  {
+    "subject": { "kind": "app", "name": "Loopflow Dev", "bundle_path": "/Applications/Loopflow Dev.app" },
+    "full_disk": "granted",
+    "sentence": "macOS lists agents as Loopflow Dev. Full Disk Access is on.",
+    "settings_url": "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_AllFiles"
+  },
+  {
+    "subject": { "kind": "binary", "path": "/tmp/target/debug/lf" },
+    "full_disk": "not_granted",
+    "sentence": "Agents run as /tmp/target/debug/lf. macOS lists this binary separately from Loopflow and does not prompt for folder access.",
+    "settings_url": null
+  },
+  {
+    "subject": { "kind": "unknown" },
+    "full_disk": "unknown",
+    "sentence": "Could not determine which application macOS attributes agents to.",
+    "settings_url": null
+  }
+]

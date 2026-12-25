@@ -113,7 +113,7 @@ lock. Lines from binaries older than this check group as `unidentified (older lf
 ```text
 $ lf machine doctor
 ...
-ok    file-access   macOS asks before agents open Desktop, Documents, or Downloads, and lists them as Loopflow. Full Disk Access covers every folder.
+ok    file-access   macOS asks before agents open Desktop, Documents, or Downloads, and lists them as Loopflow. Full Disk Access is off.
 ```
 
 On macOS, held agent sessions launched from an installed `Loopflow.app`
@@ -129,7 +129,7 @@ behalf. Per-folder consent is a complete working state, so `file-access` reports
 - **Re-enable a denied folder:** if an earlier prompt was answered **Don't
   Allow** and reads fail with `Operation not permitted`, enable that folder
   under **System Settings → Privacy & Security → Files & Folders → Loopflow**.
-- **Allow every folder (optional):** open **Settings → Machines** (**⌘,**) in
+- **Optional Full Disk Access** — open **Settings → Machines** (**⌘,**) in
   Loopflow Desktop and click **Open System Settings** (or go to **System
   Settings → Privacy & Security → Full Disk Access**) and enable **Loopflow**.
   The **File access** row in Desktop refreshes automatically when you return.

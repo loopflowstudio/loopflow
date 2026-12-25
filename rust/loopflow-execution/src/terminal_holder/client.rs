@@ -240,6 +240,25 @@ fn holder_executable() -> io::Result<PathBuf> {
     std::env::current_exe()
 }
 
+/// Sample a fresh holder even when no session is running.
+#[cfg(target_os = "macos")]
+pub(crate) fn probe_file_access() -> Result<loopflow_model::contract::FileAccess> {
+    let mut command = Command::new(holder_executable()?);
+    crate::terminal_host::remove_host_context(&mut command);
+    command.args(["holder", "file-access"]);
+    crate::observe::record_spawn();
+    let output = crate::os_process::collect_output(
+        &mut command,
+        Duration::from_secs(3),
+        Stdio::null(),
+        64 * 1024,
+    )?;
+    if !output.status.success() {
+        bail!("lf holder file-access exited with {}", output.status);
+    }
+    Ok(serde_json::from_slice(&output.stdout)?)
+}
+
 /// Start a holder from `executable` in its own session, so that stopping or
 /// replacing the server's service leaves it running, and wait until it is
 /// listening or has found another holder of its build already there. Returns
@@ -277,6 +296,41 @@ mod tests {
 
     use super::spawn;
     use crate::terminal_host::HOST_CONTEXT;
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn file_access_refreshes_on_return_and_failed_probes_are_unknown() {
+        use crate::file_access::read;
+        use loopflow_model::contract::{FileAccess, FileAccessSubject};
+
+        let cache = std::sync::Arc::new(crate::observe::Cache::default());
+        let dir = tempfile::tempdir().unwrap();
+        let executable = dir.path().join("lf");
+        super::HOLDER_EXECUTABLE.set(Some(executable.clone()));
+        let cases: Vec<FileAccess> = serde_json::from_str(include_str!(
+            "../../../../tests/fixtures/dto/contract_file_access.json"
+        ))
+        .unwrap();
+        std::fs::write(
+            &executable,
+            format!(
+                "#!/bin/sh\n[ \"$*\" = 'holder file-access' ] || exit 1\necho '{}'\n",
+                serde_json::to_string(&cases[0]).unwrap()
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&executable, std::fs::Permissions::from_mode(0o755)).unwrap();
+        cache.read_once(|| {
+            assert_eq!(read().as_ref(), Some(&cases[0]));
+            std::fs::remove_file(&executable).unwrap();
+            assert_eq!(read().as_ref(), Some(&cases[0]));
+        });
+        assert_eq!(
+            cache.read_once(read).unwrap().subject,
+            FileAccessSubject::Unknown
+        );
+        super::HOLDER_EXECUTABLE.set(None);
+    }
 
     #[test]
     fn holder_starts_without_host_context() {

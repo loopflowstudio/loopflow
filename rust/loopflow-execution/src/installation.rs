@@ -844,20 +844,13 @@ pub fn installed_app() -> Option<PathBuf> {
 /// `<App>.app/Contents/MacOS/lf`, excluding retired bundles parked under
 /// `.<App>.noindex/<slot>/<App>`.
 pub fn is_app_helper(path: &Path) -> bool {
-    let tail: Vec<_> = path
-        .iter()
-        .rev()
-        .take(4)
-        .map(|name| name.to_str())
-        .collect();
-    matches!(tail[..], [Some("lf"), Some("MacOS"), Some("Contents"), Some(bundle)] if bundle.ends_with(".app"))
-        && !is_retired_app_helper(path)
+    path.ends_with("Contents/MacOS/lf")
+        && path.ancestors().nth(3).is_some_and(|bundle| {
+            bundle.extension().is_some_and(|ext| ext == "app") && !is_retired_bundle(bundle)
+        })
 }
 
-fn is_retired_app_helper(path: &Path) -> bool {
-    let Some(bundle) = path.ancestors().nth(3) else {
-        return false;
-    };
+pub(crate) fn is_retired_bundle(bundle: &Path) -> bool {
     let Some(bundle_name) = bundle.file_name().and_then(|name| name.to_str()) else {
         return false;
     };

@@ -58,7 +58,7 @@ lf machine doctor --json | jq .file_access
 {
   "subject": { "kind": "app", "name": "Loopflow", "bundle_path": "/Applications/Loopflow.app" },
   "full_disk": "not_granted",
-  "sentence": "macOS asks before agents open Desktop, Documents, or Downloads, and lists them as Loopflow. Full Disk Access covers every folder.",
+  "sentence": "macOS asks before agents open Desktop, Documents, or Downloads, and lists them as Loopflow. Full Disk Access is off.",
   "settings_url": "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_AllFiles"
 }
 ```
@@ -77,11 +77,13 @@ attribution across server restarts.
   Access** from **Settings → Machines**, but turning it on lets every agent
   command read Mail, Messages, Safari history, and other TCC-protected data
   under your macOS account.
-- **Bare binaries outside `Loopflow.app`** (such as a local Cargo build) do not
-  disclaim into an unbundled path that macOS cannot prompt for; when agents run
-  as a bare path, `lf machine doctor` warns and omits `settings_url`.
-- **Silent status checks.** Checking file access never opens protected folders
-  or triggers a TCC prompt. Off macOS, `file_access` is `null`.
+- **Bare binaries** such as a local Cargo build can inherit the launching
+  terminal's permissions. Doctor names the responsible app while it lives.
+  When macOS attributes access to the binary itself, doctor warns and
+  `settings_url` is `null`.
+- **Silent status checks.** The probe opens the account's TCC database
+  read-only and closes it without reading records. It leaves Desktop,
+  Documents, and Downloads untouched. Off macOS, `file_access` is `null`.
 
 ## Credentials over SSH
 

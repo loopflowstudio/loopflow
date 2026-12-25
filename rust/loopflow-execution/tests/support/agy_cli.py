@@ -131,6 +131,14 @@ def _receive(prompt):
     )
 
 
+def _wait(released, what):
+    deadline = time.monotonic() + 120
+    while not released():
+        if time.monotonic() >= deadline:
+            raise TimeoutError(f"the fixture's {what} was not released")
+        time.sleep(0.02)
+
+
 def _terminal():
     """Handle the opening prompt and, while held, any typed turns."""
     opening = _option("-i") or ""

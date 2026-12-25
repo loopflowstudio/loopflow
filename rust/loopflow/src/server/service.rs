@@ -3662,7 +3662,7 @@ mod tests {
                 (&row.series.days_30, 30, 2),
             ] {
                 assert_eq!(scale.buckets.len(), count);
-                assert_eq!(scale.buckets[count - 1].turns, turns);
+                assert_eq!(scale.buckets[count - 1].totals.turns, turns);
                 assert_eq!(scale.totals.turns, turns);
                 assert_eq!(scale.totals.cached_input_tokens, None);
                 assert_eq!(scale.totals.cost_usd, None);

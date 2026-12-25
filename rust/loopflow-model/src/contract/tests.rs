@@ -181,7 +181,10 @@ fn contract_config_and_sync_round_trip_and_require_keys() {
 
 #[test]
 fn repository_usage_requires_nullable_measurements_and_sync_evidence() {
-    assert_contract::<RepositoryUsageSeries>(&fixture("repository_usage"));
+    let mut wire = fixture("repository_usage");
+    assert_contract::<RepositoryUsageSeries>(&wire);
+    wire["unattributed"]["hours_24"]["buckets"][0]["extra"] = json!(true);
+    assert!(serde_json::from_value::<RepositoryUsageSeries>(wire).is_err());
 }
 
 #[test]

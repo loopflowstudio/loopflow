@@ -134,38 +134,8 @@ fn reading(config: &serde_yaml_ng::Value, directory: &Path) -> Result<Portfolio>
         match crate::observe::read_dir(&root) {
             Ok(entries) => {
                 for path in entries {
-                    if path
-                        .file_name()
-                        .is_some_and(|name| name.to_string_lossy().starts_with('.'))
-                    {
-                        continue;
-                    }
-                    match crate::observe::try_exists(&path.join(".git")) {
-                        Ok(true) => {}
-                        Ok(false) => continue,
-                        Err(error) => {
-                            result.repos.push(PortfolioRepo {
-                                path: path.to_string_lossy().into_owned(),
-                                explicitly_added: false,
-                                error: Some(error.to_string()),
-                            });
-                            continue;
-                        }
-                    }
-                    match main_repository(&path, directory) {
-                        Ok(main) if path.canonicalize()? == main => {
-                            result.repos.push(PortfolioRepo {
-                                path: main.to_string_lossy().into_owned(),
-                                explicitly_added: false,
-                                error: None,
-                            });
-                        }
-                        Ok(_) => {}
-                        Err(error) => result.repos.push(PortfolioRepo {
-                            path: path.to_string_lossy().into_owned(),
-                            explicitly_added: false,
-                            error: Some(error.to_string()),
-                        }),
+                    if let Some(repo) = discovered_repo(path, directory)? {
+                        result.repos.push(repo);
                     }
                 }
             }
@@ -176,6 +146,30 @@ fn reading(config: &serde_yaml_ng::Value, directory: &Path) -> Result<Portfolio>
     result.repos.sort_by(|a, b| a.path.cmp(&b.path));
     result.repos.dedup_by(|a, b| a.path == b.path);
     Ok(result)
+}
+
+fn discovered_repo(path: PathBuf, directory: &Path) -> Result<Option<PortfolioRepo>> {
+    if path
+        .file_name()
+        .is_some_and(|name| name.to_string_lossy().starts_with('.'))
+    {
+        return Ok(None);
+    }
+    let checkout = match crate::observe::try_exists(&path.join(".git")) {
+        Ok(false) => return Ok(None),
+        Ok(true) => main_repository(&path, directory),
+        Err(error) => Err(error.into()),
+    };
+    let (path, error) = match checkout {
+        Ok(main) if path.canonicalize()? == main => (main, None),
+        Ok(_) => return Ok(None), // Linked worktrees join only by explicit selection.
+        Err(error) => (path, Some(error.to_string())),
+    };
+    Ok(Some(PortfolioRepo {
+        path: path.to_string_lossy().into_owned(),
+        explicitly_added: false,
+        error,
+    }))
 }
 
 pub fn read_in(directory: &Path) -> Result<Portfolio> {

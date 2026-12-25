@@ -120,17 +120,8 @@ pub struct UsageScaleSeries {
 #[serde(deny_unknown_fields)]
 pub struct UsageBucket {
     pub start: UnixSeconds,
-    pub turns: u64,
-    pub metered_turns: u64,
-    pub priced_turns: u64,
-    #[serde(deserialize_with = "Option::deserialize")]
-    pub cached_input_tokens: Option<u64>,
-    #[serde(deserialize_with = "Option::deserialize")]
-    pub uncached_input_tokens: Option<u64>,
-    #[serde(deserialize_with = "Option::deserialize")]
-    pub output_tokens: Option<u64>,
-    #[serde(deserialize_with = "Option::deserialize")]
-    pub cost_usd: Option<f64>,
+    #[serde(flatten)]
+    pub totals: UsageBucketTotals,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]

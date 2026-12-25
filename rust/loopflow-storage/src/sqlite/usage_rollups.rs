@@ -634,16 +634,9 @@ impl Scale {
             .enumerate()
             .map(|(i, state)| {
                 add(&mut sum, &state);
-                let totals = measurements(state);
                 UsageBucket {
                     start: UnixSeconds(self.start + i as i64 * self.width),
-                    turns: totals.turns,
-                    metered_turns: totals.metered_turns,
-                    priced_turns: totals.priced_turns,
-                    cached_input_tokens: totals.cached_input_tokens,
-                    uncached_input_tokens: totals.uncached_input_tokens,
-                    output_tokens: totals.output_tokens,
-                    cost_usd: totals.cost_usd,
+                    totals: measurements(state),
                 }
             })
             .collect();
@@ -769,34 +762,7 @@ fn repository_usage_in(
                 series.last = series.last.max(Some(UnixSeconds(at)));
             }
         }
-        let mut query = conn.prepare(
-            "SELECT id,
-                (SELECT MAX(updated_at) FROM usage_daily_rollups WHERE machine_id=m.id),
-                (SELECT MAX(updated_at) FROM usage_hourly_rollups WHERE machine_id=m.id)
-             FROM machines m ORDER BY id",
-        )?;
-        machines = query
-            .query_map([], |row| {
-                let id: String = row.get(0)?;
-                let daily_synced_at = row.get::<_, Option<i64>>(1)?.map(UnixSeconds);
-                let hourly_synced_at = row.get::<_, Option<i64>>(2)?.map(UnixSeconds);
-                let missing_hourly_turns = missing.get(&id).copied().unwrap_or(0).max(0) as u64;
-                let status = if missing_hourly_turns > 0 {
-                    UsageMachineStatus::HourlyMissing
-                } else if daily_synced_at.is_none() && hourly_synced_at.is_none() {
-                    UsageMachineStatus::NeverReported
-                } else {
-                    UsageMachineStatus::Complete
-                };
-                Ok(UsageMachineAttribution {
-                    machine_id: MachineId::from_raw(id),
-                    status,
-                    daily_synced_at,
-                    hourly_synced_at,
-                    missing_hourly_turns,
-                })
-            })?
-            .collect::<rusqlite::Result<_>>()?;
+        machines = machine_attribution(conn, &missing)?;
         sync_error = conn
             .query_row(
                 "SELECT error FROM plan_carriers WHERE repo=?1 AND carrier='hub'",
@@ -820,6 +786,41 @@ fn repository_usage_in(
         machines,
         sync_error,
     })
+}
+
+fn machine_attribution(
+    conn: &Connection,
+    missing: &HashMap<String, i64>,
+) -> StoreResult<Vec<UsageMachineAttribution>> {
+    let mut query = conn.prepare(
+        "SELECT id,
+            (SELECT MAX(updated_at) FROM usage_daily_rollups WHERE machine_id=m.id),
+            (SELECT MAX(updated_at) FROM usage_hourly_rollups WHERE machine_id=m.id)
+         FROM machines m ORDER BY id",
+    )?;
+    let machines = query
+        .query_map([], |row| {
+            let id: String = row.get(0)?;
+            let daily_synced_at = row.get::<_, Option<i64>>(1)?.map(UnixSeconds);
+            let hourly_synced_at = row.get::<_, Option<i64>>(2)?.map(UnixSeconds);
+            let missing_hourly_turns = missing.get(&id).copied().unwrap_or(0).max(0) as u64;
+            let status = if missing_hourly_turns > 0 {
+                UsageMachineStatus::HourlyMissing
+            } else if daily_synced_at.is_none() && hourly_synced_at.is_none() {
+                UsageMachineStatus::NeverReported
+            } else {
+                UsageMachineStatus::Complete
+            };
+            Ok(UsageMachineAttribution {
+                machine_id: MachineId::from_raw(id),
+                status,
+                daily_synced_at,
+                hourly_synced_at,
+                missing_hourly_turns,
+            })
+        })?
+        .collect::<rusqlite::Result<_>>()?;
+    Ok(machines)
 }
 
 /// One snapshot of the synced rollups for a half-open UTC day range.
@@ -1255,42 +1256,23 @@ mod tests {
         assert_eq!(corrected.records.len(), 2);
         assert!(receive(&corrected).is_empty());
         for store in [&spoke, &hub] {
-            let conn = store.conn.lock().unwrap();
-            let mut query = conn
-                .prepare(
-                    "SELECT hour,turn_count,metered_turns,input_tokens,cost_usd
-                 FROM usage_hourly_rollups ORDER BY hour",
-                )
-                .unwrap();
-            let hours = query
-                .query_map([], |r| {
-                    Ok((
-                        r.get::<_, String>(0)?,
-                        r.get::<_, i64>(1)?,
-                        r.get::<_, i64>(2)?,
-                        r.get::<_, i64>(3)?,
-                        r.get::<_, Option<f64>>(4)?,
-                    ))
-                })
-                .unwrap()
-                .collect::<Result<Vec<_>, _>>()
-                .unwrap();
-            assert_eq!(
-                hours,
-                vec![
-                    ("2026-12-05T00:00:00Z".into(), 1, 1, 37, None),
-                    ("2026-12-05T01:00:00Z".into(), 1, 0, 0, None)
-                ]
-            );
-            let daily: (i64, i64, i64) = conn
-                .query_row(
-                    "SELECT turn_count,metered_turns,input_tokens
-                 FROM usage_daily_rollups WHERE day='2026-12-05'",
-                    [],
-                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
-                )
-                .unwrap();
-            assert_eq!(daily, (2, 1, 37));
+            let midnight = 1796428800;
+            let usage = repository_usage_series(
+                &store.path().unwrap(),
+                UnixSeconds(midnight + HOUR_SECONDS),
+            )
+            .unwrap();
+            let series = &usage.unattributed;
+            let hours = &series.hours_24.buckets;
+            assert_eq!(hours[22].start, UnixSeconds(midnight));
+            assert_eq!(hours[22].totals.uncached_input_tokens, Some(37));
+            assert_eq!(hours[23].totals.turns, 1);
+            assert_eq!(hours[23].totals.uncached_input_tokens, None);
+            let day = &series.days_30.totals;
+            assert_eq!(day.turns, 2);
+            assert_eq!(day.metered_turns, 1);
+            assert_eq!(day.cost_usd, None);
+            assert_eq!(&series.hours_24.totals, day);
         }
     }
 
@@ -1893,7 +1875,7 @@ mod tests {
         ] {
             assert_eq!(scale.buckets.len(), count);
             assert_eq!(scale.bucket_seconds, width * 3600);
-            assert_eq!(scale.buckets[0].turns, 1);
+            assert_eq!(scale.buckets[0].totals.turns, 1);
             assert_eq!(scale.buckets[count - 1].start, UnixSeconds(midnight));
             assert_eq!(scale.totals.turns, turns);
             assert_eq!(scale.totals.metered_turns, turns - 1);
@@ -1904,7 +1886,7 @@ mod tests {
             assert_eq!(scale.totals.cost_usd, Some(0.25 * (turns - 1) as f64));
         }
         assert_eq!(report.unattributed.days_30.totals.turns, 4);
-        let unbound = &report.unattributed.hours_24.buckets[23];
+        let unbound = &report.unattributed.hours_24.buckets[23].totals;
         assert_eq!(unbound.turns, 1);
         assert_eq!(unbound.cost_usd, None);
         assert_eq!(unbound.uncached_input_tokens, None);

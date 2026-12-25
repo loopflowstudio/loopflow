@@ -637,7 +637,7 @@ pub enum Commands {
     #[command(name = "__step", hide = true)]
     Step(StepArgs),
     /// Create and inspect Work in the repository tree
-    #[command(name = "work", alias = "task")]
+    #[command(name = "work", alias = "task", defer(navigation::work_help))]
     Task {
         #[command(subcommand)]
         cmd: TaskCommand,
@@ -2023,6 +2023,16 @@ pub struct TaskListArgs {
     pub selection: crate::lf::Selection,
 }
 
+const WORK_GROUPS: &[(&str, &[&str])] = &[
+    ("Inspect", &["ls", "show", "diff", "wait"]),
+    ("Create & edit", &["create", "update", "link"]),
+    ("Lifecycle", &["complete", "reopen", "abandon"]),
+    (
+        "Ownership & Machines",
+        &["attend", "unattend", "claim", "unassign", "move"],
+    ),
+];
+
 #[derive(Subcommand, Debug)]
 pub enum TaskCommand {
     /// Read pending Hub sync delivery
@@ -2162,8 +2172,7 @@ using lf open's ordinary host selection. Preview and --quote open nothing."
         #[arg(value_name = "WORK")]
         issue: String,
     },
-    /// Unassign the Work: nobody owns it and its tracker shows no assignee; nothing
-    /// moves it until someone claims or runs it. History stays intact
+    /// Clear the Work owner and tracker assignee
     Unassign {
         #[arg(value_name = "WORK")]
         issue: String,
@@ -2296,7 +2305,7 @@ using lf open's ordinary host selection. Preview and --quote open nothing."
         #[arg(value_name = "WORK")]
         issue: String,
     },
-    /// Wait without polling an LM
+    /// Wait for Work to change
     Wait {
         #[arg(value_name = "WORK")]
         issue: String,

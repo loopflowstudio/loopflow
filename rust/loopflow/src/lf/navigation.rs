@@ -571,23 +571,79 @@ fn render_command_help(tree: &Command, path: &[String], all: bool) -> Result<Str
     Ok(command.render_help().to_string())
 }
 
-fn render_tree(command: &Command, prefix: &[String], output: &mut String) {
-    for child in command.get_subcommands().filter(|cmd| !cmd.is_hide_set()) {
-        let mut path = prefix.to_vec();
-        path.push(child.get_name().to_string());
-        output.push_str(&format!(
-            "lf {}  {}\n",
-            path.join(" "),
-            child
-                .get_about()
-                .map(ToString::to_string)
-                .unwrap_or_default()
-                .lines()
-                .next()
-                .unwrap_or_default()
-        ));
-        render_tree(child, &path, output);
+pub(super) fn work_help(command: Command) -> Command {
+    let mut template = String::from("{about}\n\n{usage-heading} {usage}\n");
+    for (heading, names) in super::WORK_GROUPS {
+        template.push_str(&format!("\n{heading}:\n"));
+        for name in *names {
+            if let Some(child) = command
+                .find_subcommand(name)
+                .filter(|cmd| !cmd.is_hide_set())
+            {
+                let about = child.get_about().expect("public Work command summary");
+                template.push_str(&format!("  {name:<10}{about}\n"));
+            }
+        }
     }
+    template.push_str("\nOptions:\n{options}");
+    command.help_template(template)
+}
+
+#[test]
+fn work_groups_cover_public_commands_once() {
+    let tree = command_tree();
+    let mut visible: Vec<_> = tree
+        .find_subcommand("work")
+        .unwrap()
+        .get_subcommands()
+        .filter(|cmd| !cmd.is_hide_set())
+        .map(Command::get_name)
+        .collect();
+    let mut grouped: Vec<_> = super::WORK_GROUPS
+        .iter()
+        .flat_map(|(_, names)| names.iter().copied())
+        .collect();
+    visible.sort_unstable();
+    grouped.sort_unstable();
+    assert_eq!(visible, grouped);
+}
+
+fn render_tree(command: &Command, prefix: &[String], output: &mut String) {
+    if prefix == ["work"] {
+        for (heading, names) in super::WORK_GROUPS {
+            output.push_str(&format!("\n{heading}:\n"));
+            for name in *names {
+                if let Some(child) = command
+                    .find_subcommand(name)
+                    .filter(|cmd| !cmd.is_hide_set())
+                {
+                    render_branch(child, prefix, output);
+                }
+            }
+        }
+        output.push('\n');
+        return;
+    }
+    for child in command.get_subcommands().filter(|cmd| !cmd.is_hide_set()) {
+        render_branch(child, prefix, output);
+    }
+}
+
+fn render_branch(child: &Command, prefix: &[String], output: &mut String) {
+    let mut path = prefix.to_vec();
+    path.push(child.get_name().to_string());
+    output.push_str(&format!(
+        "lf {}  {}\n",
+        path.join(" "),
+        child
+            .get_about()
+            .map(ToString::to_string)
+            .unwrap_or_default()
+            .lines()
+            .next()
+            .unwrap_or_default()
+    ));
+    render_tree(child, &path, output);
 }
 
 /// `lf skill show` / `lf flow show`: one definition, resolved.

@@ -459,9 +459,11 @@ fails, or is explicitly replaced. Admitting a second concurrent primary Run on
 the same Workspace fails with `conflict` naming the active `run_id`. Standalone
 Flows started with `lf flow run <flow>` (or bare `lf <flow>`) run beside any
 primary Run without moving its cursor. When a standalone Run parks, it prints
-`lf run <run-id>@1`; pass `--reason "…"` to steer its next pass,
-or stop a live standalone attempt with `lf run pause <run-id> --stop` (plain
-`pause` is refused on standalone Runs because there is no Work hold).
+`lf run <run-id>@1`; when it fails or is interrupted, it prints
+``Retry at <step> with `lf run <run-id>`.`` (see
+[Failure and retries](#failure-and-retries)). Pass `--reason "…"` to steer the
+next pass, or stop a live standalone attempt with `lf run pause <run-id> --stop`
+(plain `pause` is refused on standalone Runs because there is no Work hold).
 
 ### Build and customize review pages
 
@@ -820,11 +822,51 @@ lf work update LOO-12 --auto off --reason "hold PR"   # LOO-12: auto off
 
 ### Failure and retries
 
-- A failed step is tried again, up to three attempts, starting at that step (earlier steps stay done).
-  Pre-launch failures (such as a missing harness CLI) fail immediately so you
-  can fix them and run `lf run`.
-- If a headless OpenCode or Pi agent asks a question, the Run stops and prints
-  it; answer with `lf steer LOO-12 "…"` and continue with `lf run LOO-12`.
+```console
+$ lf run show run_019a4f8c
+ship-api failed at land.
+  1. implement (Succeeded) · Session session_8e2b · exit 0
+  2. audit (Succeeded) · Session session_91c0 · exit 0
+  3. land (Failed) · exit 1
+     gh pr checks failed
+
+$ lf run run_019a4f8c                   # or `lf run LOO-12` for a Work's current Run
+# skips implement and audit, retries land, then runs any remaining steps
+```
+
+A failed or interrupted Run keeps its frozen Flow definition, completed steps,
+`xor:` branch choices, loop pass counts and direction, and Workspace/PR/Session
+history under the same `run_id`. Editing `.lf/flows/` on disk does not move the
+retry point.
+
+- **Retry a Work's primary Run:** run `lf run <WORK>` or `lf run <RUN_ID>`.
+  Pass `--reason "…"` to steer the next attempt, or `lf run <WORK> --from <step>`
+  to jump to another step. Naming a superseded Run ID refuses and prints the
+  Work's current `run_id`.
+- **Retry a standalone Flow:** a failed or interrupted `lf flow run <name>` (or
+  bare `lf <name>`) prints ``Retry at <step> with `lf run <run-id>`.`` and
+  never auto-retries. Run `lf run <run-id>` (with optional `--reason "…"`) to
+  resume at that exact step and loop pass; `@N`, `--generation`, and
+  `--decision` stay reserved for waiting checkpoints.
+- **Automatic retries and stop rules:** primary Runs retry a failed step up to
+  three attempts automatically, starting at that step. Auto-retry stops
+  immediately on an interrupt (`Ctrl-C` or `lf run pause --stop`, exit `130`),
+  a deliberate hold or worker-reported `blocked` stop (exit `3`), retained
+  stash edits, a pre-launch failure (such as a missing harness CLI), an
+  unanswered agent question (`lf steer LOO-12 "…"` then `lf run LOO-12`), or an
+  exhausted provider refusal.
+- **No overlapping steps or duplicate PRs:** if a step process from the stopped
+  attempt is still running (or its liveness cannot be confirmed), `lf run`
+  refuses until that process exits. If `land` failed after the PR had already
+  merged on GitHub, retrying observes the merge instead of creating or arming
+  another PR and proceeds to any post-merge steps.
+- **How status reports stops:** `lf work show`, `lf run show`, `lf run ls`, and
+  `lf machine state` distinguish failures (`failed at <step>`, step `Failed`),
+  worker blocks (`blocked at <step>: <reason>`, exit `3`, step `Failed`),
+  deliberate holds (`held at <step>: <reason>`, exit `3`, step `Interrupted`),
+  and interrupts (`stopped at <step>`, exit `130`, step `Interrupted`). Repeated
+  loop passes show their pass number in `lf run show` (for example,
+  `implement · pass 2`).
 
 | Task state | Meaning |
 |---|---|

@@ -153,7 +153,8 @@ lf run RUN_ID@1 --decision iterate                            # choose a loop's 
 lf run STEP_ID --generation 1 [--work EXP-12]                 # answer one exact checkpoint step (`--work` routes to another Machine)
 lf run pause RUN_ID                                           # hold the Run and keep the conversation open
 lf run pause RUN_ID --stop                                    # stop the current Run so another can start
-lf run EXP-12                                                 # continue the primary Run
+lf run EXP-12                                                 # continue or retry the primary Run
+lf run RUN_ID                                                 # retry a failed or interrupted Run (primary or standalone)
 lf flow run pursue                                            # run a standalone Flow in this checkout (bare `lf pursue` also works)
 ```
 
@@ -182,8 +183,13 @@ including replaced Runs. If history is unavailable or the generation matches
 several checkpoints, the command stops. For a duplicate with a waiting step,
 the error gives the [exact reply command](orchestration.md#where-a-person-takes-part).
 
-A stopped or failed Run stays in history. Inspect it with `lf run show <run-id>`,
-fix the cause, and run `lf run <work>` to continue from the step it stopped on.
+A stopped or failed Run stays in history with its frozen Flow definition and
+completed steps. Inspect it with `lf run show <run-id>`, fix the cause, and run
+`lf run <work>` or `lf run <run-id>` (also for standalone Runs started with
+`lf flow run`) to retry from the step it stopped on under the same `run_id`.
+`@N`, `--generation`, and `--decision` apply only to waiting checkpoints; pass
+`--reason` to steer a retry, or `lf run <work> --from <step>` to jump to
+another step. See [Failure and retries](orchestration.md#failure-and-retries).
 To allow or hold automatic checkpoint continuation and merge, use
 `lf work update <work> --auto on|off [--reason TEXT]` (`--auto on` writes the
 mark without starting a Run; `--auto off` also disarms any auto-merge armed on

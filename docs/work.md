@@ -271,9 +271,10 @@ where `body` matches `--json`. Write `{"id": 1, "args": {"query": "parser"}}`
 to stdin to change parameters or `{"id": 2}` to request a refresh; close stdin
 to stop.
 
-A Run that stopped or crashed stays as history; nothing resumes it in place.
-Inspect `lf work show LOO-12` and `lf run show <run-id>`, fix the cause, and
-run `lf run LOO-12` to continue from the step it stopped on. The Task keeps its
+A Run that stopped or crashed stays in history with its frozen Flow definition
+and completed steps. Inspect `lf work show LOO-12` and `lf run show <run-id>`,
+fix the cause, and run `lf run LOO-12` or `lf run <run-id>` to retry from the
+step it stopped on without repeating completed steps. The Task keeps its
 Workspace, branch, and PR throughout.
 
 ## Adopt work already in progress

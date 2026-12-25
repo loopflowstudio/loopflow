@@ -329,11 +329,14 @@ fn work_ls_all_set_aside() {
     use loopflow_execution::store::machines;
     use loopflow_model::{durable::MachineId, id::WorkId, plan::PlanField};
 
+    let Some(checkout_parent) = loopflow_storage::test_fixture::persistent_home() else {
+        return;
+    };
     let home = tempfile::tempdir().unwrap();
     let _env = support::EnvGuard::with_home(&[], Some(home.path()));
     let store =
         loopflow_execution::store::open_sqlite(&home.path().join(".lf/loopflow.db")).unwrap();
-    let missing = home.path().join("scratch-probe");
+    let missing = checkout_parent.path().join("missing-checkout");
     let id = loopflow_storage::test_fixture::repository(&store, missing.to_str().unwrap());
     let repository = WorkId::parse(id.as_str()).unwrap();
     store

@@ -181,7 +181,9 @@ struct WorkPortfolioTests {
         let restored = try #require(DesktopSnapshotCache.load(from: directory))
         let unknown = WorkTreeProjection(works: fixture.list.works, machines: restored.machines)
         #expect(unknown.unreportedDetail == "No reading from Travel (awaiting report)")
-        #expect(unknown.setAsideCount(attended: []) == 0)
+        let checkout = try #require(unknown.registrations[WorkId("repo_101")]?.first)
+        #expect(unknown.setAsideIDs(attended: []).isEmpty)
+        #expect(unknown.setAsideIDs(attended: [], removing: checkout).isEmpty)
         #expect(unknown.portfolioRows(.init()).count == 42)
         var unreachableMachines = restored.machines
         unreachableMachines["travel"]?.stateReach = .unreachable(lastSeenAt: nil, reason: "version mismatch")
@@ -190,7 +192,7 @@ struct WorkPortfolioTests {
 
         let tree = fixture.tree
         #expect(tree.unreportedDetail == nil)
-        #expect(tree.setAsideCount(attended: []) == 34)
+        #expect(tree.setAsideIDs(attended: []).count == 34)
         let projects = tree.portfolioRows(.init())
         #expect(projects.map(\.work.displayName) == ["studio", "api", "api", "local", "local", "offline", "test", "Notes"])
         #expect(projects.allSatisfy { $0.depth == 0 })
@@ -208,7 +210,7 @@ struct WorkPortfolioTests {
         let recovered = tree.portfolioRows(.init(scope: .allRecords, search: search.search))
         #expect(recovered.count == 60)
         let pending = try #require(recovered.last?.id)
-        #expect(tree.setAsideCount(attended: [pending]) == 33)
+        #expect(tree.setAsideIDs(attended: [pending]).count == 33)
         #expect(tree.portfolioRows(.init(attendedOnly: true, attended: [pending])).last?.id == pending)
     }
 

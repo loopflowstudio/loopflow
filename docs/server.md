@@ -640,28 +640,11 @@ local identity. `sync_error` covers this Machine's Personal Hub connection.
 without opening SQLite. Both portfolio operations return the target Machine's
 `Portfolio`, with `explicitly_added` on every checkout.
 
-Every `portfolio.set` operation requires both `change` and `machine`. Send
-`"machine": null` for this Machine or a Machine ID to target a connected peer
-over the resident link. Paths refer to the target Machine. Use the same
-envelope `idempotency_key` when retrying a request.
-
-This operation reconnects a moved checkout on a peer.
-
-```json
-{
-  "kind": "portfolio.set",
-  "change": {
-    "action": "relocate",
-    "repository": "repo_30115cfb3a8ecb51494082029703a1fa",
-    "path": "/Users/you/work/payments"
-  },
-  "machine": "home_00000000000000000000000000000002"
-}
-```
-
-The response contains the peer's `Portfolio`. Keep the local portfolio cache
-intact and read the peer's updated registrations from `machines.state` as its
-`planning` revision advances.
+`portfolio.set` requires `change` and `machine`. Send `"machine": null` for this
+Machine or a Machine ID to target a connected peer over the resident link.
+Paths refer to the target Machine. Reuse the envelope `idempotency_key` on
+retry. Keep the local portfolio cache intact after a peer write and read the
+peer's registrations from `machines.state` as its `planning` revision advances.
 
 | `change.action` | Other fields in `change` | Effect on the target Machine |
 | --- | --- | --- |
@@ -687,9 +670,9 @@ In `machine.state`, a forgotten checkout reports `not_selected` with
 reports `temporary` with `Temporary checkout at <path> is gone.` Neither
 counts as `checkout_missing`.
 
-See the [local add request](../rust/loopflow-execution/tests/fixtures/dto/server/portfolio_set.json),
-its [response](../rust/loopflow-execution/tests/fixtures/dto/server/portfolio_set_answer.json),
-the [peer relocation request](../rust/loopflow-execution/tests/fixtures/dto/server/portfolio_set_relocate.json)
+See the [peer relocation request](../rust/loopflow-execution/tests/fixtures/dto/server/portfolio_set_relocate.json),
+[local add request](../rust/loopflow-execution/tests/fixtures/dto/server/portfolio_set.json)
+and [response](../rust/loopflow-execution/tests/fixtures/dto/server/portfolio_set_answer.json),
 and [repository portfolio settings](config.md#repository-portfolio).
 
 ## Restart the server

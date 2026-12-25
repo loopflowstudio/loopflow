@@ -197,7 +197,7 @@ extension RepositoriesTests {
         let unlisted = try #require(stage.seats.first { $0.id == WorkId("repo_one") })
         #expect(!unlisted.explicitlyAdded)
         let checkout = try #require(api.registrations.first)
-        #expect(!work.projection.wouldSetAside(removing: checkout, attended: [api.id]))
+        #expect(!work.projection.setAsideIDs(attended: [api.id], removing: checkout).contains(api.id))
         #expect(store.removalSentence(for: checkout) ==
                 "This card will be set aside. Files and Work history stay.")
         #expect(store.removalSentence(for: try #require(excluded.registrations.first)) ==

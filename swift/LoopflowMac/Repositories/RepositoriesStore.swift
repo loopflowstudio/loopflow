@@ -201,15 +201,14 @@ final class RepositoriesStore {
     }
 
     func removalSentence(for report: CheckoutReport) -> String {
-        let projection = work.projection
-        let attended = work.attendedWork
+        let hidden = work.projection.setAsideIDs(attended: work.attendedWork, removing: report)
         let outcome: String
-        if projection.setAsideIDs(attended: attended).contains(report.value.repositoryId) {
-            outcome = "This repository stays set aside."
-        } else if projection.wouldSetAside(removing: report, attended: attended) {
+        if !hidden.contains(report.value.repositoryId) {
+            outcome = "This card stays in Repositories."
+        } else if report.value.standing == .current {
             outcome = "This card will be set aside."
         } else {
-            outcome = "This card stays in Repositories."
+            outcome = "This repository stays set aside."
         }
         return outcome + " Files and Work history stay."
     }
@@ -231,7 +230,7 @@ final class RepositoriesStore {
     private func apply(_ changes: [PortfolioChange], on machine: String?) async throws {
         guard !changing else { return }
         changing = true
-        let local = machine == nil || machine == work.localMachineId
+        let local = machine == nil
         if local { generation += 1 }
         var failure: Error?
         do {

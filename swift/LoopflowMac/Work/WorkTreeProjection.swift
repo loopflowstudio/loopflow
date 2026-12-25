@@ -427,7 +427,6 @@ struct WorkTreeProjection: Sendable {
     private(set) var rollups: [WorkId: Rollup] = [:]
     private(set) var registrations: [WorkId: [Report<RepositoryRegistration>]] = [:]
     private var setAside: Set<WorkId> = []
-    private var setAsideOnRemoval: [WorkId: String] = [:]
     private let childIds: [WorkId: [WorkId]]
     private(set) var states: [WorkId: [Report<WorkExecution>]] = [:]
     private(set) var liveRunPositions: Set<RunPosition> = []
@@ -687,12 +686,7 @@ struct WorkTreeProjection: Sendable {
         var index = 0
         func includeReports(_ entry: Entry, in branch: inout Rollup) {
             guard let reports = states[entry.id] else { return }
-            // Cached and ended activity protects a project, but only live Work contributes to counts.
-            branch.hasExecution = branch.hasExecution || reports.contains { report in
-                let work = report.value
-                return work.attended || !work.sessions.isEmpty || !work.workspaces.isEmpty
-                    || work.primaryRun != nil || work.status != .idle
-            }
+            branch.hasExecution = branch.hasExecution || reports.contains(where: Self.hasExecution)
             guard entry.work.ended == nil else { return }
             guard let best = strongestLive(reports) else {
                 for report in reports { branch.staleMachines[report.machine] = report.cachedAt }
@@ -732,15 +726,8 @@ struct WorkTreeProjection: Sendable {
                     visit(depth: depth + 1, parent: &branch)
                     rollups[entry.id] = branch
                 }
-                if entry.work.isRepository, !branch.hasExecution, missingReadings.isEmpty,
-                   let records = registrations[entry.id] {
-                    // Predict Remove with exactly the same evidence that hides a card.
-                    let current = records.filter { $0.value.standing == .current }
-                    if current.isEmpty {
-                        setAside.insert(entry.id)
-                    } else if current.count == 1 {
-                        setAsideOnRemoval[entry.id] = current[0].machine
-                    }
+                if entry.work.isRepository, shouldSetAside(entry.id, hasExecution: branch.hasExecution) {
+                    setAside.insert(entry.id)
                 }
                 parent.include(branch)
             }
@@ -750,28 +737,33 @@ struct WorkTreeProjection: Sendable {
         workingWorkCount = forest.working
     }
 
+    // Cached and ended activity protects a project, but only live Work contributes to counts.
+    private static func hasExecution(_ report: Report<WorkExecution>) -> Bool {
+        let work = report.value
+        return work.attended || !work.sessions.isEmpty || !work.workspaces.isEmpty
+            || work.primaryRun != nil || work.status != .idle
+    }
+
+    private func shouldSetAside(_ id: WorkId, hasExecution: Bool, removing machine: String? = nil) -> Bool {
+        guard !hasExecution, missingReadings.isEmpty, let records = registrations[id] else { return false }
+        return records.allSatisfy { $0.machine == machine || $0.value.standing != .current }
+    }
+
     // A pending Attend is evidence even before a Machine reports the write.
-    private func excludingPendingAttendance(_ ids: Set<WorkId>, attended: Set<WorkId>) -> Set<WorkId> {
-        var hidden = ids
+    func setAsideIDs(attended: Set<WorkId>, removing report: Report<RepositoryRegistration>? = nil) -> Set<WorkId> {
+        var hidden = setAside
+        if let report, report.value.standing == .current {
+            let id = report.value.repositoryId
+            // Leaf repositories have no disclosure rollup.
+            let active = rollups[id]?.hasExecution ?? (states[id] ?? []).contains(where: Self.hasExecution)
+            if shouldSetAside(id, hasExecution: active, removing: report.machine) { hidden.insert(id) }
+        }
         guard !hidden.isEmpty else { return hidden }
         for id in attended where attendedOwners[id] == nil {
             hidden.remove(id)
             for parent in ancestors(of: id) { hidden.remove(parent.id) }
         }
         return hidden
-    }
-
-    func setAsideIDs(attended: Set<WorkId>) -> Set<WorkId> {
-        excludingPendingAttendance(setAside, attended: attended)
-    }
-
-    func wouldSetAside(removing report: Report<RepositoryRegistration>, attended: Set<WorkId>) -> Bool {
-        let id = report.value.repositoryId
-        return setAsideOnRemoval[id] == report.machine && !excludingPendingAttendance([id], attended: attended).isEmpty
-    }
-
-    func setAsideCount(attended: Set<WorkId>) -> Int {
-        setAsideIDs(attended: attended).count
     }
 
     private func setAsideRoots(attended: Set<WorkId>) -> [WorkId] {

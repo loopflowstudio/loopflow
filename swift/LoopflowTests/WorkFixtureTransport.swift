@@ -840,7 +840,7 @@ extension WorkFixtureTransport {
         continuedRuns.append((work, machine))
     }
 
-    func harnessCatalog(refresh: Bool) throws -> HarnessCatalog {
+    func harnessCatalog() throws -> HarnessCatalog {
         try Self.decode(loadFixture("harness_models.json"))
     }
 

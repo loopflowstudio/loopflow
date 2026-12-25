@@ -166,7 +166,7 @@ final class RepositoriesStore {
         let transport = work.transport
         async let series = usage.refreshed { try await transport.repositoryUsage(asOf: now) }
         async let membership = portfolio.refreshed { try await transport.portfolio() }
-        async let catalog = harnesses.refreshed { try await transport.harnessCatalog(refresh: false) }
+        async let catalog = harnesses.refreshed { try await transport.harnessCatalog() }
         let next = await series
         guard request == generation, !Task.isCancelled else { return }
         if let current = next.current { settle(stage(current, resettle: true).seats.map(\.id)) }

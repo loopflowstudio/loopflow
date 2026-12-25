@@ -31,7 +31,7 @@ public protocol WorkTransport: Sendable {
     func portfolio() async throws -> Portfolio
     func changePortfolio(_ change: PortfolioChange, requestID: String) async throws -> Portfolio
     func continueRun(_ work: WorkId, on machine: String?) async throws
-    func harnessCatalog(refresh: Bool) async throws -> HarnessCatalog
+    func harnessCatalog() async throws -> HarnessCatalog
     func trackerStatus(at directory: String) async throws -> RepoTrackerStatus
     func setting(_ key: String, in work: WorkId) async throws -> ConfigExplain
     /// A nil value clears the declaration at this Work, so it inherits again.

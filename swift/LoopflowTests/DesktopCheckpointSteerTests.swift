@@ -385,8 +385,8 @@ private actor RecordingWorkTransport: WorkTransport {
     func continueRun(_ work: WorkId, on machine: String?) async throws {
         await base.continueRun(work, on: machine)
     }
-    func harnessCatalog(refresh: Bool) async throws -> HarnessCatalog {
-        try await base.harnessCatalog(refresh: refresh)
+    func harnessCatalog() async throws -> HarnessCatalog {
+        try await base.harnessCatalog()
     }
     func trackerStatus(at directory: String) async throws -> RepoTrackerStatus {
         try await base.trackerStatus(at: directory)

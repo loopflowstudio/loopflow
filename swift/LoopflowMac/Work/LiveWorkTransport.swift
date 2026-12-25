@@ -5,6 +5,7 @@ import Loopflow
 actor LiveWorkTransport: WorkTransport {
     let location: ServerLocation
     private let runLf: RegistryRunner
+    private var catalogRead: Task<HarnessCatalog, any Error>?
     private var repositoryPaths: [String: String] = [:]
 
     init(location: ServerLocation = .shared, runLf: @escaping RegistryRunner = { args, cwd in
@@ -101,8 +102,16 @@ actor LiveWorkTransport: WorkTransport {
         _ = try await write(.runContinue(work: work, machine: machine), requestID: UUID().uuidString)
     }
 
-    func harnessCatalog(refresh: Bool) async throws -> HarnessCatalog {
-        try await read(.harnessCatalog(task: nil, machine: nil, refresh: refresh))
+    func harnessCatalog() async throws -> HarnessCatalog {
+        // A cold model probe can occupy the server for seconds. Reopening
+        // Repositories should join that read and leave room for usage.
+        if let catalogRead { return try await catalogRead.value }
+        let task = Task<HarnessCatalog, any Error> {
+            try await read(.harnessCatalog(task: nil, machine: nil, refresh: false))
+        }
+        catalogRead = task
+        defer { catalogRead = nil }
+        return try await task.value
     }
 
     func trackerStatus(at directory: String) async throws -> RepoTrackerStatus {

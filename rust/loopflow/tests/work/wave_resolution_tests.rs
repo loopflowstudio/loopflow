@@ -208,3 +208,26 @@ fn work_status_uses_an_explicit_selector_from_a_wave_environment() {
         }
     }
 }
+
+#[test]
+fn named_work_rejects_blank_names_and_reports_empty_links() {
+    let home = tempfile::tempdir().unwrap();
+    let repo = loopflow_test_support::TestRepo::new();
+    let run = |args: &[&str]| lf(home.path(), repo.path(), args, None);
+    for name in ["", "   "] {
+        let output = run(&["work", "create", "--name", name]);
+        assert!(!output.status.success());
+        assert!(
+            String::from_utf8_lossy(&output.stderr).contains("Work name cannot be empty"),
+            "{output:?}"
+        );
+    }
+    let created = run(&["work", "create", "--name", "product"]);
+    assert!(created.status.success(), "{created:?}");
+    let text = run(&["work", "link", "ls", "product"]);
+    assert!(text.status.success(), "{text:?}");
+    assert_eq!(text.stdout, b"No links on product.\n");
+    let json = run(&["work", "link", "ls", "product", "--json"]);
+    assert!(json.status.success(), "{json:?}");
+    assert_eq!(json.stdout, b"[]\n");
+}

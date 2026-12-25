@@ -12,7 +12,7 @@ public final class RemoteTaskObservation {
 
     private enum Content: Sendable {
         case works(WorkList)
-        case machines([MachineReading<MachineState>])
+        case fleet(FleetState)
         case unavailable(String)
     }
 
@@ -125,7 +125,7 @@ public final class RemoteTaskObservation {
         }
         return switch part {
         case .works: try read(WorkList.self, Content.works)
-        case .machines: try read([MachineReading<MachineState>].self, Content.machines)
+        case .machines: try read(FleetState.self, Content.fleet)
         }
     }
 
@@ -137,16 +137,16 @@ public final class RemoteTaskObservation {
                 return .unavailable(lastGood: nil, reason: reason)
             }
         }
-        guard case .works(let list) = latest[.works], case .machines(let machines) = latest[.machines] else { return nil }
+        guard case .works(let list) = latest[.works], case .fleet(let fleet) = latest[.machines] else { return nil }
         var readAt = list.revisions
         let paired = StructuredIdentity.prefixed(machine, "home_")
-        for reading in machines where StructuredIdentity.prefixed(reading.machine, "home_") == paired {
+        for reading in fleet.machines where StructuredIdentity.prefixed(reading.machine, "home_") == paired {
             if case .live(let state) = reading.reading {
                 for (domain, revision) in state.readAt.domains {
                     readAt.domains[domain] = min(readAt.domains[domain] ?? revision, revision)
                 }
             }
         }
-        return .available(MobileTaskTree(works: list.works, machines: machines), readAt: readAt)
+        return .available(MobileTaskTree(works: list.works, fleet: fleet), readAt: readAt)
     }
 }

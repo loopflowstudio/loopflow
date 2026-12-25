@@ -113,7 +113,7 @@ final class MachineConnectionChecks {
             do {
                 async let listing = ServerClient.read(.machineLs, location: location).decode([ListedMachine].self)
                 async let fleet = ServerClient.read(.machinesState(), location: location)
-                    .decode([MachineReading<MachineState>].self)
+                    .decode(FleetState.self).machines
                 let (rows, readings) = try await (listing, fleet)
                 try Task.checkCancellation()
                 health = Dictionary(uniqueKeysWithValues: ids.map { id in

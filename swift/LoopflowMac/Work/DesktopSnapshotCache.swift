@@ -4,9 +4,10 @@ import Loopflow
 /// Only bare contract bodies reach disk. Opening the file can never convey
 /// liveness or restore permission to send a command.
 actor DesktopSnapshotCache {
-    struct Snapshot: Codable, Equatable {
+    struct Snapshot: Equatable {
         var work: WorkList?
         var machines: [String: MachineReport] = [:]
+        var setAside: SetAside?
     }
 
     static let maxBytes = 8 * 1024 * 1024
@@ -39,11 +40,10 @@ actor DesktopSnapshotCache {
         try update { $0.work = work }
     }
 
-    func saveMachines(_ machines: [String: MachineReport]) throws {
+    func saveMachines(_ machines: [String: MachineReport], setAside: SetAside) throws {
         try update { snapshot in
-            snapshot.machines = machines.mapValues { machine in
-                return MachineReport(label: machine.label, state: machine.state)
-            }
+            snapshot.setAside = setAside
+            snapshot.machines = machines.mapValues { MachineReport(label: $0.label, state: $0.state) }
         }
     }
 
@@ -60,5 +60,24 @@ actor DesktopSnapshotCache {
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         try data.write(to: url, options: .atomic)
         saved = snapshot
+    }
+}
+
+extension DesktopSnapshotCache.Snapshot: Codable {
+    private enum CodingKeys: CodingKey { case work, machines, setAside }
+
+    init(from decoder: Decoder) throws {
+        let fields = try decoder.container(keyedBy: CodingKeys.self)
+        work = try fields.decodeIfPresent(WorkList.self, forKey: .work)
+        machines = try fields.decode([String: MachineReport].self, forKey: .machines)
+        // Null means the planning stream arrived first. Older snapshots lack this key.
+        setAside = try fields.decode(SetAside?.self, forKey: .setAside)
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var fields = encoder.container(keyedBy: CodingKeys.self)
+        try fields.encodeIfPresent(work, forKey: .work)
+        try fields.encode(machines, forKey: .machines)
+        try fields.encode(setAside, forKey: .setAside)
     }
 }

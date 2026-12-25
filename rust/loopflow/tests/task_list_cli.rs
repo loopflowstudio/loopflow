@@ -153,12 +153,17 @@ fn work_ls_switches_between_inventory_and_saved_plan_without_git() {
         |dir: &std::path::Path, args: &[&str]| isolated_read(dir, tasks.home.path(), args, None);
     let sync = read(outside.path(), &["work", "sync-status", "--json"]);
     assert!(serde_json::from_str::<Value>(&sync).unwrap()["channels"].is_array());
-    let plain = read(outside.path(), &["work", "ls"]);
-    assert!(plain.starts_with("My Work · saved plan\n"), "{plain}");
     let id = tasks.read(&["work", "show", &issue, "--json"])["work"]["id"]
         .as_str()
         .unwrap()
         .to_owned();
+    // Attending a child keeps this temporary checkout in the saved plan.
+    tasks
+        .store
+        .set_work_attended(&loopflow_model::id::WorkId::parse(&id).unwrap(), true, None)
+        .unwrap();
+    let plain = read(outside.path(), &["work", "ls"]);
+    assert!(plain.starts_with("My Work · saved plan\n"), "{plain}");
     // Human output scans by the first six characters; `--json` keeps the full ID.
     let short: String = id
         .split_once('_')

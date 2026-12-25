@@ -23,8 +23,9 @@ pub use harness_models::{
     HarnessCatalog, HarnessDetail, HarnessModelOption, ModelSwitchCapability,
 };
 pub use machine_state::{
-    DiskCondition, DiskNotice, MachineState, ProviderLimit, RegistrationStanding,
-    RepositoryRegistration, WorkAttendance, WorkAutoChange, WorkExecution, WorkExecutionStatus,
+    DiskCondition, DiskNotice, FleetState, MachineState, ProviderLimit, RegistrationStanding,
+    RepositoryRegistration, SetAside, WorkAttendance, WorkAutoChange, WorkExecution,
+    WorkExecutionStatus,
 };
 pub use run::{
     Checkpoint, CheckpointAnswer, CheckpointOption, CheckpointOutcome, CheckpointParty,

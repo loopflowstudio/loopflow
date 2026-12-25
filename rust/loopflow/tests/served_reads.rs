@@ -251,6 +251,65 @@ fn describe_prints_the_protocol_with_no_server_and_no_store() {
 }
 
 #[test]
+fn machines_state_filters_after_protecting_attended_work() {
+    use loopflow::lf::commands::read::Read;
+    use loopflow_execution::machine::client::Connection;
+    use loopflow_model::{contract::WorkExecutionStatus, id::WorkId, plan::PlanField};
+    use serde_json::json;
+
+    let home = tempfile::tempdir_in(std::env::temp_dir().canonicalize().unwrap()).unwrap();
+    let _env = EnvGuard::with_home(&[], Some(home.path()));
+    std::env::set_var("LF_HOME", home.path());
+    let repo = TestRepo::new();
+    let store = loopflow_execution::store::open_sqlite(&home.path().join("loopflow.db")).unwrap();
+    let missing = home.path().join("missing");
+    let id = loopflow_storage::test_fixture::repository(&store, missing.to_str().unwrap());
+    let repository = WorkId::parse(id.as_str()).unwrap();
+    let work = WorkId::new();
+    store
+        .save_work(&work, &[PlanField::Parent(Some(repository.clone()))], None)
+        .unwrap();
+    store.set_work_attended(&work, true, None).unwrap();
+    let cli = |args: &[&str]| -> Value {
+        serde_json::from_str(&read(repo.path(), home.path(), args, None)).unwrap()
+    };
+    let known = json!({"state":"known","repositories":[]});
+    let offline = cli(&["machine", "state", "--json"]);
+    assert_eq!(
+        offline["machines"][0]["reading"]["value"]["works"][0]["work_id"],
+        json!(work)
+    );
+    assert_eq!(offline["set_aside"], known);
+
+    let _server = Server::start(repo.path(), home.path());
+    let ready = cli(&["ready", "--json"]);
+    assert_eq!(ready["machines"][0]["reading"]["value"]["works"], json!([]));
+    assert_eq!(ready["set_aside"], known);
+    let mut viewer = Connection::open().unwrap();
+    viewer
+        .set_read_timeout(Some(Duration::from_secs(10)))
+        .unwrap();
+    let feed = viewer
+        .subscribe(Read::MachinesState {
+            status: Some(vec![WorkExecutionStatus::Waiting]),
+        })
+        .unwrap();
+    let mut next = || viewer.reading(&feed).unwrap().unwrap()["body"].take();
+    assert_eq!(next()["set_aside"], known);
+    store.set_work_attended(&work, false, None).unwrap();
+    let after = next();
+    assert_eq!(after["machines"][0]["reading"]["value"]["works"], json!([]));
+    assert_eq!(
+        after["set_aside"],
+        json!({"state":"known","repositories":[repository]})
+    );
+    assert_eq!(
+        cli(&["machine", "state", "--json"])["set_aside"],
+        after["set_aside"]
+    );
+}
+
+#[test]
 fn session_transcript_cli_and_server_keep_live_keys_and_read_cut_text() {
     use std::io::Write;
 

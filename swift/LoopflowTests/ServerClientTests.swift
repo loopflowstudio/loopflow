@@ -28,14 +28,16 @@ struct ServerClientTests {
         var fleet = transport.observeFleet().makeAsyncIterator()
         #expect(try await fleet.next()?.failure?.contains("Offline at launch") == true)
         #expect(try await fleet.next()?.failure == ServerLink.disconnected)
+        let baseline = try loadFixtureData("contract_fleet_known.json")
         first.serve { message, respond in
             if message["type"] as? String == "mark" {
                 respond(["type": "reading", "id": message["id"]!, "resume": "work",
-                         "frame": ["answers": 0, "unavailable": NSNull(), "body": [], "read_at": NSNull()]])
+                         "frame": ["answers": 0, "unavailable": NSNull(), "read_at": NSNull(),
+                                   "body": try! JSONSerialization.jsonObject(with: baseline)]])
             }
             return true
         }
-        #expect(try await fleet.next()?.current == [])
+        #expect(try await fleet.next()?.current == JSONDecoder().decode(FleetState.self, from: baseline))
 
         let opens = Mutex(0)
         let dropped = try ServerPeer()
@@ -158,7 +160,8 @@ struct ServerClientTests {
     @Test(.timeLimit(.minutes(1))) @MainActor
     func sixWorkPanesUseOneFleetSubscription() async throws {
         let fleet = try loadFixtureData("contract_machine_reading.json")
-        let machine = try #require(try JSONDecoder().decode(FleetState.self, from: fleet).machines.first?.machine)
+        let state = try JSONDecoder().decode(FleetState.self, from: fleet)
+        let machine = try #require(state.machines.first?.machine)
         let peer = try ServerPeer(machine: machine)
         let work = try JSONSerialization.data(withJSONObject: #require(loadFixture("contract_work.json")["list"]))
         let sessions = try loadFixture("contract_session.json")["sessions"] as? [[String: Any]]
@@ -226,6 +229,8 @@ struct ServerClientTests {
             var mounted: Set<String> = []
             for _ in ids { mounted.insert(try #require(await responses.next())) }
             #expect(mounted == Set(ids))
+            let detail = try #require(store.projection.unreportedDetail)
+            #expect(state.setAside == .unknown(sentence: detail))
             #expect(fleetReads.get() == 1)
             #expect(sessionReads.get() == 6)
         }

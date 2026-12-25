@@ -48,6 +48,7 @@ struct OffscreenSnapshotHarnessTests {
         case work = "LoopflowMac.WorkWindowView"
         case portfolio = "LoopflowMac.WorkWindowView · Portfolio"
         case allRecords = "LoopflowMac.WorkWindowView · All records"
+        case unread = "LoopflowMac.WorkWindowView · Nothing set aside"
         case children = "LoopflowMac.WorkWindowView · Brief children"
         case workArea = "LoopflowMac.WorkWindowView · Area"
         case chat = "Loopflow.SessionChatView"
@@ -105,7 +106,8 @@ struct OffscreenSnapshotHarnessTests {
         }
 
         static let portfolio: [Surface] = [
-            (Scene.portfolio, "portfolio"), (.allRecords, "portfolio-all-records"), (.children, "brief-children"),
+            (Scene.portfolio, "portfolio"), (.allRecords, "portfolio-all-records"),
+            (.unread, "portfolio-unread"), (.children, "brief-children"),
         ].map { scene, name in
             Surface(group: "desktop", name: name, scene: scene, viewports: WorkWindowViewport.allCases.map(\.dimensions))
         }
@@ -191,7 +193,7 @@ struct OffscreenSnapshotHarnessTests {
         for surface in surfaces {
             try await WorkWindowSnapshotFixture.use(includePage: surface.stage != nil, stage: surface.stage) { fixture in
                 switch surface.scene {
-                case .portfolio, .allRecords, .children:
+                case .portfolio, .allRecords, .unread, .children:
                     try await fixture.seedPortfolio(surface.scene)
                 case .workArea:
                     let store = try #require(fixture.page)
@@ -207,7 +209,7 @@ struct OffscreenSnapshotHarnessTests {
                         if let card = try Fixtures.card(for: surface.scene) {
                             bitmap = try await renderMounted(card.view, press: card.press, visible: card.visible,
                                                              size: size, theme: theme, density: density)
-                        } else if surface.scene == .portfolio || surface.scene == .allRecords {
+                        } else if [.portfolio, .allRecords, .unread].contains(surface.scene) {
                             let store = try #require(fixture.page)
                             let view = WorkWindowView(store: store, deck: fixture.deck)
                             bitmap = try renderPortfolio(view, row: surface.scene == .portfolio ? "record-run" : "archive 1",
@@ -623,7 +625,11 @@ final class WorkWindowSnapshotFixture {
         let local = await transport.localMachine()
         let sample = try PortfolioFixture(attended: scene == .portfolio, conductor: scene == .children,
                                           largeCatalog: false, deskId: local)
-        let store = WorkStore(transport: transport, directory: directory, snapshot: sample.snapshot, localMachineId: local)
+        var snapshot = sample.snapshot
+        if scene == .unread {
+            snapshot.setAside = .unknown(sentence: "No reading from Away (unreachable: Offline)")
+        }
+        let store = WorkStore(transport: transport, directory: directory, snapshot: snapshot, localMachineId: local)
         if scene == .allRecords { store.preferences.portfolioScope = .allRecords }
         if scene == .children {
             let area = try #require(sample.list.works.first { $0.shortName == "delivery" })

@@ -402,11 +402,11 @@ struct WorkOutlinerRegressionTests {
             let decodeMs = Double(DispatchTime.now().uptimeNanoseconds - decodeStart) / 1_000_000
 
             let initStart = DispatchTime.now().uptimeNanoseconds
-            let projection = WorkTreeProjection(works: works, machines: snapshot.machines)
+            let projection = WorkTreeProjection(works: works, machines: snapshot.machines, setAside: snapshot.setAside)
             let initMs = Double(DispatchTime.now().uptimeNanoseconds - initStart) / 1_000_000
 
             let refreshStart = DispatchTime.now().uptimeNanoseconds
-            let refreshed = WorkTreeProjection(works: works, machines: snapshot.machines, carrying: projection)
+            let refreshed = WorkTreeProjection(works: works, machines: snapshot.machines, setAside: snapshot.setAside, carrying: projection)
             let refreshMs = Double(DispatchTime.now().uptimeNanoseconds - refreshStart) / 1_000_000
             #expect(refreshed.topLevelIds == projection.topLevelIds)
 

@@ -82,8 +82,8 @@ struct WorkPortfolioTests {
 
     @Test func paletteRevealsTheTemporaryCheckoutReason() async throws {
         var snapshot = try PortfolioFixture(largeCatalog: false).snapshot
-        // Only Away reports a current checkout of repo_test.
         snapshot.machines.removeValue(forKey: "away")
+        snapshot.setAside = .known(repositories: [WorkId("repo_test")])
         try await withPalette(snapshot) { store, palette in
             palette.open(.search, in: store)
             palette.text = "repo_test"
@@ -98,32 +98,30 @@ struct WorkPortfolioTests {
 
     @Test func paletteKeepsEveryProjectWhenAMachineHasNotReported() async throws {
         var snapshot = try PortfolioFixture().snapshot
-        snapshot.machines["travel"] = MachineReport(label: "Travel", state: nil)
+        let sentence = "No reading from Travel (unreachable: version mismatch)"
+        snapshot.setAside = .unknown(sentence: sentence)
         try await withPalette(snapshot) { store, palette in
+            #expect(store.projection.unreportedDetail == sentence)
+            #expect(store.projection.setAsideCount(attended: []) == 0)
+            #expect(store.projection.portfolioRows(.init()).count == 42)
             palette.open(.search, in: store)
             palette.text = "studio"
             #expect(palette.rows.map(\.title) == ["studio", "Outside studio", "studio", "studio", "studio", "studio"])
         }
     }
 
-    @Test func projectsRequirePositiveEvidenceOnEveryMachineEvenAfterRelaunch() async throws {
-        let fixture = try PortfolioFixture()
-        var machines = fixture.machines
-        machines["travel"] = MachineReport(label: "Travel", state: nil)
-        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        defer { try? FileManager.default.removeItem(at: directory) }
-        let cache = DesktopSnapshotCache(directory: directory, snapshot: nil)
-        try await cache.saveMachines(machines)
-        let restored = try #require(DesktopSnapshotCache.load(from: directory))
-        let unknown = WorkTreeProjection(works: fixture.list.works, machines: restored.machines)
-        #expect(unknown.unreportedDetail == "No reading from Travel (awaiting report)")
-        #expect(unknown.setAsideCount(attended: []) == 0)
-        #expect(unknown.portfolioRows(.init()).count == 42)
-        var unreachableMachines = restored.machines
-        unreachableMachines["travel"]?.stateReach = .unreachable(lastSeenAt: nil, reason: "version mismatch")
-        let unreachable = WorkTreeProjection(works: fixture.list.works, machines: unreachableMachines)
-        #expect(unreachable.unreportedDetail == "No reading from Travel (unreachable: version mismatch)")
+    @Test func chatWorkCompletionSkipsSetAsideSubtreesUntilPendingAttend() throws {
+        let tree = try PortfolioFixture(largeCatalog: false).tree
+        func tokens(attended: Set<WorkId>) -> [String] {
+            SessionChatCompletions.work(matching: "LOO", projection: tree, attended: attended,
+                                        pullRequest: nil).candidates.map(\.token)
+        }
+        #expect(tokens(attended: []) == ["#LOO-12"])
+        #expect(tokens(attended: [WorkId("task_old1")]) == ["#LOO-12", "#LOO-13"])
+    }
 
+    @Test func projectsShowReasonsInAllRecordsAndRestorePendingAttendance() throws {
+        let fixture = try PortfolioFixture()
         let tree = fixture.tree
         #expect(tree.unreportedDetail == nil)
         #expect(tree.setAsideCount(attended: []) == 34)
@@ -286,8 +284,9 @@ struct WorkPortfolioTests {
 struct PortfolioFixture {
     let list: WorkList
     let machines: [String: MachineReport]
-    var snapshot: DesktopSnapshotCache.Snapshot { .init(work: list, machines: machines) }
-    var tree: WorkTreeProjection { WorkTreeProjection(works: list.works, machines: machines) }
+    let setAside: SetAside
+    var snapshot: DesktopSnapshotCache.Snapshot { .init(work: list, machines: machines, setAside: setAside) }
+    var tree: WorkTreeProjection { WorkTreeProjection(works: list.works, machines: machines, setAside: setAside) }
 
     init(attended: Bool = false, conductor: Bool = false, largeCatalog: Bool = true, deskId: String = "desk") throws {
         typealias Fields = [String: Any]
@@ -335,11 +334,21 @@ struct PortfolioFixture {
         project("repo_test", "test", "/tmp/test", "temporary")
         add("notes", "Notes", to: root)
         add("outside", "Outside studio", to: "notes")
+        var hidden: [WorkId] = []
         for i in 1...(largeCatalog ? 30 : 3) {
+            hidden.append(WorkId("repo_temp\(i)"))
             project("repo_temp\(i)", "archive \(i)", "/tmp/\(i)", "checkout_missing")
             add("task_old\(i)", "Orphan plan \(i)", to: "repo_temp\(i)")
+            if i == 1 {
+                nodes[nodes.count - 1]["tracker"] = ["provider": "linear", "kind": "issue",
+                    "external_id": "issue-13", "identifier": "LOO-13", "url": NSNull()]
+            }
         }
-        for i in 1...(largeCatalog ? 4 : 1) { project("repo_old\(i)", "studio", "/src/app", "earlier_id") }
+        for i in 1...(largeCatalog ? 4 : 1) {
+            hidden.append(WorkId("repo_old\(i)"))
+            project("repo_old\(i)", "studio", "/src/app", "earlier_id")
+        }
+        setAside = .known(repositories: hidden)
         while largeCatalog && nodes.count < 3000 { add("plan\(nodes.count)", "Planned work", to: area) }
         body["works"] = nodes
         list = try JSONDecoder().decode(WorkList.self, from: JSONSerialization.data(withJSONObject: body))

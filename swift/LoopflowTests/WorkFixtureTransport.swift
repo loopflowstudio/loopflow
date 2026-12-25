@@ -20,7 +20,8 @@ actor WorkFixtureTransport: WorkTransport {
     private var sessions: [String: [String: Session]]
     private var readings: [String: MachineReport]
     private var stateReadings: [String: MachineReadingValue<MachineState>] = [:]
-    private var feeds: [UUID: AsyncThrowingStream<Reading<[MachineReading<MachineState>]>, any Error>.Continuation] = [:]
+    private var setAside: SetAside = .known(repositories: [])
+    private var feeds: [UUID: AsyncThrowingStream<Reading<FleetState>, any Error>.Continuation] = [:]
     private var attendWrite: (@Sendable (WorkId, Bool, String) async throws -> AttendReceipt)?
     private var triageWrite: (@Sendable (String, WorkId) throws -> Void)?
     private(set) var triageWrites: [(action: String, work: WorkId)] = []
@@ -298,7 +299,7 @@ actor WorkFixtureTransport: WorkTransport {
 
     /// Bare fixtures for preparing a demo cache without first opening feeds.
     func snapshot() -> DesktopSnapshotCache.Snapshot {
-        .init(work: list, machines: readings)
+        .init(work: list, machines: readings, setAside: setAside)
     }
 
     func observeWorkTree(includeEnded: Bool) -> AsyncThrowingStream<Reading<WorkList>, any Error> {
@@ -458,9 +459,9 @@ actor WorkFixtureTransport: WorkTransport {
         return rows.count - 1
     }
 
-    func observeFleet() -> AsyncThrowingStream<Reading<[MachineReading<MachineState>]>, any Error> {
+    func observeFleet() -> AsyncThrowingStream<Reading<FleetState>, any Error> {
         callCount += 1
-        let (stream, continuation) = AsyncThrowingStream<Reading<[MachineReading<MachineState>]>, any Error>
+        let (stream, continuation) = AsyncThrowingStream<Reading<FleetState>, any Error>
             .makeStream(bufferingPolicy: .bufferingNewest(1))
         let token = UUID()
         feeds[token] = continuation
@@ -497,11 +498,17 @@ actor WorkFixtureTransport: WorkTransport {
         publishState(.live(value: state), to: machine)
     }
 
-    private var fleetState: Reading<[MachineReading<MachineState>]> {
-        .available(readings.keys.sorted().compactMap { id in
+    func publishSetAside(_ value: SetAside) {
+        setAside = value
+        for continuation in feeds.values { continuation.yield(fleetState) }
+    }
+
+    private var fleetState: Reading<FleetState> {
+        let machines: [MachineReading<MachineState>] = readings.keys.sorted().compactMap { id in
             guard let snapshot = readings[id], let state = snapshot.state else { return nil }
             return .init(machine: id, label: snapshot.label, reading: stateReadings[id] ?? .live(value: state))
-        })
+        }
+        return .available(FleetState(machines: machines, setAside: setAside))
     }
 
     private func isAvailable(_ id: String) -> Bool {

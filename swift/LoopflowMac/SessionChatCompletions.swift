@@ -52,9 +52,12 @@ final class SessionChatCompletions {
         return Self.match(names.map { ChatCompletionCandidate(token: "$" + $0) }, text: text)
     }
 
-    static func work(matching text: String, works: some Sequence<Work>, pullRequest: PullRequest?) -> ChatCompletions {
-        var linked = works.compactMap { work in
-            work.tracker?.identifier.map { ChatCompletionCandidate(token: "#" + $0, detail: work.title) }
+    static func work(matching text: String, projection: WorkTreeProjection, attended: Set<WorkId>,
+                     pullRequest: PullRequest?) -> ChatCompletions {
+        let hidden = Set(projection.setAsideWork(attended: attended))
+        var linked = projection.catalog.compactMap { entry -> ChatCompletionCandidate? in
+            guard let identifier = entry.work.tracker?.identifier, !hidden.contains(entry.id) else { return nil }
+            return ChatCompletionCandidate(token: "#" + identifier, detail: entry.work.title)
         }
         if let number = pullRequest?.number {
             linked.insert(ChatCompletionCandidate(token: "#\(number)", detail: "Pull request"), at: 0)

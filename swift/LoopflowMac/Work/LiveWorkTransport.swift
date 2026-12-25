@@ -18,7 +18,7 @@ actor LiveWorkTransport: WorkTransport {
         readings(.workLs(includeEnded: includeEnded), retry: .persistent())
     }
 
-    nonisolated func observeFleet() -> AsyncThrowingStream<Reading<[MachineReading<MachineState>]>, any Error> {
+    nonisolated func observeFleet() -> AsyncThrowingStream<Reading<FleetState>, any Error> {
         readings(.machinesState(), retry: .persistent())
     }
 

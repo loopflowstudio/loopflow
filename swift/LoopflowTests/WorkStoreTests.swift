@@ -29,6 +29,50 @@ struct WorkStoreTests {
         }
     }
 
+    @Test(.timeLimit(.minutes(1)))
+    func setAsideChangesWithoutNewMachineReportsSurviveRelaunch() async throws {
+        let fixture = try WorkFixtureTransport()
+        let directory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let snapshot = await fixture.snapshot()
+        let repo = try #require(snapshot.work?.works.first(where: \.isRepository)?.id)
+        let store = WorkStore(transport: fixture, directory: directory, snapshot: snapshot)
+        let sentence = "No reading from Mini (unreachable: offline)"
+        try await withThrowingTaskGroup(of: Void.self) { group in
+            group.addTask { await store.observe() }
+            defer { group.cancelAll() }
+            try await awaitWorkChange { store.machines.values.allSatisfy { $0.stateReach.isLive } }
+            let reports = store.machines
+            await fixture.publishSetAside(.known(repositories: [repo, WorkId("repo_absent")]))
+            try await awaitWorkChange { store.projection.setAsideCount(attended: []) == 1 }
+            #expect(store.sidebarEntries.isEmpty)
+            await fixture.publishSetAside(.unknown(sentence: sentence))
+            try await awaitWorkChange { store.projection.unreportedDetail == sentence }
+            #expect(store.machines == reports)
+            #expect(store.sidebarEntries.first?.id == repo)
+        }
+        let relaunched = WorkStore(transport: fixture, directory: directory)
+        #expect(relaunched.projection.unreportedDetail == sentence)
+        #expect(relaunched.machines == snapshot.machines)
+    }
+
+    @Test func planningOnlySnapshotIsDistinctFromLegacyCache() async throws {
+        let directory = try temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let fixture = try WorkFixtureTransport()
+        let snapshot = await fixture.snapshot()
+        let cache = DesktopSnapshotCache(directory: directory, snapshot: nil)
+        let list = try #require(snapshot.work)
+        try await cache.saveWork(list)
+        let restored = try #require(DesktopSnapshotCache.load(from: directory))
+        #expect(restored.work == list)
+        #expect(restored.setAside == nil)
+        let url = DesktopSnapshotCache.url(in: directory)
+        try Data(#"{"machines":{}}"#.utf8).write(to: url)
+        #expect(DesktopSnapshotCache.load(from: directory) == nil)
+        #expect(!FileManager.default.fileExists(atPath: url.path))
+    }
+
     @Test func expandedSidebarReusesRowsAcrossNavigation() async throws {
         let fixture = try WorkFixtureTransport()
         let directory = try temporaryDirectory()

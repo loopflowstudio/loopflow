@@ -356,7 +356,7 @@ private actor RecordingWorkTransport: WorkTransport {
     func observeWorkTree(includeEnded: Bool) async -> AsyncThrowingStream<Reading<WorkList>, any Error> {
         await base.observeWorkTree(includeEnded: includeEnded)
     }
-    func observeFleet() async -> AsyncThrowingStream<Reading<[MachineReading<MachineState>]>, any Error> {
+    func observeFleet() async -> AsyncThrowingStream<Reading<FleetState>, any Error> {
         await base.observeFleet()
     }
     func localMachine() async throws -> String { await base.localMachine() }

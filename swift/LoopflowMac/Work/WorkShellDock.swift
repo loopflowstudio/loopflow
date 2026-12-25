@@ -144,7 +144,6 @@ struct WorkShellDockView: View {
     let destinationSwitcher: AnyView?
     @Environment(\.palette) private var palette
     @State private var attachment: WorkTerminalAttachment?
-    @State private var status = ServerConnection()
     @State private var failure: String?
     @State private var attempt = 0
 
@@ -152,6 +151,7 @@ struct WorkShellDockView: View {
 
     var body: some View {
         let close = dock.viewers[id]?.close
+        let state = deck.surfaces.connectionReading(for: terminal)?.state
         Pane(isFocused: focused, isVisible: visible) {
             VStack(spacing: 0) {
                 PaneHeader(label: "Shell", focused: focused, titleControl: AnyView(tabs)) {
@@ -163,7 +163,7 @@ struct WorkShellDockView: View {
                             WorkAction.zoom.perform(store)
                         }
                         Button("Close shell") { Task { await dock.close(id, in: store) } }
-                            .disabled(close == .pending || (failure == nil && status.reading.state == .connecting))
+                            .disabled(close == .pending || (failure == nil && (state == nil || state == .connecting)))
                     }
                 }
                 if case .failed(let error) = close {
@@ -171,24 +171,21 @@ struct WorkShellDockView: View {
                         Button("Retry") { Task { await dock.close(id, in: store) } }
                     }
                 }
-                if status.reading.state == .ended {
-                    StateView("Shell ended") {
-                        Button("New shell") { dock.add(in: store, replacingEnded: id) }
-                            .disabled(close == .pending)
-                    }
-                } else if let failure {
+                if let failure, !deck.surfaces.hasSurface(terminal) {
                     StateView("Shell unavailable", sentence: failure) {
                         Button("Reattach") { attempt += 1 }
                         Button("New shell") { dock.add(in: store) }
                     }
                 } else if let attachment {
                     GhosttyTerminalView(workingDirectory: attachment.workingDirectory, argv: attachment.argv,
-                        env: ["LF_SERVER_STATUS": status.path], terminal: terminal, surfacePool: deck.surfaces,
+                        terminal: terminal, surfacePool: deck.surfaces,
                         isFocused: focused && visible,
                         onSurfaceCreated: { dock.launched(id) },
                         onSurfaceFailed: { message in Task { failure = message } },
+                        recoveryAction: close == .pending ? nil : recoveryAction(ended: state == .ended),
                         onFocus: { dock.select(id, in: store) },
                         onOpenLink: { store.openTerminalLink($0, machine: dock.checkout.machine, query: deck.query) })
+                        .id(attempt)
                         .accessibilityElement(children: .contain)
                         .accessibilityLabel("Workspace shell")
                         .padding(Spacing.paneInset)
@@ -198,17 +195,15 @@ struct WorkShellDockView: View {
             }
         }
         .task(id: attempt) { await attach() }
-        .onChange(of: status.reading.state) { _, state in
-            if state == .unavailable { failure = status.reading.message ?? "Shell disconnected." }
-        }
-        .onReceive(NotificationCenter.default.publisher(for: .ghosttySurfaceClosed)) { note in
-            guard note.object as? TerminalIdentity == terminal else { return }
-            failure = note.userInfo?["output"] as? String ?? "Shell disconnected."
-        }
-        .onDisappear {
-            status.stop()
-            deck.surfaces.release(terminal)
-        }
+        .onDisappear { deck.surfaces.release(terminal) }
+    }
+
+    private func recoveryAction(ended: Bool) -> (title: String, perform: () -> Void) {
+        if ended { return ("New shell", { dock.add(in: store, replacingEnded: id) }) }
+        return ("Reattach", {
+            attachment = nil
+            attempt += 1
+        })
     }
 
     private var tabs: some View {
@@ -252,16 +247,13 @@ struct WorkShellDockView: View {
     private func attach() async {
         attachment = nil
         failure = nil
-        status.stop()
-        status = ServerConnection()
         if attempt > 0 { deck.surfaces.release(terminal) }
         await deck.surfaces.retirement(of: terminal)?.value
         guard !Task.isCancelled else { return }
         do {
-            try status.start { _ in }
             let launch = try await dock.attachment(id, using: store.transport)
             guard !Task.isCancelled else { return }
             attachment = launch
-        } catch { failure = error.localizedDescription }
+        } catch { if !Task.isCancelled { failure = error.localizedDescription } }
     }
 }

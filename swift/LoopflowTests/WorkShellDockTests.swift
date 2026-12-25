@@ -129,6 +129,89 @@ struct WorkShellDockTests {
     }
 
     #if canImport(GhosttyKit)
+    @Test(.requiresDisplay, arguments: [true, false])
+    func shellKeepsItsScreenUntilExplicitReplacement(ended: Bool) async throws {
+        try await WorkWindowSnapshotFixture.use { fixture in
+            let store = try #require(fixture.page)
+            let transport = try #require(store.transport as? WorkFixtureTransport)
+            let directory = terminalTemporaryDirectory().appendingPathComponent(UUID().uuidString)
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            defer { try? FileManager.default.removeItem(at: directory) }
+            let path = directory.appendingPathComponent("path")
+            let finish = directory.appendingPathComponent("finish")
+            await transport.setShellScript("""
+                printf '%s' "$LF_SERVER_STATUS" > \(shellEscape(path.path))
+                echo retained-output
+                while [ -d \(shellEscape(directory.path)) ] && [ ! -e \(shellEscape(finish.path)) ]; do sleep 0.02; done
+                """)
+            store.toggleShell()
+            let dock = try #require(store.shellDock)
+            let tab = dock.selected
+            let id = dock.terminal(tab)
+            let pool = fixture.deck.surfaces
+            let view = pool.view(for: id)
+            let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 900, height: 720),
+                                  styleMask: [.borderless], backing: .buffered, defer: false)
+            let host = NSHostingView(rootView: WorkWindowView(store: store, deck: fixture.deck))
+            window.contentView = host
+            defer { window.contentView = nil; pool.release(id); pool.release(dock.terminal(dock.selected)) }
+            try await waitForTerminal(view) {
+                host.layoutSubtreeIfNeeded()
+                return terminalViewport(view).contains("retained-output")
+            }
+            let surface = try #require(view.surface)
+            let mount = try #require(view.superview)
+            let socket = try String(contentsOf: path, encoding: .utf8)
+            var relay = try ServerConnectionTests.Relay(path: socket)
+            try relay.publish(generation: 1, state: "connected")
+            try await waitForTerminal(view) { view.connectionAcceptsInput }
+            try #require(window.makeFirstResponder(view))
+            for state in ["reconnecting", "unavailable"] {
+                try relay.publish(generation: 2, state: state, nativeReady: false)
+                try await waitForTerminal(view) { view.connectionReading?.state.rawValue == state }
+                host.layoutSubtreeIfNeeded()
+                #expect(view.surface == surface && view.superview === mount)
+                #expect(!view.connectionAcceptsInput && window.firstResponder === view)
+                #expect(terminalViewport(view).contains("retained-output"))
+            }
+            view.retryConnection.performClick(nil)
+            #expect(try relay.action()["kind"] as? String == "retry")
+            try relay.publish(generation: 2, state: "connected")
+            try await waitForTerminal(view) { view.connectionAcceptsInput }
+            // A broken status socket cannot carry Retry. The same relay may
+            // reconnect with fresh status before anyone clicks Reattach.
+            relay = try ServerConnectionTests.Relay(path: socket)
+            try await waitForTerminal(view) { view.connectionReading?.state == .unavailable }
+            #expect(!view.retryConnection.isHidden && view.retryConnection.title == "Reattach")
+            try relay.publish(generation: 3, state: "connected")
+            try await waitForTerminal(view) { view.connectionAcceptsInput }
+            if ended {
+                try relay.write(ServerConnectionTests.Relay.reading(generation: 3, state: "ended",
+                    nativeReady: false, message: "Shell ended"))
+            }
+            try Data().write(to: finish)
+            try await waitForTerminal(view) {
+                host.layoutSubtreeIfNeeded()
+                return view.childExited && (!ended || view.connectionReading?.state == .ended)
+            }
+            host.layoutSubtreeIfNeeded()
+            #expect(view.surface == surface && view.superview === mount && pool.hasSurface(id))
+            #expect(view.acceptsFirstResponder && !view.connectionAcceptsInput)
+            #expect(view.connectionLabel.stringValue == (ended ? "Shell ended" : "Terminal disconnected."))
+            #expect(terminalViewport(view).contains("retained-output"))
+            #expect(!view.retryConnection.isHidden)
+            #expect(view.retryConnection.title == (ended ? "New shell" : "Reattach"))
+            await transport.setShellScript(echoingRelayScript)
+            view.retryConnection.performClick(nil)
+            try await eventually {
+                host.layoutSubtreeIfNeeded()
+                return view.surface == nil && pool.connectionReading(for: dock.terminal(dock.selected))?.acceptsInput == true
+            }
+            #expect((dock.selected == tab) == !ended)
+            #expect(await transport.shellStarts == (ended ? [tab, dock.selected] : [tab]))
+        }
+    }
+
     @Test(.requiresDisplay, .timeLimit(.minutes(1)))
     func narrowWorkWindowParksTheMeasuredShellWithoutAnotherLaunch() async throws {
         try await WorkWindowSnapshotFixture.use { fixture in

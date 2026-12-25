@@ -26,14 +26,25 @@ func terminalKeyEvent(_ text: String, _ code: UInt16, _ flags: NSEvent.ModifierF
         isARepeat: repeating, keyCode: code))
 }
 
+// Keep the status socket open for the lifetime of the fixture command.
+func connectedRelayScript(_ command: String) -> String {
+    #"""
+    exec 3>&1
+    { printf '%s\n' '{"generation":1,"state":"connected","native_ready":true,"message":null}'; \#(command) >&3; } | /usr/bin/nc -U "$LF_SERVER_STATUS"
+    """#
+}
+let echoingRelayScript = connectedRelayScript("/bin/cat")
+
 #if canImport(GhosttyKit)
 import Loopflow
 @testable import LoopflowMac
 
-// The Session relay keeps its status connection open while echoing terminal input.
-let echoingSessionRelay = buildGhosttyShellCommand(argv: ["/bin/sh", "-c", #"""
-    { printf '%s\n' '{"generation":1,"state":"connected","native_ready":true,"message":null}'; /bin/cat >/dev/tty; } | /usr/bin/nc -U "$LF_SERVER_STATUS"
-    """#], env: [:])
+let echoingRelay = buildGhosttyShellCommand(argv: ["/bin/sh", "-c", echoingRelayScript], env: [:])
+
+@MainActor
+func connectedRelay(_ command: String) -> String? {
+    buildGhosttyShellCommand(argv: ["/bin/sh", "-c", connectedRelayScript(command)], env: [:])
+}
 
 @MainActor
 func terminalViewport(_ view: GhosttyMetalView) -> String {

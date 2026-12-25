@@ -32,6 +32,7 @@ actor WorkFixtureTransport: WorkTransport {
     private let draftUpdates = AsyncStream.makeStream(of: (session: String, text: String, seat: ContinuitySeat).self)
     private var sessionFeeds: [String: [String: [UUID: AsyncThrowingStream<Session, any Error>.Continuation]]] = [:]
     private(set) var closedShells: [String] = []
+    private var shellScript = echoingRelayScript
     private(set) var shellStarts: [String] = []
     var closeFailure: ServerError?
     private(set) var attachmentCalls = 0
@@ -790,9 +791,11 @@ extension WorkFixtureTransport {
 
     func failAttachments(_ failures: [ServerError]) { attachmentFailures = failures }
 
+    func setShellScript(_ script: String) { shellScript = script }
+
     func shellAttachment(_ id: String, in workspace: WorkspaceId, on machine: String, create: Bool) -> WorkTerminalAttachment {
         if create { shellStarts.append(id) }
-        return WorkTerminalAttachment(workingDirectory: NSTemporaryDirectory(), executable: "/bin/cat")
+        return WorkTerminalAttachment(workingDirectory: NSTemporaryDirectory(), executable: "/bin/sh", arguments: ["-c", shellScript])
     }
 
     func failShellClose(_ error: ServerError?) { closeFailure = error }

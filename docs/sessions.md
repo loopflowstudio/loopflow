@@ -641,7 +641,7 @@ state (and disappears when healthy):
 | Message | What to do |
 |---|---|
 | **Reconnecting…** | Leave the pane open. Local and remote Sessions and Desktop Shells reconnect automatically; buffered output catches up while keeping your viewport row, selection, and focus. |
-| **Session unavailable** or a relay error | Click **Retry connection** to reconnect through the relay without restarting the provider or replaying input. |
+| **Session unavailable** / **Shell unavailable** | Click **Retry connection** to reconnect through the relay without restarting the process or replaying input. |
 | **Session ended.** / **Shell ended** (or a specific close reason) | Read or copy what you need from the final screen. In Shell, click **New shell** in the bar to replace that tab; in a Session, switch to **Chat** or leave the pane to release it. |
 | **Terminal disconnected.** or **Connection status unavailable** | The relay or status channel dropped while the underlying process may still be running. The last screen stays readable; click **Reattach** in Shell (or switch to **Chat** / **Open in…** for a Session) without restarting a running provider. |
 

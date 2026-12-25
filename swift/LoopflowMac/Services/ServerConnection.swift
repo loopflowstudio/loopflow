@@ -58,7 +58,10 @@ final class ServerConnection {
     private(set) var reading = ServerConnectionReading(generation: 0, state: .connecting, nativeReady: false, message: nil)
     private var changed: (@MainActor (ServerConnectionReading) -> Void)?
     private var received = Data()
-    var canRetry: Bool { channel.fd >= 0 && reading.state == .unavailable }
+    private var exited = false
+    // Only the current relay can offer Retry. A newly accepted socket has
+    // not yet reported whether it can handle that action.
+    private(set) var canRetry = false
 
     func start(changed: @escaping @MainActor (ServerConnectionReading) -> Void) throws {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false,
@@ -133,17 +136,31 @@ final class ServerConnection {
                 guard let next = try? JSONDecoder().decode(ServerConnectionReading.self, from: line) else {
                     statusUnavailable(); return
                 }
-                guard next.generation >= reading.generation else { continue }
+                guard next.generation >= reading.generation, !exited || next.state == .ended else { continue }
+                canRetry = next.state == .unavailable
                 reading = next
                 changed?(reading)
             }
         }
     }
 
+    // Ghostty and the socket can report exit in either order. Only a final
+    // ended reading may supersede the disconnect after the relay has left.
+    func relayExited() {
+        exited = true
+        canRetry = false
+        if reading.state != .ended {
+            reading = ServerConnectionReading(generation: reading.generation, state: .unavailable,
+                                              nativeReady: false, message: "Terminal disconnected.")
+        }
+        changed?(reading)
+    }
+
     private func statusUnavailable() {
         channel.disconnect()
+        canRetry = false
         received.removeAll()
-        guard reading.state != .ended else { return }
+        guard !exited, reading.state != .ended else { return }
         // The launcher drops its startup socket when it becomes the viewer.
         if reading.state == .connecting, reading.message != nil { return }
         reading = ServerConnectionReading(generation: reading.generation, state: .unavailable, nativeReady: false,
@@ -159,6 +176,7 @@ final class ServerConnection {
     }
 
     func stop() {
+        canRetry = false
         channel.stop()
         received.removeAll()
         changed = nil

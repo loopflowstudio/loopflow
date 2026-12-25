@@ -28,7 +28,7 @@ struct TerminalFeedbackTests {
         let view = pool.view(for: terminal)
         defer { pool.release(terminal) }
         view.workingDirectory = NSTemporaryDirectory()
-        view.command = buildGhosttyShellCommand(argv: ["/bin/sh", "-c", script], env: [:])
+        view.command = connectedRelay("/bin/sh -c " + shellEscape(script))
         view.setFrameSize(CGSize(width: 320, height: 360))
         view.createSurface(manager: manager)
         // Offscreen surfaces do not get display callbacks. Draw them here so
@@ -37,7 +37,7 @@ struct TerminalFeedbackTests {
         ghostty_surface_set_occlusion(surface, true)
         try await waitForTerminal(view, timeout: .seconds(5)) {
             ghostty_surface_draw(surface)
-            return view.scrollbar.map { $0.offset > 0 } == true && terminalViewport(view).contains(below)
+            return view.connectionAcceptsInput && view.scrollbar.map { $0.offset > 0 } == true && terminalViewport(view).contains(below)
         }
         let bottom = try #require(view.scrollbar?.offset)
 
@@ -300,10 +300,11 @@ struct TerminalFeedbackTests {
         let view = GhosttyMetalView(terminal: .shell("feedback-proof", workspaceId: .init(rawValue: "ws_fixture"), machineId: "fixture"))
         view.workingDirectory = NSTemporaryDirectory()
         let fixture = ProcessInfo.processInfo.environment["LOOPFLOW_TERMINAL_FEEDBACK_INPUT"]
-        view.command = fixture.flatMap {
+        let command = fixture.flatMap {
             buildGhosttyShellCommand(argv: ["/bin/sh", "-c", "cat \"$1\"; exec /bin/cat", "feedback", $0], env: [:])
         }
             ?? "/bin/sh -c 'printf \"error alpha\\nerror 界 é\\nfeedback-ready\\n\"; exec /bin/cat'"
+        view.command = connectedRelay(command)
         let mount = GhosttyTerminalMount(terminal: view)
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 800, height: 480),
                               styleMask: [.titled], backing: .buffered, defer: false)
@@ -312,12 +313,11 @@ struct TerminalFeedbackTests {
         mount.layoutSubtreeIfNeeded()
         view.createSurface(manager: manager)
         let surface = try #require(view.surface)
-        let deadline = ContinuousClock.now + .seconds(5)
-        while ContinuousClock.now < deadline {
-            if case .available(let text, _) = try view.readText(region: .screen, maxBytes: 16384),
-               text.contains("feedback-ready") { break }
-            try await Task.sleep(for: .milliseconds(10))
+        try await waitForTerminal(view, timeout: .seconds(5)) {
+            view.connectionAcceptsInput && terminalViewport(view).contains("feedback-ready")
         }
+        // The offscreen window stays occluded. Copy receipts require a visible surface.
+        ghostty_surface_set_feedback(surface, true, NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
         var observations: [[String: Any]] = []
         func measure(_ scenario: String, _ action: () -> Void) {
             let state = observations.contains { $0["scenario"] as? String == scenario } ? "warm" : "first"

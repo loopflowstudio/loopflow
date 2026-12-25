@@ -23,7 +23,6 @@ extension Notification.Name {
     static let ghosttyTerminalBell = Notification.Name("loopflow.ghosttyTerminalBell")
     static let ghosttySessionReady = Notification.Name("loopflow.ghosttySessionReady")
     static let ghosttyTerminalTitle = Notification.Name("loopflow.ghosttyTerminalTitle")
-    static let ghosttySurfaceClosed = Notification.Name("loopflow.ghosttySurfaceClosed")
 }
 
 enum TerminalIdentity: Hashable, Sendable {
@@ -322,10 +321,13 @@ final class GhosttyManager: ObservableObject {
                     view.receiveScrollbar(total: Int(bar.total), offset: Int(bar.offset), visible: Int(bar.len))
                 }
                 return true
+            case GHOSTTY_ACTION_SHOW_CHILD_EXITED:
+                Task { @MainActor [weak view] in view?.handleSurfaceClose() }
+                return true
             case GHOSTTY_ACTION_START_SEARCH:
                 let needle = action.action.start_search.needle.map { String(cString: $0) }
                 Task { @MainActor [weak view] in
-                    guard let view, !view.childExited else { return }
+                    guard let view, view.surface != nil else { return }
                     view.searchBar.open(needle: needle)
                 }
                 return true

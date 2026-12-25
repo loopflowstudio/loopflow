@@ -1297,7 +1297,7 @@ final class GhosttyMetalView: NSView, @preconcurrency NSTextInputClient {
         case .cycleWindows:
             return false
         case .copy:
-            return copySelection()
+            return copySelection(orForward: event)
         case .paste:
             return pasteFromClipboard()
         case .find:
@@ -1766,12 +1766,26 @@ final class GhosttyMetalView: NSView, @preconcurrency NSTextInputClient {
 
     // MARK: - Copy/Paste
 
-    /// Copies whichever selection the terminal holds, read at copy time.
-    private func copySelection() -> Bool {
+    // Binding lookup applies the same remaps as encoding. A match only in
+    // the Super+C table rules out remaps like super=ctrl (an interrupt).
+    private func isUnboundCommandC(_ key: ghostty_input_key_s, in surface: ghostty_surface_t) -> Bool {
+        guard !ghostty_surface_key_is_binding(surface, key, nil),
+              performBinding("activate_key_table:loopflow-copy") else { return false }
+        defer { performBinding("deactivate_key_table") }
+        return ghostty_surface_key_is_binding(surface, key, nil)
+    }
+
+    private func copySelection(orForward event: NSEvent? = nil) -> Bool {
         guard let surface else { return false }
         var receipt: UInt64 = 0
-        guard let selection = readText({ ghostty_surface_read_selection_receipt(surface, $0, &receipt) })
-        else { return false }
+        guard let selection = readText({ ghostty_surface_read_selection_receipt(surface, $0, &receipt) }) else {
+            // A mouse-capturing program may own the selection. Without text,
+            // Ghostty sends ⌘C only in Kitty keyboard mode.
+            guard let event, connectionAcceptsInput, ghostty_surface_mouse_captured(surface) else { return false }
+            let key = event.ghosttyKey()
+            guard isUnboundCommandC(key, in: surface) else { return false }
+            return ghostty_surface_key(surface, key)
+        }
         let pasteboard = NSPasteboard.general
         pasteboard.clearContents()
         guard pasteboard.setString(selection, forType: .string) else { return false }

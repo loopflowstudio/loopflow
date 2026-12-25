@@ -58,6 +58,7 @@ pub struct RepositoryPlanFacts {
     pub id: WorkId,
     pub path: String,
     pub selected_instead: Option<WorkId>,
+    pub removed_at: Option<i64>,
 }
 
 #[derive(Debug)]
@@ -182,7 +183,7 @@ impl SqliteStore {
     pub fn repository_plan_facts(&self) -> StoreResult<Vec<RepositoryPlanFacts>> {
         let conn = self.conn.lock().expect("store mutex poisoned");
         let mut query = conn.prepare_cached(
-            "SELECT p.id,p.repo,s.id FROM repository_plans p
+            "SELECT p.id,p.repo,s.id,p.removed_at FROM repository_plans p
              LEFT JOIN repository_plans s ON p.selected=0 AND s.repo=p.repo AND s.selected=1
              ORDER BY p.id",
         )?;
@@ -191,6 +192,7 @@ impl SqliteStore {
                 id: row.get(0)?,
                 path: row.get(1)?,
                 selected_instead: row.get(2)?,
+                removed_at: row.get(3)?,
             })
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)

@@ -170,7 +170,8 @@ macro_rules! address_of {
                     .map(WorkId::as_str),
                 Some(machine),
             ),
-            Write::WorkspaceCommit { machine, .. }
+            Write::PortfolioSet { machine, .. }
+            | Write::WorkspaceCommit { machine, .. }
             | Write::WorkspaceSync { machine, .. }
             | Write::WorkspaceFileSave { machine, .. } => (None, Some(machine)),
             Write::WorkClaim { work_id } | Write::WorkUnassign { work_id } => {
@@ -811,8 +812,12 @@ writes! {
 
     /// Change Machine-local repository membership and register explicit checkouts.
     #[serde(rename = "portfolio.set")]
-    PortfolioSet { change: loopflow_execution::portfolio::PortfolioCommand } => loopflow_execution::portfolio::Portfolio;
-    { change } => loopflow_execution::portfolio::change(change, directory)?,
+    PortfolioSet {
+        change: loopflow_execution::portfolio::PortfolioCommand,
+        #[serde(deserialize_with = "Option::deserialize")]
+        machine: Option<MachineId>,
+    } => loopflow_execution::portfolio::Portfolio;
+    { change, .. } => loopflow_execution::portfolio::change(change, directory)?,
 
     /// `lf config set <key> <value> <destination flags> --json`: declare a
     /// setting at the destination. The value is YAML.

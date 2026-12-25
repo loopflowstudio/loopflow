@@ -95,7 +95,7 @@ struct WorkSidebarView: View {
                 RexIconButton("gearshape", "Settings (⌘,)") { openSettings() }
                 Spacer(minLength: 0)
                 let missing = store.projection.unreportedDetail
-                let count = store.projection.setAsideCount(attended: store.attendedWork)
+                let count = store.projection.setAsideIDs(attended: store.attendedWork).count
                 if let detail = missing {
                     VStack(alignment: .trailing, spacing: 0) {
                         Text("Nothing set aside")

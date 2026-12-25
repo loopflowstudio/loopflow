@@ -74,7 +74,40 @@ struct WorkSearchProjectionTests {
         }
         for id in ["tr_TR", "az_AZ", "da_DK", "nb_NO", "cs_CZ", "sk_SK", "hu_HU", "hr_HR", "cy_GB", "es_ES@collation=traditional"] {
             #expect(!PreparedQuery.supportsASCIIFastPath(locale: Locale(identifier: id)), "Expected fallback for \(id)")
-            #expect(PreparedQuery("abc", locale: Locale(identifier: id)).asciiNeedle == nil)
+            let query = PreparedQuery("ITEM", locale: Locale(identifier: id))
+            #expect(query.asciiNeedle == nil)
+            #expect(query.matches(WorkId(NSString(string: "item") as String)))
+        }
+    }
+
+    @MainActor @Test func workIDPrefixesAgreeAcrossWorkSearches() async throws {
+        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .appendingPathComponent("../../tests/fixtures/work_id_search.json")
+        let cases = try JSONDecoder().decode([String: [String: Bool]].self, from: Data(contentsOf: url))
+        let works = try cases.keys.map {
+            try makeWork(id: $0, parent: nil, shortName: nil, title: "Queue", rank: 0)
+        }
+        let list = WorkList(works: works, revisions: Revisions([:]))
+        try await withPalette(.init(work: list)) { store, palette in
+            palette.open(.search, in: store)
+            for (rawID, terms) in cases {
+                let id = WorkId(rawID)
+                for (term, expected) in terms {
+                    let catalog = store.projection.catalog(matching: term)
+                    #expect(catalog.contains { $0.id == id } == expected, "\(term) in \(rawID)")
+                    let rows = store.projection.portfolioRows(.init(search: term))
+                    #expect(rows.contains { $0.id == id } == expected, "\(term) in \(rawID)")
+                    palette.text = term
+                    #expect(paletteWorkIDs(palette).contains(id) == expected, "\(term) in \(rawID)")
+                }
+            }
+        }
+    }
+
+    @MainActor private func paletteWorkIDs(_ palette: WorkPaletteController) -> [WorkId] {
+        palette.results.compactMap { result in
+            guard case .visit(let address) = result.destination, case .work(let id) = address.place else { return nil }
+            return id
         }
     }
 
@@ -121,6 +154,8 @@ struct WorkSearchProjectionTests {
             "⌘k",
             "zeta",
             "loo-913",
+            "913",
+            "target_99",
             "parent_id_only",
             "deep_target_99",
             "straße",
@@ -135,15 +170,13 @@ struct WorkSearchProjectionTests {
             palette.open(.search, in: store)
             for query in queries {
                 palette.text = query
-                let hits = palette.results.compactMap { result -> WorkId? in
-                    guard case .visit(let address) = result.destination, case .work(let id) = address.place else { return nil }
-                    return id
-                }
+                let prepared = PreparedQuery(query)
                 let expected = works.filter { work in
-                    query.isEmpty || [work.title, work.shortName, work.tracker?.identifier, work.id.rawValue]
+                    query.isEmpty || prepared.matches(work.id)
+                        || [work.title, work.shortName, work.tracker?.identifier]
                         .contains { $0?.localizedStandardContains(query) == true }
                 }
-                #expect(hits == expected.map(\.id), "Palette mismatch for \(query)")
+                #expect(paletteWorkIDs(palette) == expected.map(\.id), "Palette mismatch for \(query)")
             }
         }
         #expect(projection.catalog(matching: "archived").last?.id == WorkId("ended_item"))
@@ -256,6 +289,7 @@ struct WorkSearchProjectionTests {
 
     private func referenceEntries(_ tree: WorkTreeProjection, _ query: PortfolioQuery) -> [(WorkId, Int)] {
         var visible: Set<WorkId> = []
+        let prepared = PreparedQuery(query.search)
         for entry in tree.catalog {
             let work = entry.work
             let included = switch query.filter {
@@ -266,7 +300,7 @@ struct WorkSearchProjectionTests {
             }
             guard included else { continue }
             let path = [work] + tree.branchPath(to: work.id).compactMap(tree.work)
-            if query.search.isEmpty || work.id.rawValue.localizedStandardContains(query.search)
+            if query.search.isEmpty || prepared.matches(work.id)
                 || work.tracker?.identifier?.localizedStandardContains(query.search) == true
                 || path.contains(where: {
                     $0.title.localizedStandardContains(query.search)

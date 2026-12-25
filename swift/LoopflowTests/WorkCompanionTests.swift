@@ -124,7 +124,7 @@ struct WorkCompanionTests {
             #expect(WorkAction.modes[1].perform(store))
             #expect(store.restoringVisit.id == visit && companion.target == target)
             #expect(companion.diff.row == 4)
-            store.navigate(to: .init(place: .allWork))
+            store.navigate(to: .init(place: .portfolio))
             store.navigate(to: .init(place: place))
             #expect(store.restoringVisit.target == target)
             let other = WorkspaceAddress(workspace: files.workspace, machine: "elsewhere")

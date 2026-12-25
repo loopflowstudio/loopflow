@@ -2,27 +2,26 @@ import LoopflowDesign
 import AppKit
 import Loopflow
 
-struct OutlinerTablePalette: Equatable {
-    private let definition: PaletteDefinition
-    let text: NSColor
-    let textSecondary: NSColor
-    let textTertiary: NSColor
-    let hoverFill: NSColor
-    let keyboardFocus: NSColor
-    let textFont: NSFont
-    let metaFont: NSFont
-    let textLineHeight: CGFloat
-    let metaLineHeight: CGFloat
-    private let textASCIIWidths: [CGFloat]
-    private let metaASCIIWidths: [CGFloat]
-    let pinImage: NSImage?
-    let unpinImage: NSImage?
+@MainActor
+struct OutlinerTablePalette {
+    private let text: NSColor
+    private let textSecondary: NSColor
+    private let textTertiary: NSColor
+    let selectionFill: NSColor
+    let source: LoopflowPalette
+    private let textFont: NSFont
+    private let metaFont: NSFont
+    private let countFont: NSFont
+    let textHeight: CGFloat
+    let metaHeight: CGFloat
+    private let bell: NSImage?
+    private let expanded: NSImage?
+    private let collapsed: NSImage?
 
-    @MainActor private static var lastCached: OutlinerTablePalette?
+    private static var lastCached: OutlinerTablePalette?
 
-    @MainActor
     static func cached(_ palette: LoopflowPalette) -> OutlinerTablePalette {
-        if let last = lastCached, last.definition == palette.definition {
+        if let last = lastCached, last.source.definition == palette.definition {
             return last
         }
         let built = OutlinerTablePalette(palette)
@@ -31,64 +30,61 @@ struct OutlinerTablePalette: Equatable {
     }
 
     init(_ palette: LoopflowPalette) {
-        definition = palette.definition
         text = NSColor(palette.text)
         textSecondary = NSColor(palette.textSecondary)
         textTertiary = NSColor(palette.textTertiary)
-        hoverFill = NSColor(palette.hoverFill)
-        keyboardFocus = NSColor(palette.keyboardFocus)
+        source = palette
+        selectionFill = NSColor(palette.selectionFill)
         let textFont = (Typography.textCTFont as NSFont?) ?? .systemFont(ofSize: Typography.textSize)
         let metaFont = (Typography.metaCTFont as NSFont?) ?? .systemFont(ofSize: Typography.metaSize)
         self.textFont = textFont
         self.metaFont = metaFont
         let manager = NSLayoutManager()
-        textLineHeight = ceil(manager.defaultLineHeight(for: textFont))
-        metaLineHeight = ceil(manager.defaultLineHeight(for: metaFont))
-        textASCIIWidths = Self.printableASCIIWidths(for: textFont)
-        metaASCIIWidths = Self.printableASCIIWidths(for: metaFont)
-        let config = NSImage.SymbolConfiguration(pointSize: Typography.textSize, weight: .regular)
-        pinImage = Self.makeSymbol("pin", description: "Attend", configuration: config)
-        unpinImage = Self.makeSymbol("pin.slash", description: "Unattend", configuration: config)
+        textHeight = ceil(manager.defaultLineHeight(for: textFont))
+        metaHeight = ceil(manager.defaultLineHeight(for: metaFont))
+        let descriptor = textFont.fontDescriptor.addingAttributes([
+            .featureSettings: [[NSFontDescriptor.FeatureKey.typeIdentifier: kNumberSpacingType,
+                                NSFontDescriptor.FeatureKey.selectorIdentifier: kMonospacedNumbersSelector]]
+        ])
+        countFont = NSFont(descriptor: descriptor, size: textFont.pointSize) ?? textFont
+        let config = NSImage.SymbolConfiguration(pointSize: Typography.metaSize, weight: .regular)
+        bell = Self.makeSymbol("bell.fill", description: "Attended", configuration: config)
+        expanded = Self.makeSymbol("chevron.down", description: "Collapse", configuration: config)
+        collapsed = Self.makeSymbol("chevron.right", description: "Expand", configuration: config)
     }
 
-    func fitsSingleLine(_ text: String, isMeta: Bool = false, width: CGFloat) -> Bool {
-        guard width > 0 else { return false }
-        let widths = isMeta ? metaASCIIWidths : textASCIIWidths
-        // Reserve a small margin against rare positive kerning or subpixel rounding.
-        let limit = width * 0.98
-        var total: CGFloat = 0
-        for byte in text.utf8 {
-            guard byte >= 0x20 && byte <= 0x7E else { return false }
-            total += widths[Int(byte &- 0x20)]
-            if total > limit { return false }
+    func applyTitle(_ title: String, disambiguator: String?, to field: NSTextField) {
+        guard let disambiguator else {
+            field.stringValue = title
+            field.font = textFont
+            field.textColor = text
+            return
         }
-        return true
+        let label = NSMutableAttributedString(string: title, attributes: [.font: textFont, .foregroundColor: text])
+        label.append(NSAttributedString(string: "   \(disambiguator)", attributes: [
+            .font: metaFont, .foregroundColor: textSecondary
+        ]))
+        field.attributedStringValue = label
     }
 
-    private static func printableASCIIWidths(for font: NSFont) -> [CGFloat] {
-        let attributes: [NSAttributedString.Key: Any] = [.font: font]
-        var widths: [CGFloat] = []
-        widths.reserveCapacity(95)
-        for scalar in UInt8(0x20)...UInt8(0x7E) {
-            widths.append((String(UnicodeScalar(scalar)) as NSString).size(withAttributes: attributes).width)
-        }
-        return widths
+    func applyDetail(to field: NSTextField) {
+        field.font = metaFont
+        field.textColor = textSecondary
     }
 
-    func measureTextHeight(_ text: String, isMeta: Bool = false, width: CGFloat, maxLines: Int? = nil) -> CGFloat {
-        let lineHeight = isMeta ? metaLineHeight : textLineHeight
-        guard !text.isEmpty, width > 0 else { return lineHeight }
-        if fitsSingleLine(text, isMeta: isMeta, width: width) {
-            return lineHeight
-        }
-        let font = isMeta ? metaFont : textFont
-        let rect = (text as NSString).boundingRect(
-            with: NSSize(width: width, height: .greatestFiniteMagnitude),
-            options: [.usesLineFragmentOrigin, .usesFontLeading],
-            attributes: [.font: font]
-        )
-        let natural = max(lineHeight, ceil(rect.height))
-        return maxLines.map { min(natural, lineHeight * CGFloat($0)) } ?? natural
+    func applyDisclosure(to button: NSButton, isExpanded: Bool) {
+        button.image = isExpanded ? expanded : collapsed
+        button.contentTintColor = textSecondary
+    }
+
+    func applyAttendance(to image: NSImageView) {
+        image.image = bell
+        image.contentTintColor = textTertiary
+    }
+
+    func applyCount(to button: NSButton) {
+        button.font = countFont
+        button.contentTintColor = textSecondary
     }
 
     private static func makeSymbol(
@@ -100,10 +96,6 @@ struct OutlinerTablePalette: Equatable {
             .withSymbolConfiguration(configuration)
         image?.isTemplate = true
         return image
-    }
-
-    static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.definition == rhs.definition
     }
 }
 

@@ -38,8 +38,9 @@ pub struct Selection {
     paths: BTreeSet<PathBuf>,
 }
 
-/// A change to which repositories the app shows; also the served
-/// `desktop.portfolio.set` write's `change`, tagged by `action`.
+/// Folder discovery registers authored Waves. Only manual selection marks
+/// unlisted checkouts as outside this Machine's Portfolio.
+/// Served as the `desktop.portfolio.set` write's `change`, tagged by `action`.
 #[derive(
     Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
 )]
@@ -89,6 +90,25 @@ fn selection(config: &serde_yaml_ng::Value) -> Result<Option<Selection>> {
         .map(serde_yaml_ng::from_value)
         .transpose()
         .context("Invalid portfolio configuration")
+}
+
+/// Manual membership is independent of discovery. A failed config read
+/// gives no evidence for setting a registration aside.
+pub(crate) fn manual_paths(home: &Path) -> Option<BTreeSet<PathBuf>> {
+    let config = crate::config::files::read(&home.join("config.yaml")).ok()?;
+    let Selection {
+        mode: PortfolioMode::Manual,
+        mut paths,
+    } = selection(&config).ok()??
+    else {
+        return None;
+    };
+    let resolved = paths
+        .iter()
+        .filter_map(|path| crate::observe::try_canonicalize(path).ok().flatten())
+        .collect::<Vec<_>>();
+    paths.extend(resolved);
+    Some(paths)
 }
 
 fn reading(config: &serde_yaml_ng::Value, directory: &Path) -> Result<Portfolio> {

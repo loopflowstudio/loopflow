@@ -144,7 +144,7 @@ struct LoopflowApp: App {
 
             CommandMenu("Go") {
                 WorkGoActions {
-                    if !AppTestMode.shouldBypassRegistry { WorkAction.allWork.perform(delegate.workStore) }
+                    if !AppTestMode.shouldBypassRegistry { WorkAction.portfolio.perform(delegate.workStore) }
                     openWindow(id: "workspace")
                 }
                 Button("Telemetry") {
@@ -276,19 +276,9 @@ struct LoopflowApp: App {
 private struct ConsoleCommands: Commands {
     let appearance: AppearanceStore
     @Environment(\.undoManager) private var undoManager
-    @FocusedValue(\.workStore) private var workStore
     @AppStorage(UserDefaults.interfaceDensityKey) private var density = InterfaceDensity.compact
 
     var body: some Commands {
-        CommandGroup(after: .newItem) {
-            if let workStore, workStore.selectedAttendedWork != nil {
-                Button(WorkAction.unattend.title) { WorkAction.unattend.perform(workStore) }
-                    .keyboardShortcut(WorkAction.unattend.key)
-                    .disabled(!WorkAction.unattend.enabled(workStore))
-            }
-            Button("Close Window") { NSApp.keyWindow?.performClose(nil) }
-                .keyboardShortcut("w", modifiers: [.command, .shift])
-        }
         CommandMenu("View") {
             Picker("Appearance", selection: Binding(get: { appearance.selection.mode }, set: { mode in
                 Task { await appearance.applyMode(mode, manager: undoManager) }

@@ -325,6 +325,80 @@ fn private_install_leaves_an_unreadable_task_registry_untouched() {
 }
 
 #[test]
+fn work_ls_all_set_aside() {
+    use loopflow_execution::store::machines;
+    use loopflow_model::{durable::MachineId, id::WorkId, plan::PlanField};
+
+    let home = tempfile::tempdir().unwrap();
+    let _env = support::EnvGuard::with_home(&[], Some(home.path()));
+    let store =
+        loopflow_execution::store::open_sqlite(&home.path().join(".lf/loopflow.db")).unwrap();
+    let missing = home.path().join("scratch-probe");
+    let id = loopflow_storage::test_fixture::repository(&store, missing.to_str().unwrap());
+    let repository = WorkId::parse(id.as_str()).unwrap();
+    store
+        .save_work(
+            &repository,
+            &[PlanField::ShortName(Some("probe".into()))],
+            None,
+        )
+        .unwrap();
+    store
+        .save_work(
+            &WorkId::new(),
+            &[
+                PlanField::Parent(Some(repository.clone())),
+                PlanField::Title(Some("Retained child".into())),
+            ],
+            None,
+        )
+        .unwrap();
+    let read = |args: &[&str]| success(command(home.path(), home.path(), args).output().unwrap());
+    let fleet: loopflow_model::contract::FleetState =
+        serde_json::from_str(&read(&["machine", "state", "--json"])).unwrap();
+    let plain = read(&["work", "ls", "--all"]);
+    assert_eq!(
+        plain,
+        format!(
+            "My Work · saved plan\n\nSet aside (1)\n  probe — Checkout missing at {}. ({})\n",
+            missing.display(),
+            fleet.machines[0].label
+        )
+    );
+    assert_eq!(read(&["work", "ls"]), plain);
+    let scoped = read(&["work", "ls", "--all", "--work", repository.as_str()]);
+    assert!(
+        scoped.contains("Retained child") && !scoped.contains("Set aside"),
+        "{scoped}"
+    );
+    let json: serde_json::Value =
+        serde_json::from_str(&read(&["work", "ls", "--all", "--json"])).unwrap();
+    assert_eq!(json["works"][2]["title"], "Retained child");
+
+    machines::add_machine(&store, &MachineId::new(), "offline.invalid", "Mini").unwrap();
+    let unread = success(
+        command(home.path(), home.path(), &["work", "ls", "--all"])
+            .env("PATH", home.path())
+            .output()
+            .unwrap(),
+    );
+    assert!(
+        unread.contains("Retained child\n\nNothing set aside. No reading from Mini (unreachable: "),
+        "{unread}"
+    );
+
+    // A broken socket must not make the saved plan unavailable.
+    let socket = loopflow_execution::machine::socket_path_at(&home.path().join(".lf")).unwrap();
+    std::os::unix::fs::symlink(&socket, &socket).unwrap();
+    let unavailable = read(&["work", "ls", "--all"]);
+    fs::remove_file(socket).unwrap();
+    assert!(
+        unavailable.contains("Retained child\n\nSet-aside standing unavailable: "),
+        "{unavailable}"
+    );
+}
+
+#[test]
 fn machine_commands_and_catalog_work_without_git_or_a_repository() {
     let home = tempfile::tempdir().unwrap();
     let _env = support::EnvGuard::with_home(&[], Some(home.path()));

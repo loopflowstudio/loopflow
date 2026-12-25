@@ -546,11 +546,11 @@ and includes an explicitly requested `--work` root even if it has ended. Use
 `--work <selector>` and `--depth <n>` to limit scope and depth (default and
 maximum depth are 64).
 
-Plain `lf work ls --all` (and plain `lf work ls` outside Git) checks fleet
-set-aside standing through `machines.state` and moves set-aside repositories
-and their subtrees into a closing `Set aside (N)` section with each reporting
-Machine's standing sentence. An explicitly requested `--work <selector>` root
-is never hidden.
+Plain `lf work ls --all` (and plain `lf work ls` outside Git) checks
+`machines.state` and omits set-aside repositories and their children from the
+tree. A closing `Set aside (N)` section lists each omitted repository with the
+reporting Machines' reasons. Use `--work <selector>` to see that repository
+and its children. The requested root always stays visible.
 
 ```text
 $ lf work ls --all --depth 2

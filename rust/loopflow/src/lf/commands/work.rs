@@ -1,4 +1,5 @@
 //! Commands that operate on Work planning independently of checkout and Graph state.
+use std::collections::{BTreeMap, HashMap};
 use std::io::{Read, Write};
 use std::path::Path;
 
@@ -8,7 +9,9 @@ use loopflow_execution::ops::{planning_sync, tracker, work};
 use loopflow_execution::repository::{discover, location};
 use loopflow_execution::runtime::block_on;
 use loopflow_execution::store::{read_existing_registry, Store};
-use loopflow_model::contract::{Work, WorkDetail, WorkExecution};
+use loopflow_model::contract::{
+    FleetState, MachineReadingValue, SetAside, Work, WorkDetail, WorkExecution,
+};
 use loopflow_model::id::WorkId;
 use loopflow_model::plan::PlanField;
 use loopflow_storage::planning_sync::TrackerKind;
@@ -370,8 +373,34 @@ fn list_saved(directory: &Path, args: &crate::lf::TaskListArgs, json: bool) -> R
         return Ok(());
     }
 
-    let mut children = std::collections::HashMap::<_, Vec<_>>::new();
-    let mut works = tree.works.iter();
+    match super::machine::fleet(None) {
+        Ok(fleet) => match &fleet.set_aside {
+            SetAside::Known { repositories } => {
+                let hidden = print_saved_tree(&tree.works, repositories);
+                if !hidden.is_empty() {
+                    print_set_aside(&hidden, &fleet);
+                }
+            }
+            SetAside::Unknown { sentence } => {
+                print_saved_tree(&tree.works, &[]);
+                println!("\nNothing set aside. {sentence}");
+            }
+            _ => {
+                print_saved_tree(&tree.works, &[]);
+            }
+        },
+        Err(error) => {
+            print_saved_tree(&tree.works, &[]);
+            println!("\nSet-aside standing unavailable: {error}");
+        }
+    }
+    Ok(())
+}
+
+/// The first row is the requested root. Only move repositories encountered below it.
+fn print_saved_tree<'a>(works: &'a [Work], aside: &[WorkId]) -> Vec<&'a Work> {
+    let mut children = HashMap::<_, Vec<_>>::new();
+    let mut works = works.iter();
     let root = works.next();
     for work in works {
         children
@@ -394,14 +423,55 @@ fn list_saved(directory: &Path, args: &crate::lf::TaskListArgs, json: bool) -> R
                 .map(|work| (work, 1)),
         );
     }
+    let mut hidden = Vec::new();
     while let Some((work, depth)) = stack.pop() {
+        if work.is_repository()
+            && aside
+                .binary_search_by(|id| id.as_str().cmp(work.id.as_str()))
+                .is_ok()
+        {
+            hidden.push(work);
+            continue;
+        }
         let indent = "  ".repeat(depth);
         println!("{indent}{} · {}", work_label(work), work.title);
         if let Some(children) = children.remove(&Some(&work.id)) {
             stack.extend(children.into_iter().rev().map(|child| (child, depth + 1)));
         }
     }
-    Ok(())
+    hidden
+}
+
+fn print_set_aside(hidden: &[&Work], fleet: &FleetState) {
+    let mut reasons: HashMap<_, BTreeMap<&str, Vec<&str>>> = hidden
+        .iter()
+        .map(|work| (&work.id, BTreeMap::new()))
+        .collect();
+    for machine in &fleet.machines {
+        let state = match &machine.reading {
+            MachineReadingValue::Live { value } | MachineReadingValue::Cached { value, .. } => {
+                value
+            }
+            _ => continue,
+        };
+        for registration in &state.repositories {
+            if let Some(group) = reasons.get_mut(&registration.repository_id) {
+                group
+                    .entry(&registration.sentence)
+                    .or_default()
+                    .push(&machine.label);
+            }
+        }
+    }
+    println!("\nSet aside ({})", hidden.len());
+    for work in hidden {
+        let detail = reasons[&work.id]
+            .iter()
+            .map(|(sentence, labels)| format!("{sentence} ({})", labels.join(", ")))
+            .collect::<Vec<_>>()
+            .join(" · ");
+        println!("  {} — {detail}", work_label(work));
+    }
 }
 
 fn inventory_state(lifecycle: Option<&str>, detail: &str) -> String {

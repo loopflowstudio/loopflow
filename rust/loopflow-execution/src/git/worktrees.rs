@@ -1069,7 +1069,7 @@ fn remove_worktree_target(
         super::scratch::save_pruned(&target.path, branch).map_err(|error| GitError::CommandFailed {
             command: "prune worktree".to_owned(),
             stderr: format!(
-                "could not save {}: {error:#}. Checkout retained. To discard it, use lf wt delete --force {branch}",
+                "could not save {}: {error:#}. Checkout retained. To discard it, use lf worktree rm --force {branch}",
                 target.path.join(super::scratch::DIRECTORY).display()
             ),
         })?;
@@ -1865,7 +1865,7 @@ mod tests {
             let error = super::remove_worktree_target(fixture.path(), &target).unwrap_err();
             if change == "symlink" {
                 assert!(
-                    error.to_string().contains("lf wt delete --force"),
+                    error.to_string().contains("lf worktree rm --force"),
                     "{error}"
                 );
             }

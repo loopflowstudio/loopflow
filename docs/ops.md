@@ -95,6 +95,47 @@ gh pr ready --undo                               # turn the published PR into a 
 gh pr close                                      # close the PR and keep the Task
 ```
 
+### Keep open PRs mergeable
+
+When you leave an open, unarmed Task PR waiting for review (`lf publish` or
+`lf submit`) and its conversation is idle, `lf server` checks it every 5 minutes
+after `main` (or the Task's recorded stack parent) moves.
+
+```text
+# Mechanical conflict while PR #1972 sits idle overnight:
+# Loopflow merges origin/main, resolves the conflict, verifies, and pushes —
+# PR #1972 stays ready for you to merge (auto-merge stays off).
+
+# Policy conflict (e.g. main changed the same decision a different way):
+# Loopflow aborts the merge cleanly back to PR #1972's original HEAD, pushes
+# nothing, and leaves a passive update for LOO-12's next conversation turn:
+$ lf session steers session_21fe…
+pending (waits for next turn):
+  Re-sync of PR #1972 onto origin/main needs judgment at a1b2c3d:
+  manual dequeue blocks vs. re-arms auto-merge in pr_landing.rs.
+  Checkout restored cleanly to a1b2c3d; run `lf sync` to resolve.
+```
+
+- **Conflicting PRs only.** Background re-sync acts only when GitHub reports the
+  PR `DIRTY` (conflicting). A `BEHIND`-only unarmed PR stays untouched so CI
+  does not churn while waiting for review.
+- **Arming stays untouched.** Re-sync never arms auto-merge, never disarms an
+  armed PR, and writes no `lf repo ci` incidents. Armed PRs and active landings
+  stay with `lf land`.
+- **Safe to skip.** Loopflow skips without modifying the checkout whenever the
+  Task's conversation is mid-turn (or its liveness cannot be verified), another
+  live Session or Flow Run is active in the worktree, the checkout has
+  uncommitted edits, untracked files, or unpushed commits, the PR is a draft,
+  armed, merged, or closed, or the Task is paused, unassigned, or closed.
+- **Once per PR head.** On a policy conflict or a failed conflict resolution,
+  Loopflow aborts any open merge so no `MERGE_HEAD` is left behind and posts one
+  passive update to the Task conversation without waking an unattended agent.
+  It will not retry that PR head again; run `lf sync` in the checkout to resolve
+  the conflict (or retry after a provider usage limit) and push a new head.
+- **Opt out for one Task.** Convert the PR to a draft (`gh pr ready --undo`) or
+  unassign the Task (`lf work unassign LOO-12`) to stop background re-sync on
+  this Machine.
+
 ### Working notes
 
 ```bash
@@ -205,7 +246,10 @@ existing branch commits too.
 
 Automatic sync checkpoints staged and unstaged edits before merging while
 leaving generated `.lf/tmp/` telemetry local. Resolve merge conflicts normally,
-then run `lf sync --continue` (or `lf sync --abort`).
+then run `lf sync --continue` (or `lf sync --abort`). When automated conflict
+resolution meets a policy or design conflict instead of a mechanical merge, it
+aborts cleanly back to the original `HEAD` and reports the decision needed
+rather than choosing a side.
 
 In a checkout created with `--stack`, run `lf sync main` to follow the default
 branch for future syncs and new PRs. The base changes when the sync completes.

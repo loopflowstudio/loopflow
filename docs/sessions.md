@@ -478,10 +478,10 @@ pending until delivery is recorded.
   A Task steer (`lf steer <task>`) wakes an idle Task conversation only while
   its Task is attended and manual. Otherwise it waits for the next turn or Run
   step. A direct `lf steer <session>` still wakes it.
-  Task progress (Flow runs that settle, position changes, and Task comments
-  that are not direction) waits for the conversation's next prompt or tool
-  call and never wakes a dormant Session. Pending updates can also arrive in a
-  turn opened by a steer or notice.
+  Task progress (Flow runs that settle, handed-back PR merge conflicts,
+  position changes, and Task comments that are not direction) waits for the
+  conversation's next prompt or tool call and never wakes a dormant Session.
+  Pending updates can also arrive in a turn opened by a steer or notice.
   On Antigravity, waking an idle conversation restarts `agy` in place inside
   the same terminal with the steer text as its turn input, so open panes and
   `lf resume` stay attached and repaint into the turn. If you have typed or

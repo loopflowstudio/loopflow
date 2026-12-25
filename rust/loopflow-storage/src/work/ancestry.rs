@@ -398,10 +398,10 @@ pub(crate) fn nearest_released_wave(start: &str) -> String {
 
 pub(crate) fn nearest_project_link(start: &str, provider: &str) -> String {
     format!(
-        "({} SELECT l.id FROM lineage a CROSS JOIN work_links l ON l.work_id=a.id
-          WHERE l.domain='tracker' AND l.external_kind='project' AND l.unlinked_at IS NULL
-            AND ({provider} IS NULL OR l.provider={provider})
-          ORDER BY a.depth,l.provider LIMIT 1)",
+        "({} SELECT link.id FROM lineage a CROSS JOIN work_links link ON link.work_id=a.id
+          WHERE link.domain='tracker' AND link.external_kind='project' AND link.unlinked_at IS NULL
+            AND ({provider} IS NULL OR link.provider={provider})
+          ORDER BY a.depth,link.provider LIMIT 1)",
         lineage(start),
     )
 }

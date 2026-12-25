@@ -20,8 +20,8 @@ extension MobileReadyTests {
         do {
             let location = server.location()
             let fleet = try await ServerClient.read(.machinesState(), location: location)
-                .decode([MachineReading<MachineState>].self)
-            let machine = try #require(fleet.first?.machine)
+                .decode(FleetState.self)
+            let machine = try #require(fleet.machines.first?.machine)
             let endpoint = ServerEndpoint.unix(path: try await location.path())
             let client = RemoteMobileClient(
                 savedMachine: SavedMachine(endpoint: URL(string: "https://phone-fixture.invalid")!, machineID: machine),

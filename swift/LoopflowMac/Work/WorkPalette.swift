@@ -197,8 +197,7 @@ final class WorkPaletteController {
         }
         for visit in visits.dropFirst(5) { catalog.append(visit) }
         let visited = Set(recent)
-        let hidden = Set(projection.setAsideWork(attended: attended))
-        for entry in projection.catalog where !hidden.contains(entry.id) && !visited.contains(.work(entry.id)) {
+        for entry in projection.projectCatalog(attended: attended) where !visited.contains(.work(entry.id)) {
             catalog.append(.work(entry.work))
         }
         for session in sessions {

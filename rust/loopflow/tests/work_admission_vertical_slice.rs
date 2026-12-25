@@ -223,7 +223,7 @@ fn work_attend_unattend_and_spend_use_the_saved_machine_facts() {
     assert_eq!(show()["execution"], opened);
     assert_eq!(opened["status"], "idle");
     assert_eq!(open(), opened);
-    assert!(state()[0]["reading"]["value"]["works"]
+    assert!(state()["machines"][0]["reading"]["value"]["works"]
         .as_array()
         .unwrap()
         .iter()
@@ -242,7 +242,7 @@ fn work_attend_unattend_and_spend_use_the_saved_machine_facts() {
     assert_eq!(closed["attended"], false);
     assert_eq!(show().get("execution"), Some(&Value::Null));
     assert_eq!(closed["status"], "idle");
-    assert!(state()[0]["reading"]["value"]["works"]
+    assert!(state()["machines"][0]["reading"]["value"]["works"]
         .as_array()
         .unwrap()
         .iter()

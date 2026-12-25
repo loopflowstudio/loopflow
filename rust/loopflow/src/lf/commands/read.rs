@@ -30,7 +30,7 @@ use loopflow_execution::read_stream::{ReadingClock, Subscription, Transport};
 use loopflow_execution::session::SessionFilter;
 use loopflow_execution::transport::registry::Registry;
 use loopflow_model::contract::{
-    CheckpointOutcome, MachineReading, MachineState, SessionContinuity, SessionLiveTail,
+    CheckpointOutcome, FleetState, MachineState, SessionContinuity, SessionLiveTail,
     SessionTurnDiff, WorkExecutionStatus,
 };
 use loopflow_model::durable::{Machine, MachineId, RepositoryId};
@@ -275,7 +275,7 @@ pub enum Read {
     },
     /// Execution across registered Machines, optionally filtered by Work status.
     #[serde(rename = "machines.state")]
-    #[schemars(extend("x-result" = generator.subschema_for::<Vec<MachineReading<MachineState>>>()))]
+    #[schemars(extend("x-result" = generator.subschema_for::<FleetState>()))]
     MachinesState {
         #[serde(deserialize_with = "Option::deserialize")]
         status: Option<Vec<WorkExecutionStatus>>,

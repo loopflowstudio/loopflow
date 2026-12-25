@@ -180,6 +180,11 @@ fn contract_config_and_sync_round_trip_and_require_keys() {
 }
 
 #[test]
+fn repository_usage_requires_nullable_measurements_and_sync_evidence() {
+    assert_contract::<RepositoryUsageSeries>(&fixture("repository_usage"));
+}
+
+#[test]
 fn usage_report_round_trips_and_requires_null_for_unpriced_usage() {
     let wire = fixture("usage_report");
     assert_contract::<UsageReport>(&wire);

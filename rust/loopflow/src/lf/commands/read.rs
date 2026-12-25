@@ -456,6 +456,12 @@ pub enum Read {
     #[serde(rename = "server.status")]
     #[schemars(extend("x-result" = generator.subschema_for::<loopflow_execution::machine::client::Status>()))]
     ServerStatus {},
+    /// Repository usage over 24 hours, 7 days and 30 days, with Machine coverage.
+    #[serde(rename = "usage.repositories")]
+    #[schemars(extend("x-result" = generator.subschema_for::<loopflow_model::contract::RepositoryUsageSeries>()))]
+    UsageRepositories {
+        as_of: loopflow_model::contract::UnixSeconds,
+    },
     /// Synced per-Skill usage and Work spend, over a half-open UTC date range.
     #[serde(rename = "usage.report")]
     #[schemars(extend("x-result" = generator.subschema_for::<loopflow_model::contract::UsageReport>()))]
@@ -595,6 +601,7 @@ impl Read {
             Self::HarnessCatalog { .. }
             | Self::MachineStateGet { .. }
             | Self::SteerGet { .. }
+            | Self::UsageRepositories { .. }
             | Self::UsageReport { .. }
             | Self::SessionContinuity { .. }
             | Self::SessionTurnDiffs { .. }
@@ -1236,6 +1243,9 @@ impl Read {
             Self::ConfigGet { destination, key } => {
                 value(&loopflow_execution::engine::config::get(destination, key)?)
             }
+            Self::UsageRepositories { as_of } => value(
+                &loopflow_execution::ops::work::repository_usage_series(*as_of)?,
+            ),
             Self::UsageReport {
                 work_id,
                 from,
@@ -1343,6 +1353,7 @@ impl Read {
             | Self::ConfigCatalog {}
             | Self::ConfigGet { .. }
             | Self::ConfigExplain { .. }
+            | Self::UsageRepositories { .. }
             | Self::UsageReport { .. }
             | Self::WorkShow { .. }
             | Self::WorkList { .. }

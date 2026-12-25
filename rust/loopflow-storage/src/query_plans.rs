@@ -113,6 +113,8 @@ const MEASURED: &str = "DELETE FROM sqlite_stat1 WHERE tbl IN (
          ('runs','runs_work','4991 5'),
          ('runs','runs_workspace','1022 1'),
          ('runs','sqlite_autoindex_runs_1','5209 1'),
+         ('usage_daily_rollups','usage_daily_rollups_machine_updated','12724 12724 196'),
+         ('usage_hourly_rollups','usage_hourly_rollups_machine_updated','50000 50000 770'),
          ('usage_hourly_rollups','usage_hourly_rollups','50000 50000 32 3 2 1'),
          ('usage_hourly_rollups','usage_hourly_rollups_hour_work','50000 32 3'),
          ('usage_hourly_rollups','usage_hourly_rollups_work_hour','50000 50 3'),

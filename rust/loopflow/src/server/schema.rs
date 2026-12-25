@@ -216,6 +216,7 @@ pub(super) const REQUESTS: &[&str] = &[
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/run_admit.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/work_show.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/usage_report.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/usage_repositories.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/configure_remote.json"),
     include_str!(
         "../../../loopflow-execution/tests/fixtures/dto/server/mobile_status_request.json"
@@ -319,6 +320,11 @@ const RESPONSES: &[(&str, &str, &str)] = &[
         "work_detail",
         "work.show",
         include_str!("../../../loopflow-execution/tests/fixtures/dto/server/work_detail.json"),
+    ),
+    (
+        "usage_repositories_answer",
+        "usage.repositories",
+        include_str!("../../../loopflow-execution/tests/fixtures/dto/server/usage_repositories_answer.json"),
     ),
     (
         "usage_report",

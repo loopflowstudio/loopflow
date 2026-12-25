@@ -237,6 +237,7 @@ pub(crate) const CATALOG: &[OperationSpec] = &[
     read("config.scope").repository(),
     read("config.get"),
     read("usage.report"),
+    answer("usage.repositories"),
     read("config.explain"),
     read("machine.ls"),
     read("repo.tracker").repository(),

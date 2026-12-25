@@ -680,12 +680,15 @@ Pass the window anchor in `as_of` (required Unix seconds).
   `usage_daily_rollups`.
 - **Population and absence:** every selected repository appears even with zero
   turns, while Personal and unbound turns go under `unattributed`.
+  `last_activity_at` is the start of the latest nonempty source hour or day
+  in the returned windows, or `null` when all three windows are empty.
   `cached_input_tokens + uncached_input_tokens` equals `TokenUsage.input_tokens`.
   Token fields are `null` when `metered_turns == 0`, and `cost_usd` is `null`
   when `priced_turns == 0`.
 - **Machine coverage:** `machines` lists registered Machines with `status` set
   to `complete`, `hourly_missing` (7-day daily turns exceed hourly turns on that
-  Machine, with `missing_hourly_turns` giving the difference), or
+  Machine across the UTC dates touched by `days_7`, with
+  `missing_hourly_turns` giving the difference), or
   `never_reported` (no rollups received). Machine display names and local
   identity come from `machine.ls`. `sync_error` reports this Machine's Personal
   Hub carrier error once for the whole answer.

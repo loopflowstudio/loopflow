@@ -19,6 +19,8 @@ CREATE TABLE usage_hourly_rollups (
     updated_at INTEGER NOT NULL,
     PRIMARY KEY(machine_id,hour,work_id,skill,agent)
 ) WITHOUT ROWID;
+CREATE INDEX usage_daily_rollups_machine_updated ON usage_daily_rollups(machine_id,updated_at);
+CREATE INDEX usage_hourly_rollups_machine_updated ON usage_hourly_rollups(machine_id,updated_at);
 CREATE INDEX usage_hourly_rollups_work_hour ON usage_hourly_rollups(work_id,hour);
 CREATE INDEX usage_hourly_rollups_hour_work ON usage_hourly_rollups(hour,work_id);
 CREATE TRIGGER store_revision_usage_hourly_rollups_insert AFTER INSERT ON usage_hourly_rollups

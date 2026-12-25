@@ -3462,6 +3462,88 @@ mod tests {
     }
 
     #[test]
+    fn repository_usage_serves_partial_personal_exchange() {
+        use loopflow_model::contract::{RepositoryUsageSeries, UnixSeconds, UsageMachineStatus};
+        use loopflow_model::plan::{PlanRecordKind, SyncScope};
+        use loopflow_storage::sqlite::plan_carriers::PERSONAL_CHANNEL;
+
+        with_empty_home(async {
+            let spoke = create_store();
+            let root = tempfile::tempdir().unwrap();
+            let hub = loopflow_execution::store::opening::open_ephemeral(
+                &root.path().join("loopflow.db"),
+            )
+            .unwrap();
+            let peer = hub.saved_local_machine().unwrap().id;
+            spoke.register_machine(&peer).unwrap();
+            let repo = loopflow_storage::test_fixture::repository(&spoke, "/studio");
+            for store in [&hub, &spoke] {
+                store.execute_history(
+                    "INSERT INTO turns(session_id,provider_thread,provider_turn,task_id,started_at)
+                     VALUES('fixture','native','turn',?1,1796428800)",
+                    [repo.as_str()],
+                ).unwrap();
+                store.refresh_local_usage_rollups().unwrap();
+            }
+            // A pre-upgrade peer supplied the day but no hours.
+            let scope = SyncScope::personal_root();
+            spoke
+                .select_carrier(PERSONAL_CHANNEL, &scope, peer.as_str())
+                .unwrap();
+            let mut page = hub
+                .plan_records_since(PERSONAL_CHANNEL, &scope, 0, usize::MAX)
+                .unwrap();
+            page.records
+                .retain(|r| r.kind != PlanRecordKind::UsageHourlyRollup);
+            assert!(spoke
+                .apply_replica_page(
+                    PERSONAL_CHANNEL,
+                    &scope,
+                    &page,
+                    &Default::default(),
+                    peer.as_str()
+                )
+                .unwrap()
+                .is_empty());
+
+            let mut client = Client::connect();
+            client.hello(REVISION, REVISION).await;
+            let response = request(
+                &mut client,
+                "usage",
+                Read::UsageRepositories {
+                    as_of: UnixSeconds(1796428800),
+                },
+            )
+            .await;
+            let usage: RepositoryUsageSeries = serde_json::from_value(response).unwrap();
+            let row = usage
+                .repositories
+                .iter()
+                .find(|r| r.repository_id == repo)
+                .unwrap();
+            for (scale, count, turns) in [
+                (&row.series.hours_24, 24, 1),
+                (&row.series.days_7, 28, 1),
+                (&row.series.days_30, 30, 2),
+            ] {
+                assert_eq!(scale.buckets.len(), count);
+                assert_eq!(scale.buckets[count - 1].turns, turns);
+                assert_eq!(scale.totals.turns, turns);
+                assert_eq!(scale.totals.cached_input_tokens, None);
+                assert_eq!(scale.totals.cost_usd, None);
+            }
+            let machine = usage
+                .machines
+                .iter()
+                .find(|m| m.machine_id == peer)
+                .unwrap();
+            assert_eq!(machine.status, UsageMachineStatus::HourlyMissing);
+            assert_eq!(machine.missing_hourly_turns, 1);
+        });
+    }
+
+    #[test]
     fn measured_read_returns_the_ordinary_result_and_a_request_work_receipt() {
         with_empty_home(async {
             let mut client = Client::connect();

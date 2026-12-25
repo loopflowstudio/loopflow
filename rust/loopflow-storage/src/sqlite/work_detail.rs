@@ -124,7 +124,7 @@ fn read_work<T>(
     id.map(|id| read(&snapshot, &id)).transpose()
 }
 
-fn registry_exists(path: &Path) -> StoreResult<bool> {
+pub(super) fn registry_exists(path: &Path) -> StoreResult<bool> {
     path.try_exists()
         .map_err(|err| StoreError::InvalidData(format!("cannot find the Work registry: {err}")))
 }

@@ -1,6 +1,8 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+use super::UnixSeconds;
+use crate::durable::{MachineId, RepositoryId};
 use crate::id::WorkId;
 
 /// Reported token counts and known cost. Missing measurements are null.
@@ -76,4 +78,94 @@ pub struct SkillUsage {
 pub struct WorkUsage {
     pub work_id: WorkId,
     pub usage: TokenUsage,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RepositoryUsageSeries {
+    pub as_of: UnixSeconds,
+    pub repositories: Vec<RepositoryUsage>,
+    pub unattributed: UsageMultiScale,
+    pub machines: Vec<UsageMachineAttribution>,
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub sync_error: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct RepositoryUsage {
+    pub repository_id: RepositoryId,
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub last_activity_at: Option<UnixSeconds>,
+    pub series: UsageMultiScale,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct UsageMultiScale {
+    pub hours_24: UsageScaleSeries,
+    pub days_7: UsageScaleSeries,
+    pub days_30: UsageScaleSeries,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct UsageScaleSeries {
+    pub bucket_seconds: u64,
+    pub buckets: Vec<UsageBucket>,
+    pub totals: UsageBucketTotals,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct UsageBucket {
+    pub start: UnixSeconds,
+    pub turns: u64,
+    pub metered_turns: u64,
+    pub priced_turns: u64,
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub cached_input_tokens: Option<u64>,
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub uncached_input_tokens: Option<u64>,
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub output_tokens: Option<u64>,
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub cost_usd: Option<f64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct UsageBucketTotals {
+    pub turns: u64,
+    pub metered_turns: u64,
+    pub priced_turns: u64,
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub cached_input_tokens: Option<u64>,
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub uncached_input_tokens: Option<u64>,
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub output_tokens: Option<u64>,
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub cost_usd: Option<f64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct UsageMachineAttribution {
+    pub machine_id: MachineId,
+    pub status: UsageMachineStatus,
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub daily_synced_at: Option<UnixSeconds>,
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub hourly_synced_at: Option<UnixSeconds>,
+    pub missing_hourly_turns: u64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum UsageMachineStatus {
+    Complete,
+    HourlyMissing,
+    NeverReported,
 }

@@ -8261,6 +8261,209 @@
         },
         {
           "additionalProperties": false,
+          "description": "Repository usage over 24 hours, 7 days and 30 days, with Machine coverage.",
+          "examples": [
+            {
+              "as_of": 1796428800,
+              "kind": "usage.repositories"
+            }
+          ],
+          "properties": {
+            "as_of": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "kind": {
+              "const": "usage.repositories",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "as_of"
+          ],
+          "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
+          "x-result": {
+            "$ref": "#/$defs/RepositoryUsageSeries"
+          },
+          "x-result-example": {
+            "as_of": 1796428800,
+            "machines": [
+              {
+                "daily_synced_at": 1796428800,
+                "hourly_synced_at": null,
+                "machine_id": "home_00000000000000000000000000000002",
+                "missing_hourly_turns": 1,
+                "status": "hourly_missing"
+              }
+            ],
+            "repositories": [
+              {
+                "last_activity_at": 1796428800,
+                "repository_id": "repo_30115cfb3a8ecb51494082029703a1fa",
+                "series": {
+                  "days_30": {
+                    "bucket_seconds": 86400,
+                    "buckets": [
+                      {
+                        "cached_input_tokens": null,
+                        "cost_usd": null,
+                        "metered_turns": 0,
+                        "output_tokens": null,
+                        "priced_turns": 0,
+                        "start": 1796428800,
+                        "turns": 2,
+                        "uncached_input_tokens": null
+                      }
+                    ],
+                    "totals": {
+                      "cached_input_tokens": null,
+                      "cost_usd": null,
+                      "metered_turns": 0,
+                      "output_tokens": null,
+                      "priced_turns": 0,
+                      "turns": 2,
+                      "uncached_input_tokens": null
+                    }
+                  },
+                  "days_7": {
+                    "bucket_seconds": 21600,
+                    "buckets": [
+                      {
+                        "cached_input_tokens": null,
+                        "cost_usd": null,
+                        "metered_turns": 0,
+                        "output_tokens": null,
+                        "priced_turns": 0,
+                        "start": 1796428800,
+                        "turns": 1,
+                        "uncached_input_tokens": null
+                      }
+                    ],
+                    "totals": {
+                      "cached_input_tokens": null,
+                      "cost_usd": null,
+                      "metered_turns": 0,
+                      "output_tokens": null,
+                      "priced_turns": 0,
+                      "turns": 1,
+                      "uncached_input_tokens": null
+                    }
+                  },
+                  "hours_24": {
+                    "bucket_seconds": 3600,
+                    "buckets": [
+                      {
+                        "cached_input_tokens": null,
+                        "cost_usd": null,
+                        "metered_turns": 0,
+                        "output_tokens": null,
+                        "priced_turns": 0,
+                        "start": 1796428800,
+                        "turns": 1,
+                        "uncached_input_tokens": null
+                      }
+                    ],
+                    "totals": {
+                      "cached_input_tokens": null,
+                      "cost_usd": null,
+                      "metered_turns": 0,
+                      "output_tokens": null,
+                      "priced_turns": 0,
+                      "turns": 1,
+                      "uncached_input_tokens": null
+                    }
+                  }
+                }
+              }
+            ],
+            "sync_error": null,
+            "unattributed": {
+              "days_30": {
+                "bucket_seconds": 86400,
+                "buckets": [
+                  {
+                    "cached_input_tokens": null,
+                    "cost_usd": null,
+                    "metered_turns": 0,
+                    "output_tokens": null,
+                    "priced_turns": 0,
+                    "start": 1796428800,
+                    "turns": 0,
+                    "uncached_input_tokens": null
+                  }
+                ],
+                "totals": {
+                  "cached_input_tokens": null,
+                  "cost_usd": null,
+                  "metered_turns": 0,
+                  "output_tokens": null,
+                  "priced_turns": 0,
+                  "turns": 0,
+                  "uncached_input_tokens": null
+                }
+              },
+              "days_7": {
+                "bucket_seconds": 21600,
+                "buckets": [
+                  {
+                    "cached_input_tokens": null,
+                    "cost_usd": null,
+                    "metered_turns": 0,
+                    "output_tokens": null,
+                    "priced_turns": 0,
+                    "start": 1796428800,
+                    "turns": 0,
+                    "uncached_input_tokens": null
+                  }
+                ],
+                "totals": {
+                  "cached_input_tokens": null,
+                  "cost_usd": null,
+                  "metered_turns": 0,
+                  "output_tokens": null,
+                  "priced_turns": 0,
+                  "turns": 0,
+                  "uncached_input_tokens": null
+                }
+              },
+              "hours_24": {
+                "bucket_seconds": 3600,
+                "buckets": [
+                  {
+                    "cached_input_tokens": null,
+                    "cost_usd": null,
+                    "metered_turns": 0,
+                    "output_tokens": null,
+                    "priced_turns": 0,
+                    "start": 1796428800,
+                    "turns": 0,
+                    "uncached_input_tokens": null
+                  }
+                ],
+                "totals": {
+                  "cached_input_tokens": null,
+                  "cost_usd": null,
+                  "metered_turns": 0,
+                  "output_tokens": null,
+                  "priced_turns": 0,
+                  "turns": 0,
+                  "uncached_input_tokens": null
+                }
+              }
+            }
+          },
+          "x-runs": "here",
+          "x-subscribable": false
+        },
+        {
+          "additionalProperties": false,
           "description": "Synced per-Skill usage and Work spend, over a half-open UTC date range.",
           "examples": [
             {
@@ -9286,6 +9489,68 @@
       },
       "required": [
         "remote_url"
+      ],
+      "type": "object"
+    },
+    "RepositoryUsage": {
+      "additionalProperties": false,
+      "properties": {
+        "last_activity_at": {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "repository_id": {
+          "type": "string"
+        },
+        "series": {
+          "$ref": "#/$defs/UsageMultiScale"
+        }
+      },
+      "required": [
+        "repository_id",
+        "last_activity_at",
+        "series"
+      ],
+      "type": "object"
+    },
+    "RepositoryUsageSeries": {
+      "additionalProperties": false,
+      "properties": {
+        "as_of": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "machines": {
+          "items": {
+            "$ref": "#/$defs/UsageMachineAttribution"
+          },
+          "type": "array"
+        },
+        "repositories": {
+          "items": {
+            "$ref": "#/$defs/RepositoryUsage"
+          },
+          "type": "array"
+        },
+        "sync_error": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "unattributed": {
+          "$ref": "#/$defs/UsageMultiScale"
+        }
+      },
+      "required": [
+        "as_of",
+        "repositories",
+        "unattributed",
+        "machines",
+        "sync_error"
       ],
       "type": "object"
     },
@@ -16700,6 +16965,199 @@
     "Untyped": {
       "description": "Untyped on the wire: any JSON value, with no shape promised."
     },
+    "UsageBucket": {
+      "additionalProperties": false,
+      "properties": {
+        "cached_input_tokens": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "cost_usd": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "metered_turns": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "output_tokens": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "priced_turns": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "start": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "turns": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "uncached_input_tokens": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "start",
+        "turns",
+        "metered_turns",
+        "priced_turns",
+        "cached_input_tokens",
+        "uncached_input_tokens",
+        "output_tokens",
+        "cost_usd"
+      ],
+      "type": "object"
+    },
+    "UsageBucketTotals": {
+      "additionalProperties": false,
+      "properties": {
+        "cached_input_tokens": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "cost_usd": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "metered_turns": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "output_tokens": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "priced_turns": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "turns": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "uncached_input_tokens": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "turns",
+        "metered_turns",
+        "priced_turns",
+        "cached_input_tokens",
+        "uncached_input_tokens",
+        "output_tokens",
+        "cost_usd"
+      ],
+      "type": "object"
+    },
+    "UsageMachineAttribution": {
+      "additionalProperties": false,
+      "properties": {
+        "daily_synced_at": {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "hourly_synced_at": {
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "machine_id": {
+          "type": "string"
+        },
+        "missing_hourly_turns": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "status": {
+          "$ref": "#/$defs/UsageMachineStatus"
+        }
+      },
+      "required": [
+        "machine_id",
+        "status",
+        "daily_synced_at",
+        "hourly_synced_at",
+        "missing_hourly_turns"
+      ],
+      "type": "object"
+    },
+    "UsageMachineStatus": {
+      "enum": [
+        "complete",
+        "hourly_missing",
+        "never_reported"
+      ],
+      "type": "string"
+    },
+    "UsageMultiScale": {
+      "additionalProperties": false,
+      "properties": {
+        "days_30": {
+          "$ref": "#/$defs/UsageScaleSeries"
+        },
+        "days_7": {
+          "$ref": "#/$defs/UsageScaleSeries"
+        },
+        "hours_24": {
+          "$ref": "#/$defs/UsageScaleSeries"
+        }
+      },
+      "required": [
+        "hours_24",
+        "days_7",
+        "days_30"
+      ],
+      "type": "object"
+    },
     "UsageReport": {
       "additionalProperties": false,
       "description": "Aggregates over one scope and time window. Amounts and shares describe\nknown prices only. Missing prices are never counted as zero.",
@@ -16818,6 +17276,31 @@
         "cost_usd",
         "routed_turns",
         "fallback_turns"
+      ],
+      "type": "object"
+    },
+    "UsageScaleSeries": {
+      "additionalProperties": false,
+      "properties": {
+        "bucket_seconds": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "buckets": {
+          "items": {
+            "$ref": "#/$defs/UsageBucket"
+          },
+          "type": "array"
+        },
+        "totals": {
+          "$ref": "#/$defs/UsageBucketTotals"
+        }
+      },
+      "required": [
+        "bucket_seconds",
+        "buckets",
+        "totals"
       ],
       "type": "object"
     },

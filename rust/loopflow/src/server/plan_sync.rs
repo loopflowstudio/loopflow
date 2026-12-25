@@ -1791,6 +1791,22 @@ mod tests {
             assert!(hourly
                 .iter()
                 .all(|record| record.id.contains("2026-12-05T00:00:00Z")));
+            let usage = loopflow_storage::sqlite::usage_rollups::repository_usage_series(
+                &store.path().unwrap(),
+                loopflow_model::contract::UnixSeconds(1796428800),
+            )
+            .unwrap();
+            let series = &usage
+                .repositories
+                .iter()
+                .find(|r| r.repository_id == repository)
+                .unwrap()
+                .series;
+            for scale in [&series.hours_24, &series.days_7, &series.days_30] {
+                assert_eq!(scale.totals.turns, 4);
+                assert_eq!(scale.totals.priced_turns, 2);
+                assert_eq!(scale.totals.cost_usd, Some(3.0));
+            }
             let next = day.next_day().unwrap();
             let report = loopflow_storage::sqlite::usage_rollups::usage_report(
                 &store.path().unwrap(),

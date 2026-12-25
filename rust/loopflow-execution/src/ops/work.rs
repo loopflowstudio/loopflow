@@ -105,6 +105,13 @@ pub fn spend(
     )?)
 }
 
+pub fn repository_usage_series(
+    as_of: loopflow_model::contract::UnixSeconds,
+) -> anyhow::Result<loopflow_model::contract::RepositoryUsageSeries> {
+    let path = crate::store::database_path_from_env()?;
+    Ok(loopflow_storage::sqlite::usage_rollups::repository_usage_series(&path, as_of)?)
+}
+
 pub fn usage_report(
     scope: Option<&WorkId>,
     from: time::Date,

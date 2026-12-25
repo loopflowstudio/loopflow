@@ -70,6 +70,10 @@ struct WorkPortfolioTests {
             palette.text = "gone"
             #expect(palette.highlighted == missing)
             #expect(palette.rows == [.init("gone-123", symbol: "doc.text", detail: "Work")])
+            palette.text = "lf-GONE1"
+            #expect(palette.highlighted == missing)
+            palette.text = "one-123"
+            #expect(palette.results.isEmpty)
             palette.text = "work"
             let works = palette.results.compactMap { result -> ViewAddress.Place? in
                 guard case .visit(let address) = result.destination, case .work = address.place else { return nil }

@@ -326,7 +326,7 @@ fn run_git(repo: &Path, args: &[&str]) {
     assert!(status.success(), "git {args:?} failed");
 }
 
-fn write_executable(path: &Path, content: &str) {
+pub(crate) fn write_executable(path: &Path, content: &str) {
     fs::write(path, content).unwrap();
     #[cfg(unix)]
     {
@@ -2938,4 +2938,163 @@ for line in sys.stdin:
             serde_json::json!({"decision": "advance", "summary": "Proof observed", "reason": null})
         );
     }
+}
+
+pub(crate) fn nested_retry_fixture(repo: &Path, home: &Path) -> (TempDir, String) {
+    fs::write(home.join("config.yaml"), "default_agent: codex\n").unwrap();
+    write_skill(repo, "choose", "Choose a path.");
+    write_skill(repo, "review-pass", "Review this pass.");
+    write_graph(
+        repo,
+        "retry-loop",
+        r#"
+- xor:
+    router: choose
+    paths:
+      alpha:
+        description: Repeat
+        graph: repeat-work
+      other:
+        description: Finish
+        skill: review-pass
+- cmd: flow show code
+"#,
+    );
+    write_graph(
+        repo,
+        "repeat-work",
+        r#"
+- loop:
+    - cmd: flow show research
+    - cmd: flow show research
+    - review-pass
+"#,
+    );
+    // Fail the second identical command on pass two. Keep failing through any automatic retries.
+    let (bin, path) = scripted_provider(home, &[r#"{"path":"alpha"}"#, ITERATE, ADVANCE]);
+    write_executable(
+        &bin.path().join("lf"),
+        &format!(
+            r#"#!/bin/sh
+case "$*" in
+  commit*) exit 0;;
+  'flow show research')
+    echo step >> "$LF_HOME/calls"
+    if [ "$(wc -l < "$LF_HOME/calls")" -ge 4 ] && [ ! -f "$LF_HOME/fixed" ]; then exit 1; fi
+    exit 0;;
+esac
+exec '{}' "$@"
+"#,
+            lf_binary()
+        ),
+    );
+    (bin, path)
+}
+
+pub(crate) fn finish_nested_retry(repo: &Path, home: &Path, retry: impl FnOnce(&str)) {
+    let list = lf_json(repo, home, &["run", "ls", "--json"]);
+    let id = list["entries"][0]["run_id"].as_str().unwrap();
+    let show = || lf_json(repo, home, &["run", "show", id, "--json"]);
+    let failed = show();
+    assert_eq!(failed["status"]["state"], "failed", "{failed}");
+    let steps = failed["steps"].as_array().unwrap();
+    assert_eq!(
+        steps.last().unwrap()["name"],
+        "flow show research · pass 2",
+        "{failed}"
+    );
+    assert_eq!(steps.last().unwrap()["state"], "failed");
+    assert_eq!(steps[4]["name"], "flow show research · pass 2");
+    assert_eq!(steps[4]["state"], "succeeded");
+    assert!(steps[0]["session_id"].is_string());
+    assert!(steps[3]["session_id"].is_string());
+    write_graph(repo, "repeat-work", "- cmd: flow show wrong\n");
+    fs::write(home.join("fixed"), "").unwrap();
+    retry(id);
+    let ended = show();
+    assert_eq!(ended["status"]["state"], "ended", "{ended}");
+    let history = ended["steps"].as_array().unwrap();
+    assert_eq!(&history[..steps.len()], steps);
+    // Replaying the first identical command on this pass would add a fourth step.
+    assert_eq!(history.len(), steps.len() + 3, "{ended}");
+    assert_eq!(history[steps.len()]["name"], "flow show research · pass 2");
+    assert_eq!(history.last().unwrap()["name"], "flow show code");
+    let contexts = received_contexts(home);
+    assert_eq!(contexts.len(), 3);
+    assert!(contexts[2].contains("More to do") && contexts[2].contains("Decision pass 2"));
+}
+
+#[test]
+fn standalone_failed_flow_retries_from_failed_step() {
+    let repo = loopflow_test_support::TestRepo::new();
+    let home = TempDir::new().unwrap();
+    let (repo, home) = (repo.path(), home.path());
+    let (bin, path) = nested_retry_fixture(repo, home);
+    let run = |args: &[&str]| {
+        lf_command(repo, home, args, Some(&path))
+            .env("LF_BIN", bin.path().join("lf"))
+            .output()
+            .unwrap()
+    };
+    let failed = run(&["-b", "-a", "codex", "flow", "run", "retry-loop"]);
+    assert!(!failed.status.success(), "{failed:?}");
+    finish_nested_retry(repo, home, |id| {
+        let output = run(&["-b", "-a", "codex", "run", id]);
+        assert!(output.status.success(), "{output:?}");
+    });
+}
+
+#[test]
+fn standalone_failed_flow_retries_from_failed_step_after_child_exits() {
+    let repo = loopflow_test_support::TestRepo::new();
+    let home = TempDir::new().unwrap();
+    let (repo, home) = (repo.path(), home.path());
+    write_graph(
+        repo,
+        "survivor",
+        "- cmd: flow show code\n- cmd: flow show research\n",
+    );
+    let shim = home.join("lf");
+    write_executable(
+        &shim,
+        r#"#!/bin/sh
+echo "$*" >> "$LF_HOME/events"
+case "$*" in
+  *research*)
+    touch "$LF_HOME/entered"
+    for i in $(seq 1 300); do
+      [ -e "$LF_HOME/released" ] && exit 0
+      sleep 0.1
+    done
+    exit 1;;
+esac
+"#,
+    );
+    let run = |args: &[&str]| {
+        let mut cmd = lf_command(repo, home, args, None);
+        cmd.env("LF_BIN", &shim);
+        cmd
+    };
+    let mut graph = run(&["flow", "run", "survivor"]).spawn().unwrap();
+    wait_for("command started", || home.join("entered").exists());
+    graph.kill().unwrap();
+    graph.wait().unwrap();
+    let list = lf_json(repo, home, &["run", "ls", "--json"]);
+    let id = list["entries"][0]["run_id"].as_str().unwrap();
+    let show = || lf_json(repo, home, &["run", "show", id, "--json"]);
+    let live = show();
+    let refused = run(&["run", id]).output().unwrap();
+    fs::write(home.join("released"), "").unwrap();
+    assert_eq!(live["status"]["state"], "running", "{live}");
+    assert!(!refused.status.success(), "{refused:?}");
+    wait_for("child exited", || {
+        show()["status"]["state"] == "interrupted"
+    });
+    let retry = run(&["run", id]).output().unwrap();
+    assert!(retry.status.success(), "{retry:?}");
+    assert_eq!(show()["status"]["state"], "ended");
+    assert_eq!(
+        fs::read_to_string(home.join("events")).unwrap(),
+        "flow show code\nflow show research\nflow show research\n"
+    );
 }

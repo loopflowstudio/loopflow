@@ -848,8 +848,9 @@ retry point.
   never auto-retries. Run `lf run <run-id>` (with optional `--reason "…"`) to
   resume at that exact step and loop pass; `@N`, `--generation`, and
   `--decision` stay reserved for waiting checkpoints.
-- **Automatic retries and stop rules:** primary Runs retry a failed step up to
-  three attempts automatically, starting at that step. Auto-retry stops
+- **Automatic retries and stop rules:** each launch of a primary Run gets
+  up to three attempts, including the first. Each retry starts at the step
+  that failed. Auto-retry stops
   immediately on an interrupt (`Ctrl-C` or `lf run pause --stop`, exit `130`),
   a deliberate hold or worker-reported `blocked` stop (exit `3`), retained
   stash edits, a pre-launch failure (such as a missing harness CLI), an
@@ -859,7 +860,9 @@ retry point.
   attempt is still running (or its liveness cannot be confirmed), `lf run`
   refuses until that process exits. If `land` failed after the PR had already
   merged on GitHub, retrying observes the merge instead of creating or arming
-  another PR and proceeds to any post-merge steps.
+  another PR and proceeds to any post-merge steps. For a custom command
+  interrupted after an external change, check the outcome before retrying.
+  The Run can only skip steps it recorded as complete.
 - **How status reports stops:** `lf work show`, `lf run show`, `lf run ls`, and
   `lf machine state` distinguish failures (`failed at <step>`, step `Failed`),
   worker blocks (`blocked at <step>: <reason>`, exit `3`, step `Failed`),

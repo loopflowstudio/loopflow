@@ -786,19 +786,28 @@ checkouts belong to this Machine's portfolio. Manage them in Desktop's
 [Go → Repositories](surfaces.md#repositories) window or through
 [`portfolio.get` and `portfolio.set`](server.md#repository-usage-and-portfolio).
 
-- **Folder mode (default):** lists immediate main checkouts under `repo_root`
+- **Folder mode** (the default) lists immediate main checkouts under `repo_root`
   (default `~/src`) plus any paths explicitly added to `portfolio.paths`.
   If the folder is unavailable, explicitly added paths remain visible alongside
   the folder error. Setting the portfolio or repository root registers
   discovered checkouts with authored Waves under `.lf/wave/` and imports
   those Waves. Discovery leaves other checkouts untouched.
-- **Explicit membership:** adding a repository through `lf config set --global portfolio`
-  or `portfolio.set` resolves linked worktrees to the main checkout and
-  registers its repository plan and authored Waves. Even an empty checkout
-  appears immediately in `lf work ls --all` (`work.ls`) and `portfolio.get`
+- **Manual mode** includes only the checkouts in `portfolio.paths`. In Desktop,
+  **Use a manual list** saves the displayed local checkouts before switching.
+- **Explicit membership** works in either mode. Adding a path through
+  `lf config set --global portfolio` or `portfolio.set` resolves linked
+  worktrees to the main checkout and registers its plan and authored Waves.
+  Even an empty checkout appears in `lf work ls --all` and `portfolio.get`
   without starting a Session or Run.
-- **Removal** drops explicit membership. Folder discovery can still list the
-  checkout. Files, Workspaces, and retained Work stay untouched.
+- **Moving a checkout** keeps its Work history. **Locate…** replaces the
+  old entry in `portfolio.paths` if one exists. In folder mode a checkout
+  found only by discovery stays outside the explicit list. **Add repo**
+  reconnects a moved checkout by its Git locator and saves the new path.
+- **Removal** drops the explicit entry. Folder discovery can still list a
+  live checkout. Removing a missing checkout also records that choice in
+  the Machine's local store so the missing notice clears. Neither locating
+  nor removing a missing checkout creates a `portfolio:` section if absent.
+  Files, Workspaces and Work history stay intact.
 
 ## Loopflow history retention
 

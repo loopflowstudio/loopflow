@@ -1,4 +1,3 @@
-import AppKit
 import Loopflow
 import LoopflowDesign
 import SwiftUI
@@ -10,7 +9,6 @@ struct RepositorySetup: View {
     let refresh: Int
     @Binding var navigation: SettingsNavigation
     @Environment(\.openSettings) private var openSettings
-    @State private var confirming: String?
 
     private struct Request: Equatable {
         let id: WorkId
@@ -21,23 +19,22 @@ struct RepositorySetup: View {
     var body: some View {
         let request = Request(id: seat.id, checkout: seat.checkout, refresh: refresh)
         StudioSection("Setup") {
-            if let path = seat.checkout {
-                SettingRow("Checkout") {
-                    RexIconButton("folder", "Show in Finder") {
-                        NSWorkspace.shared.activateFileViewerSelecting([URL(filePath: path)])
-                    }
-                } details: {
-                    Text(verbatim: path).font(Typography.mono).textSelection(.enabled)
+            SettingRow("Checkouts") {
+                if seat.checkout != nil, store.portfolio.current?.mode == .folder {
+                    Button("Use a manual list") { Task { await store.useManualList(stage) } }
+                        .buttonStyle(LoopflowButtonStyle(.quiet))
+                        .disabled(store.changing || seat.registrations.first?.cachedAt != nil)
+                }
+            } details: {
+                if seat.registrations.isEmpty { MetaText("No Machine reports a checkout.") }
+                ForEach(seat.registrations, id: \.machine) { report in
+                    RepositoryCheckout(store: store, title: report.machine == store.work.localMachineId ? "This Mac" : report.label,
+                                       report: report, manuallyListed: seat.explicitlyAdded && store.portfolio.current?.mode == .manual)
                 }
             }
             if let settings = store.settings, settings.repository == seat.id, settings.checkout == seat.checkout {
                 preferences(settings).disabled(settings.saving)
                 tracker(settings.tracker)
-            }
-            if let portfolio = store.portfolio.current {
-                membership(seat.membership(in: portfolio.mode))
-                    .buttonStyle(LoopflowButtonStyle(.quiet))
-                    .disabled(store.changing)
             }
         }
         .task(id: request) {
@@ -124,48 +121,6 @@ struct RepositorySetup: View {
             }
         } else if let error = reading.failure {
             InlineCallout("Couldn’t read tracker", machine: error)
-        }
-    }
-
-    @ViewBuilder private func membership(_ membership: RepositorySeat.Membership) -> some View {
-        switch membership {
-        case .noCheckout:
-            SettingRow("This Mac") {
-                EmptyView()
-            } details: {
-                MetaText("No checkout on this Mac.")
-            }
-        case .retained(let sentence):
-            SettingRow("This Mac") {
-                EmptyView()
-            } details: {
-                MetaText(sentence)
-            }
-        case .folder:
-            SettingRow("This Mac") {
-                Button("Use a manual list") { Task { await store.useManualList(stage) } }
-            } details: {
-                MetaText("This Mac shows every repository it has used.")
-            }
-        case .removable(let path):
-            if confirming == path {
-                SettingRow("This Mac") {
-                    HStack(spacing: Spacing.sm) {
-                        Button("Cancel") { confirming = nil }
-                        Button("Remove from Loopflow") {
-                            confirming = nil
-                            Task { await store.change(.remove(path: path)) }
-                        }
-                        .buttonStyle(LoopflowButtonStyle(.destructive))
-                    }
-                } details: {
-                    MetaText("Files and Work history stay.")
-                }
-            } else {
-                SettingRow("This Mac") {
-                    Button("Remove from Loopflow") { confirming = path }
-                }
-            }
         }
     }
 }

@@ -1,0 +1,14 @@
+{
+  "type": "request",
+  "id": "pf-2",
+  "operation": {
+    "kind": "portfolio.set",
+    "change": {
+      "action": "relocate",
+      "repository": "repo_30115cfb3a8ecb51494082029703a1fa",
+      "path": "/Users/you/work/payments"
+    },
+    "machine": "home_00000000000000000000000000000002"
+  },
+  "idempotency_key": "019a0000-0000-7000-8000-000000000004"
+}

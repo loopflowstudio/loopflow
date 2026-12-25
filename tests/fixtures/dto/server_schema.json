@@ -5445,7 +5445,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "Remove explicit membership, preserving files and open workspaces",
+          "description": "Drop explicit membership and forget a missing checkout on this Machine",
           "properties": {
             "action": {
               "const": "remove",
@@ -5457,6 +5457,28 @@
           },
           "required": [
             "action",
+            "path"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Reconnect retained Work to a checkout on this Machine",
+          "properties": {
+            "action": {
+              "const": "relocate",
+              "type": "string"
+            },
+            "path": {
+              "type": "string"
+            },
+            "repository": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "action",
+            "repository",
             "path"
           ],
           "type": "object"
@@ -20975,7 +20997,17 @@
                   "/Volumes/work/payments"
                 ]
               },
-              "kind": "portfolio.set"
+              "kind": "portfolio.set",
+              "machine": null
+            },
+            {
+              "change": {
+                "action": "relocate",
+                "path": "/Users/you/work/payments",
+                "repository": "repo_30115cfb3a8ecb51494082029703a1fa"
+              },
+              "kind": "portfolio.set",
+              "machine": "home_00000000000000000000000000000002"
             }
           ],
           "properties": {
@@ -20985,11 +21017,18 @@
             "kind": {
               "const": "portfolio.set",
               "type": "string"
+            },
+            "machine": {
+              "type": [
+                "string",
+                "null"
+              ]
             }
           },
           "required": [
             "kind",
-            "change"
+            "change",
+            "machine"
           ],
           "type": "object",
           "x-audience": "public",
@@ -21019,7 +21058,7 @@
             ],
             "root": "/src"
           },
-          "x-runs": "here",
+          "x-runs": "on_machine",
           "x-subscribable": false
         },
         {

@@ -183,33 +183,20 @@ impl Subscriptions {
         ))
     }
 
-    /// Last Machine bodies in the full reading held for active subscribers.
-    pub(super) fn held_machines(&self) -> HashMap<String, MachineState> {
-        let Ok(key) = Key::new(
+    pub(super) fn held_local(&self) -> Option<MachineState> {
+        let key = Key::new(
             &Read::MachinesState { status: None },
             SubscriptionOrigin::Local,
-        ) else {
-            return HashMap::new();
-        };
+        )
+        .ok()?;
         let reading = lock(&self.demands)
-            .get(&key)
-            .and_then(|demand| demand.latest.borrow().reading.clone());
-        let Some(entries) = reading
-            .as_ref()
-            .and_then(|r| r.frame["body"]["machines"].as_array())
-        else {
-            return HashMap::new();
-        };
-        entries
-            .iter()
-            .filter_map(|entry| {
-                let body = entry["reading"].get("value")?;
-                Some((
-                    entry["machine"].as_str()?.to_owned(),
-                    MachineState::deserialize(body).ok()?,
-                ))
-            })
-            .collect()
+            .get(&key)?
+            .latest
+            .borrow()
+            .reading
+            .clone()?;
+        // The fleet producer always puts this Machine first.
+        MachineState::deserialize(&reading.frame["body"]["machines"][0]["reading"]["value"]).ok()
     }
 
     // Ownership entries and Task moves advance the planning revision. Reuses
@@ -501,7 +488,7 @@ impl Producer {
             peers: machines,
         } = tokio::task::spawn_blocking(|| Cache::shared().read_once(roster)).await??;
         let mut peers = BTreeMap::new();
-        PeerWatch::reconcile(&mut peers, machines, &self.wake);
+        PeerWatch::reconcile(&mut peers, machines, &self.wake).await?;
         self.latest.send_modify(|latest| latest.ready = true);
 
         // Healthy peers can join the first reading. A slow handshake never holds up local state.
@@ -573,7 +560,7 @@ impl Producer {
                     };
                     if let Some(answer) = answer {
                         local = Some(resolve(&local_machine, answer, || {
-                            local.as_ref().and_then(held)
+                            local.as_ref().and_then(held).cloned()
                         }));
                         fleet_changed = true;
                     }
@@ -617,7 +604,7 @@ impl Producer {
                 local,
                 peers: machines,
             } = tokio::task::spawn_blocking(|| Cache::shared().read_once(roster)).await??;
-            let peers_changed = PeerWatch::reconcile(&mut peers, machines, &self.wake);
+            let peers_changed = PeerWatch::reconcile(&mut peers, machines, &self.wake).await?;
             fleet_changed |= peers_changed || local != local_machine;
             local_machine = local;
         }
@@ -1501,6 +1488,12 @@ while IFS= read -r ignored; do :; done"#.replace("ATTENDED", &attended.to_string
                 assert_eq!(initial["body"]["machines"][1]["machine"], peer.as_str());
                 assert_eq!(initial["body"]["machines"][1]["reading"]["kind"], "live");
 
+                let home = loopflow_execution::store::lf_home_dir();
+                assert!(
+                    !loopflow_execution::machine_records::copies_home(&home, &local_machine)
+                        .join("reading.json")
+                        .exists()
+                );
                 // Idle past the freshness lease without an unsolicited demotion.
                 tokio::time::sleep(Duration::from_secs(5)).await;
                 // Break a projection table without breaking roster reads.
@@ -1545,7 +1538,7 @@ while IFS= read -r ignored; do :; done"#.replace("ATTENDED", &attended.to_string
 
                 let held = registry.clone();
                 let once = tokio::task::spawn_blocking(move || {
-                    super::super::machines::read(None, &Default::default(), || held.held_machines())
+                    super::super::machines::read(None, &Default::default(), || held.held_local())
                 })
                 .await
                 .unwrap()

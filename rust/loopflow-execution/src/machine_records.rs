@@ -15,6 +15,7 @@ use anyhow::{anyhow, bail, Context};
 
 use crate::machine::files::{regular_files, MovedFile};
 use crate::ops::work_move::packet::MovedCheckout;
+use loopflow_model::contract::MachineState;
 use loopflow_model::durable::MachineId;
 use loopflow_storage::sqlite::SqliteStore;
 
@@ -347,6 +348,32 @@ pub fn import(
 /// Where copies of `origin`'s captures live; the same layout as this Machine's own.
 pub fn copies_home(lf_home: &Path, origin: &MachineId) -> PathBuf {
     lf_home.join("machines").join(origin.as_str())
+}
+
+/// Only the unfiltered body survives a restart. Liveness belongs to the connection.
+pub fn peer_reading(lf_home: &Path, id: &MachineId) -> Option<MachineState> {
+    let path = copies_home(lf_home, id).join("reading.json");
+    let bytes = match std::fs::read(&path) {
+        Ok(bytes) => bytes,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return None,
+        Err(error) => {
+            tracing::warn!(%error, machine = %id, "cannot read saved Machine reading");
+            return None;
+        }
+    };
+    serde_json::from_slice(&bytes)
+        .map_err(|error| {
+            tracing::warn!(%error, machine = %id, "invalid saved Machine reading");
+        })
+        .ok()
+}
+
+pub fn save_peer_reading(lf_home: &Path, id: &MachineId, state: &MachineState) {
+    let path = copies_home(lf_home, id).join("reading.json");
+    let save = || crate::machine::files::write_file(&path, &serde_json::to_vec(state)?);
+    if let Err(error) = save() {
+        tracing::warn!(%error, machine = %id, "cannot save Machine reading");
+    }
 }
 
 #[cfg(test)]

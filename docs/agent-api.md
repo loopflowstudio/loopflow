@@ -170,10 +170,10 @@ lf ready --json                                       # `FleetState` with `machi
 ```
 
 Both Machine commands return `FleetState` (`{ "machines": […], "set_aside": … }`).
-Each entry in `machines` has `machine`, `label`, and `reading` (check
-`reading.kind` before reading `reading.value`). `set_aside` is
-`{ "state": "known", "repositories": […] }` when every Machine reported or
-`{ "state": "unknown", "sentence": "…" }` when any Machine is unread.
+Each entry in `machines` has `machine`, `label`, and `reading`. Check
+`reading.kind` before reading `reading.value`. When every Machine has a live
+or cached reading, `set_aside` is `{ "state": "known", "repositories": […] }`.
+If any Machine is unread, it is `{ "state": "unknown", "sentence": "…" }`.
 
 Add `--subscribe` to `lf work ls`, `lf work show`,
 `lf memory ls`, `lf session ls`, `lf session transcript`,

@@ -155,16 +155,17 @@ lf run EXP-12                                                 # continue the pri
 lf flow run pursue                                            # run a standalone Flow in this checkout (bare `lf pursue` also works)
 ```
 
-Read commands print concise plain text by default and carry the same facts in `--json`:
+Read commands print concise plain text by default. Use `--json` for structured output.
 
 - `lf work ls` prints the repository Work tree inside Git (honoring `--depth`)
   and prints the saved `My Work` tree with `--all` or outside Git (no `git init`
-  needed). Plain `--all` (and plain `lf work ls` outside Git) moves fleet
-  set-aside repositories to a closing `Set aside (N)` block with their standing
-  sentences, or notes any unreachable Machine after printing the full tree;
-  `--json` and `--subscribe` return the complete `WorkList` without waiting on
-  peers. Plain trees show Work selectors beside titles. Filter attended Work
-  with `--attended`.
+  needed). Plain trees show Work selectors beside titles. Inside a checkout,
+  filter attended Work with `--attended`.
+  In the saved tree, plain output lists repositories the fleet has set aside
+  under `Set aside (N)` with each Machine's reasons. If a Machine has no live
+  or cached reading, the full tree stays visible and the footer names the
+  Machine. Use `--json` or `--subscribe` for the complete `WorkList` without
+  waiting on peers.
 - `lf work show <work>` includes active local execution (`execution`, including
   current `run_id`, Workspace, PR, and `session_id`) in both plain text and
   `--json`, and distinguishes remote-owned Work from unstarted local Work.
@@ -220,7 +221,7 @@ lf machine auth login codex mini             # sign a Machine in (shortcut: `lf 
 lf machine auth logout codex mini            # sign out (shortcut: `lf logout`)
 lf machine auth ls [mini]                    # check provider logins on a Machine
 lf machine auth forward modal-1 --work LOO-12  # refresh configured `forward.files` on a live Machine
-lf machine state [--subscribe --json]        # live Work, Workspaces, Sessions, and set-aside standing across Machines (`FleetState` with `--json`)
+lf machine state [--subscribe --json]        # Work, Workspaces and Sessions across Machines. JSON includes set_aside.
 lf machine doctor [--plan|--retention]       # health audit, planning check, or provider transcript retention (shortcut: `lf doctor`)
 lf machine doctor --disk [--json]            # read-only Loopflow disk accounting and prune preview
 lf machine doctor --prune [--json]           # reclaim expired Loopflow history, Home files, and abandoned worktrees

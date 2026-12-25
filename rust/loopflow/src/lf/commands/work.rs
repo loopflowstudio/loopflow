@@ -51,12 +51,12 @@ pub(super) fn detail(directory: Option<&Path>, address: &str) -> Result<WorkDeta
     read_saved(directory, address, work::detail)
 }
 
-/// The name people scan for: a short name, a tracker key, or the first six
-/// characters of the ID. `--json` carries the full ID.
+/// Prefer a short name or tracker key. Only Task IDs resolve by hex prefix.
 fn work_label(work: &Work) -> String {
     work.short_name
         .as_deref()
         .or_else(|| work.tracker.as_ref()?.identifier.as_deref())
+        .or_else(|| work.is_repository().then_some(work.id.as_str()))
         .map(str::to_owned)
         .unwrap_or_else(|| {
             let id = work.id.as_str();

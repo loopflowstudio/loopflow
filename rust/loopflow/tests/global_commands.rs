@@ -338,13 +338,6 @@ fn work_ls_all_set_aside() {
     let repository = WorkId::parse(id.as_str()).unwrap();
     store
         .save_work(
-            &repository,
-            &[PlanField::ShortName(Some("probe".into()))],
-            None,
-        )
-        .unwrap();
-    store
-        .save_work(
             &WorkId::new(),
             &[
                 PlanField::Parent(Some(repository.clone())),
@@ -360,7 +353,7 @@ fn work_ls_all_set_aside() {
     assert_eq!(
         plain,
         format!(
-            "My Work · saved plan\n\nSet aside (1)\n  probe — Checkout missing at {}. ({})\n",
+            "My Work · saved plan\n\nSet aside (1)\n  {repository} — Checkout missing at {}. ({})\n",
             missing.display(),
             fleet.machines[0].label
         )

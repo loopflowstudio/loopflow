@@ -546,11 +546,10 @@ and includes an explicitly requested `--work` root even if it has ended. Use
 `--work <selector>` and `--depth <n>` to limit scope and depth (default and
 maximum depth are 64).
 
-Plain `lf work ls --all` (and plain `lf work ls` outside Git) checks
-`machines.state` and omits set-aside repositories and their children from the
-tree. A closing `Set aside (N)` section lists each omitted repository with the
-reporting Machines' reasons. Use `--work <selector>` to see that repository
-and its children. The requested root always stays visible.
+The plain listing moves repositories the fleet has set aside to a closing
+`Set aside (N)` section. Each line gives the repository selector and the
+reporting Machines' reasons. Pass that selector to `--work` to see the
+repository and its children, even when the checkout is missing.
 
 ```text
 $ lf work ls --all --depth 2
@@ -560,17 +559,23 @@ My Work · saved plan
     website · Website
 
 Set aside (1)
-  scratch-probe — Temporary checkout at /tmp/probe. (Laptop)
+  repo_0a62204b9a1846c6b45a747c4e96431b — Temporary checkout at /tmp/probe. (Laptop)
+
+$ lf work ls --all --work repo_0a62204b9a1846c6b45a747c4e96431b
+probe · saved plan
+  133e99 · Retained child
 ```
 
-If any registered peer Machine is unreachable (waiting up to 3 seconds), plain
-output prints the full tree followed by `Nothing set aside. No reading from
-<machine> (unreachable: …)`. If the fleet read itself fails, it prints the full
-tree followed by `Set-aside standing unavailable: <error>`.
+The CLI asks peers in parallel with a three-second deadline per peer.
+If a peer fails to answer, the server can use a cached reading from a live
+subscription. If any Machine has no reading, the CLI prints the full tree
+followed by `Nothing set aside. No reading from <machine> (unreachable: …)`.
+If the fleet read itself fails, the tree ends with
+`Set-aside standing unavailable: <error>`.
 
-Add `--json` or `--subscribe` for the complete planning tree (`WorkList`,
-matching server `work.ls`, which also supports `include_ended` for Desktop and
-Mobile clients); neither waits on peers or omits set-aside repositories.
+Add `--json` or `--subscribe` for the planning tree (`WorkList`) with all
+repositories in scope, without waiting on peers. The `work.ls` server RPC
+also supports `include_ended` for Desktop and Mobile clients.
 
 ```bash
 lf work ls --all --work <selector> --depth 1 --json    # one Work and its open direct children as WorkList JSON

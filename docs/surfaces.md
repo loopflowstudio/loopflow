@@ -178,8 +178,10 @@ beside your conversation.
 
 - **Portfolio (`M`).** Switch between **Projects** and **All records**,
   filter by status (**All**, **Waiting**, **Working**, **Stopped**, **Idle**),
-  or search by title, short name or ID. A matching project or area name
-  includes its descendants. When space is tight, the filters share one menu.
+  or search by title, short name, tracker identifier or Work ID. **⌘K** and
+  Work pickers search the same fields. In **Portfolio** and pickers, a title
+  or short name match also includes descendants. When space is tight, the
+  filters share one menu.
 
   ```text
   [ Projects | All records ]   All  Waiting 2  Working 1  Stopped  Idle   [ Search … ]
@@ -209,9 +211,12 @@ beside your conversation.
   - **Names and disambiguation.** Each row shows the short name or title on
     one line. Hover the name for the full title and tracker identifier. Open
     the Work to see its title in the window header. When projects share a name,
-    Desktop adds the first detail that separates them, trying remote
-    `owner/repo`, checkout parent folder, reporting Machine label, short Work
-    ID and full ID in that order.
+    Desktop adds a label beside each name in **Portfolio**, the sidebar,
+    **⌘K** and **⌃Tab**. For example, `api  north/api` and `api  south/api`
+    both match `api`. Search ignores the added labels. Desktop uses the first
+    detail that distinguishes the projects in view, trying remote `owner/repo`,
+    checkout parent folder, reporting Machine label, short Work ID and full
+    ID in that order.
   - **Keyboard and context actions.** Move with `↑`/`↓`, expand or step in with
     `→`, collapse or step out with `←`, and press `Return` to open the Work.
     Press **⌘[** (Back) to return to **Portfolio** with your scroll position
@@ -309,15 +314,18 @@ beside your conversation.
 - **Command Palette.** Press **⌘K** to search Work, Conversations, Companion
   modes, files in the selected bound Workspace and available commands. **Esc**
   returns focus to the previous pane or terminal.
+  - **⌘K** lists only Work that matches directly. Exact tracker identifiers
+    and Work IDs come first, ahead of recent visits and commands, before
+    Desktop limits the list to 80 results. Type `LOO-12` and press **Return**
+    to open `LOO-12` even when `LOO-120` also matches.
   - **⌘K** skips repositories and Work set aside by **Projects**, even when
     Portfolio shows **All records**. Recent visits stay in **⌘K** and **⌃Tab**.
     You can still find `My Work` and ended Work under current projects.
   - Choose **N matches in set-aside records** to open **Portfolio → All
     records** with your search and no status or branch filters. This row
-    appears before files when fewer than 80 catalog results match.
-  - Portfolio counts open matches by title, short name or ID, including open
-    descendants of a matching title or short name. Context rows, ended Work
-    and matches on the remote URL or `Work` label alone don't count.
+    appears before files when fewer than 80 catalog results match. The count
+    includes open matches and open descendants of matching titles or short
+    names. It excludes ended Work and ancestors shown only for context.
 - **Recent visits.** Hold **Control** and press **Tab** to cycle through
   recent destinations across repositories and Machines. Add **Shift** to go
   backward. Release **Control** to open the selection or press **Esc** to cancel.

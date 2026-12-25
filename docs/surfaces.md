@@ -263,11 +263,10 @@ beside your conversation.
   clears the Portfolio search and status filters. If a Machine hasn't reported,
   the footer shows **Nothing set aside** and names that Machine.
 - **Attend and Unattend.** Attendance controls who receives checkpoints and
-  which conversations wake automatically. Click the bell button in the
-  **Brief** header (**Attend** / **Attended**), hover or focus a sidebar row's
-  bell button, right-click a row in **Portfolio**, or press **⌘W** on an
-  attended Work to stop attending it. Toggling attendance updates in place
-  without navigating away.
+  which conversations wake automatically. Click the bell in the **Brief**
+  header (**Attend** / **Attended**) or on a hovered or focused sidebar row.
+  You can also right-click a row in **Portfolio**. Changing attendance keeps
+  the current Work open. Closing the window leaves attendance unchanged.
 
   - **Attending** a Work routes its checkpoints to you on the owning Machine.
     Its primary conversation can answer for unattended Work beneath it.
@@ -423,7 +422,7 @@ beside your conversation.
 | **⌘⇧U** | Jump to the next live waiting item (checkpoint addressed to you or blocked landing) |
 | **⌘[** / **⌘]** | Step Back / Forward across Repos, Machines, panes, and scroll positions |
 | **⌘1–9** | Open the 1st–9th Work in sidebar order, even with the sidebar hidden |
-| **⌘W** | Unattend the current Work in place when attending it. On **Portfolio** or a Page you aren't attending, close the window. |
+| **⌘W** | Close the window. Attendance stays the same. |
 | **⌘Z** | Undo the last sidebar **Unattend** or **Complete** batch (when not typing in a text field, terminal, or web view) |
 | **⇧⌘↩** | Toggle pane zoom |
 | **⌘⇧G** | Switch the focused interactive Session pane between **Chat** and **TUI** |
@@ -907,7 +906,8 @@ saved by action name so they survive default-key updates. When two actions
 share a key in the same window and scope, both rows show a conflict warning.
 Pane-over-window sharing such as **⌘[** for window Back and Files’ Previous
 File Location displays `Also used by <Title>`. Newly captured shortcuts include
-Command, Control, or Option to keep them clear of typing.
+Command, Control, or Option to keep them clear of typing. **⌘W** is reserved
+for **Close Window**.
 **Mobile** shows a green dot and pairing code when
 [phone access](server.md#phone-access) is ready. While **Machines** is open,
 it checks up to four registered identities at once and distinguishes

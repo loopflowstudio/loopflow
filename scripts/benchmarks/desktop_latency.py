@@ -88,7 +88,7 @@ NATIVE_METRICS = {
     "open_echo_draw": Metric("draw", "Attend through optimistic draw", 16),
     "open_echo_action": Metric("echo", "Attend in place via store.attend", 16),
     "close_echo_draw": Metric("draw", "Unattend through optimistic draw", 16),
-    "close_echo_action": Metric("echo", "Unattend in place via ⌘W", 16),
+    "close_echo_action": Metric("echo", "Unattend in place via store.unattend", 16),
     "steer_echo_action": Metric("echo", "Steer to Sending", 16, STEER),
     "steer_echo_draw": Metric("draw", "Steer through Sending draw", 16, STEER),
     "steer_ack": Metric("ack", "Steer through saved receipt", source=STEER),

@@ -119,8 +119,6 @@ final class DesktopLatencyMeasurement {
     }
 
     private func attendance(_ work: WorkId, store: WorkStore, window: NSWindow, directory: URL) async throws {
-        let monitor = WorkKeyMonitor.Coordinator(store: store)
-        let close = try terminalKeyEvent("w", 13, .command, windowNumber: window.windowNumber)
         let target = ViewAddress.Place.work(work)
         store.navigate(to: .init(place: target))
         for attend in [true, false] {
@@ -128,14 +126,13 @@ final class DesktopLatencyMeasurement {
             var write: Task<Bool, Never>?
             var echoed = false
             let timing = window.measureFramePhases {
-                if attend { write = store.attend(work) }
-                else if !monitor.handle(close, in: window) { return }
+                write = attend ? store.attend(work) : store.unattend(work)
                 echoed = store.isAttended(work) == attend && store.canvas == target
             }
             try #require(echoed)
             result.measurements["\(metric)_action"] = timing.action
             result.measurements["\(metric)_draw"] = timing.total
-            if let write { try #require(await write.value) }
+            try #require(await write?.value == true)
             try await wait(for: "committed attendance") {
                 (store.projection.attendedOwners[work] != nil) == attend && store.canSetAttended(work)
             }

@@ -9,6 +9,28 @@ import ViewInspector
 @MainActor
 struct WorkDesktopTests {
 
+    @Test func commandWClosesTheWindowWithoutChangingAttendance() async throws {
+        final class CloseObserver: NSObject, NSWindowDelegate {
+            var closed = false
+            func windowWillClose(_ notification: Notification) { closed = true }
+        }
+
+        try await withLiveFixture { store, _ in
+            let work = try #require(store.projection.waiting.first?.work)
+            try #require(await store.attend(work)?.value == true)
+            store.navigate(to: .init(place: .work(work)))
+            let monitor = WorkKeyMonitor.Coordinator(store: store)
+            let window = NSWindow(contentRect: .zero, styleMask: [.titled, .closable], backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            let observer = CloseObserver()
+            window.delegate = observer
+            let close = try terminalKeyEvent("w", 13, .command, windowNumber: window.windowNumber)
+            #expect(monitor.handle(close, in: window))
+            #expect(observer.closed)
+            #expect(store.isAttended(work))
+        }
+    }
+
     @Test func browsingAndChangingAttendanceAreIndependent() async throws {
         try await withLiveFixture { store, _ in
             let matches = store.projection.catalog(matching: "record-run")
@@ -25,7 +47,6 @@ struct WorkDesktopTests {
             try row.inspect().find(button: task.work.displayName).tap()
             #expect(store.canvas == .work(task.id))
             #expect(store.attendedWork.isEmpty)
-            #expect(store.selectedAttendedWork == nil)
             _ = try sidebar.inspect().find(text: "record-run")
 
             let taskPage = WorkDetailView(store: store, selection: .work(task.id))
@@ -49,9 +70,9 @@ struct WorkDesktopTests {
             _ = try sidebar.inspect().find(text: "studio")
 
             try #require(await store.attend(task.id)?.value == true)
-            #expect(store.selectedAttendedWork == area.id)
+            #expect(store.isAttended(area.id))
             store.navigate(to: .init(place: .work(task.id)))
-            #expect(store.selectedAttendedWork == task.id)
+            #expect(store.isAttended(task.id))
             #expect(store.sidebarEntries.prefix(3).map(\.depth) == [0, 1, 2])
             #expect(store.projection.waiting.count == 1)
             let attention = try #require(store.sidebarEntries.first { $0.id == task.id }?.execution)
@@ -61,7 +82,6 @@ struct WorkDesktopTests {
             try await awaitWorkChange { store.canSetAttended(task.id) && store.projection.states[task.id]?.contains { $0.value.attended } == true }
             try taskPage.inspect().find(button: "Attended").tap()
             #expect(store.canvas == .work(task.id))
-            #expect(store.selectedAttendedWork == nil)
             #expect(store.attendedWork == [area.id])
             _ = try sidebar.inspect().find(text: "record-run")
             #expect(store.projection.waiting.count == 1)
@@ -69,7 +89,6 @@ struct WorkDesktopTests {
             _ = try areaPage.inspect().find(text: "record-run")
             try sidebar.inspect().find(button: "Portfolio").tap()
             #expect(store.canvas == .portfolio)
-            #expect(store.selectedAttendedWork == nil)
             try await outlinerHost.waitForAX(task.work.displayName)
             try await outlinerHost.waitForAX("Waiting")
             WorkAction.portfolio.perform(store)

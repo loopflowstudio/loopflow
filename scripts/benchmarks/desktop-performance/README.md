@@ -259,7 +259,7 @@ delivery to a real attached Session as unavailable.
 |---|---|---|
 | Cached tree decode → first draw | `desktop_native` ceiling | 0 transport calls before first paint |
 | Sidebar jump / Work switch (6 streaming PTYs) | `desktop_native` ceiling | 1 `machines.state` subscription total |
-| Optimistic write echo (Attend / Unattend `⌘W`, Steer, Checkpoint) | `< 16 ms` p95 UI echo (`open_echo_action` / `close_echo_action` ceilings; target column for all four) | Local and `--rtt-ms` server ack tracked separately |
+| Optimistic write echo (Attend / Unattend, Steer, Checkpoint) | `< 16 ms` p95 UI echo (`open_echo_action` / `close_echo_action` ceilings, target column for all four) | Local and `--rtt-ms` server ack tracked separately |
 | Portfolio scroll, filter & `⌘K` palette query | `desktop_native` ceiling (`outliner_scroll_draw`, `outliner_filter_draw`; target column for `palette_query_draw`) | 0 `lf` spawns across core clicks |
 | Session `TUI ↔ Chat` header toggle | `desktop_native` ceiling | 0 redundant PTY resize calls at steady geometry; Chat holds no terminal viewer |
 | Background `lf` server CPU & concurrent writers | `desktop_server` ceilings (`server_idle` stays `<= 1%` / `<= 5%`) | 0 steady-state `slow_write_warnings`, 0 lock timeouts under 6 writers |

@@ -582,11 +582,6 @@ final class WorkStore {
         }))
     }
 
-    var selectedAttendedWork: WorkId? {
-        guard case .work(let id) = canvas, isAttended(id) else { return nil }
-        return id
-    }
-
     func isAttended(_ id: WorkId) -> Bool {
         pendingAttendance[id]?.attended ?? (projection.attendedOwners[id] != nil)
     }

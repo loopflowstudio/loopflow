@@ -34,10 +34,6 @@ struct WorkAction: Identifiable {
     }
     static let nextWaiting = Self(id: "next-waiting", title: "Next Waiting Work", defaultKey: .init(.character("u"), [.command, .shift]),
                                   enabled: { !$0.projection.waiting.isEmpty }) { $0.jumpToNextWaiting() }
-    static let unattend = Self(id: "unattend", title: "Unattend Work", defaultKey: .init(.character("w"), .command),
-                            enabled: { store in !store.triaging && store.selectedAttendedWork.map { store.canSetAttended($0) } == true }) {
-        if let work = $0.selectedAttendedWork { $0.unattend(work) }
-    }
     static let undo = Self(id: "undo-triage", title: "Undo Sidebar Triage", defaultKey: .init(.character("z"), .command),
                            enabled: { $0.canUndoTriage }) { store in
         Task { await store.undoTriage() }
@@ -67,10 +63,9 @@ struct WorkAction: Identifiable {
                            enabled: { $0.canvas.selection != nil }) { $0.preferences.zoomed.toggle() }
 
     private static let navigation = [search, openFile, shell, zoom, portfolio, sidebar, back, forward, recent, reverse, nextWaiting] + modes
-    private static let triage = [unattend, undo]
-    static let all = navigation + triage + numbered
+    static let all = navigation + [undo] + numbered
     static let go = navigation.filter { $0.id != reverse.id }
-    static let commands = go.filter { $0.id != search.id } + triage
+    static let commands = go.filter { $0.id != search.id } + [undo]
 
     // A menu or palette choice has no modifier release to commit a held switch.
     func choose(in store: WorkStore) {
@@ -169,6 +164,11 @@ struct WorkKeyMonitor: NSViewRepresentable {
                 return false
             }
 
+            // Close before a switcher or embedded terminal can consume the key.
+            if DesktopKeyBinding.closeWindow.matches(event) {
+                window.performClose(nil)
+                return true
+            }
             let responder = window.firstResponder
             guard (responder as? NSTextInputClient)?.hasMarkedText() != true else { return false }
             if store.switcher.mode != nil {
@@ -187,8 +187,7 @@ struct WorkKeyMonitor: NSViewRepresentable {
             let actions = store.switcher.mode == nil ? WorkAction.all : [.recent, .reverse]
             for action in actions {
                 let binding = action.key
-                guard binding.matches(characters: event.charactersIgnoringModifiers, keyCode: event.keyCode,
-                                      specialKey: event.specialKey, modifiers: event.modifierFlags) else { continue }
+                guard binding.matches(event) else { continue }
                 if action.id == WorkAction.portfolio.id, binding.modifiers.isEmpty,
                    Self.acceptsTyping(responder) { continue }
                 if action.id == WorkAction.undo.id, Self.acceptsTyping(responder) { continue }

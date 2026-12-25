@@ -44,9 +44,9 @@ pub(super) fn local_store() -> anyhow::Result<SqliteStore> {
     Ok(crate::store::opening::open_read_only_validated(&path)?)
 }
 
-/// Every Work with a live primary Run, a live Workspace, a live Session or
-/// a person's open view here. A closed Session is history, not state, except
-/// a dormant one, which reads `Closed` so a client can still wake it.
+/// Report Work with an open view, a hold, an unended primary Run, a live
+/// Workspace, or a live or wanted dormant Session. Dormant Sessions read
+/// as `Closed` so a client can still wake them.
 pub fn machine_state(store: &SqliteStore) -> anyhow::Result<MachineState> {
     let activity = activity(store)?;
     let home = crate::store::lf_home_dir();
@@ -525,6 +525,188 @@ mod tests {
             (false, false, None, false, (Idle, false)),
         ] {
             assert_eq!(work_status(held, waiting, run, ci_failed), expected);
+        }
+    }
+
+    #[test]
+    fn observed_execution_and_machine_state_protect_the_same_repositories() {
+        use loopflow_model::contract::{MachineReading, MachineReadingValue, SetAside};
+        use loopflow_model::durable::MachineId;
+        use loopflow_storage::test_fixture::{open, repository};
+
+        let _lock = crate::journal::test_env_lock();
+        let home = SessionHome::new();
+        let task = TaskId::new();
+        let work = WorkId::parse(task.as_str()).unwrap();
+        let pid = std::process::id();
+        let started = crate::process::os_process::process_started_at(pid)
+            .unwrap()
+            .unwrap();
+        let carrier = LfProcessId::new();
+        let agent = AgentProcessId::new();
+        let session = format!(
+            "INSERT INTO agent_sessions(id,title,title_source,created_at,cwd,task_id,interactive,input_published)
+             VALUES('s','Session','human',1,'/repo','{task}',1,0);"
+        );
+        let dormant = format!("{session} UPDATE agent_sessions SET primary_scope='wave',agent_ended_at=5,idle_stopped_at=5;");
+        let workspace = format!(
+            "INSERT INTO workspaces(id,work_id,repo_id,path)
+             SELECT '{}',id,repository_id,'/work' FROM tasks WHERE id='{task}';",
+            WorkspaceId::new()
+        );
+        let graph = CapturedGraph::load("feature", home.path())
+            .unwrap()
+            .unwrap();
+        let cursor = graph.find("after-explore").unwrap().cursor();
+        let run = format!(
+            "INSERT INTO runs(task_id,graph,step,updated_at) VALUES('{task}','{}','review',1);",
+            serde_json::to_string(&graph).unwrap().replace('\'', "''")
+        );
+        let stop = serde_json::to_string(&BreakpointArrival {
+            id: LfProcessId::new(),
+            cursor: cursor.clone(),
+            graph_process: None,
+            position: None,
+        })
+        .unwrap();
+
+        let running = format!(
+            "{run} UPDATE runs SET run_start='{}',lf_process_id='{carrier}',
+             run_pid={pid},run_os_started_at={started};",
+            serde_json::to_string(&cursor).unwrap()
+        );
+        let waiting = format!(
+            "{run} INSERT INTO run_steps(run_id,started_at,stop_kind,stop_generation,stop_payload)
+             SELECT run_id,2,'checkpoint',1,'{stop}' FROM runs;"
+        );
+        let reserved = format!(
+            "{session}
+             INSERT INTO processes(id,trace_id,started_at,pid,os_started_at)
+             VALUES('{carrier}','{carrier}',{started},{pid},{started});
+             INSERT INTO processes(id,trace_id,kind,started_at,agent_session_id,attached_lf_process_id)
+             VALUES('{agent}','{carrier}','agent',{started},'s','{carrier}');
+             UPDATE agent_sessions SET agent_process_id='{agent}';"
+        );
+        let held = format!(
+            r#"INSERT INTO work_local(work_id,paused_at,paused_by)
+               VALUES('{task}',1,'{{"kind":"person"}}')"#
+        );
+        let auto = format!(
+            r#"INSERT INTO task_auto(task_id,state,set_at,set_by)
+               VALUES('{task}','on',2,'{{"kind":"person"}}')"#
+        );
+        let parked = format!(
+            "{session} UPDATE agent_sessions SET agent_ended_at=5,idle_stopped_at=5;
+             INSERT INTO task_primary_sessions(task_id,session_id) VALUES('{task}','s')"
+        );
+
+        type Case<'a> = (&'a str, &'a str, Option<fn(&WorkExecution) -> bool>);
+        let cases: &[Case] = &[
+            (
+                "attended",
+                &format!("INSERT INTO work_local(work_id,open_at) VALUES('{task}',1)"),
+                Some(|row| row.attended),
+            ),
+            (
+                "held",
+                &held,
+                Some(|row| row.status == WorkExecutionStatus::Stopped),
+            ),
+            (
+                "running",
+                &running,
+                Some(|row| row.primary_run.as_ref().unwrap().state == RunState::Running),
+            ),
+            (
+                "waiting",
+                &waiting,
+                Some(|row| row.primary_run.as_ref().unwrap().state == RunState::Waiting),
+            ),
+            (
+                "interrupted",
+                &run,
+                Some(|row| row.primary_run.as_ref().unwrap().state == RunState::Interrupted),
+            ),
+            (
+                "workspace",
+                &workspace,
+                Some(|row| !row.workspaces.is_empty()),
+            ),
+            ("reserved", &reserved, Some(|row| !row.sessions.is_empty())),
+            (
+                "dormant",
+                &dormant,
+                Some(|row| row.sessions[0].state == SessionState::Closed),
+            ),
+            ("unstarted", "", None),
+            ("auto", &auto, None),
+            (
+                "ended-run",
+                &format!("{run} UPDATE runs SET step='end'"),
+                None,
+            ),
+            (
+                "replaced-run",
+                &format!("{run} UPDATE runs SET replaced_at=2"),
+                None,
+            ),
+            (
+                "ended-workspace",
+                &format!("{workspace} UPDATE workspaces SET ended_at=2"),
+                None,
+            ),
+            (
+                "completed",
+                &format!("{dormant} UPDATE agent_sessions SET completed_at=6"),
+                None,
+            ),
+            (
+                "ended-session",
+                &format!("{session} UPDATE agent_sessions SET agent_ended_at=5"),
+                None,
+            ),
+            ("parked", &parked, None),
+        ];
+        for &(name, sql, evidence) in cases {
+            let store = open(&home.path().join(name)).unwrap();
+            let missing = home.path().join("missing");
+            let repo = repository(&store, missing.to_str().unwrap());
+            let conn = Connection::open(store.path().unwrap()).unwrap();
+            conn.execute(
+                "INSERT INTO tasks(id,repository_id,issue_identifier,created_at)
+                 VALUES(?1,?2,'M-1',1)",
+                [task.as_str(), repo.as_str()],
+            )
+            .unwrap();
+            conn.execute_batch(sql)
+                .unwrap_or_else(|err| panic!("{name}: {err}"));
+
+            let _snapshot = store.read_snapshot().unwrap();
+            let observed = observed_execution(&store, &work).unwrap();
+            let value = machine_state(&store).unwrap();
+            assert_eq!(value.works, observed.as_slice(), "{name}");
+            assert_eq!(
+                value.repositories[0].standing,
+                RegistrationStanding::CheckoutMissing,
+                "{name}"
+            );
+            let repositories = if let Some(evidence) = evidence {
+                let row = observed.as_ref().expect(name);
+                assert!(evidence(row), "{name}: {row:?}");
+                vec![]
+            } else {
+                assert_eq!(observed, None, "{name}");
+                vec![WorkId::parse(repo.as_str()).unwrap()]
+            };
+            let reading = MachineReading {
+                machine: MachineId::new(),
+                label: "Local".into(),
+                reading: MachineReadingValue::Live { value },
+            };
+            let result =
+                crate::set_aside::fold(&[reading], |works| store.repository_ancestors(works))
+                    .unwrap();
+            assert_eq!(result, SetAside::Known { repositories }, "{name}");
         }
     }
 

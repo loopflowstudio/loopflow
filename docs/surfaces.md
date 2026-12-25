@@ -178,8 +178,12 @@ beside your conversation.
 
 - **Portfolio (`M`).** Switch between **Projects** and **All records**,
   filter by status (**All**, **Waiting**, **Working**, **Stopped**, **Idle**),
-  or search by title, short name or ID. A matching project or area name
-  includes its descendants. When space is tight, the filters share one menu.
+  or search Work. Across Desktop (**Portfolio**, **⌘K**, and Work pickers),
+  Work search matches **title, short name, tracker identifier** (such as
+  `LOO-913`), or **ID**—for example, searching `LOO-12` finds `LOO-12` and
+  other Work whose identifier contains it without pulling in descendants,
+  while matching a title or short name in **Portfolio** or a picker includes
+  its descendants. When space is tight, the filters share one menu.
 
   ```text
   [ Projects | All records ]   All  Waiting 2  Working 1  Stopped  Idle   [ Search … ]
@@ -209,9 +213,11 @@ beside your conversation.
   - **Names and disambiguation.** Each row shows the short name or title on
     one line. Hover the name for the full title and tracker identifier. Open
     the Work to see its title in the window header. When projects share a name,
-    Desktop adds the first detail that separates them, trying remote
-    `owner/repo`, checkout parent folder, reporting Machine label, short Work
-    ID and full ID in that order.
+    Desktop adds the first detail that separates them—such as `api  north/api`
+    and `api  south/api`—trying remote `owner/repo`, checkout parent folder,
+    reporting Machine label, short Work ID and full ID in that order. The same
+    label appears in the sidebar, **⌘K**, and **⌃Tab**; it is display-only and
+    is not searched.
   - **Keyboard and context actions.** Move with `↑`/`↓`, expand or step in with
     `→`, collapse or step out with `←`, and press `Return` to open the Work.
     Press **⌘[** (Back) to return to **Portfolio** with your scroll position
@@ -308,18 +314,29 @@ beside your conversation.
 - **Command Palette.** Press **⌘K** to search Work, Conversations, Companion
   modes, files in the selected bound Workspace and available commands. **Esc**
   returns focus to the previous pane or terminal.
+  - Work rows use the same search rule as **Portfolio** (title, short name,
+    tracker identifier, or ID), listing only Work that matches itself (no
+    descendants) in a flat list capped at 80 catalog results. An exact tracker
+    identifier or ID match appears first, ahead of recents, commands, and the
+    80-row cap—so typing `LOO-12` and pressing `Return` opens `LOO-12` even
+    when `LOO-120`… also match.
+  - Colliding projects show their disambiguator label beside the title (for
+    example, typing `api` lists `api  north/api` and `api  south/api`); typing
+    the label text alone does not match them.
   - **⌘K** skips repositories and Work set aside by **Projects**, even when
     Portfolio shows **All records**. Recent visits stay in **⌘K** and **⌃Tab**.
     You can still find `My Work` and ended Work under current projects.
   - Choose **N matches in set-aside records** to open **Portfolio → All
     records** with your search and no status or branch filters. This row
-    appears before files when fewer than 80 catalog results match.
-  - Portfolio counts open matches by title, short name or ID, including open
-    descendants of a matching title or short name. Context rows, ended Work
-    and matches on the remote URL or `Work` label alone don't count.
+    appears before files when fewer than 80 catalog results match. The count
+    matches what **Portfolio** will show: open Work matching the rule,
+    including open descendants of a matching title or short name (context rows
+    and ended Work don't count).
 - **Recent visits.** Hold **Control** and press **Tab** to cycle through
-  recent destinations across repositories and Machines. Add **Shift** to go
-  backward. Release **Control** to open the selection or press **Esc** to cancel.
+  recent destinations across repositories and Machines, showing the same
+  disambiguator labels for colliding projects as **Portfolio** and **⌘K**. Add
+  **Shift** to go backward. Release **Control** to open the selection or press
+  **Esc** to cancel.
 - **Next waiting.** Click `● N` in the header to choose a live waiting item, or
   press **⌘⇧U** to cycle through the same list. The list includes unanswered
   checkpoints addressed to you and blocked PR landings across Machines. The

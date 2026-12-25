@@ -255,17 +255,7 @@ One indivisible PR (~65 product lines + tests), executed in 2 passes:
 
 1. **Built in 38e1bcef6b** — repair, mapping and draft diagnostics passed 44 focused Swift tests, catalogue check, 463 Ghostty imports and complete round-trips, and 32,768 synthetic cases including focus and row contrast. Installed lf speaks 36, so tests used protocol 37 via `LOOPFLOW_TEST_LF="$(realpath ../1c12d3-match-work-ids/target/debug/lf)"`. See `.lf/scratch/measure.log` and `.lf/scratch/theme-tests-37.log`.
 
-2. **ThemeEditor diagnostics placement, docs, and visual verification**
-   - Move the grouped diagnostics block directly under the theme name in
-     `swift/LoopflowMac/Views/ThemeEditor.swift`.
-   - Docs written ahead of implementation:
-     - `swift/LoopflowDesign/Themes/README.md` (import workflow example, ink
-       repair rules, sparse accent cursor, derived app-role mapping).
-     - `docs/surfaces.md` (Settings → Appearance Ghostty theme import,
-       diagnostics, and `~/.lf/themes` / `~/.config/ghostty/themes` discovery).
-   - Render and inspect screenshots (`uv run python scripts/loopflow-dev.py screenshots`,
-     plus `ThemeEditor` after importing Catppuccin Latte in Loopflow Dark,
-     Loopflow Light, and Terracotta).
+2. **Built in 30695e9a85** — grouped diagnostics under the name, checked reading order, clarified docs and passed the Catppuccin Latte and customize/cancel/apply/revert tests. Inspected all five Settings captures in `.lf/scratch/screenshots/` including the 760×560 preview and saved card under Yours. The temporary fixture in `.lf/scratch/capture-editor.patch` scoped `uv run python scripts/loopflow-dev.py screenshots --skip-build` to Settings after the focused Swift test build. Restored the standard harness afterward.
 
 ## Visual Intent
 

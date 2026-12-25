@@ -1,0 +1,15 @@
+[0/1] Planning build
+◇ Test run started.
+↳ Testing Library Version: 1501
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite "Offscreen UI snapshots" started.
+◇ Test captureRequestedSnapshots() started.
+✔ Test captureRequestedSnapshots() passed after 1.193 seconds.
+✔ Suite "Offscreen UI snapshots" passed after 1.193 seconds.
+✔ Test run with 1 test in 1 suite passed after 1.193 seconds.
+/Users/jack/.lf/workspaces/loopflow-306e2db2/loo-1062-imported-ghostty-themes/.lf/scratch/screenshots/applied-catppuccin-latte.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/loo-1062-imported-ghostty-themes/.lf/scratch/screenshots/editor-loopflow-dark.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/loo-1062-imported-ghostty-themes/.lf/scratch/screenshots/editor-loopflow-light.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/loo-1062-imported-ghostty-themes/.lf/scratch/screenshots/editor-terracotta.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/loo-1062-imported-ghostty-themes/.lf/scratch/screenshots/preview-catppuccin-latte.png
+/Users/jack/.lf/workspaces/loopflow-306e2db2/loo-1062-imported-ghostty-themes/.lf/scratch/screenshots/manifest.json

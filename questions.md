@@ -54,3 +54,8 @@ Assumptions taken headless; each is reversible.
    on saturated blue. The planned 7% fallback yielded only 1.03:1 there.
    Derive app roles directly from background, repaired foreground and indexed
    colors so no temporary terminal cursor or selection values are needed.
+
+10. Import immediately recolors the window. To inspect all three requested
+    palettes, the offscreen Settings fixture pinned each host palette around
+    the same real Ghostty.app import, then rendered the actual Catppuccin Latte
+    preview at minimum window size and its card after Apply in a temporary home.

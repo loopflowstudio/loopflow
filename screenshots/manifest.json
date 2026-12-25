@@ -1,0 +1,57 @@
+[
+  {
+    "density" : "compact",
+    "file" : "editor-loopflow-dark.png",
+    "group" : "desktop",
+    "height" : 1240,
+    "host" : "appkit",
+    "surface" : "editor",
+    "theme" : "Loopflow Dark",
+    "view" : "LoopflowMac.SettingsWindow",
+    "width" : 1920
+  },
+  {
+    "density" : "compact",
+    "file" : "editor-loopflow-light.png",
+    "group" : "desktop",
+    "height" : 1240,
+    "host" : "appkit",
+    "surface" : "editor",
+    "theme" : "Loopflow Light",
+    "view" : "LoopflowMac.SettingsWindow",
+    "width" : 1920
+  },
+  {
+    "density" : "compact",
+    "file" : "editor-terracotta.png",
+    "group" : "desktop",
+    "height" : 1240,
+    "host" : "appkit",
+    "surface" : "editor",
+    "theme" : "Terracotta",
+    "view" : "LoopflowMac.SettingsWindow",
+    "width" : 1920
+  },
+  {
+    "density" : "compact",
+    "file" : "preview-catppuccin-latte.png",
+    "group" : "desktop",
+    "height" : 1120,
+    "host" : "appkit",
+    "surface" : "preview",
+    "theme" : "Catppuccin Latte",
+    "view" : "LoopflowMac.SettingsWindow",
+    "width" : 1520
+  },
+  {
+    "density" : "compact",
+    "file" : "applied-catppuccin-latte.png",
+    "group" : "desktop",
+    "height" : 2120,
+    "host" : "appkit",
+    "surface" : "applied",
+    "theme" : "Catppuccin Latte",
+    "view" : "LoopflowMac.SettingsWindow",
+    "width" : 1920
+  }
+]

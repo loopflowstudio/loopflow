@@ -892,6 +892,7 @@ mod tests {
         let path = store.path().unwrap();
         let history = store.history.clone();
         drop(store);
+        drop(crate::history::fixture_writer(&path));
 
         let check = || {
             let check_reader = |slot: &mut Option<crate::history::HistoryReader>| {
@@ -1076,14 +1077,13 @@ mod tests {
         let hub = open(root.path(), "hub");
         let spoke_path = spoke.path().unwrap();
         let hub_path = hub.path().unwrap();
-        let history = crate::history::history_path(&spoke_path);
         let repo = crate::test_fixture::repository(&spoke, REPO);
         let scope = WorkId::parse(repo.as_str()).unwrap();
         let (from, before) = days();
 
         // A v4 copy with a turn but no route columns. The first reader is
         // refresh, not a writer: it still measures spend from the old file.
-        let old = Connection::open(history).unwrap();
+        let old = crate::history::fixture_writer(&spoke_path);
         old.execute_batch(
             "ALTER TABLE turns DROP COLUMN fallback_reason;
              ALTER TABLE turns DROP COLUMN routed_agent;
@@ -1125,7 +1125,7 @@ mod tests {
             .is_empty());
 
         let history = crate::history::history_path(&hub_path);
-        std::fs::remove_file(&history).unwrap();
+        assert!(!history.exists());
         let report = usage_report(&hub_path, None, from, before).unwrap();
         let [moved, unknown, direct] = report.skills.as_slice() else {
             panic!("three distinct skill populations: {report:?}");
@@ -1250,7 +1250,7 @@ mod tests {
         let history_path = crate::history::history_path(&path);
         // Switch to rollback mode before the first shared reader attaches.
         drop(store);
-        let mut history = Connection::open(&history_path).unwrap();
+        let mut history = crate::history::fixture_writer(&path);
         history
             .execute_batch("PRAGMA journal_mode=DELETE;")
             .unwrap();
@@ -1337,7 +1337,7 @@ mod tests {
                     .unwrap();
                 page.records.len()
             };
-            let history_conn = crate::history::open_writer(&path).unwrap();
+            let history_conn = crate::history::fixture_writer(&path);
             seed(&history_conn, "old", "implement", day, 1.0);
             seed(&history_conn, "prior", "review", day, 2.0);
             drop(history_conn);
@@ -1349,7 +1349,7 @@ mod tests {
             drop(spoke);
             std::fs::remove_file(history).unwrap();
             let spoke = open(root.path(), "spoke");
-            let history_conn = crate::history::open_writer(&path).unwrap();
+            let history_conn = crate::history::fixture_writer(&path);
             let sequence = spoke.plan_change_sequence().unwrap();
             let opened = thread_opens();
             assert_no_empty_writes(&spoke, || spoke.refresh_local_usage_rollups().unwrap());
@@ -1395,7 +1395,7 @@ mod tests {
         let store = open(root.path(), "machine");
         let path = store.path().unwrap();
         let work = WorkId::personal_root();
-        let history = Connection::open(crate::history::history_path(&path)).unwrap();
+        let history = crate::history::fixture_writer(&path);
         history
             .execute(
                 "INSERT INTO turns(session_id,provider_thread,provider_turn,task_id,started_at,cost_usd)

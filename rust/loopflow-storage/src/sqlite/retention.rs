@@ -55,7 +55,6 @@ pub fn prune(
     // Nothing references the rows deleted here (see each predicate), and
     // per-row foreign-key probes would only slow each delete.
     conn.execute_batch("PRAGMA foreign_keys = OFF;")?;
-    crate::history::attach(&conn, database);
     let history = crate::history::HistoryFile::beside(Some(database));
     let ended_owners = end_dead_owners(&conn, dead)?;
     let cutoff = now - HISTORY_DAYS * 86_400;
@@ -194,21 +193,25 @@ fn forget_old_history(
 ) -> StoreResult<u64> {
     let mut forgotten = 0;
     loop {
-        let deleted = history
-            .write("history retention", |tx| {
-                Ok(tx.execute(
-                    "DELETE FROM session_history WHERE seq IN (
+        let Some(deleted) = history.maintain("history retention", |tx| {
+            Ok(tx.execute(
+                "DELETE FROM session_history WHERE seq IN (
                          SELECT seq FROM session_history WHERE observed_at < ?1 LIMIT ?2)",
-                    params![cutoff, ROW_BATCH],
-                )?)
-            })
-            .ok_or_else(|| crate::StoreError::InvalidData("history.db is unavailable".into()))?;
+                params![cutoff, ROW_BATCH],
+            )?)
+        })?
+        else {
+            return Ok(forgotten);
+        };
         forgotten += deleted as u64;
         if deleted == 0 {
             break;
         }
     }
-    let conn = Connection::open(crate::history::history_path(database))?;
+    let conn = Connection::open_with_flags(
+        crate::history::history_path(database),
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE,
+    )?;
     conn.busy_timeout(BUSY_TIMEOUT)?;
     reclaim(&conn)?;
     Ok(forgotten)

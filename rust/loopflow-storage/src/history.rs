@@ -8,6 +8,7 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::Duration;
 
@@ -371,6 +372,33 @@ impl HistoryFile {
         what: &str,
         write: impl FnOnce(&Transaction<'_>) -> StoreResult<T>,
     ) -> Option<T> {
+        self.transact(what, OpenFlags::SQLITE_OPEN_CREATE, write)
+    }
+
+    pub(crate) fn absent(&self) -> bool {
+        self.store.as_deref().is_none_or(absent)
+    }
+
+    /// Maintenance may upgrade existing history but never starts a generation.
+    pub(crate) fn maintain<T>(
+        &self,
+        what: &str,
+        write: impl FnOnce(&Transaction<'_>) -> StoreResult<T>,
+    ) -> StoreResult<Option<T>> {
+        if self.absent() {
+            return Ok(None);
+        }
+        self.transact(what, OpenFlags::empty(), write)
+            .map(Some)
+            .ok_or_else(|| crate::StoreError::InvalidData("history.db is unavailable".into()))
+    }
+
+    fn transact<T>(
+        &self,
+        what: &str,
+        flags: OpenFlags,
+        write: impl FnOnce(&Transaction<'_>) -> StoreResult<T>,
+    ) -> Option<T> {
         let mut state = self.writer.lock().expect("history mutex poisoned");
         let Some(store) = &self.store else {
             tracing::debug!("history write missed: {what}");
@@ -384,7 +412,7 @@ impl HistoryFile {
         } else {
             BUSY
         };
-        let result = commit(&mut state.conn, store, busy, write);
+        let result = commit(&mut state.conn, store, busy, flags, write);
         match result {
             Ok(value) => {
                 state.gap.recovered();
@@ -415,10 +443,11 @@ fn commit<T>(
     conn: &mut Option<Connection>,
     store: &Path,
     busy: Duration,
+    flags: OpenFlags,
     write: impl FnOnce(&Transaction<'_>) -> StoreResult<T>,
 ) -> StoreResult<T> {
     if conn.is_none() {
-        *conn = Some(open_writer(store)?);
+        *conn = Some(open_writer(store, flags)?);
     }
     let conn = conn.as_mut().expect("history connection was just opened");
     conn.busy_timeout(busy)?;
@@ -428,20 +457,47 @@ fn commit<T>(
     Ok(value)
 }
 
-/// Attach the history of the store at `store` to `conn` read-only as
-/// `history`, so readers name `history.session_history` and `history.turns`,
-/// making a missing file and its schema first. A file a store cannot reach is
-/// a recording gap, never a failed open: readers then see it empty.
-pub(crate) fn attach(conn: &Connection, store: &Path) {
-    let attached = (|| -> StoreResult<()> {
-        if !history_path(store).exists() {
-            open_writer(store)?;
+fn absent(store: &Path) -> bool {
+    history_path(store)
+        .symlink_metadata()
+        .is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound)
+}
+
+/// True while an in-memory schema stands in for the file.
+pub(crate) fn attach(conn: &Connection, store: &Path) -> bool {
+    if !absent(store) {
+        match attach_existing(conn, store) {
+            Ok(()) => return false,
+            Err(error) => RecordingGap::default().note(FILE, &error),
         }
-        attach_existing(conn, store)
-    })();
-    if let Err(error) = attached {
-        RecordingGap::default().note(FILE, &error);
-        attach_empty(conn);
+    }
+    attach_empty(conn);
+    true
+}
+
+/// Keep a snapshot on the attachment it started with. After the first
+/// recording, switch once and stop probing the filesystem.
+pub(crate) fn catch_up(conn: &Connection, standing_in: &AtomicBool) {
+    if !standing_in.load(Ordering::Relaxed) || !conn.is_autocommit() {
+        return;
+    }
+    let Some(store) = conn.path().map(Path::new) else {
+        return;
+    };
+    if absent(store) {
+        return;
+    }
+    conn.flush_prepared_statement_cache();
+    if let Err(error) = conn.execute_batch("DETACH DATABASE history") {
+        tracing::debug!(%error, "could not detach empty history");
+        return;
+    }
+    match attach_existing(conn, store) {
+        Ok(()) => standing_in.store(false, Ordering::Relaxed),
+        Err(error) => {
+            tracing::debug!(%error, "history still unavailable");
+            attach_empty(conn);
+        }
     }
 }
 
@@ -476,19 +532,23 @@ pub(crate) fn upgrade_existing(store: &Path) -> StoreResult<()> {
     upgrade(&conn)
 }
 
-/// An empty in-memory history, for a store without a file beside which to
-/// keep it.
+/// A private empty schema until the first recording. On a read-only
+/// connection ':memory:' inherits the read-only flag, so request memory
+/// mode explicitly to allow the schema to be created.
 pub(crate) fn attach_empty(conn: &Connection) {
-    // A read-only store connection is `query_only`; its empty history is not
-    // a write to anything the person keeps.
     let attached = (|| -> StoreResult<()> {
         let query_only: bool = conn.pragma_query_value(None, "query_only", |row| row.get(0))?;
         conn.execute_batch(&format!(
-            "PRAGMA query_only=OFF; ATTACH ':memory:' AS {ALIAS}; {} PRAGMA query_only={};",
-            schema(&format!("{ALIAS}.")),
-            if query_only { "ON" } else { "OFF" },
+            "ATTACH 'file:history?mode=memory&cache=private' AS {ALIAS}"
         ))?;
-        Ok(())
+        if query_only {
+            conn.pragma_update(None, "query_only", false)?;
+        }
+        let result = conn.execute_batch(&schema(&format!("{ALIAS}.")));
+        if query_only {
+            conn.pragma_update(None, "query_only", true)?;
+        }
+        Ok(result?)
     })();
     if let Err(error) = attached {
         RecordingGap::default().note(&format!("empty {FILE}"), &error);
@@ -498,8 +558,11 @@ pub(crate) fn attach_empty(conn: &Connection) {
 /// A connection whose main database is `history.db`, so `BEGIN IMMEDIATE`
 /// locks only it. The store is attached read-only for the attachment fences
 /// rows check; a read-only attachment never takes its lock.
-pub(crate) fn open_writer(store: &Path) -> StoreResult<Connection> {
-    let conn = Connection::open(history_path(store))?;
+fn open_writer(store: &Path, flags: OpenFlags) -> StoreResult<Connection> {
+    let conn = Connection::open_with_flags(
+        history_path(store),
+        OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_URI | flags,
+    )?;
     conn.set_prepared_statement_cache_capacity(crate::pool::STATEMENT_CACHE_CAPACITY);
     crate::instrumentation::record_connection_open();
     crate::instrumentation::observe_sqlite(&conn);
@@ -561,6 +624,13 @@ fn read_only_uri(path: &Path) -> String {
 }
 
 #[cfg(test)]
+pub(crate) fn fixture_writer(store: &Path) -> Connection {
+    let conn = open_writer(store, OpenFlags::SQLITE_OPEN_CREATE).unwrap();
+    conn.execute_batch("DETACH DATABASE store").unwrap();
+    conn
+}
+
+#[cfg(test)]
 mod tests {
     use std::time::{Duration, Instant};
 
@@ -580,6 +650,78 @@ mod tests {
             )?;
             Ok(tx.last_insert_rowid())
         })
+    }
+
+    #[test]
+    fn opening_maintaining_and_exporting_a_new_store_leave_history_absent() {
+        let home = tempfile::tempdir().unwrap();
+        let path = home.path().join("loopflow.db");
+        let store = crate::test_fixture::open(&path).unwrap();
+        let reader = SqliteStore::open_read_only(&path, crate::test_fixture::key).unwrap();
+        assert_eq!(reader.revisions().unwrap().history, 0);
+        store.refresh_statistics().unwrap();
+        crate::sqlite::retention::prune(&path, &[], 0).unwrap();
+        reader.prepare_history_export().unwrap();
+        assert_eq!(reader.export_cursor().unwrap().history, 0);
+        assert!(!history_path(&path).exists());
+        assert_eq!(store.history.gap(), None);
+    }
+
+    #[test]
+    fn first_recording_reaches_live_and_pooled_readers_after_their_snapshot() {
+        let home = tempfile::tempdir().unwrap();
+        let path = home.path().join("loopflow.db");
+        let writer = crate::test_fixture::open(&path).unwrap();
+        writer.test_session("session", &crate::session_record::new_artifact_key());
+        let open = || SqliteStore::open_read_only(&path, crate::test_fixture::key).unwrap();
+        let reader = open();
+        let query_only = || {
+            reader
+                .conn
+                .lock()
+                .unwrap()
+                .pragma_query_value(None, "query_only", |row| row.get::<_, bool>(0))
+                .unwrap()
+        };
+        assert!(query_only());
+        let snapshot = reader.read_snapshot().unwrap();
+        assert_eq!(reader.revisions().unwrap().history, 0);
+        drop(open());
+        assert!(!history_path(&path).exists());
+        append(&writer, "first").unwrap();
+        let count = |store: &SqliteStore| {
+            store
+                .conn
+                .lock()
+                .unwrap()
+                .query_row("SELECT COUNT(*) FROM history.session_history", [], |row| {
+                    row.get::<_, i64>(0)
+                })
+                .unwrap()
+        };
+        assert_eq!(count(&writer), 1);
+        assert_eq!(writer.revisions().unwrap().history, 1);
+        assert_eq!(count(&open()), 1);
+        assert_eq!(reader.revisions().unwrap().history, 0);
+        drop(snapshot);
+        assert_eq!(reader.revisions().unwrap().history, 1);
+        assert_eq!(count(&reader), 1);
+        assert!(query_only());
+    }
+
+    #[test]
+    fn unreadable_history_allows_state_reads_but_refuses_export() {
+        let home = tempfile::tempdir().unwrap();
+        let path = home.path().join("loopflow.db");
+        std::fs::write(history_path(&path), b"invalid sqlite database").unwrap();
+        let store = crate::test_fixture::open(&path).unwrap();
+        assert_eq!(store.revisions().unwrap().history, 0);
+        assert!(store
+            .prepare_history_export()
+            .unwrap_err()
+            .to_string()
+            .contains("history.db is unavailable for export"));
+        assert_eq!(store.revisions().unwrap().history, 0);
     }
 
     #[test]

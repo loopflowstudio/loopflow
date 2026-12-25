@@ -9,6 +9,7 @@
 
 use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, LazyLock, Mutex};
 
 use rusqlite::Connection;
@@ -124,6 +125,7 @@ struct ValidatedSchema {
 
 pub(crate) struct PooledConn {
     pub(crate) conn: Connection,
+    pub(crate) standing_in: Arc<AtomicBool>,
     pub(crate) history: Arc<HistoryFile>,
     pub(crate) validated: Option<ValidatedStamp>,
 }
@@ -134,6 +136,7 @@ pub(crate) struct PooledConn {
 pub(crate) struct PoolLease {
     key: PoolKey,
     conn: Option<Arc<Mutex<Connection>>>,
+    standing_in: Arc<AtomicBool>,
     history: Option<Arc<HistoryFile>>,
     validated: Option<ValidatedStamp>,
 }
@@ -142,12 +145,14 @@ impl PoolLease {
     pub(crate) fn new(
         key: PoolKey,
         conn: Arc<Mutex<Connection>>,
+        standing_in: Arc<AtomicBool>,
         history: Arc<HistoryFile>,
         validated: Option<ValidatedStamp>,
     ) -> Self {
         Self {
             key,
             conn: Some(conn),
+            standing_in,
             history: Some(history),
             validated,
         }
@@ -181,6 +186,7 @@ impl Drop for PoolLease {
             PooledConn {
                 conn,
                 history,
+                standing_in: self.standing_in.clone(),
                 validated: self.validated.take(),
             },
         );

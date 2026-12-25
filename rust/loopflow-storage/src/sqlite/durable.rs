@@ -480,9 +480,7 @@ pub(crate) fn work_for_child_in(conn: &Connection, target: &ChildRef) -> StoreRe
 
 #[cfg(test)]
 mod durable_store_tests {
-    use crate::test_fixture::{
-        conversation, store_with_task, unpublished_conversation, unregistered_task, wave,
-    };
+    use crate::test_fixture::{conversation, store_with_task, unpublished_conversation, wave};
 
     use std::sync::{Arc, Barrier};
     use std::thread;

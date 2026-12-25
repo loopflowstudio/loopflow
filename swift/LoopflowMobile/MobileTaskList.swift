@@ -249,10 +249,9 @@ extension PendingChanges {
                 case .workReopen(work): rows[index].ended = false
                 case .workClaim(work): rows[index].owned = true
                 case .workUnassign(work):
-                    rows[index].owned = false
-                    rows[index].auto = false
-                    rows[index].attended = false
-                    rows[index].placements = []
+                    let row = rows[index]
+                    rows[index] = MobileTaskRow(id: work, identifier: row.identifier, title: row.title,
+                                                lineage: row.lineage, openChildren: row.openChildren, ended: row.ended)
                 case .workAuto(work, let on, _, _): rows[index].auto = on
                 case .workAttend(work, let on, _): rows[index].attended = on
                 case .runPause(work, _, false, _):

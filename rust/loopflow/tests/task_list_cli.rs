@@ -327,3 +327,45 @@ fn task_and_session_subscriptions_answer_numbered_requests() {
         assert_eq!(answer["body"], expected);
     }
 }
+
+#[test]
+fn named_inventory_keeps_unnamed_and_ended_parent_context_in_text_only() {
+    let tasks = TaskList::new();
+    let parent = tasks.insert("Q4 cleanup", None);
+    let read = |args: &[&str]| isolated_read(tasks.repo.path(), tasks.home.path(), args, None);
+    read(&["work", "create", "--name", "sync", "--parent", &parent]);
+    let rows = tasks.read(&["work", "ls", "--json"]);
+    let parent = rows
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["task"]["title"] == "Q4 cleanup")
+        .unwrap();
+    let id = parent["task"]["id"].as_str().unwrap();
+    let label = parent["task"]["identifier"].as_str().unwrap();
+    assert_ne!(label, id);
+    for suffix in ["", " (ended)"] {
+        if !suffix.is_empty() {
+            tasks
+                .store
+                .record_task_disposition(
+                    &TaskId::from_raw(id),
+                    Disposition {
+                        planning_state: Some("completed".into()),
+                        planning_completed: 1,
+                        planning_completed_at: Some("2026-01-01T00:00:00Z".into()),
+                    },
+                )
+                .unwrap();
+        }
+        let tree = read(&["work", "ls", "--named"]);
+        assert!(
+            tree.contains(&format!("\n{label} · Q4 cleanup{suffix}\n  ")),
+            "{tree}"
+        );
+        assert_eq!(
+            names(&tasks.read(&["work", "ls", "--named", "--json"])),
+            ["sync"]
+        );
+    }
+}

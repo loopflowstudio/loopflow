@@ -418,21 +418,18 @@ fn print_tree(rows: &[work::InventoryRow]) {
         }
     }
     let mut stack: Vec<_> = roots.into_iter().rev().map(|row| (row, 0)).collect();
-    let mut previous_ended = None;
+    let mut previous_parent = None;
     while let Some((row, mut depth)) = stack.pop() {
         let work = &row.planning.work;
         if depth == 0 {
-            let ended = work
-                .parent_id
-                .as_ref()
-                .filter(|_| row.planning.ended_parent);
-            if let Some(parent) = ended {
-                if ended != previous_ended {
-                    println!("{parent} (ended)");
+            if let Some(parent) = &row.planning.context_parent {
+                if work.parent_id.as_ref() != previous_parent {
+                    let suffix = if parent.ended { " (ended)" } else { "" };
+                    println!("{} · {}{suffix}", parent.label, parent.title);
                 }
                 depth += 1;
             }
-            previous_ended = ended;
+            previous_parent = work.parent_id.as_ref();
         }
         let indent = "  ".repeat(depth);
         let state = match (&row.moving, &row.planning.runs_on) {

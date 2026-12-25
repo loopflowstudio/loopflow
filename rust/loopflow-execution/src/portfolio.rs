@@ -19,6 +19,7 @@ pub enum PortfolioMode {
 #[serde(deny_unknown_fields)]
 pub struct PortfolioRepo {
     pub path: String,
+    pub explicitly_added: bool,
     #[serde(deserialize_with = "Option::deserialize")]
     pub error: Option<String>,
 }
@@ -95,12 +96,7 @@ fn selection(config: &serde_yaml_ng::Value) -> Result<Option<Selection>> {
         .context("Invalid portfolio configuration")
 }
 
-struct Membership {
-    portfolio: Portfolio,
-    explicit: BTreeSet<PathBuf>,
-}
-
-fn resolve(config: &serde_yaml_ng::Value, directory: &Path) -> Result<Membership> {
+fn reading(config: &serde_yaml_ng::Value, directory: &Path) -> Result<Portfolio> {
     let selected = selection(config)?;
     let root: PathBuf = config
         .get("repo_root")
@@ -121,6 +117,19 @@ fn resolve(config: &serde_yaml_ng::Value, directory: &Path) -> Result<Membership
         repos: vec![],
         error: None,
     };
+    if let Some(selected) = selected {
+        for path in selected.paths {
+            let (path, error) = match main_repository(&path, directory) {
+                Ok(main) => (main, None),
+                Err(error) => (absolute(&path, directory)?, Some(error.to_string())),
+            };
+            result.repos.push(PortfolioRepo {
+                path: path.to_string_lossy().into_owned(),
+                explicitly_added: true,
+                error,
+            });
+        }
+    }
     if mode == PortfolioMode::Folder {
         match crate::observe::read_dir(&root) {
             Ok(entries) => {
@@ -137,6 +146,7 @@ fn resolve(config: &serde_yaml_ng::Value, directory: &Path) -> Result<Membership
                         Err(error) => {
                             result.repos.push(PortfolioRepo {
                                 path: path.to_string_lossy().into_owned(),
+                                explicitly_added: false,
                                 error: Some(error.to_string()),
                             });
                             continue;
@@ -146,12 +156,14 @@ fn resolve(config: &serde_yaml_ng::Value, directory: &Path) -> Result<Membership
                         Ok(main) if path.canonicalize()? == main => {
                             result.repos.push(PortfolioRepo {
                                 path: main.to_string_lossy().into_owned(),
+                                explicitly_added: false,
                                 error: None,
                             });
                         }
                         Ok(_) => {}
                         Err(error) => result.repos.push(PortfolioRepo {
                             path: path.to_string_lossy().into_owned(),
+                            explicitly_added: false,
                             error: Some(error.to_string()),
                         }),
                     }
@@ -160,32 +172,10 @@ fn resolve(config: &serde_yaml_ng::Value, directory: &Path) -> Result<Membership
             Err(error) => result.error = Some(format!("Read {}: {error}", root.display())),
         }
     }
-    let mut explicit = BTreeSet::new();
-    if let Some(selected) = selected {
-        for path in selected.paths {
-            let (path, error) = match main_repository(&path, directory) {
-                Ok(main) => {
-                    explicit.insert(main.clone());
-                    (main, None)
-                }
-                Err(error) => (absolute(&path, directory)?, Some(error.to_string())),
-            };
-            result.repos.push(PortfolioRepo {
-                path: path.to_string_lossy().into_owned(),
-                error,
-            });
-        }
-    }
+    // Stable sort keeps the explicit row when discovery finds the same checkout.
     result.repos.sort_by(|a, b| a.path.cmp(&b.path));
     result.repos.dedup_by(|a, b| a.path == b.path);
-    Ok(Membership {
-        portfolio: result,
-        explicit,
-    })
-}
-
-fn reading(config: &serde_yaml_ng::Value, directory: &Path) -> Result<Portfolio> {
-    Ok(resolve(config, directory)?.portfolio)
+    Ok(result)
 }
 
 pub fn read_in(directory: &Path) -> Result<Portfolio> {
@@ -208,10 +198,7 @@ pub(crate) fn register_joined(
     config: &serde_yaml_ng::Value,
     directory: &Path,
 ) -> Result<Portfolio> {
-    let Membership {
-        portfolio,
-        explicit,
-    } = resolve(config, directory)?;
+    let portfolio = reading(config, directory)?;
     let mut repos = portfolio
         .repos
         .iter()
@@ -222,7 +209,7 @@ pub(crate) fn register_joined(
     }
     let store = crate::runtime::block_on(crate::ops::planning_sync::planning_store())?;
     for repo in repos {
-        if explicit.contains(Path::new(&repo.path)) {
+        if repo.explicitly_added {
             crate::repository::location::ensure_repository(&store.sqlite, &repo.path)?;
         }
         if let Err(error) =
@@ -357,7 +344,7 @@ mod tests {
                 .collect::<Vec<_>>(),
             [first.clone(), second]
         );
-        change_at(
+        let added = change_at(
             &home,
             &PortfolioCommand::Add {
                 paths: vec![
@@ -371,6 +358,15 @@ mod tests {
             &home,
         )
         .unwrap();
+        assert_eq!(added.repos.len(), 4);
+        assert!(
+            added
+                .repos
+                .iter()
+                .find(|r| Path::new(&r.path) == first)
+                .unwrap()
+                .explicitly_added
+        );
         let manual = change_at(&home, &PortfolioCommand::Manual, &home).unwrap();
         assert_eq!(manual.repos.len(), 3);
         assert!(manual.repos.iter().any(|r| Path::new(&r.path) == nested));
@@ -396,6 +392,7 @@ mod tests {
             &home,
         )
         .unwrap();
+        assert!(unavailable.repos.iter().all(|r| r.explicitly_added));
         assert!(unavailable
             .repos
             .iter()
@@ -409,6 +406,23 @@ mod tests {
                 .repos
                 .len(),
             2
+        );
+        change_at(&home, &PortfolioCommand::Folder { path: Some(root) }, &home).unwrap();
+        let removed = change_at(
+            &home,
+            &PortfolioCommand::Remove {
+                path: first.clone(),
+            },
+            &home,
+        )
+        .unwrap();
+        assert!(
+            !removed
+                .repos
+                .iter()
+                .find(|r| Path::new(&r.path) == first)
+                .unwrap()
+                .explicitly_added
         );
         assert!(first.exists());
         assert_eq!(
@@ -463,9 +477,11 @@ mod tests {
         let mut missing = value.clone();
         missing.as_object_mut().unwrap().remove("error");
         assert!(serde_json::from_value::<Portfolio>(missing).is_err());
-        let mut missing = value;
-        missing["repos"][0].as_object_mut().unwrap().remove("error");
-        assert!(serde_json::from_value::<Portfolio>(missing).is_err());
+        for key in ["error", "explicitly_added"] {
+            let mut missing = value.clone();
+            missing["repos"][0].as_object_mut().unwrap().remove(key);
+            assert!(serde_json::from_value::<Portfolio>(missing).is_err());
+        }
         assert!(serde_json::from_str::<PortfolioCommand>(r#"{"action":"folder"}"#).is_err());
         assert!(
             serde_json::from_str::<PortfolioCommand>(r#"{"action":"folder","path":null}"#).is_ok()

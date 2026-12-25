@@ -5307,12 +5307,16 @@
             "null"
           ]
         },
+        "explicitly_added": {
+          "type": "boolean"
+        },
         "path": {
           "type": "string"
         }
       },
       "required": [
         "path",
+        "explicitly_added",
         "error"
       ],
       "type": "object"
@@ -8432,6 +8436,7 @@
             "repos": [
               {
                 "error": null,
+                "explicitly_added": false,
                 "path": "/src/loopflow"
               }
             ],
@@ -20678,10 +20683,12 @@
             "repos": [
               {
                 "error": null,
+                "explicitly_added": false,
                 "path": "/src/loopflow"
               },
               {
                 "error": null,
+                "explicitly_added": true,
                 "path": "/Volumes/work/payments"
               }
             ],

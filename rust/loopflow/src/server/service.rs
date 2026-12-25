@@ -3487,11 +3487,14 @@ mod tests {
             assert_eq!(initial["configured"], false);
             for repo in [&discovered, &authored] {
                 let path = repo.path().canonicalize().unwrap();
-                assert!(initial["repos"]
-                    .as_array()
-                    .unwrap()
-                    .iter()
-                    .any(|r| r["path"] == path.to_str().unwrap()));
+                assert!(
+                    initial["repos"]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .any(|r| r["path"] == path.to_str().unwrap()
+                            && r["explicitly_added"] == false)
+                );
                 assert!(!path.join(".git/loopflow").exists());
             }
 
@@ -3534,7 +3537,9 @@ mod tests {
                         .as_array()
                         .unwrap()
                         .iter()
-                        .any(|r| r["path"] == path && r["error"].is_null()),
+                        .any(|r| r["path"] == path
+                            && r["explicitly_added"] == true
+                            && r["error"].is_null()),
                     "{portfolio}"
                 );
                 let id = store.repository_id(path).unwrap().unwrap();

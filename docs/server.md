@@ -626,7 +626,11 @@ count gives `hourly_missing`. Machines with no rollups ever report
 local identity. `sync_error` covers this Machine's Personal Hub connection.
 
 `portfolio.get` reads `~/.lf/config.yaml` and checkout layouts without opening
-SQLite. Use an envelope `idempotency_key` to retry `portfolio.set`. The
+SQLite. Both portfolio operations return `explicitly_added` on every checkout.
+When true, `remove` clears its saved membership. A checkout also found through
+folder discovery stays listed with `explicitly_added` set to false.
+
+Use an envelope `idempotency_key` to retry `portfolio.set`. The
 `change` object takes one of four actions.
 
 | Action | Fields |

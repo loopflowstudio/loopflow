@@ -9,10 +9,12 @@
     "repos": [
       {
         "path": "/src/loopflow",
+        "explicitly_added": false,
         "error": null
       },
       {
         "path": "/Volumes/work/payments",
+        "explicitly_added": true,
         "error": null
       }
     ],

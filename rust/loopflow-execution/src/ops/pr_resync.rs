@@ -72,7 +72,7 @@ pub fn run(issue: Option<&str>) -> OpsResult<Vec<ResyncReport>> {
     Ok(reports)
 }
 
-fn unarmed(row: &WorkspaceFacts, pr: &TaskPr) -> bool {
+pub fn unarmed(row: &WorkspaceFacts, pr: &TaskPr) -> bool {
     row.workspace.work_id.as_ref() == Some(&pr.task_id)
         && row.workspace.branch == pr.branch
         && pr.phase() == PrPhase::Open

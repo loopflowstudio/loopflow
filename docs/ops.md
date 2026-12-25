@@ -126,8 +126,10 @@ gh pr close                                      # close the PR and keep the Tas
 ### Keep open PRs mergeable
 
 When you leave an open, unarmed Task PR waiting for review (`lf publish` or
-`lf submit`) and its conversation is idle, `lf server` checks it every 5 minutes
-after `main` (or the Task's recorded stack parent) moves.
+`lf submit`) and its conversation is idle, `lf server` checks every five minutes for changes
+to the checkout head or the remote tip of `main` (or the recorded stack parent).
+Run `lf machine resync LOO-12 --json` to check immediately. Like the scheduled
+check, this can push a verified merge.
 
 ```text
 # Mechanical conflict while PR #1972 sits idle overnight:
@@ -139,9 +141,9 @@ after `main` (or the Task's recorded stack parent) moves.
 # nothing, and leaves a passive update for LOO-12's next conversation turn:
 $ lf session steers session_21fe…
 pending (waits for next turn):
-  Re-sync of PR #1972 onto origin/main needs judgment at a1b2c3d:
-  manual dequeue blocks vs. re-arms auto-merge in pr_landing.rs.
-  Checkout restored cleanly to a1b2c3d; run `lf sync` to resolve.
+  Re-sync of PR #1972 onto origin/main needs judgment at a1b2c3d.
+  Should manual dequeue block or re-arm auto-merge in pr_landing.rs?
+  Run `lf sync` in the checkout to resolve.
 ```
 
 - **Conflicting PRs only.** Background re-sync acts only when GitHub reports the

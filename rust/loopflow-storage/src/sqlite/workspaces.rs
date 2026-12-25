@@ -719,6 +719,21 @@ impl SqliteStore {
         task_pr_on(&conn, pr_id)
     }
 
+    /// A closed, unmerged stack parent follows its Task's current PR.
+    pub fn current_parent_pr(&self, id: &TaskPrId) -> StoreResult<Option<TaskPr>> {
+        let mut conn = self.conn.lock().expect("store mutex poisoned");
+        let tx = conn.savepoint()?;
+        let Some(parent) = task_pr_on(&tx, id)? else {
+            return Ok(None);
+        };
+        if parent.abandoned_at.is_some() && parent.merge_commit.is_none() {
+            return Ok(Some(
+                active_task_pr_on(&tx, &parent.task_id)?.unwrap_or(parent),
+            ));
+        }
+        Ok(Some(parent))
+    }
+
     pub fn active_task_pr(&self, task_id: &TaskId) -> StoreResult<Option<TaskPr>> {
         let conn = self.conn.lock().expect("store mutex poisoned");
         active_task_pr_on(&conn, task_id)

@@ -570,17 +570,8 @@ struct GhosttyTerminalInputTests {
             characters: "c", charactersIgnoringModifiers: "c", isARepeat: false, keyCode: 8
         ))
         let pasteboard = NSPasteboard.general
-        let savedItems = (pasteboard.pasteboardItems ?? []).map { item in
-            let saved = NSPasteboardItem()
-            for type in item.types {
-                if let data = item.data(forType: type) { saved.setData(data, forType: type) }
-            }
-            return saved
-        }
-        defer {
-            pasteboard.clearContents()
-            pasteboard.writeObjects(savedItems)
-        }
+        let restore = preservePasteboard(pasteboard)
+        defer { restore() }
 
         func point(row: UInt16, column: CGFloat) -> CGPoint {
             let size = ghostty_surface_size(surface)
@@ -604,9 +595,9 @@ struct GhosttyTerminalInputTests {
             default: view.mouseUp(with: event)
             }
         }
-        func click(row: UInt16) throws {
-            try mouse(.leftMouseDown, point(row: row, column: 20))
-            try mouse(.leftMouseUp, point(row: row, column: 20))
+        func click(row: UInt16, column: CGFloat = 20) throws {
+            try mouse(.leftMouseDown, point(row: row, column: column))
+            try mouse(.leftMouseUp, point(row: row, column: column))
         }
         func copied() -> String? {
             pasteboard.clearContents()
@@ -626,8 +617,10 @@ struct GhosttyTerminalInputTests {
         // Dragging across text inside a block selects text and ends the block.
         let outputRow = initial[1].end_row
         try mouse(.leftMouseDown, point(row: outputRow, column: 0))
-        try mouse(.leftMouseDragged, point(row: outputRow, column: 6))
-        try mouse(.leftMouseUp, point(row: outputRow, column: 6))
+        // Drag past the midpoint of the final cell to include the "d".
+        let end = point(row: outputRow, column: 6.4)
+        try mouse(.leftMouseDragged, end)
+        try mouse(.leftMouseUp, end)
         #expect(ghostty_surface_has_selection(surface))
         #expect(blocks().allSatisfy { !$0.selected })
         #expect(copied() == "command")
@@ -651,7 +644,9 @@ struct GhosttyTerminalInputTests {
         #expect(blocks().map(\.selected) == [true, false])
         try press("x", keyCode: 7)
         #expect(blocks().allSatisfy { !$0.selected })
-        try click(row: initial[0].end_row)
+        // Ghostty counts nearby presses as double/triple clicks even with
+        // an intervening key. Move across the row for independent clicks.
+        try click(row: initial[0].end_row, column: 10)
         try press("\u{1B}", keyCode: 53)
         #expect(blocks().allSatisfy { !$0.selected })
         try click(row: initial[0].end_row)
@@ -829,17 +824,8 @@ struct GhosttyTerminalInputTests {
         }
         try await waitForTerminal(left, timeout: .seconds(3)) { left.connectionAcceptsInput }
         let pasteboard = NSPasteboard.general
-        let savedItems = (pasteboard.pasteboardItems ?? []).map { item in
-            let saved = NSPasteboardItem()
-            for type in item.types {
-                if let data = item.data(forType: type) { saved.setData(data, forType: type) }
-            }
-            return saved
-        }
-        defer {
-            pasteboard.clearContents()
-            pasteboard.writeObjects(savedItems)
-        }
+        let restore = preservePasteboard(pasteboard)
+        defer { restore() }
         for (focused, other, marker) in [(right, left, "right-target"), (left, right, "left-target")] {
             #expect(window.makeFirstResponder(focused))
             pasteboard.clearContents()

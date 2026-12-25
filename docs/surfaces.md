@@ -733,6 +733,33 @@ the pane that started them. Each attaching viewer records its own host
 placement so `lf open --focus` can find the view and agents can open sibling
 tabs in the viewing multiplexer. `lf page show` opens pages in the browser.
 
+### Copy in terminal panes
+
+Drag across a line in a Codex TUI pane on this Mac, copy something else in
+another app, return to Desktop, and press **⌘C**: Codex prints
+`Copied N chars to host`, and pasting anywhere yields the dragged text.
+
+In a Session TUI or Shell pane, **⌘C** copies whichever highlight is active:
+
+- **Terminal selection.** When the terminal holds a text selection (including a
+  **Shift-drag** inside a mouse-capturing TUI) or a selected command block in
+  Shell, Desktop copies it directly to this Mac's clipboard and confirms the
+  copy. This still works while a terminal is reconnecting or paused.
+- **Program-drawn selection.** When the terminal has no selection and the
+  running program has captured the mouse (such as Codex, Pi, or OpenCode),
+  Desktop forwards **⌘C** via the Kitty keyboard protocol (never `Ctrl+C`) so
+  the program copies its own highlight. Pressing **⌘C** with nothing selected
+  leaves a running agent undisturbed; programs that do not enable the Kitty
+  keyboard protocol (`vim`, `tmux`, `htop`) receive nothing, and personal
+  `super+c` bindings in `~/.config/ghostty/config` do not intercept it. Desktop
+  does not show its own confirmation banner on this path because the program
+  owns the copy.
+- **Sessions on another Machine.** A program-drawn selection is copied by that
+  program on the Machine it runs on. Unless the program writes over OSC 52,
+  **⌘C** can report success in the TUI without updating this Mac's clipboard.
+  Hold **Shift** while dragging, then press **⌘C**, to have Desktop copy
+  directly to this Mac.
+
 ### Changes show at once
 
 Actions in Desktop (Complete, Abandon, Reopen, Claim, Unassign, Pause, Move, Rename)

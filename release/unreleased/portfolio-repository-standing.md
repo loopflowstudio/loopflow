@@ -14,10 +14,7 @@ omit repositories the fleet has set aside. Find them in **Portfolio → All
 records** or at the end of `lf work ls --all`, with each Machine's reasons.
 Use `lf work ls --all --json` for the saved tree without waiting on peers.
 
-**Restarting off the tailnet.** Each Machine saves the last live reading from
-every peer at `~/.lf/machines/<machine_id>/reading.json`. Restarting the server
-— or running `lf machine state`, `lf ready`, or `lf work ls --all` with no
-active subscriber — keeps previously read offline peers as `cached` and
-preserves `set_aside` until they answer live again. A peer that has never
-answered, an SSH identity mismatch, or an upgrade that changes `MachineState`
-still reports `unreachable` (`set_aside: unknown`) until the peer answers live.
+**Restarting off the tailnet.** Loopflow saves the last live reading from
+each peer. Repositories stay set aside across restarts while a peer is
+offline. If a reading is missing, incompatible after an upgrade, or rejected
+because the SSH route reaches a different Machine, all repositories reappear.

@@ -64,38 +64,35 @@ pub(super) fn read(
     held_local: impl FnOnce() -> Option<MachineState>,
 ) -> Result<Value> {
     let Roster { local, peers } = roster()?;
-    let source = Read::MachineStateGet { status: None };
-    let (state, answers) = std::thread::scope(|scope| {
-        let source = &source;
+    let readings = std::thread::scope(|scope| {
         let reads = peers
             .iter()
-            .map(|machine| {
-                scope.spawn(move || {
-                    let answer = pool
-                        .query(machine, None, source, MACHINE_READ_TIME)
-                        .and_then(|response| Ok(serde_json::from_value(response.result)?));
-                    let home = store::lf_home_dir();
-                    if let Ok(state) = &answer {
-                        save_peer_reading(&home, &machine.id, state);
-                    }
-                    named(
-                        machine,
-                        resolve(machine, answer, || peer_reading(&home, &machine.id)),
-                    )
-                })
-            })
+            .map(|peer| scope.spawn(move || read_peer(pool, peer)))
             .collect::<Vec<_>>();
-        let local = loopflow_execution::ops::machine_state::machine();
-        let answers = reads
-            .into_iter()
-            .map(|read| read.join().expect("Machine read worker panicked"))
-            .collect::<Vec<_>>();
-        (local, answers)
+        let state = loopflow_execution::ops::machine_state::machine();
+        let local = named(&local, resolve(&local, state, held_local));
+        std::iter::once(local)
+            .chain(
+                reads
+                    .into_iter()
+                    .map(|read| read.join().expect("Machine read worker panicked")),
+            )
+            .collect()
     });
-    let readings = std::iter::once(named(&local, resolve(&local, state, held_local)))
-        .chain(answers)
-        .collect();
     assemble(readings, status)
+}
+
+fn read_peer(pool: &PeerPool, machine: &Machine) -> MachineReading<MachineState> {
+    let source = Read::MachineStateGet { status: None };
+    let answer = pool
+        .query(machine, None, &source, MACHINE_READ_TIME)
+        .and_then(|response| Ok(serde_json::from_value(response.result)?));
+    let home = store::lf_home_dir();
+    if let Ok(state) = &answer {
+        save_peer_reading(&home, &machine.id, state);
+    }
+    let reading = resolve(machine, answer, || peer_reading(&home, &machine.id));
+    named(machine, reading)
 }
 
 pub(super) fn assemble(
@@ -184,19 +181,14 @@ pub(super) struct PeerWatch {
     _task: AbortOnDropHandle<()>,
 }
 
-#[derive(Default)]
 struct PeerReport {
-    reading: Option<MachineReadingValue<MachineState>>,
+    reading: MachineReadingValue<MachineState>,
     attempted: bool,
     live_at: Option<SystemTime>,
     pending: Option<u64>,
 }
 
 impl PeerReport {
-    fn body(&self) -> Option<&MachineState> {
-        self.reading.as_ref().and_then(held)
-    }
-
     fn accepts(&self, answers: Option<u64>) -> bool {
         self.pending.is_none() || answers == self.pending
     }
@@ -220,8 +212,8 @@ impl PeerWatch {
                 }
                 old => {
                     changed = true;
-                    let held = match old {
-                        Some(old) => old.outcome.borrow().body().cloned(),
+                    let previous = match old {
+                        Some(old) => held(&old.outcome.borrow().reading).cloned(),
                         None => {
                             let id = machine.id.clone();
                             tokio::task::spawn_blocking(move || {
@@ -230,7 +222,7 @@ impl PeerWatch {
                             .await?
                         }
                     };
-                    Self::start(machine, wake.clone(), held)
+                    Self::start(machine, wake.clone(), previous)
                 }
             };
             peers.insert(peer.machine.id.to_string(), peer);
@@ -247,13 +239,10 @@ impl PeerWatch {
     }
 
     pub fn reading(&mut self) -> MachineReading<MachineState> {
-        let reading = self
-            .outcome
-            .borrow_and_update()
-            .reading
-            .clone()
-            .unwrap_or_else(|| unreachable(&self.machine, "Connecting…".into()));
-        named(&self.machine, reading)
+        named(
+            &self.machine,
+            self.outcome.borrow_and_update().reading.clone(),
+        )
     }
 
     /// Wait on this peer's report without consuming the fleet producer's wake.
@@ -281,7 +270,9 @@ impl PeerWatch {
                 }
                 // A late answer to the pending mark can still restore Live.
                 report.live_at = None;
-                report.reading = report.body().cloned().map(cached_reading);
+                if let MachineReadingValue::Live { value } = &report.reading {
+                    report.reading = cached_reading(value.clone());
+                }
                 true
             });
         }
@@ -289,8 +280,12 @@ impl PeerWatch {
 
     fn start(machine: Machine, wake: Arc<Notify>, previous: Option<MachineState>) -> Self {
         let (report, outcome) = watch::channel(PeerReport {
-            reading: previous.map(cached_reading),
-            ..PeerReport::default()
+            reading: previous
+                .map(cached_reading)
+                .unwrap_or_else(|| unreachable(&machine, "Connecting…".into())),
+            attempted: false,
+            live_at: None,
+            pending: None,
         });
         let mark = Arc::new(Notify::new());
         let remote = machine.clone();
@@ -302,13 +297,13 @@ impl PeerWatch {
                     .await
                     .expect_err("peer stream ends with its reason");
                 if send.send_if_modified(|report| {
-                    let next = resolve(&remote, Err(error), || report.body().cloned());
+                    let next = resolve(&remote, Err(error), || held(&report.reading).cloned());
                     let changed = report.pending.take().is_some()
                         || !report.attempted
-                        || report.reading.as_ref() != Some(&next);
+                        || report.reading != next;
                     report.attempted = true;
                     report.live_at = None;
-                    report.reading = Some(next);
+                    report.reading = next;
                     changed
                 }) {
                     wake.notify_one();
@@ -346,7 +341,7 @@ async fn follow(
             if !current.accepts(answers) {
                 return Ok(());
             }
-            current.body() == Some(&state)
+            held(&current.reading) == Some(&state)
         };
         let state = if unchanged {
             state
@@ -366,7 +361,7 @@ async fn follow(
             report.attempted = true;
             report.pending = None;
             report.live_at = Some(SystemTime::now());
-            report.reading = Some(MachineReadingValue::Live { value: state });
+            report.reading = MachineReadingValue::Live { value: state };
             true
         }) {
             wake.notify_one();
@@ -515,7 +510,7 @@ done"#,
             let age = |peer: &PeerWatch| {
                 peer.report.send_modify(|report| {
                     assert!(
-                        matches!(report.reading, Some(MachineReadingValue::Live { .. })),
+                        matches!(report.reading, MachineReadingValue::Live { .. }),
                         "expected a live peer, got {:?}",
                         report.reading
                     );

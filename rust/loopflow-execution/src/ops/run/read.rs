@@ -62,7 +62,7 @@ pub fn list(
     Ok(RunList { entries, next })
 }
 
-pub(super) fn reading(header: &RunHeader) -> anyhow::Result<(RunState, String)> {
+pub fn reading(header: &RunHeader) -> anyhow::Result<(RunState, String)> {
     if let RunPosition::Primary(primary) = &header.position {
         return super::primary_state(primary);
     }
@@ -74,11 +74,13 @@ pub(super) fn reading(header: &RunHeader) -> anyhow::Result<(RunState, String)> 
     Ok(match &header.position {
         RunPosition::Primary(_) => unreachable!("primary Run returned its saved position"),
         RunPosition::Ended => (RunState::Ended, format!("{name} ended.")),
-        RunPosition::Replaced => (RunState::Ended, format!("A later Run replaced {name}.")),
+        RunPosition::Replaced(_) => (RunState::Ended, format!("A later Run replaced {name}.")),
         RunPosition::Standalone {
             attempt,
             steps,
             waiting,
+            saved_position,
+            ..
         } => match run_evidence(Some(attempt), steps) {
             ProcessIdentityEvidence::Live => (RunState::Running, format!("Running {name}.")),
             ProcessIdentityEvidence::Unknown => (
@@ -92,7 +94,21 @@ pub(super) fn reading(header: &RunHeader) -> anyhow::Result<(RunState, String)> 
             ProcessIdentityEvidence::Dead if attempt.result() == ExecutionResult::Succeeded => {
                 (RunState::Ended, format!("Reached the end of {name}."))
             }
-            ProcessIdentityEvidence::Dead => stopped(&name, None, Some(attempt)),
+            ProcessIdentityEvidence::Dead => {
+                #[derive(serde::Deserialize)]
+                struct Saved {
+                    position: Option<loopflow_storage::graph::GraphPosition>,
+                }
+                let position = saved_position
+                    .as_deref()
+                    .map(serde_json::from_str::<Saved>)
+                    .transpose()?
+                    .and_then(|s| s.position);
+                let compiled: CompiledGraph = serde_json::from_str(&header.graph)?;
+                let step =
+                    position.and_then(|p| compiled.node_at(p.key).map(|node| node.label.clone()));
+                stopped(&name, step.as_deref(), Some(attempt))
+            }
         },
     })
 }

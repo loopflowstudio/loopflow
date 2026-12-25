@@ -338,11 +338,13 @@ pub struct RunHeader {
 pub enum RunPosition {
     Primary(Box<PrimaryPosition>),
     Ended,
-    Replaced,
+    Replaced(RunId),
     Standalone {
         attempt: Execution,
         steps: Vec<Execution>,
         waiting: bool,
+        cwd: Option<String>,
+        saved_position: Option<String>,
     },
 }
 
@@ -417,6 +419,12 @@ impl SqliteStore {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let tx = conn.savepoint()?;
         run_in(&tx, run_id)
+    }
+
+    pub fn run_header(&self, run_id: &RunId) -> StoreResult<Option<RunHeader>> {
+        let mut conn = self.conn.lock().expect("store mutex poisoned");
+        let tx = conn.savepoint()?;
+        run_header_in(&tx, run_id)
     }
 
     /// One page in admission order. Read the cursor and headers in the same snapshot.
@@ -520,10 +528,11 @@ fn read_header(
     let Some((work, workspace_id, graph, displaced, is_primary, superseded)) = conn
         .prepare_cached(
             "SELECT r.task_id,r.workspace_id,r.graph,r.replaced_at IS NOT NULL,r.is_primary=1,
-                    r.is_primary=1 AND r.replaced_at IS NOT NULL AND EXISTS(
-                        SELECT 1 FROM runs later
+                    CASE WHEN r.is_primary=1 AND r.replaced_at IS NOT NULL THEN (
+                        SELECT later.run_id FROM runs later
                         WHERE later.task_id=r.task_id AND later.is_primary=1 AND later.rowid>r.rowid
-                    )
+                        ORDER BY later.rowid DESC LIMIT 1
+                    ) END
              FROM runs r WHERE r.run_id=?1",
         )?
         .query_row([run_id.as_str()], |row| {
@@ -533,7 +542,7 @@ fn read_header(
                 row.get::<_, String>(2)?,
                 row.get::<_, bool>(3)?,
                 row.get::<_, bool>(4)?,
-                row.get::<_, bool>(5)?,
+                row.get::<_, Option<String>>(5)?.map(RunId::from_raw),
             ))
         })
         .optional()?
@@ -541,8 +550,8 @@ fn read_header(
         return Ok(None);
     };
     let position = if is_primary {
-        if superseded {
-            RunPosition::Replaced
+        if let Some(next) = superseded {
+            RunPosition::Replaced(next)
         } else if displaced {
             RunPosition::Ended
         } else {
@@ -551,16 +560,21 @@ fn read_header(
             RunPosition::Primary(Box::new(primary))
         }
     } else {
-        let (attempt, waiting) = conn
+        let (attempt, waiting, cwd, saved_position) = conn
             .prepare_cached(&format!(
-                "SELECT {},json_type(a.parked,'$.graph') IS NOT NULL AND a.continued_by IS NULL
+                "SELECT {},a.parked IS NOT NULL AND a.continued_by IS NULL, a.cwd,
+                    CASE WHEN a.continued_by IS NULL THEN coalesce(a.saved_position,a.parked) END
              FROM run_attempts a WHERE a.run_id=?1 ORDER BY a.rowid DESC LIMIT 1",
                 run_columns("a"),
             ))?
-            .query_row([run_id.as_str()], |row| Ok((read_run(row)?, row.get(7)?)))?;
+            .query_row([run_id.as_str()], |row| {
+                Ok((read_run(row)?, row.get(7)?, row.get(8)?, row.get(9)?))
+            })?;
         RunPosition::Standalone {
             attempt,
             waiting,
+            cwd,
+            saved_position,
             steps: steps.get(run_id).cloned().unwrap_or_default(),
         }
     };
@@ -1589,13 +1603,13 @@ mod tests {
             .unwrap();
         assert!(matches!(
             store.run(&run).unwrap().unwrap().header.position,
-            RunPosition::Replaced
+            RunPosition::Replaced(current) if current == next
         ));
         store.reopen_task(&task, None).unwrap();
         assert_eq!(store.task_graph_row(&task).unwrap().unwrap().run_id, next);
         assert!(matches!(
             store.run(&run).unwrap().unwrap().header.position,
-            RunPosition::Replaced
+            RunPosition::Replaced(current) if current == next
         ));
     }
 

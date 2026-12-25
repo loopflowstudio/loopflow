@@ -2413,19 +2413,9 @@ fn dispatch_here(
             .transpose()?;
         return loopflow::lf::commands::page::run(&cli, cmd);
     }
-    let standalone = match &cli.command {
-        Some(Commands::Task {
-            cmd: TaskCommand::Reply(args),
-        }) => finish_command(loopflow::lf::commands::run_target::standalone_attempt(args))?
-            .map(|(attempt, decision)| (attempt, decision, args.reason.clone())),
-        _ => None,
-    };
-    if let Some((run, decision, reason)) = standalone {
-        let continuation = loopflow::lf::commands::graph::StandaloneContinuation::read(
-            &run,
-            decision,
-            reason.as_deref(),
-        )?;
+    if let Some(continuation) =
+        finish_command(loopflow::lf::commands::run_target::resolve_run(&mut cli))?
+    {
         let _cwd = CwdGuard::enter(&continuation.cwd)?;
         journal::admit_process(&continuation.cwd, args);
         loopflow_execution::config::remote::receive(Some(&continuation.cwd))?;

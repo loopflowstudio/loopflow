@@ -1272,6 +1272,15 @@ os.execv({binary}, [{binary}, *sys.argv[1:]])
         }
     }
 
+    fn primary_run_id(&self) -> String {
+        let output = self.run(&["work", "show", "INF-123", "--json"]);
+        let work: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        work["execution"]["primary_run"]["id"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    }
+
     fn status(&self) -> serde_json::Value {
         let status = self.run(&["work", "pane", "INF-123", "--json"]);
         assert!(
@@ -3362,7 +3371,9 @@ fn a_run_that_failed_after_moving_agents_starts_again_at_the_step_that_failed() 
         "- cmd: task sync --plan\n",
     )
     .unwrap();
-    task.task_run_ok(&["task", "run", "INF-123"]);
+    let id = task.primary_run_id();
+    assert!(!task.task_run(&["run", &id, "--generation", "1"]).success());
+    task.task_run_ok(&["run", &id]);
     let graphs = support::recorded_graphs(task.home.path());
     let steps = &graphs.last().unwrap().1;
     assert_eq!(steps.len(), 1);
@@ -3507,6 +3518,12 @@ fn an_interrupt_during_an_operation_stops_the_graph_before_its_next_step() {
         line.contains("Stopped") && !line.contains("ailed"),
         "{status}"
     );
+    let id = task.primary_run_id();
+    task.task_run_ok(&["run", &id]);
+    let graphs = support::recorded_graphs(task.home.path());
+    assert_eq!(graphs.len(), 2);
+    assert_eq!(graphs[1].1.len(), 1);
+    assert_eq!(graphs[1].1[0]["label"], "sync --plan");
 }
 
 #[test]
@@ -4171,7 +4188,21 @@ fn replacing_a_parked_task_graph_keeps_its_recorded_position() {
     let waiting = &history["entries"][0];
     assert_eq!(waiting["state"], "breakpoint");
 
+    let previous = task.primary_run_id();
     task.task_run_ok(&["task", "run", "INF-123", "proof"]);
+    let current = task.primary_run_id();
+    let replaced = task.task_run(&["run", &previous]);
+    assert!(
+        !replaced.success() && replaced.text.contains(&current),
+        "{}",
+        replaced.text
+    );
+    let ended = task.task_run(&["run", &current]);
+    assert!(
+        !ended.success() && ended.text.contains("has ended"),
+        "{}",
+        ended.text
+    );
     let original = waiting["id"].as_str().unwrap();
     let detail = support::graph_run(task.home.path(), original);
     assert_eq!(detail["entry"]["state"], "completed");

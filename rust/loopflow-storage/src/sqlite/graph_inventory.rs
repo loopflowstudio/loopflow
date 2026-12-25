@@ -11,7 +11,7 @@ use crate::execution::{GraphProcessFilter, GraphProcessInventoryEntry, GraphProc
 use crate::graph::{CompiledGraph, GraphPosition};
 use crate::graph_process::{
     Execution, ExecutionResult, ExecutionStart, GraphContinuation, GraphExecution, GraphStep,
-    ParkedGraphRun, RunOwner,
+    RunOwner,
 };
 use crate::session::{GraphProcessSummary, GraphProcessSummaryState};
 use crate::{StoreError, StoreResult};
@@ -495,7 +495,7 @@ impl SqliteStore {
     pub fn park_graph(&self, id: &LfProcessId, checkpoint: &str) -> StoreResult<()> {
         let conn = self.conn.lock().expect("store mutex poisoned");
         let written = conn.execute(
-            "UPDATE run_attempts SET parked=?2 WHERE lf_process_id=?1 AND parked IS NULL",
+            "UPDATE run_attempts SET parked=?2,saved_position=?2 WHERE lf_process_id=?1 AND parked IS NULL",
             params![id, checkpoint],
         )?;
         if written == 0 {
@@ -506,66 +506,23 @@ impl SqliteStore {
         Ok(())
     }
 
-    /// The latest attempt of `run` that parked as a standalone Graph, its stop
-    /// number (1-indexed), and any attempt that already continued it.
-    pub fn latest_standalone_park(
-        &self,
-        run: &RunId,
-    ) -> StoreResult<Option<(LfProcessId, u64, Option<LfProcessId>)>> {
+    pub fn save_standalone_position(&self, id: &LfProcessId, checkpoint: &str) -> StoreResult<()> {
         let conn = self.conn.lock().expect("store mutex poisoned");
-        let row: Option<(String, Option<String>, u64)> = conn
-            .query_row(
-                "SELECT lf_process_id, continued_by,
-                        (SELECT count(*) FROM run_attempts
-                         WHERE run_id=?1 AND json_type(parked,'$.graph') IS NOT NULL)
-                 FROM run_attempts
-                 WHERE run_id=?1 AND json_type(parked,'$.graph') IS NOT NULL
-                 ORDER BY rowid DESC LIMIT 1",
-                [run.as_str()],
-                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
-            )
-            .optional()?;
-        let Some((id, continued_by, generation)) = row else {
-            return Ok(None);
-        };
-        let attempt =
-            LfProcessId::parse(&id).map_err(|e| StoreError::InvalidData(e.to_string()))?;
-        let continued_by = continued_by
-            .map(|value| {
-                LfProcessId::parse(&value).map_err(|e| StoreError::InvalidData(e.to_string()))
-            })
-            .transpose()?;
-        Ok(Some((attempt, generation, continued_by)))
+        conn.execute(
+            "UPDATE run_attempts SET saved_position=?2
+             WHERE lf_process_id=?1 AND task_carrier_id IS NULL AND parked IS NULL AND continued_by IS NULL",
+            params![id, checkpoint],
+        )?;
+        Ok(())
     }
 
-    /// The attempt of `run` parked at a checkpoint and not yet continued, and
-    /// which of the Run's parks it is (1 for the first, counting each
-    /// continuation): how a standalone Run, which has no Work to ask, is
-    /// found by its Run id and fenced like a primary Run's checkpoint.
-    pub fn parked_attempt_for_run(&self, run: &RunId) -> StoreResult<Option<(LfProcessId, u64)>> {
-        Ok(self
-            .latest_standalone_park(run)?
-            .and_then(|(attempt, generation, continued_by)| {
-                continued_by.is_none().then_some((attempt, generation))
-            }))
-    }
-
-    pub fn parked_graph(&self, id: &LfProcessId) -> StoreResult<Option<ParkedGraphRun>> {
+    pub fn standalone_generation(&self, run: &RunId) -> StoreResult<u64> {
         let conn = self.conn.lock().expect("store mutex poisoned");
-        Ok(conn
-            .query_row(
-                "SELECT cwd,parked,continued_by FROM run_attempts
-                 WHERE lf_process_id=?1 AND json_type(parked,'$.graph') IS NOT NULL",
-                [id],
-                |row| {
-                    Ok(ParkedGraphRun {
-                        cwd: std::path::PathBuf::from(row.get::<_, String>(0)?),
-                        checkpoint: row.get(1)?,
-                        continued_by: row.get(2)?,
-                    })
-                },
-            )
-            .optional()?)
+        Ok(conn.query_row(
+            "SELECT count(*) FROM run_attempts WHERE run_id=?1 AND parked IS NOT NULL",
+            [run.as_str()],
+            |row| row.get(0),
+        )?)
     }
 
     /// A Graph run's record of itself as it starts: the graph it launched
@@ -613,7 +570,7 @@ impl SqliteStore {
         if let Some(previous) = &previous {
             let claimed = tx.execute(
                 "UPDATE run_attempts SET continued_by=?2
-                 WHERE lf_process_id=?1 AND parked IS NOT NULL AND continued_by IS NULL",
+                 WHERE lf_process_id=?1 AND (parked IS NOT NULL OR saved_position IS NOT NULL) AND continued_by IS NULL",
                 params![previous, graph_process],
             )?;
             if claimed == 0 && matches!(continuation, Some(GraphContinuation::Standalone(_))) {

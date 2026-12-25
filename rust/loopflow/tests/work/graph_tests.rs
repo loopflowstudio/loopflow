@@ -787,6 +787,101 @@ fn continuation_id(text: &str) -> &str {
 }
 
 #[test]
+fn standalone_retry_after_a_checkpoint_claims_only_the_failed_attempt() {
+    let repo = loopflow_test_support::TestRepo::new();
+    let home = TempDir::new().unwrap();
+    let run = |args: &[&str]| run_lf(repo.path(), home.path(), args, None);
+    write_graph(repo.path(), "recover", "- cmd: flow show research\n- breakpoint: review\n- cmd: flow show missing\n- cmd: flow show code\n");
+    let start = standalone_review(&run(&["flow", "run", "recover"]));
+    let stop = continuation_id(&start);
+    let id = stop.split_once('@').unwrap().0;
+    let failed = run(&["run", stop]);
+    let stderr = String::from_utf8_lossy(&failed.stderr);
+    assert!(!failed.status.success(), "{stderr}");
+    assert!(
+        stderr.contains(&format!("Retry at flow show missing with `lf run {id}`.")),
+        "{stderr}"
+    );
+    let status = || lf_json(repo.path(), home.path(), &["run", "show", id, "--json"]);
+    assert_eq!(status()["sentence"], "recover failed at flow show missing.");
+    write_graph(repo.path(), "recover", "- cmd: flow show wrong\n");
+    write_graph(repo.path(), "missing", "- cmd: help flow\n");
+    for args in [
+        vec!["run", stop],
+        vec!["run", id, "--decision", "advance"],
+        vec!["run", id, "--generation", "1"],
+    ] {
+        assert!(!run(&args).status.success());
+    }
+    std::thread::scope(|scope| {
+        let first = scope.spawn(|| run(&["run", id]));
+        let second = run(&["run", id]);
+        let first = first.join().unwrap();
+        assert_ne!(
+            first.status.success(),
+            second.status.success(),
+            "{first:?} {second:?}"
+        );
+    });
+    let ended = status();
+    assert_eq!(ended["status"]["state"], "ended", "{ended}");
+    let steps: Vec<_> = ended["steps"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|step| step["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        steps,
+        [
+            "flow show research",
+            "flow show missing",
+            "flow show missing",
+            "flow show code"
+        ]
+    );
+    let again = run(&["run", id]);
+    assert!(!again.status.success());
+    assert!(String::from_utf8_lossy(&again.stderr).contains("has ended"));
+}
+
+#[test]
+fn standalone_retry_after_interruption_keeps_the_first_step() {
+    let repo = loopflow_test_support::TestRepo::new();
+    let home = TempDir::new().unwrap();
+    write_graph(
+        repo.path(),
+        "interrupted",
+        "- cmd: flow show research\n- cmd: flow show code\n",
+    );
+    let shim = home.path().join("lf");
+    write_executable(&shim, "#!/bin/sh\ncase \"$*\" in *code*) exit 130;; esac\n");
+    let interrupted = lf_command(
+        repo.path(),
+        home.path(),
+        &["flow", "run", "interrupted"],
+        None,
+    )
+    .env("LF_BIN", shim)
+    .output()
+    .unwrap();
+    assert_eq!(interrupted.status.code(), Some(130), "{interrupted:?}");
+    let listed = lf_json(repo.path(), home.path(), &["run", "ls", "--json"]);
+    let entry = &listed["entries"][0];
+    assert_eq!(
+        entry["sentence"], "interrupted stopped at flow show code.",
+        "{listed}"
+    );
+    let id = entry["run_id"].as_str().unwrap();
+    let retry = run_lf(repo.path(), home.path(), &["run", id], None);
+    assert!(retry.status.success(), "{retry:?}");
+    let ended = lf_json(repo.path(), home.path(), &["run", "show", id, "--json"]);
+    assert_eq!(ended["steps"].as_array().unwrap().len(), 3);
+    assert_eq!(ended["steps"][1]["state"], "interrupted");
+    assert_eq!(ended["steps"][2]["name"], "flow show code");
+}
+
+#[test]
 fn standalone_graph_continues_its_capture_once_from_another_directory() {
     let repo = loopflow_test_support::TestRepo::new();
     let home = TempDir::new().unwrap();

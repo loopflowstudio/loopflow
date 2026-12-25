@@ -3,10 +3,109 @@ import Testing
 import ViewInspector
 
 @testable import Loopflow
+@testable import LoopflowDesign
 @testable import LoopflowMac
 
 @MainActor
 struct WorkPortfolioTests {
+    private func withPalette(
+        _ snapshot: DesktopSnapshotCache.Snapshot,
+        _ test: (WorkStore, WorkPaletteController) async throws -> Void
+    ) async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = WorkStore(transport: try WorkFixtureTransport(), directory: directory, snapshot: snapshot)
+        try await test(store, store.switcher)
+        await store.flushPreferences()
+    }
+
+    @Test func paletteGroupsSetAsideMatchesEvenWhenPortfolioShowsAllRecords() async throws {
+        let fixture = try PortfolioFixture()
+        try await withPalette(fixture.snapshot) { store, palette in
+            store.preferences.portfolioScope = .allRecords
+            palette.open(.search, in: store)
+            palette.text = "studio"
+            #expect(palette.highlighted == .work(fixture.list.works[1].id))
+            #expect(palette.rows.map(\.title) == ["studio", "Outside studio", "4 matches in set-aside records"])
+            palette.text = "archive"
+            #expect(palette.rows.map(\.title) == ["60 matches in set-aside records"])
+            palette.text = "a"
+            #expect(palette.rows.count == 80)
+            #expect(!palette.rows.contains { $0.detail == "All records" })
+            #expect(store.projection.catalog(matching: "archive").contains { $0.id == WorkId("task_old1") })
+        }
+    }
+
+    @Test func paletteOpensSetAsideSearchAheadOfFileHits() async throws {
+        let fixture = try PortfolioFixture()
+        try await withPalette(fixture.snapshot) { store, palette in
+            store.drillDown(fixture.list.works[1].id, .working)
+            store.navigate(to: .init(place: .work(fixture.list.works[3].id)))
+            palette.open(.search, in: store)
+            palette.text = " Orphan plan "
+            #expect(palette.rows == [.init("30 matches in set-aside records", symbol: "list.bullet", detail: "All records")])
+            #expect(palette.highlighted == nil)
+            await palette.findFiles(using: RegistryQuery(serve: { _ in
+                ReadOutput(#"{"paths":["Orphan plan.md"],"scratch":[],"latest_scratch_page":null,"truncated":false}"#)
+            }))
+            #expect(palette.rows.map(\.title) == ["30 matches in set-aside records", "Orphan plan.md"])
+            #expect(palette.message == nil)
+            palette.commit(in: store)
+            #expect(palette.mode == nil)
+            #expect(store.canvas == .portfolio)
+            #expect(store.preferences.portfolioScope == .allRecords)
+            #expect(store.portfolioSearch == "Orphan plan")
+            #expect(store.portfolioFilter == .all)
+            #expect(store.portfolioFocus == nil)
+            #expect(store.projection.portfolioRows(store.portfolioQuery).count == 60)
+        }
+    }
+
+    @Test func paletteKeepsRecentVisitsAndRescuesPendingAttendance() async throws {
+        try await withPalette(PortfolioFixture(largeCatalog: false).snapshot) { store, palette in
+            let recent = ViewAddress.Place.work(WorkId("task_old1"))
+            store.navigate(to: .init(place: recent))
+            store.navigate(to: .init(place: .portfolio))
+            palette.open(.held, in: store)
+            #expect(palette.highlighted == recent)
+            palette.cancel()
+            let pending = try #require(store.setAttended(true, for: WorkId("task_old2")))
+            palette.open(.search, in: store)
+            palette.text = "Orphan plan"
+            #expect(palette.highlighted == recent)
+            #expect(palette.rows.map(\.title) == ["Orphan plan 1", "Orphan plan 2", "2 matches in set-aside records"])
+            palette.text = "repo_temp2"
+            #expect(palette.highlighted == .work(WorkId("repo_temp2")))
+            _ = await pending.value
+        }
+    }
+
+    @Test func paletteRevealsTheTemporaryCheckoutReason() async throws {
+        var snapshot = try PortfolioFixture(largeCatalog: false).snapshot
+        // Only Away reports a current checkout of repo_test.
+        snapshot.machines.removeValue(forKey: "away")
+        try await withPalette(snapshot) { store, palette in
+            palette.open(.search, in: store)
+            palette.text = "repo_test"
+            #expect(palette.rows.map(\.title) == ["1 match in set-aside records"])
+            #expect(palette.message == nil)
+            palette.commit(in: store)
+            let rows = store.projection.portfolioRows(store.portfolioQuery)
+            #expect(rows.first?.setAside.first?.value.sentence == "Temporary checkout at /tmp/test.")
+            #expect(!store.canStep(.back))
+        }
+    }
+
+    @Test func paletteKeepsEveryProjectWhenAMachineHasNotReported() async throws {
+        var snapshot = try PortfolioFixture().snapshot
+        snapshot.machines["travel"] = MachineReport(label: "Travel", state: nil)
+        try await withPalette(snapshot) { store, palette in
+            palette.open(.search, in: store)
+            palette.text = "studio"
+            #expect(palette.rows.map(\.title) == ["studio", "Outside studio", "studio", "studio", "studio", "studio"])
+        }
+    }
+
     @Test func projectsRequirePositiveEvidenceOnEveryMachineEvenAfterRelaunch() async throws {
         let fixture = try PortfolioFixture()
         var machines = fixture.machines
@@ -41,7 +140,7 @@ struct WorkPortfolioTests {
         }
         let search = PortfolioQuery(search: "Orphan plan")
         #expect(tree.portfolioRows(search).isEmpty)
-        #expect(tree.setAsideMatchCount(search) == 30)
+        #expect(tree.setAsideMatchLabel(search) == "30 matches in set-aside records")
         let recovered = tree.portfolioRows(.init(scope: .allRecords, search: search.search))
         #expect(recovered.count == 60)
         let pending = try #require(recovered.last?.id)

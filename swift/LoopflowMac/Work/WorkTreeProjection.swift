@@ -742,6 +742,16 @@ struct WorkTreeProjection: Sendable {
         setAsideIDs(attended: attended).count
     }
 
+    private func setAsideRoots(attended: Set<WorkId>) -> [WorkId] {
+        let hidden = setAsideIDs(attended: attended)
+        guard !hidden.isEmpty else { return [] }
+        return topLevelIds.filter(hidden.contains)
+    }
+
+    func setAsideWork(attended: Set<WorkId>) -> [WorkId] {
+        setAsideRoots(attended: attended).flatMap(subtree)
+    }
+
     private func disambiguators(for roots: [WorkId]) -> [WorkId: String] {
         let projects = roots.compactMap { works[$0] }.filter(\.isRepository)
         var labels: [WorkId: String] = [:]
@@ -818,17 +828,18 @@ struct WorkTreeProjection: Sendable {
         }
     }
 
-    /// Called only when a Projects search returns no rows. Count hits, excluding context rows.
-    func setAsideMatchCount(_ query: PortfolioQuery) -> Int {
-        guard query.scope == .projects, !query.search.isEmpty else { return 0 }
-        let hidden = setAsideIDs(attended: query.attended)
-        guard !hidden.isEmpty else { return 0 }
-        return memo.withLock { cache in
+    /// Count Portfolio matches under omitted roots, excluding ancestors shown only for context.
+    func setAsideMatchLabel(_ query: PortfolioQuery) -> String? {
+        guard query.scope == .projects, !query.search.isEmpty else { return nil }
+        let roots = setAsideRoots(attended: query.attended)
+        guard !roots.isEmpty else { return nil }
+        let count = memo.withLock { cache in
             cache.withMatcher(for: query.search, works: sourceWorks) { matcher in
-                entries(roots: topLevelIds.filter(hidden.contains), matcher: matcher, portfolio: query)
-                    .count(where: \.isMatch)
+                entries(roots: roots, matcher: matcher, portfolio: query).count(where: \.isMatch)
             }
         }
+        guard count > 0 else { return nil }
+        return count == 1 ? "1 match in set-aside records" : "\(count) matches in set-aside records"
     }
 
     private func matchesFilter(_ work: Work, _ query: PortfolioQuery) -> Bool {

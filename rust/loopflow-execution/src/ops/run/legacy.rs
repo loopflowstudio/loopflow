@@ -33,8 +33,8 @@ pub(in crate::ops) async fn continue_run(
         .map(decode_row)
         .transpose()
         .map_err(task::task_error)?;
-    let definitions = || DefinitionRoot::for_task(main, &task, placement, revision);
-    let selection = task::select_task_run_at(store, &task, definitions, opts, merges, row)?;
+    let definitions = DefinitionRoot::for_task(main, &task, placement, revision)?;
+    let selection = task::select_task_run_at(store, &task, || Ok(&definitions), opts, merges, row)?;
     let (take_up, converted, arrival) = match &selection.graph {
         SelectedGraph::TakeUp(_) => (true, false, None),
         SelectedGraph::Continue(row) => (
@@ -51,6 +51,8 @@ pub(in crate::ops) async fn continue_run(
     let auto = saved_auto.or(mark.as_ref().map(|(auto, _)| auto.state));
     let initial =
         super::admission::initial_run(&selection, auto, merges).map_err(task::task_error)?;
+    super::admission::validate_agents(&selection, &initial, &definitions, main, &task)
+        .map_err(OpsError::Refused)?;
     let graph = serde_json::to_string(selection.graph.graph()).map_err(task::task_error)?;
     // Continuing a parked checkpoint answers it; `--from` jumps instead.
     let answerer = if arrival.is_some() && opts.from.is_none() {

@@ -39,27 +39,21 @@ use std::path::{Path, PathBuf};
 /// Run a graph: print pipeline header, then execute each skill sequentially.
 pub fn run(
     graph: &GraphDefinition,
+    items: &[ConcreteStep],
     message: Option<&str>,
     cli: &Cli,
     repo: &Path,
     binding: Option<&WorkBinding>,
 ) -> Result<()> {
-    let checkout = if binding.is_none() {
-        crate::lf::commands::run::implicit_binding(cli)?
-    } else {
-        None
-    };
-    let binding = binding.or(checkout.as_ref());
-    let items = compile_graph(graph, repo)?;
     // A named Graph runs here with the checkout's context; only `task run`
     // advances the Task's Graph and requires admission to start Task work.
-    print_pipeline_header(&graph.name, &items);
+    print_pipeline_header(&graph.name, items);
     let bound_message = binding
         .filter(|binding| !matches!(binding.work, WorkRef::Task(_)))
         .map(|binding| crate::lf::commands::run::bound_message(binding, message));
     execute(
         &graph.name,
-        &items,
+        items,
         ExecutionCursor::default(),
         bound_message.as_deref().or(message),
         cli,
@@ -155,13 +149,19 @@ impl StandaloneContinuation {
     }
 
     pub fn run(self, cli: &Cli) -> Result<()> {
-        let binding = crate::lf::commands::run::implicit_binding(cli)?;
+        use loopflow_execution::engine::Error;
+        let binding = crate::lf::commands::run::implicit_binding(cli).map_err(Error::preflight)?;
         let GraphCheckpoint {
             graph,
             cursor,
             message,
             ..
         } = self.checkpoint;
+        if let Some(place) = graph.place_of(&cursor) {
+            let skills = loopflow_execution::task_graph::reachable_skills(&graph.steps, &place);
+            super::run::check_launch_agents(cli, &self.cwd, binding.as_ref(), skills)
+                .map_err(Error::preflight)?;
+        }
         loopflow_execution::engine::graph::carry(&graph.name)?;
         print_pipeline_header(&graph.name, &graph.steps);
         execute(

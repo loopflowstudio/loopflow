@@ -94,7 +94,9 @@ pub fn outside_git(cwd: &Path, name: Option<&str>, message: Option<&str>, cli: &
         prompt::render_user_context(config.user.name.as_deref()),
         who.into(),
     ];
-    let (agent, _) = config.resolve_agents()?;
+    let (agent, _) = config
+        .resolve_agents()
+        .map_err(|error| loopflow_execution::engine::Error::preflight(error.into()))?;
     let mut launch = AgentConfig::new(agent);
     launch.cwd = Some(cwd.to_owned());
     launch.system_prompt = system
@@ -327,6 +329,34 @@ pub fn implicit_binding(cli: &Cli) -> Result<Option<loopflow_execution::ops::Wor
             .await
             .map_err(anyhow::Error::from)
     })
+}
+
+/// Check the settings of the worker before releasing a detached launcher.
+pub fn check_launch_agents<'a>(
+    cli: &Cli,
+    repo: &Path,
+    binding: Option<&loopflow_execution::ops::WorkBinding>,
+    skills: impl IntoIterator<Item = &'a Skill>,
+) -> Result<()> {
+    use loopflow_model::durable::WorkRef;
+    let mut skills = skills.into_iter().peekable();
+    if skills.peek().is_none() {
+        return Ok(());
+    }
+    let wave = binding.map_or(cli.wave.as_deref(), |work| work.wave_name.as_deref());
+    let ambient = if wave.is_none() && cli.resume.is_none() {
+        loopflow_execution::work::wave::context::resolve_ambient_wave_name()
+    } else {
+        None
+    };
+    let work = match binding.map(|binding| &binding.work) {
+        Some(WorkRef::Task(id)) => Some(id.as_str()),
+        _ => cli.task.as_deref().or(wave).or(ambient.as_deref()),
+    };
+    let cwd = binding.map_or(repo, |binding| binding.cwd.as_path());
+    let settings = loopflow_execution::config::resolved(Some(cwd), work)?;
+    loopflow_execution::config::require_agents(&settings.config, skills)?;
+    Ok(())
 }
 
 pub(crate) fn bound_message(

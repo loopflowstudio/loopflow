@@ -33,6 +33,37 @@ pub struct Place {
     index: usize,
 }
 
+/// Skills a run can reach, including loops and undecided XOR alternatives.
+/// Inside a selected path, resume its parent after the router.
+pub fn reachable_skills<'a>(
+    steps: &'a [ConcreteStep],
+    start: &Place,
+) -> Vec<&'a crate::graph::Skill> {
+    let mut skills = Vec::new();
+    let mut path = start.path.as_slice();
+    let mut from = start.index;
+    loop {
+        let body = body(steps, path);
+        let mut index = body.len();
+        while index > from {
+            index -= 1;
+            if let Some(target) = return_target(body, index) {
+                from = from.min(target);
+            }
+        }
+        skills.extend(occurrences(&body[from..]).filter_map(|step| match step {
+            ConcreteStep::Skill(step) => Some(&step.skill),
+            ConcreteStep::Xor(branch) => Some(&branch.router),
+            ConcreteStep::Command(_) | ConcreteStep::Breakpoint(_) => None,
+        }));
+        let Some(((xor, _), parent)) = path.split_last() else {
+            return skills;
+        };
+        path = parent;
+        from = xor + 1;
+    }
+}
+
 impl Place {
     pub fn cursor(&self) -> ExecutionCursor {
         let mut cursor = ExecutionCursor {
@@ -1365,6 +1396,36 @@ pub(crate) mod tests {
             })
             .collect();
         assert_eq!(labels, ["plan", "build"]);
+    }
+
+    #[test]
+    fn reachable_skills_follow_returns_and_resume_only_the_selected_path() {
+        let repo = tempfile::tempdir().unwrap();
+        let graph = CapturedGraph::compile_inline(
+            "- research\n- xor:\n    paths:\n      one:\n        description: First\n        steps:\n          - implement\n      two:\n        description: Second\n        steps:\n          - explore\n- qa\n- cmd: land\n", repo.path()).unwrap();
+        let names = |from: &str| {
+            super::reachable_skills(&graph.steps, &graph.find(from).unwrap())
+                .into_iter()
+                .map(|skill| skill.name.as_str())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(
+            names("start"),
+            ["research", "xor-route", "implement", "explore", "qa"]
+        );
+        assert_eq!(names("implement"), ["implement", "qa"]);
+        let after_qa = graph.after(&graph.find("qa").unwrap()).unwrap();
+        assert!(super::reachable_skills(&graph.steps, &after_qa).is_empty());
+        let graph = CapturedGraph::compile_inline(
+            "- loop:\n    - implement\n    - interactive: demo\n",
+            repo.path(),
+        )
+        .unwrap();
+        let stop = graph.find("after-demo").unwrap();
+        assert_eq!(
+            super::reachable_skills(&graph.steps, &stop)[0].name,
+            "implement"
+        );
     }
 
     #[test]

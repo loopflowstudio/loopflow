@@ -1006,10 +1006,10 @@ pub(super) fn select_task_run<'a>(
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(super) fn select_task_run_at<'a>(
+pub(super) fn select_task_run_at<'a, D: std::borrow::Borrow<definitions::DefinitionRoot<'a>>>(
     store: &SharedStore,
     task: &Task,
-    definitions: impl FnOnce() -> OpsResult<definitions::DefinitionRoot<'a>>,
+    definitions: impl FnOnce() -> OpsResult<D>,
     options: &TaskProcessOptions,
     merges: fn(&[String]) -> bool,
     current: Option<crate::store::task_work::TaskGraphRow>,
@@ -1037,6 +1037,7 @@ pub(super) fn select_task_run_at<'a>(
         Some(row) => (SelectedGraph::Continue(Box::new(row)), None),
         None => {
             let definitions = definitions()?;
+            let definitions = definitions.borrow();
             let repo = repository_for_task(store, task)?;
             let config = || {
                 crate::config::resolved_for_task(definitions.path(), &repo, Some(task.id.as_str()))

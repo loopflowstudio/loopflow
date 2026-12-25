@@ -139,7 +139,11 @@ fn prepare(
         ..TaskProcessOptions::default()
     };
     let row = crate::store::task_work::task_graph_row(sqlite, &task.id)?;
-    let definitions = || Err(task::task_error("the checkpoint has no captured Flow"));
+    let definitions = || {
+        Err::<task::definitions::DefinitionRoot<'_>, _>(task::task_error(
+            "the checkpoint has no captured Flow",
+        ))
+    };
     let selection = task::select_task_run_at(store, &task, definitions, &options, merges, row)
         .map_err(|error| Error::refused(&error.into(), ErrorCode::Invalid))?;
     let auto = sqlite.task_auto(&task.id)?.map(|mark| mark.state);

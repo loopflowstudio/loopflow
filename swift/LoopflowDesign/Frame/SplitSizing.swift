@@ -21,7 +21,8 @@ public struct SplitSizing {
     }
 
     public func leadingWidth(at displayedRatio: Double) -> CGFloat {
-        max(0, extent * displayedRatio - divider / 2)
+        let edge = (extent * displayedRatio - divider / 2).rounded()
+        return min(max(0, extent - divider), max(0, edge))
     }
 
     func snapTarget(for ratio: Double) -> Double? {

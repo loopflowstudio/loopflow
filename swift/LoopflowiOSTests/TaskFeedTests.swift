@@ -144,11 +144,15 @@ actor HeldServer: ServerCarrier {
     private func listBody(_ kind: String) -> Any {
         if kind == "work.ls" { return ["works": works, "revisions": ["planning": 4]] }
         let rows = kind == "waiting" ? executions.filter { $0["status"] as? String == "waiting" } : executions
-        return [["machine": machineID, "label": "studio",
-                 "reading": ["kind": "live", "value": [
-                    "observed_at": 1_796_507_000, "read_at": ["planning": 4], "works": rows,
-                    "repositories": [Any](), "unbound_workspaces": [Any](), "unbound_sessions": [Any](), "provider_limits": [Any](),
-                    "disk": NSNull()] as [String: Any]] as [String: Any]]]
+        let state: [String: Any] = [
+            "observed_at": 1_796_507_000, "read_at": ["planning": 4], "works": rows,
+            "repositories": [Any](), "unbound_workspaces": [Any](), "unbound_sessions": [Any](),
+            "provider_limits": [Any](), "disk": NSNull(),
+        ]
+        let machine: [String: Any] = ["machine": machineID, "label": "studio",
+                                      "reading": ["kind": "live", "value": state] as [String: Any]]
+        let setAside: [String: Any] = ["state": "known", "repositories": [String]()]
+        return ["machines": [machine], "set_aside": setAside] as [String: Any]
     }
 
     private func listReading(_ id: String, kind: String, answers: Any?) {

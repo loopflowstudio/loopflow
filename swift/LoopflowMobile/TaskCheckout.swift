@@ -39,10 +39,4 @@ extension RemoteMobileClient {
         let (workspace, machine) = try await workspace(task: task)
         return (workspace, machine, Self.shellID(task: task))
     }
-
-    /// Every Machine's Workspaces and Runs, kept current.
-    func observeMachines() -> ServerWatch<SubscriptionFrame<[MachineReading<MachineState>]>> {
-        ServerLink.watchReadings(.machinesState(), as: [MachineReading<MachineState>].self,
-                                 retry: .persistent()) { [self] in try await connection() }
-    }
 }

@@ -199,7 +199,7 @@ public final class MobileReadyFeed {
         active = id
         failure = nil
         markCached()
-        let watch = client.observeReady()
+        let watch = client.observeMachines(status: [.waiting])
         let workTitles = Task { await followTitles(client, id: id) }
         defer {
             watch.cancel()
@@ -215,8 +215,8 @@ public final class MobileReadyFeed {
                 if let reason = frame.unavailable {
                     failure = reason
                     markCached()
-                } else if let rows = frame.body {
-                    apply(rows)
+                } else if let fleet = frame.body {
+                    apply(fleet.machines)
                 }
             }
             if !Task.isCancelled, active == id { failure = "Waiting updates ended." }

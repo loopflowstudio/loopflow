@@ -1252,15 +1252,7 @@ fn release_execution_in(tx: &Connection, task: &TaskId) -> StoreResult<()> {
          WHERE rowid=(SELECT rowid FROM runs WHERE task_id=?1 AND is_primary=1 ORDER BY rowid DESC LIMIT 1)
            AND released_on_unassign=0", id)?;
     stop_landings_in(tx, task)?;
-    tx.execute(
-        "UPDATE workspaces SET ended_at=unixepoch() WHERE work_id=?1 AND ended_at IS NULL",
-        id,
-    )?;
-    tx.execute(
-        "UPDATE pull_requests SET historical=1 WHERE task_id=?1 AND historical=0
-         AND workspace_id IS NOT NULL AND merge_commit IS NULL AND abandoned_at IS NULL",
-        id,
-    )?;
+    super::workspaces::release_task_workspace_in(tx, task)?;
     tx.execute("DELETE FROM task_auto WHERE task_id=?1", id)?;
     tx.execute("DELETE FROM task_primary_sessions WHERE task_id=?1", id)?;
     tx.execute("DELETE FROM task_retirements WHERE task_id=?1", id)?;

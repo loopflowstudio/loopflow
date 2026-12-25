@@ -3959,7 +3959,11 @@ for line in sys.stdin:
 "#;
 
 fn stand_in_task() -> GraphTask {
-    let task = GraphTask::with_tools(&[("claude", STAND_IN_CLAUDE)]);
+    stand_in_task_with_gh("#!/bin/sh\nexit 1\n")
+}
+
+fn stand_in_task_with_gh(gh: &str) -> GraphTask {
+    let task = GraphTask::with_tools(&[("claude", STAND_IN_CLAUDE), ("gh", gh)]);
     task.repo.create_file(
         ".lf/graphs/feature.yaml",
         "- graph: proof\n- demo\n- breakpoint: review\n",
@@ -4694,7 +4698,15 @@ fn a_task_run_whose_carrier_died_is_carried_again_and_gives_up_after_five() {
 
 #[test]
 fn unassign_stops_a_running_auto_flow_and_releases_its_checkout() {
-    let task = stand_in_task();
+    let task = stand_in_task_with_gh(
+        r#"#!/bin/sh
+case "$*" in
+  --version) echo "gh fixture" ;;
+  "pr list --head launch-proof "*) echo '[{"number":42,"state":"OPEN","url":"https://github.com/fixture/repo/pull/42"}]' ;;
+  *) exit 1 ;;
+esac
+"#,
+    );
     // This fixture normally runs in the primary checkout, which cannot be released.
     task.repo.checkout("main");
     let checkout = task.home.path().canonicalize().unwrap().join("linked");
@@ -4731,6 +4743,12 @@ fn unassign_stops_a_running_auto_flow_and_releases_its_checkout() {
     .spawn()
     .unwrap();
     wait_for("the stand-in", || !stand_ins(&task).is_empty());
+    let session: String = db.conn.lock().unwrap().query_row(
+        "SELECT id FROM agent_sessions WHERE task_id=?1 AND interactive=0 ORDER BY rowid DESC LIMIT 1",
+        [id.as_str()], |row| row.get(0)
+    ).unwrap();
+    task.publish(false);
+    fs::write(checkout.join("handoff"), "saved").unwrap();
     task.ok(&["task", "unassign", "INF-123"]);
     wait_for("the interrupted Flow to exit", || {
         first.try_wait().unwrap().is_some()
@@ -4746,6 +4764,70 @@ fn unassign_stops_a_running_auto_flow_and_releases_its_checkout() {
     assert!(db.task_open_work(id).unwrap().is_empty());
     assert!(!support::recorded_graphs(task.home.path()).is_empty());
     assert_eq!(stand_ins(&task).len(), 1);
+    let json = |args: &[&str]| -> serde_json::Value {
+        let output = task.run(args);
+        assert!(
+            output.status.success(),
+            "{args:?}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        serde_json::from_slice(&output.stdout).unwrap()
+    };
+    let sessions = json(&["session", "ls", "--work", "INF-123", "--finished", "--json"]);
+    assert!(sessions.to_string().contains(&session), "{sessions}");
+    let list = json(&["work", "ls", "--json"]);
+    let row = list
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["task"]["id"] == id.as_str())
+        .unwrap();
+    assert_eq!(row["lifecycle"], "unstarted");
+    assert_eq!(row["section"], "backlog");
+    assert!(row["owner"].is_null() && row["execution"].is_null());
+    assert_eq!(row["pr"]["number"], 42);
+    let show = json(&["work", "show", "INF-123", "--json"]);
+    assert_eq!(
+        show.get("execution"),
+        Some(&serde_json::Value::Null),
+        "{show}"
+    );
+    let state = json(&["machine", "state", "--json"]);
+    assert!(!state["machines"][0]["reading"]["value"]["works"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|w| w["work_id"] == id.as_str()));
+    task.ok(&["work", "claim", "INF-123"]);
+    assert!(db.task(id).unwrap().unwrap().worktree.is_none());
+    task.ok(&["worktree", "create", "--work", "INF-123"]);
+    let placed = db.task(id).unwrap().unwrap();
+    assert_eq!(placed.branch, "launch-proof");
+    let workspace = db
+        .live_task_workspace(id, &placed.repository_id)
+        .unwrap()
+        .unwrap();
+    db.reserve_workspace_pr(&workspace.id, time::OffsetDateTime::now_utc())
+        .unwrap();
+    assert_eq!(
+        db.active_task_pr(id)
+            .unwrap()
+            .unwrap()
+            .github()
+            .unwrap()
+            .number,
+        42
+    );
+    assert_eq!(
+        fs::read_to_string(placed.worktree.unwrap().join("handoff")).unwrap(),
+        "saved"
+    );
+    assert!(db.task_graph_record(id).unwrap().is_none());
+    task.ok(&["work", "unassign", "INF-123"]);
+    task.ok(&["worktree", "create", "--work", "INF-123", "--name", "fresh"]);
+    let fresh = db.task(id).unwrap().unwrap();
+    assert!(fresh.branch.ends_with("inf-123-fresh"));
+    assert!(!fresh.worktree.unwrap().join("handoff").exists());
 }
 
 #[test]

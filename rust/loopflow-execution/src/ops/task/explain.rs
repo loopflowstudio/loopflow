@@ -144,10 +144,7 @@ async fn read_task_run(
             "Future checkout is previewed from the last fetch; launch may fetch newer definitions"
                 .into(),
         );
-        let branch = options
-            .branch
-            .clone()
-            .or(store.sqlite.task_issue_branch(&task.id)?);
+        let branch = options.checkout_branch(&store.sqlite, &task, None)?;
         let (plan, slug) = workspace::plan_task_placement(
             &store.sqlite,
             &repo,

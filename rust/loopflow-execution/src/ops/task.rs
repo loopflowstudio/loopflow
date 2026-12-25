@@ -125,6 +125,21 @@ pub struct TaskProcessOptions {
 }
 
 impl TaskProcessOptions {
+    pub(super) fn checkout_branch(
+        &self,
+        store: &SqliteStore,
+        task: &Task,
+        source: Option<&remote::TaskSource>,
+    ) -> OpsResult<Option<String>> {
+        if let Some(branch) = self.branch.as_ref().or(source.map(|source| &source.branch)) {
+            return Ok(Some(branch.clone()));
+        }
+        if self.name.is_some() {
+            return Ok(None);
+        }
+        store.task_issue_branch(&task.id).map_err(task_error)
+    }
+
     pub(super) fn validate_directive(&self, existing: Option<&Task>) -> OpsResult<()> {
         if let Some(text) = &self.directive {
             if text.trim().is_empty() {

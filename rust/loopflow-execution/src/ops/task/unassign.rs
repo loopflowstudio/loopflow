@@ -77,6 +77,7 @@ pub(in crate::ops) async fn release(
     if let Some(root) = checkout {
         if present.is_some() {
             check_checkout(repo, root, &task.branch)?;
+            git::scratch::exclude(root)?;
             packet::push_checkpoint(
                 root,
                 &task.branch,
@@ -222,6 +223,18 @@ mod tests {
         )
         .unwrap();
         fs::write(git::scratch::ensure(&root).unwrap().join("note"), "notes").unwrap();
+        git::git_stdout(
+            &main,
+            &["remote", "set-url", "--push", "origin", "/missing-origin"],
+        )
+        .unwrap();
+        assert!(unassign().is_err());
+        assert!(db.task_owned(&task.id).unwrap());
+        assert_eq!(
+            fs::read_to_string(root.join("change")).unwrap(),
+            "keep this"
+        );
+        git::git_stdout(&main, &["config", "--unset", "remote.origin.pushurl"]).unwrap();
         unassign().unwrap();
         assert!(!root.exists());
         assert!(git::ref_tip(&main, "refs/heads/topic").unwrap().is_none());

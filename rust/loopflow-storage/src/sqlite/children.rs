@@ -755,7 +755,13 @@ impl SqliteStore {
     pub fn task_issue_branch(&self, id: &TaskId) -> StoreResult<Option<String>> {
         let conn = self.conn.lock().expect("store mutex poisoned");
         Ok(conn.query_row(
-            "SELECT planning_branch_name FROM tasks WHERE id=?1",
+            // A tracker can suggest a different branch from the one carrying
+            // the released PR. Only the latest delivery can supply its head.
+            "SELECT coalesce((
+                SELECT CASE WHEN historical AND github_number IS NOT NULL
+                    AND merge_commit IS NULL AND abandoned_at IS NULL THEN branch END
+                FROM pull_requests WHERE task_id=?1 ORDER BY sequence DESC LIMIT 1
+             ), planning_branch_name) FROM tasks WHERE id=?1",
             [id.as_str()],
             |row| row.get(0),
         )?)

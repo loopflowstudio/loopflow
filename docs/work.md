@@ -216,11 +216,12 @@ before clearing ownership:
   back to an unstarted state; Asana clears the assignee.
 - **Preserves commits, PR, and history.** Uncommitted worktree changes
   (excluding `.lf/scratch/`) are committed and pushed to `origin/<branch>`, and
-  `.lf/scratch/` notes are backed up to `refs/lf/scratch/<branch>` when
+  working notes are saved locally to `refs/lf/pruned-scratch/<branch>`.
+  Loopflow also pushes them to `refs/lf/scratch/<branch>` when
   [`scratch.backup`](ops.md#working-notes) is enabled. The local worktree and
   local branch are then removed, leaving `origin/<branch>` and any open GitHub
   PR untouched. Saved conversation and Run history
-  (`lf session ls --work LOO-12`, `lf run ls --work LOO-12`) stay readable.
+  (`lf session ls --finished --work LOO-12`, `lf run ls --work LOO-12`) stay readable.
 - **Refuses rather than dropping work.** Unassigning refuses without removing
   the checkout or releasing ownership if another person holds the claim, if run
   from a Session bound to that Task, if an outgoing `lf work move` is in
@@ -234,12 +235,14 @@ before clearing ownership:
 **Picking it up again.** `lf work claim LOO-12` takes ownership without creating
 a checkout (so it works offline, on a hub, or from Mobile). The next
 `lf worktree create --work LOO-12` or `lf run LOO-12` fetches and checks out
-`origin/<branch>` fresh, re-attaches its open PR, and starts the Flow at
-`start`. Pass `--name <branch>` to choose another branch name instead (a new
-name starts fresh from the default branch). If a tracker-linked Task used a
-custom `--name` with no open PR, unassign notes that the pushed branch stays on
-`origin` while the next checkout uses the tracker's branch name unless you pass
-`--name`.
+`origin/<branch>` fresh and re-attaches its open PR when GitHub is readable.
+The next Run begins at `start`. Pass `--name fresh` to create a new branch
+from the default branch instead.
+
+A tracker can suggest a different branch from the one you pushed. On the
+Machine that released an open PR, Loopflow remembers its head branch.
+Without that record, the next checkout uses the tracker's suggestion. The
+custom branch remains on `origin`.
 
 ## See where everything stands
 

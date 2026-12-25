@@ -180,13 +180,13 @@ to every linked worktree. Git keeps tracking existing files, and top-level
 Agents, `lf page show`, and Desktop’s Open & Scratch
 rail show the working notes. Recent edits postpone stale checkout pruning.
 
-- **Local snapshot on prune.** When `lf worktree prune` removes a checkout on a
-  named branch, it snapshots untracked regular files under `.lf/scratch/` to
+- **Local snapshot.** Before removing a named checkout, `lf worktree prune`
+  and `lf work unassign` save untracked regular files under `.lf/scratch/` to
   `refs/lf/pruned-scratch/<branch>` in the local clone before removing the
   worktree. This requires no setting or push. Detached checkouts pruned with
   `--all` skip note saving. If saving fails (for example, a
   symlinked `.lf/scratch/`, an unreadable note, or more than 2,000 entries),
-  prune retains the worktree and reports the failure (`lf worktree rm --force
+  Loopflow retains the worktree and reports the failure (`lf worktree rm --force
   <branch>` discards it).
 - **Backup on `origin`.** Backup starts off. Use `lf set --local scratch.backup true`
   for a clone and its linked worktrees, or `lf set --global scratch.backup true`

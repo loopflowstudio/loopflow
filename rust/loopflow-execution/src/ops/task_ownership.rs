@@ -55,7 +55,7 @@ pub fn change(repo: &Path, issue: &str, change: OwnershipChange) -> OpsResult<Ta
                 crate::store::ownership::claim_task(&store.sqlite, &task.id).map_err(message)?;
             }
             OwnershipChange::Unassign => {
-                super::task::unassign::release(&store, &task, &repository).await?;
+                super::task::unassign::release(&store, &task.id, &repository).await?;
             }
         }
         // The assignee and its sync run after a served answer, as one job.

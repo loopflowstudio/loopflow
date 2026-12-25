@@ -192,61 +192,38 @@ Use `lf run pause <run-id> --stop` to stop the current Run and allow another to 
 
 ### Unassign a Task
 
-Unassign a Task (`lf work unassign LOO-12`) to hand it back to the backlog with
-only its remote branch (and any GitHub PR on that branch) remaining:
+Run `lf work unassign LOO-12` from outside the Task's Session to return it to
+the backlog as **Unstarted**. On the Machine holding your claim, Loopflow stops
+the Flow, step processes, bound Sessions, Workspace shells, and landing watches.
+It turns off Auto and disarms GitHub auto-merge.
 
-```text
-$ lf work unassign LOO-12
-Unowned
-  Dec 25 13:40  unassign  Lee on lee-mbp
+Loopflow commits outstanding changes and pushes the branch to `origin` before
+removing the local worktree and branch. Any open PR stays open. Working notes
+in `.lf/scratch/` go to `refs/lf/pruned-scratch/<branch>` locally and, with
+[`scratch.backup`](ops.md#working-notes), to `refs/lf/scratch/<branch>` on origin.
 
-$ lf work ls LOO-12
-loopflow · open Work
-LOO-12 · Unstarted · Retry budget
-```
+The Task loses its Flow position, pause, and attendance and leaves
+`lf machine state`. Read its history with `lf session ls --finished --work LOO-12`
+and `lf run ls --work LOO-12`. Linear and Asana clear the assignee. Linear also
+moves started issues back to an unstarted state.
 
-Unassigning runs on the Machine holding the claim and settles everything local
-before clearing ownership:
+**If release fails**, fix the reported blocker and repeat `lf work unassign LOO-12`.
+Finish any move or Git operation first. Use a linked worktree on a
+non-default branch with an `origin` remote. Unrelated Sessions must leave the
+checkout. If a process fails to stop or a commit or push fails, you keep the
+claim and checkout. Running the command again also releases a checkout or Run
+left behind by an older build.
 
-- **Stops local work.** Stops any running Flow, step processes, PR landing
-  watch, Auto-Ship and GitHub auto-merge arming, live bound Sessions, and
-  workspace shells. Clears the Task's Flow position, pause, attendance, and
-  local Workspace so the Task leaves `lf machine state` and returns to
-  **Unstarted** (`Backlog`). In Linear, the assignee clears and the issue moves
-  back to an unstarted state; Asana clears the assignee.
-- **Preserves commits, PR, and history.** Uncommitted worktree changes
-  (excluding `.lf/scratch/`) are committed and pushed to `origin/<branch>`, and
-  working notes are saved locally to `refs/lf/pruned-scratch/<branch>`.
-  Loopflow also pushes them to `refs/lf/scratch/<branch>` when
-  [`scratch.backup`](ops.md#working-notes) is enabled. The local worktree and
-  local branch are then removed, leaving `origin/<branch>` and any open GitHub
-  PR untouched. Saved conversation and Run history
-  (`lf session ls --finished --work LOO-12`, `lf run ls --work LOO-12`) stay readable.
-- **Refuses rather than dropping work.** Unassigning refuses without removing
-  the checkout or releasing ownership if another person holds the claim, if run
-  from a Session bound to that Task, if an outgoing `lf work move` is in
-  flight, if the checkout is mid-rebase/merge/cherry-pick/bisect, on a detached
-  HEAD, on the default branch, or in a repository with no `origin` remote, if an
-  unrelated unbound Session is running in that worktree, if a process fails to
-  stop, or if committing or pushing fails. Fix the blocker and run
-  `lf work unassign LOO-12` again. Re-running it on an already-unowned Task that
-  still has a local checkout or primary Run finishes releasing it.
+**To pick it up again**, `lf work claim LOO-12` takes ownership without creating
+a checkout. Use `lf worktree create --work LOO-12` or `lf run LOO-12` to fetch
+the branch and reattach its open PR. The Flow starts at `start`. Pass
+`--name fresh` to branch from the default branch.
 
-**Picking it up again.** `lf work claim LOO-12` takes ownership without creating
-a checkout (so it works offline, on a hub, or from Mobile). The next
-`lf worktree create --work LOO-12` or `lf run LOO-12` fetches and checks out
-`origin/<branch>` fresh and re-attaches its open PR when GitHub is readable.
-The next Run begins at `start`. Pass `--name fresh` to create a new branch
-from the default branch instead.
-
-A tracker can suggest a different branch from the one you pushed. Loopflow
-remembers an open PR's branch on the Machine that released it. On a Machine
-without that PR history, Loopflow asks GitHub for the published PR's branch
-when online. Only open PRs in the same repository qualify.
-
-If you release a custom branch without a PR, `lf work unassign` prints the
-saved branch and the tracker's suggestion when they differ. The next checkout
-uses the suggestion. The custom branch stays on `origin`.
+Loopflow remembers the open PR's branch locally. Without local PR history it
+asks GitHub for the head of an open PR in the same repository when online.
+If a custom branch has no PR and differs from the tracker's suggestion,
+unassign prints both names. The next checkout uses the suggestion and the
+custom branch stays on `origin`.
 
 ## See where everything stands
 
@@ -511,12 +488,12 @@ Run, clears `attended` on its Machine, and removes its waiting checkpoints from
 `lf ready`. A Workspace or Session can still keep the Task in
 `lf machine state`. See [Execution reads and writes](server.md#execution-reads-and-writes).
 
-`lf work reopen` works on both done and abandoned Tasks. It restores an owned
-Task to `started` (or `unstarted` if it never ran or is unassigned) and turns
-auto off. If the Task was parked mid-Flow when it ended and no newer primary Run
-exists, reopening restores the Run with a fresh step ID and the Work's next
-generation. A delayed reply to
-the old checkpoint cannot advance it. The abandoned attempt's closed PR stays
+`lf work reopen` works on both done and abandoned Tasks. It turns auto off
+and restores owned Tasks to `started` and unowned Tasks to `unstarted`. If the
+Task ended mid-Flow, reopening restores its parked Run unless it was released
+or a newer primary Run exists. The restored checkpoint has a fresh step ID
+and the Work's next generation. A late reply to the old checkpoint cannot
+advance it. The abandoned attempt's closed PR stays
 in the Task's history. `Workspace.pull_request`, `landing`, and `ci_incident`
 are scoped strictly to one Workspace, so a fresh Workspace never inherits an
 unsettled PR from a retired predecessor; if an unsettled PR for the same Work is

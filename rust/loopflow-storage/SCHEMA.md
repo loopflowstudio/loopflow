@@ -14,7 +14,7 @@ to one. `uv run python scripts/due_removals.py` prints when each may drop.
 
 ## Task graph
 
-- `runs`: run_id, task_id, workspace_id, is_primary, graph, step, run_start, lf_process_id, updated_at, run_pid, run_os_started_at, run_died_at, restarts, restarted_at, continuing_from, replaced_at, ended_at
+- `runs`: run_id, task_id, workspace_id, is_primary, graph, step, run_start, lf_process_id, updated_at, run_pid, run_os_started_at, run_died_at, restarts, restarted_at, continuing_from, replaced_at, ended_at, released_on_unassign
 - `task_graphs` — **leaving → LOO-1274, single_writer_run_session_steer_move**: task_id, graph, step, run_start, lf_process_id, updated_at, run_pid, run_os_started_at, restarts, restarted_at, run_died_at, run_id, breakpoint, continuing_from
 
 ## Wave

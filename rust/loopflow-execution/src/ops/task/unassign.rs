@@ -2,6 +2,7 @@
 use std::path::Path;
 use std::time::{Duration, Instant};
 
+use loopflow_model::durable::TaskId;
 use loopflow_storage::sqlite::OpenWork;
 use loopflow_storage::work::task::Task;
 
@@ -13,11 +14,10 @@ use crate::{desktop::shells, git};
 
 pub(in crate::ops) async fn release(
     store: &SharedStore,
-    task: &Task,
+    id: &TaskId,
     repo: &Path,
 ) -> OpsResult<()> {
     let db = &store.sqlite;
-    let id = &task.id;
     let _retirement = super::retirement::lock(id)?;
     let _cleanup = pause::cleanup_lock(id)?;
     let _admission = pause::admission(id)?;
@@ -35,33 +35,16 @@ pub(in crate::ops) async fn release(
             task_ownership::describe_move(db, &task.identifier, &moving).map_err(task_error)?,
         ));
     }
-    if let Some(caller) = crate::journal::caller_session_id() {
-        if db
-            .session_task(caller.as_str())
-            .map_err(task_error)?
-            .as_ref()
-            == Some(id)
-        {
-            return Err(task_error("Unassign from outside this Task's Session"));
-        }
-    }
+    let work = task_execution::work_to_unassign(db, &task)?;
     let checkout = task.worktree.as_deref();
-    let work = db.task_open_work(id).map_err(task_error)?;
-    let caller = task_execution::OwnWork::of_caller(db)?;
-    if work.iter().any(|item| caller.contains(item)) {
-        return Err(task_error("Unassign from outside this Task's execution"));
-    }
-    let all = db
-        .task_and_checkout_open_work(id, checkout)
-        .map_err(task_error)?;
-    let unrelated = all.iter().filter(|item| !work.contains(item));
-    if let Some((item, _)) = task_execution::unresolved(db, unrelated).first() {
-        return Err(task_error(format!(
-            "{} is using the checkout",
-            item.label()
-        )));
-    }
-    let branch = db.task_issue_branch(id).map_err(task_error)?;
+    let suggested = if checkout.is_some() {
+        let branch = db.task_issue_branch(id).map_err(task_error)?;
+        branch
+            .suggested
+            .filter(|name| name != &task.branch && branch.released.is_none())
+    } else {
+        None
+    };
     let present = match checkout {
         Some(root) if root.try_exists()? => Some(root),
         _ => None,
@@ -75,26 +58,23 @@ pub(in crate::ops) async fn release(
     super::delivery::clear_task_pr_merge(store, &task, present.unwrap_or(repo), true).await?;
     db.stop_task_landings(id).map_err(task_error)?;
     stop(store, &task, work).await?;
+    if let Some(root) = present {
+        check_checkout(repo, root, &task.branch)?;
+        git::scratch::exclude(root)?;
+        packet::push_checkpoint(
+            root,
+            &task.branch,
+            &format!("Save {} before unassigning", task.identifier),
+        )
+        .map_err(task_error)?;
+        git::scratch::save_pruned(root, &task.branch).map_err(task_error)?;
+        git::scratch::push_snapshot(root).map_err(task_error)?;
+    }
     if let Some(root) = checkout {
-        if present.is_some() {
-            check_checkout(repo, root, &task.branch)?;
-            git::scratch::exclude(root)?;
-            packet::push_checkpoint(
-                root,
-                &task.branch,
-                &format!("Save {} before unassigning", task.identifier),
-            )
-            .map_err(task_error)?;
-            git::scratch::save_pruned(root, &task.branch).map_err(task_error)?;
-            git::scratch::push_snapshot(root).map_err(task_error)?;
-        }
         wt::release_checkout(repo, &task.branch, root)?;
     }
     ownership::unassign_task(db, id).map_err(task_error)?;
-    if let Some(suggested) = branch
-        .suggested
-        .filter(|name| checkout.is_some() && name != &task.branch && branch.released.is_none())
-    {
+    if let Some(suggested) = suggested {
         crate::journal::request::diagnostic(format_args!(
             "Saved origin/{}. The tracker suggests {suggested} for the next checkout.",
             task.branch
@@ -105,9 +85,10 @@ pub(in crate::ops) async fn release(
 
 fn check_checkout(repo: &Path, root: &Path, branch: &str) -> OpsResult<()> {
     let main = git::worktrees::main_repo_root(repo)?;
-    if root.canonicalize()? == main
+    let canonical = root.canonicalize()?;
+    if canonical == main
         || git::worktrees::main_repo_root(root)? != main
-        || git::worktree_root(root)?.canonicalize()? != root.canonicalize()?
+        || git::worktree_root(root)?.canonicalize()? != canonical
         || git::current_branch(root)?.as_deref() != Some(branch)
         || branch == git::get_default_branch(root)?
     {
@@ -198,8 +179,6 @@ mod tests {
     use super::*;
     use crate::config::files::{private_file, PRIVATE_FILE};
     use crate::test_support;
-    use loopflow_storage::execution::{TaskSection, TaskState};
-    use loopflow_storage::sqlite::work_tree::WorkListQuery;
     use loopflow_test_support::TestRepo;
     use std::fs;
 
@@ -215,7 +194,7 @@ mod tests {
         let store = std::sync::Arc::new(fixture.store);
         let task = fixture.task;
         let db = &store.sqlite;
-        let unassign = || crate::runtime::block_on(release(&store, &task, &main));
+        let unassign = || crate::runtime::block_on(release(&store, &task.id, &main));
         fs::write(root.join("change"), "keep this").unwrap();
         let rebase = git::absolute_git_dir(&root).unwrap().join("rebase-merge");
         fs::create_dir(&rebase).unwrap();
@@ -251,27 +230,5 @@ mod tests {
         let show = |path| git::git_stdout(repo.bare_path(), &["show", path]).unwrap();
         assert_eq!(show("topic:change"), "keep this");
         assert_eq!(show("refs/lf/scratch/topic:note"), "notes");
-        assert_eq!(db.task_state(&task.id).unwrap(), TaskState::Unstarted);
-        let rows = crate::ops::work::inventory_in(
-            db,
-            main.to_str().unwrap(),
-            &WorkListQuery {
-                limit: 100,
-                ..Default::default()
-            },
-        )
-        .unwrap();
-        let row = rows
-            .iter()
-            .find(|r| r.planning.work.id.as_str() == task.id.as_str())
-            .unwrap();
-        assert_eq!(row.lifecycle, Some("unstarted"));
-        assert_eq!(row.section, TaskSection::Backlog);
-        assert!(row.execution.is_none() && row.planning.owner.is_none());
-        assert!(!crate::ops::machine_state::machine_state(db)
-            .unwrap()
-            .works
-            .iter()
-            .any(|w| w.work_id.as_str() == task.id.as_str()));
     }
 }

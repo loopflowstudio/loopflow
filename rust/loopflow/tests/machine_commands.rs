@@ -5420,6 +5420,9 @@ fn task_move_to_a_mini_without_the_repository_takes_it_in_from_planning() {
 /// Once the Task moved back, mini's recovery must not start it again.
 #[test]
 fn mini_starts_nothing_for_a_task_that_moved_back() {
+    use loopflow_execution::process::os_process::carrier_evidence;
+    use loopflow_execution::store::ProcessIdentityEvidence;
+
     let fixture = preview_machines();
     let lf = env!("CARGO_BIN_EXE_lf");
     let local_home = fixture.root.path().join("local");
@@ -5491,7 +5494,22 @@ fn mini_starts_nothing_for_a_task_that_moved_back() {
         "the laptop did not resume shipping"
     );
 
-    assert_eq!(live_graph(&remote_db, &task), None, "a Graph runs on mini");
+    let mini = loopflow_execution::store::open_sqlite(&remote_db).unwrap();
+    assert!(
+        !mini.task_claimed_here(&task).unwrap(),
+        "mini still holds the claim required for recovery"
+    );
+    // A stopped carrier can leave its PID recorded until the exit is settled.
+    let carrier = mini
+        .task_graph_row(&task)
+        .unwrap()
+        .and_then(|row| row.run.map(|(_, carrier)| carrier));
+    assert!(
+        carrier
+            .as_ref()
+            .is_none_or(|carrier| carrier_evidence(carrier) == ProcessIdentityEvidence::Dead),
+        "a Graph may still be running on mini: {carrier:?}"
+    );
     let ships: i64 = rusqlite::Connection::open(&remote_db)
         .unwrap()
         .query_row(

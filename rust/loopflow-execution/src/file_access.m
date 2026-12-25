@@ -2,9 +2,9 @@
 #include <dlfcn.h>
 #include <unistd.h>
 
-pid_t lf_responsible_pid(void) {
+pid_t lf_responsible_pid(pid_t pid) {
     pid_t (*responsible)(pid_t) = dlsym(RTLD_DEFAULT, "responsibility_get_pid_responsible_for_pid");
-    return responsible ? responsible(getpid()) : -1;
+    return responsible ? responsible(pid) : -1;
 }
 
 bool lf_bundle_display_name(const char *path, char *name, size_t capacity) {

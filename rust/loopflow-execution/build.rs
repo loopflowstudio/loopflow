@@ -12,8 +12,10 @@ fn main() {
         println!("cargo:rustc-link-lib=framework=Foundation");
 
         println!("cargo:rerun-if-changed=src/process/os_process/macos.c");
+        println!("cargo:rerun-if-changed=src/os_process/service.c");
         cc::Build::new()
             .file("src/process/os_process/macos.c")
+            .file("src/os_process/service.c")
             .compile("loopflow_process_info");
     }
 }

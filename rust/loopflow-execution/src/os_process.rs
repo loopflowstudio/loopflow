@@ -33,11 +33,28 @@ pub(crate) fn collect_output(
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()?;
+    let stdout = child.stdout.take().expect("stdout was piped");
+    let stderr = child.stderr.take().expect("stderr was piped");
+    collect_pipes(
+        service::Spawned::Command(child),
+        stdout,
+        stderr,
+        timeout,
+        max_stream,
+    )
+}
+
+/// The child already leads its own process group (or session).
+pub(crate) fn collect_pipes(
+    mut child: service::Spawned,
+    stdout: impl Read + Send + 'static,
+    stderr: impl Read + Send + 'static,
+    timeout: Duration,
+    max_stream: u64,
+) -> io::Result<Output> {
     let group = ProcessGroupGuard::new(child.id());
     let deadline = Instant::now() + timeout;
     let (sender, receiver) = mpsc::channel();
-    let stdout = child.stdout.take().expect("stdout was piped");
-    let stderr = child.stderr.take().expect("stderr was piped");
     for (index, pipe) in [
         (0, Box::new(stdout) as Box<dyn Read + Send>),
         (1, Box::new(stderr)),
@@ -59,9 +76,9 @@ pub(crate) fn collect_output(
         });
     }
     drop(sender);
+    let mut status = None;
     let result = (|| {
         let mut streams = [None, None];
-        let mut status = None;
         loop {
             while let Ok((index, bytes)) = receiver.try_recv() {
                 streams[index] = Some(bytes?);
@@ -90,12 +107,10 @@ pub(crate) fn collect_output(
     // Kill the owned group even if its leader has exited but descendants retain pipes.
     group.terminate();
     let cleanup_deadline = Instant::now() + Duration::from_secs(1);
-    while child.try_wait()?.is_none() {
+    while status.is_none() && child.try_wait()?.is_none() {
         if Instant::now() >= cleanup_deadline {
             // Retain a reaper if the OS cannot settle the killed child promptly.
-            thread::spawn(move || {
-                let _ = child.wait();
-            });
+            child.reap();
             return Err(std::io::Error::new(
                 std::io::ErrorKind::TimedOut,
                 "command child cleanup deadline exceeded",
@@ -248,6 +263,7 @@ mod installation_tests;
 mod lifeline;
 mod machine_environment;
 mod provider_launch;
+pub(crate) mod service;
 pub use lifeline::{
     agent_process_lifeline_path, release_agent_lifeline, spawn_agent_process,
     spawn_native_agent_process, WATCHDOG,

@@ -4,9 +4,7 @@ use std::io;
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::os::unix::fs::OpenOptionsExt;
 use std::os::unix::net::UnixStream;
-use std::os::unix::process::CommandExt;
 use std::path::Path;
-use std::process::Command;
 use std::time::{Duration, Instant};
 
 pub(super) fn start(home: &Path, executable: &Path, replace: bool) -> Result<()> {
@@ -23,38 +21,10 @@ pub(super) fn start(home: &Path, executable: &Path, replace: bool) -> Result<()>
         .append(true)
         .mode(0o600)
         .open(logs.join("server.log"))?;
-    let mut command = Command::new(executable);
-    crate::os_process::detached::configure(&mut command);
-    for (key, _) in std::env::vars_os() {
-        if key.as_encoded_bytes().starts_with(b"LF_") {
-            command.env_remove(key);
-        }
-    }
-    command
-        .args(["server", "run"])
-        .current_dir(home)
-        .env("LF_HOME", home)
-        .env("LF_BIN", executable)
-        .stdout(log.try_clone()?)
-        .stderr(log);
-    // Close every inherited descriptor above stderr (including caller release
-    // locks and worktree leases, which intentionally clear FD_CLOEXEC for work
-    // children) so the long-lived daemon never holds a caller's lock open.
-    let descriptors = crate::os_process::detached::inherited_descriptors();
-    // SAFETY: fcntl(F_SETFD, FD_CLOEXEC) is async-signal-safe and
-    // affects only the child; Rust's own exec-error pipe is already CLOEXEC.
-    unsafe {
-        command.pre_exec(move || {
-            for fd in &descriptors {
-                libc::fcntl(*fd, libc::F_SETFD, libc::FD_CLOEXEC);
-            }
-            Ok(())
-        });
-    }
-    let mut child = command.spawn().context("start detached lf server run")?;
-    std::thread::spawn(move || {
-        let _ = child.wait();
-    });
+    crate::os_process::service::Service::Server { home }
+        .spawn(executable, log.try_clone()?.into(), log.into())
+        .context("start detached lf server run")?
+        .reap();
     Ok(())
 }
 
@@ -309,25 +279,28 @@ mod tests {
     use std::io::{BufRead, BufReader};
     use std::os::unix::fs::PermissionsExt;
     use std::os::unix::process::ExitStatusExt;
-    use std::process::Stdio;
+    use std::process::{Command, Stdio};
 
     #[test]
     fn detached_server_keeps_its_execution_home_without_host_context() {
         let _environment = loopflow_test_support::env_lock().lock().unwrap();
-        let _host = crate::test_ambient::EnvGuard::clear(HOST_CONTEXT);
-        for name in HOST_CONTEXT {
+        let mut context = HOST_CONTEXT.to_vec();
+        context.push("LF_TRACE_ID");
+        let _host = crate::test_ambient::EnvGuard::clear(&context);
+        for name in &context {
             std::env::set_var(name, "caller");
         }
         let home = tempfile::tempdir().unwrap();
         let path = home.path().canonicalize().unwrap();
-        let executable = path.join("lf");
+        let executable = path.join("Test.app/Contents/MacOS/lf");
+        fs::create_dir_all(executable.parent().unwrap()).unwrap();
         std::fs::write(
             &executable,
             format!(
                 "#!/bin/sh\n\
                  for name in {}; do printenv \"$name\" >/dev/null && exit 1; done\n\
                  [ \"$LF_HOME\" = \"$PWD\" ] && [ \"$LF_BIN\" = \"$0\" ] && echo ready\n",
-                HOST_CONTEXT.join(" ")
+                context.join(" ")
             ),
         )
         .unwrap();

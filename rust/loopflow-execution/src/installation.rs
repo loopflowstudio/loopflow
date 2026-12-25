@@ -1025,7 +1025,7 @@ fn resolve_entry_target(entry: &Path) -> Result<PathBuf> {
 
 /// Whether two executables are one build: the same file, or the same bytes at
 /// different paths, as Desktop's bundled lf and the installed CLI artifact are.
-fn same_build(a: &Path, b: &Path) -> bool {
+pub(crate) fn same_build(a: &Path, b: &Path) -> bool {
     let (Ok(a), Ok(b)) = (fs::canonicalize(a), fs::canonicalize(b)) else {
         return false;
     };

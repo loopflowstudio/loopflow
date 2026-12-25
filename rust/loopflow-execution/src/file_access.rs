@@ -12,6 +12,8 @@ pub(crate) fn probe() -> Option<loopflow_model::contract::FileAccess> {
 pub(crate) use macos::probe;
 #[cfg(target_os = "macos")]
 pub use macos::probe_current_process;
+#[cfg(all(test, target_os = "macos"))]
+pub(crate) use macos::responsible_pid;
 
 #[cfg(target_os = "macos")]
 mod macos {
@@ -29,7 +31,7 @@ mod macos {
         "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_AllFiles";
 
     unsafe extern "C" {
-        fn lf_responsible_pid() -> libc::pid_t;
+        fn lf_responsible_pid(pid: libc::pid_t) -> libc::pid_t;
         fn lf_bundle_display_name(
             path: *const libc::c_char,
             name: *mut libc::c_char,
@@ -44,11 +46,14 @@ mod macos {
         )
     }
 
+    pub(crate) fn responsible_pid(pid: u32) -> Option<u32> {
+        // SAFETY: queries a pid by value and returns -1 if the SPI is absent.
+        u32::try_from(unsafe { lf_responsible_pid(pid as libc::pid_t) }).ok()
+    }
+
     /// Called only by the short-lived `lf holder file-access` process.
     pub fn probe_current_process() -> FileAccess {
-        // SAFETY: queries only this process and returns -1 if the SPI is absent.
-        let subject = u32::try_from(unsafe { lf_responsible_pid() })
-            .ok()
+        let subject = responsible_pid(std::process::id())
             .and_then(OsProcess::executable)
             .as_deref()
             .map(subject_for)

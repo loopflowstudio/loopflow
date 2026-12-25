@@ -60,16 +60,33 @@ macOS attributes its agents to **Loopflow** whether Desktop, `launchd`, or
 the CLI started the server. That attribution survives a server restart.
 A standalone build can inherit the launching terminal’s permissions.
 
-```bash
-lf machine doctor --json | jq .file_access
+```text
+$ lf machine doctor --json | jq .file_access
+{
+  "subject": {
+    "kind": "app",
+    "name": "Loopflow",
+    "bundle_path": "/Applications/Loopflow.app"
+  },
+  "full_disk": "not_granted",
+  "sentence": "macOS asks before agents open Desktop, Documents, or Downloads, and lists them as Loopflow. Full Disk Access is off.",
+  "warning": false,
+  "settings_url": "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_AllFiles"
+}
 ```
 
-Doctor and Settings probe a new holder. The probe opens the account’s TCC
-database read-only and closes it without reading records or triggering folder
-prompts. `subject` identifies the responsible app or binary. `full_disk`
-reports the grant. Doctor and Settings warn if the subject is a bare binary
-or either result is unknown. Only app readings include a System Settings link.
-Off macOS, `file_access` is `null`.
+Like **Settings → Machines**, `lf machine doctor` asks the server for
+`LF_HOME` to probe a new holder. Even a standalone CLI or a command over SSH
+reports the server’s attribution. If no server is listening, doctor probes
+locally. If the server rejects the request or fails to answer within five
+seconds, `subject.kind` and `full_disk` are `unknown`. The `file-access`
+warning includes the cause.
+
+The probe opens the account’s TCC database read-only and closes it without
+reading records or triggering folder prompts. `subject` identifies the
+responsible app or binary. `full_disk` reports the grant. Doctor and Settings
+warn if the subject is a bare binary or either result is unknown. Only app
+readings include a System Settings link. Off macOS, `file_access` is `null`.
 
 ## Credentials over SSH
 

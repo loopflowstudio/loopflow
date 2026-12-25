@@ -614,3 +614,125 @@ fn prune_reports_sizing_warnings_without_failing_and_counts_home_worktrees_once(
     let bad_prune_json: serde_json::Value = serde_json::from_slice(&bad_prune.stdout).unwrap();
     assert!(!bad_prune_json["failures"].as_array().unwrap().is_empty());
 }
+
+#[test]
+fn server_maintenance_prunes_finished_worktrees_and_keeps_protected_checkouts() {
+    use crate::support::{register_sibling_task, register_task_without_pr};
+    use loopflow_execution::git::git_stdout;
+    use loopflow_test_support::MachineServer;
+    use std::os::unix::fs::PermissionsExt;
+    use std::time::{Duration, Instant, SystemTime};
+
+    let tmp = tempfile::tempdir().unwrap();
+    let home = tmp.path();
+    let db = home.join("loopflow.db");
+    // Maintenance visits repositories in path order. Wait for the last one's build removal.
+    let mut repos = [TestRepo::new(), TestRepo::new(), TestRepo::new()];
+    repos.sort_by_key(|repo| repo.path().canonicalize().unwrap());
+    let [online, offline, repo] = &repos;
+    let github = |repo: &TestRepo, branch: &str| {
+        let path = repo.create_named_worktree(branch).canonicalize().unwrap();
+        git_stdout(
+            repo.path(),
+            &[
+                "remote",
+                "set-url",
+                "origin",
+                &format!("https://github.com/test/{branch}.git"),
+            ],
+        )
+        .unwrap();
+        path
+    };
+    let open = github(online, "review");
+    let unknown = github(offline, "offline");
+    let gh = home.join("gh");
+    fs::write(&gh, r#"#!/bin/sh
+case "$*" in
+  *offline*) touch "$LF_HOME/offline-called"; exit 1 ;;
+  *review*) touch "$LF_HOME/review-called"
+    echo '{"data":{"repository":{"b0":{"pageInfo":{"hasNextPage":false},"nodes":[{"number":1,"state":"OPEN","headRefOid":"different"}]}}}}' ;;
+  *) exit 2 ;;
+esac
+"#).unwrap();
+    fs::set_permissions(&gh, fs::Permissions::from_mode(0o755)).unwrap();
+    repo.create_file(".gitignore", "target/\n");
+    repo.stage_all();
+    repo.commit("ignore build output");
+    let checkout = |branch| repo.create_named_worktree(branch).canonicalize().unwrap();
+    let done = checkout("done");
+    let dirty = checkout("dirty");
+    let live = checkout("live");
+    let active = checkout("active");
+    for tree in [&done, &dirty, &live, &active] {
+        let target = tree.join("target");
+        fs::create_dir(&target).unwrap();
+        fs::write(target.join("cache"), "build").unwrap();
+        for path in [target.join("cache"), target] {
+            fs::File::open(path)
+                .unwrap()
+                .set_modified(SystemTime::now() - Duration::from_secs(172800))
+                .unwrap();
+        }
+    }
+    let _held = fs::File::open(live.join("target/cache")).unwrap();
+    fs::write(dirty.join("edit"), "keep").unwrap();
+    let registered = register_task_without_pr(home, &done, "done", "HEAD");
+    for (id, branch, path) in [
+        ("INF-124", "dirty", &dirty),
+        ("INF-125", "live", &live),
+        ("INF-126", "review", &open),
+        ("INF-127", "offline", &unknown),
+    ] {
+        register_sibling_task(&registered, id, branch, path);
+    }
+    let conn = rusqlite::Connection::open(&db).unwrap();
+    conn.execute("UPDATE tasks SET planning_state='completed'", [])
+        .unwrap();
+    register_sibling_task(&registered, "INF-128", "active", &active);
+    drop(registered);
+    loopflow_storage::history::fixture_writer(&db).execute_batch(
+        "INSERT INTO session_history(session_id,receipt_key,observed_at,payload) VALUES ('old','old',unixepoch()-100*86400,'{}')"
+    ).unwrap();
+    let path = format!("{}:{}", home.display(), std::env::var("PATH").unwrap());
+    let _server = MachineServer::start_with_path(env!("CARGO_BIN_EXE_lf"), home, &path);
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while dirty.join("target").exists() {
+        assert!(
+            Instant::now() < deadline,
+            "startup cleanup did not remove idle build output, done exists = {}",
+            done.exists()
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert!(!done.exists());
+    assert!(git_stdout(repo.path(), &["branch", "--list", "done"])
+        .unwrap()
+        .is_empty());
+    assert!(conn
+        .query_row(
+            "SELECT ended_at IS NOT NULL FROM workspaces WHERE path=?1",
+            [done.to_str().unwrap()],
+            |row| row.get::<_, bool>(0)
+        )
+        .unwrap());
+    assert_eq!(fs::read_to_string(dirty.join("edit")).unwrap(), "keep");
+    for tree in [&live, &active] {
+        assert!(tree.join("target/cache").exists());
+    }
+    for tree in [&live, &active, &dirty, &open, &unknown] {
+        assert!(tree.is_dir());
+        assert!(!git_stdout(tree, &["branch", "--show-current"])
+            .unwrap()
+            .is_empty());
+    }
+    assert!(home.join("offline-called").exists() && home.join("review-called").exists());
+    let history = rusqlite::Connection::open(home.join("history.db")).unwrap();
+    assert_eq!(
+        history
+            .query_row("SELECT count(*) FROM session_history", [], |row| row
+                .get::<_, i64>(0))
+            .unwrap(),
+        0
+    );
+}

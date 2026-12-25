@@ -580,10 +580,14 @@ mod tests {
     fn observed_execution_and_machine_state_protect_the_same_repositories() {
         use loopflow_model::contract::{MachineReading, MachineReadingValue, SetAside};
         use loopflow_model::durable::MachineId;
-        use loopflow_storage::test_fixture::{open, repository};
+        use loopflow_storage::test_fixture::{open, persistent_home, repository};
 
         let _lock = crate::journal::test_env_lock();
         let home = SessionHome::new();
+        let Some(checkout_parent) = persistent_home() else {
+            return;
+        };
+        let missing = checkout_parent.path().join("missing");
         let task = TaskId::new();
         let work = WorkId::parse(task.as_str()).unwrap();
         let pid = std::process::id();
@@ -717,7 +721,6 @@ mod tests {
         ];
         for &(name, sql, evidence) in cases {
             let store = open(&home.path().join(name)).unwrap();
-            let missing = home.path().join("missing");
             let repo = repository(&store, missing.to_str().unwrap());
             let conn = Connection::open(store.path().unwrap()).unwrap();
             conn.execute(

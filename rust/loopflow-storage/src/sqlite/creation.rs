@@ -117,7 +117,7 @@ impl SqliteStore {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let conn = conn.savepoint()?;
         let row = conn.query_row("SELECT request_id,kind,milestone,task_id,session_id,artifact_key,result,launch,created_at,updated_at,run
-            FROM creation_receipts WHERE request_id=?1", [id], |row| {
+            FROM creation_receipts WHERE request_id=?1 AND kind<>?2", params![id, super::steer_receipts::KIND], |row| {
             Ok((CreationReceipt {
                 disposition: RecoveryDisposition::Inspect, explanation: String::new(), run: row.get(10)?,
                 creation_id: row.get(0)?, kind: row.get(1)?, milestone: row.get(2)?,

@@ -67,6 +67,7 @@ pub use turns::TranscriptTurn;
 pub mod task_ownership;
 pub mod workspaces;
 
+pub mod steer_receipts;
 mod steers;
 mod task_comments;
 pub use task_comments::TaskCommentThread;

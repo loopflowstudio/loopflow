@@ -262,6 +262,8 @@ rental. See [Connect clients](server.md) for server lifecycle and phone access.
 
 ```bash
 lf machine add mini                              # register an SSH host; offers to install lf
+lf machine ls --check mini                       # check reachability and compare builds
+lf machine update mini                           # update mini to this Machine's exact build
 lf machine auth login codex mini                 # approve here; mini keeps its own login
 lf --machine mini work ls                               # run any lf command on mini
 lf --machine mini -b run API-12                         # run a Task on mini
@@ -459,6 +461,41 @@ Returned modal-1 (2 sessions copied; ceiling estimate $0.24)
   leave `lf machine ls` and `lf machine ls --check`; `lf machine ls --check modal-1`
   and `lf machine ondemand ls` still show them.
 
+### Keep remote Machines on the same build
+
+Run `lf machine ls --check <name>` to compare builds. If they differ or protocol
+negotiation fails, Loopflow suggests a command for each direction.
+
+```text
+$ lf machine ls --check mini
+mini  reachable  remote lf 0.17.0+0c85961b1 / local lf 0.17.0+e7966415a
+lf versions differ: remote 0.17.0+0c85961b1, local 0.17.0+e7966415a.
+  Update mini: lf machine update mini
+  Or install mini's build here: lf install --revision 0c85961b1
+
+$ lf machine update mini
+mini: 0.17.0+0c85961b1 → 0.17.0+e7966415a
+
+$ lf machine ls --check mini
+mini  reachable  remote lf 0.17.0+e7966415a / local lf 0.17.0+e7966415a
+```
+
+`lf machine update <name>` installs this build on an added Mac, Linux host,
+or live rental over SSH, even if the remote runs a newer build. The remote
+runs `lf install promote` to refresh its server. If its store has migrations
+this build cannot read, promotion leaves the installation unchanged.
+
+To match the remote here, use the suggested `lf install --version <tag>` or
+`lf install --revision <sha>`. Neither direction changes the recorded update
+stream. If the remote build cannot be identified, the hint suggests plain
+`lf install`, which follows your stream and may select a different build.
+
+A Mac with `Loopflow.app` needs a signed `Loopflow.dmg` from a release or
+a `Packages (main)` run. Use the Mac's main Home. If the matching disk image
+is unavailable, run `lf install --dev` here first. For CLI-only Machines with
+the same OS and architecture, Loopflow can copy this Machine's own `lf`
+when the development package is unavailable.
+
 ## Updates and scheduling
 
 ```bash
@@ -509,7 +546,7 @@ Asana, Doppler and OpenCode. See [Native authentication](subscriptions.md).
 | `lf repo ci [--since 7d]` | Report CI failures and automated repairs |
 | `lf release-run`, `lf release-notes <version>` | Run your repository's release workflow or draft `release/v<version>/NOTES.md` |
 | `lf commit`, `lf sync [TASK\|BRANCH]`, `lf ws …`, `lf worktree …` | Local Git worktrees (`lf wt`) and current-checkout delivery with Task and stack awareness |
-| `lf machine …`, `lf pool …`, `lf ondemand …` | SSH machines, pools, and cloud rentals |
+| `lf machine …`, `lf pool …`, `lf ondemand …` | SSH machines, remote updates, pools, and cloud rentals |
 | `lf machine auth [login\|logout\|ls\|forward]` | Manage provider logins and refresh `forward.files` on a Machine |
 | `lf server status [--diagnostics]`, `lf install` | Local client server, runtime counters, and updates |
 

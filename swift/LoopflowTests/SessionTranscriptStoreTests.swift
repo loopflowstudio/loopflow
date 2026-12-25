@@ -462,10 +462,12 @@ struct SessionTranscriptStoreTests {
         let reading = try loadSteerReading()
         let delivered = try reading.decode(Steer.self)
         let operations = Mutex<[String]>([])
+        let reconnect = Mutex<(@Sendable () async -> Void)?>(nil)
         let deliveryClosed = Mutex(false)
         let query = registry(subscribe: { read in
             if read == .sessionTranscript(id: Self.session, task: Self.task, before: nil) {
-                return LineSubscription(lines: stream, checkpoint: { _ in }, cancel: {}, unreadable: { nil })
+                return LineSubscription(lines: stream, checkpoint: { _ in }, cancel: {}, unreadable: { nil },
+                                        onReconnect: { notify in reconnect.withLock { $0 = notify } })
             }
             #expect(read == .steerGet(steer: receipt.steerID, task: Self.task))
             return LineSubscription(lines: delivery, checkpoint: { _ in }, cancel: {
@@ -508,10 +510,16 @@ struct SessionTranscriptStoreTests {
             return
         }
         #expect(store.model.draft.isEmpty)
-        frames.yield(try frame(page(items: [message(2, "After the lost reply")])))
+        store.model.draft = "Next, check the third case"
+        let notify = try #require(reconnect.withLock { $0 })
+        await notify()
+        #expect(!store.model.canResend(submission))
+        frames.yield(try frame(page(items: [message(2, "After the lost reply")]), answers: 1))
         try await eventually { store.model.reading.current?.turns.first?.items.first?.key == key(2) }
         #expect(operations.withLock { $0 } == [submission.id])
 
+        #expect(store.model.submissions == [submission])
+        #expect(store.model.draft == "Next, check the third case")
         await store.model.resend(submission.id, using: steer)
         #expect(operations.withLock { $0 } == [submission.id, submission.id])
         #expect(store.model.submissions.first?.state == .saved(receipt.chatReceipt(task: Self.task)))
@@ -531,6 +539,7 @@ struct SessionTranscriptStoreTests {
         deliveryFrames.finish(throwing: RegistryQueryError("Connection dropped"))
         try await eventually { deliveryClosed.withLock { $0 } }
         #expect(store.model.submissions.first?.state == .saved(deliveredReceipt))
+        #expect(store.model.draft == "Next, check the third case")
     }
 
     @Test func onlyTheEightNewestSavedSteersAreWatchedUntilDismissedOrHidden() async throws {

@@ -16,7 +16,7 @@ use loopflow_execution::engine::steer::{
 };
 use loopflow_execution::engine::task;
 use loopflow_execution::engine::{launch, Error, ErrorCode};
-use loopflow_execution::machine::client::Response;
+use loopflow_execution::machine::client::{Connection, PeerScope, RequestError, Response};
 use loopflow_execution::machine::wire::{Secrets, Selection, Sender};
 use loopflow_model::contract::{
     CheckpointReplyRequest, CheckpointReplyResult, RunAdmitRequest, RunAdmitResult, SteerTarget,
@@ -24,7 +24,106 @@ use loopflow_model::contract::{
 };
 use loopflow_model::durable::{Machine, MachineId, TaskId};
 use loopflow_model::id::{LfSessionId, WorkId, WorkspaceId};
+use loopflow_model::revisions::Revisions;
+use loopflow_storage::sqlite::steer_receipts::{SteerDispatch, SteerRequest, TaskDispatch};
 use loopflow_storage::sqlite::work_tree::WorkLink;
+use loopflow_storage::steer::{SteerDeliveryMode, SteerMessage};
+
+#[derive(Debug, Default)]
+pub(crate) struct WriteContext<'a> {
+    pub key: Option<&'a str>,
+    pub request: Option<&'a SteerRequest>,
+    pub store: Option<loopflow_storage::sqlite::SqliteStore>,
+    pub dispatch: Option<SteerDispatch>,
+    pub owner: Option<Revisions>,
+}
+
+impl WriteContext<'_> {
+    fn received(&mut self, response: Response) -> serde_json::Value {
+        self.owner = response.revisions;
+        response.result
+    }
+
+    fn steer_receipt(&mut self, response: Response) -> anyhow::Result<SteerReceipt> {
+        let mut receipt: SteerReceipt =
+            serde_json::from_value(self.received(response)).map_err(|_| {
+                Error::new(
+                    ErrorCode::OutcomeUnknown,
+                    "cannot decode the owner's steer receipt",
+                )
+            })?;
+        if let Some(SteerDispatch {
+            destination,
+            task: Some(task),
+            ..
+        }) = &self.dispatch
+        {
+            if receipt.delivery.reached == SteerReached::Owner {
+                let machine = loopflow_model::durable::MachineRef {
+                    id: Some(destination.clone()),
+                    label: task.label.clone(),
+                };
+                receipt.delivery.sentence =
+                    format!("{} · {}", machine.name(), receipt.delivery.sentence);
+                receipt.delivery.runs_on = Some(machine);
+            }
+        }
+        Ok(receipt)
+    }
+
+    fn send_task(
+        &self,
+        mut connection: Connection,
+        until: std::time::Instant,
+        sender: Sender,
+        body: &str,
+        delivery: SteerDeliveryMode,
+    ) -> anyhow::Result<Response> {
+        let Some(SteerDispatch {
+            destination,
+            task: Some(task),
+            ..
+        }) = &self.dispatch
+        else {
+            unreachable!("a Task connection sends its reserved address")
+        };
+        connection
+            .request_as(
+                Write::SteerSend {
+                    target: SteerTarget::Work {
+                        work_id: task.work.clone(),
+                    },
+                    body: body.to_owned(),
+                    delivery,
+                    work_id: None,
+                    machine: Some(destination.clone()),
+                },
+                PeerScope::write(Some(sender)),
+                self.key.map(str::to_owned),
+                ErrorCode::OutcomeUnknown,
+                Some(until),
+            )
+            .map_err(|error| match error {
+                RequestError::Refused(error) => error.into(),
+                _ => Error::new(
+                    ErrorCode::OutcomeUnknown,
+                    "cannot confirm the owner's steer receipt",
+                )
+                .into(),
+            })
+    }
+
+    fn reserve(&mut self, dispatch: SteerDispatch) -> anyhow::Result<()> {
+        if let Some(request) = self.request {
+            self.store
+                .as_ref()
+                .context("cannot reserve the steer without its answer store")?
+                .reserve_steer(request, &dispatch)?;
+        }
+        self.dispatch = Some(dispatch);
+        Ok(())
+    }
+}
 
 /// The `work_id` and `machine` a write is routed by, borrowed as `$write` is.
 /// `run.admit` routes by its own receipt, and a Work steer finds its readers
@@ -86,7 +185,7 @@ macro_rules! address_of {
 // constructs that variant before the server serializes it, so returning a
 // different Rust type is a compile error.
 macro_rules! writes {
-    (run($this:ident, $directory:ident, $environment:ident, $origin:ident, $steering:ident, $key:ident); $(
+    (run($this:ident, $directory:ident, $environment:ident, $origin:ident, $steering:ident, $context:ident); $(
         $(#[$meta:meta])*
         $name:ident $fields:tt
         => $output:ty;
@@ -116,7 +215,7 @@ macro_rules! writes {
             /// Run a write another Machine sent here, never sending it on: in
             /// this Machine's checkout of the sender's repository, a launch
             /// it starts running with the sender's selection and secrets.
-            pub(crate) fn run_here(mut self, sender: &Sender, steering: SteerDeliveryContext<'_>, key: Option<&str>) -> anyhow::Result<WriteResult> {
+            pub(crate) fn run_here(mut self, sender: &Sender, steering: SteerDeliveryContext<'_>, context: &mut WriteContext<'_>) -> anyhow::Result<WriteResult> {
                 match &self {
                     Self::RunAdmit(RunAdmitRequest { machine: Some(expected), .. }) => {
                         use loopflow_execution::machine::task::read_registry;
@@ -147,9 +246,7 @@ macro_rules! writes {
                     | Self::RunAnswer { work_id: Some(work), .. } => {
                         super::work_route::require_peer_task(&sender.repository, work.as_str())?;
                     }
-                    Self::SteerSend { target: SteerTarget::Work { work_id: work }, .. }
-                    | Self::SteerSend { work_id: Some(work), .. }
-                    | Self::WorkCreate { parent_id: work, .. }
+                    Self::WorkCreate { parent_id: work, .. }
                     | Self::WorkLinkAdd { work_id: work, .. }
                     | Self::WorkLinkRm { work_id: work, .. }
                     | Self::WorkLinkSync { work_id: work } => {
@@ -174,7 +271,7 @@ macro_rules! writes {
                 if let Self::RunAdmit(request) = &self {
                     super::work_route::require_peer_task(&sender.repository, request.work_id.as_str())?;
                 }
-                self.execute(Some(sender), steering, key)
+                self.execute(Some(sender), steering, context)
             }
 
             /// What the Machine this write was sent to answered.
@@ -184,7 +281,7 @@ macro_rules! writes {
                 })
             }
 
-            fn execute(&$this, $origin: Option<&Sender>, $steering: SteerDeliveryContext<'_>, $key: Option<&str>) -> anyhow::Result<WriteResult> {
+            fn execute(&$this, $origin: Option<&Sender>, $steering: SteerDeliveryContext<'_>, $context: &mut WriteContext<'_>) -> anyhow::Result<WriteResult> {
                 let environment = $origin.map(|sender| sender.selection.environment(&sender.secrets)).transpose()?.unwrap_or_default();
                 let $environment = environment.as_slice();
                 let $directory = $this.directory();
@@ -200,7 +297,7 @@ macro_rules! writes {
 }
 
 writes! {
-    run(self, directory, environment, origin, steering, key);
+    run(self, directory, environment, origin, steering, context);
     /// `lf work create`: file Work under `parent_id`, a repository's Work for
     /// top-level, with a durable creation identity; `run` also starts it.
     #[serde(rename = "work.create")]
@@ -411,7 +508,7 @@ writes! {
     } => WorkAttendance;
     { work_id, attended, .. } => loopflow_execution::runtime::block_on(async {
         let store = super::session::open_shared_store().await?;
-        loopflow_execution::ops::work::set_attended(&store.sqlite, work_id, *attended, key)
+        loopflow_execution::ops::work::set_attended(&store.sqlite, work_id, *attended, context.key)
     })?,
 
     /// Turn the Task's auto setting on or off on the
@@ -468,7 +565,19 @@ writes! {
         #[serde(deserialize_with = "Option::deserialize")]
         machine: Option<MachineId>,
     } => SteerReceipt;
-    { target, body, delivery, .. } => send_steer(target, body, *delivery, origin, steering)?,
+    { target, body, delivery, machine, .. } => {
+        let source = match origin {
+            Some(sender) => SteerSource::Peer(sender),
+            None if machine.is_some() => SteerSource::Pinned,
+            None => SteerSource::Local,
+        };
+        let message = SteerMessage {
+            text: body,
+            delivery: *delivery,
+            request: context.request,
+        };
+        send_steer(target, message, source, steering, context)?
+    },
 
     /// Withdraw a steer saved on this Machine before any Session claims it,
     /// so none ever reads it; a claimed steer stays delivered.
@@ -818,16 +927,43 @@ macro_rules! directory_of {
 }
 
 impl Write {
+    /// Check the sender's scope before even a warm steer receipt can be read.
+    pub(crate) fn check_peer_steer(&self, sender: &Sender) -> anyhow::Result<()> {
+        let Self::SteerSend {
+            target,
+            work_id,
+            machine,
+            ..
+        } = self
+        else {
+            return Ok(());
+        };
+        if let Some(expected) = machine {
+            super::work_route::require_local_machine(expected)?;
+        }
+        let work = match target {
+            SteerTarget::Work { work_id } => Some(work_id),
+            _ => work_id.as_ref(),
+        };
+        if let Some(work) = work {
+            super::work_route::require_peer_work(&sender.repository, work)?;
+        } else if steer_repository(target, None)? != sender.repository {
+            return Err(Error::new(
+                ErrorCode::Invalid,
+                "Session belongs to a different repository",
+            )
+            .into());
+        }
+        Ok(())
+    }
+
     pub(crate) fn run(&self) -> anyhow::Result<WriteResult> {
         self.run_with(
             SteerDeliveryContext::Offline,
-            None,
-            |machine, sender, change| {
-                use loopflow_execution::machine::client::Connection;
-                match sender {
-                    Some(sender) => Remote::request(machine, sender, change),
-                    None => Connection::open_peer(machine, None)?.request(change),
-                }
+            &mut WriteContext::default(),
+            |machine, sender, change| match sender {
+                Some(sender) => Remote::request(machine, sender, change),
+                None => Connection::open_peer(machine, None)?.request(change),
             },
         )
     }
@@ -835,11 +971,38 @@ impl Write {
     pub(crate) fn run_with(
         &self,
         steering: SteerDeliveryContext<'_>,
-        key: Option<&str>,
+        context: &mut WriteContext<'_>,
         save: impl FnOnce(&Machine, Option<Sender>, &Write) -> anyhow::Result<Response>,
     ) -> anyhow::Result<WriteResult> {
+        if let Some(dispatch) = &context.dispatch {
+            // A lost reply may hide a successful save. Never resolve today's
+            // owner, fall back locally or turn an unreachable pin into a refusal.
+            let recover = || {
+                let machine = super::work_route::owner_machine(&dispatch.destination)?;
+                let remote = Remote::new(
+                    machine,
+                    dispatch.repository.clone(),
+                    self.clone(),
+                    false,
+                    None,
+                )?;
+                if dispatch.task.is_none() {
+                    return remote.send_pinned(save);
+                }
+                let Self::SteerSend { body, delivery, .. } = self else {
+                    unreachable!("only a steer can recover a dispatch")
+                };
+                let until = super::work_route::TaskPeer::deadline();
+                let connection = Connection::open_peer(&remote.machine, Some(until))?;
+                context.send_task(connection, until, remote.sender, body, *delivery)
+            };
+            let response = recover().map_err(|error| Error::outcome_unknown(&error))?;
+            return Ok(WriteResult::SteerSend(Box::new(
+                context.steer_receipt(response)?,
+            )));
+        }
         if let Self::RunAdmit(request) = self {
-            return self.run_admission(request, steering, key, save);
+            return self.run_admission(request, steering, context, save);
         }
         let spec = catalog::of(self);
         let (work, machine) = address_of!(self);
@@ -852,7 +1015,7 @@ impl Write {
                     if let Some(expected) = pin {
                         require_local_machine(expected)?;
                     }
-                    return self.execute(None, steering, key);
+                    return self.execute(None, steering, context);
                 };
                 let route = match pin {
                     Some(expected) => {
@@ -862,7 +1025,7 @@ impl Write {
                     None => loopflow_execution::machine::task::remote_task(work, None)?,
                 };
                 let Some(route) = route else {
-                    return self.execute(None, steering, key);
+                    return self.execute(None, steering, context);
                 };
                 let peer = super::work_route::owner_machine(&route.machine_id)?;
                 let sender = Sender {
@@ -870,14 +1033,14 @@ impl Write {
                     selection: Selection::origin_only()?,
                     secrets: Secrets::default(),
                 };
-                return self.answered(save(&peer, Some(sender), self)?.result);
+                return self.answered(context.received(save(&peer, Some(sender), self)?));
             }
             (Runs::OnMachine | Runs::OnMachineOrWork | Runs::OnSteerTarget, Some(id)) => {
                 let Some(peer) = super::work_route::explicit_peer(id)? else {
-                    return self.execute(None, steering, key);
+                    return self.execute(None, steering, context);
                 };
                 if spec.peer_context == PeerContext::Resident {
-                    return self.answered(save(&peer, None, &self.unpinned())?.result);
+                    return self.answered(context.received(save(&peer, None, &self.unpinned())?));
                 }
                 let Self::SteerSend {
                     target, work_id, ..
@@ -890,27 +1053,23 @@ impl Write {
                     _ => work_id.as_ref(),
                 };
                 let repository = steer_repository(target, work)?;
-                let remote = Remote::new(peer, repository, self.unpinned(), false, None)?;
-                return self.answered(
-                    remote.call_with(|peer, sender, change| save(peer, Some(sender), change))?,
-                );
+                let remote = Remote::new(peer, repository, self.clone(), false, None)?;
+                return remote.forward(context, save);
             }
             (Runs::Here | Runs::AllMachines | Runs::OnHub | Runs::OnWork | Runs::OnSession, _)
             | (Runs::OnMachine | Runs::OnMachineOrWork | Runs::OnSteerTarget, None) => {}
         }
         let Some(remote) = self.remote()? else {
-            return self.execute(None, steering, key);
+            return self.execute(None, steering, context);
         };
-        self.answered(
-            remote.call_with(|machine, sender, change| save(machine, Some(sender), change))?,
-        )
+        remote.forward(context, save)
     }
 
     fn run_admission(
         &self,
         request: &RunAdmitRequest,
         steering: SteerDeliveryContext<'_>,
-        key: Option<&str>,
+        context: &mut WriteContext<'_>,
         save: impl FnOnce(&Machine, Option<Sender>, &Write) -> anyhow::Result<Response>,
     ) -> anyhow::Result<WriteResult> {
         use loopflow_execution::engine::creation;
@@ -941,7 +1100,7 @@ impl Write {
             {
                 let here = registry.sqlite.saved_local_machine()?.id;
                 check_admission_destination(request, &here)?;
-                return self.execute(None, steering, key);
+                return self.execute(None, steering, context);
             }
             registry.sqlite.creation_dispatch(&request.creation_id)?
         } else {
@@ -965,7 +1124,7 @@ impl Write {
             let route =
                 super::work_route::route_to(request.work_id.as_str(), request.machine.as_ref())?;
             let Some(route) = route else {
-                return self.execute(None, steering, key);
+                return self.execute(None, steering, context);
             };
             let dispatch = CreationDispatch {
                 fingerprint: identity.fingerprint,
@@ -995,9 +1154,7 @@ impl Write {
                 true,
                 None,
             )?;
-            Ok(WriteResult::RunAdmit(remote.call_with(
-                |peer, sender, write| save(peer, Some(sender), write),
-            )?))
+            remote.forward(context, save)
         };
         send().map_err(|error: anyhow::Error| {
             if recovering
@@ -1014,7 +1171,7 @@ impl Write {
         self,
         steering: SteerDeliveryContext<'_>,
     ) -> anyhow::Result<WriteResult> {
-        self.execute(None, steering, None)
+        self.execute(None, steering, &mut WriteContext::default())
     }
 
     fn workspace_id(&self) -> Option<&WorkspaceId> {
@@ -1316,16 +1473,40 @@ impl Remote {
         })
     }
 
-    /// The answer of the destination's server; nothing runs here instead.
-    pub(super) fn call<T: DeserializeOwned>(&self) -> anyhow::Result<T> {
-        self.call_with(Self::request)
+    fn forward(
+        self,
+        context: &mut WriteContext<'_>,
+        save: impl FnOnce(&Machine, Option<Sender>, &Write) -> anyhow::Result<Response>,
+    ) -> anyhow::Result<WriteResult> {
+        if matches!(self.change, Write::SteerSend { .. }) {
+            context.reserve(SteerDispatch {
+                destination: self.machine.id.clone(),
+                repository: self.sender.repository.clone(),
+                task: None,
+            })?;
+            let response = self.send_pinned(save)?;
+            return Ok(WriteResult::SteerSend(Box::new(
+                context.steer_receipt(response)?,
+            )));
+        }
+        let response = save(&self.machine, Some(self.sender), &self.change)?;
+        self.change.answered(context.received(response))
     }
 
-    fn call_with<T: DeserializeOwned>(
-        &self,
-        send: impl FnOnce(&Machine, Sender, &Write) -> anyhow::Result<Response>,
-    ) -> anyhow::Result<T> {
-        let answer = send(&self.machine, self.sender.clone(), &self.change)?;
+    fn send_pinned(
+        mut self,
+        save: impl FnOnce(&Machine, Option<Sender>, &Write) -> anyhow::Result<Response>,
+    ) -> anyhow::Result<Response> {
+        if let Write::SteerSend { machine, .. } = &mut self.change {
+            *machine = Some(self.machine.id.clone());
+        }
+        save(&self.machine, Some(self.sender), &self.change)
+            .map_err(|error| Error::refused(&error, ErrorCode::OutcomeUnknown).into())
+    }
+
+    /// The answer of the destination's server; nothing runs here instead.
+    pub(super) fn call<T: DeserializeOwned>(&self) -> anyhow::Result<T> {
+        let answer = Self::request(&self.machine, self.sender.clone(), &self.change)?;
         Ok(serde_json::from_value(answer.result)?)
     }
 
@@ -1376,37 +1557,45 @@ pub(super) fn steer_read<T: DeserializeOwned>(
     Ok(Some(serde_json::from_value(answer.result)?))
 }
 
+/// Only a local, unpinned Task can still choose another destination.
+#[derive(Debug, Clone, Copy)]
+pub(super) enum SteerSource<'a> {
+    Local,
+    Pinned,
+    Peer(&'a Sender),
+}
+
 /// Resolve the Task for the CLI or a served request. A Machine receiving
 /// a forwarded request can save or sync the steer, but never forwards it again.
 pub(super) fn steer_task(
     repo: &Path,
     issue: &str,
     wave: Option<&str>,
-    message: &str,
-    delivery: loopflow_storage::steer::SteerDeliveryMode,
-    sender: Option<&Sender>,
+    message: SteerMessage<'_>,
+    source: SteerSource<'_>,
     steering: Option<SteerDeliveryContext<'_>>,
+    context: &mut WriteContext<'_>,
 ) -> anyhow::Result<SteerReceipt> {
     use super::work_route::TaskPeer;
-    use crate::server::wire::Operation;
     use loopflow_execution::engine::{Error, ErrorCode};
 
-    loopflow_execution::ops::task::validate_task_comment_input(message)
+    loopflow_execution::ops::task::validate_task_comment_input(message.text)
         .map_err(|error| Error::new(ErrorCode::Invalid, error.to_string()))?;
     let (store, task) = loopflow_execution::runtime::block_on(
         loopflow_execution::ops::task::resolve_saved_task(repo, wave, issue),
     )
     .with_context(|| format!("resolving Task {issue}"))?;
-    let participant = match sender {
-        Some(sender) => sender.selection.participant.clone(),
-        None => loopflow_execution::config::participant_name_in(repo)?,
+    let participant = match source {
+        SteerSource::Peer(sender) => sender.selection.participant.clone(),
+        SteerSource::Local | SteerSource::Pinned => {
+            loopflow_execution::config::participant_name_in(repo)?
+        }
     };
     let save = |fallback| {
         loopflow_execution::runtime::block_on(task::steer(
             &store,
             &task,
             message,
-            delivery,
             participant,
             fallback,
             |store, steer| match steering {
@@ -1419,48 +1608,50 @@ pub(super) fn steer_task(
         return save(None);
     };
     let name = peer.runs_on.machine.name();
-    let until = Some(TaskPeer::deadline());
-    let open = match sender {
-        None => peer.connect(repo, &task, until),
-        Some(_) if peer.registered.is_none() => Err(anyhow!("{name} is not registered here")),
-        Some(_) => Err(anyhow!("{name} now runs the Task")),
-    };
-    let mut connection = match open {
-        Ok(connection) => connection,
-        Err(error) => {
-            return save(Some((peer.runs_on.machine, format!("{error:#}"))));
+    let until = TaskPeer::deadline();
+    let open = || {
+        if !matches!(source, SteerSource::Local) {
+            return Err(if peer.registered.is_none() {
+                anyhow!("{name} is not registered here")
+            } else {
+                anyhow!("{name} now runs the Task")
+            });
         }
+        let machine = peer.machine()?;
+        let sender = Sender {
+            repository: task.repository_id.clone(),
+            selection: Selection::capture(repo, None)?,
+            secrets: Secrets::default(),
+        };
+        let connection = Connection::open_peer(&machine, Some(until))?;
+        Ok((machine, sender, connection))
+    };
+    let (machine, sender, connection) = match open() {
+        Ok(opened) => opened,
+        Err(error) => return save(Some((peer.runs_on.machine, format!("{error:#}")))),
     };
 
-    // Once transmitted, the owner may have saved it even if the reply is lost.
-    let change = Write::SteerSend {
-        target: SteerTarget::Work {
-            work_id: WorkId::parse(task.id.as_str())?,
-        },
-        body: message.to_owned(),
-        delivery,
-        work_id: None,
-        machine: None,
-    };
-    let mut receipt: SteerReceipt = connection
-        .request_until(Operation::Write(change), until)
-        .and_then(|answer| Ok(serde_json::from_value(answer.result)?))
-        .map_err(|error| Error::refused(&error, ErrorCode::OutcomeUnknown))?;
-    if receipt.delivery.reached == SteerReached::Owner {
-        receipt.delivery.sentence = format!("{name} · {}", receipt.delivery.sentence);
-        receipt.delivery.runs_on = Some(peer.runs_on.machine);
-    }
-    Ok(receipt)
+    // Only a failed initial connection can fall back to a local save.
+    context.reserve(SteerDispatch {
+        destination: machine.id,
+        repository: sender.repository.clone(),
+        task: Some(TaskDispatch {
+            work: WorkId::parse(task.id.as_str())?,
+            label: peer.runs_on.machine.label,
+        }),
+    })?;
+    let response = context.send_task(connection, until, sender, message.text, message.delivery)?;
+    context.steer_receipt(response)
 }
 
 /// `steer.send` on this Machine: the target names where it is saved, so a
 /// client needs no checkout path.
 fn send_steer(
     target: &SteerTarget,
-    body: &str,
-    delivery: loopflow_storage::steer::SteerDeliveryMode,
-    sender: Option<&Sender>,
+    message: SteerMessage<'_>,
+    source: SteerSource<'_>,
     steering: SteerDeliveryContext<'_>,
+    context: &mut WriteContext<'_>,
 ) -> anyhow::Result<SteerReceipt> {
     use loopflow_execution::engine::session::{self, SteerScope};
     use loopflow_storage::steer::SteerOwner;
@@ -1469,7 +1660,10 @@ fn send_steer(
         &loopflow_execution::store::storage_config_from_env()?,
     ))?;
     let store = std::sync::Arc::new(store);
-    let participant = sender.and_then(|sender| sender.selection.participant.as_deref());
+    let participant = match source {
+        SteerSource::Peer(sender) => sender.selection.participant.as_deref(),
+        SteerSource::Local | SteerSource::Pinned => None,
+    };
     let wave_name;
     let (directory, scope) = match target {
         SteerTarget::Session { session_id } => {
@@ -1491,10 +1685,10 @@ fn send_steer(
                     &repo,
                     task.id.as_str(),
                     None,
-                    body,
-                    delivery,
-                    sender,
+                    message,
+                    source,
                     Some(steering),
+                    context,
                 );
             }
             Some(SteerOwner::Wave(wave)) => {
@@ -1514,8 +1708,7 @@ fn send_steer(
         &store,
         &directory,
         scope,
-        body,
-        delivery,
+        message,
         participant,
         |store, steer| Ok(steering.read(store, steer)?),
     ))?)
@@ -1594,7 +1787,9 @@ mod tests {
 
     #[test]
     fn protocol_p1_recovers_admission_from_its_frozen_origin_after_a_move() {
-        use super::{Error, ErrorCode, RunAdmitRequest, SteerDeliveryContext, WriteResult};
+        use super::{
+            Error, ErrorCode, RunAdmitRequest, SteerDeliveryContext, WriteContext, WriteResult,
+        };
         use crate::lf::commands::read::Read;
         use loopflow_execution::machine::{client::Response, task::remote_task};
         use loopflow_execution::store::{machines, opening};
@@ -1666,7 +1861,7 @@ mod tests {
         let run = |change: &Write, result: anyhow::Result<Response>| {
             change.run_with(
                 SteerDeliveryContext::Offline,
-                None,
+                &mut WriteContext::default(),
                 |peer, sender, write| {
                     let Write::RunAdmit(forwarded) = write else {
                         panic!("expected admission")
@@ -1719,9 +1914,11 @@ mod tests {
             reply: checkpoint.clone(),
             session_id: None,
         };
-        let Err(error) = pinned_reply.run_with(SteerDeliveryContext::Offline, None, |_, _, _| {
-            panic!("a moved checkpoint must not be sent to either Machine")
-        }) else {
+        let Err(error) = pinned_reply.run_with(
+            SteerDeliveryContext::Offline,
+            &mut WriteContext::default(),
+            |_, _, _| panic!("a moved checkpoint must not be sent to either Machine"),
+        ) else {
             panic!("a pinned reply must refuse after a Work move");
         };
         let error = error.downcast::<Error>().unwrap();
@@ -1787,9 +1984,13 @@ mod tests {
             },
         ] {
             let error = Write::RunAdmit(changed)
-                .run_with(SteerDeliveryContext::Offline, None, |_, _, _| {
-                    panic!("conflicting requests must not reach a peer");
-                })
+                .run_with(
+                    SteerDeliveryContext::Offline,
+                    &mut WriteContext::default(),
+                    |_, _, _| {
+                        panic!("conflicting requests must not reach a peer");
+                    },
+                )
                 .unwrap_err();
             assert_eq!(refused(error), ErrorCode::Conflict);
         }
@@ -1823,9 +2024,13 @@ mod tests {
             .unwrap_err();
         assert_eq!(refused(error), ErrorCode::OutcomeUnknown);
         let error = announce
-            .run_with(SteerDeliveryContext::Offline, None, |_, _, _| {
-                panic!("an absent origin must not redirect this admission");
-            })
+            .run_with(
+                SteerDeliveryContext::Offline,
+                &mut WriteContext::default(),
+                |_, _, _| {
+                    panic!("an absent origin must not redirect this admission");
+                },
+            )
             .unwrap_err();
         assert_eq!(refused(error), ErrorCode::OutcomeUnknown);
     }

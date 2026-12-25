@@ -380,7 +380,7 @@ final class SessionTranscriptStore {
             return try await query.steerSession(session: key.sessionId, task: key.task,
                                                 message: body, delivery: delivery, requestID: requestID, machine: key.machineId)
                 .chatReceipt(task: key.task)
-        } catch let error as ServerError where error.code != nil && !error.mayHaveHappened {
+        } catch let error as ServerError where error.isDefiniteRefusal {
             throw SessionChatModel.SteerRejected(error.message)
         }
     }

@@ -68,7 +68,7 @@ Task here, such as one started on a rental.
 
 | What happens | You see |
 |---|---|
-| The Machine doesn't answer | The open fails naming the Machine, with `ssh <route> lf server status` to check it; retry the same command |
+| The Machine doesn't answer | The open fails naming the Machine, with `lf machine ls --check <name>` to check it; retry the same command |
 | The Task has no Workspace yet | **Not started**; `lf run LOO-12` or `lf worktree create --work LOO-12` starts it |
 | The Task moves while its tab is open | The tab stays on the Session it opened, on the old Machine, until that Session ends; `lf open LOO-12` again opens it where it is now |
 

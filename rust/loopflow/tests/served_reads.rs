@@ -1757,7 +1757,7 @@ fn served_binding_keeps_the_conversation_in_its_directory() {
         .create_named_worktree("delivery")
         .canonicalize()
         .unwrap();
-    let task: Value = serde_json::from_str::<serde_json::Value>(&read(
+    let created: Value = serde_json::from_str(&read(
         repo.path(),
         home.path(),
         &[
@@ -1771,8 +1771,7 @@ fn served_binding_keeps_the_conversation_in_its_directory() {
         ],
         None,
     ))
-    .unwrap()["task"]
-        .clone();
+    .unwrap();
     let session: Value = serde_json::from_str(&read(
         repo.path(),
         home.path(),
@@ -1782,18 +1781,26 @@ fn served_binding_keeps_the_conversation_in_its_directory() {
     .unwrap();
     assert_ne!(session["cwd"], destination.to_str().unwrap());
     let _server = Server::start(repo.path(), home.path());
-    let before = processes(&home.path().join("loopflow.db"));
+    let database = home.path().join("loopflow.db");
+    let before = processes(&database);
     let bound = server_write(Write::SessionBind {
         session_id: session["id"].as_str().unwrap().into(),
         work_id: None,
         machine: None,
-        task: task["id"].as_str().unwrap().into(),
+        task: created["task"]["id"].as_str().unwrap().into(),
         preview: false,
     });
     assert_eq!(bound["id"], session["id"]);
     assert_eq!(bound["cwd"], session["cwd"]);
     assert_eq!(bound["primary_scope"], "task");
-    assert_eq!(processes(&home.path().join("loopflow.db")), before);
+    assert_eq!(bound.get("agent_process_id"), Some(&Value::Null));
+
+    // The server must leave this prepared Session alone even after any recovery backoff.
+    let store = loopflow_execution::store::open_sqlite(&database).unwrap();
+    let due = loopflow_execution::ops::recovery::due_task_conversations(&store, i64::MAX).unwrap();
+    assert!(due.now.is_empty(), "{due:?}");
+    assert_eq!(due.next_at, None);
+    assert_eq!(processes(&database), before);
 }
 
 /// The repository's own Work, which top-level Work is filed under.
@@ -2667,15 +2674,16 @@ fn server_operations_match_their_lf_commands() {
             continue;
         };
         if matches!(query, Read::MachineDoctor {}) {
-            // The CLI and server read the Machine's PTY usage at different times.
+            // PTY usage and free disk space can change between the two reads.
             for report in [&mut served, &mut printed] {
-                let ptys = report["checks"]
-                    .as_array_mut()
-                    .unwrap()
-                    .iter_mut()
-                    .find(|check| check["name"] == "ptys")
-                    .expect("machine doctor reports PTY usage");
-                *ptys = serde_json::json!({"name": "ptys"});
+                let checks = report["checks"].as_array_mut().unwrap();
+                for name in ["ptys", "disk"] {
+                    let check = checks
+                        .iter_mut()
+                        .find(|check| check["name"] == name)
+                        .unwrap_or_else(|| panic!("machine doctor reports {name}"));
+                    *check = serde_json::json!({"name": name});
+                }
             }
         }
         assert_eq!(without_clock(served), without_clock(printed), "{argv:?}");

@@ -17,6 +17,7 @@ use anyhow::{Context, Result};
 use serde::Serialize;
 use time::OffsetDateTime;
 
+use loopflow_execution::build_identity::parse_version;
 use loopflow_execution::process::{OsProcess, RecordedProcess};
 use loopflow_execution::store::ProcessIdentityEvidence;
 use loopflow_model::id::LfProcessId;
@@ -287,17 +288,7 @@ fn binary_version(path: &Path) -> Option<String> {
     if !output.status.success() {
         return None;
     }
-    parse_version(&String::from_utf8_lossy(&output.stdout))
-}
-
-fn parse_version(output: &str) -> Option<String> {
-    // `lf 0.15.3+1660be243 (schema work 1660be243 on v0.15.3)`: the first word.
-    let version = output
-        .trim()
-        .strip_prefix("lf ")?
-        .split_whitespace()
-        .next()?;
-    Some(version.to_owned())
+    parse_version(String::from_utf8_lossy(&output.stdout).trim()).map(str::to_owned)
 }
 
 /// `3 processes on lf-d49c57c (0.14.16); 2 on lf-270110a (0.14.15)`.
@@ -545,12 +536,11 @@ mod tests {
     #[test]
     fn versions_come_from_the_binary_banner() {
         assert_eq!(
-            parse_version("lf 0.14.16+e9b2c2eac\n").as_deref(),
+            parse_version("lf 0.14.16+e9b2c2eac\n"),
             Some("0.14.16+e9b2c2eac")
         );
         assert_eq!(
-            parse_version("lf 0.15.3+d8e06926b.dirty (dirty build d8e06926b on v0.15.3)\n")
-                .as_deref(),
+            parse_version("lf 0.15.3+d8e06926b.dirty (dirty build d8e06926b on v0.15.3)\n"),
             Some("0.15.3+d8e06926b.dirty")
         );
         assert_eq!(parse_version("error: unexpected argument"), None);

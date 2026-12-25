@@ -537,6 +537,7 @@ mod tests {
         let write_delivery = |name: &str, session: Option<&str>, mtime: i64| {
             let path = deliveries.join(name);
             let delivery = ContextDelivery {
+                capture_key: None,
                 identity: session.map(|s| SessionIdentity {
                     session: s.to_owned(),
                     task: None,

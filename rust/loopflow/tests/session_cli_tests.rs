@@ -709,7 +709,10 @@ fn explicit_parent_shows_under_parent_and_update_reparents_without_cycles() {
     let cycle = cycle.output().unwrap();
     assert!(!cycle.status.success());
     let stderr = String::from_utf8_lossy(&cycle.stderr);
-    assert!(stderr.contains("cannot be its own ancestor"), "{stderr}");
+    assert!(
+        stderr.contains("invalid data: Work cannot be its own ancestor"),
+        "{stderr}"
+    );
 
     lf(&["task", "update", &apart_name, "--parent", "none"], None);
     let cleared = json(lf(&["task", "status", &apart_name, "--json"], None));

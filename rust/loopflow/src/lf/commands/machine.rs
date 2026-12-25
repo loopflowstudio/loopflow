@@ -1,18 +1,20 @@
 //! Register Machines and manage their connections.
 
-use anyhow::{anyhow, Context};
+use anyhow::{anyhow, bail, Context};
 use serde::{Deserialize, Serialize};
 use std::io::{self, IsTerminal, Write};
-use std::process::Stdio;
+use std::process::{Command, Stdio};
 
 use crate::lf::{MachineAuthCommand, MachineCommand, OndemandCommand};
 use loopflow_execution::machine::client::{service_is_stopped, Connection};
 use loopflow_execution::machine::connection::{
-    find_machine, install_command, local_machine, probe, report_version, update_command,
-    verify_identity, ConnectionFailure, FailureKind, INSTALL_COMMAND,
+    find_machine, install_command, local_machine, pinned_install_command, probe, probe_machine,
+    report_version, update_command, verify_identity, ConnectionFailure, FailureKind,
+    INSTALL_COMMAND,
 };
 use loopflow_execution::machine::login;
 use loopflow_execution::machine::ssh::remote_path;
+use loopflow_execution::machine_route::bounded_ssh_args;
 use loopflow_execution::ops::plan_hub;
 use loopflow_execution::store::Store;
 use loopflow_model::contract::{
@@ -28,6 +30,7 @@ use super::read::Read;
 pub fn run(cmd: &MachineCommand, batch: bool, args: &[String], json: bool) -> anyhow::Result<()> {
     // Rentals own their runtimes, so they dispatch before this one opens.
     match cmd {
+        MachineCommand::Update { label } => return update(label),
         MachineCommand::Pool { cmd } => return super::rental::run_pool(cmd, json),
         MachineCommand::Ondemand {
             cmd: OndemandCommand::End { label, force },
@@ -445,7 +448,6 @@ async fn run_async(cmd: &MachineCommand, batch: bool, json: bool) -> anyhow::Res
                 }
                 result => result?,
             };
-            report_version(target, &probe.version);
             let route = if target == "local" {
                 "ssh://local"
             } else {
@@ -459,6 +461,7 @@ async fn run_async(cmd: &MachineCommand, batch: bool, json: bool) -> anyhow::Res
                 _ => label,
             };
             let machine = store.add_machine(&id, route, &label).await?;
+            report_version(&machine.name(), &probe.version);
             if pool.is_some() || cost_usd.is_some() || expires_at.is_some() || slots.is_some() {
                 loopflow_execution::store::rentals::set_machine_ownership(
                     &store.sqlite,
@@ -591,8 +594,10 @@ async fn run_async(cmd: &MachineCommand, batch: bool, json: bool) -> anyhow::Res
                         status.remote_version.as_deref().unwrap_or("unknown"),
                         status.local_version
                     );
-                    if let Some(version) = &status.remote_version {
-                        report_version(&status.machine.route, version);
+                    if let (ConnectionState::Reachable, Some(version)) =
+                        (&status.state, &status.remote_version)
+                    {
+                        report_version(&status.machine.name(), version);
                     }
                 }
                 statuses.push(status);
@@ -619,9 +624,10 @@ async fn run_async(cmd: &MachineCommand, batch: bool, json: bool) -> anyhow::Res
         MachineCommand::Cleanup { .. }
         | MachineCommand::Holdings { .. }
         | MachineCommand::Pool { .. }
-        | MachineCommand::Ondemand { .. } => {
+        | MachineCommand::Ondemand { .. }
+        | MachineCommand::Update { .. } => {
             unreachable!(
-                "machine cleanup, holdings, pool and ondemand dispatch before the store opens"
+                "machine cleanup, holdings, pool, ondemand and update dispatch before the store opens"
             )
         }
     }
@@ -824,13 +830,14 @@ struct HeldTask {
 }
 
 async fn connection_status(store: &Store, machine: Machine) -> anyhow::Result<MachineStatus> {
+    let rental = store.sqlite.rental_for_machine(&machine.id)?;
     let (state, remote_version, error) = if let Some(ended) = rental_ended(store, &machine.id)? {
         (ConnectionState::EndedRental, None, Some(ended))
     } else {
-        match probe(&machine.route, false).await {
+        match probe_machine(&machine, false, rental.is_some()).await {
             Ok(probe) => {
                 let version = Some(probe.version);
-                match probe.id.and_then(|id| verify_identity(&machine.id, id)) {
+                match probe.id.and_then(|id| verify_identity(&machine.id, &id)) {
                     Ok(()) => (ConnectionState::Reachable, version, None),
                     Err(error) => (ConnectionState::Error, version, Some(error.to_string())),
                 }
@@ -842,9 +849,61 @@ async fn connection_status(store: &Store, machine: Machine) -> anyhow::Result<Ma
         state,
         remote_version,
         error,
-        update_command: update_command(&machine.route),
+        update_command: update_command(&machine.name()),
         local_version: crate::build_info::BUILD_VERSION.to_owned(),
         machine,
+    })
+}
+
+fn update(label: &str) -> anyhow::Result<()> {
+    use super::install::RemoteInstall;
+
+    let local_only = || anyhow!("run `lf install` to update this Machine");
+    if label == "local" {
+        return Err(local_only());
+    }
+    let (machine, private) = loopflow_execution::runtime::block_on(async {
+        let store = loopflow_execution::store::read_existing_registry()?.with_context(|| {
+            format!("machine {label:?} is not added; run `lf machine add {label}` first")
+        })?;
+        let local = store.sqlite.saved_local_machine()?.id;
+        if local.as_str() == label {
+            return Err(local_only());
+        }
+        let machine = find_machine(&store, label).await?;
+        if machine.is_local() || machine.id == local {
+            return Err(local_only());
+        }
+        let rental = store.sqlite.rental_for_machine(&machine.id)?;
+        if rental
+            .as_ref()
+            .is_some_and(|rental| !rental.state.is_live())
+        {
+            bail!("{}: rental ended", machine.name());
+        }
+        Ok((machine, rental.is_some()))
+    })?;
+    let name = machine.name();
+    let ssh_args = bounded_ssh_args(&machine.route, false)?;
+    let ssh = || {
+        let mut command = Command::new("ssh");
+        command.args(&ssh_args);
+        command
+    };
+    let remote = RemoteInstall::probe(ssh(), &machine.id, private)
+        .with_context(|| format!("inspect {name} before updating it"))?;
+    let local = crate::build_info::BUILD_VERSION;
+    let pin = pinned_install_command(&remote.version);
+    if remote.version == local && pin.is_some() {
+        println!("{name}: already running lf {local}");
+        return Ok(());
+    }
+    println!("{name}: {} → {local}", remote.version);
+    remote.update(ssh(), private).with_context(|| match pin {
+        Some(command) => format!(
+            "could not update {name}; to install its build on this Machine, run `{command}`"
+        ),
+        None => format!("could not update {name}; to update this Machine, run `lf install`"),
     })
 }
 

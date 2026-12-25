@@ -249,6 +249,7 @@ pub(crate) const CATALOG: &[OperationSpec] = &[
     read("work.changes").runs(OnWork),
     read("repo.path"),
     read("machine.doctor"),
+    answer("machine.file_access"),
     read("repo.ci"),
     read("skill.ls").repository(),
     // Shared writes.

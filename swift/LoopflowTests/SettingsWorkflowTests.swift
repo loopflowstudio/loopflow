@@ -49,6 +49,8 @@ struct SettingsWorkflowTests {
         let matches: [(String, SettingsMatch)] = [
             ("Queue", .chatBusySendMode), ("Essential", .chatActivity), ("theme", .theme),
             ("comfortable", .interfaceDensity), ("QR", .mobileAccess),
+            ("File access", .fileAccess), ("Full Disk Access", .fileAccess),
+            ("Desktop", .fileAccess), ("Privacy", .fileAccess),
             ("Find position", .chatFindCorner), ("Live tail", .chatLiveTail),
             ("Content size", .contentSize), ("Code size", .codeSize), ("Notifications", .notifications),
             ("Next Waiting Work", .shortcut(WorkAction.nextWaiting.shortcut)),
@@ -351,6 +353,43 @@ struct SettingsWorkflowTests {
             try await waitFor { scroll.documentVisibleRect.maxY >= document.bounds.maxY - 45 }
             host.rootView = pane("agent")
             try await waitFor { scroll.documentVisibleRect.maxY < document.bounds.midY + scroll.contentSize.height / 2 }
+        }
+    }
+
+    @Test func fileAccessOffersSystemSettingsUnlessGrantedOrUnlinked() throws {
+        let readings = try JSONDecoder().decode([FileAccess].self, from: loadFixtureData("contract_file_access.json"))
+        let model = ScopedSettingsModel()
+        let view = MachineFileAccess(model: model, highlightedKey: nil)
+        for access in readings {
+            model.fileAccess = .success(access)
+            let row = try view.inspect().find(viewWithId: SettingsMatch.fileAccess.id)
+            _ = try row.find(text: access.sentence)
+            #expect(((try? row.find(InlineCallout<EmptyView>.self)) != nil) == access.warning)
+            let offersSettings = (try? row.find(button: "Open System Settings")) != nil
+            #expect(offersSettings == (access.fullDisk != .granted && access.settingsURL != nil))
+        }
+        model.fileAccess = .success(nil)
+        #expect(try view.inspect().findAll(ViewType.Text.self).isEmpty)
+    }
+
+    @Test(.requiresDisplay) func fileAccessReadsTheLocalMachineOnAppearAndActivation() async throws {
+        try await withThemeServer { location, _ in
+            let model = ScopedSettingsModel(location: location)
+            let view = MachineFileAccess(model: model, highlightedKey: nil)
+            _ = NSApplication.shared
+            let window = NSWindow(contentViewController: NSHostingController(rootView: view))
+            window.isReleasedWhenClosed = false
+            window.alphaValue = 0
+            window.orderBack(nil)
+            defer { window.close() }
+
+            try await waitFor { model.fileAccess != nil }
+            let first = try #require(try model.fileAccess?.get())
+            #expect(!first.sentence.isEmpty)
+            model.fileAccess = nil
+            NotificationCenter.default.post(name: NSApplication.didBecomeActiveNotification, object: NSApp)
+            try await waitFor { model.fileAccess != nil }
+            #expect(try model.fileAccess?.get() == first)
         }
     }
 

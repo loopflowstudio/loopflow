@@ -10,6 +10,7 @@ mkdir -p .lf/scratch
 capture=$(mktemp -d "$PWD/.lf/scratch/iphone.XXXXXX")
 uv run python scripts/test_ios.py \
   -only-testing:LoopflowiOSTests/SessionChatTests/testMobileHomeChatAndCompanion \
+  -only-testing:LoopflowiOSTests/SessionChatTests/testMobilePagesScreenshot \
   -resultBundlePath "$capture/screens.xcresult"
 xcrun xcresulttool export attachments --path "$capture/screens.xcresult" \
   --output-path "$capture/screens"

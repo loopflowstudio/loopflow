@@ -844,30 +844,21 @@ pub fn installed_app() -> Option<PathBuf> {
 /// `<App>.app/Contents/MacOS/lf`, excluding retired bundles parked under
 /// `.<App>.noindex/<slot>/<App>`.
 pub fn is_app_helper(path: &Path) -> bool {
-    let tail: Vec<_> = path
-        .iter()
-        .rev()
-        .take(4)
-        .map(|name| name.to_str())
-        .collect();
-    matches!(tail[..], [Some("lf"), Some("MacOS"), Some("Contents"), Some(bundle)] if bundle.ends_with(".app"))
-        && !is_retired_app_helper(path)
+    path.ends_with("Contents/MacOS/lf") && path.ancestors().nth(3).is_some_and(is_live_app_bundle)
 }
 
-fn is_retired_app_helper(path: &Path) -> bool {
-    let Some(bundle) = path.ancestors().nth(3) else {
+pub(crate) fn is_live_app_bundle(bundle: &Path) -> bool {
+    if bundle.extension() != Some("app".as_ref()) {
         return false;
-    };
-    let Some(bundle_name) = bundle.file_name().and_then(|name| name.to_str()) else {
-        return false;
-    };
-    let scratch_name = format!(".{bundle_name}.noindex");
-    bundle
-        .parent()
-        .and_then(Path::parent)
-        .and_then(Path::file_name)
-        .and_then(|name| name.to_str())
-        == Some(scratch_name.as_str())
+    }
+    let mut scratch = OsString::from(".");
+    scratch.push(
+        bundle
+            .file_name()
+            .expect("an app extension implies a file name"),
+    );
+    scratch.push(".noindex");
+    bundle.ancestors().nth(2).and_then(Path::file_name) != Some(scratch.as_os_str())
 }
 
 /// A build runs its own code on whichever home it selects. A private home
@@ -1032,7 +1023,7 @@ fn resolve_entry_target(entry: &Path) -> Result<PathBuf> {
 
 /// Whether two executables are one build: the same file, or the same bytes at
 /// different paths, as Desktop's bundled lf and the installed CLI artifact are.
-fn same_build(a: &Path, b: &Path) -> bool {
+pub(crate) fn same_build(a: &Path, b: &Path) -> bool {
     let (Ok(a), Ok(b)) = (fs::canonicalize(a), fs::canonicalize(b)) else {
         return false;
     };

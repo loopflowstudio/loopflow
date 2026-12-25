@@ -2522,12 +2522,23 @@
           },
           "type": "array"
         },
+        "file_access": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FileAccess"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "store": {
           "$ref": "#/$defs/StoreReport"
         }
       },
       "required": [
         "store",
+        "file_access",
         "checks"
       ],
       "type": "object"
@@ -2656,6 +2667,93 @@
         }
       ]
     },
+    "FileAccess": {
+      "additionalProperties": false,
+      "properties": {
+        "full_disk": {
+          "$ref": "#/$defs/FullDiskAccess"
+        },
+        "sentence": {
+          "type": "string"
+        },
+        "settings_url": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "subject": {
+          "$ref": "#/$defs/FileAccessSubject"
+        },
+        "warning": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "subject",
+        "full_disk",
+        "sentence",
+        "warning",
+        "settings_url"
+      ],
+      "type": "object"
+    },
+    "FileAccessSubject": {
+      "description": "The responsible process macOS uses for a held agent's file access.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "bundle_path": {
+              "type": "string"
+            },
+            "kind": {
+              "const": "app",
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "name",
+            "bundle_path"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "binary",
+              "type": "string"
+            },
+            "path": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "path"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "unknown",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        }
+      ]
+    },
     "FlowSelector": {
       "oneOf": [
         {
@@ -2730,6 +2828,14 @@
           "type": "object"
         }
       ]
+    },
+    "FullDiskAccess": {
+      "enum": [
+        "granted",
+        "not_granted",
+        "unknown"
+      ],
+      "type": "string"
     },
     "GraphCatalogEntry": {
       "description": "One autonomous Graph definition, as it would be captured if started now.",
@@ -9084,6 +9190,43 @@
           },
           "x-runs": "here",
           "x-subscribable": true
+        },
+        {
+          "additionalProperties": false,
+          "description": "File access for a new held agent on this Machine. Null off macOS.",
+          "examples": [
+            {
+              "kind": "machine.file_access"
+            }
+          ],
+          "properties": {
+            "kind": {
+              "const": "machine.file_access",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
+          "x-result": {
+            "anyOf": [
+              {
+                "$ref": "#/$defs/FileAccess"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "x-runs": "here",
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,

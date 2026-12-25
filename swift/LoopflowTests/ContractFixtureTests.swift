@@ -180,8 +180,10 @@ struct ContractFixtureTests {
     }
 
     @Test func readerDistinguishesLiveCachedAndUnreachable() throws {
-        let readings = try check([MachineReading<MachineState>].self, "machine_reading",
-                                 openObjects: ["/0/reading/value/read_at", "/1/reading/value/read_at"])
+        let fleet = try check(FleetState.self, "machine_reading", openObjects: [
+            "/machines/0/reading/value/read_at", "/machines/1/reading/value/read_at"
+        ])
+        let readings = fleet.machines
         guard case .live(let live) = readings[0].reading,
               case .cached(let at, let cached) = readings[1].reading,
               case .unreachable(let lastSeen, _) = readings[2].reading,
@@ -195,9 +197,16 @@ struct ContractFixtureTests {
         #expect(lastSeen?.rawValue == 1796506970 && unknownLastSeen == nil)
     }
 
+    @Test func fleetRequiresAnExplicitSetAsideConclusion() throws {
+        let fleet = try check(FleetState.self, "fleet_known", openObjects: ["/machines/0/reading/value/read_at"])
+        #expect(fleet.setAside == .known(repositories: [WorkId("repo_00000000000000000000000000000005")]))
+        let invalid = Data(#"{"state":"pending","repositories":[]}"#.utf8)
+        #expect(throws: DecodingError.self) { try JSONDecoder().decode(SetAside.self, from: invalid) }
+    }
+
     @Test func unreachableReadingsRejectBodiesAndRequireIdentity() throws {
-        let data = try loadFixtureData("contract_machine_reading.json")
-        let entries = try #require(JSONSerialization.jsonObject(with: data) as? [[String: Any]])
+        let fleet = try loadFixture("contract_machine_reading.json")
+        let entries = try #require(fleet["machines"] as? [[String: Any]])
         var unreachable = entries[2]
         var reading = try #require(unreachable["reading"] as? [String: Any])
         let live = try #require(entries[0]["reading"] as? [String: Any])

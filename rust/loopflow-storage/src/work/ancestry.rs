@@ -1,5 +1,7 @@
 //! Resolve Work identities in a repository and walk their ancestors.
 
+use std::collections::HashMap;
+
 use crate::sqlite::{plan_carriers::PERSONAL_CHANNEL, SqliteStore};
 use crate::StoreResult;
 use loopflow_model::durable::RepositoryId;
@@ -505,6 +507,29 @@ impl<'a> WorkAncestry<'a> {
 }
 
 impl SqliteStore {
+    /// First repository on each Work's path, including ended Work and repositories themselves.
+    pub fn repository_ancestors(&self, works: &[WorkId]) -> StoreResult<HashMap<WorkId, WorkId>> {
+        if works.is_empty() {
+            return Ok(HashMap::new());
+        }
+        let ids = serde_json::to_string(works)?;
+        let mut conn = self.conn.lock().expect("store mutex poisoned");
+        let snapshot = conn.savepoint()?;
+        let mut query = snapshot.prepare_cached(
+            "WITH RECURSIVE path(work,id,parent,is_repo,depth) AS (
+                SELECT w.id,w.id,w.parent_task_id,w.id IS w.sync_channel,0
+                FROM json_each(?1) ids CROSS JOIN tasks w ON w.id=ids.value
+                UNION ALL
+                SELECT p.work,w.id,w.parent_task_id,w.id IS w.sync_channel,p.depth+1
+                FROM path p CROSS JOIN tasks w ON w.id=p.parent
+                WHERE NOT p.is_repo AND p.depth<64
+            )
+            SELECT work,id FROM path WHERE is_repo",
+        )?;
+        let rows = query.query_map([ids], |row| Ok((row.get(0)?, row.get(1)?)))?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
     /// Whether `root` is `wave` itself or an ancestor in its repository.
     pub fn wave_contains(&self, root: &WaveId, wave: &WaveId) -> StoreResult<bool> {
         let conn = self.conn.lock().expect("store mutex poisoned");
@@ -534,6 +559,32 @@ mod tests {
     use loopflow_model::durable::TaskId;
     use loopflow_model::id::WorkId;
     use loopflow_model::plan::PlanField;
+
+    #[test]
+    fn repository_ancestors_include_ended_work_and_skip_unplaced_ids() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = test_fixture::open(&dir.path().join("store.db")).unwrap();
+        let repo = WorkId::parse(test_fixture::repository(&store, "/repo").as_str()).unwrap();
+        let area = WorkId::new();
+        let ended = WorkId::new();
+        store
+            .save_work(&area, &[PlanField::Parent(Some(repo.clone()))], None)
+            .unwrap();
+        store
+            .save_work(
+                &ended,
+                &[PlanField::Parent(Some(area)), PlanField::EndedAt(Some(1))],
+                None,
+            )
+            .unwrap();
+
+        let paths = store
+            .repository_ancestors(&[repo.clone(), ended.clone(), WorkId::new()])
+            .unwrap();
+        assert_eq!(paths.len(), 2);
+        assert_eq!(paths[&repo], repo);
+        assert_eq!(paths[&ended], repo);
+    }
 
     #[test]
     fn work_paths_round_trip_across_unnamed_parents_and_scopes() {

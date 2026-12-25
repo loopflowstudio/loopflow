@@ -722,7 +722,9 @@ struct ServerProtocolTests {
         let attendance = try attended.decode(WorkAttendance.self)
         #expect(attendance.execution.attended && attendance.execution.status == .idle)
         #expect(revisions == Revisions(["planning": 4]))
-        let first = try #require(try machines.decode([MachineReading<MachineState>].self).first)
+        let fleet = try machines.decode(FleetState.self)
+        #expect(fleet.setAside == .unknown(sentence: "No reading from Mini (unreachable: Machine did not answer)"))
+        let first = try #require(fleet.machines.first)
         #expect(first.machine == "home_00000000000000000000000000000002")
         guard case .live(let state) = first.reading else {
             Issue.record("Missing live Machine reading")

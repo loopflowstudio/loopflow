@@ -168,7 +168,7 @@ public final class RemoteMobileClient: MobileTaskCreationClient {
         var placements: [MobileTaskRow.Placement] = []
         var unread: String?
         let machines = try await connection().read(.machinesState(), deadline: ServerLink.readDeadline)
-            .decode([MachineReading<MachineState>].self)
+            .decode(FleetState.self).machines
         for machine in machines {
             switch machine.reading {
             case .live(let state), .cached(_, let state):

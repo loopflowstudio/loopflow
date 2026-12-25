@@ -5,8 +5,7 @@ use std::path::Path;
 
 use anyhow::{bail, Context, Result};
 use loopflow_model::contract::{
-    Checkpoint, MachineReading, MachineReadingValue, MachineState, Run, RunList, RunStepState,
-    Stop, WorkExecution,
+    Checkpoint, FleetState, MachineReadingValue, Run, RunList, RunStepState, Stop, WorkExecution,
 };
 use loopflow_model::durable::MachineId;
 use loopflow_model::id::{LfProcessId, RunId, RunStepId, WorkId};
@@ -25,9 +24,8 @@ pub(super) struct Resolved {
 /// Every Machine's reading of its Work, newest evidence first: live where
 /// reachable, otherwise what was last cached.
 fn works() -> Result<impl Iterator<Item = (MachineId, WorkExecution)>> {
-    let readings: Vec<MachineReading<MachineState>> =
-        serde_json::from_value(Read::MachinesState { status: None }.read()?)?;
-    Ok(readings.into_iter().flat_map(|machine| {
+    let fleet: FleetState = serde_json::from_value(Read::MachinesState { status: None }.read()?)?;
+    Ok(fleet.machines.into_iter().flat_map(|machine| {
         let works = match machine.reading {
             MachineReadingValue::Live { value } | MachineReadingValue::Cached { value, .. } => {
                 value.works

@@ -183,8 +183,8 @@ actor LiveWorkTransport: WorkTransport {
             }
             _ = try await write(.workMove(work: work, machine: destination),
                                 requestID: UUID().uuidString)
-            let rows: [MachineReading<MachineState>] = try await read(.machinesState())
-            for row in rows where row.machine == destination {
+            let fleet: FleetState = try await read(.machinesState())
+            for row in fleet.machines where row.machine == destination {
                 guard case .live(let state) = row.reading else { break }
                 if let moved = state.works.first(where: { $0.workId == work })?.workspaces
                     .first(where: { $0.repository == checkout.repository }) { return moved }

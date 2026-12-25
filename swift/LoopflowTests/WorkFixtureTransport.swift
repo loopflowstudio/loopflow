@@ -97,7 +97,7 @@ actor WorkFixtureTransport: WorkTransport {
         fixtureUsage = try Self.decode(loadFixture("contract_usage_report.json"))
 
         let readingData = try loadFixtureData("contract_machine_reading.json")
-        let machineReadings = try JSONDecoder().decode([MachineReading<MachineState>].self, from: readingData)
+        let machineReadings = try JSONDecoder().decode(FleetState.self, from: readingData).machines
         let laptopReading = try Self.cast(machineReadings.first) as MachineReading<MachineState>
         let overlay = try loadFixture("contract_machine_state.json")
         let laptopSeed: MachineState = try Self.decode(overlay)

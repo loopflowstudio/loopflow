@@ -158,7 +158,7 @@ struct ServerClientTests {
     @Test(.timeLimit(.minutes(1))) @MainActor
     func sixWorkPanesUseOneFleetSubscription() async throws {
         let fleet = try loadFixtureData("contract_machine_reading.json")
-        let machine = try #require(try JSONDecoder().decode([MachineReading<MachineState>].self, from: fleet).first?.machine)
+        let machine = try #require(try JSONDecoder().decode(FleetState.self, from: fleet).machines.first?.machine)
         let peer = try ServerPeer(machine: machine)
         let work = try JSONSerialization.data(withJSONObject: #require(loadFixture("contract_work.json")["list"]))
         let sessions = try loadFixture("contract_session.json")["sessions"] as? [[String: Any]]

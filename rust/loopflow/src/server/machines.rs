@@ -6,9 +6,9 @@ use std::time::{Duration, Instant, SystemTime};
 
 use anyhow::{Context, Result};
 use loopflow_execution::machine::client::Connection;
-use loopflow_execution::{observe, store};
+use loopflow_execution::{observe, set_aside, store};
 use loopflow_model::contract::{
-    MachineReading, MachineReadingValue, MachineState, UnixSeconds, WorkExecutionStatus,
+    FleetState, MachineReading, MachineReadingValue, MachineState, UnixSeconds, WorkExecutionStatus,
 };
 use loopflow_model::durable::Machine;
 use serde_json::Value;
@@ -84,7 +84,7 @@ pub(super) fn read(
         (local, answers)
     });
     let mut cached = LazyCell::new(held);
-    let mut readings = std::iter::once(&local)
+    let readings = std::iter::once(&local)
         .chain(&peers)
         .zip(std::iter::once(state).chain(answers))
         .map(|(machine, answer)| {
@@ -94,8 +94,24 @@ pub(super) fn read(
             )
         })
         .collect::<Vec<_>>();
-    filter(&mut readings, status);
-    Ok(serde_json::to_value(readings)?)
+    Ok(serde_json::to_value(assemble(readings, status)?)?)
+}
+
+pub(super) fn assemble(
+    mut machines: Vec<MachineReading<MachineState>>,
+    status: Option<&[WorkExecutionStatus]>,
+) -> Result<FleetState> {
+    let set_aside = set_aside::fold(&machines, |works| {
+        let Some(store) = store::read_existing_registry()? else {
+            return Ok(HashMap::new());
+        };
+        store.sqlite.repository_ancestors(works)
+    })?;
+    filter(&mut machines, status);
+    Ok(FleetState {
+        machines,
+        set_aside,
+    })
 }
 
 pub(super) fn resolve(

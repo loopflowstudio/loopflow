@@ -138,6 +138,7 @@ pub(super) const REQUESTS: &[&str] = &[
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/work_link_resolve.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/repo_path.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/machine_doctor.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/machine_file_access.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/run_pause.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/run_continue.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/work_link_add.json"),
@@ -765,6 +766,28 @@ mod tests {
                 _ => true,
             };
             assert!(embedded, "{name} is not embedded in server::schema");
+        }
+    }
+
+    #[test]
+    fn machine_file_access_round_trips_and_accepts_null_off_macos() {
+        use crate::server::wire::ClientMessage;
+
+        let fixture = fixtures().remove("machine_file_access").unwrap();
+        let request: ClientMessage = serde_json::from_value(fixture.clone()).unwrap();
+        assert_eq!(serde_json::to_value(request).unwrap(), fixture);
+
+        let schema = describe();
+        let operation = &operations(&schema)["machine.file_access"];
+        assert_eq!(operation["x-subscribable"], false);
+        let result = validator(&schema, &operation["x-result"]);
+        assert!(result.is_valid(&Value::Null));
+        let cases: Vec<Value> = serde_json::from_str(include_str!(
+            "../../../../tests/fixtures/dto/contract_file_access.json"
+        ))
+        .unwrap();
+        for access in cases {
+            assert!(result.is_valid(&access), "{access}");
         }
     }
 

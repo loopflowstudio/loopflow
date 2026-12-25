@@ -1,5 +1,6 @@
 //! Target client DTOs. A type may change until its first producer serves it.
 
+mod file_access;
 mod harness_models;
 mod machine_state;
 mod run;
@@ -17,6 +18,7 @@ mod work;
 mod work_proof;
 mod workspace;
 
+pub use file_access::{FileAccess, FileAccessSubject, FullDiskAccess};
 pub use harness_models::{
     HarnessCatalog, HarnessDetail, HarnessModelOption, ModelSwitchCapability,
 };

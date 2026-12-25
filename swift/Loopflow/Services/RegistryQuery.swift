@@ -50,6 +50,7 @@ public enum ServedRead: Equatable, Sendable, Encodable {
     case workLinkResolve(directory: String, url: String)
     case repoPath(id: String)
     case machineDoctor
+    case machineFileAccess
     /// The discoverable commands, Skills, Flows and Waves under `path`.
     case skillLs(directory: String, path: [String])
 
@@ -131,6 +132,7 @@ public enum ServedRead: Equatable, Sendable, Encodable {
             TaggedFields("work.link.resolve", ["directory": directory, "url": url])
         case .repoPath(let id): TaggedFields("repo.path", ["id": id])
         case .machineDoctor: TaggedFields("machine.doctor")
+        case .machineFileAccess: TaggedFields("machine.file_access")
         case .skillLs(let directory, let path): TaggedFields("skill.ls", ["directory": directory, "path": path])
         }
     }

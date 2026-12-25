@@ -54,6 +54,8 @@ struct ScopedSettings: View {
                             Task { await SystemAttentionNotifications.requestAuthorization() }
                         }
                 }
+            } else if pane == .machines {
+                MachineFileAccess(model: model, highlightedKey: highlightedKey)
             } else if pane == .project {
                 scopeSelector
             }

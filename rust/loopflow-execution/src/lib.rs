@@ -16,6 +16,7 @@ pub mod disk;
 pub mod durable;
 pub mod engine;
 pub mod error;
+pub mod file_access;
 pub mod git;
 pub mod graph;
 pub mod harness;

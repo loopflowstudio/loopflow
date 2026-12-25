@@ -90,18 +90,11 @@ final class SessionChatTests: XCTestCase {
 
     func testMobileHomeChatAndCompanion() async throws {
         let terracotta = try XCTUnwrap(ThemeDefinition.builtins.first { $0.name == "Terracotta" })
-        // Start the Simulator's WebKit processes while capturing the native scenes.
-        let configuration = WKWebViewConfiguration()
-        configuration.websiteDataStore = .nonPersistent()
-        let browser = WKWebView(frame: .zero, configuration: configuration)
-        browser.loadHTMLString("", baseURL: nil)
-        defer { browser.stopLoading() }
-
         for (scene, theme, size) in [
             ("waiting", ThemeDefinition.light, DynamicTypeSize.large),
             ("work", .dark, .large), ("chat", .light, .large), ("brief", .dark, .large),
             ("changes", terracotta, .large), ("workflow", .light, .accessibility2),
-            ("files", .dark, .large), ("pages", .light, .large)
+            ("files", .dark, .large)
         ] {
             let fixture = try await Fixture(waiting: true)
             defer { fixture.forget() }
@@ -120,18 +113,7 @@ final class SessionChatTests: XCTestCase {
             let view = root.environment(\.scenePhase, .active).environment(\.theme, theme)
                 .environment(\.colorScheme, theme.colorScheme).environment(\.palette, theme.palette)
                 .environment(\.dynamicTypeSize, size)
-            try await capture(view, name: "mobile-" + scene, width: 375) { window in
-                if scene == "pages" {
-                    try await Self.until {
-                        guard let page = self.webView(in: window) else { return false }
-                        return page.url != nil && !page.isLoading
-                    }
-                    let page = try XCTUnwrap(self.webView(in: window))
-                    let heading = try await page.evaluateJavaScript("document.querySelector('h1')?.textContent")
-                    XCTAssertEqual(heading as? String, "Draft recovery")
-                    let reads = await fixture.server.fileReads
-                    XCTAssertEqual(reads, ["study.html"])
-                }
+            try await capture(view, name: "mobile-" + scene, width: 375) { _ in
                 if scene == "chat" {
                     let stream = fixture.feed.sessionChats.stream(for: fixture.sessionID, task: fixture.task.id)
                     try await Self.until { stream.isLive }
@@ -139,6 +121,49 @@ final class SessionChatTests: XCTestCase {
             }
             let operations = await fixture.server.terminalOperations
             XCTAssertTrue(operations.isEmpty)
+        }
+    }
+
+    func testCompanionLoadsLatestCompiledPage() async throws {
+        let fixture = try await Fixture()
+        defer { fixture.forget() }
+        let placement = try XCTUnwrap(fixture.feed.row(WorkId(fixture.task.id))?.workspace)
+        let address = WorkspaceAddress(workspace: placement.workspace.id, machine: placement.machine)
+        var rendered: (path: String, html: String)?
+        let pages = CompanionPages(query: fixture.client.query, address: address, checkpoints: [],
+                                   requested: .constant(nil)) { path, html in
+            Text(path).onAppear { rendered = (path, html) }
+        }
+        ViewHosting.host(view: pages)
+        defer { ViewHosting.expel() }
+        try await Self.until { rendered != nil }
+        let page = try XCTUnwrap(rendered)
+        XCTAssertEqual(page.path, "study.html")
+        XCTAssertTrue(page.html.contains("<h1>Draft recovery</h1>"))
+        let reads = await fixture.server.fileReads
+        XCTAssertEqual(reads, ["study.html"])
+    }
+
+    func testMobilePagesScreenshot() async throws {
+        let fixture = try await Fixture(waiting: true)
+        defer { fixture.forget() }
+        await fixture.server.showTranscript(try fixture.page(message:
+            "I kept the draft on this device and checked that it survives a reconnect. The reply is sent only once."))
+        let root = fixture.root
+        root.deck.homePage = .work
+        root.deck.select(fixture.task)
+        root.deck.mode = .pages
+        root.deck.rest(on: .companion)
+        try await capture(root.scene(.light), name: "mobile-pages", width: 375) { window in
+            var loaded: WKWebView?
+            try await Self.until {
+                guard let page = self.webView(in: window), page.url != nil, !page.isLoading else { return false }
+                loaded = page
+                return true
+            }
+            let page = try XCTUnwrap(loaded)
+            let heading = try await page.evaluateJavaScript("document.querySelector('h1')?.textContent")
+            XCTAssertEqual(heading as? String, "Draft recovery")
         }
     }
 

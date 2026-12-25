@@ -308,6 +308,15 @@ beside your conversation.
 - **Command Palette.** Press **⌘K** to search Work, Conversations, Companion
   modes, files in the selected bound Workspace and available commands. **Esc**
   returns focus to the previous pane or terminal.
+  - **⌘K** skips repositories and Work set aside by **Projects**, even when
+    Portfolio shows **All records**. Recent visits stay in **⌘K** and **⌃Tab**.
+    You can still find `My Work` and ended Work under current projects.
+  - Choose **N matches in set-aside records** to open **Portfolio → All
+    records** with your search and no status or branch filters. This row
+    appears before files when fewer than 80 catalog results match.
+  - Portfolio counts open matches by title, short name or ID, including open
+    descendants of a matching title or short name. Context rows, ended Work
+    and matches on the remote URL or `Work` label alone don't count.
 - **Recent visits.** Hold **Control** and press **Tab** to cycle through
   recent destinations across repositories and Machines. Add **Shift** to go
   backward. Release **Control** to open the selection or press **Esc** to cancel.
@@ -1040,9 +1049,17 @@ File Location displays `Also used by <Title>`. Newly captured shortcuts include
 Command, Control, or Option to keep them clear of typing. **⌘W** is reserved
 for **Close Window**.
 **Mobile** shows a green dot and pairing code when
-[phone access](server.md#phone-access) is ready. While **Machines** is open,
-it checks up to four registered identities at once and distinguishes
-connection errors from ended rentals.
+[phone access](server.md#phone-access) is ready.
+
+**Machines → File access** shows which app macOS associates with agents on
+this Mac and whether [Full Disk Access](security.md#macos-file-access-tcc)
+is on. Search for *File access*, *Full Disk Access*, *Desktop*, or *Privacy*.
+When access is off for the app, **Open System Settings** takes you to
+**Privacy & Security → Full Disk Access**. The row refreshes when you return
+to Desktop.
+
+While **Machines** is open, it checks up to four registered identities at
+once and distinguishes connection errors from ended rentals.
 
 ## Loopflow Mobile
 

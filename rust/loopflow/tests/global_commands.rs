@@ -246,7 +246,7 @@ fn installation_uses_candidate_authority_from_any_checkout() {
     assert_eq!(account, Path::new("/home/lf-task-proof"));
     let _env = support::EnvGuard::with_home(&[], Some(&account));
     let outside = tempfile::tempdir().unwrap();
-    let repo = TestRepo::new();
+    let repo = TestRepo::new_in(&account);
     repo.create_branch("install-task");
     let task = support::register_task_with_pr(
         &account.join(".lf"),

@@ -14,7 +14,7 @@ A crash, a reboot or a closed terminal loses less than it looks like.
 | Task work sessions and runs | The server restarts conversations of attended manual Tasks after crashes. Interrupted or paused runs stay stopped. | `lf work show <ID>` |
 | Stopped Runs | Recorded as history with per-step outcomes, exit codes, and errors | `lf run ls --work <ID>` · `lf run show <RUN_ID>` |
 | Uncommitted files | In the worktree (`lf worktree prune` saves unpushed work to `refs/lf/pruned/…` first) | `lf worktree ls` |
-| Working notes (`.lf/scratch/`) | In the worktree and, with backup enabled, in `refs/lf/scratch/<branch>` on `origin` after an `lf` branch push | `lf worktree create --work <ID>` or `lf worktree create <name>` |
+| Working notes (`.lf/scratch/`) | In the worktree, locally in `refs/lf/pruned-scratch/<branch>` after `lf worktree prune`, and (with backup enabled) in `refs/lf/scratch/<branch>` on `origin` after an `lf` branch push | `lf worktree create --work <ID>`, `lf worktree create <name>`, or `git show refs/lf/pruned-scratch/<branch>:plan.md` |
 
 ## 2. Diagnose what happened
 
@@ -339,8 +339,11 @@ lf worktree prune --branches --dry-run       # preview merged branch cleanup
 lf machine doctor --prune                    # prune expired history (>90 days) and compact DBs
 ```
 
-`lf worktree prune` never removes unfinished Tasks, active processes, or open PRs,
-and saves unpushed commits under `refs/lf/pruned/<branch>/<commit>` first.
+`lf worktree prune` never removes unfinished Tasks, active processes, or open PRs.
+Before removing a checkout, it saves unpushed commits under
+`refs/lf/pruned/<branch>/<commit>` and snapshots untracked working notes locally
+under `refs/lf/pruned-scratch/<branch>`. To discard saved notes after the
+checkout and branch are gone, pass the full branch name to `lf worktree rm`.
 `scripts/disk-cleanup.sh` also reclaims idle build caches (`target`,
 `node_modules`, `.venv`, `DerivedData`) not held by any running process; when a
 cleaner warning fires, inspect `~/Library/Logs/loopflow-disk-cleanup.json` or

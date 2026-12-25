@@ -2896,7 +2896,9 @@ pub enum WorktreeCommand {
                       have no Work or PR and sat untouched for a week, and names why each other \
                       checkout is kept. Recent working notes also keep a checkout. \
                       Unpushed commits and source changes are saved under \
-                      refs/lf/pruned/<branch>/ before removal."
+                      refs/lf/pruned/<branch>/ before removal. On named branches, prune saves \
+                      .lf/scratch/ notes locally under refs/lf/pruned-scratch/<branch>. \
+                      Recreating the checkout restores them if origin has no backup."
     )]
     Prune {
         /// Remove every checkout no unfinished Work or running process holds

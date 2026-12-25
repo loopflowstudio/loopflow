@@ -464,7 +464,7 @@ on the repository or a Work inside it.
 | Permission prompts | `--yolo` (skip) | `yolo: false` (ask when attended; default skips) |
 | Flow build job cap | — | `machine.jobs: 4` (overrides automatic core sharing across Flow steps) |
 | Machine public name | — | `machine.public: laptop` (Machine-local in `~/.lf/config.yaml`; unset keeps this Machine private) |
-| Desktop portfolio | — | Set `portfolio` and `repo_root` in this Machine's `~/.lf/config.yaml`. `folder` discovers Waves under `repo_root` (default `~/src`) without excluding other checkouts. `manual` marks unlisted checkouts `not_selected` here. Desktop keeps projects with activity or a current checkout on any Machine in **Projects**. |
+| Repository portfolio | — | Set `portfolio` and `repo_root` in this Machine's `~/.lf/config.yaml`. `folder` discovers Waves under `repo_root` (default `~/src`) without excluding other checkouts. `manual` marks unlisted checkouts `not_selected` here. Desktop keeps projects with activity or a current checkout on any Machine in **Projects**. |
 | Workspaces directory | — | `workspaces_dir: /path/to/workspaces` (Machine-local in `~/.lf/config.yaml`; defaults to `~/.lf/workspaces`) |
 | Idle Session shutdown | — | `session.idle_shutdown_seconds: 1800` (`0` disables; Machine-local in `~/.lf/config.yaml`) |
 | Resident Session cap | — | `session.max_resident: 12` (`null` uncapped; Machine-local in `~/.lf/config.yaml`) |
@@ -660,6 +660,7 @@ What enters a launch:
   worktree. Git continues tracking files already in its index. Notes stay visible to agents, `lf page show`, and Desktop. Name `.lf/scratch/` in skill
   instructions. Untracked notes travel with the checkout through
   `lf work move`, `lf session send` and `lf session receive`, and rented runs.
+  `lf worktree prune` saves notes locally without any configuration.
   Remote backup is off by default. Use `lf set --local scratch.backup true` to opt in
   for this clone and its linked worktrees, `lf set --global scratch.backup true`
   for all clones on this Machine, or `LF_SETTINGS='{scratch: {backup: true}}'`
@@ -766,6 +767,36 @@ lf unset --global workspaces_dir
 New worktrees default to `$LF_HOME/workspaces/<repo>/<slot>`, normally under
 `~/.lf/workspaces/`. The override applies to new worktrees on this Machine.
 Existing checkouts keep their paths, and remote Machines use their own settings.
+
+## Repository portfolio
+
+```bash
+lf config set --global repo_root ~/code
+lf config set --global portfolio '{mode: manual, paths: [~/src/loopflow, /Volumes/work/payments]}'
+lf config get --global portfolio
+# mode: manual
+# paths:
+#   - ~/src/loopflow
+#   - /Volumes/work/payments
+```
+
+`portfolio` and `repo_root` live in `~/.lf/config.yaml` and control which main
+checkouts belong to this Machine's portfolio (also served over
+[`portfolio.get` and `portfolio.set`](server.md#repository-usage-and-portfolio)).
+
+- **Folder mode (default):** lists immediate main checkouts under `repo_root`
+  (default `~/src`) plus any paths explicitly added to `portfolio.paths`.
+  If the folder is unavailable, explicitly added paths remain visible alongside
+  the folder error. Setting the portfolio or repository root registers
+  discovered checkouts with authored Waves under `.lf/wave/` and imports
+  those Waves. Discovery leaves other checkouts untouched.
+- **Explicit membership:** adding a repository through `lf config set --global portfolio`
+  or `portfolio.set` resolves linked worktrees to the main checkout and
+  registers its repository plan and authored Waves. Even an empty checkout
+  appears immediately in `lf work ls --all` (`work.ls`) and `portfolio.get`
+  without starting a Session or Run.
+- **Removal** drops explicit membership. Folder discovery can still list the
+  checkout. Files, Workspaces, and retained Work stay untouched.
 
 ## Remote work
 

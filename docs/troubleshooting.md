@@ -354,6 +354,7 @@ receipt surfaces as an `unknown` notice rather than healthy or an error
 lf machine doctor --disk                     # read-only breakdown of ~/.lf and worktrees, plus what --prune reclaims
 lf machine doctor --prune                    # reclaim expired Loopflow history, captures, stale Home files, and abandoned worktrees
 lf worktree prune --dry-run                  # preview worktree cleanup for one repository (`lf wt prune`)
+lf worktree prune --builds --dry-run         # preview build-output cleanup in completed worktrees
 lf worktree prune --branches --dry-run       # preview merged branch cleanup
 ```
 
@@ -423,6 +424,34 @@ checkout and branch are gone, pass the full branch name to `lf worktree rm`.
 `.venv` and `DerivedData`, run `scripts/disk-cleanup.sh`. It skips caches held
 by running processes. For cleaner warnings, inspect
 `~/Library/Logs/loopflow-disk-cleanup.json`.
+
+### Pruning build output
+
+```bash
+lf worktree prune --builds --dry-run         # preview build directories to remove (`lf wt prune --builds`)
+lf worktree prune --builds                   # remove eligible build output while keeping checkouts
+```
+
+```text
+$ lf worktree prune --builds --dry-run
+candidate /code/app.loo-41/managym/target (5872025600 bytes): completed, idle, ignored output past retention grace
+retained /code/app.loo-88/managym/target (unknown bytes): unfinished Task owns this checkout
+Reclaimed 0 allocated bytes; checkouts retained.
+```
+
+In each linked worktree, `lf worktree prune --builds` (along with
+`lf doctor --disk` and `lf doctor --prune`) discovers a Cargo `target` beside
+every tracked `Cargo.lock`—for example `managym/target`—or checkout-root
+`target` when no `Cargo.lock` is tracked, alongside `.build`, `swift/.build`,
+`node_modules`, `website/node_modules`, and `.venv`.
+
+Cleanup removes only ignored, untracked build directories in completed linked
+worktrees past the retention grace (`--retention-hours`, default `24`) and
+within the per-run budget (`--maximum-roots`, default `8`; `--maximum-bytes`,
+default 64 GiB). Active processes or open files, unfinished Tasks, symlinks
+(including a symlinked parent directory), the primary or current checkout, and
+Loopflow state (`.lf`, `.git`, `loopflow.db`, `agent_sessions`, `runs`) are
+retained. Pass `--json` for machine-readable output.
 
 **Do not rely on the automatic clone for cutover rollback.** `lf install`
 can delete it on settlement when no older build is running. It omits

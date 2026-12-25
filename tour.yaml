@@ -1,0 +1,10 @@
+at: a16ede1258df0a61a826b7dbe662d3c47c1a4da3
+first:
+  - path: swift/LoopflowDesign/Themes/README.md
+    why: Import and repair rules, stated
+  - path: swift/LoopflowDesign/Tokens/GhosttyThemeMapping.swift
+    why: Mapping and ink repair
+  - path: swift/LoopflowDesign/Tokens/ThemeFile.swift
+    why: Theme file parsing
+  - path: swift/LoopflowTests/ThemeTests.swift
+    why: Behavior pinned

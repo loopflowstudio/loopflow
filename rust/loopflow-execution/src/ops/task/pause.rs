@@ -2,8 +2,8 @@
 use std::fs::File;
 use std::time::{Duration, Instant};
 
-use fs2::FileExt;
 use loopflow_model::durable::TaskId;
+use loopflow_storage::lock_file;
 use loopflow_storage::sqlite::{task_pause::StoppingSession, SqliteStore};
 use loopflow_storage::work::task::Task;
 
@@ -15,7 +15,9 @@ use crate::store::ownership::task_pause_route;
 use crate::store::StoreError;
 
 pub(crate) fn admission(task: &TaskId) -> OpsResult<File> {
-    lock(retirement::lock_file(&format!("admit-{task}"))?)
+    Ok(lock_file::lock_exclusive_verified(&retirement::lock_path(
+        &format!("admit-{task}"),
+    )?)?)
 }
 
 /// Hold through placement or provider registration so pause sees the admitted work.
@@ -48,17 +50,14 @@ fn refused(error: StoreError) -> OpsError {
     }
 }
 
-fn lock(file: File) -> OpsResult<File> {
-    file.lock_exclusive()?;
-    Ok(file)
-}
-
-fn cleanup_lock_file(task: &TaskId) -> OpsResult<File> {
-    retirement::lock_file(&format!("pause-{task}"))
+fn cleanup_lock_path(task: &TaskId) -> OpsResult<std::path::PathBuf> {
+    retirement::lock_path(&format!("pause-{task}"))
 }
 
 pub(crate) fn cleanup_lock(task: &TaskId) -> OpsResult<File> {
-    lock(cleanup_lock_file(task)?)
+    Ok(lock_file::lock_exclusive_verified(&cleanup_lock_path(
+        task,
+    )?)?)
 }
 
 async fn resolve(issue: &str) -> OpsResult<(SharedStore, Task, File)> {
@@ -193,14 +192,8 @@ pub(crate) fn settle_if_idle(store: &SqliteStore, task: &Task) -> OpsResult<()> 
         .map_err(task_error)?
         .is_some()
     {
-        let lock = cleanup_lock_file(&task.id)?;
-        lock.try_lock_exclusive().map_err(|err| -> OpsError {
-            if err.kind() == std::io::ErrorKind::WouldBlock {
-                Error::conflict(format!("{} is still stopping", task.identifier)).into()
-            } else {
-                err.into()
-            }
-        })?;
+        let _lock = lock_file::try_lock_exclusive_verified(&cleanup_lock_path(&task.id)?)?
+            .ok_or_else(|| Error::conflict(format!("{} is still stopping", task.identifier)))?;
         finish_if_jobs_exited(store, task)?;
     }
     Ok(())

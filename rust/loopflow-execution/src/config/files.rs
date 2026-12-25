@@ -1360,6 +1360,26 @@ mod tests {
     }
 
     #[test]
+    fn history_retention_is_machine_local() {
+        use crate::store::retention::{HistoryPolicy, HistoryRetention};
+        let _env = loopflow_test_support::env_lock().lock().unwrap();
+        let home = tempfile::tempdir().unwrap();
+        let _home =
+            crate::config::environment::EnvVarGuard::set("LF_HOME", home.path().to_str().unwrap());
+        let repo = tempfile::tempdir().unwrap();
+        let key = "history.retention_days";
+        assert!(set(repo.path(), None, false, false, key, Some("30")).is_err());
+        for (value, policy) in [
+            (Some("30"), HistoryRetention::Days(30)),
+            (Some("0"), HistoryRetention::Forever),
+            (None, HistoryRetention::Days(90)),
+        ] {
+            set(repo.path(), None, true, false, key, value).unwrap();
+            assert_eq!(HistoryPolicy::from_home(home.path()).retention, policy);
+        }
+    }
+
+    #[test]
     fn machine_jobs_coexists_with_machine_shorthand_and_is_global_only() {
         let _env = loopflow_test_support::env_lock().lock().unwrap();
         let home = tempfile::tempdir().unwrap();

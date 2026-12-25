@@ -1051,6 +1051,32 @@ steering and switching Work preserve the terminal grid on your Machine.
   active Session. An open stream supplies a live snippet. A saved snippet shows
   its time today or its date on earlier days. Cards without either show the
   Run step when available. Tap a tile to open its Chat.
+- **Create Work.** Tap **+** in the Work list or **New Work** on an empty
+  list. Write or dictate a request, choose a repository and tap
+  **Create & start**. The Task opens when the Machine answers. If the reply
+  is lost or you close the sheet first, look for your words at the top of
+  the list.
+
+  ```text
+  Add retry metrics for webhook delivery
+  Waiting for Laptop
+  ```
+
+  **Starting…** and **Waiting for Laptop** need no action. Mobile checks
+  automatically on launch, on reconnect and when you pull to refresh. The
+  Task replaces the request when it appears. Search and repository filters
+  apply. **Done** and individual Waves hide pending requests.
+- **Retry a refused request.** If **New Work** is still open, edit your
+  draft there. Otherwise tap **Not started** to edit and retry, or swipe
+  left and tap **Delete**. If the Machine refuses again, the row keeps
+  your latest request and shows the new reason. Any separate draft stays
+  intact.
+- **Check an unconfirmed start.** Before the Task appears in a live list
+  reading, the pending row shows **Start unconfirmed** with the Machine’s
+  explanation. Once listed, the Task stays outside the collapsed conversation
+  group and carries that explanation on its row until you open it or a primary
+  Run starts. If the Task has ended or been removed, the explanation appears in
+  a Notice instead.
 - **Work actions.** Open the header’s `···` menu for
   **Run**, **Continue**, **Pause**, **Review checkpoint**, **Turn Auto on/off**,
   **Attend** or **Unattend**, **Complete Work**, **Start from…**, and **Abandon Work** (along
@@ -1162,6 +1188,8 @@ steering and switching Work preserve the terminal grid on your Machine.
   pairing’s cached transcripts, drafts, failed and unconfirmed messages,
   terminal replies and pending checkpoint receipts. If deletion fails, the
   Machine stays listed. Choose **Forget Machine** again to finish cleanup.
+  Pending Work requests stay on the phone until you re-pair the original
+  Machine and Mobile checks their status.
 - **Work on another Machine.** The paired server routes Chat, Brief, Changes,
   Files, Workflow, Pages, and Shell to the Machine running the Work. When the
   Work moves, the live

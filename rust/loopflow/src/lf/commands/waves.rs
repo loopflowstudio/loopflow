@@ -457,7 +457,7 @@ pub struct RoadmapTask {
     pub actions: TaskActionModel,
     /// The graph the Task took up, else the one its first `lf work run` takes up.
     pub graph_name: Option<String>,
-    /// The layer that chose it: `task`, `personal`, `wave`, `repo`, `global` or `default`.
+    /// The source that chose the graph, without its configuration scope.
     pub graph_source: Option<loopflow_execution::config::ConfigSource>,
     pub latest_graph_process: Option<GraphProcessDetail>,
     pub execution: Option<TaskExecutionSnapshot>,

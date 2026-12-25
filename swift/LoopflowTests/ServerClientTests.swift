@@ -287,8 +287,7 @@ struct ServerClientTests {
         let link = try await ServerLink.open(.unix(path: peer.path))
         let change = ServedWrite.workCreate(creationID: "creation-one", parent: WorkId("repo_fixture"), title: nil,
             request: "A bounded request", flow: nil, session: nil, run: true)
-        let payload = try JSONDecoder().decode(JSONValue.self, from: JSONEncoder().encode(change))
-        let result = try await link.request(.submittedCreation(payload))
+        let result = try await link.write(change, requestID: "creation-one").result
         await link.close()
         return String(decoding: result.bytes, as: UTF8.self)
     }
@@ -926,45 +925,6 @@ struct ServerClientTests {
             throw error
         }
         await server.stop()
-    }
-
-    @Test(arguments: 30...(ServerProtocol.revision + 1))
-    func creationRecoveryUsesTheSavedRevision(_ version: Int) async throws {
-        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        defer { try? FileManager.default.removeItem(at: directory) }
-        let receipts = try JSONDecoder().decode([CreationLookup].self, from: loadFixtureData("creation_lookup.json"))
-        let complete = try ReadOutput(String(decoding: JSONEncoder().encode(receipts[0]), as: UTF8.self))
-        let sent = Mutex<Data?>(nil)
-        let journal = CreationSubmissions(directory: directory, machine: { "home" }, lookup: { _, _ in
-            sent.get() == nil ? ReadOutput("null") : complete
-        }, send: { data in
-            sent.set(data)
-            return ""
-        })
-        let change = ServedWrite.workCreate(creationID: "complete", parent: WorkId("00000000-0000-4000-8000-000000000004"),
-                                            title: nil, request: "Start", flow: nil, session: nil, run: true)
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = .prettyPrinted
-        let payload = try encoder.encode(change)
-        _ = try await journal.save(SubmittedCreation(requestID: "complete", destination: "home", payload: payload,
-                                                     version: version, submittedAt: Date()))
-        let record = try await journal.record(change, requestID: "complete")
-        if version == 30 || version > ServerProtocol.revision {
-            await #expect(throws: RegistryQueryError.self) { try await journal.reconcile(record) }
-            #expect(sent.get() == nil)
-            #expect(try await journal.pending().count == 1)
-        } else {
-            let receipt = try await journal.reconcile(record)
-            #expect(receipt?.kind == "work.create")
-            #expect(sent.get() == payload)
-        }
-    }
-
-    @Test func creationRecoveryRoutesByWorkID() {
-        let payload = Data(#"{"kind":"run.admit","work_id":"00000000-0000-4000-8000-000000000004"}"#.utf8)
-        let record = SubmittedCreation(requestID: "run", destination: "home", payload: payload,
-                                       version: 33, submittedAt: Date())
-        #expect(record.task == "00000000-0000-4000-8000-000000000004")
     }
 
     @Test func rawOperationForwardsJSONPayloadWithRequestId() async throws {

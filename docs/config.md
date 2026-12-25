@@ -177,7 +177,7 @@ removal reaches offline Machines and falls through to the next lower layer.
 
 Machine-local keys (`hub`, `repo_root`, `portfolio`, `chrome`, `context.paste`,
 `scratch.backup`, `machine.jobs`, `machine.public`, `logs.*`, `stream`,
-`session.*`, `approvers`, `ondemands`, `pools`) never sync through the hub. Setting one on a
+`session.*`, `history.*`, `approvers`, `ondemands`, `pools`) never sync through the hub. Setting one on a
 Work is refused and points you to `--global` (`~/.lf/config.yaml`) or `--local`
 (`.lf/config.local.yaml`).
 
@@ -468,6 +468,7 @@ on the repository or a Work inside it.
 | Workspaces directory | — | `workspaces_dir: /path/to/workspaces` (Machine-local in `~/.lf/config.yaml`; defaults to `~/.lf/workspaces`) |
 | Idle Session shutdown | — | `session.idle_shutdown_seconds: 1800` (`0` disables; Machine-local in `~/.lf/config.yaml`) |
 | Resident Session cap | — | `session.max_resident: 12` (`null` uncapped; Machine-local in `~/.lf/config.yaml`) |
+| Loopflow history retention | — | `history.retention_days: 90` (`0` keeps forever; Machine-local in `~/.lf/config.yaml`) |
 | Roll over long Sessions | `lf resume --explain` | `rollover_tokens: 150000` (`0` disables) · `rollover_idle_seconds: 1800`; see [Sessions](sessions.md#long-conversations-start-a-fresh-thread-when-the-cache-is-cold) |
 | Merge method | — | `merge_method: squash` (`merge`, `squash`, `rebase`) |
 | Display name | — | `user.name` (defaults to Git `user.name`) |
@@ -799,6 +800,35 @@ checkouts belong to this Machine's portfolio. Manage them in Desktop's
 - **Removal** drops explicit membership. Folder discovery can still list the
   checkout. Files, Workspaces, and retained Work stay untouched.
 
+## Loopflow history retention
+
+```bash
+lf config set --global history.retention_days 30   # keep Loopflow history and captures for 30 days
+# /Users/you/.lf/config.yaml: history.retention_days saved
+
+lf config set --global history.retention_days 0    # keep Loopflow history and captures forever
+lf config unset --global history.retention_days    # return to the 90-day default
+```
+
+```yaml
+# ~/.lf/config.yaml
+history:
+  retention_days: 30
+```
+
+Set `history.retention_days` in `~/.lf/config.yaml` on each Machine. Changes
+take effect on the next read. The default is 90 days. Zero disables expiry.
+
+The server applies this window hourly to Session history in `history.db`,
+legacy observations in `loopflow.db`, and captures in `$LF_HOME/runs/` and
+`$LF_HOME/machines/*/runs/`. It keeps turns and daily spend rollups permanently
+and protects captures referenced by live or dormant Sessions. If the policy
+is unreadable, expiry pauses and `lf doctor` warns on the `history` check.
+
+[Preview cleanup](troubleshooting.md#disk-filling-up-stale-worktrees-and-branches)
+with `lf doctor --disk`. Use `lf doctor --retention` to inspect providers' own
+transcript policies.
+
 ## Remote work
 
 ```bash
@@ -862,7 +892,7 @@ defaults on `My Work` and Work settings) live in SQLite (`work_settings` in
 `~/.lf/loopflow.db`) and sync through your hub. YAML files hold committed
 repository defaults (`.lf/config.yaml`) and Machine-local settings
 (`~/.lf/config.yaml`, `.lf/config.local.yaml` — hub, paths, `portfolio`,
-Chrome, `machine.jobs`, `machine.public`, `session.*`, pools, rentals,
+Chrome, `machine.jobs`, `machine.public`, `session.*`, `history.*`, pools, rentals,
 approvers). The personal file also supplies [global defaults](#which-value-wins).
 SQLite (`~/.lf/loopflow.db`, `~/.lf/history.db`) also holds live state, Tasks,
 work memory, Sessions, turns, and usage rollups. Desktop pane layouts live

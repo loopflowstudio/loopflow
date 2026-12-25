@@ -36,6 +36,9 @@ struct StoreReport {
 }
 
 pub fn run(json: bool) -> Result<()> {
+    #[cfg(target_os = "macos")]
+    let report = report_with(cli_file_access())?;
+    #[cfg(not(target_os = "macos"))]
     let report = report()?;
     if json {
         println!("{}", serde_json::to_string(&report)?);
@@ -52,8 +55,34 @@ pub fn run(json: bool) -> Result<()> {
     Ok(())
 }
 
-/// The store and installation checks `lf doctor` reports.
+#[cfg(target_os = "macos")]
+fn cli_file_access() -> Result<Option<FileAccess>> {
+    use loopflow_execution::machine::{self, client};
+
+    let Ok(socket) = machine::socket_path() else {
+        return Ok(loopflow_execution::file_access::read());
+    };
+    // Allow for the server's three-second holder probe.
+    match client::ask(
+        &socket,
+        client::identity("cli", "lf"),
+        super::read::Read::MachineFileAccess {},
+        std::time::Duration::from_secs(5),
+    ) {
+        Ok(answer) => Ok(Some(serde_json::from_value(answer.result)?)),
+        Err(error) if client::service_is_stopped(&error) => {
+            Ok(loopflow_execution::file_access::read())
+        }
+        Err(error) => Err(error),
+    }
+}
+
+/// Served machine.doctor already runs under the server's responsibility.
 pub fn report() -> Result<DoctorReport> {
+    report_with(Ok(loopflow_execution::file_access::read()))
+}
+
+fn report_with(reading: Result<Option<FileAccess>>) -> Result<DoctorReport> {
     let database_path = loopflow_execution::store::database_path_from_env()?;
     let store_report = inspect_store(&database_path);
     let mut checks = vec![match &store_report.migration_error {
@@ -79,10 +108,25 @@ pub fn report() -> Result<DoctorReport> {
         &loopflow_execution::store::lf_home_dir(),
         dirs::home_dir().as_deref(),
     ));
-    let file_access = loopflow_execution::file_access::read();
-    if let Some(access) = &file_access {
-        checks.push(file_access_check(access));
-    }
+    let file_access = match reading {
+        Ok(Some(access)) => {
+            checks.push(file_access_check(&access));
+            Some(access)
+        }
+        Ok(None) => None,
+        Err(error) => {
+            use loopflow_model::contract::{FileAccessSubject, FullDiskAccess};
+            let access = FileAccess::new(FileAccessSubject::Unknown, FullDiskAccess::Unknown);
+            checks.push(Check::warn(
+                "file-access",
+                format!(
+                    "{} The running server did not answer: {error:#}",
+                    access.sentence
+                ),
+            ));
+            Some(access)
+        }
+    };
     Ok(DoctorReport {
         store: store_report,
         file_access,
@@ -270,15 +314,24 @@ fn strays(database: &Path) -> Result<Vec<OsProcess>> {
 
 const CONTENTION_WINDOW_SECONDS: i64 = 86_400;
 
-/// `history.db` grows with use: its size and oldest rows. A history row past
-/// retention means no prune has run on this Machine.
+/// Allow two days for hourly maintenance to catch up after a policy change.
 fn check_history(database: &Path, now: i64) -> Check {
     const NAME: &str = "history";
+    use loopflow_execution::store::retention::{HistoryPolicy, HistoryRetention};
+    let policy = HistoryPolicy::from_home(database.parent().expect("database has a parent"));
+    if let Some(warning) = policy.warning {
+        return Check::warn(NAME, warning);
+    }
+    let duration = if let HistoryRetention::Days(days) = policy.retention {
+        format!("{days} days")
+    } else {
+        "forever".to_owned()
+    };
     let path = loopflow_storage::history::history_path(database);
     let Ok(metadata) = std::fs::metadata(&path) else {
-        return Check::ok(NAME, "history.db absent");
+        return Check::ok(NAME, format!("history.db absent, retention {duration}"));
     };
-    let retained = now - (loopflow_storage::sqlite::retention::HISTORY_DAYS + 2) * 86_400;
+    let retained = policy.retention.cutoff(now.saturating_sub(2 * 86_400));
     let conn =
         rusqlite::Connection::open_with_flags(&path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY);
     let oldest = |query: &str| -> Option<i64> {
@@ -294,9 +347,11 @@ fn check_history(database: &Path, now: i64) -> Check {
     };
     let history = oldest("SELECT MIN(observed_at) FROM session_history");
     let turns = oldest("SELECT MIN(COALESCE(started_at,ended_at)) FROM turns");
-    let stale = history.is_some_and(|at| at < retained);
+    let stale = history
+        .zip(retained)
+        .is_some_and(|(at, cutoff)| at < cutoff);
     let detail = format!(
-        "history.db {:.1} MB; Session history {}; turns {}",
+        "history.db {:.1} MB, retention {duration}; Session history {}; turns {}",
         metadata.len() as f64 / 1_000_000.0,
         since(history),
         since(turns)
@@ -658,6 +713,26 @@ mod tests {
     }
 
     /// Headroom is the room left under the limit; little of it warns.
+    #[test]
+    fn history_retention_warns_only_after_grace_or_on_invalid_policy() {
+        let home = tempfile::tempdir().unwrap();
+        let db = home.path().join("loopflow.db");
+        let config = home.path().join("config.yaml");
+        let conn =
+            rusqlite::Connection::open(loopflow_storage::history::history_path(&db)).unwrap();
+        conn.execute_batch("CREATE TABLE session_history(observed_at INTEGER); INSERT INTO session_history VALUES(0)").unwrap();
+        let check = |days: i64| super::check_history(&db, days * 86400);
+        assert!(check(45).detail.contains("90 days"));
+        std::fs::write(&config, "history: {retention_days: 30}").unwrap();
+        assert_eq!(check(32).status, Status::Ok);
+        assert_eq!(check(33).status, Status::Warn);
+        std::fs::write(&config, "history: {retention_days: 0}").unwrap();
+        assert_eq!(check(100).status, Status::Ok);
+        assert!(check(100).detail.contains("forever"));
+        std::fs::write(&config, "history: [").unwrap();
+        assert_eq!(check(100).status, Status::Warn);
+    }
+
     #[test]
     fn pty_headroom_counts_what_is_left_and_warns_when_little_is() {
         let usage = |in_use| PtyUsage {

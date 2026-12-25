@@ -19,7 +19,7 @@ public final class RemoteTaskObservation {
     public let readings: AsyncThrowingStream<Reading<MobileTaskTree>, any Error>
     private let continuation: AsyncThrowingStream<Reading<MobileTaskTree>, any Error>.Continuation
     private let saved: SavedReadings
-    private var watches: [Part: ServerWatch<RawJSON>] = [:]
+    private var watches: [Part: ServerWatch<ServerSubscriptionUpdate>] = [:]
     private var readers: [Task<Void, Never>] = []
     private var latest: [Part: Content] = [:]
     private var answered: [Part: UInt64] = [:]
@@ -27,7 +27,7 @@ public final class RemoteTaskObservation {
     private var refreshing: (id: UInt64, continuation: CheckedContinuation<Void, any Error>)?
     private var closed = false
 
-    init(saved: SavedReadings, observe: (ServedRead) -> ServerWatch<RawJSON>) {
+    init(saved: SavedReadings, observe: (ServedRead) -> ServerWatch<ServerSubscriptionUpdate>) {
         self.saved = saved
         (readings, continuation) = AsyncThrowingStream.makeStream(bufferingPolicy: .bufferingNewest(1))
         for part in Part.allCases {
@@ -35,7 +35,13 @@ public final class RemoteTaskObservation {
             watches[part] = watch
             readers.append(Task { [weak self] in
                 do {
-                    for try await frame in watch.updates {
+                    for try await update in watch.updates {
+                        guard case .reading(let frame) = update else {
+                            // The control link reports the outage. Wait for this part to
+                            // return before treating another joined reading as live.
+                            self?.latest[part] = nil
+                            continue
+                        }
                         // A reading is tens to hundreds of kilobytes; decoding it here
                         // would stall a scroll for each one.
                         let decoded = try await Task.detached { try Self.decode(part, frame: frame) }.value
@@ -55,7 +61,7 @@ public final class RemoteTaskObservation {
         let checkpoint = nextCheckpoint
         let timeout = Task { [weak self] in
             do { try await Task.sleep(for: ServerLink.readDeadline) } catch { return }
-            self?.close(error: RegistryQueryError("The Machine did not respond in time"))
+            self?.endRefresh(checkpoint, error: RegistryQueryError("The Machine did not respond in time"))
         }
         defer { timeout.cancel() }
         try await withTaskCancellationHandler {
@@ -64,8 +70,15 @@ public final class RemoteTaskObservation {
                 for watch in watches.values { watch.checkpoint(checkpoint) }
             }
         } onCancel: {
-            Task { @MainActor [weak self] in self?.close() }
+            Task { @MainActor [weak self] in self?.endRefresh(checkpoint, error: CancellationError()) }
         }
+    }
+
+    // Ending a pull-to-refresh must leave the foreground watches reconnecting.
+    private func endRefresh(_ checkpoint: UInt64, error: any Error) {
+        guard refreshing?.id == checkpoint else { return }
+        refreshing?.continuation.resume(throwing: error)
+        refreshing = nil
     }
 
     public func close() { close(error: CancellationError()) }

@@ -486,6 +486,19 @@ impl SqliteStore {
         Ok(())
     }
 
+    pub fn end_pruned_workspace(&self, id: &WorkspaceId) -> StoreResult<()> {
+        self.conn.lock().expect("store mutex poisoned").execute(
+            &format!(
+                "UPDATE workspaces SET ended_at=unixepoch()
+             WHERE id=?1 AND ended_at IS NULL AND (work_id IS NULL OR EXISTS (
+             SELECT 1 FROM tasks t WHERE t.id=workspaces.work_id AND NOT {}))",
+                super::durable::task_open_sql("t")
+            ),
+            [id.as_str()],
+        )?;
+        Ok(())
+    }
+
     pub fn end_unowned_workspace(&self, id: &WorkspaceId) -> StoreResult<bool> {
         let changed = self.conn.lock().expect("store mutex poisoned").execute(
             "UPDATE workspaces SET ended_at=unixepoch()

@@ -1040,9 +1040,21 @@ mod tests {
             )
             .unwrap();
         let path = store.path().unwrap();
-        super::super::retention::prune(&path, &[], 110).unwrap();
+        super::super::retention::prune(
+            &path,
+            &[],
+            110,
+            crate::sqlite::retention::HistoryRetention::Forever,
+        )
+        .unwrap();
         let cursor = store.export_cursor().unwrap().history;
-        super::super::retention::prune(&path, &[], 110).unwrap();
+        super::super::retention::prune(
+            &path,
+            &[],
+            110,
+            crate::sqlite::retention::HistoryRetention::Forever,
+        )
+        .unwrap();
         assert_eq!(store.export_cursor().unwrap().history, cursor);
 
         let read = |task, window| {

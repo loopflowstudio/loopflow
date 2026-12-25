@@ -3,6 +3,8 @@ use std::path::Path;
 use serde_json::Value;
 
 use loopflow_execution::config::catalog::{definition, Category};
+use loopflow_execution::config::settings::{EffectiveSetting, SettingCandidate, SettingTarget};
+use loopflow_execution::config::ConfigSource;
 use loopflow_execution::output::{column_width, truncate, Colors};
 
 use super::setting::{self, DestinationArgs};
@@ -180,17 +182,13 @@ pub fn show(
         {
             println!("{}", notice(file));
         }
-        let output: Vec<Value> = output
-            .iter()
-            .map(serde_json::to_value)
-            .collect::<Result<_, _>>()?;
-        print!("{}", render(&output, repo, options, &Colors::new()));
+        print!("{}", render(&output, repo, options, &Colors::new())?);
     }
     Ok(())
 }
 
-fn text(value: &Value) -> &str {
-    value.as_str().unwrap_or_default()
+fn setting_value(value: &serde_yaml_ng::Value) -> serde_json::Result<String> {
+    Ok(display_value(&serde_json::to_value(value)?))
 }
 
 fn display_value(value: &Value) -> String {
@@ -205,23 +203,26 @@ const FOLDED_INTO_AGENT: [&str; 2] = ["default_agent", "agents"];
 
 /// Everything a step would try: the selected agent, then the rest of `agents`
 /// unless an `agent` choice pins it.
-fn agent_order(agent: &Value, agents: &Value) -> String {
-    let first = display_value(&agent["value"]);
-    let pinned = agent["candidates"]
-        .as_array()
-        .and_then(|candidates| candidates.last())
-        .is_some_and(|candidate| candidate["key"] == "agent");
+fn agent_order(
+    agent: &EffectiveSetting,
+    agents: Option<&EffectiveSetting>,
+) -> serde_json::Result<String> {
+    let first = setting_value(&agent.value)?;
+    let pinned = agent
+        .candidates
+        .last()
+        .is_some_and(|candidate| candidate.key == "agent");
     let rest = agents
-        .as_array()
+        .and_then(|agents| agents.value.as_sequence())
         .filter(|_| !pinned)
         .into_iter()
         .flatten()
-        .filter_map(Value::as_str)
+        .filter_map(serde_yaml_ng::Value::as_str)
         .filter(|entry| *entry != first);
-    std::iter::once(first.as_str())
+    Ok(std::iter::once(first.as_str())
         .chain(rest)
         .collect::<Vec<_>>()
-        .join(", then ")
+        .join(", then "))
 }
 
 fn category(key: &str) -> Category {
@@ -230,53 +231,28 @@ fn category(key: &str) -> Category {
         .category
 }
 
-fn target(candidate: &Value) -> String {
-    let target = &candidate["target"];
-    match text(&target["kind"]) {
-        "skill" => format!("skill {}", text(&target["name"])),
-        "graph_occurrence" => format!(
-            "{}/{}",
-            text(&target["graph"]),
-            target["id"].as_str().unwrap_or("unnamed step")
-        ),
-        _ => String::new(),
+fn source(candidate: &SettingCandidate) -> String {
+    let owner = candidate.origin();
+    match &candidate.target {
+        SettingTarget::General => owner.to_owned(),
+        SettingTarget::Skill { name } => format!("{owner} · skill {name}"),
+        SettingTarget::GraphOccurrence { graph, id } => {
+            format!(
+                "{owner} · {graph}/{}",
+                id.as_deref().unwrap_or("unnamed step")
+            )
+        }
     }
 }
 
-fn source(candidate: &Value) -> String {
-    let owner =
-        if loopflow_execution::config::settings::is_work_locator(text(&candidate["locator"])) {
-            "Synced Work"
-        } else {
-            match (text(&candidate["source"]), text(&candidate["scope"])) {
-                ("personal", "global") => "Personal global",
-                ("personal", "repository") => "Personal project",
-                ("personal", "wave") => "Personal Wave",
-                ("repository", "wave") => "Shared Wave",
-                ("repository", _) => "Shared project",
-                ("command_line", _) => "Command line",
-                ("environment", _) => "Environment",
-                ("builtin", _) if candidate["key"] == "default_agent" => "Only installed harness",
-                ("builtin", _) => "Built-in",
-                (other, _) => other,
-            }
-        };
-    let target = target(candidate);
-    if target.is_empty() {
-        owner.to_owned()
-    } else {
-        format!("{owner} · {target}")
-    }
-}
-
-fn contributes(candidate: &Value) -> bool {
+fn contributes(candidate: &SettingCandidate) -> bool {
     matches!(
-        text(&candidate["reason"]),
+        candidate.reason.as_str(),
         "selected" | "contributes" | "clears earlier contributions"
     )
 }
 
-fn effective_source(candidates: &[Value]) -> String {
+fn effective_source(candidates: &[SettingCandidate]) -> String {
     let mut sources = Vec::new();
     for candidate in candidates.iter().filter(|c| contributes(c)) {
         let label = source(candidate);
@@ -285,10 +261,7 @@ fn effective_source(candidates: &[Value]) -> String {
         }
     }
     if sources.is_empty() {
-        if candidates
-            .iter()
-            .any(|c| text(&c["reason"]).starts_with("inactive:"))
-        {
+        if candidates.iter().any(|c| c.reason.starts_with("inactive:")) {
             "Inactive".into()
         } else {
             "Not selected".into()
@@ -316,54 +289,46 @@ fn short_path(locator: &str, repo: &Path) -> String {
     locator.to_owned()
 }
 
-fn render(output: &[Value], repo: &Path, options: &ShowOptions, colors: &Colors) -> String {
+fn render(
+    output: &[config::Inspection],
+    repo: &Path,
+    options: &ShowOptions,
+    colors: &Colors,
+) -> serde_json::Result<String> {
     let mut out = String::new();
     for item in output {
-        let skill = item["skill"].as_str().unwrap_or("Configuration");
-        let occurrence = &item["occurrence"];
-        let title = match occurrence["graph"].as_str() {
-            Some(graph) => match occurrence["id"].as_str() {
-                Some(id) => format!("{graph} / {id} · {skill}"),
-                None => format!("{graph} / {skill}"),
+        let skill = item.skill.as_deref().unwrap_or("Configuration");
+        let title = match &item.occurrence {
+            Some(occurrence) => match &occurrence.id {
+                Some(id) => format!("{} / {id} · {skill}", occurrence.graph),
+                None => format!("{} / {skill}", occurrence.graph),
             },
             None => skill.to_owned(),
         };
         out.push_str(&format!("\n{}{}{}\n\n", colors.bold, title, colors.reset));
-        let Some(settings) = item["settings"].as_object() else {
-            continue;
-        };
+        let settings = &item.settings;
         let mut visible: Vec<_> = settings
             .iter()
             .filter(|(key, _)| !FOLDED_INTO_AGENT.contains(&key.as_str()))
             .filter(|(key, setting)| {
                 options.all
                     || key.as_str() == "agent"
-                    || setting["candidates"].as_array().is_some_and(|candidates| {
-                        candidates.iter().any(|c| c["source"] != "builtin")
-                    })
+                    || setting
+                        .candidates
+                        .iter()
+                        .any(|c| c.source != ConfigSource::Builtin)
             })
             .collect();
         visible.sort_by_key(|(key, _)| (category(key), key.as_str()));
-        let rows: Vec<_> = visible
-            .iter()
-            .map(|(key, setting)| {
-                let candidates = setting["candidates"]
-                    .as_array()
-                    .map(Vec::as_slice)
-                    .unwrap_or(&[]);
-                (
-                    key.as_str(),
-                    if key.as_str() == "agent" && setting["value"].is_null() {
-                        "Not selected".into()
-                    } else if key.as_str() == "agent" {
-                        agent_order(setting, &settings["agents"]["value"])
-                    } else {
-                        truncate(&display_value(&setting["value"]), 36)
-                    },
-                    effective_source(candidates),
-                )
-            })
-            .collect();
+        let mut rows = Vec::with_capacity(visible.len());
+        for (key, setting) in &visible {
+            let value = match key.as_str() {
+                "agent" if setting.value.is_null() => "Not selected".into(),
+                "agent" => agent_order(setting, settings.get("agents"))?,
+                _ => truncate(&setting_value(&setting.value)?, 36),
+            };
+            rows.push((key.as_str(), value, effective_source(&setting.candidates)));
+        }
         let key_width = column_width("SETTING", rows.iter().map(|row| row.0));
         let value_width = column_width("VALUE", rows.iter().map(|row| &row.1));
         let mut previous_category = None;
@@ -398,7 +363,7 @@ fn render(output: &[Value], repo: &Path, options: &ShowOptions, colors: &Colors)
             - visible.len();
         if settings
             .get("agent")
-            .is_some_and(|agent| agent["value"].is_null())
+            .is_some_and(|agent| agent.value.is_null())
         {
             out.push_str(&format!(
                 "\n  {}\n",
@@ -417,27 +382,25 @@ fn render(output: &[Value], repo: &Path, options: &ShowOptions, colors: &Colors)
                     "\n  {}{key}{} = {}\n",
                     colors.bold,
                     colors.reset,
-                    display_value(&setting["value"])
+                    setting_value(&setting.value)?
                 ));
-                if let Some(candidates) = setting["candidates"].as_array() {
-                    for candidate in candidates.iter().rev() {
-                        let reason = text(&candidate["reason"]);
-                        let color = if contributes(candidate) {
-                            colors.green
-                        } else {
-                            colors.dim
-                        };
-                        out.push_str(&format!(
-                            "    {color}{reason}{}\n      {} = {} · {}\n      {}{}{}\n",
-                            colors.reset,
-                            text(&candidate["key"]),
-                            display_value(&candidate["value"]),
-                            source(candidate),
-                            colors.dim,
-                            short_path(text(&candidate["locator"]), repo),
-                            colors.reset
-                        ));
-                    }
+                for candidate in setting.candidates.iter().rev() {
+                    let reason = &candidate.reason;
+                    let color = if contributes(candidate) {
+                        colors.green
+                    } else {
+                        colors.dim
+                    };
+                    out.push_str(&format!(
+                        "    {color}{reason}{}\n      {} = {} · {}\n      {}{}{}\n",
+                        colors.reset,
+                        candidate.key,
+                        setting_value(&candidate.value)?,
+                        source(candidate),
+                        colors.dim,
+                        short_path(&candidate.locator, repo),
+                        colors.reset
+                    ));
                 }
             }
         } else {
@@ -448,7 +411,7 @@ fn render(output: &[Value], repo: &Path, options: &ShowOptions, colors: &Colors)
         }
         out.push('\n');
     }
-    out
+    Ok(out)
 }
 
 /// The catalogue is available before a store or provider is installed.

@@ -2,6 +2,7 @@ import Foundation
 import Testing
 
 @testable import Loopflow
+@testable import LoopflowDesign
 @testable import LoopflowMac
 
 struct WorkSearchProjectionTests {
@@ -66,28 +67,6 @@ struct WorkSearchProjectionTests {
         }
     }
 
-    @Test func asciiSearchBufferAppendJoinedPreservesCrossFieldSpacesAndRollback() {
-        var buffer = ASCIISearchBuffer()
-        let commandRange = buffer.appendJoined("Companion", "Workflow")
-        let nonASCIIRange = buffer.appendJoined("Café", "Work", "df86a9")
-        let workRange = buffer.appendJoined("Portfolio", "Work", "")
-        let taskRange = buffer.appendJoined("Short", "Work", "df86a9", "Full Title")
-
-        #expect(commandRange != nil)
-        #expect(nonASCIIRange == nil)
-        #expect(workRange != nil)
-        #expect(taskRange != nil)
-
-        let companionQuery = PreparedQuery("companion workflow")
-        let workSpaceQuery = PreparedQuery("work ")
-        let crossFieldQuery = PreparedQuery("work df86a9")
-
-        #expect(buffer.contains(companionQuery.asciiNeedle!, in: commandRange!))
-        #expect(!buffer.contains(workSpaceQuery.asciiNeedle!, in: commandRange!))
-        #expect(buffer.contains(workSpaceQuery.asciiNeedle!, in: workRange!))
-        #expect(buffer.contains(crossFieldQuery.asciiNeedle!, in: taskRange!))
-    }
-
     @Test func localeGuardDisablesASCIIFastPathForSpecialCollationLocales() {
         for id in ["en_US", "en_GB", "fr_FR", "de_DE", "ja_JP", "es_ES"] {
             #expect(PreparedQuery.supportsASCIIFastPath(locale: Locale(identifier: id)), "Expected fast path for \(id)")
@@ -99,12 +78,12 @@ struct WorkSearchProjectionTests {
         }
     }
 
-    @Test func projectionSearchMatchesReferenceSemanticsAcrossTreeAndFilters() throws {
+    @MainActor @Test func projectionSearchMatchesReferenceSemanticsAcrossTreeAndFilters() async throws {
         let works = try [
             makeWork(id: "root_alpha", parent: nil, shortName: "platform", title: "Alpha Root", rank: 1),
             makeWork(id: "child_cafe", parent: "root_alpha", shortName: "cafe-area", title: "Café — ⌘K Palette", rank: 2),
             makeWork(id: "leaf_zeta", parent: "child_cafe", shortName: nil, title: "Zeta Leaf", rank: 3),
-            makeWork(id: "parent_id_only", parent: nil, shortName: "ops", title: "Unrelated Parent", rank: 4),
+            makeWork(id: "parent_id_only", parent: nil, shortName: "ops", title: "Unrelated Parent", identifier: "LOO-913", rank: 4),
             makeWork(id: "child_under_id_parent", parent: "parent_id_only", shortName: nil, title: "Unrelated Child", rank: 5),
             makeWork(id: "deep_target_99", parent: "child_under_id_parent", shortName: "Straße", title: "Deep Target", rank: 6),
             makeWork(id: "ended_item", parent: "parent_id_only", shortName: "archived", title: "Archived Done Item", ended: true, rank: 7),
@@ -123,6 +102,10 @@ struct WorkSearchProjectionTests {
         #expect(parentIDEntries.map(\.id.rawValue) == ["parent_id_only"])
         #expect(parentIDEntries.map(\.depth) == [0])
 
+        let tracked = projection.catalog(matching: "loo-913")
+        #expect(tracked.map(\.id.rawValue) == ["parent_id_only"])
+        #expect(projection.catalog(matching: "issue-parent_id_only").isEmpty)
+
         // 3. ID match on deep descendant keeps ancestor chain and prunes unrelated siblings.
         let deepIDEntries = projection.catalog(matching: "deep_target_99")
         #expect(deepIDEntries.map(\.id.rawValue) == ["parent_id_only", "child_under_id_parent", "deep_target_99"])
@@ -137,6 +120,7 @@ struct WorkSearchProjectionTests {
             "cafe-area",
             "⌘k",
             "zeta",
+            "loo-913",
             "parent_id_only",
             "deep_target_99",
             "straße",
@@ -145,6 +129,23 @@ struct WorkSearchProjectionTests {
             "no-match-anywhere",
         ]
         checkPortfolio(projection, queries: queries)
+
+        let list = WorkList(works: works, revisions: Revisions([:]))
+        try await withPalette(.init(work: list)) { store, palette in
+            palette.open(.search, in: store)
+            for query in queries {
+                palette.text = query
+                let hits = palette.results.compactMap { result -> WorkId? in
+                    guard case .visit(let address) = result.destination, case .work(let id) = address.place else { return nil }
+                    return id
+                }
+                let expected = works.filter { work in
+                    query.isEmpty || [work.title, work.shortName, work.tracker?.identifier, work.id.rawValue]
+                        .contains { $0?.localizedStandardContains(query) == true }
+                }
+                #expect(hits == expected.map(\.id), "Palette mismatch for \(query)")
+            }
+        }
         #expect(projection.catalog(matching: "archived").last?.id == WorkId("ended_item"))
     }
 
@@ -188,6 +189,29 @@ struct WorkSearchProjectionTests {
         checkPortfolio(projection, queries: ["", "Delivery", "fixture", waitingWork, workingWork.id.rawValue, "no-such-work"])
     }
 
+    @MainActor @Test func exactIdentityLeadsEvenBeyondThePaletteLimit() async throws {
+        let partial = try (0...84).map { number in
+            try makeWork(id: "item-\(number)", parent: nil, shortName: nil, title: "Queue \(number)",
+                         identifier: "LOO-12\(number)", rank: UInt32(number))
+        }
+        let exact = try makeWork(id: "item", parent: nil, shortName: nil, title: "Review queue",
+                                 identifier: "LOO-12", rank: 85)
+        let list = WorkList(works: partial + [exact], revisions: Revisions([:]))
+        try await withPalette(.init(work: list)) { store, palette in
+            store.navigate(to: .init(place: .work(partial[1].id)))
+            palette.open(.search, in: store)
+            for term in ["ITEM", "loo-12"] {
+                palette.text = term
+                #expect(palette.rows.count == 80)
+                #expect(palette.index == 0 && palette.highlighted == .work(exact.id))
+                #expect(palette.rows[1].title == partial[1].title)
+                #expect(store.projection.portfolioRows(.init(search: term)).map(\.id) == list.works.map(\.id))
+            }
+            palette.commit(in: store)
+            #expect(store.canvas == .work(exact.id))
+        }
+    }
+
     private func checkPortfolio(_ tree: WorkTreeProjection, queries: [String]) {
         let expanded = Set(tree.rollups.keys)
         for filter in WorkStatusFilter.allCases {
@@ -206,6 +230,7 @@ struct WorkSearchProjectionTests {
         parent: String?,
         shortName: String?,
         title: String,
+        identifier: String? = nil,
         ended: Bool = false,
         rank: UInt32
     ) throws -> Work {
@@ -215,7 +240,10 @@ struct WorkSearchProjectionTests {
             "short_name": shortName ?? NSNull(),
             "title": title,
             "repository": NSNull(),
-            "tracker": NSNull(),
+            "tracker": identifier.map { [
+                "provider": "linear", "kind": "issue", "external_id": "issue-\(id)",
+                "identifier": $0, "url": NSNull(),
+            ] as [String: Any] } ?? NSNull(),
             "doc": NSNull(),
             "chat": NSNull(),
             "ended": ended ? ["reason": "completed", "at": 1_700_000_000] : NSNull(),
@@ -239,6 +267,7 @@ struct WorkSearchProjectionTests {
             guard included else { continue }
             let path = [work] + tree.branchPath(to: work.id).compactMap(tree.work)
             if query.search.isEmpty || work.id.rawValue.localizedStandardContains(query.search)
+                || work.tracker?.identifier?.localizedStandardContains(query.search) == true
                 || path.contains(where: {
                     $0.title.localizedStandardContains(query.search)
                         || $0.shortName?.localizedStandardContains(query.search) == true

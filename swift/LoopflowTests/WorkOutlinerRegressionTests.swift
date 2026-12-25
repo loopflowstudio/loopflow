@@ -309,7 +309,7 @@ struct WorkOutlinerRegressionTests {
     }
 
     @Test(.timeLimit(.minutes(1)))
-    func paletteHandlesThousandPlusWorksQueriesCrossFieldAndEscapeRestore() async throws {
+    func paletteSearchesThousandPlusWorksAndRestoresFocusOnEscape() async throws {
         let count = 1_050
         let fixture = try WorkFixtureTransport(workCount: count, nestedTail: true)
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
@@ -348,13 +348,6 @@ struct WorkOutlinerRegressionTests {
         #expect(store.switcher.highlighted == .work(deepTarget.id))
         #expect(store.switcher.rows == store.switcher.results.map(\.row))
         #expect(store.switcher.results.count == 1)
-
-        // Cross-field query ("Work <id>").
-        paletteEditor.selectAll(nil)
-        paletteEditor.insertText("Work \(deepTarget.id.rawValue)", replacementRange: paletteEditor.selectedRange())
-        flushLayout(window)
-        #expect(store.switcher.highlighted == .work(deepTarget.id))
-        #expect(store.switcher.rows == store.switcher.results.map(\.row))
 
         // Broad query stays capped at 80 rows and keeps rows synced.
         paletteEditor.selectAll(nil)

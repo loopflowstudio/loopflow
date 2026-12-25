@@ -71,7 +71,7 @@ extension PortfolioFixture {
             return ["hours_24": scale(24, seconds: 3600), "days_7": scale(28, seconds: 21600),
                     "days_30": scale(30, seconds: 86400)]
         }
-        payload["repositories"] = [("repo_north", 20), ("repo_one", 150), ("repo_temp1", 500)].map { id, tokens in
+        payload["repositories"] = [("repo_101", 20), ("repo_one", 150), ("repo_temp1", 500)].map { id, tokens in
             ["repository_id": id, "last_activity_at": anchor, "series": series(tokens)] as Fields
         }
         payload["unattributed"] = series(40)
@@ -133,7 +133,7 @@ extension RepositoriesTests {
         #expect(stage(nil).untracked.isEmpty)
         let local = stage("desk")
         #expect(local.untracked == ["/src/new"])
-        let api = try #require(local.seats.first { $0.id == WorkId("repo_north") })
+        let api = try #require(local.seats.first { $0.id == WorkId("repo_101") })
         #expect(api.checkout == "/src/api" && api.explicitlyAdded)
         #expect(local.seats.first { $0.id == WorkId("repo_test") }?.checkout == nil)
     }
@@ -182,7 +182,7 @@ extension RepositoriesTests {
         """.utf8))
         let stage = RepositoryStage(usage: try PortfolioFixture.usage(), portfolio: portfolio,
                                     projection: work.projection, attended: [], localMachine: "desk")
-        let api = try #require(stage.seats.first { $0.id == WorkId("repo_north") })
+        let api = try #require(stage.seats.first { $0.id == WorkId("repo_101") })
         #expect(api.membership(in: .folder) == .folder)
         #expect(api.membership(in: .manual) == .removable("/src/api"))
         let excluded = try #require(stage.seats.first { $0.title == "studio" })

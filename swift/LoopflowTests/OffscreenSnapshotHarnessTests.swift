@@ -72,6 +72,7 @@ struct OffscreenSnapshotHarnessTests {
         case pages = "LoopflowMac.WorkWindowView · Pages"
         case workflow = "LoopflowMac.WorkWindowView · Workflow"
         case shell = "LoopflowMac.WorkWindowView · Shell"
+        case disambiguated = "LoopflowMac.WorkWindowView · Projects sharing a name"
         case palette = "LoopflowMac.WorkWindowView · Command Palette"
         case shortcuts = "LoopflowMac.KeyboardShortcutsView"
     }
@@ -129,6 +130,7 @@ struct OffscreenSnapshotHarnessTests {
             desktop(.workflow, "work-workflow", .narrow),
             desktop(.pages, "work-pages"),
             desktop(.palette, "work-palette"),
+            desktop(.disambiguated, "work-palette-disambiguated"),
             desktop(.shell, "work-shell")
         ]
         static let cards: [Surface] = [
@@ -200,7 +202,7 @@ struct OffscreenSnapshotHarnessTests {
                 switch surface.scene {
                 case .repositories, .repositoriesEmpty:
                     try await fixture.seedRepositories(empty: surface.scene == .repositoriesEmpty)
-                case .portfolio, .allRecords, .unread, .children:
+                case .portfolio, .allRecords, .unread, .children, .disambiguated:
                     try await fixture.seedPortfolio(surface.scene)
                 case .workArea:
                     let store = try #require(fixture.page)
@@ -221,6 +223,14 @@ struct OffscreenSnapshotHarnessTests {
                             let view = WorkWindowView(store: store, deck: fixture.deck)
                             bitmap = try renderPortfolio(view, row: surface.scene == .portfolio ? "record-run" : "archive 1",
                                                          size: size, theme: theme, density: density)
+                        } else if surface.scene == .disambiguated {
+                            let store = try #require(fixture.page)
+                            WorkAction.search.perform(store)
+                            store.switcher.text = "api"
+                            bitmap = try await renderMounted(WorkWindowView(store: store, deck: fixture.deck),
+                                press: nil, visible: "api, north/api", size: size, theme: theme, density: density,
+                                alsoVisible: "api, south/api")
+                            store.switcher.cancel()
                         } else if surface.scene == .children {
                             let store = try #require(fixture.page)
                             await fixture.seedTranscripts(in: store)
@@ -649,7 +659,7 @@ final class WorkWindowSnapshotFixture {
             ["path": $0, "explicitly_added": false, "error": NSNull()] as [String: Any]
         }
         let portfolio = try JSONDecoder().decode(Portfolio.self, from: JSONSerialization.data(withJSONObject: folder))
-        let ids = empty ? [] : [root.id.rawValue, "repo_north", "repo_one", "repo_south"]
+        let ids = empty ? [] : [root.id.rawValue, "repo_101", "repo_one", "repo_102"]
         let usage = try Self.repositoryUsage(ids)
         await transport.reportUsage(usage, portfolio: portfolio)
         await store.refresh()

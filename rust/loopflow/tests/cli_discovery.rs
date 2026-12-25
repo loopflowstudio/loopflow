@@ -380,6 +380,9 @@ fn removed_options_and_aliases_report_usage_errors_without_effects() {
         &["--no-diff-files"][..],
         &["--no-chrome"][..],
         &["--diff", "invalid"][..],
+        &["open", "--diff"],
+        &["open", "LOO-123", "--diff", "patch"],
+        &["open", "--diff", "--json"],
         &["--chrome", "invalid"][..],
         &["task", "diff", "INF-123", "--files", "--draft"],
         &["wt", "list", "--full"],
@@ -391,6 +394,12 @@ fn removed_options_and_aliases_report_usage_errors_without_effects() {
         assert_eq!(result.status.code(), Some(2), "{args:?}");
         assert!(result.stdout.is_empty(), "{args:?}");
         assert!(!result.stderr.is_empty(), "{args:?}");
+        if args.contains(&"--diff") {
+            assert!(
+                String::from_utf8_lossy(&result.stderr).contains("unexpected argument '--diff'"),
+                "{args:?}: {result:?}"
+            );
+        }
     }
     assert!(
         !home.path().join(".lf").exists(),

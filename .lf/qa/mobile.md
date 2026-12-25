@@ -10,11 +10,30 @@ In `.lf/scratch/screenshots/manifest.json`, the mobile entries cover shared chat
 
 ## Phone access against the Mac's real Tailscale
 
-Use a fresh private `LF_HOME` and the same branch binary for all commands.
+Use a fresh private `LF_HOME` and one `lf` binary that contains the server
+change under test for all commands. Check whether the installed signed `lf`
+already includes it:
+
+```sh
+/Applications/Loopflow.app/Contents/MacOS/lf --version
+# lf 0.16.1+f6b561a88 (build f6b561a88 on v0.16.1)
+git diff --stat f6b561a88..HEAD -- rust
+```
+
+If that diff leaves the server untouched, use
+`/Applications/Loopflow.app/Contents/MacOS/lf`. macOS Application Firewall
+already allows the Developer ID–signed install; freshly built ad-hoc branch
+binaries trigger an interactive firewall prompt per build, holding inbound
+non-loopback connections until a person approves them (not runnable headless).
+
 Put a `tailscale` script first on `PATH` that appends one line per invocation
 to a private log. Start `lf server run` in that environment and wait for
 `lf server status` to report ready before running `lf server mobile`.
 This keeps the server under the test's control. Capture its PID for cleanup.
+A custom-home `lf server run` exits after 10 minutes with no clients, held
+terminals, or unfinished Runs/agents (`CUSTOM_HOME_IDLE` in
+`rust/loopflow/src/server/service.rs`); keep a client or check active during
+longer runs.
 
 ## Idle phone connection
 
@@ -56,4 +75,6 @@ With `mobile-same-device` in the private home, a WebSocket to
 `uv run -q --no-project --with websockets python -I ws.py <url>` sending the
 same `hello` JSON as the Unix socket (`client.kind` `mobile`). Without the file
 the listener answers with an empty reply (curl exit 52); before saved access
-opens, the port refuses (curl exit 7).
+opens, the port refuses (curl exit 7); a connect timeout against a listening
+port on an ad-hoc branch binary means macOS Application Firewall is waiting on
+an interactive prompt.

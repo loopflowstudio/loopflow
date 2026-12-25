@@ -34,16 +34,19 @@ Needs `lf server mobile --status` to say `"ready":true` and
 them and stop if they are off. Paired that way, the phone talks to the
 installed server and the real store.
 
-To put a branch server behind the phone, give a private Machine its own
-listener: in the private clone, run the branch binary with private `LF_HOME`
-and `HOME` to seed an unstarted Task (`lf work create 'Check the harvest'`) so
-its Machine identity exists. Start `lf server run` with the same environment,
-`touch $LF_HOME/mobile-same-device`, and run `lf server mobile` (no launchd job
-is registered; it takes another port on the tailnet name, printed by
-`lf server mobile --status`). Put Machine settings (`theme:`) in
-`$LF_HOME/config.yaml`; repositories outside `$HOME/src` appear after
-`lf config set portfolio '{mode: manual, paths: [<repo>]}' --global`. "Forget
-Machine" unpairs; pairing survives `simctl uninstall`.
+To run against a private Machine, use an `lf` containing the server change under
+test: if `git diff --stat <build>..HEAD -- rust` (`<build>` from
+`/Applications/Loopflow.app/Contents/MacOS/lf --version`) leaves the server
+untouched, use the installed signed `lf`. Ad-hoc branch binaries hit a per-build
+macOS firewall prompt (connect timeout, not headless; see `.lf/qa/mobile.md`).
+With private `LF_HOME`/`HOME` (`tailscale` on `PATH`, `~/.local/bin` here), seed
+a Task (`lf work create 'Check the harvest'`) for Machine identity, start
+`lf server run` (exits after 10 min idle, `CUSTOM_HOME_IDLE`),
+`touch $LF_HOME/mobile-same-device`, and run `lf server mobile` (no launchd job;
+takes another tailnet port from `--status`). Put `theme:` in
+`$LF_HOME/config.yaml`; repos outside `$HOME/src` need `lf config set portfolio
+'{mode: manual, paths: [<repo>]}' --global`. "Forget Machine" unpairs; pairing
+survives `simctl uninstall`.
 
 ```sh
 brew install cameroncooke/axe/axe          # taps, typing, swipes and the accessibility tree, headless
@@ -56,13 +59,11 @@ xcrun simctl install $U swift/.build/ios/Build/Products/Debug-iphonesimulator/Lo
 xcrun simctl launch $U com.loopflow.ios.dev
 ```
 
-A wire-shape change also needs `xcodebuild test` with the same arguments:
-`swift test` never runs `LoopflowiOSTests`, whose fake server reads operation
-keys by name.
-
-Run `xcodebuild` with `LF_*` unset. Run
-`xcodegen generate --spec swift/ios.yml` before building. A project generated
-before a sync can miss Swift files added on main. No Simulator window is needed.
+Run `xcodegen generate --spec swift/ios.yml` first (stale projects miss files
+added on main) and run `xcodebuild` with `LF_*` unset; no Simulator window is
+needed. Wire-shape changes also need `xcodebuild test` with the same flags
+(`swift test` never runs `LoopflowiOSTests`, whose fake server reads operation
+keys by name).
 
 Drive it with `axe … --udid $U`: `describe-ui` (JSON tree with labels,
 identifiers and frames in points), `tap --label` / `--id` / `-x -y`, `type`,
@@ -132,14 +133,13 @@ delete the clone, its `.<task>` checkouts and `.ready`, then `xcrun simctl
 shutdown` and `delete` the Simulator by UDID. Done Tasks cannot be abandoned
 and stay in the store as Done.
 
-## A branch server on a private Machine, step by step
+## Private Machine notes
 
-`lf server mobile` needs `tailscale` on `PATH` (`~/.local/bin` here). Clone the
-fake origin under `$HOME/src/<name>` (with the `insteadOf` rewrite) and seed
-Tasks there, or the feed stays empty. Backlog is under the filter button (tap
-38,42, then `--label Backlog`); Tasks without a conversation sit collapsed
-under "N without a conversation". The Notice's "Show" matches the filter
-button's `--label Show`, so tap it by coordinates. Leave Work foregrounded when
-restarting the private server to verify reconnect without Retry; for lost
-creation replies, stop the server right after `creation_receipts` commits and
-confirm restart settles into one Task. Run `lf server mobile --off` when done.
+Clone the fake origin under `$HOME/src/<name>` (with `insteadOf`) and seed Tasks
+there, or the feed stays empty. Backlog is under the filter button (tap 38,42,
+then `--label Backlog`); Tasks without a conversation sit under "N without a
+conversation". Notice "Show" matches the filter's `--label Show`, so tap by
+coordinates. Keep Work foregrounded across restarts to verify reconnect without
+Retry; for lost creation replies, stop the server right after `creation_receipts`
+commits and confirm restart settles into one Task. For a silent peer, `kill -STOP`
+during a send (`keepAlive` detects it in ≤ 25 s) then `kill -CONT`. Run `lf server mobile --off` when done.

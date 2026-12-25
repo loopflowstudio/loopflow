@@ -247,6 +247,10 @@ lf repo reconcile --db <COPY> --peer-db <PEER> --from <ID> --to <ID> [--backup <
                   [--preserve-spoke-abandonment <WORK_ID> | --reoffer-spoke-fields <HUB_BACKUP> [--confirm-spoke-cancellation <WORK_ID>]]
 ```
 
+`lf repo` and repository-scoped commands such as `lf work create` refuse to
+register temporary checkouts in persistent stores. For experiments, use a
+[temporary `LF_HOME`](troubleshooting.md#temporary-directory-checkout-refused).
+
 `lf repo reconcile` requires offline copies with shared non-root Work IDs.
 It refuses the current Machine's store and prints plain text only.
 After each hub move, preview `--reoffer-spoke-fields` on the spoke with the

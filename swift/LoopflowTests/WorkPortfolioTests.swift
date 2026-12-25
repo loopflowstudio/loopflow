@@ -70,6 +70,10 @@ struct WorkPortfolioTests {
             palette.text = "gone"
             #expect(palette.highlighted == missing)
             #expect(palette.rows == [.init("gone-123", symbol: "doc.text", detail: "Work")])
+            palette.text = "lf-GONE1"
+            #expect(palette.highlighted == missing)
+            palette.text = "one-123"
+            #expect(palette.results.isEmpty)
             palette.text = "work"
             let works = palette.results.compactMap { result -> ViewAddress.Place? in
                 guard case .visit(let address) = result.destination, case .work = address.place else { return nil }
@@ -172,6 +176,22 @@ struct WorkPortfolioTests {
             #expect(Set(palette.rows.compactMap(\.note)).count == 5)
             #expect(palette.rows[1].note == nil)
         }
+    }
+
+    @Test func unknownFleetStillPreventsPredictingSetAsideAfterRelaunch() async throws {
+        let fixture = try PortfolioFixture()
+        let sentence = "No reading from Travel (unreachable: version mismatch)"
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let cache = DesktopSnapshotCache(directory: directory, snapshot: nil)
+        try await cache.saveMachines(fixture.machines, setAside: .unknown(sentence: sentence))
+        let restored = try #require(DesktopSnapshotCache.load(from: directory))
+        let tree = WorkTreeProjection(works: fixture.list.works, machines: restored.machines,
+                                      setAside: restored.setAside)
+        let checkout = try #require(tree.registrations[WorkId("repo_101")]?.first)
+        #expect(tree.unreportedDetail == sentence)
+        #expect(tree.setAsideIDs(attended: [], removing: checkout).isEmpty)
+        #expect(tree.portfolioRows(.init()).count == 42)
     }
 
     @Test func chatWorkCompletionSkipsSetAsideSubtreesUntilPendingAttend() throws {

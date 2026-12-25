@@ -1,0 +1,53 @@
+{
+  "1c12d39f-671e-8dda-afd7-61a16c667700": {
+    "1": true,
+    "1c12d3": true,
+    "1C12D39F-67": true,
+    "1c12d39f67": true,
+    "lf-1c12d3": true,
+    "LF-1C12D39F67": true,
+    "1c12d39f-671e-8dda-afd7-61a16c667700": true,
+    "c12d": false,
+    "671e": false,
+    "667700": false,
+    "lf": false,
+    "lf-": false,
+    "---": false,
+    "lf-task_1c": false,
+    "1c12d39f671e8ddaafd761a16c6677000": false,
+    "café": false
+  },
+  "task_a80074415fa642f6b74ebbda211093b6": {
+    "a": true,
+    "a80074": true,
+    "TASK_A8": true,
+    "repo_a8": true,
+    "lf-a800": true,
+    "task_a80074415fa642f6b74ebbda211093b6": true,
+    "0074": false,
+    "ask_a8": false,
+    "task_": false,
+    "task": false,
+    "ta": false,
+    "t": false,
+    "task_---": false,
+    "task_task_a8": false
+  },
+  "repo_30115cfb3a8ecb51494082029703a1fa": {
+    "301": true,
+    "repo_301": true,
+    "task_301": true,
+    "115c": false,
+    "repo_101": false,
+    "repo": false,
+    "repo_": false
+  },
+  "proj_9f8c10475f0c41009df333cd81174f59": {
+    "9f8c": true,
+    "proj_9f8c": true,
+    "5f0c": false,
+    "roj_9f": false,
+    "proj": false,
+    "proj_": false
+  }
+}

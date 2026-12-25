@@ -16,7 +16,8 @@ actor WorkFixtureTransport: WorkTransport {
     private let fixtureUsage: UsageReport
     private var usageSeries: RepositoryUsageSeries?
     private var membership: Portfolio?
-    private(set) var portfolioChanges: [PortfolioChange] = []
+    private(set) var portfolioChanges: [(change: PortfolioChange, machine: String?)] = []
+    private var portfolioWrite: (@Sendable () throws -> Portfolio)?
     private(set) var continuedRuns: [(WorkId, String)] = []
     private var routeChanges: [WorkId: [String: ConfigValue]] = [:]
     private let localMachineId: String
@@ -856,8 +857,13 @@ extension WorkFixtureTransport {
         return try Self.decode(loadFixture("portfolio.json"))
     }
 
-    func changePortfolio(_ change: PortfolioChange) throws -> Portfolio {
-        portfolioChanges.append(change)
+    func onPortfolioWrite(_ write: @escaping @Sendable () throws -> Portfolio) {
+        portfolioWrite = write
+    }
+
+    func changePortfolio(_ change: PortfolioChange, on machine: String?) throws -> Portfolio {
+        portfolioChanges.append((change, machine))
+        if let portfolioWrite { return try portfolioWrite() }
         return try portfolio()
     }
 

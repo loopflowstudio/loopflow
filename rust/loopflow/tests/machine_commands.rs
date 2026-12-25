@@ -8556,17 +8556,27 @@ fn protocol_v2_gateway_runs_work_by_id() {
         agent: None,
         approve: false,
     })));
-    assert_eq!(admitted["state"], "waiting", "{admitted}");
+    assert_eq!(admitted["work_id"], work.as_str(), "{admitted}");
+    let run_id = RunId::from_raw(admitted["run_id"].as_str().unwrap());
 
-    let run = phone.request(Operation::Read(Read::RunShow {
-        run_id: RunId::from_raw(admitted["run_id"].as_str().unwrap()),
-        work_id: None,
-        machine: Some(mini_id.clone()),
-    }));
+    // Admission returns once the Run registers. The checkpoint parks separately.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    let run = loop {
+        let run = phone.request(Operation::Read(Read::RunShow {
+            run_id: run_id.clone(),
+            work_id: None,
+            machine: Some(mini_id.clone()),
+        }));
+        if run["status"]["state"] == "waiting" {
+            break run;
+        }
+        assert_eq!(run["status"]["state"], "running", "{run}");
+        assert!(std::time::Instant::now() < deadline, "{run}");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    };
     let stop = &run["steps"][0]["stop"];
 
     // The gateway can list by Work, by Machine alone, or by both.
-    let run_id = RunId::from_raw(admitted["run_id"].as_str().unwrap());
     for (work_id, machine) in [
         (Some(work.clone()), None),
         (Some(work.clone()), Some(mini_id.clone())),

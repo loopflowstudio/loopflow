@@ -3089,12 +3089,13 @@ fn standalone_failed_flow_retries_from_failed_step_after_child_exits() {
 echo "$*" >> "$LF_HOME/events"
 case "$*" in
   *research*)
-    touch "$LF_HOME/entered"
-    for i in $(seq 1 300); do
-      [ -e "$LF_HOME/released" ] && exit 0
-      sleep 0.1
-    done
-    exit 1;;
+    if mkdir "$LF_HOME/entered" 2>/dev/null; then
+      # Keep the first child alive until release or fixture cleanup.
+      while [ -d "$LF_HOME/entered" ] && [ ! -e "$LF_HOME/released" ]; do
+        sleep 0.1
+      done
+    fi
+    exit 0;;
 esac
 "#,
     );

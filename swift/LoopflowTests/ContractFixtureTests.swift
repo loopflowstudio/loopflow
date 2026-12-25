@@ -248,6 +248,42 @@ struct ContractFixtureTests {
         #expect(config.layers.last?.source == .builtin)
     }
 
+    @Test func repositoryUsagePreservesGapsAndMachineCoverage() throws {
+        let usage = try check(RepositoryUsageSeries.self, "repository_usage")
+        let bucket = try #require(usage.repositories.first?.series.hours24.buckets.first)
+        #expect(bucket.totals.turns == 1)
+        #expect(bucket.totals.cachedInputTokens == nil)
+        #expect(usage.machines.first?.status == .hourlyMissing)
+        var fields = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(bucket)) as? [String: Any])
+        fields["unexpected"] = true
+        #expect(throws: DecodingError.self) {
+            try JSONDecoder().decode(UsageBucket.self, from: JSONSerialization.data(withJSONObject: fields))
+        }
+    }
+
+    @Test func repositoryPortfolioPreservesExplicitMembershipAndErrors() throws {
+        let portfolio = try check(Portfolio.self, "portfolio", prefix: "")
+        #expect(portfolio.mode == .manual)
+        #expect(portfolio.repos.first?.explicitlyAdded == true)
+        #expect(portfolio.repos.last?.error == "Repository unavailable")
+    }
+
+    @Test func repositoryTrackerIncludesQueuedActionsAndHubDelivery() throws {
+        var fields = try loadFixture("tracker_sync.json")
+        fields["tracker"] = "linear"
+        fields["hub"] = [
+            "machine": "mini", "machine_id": "home_1", "line": "Hub mini, 2 unsent.",
+            "unsent": 2, "records": ["Build"], "error": NSNull(),
+            "failing_since": NSNull(), "not_taken": NSNull(),
+        ] as [String: Any]
+        let data = try JSONSerialization.data(withJSONObject: fields)
+        let tracker = try JSONDecoder().decode(RepoTrackerStatus.self, from: data)
+        #expect(tracker.hub?.line == "Hub mini, 2 unsent.")
+        #expect(tracker.actions.first?.phase == "queued")
+        #expect(try JSONDecoder().decode(JSONValue.self, from: JSONEncoder().encode(tracker))
+                == JSONDecoder().decode(JSONValue.self, from: data))
+    }
+
     @Test func usageReportKeepsRankingsAndMissingPrices() throws {
         let report = try check(UsageReport.self, "usage_report")
         #expect(report.skills[0].fallbacks == 2)
@@ -292,14 +328,14 @@ struct ContractFixtureTests {
         }
     }
 
-    private func check<T: Codable>(_ type: T.Type, _ name: String, openObjects: Set<String> = []) throws -> T {
-        let original = try loadFixtureData("contract_\(name).json")
+    private func check<T: Codable>(_ type: T.Type, _ name: String, prefix: String = "contract_", openObjects: Set<String> = []) throws -> T {
+        let original = try loadFixtureData("\(prefix)\(name).json")
         let decoder = JSONDecoder()
         let encoder = JSONEncoder()
         let decoded = try decoder.decode(type, from: original)
         let wire = try decoder.decode(JSONValue.self, from: original)
         let encoded = try decoder.decode(JSONValue.self, from: encoder.encode(decoded))
-        #expect(encoded == wire, "contract_\(name).json")
+        #expect(encoded == wire, "\(prefix)\(name).json")
 
         // Change one field at a time so missing nested fields are tested in the
         // context of their containing record and tagged arm.
@@ -333,7 +369,7 @@ struct ContractFixtureTests {
 
         try omitKeys(wire, at: "") { missing, location in
             let data = try encoder.encode(missing)
-            #expect(throws: DecodingError.self, "contract_\(name).json accepted missing \(location)") {
+            #expect(throws: DecodingError.self, "\(prefix)\(name).json accepted missing \(location)") {
                 try decoder.decode(type, from: data)
             }
         }

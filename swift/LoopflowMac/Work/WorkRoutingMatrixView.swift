@@ -221,7 +221,7 @@ private struct WorkRoutingEditSheet: View {
         Task {
             defer { saving = false }
             do {
-                updated(try await store.setAgent(agent, for: route.key, in: scope))
+                updated(try await store.setSetting(agent, for: route.key, in: scope))
                 dismiss()
             } catch {
                 self.error = error.localizedDescription

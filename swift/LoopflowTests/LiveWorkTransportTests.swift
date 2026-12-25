@@ -97,7 +97,7 @@ struct LiveWorkTransportTests {
                 // Core clicks ride the served link: Open/Close, detail and usage never spawn `lf`.
                 #expect(await spawns.count == 0)
 
-                let route = try await store.setAgent("codex", for: "agent", in: work)
+                let route = try await store.setSetting("codex", for: "agent", in: work)
                 #expect(route.value == .string("codex"))
                 #expect(route.layers.contains { $0.source == .workSetting(workId: work) })
             }

@@ -14,6 +14,8 @@ actor WorkFixtureTransport: WorkTransport {
     private var workProofs: [WorkId: WorkProof]
     private let routingSeed: ConfigExplain
     private let fixtureUsage: UsageReport
+    private(set) var portfolioChanges: [PortfolioChange] = []
+    private(set) var continuedRuns: [(WorkId, String?)] = []
     private var routeChanges: [WorkId: [String: ConfigValue]] = [:]
     private let localMachineId: String
     private var runs: [String: [RunId: Run]]
@@ -803,7 +805,7 @@ extension WorkFixtureTransport {
 extension WorkFixtureTransport {
     func routing(for work: WorkId) throws -> [ConfigExplain] {
         callCount += 1
-        return try fixtureUsage.skills.map { try explainAgent("agents.\($0.skill)", in: work) }
+        return try fixtureUsage.skills.map { try setting("agents.\($0.skill)", in: work) }
     }
 
     func usage(for work: WorkId) throws -> UsageReport? {
@@ -815,14 +817,41 @@ extension WorkFixtureTransport {
         return fixtureUsage
     }
 
-    func setAgent(_ agent: String?, for key: String, in work: WorkId) throws -> ConfigExplain {
+    func repositoryUsage(asOf: UnixSeconds) throws -> RepositoryUsageSeries {
         callCount += 1
-        guard works[work] != nil else { throw FixtureError.missingWork }
-        routeChanges[work, default: [:]][key] = agent.map { .set(value: .string($0)) } ?? .cleared
-        return try explainAgent(key, in: work)
+        return try Self.decode(loadFixture("contract_repository_usage.json"))
     }
 
-    private func explainAgent(_ key: String, in work: WorkId) throws -> ConfigExplain {
+    func portfolio() throws -> Portfolio {
+        callCount += 1
+        return try Self.decode(loadFixture("portfolio.json"))
+    }
+
+    func changePortfolio(_ change: PortfolioChange, requestID: String) throws -> Portfolio {
+        portfolioChanges.append(change)
+        return try portfolio()
+    }
+
+    func continueRun(_ work: WorkId, on machine: String?) {
+        continuedRuns.append((work, machine))
+    }
+
+    func harnessCatalog(refresh: Bool) throws -> HarnessCatalog {
+        try Self.decode(loadFixture("harness_models.json"))
+    }
+
+    func trackerStatus(at directory: String) throws -> RepoTrackerStatus {
+        try Self.decode(["tracker": "linear", "hub": NSNull(), "actions": []])
+    }
+
+    func setSetting(_ value: String?, for key: String, in work: WorkId) throws -> ConfigExplain {
+        callCount += 1
+        guard works[work] != nil else { throw FixtureError.missingWork }
+        routeChanges[work, default: [:]][key] = value.map { .set(value: .string($0)) } ?? .cleared
+        return try setting(key, in: work)
+    }
+
+    func setting(_ key: String, in work: WorkId) throws -> ConfigExplain {
         guard let leaf = works[work] else { throw FixtureError.missingWork }
         let chain = Array(sequence(first: leaf) { $0.parentId.flatMap { self.works[$0] } })
         func declared(_ source: ConfigLayerSource) -> ConfigValue {

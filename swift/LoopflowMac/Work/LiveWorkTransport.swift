@@ -76,7 +76,7 @@ actor LiveWorkTransport: WorkTransport {
         let entries: [Entry] = try await read(.skillLs(directory: directory, path: ["skill"]))
         var explanations: [ConfigExplain] = []
         for key in Set(entries.filter { $0.kind == "skill" }.map { "agents.\($0.name)" }).sorted() {
-            explanations.append(try await explain(key, at: work))
+            explanations.append(try await setting(key, in: work))
         }
         return explanations
     }
@@ -85,19 +85,43 @@ actor LiveWorkTransport: WorkTransport {
         try await read(.recentUsage(work: work), as: UsageReport.self)
     }
 
-    func setAgent(_ agent: String?, for key: String, in work: WorkId) async throws -> ConfigExplain {
+    func repositoryUsage(asOf: UnixSeconds) async throws -> RepositoryUsageSeries {
+        try await read(.usageRepositories(asOf: asOf))
+    }
+
+    func portfolio() async throws -> Portfolio {
+        try await read(.portfolioGet)
+    }
+
+    func changePortfolio(_ change: PortfolioChange, requestID: String) async throws -> Portfolio {
+        try await write(.portfolioSet(change), requestID: requestID).decode()
+    }
+
+    func continueRun(_ work: WorkId, on machine: String?) async throws {
+        _ = try await write(.runContinue(work: work, machine: machine), requestID: UUID().uuidString)
+    }
+
+    func harnessCatalog(refresh: Bool) async throws -> HarnessCatalog {
+        try await read(.harnessCatalog(task: nil, machine: nil, refresh: refresh))
+    }
+
+    func trackerStatus(at directory: String) async throws -> RepoTrackerStatus {
+        try await read(.repoTracker(directory: directory))
+    }
+
+    func setSetting(_ value: String?, for key: String, in work: WorkId) async throws -> ConfigExplain {
         let destination = workSettings(work)
-        let change: ConfigOperation = if let agent {
+        let change: ConfigOperation = if let value {
             .configSet(destination: destination, key: configurationKey(key),
-                       value: String(decoding: try JSONEncoder().encode(agent), as: UTF8.self))
+                       value: String(decoding: try JSONEncoder().encode(value), as: UTF8.self))
         } else {
             .configUnset(destination: destination, key: configurationKey(key))
         }
         _ = try await ServerClient.configuration(change, location: location)
-        return try await explain(key, at: work)
+        return try await setting(key, in: work)
     }
 
-    private func explain(_ key: String, at work: WorkId) async throws -> ConfigExplain {
+    func setting(_ key: String, in work: WorkId) async throws -> ConfigExplain {
         let route: ConfigExplain = try await read(
             .configExplain(destination: workSettings(work), key: configurationKey(key)))
         return ConfigExplain(key: key, value: route.value, layers: route.layers)

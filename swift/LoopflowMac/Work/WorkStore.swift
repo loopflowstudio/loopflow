@@ -347,8 +347,8 @@ final class WorkStore {
         try await transport.usage(for: work)
     }
 
-    func setAgent(_ agent: String?, for key: String, in work: WorkId) async throws -> ConfigExplain {
-        try await transport.setAgent(agent, for: key, in: work)
+    func setSetting(_ value: String?, for key: String, in work: WorkId) async throws -> ConfigExplain {
+        try await transport.setSetting(value, for: key, in: work)
     }
 
     func companion(for place: ViewAddress.Place) -> WorkCompanionStore {

@@ -27,8 +27,15 @@ public protocol WorkTransport: Sendable {
     func routing(for work: WorkId) async throws -> [ConfigExplain]
     /// nil means no usage report is available, not that this scope had zero usage.
     func usage(for work: WorkId) async throws -> UsageReport?
-    /// A nil Agent clears the declaration at this Work, so it inherits again.
-    func setAgent(_ agent: String?, for key: String, in work: WorkId) async throws -> ConfigExplain
+    func repositoryUsage(asOf: UnixSeconds) async throws -> RepositoryUsageSeries
+    func portfolio() async throws -> Portfolio
+    func changePortfolio(_ change: PortfolioChange, requestID: String) async throws -> Portfolio
+    func continueRun(_ work: WorkId, on machine: String?) async throws
+    func harnessCatalog(refresh: Bool) async throws -> HarnessCatalog
+    func trackerStatus(at directory: String) async throws -> RepoTrackerStatus
+    func setting(_ key: String, in work: WorkId) async throws -> ConfigExplain
+    /// A nil value clears the declaration at this Work, so it inherits again.
+    func setSetting(_ value: String?, for key: String, in work: WorkId) async throws -> ConfigExplain
     func perform(_ action: WorkspaceAction, workspace: WorkspaceId, on machine: String) async throws -> Workspace
     func observeFiles(_ workspace: WorkspaceId, on machine: String) async -> AsyncThrowingStream<Reading<TaskFilesRevision>, any Error>
     func run(_ id: RunId, on machine: String) async throws -> Run

@@ -373,8 +373,29 @@ private actor RecordingWorkTransport: WorkTransport {
     func workProof(_ work: WorkId) async throws -> WorkProof { try await base.workProof(work) }
     func routing(for work: WorkId) async throws -> [ConfigExplain] { try await base.routing(for: work) }
     func usage(for work: WorkId) async throws -> UsageReport? { try await base.usage(for: work) }
-    func setAgent(_ agent: String?, for key: String, in work: WorkId) async throws -> ConfigExplain {
-        try await base.setAgent(agent, for: key, in: work)
+    func repositoryUsage(asOf: UnixSeconds) async throws -> RepositoryUsageSeries {
+        try await base.repositoryUsage(asOf: asOf)
+    }
+    func portfolio() async throws -> Portfolio {
+        try await base.portfolio()
+    }
+    func changePortfolio(_ change: PortfolioChange, requestID: String) async throws -> Portfolio {
+        try await base.changePortfolio(change, requestID: requestID)
+    }
+    func continueRun(_ work: WorkId, on machine: String?) async throws {
+        await base.continueRun(work, on: machine)
+    }
+    func harnessCatalog(refresh: Bool) async throws -> HarnessCatalog {
+        try await base.harnessCatalog(refresh: refresh)
+    }
+    func trackerStatus(at directory: String) async throws -> RepoTrackerStatus {
+        try await base.trackerStatus(at: directory)
+    }
+    func setting(_ key: String, in work: WorkId) async throws -> ConfigExplain {
+        try await base.setting(key, in: work)
+    }
+    func setSetting(_ value: String?, for key: String, in work: WorkId) async throws -> ConfigExplain {
+        try await base.setSetting(value, for: key, in: work)
     }
     func perform(_ action: WorkspaceAction, workspace: WorkspaceId, on machine: String) async throws -> Workspace {
         try await base.perform(action, workspace: workspace, on: machine)

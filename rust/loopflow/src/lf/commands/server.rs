@@ -116,6 +116,12 @@ pub fn run(command: &ServerCommand, json: bool) -> anyhow::Result<()> {
             id,
             bootstrap,
         } => shell(workspace, machine, id, bootstrap.as_deref()),
+        ServerCommand::Restart => {
+            use loopflow_execution::installation::server;
+            server::delegate_selected()?;
+            println!("{}", serde_json::to_string(&server::restart()?)?);
+            Ok(())
+        }
         ServerCommand::Run => crate::server::run(),
         ServerCommand::Connect => crate::server::connect::run(),
         ServerCommand::Status { diagnostics: false } => {

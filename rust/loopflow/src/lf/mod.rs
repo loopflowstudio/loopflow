@@ -881,7 +881,8 @@ impl Commands {
             }
             | Self::Server {
                 cmd:
-                    ServerCommand::Status { .. }
+                    ServerCommand::Restart
+                    | ServerCommand::Status { .. }
                     | ServerCommand::Receipt { .. }
                     | ServerCommand::Describe { .. },
             }
@@ -1209,6 +1210,8 @@ pub enum ServerCommand {
     /// needed; another Machine runs it over SSH to reach the server.
     #[command(hide = true)]
     Connect,
+    /// Restart the local Machine server and refresh its login-shell environment snapshot.
+    Restart,
     /// Report local readiness without registering or starting anything.
     Status {
         /// Read the running server's counters instead: threads, SQLite opens, spawns, held facts
@@ -3283,13 +3286,27 @@ mod tests {
             .find_subcommand("install")
             .unwrap();
         assert!(install.find_subcommand("server").unwrap().is_hide_set());
-        let (machine, remote) = crate::lf::navigation::machine_invocation(
-            &["lf", "--machine", "worker", "server", "status"].map(str::to_owned),
-        )
-        .unwrap()
-        .unwrap();
-        assert_eq!(machine, "worker");
-        assert_eq!(remote, ["server", "status"]);
+        for verb in ["status", "restart"] {
+            let (machine, remote) = crate::lf::navigation::machine_invocation(
+                &["lf", "--machine", "worker", "server", verb].map(str::to_owned),
+            )
+            .unwrap()
+            .unwrap();
+            assert_eq!(machine, "worker");
+            assert_eq!(remote, ["server", verb]);
+        }
+        let restart = Cli::try_parse_from(["lf", "server", "restart", "--json"])
+            .unwrap()
+            .command
+            .unwrap();
+        assert!(restart.supports_json());
+        assert!(!restart.changes_work());
+        assert!(matches!(
+            restart,
+            Commands::Server {
+                cmd: ServerCommand::Restart
+            }
+        ));
     }
 
     #[test]

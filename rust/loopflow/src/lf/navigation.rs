@@ -71,7 +71,7 @@ pub fn resolve_child(
     let mut matches = Vec::new();
     if prefix.is_empty() {
         let owner = match name {
-            "resume" => Some("session"),
+            "resume" | "restart" => Some("session"),
             // Sync also names Task and Wave planning commands.
             "sync" | "publish" => Some("ws"),
             "checkout" => Some("work"),

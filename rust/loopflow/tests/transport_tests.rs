@@ -27,7 +27,6 @@ use sha2::{Digest, Sha256};
 struct Fixture {
     home: tempfile::TempDir,
     repo: TestRepo,
-    login_shell: Option<PathBuf>,
 }
 
 impl Drop for Fixture {
@@ -84,7 +83,6 @@ impl Fixture {
         Self {
             home,
             repo: TestRepo::new(),
-            login_shell: None,
         }
     }
     fn command(&self, args: &[&str]) -> Command {
@@ -2461,7 +2459,7 @@ struct ServerProof<'a> {
 }
 
 impl<'a> ServerProof<'a> {
-    fn start(fixture: &'a Fixture, supervised: bool) -> Self {
+    fn new(fixture: &'a Fixture, supervised: bool) -> Self {
         // The server observes an installed Machine; startup creates no Work.
         tokio::runtime::Runtime::new()
             .unwrap()
@@ -2471,13 +2469,17 @@ impl<'a> ServerProof<'a> {
                 ),
             ))
             .unwrap();
-        let mut service = Self {
+        Self {
             fixture,
             child: None,
             supervised,
             remote_address: None,
             executable: env!("CARGO_BIN_EXE_lf").into(),
-        };
+        }
+    }
+
+    fn start(fixture: &'a Fixture, supervised: bool) -> Self {
+        let mut service = Self::new(fixture, supervised);
         if supervised {
             let mut child = Command::new("uv")
                 .args([
@@ -2565,19 +2567,15 @@ impl<'a> ServerProof<'a> {
 
     fn launch(&self) -> Child {
         let tailscale = self.fixture.home.path().join("bin/tailscale");
-        let path = if tailscale.exists() || self.fixture.login_shell.is_some() {
+        let path = if tailscale.exists() {
             "/usr/bin:/bin".to_owned()
         } else {
             std::env::var("PATH").unwrap_or_default()
         };
         let mut command = self.command(&["server", "run"]);
         command.env_remove("SHELL");
-        if let Some(shell) = &self.fixture.login_shell {
-            command.env("SHELL", shell).env("PATH", path);
-        } else {
-            command.env("PATH", self.fixture.path_with_bin(&path));
-        }
         command
+            .env("PATH", self.fixture.path_with_bin(&path))
             .env_remove("RUST_LOG")
             .stdout(Stdio::null())
             .stderr(Stdio::null())
@@ -3874,8 +3872,10 @@ dd ibs=1 obs=7 count=7 of="$HOME/live-answer" < /dev/tty 2>/dev/null
 }
 
 #[test]
-fn session_open_uses_the_machine_login_environment_until_server_restart() {
-    let mut fixture = Fixture::new();
+fn server_restart_refreshes_only_new_held_sessions() {
+    use loopflow_execution::installation::{file_sha256, server::EpochFence};
+
+    let fixture = Fixture::new();
     let home = fixture.home.path();
     fixture.named_provider(
         "login-shell",
@@ -3899,15 +3899,32 @@ if [ "$1" = --version ]; then echo '2.1.302'; exit; fi
 case ":$PATH:" in *":$HOME/.opencode/bin:"*) repaired=yes;; *) repaired=no;; esac
 printf 'value=%s\nLF=%s\nTERM=%s\nCOLORTERM=%s\nrepaired=%s\n' \
     "${LOOPFLOW_QA_SNAPSHOT-unset}" "${LF_SNAPSHOT-unset}" "$TERM" "$COLORTERM" "$repaired" > "$HOME/launch-env"
+echo "$$" > "$HOME/provider-pid"
 printf 'ready\n'
-read -r answer
+read -r answer < /dev/tty
+printf 'still=%s\n' "${LOOPFLOW_QA_SNAPSHOT-unset}"
 "#,
     );
-    fixture.login_shell = Some(home.join("bin/login-shell"));
+    let service = ServerProof::new(&fixture, false);
+    let selected = file_sha256(&service.executable).unwrap();
+    let restart = |args: &[&str]| {
+        let output = service
+            .command(args)
+            .env("SHELL", home.join("bin/login-shell"))
+            .env("PATH", "/usr/bin:/bin")
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+        let status: client::Status = serde_json::from_slice(&output.stdout).unwrap();
+        assert!(status.ready);
+        assert_eq!(status.executable_sha256.as_ref(), Some(&selected));
+        assert_eq!(status.instance.as_ref(), Some(&service.ready()));
+        status.instance.unwrap()
+    };
     std::fs::write(home.join("profile-value"), "at-boot").unwrap();
-    let mut service = ServerProof::start(&fixture, false);
+    let before = restart(&["server", "restart"]);
     std::fs::write(home.join("profile-value"), "after-restart").unwrap();
-    let open = |service: &ServerProof<'_>, expected: &str| {
+    let open = |expected: &str| {
         let session = service.prepare_held_session(None);
         let terminal = service.start_held_session(&session);
         let mut viewer = fixture.held_viewer(&terminal);
@@ -3917,18 +3934,32 @@ read -r answer
             launch,
             format!("value={expected}\nLF=unset\nTERM=xterm-256color\nCOLORTERM=truecolor\nrepaired=yes\n"),
         );
-        viewer.input("done\n");
-        viewer.finish();
-        fixture.held_ends(&terminal);
+        (terminal, viewer)
     };
-    open(&service, "at-boot\nvalue=with=equals");
+    let finish = |terminal: &str, mut viewer: Viewer, expected: &str| {
+        viewer.input("done\n");
+        until_out(&mut viewer, &format!("still={expected}"));
+        viewer.finish();
+        fixture.held_ends(terminal);
+    };
+    let (terminal, viewer) = open("at-boot\nvalue=with=equals");
+    let provider = fixture.wait_file("provider-pid").trim().parse().unwrap();
+    let holder = command_line(provider).0;
+    assert!(
+        command_line(holder).1.contains("holder run"),
+        "provider {provider}, parent {holder}"
+    );
+    drop(viewer);
     assert_eq!(
         std::fs::read_to_string(home.join("profile-runs")).unwrap(),
         "profile ran\n"
     );
-    service.restart();
-    service.ready();
-    open(&service, "after-restart\nvalue=with=equals");
+    let after = restart(&["server", "restart", "--json"]);
+    assert_ne!(before, after);
+    assert_eq!(command_line(provider).0, holder);
+    finish(&terminal, fixture.held_viewer(&terminal), "at-boot");
+    let (terminal, viewer) = open("after-restart\nvalue=with=equals");
+    finish(&terminal, viewer, "after-restart");
     assert_eq!(
         std::fs::read_to_string(home.join("profile-runs")).unwrap(),
         "profile ran\nprofile ran\n"
@@ -3944,9 +3975,12 @@ read -r answer
         "#!/bin/sh\nexport LOOPFLOW_QA_SNAPSHOT=discard-me\neval \"$2\"\nexit 1\n",
     )
     .unwrap();
-    service.restart();
-    service.ready();
-    open(&service, "unset");
+    // A detached server still owns admission after losing its socket.
+    std::fs::remove_file(fixture.endpoint("machine")).unwrap();
+    assert_ne!(restart(&["server", "restart"]), after);
+    let (terminal, viewer) = open("unset");
+    finish(&terminal, viewer, "unset");
+    EpochFence::lock(home).unwrap().stop_server().unwrap();
 }
 
 #[test]

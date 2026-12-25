@@ -544,12 +544,8 @@ final class GhosttyMetalView: NSView, @preconcurrency NSTextInputClient {
     }
     private(set) var copyConfirmation: String?
     private var copyDismissal: Task<Void, Never>?
-    nonisolated(unsafe) var surface: ghostty_surface_t? {
-        // A new surface may reuse a freed address; it starts with nothing applied.
-        didSet { if surface != oldValue { appliedScale = nil; appliedSize = nil; appliedFeedback = nil; appliedFocus = nil } }
-    }
-
-    private nonisolated(unsafe) var displayLink: CADisplayLink?
+    var surface: ghostty_surface_t?
+    private var displayLink: CADisplayLink?
     private var trackingArea: NSTrackingArea?
     private var hoverModifierMonitor: Any?
     private var theme = GhosttyManager.shared.theme
@@ -639,8 +635,8 @@ final class GhosttyMetalView: NSView, @preconcurrency NSTextInputClient {
     private func syncSurfaceFocus(firstResponder: Bool? = nil) {
         guard let surface else { return }
         let focused = (firstResponder ?? (window?.firstResponder === self)) && window?.isKeyWindow == true
-        if let applied = appliedFocus, applied.surface == surface, applied.focused == focused { return }
-        appliedFocus = (surface, focused)
+        guard appliedFocus != focused else { return }
+        appliedFocus = focused
         ghostty_surface_set_focus(surface, focused)
     }
 
@@ -651,12 +647,11 @@ final class GhosttyMetalView: NSView, @preconcurrency NSTextInputClient {
         if !window.isKeyWindow { clearLinkHover() }
     }
 
-    /// Last values sent to the current surface. SwiftUI calls updateNSView on every
-    /// parent render; unchanged size, scale and feedback must not reach Ghostty.
-    private nonisolated(unsafe) var appliedScale: CGFloat?
-    private nonisolated(unsafe) var appliedSize: CGSize?
-    private nonisolated(unsafe) var appliedFeedback: (surface: ghostty_surface_t, visible: Bool, reduceMotion: Bool)?
-    private nonisolated(unsafe) var appliedFocus: (surface: ghostty_surface_t, focused: Bool)?
+    // A view keeps one surface across mounts. Reopening a retired terminal creates a new view.
+    private var appliedScale: CGFloat?
+    private var appliedSize: CGSize?
+    private var appliedFeedback: (visible: Bool, reduceMotion: Bool)?
+    private var appliedFocus: Bool?
     /// Open from a key press until the next display-link draw.
     private var keyToDraw: OSSignpostIntervalState?
 
@@ -666,7 +661,10 @@ final class GhosttyMetalView: NSView, @preconcurrency NSTextInputClient {
         if case .session(let id, _) = terminal {
             programStatus.associate(sessionId: id, provider: nil)
         }
-        setupView()
+        wantsLayer = true
+        autoresizingMask = [.width, .height]
+        registerForDraggedTypes(ghosttyDropTypes)
+        applyTheme(theme)
         themeObserver = NotificationCenter.default.addObserver(forName: .loopflowThemeChanged, object: nil, queue: .main) { [weak self] notification in
             guard let theme = notification.object as? ThemeDefinition else { return }
             MainActor.assumeIsolated { self?.applyTheme(theme) }
@@ -683,13 +681,6 @@ final class GhosttyMetalView: NSView, @preconcurrency NSTextInputClient {
     required init?(coder: NSCoder) {
         // Terminal identity comes from its application owner, never a nib.
         return nil
-    }
-
-    private func setupView() {
-        wantsLayer = true
-        autoresizingMask = [.width, .height]
-        registerForDraggedTypes(ghosttyDropTypes)
-        applyTheme(theme)
     }
 
     private func applyTheme(_ theme: ThemeDefinition) {
@@ -728,26 +719,27 @@ final class GhosttyMetalView: NSView, @preconcurrency NSTextInputClient {
             initialInput: pendingInput,
             view: self
         )
-        if surface != nil {
-            pendingInput = nil
-            // Ghostty replaces the view's backing layer with its own IOSurfaceLayer.
-            layer?.backgroundColor = theme.terminal.background.nsColor.cgColor
-            if let serverConnection { showConnection(serverConnection.reading) }
-            syncSurfaceGeometry()
-            installCommandBlockOverlay()
-            ghostty_surface_set_command_block_chrome(surface, isShellPane, -1)
-            updateFeedbackPreferences()
-            if window != nil { setupDisplayLink() }
-            setupTrackingArea()
-            observeHoverModifiers()
-            syncSurfaceFocus()
-            restoreInputFocus()
-            onSurfaceCreated()
-        } else {
+        guard let surface else {
             serverConnection?.stop()
             serverConnection = nil
             onSurfaceFailed("Could not create the native terminal surface.")
+            return
         }
+
+        pendingInput = nil
+        // Ghostty replaces the view's backing layer with its own IOSurfaceLayer.
+        layer?.backgroundColor = theme.terminal.background.nsColor.cgColor
+        if let serverConnection { showConnection(serverConnection.reading) }
+        syncSurfaceGeometry()
+        installCommandBlockOverlay()
+        ghostty_surface_set_command_block_chrome(surface, isShellPane, -1)
+        updateFeedbackPreferences()
+        if window != nil { setupDisplayLink() }
+        setupTrackingArea()
+        observeHoverModifiers()
+        syncSurfaceFocus()
+        restoreInputFocus()
+        onSurfaceCreated()
     }
 
     private func setupDisplayLink() {
@@ -979,7 +971,6 @@ final class GhosttyMetalView: NSView, @preconcurrency NSTextInputClient {
 
     private func installCommandBlockOverlay() {
         guard isShellPane, let rootLayer = layer else { return }
-        commandBlockOverlay.removeFromSuperlayer()
         commandBlockOverlay.frame = bounds
         commandBlockOverlay.autoresizingMask = [.layerWidthSizable, .layerHeightSizable]
         commandBlockOverlay.masksToBounds = true
@@ -1815,9 +1806,8 @@ final class GhosttyMetalView: NSView, @preconcurrency NSTextInputClient {
         let visible = window != nil && !isHiddenOrHasHiddenAncestor
             && window?.occlusionState.contains(.visible) != false
         let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
-        if let applied = appliedFeedback, applied.surface == surface,
-           applied.visible == visible, applied.reduceMotion == reduceMotion { return }
-        appliedFeedback = (surface, visible, reduceMotion)
+        if let appliedFeedback, appliedFeedback == (visible, reduceMotion) { return }
+        appliedFeedback = (visible, reduceMotion)
         // Retained off-window Sessions keep their PTY and history, but must
         // release the renderer's display link and interactive scheduling.
         ghostty_surface_set_occlusion(surface, visible)

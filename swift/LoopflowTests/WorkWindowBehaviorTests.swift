@@ -19,57 +19,57 @@ struct WorkWindowBehaviorTests {
         return window
     }
 
+    private func delegate(for window: NSWindow) throws -> DesktopAppDelegate {
+        let delegate = DesktopAppDelegate()
+        delegate.workStore = WorkStore(transport: try WorkFixtureTransport(workCount: 4),
+                                       directory: URL.temporaryDirectory.appending(path: UUID().uuidString))
+        delegate.workStore.window = window
+        return delegate
+    }
+
     @Test(arguments: [false, true])
     func dockReopenRestoresMinimizedWork(secondaryVisible: Bool) async throws {
         let app = NSApplication.shared
-        try await WorkWindowSnapshotFixture.use { fixture in
-            let delegate = DesktopAppDelegate()
-            delegate.workStore = try #require(fixture.page)
-            let work = window(), settings = window()
-            defer { settings.close(); work.close() }
-            delegate.workStore.window = work
-            var opens = 0
-            delegate.openWorkWindow = { opens += 1 }
-            work.makeKeyAndOrderFront(nil)
-            if secondaryVisible { settings.makeKeyAndOrderFront(nil) }
-            work.miniaturize(nil)
-            try await eventually { work.isMiniaturized }
-            #expect(!delegate.applicationShouldHandleReopen(app, hasVisibleWindows: secondaryVisible))
-            try await eventually { work.isVisible && !work.isMiniaturized }
-            #expect(opens == 1)
-        }
+        let work = window(), settings = window()
+        defer { settings.close(); work.close() }
+        let delegate = try delegate(for: work)
+        var opens = 0
+        delegate.openWorkWindow = { opens += 1 }
+        work.makeKeyAndOrderFront(nil)
+        if secondaryVisible { settings.makeKeyAndOrderFront(nil) }
+        work.miniaturize(nil)
+        try await eventually { work.isMiniaturized }
+        #expect(!delegate.applicationShouldHandleReopen(app, hasVisibleWindows: secondaryVisible))
+        try await eventually { work.isVisible && !work.isMiniaturized }
+        #expect(opens == 1)
     }
 
     @Test func dockReopenPreservesWindowOrderUnlessWorkIsClosed() async throws {
         let app = NSApplication.shared
-        try await WorkWindowSnapshotFixture.use { fixture in
-            let delegate = DesktopAppDelegate()
-            delegate.workStore = try #require(fixture.page)
-            let work = window(), settings = window()
-            defer { settings.close(); work.close() }
-            delegate.workStore.window = work
-            var opens = 0
-            delegate.openWorkWindow = {
-                opens += 1
-                work.makeKeyAndOrderFront(nil)
-            }
+        let work = window(), settings = window()
+        defer { settings.close(); work.close() }
+        let delegate = try delegate(for: work)
+        var opens = 0
+        delegate.openWorkWindow = {
+            opens += 1
             work.makeKeyAndOrderFront(nil)
-            settings.makeKeyAndOrderFront(nil)
-            #expect(delegate.applicationShouldHandleReopen(app, hasVisibleWindows: true))
-            #expect(opens == 0)
-
-            work.close()
-            try #require(!work.isVisible)
-            #expect(!delegate.applicationShouldHandleReopen(app, hasVisibleWindows: true))
-            #expect(work.isVisible)
-            #expect(opens == 1)
-
-            app.hide(nil)
-            defer { app.unhide(nil) }
-            try await eventually { app.isHidden && !work.isVisible }
-            #expect(delegate.applicationShouldHandleReopen(app, hasVisibleWindows: false))
-            #expect(opens == 1)
         }
+        work.makeKeyAndOrderFront(nil)
+        settings.makeKeyAndOrderFront(nil)
+        #expect(delegate.applicationShouldHandleReopen(app, hasVisibleWindows: true))
+        #expect(opens == 0)
+
+        work.close()
+        try #require(!work.isVisible)
+        #expect(!delegate.applicationShouldHandleReopen(app, hasVisibleWindows: true))
+        #expect(work.isVisible)
+        #expect(opens == 1)
+
+        app.hide(nil)
+        defer { app.unhide(nil) }
+        try await eventually { app.isHidden && !work.isVisible }
+        #expect(delegate.applicationShouldHandleReopen(app, hasVisibleWindows: false))
+        #expect(opens == 1)
     }
 
     #if canImport(GhosttyKit)
@@ -94,12 +94,12 @@ struct WorkWindowBehaviorTests {
                 }
             }
         }
-        func layout(_ width: Int, _ ratio: Double) -> CanvasLayout {
-            CanvasLayout(size: CGSize(width: width, height: 701), density: .compact, focused: .conversation,
+        func layout(ratio: Double) -> CanvasLayout {
+            CanvasLayout(size: window.contentLayoutRect.size, density: .compact, focused: .conversation,
                          zoomed: false, sessionCount: 1, primarySplitRatio: ratio,
                          sessionSplitRatio: 0.5, shellHeightRatio: 0.35)
         }
-        let host = NSHostingView(rootView: canvas(layout(841, 0.62)))
+        let host = NSHostingView(rootView: canvas(layout(ratio: 0.62)))
         window.contentView = host
         func check(_ layout: CanvasLayout) throws {
             host.rootView = canvas(layout)
@@ -117,13 +117,14 @@ struct WorkWindowBehaviorTests {
                 try #require(view.layer?.backgroundColor == GhosttyManager.shared.theme.terminal.background.nsColor.cgColor)
             }
         }
-        for step in 0..<60 {
-            let width = 841 + step * 11
-            window.setContentSize(CGSize(width: width, height: 701))
-            try check(layout(width, 0.62))
+        for width in stride(from: 841, through: 1490, by: 11) {
+            let size = CGSize(width: width, height: 701)
+            window.setContentSize(size)
+            try #require(window.contentLayoutRect.size == size)
+            try check(layout(ratio: 0.62))
         }
         for step in 0..<60 {
-            try check(layout(1490, 0.35 + Double(step) / 137))
+            try check(layout(ratio: 0.35 + Double(step) / 137))
         }
 
         let view = pool.view(for: shell)

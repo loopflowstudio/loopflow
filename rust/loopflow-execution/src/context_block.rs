@@ -16,6 +16,10 @@ use crate::prompt::{
     gather_checkout_documents, load_context_walk, render_memory, render_reference,
     write_prompt_log, Document, DocumentSource,
 };
+use crate::trace::{
+    ContextAssetKind as Kind, ContextAssetSpec, ContextChannel, ContextDecision,
+    ContextDecisionKind, ContextScope as Scope, PreparedTurnContext,
+};
 use crate::work_context::WorkContextWalk;
 
 pub const CONTEXT_DELIVERY_ENV: &str = "LF_CONTEXT_DELIVERY";
@@ -41,6 +45,8 @@ pub enum ContextMoment {
 /// files; references and the active skill retain their complete launch bytes.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct ContextDelivery {
+    /// Bound by the launch, never inherited from a shared provider server.
+    pub capture_key: Option<String>,
     /// Captured before launch; managed start/compact boundaries refresh it.
     pub identity: Option<SessionIdentity>,
     /// Durable identity and canonical main-checkout address captured at launch.
@@ -101,6 +107,7 @@ impl ContextDelivery {
             })
             .transpose()?;
         Ok(Self {
+            capture_key: None,
             identity: None,
             repository: components.repository.clone(),
             repo: repo.clone(),
@@ -364,6 +371,80 @@ struct ContextFile {
 pub struct ContextBlock {
     pub text: String,
     pub manifest_path: PathBuf,
+    specs: Vec<ContextAssetSpec>,
+    decisions: Vec<ContextDecision>,
+}
+
+impl ContextBlock {
+    fn attribute(
+        &mut self,
+        start: usize,
+        kind: Kind,
+        scope: Scope,
+        label: &str,
+        path: Option<String>,
+    ) {
+        if start < self.text.len() {
+            self.specs.push(ContextAssetSpec {
+                channel: ContextChannel::System,
+                kind,
+                scope,
+                label: label.into(),
+                source_path: path,
+                included_by: "start hook".into(),
+                content: self.text[start..].to_string(),
+                match_all_occurrences: false,
+            });
+        }
+    }
+
+    fn document(&mut self, start: usize, doc: &Document) {
+        let (kind, scope) = match doc.source {
+            DocumentSource::Scratch => (Kind::Scratch, Scope::Repo),
+            DocumentSource::RepoMemory => (Kind::Memory, Scope::Repo),
+            DocumentSource::Wave | DocumentSource::WorkBrief => (Kind::Goal, Scope::Wave),
+            _ => (Kind::Document, Scope::Repo),
+        };
+        self.attribute(start, kind, scope, &doc.path, Some(doc.path.clone()));
+    }
+
+    pub fn submitted(
+        mut self,
+        steers: Option<&crate::steer::ClaimedSteers>,
+        channel: ContextChannel,
+    ) -> PreparedTurnContext {
+        let mut task = "";
+        if let Some(steers) = steers {
+            if channel == ContextChannel::Task {
+                task = &steers.text;
+            }
+            self.specs.push(ContextAssetSpec {
+                channel,
+                kind: Kind::Steer,
+                scope: Scope::User,
+                label: "steers".into(),
+                source_path: None,
+                included_by: "start hook".into(),
+                content: steers.text.clone(),
+                match_all_occurrences: false,
+            });
+            for (id, author) in &steers.steers {
+                self.decisions.push(ContextDecision {
+                    position: self.decisions.len() as u32,
+                    kind: Kind::Steer,
+                    scope: Scope::User,
+                    label: author.clone(),
+                    source_path: Some(format!("steer:{id}")),
+                    decision: ContextDecisionKind::Included,
+                    reason: "delivered by start hook".into(),
+                    original_bytes: None,
+                    original_tokens: None,
+                    asset_position: None,
+                });
+            }
+        }
+        PreparedTurnContext::from_attributed_prompts(&self.text, task, self.specs, self.decisions)
+    }
 }
 
 /// The plan, then scratch with the most recently edited first.
@@ -500,24 +581,53 @@ fn render_block(
             );
         }
     }
-    if let Some(entries) = memory {
+    let mut block = ContextBlock {
+        text,
+        manifest_path,
+        specs: Vec::new(),
+        decisions: Vec::new(),
+    };
+    if let Some(entries) = memory.filter(|entries| !entries.is_empty()) {
+        let start = block.text.len();
         let body_bytes: usize = entries.iter().map(|entry| entry.body.len()).sum();
-        let inline = body_bytes <= HOOK_CONTEXT_BYTES - text.len() && {
+        let inline = body_bytes <= HOOK_CONTEXT_BYTES - start && {
             let rendered = entries
                 .iter()
                 .map(|entry| format!("\n{}\n", render_memory(entry)))
                 .collect::<String>();
-            append_whole(&mut text, &render_reference(&rendered))
+            append_whole(&mut block.text, &render_reference(&rendered))
         };
-        if !inline {
+        if inline {
+            block.attribute(start, Kind::Memory, Scope::Task, "Work memory", None);
+        } else {
+            if moment == ContextMoment::Start {
+                block.decisions.push(ContextDecision {
+                    position: 0,
+                    kind: Kind::Memory,
+                    scope: Scope::Task,
+                    label: "Work memory".into(),
+                    source_path: Some(block.manifest_path.display().to_string()),
+                    decision: ContextDecisionKind::Excluded,
+                    reason: "work memory exceeded hook budget; readable via context manifest"
+                        .into(),
+                    original_bytes: Some(body_bytes as u64),
+                    original_tokens: Some(
+                        entries
+                            .iter()
+                            .map(|entry| crate::prompt::count_tokens(&entry.body) as u64)
+                            .sum(),
+                    ),
+                    asset_position: None,
+                });
+            }
             append_whole(
-                &mut text,
+                &mut block.text,
                 "Read work memory in the complete context listing.\n",
             );
         }
     }
     append_whole(
-        &mut text,
+        &mut block.text,
         &format!(
             "\nComplete file listing (UTF-8 bytes):\n{}\n",
             render_reference(&inline_listing)
@@ -530,18 +640,20 @@ fn render_block(
             "\n<lf:file source={source}>\n{}\n</lf:file>\n",
             doc.content
         ));
-        if !append_whole(&mut text, &body) {
+        let start = block.text.len();
+        if append_whole(&mut block.text, &body) {
+            block.document(start, &doc);
+        } else {
             omitted.push(doc);
         }
     }
     // Keep small files whole before spending the remaining bytes on excerpts.
     for doc in omitted {
-        append_excerpt(&mut text, &doc);
+        let start = block.text.len();
+        append_excerpt(&mut block.text, &doc);
+        block.document(start, &doc);
     }
-    Ok(ContextBlock {
-        text,
-        manifest_path,
-    })
+    Ok(block)
 }
 
 /// Prefixes end on UTF-8 boundaries; count the escaped, fully labelled section.
@@ -593,6 +705,7 @@ mod tests {
 
     fn delivery(repo: &Path) -> ContextDelivery {
         ContextDelivery {
+            capture_key: None,
             identity: None,
             repository: None,
             repo: repo.canonicalize().unwrap(),
@@ -773,6 +886,32 @@ mod tests {
             .text
             .contains("read the rest from the complete source \".lf/scratch/large.md\""));
         assert!(!first.text.contains("WHOLE_END"));
+        let submitted = delivery(repo.path())
+            .block(ContextMoment::Start)
+            .unwrap()
+            .submitted(None, super::ContextChannel::System);
+        let channel = submitted.system.unwrap();
+        assert_eq!(channel.text, first.text);
+        assert_eq!(
+            channel.assets.iter().map(|asset| asset.bytes).sum::<u64>(),
+            first.text.len() as u64
+        );
+        assert_eq!(
+            channel
+                .assets
+                .iter()
+                .map(|asset| asset.attributed_tokens)
+                .sum::<u64>(),
+            channel.tokens
+        );
+        assert_eq!(
+            channel
+                .assets
+                .iter()
+                .filter(|asset| asset.kind == super::Kind::Scratch)
+                .count(),
+            2
+        );
         let manifest: Value =
             serde_json::from_slice(&fs::read(first.manifest_path).unwrap()).unwrap();
         assert_eq!(
@@ -1037,6 +1176,7 @@ mod tests {
         .unwrap();
         fs::write(repo.path().join(".lf/scratch/small.md"), "KEEP_WHOLE").unwrap();
         let delivery = ContextDelivery {
+            capture_key: None,
             identity: Some(super::SessionIdentity {
                 session: "session-test".into(),
                 task: Some(("LOO-828".into(), "Keep $native".into())),
@@ -1059,6 +1199,50 @@ mod tests {
         assert!(block.text.contains("KEEP_WHOLE"));
         assert!(block.text.contains("excerpt=\"start\""));
         assert!(block.text.len() <= HOOK_CONTEXT_BYTES);
+    }
+
+    #[test]
+    fn start_steers_keep_their_authors_and_provider_channel() {
+        let repo = tempdir().unwrap();
+        let delivery = delivery(repo.path());
+        let steers = crate::steer::ClaimedSteers {
+            steers: vec![(loopflow_model::id::SteerId::new(), "author".into())],
+            text: "steer text".into(),
+        };
+        for kind in loopflow_harness::HarnessKind::ALL {
+            let harness = crate::harness::launcher(kind);
+            let channel = harness.steer_channel();
+            let prefix = if channel == super::ContextChannel::System {
+                &steers.text[..]
+            } else {
+                ""
+            };
+            let block = delivery
+                .block_with_prefix(ContextMoment::Start, prefix)
+                .unwrap();
+            let reply = harness.hook_reply("SessionStart", Some(&block.text), &steers.text);
+            let context = block.submitted(Some(&steers), channel);
+            let system = &context.system.as_ref().unwrap().text;
+            if kind == loopflow_harness::HarnessKind::Antigravity {
+                assert_eq!(
+                    reply["injectSteps"][0]["systemMessage"]["systemMessage"],
+                    *system
+                );
+                assert_eq!(reply["injectSteps"][1]["userMessage"], context.task.text);
+            } else {
+                assert_eq!(reply["hookSpecificOutput"]["additionalContext"], *system);
+                assert!(system.starts_with(&steers.text));
+            }
+            assert!(context
+                .assets()
+                .any(|asset| asset.kind == super::Kind::Steer && asset.channel == channel));
+            let path = format!("steer:{}", steers.steers[0].0);
+            assert!(context
+                .decisions
+                .iter()
+                .any(|decision| decision.source_path.as_ref() == Some(&path)
+                    && decision.label == "author"));
+        }
     }
 
     #[test]

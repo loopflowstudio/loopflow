@@ -530,25 +530,17 @@ pub trait Launcher: Harness {
                 prompt: false,
             })
     }
+    /// Where a start hook delivers the Session's unread steers.
+    fn steer_channel(&self) -> crate::trace::ContextChannel {
+        crate::trace::ContextChannel::System
+    }
     /// The reply to the hook named `event` that puts `text` in front of the
     /// model; Claude's shape by default.
-    fn hook_reply(
-        &self,
-        event: &str,
-        delivery: &crate::context_block::ContextDelivery,
-        moment: crate::context_block::ContextMoment,
-        steers: &str,
-    ) -> Result<serde_json::Value> {
-        use crate::context_block::ContextMoment;
-        let text = match moment {
-            ContextMoment::Start | ContextMoment::Compact => {
-                delivery.block_with_prefix(moment, steers)?.text
-            }
-            _ => steers.into(),
-        };
-        Ok(serde_json::json!({"hookSpecificOutput": {
+    fn hook_reply(&self, event: &str, block: Option<&str>, steers: &str) -> serde_json::Value {
+        let text = block.unwrap_or(steers);
+        serde_json::json!({"hookSpecificOutput": {
             "hookEventName": event, "additionalContext": text,
-        }}))
+        }})
     }
     fn open(
         &self,

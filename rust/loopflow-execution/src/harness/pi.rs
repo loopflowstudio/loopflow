@@ -248,7 +248,7 @@ impl Driver {
             self.kind,
         )?);
         super::configure_agent_env(&mut command, config, self.kind.mode());
-        if let Some(context) = &config.conversation_context {
+        if let Some(context) = config.launch_delivery() {
             command.env(
                 crate::context_block::CONTEXT_DELIVERY_ENV,
                 context.save_for_launch()?,
@@ -742,7 +742,7 @@ impl super::Launcher for loopflow_harness::Pi {
             crate::agent::validate_terminal_turn(&input)?;
             args.extend(["--".into(), input]);
         }
-        if let Some(context) = &launch.config.conversation_context {
+        if let Some(context) = launch.config.launch_delivery() {
             client.launch.env(
                 crate::context_block::CONTEXT_DELIVERY_ENV,
                 context.save_for_launch()?,

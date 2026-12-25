@@ -352,7 +352,7 @@ pub fn serve(place: &Place, build: &str, ready: impl FnOnce()) -> Result<Served>
 /// Like [`serve`], also exiting and closing every PTY (delivering SIGHUP to
 /// children) once `home` is definitively removed (not found or replaced by a
 /// new inode). Never triggers on transient I/O errors.
-pub(crate) fn serve_for_home(
+pub fn serve_for_home(
     place: &Place,
     build: &str,
     home: Option<&Path>,

@@ -484,14 +484,11 @@ fn send_inbox(socket: &mut UnixStream, token: &str, thread: &str, text: &str) ->
 mod tests {
     use loopflow_execution::engine::steer::SteerDeliveryContext;
     use loopflow_execution::process::attachment;
+    use loopflow_execution::terminal_holder::{serve_for_home, Place};
     use loopflow_harness::HarnessKind;
 
     use super::{start_stopped, wake_idle, Registry, Watcher};
     use crate::server::wire::{BoundaryMoment, SessionBoundary};
-
-    fn after_turn(store: &SqliteStore, session: &str, terminals: Option<&Registry>) {
-        wake_idle(store, Some(session), terminals)
-    }
     use loopflow_execution::context_block::ContextDelivery;
     use loopflow_execution::harness::step_lines;
     use loopflow_execution::steer::{self, Inbox, NativeBoundary, SteerAdapter};
@@ -731,6 +728,12 @@ mod tests {
     }
 
     impl Fixture {
+        fn after_turn(&self) {
+            // Even an inbox wake takes the Session launch lock under LF_HOME.
+            let _home = pin_lf_home(self.home.path());
+            wake_idle(&self.store, Some(&self.adapter.session), None);
+        }
+
         fn use_chat(&self) {
             self.store
                 .conn
@@ -981,7 +984,7 @@ mod tests {
             let messages = extension(&socket, "started\n", 2);
             fixture.settle(provider, &socket);
             fixture.comment(&fixture.store, 1, "use the staging bucket");
-            after_turn(&fixture.store, &session, None);
+            fixture.after_turn();
             let message = messages.try_recv().expect(provider);
             assert_eq!(message["thread"], thread);
             let text = message["text"].as_str().unwrap();
@@ -999,156 +1002,156 @@ mod tests {
             wake_idle(&fixture.store, None, None);
             assert!(messages.try_recv().is_err(), "{provider} woken mid-turn");
             fixture.settle(provider, &socket);
-            after_turn(&fixture.store, &session, None);
+            fixture.after_turn();
             let text = messages.try_recv().expect(provider)["text"].to_string();
             assert!(text.contains("and the eu region"));
             assert!(!text.contains("staging bucket"), "{text}");
         }
     }
 
+    const BUILD: &str = "feedfacefeedfacefeedfacefeedfacefeedfacefeedfacefeedfacefeedface";
+
+    fn with_holder(check: impl FnOnce(&Place, &Registry)) {
+        let place = Place::of(BUILD).unwrap();
+        std::thread::scope(|threads| {
+            // Removing this directory stops the holder before the scope joins, even on panic.
+            let watched = tempfile::tempdir().unwrap();
+            let path = watched.path().to_owned();
+            let served = &place;
+            let (ready, listening) = std::sync::mpsc::channel();
+            threads.spawn(move || {
+                serve_for_home(served, BUILD, Some(&path), || ready.send(()).unwrap()).unwrap();
+            });
+            listening
+                .recv_timeout(std::time::Duration::from_secs(10))
+                .unwrap();
+            let registry = Registry::open(BUILD, Default::default()).unwrap();
+            check(&place, &registry);
+            registry.close();
+        });
+    }
+
     #[test]
     fn holder_input_racing_a_wake_keeps_the_steer_pending_without_a_start_failure() {
-        use loopflow_execution::terminal_holder::{
-            client::Client,
-            serve,
-            wire::{Frame, Request},
-            Place,
-        };
+        use loopflow_execution::terminal_holder::{client::Client, wire::Frame};
         use loopflow_execution::transport::registry::Start;
         use std::io::Write;
-        use std::sync::mpsc;
         use std::time::Duration;
 
         let fixture = fixture("waiting-agy");
         let session = &fixture.adapter.session;
-        let (_home, _lock) = pin_lf_home(fixture.home.path());
-        let build = "feedfacefeedfacefeedfacefeedfacefeedfacefeedfacefeedfacefeedface";
-        let place = Place::of(build).unwrap();
-        let (ready, listening) = mpsc::channel();
-        let served = place.clone();
-        std::thread::spawn(move || serve(&served, build, move || ready.send(()).unwrap()));
-        listening.recv_timeout(Duration::from_secs(10)).unwrap();
-        let registry = Registry::open(build, Default::default()).unwrap();
-        let argv = vec![
-            "/bin/sh".into(),
-            "-c".into(),
-            "stty raw -echo; printf ready; exec cat".into(),
-        ];
-        let terminal = registry
-            .start(Start {
-                session: Some(session.as_str().into()),
-                request: "agy-wake".into(),
-                launch: loopflow_execution::terminal_holder::wire::Launch {
-                    command: loopflow_execution::os_process::ProviderLaunch {
-                        argv,
-                        cwd: fixture.home.path().into(),
-                        env: [("PATH".into(), "/usr/bin:/bin".into())].into(),
-                        ..Default::default()
+        let _home = pin_lf_home(fixture.home.path());
+        with_holder(|place, registry| {
+            let argv = vec![
+                "/bin/sh".into(),
+                "-c".into(),
+                "stty raw -echo; printf ready; exec cat".into(),
+            ];
+            let terminal = registry
+                .start(Start {
+                    session: Some(session.as_str().into()),
+                    request: "agy-wake".into(),
+                    launch: loopflow_execution::terminal_holder::wire::Launch {
+                        command: loopflow_execution::os_process::ProviderLaunch {
+                            argv,
+                            cwd: fixture.home.path().into(),
+                            env: [("PATH".into(), "/usr/bin:/bin".into())].into(),
+                            ..Default::default()
+                        },
+                        placement: None,
                     },
-                    placement: None,
-                },
-                rows: 24,
-                cols: 80,
-            })
-            .unwrap();
-        let child = Client::connect(&place).unwrap().list().unwrap().remove(0);
-        let pid = child.child.pid;
-        let started = loopflow_execution::process::os_process::process_started_at(pid)
-            .unwrap()
-            .unwrap();
-        let store = &fixture.store;
-        store
-            .conn
-            .lock()
-            .unwrap()
-            .execute(
-                "UPDATE agent_sessions SET provider='agy',provider_thread=NULL,held_terminal_id=?2,
-                agent_pid=?3,agent_os_started_at=?4 WHERE id=?1",
-                rusqlite::params![session, terminal.as_str(), pid, started],
-            )
-            .unwrap();
-        store.record_first_boundary(&fixture.adapter).unwrap();
-        fixture.comment(store, 1, "PR: https://example.test/pr/1");
-        after_turn(store, session, Some(&registry));
-        assert_eq!(
-            Client::connect(&place).unwrap().list().unwrap()[0]
-                .child
-                .pid,
-            pid
-        );
-        assert_eq!(store.session_steers(session, 0, 8).unwrap().pending, 1);
-        let steer = store
-            .save_session_steer(
-                session,
-                "Fixture author",
-                "use the other table",
-                loopflow_storage::steer::SteerDeliveryMode::Immediate,
-            )
-            .unwrap();
+                    rows: 24,
+                    cols: 80,
+                })
+                .unwrap();
+            let child = Client::connect(place).unwrap().list().unwrap().remove(0);
+            let pid = child.child.pid;
+            let started = loopflow_execution::process::os_process::process_started_at(pid)
+                .unwrap()
+                .unwrap();
+            let store = &fixture.store;
+            store
+                .conn
+                .lock()
+                .unwrap()
+                .execute(
+                    "UPDATE agent_sessions SET provider='agy',provider_thread=NULL,held_terminal_id=?2,
+                    agent_pid=?3,agent_os_started_at=?4 WHERE id=?1",
+                    rusqlite::params![session, terminal.as_str(), pid, started],
+                )
+                .unwrap();
+            store.record_first_boundary(&fixture.adapter).unwrap();
+            fixture.comment(store, 1, "PR: https://example.test/pr/1");
+            wake_idle(store, Some(session), Some(registry));
+            assert_eq!(
+                Client::connect(place).unwrap().list().unwrap()[0].child.pid,
+                pid
+            );
+            assert_eq!(store.session_steers(session, 0, 8).unwrap().pending, 1);
+            let steer = store
+                .save_session_steer(
+                    session,
+                    "Fixture author",
+                    "use the other table",
+                    loopflow_storage::steer::SteerDeliveryMode::Immediate,
+                )
+                .unwrap();
 
-        let receipt = SteerDeliveryContext::Server(Some(&registry))
-            .read(store, &steer.id)
-            .unwrap();
-        assert!(receipt.sessions[0].sentence.contains("is set to wake"));
+            let receipt = SteerDeliveryContext::Server(Some(registry))
+                .read(store, &steer.id)
+                .unwrap();
+            assert!(receipt.sessions[0].sentence.contains("is set to wake"));
 
-        let mut output = Client::connect(&place)
-            .unwrap()
-            .read(terminal.as_str(), 0)
-            .unwrap();
-        output
-            .socket
-            .set_read_timeout(Some(Duration::from_secs(5)))
-            .unwrap();
+            let mut output = Client::connect(place)
+                .unwrap()
+                .read(terminal.as_str(), 0)
+                .unwrap();
+            output
+                .socket
+                .set_read_timeout(Some(Duration::from_secs(5)))
+                .unwrap();
 
-        let mut bytes = Vec::new();
-        while !bytes.ends_with(b"ready") {
-            match output.frame().unwrap() {
-                Frame::Out(out) => bytes.extend(out),
-                Frame::Mode(_) => {}
-                frame => panic!("unexpected frame while waiting for ready: {frame:?}"),
+            let mut bytes = Vec::new();
+            while !bytes.ends_with(b"ready") {
+                match output.frame().unwrap() {
+                    Frame::Out(out) => bytes.extend(out),
+                    Frame::Mode(_) => {}
+                    frame => panic!("unexpected frame while waiting for ready: {frame:?}"),
+                }
             }
-        }
-        // Write directly to the holder rather than through the server
-        // relay. Cat echoes it only once the holder observes the paste.
-        let mut writer = Client::connect(&place)
-            .unwrap()
-            .write(terminal.as_str())
-            .unwrap();
-        writer.write_all(b"\x1b[200~draft").unwrap();
-        while !bytes.ends_with(b"\x1b[200~draft") {
-            match output.frame().unwrap() {
-                Frame::Out(out) => bytes.extend(out),
-                Frame::Mode(_) => {}
-                frame => panic!("expected the outgoing child's echo: {frame:?}"),
+            // Write directly to the holder rather than through the server
+            // relay. Cat echoes it only once the holder observes the paste.
+            let mut writer = Client::connect(place)
+                .unwrap()
+                .write(terminal.as_str())
+                .unwrap();
+            writer.write_all(b"\x1b[200~draft").unwrap();
+            while !bytes.ends_with(b"\x1b[200~draft") {
+                match output.frame().unwrap() {
+                    Frame::Out(out) => bytes.extend(out),
+                    Frame::Mode(_) => {}
+                    frame => panic!("expected the outgoing child's echo: {frame:?}"),
+                }
             }
-        }
-        after_turn(store, session, Some(&registry));
-        assert_eq!(
-            store.session_steer_waiter(session).unwrap().start_failure,
-            None
-        );
-        assert_eq!(
-            Client::connect(&place).unwrap().list().unwrap()[0]
-                .child
-                .pid,
-            pid
-        );
-        let page = SteerDeliveryContext::Server(Some(&registry))
-            .page(store, &session.as_str().into(), 0, 8)
-            .unwrap();
-        assert_eq!(page.pending, 2);
-        assert!(page.items.iter().all(|item| item.delivered_at.is_none()));
-        assert!(
-            store.has_undelivered_steers(session).unwrap(),
-            "the next hook can claim it"
-        );
-        Client::connect(&place)
-            .unwrap()
-            .request(&Request::Retire {
-                terminal: terminal.to_string(),
-            })
-            .unwrap();
-        registry.close();
+            wake_idle(store, Some(session), Some(registry));
+            assert_eq!(
+                store.session_steer_waiter(session).unwrap().start_failure,
+                None
+            );
+            assert_eq!(
+                Client::connect(place).unwrap().list().unwrap()[0].child.pid,
+                pid
+            );
+            let page = SteerDeliveryContext::Server(Some(registry))
+                .page(store, &session.as_str().into(), 0, 8)
+                .unwrap();
+            assert_eq!(page.pending, 2);
+            assert!(page.items.iter().all(|item| item.delivered_at.is_none()));
+            assert!(
+                store.has_undelivered_steers(session).unwrap(),
+                "the next hook can claim it"
+            );
+        });
     }
 
     #[test]
@@ -1181,22 +1184,26 @@ mod tests {
         Reopen,
     }
 
-    fn pin_lf_home(
-        home: &Path,
-    ) -> (
-        crate::test_ambient::EnvGuard,
-        std::sync::MutexGuard<'static, ()>,
-    ) {
+    // Fields drop in order. Restore LF_HOME before another test can take the lock.
+    struct PinnedLfHome {
+        _guard: crate::test_ambient::EnvGuard,
+        _lock: std::sync::MutexGuard<'static, ()>,
+    }
+
+    fn pin_lf_home(home: &Path) -> PinnedLfHome {
         let lock = loopflow_execution::journal::test_env_lock();
         let guard = crate::test_ambient::EnvGuard::clear(&["LF_HOME"]);
         std::env::set_var("LF_HOME", home);
-        // Tuple fields drop in order: restore LF_HOME before releasing the lock.
-        (guard, lock)
+        PinnedLfHome {
+            _guard: guard,
+            _lock: lock,
+        }
     }
 
     fn check_waiting_steer(harness: HarnessKind, wake_at: WakeAt) {
         let chat = wake_at == WakeAt::Chat;
         if harness == HarnessKind::Antigravity && !chat {
+            // The held restart runs in transport_tests.rs::antigravity_steer_restarts_the_provider_in_the_same_terminal.
             return;
         }
         let session = "waiting";
@@ -1204,8 +1211,7 @@ mod tests {
         if chat {
             fixture.use_chat();
         }
-        // Every wake takes the Session's launch lock, even when it only
-        // writes to an inbox. Keep these "waiting" fixtures off a shared lock.
+        // Reopening reads the home database at the boundary, before the wake.
         let _home = pin_lf_home(fixture.home.path());
         let store = &fixture.store;
         let socket = fixture.home.path().join("s");
@@ -1340,7 +1346,7 @@ mod tests {
             report(BoundaryMoment::Stop, stop, inbox);
             if !chat {
                 fixture.comment(store, 1, "PR: https://example.test/pr/1");
-                after_turn(store, session, None);
+                wake_idle(store, Some(session), None);
                 assert_eq!(store.session_steers(session, 0, 8).unwrap().pending, 1);
                 assert_eq!(
                     steer::idle_conversations(store, Some(session))
@@ -1373,7 +1379,7 @@ mod tests {
                 "{harness:?}"
             );
         }
-        after_turn(store, session, None);
+        wake_idle(store, Some(session), None);
         let text = message();
         if harness == HarnessKind::Antigravity {
             // Delivery is confirmed by the replacement's hook in the CLI fixture.
@@ -1409,7 +1415,7 @@ mod tests {
             let _messages = refused.then(|| extension(&socket, "", 1));
             fixture.settle("opencode", &socket);
             fixture.comment(&fixture.store, 1, "use the staging bucket");
-            after_turn(&fixture.store, &session, None);
+            fixture.after_turn();
             assert_eq!(
                 loopflow_execution::steer::idle_conversations(&fixture.store, Some(&session))
                     .unwrap()
@@ -1441,7 +1447,7 @@ mod tests {
                 &format!("PR: https://example.test/pr/{number}"),
             );
         }
-        after_turn(store, session, None);
+        fixture.after_turn();
         wake_idle(store, None, None);
         assert_eq!(
             listener.accept().unwrap_err().kind(),
@@ -1456,7 +1462,7 @@ mod tests {
         );
 
         fixture.comment(store, 11, "use the staging bucket");
-        after_turn(store, session, None);
+        fixture.after_turn();
         let frames = received(&listener);
         assert_eq!(
             frames[0],
@@ -1475,7 +1481,7 @@ mod tests {
             .is_empty());
 
         fixture.stop(store, &inbox);
-        after_turn(store, session, None);
+        fixture.after_turn();
         assert_eq!(
             listener.accept().unwrap_err().kind(),
             std::io::ErrorKind::WouldBlock
@@ -1524,7 +1530,7 @@ mod tests {
             })
             .unwrap();
         fixture.comment(store, 1, "PR: https://example.test/pr/1");
-        after_turn(store, session, None);
+        fixture.after_turn();
         assert_eq!(
             listener.accept().unwrap_err().kind(),
             std::io::ErrorKind::WouldBlock
@@ -1535,7 +1541,7 @@ mod tests {
                 "superseded",
             )
             .unwrap();
-        after_turn(store, session, None);
+        fixture.after_turn();
         let frames = received(&listener);
         let content = frames[1]["message"]["content"].as_str().unwrap();
         assert!(content.contains("pr/1"), "{content}");
@@ -1552,6 +1558,7 @@ mod tests {
         // nothing but the store, and its first reading delivers it.
         fixture.comment(&fixture.store, 1, "use the staging bucket");
         let restarted = loopflow_execution::store::open_sqlite(&fixture.store_path()).unwrap();
+        let _home = pin_lf_home(fixture.home.path());
         fixture.watcher().read(&restarted, None);
         let content = received(&listener)[1]["message"]["content"].to_string();
         assert!(content.contains("use the staging bucket"));
@@ -1923,7 +1930,7 @@ mod tests {
                 .as_deref(),
             Some("will read it when you start its next turn")
         );
-        after_turn(&fixture.store, "wake-bare", None);
+        fixture.after_turn();
         wake_idle(&fixture.store, None, None);
         assert_eq!(
             listener.accept().unwrap_err().kind(),
@@ -1931,7 +1938,7 @@ mod tests {
             "never woken"
         );
         fixture.comment(&fixture.store, 2, "use the other table");
-        after_turn(&fixture.store, "wake-bare", None);
+        fixture.after_turn();
         let records = received(&listener);
         let text = records[1]["message"]["content"].as_str().unwrap();
         assert!(text.contains("use the other table"), "{text}");
@@ -1955,7 +1962,7 @@ mod tests {
         fixture.stop(&fixture.store, &inbox);
         fixture.comment(&fixture.store, 1, "use the staging bucket");
         fixture.comment(&fixture.store, 2, "PR: https://example.test/pr/1");
-        after_turn(&fixture.store, "wake-gone", None);
+        fixture.after_turn();
         assert_eq!(
             loopflow_execution::steer::idle_conversations(&fixture.store, Some("wake-gone"))
                 .unwrap()
@@ -2071,12 +2078,8 @@ mod tests {
     #[test]
     fn a_denied_wakeup_shows_its_start_failure_until_a_later_steer_starts_it() {
         let fixture = fixture("wake-denied");
-        let (_home, _lock) = pin_lf_home(fixture.home.path());
-        let registry = Registry::open(
-            "feedfacefeedfacefeedfacefeedfacefeedfacefeedfacefeedfacefeedface",
-            Default::default(),
-        )
-        .unwrap();
+        let _home = pin_lf_home(fixture.home.path());
+        let registry = Registry::open(BUILD, Default::default()).unwrap();
         let delivery = SteerDeliveryContext::Server(Some(&registry));
         let store = &fixture.store;
         let session = "wake-denied";
@@ -2244,6 +2247,7 @@ mod tests {
         listener.set_nonblocking(true).unwrap();
         let parent_hears = |expected: &str| {
             parent.stop(store, &inbox);
+            let _home = pin_lf_home(parent.home.path());
             wake_idle(store, None, None);
             let content = received(&listener)[1]["message"]["content"].to_string();
             assert!(content.contains(expected), "{content}");
@@ -2414,7 +2418,7 @@ mod tests {
             "busy primary is not woken mid-turn"
         );
         claude.stop(&claude.store, &inbox);
-        after_turn(&claude.store, "brk-claude", None);
+        claude.after_turn();
         listener.set_nonblocking(false).unwrap();
         let content = received(&listener)[1]["message"]["content"].to_string();
         assert!(content.contains("Breakpoint review "), "{content}");
@@ -2449,7 +2453,7 @@ mod tests {
             "Codex review artifact",
         );
         let server = codex_app_server(&endpoint);
-        wake_idle(&codex.store, Some("brk-codex"), None);
+        codex.after_turn();
         let start = server.join().unwrap();
         let output = start["params"]["toolOutput"]["output"].to_string();
         assert!(output.contains("Codex review artifact"), "{output}");
@@ -2468,7 +2472,7 @@ mod tests {
                 "after-explore",
                 &format!("{provider} review"),
             );
-            wake_idle(&fx.store, Some(&session), None);
+            fx.after_turn();
             let text = messages.try_recv().expect(provider)["text"].to_string();
             assert!(text.contains(&format!("{provider} review")), "{text}");
         }

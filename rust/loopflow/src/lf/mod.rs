@@ -1146,6 +1146,9 @@ impl SkillCommand {
 
 #[derive(Debug, Subcommand)]
 pub enum HolderCommand {
+    /// Report macOS file access without starting a session.
+    #[cfg(target_os = "macos")]
+    FileAccess,
     /// Hold PTYs and their agents until the last one ends.
     Run,
 }

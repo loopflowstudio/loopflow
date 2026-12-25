@@ -329,3 +329,15 @@ fn disk_notice_says_warning_or_unknown_and_nothing_else() {
     healthy_word["disk"]["condition"] = json!("healthy");
     assert!(serde_json::from_value::<MachineState>(healthy_word).is_err());
 }
+
+#[test]
+fn file_access_reports_the_responsible_subject_and_its_grant() {
+    let wire = fixture("file_access");
+    assert_contract::<Vec<FileAccess>>(&wire);
+    for expected in serde_json::from_value::<Vec<FileAccess>>(wire).unwrap() {
+        assert_eq!(
+            FileAccess::new(expected.subject.clone(), expected.full_disk),
+            expected
+        );
+    }
+}

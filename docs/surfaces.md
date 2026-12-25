@@ -928,9 +928,17 @@ File Location displays `Also used by <Title>`. Newly captured shortcuts include
 Command, Control, or Option to keep them clear of typing. **⌘W** is reserved
 for **Close Window**.
 **Mobile** shows a green dot and pairing code when
-[phone access](server.md#phone-access) is ready. While **Machines** is open,
-it checks up to four registered identities at once and distinguishes
-connection errors from ended rentals.
+[phone access](server.md#phone-access) is ready.
+
+**Machines → File access** shows which app macOS associates with agents on
+this Mac and whether [Full Disk Access](security.md#macos-file-access-tcc)
+is on. Search for *File access*, *Full Disk Access*, *Desktop*, or *Privacy*.
+When access is off for the app, **Open System Settings** takes you to
+**Privacy & Security → Full Disk Access**. The row refreshes when you return
+to Desktop.
+
+While **Machines** is open, it checks up to four registered identities at
+once and distinguishes connection errors from ended rentals.
 
 ## Loopflow Mobile
 

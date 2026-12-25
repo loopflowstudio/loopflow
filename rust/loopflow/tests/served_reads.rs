@@ -2808,6 +2808,7 @@ fn server_operations_match_their_lf_commands() {
         | Read::RunList { .. }
         | Read::SessionInventory { .. }
         | Read::RepoPath { .. }
+        | Read::MachineFileAccess {}
         | Read::MachineDoctor {}
         | Read::RepoCi { .. } => (
             [
@@ -2963,6 +2964,10 @@ fn server_operations_match_their_lf_commands() {
             continue;
         };
         if matches!(query, Read::MachineDoctor {}) {
+            assert_eq!(
+                served["file_access"],
+                server_read(Read::MachineFileAccess {})
+            );
             // PTY usage and free disk space can change between the two reads.
             for report in [&mut served, &mut printed] {
                 let checks = report["checks"].as_array_mut().unwrap();

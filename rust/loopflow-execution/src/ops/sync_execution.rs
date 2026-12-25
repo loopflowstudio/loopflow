@@ -148,23 +148,10 @@ pub(super) fn run_sync_in(
         crate::ops::checkout::with_preserved_edits(repo_root, || {
             match super::sync::sync_with_plan_for(repo_root, &options, &plan, delivery, progress) {
                 Ok(verification) => Ok((verification, false)),
-                Err(OpsError::SyncConflict {
-                    onto,
-                    detail,
-                    recovery,
-                }) => Ok((
-                    resolve_sync_conflict(
-                        repo_root,
-                        &onto,
-                        &detail,
-                        recovery,
-                        progress,
-                        &recovery_config,
-                        None,
-                    )?,
+                Err(error) => Ok((
+                    resolve_sync_conflict(repo_root, error, progress, &recovery_config, None)?,
                     true,
                 )),
-                Err(err) => Err(err),
             }
         })?
     };
@@ -241,40 +228,32 @@ enum SyncConflictConclusion {
 /// and performs verification and the single push.
 pub(super) fn resolve_sync_conflict(
     repo_root: &Path,
-    onto: &str,
-    detail: &str,
-    recovery: Option<Box<crate::ops::SyncRecovery>>,
+    error: OpsError,
     progress: &impl Progress,
     config: &Config,
     unattended: Option<SessionWork>,
 ) -> Result<crate::ops::SyncVerification, OpsError> {
+    let OpsError::SyncConflict {
+        onto,
+        detail,
+        recovery,
+    } = error
+    else {
+        return Err(error);
+    };
     let recovery = recovery
         .ok_or_else(|| OpsError::Message("sync conflict has no owned recovery operation".into()))?;
     let context = format!(
         "<lf:sync-conflict>\nSync onto: {onto}\n{detail}\nContinue the existing owned sequencer; do not start another sync or push.\n</lf:sync-conflict>"
     );
     progress.status("Launching sync agent to resolve conflicts...");
-    let recovery_head = recovery.original_head().to_owned();
     recover_sync(*recovery, || {
-        let abort_on_failure = unattended.is_some();
-        let judgment = |summary| OpsError::SyncNeedsJudgment {
-            onto: onto.to_owned(),
-            summary,
-        };
-        let answer = match run_resolver(repo_root, context, config, unattended) {
-            Ok(answer) => answer,
-            Err(error) if abort_on_failure => return Err(judgment(error.to_string())),
-            Err(error) => return Err(OpsError::Message(error.to_string())),
-        };
-        let verdict = super::parse_conclusion("sync-conflicts", &answer);
-        if let Ok(SyncConflictConclusion::NeedsJudgment(summary)) = verdict {
-            return Err(judgment(summary));
-        }
-        if abort_on_failure
-            && (crate::git::intervention_state(repo_root)?.is_some()
-                || crate::git::rev_parse(repo_root, "HEAD")? == recovery_head)
+        let answer = run_resolver(repo_root, context, config, unattended)
+            .map_err(|error| OpsError::Message(error.to_string()))?;
+        if let Ok(SyncConflictConclusion::NeedsJudgment(summary)) =
+            super::parse_conclusion("sync-conflicts", &answer)
         {
-            return Err(judgment("sync-conflicts left the merge unfinished".into()));
+            return Err(OpsError::SyncNeedsJudgment { onto, summary });
         }
         // Older resolvers only ran --continue. finish_sync still proves
         // ancestry and branch identity before any push.
@@ -297,16 +276,10 @@ pub(super) fn with_sync_retry<T>(
     op: impl Fn(Integration) -> Result<T, OpsError>,
 ) -> Result<T, OpsError> {
     match op(Integration::Required) {
-        Err(OpsError::SyncConflict {
-            onto,
-            detail,
-            recovery,
-        }) => {
+        Err(error @ OpsError::SyncConflict { .. }) => {
             resolve_sync_conflict(
                 repo_root,
-                &onto,
-                &detail,
-                recovery,
+                error,
                 progress,
                 &load_config_or_default(Some(repo_root)),
                 None,

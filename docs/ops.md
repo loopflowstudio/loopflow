@@ -125,20 +125,25 @@ gh pr close                                      # close the PR and keep the Tas
 
 ### Keep open PRs mergeable
 
-When you leave an open, unarmed Task PR waiting for review (`lf publish` or
-`lf submit`) and its conversation is idle, `lf server` checks every five minutes for changes
-to the checkout head or the remote tip of `main` (or the recorded stack parent).
-Run `lf machine resync LOO-12 --json` to check immediately. Like the scheduled
-check, this can push a verified merge.
+Every five minutes, `lf server` checks for changes to the checkout head or
+the remote tip of `main` or the stack parent. For an open, unarmed Task PR
+that GitHub marks `DIRTY`, Loopflow merges the base, resolves mechanical
+conflicts, verifies the result, and pushes. Running
+`lf machine resync LOO-12 --json` does the same check immediately and can
+also push.
+
+Loopflow skips drafts, PRs that are only `BEHIND`, and Tasks that are paused,
+closed, or unassigned on this Machine. The checkout must be clean, including
+untracked files, with no unpushed commits. The Task conversation must be
+idle and no other Session or Flow Run can be working in the checkout.
+Uncertain activity blocks the merge. Re-sync leaves arming unchanged and
+creates no CI incidents. `lf land` handles armed PRs and active landings.
+
+If a conflict needs a decision or the resolver fails, Loopflow aborts any
+open merge and leaves an update for the next conversation turn. It waits
+for a new PR head before trying again.
 
 ```text
-# Mechanical conflict while PR #1972 sits idle overnight:
-# Loopflow merges origin/main, resolves the conflict, verifies, and pushes —
-# PR #1972 stays ready for you to merge (auto-merge stays off).
-
-# Policy conflict (e.g. main changed the same decision a different way):
-# Loopflow aborts the merge cleanly back to PR #1972's original HEAD, pushes
-# nothing, and leaves a passive update for LOO-12's next conversation turn:
 $ lf session steers session_21fe…
 pending (waits for next turn):
   Re-sync of PR #1972 onto origin/main needs judgment at a1b2c3d.
@@ -147,26 +152,8 @@ pending (waits for next turn):
   then run `lf sync --continue` and `lf commit` to push.
 ```
 
-- **Conflicting PRs only.** Background re-sync acts only when GitHub reports the
-  PR `DIRTY` (conflicting). A `BEHIND`-only unarmed PR stays untouched so CI
-  does not churn while waiting for review.
-- **Arming stays untouched.** Re-sync never arms auto-merge, never disarms an
-  armed PR, and writes no `lf repo ci` incidents. Armed PRs and active landings
-  stay with `lf land`.
-- **Safe to skip.** Loopflow skips without modifying the checkout whenever the
-  Task's conversation is mid-turn (or its liveness cannot be verified), another
-  live Session or Flow Run is active in the worktree, the checkout has
-  uncommitted edits, untracked files, or unpushed commits, the PR is a draft,
-  armed, merged, or closed, or the Task is paused, unassigned, or closed.
-- **Once per PR head.** On a policy conflict or a failed conflict resolution,
-  Loopflow aborts any open merge so no `MERGE_HEAD` is left behind and posts one
-  passive update to the Task conversation without waking an unattended agent.
-  Background re-sync waits for a new PR head. To resolve the conflict yourself,
-  run `lf sync --manual`, resolve and stage the files, then run
-  `lf sync --continue` and `lf commit` to push.
-- **Opt out for one Task.** Convert the PR to a draft (`gh pr ready --undo`) or
-  unassign the Task (`lf work unassign LOO-12`) to stop background re-sync on
-  this Machine.
+To opt out, convert the PR to a draft (`gh pr ready --undo`) or unassign
+the Task (`lf work unassign LOO-12`).
 
 ### Working notes
 

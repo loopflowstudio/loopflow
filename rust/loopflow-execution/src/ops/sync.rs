@@ -83,12 +83,6 @@ pub struct SyncRecovery {
     delivery: WorkspaceDelivery,
 }
 
-impl SyncRecovery {
-    pub(super) fn original_head(&self) -> &str {
-        &self.operation.owner().head
-    }
-}
-
 pub fn plan_sync(
     repo: &Path,
     onto: Option<&str>,
@@ -288,18 +282,30 @@ pub fn recover_sync(
 ) -> OpsResult<SyncVerification> {
     let owner = recovery.operation.release();
     let worktree = owner.worktree.clone();
-    if let Err(error) = launch() {
-        if matches!(error, OpsError::SyncNeedsJudgment { .. }) {
-            let operation = reclaim_sync_operation(owner)?;
-            // The resolver may already have run lf sync --abort.
-            if intervention_state(&worktree)? == Some("merge") {
-                abort_merge(&worktree)?;
-            }
-            operation.complete()?;
-        }
-        return Err(error);
+    let unattended = owner.resync_pr.is_some();
+    let mut failure = match launch() {
+        Ok(()) => None,
+        Err(OpsError::SyncNeedsJudgment { summary, .. }) => Some(summary),
+        Err(error) if unattended => Some(error.to_string()),
+        Err(error) => return Err(error),
+    };
+    let (operation, state) = reclaim_sync_operation(owner)?;
+    let owner = operation.owner();
+    if unattended
+        && failure.is_none()
+        && (state.is_some() || rev_parse(&worktree, "HEAD")? == owner.head)
+    {
+        failure = Some("sync-conflicts left the merge unfinished".into());
     }
-    let operation = reclaim_sync_operation(owner)?;
+    if let Some(summary) = failure {
+        // The resolver may already have run lf sync --abort.
+        if state == Some("merge") {
+            abort_merge(&worktree)?;
+        }
+        let onto = owner.target_ref.clone();
+        operation.complete()?;
+        return Err(OpsError::SyncNeedsJudgment { onto, summary });
+    }
     finish_sync(
         &worktree,
         operation,
@@ -615,24 +621,24 @@ fn push_synced_branch(
     original: Option<&str>,
 ) -> OpsResult<()> {
     let reference = format!("refs/heads/{branch}");
-    let remote = git(repo, &["ls-remote", "--heads", "origin", &reference])?;
-    if remote.split_whitespace().next() == Some(expected_head) {
-        return Ok(());
-    }
-    let lease = if let Some(original) = original {
-        format!("--force-with-lease={reference}:{original}")
-    } else if remote.trim().is_empty() {
-        // Deletion leaves a stale tracking ref. Require absence atomically so a
-        // concurrently recreated branch cannot be overwritten.
-        format!("--force-with-lease={reference}:")
+    let (lease, refspec) = if let Some(original) = original {
+        // Pin both ends even if another writer moved a branch during verification.
+        (
+            format!("--force-with-lease={reference}:{original}"),
+            format!("{expected_head}:{reference}"),
+        )
     } else {
-        "--force-with-lease".to_string()
-    };
-    // An unattended push must publish exactly what passed verification, even
-    // if another writer advanced the local branch during the GitHub read.
-    let refspec = match original {
-        Some(_) => format!("{expected_head}:{reference}"),
-        None => reference,
+        let remote = git(repo, &["ls-remote", "--heads", "origin", &reference])?;
+        if remote.split_whitespace().next() == Some(expected_head) {
+            return Ok(());
+        }
+        let lease = if remote.trim().is_empty() {
+            // Deletion leaves a stale tracking ref. Require absence atomically.
+            format!("--force-with-lease={reference}:")
+        } else {
+            "--force-with-lease".to_string()
+        };
+        (lease, reference)
     };
     // The push holds the sync fence, so let Git abort an HTTP transfer that
     // stalls below 1 B/s for five minutes rather than holding it forever.

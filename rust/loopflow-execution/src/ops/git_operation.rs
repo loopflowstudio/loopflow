@@ -113,14 +113,17 @@ pub(crate) fn begin_sync_operation(worktree: &Path, target_ref: &str) -> OpsResu
 }
 
 /// Take the fence back after a resolver ran, to verify and publish the sync.
-pub(crate) fn reclaim_sync_operation(mut owner: GitOperationOwner) -> OpsResult<SyncOperation> {
+pub(crate) fn reclaim_sync_operation(
+    mut owner: GitOperationOwner,
+) -> OpsResult<(SyncOperation, Option<&'static str>)> {
     let path = operation_path(&owner.worktree)?;
     let mut file = create_record(&path)?;
     lock_record(&mut file)?;
     // Another sync may have started while the resolver held no fence.
     // Preserve its receipt and sequencer even when our resolver asks to abort.
     let repo = &owner.worktree;
-    if intervention_state(repo)? == Some("merge")
+    let state = intervention_state(repo)?;
+    if state == Some("merge")
         && (current_branch(repo)?.as_ref() != Some(&owner.branch)
             || rev_parse(repo, "HEAD")? != owner.head
             || Some(rev_parse(repo, "MERGE_HEAD")?) != owner.target_sha)
@@ -131,7 +134,7 @@ pub(crate) fn reclaim_sync_operation(mut owner: GitOperationOwner) -> OpsResult<
     }
     owner.locked_at = Some(now_secs());
     write_json(&mut file, &owner)?;
-    Ok(SyncOperation { file, path, owner })
+    Ok((SyncOperation { file, path, owner }, state))
 }
 
 pub(crate) fn authorize_sync_control(worktree: &Path, adopt_raw: bool) -> OpsResult<SyncOperation> {

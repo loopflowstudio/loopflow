@@ -3043,20 +3043,14 @@ fn publish_keeps_the_prs_base_and_names_a_disagreement() {
 
 #[test]
 fn policy_conflict_aborts_without_pushing_and_reports_the_choice() {
-    let resolver = r#"#!/usr/bin/python3
-import json, sys
-if '--version' in sys.argv:
-    print('fixture')
-    sys.exit(0)
-json.loads(sys.stdin.readline())
-print(json.dumps({'type':'system','subtype':'init','session_id':'fixture-thread'}), flush=True)
-answer = '```json\n{"status":"needs_judgment","summary":"Keep manual dequeue or re-arm?"}\n```'
-print(json.dumps({'type':'assistant','message':{'content':[{'type':'text','text':answer}]}}), flush=True)
-print(json.dumps({'type':'result','uuid':'fixture-result','session_id':'fixture-thread','subtype':'success','is_error':False,'result':answer}), flush=True)
-for line in sys.stdin:
-    pass
-"#;
-    let _env = EnvGuard::new(&[("claude", resolver)]);
+    let home = tempfile::tempdir().unwrap();
+    let resolver = support::answering_claude_script(
+        r#"```json
+{"status":"needs_judgment","summary":"Keep manual dequeue or re-arm?"}
+```"#,
+        &home.path().join("prompt"),
+    );
+    let _env = EnvGuard::with_lf_home(&[("claude", &resolver)], home.path());
     let repo = create_conflicting_repo();
     repo.create_file(".lf/config.yaml", "agent: claude\n");
     repo.create_file(".gitignore", ".lf/prompts/\n.lf/tmp/\n");
@@ -3270,7 +3264,7 @@ subprocess.run(['{}','sync','--continue'],check=True,stdout=subprocess.DEVNULL)"
     #[test]
     fn mechanical_conflict_publishes_verified_merge() {
         let fixture = Fixture::new(&resolve());
-        fixture.request_merge(loopflow_storage::work::task::PrMergeMode::User);
+        fixture.request_merge(PrMergeMode::User);
         let report = fixture.run("synced");
         let db = loopflow_execution::store::open_sqlite(&fixture.task.database).unwrap();
         assert!(db.live_workspace_facts().unwrap()[0].landing.is_none());
@@ -3489,7 +3483,10 @@ subprocess.run(['{}','sync','--continue'],check=True,stdout=subprocess.DEVNULL)"
 
     #[test]
     fn does_not_disarm_or_push_if_armed_during_resolution() {
-        let fixture=Fixture::new(&format!("{}\nimport os\nos.replace(os.environ['LF_HOME']+'/armed',os.environ['LF_HOME']+'/pr.json')",resolve()));
+        let fixture = Fixture::new(&format!(
+            "{}\nimport os\nos.chdir(os.environ['LF_HOME'])\nos.replace('armed', 'pr.json')",
+            resolve()
+        ));
         fs::write(
             fixture.home.path().join("armed"),
             support::github_merge_response(42, &fixture.head, "OPEN", "DIRTY", Some("auto")),

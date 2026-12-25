@@ -234,29 +234,20 @@ fn attempt(db: &SqliteStore, row: &WorkspaceFacts, pr: &TaskPr, number: u32) -> 
         &delivery,
         &NullProgress,
     );
-    let result = match result {
-        Err(OpsError::SyncConflict {
-            onto,
-            detail,
-            recovery,
-        }) => {
-            let work = SessionWork {
-                task_id: Some(pr.task_id.clone()),
-                wave_id: task.wave_id.clone(),
-                source: WorkSource::Checkout,
-            };
-            super::sync_execution::resolve_sync_conflict(
-                repo,
-                &onto,
-                &detail,
-                recovery,
-                &NullProgress,
-                &crate::config::load_config_or_default(Some(repo)),
-                Some(work),
-            )
-        }
-        result => result,
-    };
+    let result = result.or_else(|error| {
+        let work = SessionWork {
+            task_id: Some(pr.task_id.clone()),
+            wave_id: task.wave_id.clone(),
+            source: WorkSource::Checkout,
+        };
+        super::sync_execution::resolve_sync_conflict(
+            repo,
+            error,
+            &NullProgress,
+            &crate::config::load_config_or_default(Some(repo)),
+            Some(work),
+        )
+    });
     match result {
         Ok(done) => Ok(Outcome::Synced { head: done.head }),
         Err(OpsError::SyncNeedsJudgment { onto, summary }) => {

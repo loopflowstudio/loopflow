@@ -240,7 +240,7 @@ $ lf work diff LOO-12 src/retry.rs --json
 | `skill.*`, `flow.*` | `skill.{ls,show,customize,run}` and `flow.{ls,show,customize,run}` inspect, customize, and run Skills and Flows. |
 | `config.*` | `config.{catalog,show,get,set,unset,explain,edit,theme,scope,preview,promote}`. Explain, scope, and promote accept `work_id`. Shared `.lf/config.yaml` is read-only, including for previews. `config.scope` reports `editable` per file and `can_promote` per slot. `config.promote` moves a Wave override to the repository section of `.lf/config.local.yaml` and previews a single `path` and `patch`. |
 | `memory.*`, `repo.*`, `usage.*` | `memory.{ls,add,edit,retire,promote,budget}`, `repo.{tracker,ci,path}`, `usage.report`, and [`usage.repositories`](#repository-usage-and-portfolio). |
-| `portfolio.{get,set}` | Read or change [repository membership](#repository-usage-and-portfolio) on this Machine. |
+| `portfolio.{get,set}` | Read [repository membership](#repository-usage-and-portfolio) on this Machine (`portfolio.get`), or change membership and relocate or forget checkouts on this Machine or a connected peer (`portfolio.set`). |
 | `server.{status,diagnostics}`, `server.mobile.{status,configure}`, `creation.get` | Server readiness, local-socket runtime counters, local-socket phone access settings, and creation receipt lookup (`creation_id`, `work_id`, `machine`), returning `CreationReceipt` (`kind: "work.create" \| "run.admit" \| "session.new"`) or `null` when absent. |
 | `harness.catalog` | Installed harnesses (`claude`, `codex`, `agy`, `opencode`, `pi`), each harness's `model_switch` capability (`live_model_switch` or `restart_required`), discovered models, and any per-harness `models_error`, cached on the owning Machine. Takes nullable `work_id` and `machine` selectors (`refresh: false \| true`). |
 
@@ -636,26 +636,57 @@ count gives `hourly_missing`. Machines with no rollups ever report
 `never_reported`. All others report `complete`. Use `machine.ls` for names and
 local identity. `sync_error` covers this Machine's Personal Hub connection.
 
-`portfolio.get` reads `~/.lf/config.yaml` and checkout layouts without opening
-SQLite. Both portfolio operations return `explicitly_added` on every checkout.
-When true, `remove` clears its saved membership. A checkout also found through
-folder discovery stays listed with `explicitly_added` set to false.
+`portfolio.get` reads `~/.lf/config.yaml` and checkout layouts on this Machine
+without opening SQLite. Both portfolio operations return the target Machine's
+`Portfolio`, with `explicitly_added` on every checkout.
 
-Use an envelope `idempotency_key` to retry `portfolio.set`. The
-`change` object takes one of four actions.
+`portfolio.set` takes `{ change, machine }` (`machine` is a required-nullable
+Machine ID; `null` targets this Machine, and a peer Machine ID forwards over
+the resident peer link). Use an envelope `idempotency_key` to retry.
 
-| Action | Fields |
-| --- | --- |
-| `folder` | `path` (string or explicit `null` to reuse the saved folder) |
-| `manual` | None |
-| `add` | `paths` (array of checkout paths) |
-| `remove` | `path` (one explicit membership) |
+```json
+{
+  "kind": "portfolio.set",
+  "change": {
+    "action": "relocate",
+    "repository": "repo_30115cfb3a8ecb51494082029703a1fa",
+    "path": "/Users/you/work/payments"
+  },
+  "machine": "home_00000000000000000000000000000002"
+}
+```
+
+The `relocate` call above forwards to the named peer, repairs Git worktrees
+when the checkout moved, re-links `repo_30115cfb3a8ecb51494082029703a1fa` to
+`/Users/you/work/payments` (clearing any prior removed mark), updates
+`portfolio.paths` if `portfolio:` is already configured, and returns that
+peer's `Portfolio`. Clients should not overwrite their local `Portfolio` cache
+from a peer response; peer registration updates arrive through `machines.state`
+when the peer's `planning` revision advances.
+
+The `change` object takes one of five actions.
+
+| Action | Fields | Behavior |
+| --- | --- | --- |
+| `folder` | `path` (string or explicit `null` to reuse the saved folder) | Switches to folder mode and scans for authored Waves. |
+| `manual` | None | Switches to manual mode. |
+| `add` | `paths` (array of checkout paths) | Registers each main checkout (reconnecting a moved checkout whose Git locator matches a missing or removed registration) and saves it to `portfolio.paths`. |
+| `remove` | `path` (checkout path) | Drops explicit membership from `portfolio.paths`. When `path` is missing on disk, forgets its registration on that Machine (`standing: "not_selected"`, `"Removed from this Machine's portfolio (<path>)."`). Refuses a live non-explicit checkout in folder mode; a live checkout also found through folder discovery stays listed with `explicitly_added: false`. |
+| `relocate` | `repository` (`RepositoryId`), `path` (checkout path) | Reconnects `repository` to the main checkout at `path` (including restoring a previously forgotten registration, even at the same path), repairs Git worktrees when moved, and updates `portfolio.paths` when `portfolio:` is already configured. |
 
 See the [add request](../rust/loopflow-execution/tests/fixtures/dto/server/portfolio_set.json)
 and [response](../rust/loopflow-execution/tests/fixtures/dto/server/portfolio_set_answer.json).
-Adding a linked worktree registers its main checkout. Subdirectories and
-non-repositories are rejected. See [Repository portfolio](config.md#repository-portfolio)
-for discovery, Wave import, and how empty checkouts appear in `work.ls`.
+Adding or relocating a linked worktree resolves its main checkout;
+subdirectories, non-repositories, live source checkouts with a matching
+locator, destinations retaining another repository, and unknown repository IDs
+are rejected. Neither `relocate` nor missing-path `remove` creates a
+`portfolio:` section in `~/.lf/config.yaml` when none exists, and both retain
+the underlying registration row for Work history and later reconnection. On
+`machine.state`, forgotten missing checkouts report `standing: "not_selected"`,
+and deleted checkouts under temporary roots report `standing: "temporary"`
+(`"Temporary checkout at <path> is gone."`) rather than `checkout_missing`. See
+[Repository portfolio](config.md#repository-portfolio) for discovery, Wave
+import, and how empty checkouts appear in `work.ls`.
 
 ## Restart the server
 

@@ -793,12 +793,16 @@ checkouts belong to this Machine's portfolio. Manage them in Desktop's
   discovered checkouts with authored Waves under `.lf/wave/` and imports
   those Waves. Discovery leaves other checkouts untouched.
 - **Explicit membership:** adding a repository through `lf config set --global portfolio`
-  or `portfolio.set` resolves linked worktrees to the main checkout and
-  registers its repository plan and authored Waves. Even an empty checkout
-  appears immediately in `lf work ls --all` (`work.ls`) and `portfolio.get`
-  without starting a Session or Run.
-- **Removal** drops explicit membership. Folder discovery can still list the
-  checkout. Files, Workspaces, and retained Work stay untouched.
+  or `portfolio.set` resolves linked worktrees to the main checkout,
+  reconnects a moved checkout whose Git locator matches a missing or removed
+  registration, and registers its repository plan and authored Waves. Even an
+  empty checkout appears immediately in `lf work ls --all` (`work.ls`) and
+  `portfolio.get` without starting a Session or Run.
+- **Removal** drops explicit membership (folder discovery still lists a live
+  checkout until switching to manual mode). Removing a missing path through
+  `portfolio.set` also forgets that checkout's registration on that Machine
+  (`not_selected`) without creating a `portfolio:` section if none exists.
+  Files, Workspaces, and retained Work stay untouched.
 
 ## Loopflow history retention
 

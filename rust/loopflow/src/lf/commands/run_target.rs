@@ -103,11 +103,10 @@ pub fn resolve_run(
     let Some(target) = args.issue.as_deref() else {
         return Ok(None);
     };
-    let (head, fence) = split_fence(target)?;
+    let (head, generation) = split_fence(target, args.generation)?;
     let Ok(id) = RunId::parse(head) else {
         return Ok(None);
     };
-    let generation = requested_generation(target, fence, args.generation)?;
     let store = local_store()?;
     let (work, state, checkpoint) = if let Some(header) = store.run_header(&id)? {
         let (state, sentence) = loopflow_execution::ops::run::reading(&header)?;
@@ -198,39 +197,27 @@ fn usage(message: String) -> anyhow::Error {
 }
 
 /// `RUN_ID@N` split into the name and the generation it fences.
-fn split_fence(target: &str) -> Result<(&str, Option<u64>)> {
+fn split_fence(target: &str, generation: Option<u64>) -> Result<(&str, Option<u64>)> {
     let Some((head, n)) = target.split_once('@') else {
-        return Ok((target, None));
+        return Ok((target, generation));
     };
-    let generation = n.parse::<u64>().map_err(|_| {
+    let fence = n.parse::<u64>().map_err(|_| {
         usage(format!(
             "{target:?}: the fence after @ must be a generation number"
         ))
     })?;
-    Ok((head, Some(generation)))
-}
-
-fn requested_generation(
-    target: &str,
-    fenced: Option<u64>,
-    generation: Option<u64>,
-) -> Result<Option<u64>> {
-    let generation = match (fenced, generation) {
-        (Some(a), Some(b)) if a != b => {
-            return Err(usage(format!(
-                "{target} conflicts with --generation {b}: name the generation once"
-            )))
-        }
-        (a, b) => a.or(b),
-    };
-    Ok(generation)
+    if let Some(other) = generation.filter(|&other| other != fence) {
+        return Err(usage(format!(
+            "{target} conflicts with --generation {other}: name the generation once"
+        )));
+    }
+    Ok((head, Some(fence)))
 }
 
 /// Resolve `target` (`RUN_ID`, `RUN_ID@N`, a step id, or a Work) and
 /// `--generation` to the one stop being answered.
 pub(super) fn resolve(directory: &Path, target: &str, generation: Option<u64>) -> Result<Resolved> {
-    let (head, fenced) = split_fence(target)?;
-    let generation = requested_generation(target, fenced, generation)?;
+    let (head, generation) = split_fence(target, generation)?;
     if let Ok(step) = RunStepId::parse(head) {
         let generation = generation.ok_or_else(|| {
             usage(format!(

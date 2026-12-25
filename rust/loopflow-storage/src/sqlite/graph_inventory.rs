@@ -495,7 +495,7 @@ impl SqliteStore {
     pub fn park_graph(&self, id: &LfProcessId, checkpoint: &str) -> StoreResult<()> {
         let conn = self.conn.lock().expect("store mutex poisoned");
         let written = conn.execute(
-            "UPDATE run_attempts SET parked=?2,saved_position=?2 WHERE lf_process_id=?1 AND parked IS NULL",
+            "UPDATE run_attempts SET parked=?2,saved_position=NULL WHERE lf_process_id=?1 AND parked IS NULL",
             params![id, checkpoint],
         )?;
         if written == 0 {

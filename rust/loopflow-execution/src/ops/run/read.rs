@@ -1,6 +1,6 @@
 use std::{collections::HashMap, path::Path};
 
-use crate::process::{os_process::run_evidence, GraphHeld};
+use crate::process::{os_process::run_evidence, GraphHeld, RecordedHold};
 use crate::store::ProcessIdentityEvidence;
 use loopflow_model::contract::{
     ExternalWait, FlowSource, ListedRun, Run, RunList, RunState, RunStatus, RunStep, RunStepState,
@@ -119,27 +119,25 @@ pub(super) fn stopped(
     attempt: Option<&Execution>,
 ) -> (RunState, String) {
     let at = step.map(|step| format!(" at {step}")).unwrap_or_default();
-    if let Some(attempt) = attempt {
-        if attempt.exit_code == Some(GraphHeld::EXIT.into()) {
-            let reason = attempt.error.as_deref().unwrap_or("").trim_end_matches('.');
-            if let Some(block) = reason.strip_prefix(GraphHeld::BLOCKED_PREFIX) {
-                return (
-                    RunState::Failed,
-                    format!("{name} blocked{at}: {}.", block.trim()),
-                );
-            }
-            let detail = if reason.is_empty() {
-                String::new()
-            } else {
-                format!(": {reason}")
-            };
-            return (RunState::Interrupted, format!("{name} held{at}{detail}."));
+    match attempt
+        .and_then(|a| GraphHeld::recorded(a.exit_code, a.error.as_deref().unwrap_or_default()))
+    {
+        Some(RecordedHold::Blocked(reason)) => (
+            RunState::Failed,
+            format!("{name} blocked{at}: {}.", reason.trim()),
+        ),
+        Some(RecordedHold::Held(reason)) => {
+            let separator = if reason.is_empty() { "" } else { ": " };
+            (
+                RunState::Interrupted,
+                format!("{name} held{at}{separator}{reason}."),
+            )
         }
-        if attempt.result() == ExecutionResult::Failed {
-            return (RunState::Failed, format!("{name} failed{at}."));
+        None if attempt.is_some_and(|a| a.result() == ExecutionResult::Failed) => {
+            (RunState::Failed, format!("{name} failed{at}."))
         }
+        None => (RunState::Interrupted, format!("{name} stopped{at}.")),
     }
-    (RunState::Interrupted, format!("{name} stopped{at}."))
 }
 
 /// `run_id` as this Machine recorded it.
@@ -263,12 +261,11 @@ fn run_in(store: &SqliteStore, run_id: &RunId) -> anyhow::Result<Option<Run>> {
                 }
                 (Some(Stop::ExternalWait(_)), true, Some(0)) => RunStepState::Succeeded,
                 (Some(_), true, _) => RunStepState::Interrupted,
-                (None, true, Some(code))
-                    if code == i32::from(GraphHeld::EXIT)
-                        && !step
-                            .error
-                            .as_deref()
-                            .is_some_and(|e| e.starts_with(GraphHeld::BLOCKED_PREFIX)) =>
+                (None, true, code)
+                    if matches!(
+                        GraphHeld::recorded(code, step.error.as_deref().unwrap_or_default()),
+                        Some(RecordedHold::Held(_))
+                    ) =>
                 {
                     RunStepState::Interrupted
                 }

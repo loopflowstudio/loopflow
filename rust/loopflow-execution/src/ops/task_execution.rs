@@ -6,7 +6,7 @@ use std::collections::HashSet;
 
 use serde::{Deserialize, Serialize};
 
-use crate::process::GraphHeld;
+use crate::process::{GraphHeld, RecordedHold};
 use crate::session_record::activity::{self, Activity};
 use crate::store::{ProcessIdentityEvidence, StoreResult};
 use loopflow_model::durable::TaskId;
@@ -370,17 +370,20 @@ fn stopped_execution(
     held: bool,
 ) -> (TaskExecutionState, String) {
     for process in [latest, graph] {
-        if process.exit_code == Some(GraphHeld::EXIT.into()) {
-            let reason = process
-                .error
-                .as_deref()
-                .unwrap_or("Graph held")
-                .trim_end_matches('.');
-            return if reason.starts_with(GraphHeld::BLOCKED_PREFIX) {
-                (TaskExecutionState::Blocked, reason.into())
-            } else {
-                (TaskExecutionState::Idle, format!("{label} held: {reason}"))
-            };
+        match GraphHeld::recorded(
+            process.exit_code,
+            process.error.as_deref().unwrap_or("Graph held"),
+        ) {
+            Some(RecordedHold::Blocked(reason)) => {
+                return (
+                    TaskExecutionState::Blocked,
+                    format!("{}{reason}", GraphHeld::BLOCKED_PREFIX),
+                );
+            }
+            Some(RecordedHold::Held(reason)) => {
+                return (TaskExecutionState::Idle, format!("{label} held: {reason}"));
+            }
+            None => {}
         }
     }
     let step = latest.result();

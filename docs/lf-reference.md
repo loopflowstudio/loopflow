@@ -188,13 +188,12 @@ including replaced Runs. If history is unavailable or the generation matches
 several checkpoints, the command stops. For a duplicate with a waiting step,
 the error gives the [exact reply command](orchestration.md#where-a-person-takes-part).
 
-A stopped or failed Run stays in history with its frozen Flow definition and
-completed steps. Inspect it with `lf run show <run-id>`, fix the cause, and run
-`lf run <work>` or `lf run <run-id>` (also for standalone Runs started with
-`lf flow run`) to retry from the step it stopped on under the same `run_id`.
-`@N`, `--generation`, and `--decision` apply only to waiting checkpoints; pass
-`--reason` to steer a retry, or `lf run <work> --from <step>` to jump to
-another step. See [Failure and retries](orchestration.md#failure-and-retries).
+Inspect a stopped Run with `lf run show <run-id>`. Fix the cause, then use
+`lf run <run-id>` to [retry from the stopped step](orchestration.md#failure-and-retries).
+For a primary Run you can also use `lf run <work>` or jump with
+`lf run <work> --from <step>`. Use `--reason` to steer a retry.
+`@N`, `--generation`, and `--decision` apply only to waiting checkpoints.
+
 To allow or hold automatic checkpoint continuation and merge, use
 `lf work update <work> --auto on|off [--reason TEXT]` (`--auto on` writes the
 mark without starting a Run; `--auto off` also disarms any auto-merge armed on

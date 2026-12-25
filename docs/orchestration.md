@@ -458,12 +458,10 @@ waiting at a checkpoint or recovering after a carrier exit — until it ends,
 fails, or is explicitly replaced. Admitting a second concurrent primary Run on
 the same Workspace fails with `conflict` naming the active `run_id`. Standalone
 Flows started with `lf flow run <flow>` (or bare `lf <flow>`) run beside any
-primary Run without moving its cursor. When a standalone Run parks, it prints
-`lf run <run-id>@1`; when it fails or is interrupted, it prints
-``Retry at <step> with `lf run <run-id>`.`` (see
-[Failure and retries](#failure-and-retries)). Pass `--reason "…"` to steer the
-next pass, or stop a live standalone attempt with `lf run pause <run-id> --stop`
-(plain `pause` is refused on standalone Runs because there is no Work hold).
+primary Run without moving its cursor. A standalone Run prints
+`lf run <run-id>@1` at its first checkpoint and `lf run <run-id>` on
+[failure or interruption](#failure-and-retries). To stop a live standalone
+attempt, use `lf run pause <run-id> --stop`. Plain `pause` requires a Work.
 
 ### Build and customize review pages
 
@@ -834,42 +832,37 @@ $ lf run run_019a4f8c                   # or `lf run LOO-12` for a Work's curren
 # skips implement and audit, retries land, then runs any remaining steps
 ```
 
-A failed or interrupted Run keeps its frozen Flow definition, completed steps,
-`xor:` branch choices, loop pass counts and direction, and Workspace/PR/Session
-history under the same `run_id`. Editing `.lf/flows/` on disk does not move the
-retry point.
+Retry with `lf run <RUN_ID>` or, for a Work's current Run, `lf run <WORK>`.
+A superseded ID reports the latest Run ID. Retry keeps the same Run history,
+Workspace, PR, and Sessions. It resumes the frozen Flow at the same step,
+`xor:` branch, loop pass, and direction even if you edit `.lf/flows/`.
 
-- **Retry a Work's primary Run:** run `lf run <WORK>` or `lf run <RUN_ID>`.
-  Pass `--reason "…"` to steer the next attempt, or `lf run <WORK> --from <step>`
-  to jump to another step. Naming a superseded Run ID refuses and prints the
-  Work's current `run_id`.
-- **Retry a standalone Flow:** a failed or interrupted `lf flow run <name>` (or
-  bare `lf <name>`) prints ``Retry at <step> with `lf run <run-id>`.`` and
-  never auto-retries. Run `lf run <run-id>` (with optional `--reason "…"`) to
-  resume at that exact step and loop pass; `@N`, `--generation`, and
-  `--decision` stay reserved for waiting checkpoints.
-- **Automatic retries and stop rules:** each launch of a primary Run gets
-  up to three attempts, including the first. Each retry starts at the step
-  that failed. Auto-retry stops
-  immediately on an interrupt (`Ctrl-C` or `lf run pause --stop`, exit `130`),
-  a deliberate hold or worker-reported `blocked` stop (exit `3`), retained
-  stash edits, a pre-launch failure (such as a missing harness CLI), an
-  unanswered agent question (`lf steer LOO-12 "…"` then `lf run LOO-12`), or an
-  exhausted provider refusal.
-- **No overlapping steps or duplicate PRs:** if a step process from the stopped
-  attempt is still running (or its liveness cannot be confirmed), `lf run`
-  refuses until that process exits. If `land` failed after the PR had already
-  merged on GitHub, retrying observes the merge instead of creating or arming
-  another PR and proceeds to any post-merge steps. For a custom command
-  interrupted after an external change, check the outcome before retrying.
-  The Run can only skip steps it recorded as complete.
-- **How status reports stops:** `lf work show`, `lf run show`, `lf run ls`, and
-  `lf machine state` distinguish failures (`failed at <step>`, step `Failed`),
-  worker blocks (`blocked at <step>: <reason>`, exit `3`, step `Failed`),
-  deliberate holds (`held at <step>: <reason>`, exit `3`, step `Interrupted`),
-  and interrupts (`stopped at <step>`, exit `130`, step `Interrupted`). Repeated
-  loop passes show their pass number in `lf run show` (for example,
-  `implement · pass 2`).
+Use `--reason "…"` to steer the next attempt or `lf run <WORK> --from <step>`
+to jump elsewhere. Only waiting checkpoints accept `@N`, `--generation`, or
+`--decision`.
+
+Standalone Flows print the retry command and wait for you. A primary Run gets
+up to three attempts per launch, including the first. Automatic retries stop
+on an interrupt, hold, worker block, retained stash edits, pre-launch failure,
+exhausted provider refusal, or unanswered agent question. Answer a question
+with `lf steer LOO-12 "…"`, then run `lf run LOO-12`.
+
+Retry requires confirmation that the previous step process has exited.
+Check the effects of interrupted custom commands first. Only steps recorded
+as complete are skipped. If GitHub already merged the PR, `land` confirms
+the merge and proceeds without creating or arming another PR.
+
+`lf work show`, `lf run show`, `lf run ls`, and `lf machine state` report the
+stop. Run history also labels repeated passes, such as `implement · pass 2`.
+
+| Stop | Exit | Step state |
+|---|---|---|
+| Failed | Other failure | Failed |
+| Blocked by a worker | 3 | Failed |
+| Held for handoff | 3 | Interrupted |
+| Interrupted | 130 without an error | Interrupted |
+
+### Task states
 
 | Task state | Meaning |
 |---|---|

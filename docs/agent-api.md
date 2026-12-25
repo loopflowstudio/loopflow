@@ -114,12 +114,10 @@ The next eligible steer queues another start.
 Once pause cleanup settles, `lf run` lifts the pause hold.
 Use `lf -b steer SESSION TEXT` to run a stopped conversation’s turn here.
 
-A stopped or crashed Run stays in history with its frozen Flow definition and
-completed steps. Read `lf work show INF-123 --json` (which includes the
-current Run ID at `execution.primary_run.id`) and `lf run show <RUN_ID> --json` (which
-includes step `session_id`, `exit_code`, and `error`), then retry from the
-stopped step with `lf run INF-123` or `lf run <RUN_ID>` (standalone Runs retry
-with `lf run <RUN_ID>`).
+Find the current Run ID at `execution.primary_run.id` in
+`lf work show INF-123 --json`. Inspect each step's `session_id`, `exit_code`,
+and `error` with `lf run show <RUN_ID> --json`. Retry from the stopped step
+with `lf run <RUN_ID>` for any Flow or `lf run INF-123` for the primary Run.
 
 ## Ship
 

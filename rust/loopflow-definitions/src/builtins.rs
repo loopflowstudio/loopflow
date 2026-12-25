@@ -181,7 +181,9 @@ mod tests {
     #[test]
     fn kickoff_and_concept_review_share_the_noun_inventory() {
         for name in ["kickoff", "concept-review"] {
-            assert!(get_builtin_skill(name).unwrap().contains("## Noun inventory"));
+            assert!(get_builtin_skill(name)
+                .unwrap()
+                .contains("## Noun inventory"));
         }
     }
 

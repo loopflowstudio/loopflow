@@ -51,8 +51,9 @@ Internal plumbing commands stay hidden from `lf help` output. See
   - `-v, --verbose` prints context accounting and diagnostic logs.
 
 Exit codes: `0` success, `1` operational failure, `2` syntax/lookup error,
-`130` interrupted. `lf land --no-wait` exits `0` once auto-merge is armed,
-before the PR merges.
+`3` held or blocked (waiting on a person), `130` interrupted.
+`lf land --no-wait` exits `0` once auto-merge is armed, before the PR merges;
+`lf land` exits `3` when the watcher stops on repeated identical failures.
 
 ## Remote execution (`--machine`)
 

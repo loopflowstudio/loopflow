@@ -373,6 +373,7 @@ pub(super) async fn run(
         }
     };
     super::maintenance::start();
+    super::pr_resync::start();
     // Covers a hand-edited file, and a `config set` that ran before the store existed.
     if let Err(error) = loopflow_execution::store::copy_public_name() {
         tracing::warn!(%error, "machine.public was not copied into the store");

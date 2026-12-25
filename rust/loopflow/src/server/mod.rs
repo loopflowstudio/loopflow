@@ -16,6 +16,7 @@ pub(crate) mod page_grant;
 mod pauses;
 mod peers;
 pub(crate) mod plan_sync;
+mod pr_resync;
 mod recovery;
 mod remote;
 pub mod schema;

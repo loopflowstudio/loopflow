@@ -16,6 +16,7 @@ pub mod plan_hub;
 pub mod planning_sync;
 mod pr;
 pub mod pr_landing;
+pub mod pr_resync;
 mod progress;
 mod read_retry;
 pub mod recovery;
@@ -67,3 +68,34 @@ pub use trace::{hash_prompt, trace_enabled, MockResponses, OpTrace, Tracer};
 pub use workspace::publish as create_or_update_pr;
 
 pub mod work_move;
+
+/// The conclusion's shape, enforced natively where the provider supports it.
+pub(super) fn conclusion_schema(statuses: [&str; 2]) -> serde_json::Value {
+    serde_json::json!({
+        "type": "object",
+        "properties": {
+            "status": {"type": "string", "enum": statuses},
+            "summary": {"type": "string"},
+        },
+        "required": ["status", "summary"],
+        "additionalProperties": false,
+    })
+}
+
+pub(super) fn parse_conclusion<T: serde::de::DeserializeOwned>(
+    skill: &str,
+    answer: &str,
+) -> Result<T, OpsError> {
+    let json = answer.trim();
+    let json = json
+        .strip_prefix("```json")
+        .or_else(|| json.strip_prefix("```"))
+        .and_then(|json| json.strip_suffix("```"))
+        .unwrap_or(json)
+        .trim();
+    serde_json::from_str(json).map_err(|error| {
+        OpsError::Message(format!(
+            "{skill} returned an unreadable result: {error}\n{answer}"
+        ))
+    })
+}

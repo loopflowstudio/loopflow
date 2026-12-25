@@ -60,12 +60,6 @@ struct MobileRepositoryPicker: View {
                     .accessibilityAddTraits(repository.id == model.draft.repository ? .isSelected : [])
                     .listRowBackground(theme.palette.background)
                 }
-            } header: {
-                // An empty list is the state's to describe; a header would sit under its title.
-                if !repositories.isEmpty {
-                    Text(model.context?.name ?? "Paired Machine")
-                        .font(Typography.meta).foregroundStyle(theme.palette.textSecondary).textCase(nil)
-                }
             }
         }
         .listStyle(.plain)

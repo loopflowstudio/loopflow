@@ -477,6 +477,37 @@ final class SessionChatTests: XCTestCase {
         XCTAssertEqual(operations, [])
     }
 
+    func testWorkListScrollsRepositoryHeaderOffScreenAtLargeText() async throws {
+        let name = "delivery"
+        let titles = (1...8).map { "Review retry handling for webhook delivery after connection loss in region \($0)" }
+        let server = try HeldServer(machineID: "home_\(UUID().uuidString.lowercased())",
+                                    leadingRepository: (name, titles))
+        let feed = TaskFeed(client: server.client())
+        defer { try? feed.forget() }
+        await feed.start()
+        try await Self.until { feed.loaded }
+        XCTAssertEqual(feed.shownRepositories().map(\.name), [name, "fixture"])
+        let list = TaskListView(feed: feed, onForget: {}, onChangeAddress: {}, open: { _ in }, repository: .constant(""))
+            .environment(\.dynamicTypeSize, .accessibility3)
+        try await capture(list, name: "work-scrolled-large-text") { window in
+            @MainActor func collection(in view: UIView) -> UICollectionView? {
+                (view as? UICollectionView) ?? view.subviews.lazy.compactMap { collection(in: $0) }.first
+            }
+            let rows = try XCTUnwrap(collection(in: window))
+            let first = IndexPath(item: 0, section: 0)
+            XCTAssertNoThrow(try list.inspect().find(ViewType.List.self).find(text: name))
+            XCTAssertTrue(rows.indexPathsForVisibleItems.contains(first))
+
+            // Scroll within the first repository, with a wrapped title under the navigation bar.
+            rows.setContentOffset(CGPoint(x: 0, y: rows.bounds.midY), animated: false)
+            rows.layoutIfNeeded()
+            XCTAssertTrue(rows.indexPathsForVisibleItems.contains { $0.section == first.section })
+            XCTAssertFalse(rows.indexPathsForVisibleItems.contains(first))
+            let headers = rows.visibleSupplementaryViews(ofKind: UICollectionView.elementKindSectionHeader)
+            XCTAssertFalse(headers.contains { $0.frame.intersects(rows.bounds) }, "Repository pinned over Work")
+        }
+    }
+
     func testWorkListRecoversCreationAfterFailedReconnectWithoutRetry() async throws {
         let route = ControlRoute()
         let fixture = try await Fixture(route: route)

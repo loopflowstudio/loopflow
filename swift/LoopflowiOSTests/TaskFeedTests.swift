@@ -51,7 +51,8 @@ actor HeldServer: ServerCarrier {
     /// Machine and checkout running `LOO-1`.
     init(machineID: String, paused: Bool = false, openChildren: [Int: Int] = [:],
          placement: (machine: String, path: String)? = nil, terminalTicket: Bool = false,
-         run: String? = nil, attended: Bool = false) throws {
+         run: String? = nil, attended: Bool = false,
+         leadingRepository: (name: String, titles: [String])? = nil) throws {
         self.machineID = machineID
         self.terminalTicket = terminalTicket
         var works = [Self.work(Self.repository, parent: nil, title: "fixture", repository: true)]
@@ -77,6 +78,17 @@ actor HeldServer: ServerCarrier {
             executions[0]["status"] = "waiting"
             executions[0]["sentence"] = "Waiting for review before publishing."
             executions[0]["checkpoints"] = [Self.checkpoint]
+        }
+        if let leadingRepository {
+            let repository = "repo_leading"
+            var group = [Self.work(repository, parent: nil, title: leadingRepository.name, repository: true)]
+            for title in leadingRepository.titles {
+                let number = executions.count + 1
+                group.append(Self.work(Self.task(number), parent: repository, title: title, owner: machineID))
+                executions.append(Self.execution(number, status: "idle", session: "session_fixture_\(number)",
+                                                 workspace: nil, sentence: "Idle."))
+            }
+            works.insert(contentsOf: group, at: 0)
         }
         self.works = works
         self.executions = executions

@@ -563,7 +563,7 @@ struct SessionTranscriptStoreTests {
 
         for index in 1...9 {
             let id = "steer-\(index)"
-            store.model.restoreUnconfirmed(id: id, body: "Try \(index)", reason: "Missing receipt")
+            store.model.restoreSubmission(id: id, body: "Try \(index)", state: .unconfirmed(reason: "Missing receipt"))
             store.model.apply(ChatSteerReceipt(steerID: id, sentence: "Saved \(id)", task: Self.task), forRequest: id)
         }
         let newest = Set((2...9).map { "steer-\($0)" })

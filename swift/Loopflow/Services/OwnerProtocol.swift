@@ -43,6 +43,7 @@ public struct OwnerStream: Sendable {
     public private(set) var ended = false
     private var awaiting: UInt64?
     private var awaitingHeartbeat: UInt64?
+    public var heartbeatPending: Bool { awaitingHeartbeat != nil }
     public var awaitingAttachment: Bool { awaiting != nil }
 
     public init() {}

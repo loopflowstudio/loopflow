@@ -4115,8 +4115,7 @@ fn antigravity_steer_rolls_over_a_cold_thread_in_the_same_terminal() {
     antigravity_steer_restarts(true);
 }
 
-fn antigravity_steer_restarts(cold: bool) {
-    let fixture = Fixture::new();
+fn open_held_antigravity(fixture: &Fixture) -> (MachineServer, Terminal) {
     let path = fixture.named_provider(
         "agy",
         r#"#!/bin/sh
@@ -4126,6 +4125,8 @@ if [ -n "$LF_LAUNCH_STEERS" ]; then
   [ -z "$LF_WAKE_STEERS" ] || exit 68
   printf '%s\n' "$@" > "$HOME/wake-argv"
   printf 'steer opened in the same terminal\r\n'
+  # Stop before the replacement's first hook can pick up the late steer.
+  if [ -e "$HOME/term-received" ]; then read -r answer; exit 0; fi
 fi
 exec python3 "$HOME/bin/agy_fixture.py" "$@"
 "#,
@@ -4136,15 +4137,20 @@ exec python3 "$HOME/bin/agy_fixture.py" "$@"
     )
     .unwrap();
     std::fs::write(fixture.home.path().join("tui-hold"), "").unwrap();
+    let server =
+        MachineServer::start_with_path(env!("CARGO_BIN_EXE_lf"), fixture.home.path(), &path);
+    let mut command = fixture.command(&["-a", "agy", "resume"]);
+    command.env("PATH", path);
+    (server, Terminal::spawn_with_placement(command, Some(true)))
+}
+
+fn antigravity_steer_restarts(cold: bool) {
+    let fixture = Fixture::new();
     let first_turn = fixture.home.path().join("tui-new");
     if cold {
         std::fs::write(&first_turn, "Earlier request in the old thread").unwrap();
     }
-    let _service =
-        MachineServer::start_with_path(env!("CARGO_BIN_EXE_lf"), fixture.home.path(), &path);
-    let mut command = fixture.command(&["-a", "agy", "resume"]);
-    command.env("PATH", path);
-    let mut view = Terminal::spawn_with_placement(command, Some(true));
+    let (_service, mut view) = open_held_antigravity(&fixture);
     let first = fixture.launches(1).pop().unwrap();
     let session = session_of(&fixture.sql(), &first);
     let terminal = fixture.terminal_of(&session);
@@ -4228,6 +4234,85 @@ exec python3 "$HOME/bin/agy_fixture.py" "$@"
         )
         .unwrap();
     assert!(released && delivered);
+}
+
+#[test]
+fn a_slow_antigravity_wake_keeps_its_original_steer_after_the_claim_expires() {
+    let fixture = Fixture::new();
+    let home = fixture.home.path();
+    std::fs::write(home.join("tui-term-once"), "wait-for-release").unwrap();
+    let (_service, mut view) = open_held_antigravity(&fixture);
+    fixture.wait_file("tui-ready");
+    let sql = fixture.sql();
+    let session = session_of(&sql, &fixture.launches(1)[0]);
+    let terminal = fixture.terminal_of(&session);
+
+    let original = "use the other table";
+    let late = "read this at the next boundary";
+    let steer = fixture
+        .command(&["steer", &session, original])
+        .output()
+        .unwrap();
+    assert!(steer.status.success(), "{steer:?}");
+    fixture.wait_file("term-received");
+    assert_eq!(
+        sql.execute(
+            "UPDATE steer_delivered SET claimed_at=claimed_at-60
+             WHERE session_id=?1 AND delivered_at IS NULL",
+            [&session],
+        )
+        .unwrap(),
+        1
+    );
+
+    // The command may wait for the launch lock. Release the old provider only
+    // once the second steer is saved, so both are pending during the restart.
+    let next = fixture
+        .command(&["steer", &session, late])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !sql
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM steers WHERE session_id=?1 AND text=?2)",
+            [&session, late],
+            |row| row.get::<_, bool>(0),
+        )
+        .unwrap()
+    {
+        assert!(Instant::now() < deadline, "late steer was never saved");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    std::fs::write(home.join("release"), "").unwrap();
+    let next = next.wait_with_output().unwrap();
+    assert!(next.status.success(), "{next:?}");
+
+    view.wait_text("steer opened in the same terminal");
+    let arguments = fixture.wait_file("wake-argv");
+    assert!(arguments.contains(original), "{arguments}");
+    assert!(!arguments.contains(late), "{arguments}");
+    let (delivered, failure): (Option<i64>, Option<String>) = sql
+        .query_row(
+            "SELECT d.delivered_at, s.start_failure FROM agent_sessions s
+             JOIN steers p ON p.session_id=s.id
+             LEFT JOIN steer_delivered d ON d.session_id=s.id AND d.steer_id=p.id
+             WHERE s.id=?1 AND p.text=?2",
+            [&session, late],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!(delivered, None);
+    assert_eq!(failure, None);
+    view.keyboard
+        .as_mut()
+        .unwrap()
+        .write_all(b"/exit\n")
+        .unwrap();
+    assert!(view.wait_exit().success());
+    fixture.held_ends(&terminal);
+    assert_eq!(fixture.launches(2).len(), 2);
 }
 
 fn open_held_codex(fixture: &Fixture, args: &[&str]) -> (MachineServer, Terminal) {

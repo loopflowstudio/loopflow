@@ -1017,10 +1017,12 @@ steering and switching Work preserve the terminal grid on your Machine.
   left and tap **Delete**. If the Machine refuses again, the row keeps
   your latest request and shows the new reason. Any separate draft stays
   intact.
-- **Check an unconfirmed start.** A Task created without a confirmed start
-  stays outside the collapsed conversation group. Its row shows the Machine’s
-  explanation until you open it or a primary Run starts. If the Task has
-  ended or been removed, the explanation appears in a Notice instead.
+- **Check an unconfirmed start.** Before the Task appears in a live list
+  reading, the pending row shows **Start unconfirmed** with the Machine’s
+  explanation. Once listed, the Task stays outside the collapsed conversation
+  group and carries that explanation on its row until you open it or a primary
+  Run starts. If the Task has ended or been removed, the explanation appears in
+  a Notice instead.
 - **Work actions.** Open the header’s `···` menu for
   **Run**, **Continue**, **Pause**, **Review checkpoint**, **Turn Auto on/off**,
   **Attend** or **Unattend**, **Complete Work**, **Start from…**, and **Abandon Work** (along

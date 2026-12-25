@@ -177,6 +177,11 @@ struct PendingChangesTests {
         ])))
     }
 
+    private func fleetFrame(_ machines: [[String: Any]]) throws -> ServerSubscriptionUpdate {
+        let setAside: [String: Any] = ["state": "known", "repositories": [String]()]
+        return try frame(["machines": machines, "set_aside": setAside] as [String: Any])
+    }
+
     @Test(.timeLimit(.minutes(1)))
     func cancellingRefreshWhileAwayKeepsTheNextWorkReading() async throws {
         let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
@@ -191,7 +196,7 @@ struct PendingChangesTests {
         await #expect(throws: CancellationError.self) { try await refresh.value }
 
         works.yield(try frame(["works": [], "revisions": ["planning": 5]] as [String: Any]))
-        machines.yield(try frame([]))
+        machines.yield(try fleetFrame([]))
         var readings = observation.readings.makeAsyncIterator()
         let resumed = try await readings.next(isolation: MainActor.shared)
         #expect(resumed?.readAt == at(5))
@@ -236,7 +241,7 @@ struct PendingChangesTests {
                 rows[0]["checkpoints"] = []
                 state["works"] = rows
             }
-            return try frame([["machine": paired, "label": "Laptop", "reading": ["kind": "live", "value": state]]])
+            return try fleetFrame([["machine": paired, "label": "Laptop", "reading": ["kind": "live", "value": state]]])
         }
         let fixture = try loadFixture("contract_work.json")
         var list = try #require(fixture["list"] as? [String: Any])

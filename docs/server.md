@@ -16,8 +16,8 @@ the server answers at a protocol revision this `lf` speaks, whichever build is
 asking; `executable_sha256` names the server's own executable.
 
 Update Loopflow Desktop, Loopflow Mobile, the CLI, and all connected Machine
-servers together. Protocol revision 36 requires an exact match
-(`x-revision: 36`, `x-min-revision: 36`). Older clients receive `incompatible`.
+servers together. Protocol revision 37 requires an exact match
+(`x-revision: 37`, `x-min-revision: 37`). Older clients receive `incompatible`.
 
 Run `lf server describe --json` to see the request and response schemas.
 Each operation lists its permitted callers (`x-callers`), visibility
@@ -142,54 +142,61 @@ mini
 gpu-box: unreachable (Connection refused)
 
 $ lf ready --json
-[
-  {
-    "machine": "home_00000000000000000000000000000001",
-    "label": "Laptop",
-    "reading": {
-      "kind": "live",
-      "value": {
-        "observed_at": 1796507000,
-        "read_at": { "planning": 12 },
-        "works": [
-          {
-            "work_id": "task_00000000000040008000000000000012",
-            "attended": true,
-            "status": "waiting",
-            "failed": false,
-            "primary_run": { "...": "..." },
-            "checkpoints": [ { "run_step_id": "step_00000000000000000000000000000001", "generation": 2, "...": "..." } ],
-            "workspaces": [],
-            "sessions": [],
-            "primary_session_id": null,
-            "sentence": "Waiting for your reply at ship-review."
-          }
-        ],
-        "unbound_workspaces": [],
-        "unbound_sessions": [],
-        "provider_limits": [],
-        "disk": null,
-        "repositories": [
-          {
-            "repository_id": "repo_30115cfb3a8ecb51494082029703a1fa",
-            "path": "/src/loopflow",
-            "standing": "current",
-            "sentence": "Checkout at /src/loopflow."
-          }
-        ]
+{
+  "machines": [
+    {
+      "machine": "home_00000000000000000000000000000001",
+      "label": "Laptop",
+      "reading": {
+        "kind": "live",
+        "value": {
+          "observed_at": 1796507000,
+          "read_at": { "planning": 12 },
+          "works": [
+            {
+              "work_id": "task_00000000000040008000000000000012",
+              "attended": true,
+              "auto": false,
+              "status": "waiting",
+              "failed": false,
+              "primary_run": { "...": "..." },
+              "checkpoints": [ { "run_step_id": "step_00000000000000000000000000000001", "generation": 2, "...": "..." } ],
+              "workspaces": [],
+              "sessions": [],
+              "primary_session_id": null,
+              "sentence": "Waiting for your reply at ship-review."
+            }
+          ],
+          "unbound_workspaces": [],
+          "unbound_sessions": [],
+          "provider_limits": [],
+          "disk": null,
+          "repositories": [
+            {
+              "repository_id": "repo_30115cfb3a8ecb51494082029703a1fa",
+              "path": "/src/loopflow",
+              "standing": "current",
+              "sentence": "Checkout at /src/loopflow."
+            }
+          ]
+        }
+      }
+    },
+    {
+      "machine": "home_00000000000000000000000000000003",
+      "label": "gpu-box",
+      "reading": {
+        "kind": "unreachable",
+        "last_seen_at": null,
+        "reason": "Connection refused"
       }
     }
-  },
-  {
-    "machine": "home_00000000000000000000000000000003",
-    "label": "gpu-box",
-    "reading": {
-      "kind": "unreachable",
-      "last_seen_at": null,
-      "reason": "Connection refused"
-    }
+  ],
+  "set_aside": {
+    "state": "unknown",
+    "sentence": "No reading from gpu-box (unreachable: Connection refused)"
   }
-]
+}
 
 $ lf run run_00000000000000000000000000000015@1 --json
 {
@@ -230,7 +237,7 @@ $ lf work diff LOO-12 src/retry.rs --json
 | `work.diff` | `lf work diff <ID> [path] --json` returns the patch. Both diff commands report `work_id`, `identifier`, `base_commit`, and `head_commit`. For patches, `head_commit` and `path` can be `null`. |
 | `work.proof` | Takes `{ work_id, machine }` and returns up to 64 recent verification receipts across up to 24 Sessions (at most 500 tool items or 16 transcript pages per Session), with `outcome` (`passed`, `failed`, `running`, or `unknown`), `stale_after_edits`, and `truncated`. |
 | `workspace.*` | `workspace.ls` (`{ work_id, machine }`) lists Workspaces; `workspace.{commit,sync}` commit and sync branch changes; `workspace.files.{ls,watch,find,grep,symbols}` and `workspace.file.{read,save}` browse and edit checkout files (with `max_bytes` truncation support); `workspace.shell.{start,attach,close}` manage server-owned shells keyed by `(workspace_id, shell_id)`. All resolve the checkout path on the hosting Machine from `workspace_id`. File reads, saves and watches require a bound Work. Directory listing and search also work in unbound Workspaces. |
-| `machines.state` | Returns an array of `MachineReading<MachineState>` for this Machine and registered peers with a route. Accepts the same `status` filter as `machine.state` (`waiting`, `working`, `stopped`, `idle`). `lf machine state --json` passes `status: null` and `lf ready --json` passes `status: ["waiting"]`. |
+| `machines.state` | Returns [`FleetState`](#machine-routing). The `status` filter (`waiting`, `working`, `stopped`, `idle`) applies to execution in `machines` and leaves `set_aside` intact. `lf machine state --json` passes `status: null` and `lf ready --json` passes `status: ["waiting"]`. |
 | `machine.{state,ls,doctor}` | `machine.state` returns local `MachineState` with `observed_at`, `read_at` (the `planning` revision read in the snapshot), `works`, `unbound_workspaces`, `unbound_sessions`, `provider_limits`, `disk` (`null` when healthy, or `{ condition: "warning" | "unknown", sentence }`), and `repositories` (each registered checkout's `repository_id`, `path`, `standing` — `current`, `earlier_id`, `not_selected`, `checkout_missing`, or `temporary` — and verbatim `sentence`). A `status` filter retains matching `works`, clears both unbound lists, and passes active provider waits, `disk`, and `repositories` through. `machine.ls` lists registered Machines; `machine.doctor` runs the ledger self-audit. |
 | `machine.file_access` | Returns [file access for a new holder](security.md#macos-file-access-tcc) on this Mac (`{ subject, full_disk, sentence, warning, settings_url }`) or `null` off macOS. |
 | `run.{admit,continue,ls,show,pause,answer}` | `run.continue` (`{ work_id, flow, from, agent, machine }`, what `lf run <ID> --from` does) continues the Work's primary Run or starts one; `run.admit` refuses while a primary Run stands. `run.admit` admits a primary Run (`{ creation_id, work_id, machine, flow, from, agent, approve }`) without client `directory`; `run.ls` lists Runs (for a `work_id`, an explicit `machine`, or this Machine); `run.show` (`{ run_id, work_id, machine }`) returns a Run with `status`, its named or frozen ephemeral Flow, and steps carrying `session_id`, `exit_code`, `error`, and typed `stop` (`checkpoint` or `external_wait`); `run.pause` holds or stops a Work's Run (`work_id`); `run.answer` atomically answers a waiting checkpoint (`{ work_id, machine, run_step_id, generation, value, session_id }`, where `generation` is required-nullable (`u64` or `null`; Desktop and Mobile always send the observed `UInt64`)). |
@@ -422,21 +429,30 @@ repository membership.
 Every SSH peer connection verifies the peer's saved `MachineId` at the
 connection handshake before forwarding any read, write, Run admission, or
 terminal bridge, refusing a missing or mismatched identity without dispatching
-work. `machines.state` returns this Machine first, followed by registered peers
-in Machine ID order. Ended rentals and peers without a route are excluded. Each
-peer receives unfiltered `machine.state` (`status: null`); a peer identity
-mismatch reports `unreachable` (never `cached`), and the local server applies
-any `status` filter before delivery. A local read failure reports this Machine
-as `cached` or `unreachable` without hiding healthy peer rows. These reads
-watch the `planning`, `sessions`, `graphs`, and `processes` revisions. Asking a
-peer for `machines.state` over SSH returns `invalid`.
+work. Asking a peer for `machines.state` over SSH returns `invalid`.
 
-- Each entry is a `MachineReading<MachineState>` with top-level `machine`,
-  `label`, and `reading` (`MachineState` carries no duplicate `machine` field).
+The local server returns `FleetState` for `machines.state`. It requests
+unfiltered `machine.state` from each peer, computes `set_aside`, then applies
+the requested `status` filter. It watches the `planning`, `sessions`, `graphs`,
+and `processes` revisions. Moving Work between repositories can change
+`set_aside` even when the Machine readings stay the same.
+
+- `machines` lists this Machine first, then peers in Machine ID order, excluding
+  ended rentals and peers without a route. Each `MachineReading<MachineState>`
+  carries `machine`, `label`, and `reading`. A peer identity mismatch always
+  yields `unreachable`. A local failure yields `cached` or `unreachable` for
+  this Machine and leaves healthy peer rows visible.
+- When all readings are live or cached, `set_aside` is
+  `{"state": "known", "repositories": […]}`. The sorted Work IDs identify
+  registered repositories with no `current` checkout and no execution in
+  their subtrees. Any `unreachable` reading yields
+  `{"state": "unknown", "sentence": "No reading from …"}` and keeps every
+  repository visible.
 - One-shot reads contact peers concurrently with a three-second deadline.
   The reader marks each answer `live { value }`. On failure it returns
   `cached { at, value }` if an active subscription holds the last reading, or
-  `unreachable { last_seen_at, reason }` otherwise.
+  `unreachable { last_seen_at, reason }` otherwise. Restarting the server
+  clears cached peer readings.
 - `--subscribe` watches local store revisions and shares one unfiltered
   `machine.state` stream per peer across all subscribers (including filtered
   `lf ready` and unfiltered `lf machine state` consumers). Disconnected

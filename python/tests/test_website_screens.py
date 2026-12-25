@@ -22,7 +22,6 @@ try:
         CaptureUnavailable,
         LiveCapture,
         capture,
-        capture_environment,
         captured_wave,
         load_captures,
         read_app_version,
@@ -80,10 +79,23 @@ def test_capture_reports_only_the_selected_works_execution(monkeypatch, capsys, 
     replies = {
         ("work", "show", "product"): {"work": {"id": work_id}},
         ("machine", "state"): {
-            "works": [
-                {"work_id": "work-other", "sentence": "Unrelated Run."},
-                {"work_id": "work-selected", "sentence": "Waiting for your answer."},
-            ]
+            "machines": [
+                {
+                    "reading": {
+                        "kind": "live",
+                        "value": {
+                            "works": [
+                                {"work_id": "work-other", "sentence": "Unrelated Run."},
+                                {
+                                    "work_id": "work-selected",
+                                    "sentence": "Waiting for your answer.",
+                                },
+                            ]
+                        },
+                    }
+                }
+            ],
+            "set_aside": {"state": "known", "repositories": []},
         },
     }
 
@@ -96,6 +108,21 @@ def test_capture_reports_only_the_selected_works_execution(monkeypatch, capsys, 
     _report_wave_status(Path("lf"), "product")
 
     assert capsys.readouterr().out == f"capture: product · {expected}\n"
+
+
+@pytest.mark.parametrize("kind", ["unreachable", "cached"])
+def test_capture_reports_unavailable_when_the_local_reading_is_not_live(monkeypatch, capsys, kind):
+    def read(argv, **_kwargs):
+        result = (
+            {"work": {"id": "work-selected"}}
+            if argv[1] == "work"
+            else {"machines": [{"reading": {"kind": kind}}]}
+        )
+        return subprocess.CompletedProcess(argv, 0, stdout=json.dumps(result))
+
+    monkeypatch.setattr(subprocess, "run", read)
+    _report_wave_status(Path("lf"), "product")
+    assert f"local Machine reading is {kind}" in capsys.readouterr().out
 
 
 def test_capture_does_not_stop_when_the_work_lookup_fails(monkeypatch, capsys):

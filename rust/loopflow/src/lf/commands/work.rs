@@ -1,4 +1,5 @@
 //! Commands that operate on Work planning independently of checkout and Graph state.
+use std::collections::{BTreeMap, HashMap};
 use std::io::{Read, Write};
 use std::path::Path;
 
@@ -8,7 +9,9 @@ use loopflow_execution::ops::{planning_sync, tracker, work};
 use loopflow_execution::repository::{discover, location};
 use loopflow_execution::runtime::block_on;
 use loopflow_execution::store::{read_existing_registry, Store};
-use loopflow_model::contract::{Work, WorkDetail, WorkExecution};
+use loopflow_model::contract::{
+    FleetState, MachineReadingValue, SetAside, Work, WorkDetail, WorkExecution,
+};
 use loopflow_model::id::WorkId;
 use loopflow_model::plan::PlanField;
 use loopflow_storage::planning_sync::TrackerKind;
@@ -48,12 +51,12 @@ pub(super) fn detail(directory: Option<&Path>, address: &str) -> Result<WorkDeta
     read_saved(directory, address, work::detail)
 }
 
-/// The name people scan for: a short name, a tracker key, or the first six
-/// characters of the ID. `--json` carries the full ID.
+/// Prefer a short name or tracker key. Only Task IDs resolve by hex prefix.
 fn work_label(work: &Work) -> String {
     work.short_name
         .as_deref()
         .or_else(|| work.tracker.as_ref()?.identifier.as_deref())
+        .or_else(|| work.is_repository().then_some(work.id.as_str()))
         .map(str::to_owned)
         .unwrap_or_else(|| {
             let id = work.id.as_str();
@@ -370,38 +373,92 @@ fn list_saved(directory: &Path, args: &crate::lf::TaskListArgs, json: bool) -> R
         return Ok(());
     }
 
-    let mut children = std::collections::HashMap::<_, Vec<_>>::new();
-    let mut works = tree.works.iter();
-    let root = works.next();
-    for work in works {
+    let notice = match super::machine::fleet(None) {
+        Ok(fleet) => match &fleet.set_aside {
+            SetAside::Known { repositories } => {
+                let hidden = print_saved_tree(&tree.works, repositories);
+                if !hidden.is_empty() {
+                    print_set_aside(&hidden, &fleet);
+                }
+                return Ok(());
+            }
+            SetAside::Unknown { sentence } => Some(format!("Nothing set aside. {sentence}")),
+            _ => None,
+        },
+        Err(error) => Some(format!("Set-aside standing unavailable: {error}")),
+    };
+    print_saved_tree(&tree.works, &[]);
+    if let Some(notice) = notice {
+        println!("\n{notice}");
+    }
+    Ok(())
+}
+
+fn print_saved_tree<'a>(works: &'a [Work], aside: &[WorkId]) -> Vec<&'a Work> {
+    let Some((root, descendants)) = works.split_first() else {
+        println!("My Work · saved plan");
+        return Vec::new();
+    };
+    let mut children = HashMap::<_, Vec<_>>::new();
+    for work in descendants {
         children
             .entry(work.parent_id.as_ref())
             .or_default()
             .push(work);
     }
-    println!(
-        "{} · saved plan",
-        root.map_or("My Work", |root| &root.title)
-    );
-    let mut stack = Vec::new();
-    if let Some(root) = root {
-        stack.extend(
-            children
-                .remove(&Some(&root.id))
-                .into_iter()
-                .flatten()
-                .rev()
-                .map(|work| (work, 1)),
-        );
-    }
+    let mut hidden = Vec::new();
+    let mut stack = vec![(root, 0)];
     while let Some((work, depth)) = stack.pop() {
-        let indent = "  ".repeat(depth);
-        println!("{indent}{} · {}", work_label(work), work.title);
+        if depth == 0 {
+            println!("{} · saved plan", work.title);
+        } else if work.is_repository()
+            && aside
+                .binary_search_by_key(&work.id.as_str(), WorkId::as_str)
+                .is_ok()
+        {
+            hidden.push(work);
+            continue;
+        } else {
+            let indent = "  ".repeat(depth);
+            println!("{indent}{} · {}", work_label(work), work.title);
+        }
         if let Some(children) = children.remove(&Some(&work.id)) {
             stack.extend(children.into_iter().rev().map(|child| (child, depth + 1)));
         }
     }
-    Ok(())
+    hidden
+}
+
+fn print_set_aside(hidden: &[&Work], fleet: &FleetState) {
+    let mut reasons: HashMap<_, BTreeMap<&str, Vec<&str>>> = hidden
+        .iter()
+        .map(|work| (&work.id, BTreeMap::new()))
+        .collect();
+    for machine in &fleet.machines {
+        let state = match &machine.reading {
+            MachineReadingValue::Live { value } | MachineReadingValue::Cached { value, .. } => {
+                value
+            }
+            _ => continue,
+        };
+        for registration in &state.repositories {
+            if let Some(group) = reasons.get_mut(&registration.repository_id) {
+                group
+                    .entry(&registration.sentence)
+                    .or_default()
+                    .push(&machine.label);
+            }
+        }
+    }
+    println!("\nSet aside ({})", hidden.len());
+    for work in hidden {
+        let detail = reasons[&work.id]
+            .iter()
+            .map(|(sentence, labels)| format!("{sentence} ({})", labels.join(", ")))
+            .collect::<Vec<_>>()
+            .join(" · ");
+        println!("  {} — {detail}", work_label(work));
+    }
 }
 
 fn inventory_state(lifecycle: Option<&str>, detail: &str) -> String {

@@ -2754,6 +2754,26 @@
         }
       ]
     },
+    "FleetState": {
+      "additionalProperties": false,
+      "description": "What `machines.state` answers.",
+      "properties": {
+        "machines": {
+          "items": {
+            "$ref": "#/$defs/MachineReading_MachineState"
+          },
+          "type": "array"
+        },
+        "set_aside": {
+          "$ref": "#/$defs/SetAside"
+        }
+      },
+      "required": [
+        "machines",
+        "set_aside"
+      ],
+      "type": "object"
+    },
     "FlowSelector": {
       "oneOf": [
         {
@@ -7457,61 +7477,64 @@
           "x-effect": "read",
           "x-replay": "body",
           "x-result": {
-            "items": {
-              "$ref": "#/$defs/MachineReading_MachineState"
-            },
-            "type": "array"
+            "$ref": "#/$defs/FleetState"
           },
-          "x-result-example": [
-            {
-              "label": "Laptop",
-              "machine": "home_00000000000000000000000000000002",
-              "reading": {
-                "kind": "live",
-                "value": {
-                  "disk": null,
-                  "observed_at": 1796507000,
-                  "provider_limits": [],
-                  "read_at": {
-                    "planning": 4
-                  },
-                  "repositories": [],
-                  "unbound_sessions": [],
-                  "unbound_workspaces": [],
-                  "works": []
+          "x-result-example": {
+            "machines": [
+              {
+                "label": "Laptop",
+                "machine": "home_00000000000000000000000000000002",
+                "reading": {
+                  "kind": "live",
+                  "value": {
+                    "disk": null,
+                    "observed_at": 1796507000,
+                    "provider_limits": [],
+                    "read_at": {
+                      "planning": 4
+                    },
+                    "repositories": [],
+                    "unbound_sessions": [],
+                    "unbound_workspaces": [],
+                    "works": []
+                  }
+                }
+              },
+              {
+                "label": "Studio",
+                "machine": "home_00000000000000000000000000000003",
+                "reading": {
+                  "at": 1796506979,
+                  "kind": "cached",
+                  "value": {
+                    "disk": null,
+                    "observed_at": 1796506979,
+                    "provider_limits": [],
+                    "read_at": {
+                      "planning": 4
+                    },
+                    "repositories": [],
+                    "unbound_sessions": [],
+                    "unbound_workspaces": [],
+                    "works": []
+                  }
+                }
+              },
+              {
+                "label": "Mini",
+                "machine": "home_00000000000000000000000000000001",
+                "reading": {
+                  "kind": "unreachable",
+                  "last_seen_at": 1796506970,
+                  "reason": "Machine did not answer"
                 }
               }
-            },
-            {
-              "label": "Studio",
-              "machine": "home_00000000000000000000000000000003",
-              "reading": {
-                "at": 1796506979,
-                "kind": "cached",
-                "value": {
-                  "disk": null,
-                  "observed_at": 1796506979,
-                  "provider_limits": [],
-                  "read_at": {
-                    "planning": 4
-                  },
-                  "repositories": [],
-                  "unbound_sessions": [],
-                  "unbound_workspaces": [],
-                  "works": []
-                }
-              }
-            },
-            {
-              "label": "Mini",
-              "machine": "home_00000000000000000000000000000001",
-              "reading": {
-                "kind": "unreachable",
-                "last_seen_at": 1796506970,
-                "reason": "Machine did not answer"
-              }
+            ],
+            "set_aside": {
+              "sentence": "No reading from Mini (unreachable: Machine did not answer)",
+              "state": "unknown"
             }
-          ],
+          },
           "x-runs": "all_machines",
           "x-subscribable": true
         },
@@ -13925,6 +13948,50 @@
         "unavailable"
       ],
       "type": "object"
+    },
+    "SetAside": {
+      "description": "The fleet's conclusion about which repositories Projects leaves out.\nA missing Machine reading is unknown, never an empty list.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Every Machine has a reading. Repository Work IDs, sorted.",
+          "properties": {
+            "repositories": {
+              "items": {
+                "$ref": "#/$defs/WorkId"
+              },
+              "type": "array"
+            },
+            "state": {
+              "const": "known",
+              "type": "string"
+            }
+          },
+          "required": [
+            "state",
+            "repositories"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "At least one Machine has no reading; the sentence names each.",
+          "properties": {
+            "sentence": {
+              "type": "string"
+            },
+            "state": {
+              "const": "unknown",
+              "type": "string"
+            }
+          },
+          "required": [
+            "state",
+            "sentence"
+          ],
+          "type": "object"
+        }
+      ]
     },
     "Setting": {
       "additionalProperties": false,
@@ -21274,8 +21341,8 @@
     }
   ],
   "title": "Loopflow server protocol",
-  "x-min-revision": 36,
-  "x-revision": 36,
+  "x-min-revision": 37,
+  "x-revision": 37,
   "x-terminal-close": {
     "payload": {
       "$ref": "#/$defs/Close"

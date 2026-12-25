@@ -18,7 +18,7 @@ use loopflow_execution::machine_route::bounded_ssh_args;
 use loopflow_execution::ops::plan_hub;
 use loopflow_execution::store::Store;
 use loopflow_model::contract::{
-    CheckpointParty, MachineReading, MachineReadingValue, MachineState, WorkExecutionStatus,
+    CheckpointParty, FleetState, MachineReadingValue, MachineState, WorkExecutionStatus,
 };
 use loopflow_model::delivery::PrLandingState;
 use loopflow_model::durable::{DefaultScope, Machine, MachineDefault, MachineSetting};
@@ -74,26 +74,31 @@ pub fn ready(subscribe: bool, json: bool) -> anyhow::Result<()> {
     execution(Some(vec![WorkExecutionStatus::Waiting]), json, subscribe)
 }
 
+pub(super) fn fleet(status: Option<Vec<WorkExecutionStatus>>) -> anyhow::Result<FleetState> {
+    let read = Read::MachinesState { status };
+    let answer = match Connection::open() {
+        Ok(mut connection) => connection.query(&read)?.result,
+        Err(error) if service_is_stopped(&error) => read.read()?,
+        Err(error) => return Err(error),
+    };
+    Ok(serde_json::from_value(answer)?)
+}
+
 fn execution(
     status: Option<Vec<WorkExecutionStatus>>,
     json: bool,
     subscribe: bool,
 ) -> anyhow::Result<()> {
     let ready = status.is_some();
-    let read = Read::MachinesState { status };
     if subscribe {
         return super::server::print_subscription(
             super::server::connect_or_start()?,
-            read,
+            Read::MachinesState { status },
             loopflow_execution::read_stream::selected(),
             |_| {},
         );
     }
-    let answer = match Connection::open() {
-        Ok(mut connection) => connection.query(&read)?.result,
-        Err(error) if service_is_stopped(&error) => read.clone().read()?,
-        Err(error) => return Err(error),
-    };
+    let answer = fleet(status)?;
     if json {
         let answer = loopflow_execution::read_stream::selected_answer(&answer)?;
         println!("{}", serde_json::to_string(&answer)?);
@@ -104,7 +109,7 @@ fn execution(
             .map(|store| loopflow_execution::store::machines::local_machine(&store.sqlite))
             .transpose()?
             .map(|machine| machine.id);
-        for machine in serde_json::from_value::<Vec<MachineReading<MachineState>>>(answer)? {
+        for machine in answer.machines {
             let here = store
                 .as_ref()
                 .filter(|_| local.as_ref() == Some(&machine.machine))

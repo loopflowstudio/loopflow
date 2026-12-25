@@ -87,7 +87,7 @@ public final class RemoteMobileClient: MobileTaskCreationClient {
         RegistryQuery.served(readDeadline: ServerLink.readDeadline) { [self] in try await connection() }
     }
 
-    /// Every repository's Tasks, kept current.
+    /// Tasks in the fleet’s visible repositories, kept current.
     public func observeTasks() -> RemoteTaskObservation {
         RemoteTaskObservation(saved: savedReadings) { read in
             ServerLink.subscribe(read, retry: .persistent(), connect: { [self] in
@@ -103,8 +103,8 @@ public final class RemoteMobileClient: MobileTaskCreationClient {
                                  as: SessionPage.self, retry: .persistent()) { [self] in try await connection() }
     }
 
-    func observeReady() -> ServerWatch<SubscriptionFrame<[MachineReading<MachineState>]>> {
-        ServerLink.watchReadings(.machinesState(status: [.waiting]), as: [MachineReading<MachineState>].self,
+    func observeMachines(status: [WorkExecutionStatus]?) -> ServerWatch<SubscriptionFrame<FleetState>> {
+        ServerLink.watchReadings(.machinesState(status: status), as: FleetState.self,
                                  retry: .persistent()) { [self] in try await connection() }
     }
 
@@ -159,7 +159,7 @@ public final class RemoteMobileClient: MobileTaskCreationClient {
         var placements: [MobileTaskRow.Placement] = []
         var unread: String?
         let machines = try await connection().read(.machinesState(), deadline: ServerLink.readDeadline)
-            .decode([MachineReading<MachineState>].self)
+            .decode(FleetState.self).machines
         for machine in machines {
             switch machine.reading {
             case .live(let state), .cached(_, let state):

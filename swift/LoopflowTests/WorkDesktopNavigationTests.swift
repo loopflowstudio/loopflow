@@ -283,7 +283,7 @@ struct WorkDesktopNavigationTests {
             let machine = try #require(store.machines[report.machine])
             let state = try #require(machine.state)
             let rows = [MachineReading(machine: report.machine, label: machine.label, reading: .live(value: state))]
-            let fleetJSON = try JSONEncoder().encode(rows)
+            let fleetJSON = try JSONEncoder().encode(FleetState(machines: rows, setAside: .known(repositories: [])))
             let coldQuery = RegistryQuery(serve: { read in
                 if case .machinesState = read { return ReadOutput(String(decoding: fleetJSON, as: UTF8.self)) }
                 return ReadOutput(response)

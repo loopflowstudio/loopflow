@@ -130,7 +130,7 @@ impl TaskState {
 pub enum TaskSection {
     /// Named Work shown as a parent on the Work list.
     Area,
-    /// Waiting for someone to pick it up: unstarted, or started and unassigned.
+    /// Waiting for someone to pick it up.
     Backlog,
     /// A held Task, someone's idle, active or moving Task, or a Task owned on another Machine.
     Working,

@@ -2064,11 +2064,6 @@ async fn snapshot_task_detail(
             owner: NextMoveOwner::User,
             reason: reason.clone(),
         }
-    } else if unassigned(&runtime) {
-        NextMove {
-            owner: NextMoveOwner::User,
-            reason: "Unassigned; nothing moves it until `lf work claim` or `lf run`".into(),
-        }
     } else if let Some((_, review)) = &breakpoint {
         NextMove {
             owner: NextMoveOwner::User,
@@ -2605,13 +2600,6 @@ fn format_time(ts: time::OffsetDateTime) -> Option<String> {
 
 fn work_status_is_terminal(status: &WorkStatus) -> bool {
     matches!(status, WorkStatus::Done | WorkStatus::Abandoned)
-}
-
-/// A started Task nobody owns: nothing moves it until someone claims it.
-fn unassigned(runtime: &TaskRuntimeSnapshot) -> bool {
-    runtime.owner.is_none()
-        && !runtime.status.is_terminal()
-        && runtime.status != TaskState::Unstarted
 }
 
 /// `lf task show`: what the Task pane shows, from the same reading as

@@ -248,7 +248,11 @@ extension PendingChanges {
                 case .workComplete(work, _), .workAbandon(work): rows[index].ended = true
                 case .workReopen(work): rows[index].ended = false
                 case .workClaim(work): rows[index].owned = true
-                case .workUnassign(work): rows[index].owned = false
+                case .workUnassign(work):
+                    rows[index].owned = false
+                    rows[index].auto = false
+                    rows[index].attended = false
+                    rows[index].placements = []
                 case .workAuto(work, let on, _, _): rows[index].auto = on
                 case .workAttend(work, let on, _): rows[index].attended = on
                 case .runPause(work, _, false, _):

@@ -1150,6 +1150,24 @@ impl SqliteStore {
         Ok(self.latest_task_graphs(&[task])?.remove(task))
     }
 
+    /// Only attempts that may still own processes, including standalone
+    /// Graphs launched inside the checkout.
+    pub fn open_task_graphs(
+        &self,
+        task: &TaskId,
+    ) -> StoreResult<Vec<crate::graph_process::GraphExecution>> {
+        let mut conn = self.conn.lock().expect("store mutex poisoned");
+        let snapshot = conn.savepoint()?;
+        super::graph_inventory::graphs_in(
+            &snapshot,
+            &format!(
+                "g.lf_process_id IN (SELECT graph FROM ({}))",
+                task_open_graph_pairs("?1")
+            ),
+            &[&task.as_str()],
+        )
+    }
+
     /// Every Graph among the Task's work, oldest first.
     pub fn task_graphs(
         &self,

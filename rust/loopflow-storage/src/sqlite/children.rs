@@ -700,8 +700,8 @@ impl SqliteStore {
                 [id.as_str()],
             )?;
             super::work_local::clear_completion_in(&tx, id)?;
-            // Ended Workspaces still count as prior work.
-            let target = if has_prior_work(&tx, id)? {
+            // A released claim leaves history, but no execution to resume.
+            let target = if super::task_ownership::owned_in(&tx, id)? {
                 "started"
             } else {
                 "unstarted"
@@ -2274,24 +2274,6 @@ fn parked_step(conn: &Connection, task: &TaskId) -> StoreResult<Option<String>> 
             |row| row.get(0),
         )
         .optional()?)
-}
-
-fn has_prior_work(conn: &Connection, task: &TaskId) -> StoreResult<bool> {
-    if super::task_started::task_begun_in(conn, task)? {
-        return Ok(true);
-    }
-    Ok(conn.query_row(
-        "SELECT EXISTS(SELECT 1 FROM pull_requests WHERE task_id=?1)
-            OR EXISTS(SELECT 1 FROM run_attempts WHERE task_id=?1)
-            OR EXISTS(SELECT 1 FROM workspaces WHERE work_id=?1)
-            OR EXISTS(SELECT 1 FROM agent_sessions WHERE task_id=?1)
-            OR COALESCE((
-                SELECT step<>'start' OR lf_process_id IS NOT NULL
-                FROM runs WHERE task_id=?1 AND is_primary=1 ORDER BY rowid DESC LIMIT 1
-            ), 0)",
-        [task.as_str()],
-        |row| row.get(0),
-    )?)
 }
 
 pub(super) fn tasks_in(conn: &Connection, wave_id: Option<&WaveId>) -> StoreResult<Vec<Task>> {

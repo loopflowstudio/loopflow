@@ -48,7 +48,6 @@ pub mod placement;
 mod planning_reads;
 pub use loopflow_storage::planning_sync;
 mod pr_landings;
-mod task_started;
 pub use loopflow_storage::recording_gap;
 pub use loopflow_storage::records;
 pub mod file_retention;
@@ -1834,7 +1833,6 @@ mod tests {
             &[("commit -m work", Some("succeeded"))],
             None,
         );
-        assert!(store.task_begun(&task.id).await.unwrap());
         let graphs = store.sqlite.task_graphs(&task.id).unwrap();
         assert_eq!(graphs.len(), 1);
 

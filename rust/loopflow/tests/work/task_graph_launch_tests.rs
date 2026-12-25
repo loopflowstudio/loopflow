@@ -4693,8 +4693,31 @@ fn a_task_run_whose_carrier_died_is_carried_again_and_gives_up_after_five() {
 }
 
 #[test]
-fn an_auto_run_unassigned_mid_run_waits_and_lets_its_running_step_finish() {
+fn unassign_stops_a_running_auto_flow_and_releases_its_checkout() {
     let task = stand_in_task();
+    // This fixture normally runs in the primary checkout, which cannot be released.
+    task.repo.checkout("main");
+    let checkout = task.home.path().canonicalize().unwrap().join("linked");
+    loopflow_execution::git::git_stdout(
+        task.repo.path(),
+        &[
+            "worktree",
+            "add",
+            checkout.to_str().unwrap(),
+            "launch-proof",
+        ],
+    )
+    .unwrap();
+    let db = &task.registered.store.sqlite;
+    let id = &task.registered.task.id;
+    db.conn
+        .lock()
+        .unwrap()
+        .execute(
+            "UPDATE workspaces SET path=?1 WHERE work_id=?2",
+            [checkout.to_str().unwrap(), id.as_str()],
+        )
+        .unwrap();
     fs::write(task.home.path().join("hold"), "").unwrap();
     task.auto_on();
     let mut first = command(
@@ -4709,13 +4732,19 @@ fn an_auto_run_unassigned_mid_run_waits_and_lets_its_running_step_finish() {
     .unwrap();
     wait_for("the stand-in", || !stand_ins(&task).is_empty());
     task.ok(&["task", "unassign", "INF-123"]);
-    first.kill().unwrap();
-    first.wait().unwrap();
-    // Unassigning stops nothing already running.
-    fs::remove_file(task.home.path().join("hold")).unwrap();
-    wait_for("the running step to finish", || {
-        task.graph()["position"] == at("end")
+    wait_for("the interrupted Flow to exit", || {
+        first.try_wait().unwrap().is_some()
     });
+    assert!(!checkout.exists());
+    assert!(!db.task_owned(id).unwrap());
+    assert!(db.task_auto(id).unwrap().is_none());
+    assert!(db.task_graph_record(id).unwrap().is_none());
+    assert_eq!(
+        db.task_state(id).unwrap(),
+        loopflow_storage::execution::TaskState::Unstarted
+    );
+    assert!(db.task_open_work(id).unwrap().is_empty());
+    assert!(!support::recorded_graphs(task.home.path()).is_empty());
     assert_eq!(stand_ins(&task).len(), 1);
 }
 

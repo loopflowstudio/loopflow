@@ -16,7 +16,7 @@ use crate::git::{run_git, successful_output};
 use crate::machine::files::{create_file, regular_files, relative_path, write_file, MovedFile};
 
 pub(crate) use backup::{
-    back_up, reference, restore_if_empty, save_pruned, OriginBackup, Retirement,
+    back_up, push_snapshot, reference, restore_if_empty, save_pruned, OriginBackup, Retirement,
 };
 
 pub const DIRECTORY: &str = ".lf/scratch";

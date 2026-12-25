@@ -181,7 +181,7 @@ fn fetch_ref(checkout: &Path, reference: &str) -> anyhow::Result<()> {
     check_remote("fetch", &output)
 }
 
-fn push_snapshot(checkout: &Path) -> anyhow::Result<()> {
+pub(crate) fn push_snapshot(checkout: &Path) -> anyhow::Result<()> {
     if !crate::config::resolved(Some(checkout), None)?
         .config
         .scratch

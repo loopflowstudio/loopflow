@@ -54,6 +54,7 @@ pub mod auto;
 mod file_save;
 pub mod pause;
 pub mod run_recovery;
+pub(super) mod unassign;
 pub use directory::{task_files, TaskDirectory, TaskFileEntry, TaskFileKind};
 pub use file_save::{task_save, TaskFileRecovery, TaskFileSave};
 

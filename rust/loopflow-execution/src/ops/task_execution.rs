@@ -477,14 +477,14 @@ fn work_evidence(store: &SqliteStore, work: &OpenWork) -> ProcessIdentityEvidenc
 
 /// What the caller runs as and under: this lf, the lf it inherited, the
 /// agent conversation that issued it and the Graph runs those are steps of.
-struct OwnWork {
+pub(super) struct OwnWork {
     processes: HashSet<LfProcessId>,
     graphs: HashSet<LfProcessId>,
     session: Option<LfSessionId>,
 }
 
 impl OwnWork {
-    fn of_caller(store: &SqliteStore) -> OpsResult<Self> {
+    pub(super) fn of_caller(store: &SqliteStore) -> OpsResult<Self> {
         let caller = crate::journal::agent_caller();
         let processes: HashSet<_> = [
             crate::journal::current_lf_process_id(),
@@ -507,7 +507,7 @@ impl OwnWork {
         })
     }
 
-    fn contains(&self, work: &OpenWork) -> bool {
+    pub(super) fn contains(&self, work: &OpenWork) -> bool {
         match work {
             OpenWork::Session { id, launcher, .. } => {
                 self.session.as_ref() == Some(id)

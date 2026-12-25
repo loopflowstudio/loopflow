@@ -497,3 +497,68 @@ fn another_persons_claim_never_routes_work_to_their_machine() {
         .unwrap();
     assert_eq!(later.machine.id, Some(laptop));
 }
+
+#[test]
+fn unassign_releases_execution_but_keeps_history_through_reopen() {
+    let (_dir, store, task) = loopflow_storage::test_fixture::store_with_task();
+    store
+        .conn
+        .lock()
+        .unwrap()
+        .execute_batch(&format!(
+            "INSERT INTO runs(task_id, graph, step, updated_at) VALUES('{task}','{{}}','review',1);
+         INSERT INTO run_steps(run_id,started_at,stop_kind,stop_generation,stop_payload)
+         SELECT run_id,1,'checkpoint',1,'{{}}' FROM primary_runs WHERE task_id='{task}';
+         UPDATE tasks SET planning_state='started' WHERE id='{task}';"
+        ))
+        .unwrap();
+    let me = loopflow_storage::test_fixture::ownership(&store, store.task_scope(&task).unwrap());
+    store.unassign_task_prepared(&task, &me).unwrap().unwrap();
+    assert!(!store.task_owned(&task).unwrap());
+    let released = store.task(&task).unwrap().unwrap();
+    assert!(released.worktree.is_none());
+    assert_eq!(released.state.as_deref(), Some("unstarted"));
+    let conn = store.conn.lock().unwrap();
+    let count = |sql| {
+        conn.query_row(sql, [task.as_str()], |row| row.get::<_, i64>(0))
+            .unwrap()
+    };
+    assert_eq!(
+        count("SELECT count(*) FROM primary_runs WHERE task_id=?1"),
+        0
+    );
+    assert_eq!(
+        count("SELECT count(*) FROM work_stops WHERE task_id=?1 AND ended_at IS NOT NULL"),
+        1
+    );
+    assert_eq!(count("SELECT count(*) FROM pull_requests WHERE task_id=?1 AND historical=1 AND abandoned_at IS NULL"),1);
+    conn.execute(
+        "UPDATE tasks SET abandoned_at=unixepoch() WHERE id=?1",
+        [task.as_str()],
+    )
+    .unwrap();
+    drop(conn);
+    let reopened = store.reopen_task(&task, None).unwrap();
+    assert_eq!(reopened.state.as_deref(), Some("unstarted"));
+    assert!(store.task_graph_record(&task).unwrap().is_none());
+}
+
+#[test]
+fn unassign_repairs_an_unowned_workspace_without_writing_another_entry() {
+    let (_dir, store, task, pr) = loopflow_storage::test_fixture::task();
+    store.seed_task(&task, &pr, None).unwrap();
+    assert!(!store.task_owned(&task.id).unwrap());
+    assert!(store.task(&task.id).unwrap().unwrap().worktree.is_some());
+    for _ in 0..2 {
+        assert!(crate::store::ownership::unassign_task(&store, &task.id)
+            .unwrap()
+            .is_none());
+        assert!(store.task(&task.id).unwrap().unwrap().worktree.is_none());
+        assert!(store
+            .saved_task_ownership(&task.id)
+            .unwrap()
+            .1
+            .log
+            .is_empty());
+    }
+}

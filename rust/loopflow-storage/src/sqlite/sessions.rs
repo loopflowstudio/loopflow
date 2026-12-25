@@ -13,8 +13,88 @@ use loopflow_model::durable::TaskId;
 use super::{graph_inventory::WAITING_AT_BREAKPOINT, SqliteStore};
 use loopflow_model::id::{LfProcessId, TerminalId};
 
+pub(super) const RUNNING_AGENT: &str = "s.agent_process_id IS NOT NULL
+    AND s.agent_started_at IS NOT NULL AND s.agent_ended_at IS NULL
+    AND s.completed_at IS NULL AND s.moved_to_machine_id IS NULL";
+
 pub(super) const DORMANT_SESSION: &str = "s.idle_stopped_at IS NOT NULL
     AND s.completed_at IS NULL AND s.moved_to_machine_id IS NULL AND s.interactive=1";
+
+#[derive(Debug)]
+pub enum CheckoutHolder {
+    Agent(SessionProcessIdentity),
+    Terminal,
+    Dormant,
+}
+
+#[derive(Debug)]
+pub struct SessionCheckout {
+    pub session: String,
+    pub cwd: std::path::PathBuf,
+    pub holder: CheckoutHolder,
+}
+
+// Each arm can use a partial index, including when joined to captured inputs.
+pub(super) fn active_session_ids_sql() -> String {
+    active_session_ids_with_dormant(true)
+}
+
+fn active_session_ids_with_dormant(include_dormant: bool) -> String {
+    let dormant = if include_dormant {
+        format!(
+            "\n             UNION ALL SELECT s.id FROM agent_sessions s WHERE {DORMANT_SESSION}"
+        )
+    } else {
+        String::new()
+    };
+    format!(
+        "SELECT s.id FROM agent_sessions s WHERE {RUNNING_AGENT}{dormant}
+             UNION ALL SELECT s.id FROM agent_sessions s
+                 JOIN held_terminals h ON h.id=s.held_terminal_id
+                 WHERE s.held_terminal_id IS NOT NULL AND h.ended_at IS NULL"
+    )
+}
+
+pub fn read_session_checkouts(path: &Path) -> StoreResult<Vec<SessionCheckout>> {
+    let mut conn = super::open_unmigrated(path)?;
+    let conn = conn.savepoint()?;
+    let has_col = |name: &str| -> StoreResult<bool> {
+        Ok(conn
+            .prepare("SELECT 1 FROM pragma_table_info('agent_sessions') WHERE name=?1")?
+            .exists([name])?)
+    };
+    if !has_col("agent_started_at")? || !has_col("held_terminal_id")? {
+        return Ok(Vec::new());
+    }
+    let include_dormant = has_col("idle_stopped_at")?;
+    let mut stmt = conn.prepare(&format!(
+        "SELECT {SESSION_PROCESS_IDENTITY}, s.id, s.cwd, t.id IS NOT NULL AS terminal,
+                ({RUNNING_AGENT}) AS running
+         FROM agent_sessions s
+         LEFT JOIN held_terminals t ON t.id=s.held_terminal_id AND t.ended_at IS NULL
+         WHERE s.id IN (
+             {}
+         )",
+        active_session_ids_with_dormant(include_dormant)
+    ))?;
+    let rows = stmt.query_map([], |row| {
+        let holder = if row.get("terminal")? {
+            CheckoutHolder::Terminal
+        } else if row.get("running")? {
+            CheckoutHolder::Agent(
+                session_process_identity(row)?.expect("running agent has id and start"),
+            )
+        } else {
+            CheckoutHolder::Dormant
+        };
+        Ok(SessionCheckout {
+            session: row.get("id")?,
+            cwd: row.get::<_, String>("cwd")?.into(),
+            holder,
+        })
+    })?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
 
 /// Caller observations acquired before a Session command enters storage.
 #[derive(Debug, Clone)]
@@ -2767,6 +2847,33 @@ impl SqliteStore {
 
 #[cfg(test)]
 mod metadata_tests {
+    #[test]
+    fn checkout_holders_exclude_unlaunched_and_exited_sessions() {
+        let home = tempfile::tempdir().unwrap();
+        let path = home.path().join("loopflow.db");
+        let store = crate::test_fixture::open(&path).unwrap();
+        for id in ["new", "running", "terminal", "idle", "exited"] {
+            store.test_session(id, &crate::session_record::new_artifact_key());
+        }
+        store.conn.lock().unwrap().execute_batch(
+            "UPDATE agent_sessions SET agent_process_id='agent-'||id WHERE id IN ('running','idle','exited');
+             UPDATE agent_sessions SET agent_started_at=1 WHERE agent_process_id IS NOT NULL;
+             UPDATE agent_sessions SET agent_ended_at=2 WHERE id IN ('idle','exited');
+             UPDATE agent_sessions SET idle_stopped_at=2 WHERE id='idle';
+             INSERT INTO held_terminals(id,holder_build,created_at) VALUES('pty','test',1);
+             UPDATE agent_sessions SET held_terminal_id='pty' WHERE id='terminal';"
+        ).unwrap();
+        let holders: std::collections::HashMap<_, _> = super::read_session_checkouts(&path)
+            .unwrap()
+            .into_iter()
+            .map(|row| (row.session, row.holder))
+            .collect();
+        use super::CheckoutHolder;
+        assert_eq!(holders.len(), 3, "{holders:?}");
+        assert!(matches!(holders["running"], CheckoutHolder::Agent(_)));
+        assert!(matches!(holders["idle"], CheckoutHolder::Dormant));
+        assert!(matches!(holders["terminal"], CheckoutHolder::Terminal));
+    }
 
     #[test]
     fn resume_reopens_the_conversation_last_opened_in_a_checkout() {

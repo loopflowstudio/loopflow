@@ -336,9 +336,48 @@ impl SqliteStore {
     }
 }
 
+// SQLite mode=ro still creates WAL sidecars on a checkpointed database.
+// Scope immutable reads to the synchronous preview. Never pool those readers
+// or use them to authorize a deletion.
+thread_local! {
+    static DISK_PREVIEW: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+pub fn with_disk_preview<T>(read: impl FnOnce() -> T) -> T {
+    struct Restore(bool);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            DISK_PREVIEW.set(self.0);
+        }
+    }
+    let _restore = Restore(DISK_PREVIEW.replace(true));
+    read()
+}
+
+fn preview_path(path: &Path) -> StoreResult<PathBuf> {
+    let sidecar = |suffix: &str| {
+        let mut name = path.as_os_str().to_owned();
+        name.push(suffix);
+        PathBuf::from(name)
+            .try_exists()
+            .map_err(|e| StoreError::InvalidData(e.to_string()))
+    };
+    if sidecar("-wal")? {
+        if !sidecar("-shm")? {
+            return Err(StoreError::InvalidData(format!(
+                "{} has a WAL without a shared index",
+                path.display()
+            )));
+        }
+        return Ok(path.to_owned());
+    }
+    Ok(format!("{}&immutable=1", crate::history::read_only_uri(path)).into())
+}
+
 pub(crate) fn read_connection(path: &Path) -> StoreResult<Connection> {
+    let preview = DISK_PREVIEW.get().then(|| preview_path(path)).transpose()?;
     let conn = Connection::open_with_flags(
-        path,
+        preview.as_deref().unwrap_or(path),
         rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY
             | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX
             | rusqlite::OpenFlags::SQLITE_OPEN_URI,
@@ -844,7 +883,9 @@ impl SqliteStore {
         required: Validation,
         validate: impl FnOnce(&Connection) -> StoreResult<()>,
     ) -> StoreResult<Self> {
-        let key = crate::pool::PoolKey::for_path(path, crate::pool::PoolMode::ReadOnly);
+        let key = (!DISK_PREVIEW.get())
+            .then(|| crate::pool::PoolKey::for_path(path, crate::pool::PoolMode::ReadOnly))
+            .flatten();
         let (conn, history, mut validated) = match key.as_ref().and_then(crate::pool::take) {
             Some(pooled) => {
                 crate::instrumentation::rearm_sqlite(&pooled.conn);
@@ -854,7 +895,10 @@ impl SqliteStore {
         };
         validate_read_connection(&conn, &mut validated, required, validate)?;
         let history = history.unwrap_or_else(|| {
-            crate::history::attach(&conn, path);
+            // Disk accounting reads history separately and needs no attachment.
+            if !DISK_PREVIEW.get() {
+                crate::history::attach(&conn, path);
+            }
             crate::history::HistoryFile::beside(Some(path))
         });
         Ok(Self::with_pooled(conn, token_key, history, key, validated))

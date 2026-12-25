@@ -366,6 +366,7 @@ definitions! {
     user: UserConfig = "{}", Personal, Merge, Portable, NextRead, Loopflow, "Display name; never an ownership credential", unset "Git's user.name";
     session: SessionConfig = "{}", Personal, Merge, HostLocal, NextRead, Loopflow, "Terminal and idle Session lifetime";
     stream: Option<String> = "null", Personal, Replace, HostLocal, DomainAction, Loopflow, "This Machine’s installation release stream", unset "stable";
+    history: HistoryConfig = "{}", Personal, Merge, HostLocal, NextRead, Loopflow, "Loopflow history on this Machine";
     logs: LogConfig = "{linear_requests: false}", Personal, Merge, HostLocal, NextRead, Loopflow, "Local diagnostic logging";
 }
 
@@ -434,6 +435,33 @@ pub static MACHINE_DEFINITIONS: &[Definition] = &[
     },
 ];
 
+#[derive(schemars::JsonSchema, Debug, Clone, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct HistoryConfig {
+    pub retention_days: u32,
+}
+
+impl Default for HistoryConfig {
+    fn default() -> Self {
+        Self {
+            retention_days: loopflow_storage::sqlite::retention::DEFAULT_HISTORY_DAYS,
+        }
+    }
+}
+
+static HISTORY_DEFINITIONS: &[Definition] = &[Definition {
+    key: "history.retention_days",
+    schema: || schemars::schema_for!(u32),
+    default: "90",
+    category: Category::Loopflow,
+    applicability: Applicability::Personal,
+    combination: Combination::Replace,
+    portability: Portability::HostLocal,
+    lifecycle: Lifecycle::NextRead,
+    description: "Days to keep Loopflow's own history and captures. Zero keeps them forever. Turns are permanent.",
+    unset: None,
+}];
+
 static SESSION_DEFINITIONS: &[Definition] = &[
     Definition {
         key: "session.idle_shutdown_seconds",
@@ -470,6 +498,7 @@ fn all_definitions() -> impl Iterator<Item = &'static Definition> {
         .chain(CLAUDE_DEFINITIONS)
         .chain(MACHINE_DEFINITIONS)
         .chain(SCRATCH_DEFINITIONS)
+        .chain(HISTORY_DEFINITIONS)
         .chain(SESSION_DEFINITIONS)
 }
 

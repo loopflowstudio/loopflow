@@ -354,6 +354,7 @@ receipt surfaces as an `unknown` notice rather than healthy or an error
 lf machine doctor --disk                     # read-only breakdown of ~/.lf and worktrees, plus what --prune reclaims
 lf machine doctor --prune                    # reclaim expired Loopflow history, captures, stale Home files, and abandoned worktrees
 lf worktree prune --dry-run                  # preview worktree cleanup for one repository (`lf wt prune`)
+lf worktree prune --builds --dry-run         # preview build-output cleanup in completed worktrees
 lf worktree prune --branches --dry-run       # preview merged branch cleanup
 ```
 
@@ -403,6 +404,23 @@ Only the manual command also prunes abandoned worktrees across registered
 repositories and eligible build output in completed worktrees. If the policy
 is unreadable, history and capture expiry pause. Other cleanup continues.
 `--prune` reports configuration and removal failures and exits nonzero.
+
+### Pruning build output
+
+Run `lf wt prune --builds --dry-run` to see each candidate and why other
+directories were retained. Drop `--dry-run` to remove eligible output while
+keeping the checkouts. Add `--json` for machine-readable results.
+
+Pruning and `lf doctor --disk` look beside each tracked `Cargo.lock` for
+`target` (for example, `managym/target`). If a checkout tracks no lockfiles
+named `Cargo.lock`, they check its root `target`. They also check `.build`,
+`swift/.build`, `node_modules`, `website/node_modules`, and `.venv`.
+
+Only ignored, untracked output in completed, idle linked worktrees qualifies.
+Pruning skips the current checkout, open files, paths through symlinks and
+Loopflow state. By default, output must be at least 24 hours old
+(`--retention-hours`). Each run removes up to 8 directories (`--maximum-roots`)
+and 64 GiB (`--maximum-bytes`).
 
 ### Which checkouts stay
 

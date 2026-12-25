@@ -929,6 +929,7 @@ fn installation_configuration_and_app_commands_have_distinct_owners() {
             "cleanup",
             "credentials",
             "doctor",
+            "holdings",
             "hub",
             "id",
             "ls",

@@ -49,6 +49,13 @@ pub fn run(cmd: &MachineCommand, batch: bool, args: &[String], json: bool) -> an
             return Ok(());
         }
         MachineCommand::State { subscribe } => return execution(None, json, *subscribe),
+        MachineCommand::Holdings {} => {
+            let path = loopflow_execution::store::database_path_from_env()?;
+            let sqlite = loopflow_execution::store::opening::open_read_only_validated(&path)?;
+            let holdings = loopflow_execution::rental::holdings::local_holdings(&sqlite)?;
+            println!("{}", serde_json::to_string(&holdings)?);
+            return Ok(());
+        }
         // A rental the hub holds signs in with the hub's logins.
         MachineCommand::Auth {
             cmd: MachineAuthCommand::Login { machines, .. },
@@ -615,11 +622,12 @@ async fn run_async(cmd: &MachineCommand, batch: bool, json: bool) -> anyhow::Res
             )
         }
         MachineCommand::Cleanup { .. }
+        | MachineCommand::Holdings { .. }
         | MachineCommand::Pool { .. }
         | MachineCommand::Ondemand { .. }
         | MachineCommand::Update { .. } => {
             unreachable!(
-                "machine cleanup, pool, ondemand and update dispatch before the store opens"
+                "machine cleanup, holdings, pool, ondemand and update dispatch before the store opens"
             )
         }
     }

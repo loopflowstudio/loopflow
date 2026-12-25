@@ -193,7 +193,11 @@ fn run_git_inheriting(
 }
 
 pub fn git_stdout(repo: &Path, args: &[&str]) -> Result<String, GitError> {
-    successful_stdout(args, run_git(repo, args)?)
+    Ok(String::from_utf8_lossy(&git_stdout_bytes(repo, args)?).into_owned())
+}
+
+pub(crate) fn git_stdout_bytes(repo: &Path, args: &[&str]) -> Result<Vec<u8>, GitError> {
+    successful_output(args, run_git(repo, args)?)
 }
 
 fn successful_stdout(args: &[&str], output: Output) -> Result<String, GitError> {
@@ -235,7 +239,7 @@ pub(crate) fn find_worktree_for_branch(
 ) -> Result<Option<PathBuf>, GitError> {
     Ok(worktrees::registered_worktrees(repo)?
         .into_iter()
-        .find_map(|(path, at)| (at.as_deref() == Some(branch)).then_some(path)))
+        .find_map(|wt| (wt.branch.as_deref() == Some(branch)).then_some(wt.path)))
 }
 
 fn list_conflicts(repo: &Path) -> Result<Vec<PathBuf>, GitError> {

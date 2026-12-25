@@ -427,11 +427,35 @@ Returned modal-1 (2 sessions copied; ceiling estimate $0.24)
   and its token and cost totals with `lf usage <id>`.
 - A Task sent directly to a rental brings its checkout notes. A rental
   requested through a hub starts from the hub's checkout of the repository.
-  Task rentals return 15 minutes after their last Task finishes. Give-back
+  Task rentals return automatically 15 minutes after their last Task finishes,
+  or 15 minutes before their hard deadline (the soft deadline). Give-back
   copies Session history and checkout notes to the Machine that rented it
-  and drains unsent plan records. Unpushed work or a failed copy blocks
-  return unless you pass `--force`. A rental preempted before the final copy
-  can lose notes still on the sandbox.
+  and drains unsent plan records.
+- **Give-back protection.** Before deleting a rental — on either
+  `lf machine ondemand end <label>` or automatic return — Loopflow inspects
+  every registered repository, live Workspace, and linked Git worktree on
+  the sandbox. Unforced return is refused when any checkout holds uncommitted
+  edits, untracked files, local-only commits (including on a linked checkout,
+  detached `HEAD`, unchecked-out local branch, or `refs/lf/pruned/*`), or Git
+  stashes; when the rental's checkout inventory cannot be verified (for
+  example, an unreachable sandbox, broken `.git` directory, or missing/prunable
+  worktree); or when the final copy fails:
+
+  ```text
+  $ lf machine ondemand end modal-1
+  modal-1 holds the only copy of: /home/ubuntu/.lf/workspaces/app/loo-570 1 commit(s) not on a remote; push it, or `lf machine ondemand end modal-1 --force` discards it
+
+  $ lf machine ondemand end modal-2
+  modal-2 could not verify clean inventory: /home/ubuntu/.lf/workspaces/app/loo-571 prunable worktree; check it, or `lf machine ondemand end modal-2 --force` discards it
+  ```
+
+  Gitignored working notes under `.lf/scratch/` (which are copied home from
+  every inspected checkout before deletion) and internal `refs/lf/scratch/*`
+  and `refs/lf/turns/*` refs do not block give-back. Pass `--force` to discard
+  listed unpushed or unverified work and delete the sandbox anyway. Refusal
+  keeps the sandbox running only until its provider hard deadline or spending
+  cap; a provider deadline or preemption still ends the sandbox and can lose
+  unpushed work or uncopied notes.
 - If the provider already ended the sandbox, `lf machine ondemand end modal-1` settles it
   without `--force` and brings its Tasks back to your Machine. Ended rentals
   leave `lf machine ls` and `lf machine ls --check`; `lf machine ls --check modal-1`

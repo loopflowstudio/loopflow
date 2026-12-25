@@ -710,7 +710,7 @@ struct SessionChatModelTests {
     @Test func restoredSubmissionIsUnconfirmedAndDoesNotReplaceAReceipt() throws {
         let model = SessionChatModel()
         model.draft = "next draft"
-        model.restoreUnconfirmed(id: "pending", body: "original", reason: "Receipt missing")
+        model.restoreSubmission(id: "pending", body: "original", state: .unconfirmed(reason: "Receipt missing"))
         let restored = try #require(model.submissions.first)
         #expect(restored.id == "pending")
         #expect(restored.body == "original")
@@ -719,7 +719,7 @@ struct SessionChatModelTests {
 
         let receipt = ChatSteerReceipt(steerID: "steer-1", sentence: "Saved")
         model.apply(receipt, forRequest: restored.id)
-        model.restoreUnconfirmed(id: restored.id, body: restored.body, reason: "Receipt missing")
+        model.restoreSubmission(id: restored.id, body: restored.body, state: .unconfirmed(reason: "Receipt missing"))
         #expect(model.submissions.count == 1)
         #expect(model.submissions.first?.state == .saved(receipt))
         #expect(model.draft == "next draft")

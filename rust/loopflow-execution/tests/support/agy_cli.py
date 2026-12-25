@@ -203,6 +203,8 @@ def _terminal():
 
 
 def main():
+    if sys.argv[1:] == ["--fixture-wait-for-wake-checks"]:
+        return _wait((HOME / "wake-checks-done").exists, "wake checks")
     if "--output-format" not in sys.argv:
         return _terminal()
     line = sys.stdin.readline()

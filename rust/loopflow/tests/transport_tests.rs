@@ -4126,7 +4126,9 @@ if [ -n "$LF_LAUNCH_STEERS" ]; then
   printf '%s\n' "$@" > "$HOME/wake-argv"
   printf 'steer opened in the same terminal\r\n'
   # Stop before the replacement's first hook can pick up the late steer.
-  if [ -e "$HOME/term-received" ]; then read -r answer; exit 0; fi
+  if [ -e "$HOME/term-received" ]; then
+    exec python3 "$HOME/bin/agy_fixture.py" --fixture-wait-for-wake-checks
+  fi
 fi
 exec python3 "$HOME/bin/agy_fixture.py" "$@"
 "#,
@@ -4285,11 +4287,7 @@ fn a_slow_antigravity_wake_keeps_its_original_steer_after_the_claim_expires() {
     assert_eq!(reader.session.as_str(), session);
     assert!(!reader.delivered);
     assert_eq!(reader.start_failure, None);
-    view.keyboard
-        .as_mut()
-        .unwrap()
-        .write_all(b"/exit\n")
-        .unwrap();
+    std::fs::write(home.join("wake-checks-done"), "").unwrap();
     assert!(view.wait_exit().success());
     fixture.held_ends(&terminal);
     assert_eq!(fixture.launches(2).len(), 2);

@@ -1,0 +1,128 @@
+[0/1] Planning build
+Building for debugging...
+[0/8] Write sources
+[2/8] Write swift-version--58304C5D6DBC2206.txt
+[4/10] Compiling Loopflow ServerLink.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/loo-796-keep-reading-copying/swift/Loopflow/Services/ServerLink.swift:301:56: warning: no 'async' operations occur within 'await' expression
+299 |                 pending[id] = continuation
+300 |                 Task {
+301 |                     do { try await deliver() } catch { await self.settle(id, throwing: error) }
+    |                                                        `- warning: no 'async' operations occur within 'await' expression
+302 |                 }
+303 |             }
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/loo-796-keep-reading-copying/swift/Loopflow/Services/ServerLink.swift:420:71: warning: no 'async' operations occur within 'await' expression
+418 |             let ended: any Error
+419 |             do {
+420 |                 while let message = try await carrier.receive() { try await self.dispatch(message) }
+    |                                                                       `- warning: no 'async' operations occur within 'await' expression
+421 |                 ended = RegistryQueryError(Self.disconnected)
+422 |             } catch { ended = error }
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/loo-796-keep-reading-copying/swift/Loopflow/Services/ServerLink.swift:423:13: warning: no 'async' operations occur within 'await' expression
+421 |                 ended = RegistryQueryError(Self.disconnected)
+422 |             } catch { ended = error }
+423 |             await self.fail(ended, resumable: true)
+    |             `- warning: no 'async' operations occur within 'await' expression
+424 |         }
+425 |     }
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/loo-796-keep-reading-copying/swift/Loopflow/Services/ServerLink.swift:452:25: warning: no 'async' operations occur within 'await' expression
+450 |                         return message
+451 |                     }
+452 |                     try await completeBulk(id, payload: payload)
+    |                         `- warning: no 'async' operations occur within 'await' expression
+453 |                 } catch { settle(id, throwing: error) }
+454 |             }
+[5/10] Emitting module Loopflow
+[6/11] Emitting module LoopflowMac
+[6/11] Write Objects.LinkFileList
+[7/11] Linking LoopflowMac
+[8/11] Applying LoopflowMac
+[10/13] Emitting module LoopflowTests
+/Users/jack/.lf/workspaces/loopflow-306e2db2/loo-796-keep-reading-copying/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift:713:24: warning: no calls to throwing functions occur within 'try' expression
+711 |                 return ["bucket_seconds": hours * 3600, "buckets": buckets, "totals": totals(visible.reduce(0, +))]
+712 |             }
+713 |             let last = try #require(hourly.lastIndex { $0 > 0 })
+    |                        `- warning: no calls to throwing functions occur within 'try' expression
+714 |             let series = ["hours_24": scale(24, 1), "days_7": scale(28, 6), "days_30": scale(30, 24)]
+715 |             return ["repository_id": id, "series": series, "last_activity_at": end - (hourly.count - last) * 3600]
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/loo-796-keep-reading-copying/swift/LoopflowTests/TerminalFeedbackTests.swift:138:13: warning: no calls to throwing functions occur within 'try' expression
+136 |         let command = NSEvent.ModifierFlags.command.union(.init(rawValue: UInt(NX_DEVICELCMDKEYMASK)))
+137 |         func mouse(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+138 |             try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+139 |                                            windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+140 |                                            clickCount: 1, pressure: 1))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/loo-796-keep-reading-copying/swift/LoopflowTests/TerminalFeedbackTests.swift:143:13: warning: no calls to throwing functions occur within 'try' expression
+141 |         }
+142 |         func modifiers(_ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+143 |             try #require(NSEvent.keyEvent(with: .flagsChanged, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+144 |                                           windowNumber: window.windowNumber, context: nil, characters: "",
+145 |                                           charactersIgnoringModifiers: "", isARepeat: false, keyCode: 0x37))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/loo-796-keep-reading-copying/swift/LoopflowTests/TerminalFeedbackTests.swift:216:13: warning: no calls to throwing functions occur within 'try' expression
+214 |         let command = NSEvent.ModifierFlags.command.union(.init(rawValue: UInt(NX_DEVICELCMDKEYMASK)))
+215 |         func mouse(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+216 |             try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+217 |                                            windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+218 |                                            clickCount: 1, pressure: 1))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/loo-796-keep-reading-copying/swift/LoopflowTests/TerminalFeedbackTests.swift:221:13: warning: no calls to throwing functions occur within 'try' expression
+219 |         }
+220 |         func modifiers(_ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+221 |             try #require(NSEvent.keyEvent(with: .flagsChanged, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+222 |                                           windowNumber: window.windowNumber, context: nil, characters: "",
+223 |                                           charactersIgnoringModifiers: "", isARepeat: false, keyCode: 0x37))
+[11/13] Compiling LoopflowTests WorkDesktopTerminalTests.swift
+[11/13] Write Objects.LinkFileList
+[12/13] Linking LoopflowSwiftPackageTests
+Build complete! (24.52s)
+Test Suite 'Selected tests' started at 2026-12-25 14:59:52.600.
+Test Suite 'LoopflowSwiftPackageTests.xctest' started at 2026-12-25 14:59:52.601.
+Test Suite 'LoopflowSwiftPackageTests.xctest' passed at 2026-12-25 14:59:52.601.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.000) seconds
+Test Suite 'Selected tests' passed at 2026-12-25 14:59:52.601.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.002) seconds
+◇ Test run started.
+↳ Testing Library Version: 1501
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite SessionTranscriptStreamTests started.
+◇ Suite WorkDesktopTests started.
+◇ Test sessionLiveTailClearsOnReconnectAndWaitsForFreshTranscript() started.
+◇ Test reconnectAsksForFreshReadingEvenWhenTailIsUnchanged() started.
+◇ Test mountedTerminalKeepsItsSurfaceAndFocusThroughFleetLoss() started.
+◇ Suite LiveWorkTransportTests started.
+◇ Suite ServerClientTests started.
+◇ Test sessionAndChatResumeAfterServerReplacement() started.
+◇ Test workRecoversBeforeBaselineAndConfirmsAnUnchangedReadingAfterReopen() started.
+◇ Suite SessionTranscriptStoreTests started.
+◇ Test tailSettlesToolsInPlaceAndPreservesLastGoodReadingAcrossFailures() started.
+◇ Test coveredHostsPublishOnlyTheNewestTailWithoutReconnecting(linkLost:) started.
+◇ Test case passing 1 argument linkLost → true to coveredHostsPublishOnlyTheNewestTailWithoutReconnecting(linkLost:) started.
+◇ Test case passing 1 argument linkLost → false to coveredHostsPublishOnlyTheNewestTailWithoutReconnecting(linkLost:) started.
+[GhosttyManager] CoreVideo display link unavailable (-6661); using timer rendering
+✔ Test coveredHostsPublishOnlyTheNewestTailWithoutReconnecting(linkLost:) with 2 test cases passed after 1.041 seconds.
+✔ Test mountedTerminalKeepsItsSurfaceAndFocusThroughFleetLoss() passed after 1.048 seconds.
+✔ Suite WorkDesktopTests passed after 1.048 seconds.
+✔ Test tailSettlesToolsInPlaceAndPreservesLastGoodReadingAcrossFailures() passed after 1.091 seconds.
+✔ Suite SessionTranscriptStoreTests passed after 1.091 seconds.
+✔ Test workRecoversBeforeBaselineAndConfirmsAnUnchangedReadingAfterReopen() passed after 1.095 seconds.
+◇ Test sixWorkPanesUseOneFleetSubscription() started.
+✔ Test sixWorkPanesUseOneFleetSubscription() passed after 0.081 seconds.
+◇ Test disconnectedWatchResumesItsBaselineAndNewestConfirmation() started.
+✔ Test sessionLiveTailClearsOnReconnectAndWaitsForFreshTranscript() passed after 1.422 seconds.
+✔ Test reconnectAsksForFreshReadingEvenWhenTailIsUnchanged() passed after 1.431 seconds.
+✔ Suite SessionTranscriptStreamTests passed after 1.432 seconds.
+✔ Test disconnectedWatchResumesItsBaselineAndNewestConfirmation() passed after 0.254 seconds.
+◇ Test disconnectedWatchKeepsItsQueuedBaselineUntilTheConsumerReadsIt() started.
+✔ Test disconnectedWatchKeepsItsQueuedBaselineUntilTheConsumerReadsIt() passed after 0.835 seconds.
+✔ Suite ServerClientTests passed after 2.267 seconds.
+✔ Test sessionAndChatResumeAfterServerReplacement() passed after 12.061 seconds.
+✔ Suite LiveWorkTransportTests passed after 12.062 seconds.
+✔ Test run with 10 tests in 5 suites passed after 12.062 seconds.

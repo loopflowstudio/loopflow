@@ -1,0 +1,72 @@
+[0/1] Planning build
+Building for debugging...
+[0/7] Write sources
+[2/7] Write swift-version--58304C5D6DBC2206.txt
+[4/9] Compiling LoopflowMac LiveWorkTransport.swift
+[5/9] Emitting module LoopflowMac
+[6/10] Compiling LoopflowMac LoopflowApp.swift
+[6/11] Write Objects.LinkFileList
+[7/11] Linking LoopflowMac
+[8/11] Applying LoopflowMac
+[10/17] Compiling LoopflowTests DesktopLatencyMeasurement.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/loo-796-keep-reading-copying/swift/LoopflowTests/DesktopLatencyMeasurement.swift:52:15: warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+ 50 |     private func makeWindow() -> NSWindow {
+ 51 |         // Expose only this test process's controls for the dock and header checks.
+ 52 |         NSApp.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+    |               `- warning: 'accessibilitySetValue(_:forAttribute:)' was deprecated in macOS 10.10: Use the NSAccessibility protocol methods instead (see NSAccessibilityProtocols.h) [#DeprecatedDeclaration]
+ 53 |         let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 1150, height: 740),
+ 54 |                               styleMask: [.titled, .resizable], backing: .buffered, defer: false)
+
+[#DeprecatedDeclaration]: <https://docs.swift.org/compiler/documentation/diagnostics/deprecated-declaration>
+[11/17] Compiling LoopflowTests WorkShellDockTests.swift
+[12/17] Compiling LoopflowTests ServerClientTests.swift
+[13/17] Compiling LoopflowTests WorkDesktopTerminalTests.swift
+/Users/jack/.lf/workspaces/loopflow-306e2db2/loo-796-keep-reading-copying/swift/LoopflowTests/WorkDesktopTerminalTests.swift:20:99: error: value of type 'WorkspaceAddress' has no member 'value'
+18 |             })
+19 |             // Workspace panes require the Session reading to match this checkout even while offline.
+20 |             let selection = ViewAddress.Place.workspace(machineId: checkout.machine, id: checkout.value.id)
+   |                                                                                                   `- error: value of type 'WorkspaceAddress' has no member 'value'
+21 |             let address = try #require(store.projection.chatSessions(for: selection).first)
+22 |             let state = try #require(store.machines[address.machine]?.state)
+[14/17] Compiling LoopflowTests LiveWorkTransportTests.swift
+[15/17] Emitting module LoopflowTests
+/Users/jack/.lf/workspaces/loopflow-306e2db2/loo-796-keep-reading-copying/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift:713:24: warning: no calls to throwing functions occur within 'try' expression
+711 |                 return ["bucket_seconds": hours * 3600, "buckets": buckets, "totals": totals(visible.reduce(0, +))]
+712 |             }
+713 |             let last = try #require(hourly.lastIndex { $0 > 0 })
+    |                        `- warning: no calls to throwing functions occur within 'try' expression
+714 |             let series = ["hours_24": scale(24, 1), "days_7": scale(28, 6), "days_30": scale(30, 24)]
+715 |             return ["repository_id": id, "series": series, "last_activity_at": end - (hourly.count - last) * 3600]
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/loo-796-keep-reading-copying/swift/LoopflowTests/TerminalFeedbackTests.swift:138:13: warning: no calls to throwing functions occur within 'try' expression
+136 |         let command = NSEvent.ModifierFlags.command.union(.init(rawValue: UInt(NX_DEVICELCMDKEYMASK)))
+137 |         func mouse(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+138 |             try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+139 |                                            windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+140 |                                            clickCount: 1, pressure: 1))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/loo-796-keep-reading-copying/swift/LoopflowTests/TerminalFeedbackTests.swift:143:13: warning: no calls to throwing functions occur within 'try' expression
+141 |         }
+142 |         func modifiers(_ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+143 |             try #require(NSEvent.keyEvent(with: .flagsChanged, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+144 |                                           windowNumber: window.windowNumber, context: nil, characters: "",
+145 |                                           charactersIgnoringModifiers: "", isARepeat: false, keyCode: 0x37))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/loo-796-keep-reading-copying/swift/LoopflowTests/TerminalFeedbackTests.swift:216:13: warning: no calls to throwing functions occur within 'try' expression
+214 |         let command = NSEvent.ModifierFlags.command.union(.init(rawValue: UInt(NX_DEVICELCMDKEYMASK)))
+215 |         func mouse(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+216 |             try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+217 |                                            windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+218 |                                            clickCount: 1, pressure: 1))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/loo-796-keep-reading-copying/swift/LoopflowTests/TerminalFeedbackTests.swift:221:13: warning: no calls to throwing functions occur within 'try' expression
+219 |         }
+220 |         func modifiers(_ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+221 |             try #require(NSEvent.keyEvent(with: .flagsChanged, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+222 |                                           windowNumber: window.windowNumber, context: nil, characters: "",
+223 |                                           charactersIgnoringModifiers: "", isARepeat: false, keyCode: 0x37))
+error: fatalError

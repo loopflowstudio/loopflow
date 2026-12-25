@@ -1,0 +1,90 @@
+[0/1] Planning build
+Building for debugging...
+[0/6] Write sources
+[1/6] Write swift-version--58304C5D6DBC2206.txt
+[2/6] Linking LoopflowMac
+[3/6] Applying LoopflowMac
+[5/8] Emitting module LoopflowTests
+/Users/jack/.lf/workspaces/loopflow-306e2db2/loo-796-keep-reading-copying/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift:713:24: warning: no calls to throwing functions occur within 'try' expression
+711 |                 return ["bucket_seconds": hours * 3600, "buckets": buckets, "totals": totals(visible.reduce(0, +))]
+712 |             }
+713 |             let last = try #require(hourly.lastIndex { $0 > 0 })
+    |                        `- warning: no calls to throwing functions occur within 'try' expression
+714 |             let series = ["hours_24": scale(24, 1), "days_7": scale(28, 6), "days_30": scale(30, 24)]
+715 |             return ["repository_id": id, "series": series, "last_activity_at": end - (hourly.count - last) * 3600]
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/loo-796-keep-reading-copying/swift/LoopflowTests/TerminalFeedbackTests.swift:138:13: warning: no calls to throwing functions occur within 'try' expression
+136 |         let command = NSEvent.ModifierFlags.command.union(.init(rawValue: UInt(NX_DEVICELCMDKEYMASK)))
+137 |         func mouse(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+138 |             try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+139 |                                            windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+140 |                                            clickCount: 1, pressure: 1))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/loo-796-keep-reading-copying/swift/LoopflowTests/TerminalFeedbackTests.swift:143:13: warning: no calls to throwing functions occur within 'try' expression
+141 |         }
+142 |         func modifiers(_ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+143 |             try #require(NSEvent.keyEvent(with: .flagsChanged, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+144 |                                           windowNumber: window.windowNumber, context: nil, characters: "",
+145 |                                           charactersIgnoringModifiers: "", isARepeat: false, keyCode: 0x37))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/loo-796-keep-reading-copying/swift/LoopflowTests/TerminalFeedbackTests.swift:216:13: warning: no calls to throwing functions occur within 'try' expression
+214 |         let command = NSEvent.ModifierFlags.command.union(.init(rawValue: UInt(NX_DEVICELCMDKEYMASK)))
+215 |         func mouse(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+216 |             try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+217 |                                            windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+218 |                                            clickCount: 1, pressure: 1))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/loo-796-keep-reading-copying/swift/LoopflowTests/TerminalFeedbackTests.swift:221:13: warning: no calls to throwing functions occur within 'try' expression
+219 |         }
+220 |         func modifiers(_ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+221 |             try #require(NSEvent.keyEvent(with: .flagsChanged, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+222 |                                           windowNumber: window.windowNumber, context: nil, characters: "",
+223 |                                           charactersIgnoringModifiers: "", isARepeat: false, keyCode: 0x37))
+[6/8] Compiling LoopflowTests ServerClientTests.swift
+[6/8] Write Objects.LinkFileList
+[7/8] Linking LoopflowSwiftPackageTests
+Build complete! (16.13s)
+Test Suite 'Selected tests' started at 2026-12-25 14:55:30.201.
+Test Suite 'LoopflowSwiftPackageTests.xctest' started at 2026-12-25 14:55:30.203.
+Test Suite 'LoopflowSwiftPackageTests.xctest' passed at 2026-12-25 14:55:30.203.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.000) seconds
+Test Suite 'Selected tests' passed at 2026-12-25 14:55:30.203.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.002) seconds
+◇ Test run started.
+↳ Testing Library Version: 1501
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite ServerClientTests started.
+◇ Suite WorkDesktopTests started.
+◇ Test mountedTerminalKeepsItsSurfaceAndFocusThroughFleetLoss() started.
+◇ Test unansweredReadsExpireThenEndAStalledConnection() started.
+◇ Suite LiveWorkTransportTests started.
+◇ Test sessionAndChatResumeAfterServerReplacement() started.
+[GhosttyManager] CoreVideo display link unavailable (-6661); using timer rendering
+✘ Test unansweredReadsExpireThenEndAStalledConnection() recorded an issue at ServerClientTests.swift:453:6: Caught error: RegistryQueryError(message: "Server disconnected; refresh state before retrying a command")
+✘ Test unansweredReadsExpireThenEndAStalledConnection() failed after 0.532 seconds with 1 issue.
+◇ Test disconnectedWatchResumesItsBaselineAndNewestConfirmation() started.
+✘ Test disconnectedWatchResumesItsBaselineAndNewestConfirmation() recorded an issue at ServerClientTests.swift:553:6: Caught error: DecodingError.keyNotFound: Key 'read_at' not found in keyed decoding container. Debug description: No value associated with key CodingKeys(stringValue: "read_at", intValue: nil) ("read_at").
+✘ Test disconnectedWatchResumesItsBaselineAndNewestConfirmation() failed after 0.116 seconds with 1 issue.
+◇ Test disconnectedWatchKeepsItsQueuedBaselineUntilTheConsumerReadsIt() started.
+✘ Test disconnectedWatchKeepsItsQueuedBaselineUntilTheConsumerReadsIt() recorded an issue at ServerClientTests.swift:618:48: Issue recorded
+↳ Persistent lines already report the outage in order
+✘ Test mountedTerminalKeepsItsSurfaceAndFocusThroughFleetLoss() recorded an issue at WorkDesktopTerminalTests.swift:46:13: Expectation failed: (cached → WorkSessionPresentation(key: LoopflowMac.SessionTranscriptKey(machineId: Optional("home_00000000000000000000000000000002"), sessionId: "session_00000000000000000000000000000001", task: Optional("00000000-0000-4000-8000-000000000004")), status: LoopflowMac.WorkTreeProjection.Report<Loopflow.SessionStatus>(machine: "home_00000000000000000000000000000002", label: "Laptop", cachedAt: Optional(Loopflow.UnixSeconds(rawValue: 1796507000)), value: Loopflow.SessionStatus(id: "session_00000000000000000000000000000001", title: "Record one Run", state: Loopflow.SessionState.detached, availability: Optional(Loopflow.SessionAvailability.available))), reading: nil, transcript: Optional(LoopflowMac.SessionTranscriptStore), mode: LoopflowMac.SessionChatStateStore.Mode.chat)).showsTerminal → false
+✘ Test mountedTerminalKeepsItsSurfaceAndFocusThroughFleetLoss() recorded an issue at WorkDesktopTerminalTests.swift:47:13: Expectation failed: (deck.surfaces → LoopflowMac.GhosttySurfacePool).hasSurface(terminal → .session("session_00000000000000000000000000000001", machineId: "home_00000000000000000000000000000002"))
+✘ Test mountedTerminalKeepsItsSurfaceAndFocusThroughFleetLoss() recorded an issue at WorkDesktopTerminalTests.swift:48:13: Expectation failed: (window.firstResponder → <NSWindow: 0x98d514000>) === (view → <LoopflowMac.GhosttyMetalView: 0x98cb75400>)
+✘ Test mountedTerminalKeepsItsSurfaceAndFocusThroughFleetLoss() recorded an issue at WorkDesktopTerminalTests.swift:53:13: Expectation failed: (deck.mode(for: address) → .chat) == .tui
+✘ Test mountedTerminalKeepsItsSurfaceAndFocusThroughFleetLoss() recorded an issue at WorkDesktopTerminalTests.swift:54:13: Expectation failed: (deck.surfaces.view(for: terminal).surface → nil) == (surface → 0x000000098e1b0000)
+✘ Test mountedTerminalKeepsItsSurfaceAndFocusThroughFleetLoss() recorded an issue at WorkDesktopTerminalTests.swift:55:13: Expectation failed: (window.firstResponder → <NSWindow: 0x98d514000>) === (view → <LoopflowMac.GhosttyMetalView: 0x98cb75400>)
+✘ Test mountedTerminalKeepsItsSurfaceAndFocusThroughFleetLoss() failed after 1.087 seconds with 6 issues.
+✘ Suite WorkDesktopTests failed after 1.087 seconds with 6 issues.
+✘ Test disconnectedWatchKeepsItsQueuedBaselineUntilTheConsumerReadsIt() recorded an issue at ServerClientTests.swift:639:13: Expectation failed: (resumed → LoopflowTests.(unknown context at $111edfe98).Mutex<Swift.Bool>).get()
+✘ Test disconnectedWatchKeepsItsQueuedBaselineUntilTheConsumerReadsIt() failed after 10.047 seconds with 2 issues.
+✘ Suite ServerClientTests failed after 10.697 seconds with 4 issues.
+✘ Test sessionAndChatResumeAfterServerReplacement() recorded an issue at LiveWorkTransportTests.swift:27:33: Expectation failed: (ContinuousClock.now → Instant(_value: 769400.8186827081 seconds)) < (deadline → Instant(_value: 769400.770875166 seconds))
+↳ Timed out: failed reopen after server stop This Loopflow (dev+unknown) can't read what the server (0.16.1+da082975a) sent.
+✘ Test sessionAndChatResumeAfterServerReplacement() failed after 31.893 seconds with 1 issue.
+✘ Suite LiveWorkTransportTests failed after 31.893 seconds with 1 issue.
+✘ Test run with 5 tests in 3 suites failed after 31.893 seconds with 11 issues.

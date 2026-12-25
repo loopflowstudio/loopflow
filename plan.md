@@ -12,7 +12,7 @@ One rule across every Desktop pane: **what is on screen is decided by what the p
 env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') \
   LOOPFLOW_NATIVE_TESTS=1 \
   swift test --package-path swift \
-  --filter "SessionConnectionProofTests|WorkDesktopTerminalTests|WorkShellDockTests|WorkCompanionTests|SessionChatViewTests|SessionTranscriptStoreTests|LiveWorkTransportTests|GhosttyTerminalInputTests/(commandBlockClickAndCopy|typingAfterKeyboardRestore|pausedReadingBindings)" \
+  --filter "SessionConnectionProofTests|WorkDesktopTests/(mountedTerminalKeeps|switchingPagesDetaches)|ServerClientTests/disconnectedWatch|WorkShellDockTests|WorkCompanionTests|SessionChatViewTests|SessionTranscriptStoreTests|LiveWorkTransportTests|GhosttyTerminalInputTests/(commandBlockClickAndCopy|typingAfterKeyboardRestore|pausedReadingBindings)" \
   < /dev/null
 ```
 
@@ -112,18 +112,7 @@ Explicitly excluded (follow-up / unowned):
 
 ## Passes
 
-### Pass 1 — Keystone: TUI pane & Desktop watches survive a server outage
-- `WorkSessionPresentation`: add `holdsTerminal: Bool` (from `deck.surfaces.hasSurface(address.terminal)`), set `showsTerminal = mode == .tui && (canOpenTerminal || holdsTerminal)`, and keep `WorkSessionHeader`'s mode switch whenever `canOpenTerminal || holdsTerminal`.
-- `WorkSessionDeckStore.retain(_:)`: release only when a session leaves the mounted set deliberately (page switch, mode toggle to Chat, or absent from `projection.retainedSessions`), never on cached/stale reports; stop removing `terminalModes` during staleness-driven `retain`.
-- `WorkPage.read(_:)`: retain `readings[address]` on error, remove `.task(id: live)` teardown.
-- `ServerLink.lines(_:retry:connect:)`: accept `retry: ServerWatchRetry = .afterBaseline`. Under `.persistent`, map `.unavailable(reason)` to an in-band `unavailable` line and never call `onReconnect`; the `.afterBaseline` path is unchanged.
-- `ServerClient.subscribe`: pass `retry: .persistent()` by default for Desktop.
-- `LiveWorkTransport`: move `observeSession` and `observeSteer` to `.persistent()`; delete the non-persistent branch in `readings` and `disconnected` filters.
-- `SessionTranscriptStore`: delete `reconnecting(generation:)` and its `onReconnect` wiring; the existing `if let reason = frame.unavailable { failed(reason) }` branch handles the outage with the quiet (non-explicit) presentation `reconnecting` used, and continuity is no longer stopped and restarted.
-- **Verify (fail-first):**
-  - `WorkDesktopTerminalTests`: mount a TUI pane on `WorkFixtureTransport`, yield fleet `unavailable`, then live → `hasSurface` stays `true`, same surface incarnation, mode stays `.tui`, first responder unchanged.
-  - `LiveWorkTransportTests` / `SessionTranscriptStoreTests` with `LocalServerFixture`: stop server longer than one retry, restart → fresh Session reading and transcript arrive automatically with no `retry()` call, `readings` never empty.
-  - Ordering the deletion relies on: a persistent line subscription across stop → several backoff attempts → restart yields exactly one `unavailable` line, then a reading produced by the new link, and calls `onReconnect` zero times.
+Pass 1 complete at `a698a27e7` — mounted Workspace TUI retains surface and focus, Desktop watches recover Session and Chat with a draft across private server replacement, and Mobile reconnect tests pass. Persistent streams deliver one outage per distinct reason before the fresh reading. The terminal tests in `WorkDesktopTerminalTests.swift` extend `WorkDesktopTests`.
 
 ### Pass 2 — Rust + Swift: Shell & remote Session relays reconnect cleanly and keep ended screens readable
 - **Rust (`rust/loopflow-execution/src/transport/{connection,relay}.rs`, `rust/loopflow/src/lf/commands/{server,open/conversation}.rs`):**

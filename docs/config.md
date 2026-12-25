@@ -39,9 +39,12 @@ in the selected window (`7d`, `30d`, or `all`).
   repository). Press `q` to quit.
 - **Deterministic non-TTY and JSON output:** when stdout/stdin is not a TTY,
   or the terminal is smaller than 80×24, `lf config` prints a plain table.
-  `lf config --json` returns `routes` keyed by Skill and a `usage` report
+  `lf config --json` returns `routes` keyed by Skill, a `usage` report
   (`skills`, `total_cost_usd`, `top_works`, `average_work_cost_usd`,
-  `priced_work_count`, `work_count`). Each entry in `skills` and `top_works`
+  `priced_work_count`, `work_count`), and `ignored_private_file` (`null`, or
+  `{ path, reason, message }` when `.lf/config.local.yaml` is
+  [ignored as untrusted](#untrusted-local-settings-files)). Each entry in
+  `skills` and `top_works`
   carries a shared `usage` object (`{ input_tokens, cached_input_tokens,
   output_tokens, cost_usd }`). A removed Skill can still appear in usage
   without a current route.
@@ -308,6 +311,12 @@ When `lf config explain` targets Work in another registered repository, it reads
 the repository has no checkout here, the `.lf/config.yaml` layer is omitted and
 stderr prints `repository <name> has no checkout on this Machine`.
 
+If the inspected checkout's `.lf/config.local.yaml` is
+[ignored as untrusted](#untrusted-local-settings-files), `lf config` and
+`lf config show` print a notice explaining why (and populate
+`ignored_private_file` in `--json`), and `lf config explain` prints the notice
+on stderr.
+
 For `machine.tasks` and `machine.session`, the effective value is the Machine
 ID. The explanation layers still show the declared alias.
 
@@ -342,6 +351,51 @@ supply its value. **Reset** removes the key.
 | `.lf/config.local.yaml` (`--local`) | Machine-local repo and Work overrides across linked checkouts | Machine file, excluded from Git |
 | `.lf/config.yaml` | Repository defaults (strict YAML, edited in Git) | Git |
 | `.lf/wave/<path>/config.yaml` | Legacy Wave defaults before import | Read from the checkout |
+
+### Untrusted local settings files
+
+`.lf/config.local.yaml` holds personal, Machine-local overrides and is excluded
+from Git. Because a branch can still ship a file or symlink at that path (or at
+`.lf`), Loopflow ignores `.lf/config.local.yaml` for every key — including
+`machine`, `scratch.backup`, and nested `waves:` overrides — whenever the file
+is:
+
+- tracked by Git (staged or committed, including ASCII case variants such as
+  `.lf/CONFIG.LOCAL.YAML` on case-insensitive filesystems),
+- a symlink (live or broken),
+- inside a symlinked `.lf` directory, or
+- unverified because Git cannot determine whether it is tracked (fail closed).
+
+An untrusted file takes no effect in local runs, standalone launches, Machine
+placement reads, or forwarded remote profiles, and `lf config set --local`
+refuses to write to it (including when `.lf` is a symlink before the file
+exists, or when a deleted path is still in Git's index).
+
+```bash
+$ lf config show
+# ... effective settings without any values from .lf/config.local.yaml ...
+# Notice: /path/to/repo/.lf/config.local.yaml is tracked in Git and ignored
+
+$ lf config --json | jq '.ignored_private_file'
+{
+  "path": "/path/to/repo/.lf/config.local.yaml",
+  "reason": "tracked",
+  "message": "/path/to/repo/.lf/config.local.yaml is tracked; remove it from the index explicitly before using private settings"
+}
+
+$ lf config set --local chrome false
+Error: /path/to/repo/.lf/config.local.yaml is tracked; remove it from the index explicitly before using private settings
+```
+
+In `lf config --json` and `lf config show --json`, `ignored_private_file` is
+`null` when `.lf/config.local.yaml` is absent or trusted, and otherwise reports
+`reason` as `tracked`, `symlink`, `symlinked_parent`, or `unverified`.
+
+To reclaim a tracked file for personal use, untrack it with
+`git rm --cached .lf/config.local.yaml` (or replace a symlink with a regular
+file). If the repository intentionally tracks `.lf/config.local.yaml`, leave it
+alone and keep personal overrides in `~/.lf/config.yaml` or synced Work
+settings; `git add -A` continues staging tracked changes normally.
 
 ### YAML syntax errors
 
@@ -634,9 +688,11 @@ What enters a launch:
   instructions. Untracked notes travel with the checkout through
   `lf work move`, `lf session send` and `lf session receive`, and rented runs.
   Remote backup is off by default. Use `lf set --local scratch.backup true` to opt in
-  for this clone and its linked worktrees, or `lf set --global scratch.backup true`
-  for all clones on this Machine. The preference belongs in
-  `.lf/config.local.yaml` or `~/.lf/config.yaml`.
+  for this clone and its linked worktrees, `lf set --global scratch.backup true`
+  for all clones on this Machine, or `LF_SETTINGS='{scratch: {backup: true}}'`
+  for a single command. The saved preference belongs in a trusted
+  `.lf/config.local.yaml` or `~/.lf/config.yaml` (never `.lf/config.yaml` or
+  forwarded launch profiles).
   [Working notes](ops.md#working-notes)
 
 ## Skill and Flow discovery

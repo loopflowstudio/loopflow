@@ -3040,3 +3040,488 @@ fn publish_keeps_the_prs_base_and_names_a_disagreement() {
         "main"
     );
 }
+
+#[test]
+fn policy_conflict_aborts_without_pushing_and_reports_the_choice() {
+    let home = tempfile::tempdir().unwrap();
+    let resolver = support::answering_claude_script(
+        r#"```json
+{"status":"needs_judgment","summary":"Keep manual dequeue or re-arm?"}
+```"#,
+        &home.path().join("prompt"),
+    );
+    let _env = EnvGuard::with_lf_home(&[("claude", &resolver)], home.path());
+    let repo = create_conflicting_repo();
+    repo.create_file(".lf/config.yaml", "agent: claude\n");
+    repo.create_file(".gitignore", ".lf/prompts/\n.lf/tmp/\n");
+    repo.stage_all();
+    repo.commit("configure resolver");
+    repo.push_new_branch("feature");
+    let head = repo.head_sha();
+    let output = Command::new(env!("CARGO_BIN_EXE_lf"))
+        .args(["sync", "origin/main"])
+        .current_dir(repo.path())
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success());
+    assert!(
+        stderr.contains("needs judgment: Keep manual dequeue or re-arm?")
+            && stderr.contains("lf sync --manual"),
+        "{stderr}"
+    );
+    assert_eq!(repo.head_sha(), head);
+    assert_eq!(git(repo.path(), &["status", "--porcelain"]), "");
+    assert_eq!(
+        loopflow_execution::git::intervention_state(repo.path()).unwrap(),
+        None
+    );
+    assert!(git(repo.path(), &["ls-remote", "origin", "refs/heads/feature"]).starts_with(&head));
+}
+
+#[test]
+fn policy_conflict_already_aborted_by_resolver_keeps_its_summary() {
+    let _env = EnvGuard::new(&[]);
+    let repo = create_conflicting_repo();
+    let head = repo.head_sha();
+    let recovery = start_conflicting_recovery(&repo);
+    let result = recover_sync(recovery, || {
+        loopflow_execution::ops::abort_sync_for_resolution(repo.path(), false)?;
+        Err(OpsError::SyncNeedsJudgment {
+            onto: "origin/main".into(),
+            summary: "Which policy?".into(),
+        })
+    });
+    assert!(
+        matches!(result, Err(OpsError::SyncNeedsJudgment { summary, .. }) if summary == "Which policy?")
+    );
+    assert_eq!(repo.head_sha(), head);
+    assert_eq!(git(repo.path(), &["status", "--porcelain"]), "");
+    assert!(!repo.path().join(".git/loopflow/rebase-owner.json").exists());
+}
+
+#[test]
+fn policy_conflict_does_not_abort_a_replacement_merge() {
+    let _env = EnvGuard::new(&[]);
+    let repo = create_conflicting_repo();
+    let recovery = start_conflicting_recovery(&repo);
+    let result = recover_sync(recovery, || {
+        loopflow_execution::ops::abort_sync_for_resolution(repo.path(), false)?;
+        repo.create_branch("other");
+        drop(start_conflicting_recovery(&repo));
+        Err(OpsError::SyncNeedsJudgment {
+            onto: "origin/main".into(),
+            summary: "Which policy?".into(),
+        })
+    });
+    assert!(
+        matches!(result, Err(OpsError::Message(message)) if message.contains("different merge"))
+    );
+    assert_eq!(
+        loopflow_execution::git::intervention_state(repo.path()).unwrap(),
+        Some("merge")
+    );
+    repo.create_file("conflict.txt", "combined\n");
+    git(repo.path(), &["add", "conflict.txt"]);
+    continue_sync_for_resolution(repo.path(), false)
+        .expect("replacement retained its own branch receipt");
+}
+
+mod dirty_unarmed_task_pr {
+    use super::*;
+    use loopflow_storage::work::task::{PrMergeMode, PrMergeRequest};
+    use std::fs;
+    use std::path::PathBuf;
+
+    struct Fixture {
+        _env: EnvGuard,
+        _repo: TestRepo,
+        home: tempfile::TempDir,
+        checkout: PathBuf,
+        task: support::RegisteredTask,
+        head: String,
+    }
+
+    impl Fixture {
+        fn new(action: &str) -> Self {
+            let home = tempfile::tempdir().unwrap();
+            let gh = r#"#!/bin/sh
+echo "$@" >> "$LF_HOME/gh.log"
+case "$*" in
+    *"query LoopflowPrMerge("*) cat "$LF_HOME/pr.json" ;;
+    *) exit 1 ;;
+esac
+"#;
+            let answer = if action.is_empty() {
+                r#"{"status":"needs_judgment","summary":"Keep manual dequeue or re-arm?"}"#
+            } else {
+                r#"{"status":"resolved","summary":"Merged"}"#
+            };
+            let resolver = support::answering_claude_script(answer, &home.path().join("prompt"))
+                .replace(
+                    "message['session_id']",
+                    &format!("import subprocess\n{action}\nmessage['session_id']"),
+                );
+            let env = EnvGuard::with_lf_home(&[("gh", gh), ("claude", &resolver)], home.path());
+            let repo = TestRepo::new();
+            repo.create_file(".lf/config.yaml", "agent: claude\n");
+            repo.create_file(".gitignore", ".lf/prompts/\n.lf/tmp/\n");
+            repo.stage_all();
+            repo.commit("configure resolver");
+            let base = repo.head_sha();
+            let checkout = repo.create_named_worktree("fixture");
+            commit_file(&checkout, "conflict.txt", "block\n");
+            git(&checkout, &["push", "-u", "origin", "fixture"]);
+            let head = git(&checkout, &["rev-parse", "HEAD"]);
+            let task = support::register_task_without_pr(home.path(), &checkout, "fixture", &base);
+            publish_child_pr(&task, &task.task, &checkout);
+            let db = loopflow_execution::store::open_sqlite(&task.database).unwrap();
+            loopflow_execution::store::ownership::claim_task(&db, &task.task.id).unwrap();
+            commit_file(repo.path(), "conflict.txt", "re-arm\n");
+            repo.push();
+            git(repo.path(), &["reset", "--hard", &base]);
+            let fixture = Self {
+                _env: env,
+                _repo: repo,
+                home,
+                checkout,
+                task,
+                head,
+            };
+            fixture.observe("OPEN", "DIRTY", None);
+            fixture
+        }
+        fn request_merge(&self, mode: PrMergeMode) {
+            let db = loopflow_execution::store::open_sqlite(&self.task.database).unwrap();
+            let task = &self.task.task.id;
+            let mut pr = db.active_task_pr(task).unwrap().unwrap();
+            pr.publication.as_mut().unwrap().presentation =
+                Some(loopflow_storage::work::task::PrPresentation {
+                    title: "Test".into(),
+                    body: "Ready".into(),
+                    head_sha: self.head.clone(),
+                });
+            pr.publication.as_mut().unwrap().merge = Some(PrMergeRequest {
+                mode,
+                head_sha: self.head.clone(),
+                requested_at: pr.created_at,
+            });
+            db.update_task_pr(&pr).unwrap();
+        }
+        fn observe(&self, state: &str, merge: &str, request: Option<&str>) {
+            fs::write(
+                self.home.path().join("pr.json"),
+                support::github_merge_response(42, &self.head, state, merge, request),
+            )
+            .unwrap();
+        }
+        fn run(&self, expected: &str) -> serde_json::Value {
+            let output = lf(
+                &self.checkout,
+                &["machine", "resync", self.task.task.id.as_str(), "--json"],
+            );
+            let reports: serde_json::Value = serde_json::from_slice(&output.stdout)
+                .unwrap_or_else(|_| panic!("{}", String::from_utf8_lossy(&output.stdout)));
+            assert_eq!(
+                reports[0]["status"],
+                expected,
+                "{reports} {}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+            assert!(gh_log(self.home.path())
+                .lines()
+                .all(|line| line.contains("query LoopflowPrMerge(")));
+            let conn = rusqlite::Connection::open(&self.task.database).unwrap();
+            assert_eq!(
+                conn.query_row("SELECT count(*) FROM ci_incidents", [], |r| r
+                    .get::<_, i64>(0))
+                    .unwrap(),
+                0
+            );
+            reports[0].clone()
+        }
+        fn remote(&self) -> String {
+            git(
+                &self.checkout,
+                &["ls-remote", "origin", "refs/heads/fixture"],
+            )
+            .split_whitespace()
+            .next()
+            .unwrap()
+            .into()
+        }
+    }
+
+    fn resolve() -> String {
+        format!(
+            r#"open('conflict.txt','w').write('both\n')
+subprocess.run(['git','add','conflict.txt'],check=True)
+subprocess.run(['{}','sync','--continue'],check=True,stdout=subprocess.DEVNULL)"#,
+            env!("CARGO_BIN_EXE_lf")
+        )
+    }
+
+    #[test]
+    fn mechanical_conflict_publishes_verified_merge() {
+        let fixture = Fixture::new(&resolve());
+        fixture.request_merge(PrMergeMode::User);
+        let report = fixture.run("synced");
+        let db = loopflow_execution::store::open_sqlite(&fixture.task.database).unwrap();
+        assert!(db.live_workspace_facts().unwrap()[0].landing.is_none());
+        assert_eq!(report["head"], fixture.remote());
+        assert_eq!(
+            git(&fixture.checkout, &["rev-parse", "HEAD^1"]),
+            fixture.head
+        );
+        assert_eq!(
+            git(&fixture.checkout, &["rev-parse", "HEAD^2"]),
+            git(&fixture.checkout, &["rev-parse", "origin/main"])
+        );
+    }
+
+    #[test]
+    fn manual_resolution_pushes_after_hand_back() {
+        let fixture = Fixture::new("");
+        fixture.run("needs_judgment");
+        let prompt = fixture.home.path().join("prompt");
+        fs::remove_file(&prompt).unwrap();
+        let repo = &fixture.checkout;
+        let manual = Command::new(env!("CARGO_BIN_EXE_lf"))
+            .args(["sync", "--manual"])
+            .current_dir(repo)
+            .output()
+            .unwrap();
+        assert!(!manual.status.success());
+        assert_eq!(
+            loopflow_execution::git::intervention_state(repo).unwrap(),
+            Some("merge"),
+            "{}",
+            String::from_utf8_lossy(&manual.stderr)
+        );
+        fs::write(repo.join("conflict.txt"), "keep manual dequeue blocked\n").unwrap();
+        git(repo, &["add", "conflict.txt"]);
+        lf(repo, &["sync", "--continue"]);
+        lf(repo, &["commit"]);
+        assert!(!prompt.exists());
+        assert_eq!(fixture.remote(), git(repo, &["rev-parse", "HEAD"]));
+        assert_eq!(git(repo, &["rev-parse", "HEAD^1"]), fixture.head);
+        assert_eq!(
+            git(repo, &["rev-parse", "HEAD^2"]),
+            git(repo, &["rev-parse", "origin/main"])
+        );
+        assert_eq!(
+            git(repo, &["show", "HEAD:conflict.txt"]),
+            "keep manual dequeue blocked"
+        );
+    }
+
+    #[test]
+    fn hands_back_each_failed_head_once() {
+        for action in ["", "sys.exit(9)", "pass # unfinished"] {
+            let fixture = Fixture::new(action);
+            let report = fixture.run("needs_judgment");
+            if action.is_empty() {
+                assert_eq!(report["summary"], "Keep manual dequeue or re-arm?");
+            }
+            assert_eq!(git(&fixture.checkout, &["status", "--porcelain"]), "");
+            assert_eq!(git(&fixture.checkout, &["rev-parse", "HEAD"]), fixture.head);
+            assert_eq!(fixture.remote(), fixture.head);
+            assert!(
+                loopflow_execution::git::intervention_state(&fixture.checkout)
+                    .unwrap()
+                    .is_none()
+            );
+            fs::remove_file(fixture.home.path().join("prompt")).unwrap();
+            let calls = gh_log(fixture.home.path());
+            assert_eq!(fixture.run("skipped")["reason"], "already_handed_back");
+            assert_eq!(gh_log(fixture.home.path()), calls);
+            assert!(!fixture.home.path().join("prompt").exists());
+            let db = loopflow_execution::store::open_sqlite(&fixture.task.database).unwrap();
+            let steers = db.task_steers(&fixture.task.task.id).unwrap();
+            assert_eq!(steers.len(), 1);
+            assert_eq!(steers[0].revision, fixture.head);
+            assert!(steers[0].source.starts_with("update:-:resync-conflict:"));
+            assert!(steers[0].text.contains(report["summary"].as_str().unwrap()));
+            for command in ["lf sync --manual", "lf sync --continue", "lf commit"] {
+                assert!(steers[0].text.contains(command));
+            }
+        }
+    }
+
+    #[test]
+    fn skips_armed_unknown_closed_and_local_work() {
+        let fixture = Fixture::new("");
+        for (state, merge, request) in [
+            ("OPEN", "UNKNOWN", None),
+            ("OPEN", "DIRTY", Some("auto")),
+            ("OPEN", "DIRTY", Some("queued:abc")),
+            ("MERGED", "DIRTY", None),
+            ("CLOSED", "DIRTY", None),
+        ] {
+            fixture.observe(state, merge, request);
+            fixture.run("skipped");
+        }
+        fixture.observe("OPEN", "DIRTY", None);
+        let path = fixture.home.path().join("pr.json");
+        let mut draft: serde_json::Value =
+            serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        draft["data"]["repository"]["pullRequest"]["isDraft"] = true.into();
+        fs::write(path, draft.to_string()).unwrap();
+        fixture.run("skipped");
+        fixture.observe("OPEN", "BEHIND", None);
+        fixture.run("clean");
+        fixture.observe("OPEN", "DIRTY", None);
+        fs::write(fixture.checkout.join("notes"), "mine").unwrap();
+        fixture.run("skipped");
+        commit_file(&fixture.checkout, "notes", "mine");
+        fixture.run("skipped");
+        assert_eq!(fixture.remote(), fixture.head);
+        assert!(!fixture.home.path().join("prompt").exists());
+    }
+    #[test]
+    fn waits_for_primary_to_yield_and_other_chat_to_leave() {
+        use support::conversation::{live_conversation, Provider};
+        let fixture = Fixture::new("");
+        let provider = Provider::start();
+        let started = time::OffsetDateTime::now_utc().unix_timestamp();
+        let cwd = fixture.checkout.canonicalize().unwrap();
+        let session = live_conversation(
+            fixture.home.path(),
+            &provider.0,
+            started,
+            &cwd,
+            "primary",
+            0,
+            0,
+        );
+        let conn = rusqlite::Connection::open(&fixture.task.database).unwrap();
+        let task = &fixture.task.task.id;
+        conn.execute("UPDATE agent_sessions SET task_id=?2,provider_thread='fixture',agent_pid=?3,agent_os_started_at=?4 WHERE id=?1",
+            rusqlite::params![session,task.as_str(),provider.0.id(),started]).unwrap();
+        conn.execute(
+            "INSERT OR REPLACE INTO task_primary_sessions(task_id,session_id) VALUES(?1,?2)",
+            rusqlite::params![task.as_str(), session],
+        )
+        .unwrap();
+        conn.execute("INSERT INTO steer_adapters(agent_process_id,capability,created_at) SELECT agent_process_id,'test',1 FROM agent_sessions WHERE id=?1",[&session]).unwrap();
+        fixture.run("skipped");
+        conn.execute(
+            "UPDATE session_activity SET yielded=1 WHERE session_id=?1",
+            [&session],
+        )
+        .unwrap();
+        let other = Provider::start();
+        let chat = live_conversation(
+            fixture.home.path(),
+            &other.0,
+            time::OffsetDateTime::now_utc().unix_timestamp(),
+            fixture.home.path(),
+            "other",
+            0,
+            1,
+        );
+        let db = loopflow_execution::store::open_sqlite(&fixture.task.database).unwrap();
+        assert!(db.session_task(&chat).unwrap().is_none());
+        db.relocate_session(&chat, &cwd).unwrap();
+        fixture.run("skipped");
+        drop(other);
+        fixture.run("needs_judgment");
+        assert!(!db.has_steers_to_wake(&session, true).unwrap());
+        assert!(db.has_undelivered_steers(&session).unwrap());
+    }
+
+    #[test]
+    fn skips_unclaimed_paused_and_armed_locally() {
+        use loopflow_execution::store::ownership;
+
+        let fixture = Fixture::new("");
+        let task = &fixture.task.task.id;
+        let db = loopflow_execution::store::open_sqlite(&fixture.task.database).unwrap();
+        ownership::unassign_task(&db, task).unwrap();
+        fixture.run("skipped");
+        ownership::claim_task(&db, task).unwrap();
+        fixture.request_merge(PrMergeMode::Auto);
+        let mut pr = db.active_task_pr(task).unwrap().unwrap();
+        fixture.run("skipped");
+        pr.publication.as_mut().unwrap().merge = None;
+        db.update_task_pr(&pr).unwrap();
+        db.begin_task_pause(
+            task,
+            &loopflow_storage::process::Starter::Person { name: None },
+            vec![],
+        )
+        .unwrap();
+        fixture.run("skipped");
+        assert!(gh_log(fixture.home.path()).is_empty());
+    }
+
+    #[test]
+    fn leaves_active_landing_to_its_owner() {
+        use loopflow_storage::pr_landing::{NewPrLanding, PrLanding};
+        let fixture = Fixture::new("");
+        let db = loopflow_execution::store::open_sqlite(&fixture.task.database).unwrap();
+        let ws = db.live_workspaces().unwrap().remove(0);
+        let landing = PrLanding::new(
+            NewPrLanding {
+                repo: "fixture/repo".into(),
+                pr_number: 42,
+                worktree: ws.path,
+                branch: ws.branch,
+                task_id: ws.work_id,
+                workspace_id: Some(ws.id),
+                requested_head_sha: fixture.head.clone(),
+            },
+            time::OffsetDateTime::now_utc(),
+        )
+        .unwrap();
+        db.start_or_join_pr_landing(&landing, None).unwrap();
+        fixture.run("skipped");
+        assert!(gh_log(fixture.home.path()).is_empty());
+    }
+
+    #[test]
+    fn does_not_disarm_or_push_if_armed_during_resolution() {
+        let fixture = Fixture::new(&format!(
+            "{}\nimport os\nos.chdir(os.environ['LF_HOME'])\nos.replace('armed', 'pr.json')",
+            resolve()
+        ));
+        fs::write(
+            fixture.home.path().join("armed"),
+            support::github_merge_response(42, &fixture.head, "OPEN", "DIRTY", Some("auto")),
+        )
+        .unwrap();
+        assert!(fixture.run("failed")["error"]
+            .as_str()
+            .unwrap()
+            .contains("merge kept local"));
+        assert_eq!(fixture.remote(), fixture.head);
+        assert_eq!(
+            git(&fixture.checkout, &["rev-parse", "HEAD^1"]),
+            fixture.head
+        );
+    }
+
+    #[test]
+    fn live_or_unverifiable_graph_blocks_the_checkout() {
+        let fixture = Fixture::new("");
+        let conn = rusqlite::Connection::open(&fixture.task.database).unwrap();
+        let run = loopflow_model::id::LfProcessId::new();
+        let pid = std::process::id();
+        let started = loopflow_execution::process::os_process::process_started_at(pid)
+            .unwrap()
+            .unwrap();
+        conn.execute(
+            r#"INSERT INTO run_attempts(lf_process_id,graph,compiled,task_id,started_at,pid,os_started_at)
+            VALUES(?1,'fixture','{"name":"fixture","steps":[]}',?2,unixepoch(),?3,?4)"#,
+            rusqlite::params![run,fixture.task.task.id.as_str(),pid,started],
+        ).unwrap();
+        fixture.run("skipped");
+        conn.execute(
+            "UPDATE run_attempts SET os_started_at=NULL WHERE lf_process_id=?1",
+            [&run],
+        )
+        .unwrap();
+        fixture.run("skipped");
+        assert!(gh_log(fixture.home.path()).is_empty());
+    }
+}

@@ -123,6 +123,38 @@ gh pr ready --undo                               # turn the published PR into a 
 gh pr close                                      # close the PR and keep the Task
 ```
 
+### Keep open PRs mergeable
+
+Every five minutes, `lf server` checks for changes to the checkout head or
+the remote tip of `main` or the stack parent. For an open, unarmed Task PR
+that GitHub marks `DIRTY`, Loopflow merges the base, resolves mechanical
+conflicts, verifies the result, and pushes. Running
+`lf machine resync LOO-12 --json` does the same check immediately and can
+also push.
+
+Loopflow skips drafts, PRs that are only `BEHIND`, and Tasks that are paused,
+closed, or unassigned on this Machine. The checkout must be clean, including
+untracked files, with no unpushed commits. The Task conversation must be
+idle and no other Session or Flow Run can be working in the checkout.
+Uncertain activity blocks the merge. Re-sync leaves arming unchanged and
+creates no CI incidents. `lf land` handles armed PRs and active landings.
+
+If a conflict needs a decision or the resolver fails, Loopflow aborts any
+open merge and leaves an update for the next conversation turn. It waits
+for a new PR head before trying again.
+
+```text
+$ lf session steers session_21fe…
+pending (waits for next turn):
+  Re-sync of PR #1972 onto origin/main needs judgment at a1b2c3d.
+  Should manual dequeue block or re-arm auto-merge in pr_landing.rs?
+  Run `lf sync --manual` in the checkout, resolve and stage the conflicts,
+  then run `lf sync --continue` and `lf commit` to push.
+```
+
+To opt out, convert the PR to a draft (`gh pr ready --undo`) or unassign
+the Task (`lf work unassign LOO-12`).
+
 ### Working notes
 
 ```bash
@@ -233,7 +265,12 @@ existing branch commits too.
 
 Automatic sync checkpoints staged and unstaged edits before merging while
 leaving generated `.lf/tmp/` telemetry local. Resolve merge conflicts normally,
-then run `lf sync --continue` (or `lf sync --abort`).
+then run `lf sync --continue` (or `lf sync --abort`). When automated conflict
+resolution meets a policy or design conflict instead of a mechanical merge, it
+aborts cleanly back to the original `HEAD` and reports the decision needed
+before you retry. Run `lf sync --manual` to reopen the merge without the
+resolver. Resolve and stage the files, run `lf sync --continue` to finish the
+merge, then run `lf commit` to push.
 
 In a checkout created with `--stack`, run `lf sync main` to follow the default
 branch for future syncs and new PRs. The base changes when the sync completes.

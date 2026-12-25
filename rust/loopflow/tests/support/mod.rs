@@ -1,3 +1,6 @@
+#[allow(dead_code)]
+pub mod conversation;
+
 #[allow(unused_imports)] // Each test binary uses a different subset of these fixtures.
 pub use loopflow_execution::test_support::*;
 

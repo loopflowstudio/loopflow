@@ -22,7 +22,7 @@ nc -U ~/.lf/machine.sock
 ## Operation catalog & authority
 
 `catalog.rs` has one row per operation kind. `lf server describe --json`
-publishes revision 36 and each row's `x-effect`, `x-subscribable`, `x-callers`,
+publishes revision 37 and each row's `x-effect`, `x-subscribable`, `x-callers`,
 `x-audience`, `x-replay`, and `x-runs`. Schema tests check the routing fields
 against each wire type.
 
@@ -150,18 +150,21 @@ or `{"kind":"inline","yaml":"..."}`.
 ## All-Machines reads
 
 `machines.state` accepts `{ status: Option<Vec<WorkExecutionStatus>> }` for
-one-shot reads and subscriptions from local clients, returning
-`Vec<MachineReading<MachineState>>` (this Machine first, then registered
-peers sorted by `MachineId`, excluding ended rentals and blank routes). Each
-entry puts `machine` and `label` at the top level beside `reading`
-(`live | cached | unreachable`); `MachineState` carries no inner `machine`
-field.
+one-shot reads and subscriptions from local clients, returning `FleetState`
+(`{ machines: Vec<MachineReading<MachineState>>, set_aside: SetAside }`).
+`machines` lists this Machine first, then registered peers sorted by
+`MachineId`, excluding ended rentals and blank routes. Each entry puts `machine`
+and `label` at the top level beside `reading` (`live | cached | unreachable`);
+`MachineState` carries no inner `machine` field. `set_aside` is computed over
+the unfiltered fleet readings and planning ancestry before any `status` filter
+applies to `machines`.
 
 - `status: null` returns full `MachineState` (`observed_at`, `read_at`, `works`,
-  `unbound_workspaces`, `unbound_sessions`, `provider_limits`, `disk`).
+  `unbound_workspaces`, `unbound_sessions`, `provider_limits`, `disk`,
+  `repositories`).
 - `status: [...]` retains matching `works`, clears `unbound_workspaces` and
-  `unbound_sessions`, and passes `provider_limits` and `disk` through.
-  `lf ready` passes `status: ["waiting"]`.
+  `unbound_sessions`, and passes `provider_limits`, `disk`, `repositories`, and
+  the unfiltered `set_aside` through. `lf ready` passes `status: ["waiting"]`.
 - Each peer is asked only single-Machine unfiltered
   `machine.state(status: null)`, and `machines.state` from a peer connection is
   refused with `invalid`. Peer connections verify `Welcome.machine.id` against
@@ -171,9 +174,10 @@ field.
 One-shot reads fan out concurrently with a 3-second per-peer deadline (returning
 `cached` when a live subscription already holds that peer's last reading, else
 `unreachable`). Subscriptions keep one shared unfiltered `machine.state` stream
-per live peer across all local subscribers, filtering each subscriber's
-`status` before delivery, switching a disconnected peer that has answered to
-`cached` in memory, and retrying every 5 seconds.
+per live peer across all local subscribers, recompute `set_aside` on execution,
+roster, or planning changes (coalesced via `ReadingClock::Fleet`), filter each
+subscriber's `machines` by `status` before delivery, switch a disconnected peer
+that has answered to `cached` in memory, and retry every 5 seconds.
 
 ## Steer send and read
 

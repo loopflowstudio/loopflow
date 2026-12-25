@@ -544,16 +544,33 @@ Use `lf work ls --all` (or plain `lf work ls` outside Git) to inspect the saved
 planning tree from `My Work` down. The tree prunes ended subtrees by default
 and includes an explicitly requested `--work` root even if it has ended. Use
 `--work <selector>` and `--depth <n>` to limit scope and depth (default and
-maximum depth are 64). Add `--json` for `WorkList` JSON (the `work.ls` server
-RPC also supports `include_ended` for Desktop and Mobile clients).
+maximum depth are 64).
+
+Plain `lf work ls --all` (and plain `lf work ls` outside Git) checks fleet
+set-aside standing through `machines.state` and moves set-aside repositories
+and their subtrees into a closing `Set aside (N)` section with each reporting
+Machine's standing sentence. An explicitly requested `--work <selector>` root
+is never hidden.
 
 ```text
 $ lf work ls --all --depth 2
 My Work · saved plan
-  studio
-    loopflow
-    website
+  studio · Studio
+    loopflow · Loopflow
+    website · Website
+
+Set aside (1)
+  scratch-probe — Temporary checkout at /tmp/probe. (Laptop)
 ```
+
+If any registered peer Machine is unreachable (waiting up to 3 seconds), plain
+output prints the full tree followed by `Nothing set aside. No reading from
+<machine> (unreachable: …)`. If the fleet read itself fails, it prints the full
+tree followed by `Set-aside standing unavailable: <error>`.
+
+Add `--json` or `--subscribe` for the complete planning tree (`WorkList`,
+matching server `work.ls`, which also supports `include_ended` for Desktop and
+Mobile clients); neither waits on peers or omits set-aside repositories.
 
 ```bash
 lf work ls --all --work <selector> --depth 1 --json    # one Work and its open direct children as WorkList JSON

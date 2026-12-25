@@ -159,8 +159,12 @@ Read commands print concise plain text by default and carry the same facts in `-
 
 - `lf work ls` prints the repository Work tree inside Git (honoring `--depth`)
   and prints the saved `My Work` tree with `--all` or outside Git (no `git init`
-  needed; `--json` returns `WorkList`). Plain trees show Work selectors beside
-  titles. Filter attended Work with `--attended`.
+  needed). Plain `--all` (and plain `lf work ls` outside Git) moves fleet
+  set-aside repositories to a closing `Set aside (N)` block with their standing
+  sentences, or notes any unreachable Machine after printing the full tree;
+  `--json` and `--subscribe` return the complete `WorkList` without waiting on
+  peers. Plain trees show Work selectors beside titles. Filter attended Work
+  with `--attended`.
 - `lf work show <work>` includes active local execution (`execution`, including
   current `run_id`, Workspace, PR, and `session_id`) in both plain text and
   `--json`, and distinguishes remote-owned Work from unstarted local Work.
@@ -200,8 +204,9 @@ mini
 `lf ready` groups your checkpoints and blocked landings by Machine label.
 It prints an inspection hint and a reply command for each checkpoint.
 Local replies use `<work> --generation <n>` or the step ID if that number is
-ambiguous. Remote replies use `<run-id>@<n>`. Pass `--subscribe --json` to
-stream updates.
+ambiguous. Remote replies use `<run-id>@<n>`. Pass `--json` or
+`--subscribe --json` for `FleetState` (`machines` filtered to waiting Work,
+plus the fleet's unfiltered `set_aside` conclusion).
 
 ```bash
 lf machine ls                                # saved Machines plus local Machine marked `(this machine)`
@@ -215,7 +220,7 @@ lf machine auth login codex mini             # sign a Machine in (shortcut: `lf 
 lf machine auth logout codex mini            # sign out (shortcut: `lf logout`)
 lf machine auth ls [mini]                    # check provider logins on a Machine
 lf machine auth forward modal-1 --work LOO-12  # refresh configured `forward.files` on a live Machine
-lf machine state [--subscribe --json]        # live Work, Workspaces, and Sessions across Machines
+lf machine state [--subscribe --json]        # live Work, Workspaces, Sessions, and set-aside standing across Machines (`FleetState` with `--json`)
 lf machine doctor [--plan|--retention|--prune] # health audit, provider retention, or store pruning (shortcut: `lf doctor`)
 lf machine pool …                            # manage owned Machine pools
 lf machine ondemand [… | end <label> [--force]] # manage on-demand rentals; return clean ones or `--force` discard

@@ -417,6 +417,8 @@ final class WorkStore {
 
     func readCheckpoint(_ reply: CheckpointReply) async {
         await reply.checkStatus(notices: notices, read: transport.checkpointOutcome)
+        // Desktop returns the dock to the live choices after a waiting read.
+        if reply.canSubmit { checkpointReplies[reply.target.work]?.removeAll { $0 === reply } }
     }
 
     private var capturedVisits: WorkVisitLog {

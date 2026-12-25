@@ -46,26 +46,34 @@ extension Reading: Sendable where Value: Sendable {}
 /// before the first read. The live decoder reads them back, so a file an older
 /// app wrote fails to load instead of showing a stale shape.
 public struct SavedReadings: Sendable {
+    public enum Part: String, CaseIterable, Sendable { case works, machines }
+
+    private static let io = DispatchQueue(label: "studio.loopflow.saved-readings", qos: .utility)
     public let machine: String
-    public let directory: URL
+    private let fileID: String
+    private let directory: URL
 
     public init(machine: String, directory: URL = .cachesDirectory) {
         self.machine = machine
+        // Preserve existing filenames while keeping a server-provided ID inside one component.
+        fileID = machine.replacingOccurrences(of: "%", with: "%25", options: .literal)
+            .replacingOccurrences(of: "/", with: "%2F", options: .literal)
+            .replacingOccurrences(of: "\0", with: "%00", options: .literal)
         self.directory = directory
     }
 
     /// The reading saved for `subscription`; read it off the main thread where it can be large.
-    public func load(_ subscription: String) -> Data? {
-        try? Data(contentsOf: url(subscription))
+    public func load(_ subscription: Part) -> Data? {
+        Self.io.sync { try? Data(contentsOf: url(subscription)) }
     }
 
-    public func savedAt(_ subscription: String) -> Date? {
-        try? url(subscription).resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
+    public func savedAt(_ subscription: Part) -> Date? {
+        Self.io.sync { try? url(subscription).resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate }
     }
 
-    public func save(_ wire: Data, _ subscription: String) {
+    public func save(_ wire: Data, _ subscription: Part) {
         let url = url(subscription)
-        Task.detached(priority: .utility) {
+        Self.io.async {
             #if os(iOS)
             try? wire.write(to: url, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
             #else
@@ -74,17 +82,17 @@ public struct SavedReadings: Sendable {
         }
     }
 
-    /// Removes every reading this Machine left here.
-    public func forget() {
-        let prefix = "readings-\(machine)-"
-        let files = (try? FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)) ?? []
-        for file in files where file.lastPathComponent.hasPrefix(prefix) {
-            try? FileManager.default.removeItem(at: file)
+    /// Drain already queued writes and delete only this pairing's two readings.
+    public func forget() throws {
+        try Self.io.sync {
+            for part in Part.allCases {
+                do { try FileManager.default.removeItem(at: url(part)) }
+                catch let error as CocoaError where error.code == .fileNoSuchFile {}
+            }
         }
     }
 
-    private func url(_ subscription: String) -> URL {
-        let name = subscription.map { $0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" ? $0 : "_" }
-        return directory.appending(path: "readings-\(machine)-\(String(name)).json")
+    private func url(_ part: Part) -> URL {
+        directory.appending(component: "readings-\(fileID)-\(part.rawValue).json")
     }
 }

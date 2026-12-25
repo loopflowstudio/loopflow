@@ -51,15 +51,7 @@ struct PendingChangesTests {
     private let machine = HeldMachine()
     private let notices = NoticeCenter()
 
-    private func changes() -> PendingChanges {
-        let machine = machine
-        return PendingChanges(send: { try await machine.send($0, $1) })
-    }
-
-    /// The Tasks whose change a reading at `planning` does not show yet.
-    private func hidden(_ changes: PendingChanges, at planning: Int64) -> [String] {
-        changes.uncovered(at: at(planning)).compactMap(\.command.task)
-    }
+    private func changes() -> PendingChanges { PendingChanges(send: machine.send) }
 
     private func at(_ planning: Int64) -> Revisions { Revisions(["planning": planning]) }
 
@@ -67,9 +59,60 @@ struct PendingChangesTests {
 
     private func reading(_ planning: Int64) -> Reading<Bool> { .available(true, readAt: at(planning)) }
 
-    private func complete(_ changes: PendingChanges, _ issue: String) {
-        changes.make(.complete(task: issue), subject: issue, verb: "completed",
-                     write: .workComplete(work: work, children: nil), notices: notices, show: nil)
+    @discardableResult
+    private func complete(_ changes: PendingChanges, _ issue: String = "LOO-2",
+                          children: TaskChildPolicy? = nil, show: Notice.Action? = nil,
+                          answered: @escaping @MainActor () async -> Void = {}) -> Task<Void, Never> {
+        changes.make(.workComplete(work: work, children: children), subject: issue, verb: "completed",
+                     notices: notices, show: show, answered: answered)
+    }
+
+    private func undo(_ changes: PendingChanges, _ issue: String = "LOO-2") -> Task<Void, Never> {
+        changes.make(.workReopen(work: work), subject: issue, verb: "reopened", notices: notices)
+    }
+
+    @Test(.timeLimit(.minutes(1)), arguments: [false, true])
+    func completeThenUndo(commitBeforeDrop: Bool) async throws {
+        let complete = ServedWrite.workComplete(work: work, children: .rehome)
+        let reopen = ServedWrite.workReopen(work: work)
+        var row = MobileTaskRow(id: work, identifier: "LOO-2", title: "Review")
+        var saved: [String: Revisions] = [:]
+        var writes: [ServedWrite] = []
+        var keys: [String] = []
+        let changes = PendingChanges { write, key in
+            writes.append(write)
+            keys.append(key)
+            let first = writes.count == 1
+            if let revision = saved[key] { return revision }
+            if !first || commitBeforeDrop {
+                row.ended = write == complete
+                saved[key] = at(5 + Int64(saved.count))
+            }
+            if first { return try await machine.send(write, key) }
+            return saved[key]
+        }
+        changes.read("tasks", reading(4))
+        let submit = self.complete(changes, children: .rehome)
+        await machine.nextSend()
+        #expect(changes.apply(to: [row], readAt: at(4))[0].ended)
+        let reopenTask = undo(changes)
+        #expect(!changes.apply(to: [row], readAt: at(4))[0].ended)
+        await machine.fail(URLError(.networkConnectionLost))
+        await submit.value
+        await reopenTask.value
+
+        try #require(writes == [complete, complete, reopen])
+        #expect(keys[0] == keys[1])
+        #expect(keys[1] != keys[2])
+        #expect(!row.ended)
+        #expect(!PendingChanges(send: machine.send).apply(to: [row], readAt: at(6))[0].ended)
+
+        var delayed = row
+        delayed.ended = true
+        changes.read("tasks", reading(5))
+        #expect(!changes.apply(to: [delayed], readAt: at(5))[0].ended)
+        changes.read("tasks", reading(6))
+        #expect(changes.changes.isEmpty)
     }
 
     @Test func retirementHidesOnlyTheSelectedNoteUntilAReadingOrRefusal() async {
@@ -79,8 +122,7 @@ struct PendingChangesTests {
         changes.read("memory", Reading.available(true, readAt: previous))
 
         func retire() -> Task<Void, Never> {
-            changes.make(.memory(id: id, retiring: true), subject: "Note", verb: "retired",
-                         write: .memoryRetire(directory: "/repo", id: id), notices: notices, show: nil)
+            changes.make(.memoryRetire(directory: "/repo", id: id), subject: "Note", verb: "retired", notices: notices)
         }
 
         let refused = retire()
@@ -96,6 +138,25 @@ struct PendingChangesTests {
         #expect(changes.memoryChange(id: id, readAt: previous) == true)
         changes.read("memory", Reading.available(false, readAt: at(5)))
         #expect(changes.memoryChange(id: id, readAt: at(5)) == nil)
+    }
+
+    @Test func forgettingQueuedReadingsTreatsMachineIDsAsOpaque() throws {
+        let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        let files = FileManager.default
+        try files.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? files.removeItem(at: directory) }
+        let first = SavedReadings(machine: "home/one", directory: directory)
+        let second = SavedReadings(machine: "home%2Fone", directory: directory)
+        first.save(Data([1]), .works)
+        second.save(Data([2]), .works)
+        #expect(first.load(.works) == Data([1]))
+        first.save(Data([3]), .machines)
+        try first.forget()
+        #expect(first.load(.works) == nil)
+        #expect(first.load(.machines) == nil)
+        #expect(second.load(.works) == Data([2]))
+        try second.forget()
+        #expect(try files.contentsOfDirectory(atPath: directory.path).isEmpty)
     }
 
     enum PauseReply: CaseIterable {
@@ -118,7 +179,7 @@ struct PendingChangesTests {
         let works = AsyncThrowingStream<RawJSON, any Error>.makeStream()
         let machines = AsyncThrowingStream<RawJSON, any Error>.makeStream()
         let saved = SavedReadings(machine: paired, directory: directory)
-        let observation = RemoteTaskObservation(saved: saved, machine: paired) { read in
+        let observation = RemoteTaskObservation(saved: saved) { read in
             let feed = read == .machinesState() ? machines : works
             return ServerWatch(updates: feed.stream, checkpoint: { _ in }, cancel: { feed.continuation.finish() })
         }
@@ -157,14 +218,12 @@ struct PendingChangesTests {
         let initial = try await nextReading()
         let row = try #require(initial.current?.repositories.first?.tasks.first)
         let run = try #require(row.runningRun)
-        let id = row.identifier ?? row.id.rawValue
-        let pause = changes.make(.pause(task: id), subject: row.title, verb: "paused",
-                                 write: .runPause(work: row.id, run: run.status.id, machine: run.machine),
-                                 notices: notices, show: nil)
+        let pause = changes.make(.runPause(work: row.id, run: run.status.id, machine: run.machine),
+                                 subject: row.title, verb: "paused", notices: notices)
         #expect(changes.apply(to: [row], readAt: initial.readAt).first?.placements.first?.execution.status == .stopped)
         await pause.value
         if reply == .refused {
-            #expect(changes.controlRequest(for: id) == nil)
+            #expect(!changes.hasPendingRunControl(for: row.id))
             #expect(changes.apply(to: [row], readAt: initial.readAt) == [row])
             return
         }
@@ -173,13 +232,13 @@ struct PendingChangesTests {
         works.continuation.yield(try frame(list))
         let lagging = try await nextReading()
         #expect(lagging.readAt == at(fence - 1))
-        #expect(changes.controlRequest(for: id) == PendingChanges.pausing)
+        #expect(changes.hasPendingRunControl(for: row.id))
         #expect(changes.apply(to: [row], readAt: lagging.readAt).first?.placements.first?.execution.status == .stopped)
 
         machines.continuation.yield(try fleet(fence))
         let current = try await nextReading()
         #expect(current.readAt == answer)
-        #expect(changes.controlRequest(for: id) == nil)
+        #expect(!changes.hasPendingRunControl(for: row.id))
         let reported = try #require(current.current?.repositories.first?.tasks.first)
         #expect(reported.placements.first?.execution.status == .waiting)
         #expect(changes.apply(to: [reported], readAt: current.readAt) == [reported])
@@ -189,64 +248,133 @@ struct PendingChangesTests {
         let changes = changes()
         changes.read("sidebar", reading(4))
         changes.read("board", reading(4))
-        changes.make(.abandon(task: "LOO-1"), subject: "LOO-1", verb: "abandoned",
-                     write: .workAbandon(work: work), notices: notices, show: nil)
+        changes.make(.workAbandon(work: work), subject: "LOO-1", verb: "abandoned", notices: notices)
         await machine.answer(Revisions(["planning": 5]))
         changes.read("sidebar", reading(5))
         #expect(changes.changes.count == 1)
         // The board's reading at 4 does not show it yet, the sidebar's at 5 does.
-        #expect(hidden(changes, at: 4) == ["LOO-1"])
-        #expect(hidden(changes, at: 5).isEmpty)
+        #expect(changes.uncovered(at: at(4)).map(\.write) == [.workAbandon(work: work)])
+        #expect(changes.uncovered(at: at(5)).isEmpty)
         changes.ended("board")
         #expect(changes.changes.isEmpty)
     }
 
-    @Test func aRefusalDropsTheChangeAndPostsOneNotice() async {
+    @Test(arguments: [false, true])
+    func refusedCompleteDropsQueuedUndoEvenWithARevision(advanced: Bool) async {
         let changes = changes()
+        changes.read("tasks", reading(4))
         var shown = false
-        changes.make(.complete(task: "LOO-3"), subject: "LOO-3", verb: "completed",
-                     write: .workComplete(work: work, children: nil), notices: notices,
-                     show: Notice.Action("Show") { shown = true })
-        #expect(changes.uncovered(at: at(4)).map(\.command) == [.complete(task: "LOO-3")])
-        await machine.fail(ServerError(code: "conflict", message: "its PR #12 is open", data: .null))
-        #expect(changes.changes.isEmpty)
+        let submit = complete(changes, "LOO-3", show: Notice.Action("Show") { shown = true })
+        let reopenTask = undo(changes, "LOO-3")
+        // An unrelated planning change can give even a refusal a revision.
+        await machine.fail(ServerError(code: "conflict", message: "its PR #12 is open", data: .null,
+                                       revisions: advanced ? at(6) : nil))
+        await submit.value
+        await reopenTask.value
+        #expect(machine.sent.count == 1)
+        #expect(changes.uncovered(at: at(5)).map(\.write) == (advanced ? [.workComplete(work: work, children: nil)] : []))
         #expect(notices.current?.text == "LOO-3 couldn't be completed: its PR #12 is open")
         #expect(notices.current?.action?.title == "Show")
         notices.current?.action?.perform()
         #expect(shown)
-    }
-
-    @Test func aRefusalWhileOtherWritesMovedTheStoreWaitsForTheReading() async {
-        let changes = changes()
-        changes.make(.complete(task: "LOO-1"), subject: "LOO-1", verb: "completed",
-                     write: .workComplete(work: work, children: nil), notices: notices, show: nil)
-        // Another write's planning sync advanced planning while this one failed.
-        await machine.fail(ServerError(code: "outcome_unknown", message: "its PR #12 is open", data: .null,
-                                       revisions: Revisions(["planning": 6])))
-        changes.read("tasks", reading(5))
-        #expect(hidden(changes, at: 5) == ["LOO-1"])
-        #expect(notices.current?.text == "LOO-1 couldn't be completed: its PR #12 is open")
         changes.read("tasks", reading(6))
         #expect(changes.changes.isEmpty)
+    }
+
+    @Test func unknownCompleteChecksWorkWithoutSendingUndo() async {
+        var writes: [ServedWrite] = []
+        var refreshed = false
+        let changes = PendingChanges { write, _ in
+            writes.append(write)
+            throw ServerError(code: "outcome_unknown", message: "Answer lost", data: .null)
+        }
+        let submit = complete(changes, answered: { refreshed = true })
+        let reopenTask = undo(changes)
+        await submit.value
+        await reopenTask.value
+        #expect(writes == [.workComplete(work: work, children: nil)])
+        #expect(refreshed)
+        #expect(changes.changes.isEmpty)
+        #expect(notices.current?.text.contains("didn’t confirm") == true)
+    }
+
+    @Test(.timeLimit(.minutes(1)), arguments: [false, true])
+    func undoSettlesWhileTheFirstRefreshIsStillPending(refused: Bool) async {
+        let changes = changes()
+        let refresh = AsyncStream<Void>.makeStream()
+        let submit = complete(changes, answered: { for await _ in refresh.stream {} })
+        let reopenTask = undo(changes)
+        await machine.answer(nil)
+        if refused {
+            await machine.fail(ServerError(code: "conflict", message: "Work changed", data: .null))
+        } else {
+            await machine.answer(at(6))
+            changes.read("tasks", reading(6))
+        }
+        await reopenTask.value
+        if refused {
+            #expect(changes.changes.map(\.write) == [.workComplete(work: work, children: nil)])
+            #expect(notices.current?.text == "LOO-2 couldn't be reopened: Work changed")
+        } else {
+            #expect(changes.changes.isEmpty)
+        }
+        refresh.continuation.finish()
+        await submit.value
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func completionUsesWorkIdentityForOrderingAndPreviews() async {
+        let other = WorkId("task_22222222222222222222222222222222")
+        let rows = [MobileTaskRow(id: work, identifier: "RENAMED", title: "First"),
+                    MobileTaskRow(id: other, identifier: "LOO-2", title: "Second")]
+        var independent: [ServedWrite] = []
+        let changes = PendingChanges { write, key in
+            if write == .workComplete(work: work, children: nil) { return try await machine.send(write, key) }
+            independent.append(write)
+            return at(5)
+        }
+        complete(changes)
+        await machine.nextSend()
+        #expect(changes.apply(to: rows, readAt: at(4)).map(\.ended) == [true, false])
+        let otherWrite = ServedWrite.workComplete(work: other, children: nil)
+        let claim = ServedWrite.workClaim(work: work)
+        await changes.make(otherWrite, subject: "LOO-2", verb: "completed", notices: notices).value
+        await changes.make(claim, subject: "LOO-2", verb: "claimed", notices: notices).value
+        #expect(changes.apply(to: rows, readAt: at(4)).map(\.owned) == [true, false])
+        #expect(independent == [otherWrite, claim])
+        await machine.answer(at(6))
+    }
+
+    @Test func forgetDuringBackoffStopsRetryAndUndo() async {
+        let changes = changes()
+        let submit = complete(changes)
+        let reopenTask = undo(changes)
+        await machine.fail(URLError(.networkConnectionLost))
+        #expect(changes.link == .blip)
+        changes.invalidate()
+        await submit.value
+        await reopenTask.value
+        #expect(machine.sent.count == 1)
+        #expect(changes.changes.isEmpty)
+        #expect(notices.current == nil)
     }
 
     @Test func aRunWaitsForTheFirstPlanningReadingThatCoversIt() async {
         let changes = changes()
         changes.read("tasks", reading(5))
-        let start = changes.make(.run(task: "LOO-1"), subject: "LOO-1", verb: "started",
-                                 write: .runContinue(work: work), notices: notices, show: nil)
+        let start = changes.make(.runContinue(work: work), subject: "LOO-1", verb: "started", notices: notices)
         await machine.answer(at(6))
         await start.value
-        #expect(changes.controlRequest(for: "LOO-1") == PendingChanges.starting)
+        #expect(changes.hasPendingRunControl(for: work))
         changes.read("tasks", reading(6))
-        #expect(changes.controlRequest(for: "LOO-1") == nil)
+        #expect(!changes.hasPendingRunControl(for: work))
     }
 
     @Test(arguments: [nil, URLError.networkConnectionLost, .notConnectedToInternet, .cannotConnectToHost,
                       .cannotFindHost, .dnsLookupFailed, .timedOut])
     func aLostLinkSendsAgainUnderTheSameRequestID(_ code: URLError.Code?) async throws {
         let changes = changes()
-        complete(changes, "LOO-2")
+        complete(changes)
         if let code {
             await machine.fail(URLError(code))
         } else {
@@ -267,19 +395,11 @@ struct PendingChangesTests {
     @Test(arguments: [URLError.cancelled, .badURL, .serverCertificateUntrusted, .userAuthenticationRequired])
     func aURLRefusalDoesNotResend(_ code: URLError.Code) async throws {
         let changes = changes()
-        complete(changes, "LOO-2")
+        complete(changes)
         await machine.fail(URLError(code))
         #expect(changes.changes.isEmpty)
         #expect(machine.sent.count == 1)
         #expect(notices.current?.text.contains("couldn't be completed") == true)
-    }
-
-    @Test func requestedShowsInTheClickAndARefusalPostsOverIt() async throws {
-        let changes = changes()
-        changes.request("Keep theirs", subject: "LOO-5", write: .workReopen(work: work), notices: notices)
-        #expect(notices.current?.text == "LOO-5 Keep theirs requested")
-        await machine.fail(ServerError(code: "conflict", message: "it has no checkout", data: .null))
-        #expect(notices.current?.text == "LOO-5 Keep theirs couldn't be requested: it has no checkout")
     }
 
     @Test func revisionsCoverOnlyWhenEveryDomainIsReached() {

@@ -110,6 +110,18 @@ pub(crate) fn reclaim_sync_operation(mut owner: GitOperationOwner) -> OpsResult<
     let path = operation_path(&owner.worktree)?;
     let mut file = create_record(&path)?;
     lock_record(&mut file)?;
+    // Another sync may have started while the resolver held no fence.
+    // Preserve its receipt and sequencer even when our resolver asks to abort.
+    let repo = &owner.worktree;
+    if intervention_state(repo)? == Some("merge")
+        && (current_branch(repo)?.as_ref() != Some(&owner.branch)
+            || rev_parse(repo, "HEAD")? != owner.head
+            || Some(rev_parse(repo, "MERGE_HEAD")?) != owner.target_sha)
+    {
+        return Err(OpsError::Message(
+            "refusing to reclaim a different merge".into(),
+        ));
+    }
     owner.locked_at = Some(now_secs());
     write_json(&mut file, &owner)?;
     Ok(SyncOperation { file, path, owner })

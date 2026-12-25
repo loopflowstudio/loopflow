@@ -3040,3 +3040,94 @@ fn publish_keeps_the_prs_base_and_names_a_disagreement() {
         "main"
     );
 }
+
+#[test]
+fn policy_conflict_aborts_without_pushing_and_reports_the_choice() {
+    let resolver = r#"#!/usr/bin/python3
+import json, sys
+if '--version' in sys.argv:
+    print('fixture')
+    sys.exit(0)
+json.loads(sys.stdin.readline())
+print(json.dumps({'type':'system','subtype':'init','session_id':'fixture-thread'}), flush=True)
+answer = '```json\n{"status":"needs_judgment","summary":"Keep manual dequeue or re-arm?"}\n```'
+print(json.dumps({'type':'assistant','message':{'content':[{'type':'text','text':answer}]}}), flush=True)
+print(json.dumps({'type':'result','uuid':'fixture-result','session_id':'fixture-thread','subtype':'success','is_error':False,'result':answer}), flush=True)
+for line in sys.stdin:
+    pass
+"#;
+    let _env = EnvGuard::new(&[("claude", resolver)]);
+    let repo = create_conflicting_repo();
+    repo.create_file(".lf/config.yaml", "agent: claude\n");
+    repo.create_file(".gitignore", ".lf/prompts/\n.lf/tmp/\n");
+    repo.stage_all();
+    repo.commit("configure resolver");
+    repo.push_new_branch("feature");
+    let head = repo.head_sha();
+    let output = Command::new(env!("CARGO_BIN_EXE_lf"))
+        .args(["sync", "origin/main"])
+        .current_dir(repo.path())
+        .output()
+        .unwrap();
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success());
+    assert!(
+        stderr.contains("needs judgment: Keep manual dequeue or re-arm?"),
+        "{stderr}"
+    );
+    assert_eq!(repo.head_sha(), head);
+    assert_eq!(git(repo.path(), &["status", "--porcelain"]), "");
+    assert_eq!(
+        loopflow_execution::git::intervention_state(repo.path()).unwrap(),
+        None
+    );
+    assert!(git(repo.path(), &["ls-remote", "origin", "refs/heads/feature"]).starts_with(&head));
+}
+
+#[test]
+fn policy_conflict_already_aborted_by_resolver_keeps_its_summary() {
+    let _env = EnvGuard::new(&[]);
+    let repo = create_conflicting_repo();
+    let head = repo.head_sha();
+    let recovery = start_conflicting_recovery(&repo);
+    let result = recover_sync(recovery, || {
+        loopflow_execution::ops::abort_sync_for_resolution(repo.path(), false)?;
+        Err(OpsError::SyncNeedsJudgment {
+            onto: "origin/main".into(),
+            summary: "Which policy?".into(),
+        })
+    });
+    assert!(
+        matches!(result, Err(OpsError::SyncNeedsJudgment { summary, .. }) if summary == "Which policy?")
+    );
+    assert_eq!(repo.head_sha(), head);
+    assert_eq!(git(repo.path(), &["status", "--porcelain"]), "");
+    assert!(!repo.path().join(".git/loopflow/rebase-owner.json").exists());
+}
+
+#[test]
+fn policy_conflict_does_not_abort_a_replacement_merge() {
+    let _env = EnvGuard::new(&[]);
+    let repo = create_conflicting_repo();
+    let recovery = start_conflicting_recovery(&repo);
+    let result = recover_sync(recovery, || {
+        loopflow_execution::ops::abort_sync_for_resolution(repo.path(), false)?;
+        repo.create_branch("other");
+        drop(start_conflicting_recovery(&repo));
+        Err(OpsError::SyncNeedsJudgment {
+            onto: "origin/main".into(),
+            summary: "Which policy?".into(),
+        })
+    });
+    assert!(
+        matches!(result, Err(OpsError::Message(message)) if message.contains("different merge"))
+    );
+    assert_eq!(
+        loopflow_execution::git::intervention_state(repo.path()).unwrap(),
+        Some("merge")
+    );
+    repo.create_file("conflict.txt", "combined\n");
+    git(repo.path(), &["add", "conflict.txt"]);
+    continue_sync_for_resolution(repo.path(), false)
+        .expect("replacement retained its own branch receipt");
+}

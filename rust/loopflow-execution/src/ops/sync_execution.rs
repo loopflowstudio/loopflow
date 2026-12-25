@@ -10,6 +10,7 @@ use crate::ops::{
 };
 use crate::prompt::process::{prepare_process_prompt, ContextSourceOverrides, ProcessPromptInput};
 use anyhow::{anyhow, Result};
+use loopflow_storage::session::SessionWork;
 use std::path::Path;
 use std::process::Command;
 use std::time::Instant;
@@ -159,6 +160,7 @@ pub(super) fn run_sync_in(
                         recovery,
                         progress,
                         &recovery_config,
+                        None,
                     )?,
                     true,
                 )),
@@ -227,16 +229,24 @@ pub fn checkpoint_uncommitted_work(repo: &Path, message: &str) -> Result<bool> {
     Ok(true)
 }
 
+#[derive(Debug, serde::Deserialize)]
+#[serde(tag = "status", content = "summary", rename_all = "snake_case")]
+enum SyncConflictConclusion {
+    Resolved(serde::de::IgnoredAny),
+    NeedsJudgment(String),
+}
+
 /// Run one conflict resolution under the owning operation's scoped IDs.
 /// The agent continues the existing sequencer. The caller keeps ownership
 /// and performs verification and the single push.
-fn resolve_sync_conflict(
+pub(super) fn resolve_sync_conflict(
     repo_root: &Path,
     onto: &str,
     detail: &str,
     recovery: Option<Box<crate::ops::SyncRecovery>>,
     progress: &impl Progress,
     config: &Config,
+    unattended: Option<SessionWork>,
 ) -> Result<crate::ops::SyncVerification, OpsError> {
     let recovery = recovery
         .ok_or_else(|| OpsError::Message("sync conflict has no owned recovery operation".into()))?;
@@ -244,9 +254,31 @@ fn resolve_sync_conflict(
         "<lf:sync-conflict>\nSync onto: {onto}\n{detail}\nContinue the existing owned sequencer; do not start another sync or push.\n</lf:sync-conflict>"
     );
     progress.status("Launching sync agent to resolve conflicts...");
+    let recovery_head = recovery.original_head().to_owned();
     recover_sync(*recovery, || {
-        process_skill_agent(repo_root, "sync-conflicts", Some(&context), config)
-            .map_err(|error| OpsError::Message(error.to_string()))
+        let abort_on_failure = unattended.is_some();
+        let judgment = |summary| OpsError::SyncNeedsJudgment {
+            onto: onto.to_owned(),
+            summary,
+        };
+        let answer = match run_resolver(repo_root, context, config, unattended) {
+            Ok(answer) => answer,
+            Err(error) if abort_on_failure => return Err(judgment(error.to_string())),
+            Err(error) => return Err(OpsError::Message(error.to_string())),
+        };
+        let verdict = super::parse_conclusion("sync-conflicts", &answer);
+        if let Ok(SyncConflictConclusion::NeedsJudgment(summary)) = verdict {
+            return Err(judgment(summary));
+        }
+        if abort_on_failure
+            && (crate::git::intervention_state(repo_root)?.is_some()
+                || crate::git::rev_parse(repo_root, "HEAD")? == recovery_head)
+        {
+            return Err(judgment("sync-conflicts left the merge unfinished".into()));
+        }
+        // Older resolvers only ran --continue. finish_sync still proves
+        // ancestry and branch identity before any push.
+        Ok(())
     })
 }
 
@@ -277,6 +309,7 @@ pub(super) fn with_sync_retry<T>(
                 recovery,
                 progress,
                 &load_config_or_default(Some(repo_root)),
+                None,
             )?;
             progress.status(&format!("Retrying {label} after sync..."));
             op(Integration::Completed)
@@ -285,27 +318,22 @@ pub(super) fn with_sync_retry<T>(
     }
 }
 
-/// Launch an agent with a named skill when an ops command needs judgment.
-///
-/// Used when mechanical operations hit a situation that requires agent
-/// reasoning — e.g., sync conflicts that need conflict resolution.
-fn process_skill_agent(
+fn run_resolver(
     repo_root: &Path,
-    skill_name: &str,
-    context: Option<&str>,
+    context: String,
     config: &Config,
-) -> Result<()> {
+    work: Option<SessionWork>,
+) -> Result<String> {
+    let skill_name = "sync-conflicts";
     let skill = load_skill(skill_name, repo_root)?;
-
-    let message = context.map(|value| value.to_string());
-    let prepared = prepare_process_prompt(
+    let mut prepared = prepare_process_prompt(
         config,
         ProcessPromptInput {
             repo_root: repo_root.to_path_buf(),
             skill: Some(skill_name.to_string()),
             resolved_skill: Some(skill),
             mode: Mode::Headless,
-            message,
+            message: Some(context),
             source_overrides: ContextSourceOverrides {
                 // Sync conflicts already name the affected paths in `context`.
                 // Embedding every authored file here makes the task prompt grow
@@ -320,6 +348,7 @@ fn process_skill_agent(
         },
     )?;
 
+    prepared.config.output_schema = Some(super::conclusion_schema(["resolved", "needs_judgment"]));
     let agent = &prepared.config.agent;
     let provider = agent.harness.as_str().to_owned();
     let model = agent.model.clone();
@@ -332,6 +361,7 @@ fn process_skill_agent(
         &crate::agent::system_prompt_with_structured_replies(&prepared.config),
         &prepared.config.task_prompt,
     );
+    let stream = work.is_none();
     let capture = crate::session_record::SessionRecorder::begin_with_context(
         crate::session_record::SessionCaptureSpec {
             harness: provider,
@@ -343,7 +373,7 @@ fn process_skill_agent(
             skill: Some(skill_name.to_string()),
             subjects: Vec::new(),
             graph: crate::session_record::SessionGraphMembership::Independent,
-            work: None,
+            work,
         },
         &context,
         Some(crate::session_record::AgentProcessRequest::from_prepared(
@@ -354,7 +384,7 @@ fn process_skill_agent(
 
     let launch = prepared.config;
     let process = ProcessConfig {
-        stream: true,
+        stream,
         runtime: Some(capture.clone()),
         ..Default::default()
     };
@@ -364,6 +394,7 @@ fn process_skill_agent(
         Ok(result) if result.exit_code == 0 => "completed",
         Ok(_) | Err(_) => "failed",
     };
+    let recording = capture.recording();
     capture.finish(outcome)?;
     let result = result?;
     if result.exit_code != 0 {
@@ -378,5 +409,12 @@ fn process_skill_agent(
             result.exit_code
         ));
     }
-    Ok(())
+    if let Some(recording) = recording {
+        if let Ok(Some(answer)) =
+            crate::transcript::answer::input_final_answer(&recording.store, &capture.artifact_key())
+        {
+            return Ok(answer);
+        }
+    }
+    Ok(result.stdout)
 }

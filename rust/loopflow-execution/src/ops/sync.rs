@@ -83,6 +83,12 @@ pub struct SyncRecovery {
     delivery: WorkspaceDelivery,
 }
 
+impl SyncRecovery {
+    pub(super) fn original_head(&self) -> &str {
+        &self.operation.owner().head
+    }
+}
+
 pub fn plan_sync(
     repo: &Path,
     onto: Option<&str>,
@@ -266,7 +272,17 @@ pub fn recover_sync(
 ) -> OpsResult<SyncVerification> {
     let owner = recovery.operation.release();
     let worktree = owner.worktree.clone();
-    launch()?;
+    if let Err(error) = launch() {
+        if matches!(error, OpsError::SyncNeedsJudgment { .. }) {
+            let operation = reclaim_sync_operation(owner)?;
+            // The resolver may already have run lf sync --abort.
+            if intervention_state(&worktree)? == Some("merge") {
+                abort_merge(&worktree)?;
+            }
+            operation.complete()?;
+        }
+        return Err(error);
+    }
     let operation = reclaim_sync_operation(owner)?;
     finish_sync(
         &worktree,

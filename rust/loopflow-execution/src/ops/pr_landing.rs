@@ -33,33 +33,6 @@ enum RepairConclusion {
     Blocked(String),
 }
 
-/// The conclusion's shape, enforced natively where the provider supports it.
-fn repair_conclusion_schema() -> serde_json::Value {
-    serde_json::json!({
-        "type": "object",
-        "properties": {
-            "status": {"type": "string", "enum": ["published", "blocked"]},
-            "summary": {"type": "string"},
-        },
-        "required": ["status", "summary"],
-        "additionalProperties": false,
-    })
-}
-
-fn parse_repair_conclusion(answer: &str) -> OpsResult<RepairConclusion> {
-    let json = answer.trim();
-    let json = json
-        .strip_prefix("```json")
-        .and_then(|json| json.strip_suffix("```"))
-        .unwrap_or(json)
-        .trim();
-    serde_json::from_str(json).map_err(|error| {
-        OpsError::Message(format!(
-            "ci-fix returned an unreadable result: {error}\n{answer}"
-        ))
-    })
-}
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum LandingObservation {
     /// A person removed the PR's merge request.
@@ -334,7 +307,7 @@ fn admit_ci_fix(landing: &PrLanding, incident: &CiIncident, checks: &[CiCheck]) 
         let mut argv = vec![context.lf_bin.to_string_lossy().into_owned()];
         argv.extend(crate::graph::step_command(
             None,
-            Some(&repair_conclusion_schema()),
+            Some(&super::conclusion_schema(["published", "blocked"])),
             command,
         ));
         let worker_step = format!("repair:{}", incident.identity);
@@ -509,7 +482,7 @@ fn settle_repairs(
                     session.id
                 )),
             ),
-            (Some(_), Some(answer)) => match parse_repair_conclusion(&answer) {
+            (Some(_), Some(answer)) => match super::parse_conclusion("ci-fix", &answer) {
                 Ok(RepairConclusion::Published(_)) => (Some("published"), None),
                 Ok(RepairConclusion::Blocked(reason)) => (Some("blocked"), Some(reason)),
                 Err(error) => (None, Some(error.to_string())),

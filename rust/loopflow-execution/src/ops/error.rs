@@ -36,6 +36,8 @@ pub enum OpsError {
     /// The commit landed in the checkout; only its push failed.
     #[error("{0}\nThe commit stays local; the next `lf commit` pushes it")]
     PushFailed(String),
+    #[error("sync onto {onto} needs judgment: {summary}")]
+    SyncNeedsJudgment { onto: String, summary: String },
     #[error("sync onto {onto} failed ({detail})")]
     SyncConflict {
         onto: String,

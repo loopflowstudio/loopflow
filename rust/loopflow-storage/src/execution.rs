@@ -71,7 +71,7 @@ pub enum TaskState {
 }
 
 impl TaskState {
-    pub fn label(&self) -> &'static str {
+    pub const fn label(&self) -> &'static str {
         match self {
             Self::Unstarted => "unstarted",
             Self::Idle => "idle",

@@ -2065,7 +2065,7 @@ mod tests {
             ),
         );
         assert!(
-            matches!(&refused, Err(crate::StoreError::InvalidAuthority(why)) if why.contains("own ancestor")),
+            matches!(&refused, Err(crate::StoreError::InvalidData(why)) if why.contains("own ancestor")),
             "{refused:?}"
         );
     }

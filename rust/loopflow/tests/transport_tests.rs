@@ -27,7 +27,6 @@ use sha2::{Digest, Sha256};
 struct Fixture {
     home: tempfile::TempDir,
     repo: TestRepo,
-    login_shell: Option<PathBuf>,
 }
 
 impl Drop for Fixture {
@@ -84,7 +83,6 @@ impl Fixture {
         Self {
             home,
             repo: TestRepo::new(),
-            login_shell: None,
         }
     }
     fn command(&self, args: &[&str]) -> Command {
@@ -2461,7 +2459,7 @@ struct ServerProof<'a> {
 }
 
 impl<'a> ServerProof<'a> {
-    fn start(fixture: &'a Fixture, supervised: bool) -> Self {
+    fn new(fixture: &'a Fixture, supervised: bool) -> Self {
         // The server observes an installed Machine; startup creates no Work.
         tokio::runtime::Runtime::new()
             .unwrap()
@@ -2471,13 +2469,17 @@ impl<'a> ServerProof<'a> {
                 ),
             ))
             .unwrap();
-        let mut service = Self {
+        Self {
             fixture,
             child: None,
             supervised,
             remote_address: None,
             executable: env!("CARGO_BIN_EXE_lf").into(),
-        };
+        }
+    }
+
+    fn start(fixture: &'a Fixture, supervised: bool) -> Self {
+        let mut service = Self::new(fixture, supervised);
         if supervised {
             let mut child = Command::new("uv")
                 .args([
@@ -2565,19 +2567,15 @@ impl<'a> ServerProof<'a> {
 
     fn launch(&self) -> Child {
         let tailscale = self.fixture.home.path().join("bin/tailscale");
-        let path = if tailscale.exists() || self.fixture.login_shell.is_some() {
+        let path = if tailscale.exists() {
             "/usr/bin:/bin".to_owned()
         } else {
             std::env::var("PATH").unwrap_or_default()
         };
         let mut command = self.command(&["server", "run"]);
         command.env_remove("SHELL");
-        if let Some(shell) = &self.fixture.login_shell {
-            command.env("SHELL", shell).env("PATH", path);
-        } else {
-            command.env("PATH", self.fixture.path_with_bin(&path));
-        }
         command
+            .env("PATH", self.fixture.path_with_bin(&path))
             .env_remove("RUST_LOG")
             .stdout(Stdio::null())
             .stderr(Stdio::null())
@@ -3874,8 +3872,10 @@ dd ibs=1 obs=7 count=7 of="$HOME/live-answer" < /dev/tty 2>/dev/null
 }
 
 #[test]
-fn session_open_uses_the_machine_login_environment_until_server_restart() {
-    let mut fixture = Fixture::new();
+fn server_restart_refreshes_only_new_held_sessions() {
+    use loopflow_execution::installation::{file_sha256, server::EpochFence};
+
+    let fixture = Fixture::new();
     let home = fixture.home.path();
     fixture.named_provider(
         "login-shell",
@@ -3899,15 +3899,33 @@ if [ "$1" = --version ]; then echo '2.1.302'; exit; fi
 case ":$PATH:" in *":$HOME/.opencode/bin:"*) repaired=yes;; *) repaired=no;; esac
 printf 'value=%s\nLF=%s\nTERM=%s\nCOLORTERM=%s\nrepaired=%s\n' \
     "${LOOPFLOW_QA_SNAPSHOT-unset}" "${LF_SNAPSHOT-unset}" "$TERM" "$COLORTERM" "$repaired" > "$HOME/launch-env"
+echo "$$" > "$HOME/provider-pid"
 printf 'ready\n'
-read -r answer
+read -r answer < /dev/tty
+printf 'still=%s\n' "${LOOPFLOW_QA_SNAPSHOT-unset}"
 "#,
     );
-    fixture.login_shell = Some(home.join("bin/login-shell"));
+    let service = ServerProof::new(&fixture, false);
+    let selected = file_sha256(&service.executable).unwrap();
+    let restart = |args: &[&str]| {
+        let output = service
+            .command(args)
+            .env("SHELL", home.join("bin/login-shell"))
+            .env("PATH", "/usr/bin:/bin")
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+        let status: client::Status = serde_json::from_slice(&output.stdout).unwrap();
+        assert!(status.ready);
+        assert_eq!(status.executable_sha256.as_ref(), Some(&selected));
+        let instance = status.instance.unwrap();
+        assert_eq!(instance, service.connect().welcome().instance);
+        instance
+    };
     std::fs::write(home.join("profile-value"), "at-boot").unwrap();
-    let mut service = ServerProof::start(&fixture, false);
+    let before = restart(&["server", "restart"]);
     std::fs::write(home.join("profile-value"), "after-restart").unwrap();
-    let open = |service: &ServerProof<'_>, expected: &str| {
+    let open = |expected: &str| {
         let session = service.prepare_held_session(None);
         let terminal = service.start_held_session(&session);
         let mut viewer = fixture.held_viewer(&terminal);
@@ -3917,18 +3935,32 @@ read -r answer
             launch,
             format!("value={expected}\nLF=unset\nTERM=xterm-256color\nCOLORTERM=truecolor\nrepaired=yes\n"),
         );
-        viewer.input("done\n");
-        viewer.finish();
-        fixture.held_ends(&terminal);
+        (terminal, viewer)
     };
-    open(&service, "at-boot\nvalue=with=equals");
+    let finish = |terminal: &str, mut viewer: Viewer, expected: &str| {
+        viewer.input("done\n");
+        until_out(&mut viewer, &format!("still={expected}"));
+        viewer.finish();
+        fixture.held_ends(terminal);
+    };
+    let (terminal, viewer) = open("at-boot\nvalue=with=equals");
+    let provider = fixture.wait_file("provider-pid").trim().parse().unwrap();
+    let holder = command_line(provider).0;
+    assert!(
+        command_line(holder).1.contains("holder run"),
+        "provider {provider}, parent {holder}"
+    );
+    drop(viewer);
     assert_eq!(
         std::fs::read_to_string(home.join("profile-runs")).unwrap(),
         "profile ran\n"
     );
-    service.restart();
-    service.ready();
-    open(&service, "after-restart\nvalue=with=equals");
+    let after = restart(&["server", "restart", "--json"]);
+    assert_ne!(before, after);
+    assert_eq!(command_line(provider).0, holder);
+    finish(&terminal, fixture.held_viewer(&terminal), "at-boot");
+    let (terminal, viewer) = open("after-restart\nvalue=with=equals");
+    finish(&terminal, viewer, "after-restart");
     assert_eq!(
         std::fs::read_to_string(home.join("profile-runs")).unwrap(),
         "profile ran\nprofile ran\n"
@@ -3944,9 +3976,12 @@ read -r answer
         "#!/bin/sh\nexport LOOPFLOW_QA_SNAPSHOT=discard-me\neval \"$2\"\nexit 1\n",
     )
     .unwrap();
-    service.restart();
-    service.ready();
-    open(&service, "unset");
+    // A detached server still owns admission after losing its socket.
+    std::fs::remove_file(fixture.endpoint("machine")).unwrap();
+    assert_ne!(restart(&["server", "restart"]), after);
+    let (terminal, viewer) = open("unset");
+    finish(&terminal, viewer, "unset");
+    EpochFence::lock(home).unwrap().stop_server().unwrap();
 }
 
 #[test]
@@ -4115,8 +4150,7 @@ fn antigravity_steer_rolls_over_a_cold_thread_in_the_same_terminal() {
     antigravity_steer_restarts(true);
 }
 
-fn antigravity_steer_restarts(cold: bool) {
-    let fixture = Fixture::new();
+fn open_held_antigravity(fixture: &Fixture) -> (MachineServer, Terminal) {
     let path = fixture.named_provider(
         "agy",
         r#"#!/bin/sh
@@ -4126,6 +4160,8 @@ if [ -n "$LF_LAUNCH_STEERS" ]; then
   [ -z "$LF_WAKE_STEERS" ] || exit 68
   printf '%s\n' "$@" > "$HOME/wake-argv"
   printf 'steer opened in the same terminal\r\n'
+  # Stop before the replacement's first hook can pick up the late steer.
+  if [ -e "$HOME/term-received" ]; then read -r answer; exit 0; fi
 fi
 exec python3 "$HOME/bin/agy_fixture.py" "$@"
 "#,
@@ -4136,15 +4172,20 @@ exec python3 "$HOME/bin/agy_fixture.py" "$@"
     )
     .unwrap();
     std::fs::write(fixture.home.path().join("tui-hold"), "").unwrap();
+    let server =
+        MachineServer::start_with_path(env!("CARGO_BIN_EXE_lf"), fixture.home.path(), &path);
+    let mut command = fixture.command(&["-a", "agy", "resume"]);
+    command.env("PATH", path);
+    (server, Terminal::spawn_with_placement(command, Some(true)))
+}
+
+fn antigravity_steer_restarts(cold: bool) {
+    let fixture = Fixture::new();
     let first_turn = fixture.home.path().join("tui-new");
     if cold {
         std::fs::write(&first_turn, "Earlier request in the old thread").unwrap();
     }
-    let _service =
-        MachineServer::start_with_path(env!("CARGO_BIN_EXE_lf"), fixture.home.path(), &path);
-    let mut command = fixture.command(&["-a", "agy", "resume"]);
-    command.env("PATH", path);
-    let mut view = Terminal::spawn_with_placement(command, Some(true));
+    let (_service, mut view) = open_held_antigravity(&fixture);
     let first = fixture.launches(1).pop().unwrap();
     let session = session_of(&fixture.sql(), &first);
     let terminal = fixture.terminal_of(&session);
@@ -4228,6 +4269,73 @@ exec python3 "$HOME/bin/agy_fixture.py" "$@"
         )
         .unwrap();
     assert!(released && delivered);
+}
+
+#[test]
+fn a_slow_antigravity_wake_keeps_its_original_steer_after_the_claim_expires() {
+    let fixture = Fixture::new();
+    let home = fixture.home.path();
+    std::fs::write(home.join("tui-term-once"), "wait-for-release").unwrap();
+    let (_service, mut view) = open_held_antigravity(&fixture);
+    fixture.wait_file("tui-ready");
+    let sql = fixture.sql();
+    let session = session_of(&sql, &fixture.launches(1)[0]);
+    let terminal = fixture.terminal_of(&session);
+
+    let original = "use the other table";
+    let steer = fixture
+        .command(&["steer", &session, original])
+        .output()
+        .unwrap();
+    assert!(steer.status.success(), "{steer:?}");
+    fixture.wait_file("term-received");
+
+    // Expire the claim and save another steer while the outgoing provider is still held.
+    let original_id = sql
+        .query_row(
+            "UPDATE steer_delivered SET claimed_at=claimed_at-60
+             WHERE session_id=?1 AND delivered_at IS NULL RETURNING steer_id",
+            [&session],
+            |row| row.get::<_, String>(0),
+        )
+        .unwrap();
+    let store = loopflow_execution::store::open_sqlite(&home.join("loopflow.db")).unwrap();
+    let late = store
+        .save_session_steer(
+            &session,
+            "Fixture author",
+            "read this at the next boundary",
+            loopflow_storage::steer::SteerDeliveryMode::Immediate,
+        )
+        .unwrap();
+    std::fs::write(home.join("release"), "").unwrap();
+
+    view.wait_text("steer opened in the same terminal");
+    let arguments = fixture.wait_file("wake-argv");
+    assert!(arguments.contains(original), "{arguments}");
+    assert!(!arguments.contains(&late.text), "{arguments}");
+    let receipt = store.steer_recipients(&late.id).unwrap();
+    let reader = &receipt.readers[0];
+    assert_eq!(reader.session.as_str(), session);
+    assert!(!reader.delivered);
+    assert_eq!(reader.start_failure, None);
+    // The replacement stub skips its first hook, so confirm the opening
+    // steer here and withdraw the late steer before either can wake a new child.
+    let original_id = loopflow_model::id::SteerId::parse(&original_id).unwrap();
+    store
+        .deliver_session_steers(&session, &[original_id])
+        .unwrap();
+    assert!(matches!(
+        store.retract_steer(&late.id).unwrap(),
+        Some(loopflow_storage::steer::SteerRetraction::Retracted { .. })
+    ));
+    view.keyboard
+        .as_mut()
+        .unwrap()
+        .write_all(b"/exit\n")
+        .unwrap();
+    assert!(view.wait_exit().success());
+    fixture.held_ends(&terminal);
 }
 
 fn open_held_codex(fixture: &Fixture, args: &[&str]) -> (MachineServer, Terminal) {

@@ -183,6 +183,15 @@ pub struct AgentConfig {
 }
 
 impl AgentConfig {
+    pub(crate) fn launch_delivery(&self) -> Option<crate::context_block::ContextDelivery> {
+        let mut delivery = self.conversation_context.clone()?;
+        delivery.capture_key = self
+            .env
+            .get(crate::session_record::CAPTURE_KEY_ENV)
+            .cloned();
+        Some(delivery)
+    }
+
     pub fn new(agent: Agent) -> Self {
         Self {
             agent,

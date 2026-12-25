@@ -294,6 +294,7 @@ mod tests {
             .iter()
             .enumerate()
             .map(|(index, repo)| ContextDelivery {
+                capture_key: None,
                 identity: None,
                 repository: None,
                 repo: repo.path().to_owned(),
@@ -347,6 +348,7 @@ mod tests {
         )
         .unwrap();
         let context = ContextDelivery {
+            capture_key: None,
             identity: None,
             repository: None,
             repo: home.path().to_owned(),
@@ -391,6 +393,7 @@ mod tests {
         std::env::set_var("LF_HOME", home.path());
         std::env::set_var("LF_BIN", std::env::current_exe().unwrap());
         let context = ContextDelivery {
+            capture_key: None,
             identity: None,
             repository: None,
             repo: home.path().to_owned(),
@@ -439,6 +442,7 @@ mod tests {
         std::env::set_var("LF_HOME", home.path());
         std::env::set_var("LF_BIN", std::env::current_exe().unwrap());
         let context = ContextDelivery {
+            capture_key: None,
             identity: None,
             repository: None,
             repo: home.path().to_owned(),
@@ -631,6 +635,7 @@ const selectModel = (thread, model) => send(process.env.TEST_MODEL_SOCKET, { thr
         std::env::set_var("LF_HOME", repo.path().join("machine"));
         std::env::set_var("LF_BIN", recording_lf(repo.path()));
         let context = ContextDelivery {
+            capture_key: None,
             identity: None,
             repository: None,
             repo: repo.path().to_owned(),
@@ -1064,6 +1069,7 @@ await fire('session_shutdown', {{}});
         std::env::set_var("LF_HOME", repo.path().join("machine"));
         std::env::set_var("LF_BIN", std::env::current_exe().unwrap());
         let context = ContextDelivery {
+            capture_key: None,
             identity: None,
             repository: None,
             repo: repo.path().to_owned(),

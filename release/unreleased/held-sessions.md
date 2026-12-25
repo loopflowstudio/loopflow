@@ -6,5 +6,5 @@ turn.
 Work sessions now get their environment from the Machine server's interactive
 login shell at startup. Move any exports that work sessions need out of the
 terminal running `lf resume` and into the Machine's login shell startup files,
-then restart the Machine server. Already-running providers keep their
+then run `lf server restart`. Already-running providers keep their
 environment.

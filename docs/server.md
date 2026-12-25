@@ -3,6 +3,7 @@
 ```bash
 lf server status               # check local client server readiness and any connection error
 lf server status --diagnostics --json   # live threads, SQLite opens, spawned commands, and held facts
+lf server restart              # replace the local server and refresh its login-shell environment snapshot
 lf install                     # update Loopflow and keep its server registration in sync
 ```
 
@@ -30,6 +31,7 @@ Each operation lists its permitted callers (`x-callers`), visibility
 | Run work on another computer | `lf machine add mini`, then `lf --machine mini …` |
 | Check Desktop's connection to Loopflow | `lf server status` |
 | Check server threads, store opens, and spawns | `lf server status --diagnostics --json` |
+| Restart the server to pick up shell startup changes | `lf server restart` |
 | Install or update Loopflow and its server | `lf install` |
 
 Machine commands choose **where work runs**. The server opens a Task's files,
@@ -70,10 +72,10 @@ disk or on GitHub.
   Mobile mark the reply as unconfirmed and use `checkpoint.get` to check what
   was recorded. Automatic recovery only reads the original checkpoint.
 - **Conversations.** Agents run in a **holder** process beside the server, not
-  inside it. When `lf install` restarts the server or a connection drops,
-  agents keep running, Desktop shows **Reconnecting…**, input pauses, and the
-  pane catches up from buffered output once reconnected. Selection, copy, Find,
-  and scrollback stay usable throughout. Click **Retry connection** if automatic
+  inside it. Agents keep running through server restarts and connection drops.
+  Desktop shows **Reconnecting…** and pauses input. The pane catches up from
+  buffered output once reconnected. Selection, copy, Find, and scrollback stay
+  usable throughout. Click **Retry connection** if automatic
   retries stop, or **Refresh session** in the pane title menu if the status
   connection is lost; neither restarts the agent or replays uncertain
   keystrokes.
@@ -590,6 +592,19 @@ once a newer primary Run supersedes it. Run detail also includes each step's
 step ID, generation, and any recorded answer. Named Projects completed only by their
 tracker and Tasks canceled only upstream stay open here.
 
+## Restart the server
+
+Run `lf server restart` after editing shell startup files such as `.zshrc`
+or if the server started without held terminals. New work sessions and Desktop
+shells use the [refreshed environment](sessions.md#work-session-environment-and-launch-flags). Running agents keep
+their environment while [Desktop reconnects](#keep-working-through-a-connection-loss).
+Reopen [browser review pages](#browser-review-pages) with `lf page show <path>`.
+
+The command starts a new server even if the same build is running. It respects
+disabled background access settings. It waits up to 25 seconds for
+readiness and prints status JSON with the new `instance` ID, with or without
+`--json`. For a remote Machine, run `lf --machine <machine> server restart`.
+
 ## Updates and disabled background access
 
 `lf install` updates the Machine without ending compatible held conversations
@@ -660,8 +675,8 @@ declared action buttons speak directly to `lf server` over WebSocket.
   `work.create`, `work.update`, `steer.send`, and `memory.*` are ever granted)
   (pages without `#lf-page` receive zero WebSocket operations).
 - `lf server status` never prints tokens, and tokens are never written to disk.
-- Restarting or stopping `lf server` (including during `lf install`) invalidates
-  all page tokens. Any open browser tab shows a banner
+- Restarting or stopping the server invalidates all page tokens. Any open
+  browser tab shows a banner
   (`Loopflow server disconnected — run lf page show <path>`) and falls back to
   copying replies to the clipboard until reopened. The port stays the same, so
   the reopened page keeps your unsent notes and the receipts of actions it ran.

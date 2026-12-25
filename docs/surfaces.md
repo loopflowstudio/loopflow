@@ -980,6 +980,37 @@ steering and switching Work preserve the terminal grid on your Machine.
   active Session. An open stream supplies a live snippet. A saved snippet shows
   its time today or its date on earlier days. Cards without either show the
   Run step when available. Tap a tile to open its Chat.
+- **Create Work.** Tap **+** in the Work list (or **New Work** on an empty
+  list), write or dictate what you want (for example, “Add retry metrics for
+  webhook delivery”), choose a repository on your paired Machine, and tap
+  **Create & start**. If the Machine answers while the sheet is open, the new
+  Task opens right away. If the connection drops, the server restarts, or you
+  tap **Close** mid-flight, the sheet closes and your request stays at the top
+  of the Work list in its own words (`Starting…` or `Waiting for <Machine>`):
+
+  ```text
+  Add retry metrics for webhook delivery
+  Waiting for Laptop
+  ```
+
+  Mobile checks the receipt on that Machine automatically on launch, when the
+  connection returns, and on pull-to-refresh—resending under the same request
+  ID only when the Machine has no receipt yet or asks to continue—and replaces
+  the pending row with the real Task once a live reading lists it. A refusal
+  while **New Work** is open keeps your draft in the sheet with the reason; a
+  refusal after closing or on retry leaves a `Not started` row with the reason
+  at the top of the list. Tap a `Not started` row to edit and try again
+  (without overwriting any separate unsent draft) or swipe left and tap
+  **Delete**; `Starting…` and `Waiting for <Machine>` rows are non-interactive
+  so you cannot send a duplicate or discard an unconfirmed request. If the
+  Machine created the Task but could not confirm its start, the Task stays
+  visible in the main list—outside `"N without a conversation"`—carrying the
+  Machine’s explanation until you open it or a primary Run starts; if the Task
+  was removed or ended before reconnect, the pending row clears and a Notice
+  shows the explanation. Pending creations show on open filters (not **Done**
+  or a filtered Wave), follow the selected repository and search bar, and stay
+  scoped to their Machine—pairing another Machine hides them without sending
+  them elsewhere, and re-pairing the original Machine reconciles them.
 - **Work actions.** Open the header’s `···` menu for
   **Run**, **Continue**, **Pause**, **Review checkpoint**, **Turn Auto on/off**,
   **Attend** or **Unattend**, **Complete Work**, **Start from…**, and **Abandon Work** (along
@@ -1089,8 +1120,10 @@ steering and switching Work preserve the terminal grid on your Machine.
 - **Clear saved replies.** Recovery copies stay on this device across
   relaunches. In the Work list, **Machine → Forget Machine** deletes that
   pairing’s cached transcripts, drafts, failed and unconfirmed messages,
-  terminal replies and pending checkpoint receipts. If deletion fails, the
-  Machine stays listed. Choose **Forget Machine** again to finish cleanup.
+  terminal replies and pending checkpoint receipts (pending Work creations stay
+  scoped to their original Machine and reconcile if you re-pair it). If
+  deletion fails, the Machine stays listed. Choose **Forget Machine** again to
+  finish cleanup.
 - **Work on another Machine.** The paired server routes Chat, Brief, Changes,
   Files, Workflow, Pages, and Shell to the Machine running the Work. When the
   Work moves, the live

@@ -300,7 +300,7 @@ Every Swift source file in `swift/LoopflowMac/` and `swift/LoopflowiOS/` has an 
 | `MachineKeychain.swift` | Paired Machine credential storage | `non-view` |
 | `MachineTheme.swift` | iOS `LoopflowDesign` theme bootstrap & appearance bridge | `non-view` |
 | `MobileDeckView.swift` | Swipeable panel host with DeckTabBar, ModeStrip and connection status | `framed` |
-| `MobileNewTaskView.swift` | Layer (sheet for New Work creation and saved requests) | `not yet` |
+| `MobileNewTaskView.swift` | Layer (sheet for New Work creation) | `not yet` |
 | `MobileReadyView.swift` | Place (Mobile waiting list and decision cards) | `not yet` |
 | `MobileRepositoryPicker.swift` | Layer (sheet for repository selection) | `not yet` |
 | `MobileReviewPage.swift` | Mode / Layer (interactive review page & bridge) | `not yet` |
@@ -311,6 +311,6 @@ Every Swift source file in `swift/LoopflowMac/` and `swift/LoopflowiOS/` has an 
 | `SessionOverviewGridView.swift` | Layer (pinch-out Session overview grid) | `not yet` |
 | `SessionTerminal.swift` | Mode (Session TUI container and takeover) | `not yet` |
 | `TaskFilesTreeView.swift` | Mode (Workspace directory tree) | `not yet` |
-| `TaskListView.swift` | Place (Mobile Work list, filters and completion sheets) | `not yet` |
+| `TaskListView.swift` | Place (Mobile Work list, pending creations, filters and completion sheets) | `not yet` |
 | `TaskWorkspaceView.swift` | Chat and Companion panels with nested readers | `framed` |
 | `TerminalView.swift` | UIKit terminal view & software accessory bar | `non-view` |

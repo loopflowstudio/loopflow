@@ -94,11 +94,11 @@ actor LiveWorkTransport: WorkTransport {
         try await read(.portfolioGet)
     }
 
-    func changePortfolio(_ change: PortfolioChange, requestID: String) async throws -> Portfolio {
-        try await write(.portfolioSet(change), requestID: requestID).decode()
+    func changePortfolio(_ change: PortfolioChange) async throws -> Portfolio {
+        try await write(.portfolioSet(change), requestID: UUID().uuidString).decode()
     }
 
-    func continueRun(_ work: WorkId, on machine: String?) async throws {
+    func continueRun(_ work: WorkId, on machine: String) async throws {
         _ = try await write(.runContinue(work: work, machine: machine), requestID: UUID().uuidString)
     }
 

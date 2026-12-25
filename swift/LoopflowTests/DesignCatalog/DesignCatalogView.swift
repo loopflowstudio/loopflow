@@ -74,14 +74,14 @@ struct DesignCatalogView: View {
         let id: String
         let status: [MetaLine.Fact]
         let total: String
-        let bars: [UsageButterfly.Bar]
+        let bars: [UsageButterfly.Bar?]
     }
 
     private var repositories: some View {
         let samples: [Double] = [10, 4, 0, 0, 2, 12, 18, 14, 29, 64, 56, 83, 71, 27, 32,
                                  30, 58, 75, 90, 34, 66, 79, 52, 24, 39, 69, 45, 62, 28, 14]
-        let month = samples.map { value in
-            value == 0 ? UsageButterfly.Bar(above: nil, below: nil)
+        let month: [UsageButterfly.Bar?] = samples.map { value in
+            value == 0 ? nil
                 : UsageButterfly.Bar(above: value, below: value * 0.05)
         }
         let others = [

@@ -398,6 +398,14 @@ struct WorkTreeProjection: Sendable {
         let execution: Report<WorkExecution>?
         let machine: String?
         var id: WorkId { work.id }
+
+        // Leaf rows have no disclosure rollup, but can run directly.
+        var activity: Rollup {
+            if let rollup { return rollup }
+            var counts = Rollup()
+            if let execution { counts.include(execution) }
+            return counts
+        }
     }
 
     struct SteerReach {
@@ -777,20 +785,7 @@ struct WorkTreeProjection: Sendable {
         setAsideRoots(attended: attended).flatMap(subtree)
     }
 
-    func projects(attended: Set<WorkId>) -> [WorkId] {
-        let hidden = setAsideIDs(attended: attended)
-        return topLevelIds.filter { !hidden.contains($0) }
-    }
-
-    // Leaf repositories have no disclosure rollup, but can run directly.
-    func projectActivity(_ id: WorkId) -> Rollup {
-        if let counts = rollups[id] { return counts }
-        var counts = Rollup()
-        if let direct = execution(for: id, machine: nil) { counts.include(direct) }
-        return counts
-    }
-
-    func disambiguators(for roots: [WorkId]) -> [WorkId: String] {
+    private func disambiguators(for roots: [WorkId]) -> [WorkId: String] {
         let projects = roots.compactMap { works[$0] }.filter(\.isRepository)
         var labels: [WorkId: String] = [:]
         for group in Dictionary(grouping: projects, by: { $0.displayName.lowercased() }).values where group.count > 1 {
@@ -837,8 +832,8 @@ struct WorkTreeProjection: Sendable {
             if let hit = cache.portfolios.first(where: { $0.query == query && $0.hiddenSelection == hiddenSelection }) {
                 return hit.rows
             }
-            let hidden = query.scope == .allRecords ? setAsideIDs(attended: query.attended) : []
-            let roots = query.scope == .allRecords ? topLevelIds : projects(attended: query.attended)
+            let hidden = setAsideIDs(attended: query.attended)
+            let roots = topLevelIds.filter { query.scope == .allRecords || !hidden.contains($0) }
             let labels = disambiguators(for: roots)
             let expanded = query.filtered ? nil : query.expanded
             let entries = cache.withMatcher(for: query.search, works: sourceWorks) { matcher in

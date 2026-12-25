@@ -29,8 +29,8 @@ public protocol WorkTransport: Sendable {
     func usage(for work: WorkId) async throws -> UsageReport?
     func repositoryUsage(asOf: UnixSeconds) async throws -> RepositoryUsageSeries
     func portfolio() async throws -> Portfolio
-    func changePortfolio(_ change: PortfolioChange, requestID: String) async throws -> Portfolio
-    func continueRun(_ work: WorkId, on machine: String?) async throws
+    func changePortfolio(_ change: PortfolioChange) async throws -> Portfolio
+    func continueRun(_ work: WorkId, on machine: String) async throws
     func harnessCatalog() async throws -> HarnessCatalog
     func trackerStatus(at directory: String) async throws -> RepoTrackerStatus
     func setting(_ key: String, in work: WorkId) async throws -> ConfigExplain

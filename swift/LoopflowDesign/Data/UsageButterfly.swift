@@ -3,10 +3,10 @@ import SwiftUI
 /// Two quantities share a baseline. One scale applies across the entire series.
 public struct UsageButterfly: View {
     public struct Bar: Equatable, Sendable {
-        public let above: Double?
-        public let below: Double?
+        public let above: Double
+        public let below: Double
 
-        public init(above: Double?, below: Double?) {
+        public init(above: Double, below: Double) {
             self.above = above
             self.below = below
         }
@@ -22,7 +22,9 @@ public struct UsageButterfly: View {
         }
     }
 
-    private let bars: [Bar]
+    public let magnification: Double
+    private let peak: Double
+    private let bars: [Bar?]
     private let ticks: [Tick]
     private let compact: Bool
     private let label: String
@@ -30,24 +32,25 @@ public struct UsageButterfly: View {
     @Environment(\.palette) private var palette
     @State private var hovered: Int?
 
-    public init(bars: [Bar], ticks: [Tick] = [], compact: Bool = false,
+    public init(bars: [Bar?], ticks: [Tick] = [], compact: Bool = false,
                 label: String, onHover: ((Int?) -> Void)? = nil) {
         self.bars = bars
         self.ticks = ticks
         self.compact = compact
         self.label = label
         self.onHover = onHover
-    }
 
-    private nonisolated static func peak(_ bars: [Bar]) -> Double {
-        bars.reduce(0) { max($0, ($1.above ?? 0) + ($1.below ?? 0)) }
-    }
-
-    /// Reserve 64% of the plot for the peak total and 34% for the lower wing.
-    public nonisolated static func magnification(bars: [Bar]) -> Double {
-        let peak = peak(bars)
-        guard peak > 0, let lower = bars.compactMap(\.below).max(), lower > 0 else { return 1 }
-        return [10.0, 5, 2, 1].first { lower / peak * $0 * 64 <= 34 } ?? 0.5
+        // Reserve 64% of the plot for the peak total and 34% for the lower wing.
+        var total = 0.0
+        var lower = 0.0
+        for case let bar? in bars {
+            total = max(total, bar.above + bar.below)
+            lower = max(lower, bar.below)
+        }
+        peak = total
+        magnification = lower > 0 && total > 0
+            ? [10.0, 5, 2, 1].first { lower / total * $0 * 64 <= 34 } ?? 0.5
+            : 1
     }
 
     public var body: some View {
@@ -97,9 +100,7 @@ public struct UsageButterfly: View {
 
     private func draw(in context: inout GraphicsContext, size: CGSize) {
         let baseline = (size.height * 0.66).rounded(.down)
-        let peak = Self.peak(bars)
         let scale = peak > 0 ? (size.height - Mark.hairline) * 0.64 / peak : 0
-        let factor = Self.magnification(bars: bars)
         let step = size.width / CGFloat(max(1, bars.count))
         let gap = min(step * 0.2, compact ? Spacing.xxs : Spacing.xs)
         for (index, bar) in bars.enumerated() {
@@ -107,13 +108,14 @@ public struct UsageButterfly: View {
             if index == hovered {
                 context.fill(Path(CGRect(x: x, y: 0, width: step, height: size.height)), with: .color(palette.text.opacity(0.14)))
             }
-            if let above = bar.above, above > 0 {
-                let height = max(Mark.hairline, above * scale)
+            guard let bar else { continue }
+            if bar.above > 0 {
+                let height = max(Mark.hairline, bar.above * scale)
                 context.fill(Path(CGRect(x: x + gap / 2, y: baseline - height, width: step - gap, height: height)),
                              with: .color(palette.textSecondary))
             }
-            if let below = bar.below, below > 0 {
-                let height = min(size.height - baseline - Mark.hairline, max(Mark.hairline, below * scale * factor))
+            if bar.below > 0 {
+                let height = min(size.height - baseline - Mark.hairline, max(Mark.hairline, bar.below * scale * magnification))
                 context.fill(Path(CGRect(x: x + gap / 2, y: baseline + Mark.hairline, width: step - gap, height: height)),
                              with: .color(palette.text))
             }
@@ -124,12 +126,12 @@ public struct UsageButterfly: View {
 }
 
 public struct UsageBrush: View {
-    private let bars: [UsageButterfly.Bar]
+    private let bars: [UsageButterfly.Bar?]
     private let shaded: ClosedRange<Double>
     private let label: String
     @Environment(\.palette) private var palette
 
-    public init(bars: [UsageButterfly.Bar], shaded: ClosedRange<Double>, label: String) {
+    public init(bars: [UsageButterfly.Bar?], shaded: ClosedRange<Double>, label: String) {
         self.bars = bars
         self.shaded = shaded
         self.label = label

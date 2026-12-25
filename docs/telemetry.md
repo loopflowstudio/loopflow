@@ -5,14 +5,12 @@ This Machine keeps local turn history, transcripts collected from rentals, and
 daily and hourly usage rollups synced from your other Machines over the
 Personal hub channel. Telemetry shows what each conversation cost, what each
 command did, what is running, and whether Loopflow's own records are sound.
-Desktop's **Go → Repositories** window
-([Repositories](surfaces.md#repositories)) plots these synced rollups per
-repository across 24-hour, 7-day, and 30-day windows alongside waiting Work and
-repository membership; it keeps no copy of its own.
+Desktop's [Go → Repositories](surfaces.md#repositories) window plots these
+rollups by repository for the last 24 hours, week and month.
 
-For 30-day spend by Skill and Top Work (`—` for unpriced cost), use `lf usage`
-(or per-Work routing spend in Desktop's **Brief** pane); for ledger health and
-provider transcript retention, run `lf machine doctor` (`lf doctor`).
+Use `lf usage` for 30-day spend by Skill and Top Work. Desktop's **Brief**
+pane shows routing spend for individual Work. Run `lf machine doctor`
+(`lf doctor`) to check ledger health and provider transcript retention.
 
 Missing evidence stays missing. Usage a provider never reported reads as `-`,
 never as zero, and a process with no exit record is unknown, not still running.

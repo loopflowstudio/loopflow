@@ -7,11 +7,10 @@ import ViewInspector
 
 struct RepositoriesTests {
     @Test func cacheReadsRiseAndNewInputAndOutputShareTheLowerWing() throws {
-        let data = Data("""
-        {"turns":7106,"metered_turns":7105,"priced_turns":0,"cost_usd":null,
-         "cached_input_tokens":15300000000,"uncached_input_tokens":700000000,"output_tokens":500000000}
-        """.utf8)
-        let fields = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        let fields: [String: Any] = [
+            "turns": 7106, "metered_turns": 7105, "priced_turns": 0, "cost_usd": NSNull(),
+            "cached_input_tokens": 15_300_000_000, "uncached_input_tokens": 700_000_000, "output_tokens": 500_000_000,
+        ]
         let bucket = fields.merging(["start": 1_796_428_800]) { _, value in value }
         let series = try JSONDecoder().decode(UsageScaleSeries.self, from: JSONSerialization.data(withJSONObject: [
             "bucket_seconds": 3600, "totals": fields, "buckets": [bucket],
@@ -27,20 +26,20 @@ struct RepositoriesTests {
     @Test func unmeteredAndEmptyBucketsAreDifferentGaps() throws {
         let usage = try JSONDecoder().decode(RepositoryUsageSeries.self, from: loadFixtureData("contract_repository_usage.json"))
         let hour = try #require(usage.repositories.first?.series.hours24)
-        #expect(hour.bars == [.init(above: nil, below: nil)])
+        #expect(hour.bars == [nil])
         #expect(hour.totals.totalTokens == nil)
         #expect(TokenCount.usedSentence(hour.totals) == "1 turn unmetered")
         #expect(TokenCount.usedSentence(usage.unattributed.days30.totals) == "No tokens used")
     }
 
-    @Test func magnificationFitsTheLargestLowerWingAcrossAllBuckets() {
+    @MainActor @Test func magnificationFitsTheLargestLowerWingAcrossAllBuckets() {
         for (below, expected) in [(5.0, 10.0), (10, 5), (25, 2), (50, 1), (100, 0.5)] {
-            let bars: [UsageButterfly.Bar] = [
-                .init(above: 99, below: 1), .init(above: nil, below: nil), .init(above: 0, below: below),
+            let bars: [UsageButterfly.Bar?] = [
+                .init(above: 99, below: 1), nil, .init(above: 0, below: below),
             ]
-            #expect(UsageButterfly.magnification(bars: bars) == expected)
+            #expect(UsageButterfly(bars: bars, label: "Usage").magnification == expected)
         }
-        #expect(UsageButterfly.magnification(bars: []) == 1)
+        #expect(UsageButterfly(bars: [], label: "Usage").magnification == 1)
     }
 }
 
@@ -48,38 +47,34 @@ extension PortfolioFixture {
     static func usage() throws -> RepositoryUsageSeries {
         typealias Fields = [String: Any]
         var payload = try loadFixture("contract_repository_usage.json")
-        let original = try #require((payload["repositories"] as? [Fields])?.first)
-        func series(_ tokens: Int) throws -> Fields {
-            var scales = try #require(original["series"] as? Fields)
-            let anchor = try #require(payload["as_of"] as? Int)
-            for (key, count) in [("hours_24", 24), ("days_7", 28), ("days_30", 30)] {
-                var scale = try #require(scales[key] as? Fields)
-                var totals = try #require(scale["totals"] as? Fields)
-                totals["cached_input_tokens"] = tokens
-                totals["uncached_input_tokens"] = 2
-                totals["output_tokens"] = 1
-                totals["turns"] = 1
-                totals["metered_turns"] = 1
-                scale["totals"] = totals
-                let width = try #require(scale["bucket_seconds"] as? Int)
-                let empty = try #require((payload["unattributed"] as? Fields)?[key] as? Fields)
-                let gap = try #require(empty["totals"] as? Fields)
-                scale["buckets"] = (0..<count).reversed().map { offset in
-                    var bucket = offset == 0 ? totals : gap
-                    bucket["start"] = anchor - offset * width
+        let anchor = try #require(payload["as_of"] as? Int)
+        let gaps = try #require(payload["unattributed"] as? Fields)
+        let hour = try #require(gaps["hours_24"] as? Fields)
+        let empty = try #require(hour["totals"] as? Fields)
+
+        func series(_ tokens: Int) -> Fields {
+            var totals = empty
+            totals["turns"] = 1
+            totals["metered_turns"] = 1
+            totals["cached_input_tokens"] = tokens
+            totals["uncached_input_tokens"] = 2
+            totals["output_tokens"] = 1
+
+            func scale(_ count: Int, seconds: Int) -> Fields {
+                let buckets = (0..<count).reversed().map { offset in
+                    var bucket = offset == 0 ? totals : empty
+                    bucket["start"] = anchor - offset * seconds
                     return bucket
                 }
-                scales[key] = scale
+                return ["bucket_seconds": seconds, "buckets": buckets, "totals": totals]
             }
-            return scales
+            return ["hours_24": scale(24, seconds: 3600), "days_7": scale(28, seconds: 21600),
+                    "days_30": scale(30, seconds: 86400)]
         }
-        payload["repositories"] = try [("repo_north", 20), ("repo_one", 150), ("repo_temp1", 500)].map { id, tokens in
-            var row = original
-            row["repository_id"] = id
-            row["series"] = try series(tokens)
-            return row
+        payload["repositories"] = [("repo_north", 20), ("repo_one", 150), ("repo_temp1", 500)].map { id, tokens in
+            ["repository_id": id, "last_activity_at": anchor, "series": series(tokens)] as Fields
         }
-        payload["unattributed"] = try series(40)
+        payload["unattributed"] = series(40)
         payload["sync_error"] = "Hub unavailable"
         var machines = try #require(payload["machines"] as? [Fields])
         machines.append(["machine_id": "away", "status": "never_reported", "daily_synced_at": NSNull(),

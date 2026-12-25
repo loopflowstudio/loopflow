@@ -4,7 +4,7 @@ public struct RepositoryCard: View {
     private let title: String
     private let status: [MetaLine.Fact]
     private let total: String
-    private let bars: [UsageButterfly.Bar]
+    private let bars: [UsageButterfly.Bar?]
     private let highlighted: Bool
     private let action: () -> Void
     @Environment(\.palette) private var palette
@@ -13,7 +13,7 @@ public struct RepositoryCard: View {
     @FocusState private var focused: Bool
 
     public init(title: String, status: [MetaLine.Fact], total: String,
-                bars: [UsageButterfly.Bar], highlighted: Bool = false, action: @escaping () -> Void) {
+                bars: [UsageButterfly.Bar?], highlighted: Bool = false, action: @escaping () -> Void) {
         self.title = title
         self.status = status
         self.total = total

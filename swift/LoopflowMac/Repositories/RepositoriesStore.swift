@@ -39,9 +39,9 @@ struct RepositorySeat: Identifiable {
 
     static func higherPriority(_ a: Self, _ b: Self) -> Bool {
         if a.attention != b.attention { return a.attention > b.attention }
-        for window in [UsageWindow.days7, .days30] {
-            let lhs = a.usage.map { window.scale($0.series) }?.totals.totalTokens
-            let rhs = b.usage.map { window.scale($0.series) }?.totals.totalTokens
+        for window in [\UsageMultiScale.days7, \.days30] {
+            let lhs = a.usage?.series[keyPath: window].totals.totalTokens
+            let rhs = b.usage?.series[keyPath: window].totals.totalTokens
             if lhs != rhs {
                 guard let lhs, let rhs else { return lhs != nil }
                 return lhs > rhs
@@ -59,19 +59,18 @@ struct RepositoryStage {
 
     init(usage: RepositoryUsageSeries, portfolio: Portfolio?, projection: WorkTreeProjection,
          attended: Set<WorkId>, localMachine: String?, order: [WorkId] = [], selected: WorkId? = nil) {
-        let projects = projection.projects(attended: attended)
-        let labels = projection.disambiguators(for: projects)
+        let projects = projection.portfolioRows(.init(attended: attended))
         let local = localMachine.flatMap { projection.machines[$0]?.state?.repositories }
         let registrations = Dictionary(grouping: local ?? [], by: \.repositoryId)
         let explicit = Set(portfolio?.repos.filter(\.explicitlyAdded).map(\.path) ?? [])
         var remaining = Dictionary(uniqueKeysWithValues: usage.repositories.map { ($0.repositoryId, $0) })
-        var rows = projects.compactMap { id -> RepositorySeat? in
-            guard let work = projection.work(id), work.isRepository else { return nil }
-            let records = registrations[id]
+        var rows = projects.filter(\.work.isRepository).map { row in
+            let records = registrations[row.id]
             let record = records?.first { $0.standing == .current } ?? records?.first
-            return RepositorySeat(id: id, title: work.displayName + (labels[id].map { " (\($0))" } ?? ""),
-                                  activity: projection.projectActivity(id), usage: remaining.removeValue(forKey: id),
-                                  registration: record, explicitlyAdded: record.map { explicit.contains($0.path) } == true)
+            let title = row.work.displayName + (row.disambiguator.map { " (\($0))" } ?? "")
+            return RepositorySeat(id: row.id, title: title, activity: row.activity,
+                                  usage: remaining.removeValue(forKey: row.id), registration: record,
+                                  explicitlyAdded: record.map { explicit.contains($0.path) } == true)
         }
         setAside = projection.setAsideCount(attended: attended)
         setAsideTurns = remaining.values.reduce(0) { $0 + $1.series.days30.totals.turns }
@@ -206,8 +205,7 @@ final class RepositoriesStore {
         curationError = nil
         do {
             for change in changes {
-                let next = try await work.transport.changePortfolio(change, requestID: UUID().uuidString)
-                portfolio = .available(next)
+                portfolio = .available(try await work.transport.changePortfolio(change))
             }
         } catch {
             curationError = error.localizedDescription

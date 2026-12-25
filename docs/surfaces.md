@@ -859,117 +859,57 @@ edits retry lost links up to a 60-second wall-clock cap before surfacing
 
 ### Repositories
 
-Choose **Go → Repositories** (or **Open Repositories** in **⌘K**) to open a
-standalone window that answers three questions without opening a terminal:
-where your tokens went, which repository needs you, and which repositories this
-Mac tracks.
+Choose **Go → Repositories** or search for **Open Repositories** in **⌘K**.
+The window shows the same repositories as **Portfolio → Projects**. It opens
+on the repository with the most measured tokens in the last 24 hours, or the
+first in display order if none were measured.
 
-```text
-┌────────────────────────────────────────────────────────────────────────────────────┐
-│ ● ● ●   Repositories                                 [ Scan ~/src ]  [ Add repo ]  │
-│ ┌────────────────────────────────────────────────────┐ ┌─────────────────────────┐ │
-│ │ loopflow                                           │ │ manabot                 │ │
-│ │ 2 waiting, 1 stopped, 3 working  [Open Work window]│ │ 1 waiting · 214M        │ │
-│ │                                                    │ │ ▁▂▃▅▃▂▁▁▂▄▆▃▂▁▁▂▃▂▁     │ │
-│ │ [Last 24 hours│Last week│Last month]               │ └─────────────────────────┘ │
-│ │ 16.5B tokens in 7,106 turns, 95% from cache        │ ┌─────────────────────────┐ │
-│ │                                                    │ │ api                     │ │
-│ │     ▁▂▅▇█▅▃▂▁   ▂▄▆▅▃▁   ▁▃▆▇▄▂                    │ │ Last turn Dec 4 · 42M   │ │
-│ │ ────────────────────────────────────────────────── │ │ ▁▁▂▃▂▁▁▁▁▁▂▄▃▂▁▁▁▁▁     │ │
-│ │     ▀ ▀█▀ ▀     ▀▀▀      ▀▀▀                       │ └─────────────────────────┘ │
-│ │ Above the line, tokens from cache. Below it, new   │                             │
-│ │ tokens at 5× height.                               │ 3 set aside                 │
-│ │ ▁▂▃▂▁▁▂▄▅▃▂▁▂▃▅▆▄▃▂▁▂▃▅▆▇█████                     │ 2 checkouts in ~/src are    │
-│ │                                                    │ not tracked: sandbox, docs. │
-│ │ Waiting for you            Setup                   │ [Add them]                  │
-│ │ ──────────────────────     ─────────────────────── │                             │
-│ │ ship-review · waiting      Checkout  ~/src/loopfl… │                             │
-│ │   [Reply]                  Default agent   Claude▾ │                             │
-│ │ fix-retry · stopped        New Runs start   [Mac]  │                             │
-│ │   [Run again]              Linear   Connected      │                             │
-│ │                            This Mac shows every    │                             │
-│ │                            repository it has used. │                             │
-│ │                            [Use a manual list]     │                             │
-│ └────────────────────────────────────────────────────┘                             │
-└────────────────────────────────────────────────────────────────────────────────────┘
-```
+Click a card or use **↑** and **↓** then **Return** to swap repositories.
+Cards show 30-day totals and move above the graph in narrow windows. Each
+refresh sorts them by waiting and stopped Work, then by weekly usage, monthly
+usage and name. Answering a checkpoint leaves the cards in place.
 
-Opening the window seats the repository with the highest metered token total in
-the last 24 hours on the left. If no tokens were measured in that period, the
-first repository in display order takes that seat. Click **Open Work window**
-to jump straight to that repository in the main Work window.
+#### Read the graph
 
-- **Token graph and time scales.** Switch between **Last 24 hours**, **Last
-  week**, and **Last month** to update the summary sentence and mirrored
-  butterfly graph. Cached reads rise above the baseline; new tokens (uncached
-  input plus output) hang below it, magnified (`10×`, `5×`, `2×`, `1×`, or
-  `0.5×`) so small uncached shares stay legible beside high cache-hit runs.
-  Hover any bar to inspect its bucket total and time range. The 30-day strip
-  beneath the butterfly shades the active window for context. Unmetered buckets
-  leave blank gaps rather than drawing zero bars and add `, N turns unmetered`
-  to the summary; a repository with zero turns in 30 days shows one plain
-  sentence instead of an empty axis. Usage and portfolio data refresh on open,
-  window focus, **⌘R**, and after portfolio edits, with no background polling
-  timer; live waiting, stopped, and working counts follow the Work window's
-  fleet stream.
-- **Switching seats and narrow windows.** Every other displayed repository
-  appears as a card on the right with its live status (or last turn time),
-  30-day token total (or `No tokens this month`), and compact 30-day butterfly.
-  Cards settle once per refresh—ordered by waiting and stopped counts, then
-  7-day tokens, 30-day tokens, and title—so answering a checkpoint never
-  reshuffles the column under your pointer. Click a card (or move with `↑`/`↓`
-  and press `Return`) to trade seats. Below `840 pt` of canvas width, the card
-  column collapses into a single-row shelf above the big seat, and **Waiting
-  for you** stacks over **Setup**.
-- **Waiting for you.** Lists live checkpoints addressed to you and blocked PR
-  landings in the seated repository's subtree, followed by stopped Work (up to
-  four rows, with **Show N more**). Click any title to open that Work in the
-  Work window. Click **Reply** on a checkpoint to answer inline with the same
-  checkpoint card as Chat (one expanded at a time; **Steer instead** opens the
-  Work window, and replies on an offline Machine hold until it answers). Click
-  **Run again** on a failed Run or **Continue** on a paused Run to resume it in
-  place.
-- **Setup and repository membership.** Inspect and adjust personal settings for
-  the seated repository without leaving the window:
-  - **Checkout** shows this Mac's local path with **Show in Finder** (omitted
-    when the repository has no active checkout on this Mac).
-  - **Default agent** (`agent`) and **New Runs start on** (`machine.tasks`)
-    save personal overrides on the repository's Work. Values inherited from
-    `.lf/config.yaml` say `Set in the repository's config file` while still
-    allowing personal overrides.
-  - **Linear** displays the repository's current tracker status and opens
-    **Settings** at that checkout's tracker row (**Connect Linear** or **Open
-    in Settings**). Without a local checkout, it shows the configured
-    tracker and omits the Settings link.
-  - **Add repo** opens a folder picker to register one or more main Git
-    checkouts (linked worktrees resolve to their main checkout; empty
-    checkouts appear immediately with `No tokens this month`).
-  - **Folder mode vs. manual list.** In folder mode (the default), the header
-    shows **Scan \<folder\>**, which imports authored Waves under your
-    configured `repo_root` and refreshes any untracked checkouts listed in the
-    footer (`Option`-click **Scan \<folder\>** to pick a different folder).
-    Because folder mode automatically includes every repository this Mac has
-    used, **Setup** offers **Use a manual list**, which saves every currently
-    displayed local checkout before switching modes so nothing vanishes. In
-    manual mode, explicitly added checkouts offer **Remove from Loopflow**
-    (`Files and Work history stay.`). The card leaves when all Machines have
-    reported, no Machine has a current checkout and no live or cached
-    execution keeps the repository in **Projects**. While it stays visible, the row shows this
-    Mac's reason for excluding the checkout.
-- **Footer accounting.** The footer below the card column (or beneath the seat
-  in narrow windows) prints only what needs attention:
-  - **N set aside** opens **Portfolio → All records** in the Work window to
-    inspect missing, temporary, or excluded checkouts (the Repositories window
-    uses the same display rule as Portfolio's **Projects** scope).
-  - Untracked checkouts found in your folder list by name with **Add them**.
-  - In manual mode, `Showing a manual list.` offers **Show every repository
-    again** to return to folder mode.
-  - Machine coverage and sync lines surface verbatim when a Machine has no
-    hourly detail for part of the week, has never reported usage, or hit a
-    Personal Hub sync error.
-  - Unattributed 30-day turns and turns from set-aside repositories appear as
-    plain counts so the cards and footer account for every turn in the
-    synced 30-day report.
+Switch between **Last 24 hours**, **Last week** and **Last month**. Cached
+reads rise above the line. New tokens (uncached input plus output) extend
+below it. The caption gives the multiplier for the lower bars. Hover a bar
+for its time range and total. The strip underneath highlights the selected
+period within the month.
+
+Unmetered turns count toward the summary but contribute no bar. The footer
+reports missing hourly detail, Machines that haven't reported, sync errors,
+and turns from set-aside or unknown repositories. Usage and membership
+refresh when you open or focus the window, press **⌘R**, or edit membership.
+Work counts update live.
+
+#### Act on Work
+
+**Open Work window** takes you to the selected repository. **Waiting for you**
+lists checkpoints and blocked landings first, then stopped Work. Choose a
+title to open that Work or **Show N more** to see rows beyond the first four.
+**Reply** opens a checkpoint inline and holds your answer if its Machine is
+offline. **Steer instead** opens the Work window. Use **Run again** for a
+failed Run or **Continue** for an interrupted Run.
+
+#### Manage repositories on this Mac
+
+In **Setup**, reveal the checkout in Finder or open its Linear configuration
+in **Settings**. Without a local checkout you can still see the configured
+tracker. **Default agent** and **New Runs start on** save personal overrides
+for the repository's Work, including when it inherits a repository default.
+
+- **Add repo** registers one or more main checkouts, including empty ones.
+- **Scan** imports authored Waves from the [portfolio folder](config.md#repository-portfolio).
+  Option-click to change folders. Choose **Add them** in the footer to
+  register the other untracked checkouts it finds.
+- **Use a manual list** saves the displayed local checkouts before switching
+  modes. **Remove from Loopflow** then removes an explicit entry and keeps
+  its files and Work history. **Show every repository again** restores folder mode.
+- **N set aside** opens **Portfolio → All records** to inspect missing,
+  temporary or excluded checkouts. A repository stays visible while any
+  Machine has a current checkout, a Machine reading is missing, or live or
+  cached activity keeps it in Projects.
 
 ### Settings
 

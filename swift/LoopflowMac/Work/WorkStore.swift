@@ -340,18 +340,6 @@ final class WorkStore {
         try await transport.workProof(work)
     }
 
-    func routing(for work: WorkId) async throws -> [ConfigExplain] {
-        try await transport.routing(for: work)
-    }
-
-    func usage(for work: WorkId) async throws -> UsageReport? {
-        try await transport.usage(for: work)
-    }
-
-    func setSetting(_ value: String?, for key: String, in work: WorkId) async throws -> ConfigExplain {
-        try await transport.setSetting(value, for: key, in: work)
-    }
-
     func companion(for place: ViewAddress.Place) -> WorkCompanionStore {
         if let existing = companions[place] { return existing }
         let companion = WorkCompanionStore()

@@ -161,7 +161,7 @@ Loopflow Desktop and Loopflow Mobile share the same server operations.
 |---|---|---|
 | **Waiting & states** | `work.ls`, `work.show`, `machines.state` (`WorkExecution.status`: `waiting \| working \| stopped \| idle`, `failed: bool`, `primary_run`, `stops`, `addressee`, `attendance`, `reach`, `observed_at`; `lf ready` filters `status: ["waiting"]`). | Enumerate all live, unanswered, person-addressed stops and blocked landings in one `WorkTreeProjection.waiting` list keyed by `(machine, runStepId, generation)`. Keep cached rows labeled and non-actionable. Unknown reach is never `Idle`. Failed is `stopped` with `failed: true`, separate from Waiting and normal Stopped. |
 | **Portfolio & registrations** | `MachineState.repositories` (`repository_id`, `path`, `standing`: `current \| earlier_id \| not_selected \| checkout_missing \| temporary`, verbatim `sentence`). | Set a repository aside only with a registration for its ID, readings from all Machines, no `current` registration and no live or cached execution in its subtree. An unreadable path alone keeps a checkout `current`. Show the Machine's `sentence` verbatim in **All records**. |
-| **Repositories & usage** | `usage.repositories` (`hours_24`, `days_7`, `days_30`, `unattributed`, `machines`, `sync_error`), `portfolio.get`, `portfolio.set`, `harness.catalog`, `repo.tracker`. | Display the exact roots of Portfolio's **Projects** scope (`WorkTreeProjection.projects`); add no separate display rule. Unmetered buckets (`metered_turns == 0`, `null` tokens) draw no bar. Offer **Remove from Loopflow** only in manual mode for `explicitly_added` checkouts, and send `add` for displayed local checkouts before switching from folder to manual mode. |
+| **Repositories & usage** | `usage.repositories` (`hours_24`, `days_7`, `days_30`, `unattributed`, `machines`, `sync_error`), `portfolio.get`, `portfolio.set`, `harness.catalog`, `repo.tracker`. | Use repository rows from Portfolio's **Projects** scope (`WorkTreeProjection.portfolioRows`). Unmetered buckets (`metered_turns == 0`, `null` tokens) draw no bar. Offer **Remove from Loopflow** only in manual mode for `explicitly_added` checkouts, and send `add` for displayed local checkouts before switching from folder to manual mode. |
 | **Checkpoints** | `question`, ordered `value`/`label` options, `page_path`, `addressee`, `generation`, `answer`; `run.answer` (`accepted`/`already_answered`) and `checkpoint.get` (`waiting`/`answered`/`stale`/`not_found`). | The protocol has no `default_option`, no expiry, and no checkpoint Undo RPC. Ship neutral ordered options (never accent index `0`) and a winner receipt; keep `steer.retract` strictly for steers. |
 | **Machine health** | `DiskNotice` (`condition`, verbatim `sentence`), provider limits, `stateReach`, `observed_at`. | No structured free/total bytes or cleaner last-success timestamps. Render the supplied sentence and `as of` time verbatim. Never classify auth/protocol causes from untyped error strings. |
 | **Run** | `run.show` (Flow name, ordered executed steps, execution ordinal, current step, exit/error, stop, optional Session), `run.ls`, `session.turn_diffs`. | No universal future branching step rail, per-step duration, or unbounded per-step stdout reader. Render ordered executed attempts, exit/error, and links to Session/checkpoint. |
@@ -192,7 +192,7 @@ Runs. Each app supplies the current Run and its own checkpoint navigation.
 
 ---
 
-## 8. File-by-file accountability ledger (83 Mac + 24 iOS = 107 files)
+## 8. File-by-file accountability ledger
 
 Every Swift source file in `swift/LoopflowMac/` and `swift/LoopflowiOS/` has an explicit kind and frame status:
 
@@ -200,7 +200,7 @@ Every Swift source file in `swift/LoopflowMac/` and `swift/LoopflowiOS/` has an 
 - **`not yet`:** UI surface awaiting migration onto the `LoopflowDesign` frame and closed controls.
 - **`non-view`:** state store, transport, native renderer, theme engine, or diagnostic infrastructure outside SwiftUI framing.
 
-### `swift/LoopflowMac/` (89 files)
+### `swift/LoopflowMac/`
 
 | File | Ontology Kind / Role | Frame Status |
 |---|---|---|
@@ -294,7 +294,7 @@ Every Swift source file in `swift/LoopflowMac/` and `swift/LoopflowiOS/` has an 
 | `Work/WorkWorkflowView.swift` | Executed steps, checkpoint links and Run history | `framed` |
 | `Work/WorkspaceActionsView.swift` | Brief workspace action controls and confirmations | `not yet` |
 
-### `swift/LoopflowiOS/` (24 files)
+### `swift/LoopflowiOS/`
 
 | File | Ontology Kind / Role | Frame Status |
 |---|---|---|

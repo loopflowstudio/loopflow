@@ -710,7 +710,7 @@ struct WorkDesktopTests {
             let key = "agents.implement"
 
             func route(_ scope: WorkId) async throws -> ConfigExplain {
-                let routes = try await store.routing(for: scope)
+                let routes = try await store.transport.routing(for: scope)
                 return try #require(routes.first { $0.key == key })
             }
 
@@ -724,14 +724,14 @@ struct WorkDesktopTests {
             _ = try layers.find(text: ".lf/config.yaml")
             _ = try layers.find(text: "Read-only")
 
-            _ = try await store.setSetting("codex:personal", for: key, in: root.id)
-            let leaf = try await store.setSetting("claude:leaf", for: key, in: task)
+            _ = try await store.transport.setSetting("codex:personal", for: key, in: root.id)
+            let leaf = try await store.transport.setSetting("claude:leaf", for: key, in: task)
             #expect(leaf.value == .string("claude:leaf"))
             #expect(try await route(repo.id).value == .string("codex:sol"))
-            let cleared = try await store.setSetting(nil, for: key, in: task)
+            let cleared = try await store.transport.setSetting(nil, for: key, in: task)
             #expect(cleared.value == .string("codex:sol"))
             #expect(cleared.layers[1].value == .cleared)
-            _ = try await store.setSetting(nil, for: key, in: repo.id)
+            _ = try await store.transport.setSetting(nil, for: key, in: repo.id)
             let teamDefault = try await route(task)
             #expect(teamDefault.value == .string("claude:fable"))
             #expect(teamDefault.layers.last?.source == .builtin)
@@ -739,15 +739,15 @@ struct WorkDesktopTests {
             let router = WorkRoutingMatrixView(store: store, work: task)
             _ = try router.inspect().find(text: "Settings & Routing")
             #expect(throws: (any Error).self) { try router.inspect().find(button: "Scope · Record one Run") }
-            let missingUsage = try await store.usage(for: task)
+            let missingUsage = try await store.transport.usage(for: task)
             #expect(missingUsage == nil)
             let teamTable = WorkRoutingTable(store: store, routes: [teamDefault], usage: missingUsage, edit: { _ in })
             let unpriced = try teamTable.inspect()
             _ = try unpriced.find(text: "Set by .lf/config.yaml")
             _ = try unpriced.find(text: "Total spend · —")
 
-            let usage = try await store.usage(for: root.id)
-            let routes = try await store.routing(for: root.id)
+            let usage = try await store.transport.usage(for: root.id)
+            let routes = try await store.transport.routing(for: root.id)
             var edited: String?
             let table = WorkRoutingTable(store: store, routes: routes, usage: usage, edit: { edited = $0 })
             let content = try table.inspect()
@@ -815,33 +815,35 @@ struct WorkDesktopTests {
         walk(root)
         return result
     }
+}
 
-    private func withLiveFixture(
-        _ test: (WorkStore, WorkFixtureTransport) async throws -> Void
-    ) async throws {
-        try await withFixture { store, fixture in
-            try await withThrowingTaskGroup(of: Void.self) { group in
-                group.addTask { await store.observe() }
-                defer { group.cancelAll() }
-                try await awaitWorkChange {
-                    store.machines.count == 2 && store.machines.keys.allSatisfy { id in
-                        store.isLive(id)
-                    }
+@MainActor
+func withLiveFixture(
+    _ test: @MainActor (WorkStore, WorkFixtureTransport) async throws -> Void
+) async throws {
+    try await withFixture { store, fixture in
+        try await withThrowingTaskGroup(of: Void.self) { group in
+            group.addTask { await store.observe() }
+            defer { group.cancelAll() }
+            try await awaitWorkChange {
+                store.machines.count == 2 && store.machines.keys.allSatisfy { id in
+                    store.isLive(id)
                 }
-                try await test(store, fixture)
             }
+            try await test(store, fixture)
         }
     }
+}
 
-    private func withFixture(
-        _ test: (WorkStore, WorkFixtureTransport) async throws -> Void
-    ) async throws {
-        let fixture = try WorkFixtureTransport()
-        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        defer { try? FileManager.default.removeItem(at: directory) }
-        try seedWorkCache(await fixture.snapshot(), in: directory)
-        let store = WorkStore(transport: fixture, directory: directory)
-        #expect(await fixture.callCount == 0)
-        try await test(store, fixture)
-    }
+@MainActor
+private func withFixture(
+    _ test: @MainActor (WorkStore, WorkFixtureTransport) async throws -> Void
+) async throws {
+    let fixture = try WorkFixtureTransport()
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    try seedWorkCache(await fixture.snapshot(), in: directory)
+    let store = WorkStore(transport: fixture, directory: directory)
+    #expect(await fixture.callCount == 0)
+    try await test(store, fixture)
 }

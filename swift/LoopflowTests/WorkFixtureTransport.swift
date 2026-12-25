@@ -17,7 +17,7 @@ actor WorkFixtureTransport: WorkTransport {
     private var usageSeries: RepositoryUsageSeries?
     private var membership: Portfolio?
     private(set) var portfolioChanges: [PortfolioChange] = []
-    private(set) var continuedRuns: [(WorkId, String?)] = []
+    private(set) var continuedRuns: [(WorkId, String)] = []
     private var routeChanges: [WorkId: [String: ConfigValue]] = [:]
     private let localMachineId: String
     private var runs: [String: [RunId: Run]]
@@ -35,6 +35,8 @@ actor WorkFixtureTransport: WorkTransport {
     var closeFailure: ServerError?
     private(set) var attachmentCalls = 0
     private var attachmentFailures: [ServerError] = []
+    private(set) var previewCalls: [SteerTarget] = []
+    private var onCheckpointReply: (@MainActor @Sendable () async -> Void)?
     private var onSteerSaved: (@MainActor @Sendable () async throws -> Void)?
     private var steers: [String: Steer] = [:]
     private var steerFeeds: [String: [UUID: AsyncThrowingStream<Steer, any Error>.Continuation]] = [:]
@@ -580,7 +582,14 @@ extension WorkFixtureTransport {
         return checkpoint.answer.map { .answered(answer: $0) } ?? .waiting
     }
 
-    func reply(_ value: String, to target: WaitingStop, requestID: String) throws -> CheckpointReplyResult {
+    func beforeCheckpointReply(_ action: @escaping @MainActor @Sendable () async -> Void) {
+        onCheckpointReply = action
+    }
+
+    func reply(_ value: String, to target: WaitingStop, requestID: String) async throws -> CheckpointReplyResult {
+        let check = onCheckpointReply
+        onCheckpointReply = nil
+        await check?()
         callCount += 1
         let request = target.answerRequest(value)
         let machine = target.machine
@@ -663,6 +672,7 @@ extension WorkFixtureTransport {
     }
 
     func previewSteer(_ target: SteerTarget, on machine: String?) throws -> SteerReaders? {
+        previewCalls.append(target)
         callCount += 1
         return try Self.decode(["sessions": steerReaders(target, on: machine).map { ["session": $0, "sentence": "Saved for its next turn."] },
                                 "summary": NSNull()])
@@ -836,12 +846,12 @@ extension WorkFixtureTransport {
         return try Self.decode(loadFixture("portfolio.json"))
     }
 
-    func changePortfolio(_ change: PortfolioChange, requestID: String) throws -> Portfolio {
+    func changePortfolio(_ change: PortfolioChange) throws -> Portfolio {
         portfolioChanges.append(change)
         return try portfolio()
     }
 
-    func continueRun(_ work: WorkId, on machine: String?) {
+    func continueRun(_ work: WorkId, on machine: String) {
         continuedRuns.append((work, machine))
     }
 

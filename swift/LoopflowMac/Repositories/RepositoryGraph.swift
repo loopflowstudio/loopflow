@@ -78,7 +78,8 @@ struct RepositoryGraph: View {
         if let series, series.days30.totals.turns > 0 {
             let scale = window.scale(series)
             let summary = TokenCount.usedSentence(scale.totals)
-            let bars = scale.bars
+            let graph = UsageButterfly(bars: scale.bars, ticks: window.ticks(scale.buckets),
+                                       label: "\(window.rawValue), \(summary)") { hover = $0 }
             VStack(alignment: .leading, spacing: Spacing.md) {
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: Spacing.lg) {
@@ -90,9 +91,7 @@ struct RepositoryGraph: View {
                         Text(verbatim: summary)
                     }
                 }
-                UsageButterfly(bars: bars, ticks: window.ticks(scale.buckets),
-                               label: "\(window.rawValue), \(summary)") { hover = $0 }
-                    .id(window)
+                graph.id(window)
                 if let hover, scale.buckets.indices.contains(hover) {
                     let bucket = scale.buckets[hover]
                     let start = bucket.start.date
@@ -100,8 +99,7 @@ struct RepositoryGraph: View {
                     MetaText(TokenCount.usedSentence(bucket.totals),
                              (start..<end).formatted(.interval.month().day().hour().minute()))
                 } else {
-                    let factor = UsageButterfly.magnification(bars: bars)
-                    MetaText("Above the line, tokens from cache. Below it, new tokens at \(factor.formatted())× height.")
+                    MetaText("Above the line, tokens from cache. Below it, new tokens at \(graph.magnification.formatted())× height.")
                 }
                 UsageBrush(bars: series.days30.bars, shaded: window.shade(in: series),
                            label: "Last month, \(window.rawValue.lowercased()) highlighted")

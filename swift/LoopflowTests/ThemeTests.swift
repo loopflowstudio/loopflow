@@ -105,8 +105,12 @@ struct ThemeTests {
         #expect(dark.emphasisInk.hex == 0xEBA8AC)
         #expect(dark.workSelectedFill.hex == 0x5A5C5F)
         // Loopflow's authored design is independent of the import conversion.
-        #expect(light != GhosttyThemeMapping.palette(ThemeDefinition.light.terminal))
-        #expect(dark != GhosttyThemeMapping.palette(ThemeDefinition.dark.terminal))
+        let lightTerminal = ThemeDefinition.light.terminal
+        let darkTerminal = ThemeDefinition.dark.terminal
+        #expect(light != GhosttyThemeMapping.palette(background: lightTerminal.background, foreground: lightTerminal.foreground,
+                                                     indexed: lightTerminal.indexed, dark: false))
+        #expect(dark != GhosttyThemeMapping.palette(background: darkTerminal.background, foreground: darkTerminal.foreground,
+                                                    indexed: darkTerminal.indexed, dark: true))
     }
 
     private func checkCatalogueContrast(_ theme: ThemeDefinition) {

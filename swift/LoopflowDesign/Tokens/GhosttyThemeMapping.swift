@@ -2,7 +2,7 @@ import Foundation
 
 /// Convert terminal colors into the complete app contract at the import boundary.
 /// State selects semantic roles; ANSI values supply seeds, never activity.
-public enum GhosttyThemeMapping {
+enum GhosttyThemeMapping {
     static func desk(for stage: ThemeRGB) -> ThemeRGB {
         let black = ThemeRGB(0)
         for step in 0...255 {
@@ -11,11 +11,6 @@ public enum GhosttyThemeMapping {
         }
         // A stage close to black has less than 1.17:1 of room beneath it.
         return black
-    }
-
-    public static func palette(_ terminal: TerminalPalette, appearance: Bool? = nil) -> PaletteDefinition {
-        palette(background: terminal.background, foreground: terminal.foreground, indexed: terminal.indexed,
-                dark: appearance ?? terminal.background.prefersLightText)
     }
 
     static func palette(background base: ThemeRGB, foreground ink: ThemeRGB, indexed: [ThemeRGB], dark: Bool) -> PaletteDefinition {

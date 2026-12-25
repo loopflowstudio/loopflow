@@ -1,0 +1,14 @@
+{
+  "type": "request",
+  "id": "pf-1",
+  "operation": {
+    "kind": "portfolio.set",
+    "change": {
+      "action": "add",
+      "paths": [
+        "/Volumes/work/payments"
+      ]
+    }
+  },
+  "idempotency_key": "019a0000-0000-7000-8000-000000000003"
+}

@@ -755,15 +755,16 @@ checkouts belong to this Machine's portfolio (also served over
 
 - **Folder mode (default):** lists immediate main checkouts under `repo_root`
   (default `~/src`) plus any paths explicitly added to `portfolio.paths`.
-  Discovered repositories that were never explicitly added are listed without
-  writing `.git/loopflow/` locators into them.
+  If the folder is unavailable, explicitly added paths remain visible alongside
+  the folder error. Discovery leaves unregistered checkouts untouched, even
+  when they contain authored Waves.
 - **Explicit membership:** adding a repository through `lf config set --global portfolio`
-  or `portfolio.set` resolves a main checkout (or linked worktree, via
-  `portfolio.set`) and registers its repository plan and authored Waves, so a
-  brand-new checkout with zero Tasks appears immediately in `lf work ls --all`
-  (`work.ls`) and `portfolio.get` without starting a Session or Run.
-- **Removal:** removing a path drops manual membership only; files, Workspaces,
-  and retained Work stay untouched.
+  or `portfolio.set` resolves linked worktrees to the main checkout and
+  registers its repository plan and authored Waves. Even an empty checkout
+  appears immediately in `lf work ls --all` (`work.ls`) and `portfolio.get`
+  without starting a Session or Run.
+- **Removal** drops explicit membership. Folder discovery can still list the
+  checkout. Files, Workspaces, and retained Work stay untouched.
 
 ## Remote work
 

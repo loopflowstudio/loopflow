@@ -452,7 +452,7 @@ fn global_declaration(key: &str, edit: SettingEdit<'_>) -> Result<Declaration> {
         if matches!(edit, SettingEdit::Set(_))
             && matches!(preference.as_str(), "portfolio" | "repo_root")
         {
-            crate::portfolio::register_authored_waves(Path::new("/"))?;
+            crate::portfolio::register_joined(&files::read(&address.path)?, Path::new("/"))?;
         }
         return Ok(declaration);
     }

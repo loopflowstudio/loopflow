@@ -698,6 +698,11 @@ writes! {
         ..
     } => loopflow_execution::engine::skill::run(directory, name, message.as_deref(), agent.as_deref())?,
 
+    /// Change Machine-local repository membership and register explicit checkouts.
+    #[serde(rename = "portfolio.set")]
+    PortfolioSet { change: loopflow_execution::portfolio::PortfolioCommand } => loopflow_execution::portfolio::Portfolio;
+    { change } => loopflow_execution::portfolio::change(change, directory)?,
+
     /// `lf config set <key> <value> <destination flags> --json`: declare a
     /// setting at the destination. The value is YAML.
     #[serde(rename = "config.set")]
@@ -807,6 +812,7 @@ macro_rules! directory_of {
             | Write::SessionTurnFork { .. }
             | Write::SessionBind { .. }
             | Write::SessionStatus { .. }
+            | Write::PortfolioSet { .. }
             | Write::ConfigSet { .. }
             | Write::ConfigPromote { .. }
             | Write::ConfigPreview { .. }

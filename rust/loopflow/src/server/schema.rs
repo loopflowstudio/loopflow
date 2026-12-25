@@ -216,6 +216,8 @@ pub(super) const REQUESTS: &[&str] = &[
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/run_admit.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/work_show.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/usage_report.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/portfolio_get.json"),
+    include_str!("../../../loopflow-execution/tests/fixtures/dto/server/portfolio_set.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/usage_repositories.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/configure_remote.json"),
     include_str!(
@@ -320,6 +322,16 @@ const RESPONSES: &[(&str, &str, &str)] = &[
         "work_detail",
         "work.show",
         include_str!("../../../loopflow-execution/tests/fixtures/dto/server/work_detail.json"),
+    ),
+    (
+        "portfolio_get_answer",
+        "portfolio.get",
+        include_str!("../../../loopflow-execution/tests/fixtures/dto/server/portfolio_get_answer.json"),
+    ),
+    (
+        "portfolio_set_answer",
+        "portfolio.set",
+        include_str!("../../../loopflow-execution/tests/fixtures/dto/server/portfolio_set_answer.json"),
     ),
     (
         "usage_repositories_answer",

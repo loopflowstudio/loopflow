@@ -3462,6 +3462,106 @@ mod tests {
     }
 
     #[test]
+    fn portfolio_writes_register_empty_checkouts_without_starting_work() {
+        use crate::lf::commands::write::Write;
+        use loopflow_execution::{config::files::Destination, portfolio::PortfolioCommand};
+        use loopflow_test_support::TestRepo;
+        with_empty_home(async {
+            let store = create_store();
+            let discovered = TestRepo::new();
+            discovered.create_file(".lf/wave/demo/GOAL.md", "Unselected");
+            let root = tempfile::tempdir().unwrap();
+            std::os::unix::fs::symlink(discovered.path(), root.path().join("discovered")).unwrap();
+            std::fs::write(
+                loopflow_execution::store::lf_home_dir().join("config.yaml"),
+                format!("repo_root: {}\n", root.path().display()),
+            )
+            .unwrap();
+            let mut client = Client::connect();
+            client.hello(REVISION, REVISION).await;
+            let initial = request(&mut client, "initial", Read::PortfolioGet {}).await;
+            assert_eq!(initial["configured"], false);
+            assert_eq!(
+                initial["repos"][0]["path"],
+                discovered.path().canonicalize().unwrap().to_str().unwrap()
+            );
+
+            let outside = TestRepo::new();
+            let manual = TestRepo::new();
+            for (mode, repo, change) in [
+                (
+                    "folder",
+                    &outside,
+                    Write::PortfolioSet {
+                        change: PortfolioCommand::Add {
+                            paths: vec![outside.path().to_owned()],
+                        },
+                    },
+                ),
+                (
+                    "manual",
+                    &manual,
+                    Write::ConfigSet {
+                        destination: Destination::PersonalGlobal {},
+                        key: "portfolio".into(),
+                        value: format!("{{mode: manual, paths: [{}]}}", manual.path().display()),
+                    },
+                ),
+            ] {
+                let reply = write_request(&mut client, mode, change).await;
+                let ServerMessage::Response { result, .. } = reply else {
+                    panic!("{reply:?}")
+                };
+                let portfolio =
+                    request(&mut client, &format!("read-{mode}"), Read::PortfolioGet {}).await;
+                if mode == "folder" {
+                    assert_eq!(result, portfolio);
+                }
+                assert_eq!(portfolio["mode"], mode);
+                let path = repo.path().canonicalize().unwrap();
+                let path = path.to_str().unwrap();
+                assert!(
+                    portfolio["repos"]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .any(|r| r["path"] == path && r["error"].is_null()),
+                    "{portfolio}"
+                );
+                let id = store.repository_id(path).unwrap().unwrap();
+                let work = request(
+                    &mut client,
+                    &format!("work-{mode}"),
+                    Read::WorkList {
+                        root: None,
+                        depth: None,
+                        include_ended: false,
+                    },
+                )
+                .await;
+                assert!(
+                    work["works"]
+                        .as_array()
+                        .unwrap()
+                        .iter()
+                        .any(|w| w["id"] == id.as_str()
+                            && w["parent_id"]
+                                == loopflow_model::id::WorkId::personal_root().as_str()
+                            && w["repository"].is_object()),
+                    "{work}"
+                );
+                assert!(!discovered.path().join(".git/loopflow").exists());
+                assert!(store.machine_sessions(None).unwrap().is_empty());
+                assert!(store
+                    .run_headers(None, None, None, None, 1)
+                    .unwrap()
+                    .0
+                    .is_empty());
+            }
+        });
+    }
+
+    #[test]
     fn repository_usage_serves_partial_personal_exchange() {
         use loopflow_model::contract::{RepositoryUsageSeries, UnixSeconds, UsageMachineStatus};
         use loopflow_model::plan::{PlanRecordKind, SyncScope};
@@ -5867,7 +5967,7 @@ mod tests {
             let mut client = Client::connect();
             client.hello(REVISION, REVISION).await;
             let revision = store.planning_revision().unwrap();
-            let reply = memory_request(
+            let reply = write_request(
                 &mut client,
                 "unregistered",
                 Write::MemoryAdd {
@@ -5887,7 +5987,7 @@ mod tests {
 
             create_task(&store, &repo, "Registered");
             let revision = store.planning_revision().unwrap();
-            let reply = memory_request(
+            let reply = write_request(
                 &mut client,
                 "personal",
                 Write::MemoryRetire {
@@ -6017,7 +6117,7 @@ mod tests {
         });
     }
 
-    async fn memory_request(
+    async fn write_request(
         client: &mut Client,
         id: &str,
         change: crate::lf::commands::write::Write,
@@ -6026,7 +6126,7 @@ mod tests {
             .send(&ClientMessage::Request {
                 id: id.into(),
                 operation: Operation::Write(change),
-                idempotency_key: Some(format!("memory-test-{id}")),
+                idempotency_key: Some(format!("write-test-{id}")),
             })
             .await;
         client.receive().await.unwrap()
@@ -6037,7 +6137,7 @@ mod tests {
         id: &str,
         change: crate::lf::commands::write::Write,
     ) -> String {
-        match memory_request(client, id, change).await {
+        match write_request(client, id, change).await {
             ServerMessage::Response {
                 id: of,
                 result,

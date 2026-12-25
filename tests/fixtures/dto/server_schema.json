@@ -5178,6 +5178,145 @@
       ],
       "type": "string"
     },
+    "Portfolio": {
+      "additionalProperties": false,
+      "properties": {
+        "configured": {
+          "type": "boolean"
+        },
+        "error": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "mode": {
+          "$ref": "#/$defs/PortfolioMode"
+        },
+        "repos": {
+          "items": {
+            "$ref": "#/$defs/PortfolioRepo"
+          },
+          "type": "array"
+        },
+        "root": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "configured",
+        "mode",
+        "root",
+        "repos",
+        "error"
+      ],
+      "type": "object"
+    },
+    "PortfolioCommand": {
+      "description": "A change to which repositories the app shows; also the served\n`portfolio.set` write's `change`, tagged by `action`.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Discover immediate main checkouts in a folder (defaults to the saved folder)",
+          "properties": {
+            "action": {
+              "const": "folder",
+              "type": "string"
+            },
+            "path": {
+              "type": [
+                "string",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "action",
+            "path"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Use only explicitly selected repositories",
+          "properties": {
+            "action": {
+              "const": "manual",
+              "type": "string"
+            }
+          },
+          "required": [
+            "action"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Add repositories to the saved selection",
+          "properties": {
+            "action": {
+              "const": "add",
+              "type": "string"
+            },
+            "paths": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "action",
+            "paths"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "Remove explicit membership, preserving files and open workspaces",
+          "properties": {
+            "action": {
+              "const": "remove",
+              "type": "string"
+            },
+            "path": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "action",
+            "path"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "PortfolioMode": {
+      "enum": [
+        "folder",
+        "manual"
+      ],
+      "type": "string"
+    },
+    "PortfolioRepo": {
+      "additionalProperties": false,
+      "properties": {
+        "error": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "path": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "error"
+      ],
+      "type": "object"
+    },
     "PrLandingState": {
       "enum": [
         "watching",
@@ -8258,6 +8397,48 @@
           },
           "x-runs": "here",
           "x-subscribable": true
+        },
+        {
+          "additionalProperties": false,
+          "description": "Machine-local repository membership and folder discovery errors.",
+          "examples": [
+            {
+              "kind": "portfolio.get"
+            }
+          ],
+          "properties": {
+            "kind": {
+              "const": "portfolio.get",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "read",
+          "x-replay": "body",
+          "x-result": {
+            "$ref": "#/$defs/Portfolio"
+          },
+          "x-result-example": {
+            "configured": false,
+            "error": null,
+            "mode": "folder",
+            "repos": [
+              {
+                "error": null,
+                "path": "/src/loopflow"
+              }
+            ],
+            "root": "/src"
+          },
+          "x-runs": "here",
+          "x-subscribable": false
         },
         {
           "additionalProperties": false,
@@ -20449,6 +20630,62 @@
           "x-replay": "idempotency_key",
           "x-result": {
             "$ref": "#/$defs/Launched"
+          },
+          "x-runs": "here",
+          "x-subscribable": false
+        },
+        {
+          "additionalProperties": false,
+          "description": "Change Machine-local repository membership and register explicit checkouts.",
+          "examples": [
+            {
+              "change": {
+                "action": "add",
+                "paths": [
+                  "/Volumes/work/payments"
+                ]
+              },
+              "kind": "portfolio.set"
+            }
+          ],
+          "properties": {
+            "change": {
+              "$ref": "#/$defs/PortfolioCommand"
+            },
+            "kind": {
+              "const": "portfolio.set",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "change"
+          ],
+          "type": "object",
+          "x-audience": "public",
+          "x-callers": [
+            "client"
+          ],
+          "x-effect": "write",
+          "x-replay": "idempotency_key",
+          "x-result": {
+            "$ref": "#/$defs/Portfolio"
+          },
+          "x-result-example": {
+            "configured": true,
+            "error": null,
+            "mode": "folder",
+            "repos": [
+              {
+                "error": null,
+                "path": "/src/loopflow"
+              },
+              {
+                "error": null,
+                "path": "/Volumes/work/payments"
+              }
+            ],
+            "root": "/src"
           },
           "x-runs": "here",
           "x-subscribable": false

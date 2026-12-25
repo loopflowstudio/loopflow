@@ -456,6 +456,10 @@ pub enum Read {
     #[serde(rename = "server.status")]
     #[schemars(extend("x-result" = generator.subschema_for::<loopflow_execution::machine::client::Status>()))]
     ServerStatus {},
+    /// Machine-local repository membership and folder discovery errors.
+    #[serde(rename = "portfolio.get")]
+    #[schemars(extend("x-result" = generator.subschema_for::<loopflow_execution::portfolio::Portfolio>()))]
+    PortfolioGet {},
     /// Repository usage over 24 hours, 7 days and 30 days, with Machine coverage.
     #[serde(rename = "usage.repositories")]
     #[schemars(extend("x-result" = generator.subschema_for::<loopflow_model::contract::RepositoryUsageSeries>()))]
@@ -601,6 +605,7 @@ impl Read {
             Self::HarnessCatalog { .. }
             | Self::MachineStateGet { .. }
             | Self::SteerGet { .. }
+            | Self::PortfolioGet {}
             | Self::UsageRepositories { .. }
             | Self::UsageReport { .. }
             | Self::SessionContinuity { .. }
@@ -1243,6 +1248,9 @@ impl Read {
             Self::ConfigGet { destination, key } => {
                 value(&loopflow_execution::engine::config::get(destination, key)?)
             }
+            Self::PortfolioGet {} => {
+                value(&loopflow_execution::portfolio::read_in(Path::new("/"))?)
+            }
             Self::UsageRepositories { as_of } => value(
                 &loopflow_execution::ops::work::repository_usage_series(*as_of)?,
             ),
@@ -1353,6 +1361,7 @@ impl Read {
             | Self::ConfigCatalog {}
             | Self::ConfigGet { .. }
             | Self::ConfigExplain { .. }
+            | Self::PortfolioGet {}
             | Self::UsageRepositories { .. }
             | Self::UsageReport { .. }
             | Self::WorkShow { .. }

@@ -20,6 +20,7 @@ use loopflow_execution::graph::ConcreteXor;
 use loopflow_execution::graph::GraphDefinition;
 use loopflow_execution::journal::{self, LfEventFields, LfEventType, LfNode};
 use loopflow_execution::ops::task::TaskRunStart;
+use loopflow_execution::ops::task_execution::TASK_RUN_ATTEMPTS;
 use loopflow_execution::ops::WorkBinding;
 use loopflow_execution::ops::{graph_process, tracker_events};
 use loopflow_execution::output::Colors;
@@ -251,9 +252,6 @@ fn catalog_lines(
         })
         .collect()
 }
-
-/// How many times one `lf task run` starts its Graph before giving up.
-const TASK_RUN_ATTEMPTS: u32 = 3;
 
 /// A Task run that must stop rather than retry, auto on or not.
 #[derive(Debug, thiserror::Error)]

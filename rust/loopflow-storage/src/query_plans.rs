@@ -13,7 +13,7 @@ use rusqlite::OptionalExtension;
 use super::sqlite::SqliteStore;
 
 /// Tables that grow with every Task, Session, turn, steer or Process.
-const GROWING: [&str; 27] = [
+const GROWING: &[&str] = &[
     "agent_sessions",
     "agent_limit_recoveries",
     "plan_changes",
@@ -1139,7 +1139,7 @@ mod tests {
                  ORDER BY 1",
             )
             .unwrap()
-            .query_map([serde_json::to_string(&GROWING).unwrap()], |row| row.get(0))
+            .query_map([serde_json::to_string(GROWING).unwrap()], |row| row.get(0))
             .unwrap()
             .collect::<rusqlite::Result<_>>()
             .unwrap();

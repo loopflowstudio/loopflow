@@ -737,12 +737,12 @@ impl SqliteStore {
             }
         }
         {
-            let mut stmt = conn.prepare_cached(
+            let mut stmt = conn.prepare_cached(&format!(
                 "SELECT id, fence_locator, agent_process_id, attached_lf_process_id,
                         agent_launcher_lf_process_id, agent_started_at, cwd
-                 FROM agent_sessions
-                 WHERE agent_process_id IS NOT NULL AND agent_ended_at IS NULL",
-            )?;
+                 FROM agent_sessions s WHERE {}",
+                super::sessions::RUNNING_AGENT
+            ))?;
             let mut rows = stmt.query([])?;
             while let Some(row) = rows.next()? {
                 let id: String = row.get(0)?;

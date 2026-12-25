@@ -3,8 +3,7 @@ use anyhow::{anyhow, Context, Result};
 use loopflow_execution::engine::{pr, Diagnostics};
 use loopflow_execution::git::worktree_name::WorktreeName;
 use loopflow_execution::git::worktrees::{
-    list_porcelain, main_repo_root, sibling_worktree_name_with_main, WorktreeOwnership,
-    WorktreePruneReport,
+    list_porcelain, main_repo_root, sibling_worktree_name_with_main, WorktreePruneReport,
 };
 use loopflow_execution::naming::git_user;
 use loopflow_execution::ops::branch_prune::{
@@ -554,7 +553,7 @@ pub(crate) fn prune_repo_worktrees(
     Ok(loopflow_execution::ops::workspace::prune(
         main_repo,
         current,
-        &task_ownership()?,
+        &loopflow_execution::ops::workspace::worktree_ownership()?,
         all,
         dry_run,
     )?)
@@ -640,7 +639,7 @@ fn print_prune_report(report: &WorktreePruneReport, all: bool, dry_run: bool) {
 
 fn wt_prune_branches(dry_run: bool) -> Result<()> {
     let repo_root = find_repo_root()?;
-    let ownership = task_ownership()?;
+    let ownership = loopflow_execution::ops::workspace::worktree_ownership()?;
     let tasks = TaskBranches {
         live: ownership.live_branches,
         finished: ownership.finished_branches,
@@ -680,86 +679,6 @@ fn wt_prune_branches(dry_run: bool) -> Result<()> {
         ));
     }
     Ok(())
-}
-
-/// Read both registries without migrating either. Checkout ownership does not
-/// depend on which rows the current schema can present as Tasks.
-fn task_ownership() -> Result<WorktreeOwnership> {
-    use loopflow_execution::store;
-
-    let mut ownership = WorktreeOwnership {
-        process_paths: loopflow_execution::git::build_cleanup::running_paths()?,
-        ..WorktreeOwnership::default()
-    };
-    let mut named = Vec::new();
-    let selected = store::default_db_path();
-    let production = store::production_database_path();
-    let unreadable = |path: &Path| {
-        format!(
-            "cannot verify Task ownership from {} before pruning",
-            path.display()
-        )
-    };
-    if selected
-        .try_exists()
-        .with_context(|| unreadable(&selected))?
-    {
-        let store = store::read_existing_registry()
-            .with_context(|| unreadable(&selected))?
-            .with_context(|| unreadable(&selected))?;
-        named.extend(store::read_task_branches(&selected).with_context(|| unreadable(&selected))?);
-        let local = store.sqlite.saved_local_machine()?.id;
-        for (checkout, unfinished) in store
-            .sqlite
-            .prune_checkouts()
-            .with_context(|| unreadable(&selected))?
-        {
-            let loopflow_storage::sqlite::TaskCheckout {
-                task_id,
-                issue_identifier,
-                worktree,
-            } = checkout;
-            if unfinished {
-                // A move pushed the branch before handing the Task off.
-                let owned = store::ownership::task_ownership(&store.sqlite, &task_id)
-                    .with_context(|| unreadable(&selected))?;
-                if let Some(machine) = owned.owner_elsewhere(&local) {
-                    ownership
-                        .departed_checkouts
-                        .insert(worktree, (issue_identifier, machine.name()));
-                } else {
-                    ownership
-                        .unfinished_checkouts
-                        .insert(worktree, Some(issue_identifier));
-                }
-            } else {
-                ownership
-                    .finished_checkouts
-                    .insert(worktree, issue_identifier);
-            }
-        }
-    }
-
-    // A private Home cannot erase release-owned work.
-    if production != selected
-        && production
-            .try_exists()
-            .with_context(|| unreadable(&production))?
-    {
-        for path in store::read_nonterminal_task_worktrees(&production)
-            .with_context(|| unreadable(&production))?
-        {
-            ownership.finished_checkouts.remove(&path);
-            ownership.unfinished_checkouts.entry(path).or_insert(None);
-        }
-        named.extend(
-            store::read_task_branches(&production).with_context(|| unreadable(&production))?,
-        );
-    }
-    let TaskBranches { live, finished } = named.into_iter().collect();
-    ownership.live_branches = live;
-    ownership.finished_branches = finished;
-    Ok(ownership)
 }
 
 fn write_shell_directive(command: &str) -> Result<bool> {

@@ -127,6 +127,12 @@ pub enum WorktreeKeepReason {
     UnfinishedTaskBranch,
     /// A running process has a file or directory open inside it.
     InUse,
+    RunningSession {
+        session: String,
+    },
+    DormantSession {
+        session: String,
+    },
     /// Changes outside `.lf/`.
     Dirty {
         files: usize,
@@ -158,6 +164,8 @@ impl std::fmt::Display for WorktreeKeepReason {
             Self::UnfinishedTask { task: Some(task) } => write!(f, "Task {task} is unfinished"),
             Self::UnfinishedTask { task: None } => write!(f, "an unfinished Task's checkout"),
             Self::UnfinishedTaskBranch => write!(f, "branch of an unfinished Task"),
+            Self::RunningSession { session } => write!(f, "Session {session} is running"),
+            Self::DormantSession { session } => write!(f, "Session {session} can be resumed"),
             Self::InUse => write!(f, "in use by a running process"),
             Self::Dirty { files: 1 } => write!(f, "dirty: 1 source change"),
             Self::Dirty { files } => write!(f, "dirty: {files} source changes"),
@@ -182,6 +190,8 @@ pub struct WorktreeOwnership {
     pub live_branches: HashSet<String>,
     /// Branches named only by Done or Abandoned Tasks.
     pub finished_branches: HashSet<String>,
+    pub running_session_checkouts: HashMap<PathBuf, String>,
+    pub dormant_session_checkouts: HashMap<PathBuf, String>,
     /// Paths a running process holds open.
     pub process_paths: HashSet<PathBuf>,
 }
@@ -439,15 +449,19 @@ pub fn branch_exists(repo: &Path, branch: &str) -> Result<bool, GitError> {
 }
 
 pub fn list_porcelain(repo: &Path) -> Result<Vec<(PathBuf, Option<String>)>, GitError> {
+    Ok(listed_checkouts(repo)?
+        .map(|wt| (wt.path, wt.branch))
+        .collect())
+}
+
+fn listed_checkouts(repo: &Path) -> Result<impl Iterator<Item = RegisteredWorktree>, GitError> {
     let items = registered_worktrees(repo)?;
     // Git lists the main checkout first. The ready checkout belongs to no
     // Task, so no listing, placement or cleanup sees it.
     let ready = legacy_ready_path(&items);
     Ok(items
         .into_iter()
-        .filter(|wt| !is_detached_ready_worktree(wt, ready.as_deref()))
-        .map(|wt| (wt.path, wt.branch))
-        .collect())
+        .filter(move |wt| !is_detached_ready_worktree(wt, ready.as_deref())))
 }
 
 pub(crate) fn registered_worktrees(repo: &Path) -> Result<Vec<RegisteredWorktree>, GitError> {
@@ -966,7 +980,15 @@ fn prune_stale_worktree_metadata(repo: &Path) -> Result<(), GitError> {
 const STALE_DAYS: u64 = 7;
 
 fn source_changes(path: &Path) -> Result<usize, GitError> {
-    let mut args = vec!["status", "--porcelain", "-z", "--no-renames", "--", "."];
+    let mut args = vec![
+        "--no-optional-locks",
+        "status",
+        "--porcelain",
+        "-z",
+        "--no-renames",
+        "--",
+        ".",
+    ];
     args.extend(crate::git::NON_SOURCE_PATHSPECS);
     let status = git_stdout(path, &args)?;
     Ok(status.split('\0').filter(|entry| !entry.is_empty()).count())
@@ -1115,6 +1137,10 @@ fn classify(
         && branch.is_some_and(|branch| ownership.live_branches.contains(branch))
     {
         Some(Keep::UnfinishedTaskBranch)
+    } else if let Some(session) = held_by(path, &ownership.running_session_checkouts) {
+        Some(Keep::RunningSession {
+            session: session.clone(),
+        })
     } else if held_by(path, ownership.process_paths.iter().map(|path| (path, ()))).is_some() {
         Some(Keep::InUse)
     } else {
@@ -1159,6 +1185,14 @@ fn classify(
             days => Err(Keep::Recent { days }),
         }
     };
+    // Finishing or moving work releases a dormant checkout. Age and --all do not.
+    if matches!(verdict, Ok(WorktreePruneReason::Stale { .. }) | Err(_)) {
+        if let Some(session) = held_by(path, &ownership.dormant_session_checkouts) {
+            return Ok(PruneVerdict::Keep(Keep::DormantSession {
+                session: session.clone(),
+            }));
+        }
+    }
     let reason = match verdict {
         Ok(reason) => reason,
         Err(_) if all => WorktreePruneReason::Unowned,
@@ -1180,8 +1214,9 @@ fn classify(
 /// with no Task or PR, its HEAD and scratch notes have been idle for
 /// [`STALE_DAYS`]. Uncommitted source changes retain it. `all` removes every
 /// checkout except the current one, the default branch, persistent checkouts,
-/// unfinished Tasks' and those a running process holds. Unpushed commits and
-/// source changes are saved under `refs/lf/pruned/` before removal.
+/// unfinished Tasks' checkouts and those a running process or Session holds.
+/// Dormant Sessions protect against age and `all` until work finishes or moves.
+/// Unpushed commits and source changes are saved under `refs/lf/pruned/` before removal.
 pub fn prune_worktrees(
     repo: &Path,
     current_path: &Path,
@@ -1189,8 +1224,13 @@ pub fn prune_worktrees(
     all: bool,
     dry_run: bool,
 ) -> Result<WorktreePruneReport, GitError> {
-    prune_stale_worktree_metadata(repo)?;
-    let checkouts = list_porcelain(repo)?;
+    if !dry_run {
+        prune_stale_worktree_metadata(repo)?;
+    }
+    let checkouts: Vec<_> = listed_checkouts(repo)?
+        .filter(|wt| !wt.prunable)
+        .map(|wt| (wt.path, wt.branch))
+        .collect();
     let default_branch = get_default_branch(repo)?;
     let branches: Vec<_> = checkouts
         .iter()

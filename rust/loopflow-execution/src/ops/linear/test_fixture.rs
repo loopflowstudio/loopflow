@@ -199,7 +199,7 @@ pub fn now() -> i64 {
 }
 
 #[cfg(test)]
-pub(super) fn commit_planning_repo(repo: &std::path::Path) {
+pub(crate) fn commit_planning_repo(repo: &std::path::Path) {
     for args in [
         &["config", "user.email", "fixture@example.com"][..],
         &["config", "user.name", "Fixture Person"],

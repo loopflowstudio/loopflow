@@ -198,7 +198,7 @@ pub(crate) mod test_server {
     }
 }
 
-const LINEAR_BASE_URL: &str = "https://api.linear.app/graphql";
+pub(crate) const LINEAR_BASE_URL: &str = "https://api.linear.app/graphql";
 const LIST_ITEMS_PAGE_SIZE: u32 = 250;
 const LIST_PROJECTS_PAGE_SIZE: u32 = 50;
 const COMPLETED_STATE_TYPE: &str = "completed";
@@ -1113,6 +1113,20 @@ impl LinearClient {
                 Ok((issue.trashed == Some(true), issue.revision))
             })
             .transpose()
+    }
+
+    #[cfg(test)]
+    pub(crate) async fn delete_probe_project(&self, id: &str) -> LinearResult<()> {
+        let result: Value = self
+            .graphql(
+                "mutation DeleteProbe($id: String!) { projectDelete(id: $id) { success } }",
+                json!({"id": id}),
+            )
+            .await?;
+        if result["projectDelete"]["success"] != true {
+            return Err(LinearError::Message("Probe Project deletion failed".into()));
+        }
+        Ok(())
     }
 
     pub(crate) async fn delete_issue(&self, id: &str) -> LinearResult<()> {

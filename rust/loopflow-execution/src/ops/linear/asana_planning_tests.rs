@@ -279,6 +279,34 @@ async fn comment(
     data(story)
 }
 
+async fn delete_project(State(state): State<Shared>, Segment(gid): Segment<String>) -> Response {
+    let mut asana = state.lock().await;
+    asana.projects.retain(|p| p["gid"] != gid);
+    data(json!({}))
+}
+
+#[test]
+fn asana_uuidv8_roundtrip_and_cleanup() {
+    let _lock = crate::journal::test_env_lock();
+    let _restore = PlanningEnvironment::isolate();
+    tokio::runtime::Runtime::new().unwrap().block_on(async {
+        let state = Shared::default();
+        let (url, server) = serve(state.clone()).await;
+        crate::ops::task::provider_admission::roundtrip(
+            loopflow_storage::planning_sync::TrackerKind::Asana,
+            TEAM,
+            &url,
+            "fixture",
+        )
+        .await;
+        server.abort();
+        let saved = state.lock().await;
+        assert_eq!(saved.creations, 1);
+        assert!(saved.tasks.is_empty());
+        assert!(saved.projects.is_empty());
+    });
+}
+
 async fn serve(state: Shared) -> (String, tokio::task::JoinHandle<()>) {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}", listener.local_addr().unwrap());
@@ -288,6 +316,7 @@ async fn serve(state: Shared) -> (String, tokio::task::JoinHandle<()>) {
             get(team_projects).post(create_project),
         )
         .route("/tasks", axum::routing::post(create))
+        .route("/projects/{project}", axum::routing::delete(delete_project))
         .route("/projects/{project}/tasks", get(project_tasks))
         .route("/tasks/{gid}", get(read).put(update).delete(remove))
         .route("/tasks/{gid}/stories", get(stories).post(comment))

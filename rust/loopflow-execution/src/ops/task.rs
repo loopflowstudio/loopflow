@@ -27,6 +27,8 @@ mod handoff;
 mod lifecycle;
 #[cfg(test)]
 mod lifecycle_tests;
+#[cfg(test)]
+pub(super) mod provider_admission;
 pub mod retirement;
 pub use lifecycle::{notice_retained_task, task_abandon, task_repository, AbandonOutcome};
 pub(super) mod delivery;

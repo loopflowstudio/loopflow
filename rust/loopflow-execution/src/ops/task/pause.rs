@@ -79,8 +79,8 @@ async fn resolve(issue: &str) -> OpsResult<(SharedStore, Task, File)> {
 
 fn draining(store: &SqliteStore, task: &TaskId) -> OpsResult<Option<String>> {
     for work in store.task_open_work(task).map_err(task_error)? {
-        if let loopflow_storage::sqlite::OpenWork::Graph { run, .. } = work {
-            if crate::process::RecordedProcess::from(&run).evidence()
+        if let loopflow_storage::sqlite::OpenWork::Graph { run, steps, .. } = work {
+            if crate::process::os_process::run_evidence(Some(&run), &steps)
                 != crate::store::ProcessIdentityEvidence::Dead
             {
                 return Ok(Some(format!("Graph run {}", run.id)));

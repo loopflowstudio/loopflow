@@ -504,11 +504,15 @@ pub(super) fn set_step_in(
 pub(super) fn task_open_graph_pairs(selector: &str) -> String {
     format!(
         "SELECT tw.id AS task_id,g.lf_process_id AS graph
-         FROM run_attempts g INDEXED BY run_attempts_unended
+         FROM (
+             SELECT lf_process_id FROM run_attempts INDEXED BY run_attempts_unended WHERE ended_at IS NULL
+             UNION
+             SELECT graph_lf_process_id FROM run_steps INDEXED BY run_steps_unended
+             WHERE ended_at IS NULL AND lf_process_id IS NOT NULL AND pid IS NOT NULL
+         ) active JOIN run_attempts g ON g.lf_process_id=active.lf_process_id
          JOIN tasks tw ON tw.id IN ({selector}) AND (g.task_id=tw.id OR (g.task_id IS NULL
             AND EXISTS(SELECT 1 FROM workspaces c WHERE c.work_id=tw.id AND c.ended_at IS NULL
-                       AND rtrim(g.cwd,'/')=rtrim(c.path,'/'))))
-         WHERE g.ended_at IS NULL"
+                       AND rtrim(g.cwd,'/')=rtrim(c.path,'/'))))"
     )
 }
 
@@ -526,6 +530,7 @@ pub enum OpenWork {
     },
     Graph {
         run: Execution,
+        steps: Vec<Execution>,
         held_terminal: Option<loopflow_model::id::TerminalId>,
     },
 }
@@ -573,19 +578,26 @@ fn open_work_in(
             })
         })?
         .collect::<rusqlite::Result<Vec<_>>>()?;
+    let steps = super::runs::open_steps(conn)?;
     let runs = conn
         .prepare(&format!(
-            "SELECT {},g.held_terminal_id FROM run_attempts g INDEXED BY run_attempts_unended
-             WHERE g.ended_at IS NULL AND ({graphs}) ORDER BY g.rowid",
+            "SELECT {},g.held_terminal_id,g.run_id FROM run_attempts g
+             WHERE ({graphs}) ORDER BY g.rowid",
             super::graph_inventory::run_columns("g")
         ))?
-        .query_map(values, |row| {
+        .query_and_then(values, |row| {
             Ok(OpenWork::Graph {
+                steps: steps
+                    .get(&loopflow_model::id::RunId::from_raw(
+                        row.get::<_, String>(8)?,
+                    ))
+                    .cloned()
+                    .unwrap_or_default(),
                 run: super::graph_inventory::read_run(row)?,
                 held_terminal: row.get(7)?,
             })
         })?
-        .collect::<rusqlite::Result<Vec<_>>>()?;
+        .collect::<StoreResult<Vec<_>>>()?;
     work.extend(runs);
     Ok(work)
 }

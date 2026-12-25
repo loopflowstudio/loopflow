@@ -178,11 +178,17 @@ pub fn entry_of(graph: &GraphExecution, wave_id: Option<WaveId>) -> GraphProcess
     }
 }
 
+#[derive(Debug)]
+pub struct OpenGraph {
+    pub attempt: Execution,
+    pub steps: Vec<Execution>,
+}
+
 /// Facts read together for Graph execution: each step's latest captured input,
 /// unanswered question and limit recovery, plus the selected Tasks' Graph state.
 #[derive(Debug, Default)]
 pub struct GraphExecutionFacts {
-    pub open_graphs: HashMap<TaskId, Vec<Execution>>,
+    pub open_graphs: HashMap<TaskId, Vec<OpenGraph>>,
     pub unrun: HashMap<TaskId, UnrunGraph>,
     pub tasks_with_carrier_records: HashSet<TaskId>,
     pub inputs: HashMap<LfProcessId, (String, String, i64)>,
@@ -847,18 +853,32 @@ impl SqliteStore {
         let mut connection = self.history_conn();
         let conn = connection.savepoint()?;
         let ids = super::children::ids_json(tasks.iter().map(|task| task.as_str()));
-        let mut open_graphs = HashMap::<TaskId, Vec<Execution>>::new();
+        let active_steps = super::runs::open_steps(&conn)?;
+        let mut open_graphs = HashMap::<TaskId, Vec<_>>::new();
         let mut query = conn.prepare(&format!(
-            "SELECT {},pairs.task_id FROM ({}) pairs
+            "SELECT {},pairs.task_id,g.run_id FROM ({}) pairs
              JOIN run_attempts g ON g.lf_process_id=pairs.graph
              ORDER BY g.started_at DESC,g.lf_process_id",
             run_columns("g"),
             super::task_work::task_open_graph_pairs("SELECT value FROM json_each(?1)")
         ))?;
-        for row in query.query_map([&ids], |row| Ok((row.get::<_, String>(7)?, read_run(row)?)))? {
-            let (task, run) = row?;
+        for row in query.query_map([&ids], |row| {
+            Ok((
+                row.get::<_, String>(7)?,
+                read_run(row)?,
+                row.get::<_, String>(8)?,
+            ))
+        })? {
+            let (task, run, run_id) = row?;
             let task = TaskId::parse(&task).map_err(invalid)?;
-            open_graphs.entry(task).or_default().push(run);
+            let children = active_steps
+                .get(&RunId::from_raw(run_id))
+                .cloned()
+                .unwrap_or_default();
+            open_graphs.entry(task).or_default().push(OpenGraph {
+                attempt: run,
+                steps: children,
+            });
         }
         let inputs = process_inputs(&conn, &steps)?;
         let unanswered_questions = super::turns::unanswered_questions_in(&conn, &steps)?;

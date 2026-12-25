@@ -368,7 +368,7 @@ impl<'a> Session<'a> {
                 || current.node.is_none()
                 || current.node != previous.node
                 || previous.stop.is_some()
-                || !previous.ended
+                || previous.ended_at.is_none()
             {
                 return None;
             }

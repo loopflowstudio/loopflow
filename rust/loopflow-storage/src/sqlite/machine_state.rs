@@ -268,10 +268,11 @@ fn work_facts_in(
         attempt = run_columns("g"),
     ))?;
     let mut rows = query.query(args)?;
+    let steps = super::runs::open_steps(conn)?;
     let mut works = Vec::new();
     while let Some(row) = rows.next()? {
         let primary = if row.get::<_, Option<String>>("run_id")?.is_some() {
-            Some(read_primary_position(row)?)
+            Some(read_primary_position(&steps, row)?)
         } else {
             None
         };
@@ -335,8 +336,8 @@ mod tests {
         let home = tempfile::tempdir().unwrap();
         let store = test_fixture::open(&home.path().join("store.db")).unwrap();
         let [running, open, ended, also, held] = [(); 5].map(|_| TaskId::new());
-        let [carrier, latest, previous, other, different_carrier] =
-            [(); 5].map(|_| LfProcessId::new());
+        let [carrier, latest, previous, other, different_carrier, survivor] =
+            [(); 6].map(|_| LfProcessId::new());
         let repo = "repo_00000000000040008000000000000001";
         store
             .conn
@@ -375,9 +376,6 @@ mod tests {
                        ('run_ended','{open}',NULL,'{{}}','end',3),
                        ('run_wait','{held}',NULL,'{{}}','wait',3);
                  UPDATE runs SET run_start=json_quote('cursor'),lf_process_id='{carrier}' WHERE run_id='run_1';
-                 INSERT INTO run_steps(id,run_id,started_at,stop_kind,stop_generation,stop_payload)
-                 VALUES('step_00000000000000000000000000000001','run_1',2,'checkpoint',1,'{{}}'),
-                       ('step_00000000000000000000000000000006','run_wait',3,'external_wait',1,'{{}}');
                  INSERT INTO work_local(work_id,open_at) VALUES('{open}',5),('{ended}',NULL);
                  INSERT INTO run_attempts(lf_process_id,run_id,graph,compiled,started_at,ended_at)
                  VALUES('limit_attempt','run_1','review','{{}}',1,2);
@@ -392,6 +390,11 @@ mod tests {
                        ('step_00000000000000000000000000000003','run_1',1,2,'limit_attempt',0,'[]','limit_latest'),
                        ('step_00000000000000000000000000000004','run_1',1,2,'limit_attempt',0,'[]','limit_expired'),
                        ('step_00000000000000000000000000000005','run_1',1,2,'limit_attempt',0,'[]','limit_switched');
+                 INSERT INTO run_steps(run_id,started_at,graph_lf_process_id,node,iterations,lf_process_id,pid)
+                 VALUES('run_1',1,'{previous}',0,'[]','{survivor}',123);
+                 INSERT INTO run_steps(id,run_id,started_at,stop_kind,stop_generation,stop_payload)
+                 VALUES('step_00000000000000000000000000000001','run_1',2,'checkpoint',1,'{{}}'),
+                       ('step_00000000000000000000000000000006','run_wait',3,'external_wait',1,'{{}}');
                  INSERT INTO agent_limit_recoveries(lf_process_id,provider,reason,retry_at,updated_at)
                  VALUES('limit_old','codex','short wait',unixepoch()+60,1),
                        ('limit_latest','codex','long wait',unixepoch()+3600,1),
@@ -461,6 +464,9 @@ mod tests {
             panic!("expected the standing Run");
         };
         assert_eq!(position.latest_attempt.unwrap().id, latest);
+        assert_eq!(position.steps.len(), 1);
+        assert_eq!(position.steps[0].id, survivor);
+        assert_eq!(carried.primary.as_ref().unwrap().steps, position.steps);
         let (step, stop) = carried.current_step.as_ref().unwrap();
         assert_eq!(
             (step.as_str(), *stop),
@@ -542,6 +548,12 @@ mod tests {
                         repo,
                         format!("/repo/extra-{i}")
                     ],
+                )
+                .unwrap();
+                conn.execute(
+                    "INSERT INTO runs(run_id,task_id,workspace_id,graph,step,updated_at)
+                     VALUES(?1,?2,?3,'{}','review',9)",
+                    rusqlite::params![RunId::new().as_str(), work.as_str(), workspace.as_str()],
                 )
                 .unwrap();
             }

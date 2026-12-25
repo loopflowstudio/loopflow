@@ -254,7 +254,6 @@ fn connect_links_a_new_wave_without_creating_a_linear_project() {
             &super::LinearInitOptions {
                 wave: Some("ops".into()),
                 project: Some("Refunds".into()),
-                ..Default::default()
             },
             &NullProgress,
         )
@@ -297,7 +296,6 @@ fn connect_adopts_an_authored_wave_with_one_project() {
             &super::LinearInitOptions {
                 wave: Some("refunds".into()),
                 project: Some(tracker_id.into()),
-                ..Default::default()
             },
             &NullProgress,
         )
@@ -339,7 +337,6 @@ fn connect_naming_a_missing_project_adds_no_wave() {
             &super::LinearInitOptions {
                 wave: Some("ops".into()),
                 project: Some("Refunds".into()),
-                ..Default::default()
             },
             &NullProgress,
         )
@@ -372,7 +369,6 @@ fn connect_can_claim_another_waves_project_only_after_removal() {
         let options = |wave: &str| super::LinearInitOptions {
             wave: Some(wave.into()),
             project: Some("Billing".into()),
-            ..Default::default()
         };
         let error = super::connect(repo, &options("payments"), &NullProgress).unwrap_err();
         assert!(
@@ -489,7 +485,6 @@ fn connecting_after_an_offline_rename_keeps_the_linear_projects_name() {
             &super::LinearInitOptions {
                 wave: Some("payments".into()),
                 project: Some("Billing".into()),
-                ..Default::default()
             },
             &NullProgress,
         )

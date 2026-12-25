@@ -52,7 +52,7 @@ impl From<loopflow_storage::planning::ProjectDocumentError> for LinearError {
 }
 
 pub(crate) const MISSING_TEAM: &str =
-    "Set `repo.tracker.linear.team` to the Linear Team id and commit .lf/config.yaml in Git.";
+    "Run `lf repo tracker claim <TEAM>` or `lf repo tracker claim --create <NAME> --key <KEY>`, then commit `repo.tracker.linear.team` in .lf/config.yaml.";
 
 pub type LinearResult<T> = Result<T, LinearError>;
 
@@ -500,22 +500,17 @@ impl LinearClient {
         self
     }
 
-    /// Adopt or create the team a repository should own, keyed by `key`.
-    /// Diagnoses conflicts and claims the Team with the canonical Git origin:
-    /// - the requested key already belongs to a team with the same name → adopt;
-    /// - the requested key belongs to a *different*-named team → refuse;
-    /// - the name exists under a different key → refuse (name the existing key);
-    /// - neither exists → create.
-    pub async fn ensure_team(
+    pub(crate) async fn create_team(
         &self,
         name: &str,
         key: &str,
         repository: &str,
     ) -> LinearResult<TeamBinding> {
         let requested_key = key.trim().to_ascii_uppercase();
-        if requested_key.is_empty() {
+        let name = name.trim();
+        if name.is_empty() || requested_key.is_empty() {
             return Err(LinearError::Message(
-                "team key cannot be empty; pass --team-key <KEY>".to_string(),
+                "team name and key cannot be empty".to_string(),
             ));
         }
 
@@ -526,12 +521,9 @@ impl LinearClient {
             .iter()
             .find(|team| team.key.eq_ignore_ascii_case(&requested_key))
         {
-            if team.name.eq_ignore_ascii_case(name) {
-                return self.claim_team(team, repository).await;
-            }
             return Err(LinearError::Message(format!(
                 "Linear team key {requested_key:?} already belongs to team {:?} (id {}). \
-                 Pass a different --team-key or rename that team.",
+                 Use `lf repo tracker claim {requested_key}` to claim it.",
                 team.name, team.id
             )));
         }
@@ -542,7 +534,7 @@ impl LinearClient {
         {
             return Err(LinearError::Message(format!(
                 "a Linear team named {name:?} already exists with key {:?} (id {}). \
-                 Pass --team-key {} to adopt it, or rename the team.",
+                 Use `lf repo tracker claim {}` to claim it.",
                 team.key, team.id, team.key
             )));
         }
@@ -562,61 +554,46 @@ impl LinearClient {
         self.validate_team_claim(&team_id, repository).await
     }
 
-    async fn claim_team(&self, team: &TeamNode, repository: &str) -> LinearResult<TeamBinding> {
-        match repository_claim(team.description.as_deref().unwrap_or_default())? {
-            Some(claimed) if claimed == repository => {}
-            Some(claimed) => {
-                return Err(LinearError::Message(format!(
-                    "Linear team {} ({}, key {}) is claimed by repository {claimed}; \
-                     repository {repository} cannot use it",
-                    team.name, team.id, team.key
-                )))
-            }
-            None => {
-                let description = description_with_repository_claim(
-                    team.description.as_deref().unwrap_or_default(),
-                    repository,
-                );
-                let _: Value = self
-                    .graphql(
-                        UPDATE_TEAM_DESCRIPTION_MUTATION,
-                        json!({ "id": team.id, "description": description }),
-                    )
-                    .await?;
-            }
-        }
-        self.validate_team_claim(&team.id, repository).await
-    }
-
-    pub async fn claim_configured_team(
+    pub(crate) async fn claim_team(
         &self,
-        team_id: &str,
+        selector: &str,
         repository: &str,
-        expected_name: Option<&str>,
-        expected_key: Option<&str>,
     ) -> LinearResult<TeamBinding> {
         let response: TeamsData = self.graphql(LIST_TEAMS_QUERY, json!({})).await?;
-        let team = response
-            .teams
-            .nodes
-            .into_iter()
-            .find(|team| team.id == team_id)
-            .ok_or_else(|| LinearError::Message(format!("no Linear team with id {team_id}")))?;
-        if let Some(name) = expected_name.filter(|name| !team.name.eq_ignore_ascii_case(name)) {
-            return Err(LinearError::Message(format!(
-                "repository {repository} is already bound to Linear Team {} ({}, key {}); \
-                 it cannot rebind through --team-name {name:?}. A Team migration must include all the repository's tracker items.",
-                team.name, team.id, team.key
-            )));
+        let teams = response.teams.nodes;
+        let selector = selector.trim();
+        let team = if let Some(id) = &self.team_id {
+            let team = teams
+                .iter()
+                .find(|t| t.id == *id)
+                .ok_or_else(|| LinearError::Message(format!("no Linear team with id {id}")))?;
+            if selector != team.id && !team.key.eq_ignore_ascii_case(selector) {
+                return Err(LinearError::Message(format!(
+                    "repository {repository} is already bound to Linear Team {} ({id}). A Team migration must include all the repository's tracker items.", team.key
+                )));
+            }
+            team
+        } else {
+            teams
+                .iter()
+                .find(|t| t.id == selector || t.key.eq_ignore_ascii_case(selector))
+                .ok_or_else(|| {
+                    LinearError::Message(format!("no Linear Team with ID or key {selector:?}"))
+                })?
+        };
+        if !team.claimed_by(repository)? {
+            let description = description_with_repository_claim(
+                team.description.as_deref().unwrap_or_default(),
+                repository,
+            );
+            let _: Value = self
+                .graphql(
+                    UPDATE_TEAM_DESCRIPTION_MUTATION,
+                    json!({ "id": team.id, "description": description }),
+                )
+                .await?;
         }
-        if let Some(key) = expected_key.filter(|key| !team.key.eq_ignore_ascii_case(key.trim())) {
-            return Err(LinearError::Message(format!(
-                "repository {repository} is already bound to Linear Team {} ({}, key {}); \
-                 it cannot rebind through --team-key {key:?}. A Team migration must include all the repository's tracker items.",
-                team.name, team.id, team.key
-            )));
-        }
-        self.claim_team(&team, repository).await
+        self.validate_team_claim(&team.id, repository).await
     }
 
     /// Validate that a stable Team id is claimed by this repository.
@@ -632,23 +609,17 @@ impl LinearClient {
             .into_iter()
             .find(|team| team.id == team_id)
             .ok_or_else(|| LinearError::Message(format!("no Linear team with id {team_id}")))?;
-        match repository_claim(team.description.as_deref().unwrap_or_default())? {
-            Some(claimed) if claimed == repository => Ok(TeamBinding {
-                id: team.id,
-                key: team.key,
-            }),
-            Some(claimed) => Err(LinearError::Message(format!(
-                "Linear team {} ({}, key {}) is claimed by repository {claimed}; \
-                 configured repository {repository} must choose another Team",
+        if !team.claimed_by(repository)? {
+            return Err(LinearError::Message(format!(
+                "Linear team {} ({}, key {}) has no Loopflow repository claim. \
+                 Run `lf repo tracker claim` on the plan hub for {repository}.",
                 team.name, team.id, team.key
-            ))),
-            None => Err(LinearError::Message(format!(
-                "Linear team {} ({}, key {}) has no Loopflow repository claim; \
-                 set `repo.tracker.linear.team` to the id of a Team claimed for {repository} \
-                 and commit .lf/config.yaml in Git",
-                team.name, team.id, team.key
-            ))),
+            )));
         }
+        Ok(TeamBinding {
+            id: team.id,
+            key: team.key,
+        })
     }
 
     fn require_team_id(&self) -> LinearResult<String> {
@@ -2003,6 +1974,20 @@ struct TeamNode {
     description: Option<String>,
 }
 
+impl TeamNode {
+    fn claimed_by(&self, repository: &str) -> LinearResult<bool> {
+        match repository_claim(self.description.as_deref().unwrap_or_default())? {
+            None => Ok(false),
+            Some(claimed) if claimed == repository => Ok(true),
+            Some(claimed) => Err(LinearError::Message(format!(
+                "Linear team {} ({}, key {}) is claimed by repository {claimed}. \
+                 To move the claim to {repository}, edit the `loopflow-repository:` marker in the Team description in Linear.",
+                self.name, self.id, self.key
+            ))),
+        }
+    }
+}
+
 #[derive(Deserialize)]
 struct TeamCreateData {
     #[serde(rename = "teamCreate")]
@@ -2742,7 +2727,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn ensure_team_adopts_matching_key_without_creating() {
+    async fn claim_team_by_key_is_idempotent() {
         let claimed = "<!-- loopflow-repository: loopflowstudio/loopflow -->";
         let teams = json_response(
             StatusCode::OK,
@@ -2755,7 +2740,7 @@ mod tests {
         let client = LinearClient::with_base_url("linear-secret".to_string(), None, base_url);
 
         let binding = client
-            .ensure_team("Product", "PRD", "loopflowstudio/loopflow")
+            .claim_team("prd", "loopflowstudio/loopflow")
             .await
             .expect("adopt existing team");
 
@@ -2770,7 +2755,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn ensure_team_creates_when_absent() {
+    async fn create_team_creates_when_absent() {
         let (base_url, requests) = test_server::spawn(vec![
             json_response(
                 StatusCode::OK,
@@ -2792,7 +2777,7 @@ mod tests {
         let client = LinearClient::with_base_url("linear-secret".to_string(), None, base_url);
 
         let binding = client
-            .ensure_team("Product", "prd", "loopflowstudio/loopflow")
+            .create_team("Product", "prd", "loopflowstudio/loopflow")
             .await
             .expect("create team");
 
@@ -2815,7 +2800,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn ensure_team_refuses_key_owned_by_another_team() {
+    async fn create_team_refuses_key_owned_by_another_team() {
         let (base_url, _requests) = test_server::spawn(vec![json_response(
             StatusCode::OK,
             json!({ "data": { "teams": { "nodes": [
@@ -2826,7 +2811,7 @@ mod tests {
         let client = LinearClient::with_base_url("linear-secret".to_string(), None, base_url);
 
         let err = client
-            .ensure_team("Product", "PRD", "loopflowstudio/loopflow")
+            .create_team("Product", "PRD", "loopflowstudio/loopflow")
             .await
             .expect_err("conflicting key is refused");
         let message = err.to_string();
@@ -2835,7 +2820,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn ensure_team_refuses_name_owned_under_a_different_key() {
+    async fn create_team_refuses_name_owned_under_a_different_key() {
         let (base_url, _requests) = test_server::spawn(vec![json_response(
             StatusCode::OK,
             json!({ "data": { "teams": { "nodes": [
@@ -2846,14 +2831,14 @@ mod tests {
         let client = LinearClient::with_base_url("linear-secret".to_string(), None, base_url);
 
         let err = client
-            .ensure_team("Product", "PRD", "loopflowstudio/loopflow")
+            .create_team("Product", "PRD", "loopflowstudio/loopflow")
             .await
             .expect_err("name reused under a different key is refused");
         assert!(err.to_string().contains("PROD"), "{err}");
     }
 
     #[tokio::test]
-    async fn ensure_team_claims_unmarked_team_without_erasing_human_description() {
+    async fn claim_team_preserves_human_description() {
         let (base_url, requests) = test_server::spawn(vec![
             json_response(
                 StatusCode::OK,
@@ -2878,7 +2863,7 @@ mod tests {
         let client = LinearClient::with_base_url("linear-secret".to_string(), None, base_url);
 
         let binding = client
-            .ensure_team("Loopflow", "LOO", "loopflowstudio/loopflow")
+            .claim_team("team-loo", "loopflowstudio/loopflow")
             .await
             .expect("claim unmarked Team");
         assert_eq!(binding.id, "team-loo");
@@ -2891,7 +2876,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn ensure_team_refuses_a_foreign_repository_claim_before_mutation() {
+    async fn claim_team_refuses_a_foreign_repository_claim_before_mutation() {
         let (base_url, requests) = test_server::spawn(vec![json_response(
             StatusCode::OK,
             json!({ "data": { "teams": { "nodes": [{
@@ -2903,7 +2888,7 @@ mod tests {
         let client = LinearClient::with_base_url("linear-secret".to_string(), None, base_url);
 
         let error = client
-            .ensure_team("Loopflow", "LOO", "loopflowstudio/loopflow")
+            .claim_team("team-loo", "loopflowstudio/loopflow")
             .await
             .unwrap_err();
         assert!(error.to_string().contains("acme/other"));
@@ -2921,10 +2906,14 @@ mod tests {
             }] } } }),
         )])
         .await;
-        let client = LinearClient::with_base_url("linear-secret".to_string(), None, base_url);
+        let client = LinearClient::with_base_url(
+            "linear-secret".to_string(),
+            Some("team-loo".into()),
+            base_url,
+        );
 
         let error = client
-            .claim_configured_team("team-loo", "loopflowstudio/loopflow", None, Some("HOO"))
+            .claim_team("HOO", "loopflowstudio/loopflow")
             .await
             .unwrap_err();
 

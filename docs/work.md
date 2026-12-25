@@ -897,7 +897,7 @@ lf machine auth login linear                    # or: lf machine auth login asan
 ```
 
 For Linear, each repository claims one Linear Team (1:1) by writing a
-`<!-- loopflow:repository=<owner/repo> -->` marker in that Team's description.
+`<!-- loopflow-repository: owner/repo -->` marker in that Team's description.
 Run `lf repo tracker claim` on the repository's plan hub to claim an existing
 unmarked Team by key or ID, or pass `--create` to create a new claimed Team:
 
@@ -932,7 +932,7 @@ spelling.
 - Repeating a claim for the same repository is a no-op. If the Team is claimed
   by another repository (for example after renaming the Git `origin`), the
   command refuses and names the owning repository; update the
-  `loopflow:repository=` marker in the Team's Linear description to move it.
+  `loopflow-repository:` marker in the Team's Linear description to move it.
 
 Asana teams do not need claiming (`lf repo tracker claim` refuses in an
 Asana-configured repository). Commit your team gid or URL in `.lf/config.yaml`:

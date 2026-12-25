@@ -166,6 +166,26 @@ struct DTOFixtureTests {
         }
     }
 
+    @Test func linearTeamClaimRoundTrips() throws {
+        struct Claim: Codable {
+            let teamId: String
+            let key: String
+            let repository: String
+            let configured: Bool
+            let configYaml: String
+
+            enum CodingKeys: String, CodingKey {
+                case teamId = "team_id"
+                case key, repository, configured
+                case configYaml = "config_yaml"
+            }
+        }
+        let wire = try loadFixture("linear_team_claim.json")
+        let claim = try roundTrip(Claim.self, wire)
+        #expect(claim.configYaml.contains(claim.teamId))
+        try requireKeys(Claim.self, in: wire, Array(wire.keys))
+    }
+
     @Test func providerTransitionRoundTrips() throws {
         let data = try loadFixtureData("provider_transition.json")
         let transition = try JSONDecoder().decode(ProviderTransition.self, from: data)

@@ -18,6 +18,35 @@ use loopflow_model::durable::{Machine, MachineId, RepositoryId};
 use loopflow_storage::sqlite::SqliteStore;
 use loopflow_storage::StoreError;
 
+pub fn claim(directory: &Path, command: &crate::lf::TrackerCommand, json: bool) -> Result<()> {
+    use loopflow_execution::ops::linear::{claim_team, TeamClaim};
+    let crate::lf::TrackerCommand::Claim { team, create, key } = command;
+    let claim = match create {
+        Some(name) => TeamClaim::Create {
+            name,
+            key: key.as_deref().expect("--create requires --key"),
+        },
+        None => TeamClaim::Existing(team.as_deref()),
+    };
+    let repo = loopflow_execution::repository::discover(directory)?;
+    let result = claim_team(repo.as_path(), claim)?;
+    if json {
+        println!("{}", serde_json::to_string(&result)?);
+    } else {
+        println!(
+            "Claimed Linear Team {} ({}) for {}.",
+            result.key, result.team_id, result.repository
+        );
+        if !result.configured {
+            println!(
+                "Add to .lf/config.yaml and commit in Git:\n\n{}",
+                result.config_yaml
+            );
+        }
+    }
+    Ok(())
+}
+
 /// `lf repo tracker`: the planning status.
 pub fn run(json: bool, subscribe: bool) -> Result<()> {
     let directory = std::env::current_dir()?;

@@ -33,3 +33,7 @@ Each has an assumption the plan already takes; all are reversible.
    term like a kind prefix (the spelling `lf work show` already accepts). `lf`
    and `lf-` alone match no ID. Desktop never prints `lf-`; accepting it there
    costs nothing and keeps one fixture for both engines.
+
+7. **Scope of normalization.** Keep the optional search spellings local to
+   search. Task label creation and shortening retain the released behavior,
+   since they also run on stored IDs outside search.

@@ -62,56 +62,12 @@ swift test --package-path swift --filter WorkSearchProjectionTests
 swift test --package-path swift --filter WorkPortfolioTests
 ```
 
-## Noun inventory
+## Implementation boundaries
 
-| Noun | Disposition | Reason / target |
-|---|---|---|
-| `WorkSearchIndex.Slot.idRange` | `deleted` | IDs leave `ASCIISearchBuffer`; `Matcher.match` calls `query.leadsID(work.id.rawValue)` directly (~36 B/Work saved, no `memmem`). |
-| `PreparedQuery.idNeedle` & `leadsID(_:)` | `survives` (new) | Locale-independent search-key bytes of the term (lowercased, one `repo_`/`proj_`/`task_`/`lf-` spelling dropped, dashes dropped) + zero-allocation UTF-8 prefix scan that starts past the ID's kind prefix. One comparison, no retry at a second offset. Distinct from `asciiNeedle`/`matches`, which is locale-guarded substring prose search. |
-| `WorkPaletteController.CatalogItem.missingWork(WorkId)` | `survives` (new) | Splits stale Work visits out of `.keywords(Result, String)` so stale visits match via `leadsID` instead of substring text search. |
-| `WorkPaletteController.Catalog.identityPositions` | `survives` | Exact full ID / tracker identifier ranking ahead of the 80-row palette cap; distinct from prefix filtering. |
-| `WorkListQuery.text` (`?6`, `?12`) | `survives` | Existing query field; `work_list` binds `?12` (the term's search key) alongside `?6` (lowercased) with no struct or CLI flag change. |
-| `tasks.issue_identifier` synthetic placeholders (`lf-<hex>`, `work:<id>`) | `collapsed` | Not searched: the identifier is searched only when `w.external_issue_id IS NOT NULL`. No string-shape test of the placeholder formats. |
-| `lf-<hex>` as a search spelling | `collapsed` | Was a gated three-condition SQL clause against `issue_identifier`. Now one more prefix dropped from the term in both engines, the spelling `WorkSelector::parse` already accepts. |
-| Search key of a Work ID | `survives` (existing) | `children.rs::work_hex` already computes it for the printed short ID. `work_hex` now strips one leading kind or `lf-` spelling for search. |
-| Kind prefix as matchable text (`task_` finds every `task_` ID) | `deleted` | 282 of 309 open rows; it is storage spelling, shown nowhere. |
-| `tests/fixtures/work_id_search.json` | `survives` (new) | Single cross-language contract table read by both Rust (`work_tree::`) and Swift (`WorkSearchProjectionTests`) so SQL and Swift cannot drift. |
-
-No SQLite migration, no wire DTO change, no new CLI flags.
-
-## Source of truth & affected surfaces
-
-**Canonical rule:** `tests/fixtures/work_id_search.json` (`[{ "id", "term", "matches" }]`) pins the shared contract. Both engines implement it without runtime coupling:
-
-1. **Rust SQLite — `rust/loopflow-storage/src/sqlite/work_tree.rs` (`SqliteStore::work_list`)**
-   - Binds `?12` = the term's search key, computed in Rust (lowercase, drop one leading `repo_`/`proj_`/`task_`/`lf-`, drop `-`). `?6` stays the lowercased term.
-   - Text predicate:
-     ```sql
-     AND (?6='' OR instr(lower(w.issue_title),?6) OR instr(lower(w.short_name),?6)
-       OR (w.external_issue_id IS NOT NULL AND instr(lower(w.issue_identifier),?6))
-       OR (?12<>'' AND substr({WORK_KEY},1,length(?12))=?12))
-     ```
-     - `WORK_KEY` = `replace(lower(CASE WHEN substr(w.id,1,5) IN ('repo_','proj_','task_') THEN substr(w.id,6) ELSE w.id END),'-','')`
-   - Stays in SQL so `--closed` pagination (`LIMIT ?10`) runs after filtering.
-   - Consumers: `lf work ls [QUERY]` (open, `--closed`, `--subscribe`), `ops::work::inventory`. (`lf work ls --all` rejects `[QUERY]` in `list_saved` and has no search path.)
-
-2. **Swift — `swift/LoopflowMac/Work/WorkTreeProjection.swift` & `WorkPalette.swift`**
-   - `PreparedQuery` adds `let idNeedle: [UInt8]` (ASCII-lowercased bytes, one leading `repo_`/`proj_`/`task_`/`lf-` dropped, `0x2D` dropped; empty if nothing is left or any byte is `>= 0x80`) built unconditionally for every locale (the `tr`/`da`/collation guard applies only to `asciiNeedle` for prose).
-   - `PreparedQuery.leadsID(_ id: String) -> Bool` walks `id.utf8` (using `withContiguousStorageIfAvailable` with UTF-8 index fallback for bridged `NSString`), starting at offset 5 when `id` begins with ASCII case-insensitive `repo_`, `proj_`, or `task_` and at 0 otherwise, skipping `0x2D`, comparing ASCII-lowercased bytes against `idNeedle`.
-   - `WorkSearchIndex.Matcher.match(_:)` tests `query.leadsID(work.id.rawValue)` for `.identity`. `.identity` still does not carry descendants; tracker identifiers stay in `ASCIISearchBuffer`.
-   - `WorkPaletteController.Catalog` stores stale Work visits as `.missingWork(WorkId)` and matches them with `prepared.leadsID(id.rawValue)`.
-   - Consumers: Portfolio filter & `setAsideMatchLabel` (`WorkOutlinerView`), ⌘K (`WorkPalette`), and Work pickers (`WorkDetailView`, `WorkRoutingMatrixView`).
-
-3. **Docs & CLI help**
-   - Edited docs: `docs/work.md` (`lf work ls` search example and matching rule), `docs/surfaces.md` (Portfolio / ⌘K / Work pickers search bullet).
-   - Updated CLI help in `rust/loopflow/src/lf/mod.rs` (`TaskListArgs::query` doc comment).
-
-**Absent & edge states:**
-- Empty query: bypasses matcher (`?6 = ''` in SQL; early return in Swift).
-- Query with an empty search key (`"---"`, `"task_"`, `"lf-"`): `?12 = ''` / `idNeedle.isEmpty` → matches no Work by ID, still searches titles/short names/tracker identifiers.
-- Non-ASCII query (`"café"`, `"⌘k"`): `idNeedle.isEmpty` → matches no Work by ID; prose search behaves as before.
-- Opaque historical ID with no kind prefix (`deep_target_99`, test fixtures only; the live store has none among 2890 rows): key is the whole ID, so it matches from its first character.
-- Special collation locales (`tr_TR`, `da_DK`): `idNeedle` still builds and matches ASCII Work IDs (`"ITEM"` finds `"item"` under `tr_TR`).
+- `tests/fixtures/work_id_search.json` maps each Work ID to its search terms and expected booleans. Rust and Swift read the same 43 examples.
+- `SqliteStore::work_list` filters before paging closed Work. Only tracker-linked rows search `issue_identifier`. Keep search spellings local to this read to preserve label creation and shortening.
+- Desktop uses `PreparedQuery.matches(_ id: WorkId)` for indexed Work and stale visits. Only prose follows the locale guard. ID matches retain ancestors, and only names carry descendants. Exact full IDs and tracker identifiers still lead ⌘K past the 80-row cap.
+- Empty search bypasses matching. Empty ID keys and non-ASCII terms still search names and tracker identifiers. Opaque historical IDs match from their first character.
 
 **Sibling surfaces checked (unchanged):**
 - `lf work show` / `WorkSelector` (`loopflow-model/src/id.rs`, `work/ancestry.rs`): already exact/prefix-based (`4..=32` hex chars).
@@ -119,27 +75,13 @@ No SQLite migration, no wire DTO change, no new CLI flags.
 - Desktop unbound Workspaces & Sessions (`WorkOutlinerView.unboundRows`, `WorkPalette`): search `ws_`/`session_` IDs as text; not Work IDs.
 - Loopflow Mobile (`TaskListView`, `MobileRepositoryPicker`): searches title/worktree/repo name/path only; does not search Work IDs.
 
-## Boundaries & security
-
-- **Query plan & scale:** `EXPLAIN QUERY PLAN` on the live store confirms the exact same indexed plan (`SEARCH tasks USING INDEX sqlite_autoindex_tasks_1` + `idx_tasks_repository`, zero table scans). `query_plans::tests::a_wave_lists_tasks_and_sessions_by_index` remains green.
-- **Desktop latency:** Drops ~36 B/Work from `ASCIISearchBuffer` and replaces `memmem` on IDs with an allocation-free prefix check that exits on byte 0 for most mismatches. Re-run `DesktopLatencyMeasurement` to confirm no regression in `outliner_filter_draw` or `palette_query_draw`.
-- **Security & privacy:** Pure local read-only text matching. No auth, secrets, outbound data, credential forwarding, sync, or install/release changes. `lf security-review` is not needed.
-
-## What goes
-
-- `WorkSearchIndex.Slot.idRange` and the `buffer.append(work.id.rawValue)` call in `WorkSearchIndex.init`.
-- Any match of a term against the kind prefix of a stored ID (`task`, `task_`, `repo`).
-- `instr(lower(w.id),?6)` and the unconditional `instr(lower(w.issue_identifier),?6)` in `rust/loopflow-storage/src/sqlite/work_tree.rs`.
-- Stale Work visits routed through `CatalogItem.keywords` in `WorkPalette.swift`.
-- `localizedStandardContains` ID checks in `WorkSearchProjectionTests.swift:143` and `:269` (updated to `leadsID`).
-
-**Must survive:** full-ID search (`parent_id_only`, `deep_target_99`, `ITEM` fixtures still match from byte 0), exact-identity ranking leading ⌘K past the 80-row cap, tracker identifier mid-text search (`913` → `LOO-913`), `lf-1c12d3` in `lf work ls`, `lf work show` selector resolution.
-
 **Out of scope:** Mobile lists, unbound Workspace/Session IDs, ⌘K prefix ranking (exact full ID/tracker ID still leads), minimum character floor for ID matching (see `.lf/scratch/questions.md`).
 
 ## Passes
 
 Built all three in `13d9216ded`. The 43 cases in `tests/fixtures/work_id_search.json`, SQLite index check and 22 Swift tests passed. The branch CLI found 0 open rows for `667700` and `4071`, 1 each for `1c12d3` and `lf-1c12d3`, 61 for `task`, 1 for `a8` and 2 for `1270`. Inspected Portfolio and both palette views across the three themes in `.lf/scratch/screenshots/`. Defer native latency to review because `scripts/benchmarks/desktop_latency.py --native` requires a release build and a display.
+
+Compression kept all 43 examples and passed the focused SQLite test, WorkSearchProjectionTests, and the stale visit test. Native latency remains unmeasured after switching to lazy UTF-8 prefix comparison.
 
 ## Visual Intent
 

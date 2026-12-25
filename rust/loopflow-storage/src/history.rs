@@ -465,8 +465,9 @@ fn absent(store: &Path) -> bool {
 /// Stand in with a private schema until the first recording.
 pub(crate) fn attach(conn: &Connection, store: &Path) {
     if !absent(store) {
-        match attach_existing(conn, store) {
+        match attach_initialized(conn, store) {
             Ok(()) => return,
+            Err(crate::StoreError::NotFound) => {}
             Err(error) => RecordingGap::default().note(FILE, &error),
         }
     }
@@ -491,10 +492,23 @@ pub(crate) fn catch_up(conn: &Connection) {
         tracing::debug!(%error, "could not detach empty history");
         return;
     }
-    if let Err(error) = attach_existing(conn, store) {
+    if let Err(error) = attach_initialized(conn, store) {
         tracing::debug!(%error, "history still unavailable");
         attach_empty(conn);
     }
+}
+
+fn attach_initialized(conn: &Connection, store: &Path) -> StoreResult<()> {
+    attach_existing(conn, store)?;
+    // SQLite creates the file before the writer commits its schema and version.
+    // Leave the connection free to attach it again after that commit.
+    let version = history_version(conn);
+    if matches!(version, Ok(1..)) {
+        return Ok(());
+    }
+    conn.execute_batch("DETACH DATABASE history")?;
+    version?;
+    Err(crate::StoreError::NotFound)
 }
 
 /// Attach real history for a read that distinguishes an empty file from a
@@ -507,9 +521,13 @@ pub(crate) fn attach_existing(conn: &Connection, store: &Path) -> StoreResult<()
     Ok(())
 }
 
+fn history_version(conn: &Connection) -> StoreResult<i64> {
+    Ok(conn.query_row("PRAGMA history.user_version", [], |row| row.get(0))?)
+}
+
 /// The generation of the attached file, absent on pre-v6 history.
 pub(crate) fn generation(conn: &Connection) -> StoreResult<Option<String>> {
-    let version: i64 = conn.query_row("PRAGMA history.user_version", [], |row| row.get(0))?;
+    let version = history_version(conn)?;
     if version < 6 {
         return Ok(None);
     }
@@ -661,6 +679,36 @@ mod tests {
         assert_eq!(reader.export_cursor().unwrap().history, 0);
         assert!(!history_path(&path).exists());
         assert_eq!(store.history.gap(), None);
+    }
+
+    #[test]
+    fn readers_use_empty_history_until_first_schema_commit() {
+        let home = tempfile::tempdir().unwrap();
+        let path = home.path().join("loopflow.db");
+        let writer = crate::test_fixture::open(&path).unwrap();
+        writer.test_session("session", &crate::session_record::new_artifact_key());
+
+        // Hold the state between file creation and the first schema commit.
+        let uninitialized = Connection::open(history_path(&path)).unwrap();
+        assert_eq!(writer.revisions().unwrap().history, 0);
+        let reader = SqliteStore::open_read_only(&path, crate::test_fixture::key).unwrap();
+        let count_turns = || {
+            reader
+                .conn
+                .lock()
+                .unwrap()
+                .query_row("SELECT COUNT(*) FROM history.turns", [], |row| {
+                    row.get::<_, i64>(0)
+                })
+                .unwrap()
+        };
+        assert_eq!(count_turns(), 0);
+        assert_eq!(reader.revisions().unwrap().history, 0);
+        drop(uninitialized);
+
+        append(&writer, "first").unwrap();
+        assert_eq!(reader.revisions().unwrap().history, 1);
+        assert_eq!(count_turns(), 0);
     }
 
     #[test]

@@ -264,6 +264,38 @@ lf work show <ID> --json
 lf run ls --work <ID>
 ```
 
+## Temporary-directory checkout refused
+
+```console
+$ cd /tmp/scratch-repo
+$ lf work create "try an idea"
+Error: refusing to register temporary checkout /tmp/scratch-repo in persistent store /Users/you/.lf/loopflow.db; move the checkout out of temporary storage or point LF_HOME at a temporary directory
+```
+
+Loopflow refuses to register repositories under temporary directories
+(`/tmp`, `/var/tmp`, `$TMPDIR`, macOS `/var/folders/*/*/T`, or symlinks into
+them) in a persistent store (`~/.lf/loopflow.db` or any `LF_HOME` outside
+temporary storage). This prevents throwaway clones and test fixtures from
+creating repository Work rows or writing
+`.git/loopflow/<machine>/loopflow-repository` locators against a persistent
+store.
+
+Explicit registration, planning, and managed-worktree commands (`lf repo`,
+`lf work create`, `lf worktree create`, repo-scoped `lf memory add`, and
+repo-scoped `lf config set`) exit non-zero without writing to the store.
+Either move the checkout to a normal directory or isolate the run in a
+disposable `LF_HOME`:
+
+```bash
+mv /tmp/scratch-repo ~/src/scratch-repo              # track it in ~/.lf
+LF_HOME="$(mktemp -d)" lf work create "try an idea"  # isolate in a temporary store
+```
+
+For throwaway Git work without registering the repository, `lf commit`,
+`lf sync`, `lf publish`, `lf submit`, `lf land`, and plain `lf` on `main` keep
+working unmanaged in place without registering the repository or creating
+managed worktrees.
+
 ## Context too large
 
 ```bash

@@ -247,6 +247,15 @@ lf repo reconcile --db <COPY> --peer-db <PEER> --from <ID> --to <ID> [--backup <
                   [--preserve-spoke-abandonment <WORK_ID> | --reoffer-spoke-fields <HUB_BACKUP> [--confirm-spoke-cancellation <WORK_ID>]]
 ```
 
+`lf repo` and repository-scoped planning or worktree commands (`lf work create`,
+`lf worktree create`, repo-scoped `lf memory add` and `lf config set`) refuse
+checkouts under temporary directories (`/tmp`, `/var/tmp`, `$TMPDIR`, macOS
+`/var/folders/*/*/T`, or symlinks into them) when targeting a persistent store
+(`~/.lf` or any non-temporary `LF_HOME`). Point `LF_HOME` at a temporary
+directory (such as `LF_HOME="$(mktemp -d)"`) for disposable experiments;
+`lf ws` delivery commands and plain `lf` on `main` keep working unmanaged in
+place. See [Temporary-directory checkout refused](troubleshooting.md#temporary-directory-checkout-refused).
+
 `lf repo reconcile` requires offline copies with shared non-root Work IDs.
 It refuses the current Machine's store and prints plain text only.
 After each hub move, preview `--reoffer-spoke-fields` on the spoke with the

@@ -4,7 +4,7 @@ produces: an implementation plan with risks answered, one approach chosen and th
 ---
 Turn the settled direction into one buildable plan in `.lf/scratch/plan.md`: risks answered, one approach chosen, demo named.
 
-Keep the settled outcome and deliberate constraints. Treat tables, types, commands, flags and modes named in the brief as proposals unless explicitly required. Ask about open choices when someone is here. Headless, make the bold choice and note what was passed over.
+Keep the settled outcome and deliberate constraints. Treat implementation details in the brief as proposals unless explicitly required. Ask about open choices when someone is here. Headless, make the bold choice and note what was passed over.
 
 ## Method
 

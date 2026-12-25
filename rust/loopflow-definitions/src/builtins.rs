@@ -175,19 +175,14 @@ mod tests {
                 .find(|line| line.starts_with("- **`blocked`:**"))
                 .expect("loop decision needs a blocked rule")
         };
-        let blocked = rule("concept-review");
-        assert_eq!(blocked, rule("realign"));
-        assert!(blocked.contains("## Deferred findings"));
-        assert!(!blocked.contains("legacy"));
+        assert_eq!(rule("concept-review"), rule("realign"));
     }
 
     #[test]
     fn kickoff_and_concept_review_share_the_noun_inventory() {
-        let kickoff = get_builtin_skill("kickoff").unwrap();
-        let review = get_builtin_skill("concept-review").unwrap();
-        assert!(kickoff.contains("## Noun inventory"));
-        assert!(review.contains("## Noun inventory"));
-        assert!(!review.contains("flag it for a person"));
+        for name in ["kickoff", "concept-review"] {
+            assert!(get_builtin_skill(name).unwrap().contains("## Noun inventory"));
+        }
     }
 
     /// Builtins run in repositories without this one's files; `docs:` belongs

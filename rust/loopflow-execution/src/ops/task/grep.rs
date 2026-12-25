@@ -8,7 +8,7 @@ use grep_searcher::{sinks::UTF8, SearcherBuilder};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-use super::{file_context, file_store, task_error, TaskFileInventory, MAX_FILE_BYTES};
+use super::{task_error, TaskFileInventory, MAX_FILE_BYTES};
 use crate::machine::files::{open_file, parent_directory};
 use crate::ops::OpsResult;
 
@@ -35,14 +35,13 @@ pub struct TaskGrepResults {
 }
 
 pub fn task_grep(
-    issue: &str,
+    worktree: &Path,
     query: &str,
     whole_word: bool,
     cancelled: &dyn Fn() -> bool,
 ) -> OpsResult<TaskGrepResults> {
-    let checkout = file_context(&file_store()?, issue)?;
-    let inventory = crate::observe::checkout_files(&checkout.worktree)?;
-    search(&checkout.worktree, &inventory, query, whole_word, cancelled)
+    let inventory = crate::observe::checkout_files(worktree)?;
+    search(worktree, &inventory, query, whole_word, cancelled)
 }
 
 fn search(

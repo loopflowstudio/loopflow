@@ -1,0 +1,80 @@
+/// A `work.attend` answer and the revisions a reading of that Machine must
+/// have reached to show it.
+public struct AttendReceipt: Sendable {
+    public let attendance: WorkAttendance
+    public let revisions: Revisions
+
+    public init(attendance: WorkAttendance, revisions: Revisions) {
+        self.attendance = attendance
+        self.revisions = revisions
+    }
+}
+
+/// Loopflow Desktop consumes the planning tree and fleet reports directly.
+public protocol WorkTransport: Sendable {
+    func observeWorkTree(includeEnded: Bool) async -> AsyncThrowingStream<Reading<WorkList>, any Error>
+    func observeFleet() async -> AsyncThrowingStream<Reading<[MachineReading<MachineState>]>, any Error>
+    func localMachine() async throws -> String
+    /// Attends or unattends Work on the Machine that runs it.
+    func attendWork(_ work: WorkId, attended: Bool, requestID: String) async throws -> AttendReceipt
+    func pauseWork(_ work: WorkId, run: RunId) async throws
+    func completeWork(_ work: WorkId) async throws
+    func reopenWork(_ work: WorkId) async throws
+    func stageSessionDraft(session: String, work: WorkId, machine: String, seat: ContinuitySeat, text: String) async throws
+    func workDetail(_ work: WorkId) async throws -> WorkDetail
+    func workProof(_ work: WorkId) async throws -> WorkProof
+    /// Agent declarations and explanations for Skills available at this Work scope.
+    func routing(for work: WorkId) async throws -> [ConfigExplain]
+    /// nil means no usage report is available, not that this scope had zero usage.
+    func usage(for work: WorkId) async throws -> UsageReport?
+    /// A nil Agent clears the declaration at this Work, so it inherits again.
+    func setAgent(_ agent: String?, for key: String, in work: WorkId) async throws -> ConfigExplain
+    func perform(_ action: WorkspaceAction, workspace: WorkspaceId, on machine: String) async throws -> Workspace
+    func observeFiles(_ workspace: WorkspaceId, on machine: String) async -> AsyncThrowingStream<Reading<TaskFilesRevision>, any Error>
+    func run(_ id: RunId, on machine: String) async throws -> Run
+    func bindSession(_ id: String, on machine: String, to work: WorkId) async throws
+    func checkpointOutcome(_ stop: WaitingStop) async throws -> CheckpointOutcome
+    func reply(_ value: String, to target: WaitingStop, requestID: String) async throws -> CheckpointReplyResult
+    func previewSteer(_ target: SteerTarget, on machine: String?) async throws -> SteerReaders?
+    func sendSteer(_ body: String, to target: SteerTarget, task: WorkId?, on machine: String?,
+                   delivery: SteerDeliveryMode, requestID: String) async throws -> SteerReceipt
+    func observeSteer(_ id: String, on machine: String?) async -> AsyncThrowingStream<Steer, any Error>
+    func retractSteer(_ id: String, on machine: String?, requestID: String) async throws -> SteerRetraction
+    func observeSession(_ id: String, on machine: String) async -> AsyncThrowingStream<Session, any Error>
+    func attachment(for session: String, on machine: String) async throws -> WorkTerminalAttachment?
+    func shellAttachment(_ id: String, in workspace: WorkspaceId, on machine: String, create: Bool) async throws -> WorkTerminalAttachment
+    func closeShell(_ id: String, in workspace: WorkspaceId, on machine: String) async throws
+    func openViewer(_ viewer: WorkTerminalViewer, session: String, on machine: String) async throws
+}
+
+extension CheckpointReplyRequest {
+    public init(runStepId: RunStepId, generation: UInt64, value: String) {
+        self.runStepId = runStepId
+        self.generation = generation
+        self.value = value
+    }
+}
+
+/// Launch data is obtained from the terminal transport, not from Session presence.
+public struct WorkTerminalAttachment: Equatable, Sendable {
+    public let workingDirectory: String
+    public let argv: [String]
+
+    public init(workingDirectory: String, executable: String, arguments: [String] = []) {
+        self.workingDirectory = workingDirectory
+        argv = [executable] + arguments
+    }
+}
+
+public enum WorkTerminalViewer: String, CaseIterable, Sendable {
+    case ghostty = "Ghostty"
+    case herdr
+    case rex
+}
+
+/// A command against the Workspace on its reporting Machine. Move names the
+/// destination, while the resource address always names the source.
+public enum WorkspaceAction: Equatable, Sendable {
+    case sync, publish
+    case move(to: String)
+}

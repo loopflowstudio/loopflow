@@ -40,7 +40,7 @@ def _stage_build_artifacts(root: Path) -> None:
     (swift_rel / "Sparkle.framework" / "Versions" / "B").mkdir(parents=True)
     _write_fake_macho(swift_rel / "Sparkle.framework" / "Versions" / "B" / "Sparkle")
     _write_fake_macho(swift_rel / "LoopflowMac")
-    fonts = swift_rel / "LoopflowSwift_Loopflow.bundle/Fonts"
+    fonts = swift_rel / "LoopflowSwift_LoopflowDesign.bundle/Fonts"
     fonts.mkdir(parents=True)
     (fonts / "Lato-Regular.ttf").write_bytes(b"font")
 
@@ -129,7 +129,7 @@ def test_install_loopflow_bundles_the_control_plane_helpers(
     assert service["ProgramArguments"] == ["lf", "server", "run"]
     shutil.rmtree(spec.swift_build_dir)
     assert (
-        spec.resources_dir / "LoopflowSwift_Loopflow.bundle/Fonts/Lato-Regular.ttf"
+        spec.resources_dir / "LoopflowSwift_LoopflowDesign.bundle/Fonts/Lato-Regular.ttf"
     ).read_bytes() == b"font"
 
     stamped = plistlib.loads((spec.contents_dir / "Info.plist").read_bytes())

@@ -1,0 +1,41 @@
+{
+  "type": "response",
+  "id": "work-tree-1",
+  "trace_id": "4b0e1f2a-9c3d-4e5f-8a6b-7c8d9e0f1a2b",
+  "result": {
+    "works": [
+      {
+        "id": "repo_00000000000000000000000000000002",
+        "parent_id": null,
+        "short_name": null,
+        "title": "Studio",
+        "repository": {
+          "remote_url": null
+        },
+        "tracker": null,
+        "doc": null,
+        "chat": null,
+        "ended": null,
+        "rank": 0,
+        "owner": null
+      },
+      {
+        "id": "00000000-0000-4000-8000-000000000004",
+        "parent_id": "repo_00000000000000000000000000000002",
+        "short_name": "record-run",
+        "title": "Record one Run",
+        "repository": null,
+        "tracker": null,
+        "doc": null,
+        "chat": null,
+        "ended": null,
+        "rank": 0,
+        "owner": null
+      }
+    ],
+    "revisions": {
+      "planning": 12
+    }
+  },
+  "revisions": null
+}

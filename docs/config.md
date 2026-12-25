@@ -1,10 +1,65 @@
 # Configuration
 
-Use `lf config set` or its shortcut `lf set` to save portable settings on Work
-(including `--global` on `My Work`) and sync them across your Machines.
+Run bare `lf config` to open the interactive Skill→Agent routing and usage
+matrix, or use `lf config set` (shortcut `lf set`) to save portable settings on
+Work (including `--global` on `My Work`) and sync them across your Machines.
 Machine-local settings stay in `~/.lf/config.yaml` or `.lf/config.local.yaml`,
-and committed repository defaults live in `.lf/config.yaml`. Launch settings can
-target a Skill or Graph step.
+and committed repository defaults live in `.lf/config.yaml` (strictly
+read-only to `lf`). Launch settings can target a Skill or Flow step.
+
+## Skill→Agent matrix (`lf config`)
+
+```bash
+lf config                     # interactive TTY matrix (table when piped)
+lf config --json              # machine-readable routes + rollup usage
+lf config --work platform     # start scoped to an area
+lf config --global --window 7d # My Work across repositories, last seven UTC days
+```
+
+```text
+Scope: Repository (loopflow)   Window: 30d
+Total: $142.80   Avg/Work: $4.46   Priced Work: 32/34
+Skill             Agent          Source        Turns   Tokens    Spend   Share  Fallbacks
+commit-message    claude:haiku   Synced Work     190   400000    $0.85    0.6%          0
+concept-review    claude:opus    Shared project   61  2700000   $24.90   17.4%          1
+design            claude:opus    Synced Work      48  1900000   $28.40   19.9%          0
+implement         codex          Shared project  312 14200000   $64.10   44.9%          3
+```
+
+Bare `lf config` pairs each Skill's effective agent and winning layer with its
+usage from `usage_daily_rollups` — per-Skill turns, tokens, spend, share, and
+fallback counts, plus total spend, average spend per Work, and the ten highest-spend Works
+in the selected window (`7d`, `30d`, or `all`).
+
+- **Interactive edits in place:** use the arrow keys to select a Skill, then
+  press `Enter` to set its agent at the current scope, `u` to clear it, or `x`
+  to explain its route. Clearing records a tombstone so the Skill inherits
+  from the next layer. Press `t` for the top Work by spend, `w` to cycle the
+  window, and `s` to enter a Work selector (`*` for My Work, blank for the
+  repository). Press `q` to quit.
+- **Deterministic non-TTY and JSON output:** when stdout/stdin is not a TTY,
+  or the terminal is smaller than 80×24, `lf config` prints a plain table.
+  `lf config --json` returns `routes` keyed by Skill and a `usage` report
+  (`skills`, `total_cost_usd`, `top_works`, `average_work_cost_usd`,
+  `priced_work_count`, `work_count`). Each entry in `skills` and `top_works`
+  carries a shared `usage` object (`{ input_tokens, cached_input_tokens,
+  output_tokens, cost_usd }`). A removed Skill can still appear in usage
+  without a current route.
+- **Rollup-backed and honest about missing data:** `lf config` reads
+  `usage_daily_rollups` alone, so a missing or locked `history.db` cannot stall
+  it and spend + fallbacks cover every synced Machine. Unpriced turns report
+  `null` cost/share/average (never `$0.00`), and a window where no turn
+  recorded its routed agent reports `fallbacks: null` (never `0`).
+
+  In `TokenUsage`, `input_tokens` counts all input tokens (uncached, cache
+  reads, and cache writes) and `cached_input_tokens` is the cache-read share,
+  so table totals include cached input and output without counting cached input
+  twice. A fallback counts when the alternate agent starts a recorded turn. A
+  refusal that never starts a turn does not count. Older and imported turns
+  without launch evidence still contribute any usage they reported.
+
+The matrix opens at repository scope inside Git and at My Work outside Git.
+The default window is 30 UTC days including today.
 
 ## Common recipes
 
@@ -49,30 +104,32 @@ skill:
     default_agent: codex               # tries Codex first, falls back to Claude
 ```
 
-When headless work (Graph steps, `lf -b <skill>`, commit messages, PR titles,
-or sync conflict resolution) hits a usage limit or unavailable model, Loopflow
-moves to the next entry in `agents` and logs why:
-
-```text
-codex: provider usage limit; continuing on claude:fable
-```
+Headless work follows the configured `agents` order. When a provider reports an
+unavailable model or a missing login, the run moves on immediately. For transient
+failures Loopflow handles, it retries the same agent after 2, 5, 15, and 30
+seconds before moving on. A revoked or missing login skips the remaining models
+on that provider. Each move prints the provider's error and the next agent. See
+[Rate limits and usage refusals](troubleshooting.md#rate-limits-and-usage-refusals).
 
 - A new Session or worker walks the Skill’s model order on its execution Machine.
   It checks the launcher and, for Claude and Codex, the native login. The first
   usable entry keeps its configured model. If the whole list is unavailable,
   Loopflow checks the other installed harnesses.
-- **Graph steps** that exhaust the order on a usage limit wait 5, 15, 30, then 60
-  minutes, retrying from the first entry after each wait before stopping.
-- **Other headless commands** stop once the list is exhausted (commit message
-  generation falls back to a default title).
+- **Flow steps** refused on a usage limit or a revoked login wait 1 minute, then
+  5 minutes, retrying the same agent in a fresh process with the Machine's
+  current login (resuming the thread if started), once per provider per step,
+  before moving to the next entry. If the whole order is exhausted on a usage
+  limit, the step then waits 5, 15, 30, then 60 minutes, retrying from the first
+  entry after each wait before stopping. If the last agent exhausts its
+  transient retries, the step stops.
+- **Other headless commands** move immediately on usage limits and revoked
+  logins and stop once the list is exhausted (commit message generation falls
+  back to a default title).
 - **Interactive Sessions** keep refusals visible and wait for you to retry or
-  switch with `lf -a codex resume <session>`.
+  switch with `lf restart <session> -a codex` (or `lf -b restart <session> -a codex`).
 - **Single-entry bare `claude`** (`agents: [claude]` or `default_agent: claude`)
   tries Claude's other models (Opus → Sonnet → Haiku). Pinning a model
   (`claude:opus`) stays on that model.
-- **Every harness** moves on the same three refusals: usage spent, a login
-  revoked, a model it can't serve. OpenCode out of credits moves on with
-  `opencode_error: Insufficient balance…`.
 
 Scope `agents` per repository, Work, or Skill. A narrower `agents` replaces the
 wider one as a unit:
@@ -86,22 +143,38 @@ lf set --global skill.review.agents codex    # review: Codex only, everywhere
 ### Save settings on Work or in a file
 
 ```bash
-lf config set --global skill.implement.agent codex   # My Work: synced across Machines
-lf config set skill.design.agent claude              # this repository: synced across Machines
+lf config set --global skill.implement.agent codex
+# My Work: skills.implement.agent saved
+
+lf config set skill.design.agent claude
+# loopflow: skills.design.agent saved
+
 lf config set --work frontend skill.implement.agent claude
-lf config set --local chrome false                   # this checkout's Machine file only
+# frontend: skills.implement.agent saved
+
 lf config unset --work frontend skill.implement.agent
+# frontend: skills.implement.agent unset
+
+lf config set --local chrome false
+# /path/to/loopflow/.lf/config.local.yaml: chrome saved
 ```
 
-Each leaf key (`agent`, `context.diff`, `skill.implement.agent`) is stored and
+Portable settings saved on `My Work` (`--global`), the current repository, or
+any `--work` target print the Work's label (`My Work`, the repository name, or
+the Work's path or identifier) and stored key (`skills.implement.agent`,
+`graph`, `repo.tracker.linear.team`). File-backed edits (`--local`, or
+`--global` for Machine-local keys) print the file path. `lf config get` prints
+the declared YAML value, or `<label>: no <key>` when unset.
+
+Each leaf key (`agent`, `context.diff`, `skills.implement.agent`) is stored and
 synced on its own. Editing `skill.implement.agent` on one offline Machine and
 `skill.review.agent` on another keeps both values after sync. Running
 `lf config unset` records a clearing tombstone for that key on the Work so the
 removal reaches offline Machines and falls through to the next lower layer.
 
-Machine-local keys (`hub`, `repo_root`, `chrome`, `context.paste`,
-`scratch.backup`, `machine.jobs`, `logs.*`, `stream`, `session.terminal`,
-`approvers`, `ondemands`, `pools`) never sync through the hub. Setting one on a
+Machine-local keys (`hub`, `repo_root`, `portfolio`, `chrome`, `context.paste`,
+`scratch.backup`, `machine.jobs`, `machine.public`, `logs.*`, `stream`,
+`session.*`, `approvers`, `ondemands`, `pools`) never sync through the hub. Setting one on a
 Work is refused and points you to `--global` (`~/.lf/config.yaml`) or `--local`
 (`.lf/config.local.yaml`).
 
@@ -111,31 +184,32 @@ Error: `chrome` is Machine-local and cannot be saved on Work; use `--global` (or
 ```
 
 Repository defaults in `.lf/config.yaml` are parsed strictly. Syntax errors and
-duplicate keys fail rather than falling back silently. `lf config set` and
-`lf config unset` never edit `.lf/config.yaml`, even with `--shared`. Change
-it in Git.
+duplicate keys fail rather than falling back silently. `.lf/config.yaml` is
+strictly read-only to `lf` across the CLI, local server, Desktop Settings, and
+tracker commands. Configuration writes targeting the shared file fail with
+`.lf/config.yaml is read-only to lf; edit the file in Git`. Commit repository
+defaults and [tracker settings](work.md#linear-or-asana-two-way-sync) in Git.
 
-### Target one step inside a Graph
+### Target one step inside a Flow
 
-Give a Graph step an `id:` to configure that occurrence independently:
+Give a Flow step an `id:` to configure that occurrence independently:
 
 ```yaml
-# .lf/graphs/release.yaml
+# .lf/flows/release.yaml
 - step: {name: implement, id: write-code}
 - qa
 - step: {name: implement, id: fix-review}
 ```
 
 ```bash
-lf set graphs.release.steps.fix-review.agent claude
+lf config set graphs.release.steps.fix-review.agent claude
 ```
 
 ### Override a single command
 
 ```bash
 lf -a claude design                                  # one conversation
-lf -a codex graph release                            # every step in this Graph run
-lf --setting 'skill.implement.yolo=false' implement  # any typed setting
+lf -a codex run LOO-12 release                       # every step in this Run
 LF_SETTINGS='{skill: {design: {agent: claude}}}' lf design
 ```
 
@@ -167,19 +241,39 @@ earlier contributions.
 ## Inspect effective settings
 
 ```bash
-lf config explain --work platform/sync agent --json # trace one key through the positional chain
-lf config settings --skill implement           # effective values and where they came from
-lf config settings --skill implement --explain # every candidate, file, and why it won
-lf config settings --skill implement --all     # include built-in defaults
-lf config settings --graph release --step write-code --json
-lf config catalog --json                       # every supported key, type, and scope
-lf config scope --json                         # checkout settings and editable declarations
-lf --work frontend config scope --skill design --json
-lf context --json                              # context budgets and current usage
+lf config explain --work platform/sync agent        # trace one key through the positional chain
+lf config explain --work studio agent               # inspect an Org Area from any directory
+lf config explain --work LOO-14 skills.implement.agent
+lf config explain --work platform/sync agent --json # same layers with stable Work and repo IDs
+lf config show --skill implement                    # effective values and where they came from (`settings` is an alias)
+lf config show --skill implement --explain          # every candidate, file, and why it won
+lf config show --skill implement --all              # include built-in defaults
+lf config show --graph release --step write-code --json
+lf config catalog --json                            # every supported key, type, and scope
+lf memory budget --json                             # active memory and scratch against authoring budgets
 ```
 
 `lf config explain` uses the exact same positional resolver as launches, showing
-every layer from highest to lowest (`set`, `cleared`, or `inherited`):
+every layer from highest to lowest (`set`, `cleared`, or `inherited`) with
+readable Work labels:
+
+```text
+$ lf config explain --work platform/sync agent
+agent = claude
+  Invocation  inherited
+  platform/sync  cleared · inherits below
+  platform  inherited
+  loopflow  inherited
+  .lf/config.yaml  claude
+  studio  pi
+  My Work  codex
+  Built-in  inherited
+```
+
+Here, clearing `agent` on `platform/sync` leaves a `cleared` tombstone that
+falls through to `.lf/config.yaml`'s `"claude"` instead of setting the value to
+`null`. For Machine-local keys, text output names `~/.lf/config.yaml` beside the
+global layer. Pass `--json` for the structured record:
 
 ```json
 {
@@ -188,35 +282,55 @@ every layer from highest to lowest (`set`, `cleared`, or `inherited`):
   "layers": [
     { "source": { "kind": "invocation" }, "value": { "kind": "inherited" } },
     { "source": { "kind": "work_setting", "work_id": "a1b2c3..." }, "value": { "kind": "cleared" } },
-    { "source": { "kind": "repo_git_config", "repository_id": "repo_..." }, "value": { "kind": "set", "value": "claude" } },
-    { "source": { "kind": "personal_global", "work_id": "6a270ff8-8482-5c54-9ba6-23d2786d9769" }, "value": { "kind": "set", "value": "codex" } },
+    { "source": { "kind": "repo_file", "work_id": "repo_00000000000000000000000000000002" }, "value": { "kind": "set", "value": "claude" } },
+    { "source": { "kind": "personal_root" }, "value": { "kind": "set", "value": "codex" } },
     { "source": { "kind": "builtin" }, "value": { "kind": "inherited" } }
   ]
 }
 ```
 
-Here, clearing `agent` on `platform/sync` leaves a `cleared` tombstone that
-falls through to `.lf/config.yaml`'s `"claude"` instead of setting the value to
-`null`. For Machine-local keys, text output names `~/.lf/config.yaml` beside the
-global layer.
+Host-local Work settings appear in `layers` with
+`{ "kind": "local_work_setting", "work_id": "<work-id>" }`.
 
-From the repository, `--work sync` selects a top-level `sync` or a unique
-nested match. Use `--work platform/sync` to select the nested Work explicitly.
-Both forms ignore ASCII case. `lf config get` reads the declaration at the
-selected Work. `lf config settings` shows the effective values, including those
-it inherits.
+From inside a repository, `--work sync` selects a top-level `sync` or a unique
+nested match, and `--work platform/sync` selects the nested Work explicitly
+(both ignore ASCII case). From any directory — including outside a checkout —
+`--work` on `lf config explain`, `set`, `unset`, and `get` also resolves
+`My Work`, Org Areas (`studio`, `studio/platform`), tracker identifiers or
+unique prefixes (`LOO-14`), and exact Work IDs across registered repositories
+(an Area in another repository is addressed from outside by its Work ID).
+For `set`, `unset`, and `get` with `--local`, the selected Work must belong to
+a repository with a checkout on this Machine. The file is that repository's
+`.lf/config.local.yaml`.
+
+When `lf config explain` targets Work in another registered repository, it reads
+`.lf/config.yaml` from that repository's registered checkout on this Machine. If
+the repository has no checkout here, the `.lf/config.yaml` layer is omitted and
+stderr prints `repository <name> has no checkout on this Machine`.
+
+For `machine.tasks` and `machine.session`, the effective value is the Machine
+ID. The explanation layers still show the declared alias.
+
+`lf config get` reads the declaration at the selected Work. With `--global`,
+use `--json` to see which [global source](#which-value-wins) supplied a key.
+For a map that combines both sources, `path` points to the `work_settings`
+entry for `My Work`. Ask for a single field such as `context.docs` to see
+its own source. `lf config show` includes inherited values.
 
 `lf set` validates keys and types strictly. File edits preserve YAML comments.
-Desktop's [Settings](surfaces.md#settings) window (`⌘,`) edits file declarations.
-**Project & Wave Config** has the **Applies to** and
-**Save in** selectors, a precedence ladder, and Undo. Simple controls reset
-immediately. YAML resets and moves show a preview.
+Desktop's [Settings](surfaces.md#settings) window (`⌘,`) edits personal file
+declarations (`.lf/config.local.yaml` and `~/.lf/config.yaml`) and shows
+`.lf/config.yaml` defaults read-only as inherited provenance. **Project & Wave
+Config** has the **Applies to** selector, a precedence ladder, and Undo. Simple
+controls reset immediately. YAML resets and personal Wave-to-repository moves
+show a preview.
 
 An unset control shows the value in effect and its source, such as
-**On (Default)**. Lists can name several contributing files. Use **Reset** below a
-picker to remove its saved choice and see the inherited value. A picker shows
-**Explicit null** when its file declares a nullable key such as `chrome` as
-`null`. Lower declarations supply its value. **Reset** removes the key.
+**On (Default)** or **Squash (from Shared repository settings)**. Lists can name
+several contributing files. Use **Reset** below a picker to remove its saved
+choice and see the inherited value. A picker shows **Explicit null** when its
+file declares a nullable key such as `chrome` as `null`. Lower declarations
+supply its value. **Reset** removes the key.
 
 ## Where settings live
 
@@ -224,25 +338,62 @@ picker to remove its saved choice and see the inherited value. A picker shows
 |---|---|---|
 | `My Work` & Org Area settings (`work_settings`, `lf set --global` for portable keys) | Personal global defaults and optional org areas above repositories | Syncs across your Machines (Personal channel) |
 | Work settings (`work_settings`, `lf set` / `--work`) | The repository root or selected Work and its descendants | Syncs across your Machines (Repository channel) |
-| `~/.lf/config.yaml` (`LF_HOME` overrides `~/.lf`) | Machine-local global settings (`hub`, `repo_root`, `chrome`, `machine.jobs`, `logs.*`, `approvers`, pools, rentals) | Machine file (never synced) |
+| `~/.lf/config.yaml` (`LF_HOME` overrides `~/.lf`) | Machine-local settings and fallback values for portable global keys | Machine file (never synced) |
 | `.lf/config.local.yaml` (`--local`) | Machine-local repo and Work overrides across linked checkouts | Machine file, excluded from Git |
 | `.lf/config.yaml` | Repository defaults (strict YAML, edited in Git) | Git |
 | `.lf/wave/<path>/config.yaml` | Legacy Wave defaults before import | Read from the checkout |
+
+### YAML syntax errors
+
+When reading personal, local or legacy Wave settings, Loopflow skips malformed
+entries and warns on stderr with the file and line number. It leaves the file
+untouched and omits setting values from the warning.
+
+In this example, `<tab>` stands for a literal tab in `~/.lf/config.yaml`.
+
+```text
+skills:
+  design:
+<tab>agents: [claude:opus, codex]
+  implement:
+    agents: [codex, claude]
+```
+
+`lf config show --skill implement` reports `config.yaml:3: skipping malformed
+YAML entry with invalid tab indentation`. The `implement` Skill keeps Codex
+first and Claude as its fallback. Other valid settings under `design` would
+survive too. Here `design` has no settings left, so it inherits its route.
+
+Use spaces for indentation. A tab on a block header can make the next lines
+look like its children. Loopflow skips them with the header to avoid assigning
+settings to the wrong Skill. If the header comes first, this can skip the
+whole block. Valid tabs in quoted strings, flow collections and block scalar
+bodies keep their YAML meaning.
+
+Repository defaults in `.lf/config.yaml` and edits to YAML files require valid
+YAML. Fix syntax errors before using `lf config set` or `lf config unset` on
+a file-backed setting.
 
 ## Which value wins
 
 Each setting resolves strictly by position in the Work tree, from highest to
 lowest:
 
-1. Command-line flags (`-a`, `--setting`)
+1. Command-line flags (`-a`, `--yolo`, `--docs`, `-c`)
 2. Environment (`LF_SETTINGS`, `LF_AGENT_OVERRIDE`, `LF_YOLO_OVERRIDE`, `LF_CHROME_OVERRIDE`, `LF_USER_NAME`)
 3. Work settings from the selected Work up through its parents to the repository root (plus `.lf/config.local.yaml` at the same depth)
-4. Repository config (`.lf/config.yaml`, Skill frontmatter, Graph step, and legacy Wave declarations before import)
+4. Repository config (`.lf/config.yaml`, Skill frontmatter, Flow step, and legacy Wave declarations before import)
 5. Ancestor Org Areas above the repository (nearest Org Area up toward `My Work`)
-6. Personal global defaults on `My Work` (`~/.lf/config.yaml` supplies Machine-local and not-yet-imported declarations)
+6. Personal global defaults on `My Work` and in `~/.lf/config.yaml`
 7. Built-in defaults
 
-Position comes first, then target: within one position, a Graph step wins over a
+For each portable global key, `~/.lf/config.yaml` supplies the value until you
+set or clear that key on `My Work`. Both edits leave the file intact. For
+example, `lf config unset --global context.docs` suppresses the file's docs
+list but keeps its `context.diff` setting. Machine-local global keys always
+come from the file.
+
+Position comes first, then target: within one position, a Flow step wins over a
 Skill, which wins over the general setting. Clearing a key with `lf config unset`
 marks that layer `cleared` and falls through to the next lower layer. The same
 order applies across related keys (for example, a child's `machine.tasks` wins
@@ -274,18 +425,23 @@ on the repository or a Work inside it.
 |---|---|---|
 | Harness / model | `-a claude:opus` | `agent: claude:opus` · `default_agent` · `agents` |
 | Tracker | — | `tracker: {linear: {team: "<id>"}}` or `{asana: {team: "<gid>"}}`; the [hub](work.md#share-the-plan-with-your-team) exchanges the plan with it; without one, the plan travels only between your Machines |
-| Run mode | `-i` (interactive) / `-b` (headless) | Interactive on direct TTY; headless in Graphs |
+| Run mode | `-i` (interactive) / `-b` (headless) | Interactive on direct TTY; headless in Flows |
 | Include docs | `--docs README.md,docs/` | `context: {docs: [README.md, docs/]}` |
-| Changed file paths | `--diff files` | `context: {diff_files: true}` |
-| Changed paths, line counts and patch when it fits | `--diff patch` | `context: {diff: true}` |
+| Changed file paths | — | `context: {diff_files: true}` |
+| Changed paths, line counts and patch when it fits | — | `context: {diff: true}` |
 | Exclude from LF context | — | `context: {exclude: ["*.test.ts", dist]}` |
 | Hide from a Task's Diff in Desktop | — | `diff_hidden: [vendor/]` (path substrings; adds across layers, `[]` clears) |
 | Headings of a Task's Diff in Desktop | — | `diff_groups` (replaces as a unit) |
 | Clipboard | `-c, --clipboard` | `context: {paste: true}` |
-| Claude Chrome tool | `--chrome on` / `--chrome off` | `chrome: true` / `false` |
-| Permission prompts | `--yolo` (skip) · `--setting yolo=false` (ask) | `yolo: false` (ask when attended; default skips) |
-| Graph build job cap | — | `machine.jobs: 4` (overrides automatic core sharing across Graph steps) |
+| Claude Chrome tool | — | `chrome: false` (on by default) |
+| Permission prompts | `--yolo` (skip) | `yolo: false` (ask when attended; default skips) |
+| Flow build job cap | — | `machine.jobs: 4` (overrides automatic core sharing across Flow steps) |
+| Machine public name | — | `machine.public: laptop` (Machine-local in `~/.lf/config.yaml`; unset keeps this Machine private) |
+| Desktop portfolio | — | `portfolio` and `repo_root` (Machine-local in `~/.lf/config.yaml`; defaults to folder discovery under `~/src`) |
 | Workspaces directory | — | `workspaces_dir: /path/to/workspaces` (Machine-local in `~/.lf/config.yaml`; defaults to `~/.lf/workspaces`) |
+| Idle Session shutdown | — | `session.idle_shutdown_seconds: 1800` (`0` disables; Machine-local in `~/.lf/config.yaml`) |
+| Resident Session cap | — | `session.max_resident: 12` (`null` uncapped; Machine-local in `~/.lf/config.yaml`) |
+| Roll over long Sessions | `lf resume --explain` | `rollover_tokens: 150000` (`0` disables) · `rollover_idle_seconds: 1800`; see [Sessions](sessions.md#long-conversations-start-a-fresh-thread-when-the-cache-is-cold) |
 | Merge method | — | `merge_method: squash` (`merge`, `squash`, `rebase`) |
 | Display name | — | `user.name` (defaults to Git `user.name`) |
 
@@ -305,7 +461,7 @@ recorded model until resumed with `-a claude`.
 
 ```bash
 lf set --global codex.service_tier default     # default (standard) or priority (fast)
-lf --setting codex.service_tier=priority -a codex implement
+LF_SETTINGS='{codex: {service_tier: priority}}' lf -a codex implement
 ```
 
 Leaves `~/.codex/config.toml` untouched. With no preference set, Codex's own
@@ -347,11 +503,11 @@ brew install --cask antigravity-cli     # installs the `agy` command
 agy                                     # sign in
 lf -a agy implement
 lf -b -a agy:gemini-3.8-flash-high implement
-lf work run LOO-12 -a agy               # every step of the Task
+lf run LOO-12 -a agy                    # every step of the Task
 ```
 
-Loopflow's skills and Graphs appear in `agy`'s `/skills` after `lf install`
-([Skill and Graph discovery](#skill-and-graph-discovery)).
+Loopflow's skills and Flows appear in `agy`'s `/skills` after `lf install`
+([Skill and Flow discovery](#skill-and-flow-discovery)).
 
 Bare `agy` uses the model `agy` is set to; `agy:<model>` takes a name from
 `agy models`. Antigravity owns its
@@ -359,10 +515,10 @@ sign-in and conversations under `~/.gemini/antigravity-cli`; Loopflow gives
 each launch its instructions and hooks in a folder under the checkout's
 `.lf/prompts/`; a launch writes nothing to `~/.gemini`. A step gets the Task's
 context and hears `lf steer` after its next tool. A spent quota, a signed-out
-`agy` or an unserved model moves a Graph step to the next `agents` entry:
+`agy` or an unserved model moves a Flow step to the next `agents` entry:
 
 ```bash
-lf work status LOO-12
+lf work show LOO-12
 #   implement went on under claude after: agy_error: invalid model selection (--model "gemini-9" --effort ""): model gemini-9 is not recognized as a known model or custom model in settings
 ```
 
@@ -382,7 +538,7 @@ type. An already open, idle conversation wakes once its prompt is empty,
 leaving drafts, menus, and dialogs untouched.
 
 Usage counts the conversation lf started, not its subagents. A plain `agy`
-conversation is not listed in `lf session list`. Native response schemas, turn
+conversation is not listed in `lf session ls`. Native response schemas, turn
 limits and `--effort` are unavailable.
 
 ### Supported harnesses
@@ -402,16 +558,16 @@ keeps its own tool policy.
 
 ```bash
 lf implement                              # no prompts
-lf --setting yolo=false implement         # this conversation asks, as the vendor configures
+LF_SETTINGS='{yolo: false}' lf implement  # this conversation asks, as the vendor configures
 lf set yolo false                         # every conversation you attend in this repository asks
 lf --yolo implement                       # no prompts for one launch, over a configured `yolo: false`
 ```
 
 `yolo: false` brings back each vendor's own config and prompts in a
-conversation you attend: `lf`, `lf <skill>`, `lf work open`, `lf resume`.
-Unattended runs (`lf -b`, Task steps, `lf work auto on`, commit and PR text)
+conversation you attend: `lf`, `lf <skill>`, `lf attend`, `lf resume`.
+Unattended runs (`lf -b`, Task steps, `auto`, commit and PR text)
 never ask, whatever `yolo` says, because nobody is there to answer. A
-`yolo: false` on a skill or Graph step applies when someone opens that step.
+`yolo: false` on a skill or Flow step applies when someone opens that step.
 
 | | you attend | unattended |
 |---|---|---|
@@ -432,9 +588,9 @@ Git commands work under `yolo: false` too.
 ## Context budgets and assembly
 
 ```bash
-lf context                         # budgets, sources, and current usage
-lf context --work billing          # measure one area's memory
-lf context --work LOO-14           # measure inherited memory
+lf memory budget                   # budgets, sources, and current usage
+lf memory budget --work billing    # measure one area's memory
+lf memory budget --work LOO-14     # measure inherited memory (reads LOO-14's live worktree)
 ```
 
 ```yaml
@@ -444,33 +600,36 @@ context:
     memory_tokens: 10000           # default: 16,000 tokens / 128 KiB (memory_bytes)
 ```
 
-`lf context` compares all active memory to the authoring targets for tokens
-and bytes. Launches proceed at any size.
+`lf memory budget` compares all active memory to the authoring targets for
+tokens and bytes. Run from another checkout, `lf memory budget --work LOO-14` reads
+`.lf/config.yaml`, `MEMORY.md`, and `.lf/scratch/` from LOO-14's live worktree
+(falling back to the current checkout when the Work has no live worktree).
+Launches proceed at any size.
 
 What enters a launch:
 - Providers load `AGENTS.md` natively.
-- Loopflow adds `LOOPFLOW.md` (the operating contract), Markdown from the scratch directory,
-  the active Wave's brief (plus ancestor Waves), and active
-  [work memory](work.md#memory) walked up `Task → parent Tasks → Wave → parent
-  Waves → repository` in a refreshed block that survives compaction.
+- Loopflow adds `LOOPFLOW.md` (the operating contract) and resolves launch
+  settings from `My Work` down ([Which value wins](#which-value-wins)).
+- A refreshed context block that survives compaction is gathered root to leaf:
+  area briefs and active [work memory](work.md#memory) from
+  `repository → Areas → Work` (plus the repository's `MEMORY.md`), together
+  with Markdown from the launch checkout's `.lf/scratch/`.
 - When active memory fits in the 10,000-byte hook, Loopflow includes it inline.
   The context manifest lists the complete entries with their IDs, owners and
-  original sources. Hook memory accounting in `lf session usage --context` is
+  original sources. Hook memory accounting in `lf usage --context` is
   pending.
 - `--docs` / `context.docs` enter as complete UTF-8 bodies. `-c` appends the clipboard.
   Documents selected with `lf -b --docs PATH steer SESSION TEXT` enter that turn.
-- `--diff files` lists changed paths in a reference file. `--diff patch`
+- `context.diff_files: true` lists changed paths in a reference file. `context.diff: true`
   puts every changed path, its line counts (or a binary marker), and a Git
   command to read its patch in the first turn. For a rename, the command
   takes both paths. The whole patch follows when it fits under 15,000 tokens.
-  For larger changes, the agent chooses which files to read. `--diff both`
-  includes the reference file and the first-turn block.
-- On a branch with no commits beyond its base, `--diff patch` shows
+  For larger changes (and by default), agents read diffs and files on demand.
+- On a branch with no commits beyond its base, `context.diff: true` shows
   uncommitted changes and lists untracked files for the agent to read directly.
 - Each checkout keeps working notes in `.lf/scratch/`. Loopflow adds
   `/.lf/scratch/` to the clone's `info/exclude`, which covers every linked
-  worktree. Git continues tracking files already in its index. Notes stay visible to agents, `lf work files`, `lf work find`,
-  `lf work grep`, `lf page open`, and Desktop. Name `.lf/scratch/` in skill
+  worktree. Git continues tracking files already in its index. Notes stay visible to agents, `lf page show`, and Desktop. Name `.lf/scratch/` in skill
   instructions. Untracked notes travel with the checkout through
   `lf work move`, `lf session send` and `lf session receive`, and rented runs.
   Remote backup is off by default. Use `lf set --local scratch.backup true` to opt in
@@ -479,12 +638,14 @@ What enters a launch:
   `.lf/config.local.yaml` or `~/.lf/config.yaml`.
   [Working notes](ops.md#working-notes)
 
-## Skill and Graph discovery
+## Skill and Flow discovery
 
 ```bash
-lf list skill                 # resolved source for every runnable skill
+lf skill ls                   # resolved source for every runnable skill
+lf flow ls                    # repository and builtin Flows
 lf help qa                    # resolved source and instructions for qa
-lf self sync-skills --yes     # export Loopflow skills and Graphs to harness menus
+lf help --docs                # list embedded documentation guides
+lf self sync-skills --yes     # export Loopflow skills and Flows to harness menus
 # synced skills (3 written, 0 pruned, 0 skipped)
 agy -p "/skills" | cut -f1    # implement, kickoff, code, … beside Antigravity's own
 ```
@@ -501,11 +662,11 @@ in `.lf/skills`. Discovery skips hidden files and directories such as
 `.codex/skills/.system`. It also skips Claude Desktop's `.claude/skills/synced/`
 cache when that directory has no `SKILL.md` of its own.
 
-`lf install` and `lf self sync-skills` export only Loopflow's skills and Graphs
+`lf install` and `lf self sync-skills` export only Loopflow's skills and Flows
 to harness menus. Run `lf self sync-skills --yes` after adding a personal
 skill. Add `--repo` to export this repository's definitions.
 
-| Harness | Personal (`~/.lf/skills`), builtins, and builtin Graphs | `--repo`: repository `.lf/skills` and `.lf/graphs` |
+| Harness | Personal (`~/.lf/skills`), builtins, and builtin Flows | `--repo`: repository `.lf/skills` and `.lf/flows` |
 |---|---|---|
 | Claude Code | `~/.claude/skills` | `.claude/skills` |
 | Codex, OpenCode, Pi, Antigravity | `~/.agents/skills` | `.agents/skills` |
@@ -520,14 +681,14 @@ use `--approve`.
 Sync updates files marked `loopflow: true` and prunes stale ones, including
 copies of provider-managed and third-party skills. Use `--no-prune` to keep
 those copies. An original file at an export's destination stays in place and counts
-as skipped for that directory. When a Loopflow skill and Graph share a menu
-name, the skill wins. Graph exports carry `disable-model-invocation: true`, so
-Claude Code and Pi run a Graph only when you name it.
+as skipped for that directory. When a Loopflow skill and Flow share a menu
+name, the skill wins. Flow exports carry `disable-model-invocation: true`, so
+Claude Code and Pi run a Flow only when you name it.
 
 ## Concurrent build jobs
 
 ```bash
-lf set --global machine.jobs 4        # cap build jobs per Graph step on this Machine
+lf set --global machine.jobs 4        # cap build jobs per Flow step on this Machine
 lf unset --global machine.jobs        # return to automatic core sharing
 ```
 
@@ -537,10 +698,10 @@ machine:
   jobs: 4
 ```
 
-When a Task Graph starts an agent step, Loopflow divides this Machine's CPU
-cores across the Graph steps currently running here (`max(2, cores ÷ running
+When a Task Flow starts an agent step, Loopflow divides this Machine's CPU
+cores across the Flow steps currently running here (`max(2, cores ÷ running
 steps)`) and runs the step at lower scheduling priority (`nice 5`). On a 16-core
-Machine with 8 Graph steps running at once, each step gets `2` jobs instead of
+Machine with 8 Flow steps running at once, each step gets `2` jobs instead of
 competing for all 16 cores.
 
 Each step receives `CARGO_BUILD_JOBS`, `NEXTEST_TEST_THREADS`, `MAKEFLAGS=-jN`,
@@ -551,6 +712,19 @@ host-local (it never forwards to remote Machines or rentals) and sits beside
 `machine` placement settings (`lf set --global machine.jobs 4` preserves an
 existing `machine: mini` shorthand by expanding it to `tasks` and `session`).
 Interactive conversations opened in a terminal or Desktop are not throttled.
+
+## Idle Session shutdown and resident cap
+
+```bash
+lf set --global session.idle_shutdown_seconds 1800   # shut down unviewed idle Sessions after 30m (0 disables)
+lf set --global session.max_resident 12              # cap resident managed Sessions on this Machine
+lf unset --global session.max_resident               # return to uncapped
+```
+
+Both settings live in `~/.lf/config.yaml` and take effect on the next sweep.
+The timer defaults to 1800 seconds. Set it to `0` to use the cap alone.
+The cap defaults to `null` (uncapped). For eviction order and wake conditions,
+see [Idle shutdown and resident cap](sessions.md#idle-shutdown-and-resident-cap).
 
 ## Workspaces directory
 
@@ -567,14 +741,20 @@ Existing checkouts keep their paths, and remote Machines use their own settings.
 
 ```bash
 lf set machine.tasks '<machine-id>'   # default Machine for new Tasks
+lf config set --global machine.public laptop   # optional display name in teammate ownership entries
+lf config unset --global machine.public        # make this Machine private again
 ```
 
 Work launched from your laptop onto a remote Machine carries your laptop's
 personal preferences; work started directly on the remote uses the remote's
 saved preferences. Credentials never forward automatically; opt in per
-variable or home file with `forward.env` and `forward.files`
+variable or home file with `forward.env` and `forward.files`; `forward.agent` lists the Machines `lf --machine` reaches with this Machine's SSH agent forwarded
 ([Per-run secrets](subscriptions.md#per-run-secrets)). Sign a Machine in with
-`lf machine login <provider> <machine>`.
+`lf machine auth login <provider> <machine>`.
+
+`machine.public` is declared only in `~/.lf/config.yaml`. When set, ownership
+entries include that display name for teammates; when unset, this Machine stays
+private and ownership entries carry only its ID.
 
 ### Sign-in approvers
 
@@ -585,7 +765,7 @@ approvers:
   github: {command: "my-approver"}
 ```
 
-`approvers.<provider>` says where `lf machine login` sends a provider's
+`approvers.<provider>` says where `lf machine auth login` sends a provider's
 approval page: unset opens the default browser, `chrome` a Chrome profile,
 `command` a program that approves on its own. It applies to Codex, GitHub,
 Linear, Asana and OpenCode, and is personal to this Machine.
@@ -619,13 +799,11 @@ Portable settings declared with `lf set` / `lf config set` (including `--global`
 defaults on `My Work` and Work settings) live in SQLite (`work_settings` in
 `~/.lf/loopflow.db`) and sync through your hub. YAML files hold committed
 repository defaults (`.lf/config.yaml`) and Machine-local settings
-(`~/.lf/config.yaml`, `.lf/config.local.yaml` — hub, paths, Chrome, `machine.jobs`,
-pools, rentals, approvers). SQLite (`~/.lf/loopflow.db`, `~/.lf/history.db`)
-also holds live state, Tasks, work memory, Sessions, turns, and usage rollups.
-Desktop pane layouts live locally on each Mac.
-
-**Migrating older preferences?**
-Run `lf config migrate` to inspect or apply legacy preference migrations, or
-`lf config retained` to reconcile remote-retained profiles.
+(`~/.lf/config.yaml`, `.lf/config.local.yaml` — hub, paths, `portfolio`,
+Chrome, `machine.jobs`, `machine.public`, `session.*`, pools, rentals,
+approvers). The personal file also supplies [global defaults](#which-value-wins).
+SQLite (`~/.lf/loopflow.db`, `~/.lf/history.db`) also holds live state, Tasks,
+work memory, Sessions, turns, and usage rollups. Desktop pane layouts live
+locally on each Mac.
 
 Next: [Native authentication](subscriptions.md) · [Security](security.md).

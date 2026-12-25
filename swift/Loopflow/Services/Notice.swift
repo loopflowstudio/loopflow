@@ -1,3 +1,4 @@
+import LoopflowDesign
 import Foundation
 import Observation
 import SwiftUI
@@ -70,15 +71,6 @@ public final class NoticeCenter {
         }
     }
 
-    /// Keep the Machine's refusal visible while the affected lists reread.
-    /// A later action or dismissal can still replace it.
-    func reread(keeping notice: Notice, _ refresh: @MainActor () async -> Void) async {
-        rereadingFor = notice.id
-        defer { if rereadingFor == notice.id { rereadingFor = nil } }
-        await refresh()
-    }
-
-    @ObservationIgnored private var rereadingFor: UUID?
 
     /// End the Notice keyed `key`: its condition is over, or its event no longer holds.
     public func clear(key: String) {
@@ -99,7 +91,7 @@ public final class NoticeCenter {
             return
         }
         guard previous == nil || heldFailures.contains(part) else { return }
-        if link != .connected || (rereadingFor != nil && event?.id == rereadingFor) {
+        if link != .connected {
             heldFailures.insert(part)
             return
         }
@@ -130,46 +122,69 @@ public final class NoticeCenter {
 public struct NoticeView: View {
     let center: NoticeCenter
     @Environment(\.palette) private var palette
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     public init(center: NoticeCenter) { self.center = center }
 
     public var body: some View {
+        inline
+            .modifier(NoticePresentation(pill: pill))
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+            .task(id: center.posted) {
+                let posted = center.posted
+                try? await Task.sleep(for: NoticeCenter.eventLifetime)
+                if !Task.isCancelled { center.expire(posted) }
+            }
+    }
+
+    private var pill: NoticePill? {
+        center.current.map { NoticePill(notice: $0, center: center, palette: palette) }
+    }
+
+    private var inline: some View {
         ZStack {
-            if let notice = center.current {
-                HStack(spacing: Spacing.md) {
-                    Text(notice.text)
-                        .lineLimit(1)
-                        .accessibilityIdentifier("notice")
-                    if let action = notice.action {
-                        Button(action.title) {
-                            center.dismiss()
-                            action.perform()
-                        }
-                        .buttonStyle(.plain)
-                        .fontWeight(.semibold)
-                        .foregroundStyle(palette.success)
-                        .help(action.help ?? action.title)
-                        .accessibilityIdentifier("notice-action")
-                    }
-                }
-                .font(Typography.text)
-                .foregroundStyle(palette.text)
-                .padding(.leading, Spacing.lg)
-                .padding(.trailing, Spacing.md)
-                .padding(.vertical, Spacing.sm)
-                .background(RoundedRectangle(cornerRadius: CornerRadius.row).fill(palette.surfaceElement))
-                .overlay(RoundedRectangle(cornerRadius: CornerRadius.row).strokeBorder(palette.border, lineWidth: 1))
-                .shadow(color: palette.shadow, radius: 8, y: 2)
-                .padding(.bottom, Spacing.xl)
-                .transition(.move(edge: .bottom).combined(with: .opacity))
+            if let pill {
+                pill
+                    .shadow(color: palette.shadow, radius: 8, y: 2)
+                    .padding(.bottom, Spacing.xl)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
             }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
-        .animation(.easeOut(duration: 0.18), value: center.current?.id)
-        .task(id: center.posted) {
-            let posted = center.posted
-            try? await Task.sleep(for: NoticeCenter.eventLifetime)
-            if !Task.isCancelled { center.expire(posted) }
+        .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: center.current?.id)
+    }
+}
+
+struct NoticePill: View {
+    let notice: Notice
+    let center: NoticeCenter
+    let palette: LoopflowPalette
+    var widthLimit: CGFloat?
+
+    var body: some View {
+        HStack(spacing: Spacing.md) {
+            Text(notice.text)
+                .lineLimit(1)
+                .accessibilityIdentifier("notice")
+            if let action = notice.action {
+                Button(action.title) {
+                    center.dismiss()
+                    action.perform()
+                }
+                .buttonStyle(.plain)
+                .fontWeight(.semibold)
+                .foregroundStyle(palette.success)
+                .help(action.help ?? action.title)
+                .accessibilityIdentifier("notice-action")
+            }
         }
+        .font(Typography.text)
+        .foregroundStyle(palette.text)
+        .padding(.leading, Spacing.lg)
+        .padding(.trailing, Spacing.md)
+        .padding(.vertical, Spacing.sm)
+        .background(RoundedRectangle(cornerRadius: CornerRadius.row).fill(palette.surfaceElement))
+        .overlay(RoundedRectangle(cornerRadius: CornerRadius.row).strokeBorder(palette.border, lineWidth: 1))
+        .frame(maxWidth: widthLimit)
+        .fixedSize(horizontal: widthLimit != nil, vertical: widthLimit != nil)
     }
 }

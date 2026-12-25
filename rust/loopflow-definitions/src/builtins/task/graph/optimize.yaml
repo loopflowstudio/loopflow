@@ -7,5 +7,5 @@ steps:
     - step: {name: measure, id: compare}
     - optimize-plan         # decides: another change, or done
 - compress
-- graph: refresh
+- flow: refresh
 - step: {name: measure, id: final}

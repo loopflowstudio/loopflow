@@ -3,6 +3,7 @@
 use std::collections::BTreeMap;
 
 use loopflow_harness::HarnessKind;
+use loopflow_storage::session::TurnRoute;
 
 use crate::config::{Agent, Config};
 use crate::error::LoadError;
@@ -35,7 +36,12 @@ impl MachineAgents {
             if let Some(first) = config.agent_order().first() {
                 let first = Agent::parse(first)?;
                 if let Some(reason) = self.failure(first.harness) {
-                    super::_record_agent_move(&first, reason, reason, &agent);
+                    let error = super::_single_line_evidence(
+                        &loopflow_harness::sanitize_error_message(reason),
+                    );
+                    tracing::warn!(agent = %first, failure = "agent unavailable before launch", %error, next = %agent, "moving to the next agent");
+                    eprintln!("{}", super::_agent_move(&first, &error, "", 0, &agent));
+                    super::_record_limit_move(first.harness.as_str(), &error, &agent);
                 }
             }
         }
@@ -89,6 +95,15 @@ impl MachineAgents {
     }
 }
 
+/// Called after choosing on the execution Machine, before provider effects.
+pub(crate) fn selection_route(config: &Config, selected: &Agent) -> Result<TurnRoute, LoadError> {
+    let (preferred, _) = config.resolve_agents()?;
+    Ok(TurnRoute {
+        agent: preferred.to_string(),
+        fallback_reason: (preferred != *selected).then_some("agent_unavailable"),
+    })
+}
+
 fn unavailable(kind: HarnessKind) -> Option<String> {
     if !crate::harness::launcher(kind).installed() {
         return Some(super::missing_agent_message(kind));
@@ -99,7 +114,7 @@ fn unavailable(kind: HarnessKind) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::MachineAgents;
+    use super::{selection_route, MachineAgents};
     use crate::config::Config;
     use loopflow_harness::HarnessKind;
 
@@ -128,6 +143,9 @@ mod tests {
         machine.checked.insert(HarnessKind::Claude, None);
         let (agent, fallbacks) = machine.resolve(&config).unwrap();
         assert_eq!(agent.to_string(), "claude:haiku");
+        let route = selection_route(&config, &agent).unwrap();
+        assert_eq!(route.agent, "agy");
+        assert_eq!(route.fallback_reason, Some("agent_unavailable"));
         assert_eq!(fallbacks[0].to_string(), "codex:small");
         let outside = Config {
             agents: Vec::new(),

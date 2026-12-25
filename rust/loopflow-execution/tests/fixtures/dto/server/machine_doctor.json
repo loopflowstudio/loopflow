@@ -1,0 +1,1 @@
+{"type":"request","id":"machine_doctor","operation":{"kind":"machine.doctor"},"idempotency_key":null}

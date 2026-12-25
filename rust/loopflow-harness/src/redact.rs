@@ -3,7 +3,7 @@
 /// Redact credential material from an error a provider printed before it is
 /// recorded: `Authorization` header values, `Bearer` tokens and common token
 /// query parameters an upstream error can carry.
-pub(crate) fn sanitize_error_message(message: &str) -> String {
+pub fn sanitize_error_message(message: &str) -> String {
     use regex::Regex;
     let mut out = message.to_string();
     // Bearer first so `Authorization: Bearer <token>` is caught by both the

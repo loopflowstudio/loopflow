@@ -8,6 +8,9 @@ use crate::name::portable_name;
 /// Launcher guidance every launch carries: driving lf, Tasks, delegation and notes.
 pub const LOOPFLOW_DOC: &str = include_str!("builtins/LOOPFLOW.md");
 
+/// How a standalone chat can become managed Work.
+pub const LOOPFLOW_OUTSIDE_GIT: &str = include_str!("builtins/LOOPFLOW_OUTSIDE_GIT.md");
+
 /// Default engineering principles and voice; repositories and homes may replace or extend it via SOUL.md.
 pub const SOUL_DOC: &str = include_str!("builtins/SOUL.md");
 
@@ -139,8 +142,29 @@ include!(concat!(env!("OUT_DIR"), "/builtin_docs.rs"));
 mod tests {
     use super::{
         builtin_skill_description, builtin_skill_names, get_builtin_graph, get_builtin_skill,
-        resolve_builtin_skill, BUILTIN_SKILLS, LOOPFLOW_DOC,
+        resolve_builtin_skill, BUILTIN_SKILLS, LOOPFLOW_DOC, PAGE_BASE_CSS,
     };
+
+    #[test]
+    fn builtin_page_css_braces_balance() {
+        let mut css = PAGE_BASE_CSS.to_string();
+        while let Some(start) = css.find("/*") {
+            let end = css[start..].find("*/").expect("comment closes") + start + 2;
+            css.replace_range(start..end, "");
+        }
+        let mut depth = 0i32;
+        for (line, text) in css.lines().enumerate() {
+            for c in text.chars() {
+                match c {
+                    '{' => depth += 1,
+                    '}' => depth -= 1,
+                    _ => {}
+                }
+                assert!(depth >= 0, "unmatched `}}` at base.css line {}", line + 1);
+            }
+        }
+        assert_eq!(depth, 0, "base.css leaves {depth} blocks open");
+    }
 
     /// Builtins run in repositories without this one's files; `docs:` belongs
     /// to repository skills.
@@ -211,6 +235,10 @@ mod tests {
     #[test]
     fn builtin_skills_do_not_name_retired_commands() {
         let retired = [
+            "lf docs",
+            "lf list",
+            "lf work tree",
+            "lf session card",
             "lf session ready",
             "lf session complete",
             "lf handoff",
@@ -266,6 +294,11 @@ mod tests {
             "s5-assess",
             "review-design",
             "pr-review",
+            "arch-map",
+            "arch-review",
+            "surface-map",
+            "surface-review",
+            "tech-map",
         ] {
             assert!(get_builtin_skill(name).is_none(), "{name}");
         }
@@ -284,6 +317,9 @@ mod tests {
             "govern-coordination",
             "govern-intelligence",
             "govern-identity",
+            "arch-review",
+            "surface-review",
+            "tech-review",
         ] {
             assert!(get_builtin_graph(name).is_none(), "{name}");
         }
@@ -324,6 +360,21 @@ mod tests {
     }
 
     #[test]
+    fn ship_review_fixes_or_iterates_instead_of_asking_to_fix() {
+        let skill = get_builtin_skill("ship-review").expect("ship-review skill");
+
+        for contract in ["lf publish", "tour.yaml", "## Review targets", "`iterate`"] {
+            assert!(skill.contains(contract), "ship-review omits {contract:?}");
+        }
+        let offered = skill
+            .lines()
+            .find(|line| line.contains("recommendation=\""))
+            .expect("decision card guidance");
+        assert!(offered.contains("File Task") && offered.contains("Drop"));
+        assert!(!offered.contains("Fix here"));
+    }
+
+    #[test]
     fn release_notes_names_its_standalone_contract() {
         let skill = get_builtin_skill("release-notes").expect("release-notes skill");
 
@@ -346,7 +397,7 @@ mod tests {
             "gh pr list",
             "gh pr view",
             "lf task list --closed --json",
-            "lf task status <ID> --json",
+            "lf work show <ID> --json",
             "release/vX.Y.Z/NOTES.md",
             "`release/unreleased/` at the target commit",
             "Operational notes",
@@ -367,7 +418,7 @@ mod tests {
             ".github/workflows/release*.yml",
             "stop before dispatching",
             "planned commit",
-            "lf wt create",
+            "lf worktree create",
             "lf release-notes VERSION SHA",
             "source-commit input",
             "release/README.md",

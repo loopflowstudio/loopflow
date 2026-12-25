@@ -23,7 +23,7 @@ use serde_json::Value;
 
 use crate::HarnessKind;
 use loopflow_model::chat::types::{ConversationItem, Lifecycle};
-use loopflow_model::contract::TranscriptToolEffect;
+use loopflow_model::contract::{TranscriptToolEffect, TranscriptToolSubject};
 
 /// One turn: from what woke the agent until it hands back, across every
 /// request, model call and tool between.
@@ -606,13 +606,15 @@ pub fn seconds(at: &Option<String>) -> Option<i64> {
     unix_seconds(&Value::String(at.clone()?))
 }
 
-/// One turn's model calls as Pi and OpenCode report each: input apart from
-/// cache, cache reads, cache writes, output and reasoning tokens, and cost.
+/// One turn's model calls: input apart from cache, cache reads, cache writes,
+/// output and reasoning tokens, and cost.
 #[derive(Debug, Default)]
 struct Calls {
     /// Which turn the calls belong to, by its position.
     turn: usize,
     counts: [u64; 5],
+    peak_input_tokens: Option<u64>,
+    metered: bool,
     /// Absent once a call reports none.
     cost: Option<f64>,
     calls: usize,
@@ -626,7 +628,7 @@ impl Calls {
         &mut self,
         turns: &'a mut Turns,
         provider: &str,
-        counts: [u64; 5],
+        counts: [Option<u64>; 5],
         cost: Option<f64>,
         model: Option<&str>,
     ) -> &'a mut Turn<LocatedItem> {
@@ -638,7 +640,14 @@ impl Calls {
                 ..Self::default()
             };
         }
-        self.counts = [0, 1, 2, 3, 4].map(|i| self.counts[i] + counts[i]);
+        self.counts = [0, 1, 2, 3, 4].map(|i| self.counts[i] + counts[i].unwrap_or(0));
+        let input = counts[..3]
+            .iter()
+            .flatten()
+            .copied()
+            .reduce(u64::saturating_add);
+        self.peak_input_tokens = self.peak_input_tokens.max(input);
+        self.metered |= counts.iter().any(Option::is_some);
         self.cost = match self.calls {
             0 => cost,
             _ => self.cost.zip(cost).map(|(sum, cost)| sum + cost),
@@ -652,18 +661,19 @@ impl Calls {
         let [input, cache_read, cache_write, output, reasoning] = self.counts;
         let total = input + cache_read + cache_write;
         turn.model = self.model.clone();
-        turn.usage = Some(live::TurnUsage {
+        turn.usage = self.metered.then_some(live::TurnUsage {
             input_tokens: total,
             cached_input_tokens: cache_read,
             output_tokens: output,
         });
         let usage = loopflow_model::chat::types::TurnUsage {
-            input_tokens: Some(input),
-            output_tokens: Some(output),
-            total_input_tokens: Some(total),
-            reasoning_tokens: Some(reasoning),
-            cache_read_tokens: Some(cache_read),
-            cache_write_tokens: Some(cache_write),
+            input_tokens: self.metered.then_some(input),
+            output_tokens: self.metered.then_some(output),
+            total_input_tokens: self.metered.then_some(total),
+            peak_input_tokens: self.peak_input_tokens,
+            reasoning_tokens: self.metered.then_some(reasoning),
+            cache_read_tokens: self.metered.then_some(cache_read),
+            cache_write_tokens: self.metered.then_some(cache_write),
             model: self.model.clone(),
             cost_usd: self.cost,
             ..Default::default()
@@ -716,13 +726,15 @@ struct LocatedItem {
     request_id: Option<String>,
     /// Meaningful for tools only.
     effect: TranscriptToolEffect,
+    subject: Option<TranscriptToolSubject>,
     /// Set when a tool's result settles it with a usable measurement.
     duration_ms: Option<u64>,
+    exit_code: Option<i64>,
     /// None represents one oversized record, not an absent item.
     item: Option<TurnItem>,
 }
 
-/// What a tool does, from its name. Unknown names are `Other`, never folded.
+/// What a tool does, from its name. Unknown names are classified as `Other`.
 pub(crate) fn tool_effect(name: &str) -> TranscriptToolEffect {
     use TranscriptToolEffect::*;
     match name.to_ascii_lowercase().as_str() {
@@ -759,6 +771,78 @@ pub(crate) fn tool_effect(name: &str) -> TranscriptToolEffect {
         | "powershell"
         | "command" => Runs,
         _ => Other,
+    }
+}
+
+const FILE_SUBJECT_KEYS: &[&str] = &[
+    "file_path",
+    "filePath",
+    "path",
+    "AbsolutePath",
+    "TargetFile",
+    "TargetFilePath",
+    "NotebookPath",
+    "notebook_path",
+];
+const QUERY_SUBJECT_KEYS: &[&str] = &["query", "Query", "SearchQuery", "pattern", "Pattern"];
+const URL_SUBJECT_KEYS: &[&str] = &["url", "Url"];
+const COMMAND_SUBJECT_KEYS: &[&str] = &["command", "cmd", "CommandLine"];
+const ENTITY_SUBJECT_KEYS: &[&str] = &["task_id", "issue_id"];
+const SUBJECT_BYTES: usize = 256;
+
+/// Recognize structured arguments without changing the saved input. In
+/// particular, Codex function arguments arrive as a JSON-encoded string, but
+/// its custom tool scripts and patches aren't shell commands or file paths.
+fn tool_subject(
+    name: &str,
+    effect: TranscriptToolEffect,
+    input: &Value,
+) -> Option<TranscriptToolSubject> {
+    use loopflow_model::contract::TranscriptToolSubjectKind::{Command, File, Query, Url};
+
+    let parsed;
+    let input = match input {
+        Value::Object(_) => input,
+        Value::String(text) if text.trim_start().starts_with('{') => {
+            parsed = serde_json::from_str::<Value>(text).ok()?;
+            &parsed
+        }
+        _ => return None,
+    };
+    let field = |kind, keys: &[&str]| {
+        keys.iter().find_map(|key| {
+            let text = input.get(key)?.as_str()?;
+            let text = if kind == Command {
+                if text.contains('\0') {
+                    return None;
+                }
+                let line = text.trim_start().split(['\r', '\n']).next()?;
+                line[..line.floor_char_boundary(SUBJECT_BYTES.min(line.len()))].trim_end()
+            } else {
+                text
+            };
+            // A shortened path or reference could identify the wrong entity.
+            (text.len() <= SUBJECT_BYTES
+                && !text.trim().is_empty()
+                && !text.chars().any(char::is_control))
+            .then(|| TranscriptToolSubject {
+                kind,
+                text: text.to_owned(),
+            })
+        })
+    };
+    let file = || field(File, FILE_SUBJECT_KEYS);
+    let query = || field(Query, QUERY_SUBJECT_KEYS);
+    let url = || field(Url, URL_SUBJECT_KEYS);
+    match effect {
+        TranscriptToolEffect::Runs => field(Command, COMMAND_SUBJECT_KEYS),
+        TranscriptToolEffect::Reads => query().or_else(url).or_else(file),
+        TranscriptToolEffect::Edits => file(),
+        _ if name.starts_with("mcp__") => file()
+            .or_else(query)
+            .or_else(url)
+            .or_else(|| field(Query, ENTITY_SUBJECT_KEYS)),
+        _ => None,
     }
 }
 
@@ -963,7 +1047,9 @@ impl Turns {
             at: self.at.clone(),
             request_id: self.request_id.clone(),
             effect: TranscriptToolEffect::Other,
+            subject: None,
             duration_ms: None,
+            exit_code: None,
             item,
         }
     }
@@ -1009,29 +1095,45 @@ impl Turns {
     }
 
     fn tool(&mut self, id: Option<&str>, name: Option<&str>, input: Value) {
-        self.tool_as(id, name, input, tool_effect(name.unwrap_or("unknown")));
+        self.tool_as(
+            id,
+            name,
+            input,
+            tool_effect(name.unwrap_or("unknown")),
+            None,
+        );
     }
 
-    /// A tool whose effect the harness knows better than its name says.
     fn tool_as(
         &mut self,
         id: Option<&str>,
         name: Option<&str>,
         input: Value,
         effect: TranscriptToolEffect,
+        subject_input: Option<&Value>,
     ) {
+        let name = name.unwrap_or("unknown");
+        let subject = tool_subject(name, effect, subject_input.unwrap_or(&input));
         let mut located = self.locate(Some(TurnItem::Agent(ConversationItem::Tool {
             id: id.unwrap_or_default().to_owned(),
-            name: name.unwrap_or("unknown").to_owned(),
+            name: name.to_owned(),
             status: Lifecycle::Running,
             input: Some(input),
             output: None,
         })));
         located.effect = effect;
+        located.subject = subject;
         self.item(located);
     }
 
-    fn resolve(&mut self, call: Option<&str>, failed: bool, text: String, timing: ToolTiming) {
+    fn resolve(
+        &mut self,
+        call: Option<&str>,
+        failed: bool,
+        text: String,
+        timing: ToolTiming,
+        exit_code: Option<i64>,
+    ) {
         let position = Position {
             record: self.record,
             part: self.output_part,
@@ -1063,6 +1165,7 @@ impl Turns {
                 };
                 *output = Some(text);
                 item.output = Some(position);
+                item.exit_code = exit_code.filter(|_| item.effect == TranscriptToolEffect::Runs);
                 item.duration_ms = match timing {
                     ToolTiming::Rows => elapsed_ms(&item.at, &self.at),
                     ToolTiming::Measured(ms) => ms,

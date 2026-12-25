@@ -4,20 +4,21 @@ use std::fs::File;
 use std::path::Path;
 
 use anyhow::{Context, Result};
-use loopflow_model::contract::{RunAdmitRequest, RunAdmitResult, RunState};
+use loopflow_model::contract::{FlowSelector, RunAdmitRequest, RunAdmitResult, RunState};
 use loopflow_model::durable::TaskId;
 use loopflow_model::id::{LfProcessId, WorkId};
 use loopflow_storage::graph_process::{Execution, ExecutionResult, ExecutionStart, RunOwner};
 use loopflow_storage::sqlite::creation::{CreationReceipt, RecoveryDisposition};
 use loopflow_storage::sqlite::run_admission::{
-    AdmissionCarrier, InitialRun, PreparedRunAdmission, RunAdmissionIds, StandingRun, KIND,
+    AdmissionCarrier, InitialRun, PreparedRunAdmission, PrimaryRun, RunAdmissionIds, KIND,
 };
 use loopflow_storage::sqlite::{AutoState, SqliteStore};
 use loopflow_storage::work::task::Task;
 
 use crate::engine::{creation, Error, ErrorCode};
 use crate::journal;
-use crate::ops::task::{self, auto, pause, TaskProcessOptions};
+use crate::ops::task::{self, definitions::DefinitionRoot, pause, TaskProcessOptions};
+use crate::ops::workspace::{self, CheckoutSource};
 use crate::store::task_work::{carrier_may_run, decode_row};
 
 /// The CLI process carries a newly admitted Run until its Graph registers.
@@ -56,22 +57,27 @@ fn carrier() -> Result<(LfProcessId, ExecutionStart)> {
 }
 
 /// Admit a Run for retained Work, or recover the one this exact request committed.
-/// Unlike the legacy continue command, admission never advances a standing Run.
+/// Unlike the legacy continue command, admission never advances a primary Run.
 pub(in crate::ops) async fn admit(
     store: &crate::store::SharedStore,
-    repo: &Path,
     request: &RunAdmitRequest,
     merges: fn(&[String]) -> bool,
 ) -> Result<Admission> {
     let RunAdmitRequest {
-        request_id,
-        work,
-        graph,
+        creation_id: request_id,
+        work_id,
+        flow,
         from,
         agent,
         approve,
         ..
     } = request;
+    let (graph, yaml) = match flow {
+        Some(FlowSelector::Named { name }) => (Some(name), None),
+        Some(FlowSelector::Inline { yaml }) => (None, Some(yaml)),
+        None => (None, None),
+        Some(_) => return Err(Error::new(ErrorCode::Invalid, "Unsupported Flow selector").into()),
+    };
     creation::validate_id(request_id)?;
     let lock = creation::lock(request_id)?;
     let sqlite = &store.sqlite;
@@ -82,7 +88,7 @@ pub(in crate::ops) async fn admit(
         ))
         .into());
     }
-    let saved = crate::ops::planning_sync::find_task(store, &repo.to_string_lossy(), work)?;
+    let saved = sqlite.task(&TaskId::from_raw(work_id.as_str()))?;
     let task = match (saved, receipt.as_ref()) {
         (Some(task), _) => task,
         (None, Some(receipt)) if receipt.disposition == RecoveryDisposition::Inspect => {
@@ -96,14 +102,25 @@ pub(in crate::ops) async fn admit(
         }
         (None, None) => {
             return Err(
-                Error::new(ErrorCode::NotFound, format!("Work {work:?} was not found")).into(),
+                Error::new(ErrorCode::NotFound, format!("Work {work_id} was not found")).into(),
             );
         }
     };
+    // The checkout is this Machine's own for the Work's repository.
+    let checkout = sqlite
+        .repository_path(&task.repository_id)?
+        .ok_or_else(|| {
+            Error::new(
+                ErrorCode::NotFound,
+                format!("Work {work_id} has no checkout on this Machine"),
+            )
+        })?;
+    let repo = &crate::git::worktrees::main_repo_root(Path::new(&checkout))?.canonicalize()?;
+    // Keep the stored fingerprint of admissions made before the wire shape changed.
     let identity = creation::identity(
         KIND,
         request_id,
-        &(repo, &task.id, graph, from, agent, approve),
+        &(repo, &task.id, graph, yaml, from, agent, approve),
         true,
     )?;
 
@@ -129,16 +146,16 @@ pub(in crate::ops) async fn admit(
             _ => return Err(Error::new(ErrorCode::OutcomeUnknown, &receipt.explanation).into()),
         }
     } else {
-        // Report a standing Run even when its Work is paused or its Graph is gone.
+        // Report a primary Run even when its Work is paused or its Graph is gone.
         // Admission checks again inside the transaction.
         sqlite.require_new_run(&task.id)?;
     }
 
     let _launch = pause::admit_launch(sqlite, &task.id)?;
-    let (task, ids, running, newly_ended) = if let Some(receipt) = &receipt {
+    let (task, ids, running, newly_ended, revision) = if let Some(receipt) = &receipt {
         let ids = receipt_ids(receipt)?;
         let running = recover(sqlite, receipt, &task, &ids)?;
-        (task, ids, running, false)
+        (task, ids, running, false, None)
     } else {
         let ownership = crate::store::ownership::acquire(sqlite, sqlite.task_scope(&task.id)?)?;
         let opts = TaskProcessOptions::default();
@@ -151,34 +168,36 @@ pub(in crate::ops) async fn admit(
         } else {
             None
         };
-        let checkout = task
-            .worktree
-            .as_deref()
-            .filter(|path| path.join(".git").is_file())
-            .unwrap_or(repo);
-        let selection = task::select_task_run(
+        let revision =
+            workspace::checkout_commit(store, repo, &task, placement.as_ref(), false).await?;
+        let definitions =
+            DefinitionRoot::for_task(repo, &task, placement.as_ref(), revision.as_deref())?;
+        let flow = yaml
+            .map(|yaml| definitions.compile_inline(yaml))
+            .transpose()
+            .map_err(|error| Error::new(ErrorCode::Invalid, error.to_string()))?;
+        let selection = task::select_task_run_at(
             store,
             &task,
-            checkout,
+            || Ok(definitions),
             &TaskProcessOptions {
-                graph: graph.clone(),
+                graph: graph.cloned(),
+                flow,
                 from: from.clone(),
                 ..opts.clone()
             },
             merges,
+            None,
         )
         .map_err(|error| Error::refused(&error.into(), ErrorCode::Invalid))?;
-        let configured = auto::configured_mark(store, &task)?;
+        let configured = selection.configured_auto.as_ref();
         let saved_auto = sqlite.task_auto(&task.id)?;
-        let auto = saved_auto
-            .as_ref()
-            .or(configured.as_ref())
-            .map(|mark| mark.state);
+        let auto = saved_auto.as_ref().or(configured).map(|mark| mark.state);
         let initial = initial_run(&selection, auto, merges)?;
         let saved_graph = serde_json::to_string(selection.graph.graph())?;
         let ids = sqlite.admit_workspace_and_run(PreparedRunAdmission {
             task: &task.id,
-            standing: StandingRun::Refuse(&identity),
+            primary: PrimaryRun::Refuse(&identity),
             ownership: &ownership,
             placement: placement
                 .as_ref()
@@ -186,7 +205,7 @@ pub(in crate::ops) async fn admit(
             graph: &saved_graph,
             initial: &initial,
             expected_auto: saved_auto.as_ref().map(|mark| mark.state),
-            auto: configured.as_ref().map(|mark| (mark, true)),
+            auto: configured.map(|mark| (mark, true)),
         })?;
         let task = sqlite
             .task(&task.id)?
@@ -196,10 +215,17 @@ pub(in crate::ops) async fn admit(
             ids,
             matches!(initial, InitialRun::Carried { .. }),
             selection.start.is_none(),
+            revision,
         )
     };
     if receipt.as_ref().is_none_or(|r| r.milestone == "admitted") {
-        crate::ops::workspace::restore_task_checkout(store, &task, None, false).await?;
+        workspace::restore_task_checkout(
+            store,
+            &task,
+            CheckoutSource::prepared(revision.as_deref()),
+            false,
+        )
+        .await?;
         sqlite.advance_creation(request_id, "placed", None)?;
     }
     let start = if running {
@@ -251,8 +277,15 @@ fn recover(
     if sqlite.admission_carrier_registered(&task.id, &original.carrier_id)? {
         return Ok(false);
     }
-    let (_, old) = current
-        .graph
+    let loopflow_storage::sqlite::runs::RunPosition::Primary(primary) = &current.run.position
+    else {
+        return Err(replaced().into());
+    };
+    if current.workspace.workspace.ended_at.is_some() {
+        return Err(replaced().into());
+    }
+    let (_, old) = primary
+        .saved
         .run
         .as_ref()
         .filter(|(_, run)| run.id == original.carrier_id)
@@ -272,7 +305,7 @@ fn recover(
     let (id, begun) = carrier()?;
     if !sqlite.reattach_admitted_run(
         &task.id,
-        &receipt.request_id,
+        &receipt.creation_id,
         &ids.run_id,
         &old.id,
         (&id, &begun),
@@ -296,13 +329,35 @@ fn project(
     ids: &RunAdmissionIds,
 ) -> Result<RunAdmitResult> {
     let saved = sqlite.admitted_workspace(task, ids)?.ok_or_else(replaced)?;
-    let graph = decode_row(saved.graph.clone())?;
-    let (state, sentence) = if let Some((cursor, carrier)) = &graph.run {
+    let (state, sentence) = super::read::reading(&saved.run)?;
+    let (state, sentence) =
+        if saved.workspace.workspace.ended_at.is_some() && state != RunState::Ended {
+            (RunState::Ended, "The admitted Workspace retired.".into())
+        } else {
+            (state, sentence)
+        };
+    Ok(RunAdmitResult {
+        creation_id: request.to_owned(),
+        work_id: WorkId::parse(task.as_str())?,
+        workspace: crate::ops::workspace::project(saved.workspace)?,
+        run_id: ids.run_id.clone(),
+        state,
+        sentence,
+    })
+}
+
+/// The state and sentence of the Work’s primary Run.
+pub(in crate::ops) fn primary_state(
+    primary: &loopflow_storage::sqlite::runs::PrimaryPosition,
+) -> Result<(RunState, String)> {
+    let graph = decode_row(primary.saved.clone())?;
+    let latest_attempt = primary.latest_attempt.as_ref();
+    Ok(if let Some((cursor, carrier)) = &graph.run {
         let at = graph
             .graph
             .step_name_of(cursor)
             .unwrap_or_else(|| graph.step.clone());
-        let attempt_alive = saved.latest_attempt.as_ref().is_some_and(|attempt| {
+        let attempt_alive = latest_attempt.is_some_and(|attempt| {
             crate::process::RecordedProcess::from(attempt).evidence()
                 == crate::store::ProcessIdentityEvidence::Live
         });
@@ -311,9 +366,7 @@ fn project(
                 RunState::Running,
                 format!("Running {at} on {}.", graph.graph.name),
             )
-        } else if saved.latest_attempt.as_ref().map(Execution::result)
-            == Some(ExecutionResult::Failed)
-        {
+        } else if latest_attempt.map(Execution::result) == Some(ExecutionResult::Failed) {
             (
                 RunState::Failed,
                 format!("{} failed at {at}.", graph.graph.name),
@@ -329,19 +382,16 @@ fn project(
             RunState::Ended,
             format!("Reached the end of {}.", graph.graph.name),
         )
-    } else {
+    } else if graph.breakpoint.is_some() || graph.released_wait.is_some() || primary.external_wait {
         (
             RunState::Waiting,
             format!("Waiting at {} on {}.", graph.step, graph.graph.name),
         )
-    };
-    Ok(RunAdmitResult {
-        request_id: request.to_owned(),
-        work_id: WorkId::parse(task.as_str())?,
-        workspace: crate::ops::workspace::project(saved)?,
-        run_id: ids.run_id.clone(),
-        state,
-        sentence,
+    } else {
+        (
+            RunState::Interrupted,
+            format!("{} stopped at {}.", graph.graph.name, graph.step),
+        )
     })
 }
 

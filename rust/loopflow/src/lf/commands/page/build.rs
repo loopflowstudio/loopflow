@@ -17,12 +17,14 @@ use serde::Serialize;
 use sha2::{Digest, Sha256};
 
 use crate::lf::Cli;
+use crate::server::page_grant::{repository_work, PageActions, WorkStamp};
+use loopflow_model::contract::SteerTarget;
 
 use super::html::{
     enclosing_tag_name, escape_html, extract_title, line_at, unescape_html_attr,
     validate_repo_relative,
 };
-use super::{components, diff, is_page_source, operations};
+use super::{components, controls, diff, is_page_source, map, operations};
 
 static FORBIDDEN_TAG_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?i)<\s*(html|head|style|script)\b").expect("static tag regex"));
@@ -58,6 +60,9 @@ pub(super) fn build(cli: &Cli, source: &Path, base_override: Option<&str>) -> Re
     }
 
     check_forbidden_tags(&source_text)?;
+    let mut component_styles = BTreeMap::new();
+    let expanded = components::expand(&repo_root, &source_text, &mut component_styles)?;
+    let body = map::expand_and_check_panels(&expanded)?;
 
     let base = resolve_diff_base(&repo_root, base_override)?;
     let head = git_head_short(&repo_root);
@@ -66,9 +71,15 @@ pub(super) fn build(cli: &Cli, source: &Path, base_override: Option<&str>) -> Re
     // Run `data-lf`, `data-path`, and `<code>` SHA checks before diff/file
     // expansion so error line numbers stay close to the source and deleted-file
     // `<lf-diff>` blocks are not rejected as missing on disk.
-    let mut component_styles = BTreeMap::new();
-    let body = components::expand(&repo_root, &source_text, &mut component_styles)?;
-    let body = operations::expand(&repo_root, &body)?;
+    let steer = resolve_steer_target(&work, &repo_root);
+    let (body, operations) = operations::expand(
+        &operations::Checkout {
+            root: &repo_root,
+            repository: repository_work(&repo_root),
+            steer: steer.as_ref(),
+        },
+        &body,
+    )?;
     check_data_paths(&repo_root, &body)?;
     check_code_shas(&repo_root, &body)?;
     let mut diffs = diff::DiffExpander::new(&repo_root, &base);
@@ -77,19 +88,26 @@ pub(super) fn build(cli: &Cli, source: &Path, base_override: Option<&str>) -> Re
 
     let output_abs = cwd.join(&output_path);
     let rel_output = repo_relative_path(&output_abs, &repo_root, &output_path);
+    let path = rel_output.to_string_lossy().replace('\\', "/");
+    let controls = controls::extract(&body_html, &path);
     let stamp = PageStamp {
-        work,
-        directory: repo_root.to_string_lossy().into_owned(),
+        actions: PageActions {
+            steer,
+            work,
+            directory: repo_root,
+            operations,
+        },
         base,
         head,
-        path: rel_output.to_string_lossy().replace('\\', "/"),
+        path,
         build_id: short_sha256(&body_html),
+        controls,
         protocol: ProtocolStamp {
             revision: crate::server::wire::REVISION,
             min_revision: crate::server::wire::MIN_REVISION,
         },
     };
-    let stamp_json = serde_json::to_string(&stamp)?.replace("</", "<\\/");
+    let stamp_json = serde_json::to_string(&stamp)?.replace('<', "\\u003c");
 
     let title = extract_title(&body_html).unwrap_or_else(|| {
         output_path
@@ -99,7 +117,7 @@ pub(super) fn build(cli: &Cli, source: &Path, base_override: Option<&str>) -> Re
             .to_owned()
     });
 
-    let mut css = load_theme_css(&repo_root);
+    let mut css = load_theme_css(&stamp.actions.directory);
     css.push('\n');
     css.push_str(PAGE_BASE_CSS);
     for extra in component_styles.values() {
@@ -134,12 +152,13 @@ fn write_page(path: &Path, document: &str) -> Result<()> {
 
 #[derive(Debug, Serialize)]
 struct PageStamp {
-    work: WorkStamp,
-    directory: String,
+    #[serde(flatten)]
+    actions: PageActions,
     base: String,
     head: String,
     path: String,
     build_id: String,
+    controls: Vec<controls::Control>,
     protocol: ProtocolStamp,
 }
 
@@ -147,15 +166,6 @@ struct PageStamp {
 struct ProtocolStamp {
     revision: u32,
     min_revision: u32,
-}
-
-#[derive(Debug, Serialize)]
-#[serde(tag = "kind", rename_all = "snake_case")]
-enum WorkStamp {
-    Task { issue: String },
-    Wave { wave: String },
-    Session { session: String },
-    Repository,
 }
 
 fn output_path_for(source: &Path) -> Result<PathBuf> {
@@ -198,13 +208,22 @@ fn load_theme_css(repo_root: &Path) -> String {
 
 fn resolve_diff_base(repo_root: &Path, override_base: Option<&str>) -> Result<String> {
     if let Some(base) = override_base {
+        // Later Git calls take the base as an argument, where `--output=…` would write a file.
+        if !loopflow_execution::git::commit_exists(repo_root, base)? {
+            bail!("--base `{base}` is not a commit in this repository");
+        }
         return Ok(base.to_owned());
     }
     if let Ok(Some(base)) = task_diff_base(repo_root) {
         return Ok(base);
     }
     if let Ok(branch) = loopflow_execution::git::get_default_branch(repo_root) {
-        if let Ok(sha) = loopflow_execution::git::merge_base(repo_root, "HEAD", &branch) {
+        use loopflow_execution::git::{integration_base, merge_base};
+        // A clone checked out on a feature branch can lack the local default branch.
+        let forked = merge_base(repo_root, "HEAD", &branch).or_else(|_| {
+            integration_base(repo_root).and_then(|base| merge_base(repo_root, "HEAD", &base))
+        });
+        if let Ok(sha) = forked {
             if !sha.is_empty() {
                 return Ok(sha);
             }
@@ -229,7 +248,7 @@ fn resolve_work_stamp(cli: &Cli, repo_root: &Path) -> WorkStamp {
     if let Ok(explained) = crate::lf::commands::context::explain_in(
         repo_root,
         cli.wave.as_deref(),
-        cli.task.as_deref(),
+        cli.task.as_deref().or(cli.work.as_deref()),
         None,
     ) {
         if let ContextFact::Bound { value, .. } = explained.task {
@@ -248,6 +267,26 @@ fn resolve_work_stamp(cli: &Cli, repo_root: &Path) -> WorkStamp {
         }
     }
     WorkStamp::Repository
+}
+
+/// Whom the dock steers: the stamped Work by ID, or the Session. `None` when
+/// this Machine's plan names no such Work.
+fn resolve_steer_target(work: &WorkStamp, repo_root: &Path) -> Option<SteerTarget> {
+    let work_id = match work {
+        WorkStamp::Session { session } => {
+            return Some(SteerTarget::Session {
+                session_id: session.clone().into(),
+            });
+        }
+        WorkStamp::Task { issue: address } | WorkStamp::Wave { wave: address } => {
+            crate::lf::commands::work::lookup(repo_root, address)
+                .ok()
+                .flatten()?
+                .id
+        }
+        WorkStamp::Repository => repository_work(repo_root)?,
+    };
+    Some(SteerTarget::Work { work_id })
 }
 
 fn readable_task_identifier(raw: &str) -> Option<String> {

@@ -259,6 +259,7 @@ impl Driver {
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
+        owner.record_agent(config)?;
         let mut child = super::agent_process::spawn(command, None, &owner, self.kind)
             .with_context(|| {
                 crate::agent::missing_agent_message(loopflow_harness::HarnessKind::Pi)
@@ -268,12 +269,10 @@ impl Driver {
             session,
             attachment,
         } = owner;
-        self.state.lock().expect("Pi state lock poisoned").writer = Some(FactWriter::new(
-            store,
-            session,
-            Some(attachment),
-            Default::default(),
-        ));
+        self.state.lock().expect("Pi state lock poisoned").writer = Some(
+            FactWriter::new(store, session, Some(attachment), Default::default())
+                .with_route(config),
+        );
         self.stdin = child.stdin.take();
         let stdout = child.stdout.take().expect("Pi stdout was piped");
         self.stderr = child

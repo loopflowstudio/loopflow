@@ -3,6 +3,7 @@
 pub use super::definitions::DefinitionPreferences;
 use super::{settings::SettingScope, ConfigDeclarations, ConfigSource};
 use crate::definition::DefinitionKind;
+use crate::work_context::WorkContextWalk;
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 use serde_yaml_ng::Value;
@@ -114,24 +115,8 @@ fn replace_projection(document: &mut Value, incoming: &Value) {
     super::normalize_context(document);
     expand_machine_shorthand(document);
     let previous = project(document);
-    remove_projection(document, &previous);
+    super::files::remove_leaves(document, &previous);
     super::files::overlay(document, incoming);
-}
-pub(super) fn remove_projection(document: &mut Value, portable: &Value) {
-    if let (Some(map), Some(keys)) = (document.as_mapping_mut(), portable.as_mapping()) {
-        for (key, value) in keys {
-            if value.is_mapping() {
-                if let Some(child) = map.get_mut(key) {
-                    remove_projection(child, value);
-                    if child.as_mapping().is_some_and(|map| map.is_empty()) {
-                        map.remove(key);
-                    }
-                }
-            } else {
-                map.remove(key);
-            }
-        }
-    }
 }
 
 pub fn outgoing(repo: Option<&Path>, origin: &str) -> Result<Profile> {
@@ -142,8 +127,9 @@ pub fn outgoing(repo: Option<&Path>, origin: &str) -> Result<Profile> {
     let home = crate::store::lf_home_dir();
     let global_path = home.join("config.yaml");
     let mut global = _read_preferences(&global_path, SettingScope::Global)?;
-    if let Some(settings) = super::settings::personal_settings(&home)? {
-        let mut stored = serde_yaml_ng::to_value(settings.values)?;
+    let walk = WorkContextWalk::load(None, &[], &home)?;
+    if let Some(settings) = walk.settings_lineage().next() {
+        let mut stored = serde_yaml_ng::to_value(&settings.values)?;
         super::settings::filter_file_preferences(
             &mut stored,
             &super::settings::work_locator(&settings.id),
@@ -151,10 +137,8 @@ pub fn outgoing(repo: Option<&Path>, origin: &str) -> Result<Profile> {
             SettingScope::Global,
         );
         super::files::overlay(&mut global, &project(&stored));
-        for key in settings.cleared {
-            let key = super::keys::typed_key(&key);
-            super::files::remove(&mut global, &key.split('.').collect::<Vec<_>>());
-        }
+        let clears = super::settings::cleared_preferences(&settings.cleared);
+        super::files::remove_leaves(&mut global, &clears);
     }
     let repository_path = repo.map(super::files::private_path).transpose()?;
     let repository_values = repository_path
@@ -293,13 +277,6 @@ fn parse(text: &str) -> Result<Profile> {
         );
     }
     Ok(profile)
-}
-
-fn read_projection(path: &Path, kind: Option<DefinitionKind>) -> Result<Value> {
-    match kind {
-        Some(kind) => super::definitions::read(path, kind),
-        None => Ok(project(&super::files::read(path)?)),
-    }
 }
 
 fn update_projection<T>(
@@ -444,14 +421,7 @@ fn retain(
     let mut applied_origin = previous
         .as_ref()
         .and_then(|previous| previous.applied_origin.clone());
-    let mut status = if previous
-        .as_ref()
-        .is_some_and(|previous| previous.status == "kept")
-    {
-        "kept"
-    } else {
-        "conflict"
-    };
+    let mut status = "conflict";
     let applicable = kind
         .map(|kind| super::definitions::can_retain(path, kind, incoming))
         .transpose()?
@@ -459,8 +429,7 @@ fn retain(
     update_projection(path, kind, |document| {
         if kind.is_none()
             && previous.as_ref().is_none_or(|record| {
-                record.status != "kept"
-                    && record.applied_origin.as_ref().unwrap_or(&record.origin) == &profile.origin
+                record.applied_origin.as_ref().unwrap_or(&record.origin) == &profile.origin
             })
         {
             let saved = applied.get_or_insert_with(|| Value::Mapping(Default::default()));
@@ -516,9 +485,13 @@ fn retain(
     );
     super::files::atomic_write(&metadata, &serde_json::to_string_pretty(&records)?)?;
     if status == "conflict" && changed && !applicable {
-        eprintln!("Origin preferences apply; {} needs its personal definition or matching occurrences installed before retention. `lf config retained` shows the pending declarations.", path.display());
+        eprintln!("Origin preferences apply; {} needs its personal definition or matching occurrences installed before retention.", path.display());
     } else if status == "conflict" && changed {
-        eprintln!("Remote execution uses {} preferences; {} keeps its independent edits. `lf config retained` shows the difference.", profile.origin, path.display());
+        eprintln!(
+            "Remote execution uses {} preferences; {} keeps its independent edits.",
+            profile.origin,
+            path.display()
+        );
     }
     Ok(())
 }
@@ -529,16 +502,17 @@ pub(super) fn layers(
     profile: &str,
     home: &Path,
     repo: Option<&Path>,
-    wave: Option<&str>,
+    selection: super::PrivateWaves<'_>,
     repository: Option<&loopflow_model::id::WorkId>,
 ) -> Result<Vec<ConfigDeclarations>> {
     let profile = parse(profile)?;
     let global = home.join("config.yaml");
     let mut local = super::files::read(&global)?;
     let portable = project(&local);
-    remove_projection(&mut local, &portable);
+    super::files::remove_leaves(&mut local, &portable);
     let mut layers = vec![
         ConfigDeclarations {
+            skipped_tracker: false,
             source: ConfigSource::Personal,
             scope: SettingScope::Global,
             position: super::Position::PersonalGlobal,
@@ -546,6 +520,7 @@ pub(super) fn layers(
             value: local,
         },
         ConfigDeclarations {
+            skipped_tracker: false,
             source: ConfigSource::Personal,
             scope: SettingScope::Global,
             position: super::Position::PersonalGlobal,
@@ -567,7 +542,7 @@ pub(super) fn layers(
         let mut local = super::files::read(&path)?;
         super::files::filter_scratch_backup(&path, &mut local);
         let portable = project(&local);
-        remove_projection(&mut local, &portable);
+        super::files::remove_leaves(&mut local, &portable);
         for (source, value) in [
             (&path, local),
             (
@@ -577,9 +552,12 @@ pub(super) fn layers(
         ] {
             layers.extend(super::private_repository_layers(
                 source,
-                value,
+                super::PersonalFile {
+                    value,
+                    skipped_tracker: false,
+                },
                 repository,
-                super::PrivateWaves::Named(repo, wave),
+                selection,
             )?);
         }
     }
@@ -650,33 +628,6 @@ fn retain_definitions(home: &Path, profile: &Profile) -> Result<()> {
         }
     }
     Ok(())
-}
-
-pub fn inspect(replace: bool, keep: bool) -> Result<serde_json::Value> {
-    anyhow::ensure!(!(replace && keep), "choose keep or replace");
-    let metadata = receipts(&crate::store::lf_home_dir());
-    let _lock = super::files::lock(&metadata)?;
-    let mut records = read_receipts(&metadata)?;
-    let mut output = Vec::new();
-    for (path, record) in &mut records {
-        let mut current = read_projection(path, record.definition_kind)?;
-        if record.status == "conflict" && replace {
-            current = update_projection(path, record.definition_kind, |document| {
-                *document = record.incoming.clone();
-                Ok(document.clone())
-            })?;
-            record.applied = Some(record.incoming.clone());
-            record.applied_origin = Some(record.origin.clone());
-            record.status = "retained".into();
-        } else if record.status == "conflict" && keep {
-            record.status = "kept".into();
-        }
-        output.push(serde_json::json!({"path":path,"receipt":record,"saved":current}));
-    }
-    if replace || keep {
-        super::files::atomic_write(&metadata, &serde_json::to_string_pretty(&records)?)?;
-    }
-    Ok(output.into())
 }
 
 /// Apply origin authority to a domain reader without consulting retention metadata.
@@ -838,13 +789,6 @@ mod tests {
             assert_eq!(selected(), "claude:shared");
         }
         assert_eq!(selected(), "claude:shared");
-        // Explicit adoption saves authored fallback strength, not an effective CLI choice.
-        let adopted = super::inspect(true, false).unwrap();
-        assert_eq!(adopted[0]["saved"]["default_agent"], "codex:origin");
-        assert!(adopted[0]["saved"].get("agent").is_none());
-        assert_eq!(selected(), "claude:shared");
-        repo.create_file(".lf/skills/probe.md", "Probe.");
-        assert_eq!(selected(), "codex:origin");
     }
 
     #[test]

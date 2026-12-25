@@ -1,4 +1,4 @@
-//! `lf history` — what Sessions did, each record tagged with the Work it was
+//! `lf session ls --finished` — what Sessions did, each record tagged with the Work it was
 //! attributed to. Work changes no Session made live on the Task itself.
 
 use anyhow::{anyhow, Result};
@@ -56,7 +56,7 @@ pub enum WorkActivityFact {
     },
 }
 
-/// What `lf history` reads; the flags of the same name, which a `--subscribe`
+/// What `lf session ls --finished` reads; the flags of the same name, which a `--subscribe`
 /// request can replace.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -68,38 +68,7 @@ pub struct HistoryWindow {
     pub task: Option<String>,
 }
 
-impl HistoryWindow {
-    /// The `lf history` flags that read this window.
-    pub(crate) fn argv(&self) -> Vec<String> {
-        let mut argv = vec![
-            "session".into(),
-            "history".into(),
-            "--since".into(),
-            self.since.clone(),
-            "--limit".into(),
-            self.limit.to_string(),
-        ];
-        for (flag, value) in [
-            ("--wave", &self.wave),
-            ("--project", &self.project),
-            ("--task", &self.task),
-        ] {
-            if let Some(value) = value {
-                argv.extend([flag.into(), value.clone()]);
-            }
-        }
-        argv
-    }
-}
-
-/// `lf history --subscribe`. History is committed facts only; the clock just ages
-/// the window.
-pub(crate) fn subscribe(
-    window: HistoryWindow,
-    transport: loopflow_execution::read_stream::Transport,
-) -> Result<Option<loopflow_execution::read_stream::Subscription>> {
-    subscribe_window(window, transport, None, false)
-}
+impl HistoryWindow {}
 
 fn subscribe_window(
     window: HistoryWindow,
@@ -125,16 +94,9 @@ fn subscribe_window(
     )
 }
 
-pub fn run(options: &super::history::HistoryFeed, work: Option<&str>) -> Result<()> {
-    let work = options.work.as_deref().or(work);
-    let window = HistoryWindow {
-        since: options.since.clone(),
-        limit: options.limit,
-        wave: None,
-        project: options.project.clone(),
-        task: None,
-    };
-    if options.subscribe {
+/// `lf session ls --finished`: what Sessions did, tagged with their Work.
+pub fn run(window: HistoryWindow, subscribe: bool, work: Option<&str>, json: bool) -> Result<()> {
+    if subscribe {
         return subscribe_window(
             window,
             loopflow_execution::read_stream::Transport::Stdio,
@@ -144,7 +106,7 @@ pub fn run(options: &super::history::HistoryFeed, work: Option<&str>) -> Result<
         .map(drop);
     }
     let snapshot = read_snapshot(&window, work, true)?;
-    if options.json {
+    if json {
         println!(
             "{}",
             serde_json::to_string(&loopflow_execution::read_stream::selected_answer(
@@ -157,9 +119,20 @@ pub fn run(options: &super::history::HistoryFeed, work: Option<&str>) -> Result<
     Ok(())
 }
 
-/// What `lf history --json` prints for `window`.
-pub(crate) fn snapshot(window: &HistoryWindow) -> Result<WorkActivitySnapshot> {
-    read_snapshot(window, None, false)
+/// `session.ls` with `finished`: one Work's history, or every repository's.
+pub(crate) fn finished(
+    since: Option<&str>,
+    limit: usize,
+    work: Option<&WorkId>,
+) -> Result<WorkActivitySnapshot> {
+    let window = HistoryWindow {
+        since: since.unwrap_or("7d").to_owned(),
+        limit,
+        wave: None,
+        project: None,
+        task: None,
+    };
+    read_snapshot(&window, work.map(WorkId::as_str), false)
 }
 
 fn read_snapshot(

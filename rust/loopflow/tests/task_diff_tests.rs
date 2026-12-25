@@ -120,8 +120,7 @@ fn diff_files_preserves_comparison_identity_and_draft_editing() {
         serde_json::from_str(&read(repo.path(), home.path(), args, input)).unwrap()
     };
 
-    let files = query(&["work", "changes", "INF-123", "--json"], None);
-    assert_eq!(files["task_id"], task.task.id.as_str());
+    let files = query(&["work", "diff", "INF-123", "--files", "--json"], None);
     assert_eq!(files["base_commit"], base);
     assert_eq!(files["head_commit"], repo.head_sha());
     let paths = files["files"].as_array().unwrap();
@@ -143,12 +142,14 @@ fn diff_files_preserves_comparison_identity_and_draft_editing() {
     assert_eq!(
         files,
         query(
-            &["work", "changes", "INF-123", "--base", &base, "--json"],
+            &["work", "diff", "INF-123", "--files", "--base", &base, "--json"],
             None
         )
     );
     let head = query(
-        &["work", "changes", "INF-123", "--base", "head", "--json"],
+        &[
+            "work", "diff", "INF-123", "--files", "--base", "head", "--json",
+        ],
         None,
     );
     assert_eq!(head["base_commit"], repo.head_sha());
@@ -162,12 +163,29 @@ fn diff_files_preserves_comparison_identity_and_draft_editing() {
         &["diff", "INF-123", "renamed.txt", "--base", &base, "--json"],
         None,
     );
+    for snapshot in [&files, &patch] {
+        assert_eq!(snapshot["work_id"], task.task.id.as_str());
+        assert_eq!(snapshot["identifier"], "INF-123");
+        for key in ["task_id", "issue_identifier", "recovery_directory"] {
+            assert!(snapshot.get(key).is_none(), "{key}");
+        }
+    }
     assert_eq!(patch["base_commit"], base);
     assert!(patch["patch"]
         .as_str()
         .unwrap()
         .contains("rename from original.txt"));
-    let file = query(&["file", "INF-123", "edit.txt", "--json"], None);
+    let record = loopflow_execution::ops::task::file_store()
+        .unwrap()
+        .workspace_at(&repo.path().canonicalize().unwrap())
+        .unwrap()
+        .unwrap();
+    let read_file = || {
+        let file = loopflow_execution::ops::task::task_file(&record, "edit.txt", None, None, false)
+            .unwrap();
+        serde_json::to_value(file).unwrap()
+    };
+    let file = read_file();
     let draft = query(
         &["diff", "INF-123", "edit.txt", "--draft", "--json"],
         Some("draft\n"),
@@ -178,22 +196,113 @@ fn diff_files_preserves_comparison_identity_and_draft_editing() {
         fs::read_to_string(repo.path().join("edit.txt")).unwrap(),
         "working\n"
     );
-    assert_eq!(
-        file,
-        query(&["file", "INF-123", "edit.txt", "--json"], None)
-    );
-    let saved = query(
-        &[
-            "save",
-            "INF-123",
-            "edit.txt",
-            "--revision",
-            file["revision"].as_str().unwrap(),
-            "--json",
-        ],
-        Some("draft\n"),
-    );
+    assert_eq!(file, read_file());
+    let saved = loopflow_execution::ops::task::task_save(
+        &record,
+        "edit.txt",
+        file["revision"].as_str().unwrap(),
+        "draft\n",
+    )
+    .unwrap();
+    let saved = serde_json::to_value(saved).unwrap();
     assert_eq!(saved["published"], true);
     assert_eq!(saved["file"]["content"], "draft\n");
     assert_ne!(saved["file"]["revision"], file["revision"]);
+}
+
+#[test]
+fn workspace_files_keep_the_selected_checkout_through_binding_and_retirement() {
+    use loopflow::lf::commands::read::Read;
+    use loopflow_execution::ops::task::TaskFilesWatch;
+    let home = tempfile::tempdir().unwrap();
+    let _env = EnvGuard::with_lf_home(&[], home.path());
+    let repo = TestRepo::new();
+    let task = register_task_with_pr(home.path(), repo.path(), "primary", &repo.head_sha());
+    let other = TestRepo::new();
+    other.create_file("selected.rs", "fn selected() {}\n");
+    other.stage_all();
+    other.commit("Selected base");
+    let base = other.head_sha();
+    other.create_file("selected.rs", "fn selected() { changed() }\n");
+    let store = &task.store.sqlite;
+    let repo_id = loopflow_execution::repository::location::ensure_repository(
+        store,
+        other.path().to_str().unwrap(),
+    )
+    .unwrap();
+    let record = store
+        .reserve_workspace(&repo_id, other.path(), "other", &base, "other", None)
+        .unwrap();
+    let id = &record.id;
+    let listing = || {
+        Read::WorkspaceFiles {
+            workspace_id: id.clone(),
+            machine: None,
+            path: ".".into(),
+            cursor: None,
+            show_ignored: false,
+        }
+        .read()
+    };
+    let read = |at| {
+        Read::WorkspaceFile {
+            workspace_id: id.clone(),
+            machine: None,
+            path: "selected.rs".into(),
+            at,
+            max_bytes: None,
+        }
+        .read()
+    };
+    assert!(listing().unwrap()["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|entry| entry["path"] == "selected.rs"));
+    let found = Read::WorkspaceFind {
+        workspace_id: id.clone(),
+        machine: None,
+        query: Some("selected".into()),
+        limit: Some(1),
+    }
+    .read()
+    .unwrap();
+    assert_eq!(found["paths"][0], "selected.rs");
+    assert!(read(None)
+        .unwrap_err()
+        .to_string()
+        .contains("bound to Work"));
+    assert!(TaskFilesWatch::open(record.clone(), || {})
+        .unwrap_err()
+        .to_string()
+        .contains("bound to Work"));
+
+    let db = rusqlite::Connection::open(&task.database).unwrap();
+    db.execute(
+        "UPDATE workspaces SET work_id=?1 WHERE id=?2",
+        [task.task.id.as_str(), id.as_str()],
+    )
+    .unwrap();
+    let bound = store.live_workspace(id).unwrap().unwrap();
+    let mut watch = TaskFilesWatch::open(bound, || {}).unwrap();
+    assert_eq!(
+        watch.reading().unwrap().checkout.as_deref(),
+        Some(other.path())
+    );
+    assert_eq!(
+        read(None).unwrap()["content"],
+        "fn selected() { changed() }\n"
+    );
+    assert_eq!(
+        read(Some("parent".into())).unwrap()["content"],
+        "fn selected() {}\n"
+    );
+    db.execute(
+        "UPDATE workspaces SET ended_at=unixepoch() WHERE id=?1",
+        [id.as_str()],
+    )
+    .unwrap();
+    assert!(watch.reading().unwrap().checkout.is_none());
+    assert!(listing().is_err());
+    assert!(read(None).is_err());
 }

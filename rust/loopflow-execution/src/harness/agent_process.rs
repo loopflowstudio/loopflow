@@ -298,48 +298,6 @@ pub(crate) fn stop_session_agent(
         }
         return Ok(());
     }
-    let stop = || -> Result<()> {
-        let (pid, birth) = agent
-            .pid
-            .zip(agent.os_started_at)
-            .ok_or_else(|| anyhow::anyhow!("cannot stop AgentProcess with unknown identity"))?;
-        match process_identity_evidence(pid, birth) {
-            ProcessIdentityEvidence::Dead => return Ok(()),
-            ProcessIdentityEvidence::Unknown => {
-                anyhow::bail!("cannot confirm AgentProcess liveness")
-            }
-            ProcessIdentityEvidence::Live => {}
-        }
-        if !agent.interactive {
-            return terminate_agent_process(pid, birth, agent.provider.as_deref());
-        }
-        for signal in [libc::SIGTERM, libc::SIGKILL] {
-            match process_identity_evidence(pid, birth) {
-                ProcessIdentityEvidence::Dead => return Ok(()),
-                ProcessIdentityEvidence::Unknown => {
-                    anyhow::bail!("AgentProcess identity became unknown")
-                }
-                ProcessIdentityEvidence::Live => {}
-            }
-            anyhow::ensure!(pid > 1, "invalid AgentProcess PID");
-            let pid = libc::pid_t::try_from(pid)?;
-            // SAFETY: a positive PID whose recorded birth was just checked;
-            // never target the shared foreground process group.
-            if unsafe { libc::kill(pid, signal) } != 0 {
-                let error = std::io::Error::last_os_error();
-                if error.raw_os_error() != Some(libc::ESRCH) {
-                    return Err(error.into());
-                }
-            }
-            for _ in 0..20 {
-                if process_identity_evidence(pid as u32, birth) == ProcessIdentityEvidence::Dead {
-                    return Ok(());
-                }
-                std::thread::sleep(std::time::Duration::from_millis(100));
-            }
-        }
-        anyhow::bail!("AgentProcess {pid} did not exit")
-    };
     attachment::finish_session_attachment(
         store,
         session,
@@ -347,11 +305,56 @@ pub(crate) fn stop_session_agent(
         "interrupted",
         Some(&departure),
         || {
-            stop().map_err(|error| StoreError::InvalidAuthority(error.to_string()))?;
+            stop_exact_agent(&agent)
+                .map_err(|error| StoreError::InvalidAuthority(error.to_string()))?;
             Ok(true)
         },
     )?;
     Ok(())
+}
+
+/// Stop a recorded AgentProcess while the caller holds its attachment fence.
+pub(super) fn stop_exact_agent(agent: &AgentProcessState) -> Result<()> {
+    let (pid, birth) = agent
+        .pid
+        .zip(agent.os_started_at)
+        .ok_or_else(|| anyhow::anyhow!("cannot stop AgentProcess with unknown identity"))?;
+    match process_identity_evidence(pid, birth) {
+        ProcessIdentityEvidence::Dead => return Ok(()),
+        ProcessIdentityEvidence::Unknown => {
+            anyhow::bail!("cannot confirm AgentProcess liveness")
+        }
+        ProcessIdentityEvidence::Live => {}
+    }
+    if !agent.interactive {
+        return terminate_agent_process(pid, birth, agent.provider.as_deref());
+    }
+    for signal in [libc::SIGTERM, libc::SIGKILL] {
+        match process_identity_evidence(pid, birth) {
+            ProcessIdentityEvidence::Dead => return Ok(()),
+            ProcessIdentityEvidence::Unknown => {
+                anyhow::bail!("AgentProcess identity became unknown")
+            }
+            ProcessIdentityEvidence::Live => {}
+        }
+        anyhow::ensure!(pid > 1, "invalid AgentProcess PID");
+        let pid = libc::pid_t::try_from(pid)?;
+        // SAFETY: a positive PID whose recorded birth was just checked;
+        // never target the shared foreground process group.
+        if unsafe { libc::kill(pid, signal) } != 0 {
+            let error = std::io::Error::last_os_error();
+            if error.raw_os_error() != Some(libc::ESRCH) {
+                return Err(error.into());
+            }
+        }
+        for _ in 0..20 {
+            if process_identity_evidence(pid as u32, birth) == ProcessIdentityEvidence::Dead {
+                return Ok(());
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+    }
+    anyhow::bail!("AgentProcess {pid} did not exit")
 }
 
 /// Stop a harness's provider without settling its invocation. Group death and
@@ -580,6 +583,11 @@ fn reap_in(store: &SqliteStore) -> StoreResult<AgentProcessReapReport> {
             }
             continue;
         };
+        // A headless launcher settles its own turn, even after its child exits.
+        // Recovery must leave its exit evidence and Session open until then.
+        if !agent.interactive && !holder_dead(agent) {
+            continue;
+        }
         // PID absence is not exit evidence when the OS cannot be read.
         let observed = match OsProcess::read(pid) {
             Ok(process) => process,
@@ -596,7 +604,6 @@ fn reap_in(store: &SqliteStore) -> StoreResult<AgentProcessReapReport> {
             .is_none_or(|process| process.evidence(start) == ProcessIdentityEvidence::Dead);
         let orphaned = counts[&(pid, start)] == 1
             && !agent.interactive
-            && holder_dead(agent)
             && observed
                 .as_ref()
                 .is_some_and(|process| is_agent_process(process, start, agent.provider.as_deref()));
@@ -604,6 +611,11 @@ fn reap_in(store: &SqliteStore) -> StoreResult<AgentProcessReapReport> {
             continue;
         }
         let result = attachment::settle_agent_process(store, agent, || {
+            if !agent.interactive && !holder_dead(agent) {
+                return Err(StoreError::InvalidAuthority(
+                    "attached LfProcess death is unresolved".into(),
+                ));
+            }
             if dead {
                 if process_identity_evidence(pid, start) != ProcessIdentityEvidence::Dead {
                     return Err(StoreError::InvalidAuthority(
@@ -611,12 +623,6 @@ fn reap_in(store: &SqliteStore) -> StoreResult<AgentProcessReapReport> {
                     ));
                 }
             } else {
-                // Attachment life is sampled again beneath the transfer lock.
-                if !holder_dead(agent) {
-                    return Err(StoreError::InvalidAuthority(
-                        "attached LfProcess death is unresolved".into(),
-                    ));
-                }
                 terminate_agent_process(pid, start, agent.provider.as_deref())
                     .map_err(|error| StoreError::InvalidAuthority(error.to_string()))?;
             }
@@ -1220,6 +1226,65 @@ mod tests {
             .unwrap();
         assert_eq!(retained.pid, Some(child.id()));
         assert!(retained.completed_at.is_none());
+    }
+
+    #[tokio::test]
+    async fn recovery_leaves_a_finished_headless_provider_to_its_live_launcher() {
+        let home = tempfile::tempdir().unwrap();
+        let database = home.path().join("db");
+        let store = crate::store::opening::open_ephemeral(&database).unwrap();
+        let session = store.test_session("headless", &crate::session_record::new_artifact_key());
+        rusqlite::Connection::open(&database)
+            .unwrap()
+            .execute(
+                "UPDATE agent_sessions SET interactive=0 WHERE id=?1",
+                [session.id.as_str()],
+            )
+            .unwrap();
+        let attachment = attachment::claim_session_attachment(
+            &store,
+            &session.id,
+            None,
+            &store.test_lf_process(),
+        )
+        .unwrap();
+        let holder = std::process::id();
+        let birth = crate::process::os_process::process_started_at(holder)
+            .unwrap()
+            .unwrap();
+        store
+            .record_attachment_holder(&session.id, &attachment, holder, birth, false)
+            .unwrap();
+        let owner = crate::harness::Recording {
+            store: store.clone(),
+            session: session.id.to_string(),
+            attachment,
+        };
+        let command = tokio::process::Command::new("/usr/bin/true");
+        let (mut child, lifeline) =
+            super::spawn_with_lifeline(command, None, home.path(), &owner, LaunchKind::Batch)
+                .unwrap();
+        let pid = child.id().unwrap();
+        assert!(child.wait().await.unwrap().success());
+
+        // The Machine sees the child exit before the launcher settles the turn.
+        let report = super::reap_in(&store).unwrap();
+        assert!(report.errors.is_empty(), "{report:?}");
+        assert_eq!(report.settled, 0);
+        crate::os_process::retain_lifeline(pid, lifeline);
+        super::stop(&owner).unwrap();
+        assert!(store
+            .agent_state(&owner.attachment.agent_process_id)
+            .unwrap()
+            .unwrap()
+            .ended_at
+            .is_some());
+        assert!(store
+            .session(&session.id)
+            .unwrap()
+            .unwrap()
+            .completed_at
+            .is_none());
     }
 
     #[tokio::test]

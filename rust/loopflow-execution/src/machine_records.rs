@@ -1,6 +1,6 @@
 //! Sessions collected from a rental while it runs and before give-back.
 //!
-//! `lf session history export` writes Session state, history, provider turns and
+//! `lf session export` writes Session state, history, provider turns and
 //! capture files as JSON lines, origin first. The Machine
 //! that rented it imports them into `machine_records` and
 //! `<home>/machines/<origin>/runs`, apart from its own rows and captures, so a
@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{anyhow, bail, Context};
 
 use crate::machine::files::{regular_files, MovedFile};
-use crate::ops::human_session::moves::MovedCheckout;
+use crate::ops::work_move::packet::MovedCheckout;
 use loopflow_model::durable::MachineId;
 use loopflow_storage::sqlite::SqliteStore;
 
@@ -27,7 +27,7 @@ fn capture_dir(history: &CopiedHistory, lf_home: &Path, event: &CopiedEvent) -> 
         .filter(|dir| dir.is_dir())
 }
 
-/// The text `lf history show` prints for a copied Session.
+/// The text `lf session show` prints for a copied Session.
 pub fn render(history: &CopiedHistory, lf_home: &Path) -> String {
     let session = &history.session;
     let mut lines = vec![
@@ -94,7 +94,7 @@ pub struct TranscriptTurn {
 /// exporters ignore the request and retain their original export format.
 pub const CHECKOUT_SCRATCH_ENV: &str = "LF_EXPORT_CHECKOUT_SCRATCH";
 
-/// One line of `lf history export`.
+/// One line of `lf session export`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "line", rename_all = "snake_case")]
 enum ExportLine {

@@ -28,6 +28,7 @@ pub struct ProcessPromptInput {
     pub mode: Mode,
     pub docs: Vec<String>,
     pub wave: Option<String>,
+    pub task: Option<String>,
     pub message: Option<String>,
     /// Exact invocation arguments; captured Work direction stays in `references`.
     pub skill_arguments: String,
@@ -77,6 +78,7 @@ fn prepare_prompt(
         mode,
         docs: requested_docs,
         wave,
+        task,
         message,
         skill_arguments,
         no_loopflow,
@@ -101,6 +103,7 @@ fn prepare_prompt(
     } else {
         config.resolve_agents()?
     };
+    let route = crate::agent::selection_route(config, &agent)?;
     let mut docs = config.context.docs.clone();
     docs.extend(requested_docs);
     let diff_files = source_overrides
@@ -123,6 +126,7 @@ fn prepare_prompt(
         docs,
         files: Vec::new(),
         wave,
+        task,
         include_diff: diff,
         include_diff_files: diff_files,
         clipboard,
@@ -133,24 +137,11 @@ fn prepare_prompt(
     if let Some(skill) = resolved_skill {
         components.skill = Some(skill);
     }
-    if !config.context.exclude.is_empty() {
-        let mut patterns = ignore::gitignore::GitignoreBuilder::new(&repo_root);
-        for pattern in &config.context.exclude {
-            patterns
-                .add_line(None, pattern)
-                .map_err(|error| CoreError::ExecutionFailed(error.to_string()))?;
-        }
-        let excluded = patterns
-            .build()
-            .map_err(|error| CoreError::ExecutionFailed(error.to_string()))?;
-        for docs in [&mut components.docs, &mut components.diff_files] {
-            docs.retain(|doc| {
-                !excluded
-                    .matched_path_or_any_parents(&doc.path, false)
-                    .is_ignore()
-            });
-        }
-    }
+    super::exclude_documents(
+        &repo_root,
+        &config.context.exclude,
+        [&mut components.docs, &mut components.diff_files],
+    )?;
     let deduplication_decisions = drop_duplicate_docs(&mut components, &repo_root);
 
     if let Some(summary) = summary {
@@ -208,6 +199,7 @@ fn prepare_prompt(
         skill_invocation,
         output_schema: None,
         agent,
+        route: Some(route),
         fallback_agents,
         max_turns: None,
         resume_token: None,
@@ -653,8 +645,8 @@ Test skill body.
                 "{name} must compile its page with lf page build"
             );
             assert!(
-                prompt.contains(&format!("lf page open \".lf/scratch/{name}.html\"")),
-                "{name} must open its page with lf page open"
+                prompt.contains(&format!("lf page show \".lf/scratch/{name}.html\"")),
+                "{name} must open its page with lf page show"
             );
             assert!(!prompt.contains("<scratch>"), "{name}");
         }
@@ -764,6 +756,7 @@ Test skill body.
 
         let mut config = default_test_config();
         config.setting_layers = Some(vec![crate::config::ConfigDeclarations {
+            skipped_tracker: false,
             position: crate::config::settings::Position::PersonalGlobal,
             source: crate::config::ConfigSource::Personal,
             scope: crate::config::settings::SettingScope::Global,

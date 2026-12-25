@@ -247,6 +247,13 @@ def _exercise(fixture: dict, env: dict, server: ThreadingHTTPServer, mode: str) 
         assert result.returncode == 0, result.stderr
         return result.stdout
 
+    def comment(issue: str, body: str) -> str:
+        """Save a comment on Work and return its id."""
+        run("steer", issue, body)
+        return db.execute(
+            "SELECT subject FROM tracker_actions WHERE kind='comment' ORDER BY seq DESC LIMIT 1"
+        ).fetchone()[0]
+
     def refresh_until(check, message: str) -> None:
         """Refresh named Work planning until `check` holds."""
         deadline = time.monotonic() + 90
@@ -269,7 +276,7 @@ def _exercise(fixture: dict, env: dict, server: ThreadingHTTPServer, mode: str) 
             assert sent == 1, "the offline comment did not leave a sent action"
 
     # Acquire a real baseline before the outage, not an invented provider revision.
-    run("wave", "status", fixture["wave"], "--sync")
+    run("work", "sync", fixture["wave"])
     remote_id = db.execute(
         "SELECT id FROM tasks WHERE external_issue_id=?", (server.state["issues"][2]["id"],)
     ).fetchone()[0]
@@ -286,13 +293,13 @@ def _exercise(fixture: dict, env: dict, server: ThreadingHTTPServer, mode: str) 
         if mode == "graph":
             (repo / ".lf/graphs").mkdir(exist_ok=True)
             (repo / ".lf/skills").mkdir(exist_ok=True)
-            (repo / ".lf/graphs/reconnect.yaml").write_text("- reconnect-proof\n- cmd: context\n")
+            (repo / ".lf/graphs/reconnect.yaml").write_text("- reconnect-proof\n- cmd: flow ls\n")
             (repo / ".lf/skills/reconnect-proof.md").write_text(
                 "---\nagent: claude\n---\nWait for the fixture.\n"
             )
             graph_log = (root / "graph.log").open("w+")
             graph = subprocess.Popen(
-                [fixture["lf"], "-b", "--task", "INF-123", "graph", "reconnect"],
+                [fixture["lf"], "-b", "--work", "INF-123", "flow", "run", "reconnect"],
                 cwd=repo,
                 env=env,
                 stdout=graph_log,
@@ -303,16 +310,15 @@ def _exercise(fixture: dict, env: dict, server: ThreadingHTTPServer, mode: str) 
                 "Graph never launched its provider",
             )
             assert graph.poll() is None, (root / "graph.log").read_text()
-        run("task", "edit", "INF-123", "--title", "Pending local title")
+        run("work", "update", "INF-123", "--title", "Pending local title")
         run("task", "complete", "INF-124", "--reason", "Saved offline")
-        saved = json.loads(run("task", "comment", "INF-124", "Saved offline", "--json"))
-        comment_id = saved["pending_sync"][0]
+        comment_id = comment("INF-124", "Saved offline")
         receipt = db.execute(
             "SELECT id FROM tracker_actions WHERE task_id=? AND kind='state' "
             "ORDER BY seq DESC LIMIT 1",
             (local_id,),
         ).fetchone()[0]
-        task_graphs = db.execute("SELECT * FROM task_graphs ORDER BY task_id").fetchall()
+        primary_runs = db.execute("SELECT * FROM primary_runs ORDER BY task_id").fetchall()
         _await(
             lambda: db.execute(
                 "SELECT error FROM tracker_actions WHERE id=?", (receipt,)
@@ -362,7 +368,9 @@ def _exercise(fixture: dict, env: dict, server: ThreadingHTTPServer, mode: str) 
             # step resolve the lost write replies using their retained identities.
             with server.lock:
                 requests = server.state["requests"]
-            attempted = db.execute("SELECT max(attempted_at) FROM planning_scope_checks").fetchone()[0]
+            attempted = db.execute(
+                "SELECT max(attempted_at) FROM planning_scope_checks"
+            ).fetchone()[0]
             _await(lambda: time.time() >= attempted + 11, "team freshness never expired")
             with server.lock:
                 assert server.state["requests"] == requests, "idle agent polled Linear"
@@ -373,8 +381,12 @@ def _exercise(fixture: dict, env: dict, server: ThreadingHTTPServer, mode: str) 
         else:
             # Refresh and uncertain-write settlement may need separate refreshes.
             refresh_until(caught_up, "planning refresh did not catch up after reconnect")
-        assert db.execute("SELECT * FROM task_graphs ORDER BY task_id").fetchall() == task_graphs
-        assert db.execute("SELECT id,task_id,branch,base_commit FROM pull_requests").fetchall() == prs
+        assert (
+            db.execute("SELECT * FROM primary_runs ORDER BY task_id").fetchall() == primary_runs
+        )
+        assert (
+            db.execute("SELECT id,task_id,branch,base_commit FROM pull_requests").fetchall() == prs
+        )
         assert db.execute("SELECT worktree FROM tasks WHERE id=?", (remote_id,)).fetchone() == (
             None,
         )
@@ -392,8 +404,13 @@ def _exercise(fixture: dict, env: dict, server: ThreadingHTTPServer, mode: str) 
             assert not server.state["unexpected"], server.state["unexpected"]
         if not graph:
             planning = Subscription(fixture, env, "work", "list")
-            planning.frame(lambda f: "INF-126" in json.dumps(f["body"]))
-            planning.close()
+            try:
+                # Refresh already committed the new Work before this reader opened.
+                frame = planning.frame(lambda _: True)
+                assert frame["unavailable"] is None, frame["unavailable"]
+                assert any(row["task"]["identifier"] == "INF-126" for row in frame["body"]), frame
+            finally:
+                planning.close()
             task = Subscription(fixture, env, "task", "status", "INF-125")
             task.frame(lambda f: incoming["id"] in json.dumps(f["body"]))
             task.close()
@@ -401,9 +418,7 @@ def _exercise(fixture: dict, env: dict, server: ThreadingHTTPServer, mode: str) 
             # pending; an open reader never delivers it, and the next refresh does.
             with server.lock:
                 state["offline"] = True
-            gap = json.loads(run("task", "comment", "INF-124", "Saved during an outage", "--json"))[
-                "pending_sync"
-            ][0]
+            gap = comment("INF-124", "Saved during an outage")
             with server.lock:
                 assert not any(c["id"] == gap for c in state["comments"])
                 state["offline"] = False
@@ -420,7 +435,12 @@ def _exercise(fixture: dict, env: dict, server: ThreadingHTTPServer, mode: str) 
             assert not delivered(), "a planning reader delivered a pending save"
             refresh_until(delivered, "planning refresh did not deliver a pending save")
         else:
-            assert db.execute("SELECT count(*) FROM graph_process_steps").fetchone()[0] == 2
+            steps = db.execute(
+                "SELECT count(*) FROM run_steps s JOIN run_attempts a "
+                "ON a.lf_process_id=s.graph_lf_process_id WHERE a.graph=? AND a.task_id=?",
+                ("reconnect", fixture["task"]),
+            ).fetchone()[0]
+            assert steps == 2, f"Reconnect Graph recorded {steps} steps"
     finally:
         (root / "provider-stop").touch()
         if watch:

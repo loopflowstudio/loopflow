@@ -42,8 +42,8 @@ def test_how_to_work_matches_soul_doc_verbatim() -> None:
 
 def test_routed_docs_topics_exist() -> None:
     skill = SKILL.read_text()
-    topics = re.findall(r"`lf docs ([a-z0-9-]+)`", skill)
-    assert topics, "SKILL.md should route to embedded `lf docs <topic>` pages"
+    topics = re.findall(r"`lf help ([a-z0-9-]+) --docs`", skill)
+    assert topics, "SKILL.md should route to embedded `lf help <topic> --docs` pages"
     missing = [topic for topic in topics if not (DOCS / f"{topic}.md").is_file()]
     assert not missing, f"SKILL.md routes to missing docs pages: {missing}"
 

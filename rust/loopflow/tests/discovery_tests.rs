@@ -6,12 +6,12 @@ use std::fs;
 use std::sync::{Mutex, OnceLock};
 
 use loopflow_definitions::builtins::{
-    builtin_graph_names, builtin_skill_description, builtin_skill_names, BUILTIN_GRAPH_CATEGORIES,
-    BUILTIN_SKILL_CATEGORIES,
+    builtin_graph_names, builtin_skill_description, builtin_skill_names, get_builtin_skill,
+    BUILTIN_GRAPH_CATEGORIES, BUILTIN_SKILL_CATEGORIES,
 };
-use loopflow_execution::definition::{resolve_definition, Target};
-use loopflow_execution::graph::load_graph;
-use loopflow_execution::graph::load_skill;
+use loopflow_definitions::text::split_frontmatter;
+use loopflow_execution::definition::{resolve_definition, DefinitionKind, Target};
+use loopflow_execution::graph::{load_graph, load_skill};
 use loopflow_execution::skills::catalog::SkillCatalog;
 use tempfile::TempDir;
 
@@ -297,6 +297,27 @@ fn every_builtin_graph_is_categorized_and_loadable() {
                 "category lists graph {name} but no matching builtin exists"
             );
         }
+    }
+}
+
+#[test]
+fn tech_review_is_one_skill_extended_by_the_repo() {
+    let _home = HomeGuard::new();
+    let repo = TempDir::new().expect("repo");
+    let skills = repo.path().join(".lf/skills");
+    fs::create_dir_all(&skills).unwrap();
+    let extension = include_str!("../../../.lf/skills/tech-review.md");
+    fs::write(skills.join("tech-review.md"), extension).unwrap();
+
+    let Target::Skill(skill) =
+        resolve_definition(repo.path(), "tech-review", Some(DefinitionKind::Skill)).unwrap()
+    else {
+        panic!("tech-review must resolve to a Skill");
+    };
+    let content = skill.content.as_deref().unwrap();
+    for source in [get_builtin_skill("tech-review").unwrap(), extension] {
+        let (_, body) = split_frontmatter(source).unwrap();
+        assert!(content.contains(body.trim()), "incomplete tech-review");
     }
 }
 

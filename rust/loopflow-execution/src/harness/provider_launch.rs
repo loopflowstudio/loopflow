@@ -29,7 +29,9 @@ impl LaunchContext {
         let cwd = self.cwd.clone();
         super::common::prepare_scratch(&cwd);
         let mut env = self.env.clone();
-        for name in crate::agent::caller_session_env().chain(["LOOPFLOW_DIRECTIVE_FILE"]) {
+        for name in crate::agent::caller_session_env()
+            .chain(["LOOPFLOW_DIRECTIVE_FILE", crate::steer::LAUNCH_STEERS_ENV])
+        {
             env.remove(name);
         }
         env.insert("PWD".into(), cwd.to_string_lossy().into_owned());

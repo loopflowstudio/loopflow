@@ -14,7 +14,7 @@ use crate::ops::{OpsError, OpsResult};
 use crate::store::ownership::task_pause_route;
 use crate::store::StoreError;
 
-pub(super) fn admission(task: &TaskId) -> OpsResult<File> {
+pub(crate) fn admission(task: &TaskId) -> OpsResult<File> {
     lock(retirement::lock_file(&format!("admit-{task}"))?)
 }
 
@@ -26,7 +26,7 @@ pub(crate) fn admit_launch(store: &SqliteStore, task: &TaskId) -> OpsResult<File
 }
 
 /// Explicit runs can take the saved stop once cleanup has drained.
-pub(super) fn admit_run(store: &SqliteStore, task: &Task) -> OpsResult<File> {
+pub(in crate::ops) fn admit_run(store: &SqliteStore, task: &Task) -> OpsResult<File> {
     let lock = admission(&task.id)?;
     if store.is_task_held(&task.id).map_err(task_error)? {
         settle_if_idle(store, task)?;
@@ -101,7 +101,7 @@ fn draining(store: &SqliteStore, task: &TaskId) -> OpsResult<Option<String>> {
 }
 
 pub fn pause(issue: &str) -> OpsResult<String> {
-    block_on_task(async {
+    let (task, mut report) = block_on_task(async {
         let (store, task, _cleanup) = resolve(issue).await?;
         let sqlite = &store.sqlite;
         // Publish the hold before stopping the worker. Run admission observes it immediately.
@@ -115,11 +115,19 @@ pub fn pause(issue: &str) -> OpsResult<String> {
                 .map_err(refused)?
         };
         let finishing = finish(sqlite, &task, &sessions)?;
-        Ok(match finishing {
+        let report = match finishing {
             Some(run) => format!("{} pausing ({run} is finishing)", task.identifier),
             None => format!("{} paused", task.identifier),
-        })
-    })
+        };
+        Ok::<_, OpsError>((task, report))
+    })?;
+    // A paused run must not merge behind the person who paused it.
+    if let Ok(worktree) = task.worktree() {
+        if let Err(error) = super::clear_task_pr_merge_before_head_mutation(worktree, true) {
+            report.push_str(&format!("; auto-merge may still be armed: {error}"));
+        }
+    }
+    Ok(report)
 }
 
 fn finish(

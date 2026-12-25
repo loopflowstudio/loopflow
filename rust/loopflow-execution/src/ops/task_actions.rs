@@ -169,7 +169,7 @@ fn phase_action(evidence: &TaskActionEvidence) -> TaskActionModel {
         }
         Some(PrPhase::Working) | None => action(
             TaskAction::Run,
-            "run the next work with `lf work run`; inspect earlier Graphs and independent Sessions first",
+            "run the next work with `lf run`; inspect earlier Graphs and independent Sessions first",
         ),
         Some(phase) => action(TaskAction::NoAction, format!("unsupported PR phase: {}", phase.as_str())),
     }

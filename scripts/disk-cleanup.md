@@ -7,6 +7,11 @@ scripts/disk-cleanup.sh             # run the enabled cleaner now
 scripts/disk-cleanup.sh uninstall   # disable cleanup and remove this schedule
 ```
 
+A dry run takes every decision a real run takes, short of acting, and logs the
+real reason for each: `retained <path> (written in the last 120 minutes)`,
+`would remove <bytes> bytes <path>`, `would remove … stopping pid <n>`. It
+writes the same JSON receipt as a scheduled run.
+
 This repository utility is not shipped in Python wheels, source distributions or
 DMGs, and product installation never enables it. `install` copies this same runner
 and its dependencies into `~/.lf-machine/maintenance/disk-cleanup/versions/`, so a
@@ -17,16 +22,39 @@ Launchd uses a clean environment, macOS's system Python and the Standard resourc
 policy. Background throttling can starve process inspection under build load.
 The schedule and private configuration belong to this machine.
 
-Ignored, untracked `target`, `.build`, `DerivedData`, `node_modules` and `.venv`
-roots anywhere under `~/src` (`LOOPFLOW_SRC` overrides it) are candidates. Nested
-worktrees use their own Git rules. Git lists registered worktrees inside ignored
-containers. Git enumeration and traversal skip generated contents, ignored data
-trees and `.lf` state, without reading tracked file contents or running content
-filters. Deletion still requires the checkout's actual ignore rules.
-Global Xcode Build/Index and shared generated caches are included; SourcePackages
-and embedded Git checkouts survive. Cargo profiles can be reclaimed separately.
-Discovery excludes symlinks and stops at
-two minutes or 100,000 entries, reporting incomplete coverage.
+The cleaner walks `~/src` and `~/.lf/workspaces`, including pre-warmed
+`.ready` slots. `LOOPFLOW_SRC` and `LF_HOME` override the source directory and
+Loopflow Home. From each discovered checkout it follows Git-registered worktrees
+wherever they live, including ignored directories. This reaches a current or
+former custom `workspaces_dir` when a checkout of its repository is discovered.
+
+Each checkout's Git rules determine which untracked `target`, `.build`,
+`DerivedData`, `node_modules` and `.venv` roots are ignored and eligible.
+Discovery skips generated contents, ignored data trees, symlinks, `.git` and
+`.lf` without reading tracked file contents or running content filters. It
+reports incomplete coverage at two minutes or 100,000 entries. Global Xcode
+Build/Index and shared generated caches are included. SourcePackages and
+embedded Git checkouts survive. Cargo profiles can be reclaimed separately.
+
+A Rust `target` that is still in use (written recently, held open, or beside a
+builder) keeps its current generations but loses what Cargo has superseded. A
+profile's `deps/` and `incremental/` hold one copy per hash, and Cargo never
+collects the old ones. The cleaner reads `.fingerprint/` to tell them apart: a
+unit goes only when a sibling of the same identity (crate, features, profile,
+target, flags, toolchain, dependency names) was built after it, no kept unit
+was built against it, and nothing under it was written, opened or read in the
+idle window (two hours; shorter under disk pressure). Different features,
+test versus dev, and host versus target are different identities, so they all
+stay. An output hard-linked as a final binary, a build-script unit, or a
+fingerprint it cannot read stays. Stale `.rcgu.o` leftovers go on the same
+window, and an `incremental/` directory goes only when every unit that could
+have compiled it is superseded. The sweep takes Cargo's own build lock for the
+profile (a held lock keeps the profile), removes a unit's fingerprint before its
+outputs, and skips anything a process holds open. The receipt lists each profile
+as a `cargo-superseded` candidate with the reclaimed bytes and a `kept` count
+per reason. Cargo 1.100 keeps units under `build/<package>/<hash>/` with no
+`.fingerprint/`; the sweep does not read that layout yet, so such a target is
+kept whole and logged `retained <path> (unrecognised Cargo layout)`.
 
 Idle builds need two hours without writes, one hour below 64 GiB free, or
 fifteen minutes below 32 GiB. Largest candidates go first; recovering space
@@ -64,8 +92,10 @@ repository), which is never a candidate. The demo writes the marker at release,
 never at creation: writing it restarts the retention window, so a long live review
 cannot age out. Demos write no `.cleanup-evidence.json`, so a released root has an
 unknown outcome and waits two days.
-Ordinary Home/account history, databases, backups, experiment data, source
-worktrees, simulator devices, general app caches and Trash are never candidates.
+Ordinary Home/account history, durable `$LF_HOME` state outside `workspaces`
+(databases, backups, logs, runs, accounts), experiment data, source worktrees
+(including pre-warmed `.ready` slots), simulator devices, general app caches and
+Trash are never candidates.
 
 Native cache maintenance runs even with plentiful free space. Private
 `config.json` accepts `cache_caps` in bytes: `uv_bytes` defaults to **8 GiB per
@@ -76,7 +106,8 @@ Native reader locks preserve active installers, without force. The cleaner
 checks the running sccache server's native eviction limit and reports an unknown
 or oversized limit; configure sccache itself before starting its server.
 
-Docker maintenance requires a local Unix engine. Its engine-owned BuildKit cache
+Docker maintenance requires a local Unix engine. A Unix-socket connection
+failure records `local engine not running` and skips Docker. The BuildKit cache
 keeps recently used (24h) and in-use records, pruning older unused records toward
 the cap. Only images older than 24h with registry digests and no container
 references are removed, without force. Local unpublished images, all containers,
@@ -95,13 +126,18 @@ Read `~/Library/Logs/loopflow-disk-cleanup.json` for candidate decisions, failur
 stopped PIDs, removed allocation and measured free-space delta. Check `dry_run`,
 timestamps and exit status before attributing a receipt to an invocation. A
 missing or older receipt is not proof of success. Positive `target_shortfall_bytes`
-means space remains below target even when cleanup exits zero.
+means space remains below target. A real run that ends below target with nothing
+removed exits nonzero; an offline Docker engine alone never does.
 
 Private `~/.lf-machine/maintenance/disk-cleanup/usage.json` retains at most 168
-observations and 4 MiB. Each run measures source directories, tooling, temporary
-roots and observation-only app data, caches, Downloads and Trash. Sampling is
-limited to 256 roots and two minutes. Unreadable or timed-out measurements have
-null bytes and a visible error; they never masquerade as zero. Least recently inspected roots go first so later repositories do not starve.
+observations and 4 MiB. Usage is recorded per source repository and per managed
+Workspace slot, including `.ready`. Separate entries cover `$LF_HOME` accounts,
+backups, logs, runs, demos and the two databases, plus other tooling, temporary
+roots, app data, caches, Downloads and Trash. To measure a custom Workspace
+location, add it to `usage_roots`.
+
+Sampling visits the least recently inspected roots first, up to 256 roots in two
+minutes. Unreadable, symlinked or timed-out roots record null bytes and an error.
 Deltas compare the last known measurement of the same root, with its timestamp;
 missing/unknown measurements have no delta. Add private `usage_roots` entries to `config.json` with `path`, `retention`
 (`keep_forever`, `emergency_reducible`, `mixed`, `unclassified`, `project_owned`) and `content_type`

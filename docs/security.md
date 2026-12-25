@@ -17,7 +17,7 @@ Put unattended or untrusted work behind an OS boundary you control:
 lf --machine build-vm implement
 ```
 
-`lf --machine` runs inside an existing remote environment (SSH host, container,
+`lf --machine <machine>` runs inside an existing remote environment (SSH host, container,
 or VM). That OS user, filesystem, network, and credential boundary determines
 what the agent can reach.
 
@@ -33,7 +33,7 @@ Four separate controls answer four different questions:
 1. **Execution boundary:** which files, processes, and networks the OS permits.
 2. **Action policy:** which vendor tools run automatically or ask first.
 3. **Identity:** which accounts and external systems the process tree can use.
-4. **Graph breakpoints** let you review a finished step before the Graph continues.
+4. **Flow checkpoints** let you review a finished step before the Flow continues.
 
 Only the first is general containment. Review steps and approval workflows make
 work legible; they do not contain hostile code, skills, hooks, or MCP servers.
@@ -53,9 +53,9 @@ user can; the execution boundary above is the only containment. See
 ```bash
 lf machine add mini
 lf set --global forward.env '[CLAUDE_CODE_OAUTH_TOKEN]'
-lf machine login codex mini
-lf machine login github mini
-lf machine login linear mini
+lf machine auth login codex mini
+lf machine auth login github mini
+lf machine auth login linear mini
 lf --machine mini -a codex implement
 ```
 
@@ -71,42 +71,77 @@ lf --machine mini -a codex implement
   or Codex token or refresh one. A Machine with no login is refused before
   launch with what fixes it. Only variables and home files named in personal
   `forward` settings are sent. Existing destination files are retained.
-- **Service transfer:** OpenSSH verifies the host key and Loopflow checks the
-  saved Machine identity before transfer. Credential bytes travel through SSH
-  stdin, never in command arguments or logs, and land with owner-only
-  permissions (`0600`). Linear tokens in SQLite are encrypted with an
-  AES-256-GCM key stored in macOS Keychain (`loopflow.provider-token-key`),
-  without persisting a plaintext key file alongside `loopflow.db` (existing
-  `provider-token.key` files migrate into Keychain automatically on macOS;
-  Linux and headless setups can use an owner-only key file via
-  `LF_PROVIDER_TOKEN_KEY_PATH`).
+- **Service transfer and peer identity:** OpenSSH verifies the host key and
+  Loopflow checks the saved Machine identity before transfer. The same check
+  runs at the handshake of every SSH peer connection (reads, writes, Run
+  admissions, terminal bridges), refusing missing or mismatched identities
+  without dispatching work. Credential bytes travel through SSH stdin, never in
+  command arguments or logs, and land with owner-only
+  permissions (`0600`). Loopflow encrypts SQLite service tokens with AES-256-GCM.
+  On macOS and Linux the key lives in `~/.lf/provider-token.key` (mode `0600`).
+  `LF_HOME` changes the directory and `LF_PROVIDER_TOKEN_KEY_PATH` selects an
+  explicit file. Anyone with both the database and the key can decrypt the
+  tokens, including processes running as the Machine's OS user over SSH.
+  After a macOS upgrade from `v0.16.1`, Loopflow can recover the login Keychain
+  item `loopflow.provider-token-key` for the default home when no explicit key
+  path is set. If encrypted credentials remain and the key file is missing,
+  Loopflow reads the item and saves the recovered key to the file.
 - **SSH agent forwarding:** SSH agent forwarding remains opt-in with
-  `lf --machine <machine> --forward-agent`.
+  `forward.agent`, which lists the saved Machines `lf --machine` reaches with this Machine's agent forwarded.
 
 ## Local client server
 
 The local Loopflow server listens on a private Unix socket accessible only to
 your OS user, plus a loopback-only HTTP/WebSocket listener (`127.0.0.1`) for
-[browser review pages](surfaces.md#review-pages). Anyone admitted to a held
-terminal or a loopback page connection acts with your OS user's local Machine
-authority.
+[browser review pages](surfaces.md#review-pages). Anyone admitted to the Unix
+socket or a held terminal acts with your OS user's local Machine authority;
+loopback browser pages receive a per-page scoped capability instead.
 
-- **Loopback admission:** each server start generates a fresh 32-byte random
-  token in memory (never written to disk or printed by `lf server status`).
-  Every request checks `Host: 127.0.0.1:<port>` (preventing DNS rebinding) and
-  the token in constant time; WebSocket upgrades also require a same-origin
-  `Origin: http://127.0.0.1:<port>` header. Everything else returns `404` with
-  no body and no CORS headers.
-- **Page isolation.** Browser review pages connect only to their own origin.
-  The server blocks framing and form submissions and sends
+- **Loopback admission:** each `lf page show` mints a per-page 32-byte random
+  token in memory (capped at 256 active grants per server lifetime, never
+  written to disk or printed by `lf server status`, and cleared on server
+  restart). Every request checks `Host: 127.0.0.1:<port>` (preventing DNS
+  rebinding) and looks up the token in constant time; WebSocket upgrades also
+  require a same-origin `Origin: http://127.0.0.1:<port>` header. Everything
+  else returns `404` with no body and no CORS headers.
+- **Page isolation and scoping.** Browser review pages connect only to their
+  own origin. The server blocks framing and form submissions and sends
   `Referrer-Policy: no-referrer` and `Cache-Control: no-store`. Open trusted
-  content using `lf page open`. Scripts on a served page have its Machine
-  capability. Desktop keeps its file renderer offline and asks for approval in
-  a native sheet before a page's operation reaches the Machine server.
-- **URL minting:** asking the server for a page URL (`page.url`) is permitted
-  only over the local Unix socket and refused on Tailscale or loopback
-  connections. Treat a printed loopback URL like a local session credential
-  until the server restarts.
+  content using `lf page show`. Each per-page grant restricts HTTP file reads
+  (`/<token>/f/<path>`) strictly to the canonical minted HTML file (`404` for
+  any other path or changed file) and restricts WebSocket requests (`/<token>/machine`)
+  to the page's stamped dock steer target and the exact `data-lf` operations
+  compiled into its `#lf-page` stamp by `lf page build`, limited to filing and
+  steering Work and editing memory (`work.create`, `work.update`, `steer.send`,
+  `memory.*`); reads, configuration, Run
+  launches, and everything else are refused.
+  Subscriptions, local-socket operations, terminal or shell operations,
+  uploads, and undeclared requests return `invalid`; HTML files without
+  `#lf-page` receive zero WebSocket operations. Inline `lf page` cards in Chat
+  render only the `#lf-page` stamp's `controls` JSON as plain text without
+  executing or interpreting HTML, while full pages in Desktop and iPhone stay
+  offline and ask for approval in a native sheet before a page's `data-lf`
+  operation reaches the Machine server. Treat a printed loopback URL as a
+  capability for that page's declared actions until the server evicts the
+  page or restarts.
+- **Local-socket and peer-only operations:** minting a page URL (`page.url`),
+  reading runtime counters (`server.diagnostics`), managing phone access
+  (`server.mobile.*`), and triggering local sync or Session hooks (`plan.sync`,
+  `session.boundary`, `session.status`) are permitted only over the local Unix
+  socket. Hub replication (`plan.{apply,changes,tracker,watch,replica}`,
+  `repo.checkout`) requires an SSH peer. `rental.*` requires a local or peer
+  connection. Requests outside their permitted carriers return `invalid`.
+- **Peer frames** require a `machine` client over SSH with local socket
+  authority. `peer_read` and `peer_subscribe` accept only a repository ID as
+  context. Their schemas reject `sender`, `selection`, and `secrets`.
+  Only writes can use `peer_request`. Loopflow forwards `forward.env` secrets
+  for `run.admit`, `run.continue`, and `work.auto` with `auto: true`. A peer's
+  plain `request` or `subscribe` can run only resident operations.
+- **Checkpoint replies:** `addressee` controls routing and Ready notifications
+  rather than locking who may advance a checkpoint. `run.answer` accepts an
+  optional `session_id` on any carrier and records it in `answered_by` as
+  provenance only (never as proof of authority), while `answered_from` names
+  the Machine that received the reply (carried over SSH when forwarded).
 - **Remote access:** do not expose the Unix socket or loopback port over a
   network proxy; use `lf server mobile` (Tailscale) for authenticated phone
   access. See [Connect clients](server.md).
@@ -117,6 +152,12 @@ authority.
   to GitHub, Linear, Asana, or MCP servers when invoked).
 - Local captures under `$LF_HOME/runs/` are owner-only (`0700` directories,
   `0600` files) and never uploaded to Linear, GitHub, or other Machines.
+- Turn-boundary checkout snapshots stay local under
+  `refs/lf/turns/<session_id>/<seq>` (never pushed), exclude `.lf/`, leave the
+  working tree and Git index untouched, and prune beyond 64 captures per Session
+  or 14 days. `loopflow://` file links (`?path=<repo-relative>&line=<n>`) are
+  validated in Rust (rejecting `..`, absolute paths, control characters, and
+  `line=0`) and resolved inside the target checkout on the owning Machine.
 - Recursive Markdown under `.lf/scratch/` enters descendant agent prompts
   automatically. Task moves, Session transfers, and rentals carry untracked notes
   directly. The personal `scratch.backup` setting lets `lf` branch pushes

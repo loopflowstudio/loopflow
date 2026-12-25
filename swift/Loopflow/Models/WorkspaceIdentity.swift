@@ -1,28 +1,5 @@
 import Foundation
 
-public struct WorkId: Codable, Hashable, Sendable {
-    public let rawValue: String
-
-    public init(_ value: String) {
-        if let prefix = ["repo_", "task_", "proj_"].first(where: { value.lowercased().hasPrefix($0) }) {
-            rawValue = StructuredIdentity.prefixed(value, prefix)
-        } else {
-            rawValue = StructuredIdentity.uuid(value)
-        }
-    }
-
-    public var isRepository: Bool { rawValue.hasPrefix("repo_") }
-
-    public init(from decoder: any Decoder) throws {
-        self.init(try decoder.singleValueContainer().decode(String.self))
-    }
-
-    public func encode(to encoder: any Encoder) throws {
-        var container = encoder.singleValueContainer()
-        try container.encode(rawValue)
-    }
-}
-
 public struct WorkspaceIdentity: Codable, Hashable, Sendable {
     enum CodingKeys: String, CodingKey {
         case machineId = "machine_id"
@@ -64,29 +41,6 @@ public struct WorkWorkspaceKey: Codable, Hashable, Sendable {
     }
     /// The `lf desktop` selector naming this Work.
     public var selector: String { kind == .repository ? "repository" : kind.rawValue + ":" + id }
-}
-
-// Match Rust's case-only domains. Paths and native provider identities never use this.
-public enum StructuredIdentity {
-    private static let hyphenated = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"
-    private static var uuidPattern: String { "^(?:[0-9a-f]{32}|\(hyphenated)|\\{\(hyphenated)\\}|urn:uuid:\(hyphenated))$" }
-
-    public static func uuid(_ value: String) -> String {
-        let lower = value.lowercased()
-        return lower.range(of: uuidPattern, options: .regularExpression) == nil ? value : lower
-    }
-
-    public static func prefixed(_ value: String, _ prefix: String) -> String {
-        let lower = value.lowercased()
-        guard lower.hasPrefix(prefix),
-              String(lower.dropFirst(prefix.count)).range(of: uuidPattern, options: .regularExpression) != nil else { return value }
-        return lower
-    }
-
-    public static func session(_ value: String) -> String {
-        let lower = value.lowercased()
-        return lower.range(of: "^(?:session_)?[0-9a-f]{32}$", options: .regularExpression) == nil ? value : lower
-    }
 }
 
 extension WorkspaceIdentity {

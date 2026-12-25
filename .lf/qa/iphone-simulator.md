@@ -1,5 +1,23 @@
 Read when the change reaches the iOS app's screens and a Simulator on the Machine's Mac will do.
 
+# Fixture screens on a disposable iPhone
+
+For synthetic captures without pairing a Machine, run the native snapshot
+test and export its PNG attachments. Use a fresh result path each time.
+
+```sh
+mkdir -p .lf/scratch
+capture=$(mktemp -d "$PWD/.lf/scratch/iphone.XXXXXX")
+uv run python scripts/test_ios.py \
+  -only-testing:LoopflowiOSTests/SessionChatTests/testMobileHomeChatAndCompanion \
+  -resultBundlePath "$capture/screens.xcresult"
+xcrun xcresulttool export attachments --path "$capture/screens.xcresult" \
+  --output-path "$capture/screens"
+```
+
+Match the scene names to PNGs in `screens/manifest.json`. The runner creates
+and deletes its own Simulator.
+
 # iPhone app in a Simulator, against the live Machine
 
 Needs `lf server mobile --status` to say `"ready":true` and
@@ -15,8 +33,9 @@ job is registered; the listener takes another port on the same tailnet name,
 and `lf server mobile --status` in that home prints the endpoint to type.
 Machine settings for the phone to read (`theme:`) go in `$LF_HOME/config.yaml`;
 the default portfolio discovers repositories under `$HOME/src`. A private
-repository outside it appears in the feed after `lf desktop portfolio manual`
-and `lf desktop portfolio add <repo>` on the private Machine. "Forget Machine"
+repository outside it appears in the feed after
+`lf config set portfolio '{mode: manual, paths: [<repo>]}' --global` on the
+private Machine. "Forget Machine"
 in the Machine menu unpairs; the pairing survives `simctl uninstall`.
 
 ```sh
@@ -29,6 +48,10 @@ xcodebuild build -project swift/LoopflowMobile.xcodeproj -scheme LoopflowiOS \
 xcrun simctl install $U swift/.build/ios/Build/Products/Debug-iphonesimulator/LoopflowiOS.app
 xcrun simctl launch $U com.loopflow.ios.dev
 ```
+
+A wire-shape change also needs `xcodebuild test` with the same arguments:
+`swift test` never runs `LoopflowiOSTests`, whose fake server reads operation
+keys by name.
 
 Run `xcodebuild` with `LF_*` unset. Run
 `xcodegen generate --spec swift/ios.yml` before building. A project generated
@@ -52,7 +75,7 @@ software keyboard stays down.
 
 ## Disposable Tasks on the live Machine
 
-New Task lists the Machine's portfolio (`lf desktop portfolio --json`). In
+New Task lists the Machine's portfolio (`lf config get portfolio --json`). In
 `folder` mode a clone placed in that folder joins it and leaves when deleted;
 a repository under `/tmp` never appears. Give the clone a local bare origin, a
 local Git identity, `graph: qa` and a Graph whose agent steps cannot do
@@ -61,7 +84,7 @@ anything:
 ```yaml
 # .lf/skills/pause.md: "Reply with the single line "pause reached" and stop."
 # .lf/graphs/qa.yaml
-- cmd: help task
+- cmd: help work
 - breakpoint: first-stop
 - pause
 - breakpoint: second-stop

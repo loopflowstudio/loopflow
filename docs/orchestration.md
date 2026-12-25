@@ -1,17 +1,21 @@
 # Orchestration
 
-You've launched a Skill and a Graph. This page makes them yours: which agent
-runs each step, which machine runs the Graph, how a Task moves from idea to
-landed PR, and how a Wave keeps going.
+You've launched a Skill and a Flow. This page makes them yours: which agent
+runs each step, which machine runs the Flow, how a Task moves from idea to
+landed PR, and how an agent can draft an ephemeral Flow for a single Run.
 
-Loopflow ships reasonable Graphs for software engineering, and they are
-templates. Copy one with `lf graph customize feature`, change it, or write down
-the way you work and share it.
+Loopflow ships reasonable Flows for software engineering, and they are
+templates. Copy one with `lf flow customize feature`, change it, or write down
+the way you work in `.lf/flows/` and share it.
+
+`lf skill` and `lf flow` share the same four verbs (`ls`, `show`,
+`customize`, `run`); bare `lf <name>` also runs any Skill or Flow directly.
+`lf run` owns Task Run lifecycle (`start`, `ls`, `show`, `pause`, `answer`).
 
 ## Skills
 
 A Skill is one job in Markdown: `design` plans, `implement` builds, `compress`
-simplifies, `qa` verifies. Chain Skills in a Graph rather than cramming
+simplifies, `qa` verifies. Chain Skills in a Flow rather than cramming
 everything into one prompt; steps pass work through Git commits and notes in
 the scratch directory.
 
@@ -20,7 +24,7 @@ the scratch directory.
 ```bash
 lf skill customize pr-message    # creates .lf/skills/pr-message.md extending lf:pr-message
 lf skill customize qa --full     # copies the full builtin text to replace it
-lf list skill                    # shows which Skills extend or replace others
+lf skill ls                      # shows which Skills extend or replace others
 ```
 
 Extending a builtin lets you add repo-specific instructions while still
@@ -59,7 +63,7 @@ file of the same name also falls through to the builtin. A Skill without
 
 ### Automatic commits per step
 
-When a Skill step edits files in a Graph, Loopflow commits them automatically
+When a Skill step edits files in a Flow, Loopflow commits them automatically
 (and pushes on non-default branches):
 
 ```text
@@ -72,11 +76,11 @@ The `commit-message` Skill writes commit messages (and `pr-message` writes PR
 copy). Route them to a fast, cheap model:
 
 ```bash
-lf set --global skill.commit-message.default_agent claude:haiku
+lf config set --global skill.commit-message.default_agent claude:haiku
 ```
 
 Using `default_agent` keeps your `agents` failover list behind it if Haiku is
-unavailable. A Graph’s `-a` selects its workers. Its automatic commit uses
+unavailable. A Run’s `-a` selects its workers. Its automatic commit uses
 the `commit-message` route on that Machine. Run the same helper manually
 with `lf commit --step implement`.
 
@@ -85,10 +89,10 @@ and a command to read one file’s patch. Patches under 15,000 tokens appear
 in full. For larger changes, the writer chooses which files to inspect. It
 can read a ten-line retry even when a 200 KB generated file comes first.
 
-## Pick the agent per Skill or Graph step
+## Pick the agent per Skill or Flow step
 
 Specify `agent:` (pinned) or `default_agent:` (with failover) in Skill
-frontmatter, Graph steps, or config:
+frontmatter, Flow steps, or config:
 
 ```markdown
 <!-- .lf/skills/audit.md -->
@@ -101,7 +105,7 @@ Audit auth changes on this branch. Fix missing validation and untested paths.
 ```
 
 ```yaml
-# .lf/graphs/ship-api.yaml
+# .lf/flows/ship-api.yaml
 - step: {name: implement, agent: claude:opus}
 - audit                         # runs on Codex per its frontmatter
 - cmd: land
@@ -111,24 +115,33 @@ Audit auth changes on this branch. Fix missing validation and untested paths.
 - `default_agent:` sets the preferred starting point while letting headless
   steps fail over through your [`agents`](config.md#keep-going-when-a-provider-runs-out)
   list on usage limits or unavailable models.
-- Passing `-a <harness>` to `lf graph` overrides every step in that Graph run
-  (including nested Graphs and routers) without affecting unrelated child Tasks.
+- Passing `-a <harness>` to `lf run` overrides every step in that Run
+  (including nested Flows and routers) without affecting unrelated child Tasks.
 - `context.docs` in Skill frontmatter attaches extra files whenever that Skill
   runs.
 
 See [Configuration](config.md) for the full precedence rules across personal,
-repository, Wave, Skill, and Graph-step settings.
+repository, Work, Skill, and step settings, or run bare `lf config` to inspect
+per-Skill spend and edit routing in one matrix.
 
-## Compose Graphs, loops, and branches
+## Compose Flows, loops, and branches
 
-Run a Graph from your terminal or on another Machine.
+Start a Run from your terminal or on another Machine.
 
 ```bash
-lf -b graph ship-api                     # headless end to end
-lf graph feature                         # print the first review and its continuation command
-lf --machine mini -b graph ship-api      # run on a remote Machine
-lf graph ship-api --context --json       # preview first step's context without launching
+lf run LOO-12 ship-api                   # run a named Flow on a Task
+lf -b run LOO-12 ship-api                # follow recommendations through checkpoints
+lf --machine mini -b run LOO-12 ship-api          # run on a remote Machine
+lf --explain flow run ship-api --json    # preview resolved Work, checkout, and target without launching
 ```
+
+**One Flow directory per repository.** New repositories store Flows in
+`.lf/flows/`. While an unmigrated repository still has `.lf/graphs/`, Loopflow
+reads exclusively from `.lf/graphs/` and ignores `.lf/flows/` (never merging
+both). Once `.lf/graphs/` is moved (`git mv .lf/graphs .lf/flows`), `.lf/flows/`
+becomes the Flow directory. `lf flow ls` prints which directory it read, and
+`lf flow customize` refuses in an unmigrated repository with the `git mv`
+command.
 
 Mix Skills and mechanical `cmd:` steps:
 
@@ -141,8 +154,8 @@ Mix Skills and mechanical `cmd:` steps:
 ### Loops (`loop:`)
 
 A `loop:` block repeats when its deciding Skill returns `iterate`. A trailing
-breakpoint lets you review that decision before the next pass. The built-in
-`build` Graph puts implementation in an inner loop so the outer loop reviews
+checkpoint lets you review that decision before the next pass. The built-in
+`build` Flow puts implementation in an inner loop so the outer loop reviews
 the whole change.
 
 ```yaml
@@ -160,7 +173,7 @@ the whole change.
 Any Skill can be the deciding step of a loop: it returns `advance`, `iterate`
 (with direction), or `blocked` (with a reason).
 
-During a Graph run, each `iterate` launches the loop’s Skills again in fresh conversations.
+During a Run, each `iterate` launches the loop’s Skills again in fresh conversations.
 For work that needs several passes, `kickoff` groups it into 2–4 substantial
 end-to-end passes, aiming for no more than 5. Within a pass, `implement` keeps
 building while the next item is the same kind of work, and stops cleanly rather
@@ -175,8 +188,11 @@ against real use, writes `.lf/scratch/concept-review.html`, and updates
 case is a note, not a fix. A finding goes under `## Review targets` only when it
 blocks the intended outcome, contradicts recorded direction, or shows the model
 wrong in the area; everything else goes under `## Deferred findings`, where
-`ship-review` puts it in front of a person. The outer loop advances once the
-intended outcome and all `## Review targets` hold.
+`review-and-publish` and `ship-review` fix clear small items in place (typos,
+missed callsites, formatting). `ship-review` surfaces larger follow-ups as
+decision cards.
+The outer loop advances once the intended outcome and all `## Review targets`
+hold.
 
 Aim for one diff a person can review in a sitting. Around 2,000 lines of
 non-test change is a soft ceiling.
@@ -191,8 +207,9 @@ Decision pass 3. Iterating repeats 2 steps, back to sync.
 The Skill's rule for the case takes precedence. By default, the decider
 iterates for a substantial next pass, even past five, and stops as `blocked`
 if passes fail to converge, the last pass made no progress, a failure repeats
-with nothing learned, or input is missing. `lf work status` shows the reason.
-If the step succeeds and the Graph then fails, status shows the Graph error.
+with nothing learned, or input is missing. `lf work show` shows the reason.
+If the step succeeds and the Run then fails, `lf run show <run-id>` shows the
+Run error.
 
 ### Docs-first (`write-docs`) and QA playbooks (`.lf/qa/`)
 
@@ -216,7 +233,7 @@ output (an empty branch exits cleanly):
     router: triage
     paths:
       repair:
-        graph: code
+        flow: code
         description: "Reproduced defects within the change need repair"
       silence:
         description: "No actionable defect in the supplied change"
@@ -225,7 +242,7 @@ output (an empty branch exits cleanly):
 ### Optimization loops (`optimize`)
 
 ```bash
-lf graph optimize : "cut p50 export time on the 60k-row dataset"
+lf run LOO-12 optimize
 ```
 
 `optimize` measures a baseline, plans one change, implements it, and keeps or
@@ -233,101 +250,223 @@ reverts based on the measurement until no clear improvement remains, then
 compresses and re-measures. Compose it with `deliver` to ship the win:
 
 ```yaml
-# .lf/graphs/speed-up.yaml
-- graph: optimize
-- graph: deliver
+# .lf/flows/speed-up.yaml
+- flow: optimize
+- flow: deliver
 ```
+
+(`- graph:` remains a compatible alias for `- flow:`.)
 
 ## Where a person takes part
 
 ```bash
-lf task create "Compare two layouts for the Task list" --graph feature --run
+lf work create "Compare two layouts for the Task list"
+lf run <ID> feature
 ```
 
 `explore` runs first, on its configured agent, which can differ from the one
-you talk to in the Task conversation. When it finishes, the Graph reaches a
-**breakpoint**. Open the Task from **Now** in Desktop or run
-`lf resume --task <ID>`. Its conversation links to the layouts in
+you talk to in the Task conversation. When it finishes, the Run reaches a
+**checkpoint**. Find it with `lf ready` and open the Task conversation
+with `lf resume <ID>`. It links to the layouts in
 `.lf/scratch/explore.html`, recommends one and presents numbered questions.
-Ask why a layout was recommended and the Graph stays there. Reply “Use the
+Ask why a layout was recommended and the Run stays parked. Reply “Use the
 compact layout and keep the keyboard shortcuts” and planning starts with
-that choice. To take the recommendation as written, run `lf task run <ID>`.
+that choice. To take the recommendation as written, answer the checkpoint or
+run `lf run <ID>`.
 
-Put `- breakpoint` where you want to review what the preceding step produced.
-The builtin `feature` Graph has two such stops.
+Put `- checkpoint` (or `- breakpoint`, its compatible alias) where you want a
+Run to stop and wait for a reply before continuing. The builtin `feature` Flow
+has two such stops.
 
 ```yaml
 # feature (builtin)
 - step: explore
-- breakpoint
-- graph: plan
+- checkpoint
+- flow: plan
 - loop:
-    - graph: build
+    - flow: build
     - step: ship-review
-    - breakpoint          # review the PR before delivery
-- graph: deliver
+    - checkpoint          # review the PR before delivery
+- flow: deliver
 ```
 
-After `ship-review`, the conversation links to `.lf/scratch/ship-review.html`
-and explains what ships and what was left out. If the worker recommends
-delivery, you can still reply “Fix keyboard focus first.” The build loop
-runs again with that feedback. Open the review with
-`lf page open .lf/scratch/ship-review.html` or in Desktop Files, then use
-`⌘↩` to send your choices to the Task. If a worker reports that it is
+A checkpoint's `question` is its name (or the preceding step's name when
+unnamed), and its one option is `continue`. `lf ready`
+lists checkpoints waiting for you across this Machine and every live registered
+Machine, with a compact copyable answer command and `lf work show` hint:
+
+```bash
+lf run <ID>                                  # continue whatever stop waits now
+lf run <ID> --generation <n>                 # only the stop you reviewed, as `lf ready` prints it
+lf run <run-id>@<n> --decision iterate       # a loop's next move: advance, iterate or blocked
+```
+
+Plain `lf run <ID>` continues the current stop. To answer only the checkpoint
+you reviewed, use `<ID> --generation <n>` for a Work or `<run-id>@<n>` for
+one Run. These replies route to the Machine running the Work. To give direction
+on a primary Run, use `--reason` with the unfenced form or `lf steer <ID>`.
+
+An answer's `value` (`continue`, or a loop decision: `advance`, `iterate`,
+`blocked`) is recorded on the step. It does not select an `xor:` branch.
+
+**Who receives a checkpoint.** `lf attend <ID>` and `lf unattend <ID>`
+(`lf work attend` / `lf work unattend`) set `WorkExecution.attended` on the
+Machine running the Work. With `--json`, both commands return the updated
+`WorkExecution`. The Machine determines the checkpoint's addressee when it
+reads or answers the stop.
+
+- Attended Work addresses checkpoints to you. `lf ready` includes those
+  checkpoints when the Work's status is `waiting`.
+- With `attended: false`, the Machine looks for the nearest attended ancestor
+  with an unfinished primary Session here and sends it a single notice steer,
+  without starting or waking the child's own conversation.
+  The checkpoint falls back to you when there is no such Session.
+- Unattending Work (`lf unattend <ID>`) also makes any idle, unviewed Task
+  conversation eligible for clean dormant shutdown once its turn settles.
+- Attending a child redirects any waiting checkpoint to you in `lf ready` and
+  notifications immediately. The addressee determines who gets the notice.
+  It doesn't restrict who can answer.
+
+**Which checkpoint a reply reaches.** Each Machine counts generations across
+all primary Runs of a Work, including replaced Flows. Completing or abandoning
+Work interrupts the waiting step. Reopening it creates a new step ID at the
+next generation.
+
+```console
+$ lf work abandon LOO-12                # closes waiting checkpoint at generation 2
+$ lf work reopen LOO-12                 # restores the checkpoint at generation 3
+$ lf run LOO-12 --generation 1          # generation 1 was already answered earlier
+Already answered continue.
+$ lf run LOO-12 --generation 2          # generation 2 closed when LOO-12 was abandoned
+Error: Checkpoint step_0000… no longer waits
+$ lf run LOO-12 --generation 3          # advances only the reopened checkpoint
+Answered continue.
+```
+
+Replies check `(run_step_id, generation)` atomically. If two clients answer
+the same checkpoint, one gets `accepted` and advances the Run. The other gets
+`already_answered` with the winning answer (`answered_at`, `answered_value`,
+`answered_from` naming the Machine, and `answered_by`).
+
+`lf run show <run-id>` prints each checkpoint's step ID, generation, and
+recorded answer. In `run.show`, a `RunStep.stop` is a `checkpoint` or an
+`external_wait`. In Run detail and `machine.state`, a `Checkpoint` carries
+`run_id`, `work_id`, and a nullable `answer`.
+
+Older stores keep existing step IDs, generations, and receipts. If a generation
+matches multiple checkpoints in the named Run or Work, `lf run` stops and
+prints an inspection command. If one match still waits, it also prints
+`lf run <step-id> --generation <n>` (equivalently, `lf run <step-id>@<n>`).
+For another Machine, the inspection command includes `--machine <machine-id>`
+and the reply includes `--work <work-id>`.
+
+Before building `.lf/scratch/ship-review.html`, `ship-review` fixes small,
+clear improvements on the branch (such as a release-note typo or missed
+callsite that ships without another `concept-review` or `qa`) and refreshes the
+PR; if the PR should not ship without a larger fix, it writes
+`## Review targets` into `.lf/scratch/plan.md` and recommends `iterate`. After
+`ship-review`, the conversation links to `.lf/scratch/ship-review.html`,
+summarizing what ships, any in-place fixes, and decision cards (`File Task` or
+`Drop`) for real scope or trade-off calls (click `Fix here` on a card to pull
+one into the PR). If the worker recommends delivery, you can still reply “Fix
+keyboard focus first.” The build loop runs again with that feedback. Open the
+review with `lf page show .lf/scratch/ship-review.html`,
+then use `⌘↩` to send your choices to the Task. If a worker reports that it is
 blocked, the reason stays visible until you resolve it. Delivery merges the
 PR and completes the Task.
 
-The built-in research Graph uses `step: research` to select the Skill with
-the same name as the Graph. It runs once per pass. To repeat the investigation
-with new direction, include the decision and your reply.
+The built-in `research` Flow uses `step: research` to select the Skill with
+the same name as the Flow. It runs once per pass. To repeat the investigation
+with new direction, include the decision and your reply:
 
 ```bash
-lf task run LOO-12 --decision iterate --reason "Compare keyboard use"
+lf run LOO-12 --decision iterate --reason "Compare keyboard use"
 ```
 
 The Task conversation includes `--at-arrival` when it continues a review.
 A reply from an earlier visit leaves the current visit available.
 
-To give a breakpoint a name, write `- breakpoint: layout-choice`.
-`lf task run <ID> --from layout-choice` goes directly to that marker.
-`lf task run <ID> --from explore` runs the Skill again. A jump straight to
-a breakpoint shows where continuing will take you. In an existing Graph,
-`interactive: explore` means `explore` followed by a breakpoint. If your Task
-was already waiting to start that Skill, its next run uses the captured Skill
-and stops with its result. A run already in progress finishes in its original
-Graph. Its recorded step numbers stay the same in history.
+To give a checkpoint a name, write `- checkpoint: layout-choice`.
+`lf run <ID> --from layout-choice` goes directly to that marker.
+`lf run <ID> --from explore` runs the Skill again. A jump straight to
+a checkpoint shows where continuing will take you. In an existing repository
+Flow, legacy `interactive: explore` still compiles as `explore` followed by
+a checkpoint (prefer the two-line `- explore` / `- checkpoint` form in new
+Flows). A Run already in progress finishes in the Flow captured when it
+started; its recorded step numbers stay the same in history.
 
-Run `lf explore` to develop the alternatives together in your terminal.
-Run `lf graph feature` to review finished steps in your terminal. At each
-breakpoint the Graph prints the result, artifact links, and its recommended
-next step, then exits. Use the printed run ID to continue in the original
-checkout. The continuation uses the Graph captured when the run started.
+Inspect and manage Runs with `lf run`. The list shows one row per Run, newest
+admission first. Its IDs work with `lf run show` and `lf run pause`, even after
+a Run continues past a checkpoint. Pass `--limit <n>` to cap rows or the last
+ID as `--after <run-id>` to read the next page with the same filters.
 
 ```bash
-lf graph continue <run-id>
-lf graph continue <run-id> --decision iterate --reason "Compare keyboard use"
-lf -b graph continue <run-id>    # follow the defaults at later breakpoints
-lf graph list --runs --state breakpoint   # find runs still waiting
-lf graph show <run-id>                    # inspect a saved run
+lf run ls                                 # recent and active Runs
+lf run ls --work LOO-12 --current         # current Run for one Work
+lf run show <run-id>                      # inspect a saved or live Run
+lf run pause <run-id>                     # hold the Run and keep the conversation open
+lf run pause <run-id> --stop              # stop the current Run so another can start
+lf run LOO-12                             # continue the primary Run (`lf run start LOO-12`)
 ```
 
-Task and standalone runs appear as **Breakpoint** while the review is waiting.
-Once the review is resolved, an earlier run that exited successfully reads
-**Completed**. If another run started from that breakpoint, history shows
-**continued by** and its ID.
-In JSON, `continued_by` holds that ID or `null`. The earlier run's diagram
-still shows where it stopped.
+### Ephemeral Flows and primary Runs
 
-Each parked run can be continued once. `--reason` passes your direction to
-the next step. At a loop breakpoint, `--decision advance` moves past the
-loop and `--decision iterate` repeats it. A direct Graph run in a Task
-checkout leaves the Task at its saved position.
+Any agent or person can draft a one-off Flow for a single Run without adding a
+file to `.lf/flows/`. Write a YAML file in `.lf/scratch/` (or pass inline YAML)
+and admit it with `--flow`:
+
+```bash
+cat > .lf/scratch/migrate-flow.yaml <<'EOF'
+- cmd: help work
+- checkpoint: approve
+- cmd: help ws
+EOF
+
+lf run LOO-12 --flow .lf/scratch/migrate-flow.yaml --request-id mig-1 --json
+```
+
+When the Run reaches `approve`, `lf ready` lists the parked checkpoint
+and its generation if it is addressed to you:
+
+```bash
+lf ready --json
+lf run <ID> --generation <generation> --json
+# {"kind": "accepted", ...}
+```
+
+A Run freezes either a named repository/builtin Flow (`flow.kind = "named"`)
+or an ephemeral Flow (`flow.kind = "ephemeral"`). `--flow <path-or-yaml>` reads
+an existing YAML file path or parses inline YAML directly through the same Flow
+compiler, resolves its Skills in the Workspace checkout, and freezes the
+compiled definition onto the Run at admission — so recovery and Machine moves
+never re-read `.lf/scratch/migrate-flow.yaml`. `lf run show <run-id> --json`
+(`run.show`) shows it as `{"kind": "ephemeral", "compiled": …}`. Reaching the end
+of an ephemeral Flow finishes the Run without completing the Work. A primary
+Run of a named Flow still requests Work completion when it reaches the end.
+Pass `--request-id` to retry admission and recover the same Run ID (on the
+socket, `run.admit` carries `creation_id` in the operation body with a `null`
+envelope `idempotency_key`, takes `work_id` with no `directory`, and selects
+Flows through `flow: {"kind": "named", ...} | {"kind": "inline", ...}`).
+Replaying a completed `creation_id` after the Run was
+replaced or its Workspace retired returns the live `Ended` reading (with
+`workspace.ended_at` when retired) instead of `outcome_unknown`. A second answer
+for an already answered checkpoint returns `already_answered` with the winning
+answer.
+
+At most one live primary Run holds a Workspace at a time — including while
+waiting at a checkpoint or recovering after a carrier exit — until it ends,
+fails, or is explicitly replaced. Admitting a second concurrent primary Run on
+the same Workspace fails with `conflict` naming the active `run_id`. Standalone
+Flows started with `lf flow run <flow>` (or bare `lf <flow>`) run beside any
+primary Run without moving its cursor. When a standalone Run parks, it prints
+`lf run <run-id>@1`; pass `--reason "…"` to steer its next pass,
+or stop a live standalone attempt with `lf run pause <run-id> --stop` (plain
+`pause` is refused on standalone Runs because there is no Work hold).
 
 ### Build and customize review pages
 
-Review skills (`ship-review`, `explore`, `concept-review`, `qa`, `demo`) write
-body-only HTML fragments under `.lf/scratch/<name>.page.html` and compile them into
-self-contained pages with `lf page build`:
+Review skills write body-only HTML under `.lf/scratch/<name>.page.html` and
+compile it into a self-contained page with `lf page build`.
 
 ```html
 <!-- .lf/scratch/ship-review.page.html -->
@@ -343,7 +482,7 @@ self-contained pages with `lf page build`:
   <p>Long-running Tasks append one row per backoff tick without pruning.</p>
 </lf-component>
 
-<button data-lf='{"kind":"task.create","title":"Prune retry log rows"}'>File Task now</button>
+<button data-lf='{"kind":"work.create","title":"Prune retry log rows"}'>File Task now</button>
 
 <div data-question="q1" data-label="Rented Machine retry default">
   <p>1. Keep the 3-attempt default for rented Machines?</p>
@@ -354,20 +493,55 @@ self-contained pages with `lf page build`:
 ```bash
 lf page build .lf/scratch/ship-review.page.html              # → .lf/scratch/ship-review.html
 lf page build .lf/scratch/ship-review.page.html --base main  # override diff base
-lf page open .lf/scratch/ship-review.html                    # open in browser or Desktop Files
+lf page show .lf/scratch/ship-review.html                    # show in your browser
 ```
 
 Source files contain body HTML only—no `<html>`, `<head>`, `<style>`, or
 `<script>`. `lf page build` wraps the body with the theme CSS, runtime script,
-and a JSON work stamp (work target, checkout, base/head, build hash), and
-expands:
+and a `#lf-page` JSON work stamp (work target, checkout, base/head, build hash,
+the validated `data-lf` `operations` authorized for browser loopback grants,
+and a `controls` list describing each `data-choice`, `data-multiselect`, and
+`data-question` control—including controls emitted by `<lf-component
+name="decision">`—so Chat on Mac and iPhone can render inline selectable cards
+without parsing HTML; pages built earlier appear as plain links until rebuilt),
+and expands:
 
 - `<lf-diff path="…" [lines="40-68"]>`: real hunks from Loopflow's diff engine
-  (including untracked files and renames; omit `lines` for every hunk in the
-  file). Add `<lf-note line="52">` (new line) or `<lf-note old-line="48">`
-  (deleted line) children; readers can toggle line notes off.
-- `<lf-file path="…" [lines="1-40"]>`: numbered lines as they stand on disk,
-  with optional `<lf-note line="…">` children, for unchanged code.
+  (including untracked files, renames, and deleted files; omit `lines` for
+  every hunk in the file). Add `<lf-note line="52">` (new line) or
+  `<lf-note old-line="48">` (deleted line) children; readers can toggle line
+  notes off.
+- `<lf-file path="…" [lines="1-40"] [changes="inline" | rev="base"]>`: numbered
+  lines as they stand on disk, with optional `<lf-note line="…">` children. Add
+  `changes="inline"` to highlight lines added since the page's base and show
+  deleted lines in place without `@@` hunk headers; when the path has no diff
+  against the base, it renders plainly so the same source builds as a diff or a
+  snapshot. Add `rev="base"` to read the file as it was at the base (including
+  files deleted or rewritten since); pair it with the current file in
+  `<lf-component name="before-after">` when a new type replaces an earlier one.
+  Use `<lf-diff>` for raw hunks.
+- `<lf-map [group="node"]>`: compiler-drawn clickable architecture map with
+  wrapping HTML nodes and SVG wires. Each `<lf-node>` holds content (`key`,
+  `title`, optional `kicker`, `delta`, and `diff="added|changed|removed"`),
+  `<lf-tier>` rows arrange every node key left to right, and
+  `<lf-edge from="…" to="…">` declares connections (`style="dashed"`,
+  `dir="forward|both|none"`, optional `diff="added|changed|removed"`). `kicker`
+  shows current size or pressure and stays visible; `delta` states what changed
+  since the base and hides when `delta:off` is selected, which also neutralizes
+  `added`/`changed` highlights and dims `removed` nodes and wires. Give each
+  `<lf-map>` its own `group` to place multiple focused maps on one page (for
+  example, inside `view:<id>` tabs or stacked `.lf-split` sections). Cyclic or
+  hub topologies that do not fit tiers can use hand-drawn SVG elements with `data-show` and get the same controller
+  and build checks.
+- `data-panel="group:key"` and `data-show="group:key [group2:key2 …]"`:
+  declarative mutually exclusive focus panels. The first `data-panel` in source
+  order for each `group` starts visible; all others start hidden. Clicking (or
+  pressing `Enter`/`Space` on) any `data-show` element activates its target
+  panels (multi-token values jump across groups, such as `data-show="view:map
+  node:work"`). Non-default selections sync to the URL hash (`#node:work`,
+  `#view:api&node:run`), so sibling pages can deep-link directly. Use
+  `data-panel-label` to set the note label for a panel. By default the runtime
+  uses its first heading.
 - `<lf-component name="…">`: expands `.lf/components/<name>/template.html` (and
   optional `style.css`), overriding builtins. Substitutes HTML-escaped
   `{{attr}}` attributes and `<slot>` / `<slot name="…">` children. Built-in
@@ -376,14 +550,83 @@ expands:
 - `data-choice`, `data-multiselect`, `data-question`: interactive controls
   included in the `⌘↩` reply.
 - `data-lf='<partial JSON>'`: expands partial JSON into a strict Machine
-  `Operation` using the build checkout (injecting `directory` and per-click
-  `request_id` where needed) and validates it at build time.
+  `Operation` using the build checkout (injecting `work_id` / `parent_id` and
+  per-click `creation_id` where needed), validates it at build time, and records
+  only filing and steering Work and memory edits (`work.create` without `run`,
+  `work.update`, `steer.send`, `memory.*`) in
+  `#lf-page` (`operations`), so browser loopback grants authorize only those
+  compiled actions.
 
-`lf page build` fails—naming the element and line—on any missing path in
-`<lf-diff>`, `<lf-file>`, or `[data-path]`, any `<lf-diff>` path or range not
-present in the diff, any unknown 7–40 hex commit SHA inside `<code>` (add
-`data-no-check` to opt out), any invalid `data-lf` operation, or any `<script>`
-or `<style>` tag in the source.
+Pages can add, edit, promote, or retire notes only in the checkout's registered
+repository. Use a full ID or a unique prefix from `lf memory ls`. If several
+notes match, use a longer prefix.
+
+```html
+<button data-lf='{"kind":"memory.edit","id":"mem_4d8b","body":"Allow three retries per Task."}'>Update retry policy</button>
+```
+
+In the browser, **Run** replaces the active note's text and shows its full ID
+for use with `lf memory show`. **Cancel** restores the button without sending
+the edit.
+
+An ID found only in Personal Work or another repository appears as missing.
+To edit a Personal note, use
+[`lf memory edit`](work.md#memory) with its full ID.
+
+Pair `<lf-map>` with `data-panel` inside `.lf-split` (sticky map beside detail
+pane) or `.lf-rail-layout` (persistent topic rail beside content pane); pages
+using either layout widen from 860 px to 1280 px while standard review pages
+stay at 860 px:
+
+```html
+<!-- .lf/scratch/tech-map.page.html -->
+<div class="lf-split">
+  <div class="lf-sticky">
+    <lf-map>
+      <lf-node key="work" title="Work &amp; Workspace" kicker="12 RPC" delta="+3 RPC" diff="changed">Work · Workspace</lf-node>
+      <lf-node key="run" title="Flow &amp; Run">Steps · Checkpoints</lf-node>
+
+      <lf-tier label="Core">work</lf-tier>
+      <lf-tier>run</lf-tier>
+
+      <lf-edge from="work" to="run" diff="added"/>
+    </lf-map>
+  </div>
+
+  <div class="lf-pane">
+    <section data-panel="node:work">
+      <h2>Work &amp; Workspace</h2>
+      <lf-file path="src/work.rs" lines="1-40" changes="inline"></lf-file>
+    </section>
+    <section data-panel="node:run">
+      <h2>Flow &amp; Run</h2>
+      <lf-file path="src/run.rs" lines="1-40" changes="inline"></lf-file>
+    </section>
+  </div>
+</div>
+```
+
+`lf page build` fails—naming the element and line—on:
+
+- Any missing path in `<lf-diff>`, `<lf-file>`, or `[data-path]`, any
+  `<lf-diff>` path or range not present in the diff, or an unknown `changes`
+  value on `<lf-file>` (only `inline` is allowed), an unknown `rev` (only
+  `base`), `rev="base"` combined with `changes`, or a path absent at the base.
+- Any unknown 7–40 hex commit SHA inside `<code>` (add `data-no-check` to opt
+  out), invalid `data-lf` operation, or `<script>`, `<style>`, `<html>`, or
+  `<head>` tag.
+- Malformed `group:key` syntax, duplicate `data-panel="group:key"`, a
+  `data-show` targeting a missing panel, or an unreachable `data-panel`.
+  These checks include bindings from `<lf-component>` templates and point
+  to the invocation for template-provided bindings.
+- Invalid `<lf-map>` structure or topology: unknown attributes,
+  unknown `diff` values (only `added`, `changed`, or `removed`), duplicate or
+  unknown node keys, a node missing from or repeated in the tiers, an
+  empty map or tier, a self-loop or duplicate edge, a `<lf-node>` without a
+  matching `data-panel="<group>:<key>"`, a same-tier edge blocked by an
+  intervening node, crossing adjacent-tier edges (reporting both edges and the
+  tier to reorder), or a skip-tier edge that cannot share an outer column
+  within two non-interleaving gutter lanes per side.
 
 Customize review pages for your repository without forking builtins:
 
@@ -392,125 +635,217 @@ Customize review pages for your repository without forking builtins:
 - **Components:** add `.lf/components/<name>/template.html` (and optional
   `style.css`) to define new `<lf-component>` blocks or override `decision` /
   `before-after`.
-- **Skill rules:** extend a built-in review skill with `extends: lf:ship-review`
-  (or `explore`, `concept-review`, `qa`, `demo`) in `.lf/skills/` to add
-  repository-specific sections or checks while keeping the base skill.
+- **Skill rules:** use `extends: lf:<name>` in `.lf/skills/<name>.md` to add
+  repository-specific checks to a built-in review skill.
 
 Run `lf help page` for the full authoring contract, and see
 [Review pages](surfaces.md#review-pages) for how pages behave in browsers,
 Desktop, and offline.
 
-### Built-in Graphs
+### Technical maps and reviews (`tech-review`)
+
+One Skill maps internal seams, public interfaces, or both at `HEAD`—with
+in-place diff highlights against a base revision—then turns the map into ranked
+discussion topics. It is a Skill, not a Flow, so it runs in your conversation
+with nothing to park at.
 
 ```bash
-lf work run LOO-13 quick    # builds from the brief, runs qa, and lands when CI passes
+lf tech-review                       # map changes on this checkout, then review them into topics
+lf tech-review origin/main~38        # pin an explicit diff base
+lf tech-review cli snapshot          # snapshot the CLI surface at HEAD with no diff marks
+lf tech-review map only              # stop after tech-map.html
 ```
 
-| Graph | What it does |
+It opens `.lf/scratch/tech-map.html` with `.lf/scratch/tech-map.md` beside it,
+then `.lf/scratch/tech-topics.html`, where you answer the ranked decisions in
+one `⌘↩` reply.
+
+**Scope and base are independent.** Scope chooses which maps to draw—internal
+seams, named public surfaces, or both—matched to the request or Work. When a
+review spans multiple domains, it builds focused `<lf-map>` views on one page,
+one `<lf-map group="<id>">` per slice (internal seams, `cli`, `api`,
+`desktop`). Node panels show defining data structures, schemas, and API
+contracts—omitting implementation bodies—using `<lf-file changes="inline">` for
+contracts at `HEAD`. When new files or types replace an earlier concept, pair
+the new contract against the one that served the closest role at base in
+`<lf-component name="before-after">` (`<lf-file rev="base">` before,
+`<lf-file>` after) instead of a wall of added lines, and show replaced nodes
+on the map with `diff="removed"`. Measured size or pressure stays
+in `kicker`; change since the base goes in `delta` alongside `diff` highlights
+on nodes and edges.
+
+Base is one revision that marks changes across the whole page. `tech-review`
+always picks a base without stopping to ask:
+
+1. A revision named in the request.
+2. On a Work with delivered children, the first parent of their earliest
+   integration commit (including squash merges).
+3. The checkout's default diff base (the Task diff base, or merge-base with the
+   default branch—so running on a Task branch maps that branch's changes).
+4. `HEAD`, producing a snapshot with no `diff` marks, `delta` badges, or change
+   toggle. Asking for a snapshot also sets the base to `HEAD`.
+
+Because page builds read the working tree, the map always ends at the
+checkout's `HEAD`; to review an older range, use a Workspace at that revision.
+`.lf/scratch/tech-map.md` records the resolved scope, base SHA, and head SHA
+alongside structural changes, surface counts, reproducible
+queries, and verified doc or help drift.
+
+The review chooses angles to fit the mapped scope (internal write/recovery
+seams, naming and concepts, caller journeys, or public boundaries and doc
+drift), reading directly when scope fits in one window or fanning out parallel
+headless `lf -b` sessions into `.lf/scratch/tech-review/<angle>.md` when
+breadth warrants it. It spot-checks uncertain or conflicting claims, shows
+contrasting perspectives only on genuine disagreement, opens the ranked
+decisions in `.lf/scratch/tech-topics.html`, and links each topic to its map
+nodes in both directions.
+
+Declare core contract files and public surfaces once in
+`.lf/skills/tech-review.md`:
+
+```markdown
+---
+extends: lf:tech-review
+---
+## Contract and schema paths
+
+- `api/schema.json`
+- `db/SCHEMA.md`
+- `src/contract/`
+
+## Public surfaces
+
+- **CLI** (`cli`). Count commands in `src/cli/mod.rs` and check `mycli help --all --json` and `docs/cli.md`.
+- **HTTP API** (`api`). Compare `openapi.json` with handlers in `src/http/` and callers in `clients/`.
+```
+
+### Built-in Flows
+
+```bash
+lf run LOO-13 quick         # builds from the brief, runs qa, and lands when CI passes
+```
+
+| Flow | What it does |
 |---|---|
 | `feature` | Choose a direction after `explore`, then review the built change after `ship-review` |
-| `code` | Same as `feature`, starting at `plan` (default when no Graph is configured) |
+| `code` | Same as `feature`, starting at `plan` (default when no Flow is configured) |
 | `quick` | loop(`sync` → `implement`) → `qa` → `land` |
 | `pursue` | `plan` then `build` from request to published PR |
 | `research` | Review the findings after each research pass and decide whether to investigate further |
 | `optimize` | Iterative measure → change → keep/revert loop |
 
 `quick` takes a small, clear change straight from the brief to a merged PR with
-no breakpoint. Desktop's Start menu marks it **merges without asking**, and
-`lf task auto off <ID>` still pauses before `land`. A brief bigger than one
+no checkpoint. Desktop's Start menu marks it **merges without asking**, and
+`lf work update <ID> --auto off` still pauses before `land`. A brief bigger than one
 bounded change stops `quick` at `implement`, blocked, before anything is built.
 
 Copy any builtin to customize it for your team:
 
 ```bash
-lf graph customize feature                # writes .lf/graphs/feature.yaml
-lf --work product config set graph feature  # inherited across product
+lf flow customize feature                # writes .lf/flows/feature.yaml
+lf flow show feature                     # inspect the resolved Flow definition
 ```
 
-### Describe a Graph
+### Describe a Flow
 
 ```yaml
-# .lf/graphs/ship-api.yaml
+# .lf/flows/ship-api.yaml
 description: Build the endpoint, audit it, then deliver.
 steps:
 - implement
 - audit
 - demo
-- breakpoint
-- graph: deliver
+- checkpoint
+- flow: deliver
 ```
 
 ```console
-$ lf graph list
+$ lf flow ls
+# reading .lf/flows/
 code       Build and deliver. You review the change before it merges.
-my-graph
+my-flow
 ship-api   Build the endpoint, audit it, then deliver.
 ```
 
-`description:` is one line saying what running the Graph gets you. Desktop's
-Start menu shows it beside the Graph's name and counts the breakpoints. A
-Graph written as a bare list still runs and appears under **More ›**.
+`description:` is one line saying what running the Flow gets you. Desktop's
+Start menu shows it beside the Flow's name and counts its checkpoints. A Flow
+written as a bare list still runs and appears under **More ›**.
 
-This command shows the workflow from Desktop’s New Task sheet, including
-breakpoints in composed Graphs and branches.
+This command shows the compiled step structure, including checkpoints in
+composed Flows and branches:
 
 ```bash
-lf graph list --json | jq '.[] | select(.name=="code") | .workflow'
+lf flow ls --json | jq '.[] | select(.name=="code") | .workflow'
 ```
 
-A Graph whose definition cannot load has a null `workflow`.
+A Flow whose definition cannot load has a null `workflow`.
 
 ### Auto
 
-Auto is a setting on the Task: on, off, or never set. While it is on, the
-Graph follows each worker’s proposed continuation through breakpoints and may
-merge the PR. Turning on **Auto** in Desktop also starts the Task.
+Auto is a setting on the Task: on, off, or never set. Flows without checkpoints
+run straight to `ended` without needing auto. While auto is on, the Run follows
+each worker’s proposed continuation through checkpoints (using the same atomic
+reply path) and may merge the PR. Turning on **Auto** in Desktop also starts
+the Task; on the CLI, `lf work update <WORK> --auto on` only writes the mark
+and `lf run <WORK>` starts or continues the Run.
 
 ```bash
-lf task auto on LOO-12              # continue through breakpoints and allow merge
-lf task status LOO-12               # LOO-12  moving · auto: on by Maya, Nov 18 09:04
-lf task auto off LOO-12             # LOO-12: auto off
+lf work update LOO-12 --auto on                       # allow checkpoint continuation and merge
+lf run LOO-12                                         # start or continue the Run
+lf work show LOO-12                                   # LOO-12  moving · auto: on by Maya, Nov 18 09:04
+lf work update LOO-12 --auto off --reason "hold PR"   # LOO-12: auto off
 ```
 
-- Turn auto on while `build` runs and the Graph takes the recommendation
-  when it reaches the breakpoint after `ship-review`.
-- `lf task auto off` kills nothing. The run waits at its next breakpoint,
-  or before a merging step (`lf land`, `lf pr arm`, `pr-land`): "Waiting at pr
-  land: auto is off (Maya). `lf task auto on INF-1` lands it." Auto-merge that
-  Loopflow armed is disarmed.
-- Off stands: only `lf task auto on` turns it back on; an `auto: on` in
-  configuration never does. `lf -b task run` crosses breakpoints for that invocation only.
-  With auto off it still waits at the landing step.
-- Never set, a run that reaches a merging step lands; `lf task run` says so on
-  its `merges:` line. A failing run leaves auto alone.
-- `auto: on` beside `graph:` in a Wave's config turns auto on for every Task
-  that takes the Graph up. Reopening a Task clears it.
+- Turn auto on while `build` runs and the Run takes the recommendation
+  when it reaches the checkpoint after `ship-review`.
+- `lf work update <WORK> --auto off` kills nothing. The Run waits at its next
+  checkpoint, or before a merging step (`lf land` or `pr-land`):
+  "Waiting at pr land: auto is off (Maya). `lf work update INF-1 --auto on`
+  lands it." Auto-merge that Loopflow armed on GitHub is disarmed.
+  `lf run pause <RUN_ID>` also disarms an armed merge on the Run's checkout
+  without writing a hold mark.
+- Off stands: only `lf work update <WORK> --auto on` turns it back on;
+  `lf run`, `lf -b run`, `lf run --from <step>`, and `auto: on` in
+  configuration all still wait at the merging step. `lf -b run` crosses
+  checkpoints for that invocation only.
+- Never set, a Run that reaches a merging step lands; `lf run` says so on
+  its `merges:` line. A failing Run leaves auto alone.
+- Reopening a Task clears auto.
+- Turning `auto` on never starts a Task conversation, lets any existing idle,
+  unviewed Task conversation shut down cleanly once its turn settles, and keeps
+  `lf steer <ID>` from booting or waking one. To start a conversation on an
+  `auto` Task anyway, message it in Desktop **Chat**, switch to **TUI**, or run
+  `lf steer <session>` / `lf resume <ID>` (an explicit Chat conversation stays
+  warm across turns).
 
 ### Failure and retries
 
 - A failed step is tried again, up to three attempts, starting at that step (earlier steps stay done).
   Pre-launch failures (such as a missing harness CLI) fail immediately so you
-  can fix them and run `lf work run`.
-- If a headless OpenCode or Pi agent asks a question, the run stops and prints
-  it; answer with `lf steer LOO-12 "…"` and continue with `lf work run LOO-12`.
+  can fix them and run `lf run`.
+- If a headless OpenCode or Pi agent asks a question, the Run stops and prints
+  it; answer with `lf steer LOO-12 "…"` and continue with `lf run LOO-12`.
 
 | Task state | Meaning |
 |---|---|
-| `unstarted` | No worktree yet |
-| `idle` | Checked out and ready to run, stopped, or paused by [`lf task pause`](work.md#pause-a-task) |
-| `active` | Needs attention, including a Task at a breakpoint |
-| `moving` | Graph running, whatever the auto setting |
+| `unstarted` | No Workspace yet |
+| `idle` | Checked out and ready to run, stopped, or paused by [`lf run pause`](work.md#pause-a-task) |
+| `active` | Needs attention, including a Task parked at a checkpoint |
+| `moving` | Run executing, whatever the auto setting |
 | `done` / `abandoned` | Completed / dropped |
 
 ## Run Tasks on pools or rented machines
 
 ```bash
-lf work run LOO-12 --pool lab --rent code --quote   # preview placement and max cost
-lf work run LOO-12 --pool lab --rent code           # run on a free `lab` box or rent from `code`
+lf run LOO-12 --pool lab --rent code --quote   # preview placement and max cost
+lf run LOO-12 --pool lab --rent code           # run on the least-loaded `lab` box or rent from `code`
 ```
 
-When the run ends, its Sessions and Graph history copy back to your machine
-before any rented box is returned. See [Machines](ops.md#machines).
+Commit and push Flow and Skill changes before starting a Task on another
+Machine. A new Workspace reads definitions from the commit it will hold.
+Each unfinished Task occupies one pool slot, including while it waits for
+review. A rented run copies its Sessions and Run history home before the
+box is returned. For slot sizing and failed launches, see [Machines](ops.md#machines).
 
 ## Work briefs
 

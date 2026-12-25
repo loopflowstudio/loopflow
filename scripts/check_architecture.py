@@ -22,6 +22,7 @@ import sqlite3
 import subprocess
 import sys
 from collections import Counter
+from collections.abc import Iterator
 from contextlib import closing
 from dataclasses import asdict, dataclass
 from pathlib import Path
@@ -50,7 +51,7 @@ CONFIG_GUARD = (
 LF_MOD = Path("rust/loopflow/src/lf/mod.rs")
 CRATE_MANIFEST = Path("rust/loopflow/Cargo.toml")
 PROVIDERS = Path("rust/loopflow-storage/src/provider.rs")
-GRAPHS = Path(".lf/graphs")
+FLOWS = Path(".lf/flows")
 
 CODE_TOKEN = re.compile(r"`([^`]+)`")
 MARKDOWN_LINK = re.compile(r"\[([^]]+)]\(([^)]+)\)")
@@ -90,13 +91,15 @@ WORKSPACE_SQL_WRITE = re.compile(
 WORKSPACE_STORAGE = Path("rust/loopflow-storage/src/sqlite/workspaces.rs")
 WORKSPACE_OPS = Path("rust/loopflow-execution/src/ops/workspace.rs")
 GIT_WORKTREES = Path("rust/loopflow-execution/src/git/worktrees.rs")
-APPLY_PLACEMENT = re.compile(r"\bapply_placement_plan\b")
-UNOWNED_WORKSPACE_WRITES = {
+MATERIALIZE_WORKSPACE = re.compile(r"\b(?:(?P<definition>fn)\s+)?materialize_workspace\b")
+WORKTREE_ADD_SHELL = re.compile(r"\bworktree\s+add\b")
+WORKTREE_ADD_ARGS = re.compile(r"\s*(?:,|\)\s*\.\s*arg\s*\()\s*")
+WORKSPACE_WRITES = {
     "reserve_workspace",
-    "record_unowned_sync",
-    "reserve_unowned_pr",
-    "attach_unowned_pr",
-    "record_unowned_pr_copy",
+    "sync_workspace",
+    "reserve_workspace_pr",
+    "attach_workspace_pr",
+    "record_workspace_pr_copy",
     "settle_unowned_pr",
     "end_unowned_workspace",
 }
@@ -107,7 +110,6 @@ FORBIDDEN_CONTRACT_SUFFIXES = (
     "Node",
     "Overlay",
     "Payload",
-    "Reading",
     "Record",
     "Response",
     "Snapshot",
@@ -116,6 +118,7 @@ FORBIDDEN_CONTRACT_SUFFIXES = (
 OPS_SEAMS = {"work": ("git", "linear"), "workspace": ("linear",), "run": ("linear",)}
 WORK_STORE_WRITES = {
     "add_memory",
+    "add_memory_in",
     "append_task_comment",
     "edit_memory",
     "edit_work_settings",
@@ -141,37 +144,15 @@ LEAVING_REFERENCES = {
     ("provider_session_accounts", "rust/loopflow-storage/src/sqlite.rs"),
     ("provider_session_accounts", "rust/loopflow-storage/src/sqlite/session_events.rs"),
     ("provider_session_accounts", "rust/loopflow-storage/src/sqlite/sessions.rs"),
+    # Read-only binary inspection before promotion also accepts the previous owner schema.
+    ("graph_processes", "rust/loopflow-storage/src/sqlite/processes.rs"),
+    ("graph_process_steps", "rust/loopflow-storage/src/sqlite/processes.rs"),
+    ("task_graphs", "rust/loopflow-storage/src/sqlite/processes.rs"),
     # Prune reads older registries without claiming or migrating them.
     ("task_checkouts", "rust/loopflow-storage/src/sqlite.rs"),
 }
 # Delete entries when producers import these DTOs.
-UNPRODUCED_CONTRACTS = {
-    "Checkpoint",
-    "CheckpointAnswer",
-    "CheckpointOption",
-    "CheckpointReplyRequest",
-    "CheckpointReplyResult",
-    "FlowSource",
-    "MachineState",
-    "ReadyItem",
-    "ReadyItemKind",
-    "ReadyList",
-    "Run",
-    "RunStatus",
-    "RunStep",
-    "RunStepState",
-    "Session",
-    "SessionStatus",
-    "SkillUsage",
-    "Steer",
-    "SteerTarget",
-    "TaskSpend",
-    "Usage",
-    "UsageReport",
-    "Viewers",
-    "WorkState",
-    "WorkspaceList",
-}
+UNPRODUCED_CONTRACTS: set[str] = set()
 
 TEXT_SUFFIXES = {".md", ".py", ".rs", ".sh", ".sql", ".swift", ".toml", ".yaml", ".yml"}
 SCAN_ROOTS = (
@@ -192,6 +173,7 @@ SCAN_ROOTS = (
     Path("rust/loopflow-execution"),
     Path("rust/loopflow-storage"),
     Path("swift/Loopflow"),
+    Path("swift/LoopflowDesign"),
     Path("swift/LoopflowMac"),
     Path("swift/README.md"),
     Path("website"),
@@ -333,7 +315,7 @@ def _discover_commands(root: Path) -> tuple[set[str], set[str]]:
 
 def _discover_internal_graph_commands(root: Path, internal: set[str]) -> Counter[str]:
     commands: set[str] = set()
-    graphs = root / GRAPHS
+    graphs = root / FLOWS
     if not graphs.is_dir():
         return Counter()
     for path in sorted((*graphs.glob("*.yaml"), *graphs.glob("*.yml"))):
@@ -544,7 +526,7 @@ def _persistence_errors(tables: set[str], persistence: Counter[str]) -> list[str
 
 
 def _unescape(literal: str) -> str:
-    """Read the Rust escapes that can separate SQL words."""
+    """Read the Rust escapes that can separate words."""
     joined = re.sub(r"\\\n\s*", "", literal)
     return re.sub(r"\\[nrt]", " ", joined).replace(r"\"", '"')
 
@@ -580,7 +562,7 @@ def _words(names: set[str], flags: int = 0) -> re.Pattern[str]:
 def _workspace_writer_errors(sources: dict[Path, str]) -> list[str]:
     """Workspace owns DML. Task lifecycle transactions compose its storage primitives."""
     errors = []
-    writes = _words(UNOWNED_WORKSPACE_WRITES)
+    writes = _words(WORKSPACE_WRITES)
     for path, source in sources.items():
         if path == WORKSPACE_STORAGE:
             continue
@@ -593,17 +575,45 @@ def _workspace_writer_errors(sources: dict[Path, str]) -> list[str]:
                             f"Workspace SQL writes {table.lower()} "
                             f"outside its storage module at {path}:{line}"
                         )
-        if path == WORKSPACE_OPS or not (writes.search(source) or APPLY_PLACEMENT.search(source)):
+        if path == WORKSPACE_OPS or not writes.search(source):
             continue
         code = _rust_code(source)
         for call in writes.finditer(code):
             line = code.count("\n", 0, call.start()) + 1
             errors.append(f"Workspace write {call[0]} outside ops/workspace at {path}:{line}")
-        for call in APPLY_PLACEMENT.finditer(code):
-            if path == GIT_WORKTREES and code[:call.start()].rstrip().endswith("fn"):
-                continue
-            line = code.count("\n", 0, call.start()) + 1
-            errors.append(f"apply_placement_plan outside ops/workspace at {path}:{line}")
+    return errors
+
+
+def _raw_worktree_adds(source: str) -> Iterator[int]:
+    worktree = None
+    for token in RUST_NON_CODE.finditer(source):
+        if not (literal := token["string"]):
+            continue
+        value = literal[literal.index('"') + 1 : literal.rindex('"')]
+        if token["hashes"] is None:
+            value = _unescape(value)
+        if WORKTREE_ADD_SHELL.search(value):
+            yield token.start()
+        if value == "add" and worktree is not None:
+            separator = _rust_code(source[worktree.end() : token.start()])
+            if WORKTREE_ADD_ARGS.fullmatch(separator):
+                yield worktree.start()
+        worktree = token if value == "worktree" else None
+
+
+def _workspace_checkout_errors(sources: dict[Path, str]) -> list[str]:
+    errors = []
+    for path, source in sources.items():
+        if path != WORKSPACE_OPS and "materialize_workspace" in source:
+            for call in MATERIALIZE_WORKSPACE.finditer(_rust_code(source)):
+                if path == GIT_WORKTREES and call["definition"]:
+                    continue
+                line = source.count("\n", 0, call.start()) + 1
+                errors.append(f"materialize_workspace outside ops/workspace at {path}:{line}")
+        if path != GIT_WORKTREES and "worktree" in source:
+            for offset in _raw_worktree_adds(source):
+                line = source.count("\n", 0, offset) + 1
+                errors.append(f"git worktree add outside git/worktrees at {path}:{line}")
     return errors
 
 
@@ -964,6 +974,7 @@ def check_repository(root: Path = REPO_ROOT) -> Report:
         errors.extend(_wave_locator_errors(sources))
         errors.extend(_leaving_errors(migrations, sources))
         errors.extend(_workspace_writer_errors(sources))
+        errors.extend(_workspace_checkout_errors(sources))
         seams = _ops_seams(sources, errors)
         errors.extend(_crate_boundary_errors(root))
         errors.extend(_contract_errors(sources))

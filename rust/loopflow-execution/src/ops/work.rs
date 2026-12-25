@@ -1,27 +1,121 @@
 //! Work planning on the answering Machine, independent of Git and trackers.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 
+use crate::engine::{Error, ErrorCode};
 use loopflow_model::comment::TaskComment;
-use loopflow_model::contract::{SyncStatus, WorkDetail, WorkList};
+use loopflow_model::contract::{
+    RunState, SyncStatus, WorkAttendance, WorkDetail, WorkExecution, WorkList, WorkSpend,
+};
 use loopflow_model::durable::{MemoryId, RepositoryId, TaskId};
 use loopflow_model::id::WorkId;
 use loopflow_model::plan::PlanField;
+use loopflow_storage::execution::{TaskSection, TaskState};
 use loopflow_storage::planning_sync::TrackerKind;
-use loopflow_storage::sqlite::children::WorkRetirement;
 use loopflow_storage::sqlite::repositories::RepositoryRegistration;
-use loopflow_storage::sqlite::work_tree::WorkRow;
+use loopflow_storage::sqlite::work_memories::{MemoryLookup, MemoryRepository};
+use loopflow_storage::sqlite::work_tree::{ListedWork, WorkListQuery, WorkRow};
 use loopflow_storage::sqlite::SqliteStore;
 use loopflow_storage::work::task::{Task, TaskUpdate};
 use loopflow_storage::StoreResult;
 
-pub fn detail(repo: Option<&Path>, address: &str) -> anyhow::Result<Option<WorkDetail>> {
+pub fn detail(
+    repo: Option<&Path>,
+    checkout: Option<&Path>,
+    address: &str,
+) -> anyhow::Result<Option<WorkDetail>> {
+    let Some(store) = work_reader()? else {
+        return Ok(None);
+    };
+    let _snapshot = store.read_snapshot()?;
+    let repo = repo.map(Path::to_string_lossy);
+    let Some(mut detail) = store.work_detail(repo.as_deref(), checkout, address)? else {
+        return Ok(None);
+    };
+    if detail.lineage.iter().any(|work| work.is_repository())
+        && (match detail
+            .work
+            .owner
+            .as_ref()
+            .and_then(|owner| owner.machine_id.as_ref())
+        {
+            Some(owner) => *owner == store.saved_local_machine()?.id,
+            None => true,
+        })
+    {
+        detail.execution = super::machine_state::observed_execution(&store, &detail.work.id)?;
+    }
+    Ok(Some(detail))
+}
+
+/// The auto mark on a Work, if anyone set one.
+pub fn auto(id: &WorkId) -> anyhow::Result<Option<loopflow_storage::sqlite::Auto>> {
+    let Some(store) = work_reader()? else {
+        return Ok(None);
+    };
+    Ok(store.task_auto(&TaskId::from_raw(id.as_str()))?)
+}
+
+fn work_reader() -> anyhow::Result<Option<SqliteStore>> {
     let path = crate::store::database_path_from_env()?;
-    Ok(loopflow_storage::sqlite::work_detail::work_detail(
+    Ok(SqliteStore::open_work_reader(
+        &path,
+        crate::store::token_key::encryption_key,
+    )?)
+}
+
+pub fn select(
+    repo: Option<&Path>,
+    checkout: Option<&Path>,
+    address: &str,
+) -> anyhow::Result<Option<WorkId>> {
+    let Some(store) = work_reader()? else {
+        return Ok(None);
+    };
+    let repo = repo.map(Path::to_string_lossy);
+    Ok(store.select_work_anywhere(repo.as_deref(), checkout, address)?)
+}
+
+pub fn remote_owner(id: &loopflow_model::durable::MachineId) -> anyhow::Result<Option<String>> {
+    let Some(store) = work_reader()? else {
+        return Ok(None);
+    };
+    if store.saved_local_machine()?.id == *id {
+        return Ok(None);
+    }
+    Ok(Some(
+        crate::store::machines::machine_by_id(&store, id)?
+            .and_then(|machine| machine.label)
+            .unwrap_or_else(|| id.to_string()),
+    ))
+}
+
+pub fn spend(
+    repo: Option<&Path>,
+    checkout: Option<&Path>,
+    address: &str,
+) -> anyhow::Result<Option<WorkSpend>> {
+    let path = crate::store::database_path_from_env()?;
+    Ok(loopflow_storage::sqlite::work_detail::work_spend(
         &path,
         &repo.map(Path::to_string_lossy).unwrap_or_default(),
+        checkout,
         address,
+    )?)
+}
+
+pub fn usage_report(
+    scope: Option<&WorkId>,
+    from: time::Date,
+    before: time::Date,
+) -> anyhow::Result<loopflow_model::contract::UsageReport> {
+    let path = crate::store::database_path_from_env()?;
+    if !path.try_exists()? {
+        return Ok(loopflow_model::contract::UsageReport::empty());
+    }
+    Ok(loopflow_storage::sqlite::usage_rollups::usage_report(
+        &path, scope, from, before,
     )?)
 }
 
@@ -35,14 +129,125 @@ fn open_existing_validated() -> anyhow::Result<Option<SqliteStore>> {
     )?))
 }
 
-pub fn list() -> anyhow::Result<WorkList> {
-    match open_existing_validated()? {
-        Some(store) => Ok(store.planning_tree()?),
+pub fn tree(
+    root: Option<&WorkId>,
+    depth: Option<u32>,
+    include_ended: bool,
+) -> anyhow::Result<WorkList> {
+    tree_in(
+        open_existing_validated()?.as_ref(),
+        root,
+        depth,
+        include_ended,
+    )
+}
+
+pub fn tree_in(
+    store: Option<&SqliteStore>,
+    root: Option<&WorkId>,
+    depth: Option<u32>,
+    include_ended: bool,
+) -> anyhow::Result<WorkList> {
+    match store {
+        Some(store) => Ok(store.planning_tree(root, depth, include_ended)?),
         None => Ok(WorkList {
             works: Vec::new(),
             revisions: Default::default(),
         }),
     }
+}
+
+#[derive(Debug)]
+pub struct InventoryRow {
+    pub planning: ListedWork,
+    pub execution: Option<WorkExecution>,
+    pub lifecycle: Option<TaskState>,
+    pub section: TaskSection,
+    pub moving: Option<String>,
+}
+
+pub fn inventory(repo: &str, query: &WorkListQuery<'_>) -> anyhow::Result<Vec<InventoryRow>> {
+    let Some(store) = open_existing_validated()? else {
+        return Ok(Vec::new());
+    };
+    let _snapshot = store.read_snapshot()?;
+    inventory_in(&store, repo, query)
+}
+
+/// The repository plan and only this Machine's currently observed execution.
+/// The subscriber already holds the snapshot across the two reads.
+pub fn inventory_in(
+    store: &SqliteStore,
+    repo: &str,
+    query: &WorkListQuery<'_>,
+) -> anyhow::Result<Vec<InventoryRow>> {
+    let rows = store.work_list(repo, query)?;
+    let mut states = if query.closed || rows.is_empty() {
+        HashMap::new()
+    } else {
+        super::machine_state::machine_state(store)?
+            .works
+            .into_iter()
+            .map(|state| (state.work_id.clone(), state))
+            .collect()
+    };
+    let names = if rows.iter().any(|row| row.runs_on.is_some()) {
+        crate::store::ownership::machine_names(store)?
+    } else {
+        HashMap::new()
+    };
+    let mut inventory = Vec::with_capacity(rows.len());
+    for mut planning in rows {
+        let execution = states.remove(&planning.work.id);
+        let started = execution.as_ref().is_some_and(|state| {
+            !state.workspaces.is_empty()
+                || !state.sessions.is_empty()
+                || state.primary_run.is_some()
+        });
+        let run = execution
+            .as_ref()
+            .and_then(|state| state.primary_run.as_ref());
+        let local = match run.map(|run| run.state) {
+            _ if planning.held => TaskState::Idle,
+            Some(RunState::Running) => TaskState::Moving,
+            Some(RunState::Waiting) => TaskState::Active,
+            _ if started => TaskState::Idle,
+            _ => TaskState::Unstarted,
+        };
+        let remote = planning.runs_on.is_some();
+        let lifecycle = planning.closed.or_else(|| (!remote).then_some(local));
+        if query
+            .state
+            .is_some_and(|state| lifecycle.is_none_or(|observed| observed.label() != state))
+        {
+            continue;
+        }
+        let section = match TaskSection::of(
+            planning.closed.unwrap_or(local),
+            planning.owner.is_some(),
+            remote,
+            planning.held,
+        ) {
+            TaskSection::Backlog if planning.work.short_name.is_some() => TaskSection::Area,
+            section => section,
+        };
+        let moving = if let Some(runs_on) = &mut planning.runs_on {
+            if let Some(label) = runs_on.machine.id.as_ref().and_then(|id| names.get(id)) {
+                runs_on.machine.label = Some(label.clone());
+            }
+            super::task_ownership::move_line(store, &TaskId::from_raw(planning.work.id.as_str()))?
+        } else {
+            None
+        };
+        inventory.push(InventoryRow {
+            planning,
+            execution,
+            lifecycle,
+            section,
+            moving,
+        });
+    }
+    Ok(inventory)
 }
 
 pub fn sync_status() -> anyhow::Result<SyncStatus> {
@@ -54,19 +259,18 @@ pub fn sync_status() -> anyhow::Result<SyncStatus> {
     }
 }
 
-pub fn create(store: &SqliteStore, channel: &str, fields: &[PlanField]) -> StoreResult<WorkRow> {
-    store.save_work(channel, &WorkId::new(), fields, None)
+pub fn create(store: &SqliteStore, fields: &[PlanField]) -> StoreResult<WorkRow> {
+    store.save_work(&WorkId::new(), fields, None)
 }
 
 pub fn update(
     store: &SqliteStore,
-    channel: &str,
     id: &WorkId,
     fields: &[PlanField],
     tracker: Option<TrackerKind>,
     rank: Option<u32>,
 ) -> StoreResult<WorkRow> {
-    store.update_work(channel, id, fields, tracker, rank)
+    store.update_work(id, fields, tracker, rank)
 }
 
 pub fn register_repository(
@@ -80,12 +284,24 @@ pub fn register_repository(
     store.register_repository(repo, registration, id, bind, remote)
 }
 
-pub fn pin(store: &SqliteStore, id: &WorkId, pinned: bool) -> StoreResult<()> {
-    store.set_work_pin(id, pinned)
-}
-
-pub fn retire(store: &SqliteStore, id: &WorkId, reason: &str) -> StoreResult<WorkRetirement> {
-    store.retire_work(id, reason)
+/// Set whether a person here attends `id`, once per `key`.
+pub fn set_attended(
+    store: &SqliteStore,
+    id: &WorkId,
+    attended: bool,
+    key: Option<&str>,
+) -> anyhow::Result<WorkAttendance> {
+    if !store.set_work_attended(id, attended, key)? {
+        return Err(Error::new(
+            ErrorCode::Invalid,
+            "this idempotency_key already names a different change",
+        )
+        .into());
+    }
+    Ok(WorkAttendance {
+        machine_id: store.saved_local_machine()?.id,
+        execution: super::machine_state::execution(store, id)?,
+    })
 }
 
 pub fn edit_task(
@@ -129,34 +345,37 @@ pub(super) fn unlink_project(
 
 pub fn add_memory(
     store: &SqliteStore,
-    channel: &str,
     owner: &WorkId,
     text: &str,
     source: &str,
 ) -> StoreResult<MemoryId> {
-    store.add_memory(channel, owner, text, source)
+    store.add_memory(owner, text, source)
 }
 
-pub fn edit_memory(
+pub fn add_repository_memory(
     store: &SqliteStore,
-    channel: &str,
-    id: &str,
+    repository: MemoryRepository<'_>,
+    owner: &WorkId,
     text: &str,
+    source: &str,
 ) -> StoreResult<MemoryId> {
-    store.edit_memory(channel, id, text)
+    store.add_memory_in(Some(repository), owner, text, source)
 }
 
-pub fn retire_memory(store: &SqliteStore, channel: &str, id: &str) -> StoreResult<MemoryId> {
-    store.retire_memory(channel, id)
+pub fn edit_memory(store: &SqliteStore, id: MemoryLookup<'_>, text: &str) -> StoreResult<MemoryId> {
+    store.edit_memory(id, text)
+}
+
+pub fn retire_memory(store: &SqliteStore, id: MemoryLookup<'_>) -> StoreResult<MemoryId> {
+    store.retire_memory(id)
 }
 
 pub fn promote_memory(
     store: &SqliteStore,
-    channel: &str,
-    id: &str,
+    id: MemoryLookup<'_>,
     destination: Option<&WorkId>,
 ) -> StoreResult<MemoryId> {
-    store.promote_memory(channel, id, destination)
+    store.promote_memory(id, destination)
 }
 
 pub fn refresh_local_usage_rollups(store: &SqliteStore) -> anyhow::Result<()> {
@@ -165,12 +384,11 @@ pub fn refresh_local_usage_rollups(store: &SqliteStore) -> anyhow::Result<()> {
 
 pub fn edit_settings<T>(
     store: &SqliteStore,
-    channel: &str,
     id: &WorkId,
     clear: Option<&str>,
     edit: impl FnOnce(&mut BTreeMap<String, serde_json::Value>) -> anyhow::Result<T>,
 ) -> anyhow::Result<T> {
-    Ok(store.edit_work_settings(channel, id, clear, |values| {
+    Ok(store.edit_work_settings(id, clear, |values| {
         edit(values).map_err(|error| crate::store::StoreError::InvalidData(error.to_string()))
     })?)
 }

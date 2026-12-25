@@ -4,12 +4,14 @@
 //! supported coding agent. Output can be captured or streamed.
 
 mod availability;
+pub(crate) use availability::selection_route;
 pub use availability::MachineAgents;
 
 mod session;
 pub use session::resolve_session_config;
 
 use loopflow_model::id::AgentSessionId;
+use loopflow_storage::session::TurnRoute;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, OnceLock};
@@ -155,6 +157,8 @@ pub struct AgentConfig {
     pub output_schema: Option<serde_json::Value>,
     /// Resolved harness and provider model.
     pub agent: Agent,
+    /// The preferred agent and fallback cause when this launch has been routed.
+    pub route: Option<TurnRoute>,
     /// Agents a headless launch moves to when a usage limit, an unavailable
     /// model or a revoked login refuses `agent`, as `Config::resolve_agents`
     /// gives them. Empty when the agent was an explicit `harness:model`.
@@ -189,6 +193,7 @@ impl AgentConfig {
             task_prompt: String::new(),
             skill_invocation: None,
             output_schema: None,
+            route: None,
             fallback_agents: Vec::new(),
             max_turns: None,
             resume_token: None,
@@ -209,8 +214,16 @@ impl AgentConfig {
     pub fn apply_agent_override(&mut self) -> Result<(), crate::error::LoadError> {
         if let Some(agent) = crate::config::agent_override() {
             self.agent = Agent::parse(&agent)?;
+            self.route = None;
         }
         Ok(())
+    }
+
+    pub(crate) fn turn_route(&self) -> TurnRoute {
+        self.route.clone().unwrap_or_else(|| TurnRoute {
+            agent: self.agent.to_string(),
+            fallback_reason: None,
+        })
     }
 }
 
@@ -237,6 +250,7 @@ impl std::fmt::Debug for AgentConfig {
                 &format_args!("({} bytes)", self.task_prompt.len()),
             )
             .field("agent", &self.agent)
+            .field("route", &self.route)
             .field("codex_service_tier", &self.codex_service_tier)
             .field("fallback_agents", &self.fallback_agents)
             .field("max_turns", &self.max_turns)
@@ -281,8 +295,8 @@ fn _record_limit_recovery(provider: &str, reason: &str, retry_at: Option<i64>) {
     });
 }
 
-/// Every agent the step may use refused it on a usage limit: it waits `delay`
-/// before starting its order again. The terminal and Task status say until when.
+/// A provider refused the step on a usage limit or a revoked login: it waits
+/// `delay` before trying again. The terminal and Task status say until when.
 fn _record_limit_wait(provider: &str, reason: &str, delay: Duration) {
     let retry_at = loopflow_storage::rows::now_unix()
         + i64::try_from(delay.as_secs()).expect("usage-limit wait fits in i64 seconds");
@@ -293,11 +307,18 @@ fn _record_limit_wait(provider: &str, reason: &str, delay: Duration) {
     _record_limit_recovery(provider, reason, Some(retry_at));
 }
 
-/// The step left `agent` for the next agent in its order. The terminal gets
-/// one line; the recorded recovery keeps the provider's whole `reason`.
-fn _record_agent_move(agent: &Agent, failure: impl std::fmt::Display, reason: &str, next: &Agent) {
-    eprintln!("{agent}: {failure}; continuing on {next}");
-    let provider = agent.harness.as_str();
+fn _agent_move(agent: &Agent, failure: &str, error: &str, retries: usize, next: &Agent) -> String {
+    let mut line = format!("{agent}: {failure}");
+    if retries > 0 {
+        line.push_str(&format!(" after {retries} retries"));
+    }
+    if !error.is_empty() && error != failure {
+        line.push_str(&format!(" ({error})"));
+    }
+    format!("{line}; continuing on {next}")
+}
+
+fn _record_limit_move(provider: &str, reason: &str, next: &Agent) {
     _record_limit_recovery(
         provider,
         &format!("{reason}{}{next}", crate::ops::task_execution::MOVED_TO),
@@ -317,7 +338,7 @@ fn _record_stop(provider: &str, reason: &str, advice: &str) {
 }
 
 /// A provider whose client says it has no login is refused before its agent
-/// starts, as a revoked login would be after.
+/// starts: `SignedOut`, which never starts a refusal wait.
 fn _run_signed_in(
     launch: &AgentConfig,
     process: &ProcessConfig,
@@ -329,14 +350,14 @@ fn _run_signed_in(
         return Ok(AgentProcessResult {
             exit_code: 1,
             stderr: missing,
-            failure: Some(AgentFailure::CredentialInvalidated),
+            failure: Some(AgentFailure::SignedOut),
             ..Default::default()
         });
     }
     _run_harness_once(launch, process, kind, retry)
 }
 
-/// What signs this Machine in again: `lf machine login` for a provider it
+/// What signs this Machine in again: `lf machine auth login` for a provider it
 /// knows, else the harness's own client.
 fn _sign_in_advice(kind: loopflow_harness::HarnessKind) -> String {
     match kind.as_str().parse::<crate::provider_auth::Provider>() {
@@ -423,10 +444,11 @@ pub struct ProcessConfig {
     pub timeout: Option<Duration>,
     /// Live resources for this lf invocation, retained across provider retries.
     pub runtime: Option<LfProcessRuntime>,
-    /// A Graph step waits for capacity once a usage limit has refused every
-    /// agent in its order. Everything else headless (commit messages, PR
-    /// text) has someone waiting on it and fails then.
-    pub wait_for_capacity: bool,
+    /// A Graph step waits out a refusal: 1 minute then 5 minutes per provider
+    /// for a usage limit or revoked login, and longer once every agent in its
+    /// order is out of capacity. Everything else headless (commit messages, PR
+    /// text) has someone waiting on it and moves or fails at once.
+    pub waits_out_refusals: bool,
 }
 
 /// Common Claude options shared by terminal and stream-input launches.
@@ -481,6 +503,9 @@ const TRANSIENT_RETRY_DELAYS: [Duration; 4] = [
     Duration::from_secs(15),
     Duration::from_secs(30),
 ];
+/// A native login can change while a provider process holds the old one: a
+/// refused provider gets these waits, once per step, before the step leaves it.
+const REFUSAL_RETRY_WAITS: [Duration; 2] = [Duration::from_secs(60), Duration::from_secs(5 * 60)];
 /// The last resort for a headless run every configured agent refused on a usage
 /// limit: wait, then start the order again; after the last wait, stop.
 const USAGE_LIMIT_WAITS: [Duration; 4] = [
@@ -519,14 +544,32 @@ pub enum AgentFailure {
     /// The native provider's credential was explicitly revoked.
     #[error("provider credential invalidated")]
     CredentialInvalidated,
+    /// The provider's client has no login at all; refused before any process.
+    #[error("provider credential invalidated")]
+    SignedOut,
 }
 
 impl AgentFailure {
+    fn route_reason(self) -> &'static str {
+        match self {
+            Self::Capacity => "provider_capacity",
+            Self::RateLimit => "provider_rate_limit",
+            Self::Unavailable => "provider_unavailable",
+            Self::ModelUnavailable => "provider_model_unavailable",
+            Self::Transport => "provider_transport",
+            Self::UsageLimit => "provider_usage_limit",
+            Self::CredentialInvalidated | Self::SignedOut => "provider_credential_invalidated",
+        }
+    }
+
     /// The failure a harness decoder's error code states. `None` for a code
     /// that names no cause (`codex_error`); the provider's words decide then.
     pub(crate) fn from_code(code: &str) -> Option<Self> {
         match code {
-            "provider_rate_limited" => Some(Self::UsageLimit),
+            "provider_usage_limit" => Some(Self::UsageLimit),
+            "provider_rate_limit" => Some(Self::RateLimit),
+            "provider_unavailable" => Some(Self::Unavailable),
+            "provider_transport" => Some(Self::Transport),
             "provider_model_unavailable" => Some(Self::ModelUnavailable),
             "provider_credential_invalidated" => Some(Self::CredentialInvalidated),
             "provider_capacity" => Some(Self::Capacity),
@@ -539,7 +582,7 @@ impl AgentFailure {
     /// a transient failure. The earlier wins a tie.
     pub(crate) fn graver(self, other: Self) -> Self {
         let rank = |failure| match failure {
-            Self::CredentialInvalidated => 0,
+            Self::CredentialInvalidated | Self::SignedOut => 0,
             Self::UsageLimit => 1,
             Self::ModelUnavailable => 2,
             _ => 3,
@@ -704,7 +747,6 @@ fn run_admitted_agent(
     let result = _run_with_retries(
         &launch,
         &process,
-        &TRANSIENT_RETRY_DELAYS,
         |attempt, retry| _run_signed_in(attempt, &process, kind, retry),
         _sleep_wall_clock,
     );
@@ -726,7 +768,6 @@ fn run_admitted_agent(
 fn _run_with_retries(
     launch: &AgentConfig,
     process: &ProcessConfig,
-    retry_delays: &[Duration],
     mut run: impl FnMut(&AgentConfig, bool) -> Result<AgentProcessResult, CoreError>,
     mut wait: impl FnMut(Duration),
 ) -> Result<AgentProcessResult, CoreError> {
@@ -736,91 +777,143 @@ fn _run_with_retries(
     let mut launched = false;
     let mut transient_failures = 0;
     let mut usage_waits = 0;
+    let mut refusal_waits: BTreeMap<loopflow_harness::HarnessKind, usize> = BTreeMap::new();
     loop {
-        let provider = attempt.agent.harness.as_str();
-        let mut result = run(&attempt, launched)?;
+        let agent = &attempt.agent;
+        let provider = agent.harness.as_str();
+        let mut result = run(&attempt, launched).inspect_err(|error| {
+            let error = _single_line_evidence(&loopflow_harness::sanitize_error_message(
+                &error.to_string(),
+            ));
+            tracing::warn!(%agent, failure = "execution failed", %error, "agent execution stopped");
+        })?;
         launched = true;
+        if result.exit_code != 0 {
+            result.stderr = loopflow_harness::sanitize_error_message(&result.stderr);
+        }
         let Some(failure) = result.failure else {
+            if result.exit_code != 0 {
+                let error = _single_line_evidence(&result.stderr);
+                tracing::warn!(%agent, failure = "unclassified", %error, "agent execution stopped");
+            }
             return Ok(result);
         };
-        let prompt = match failure {
-            AgentFailure::UsageLimit => LIMIT_FAILOVER_PROMPT,
-            AgentFailure::CredentialInvalidated => CREDENTIAL_FAILOVER_PROMPT,
-            AgentFailure::ModelUnavailable => MODEL_FAILOVER_PROMPT,
-            _ => RETRY_PROMPT,
+        let error = _single_line_evidence(&result.stderr);
+        let (prompt, refusal) = match failure {
+            AgentFailure::UsageLimit => (LIMIT_FAILOVER_PROMPT, true),
+            AgentFailure::CredentialInvalidated | AgentFailure::SignedOut => {
+                (CREDENTIAL_FAILOVER_PROMPT, true)
+            }
+            AgentFailure::ModelUnavailable => (MODEL_FAILOVER_PROMPT, true),
+            _ => (RETRY_PROMPT, false),
         };
-        if let Some(thread) = result
-            .agent_session
-            .clone()
-            .or(attempt.resume_token.clone())
-        {
-            attempt.resume_token = Some(thread);
+        // Without a native thread, retry the same input.
+        if result.agent_session.is_some() {
+            attempt.resume_token.clone_from(&result.agent_session);
+        }
+        if attempt.resume_token.is_some() {
             attempt.task_prompt = prompt.to_owned();
             attempt.skill_invocation = None;
         }
-        // Without a native thread, retry the same input.
-        let delay = match failure {
-            AgentFailure::UsageLimit
-            | AgentFailure::CredentialInvalidated
-            | AgentFailure::ModelUnavailable => {
-                let reason = _failure_reason(&result, failure);
-                // A revoked login is every model of its provider; only
-                // another provider in the order can go on.
-                let revoked = failure == AgentFailure::CredentialInvalidated;
-                let next = rungs
-                    .iter()
-                    .enumerate()
-                    .skip(rung + 1)
-                    .find(|(_, next)| !revoked || next.harness.as_str() != provider);
-                if let Some((index, next)) = next {
-                    rung = index;
-                    _record_agent_move(&attempt.agent, failure, &reason, next);
-                    attempt = _climb(&attempt, next, process, launch);
-                    Duration::ZERO
-                } else if let (AgentFailure::UsageLimit, true, Some(&delay)) = (
-                    failure,
-                    process.wait_for_capacity,
-                    USAGE_LIMIT_WAITS.get(usage_waits),
-                ) {
-                    // Each try after the wait starts the order again and reads
-                    // the native login afresh.
-                    usage_waits += 1;
-                    _record_limit_wait(provider, &reason, delay);
-                    if rung > 0 {
-                        rung = 0;
-                        attempt = _climb(&attempt, &rungs[0], process, launch);
-                    }
-                    delay
-                } else {
-                    let advice = if revoked {
-                        _sign_in_advice(attempt.agent.harness)
-                    } else {
-                        _limit_stop_advice(provider, launch, &rungs)
-                    };
-                    _record_stop(provider, &reason, &advice);
-                    result.stderr = if revoked {
-                        format!("{}; {advice}", reason.trim_end_matches('.'))
-                    } else {
-                        format!("{reason}\n{advice}")
-                    };
-                    return Ok(result);
-                }
-            }
-            _ => {
-                let Some(delay) = retry_delays.get(transient_failures).copied() else {
-                    return Ok(result);
-                };
+        if !refusal {
+            if let Some(&delay) = TRANSIENT_RETRY_DELAYS.get(transient_failures) {
                 transient_failures += 1;
-                delay
+                tracing::warn!(%agent, %failure, %error, attempt = transient_failures, delay_ms = delay.as_millis(), resumed = attempt.resume_token.is_some(), "retrying the same agent");
+                wait(delay);
+                continue;
             }
+        }
+
+        let label = failure.to_string();
+        let reason = if error.is_empty() { &label } else { &error };
+        // The wait is for a login, and a login is per provider: each provider
+        // gets the waits once per step. A provider never signed in does not
+        // start them, but a retry that lands mid sign-in goes on with them.
+        let waited = refusal_waits.get(&agent.harness).copied().unwrap_or(0);
+        let waits = match failure {
+            AgentFailure::UsageLimit | AgentFailure::CredentialInvalidated => true,
+            AgentFailure::SignedOut => waited > 0,
+            _ => false,
         };
-        tracing::warn!(%failure, delay_ms = delay.as_millis(), resumed = attempt.resume_token.is_some(), "recoverable provider failure; retrying");
-        wait(delay);
+        if let (true, true, Some(&delay)) = (
+            waits,
+            process.waits_out_refusals,
+            REFUSAL_RETRY_WAITS.get(waited),
+        ) {
+            refusal_waits.insert(agent.harness, waited + 1);
+            tracing::warn!(%agent, %failure, %error, attempt = waited + 1, delay_ms = delay.as_millis(), resumed = attempt.resume_token.is_some(), "waiting before retrying the refused agent");
+            _record_limit_wait(provider, reason, delay);
+            wait(delay);
+            continue;
+        }
+        // A revoked login is every model of its provider. Other failures
+        // move to the next entry in order, even within the same provider.
+        let revoked = matches!(
+            failure,
+            AgentFailure::CredentialInvalidated | AgentFailure::SignedOut
+        );
+        let next = rungs
+            .iter()
+            .enumerate()
+            .skip(rung + 1)
+            .find(|(_, next)| !revoked || next.harness != agent.harness);
+        if let Some((index, next)) = next {
+            let retries = if refusal { waited } else { transient_failures };
+            tracing::warn!(%agent, %failure, %error, %next, retries, "moving to the next agent");
+            eprintln!("{}", _agent_move(agent, &label, &error, retries, next));
+            if refusal {
+                _record_limit_move(provider, reason, next);
+            }
+            rung = index;
+            attempt = _climb(&attempt, next, process, launch);
+            attempt.route = Some(TurnRoute {
+                fallback_reason: Some(failure.route_reason()),
+                ..launch.turn_route()
+            });
+            transient_failures = 0;
+            continue;
+        }
+
+        if let (AgentFailure::UsageLimit, true, Some(&delay)) = (
+            failure,
+            process.waits_out_refusals,
+            USAGE_LIMIT_WAITS.get(usage_waits),
+        ) {
+            usage_waits += 1;
+            tracing::warn!(%agent, %failure, %error, attempt = usage_waits, delay_ms = delay.as_millis(), "waiting for the usage limit to clear");
+            _record_limit_wait(provider, reason, delay);
+            // Each try after a wait starts the order again and reads the
+            // native login afresh.
+            if rung > 0 {
+                rung = 0;
+                attempt = _climb(&attempt, &rungs[0], process, launch);
+                attempt.route.clone_from(&launch.route);
+            }
+            transient_failures = 0;
+            wait(delay);
+            continue;
+        }
+
+        tracing::warn!(%agent, %failure, %error, retries = transient_failures, "agent recovery exhausted");
+        if refusal {
+            let advice = if revoked {
+                _sign_in_advice(agent.harness)
+            } else {
+                _limit_stop_advice(provider, launch, &rungs)
+            };
+            _record_stop(provider, reason, &advice);
+            result.stderr = if revoked {
+                format!("{}; {advice}", reason.trim_end_matches('.'))
+            } else {
+                format!("{reason}\n{advice}")
+            };
+        }
+        return Ok(result);
     }
 }
 
 /// Sleep `delay` of wall-clock time. `Instant` stops while a Mac sleeps, so a
-/// usage-limit wait checks `SystemTime` between short naps.
+/// refusal wait checks `SystemTime` between short naps.
 fn _sleep_wall_clock(delay: Duration) {
     let deadline = SystemTime::now() + delay;
     loop {
@@ -838,7 +931,7 @@ fn _with_original_task(prompt: &str, launch: &AgentConfig) -> String {
     format!("{prompt}\n\nOriginal task:\n\n{}", launch.task_prompt)
 }
 
-/// The order to move through when a provider refuses: the launch's agent,
+/// The order to move through when a provider cannot continue: the launch's agent,
 /// then its fallbacks.
 fn _agent_order(launch: &AgentConfig) -> Vec<Agent> {
     let mut order: Vec<Agent> = Vec::new();
@@ -881,7 +974,7 @@ fn _climb(
 }
 
 /// The conversation so far as the next provider's first turn, through the
-/// import `lf session new -a` uses. None when the agent has not replied or
+/// import `lf session restart -a` uses. None when the agent has not replied or
 /// used a tool; an error when the run has no Session or its transcript cannot
 /// be read yet.
 fn _history_import(process: &ProcessConfig) -> anyhow::Result<Option<String>> {
@@ -894,32 +987,45 @@ fn _history_import(process: &ProcessConfig) -> anyhow::Result<Option<String>> {
     let session = store
         .session(&session_id)?
         .ok_or_else(|| anyhow::anyhow!("Session {session_id} is not recorded"))?;
-    crate::ops::human_session::conversation_log::continuation_of_work(&store, &session)
+    crate::ops::session::conversation_log::continuation_of_work(&store, &session)
 }
 
-/// The provider's own words for a failure, when it gave any.
-fn _failure_reason(result: &AgentProcessResult, failure: AgentFailure) -> String {
-    let reason = result.stderr.trim();
-    if reason.is_empty() {
-        failure.to_string()
-    } else {
-        reason.to_owned()
-    }
+/// Bound already scrubbed diagnostics for display and structured logs.
+fn _single_line_evidence(stderr: &str) -> String {
+    let mut line = stderr
+        .split(['\n', '\r', '\u{2028}', '\u{2029}'])
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .collect::<Vec<_>>()
+        .join(" · ");
+    line.retain(|c| !c.is_control());
+    crate::output::truncate(&line, 400)
 }
 
 /// A provider error that sends the run to another agent: a revoked login, a
 /// spent quota or a model the provider does not serve. The decoder's code
 /// decides when it names a cause; otherwise the provider's words do.
 pub(crate) fn routing_failure(code: &str, message: &str) -> Option<AgentFailure> {
-    _failure(code, message, _routing_words)
+    _failure(code, message, |line| _routing_words(line, true))
 }
 
 /// [`routing_failure`], then the transient failures lf retries for a provider
 /// that does not retry them itself.
 pub(crate) fn provider_failure(code: &str, message: &str) -> Option<AgentFailure> {
     _failure(code, message, |line| {
-        _routing_words(line).or_else(|| classify_retryable_agent_failure(line))
+        _routing_words(line, true).or_else(|| _transient_failure(line))
     })
+}
+
+/// Codex's decoder is the only place that can say its usage limit was reached.
+pub(crate) fn codex_failure(code: &str, message: &str) -> Option<AgentFailure> {
+    match code {
+        "codex_disconnected" => Some(AgentFailure::Transport),
+        loopflow_harness::codex_decode::TYPED_ERROR => None,
+        _ => _failure(code, message, |line| {
+            _routing_words(line, false).or_else(|| _transient_failure(line))
+        }),
+    }
 }
 
 /// What `code` names, else the gravest failure any line of the message
@@ -933,17 +1039,17 @@ fn _failure(
     AgentFailure::from_code(code).or_else(|| {
         message
             .lines()
-            .filter_map(words)
+            .filter_map(|line| words(&_provider_words(line)))
             .reduce(AgentFailure::graver)
     })
 }
 
-fn _routing_words(line: &str) -> Option<AgentFailure> {
-    if credential_invalidated_failure(line).is_some() {
+fn _routing_words(line: &str, usage_limit: bool) -> Option<AgentFailure> {
+    if _credential_invalidated(line) {
         Some(AgentFailure::CredentialInvalidated)
-    } else if subscription_limit_text(line).is_some() {
+    } else if usage_limit && _subscription_limit(line) {
         Some(AgentFailure::UsageLimit)
-    } else if _model_unavailable(line).is_some() {
+    } else if _model_unavailable(line) {
         Some(AgentFailure::ModelUnavailable)
     } else {
         None
@@ -957,13 +1063,12 @@ fn _provider_words(line: &str) -> String {
         .replace(['\u{2018}', '\u{2019}'], "'")
 }
 
-fn _model_unavailable(text: &str) -> Option<()> {
-    let text = _provider_words(text);
+fn _model_unavailable(text: &str) -> bool {
     let names_model = text.contains("model")
         || crate::config::CLAUDE_MODEL_FAMILIES
             .iter()
             .any(|model| text.contains(model));
-    (text.contains("model_not_found")
+    text.contains("model_not_found")
         || (names_model
             && [
                 "is unavailable",
@@ -972,21 +1077,17 @@ fn _model_unavailable(text: &str) -> Option<()> {
                 "is not supported",
             ]
             .iter()
-            .any(|phrase| text.contains(phrase))))
-    .then_some(())
+            .any(|phrase| text.contains(phrase)))
 }
 
-pub(crate) fn credential_invalidated_failure(text: &str) -> Option<()> {
-    let text = _provider_words(text);
-    (text.contains("token_invalidated")
+fn _credential_invalidated(text: &str) -> bool {
+    text.contains("token_invalidated")
         || text.contains("refresh token was revoked")
         || text.contains("access token could not be refreshed")
-        || text.contains("your session has ended. please log in again"))
-    .then_some(())
+        || text.contains("your session has ended. please log in again")
 }
 
-pub(crate) fn classify_retryable_agent_failure(text: &str) -> Option<AgentFailure> {
-    let text = _provider_words(text);
+fn _transient_failure(text: &str) -> Option<AgentFailure> {
     if text.contains("at capacity")
         || text.contains("capacity temporarily unavailable")
         || text.contains("capacity issue")
@@ -1013,6 +1114,7 @@ pub(crate) fn classify_retryable_agent_failure(text: &str) -> Option<AgentFailur
     } else if text.contains("connection reset")
         || text.contains("connection closed")
         || text.contains("connection refused")
+        || text.contains("stream disconnected")
         || text.contains("network error")
         || text.contains("request timed out")
         || text.contains("request timeout")
@@ -1026,9 +1128,8 @@ pub(crate) fn classify_retryable_agent_failure(text: &str) -> Option<AgentFailur
 /// A provider's line saying the account's quota is spent, for a failure the
 /// provider gave no type. Claude's openers are its own list of usage-limit
 /// messages; its capacity, per-model and seat-type lines name no spent window.
-pub(crate) fn subscription_limit_text(line: &str) -> Option<()> {
-    let text = _provider_words(line);
-    (text.contains("you've hit your")
+fn _subscription_limit(text: &str) -> bool {
+    text.contains("you've hit your")
         || text.contains("you've reached your")
         || text.contains("you're out of usage credits")
         || text.contains("you have hit your usage limit")
@@ -1038,8 +1139,7 @@ pub(crate) fn subscription_limit_text(line: &str) -> Option<()> {
         || text.contains("subscription quota")
         || text.contains("quota exceeded")
         || text.contains("insufficient_quota")
-        || text.contains("rate_limit_reached"))
-    .then_some(())
+        || text.contains("rate_limit_reached")
 }
 
 fn _begin_process_runtime(
@@ -1104,7 +1204,12 @@ fn _run_harness_once(
     if retry {
         if let Some(runtime) = runtime {
             runtime
-                .retry_agent_process(provider.to_owned(), model, launch.resume_token.as_ref())
+                .retry_agent_process(
+                    provider.to_owned(),
+                    model,
+                    launch.resume_token.as_ref(),
+                    &launch.turn_route(),
+                )
                 .map_err(|error| CoreError::ExecutionFailed(error.to_string()))?;
         }
     }
@@ -1217,7 +1322,7 @@ mod tests {
     /// A Graph step: it moves through its agents and waits for capacity.
     fn graph_process() -> ProcessConfig {
         ProcessConfig {
-            wait_for_capacity: true,
+            waits_out_refusals: true,
             ..Default::default()
         }
     }
@@ -1392,8 +1497,7 @@ mod tests {
         let mut attempts = Vec::new();
         let result = _run_with_retries(
             &launch,
-            &graph_process(),
-            &[],
+            &ProcessConfig::default(),
             |config, _| {
                 attempts.push(config.agent.to_string());
                 Ok(if config.agent.to_string() == "codex" {
@@ -1431,7 +1535,8 @@ mod tests {
     #[test]
     fn claude_temporary_capacity_rejection_is_capacity_not_spent_quota() {
         assert_eq!(
-            classify_retryable_agent_failure(
+            provider_failure(
+                "claude_result",
                 "Request rejected (429) · this may be a temporary capacity issue"
             ),
             Some(AgentFailure::Capacity)
@@ -1452,11 +1557,12 @@ mod tests {
                 "The 'gpt-6.2-sol' model is not supported when using Codex with a ChatGPT account.",
             ),
         ] {
-            assert_eq!(
-                provider_failure(code, message),
-                Some(AgentFailure::ModelUnavailable)
-            );
-            assert!(subscription_limit_text(message).is_none());
+            let classified = if code == "codex_error" {
+                codex_failure(code, message)
+            } else {
+                provider_failure(code, message)
+            };
+            assert_eq!(classified, Some(AgentFailure::ModelUnavailable));
         }
         for message in [
             "service unavailable",
@@ -1474,19 +1580,19 @@ mod tests {
     #[test]
     fn a_code_that_names_the_cause_decides_and_the_gravest_line_decides_otherwise() {
         assert_eq!(
-            provider_failure("provider_rate_limited", "service unavailable"),
+            provider_failure("provider_usage_limit", "service unavailable"),
             Some(AgentFailure::UsageLimit)
         );
         assert_eq!(
             provider_failure(
-                "codex_error",
+                "claude_result",
                 "service unavailable\nYour refresh token was revoked\nquota exceeded"
             ),
             Some(AgentFailure::CredentialInvalidated)
         );
         // "model" and "is not available" on different lines name nothing.
         assert_eq!(
-            provider_failure("codex_error", "Selected model:\nthe tool is not available"),
+            codex_failure("codex_error", "Selected model:\nthe tool is not available"),
             None
         );
         assert_eq!(
@@ -1514,7 +1620,6 @@ mod tests {
         let result = _run_with_retries(
             &launch,
             &graph_process(),
-            &[],
             |config, _| {
                 attempts.push(config.clone());
                 Ok(if config.agent.to_string() == "codex" {
@@ -1529,7 +1634,7 @@ mod tests {
                     }
                 })
             },
-            |delay| assert_eq!(delay, Duration::ZERO),
+            |_| panic!("a model refusal moves immediately"),
         )
         .unwrap();
         assert_eq!(result.exit_code, 0);
@@ -1575,7 +1680,6 @@ mod tests {
         let result = _run_with_retries(
             &launch,
             &process,
-            &[Duration::ZERO],
             |config, retry| {
                 assert_eq!(retry, !attempts.is_empty());
                 attempts.push(config.clone());
@@ -1594,7 +1698,7 @@ mod tests {
             attempts[1].resume_token.as_ref(),
             Some(&"thread-123".into())
         );
-        assert_eq!(waits, vec![Duration::ZERO]);
+        assert_eq!(waits, [TRANSIENT_RETRY_DELAYS[0]]);
     }
 
     #[test]
@@ -1608,7 +1712,6 @@ mod tests {
         _run_with_retries(
             &launch,
             &graph_process(),
-            &[Duration::ZERO],
             |config, _| {
                 attempts += 1;
                 assert_eq!(config.resume_token, None);
@@ -1618,7 +1721,7 @@ mod tests {
             |_| {},
         )
         .unwrap();
-        assert_eq!(attempts, 2);
+        assert_eq!(attempts, 1 + TRANSIENT_RETRY_DELAYS.len());
     }
 
     fn limited_result() -> AgentProcessResult {
@@ -1626,7 +1729,7 @@ mod tests {
             exit_code: 1,
             agent_session: Some("thread".into()),
             failure: Some(AgentFailure::UsageLimit),
-            ..failed_result("provider_rate_limited: rejected: seven_day_overage_included")
+            ..failed_result("provider_usage_limit: rejected: seven_day_overage_included")
         }
     }
 
@@ -1645,18 +1748,12 @@ mod tests {
             "You've reached your Fable limit. Switch to another model to continue.",
             "You're out of usage credits. /model to switch models.",
         ] {
-            assert!(subscription_limit_text(line).is_some(), "{line}");
+            assert_eq!(
+                provider_failure("claude_result", line),
+                Some(AgentFailure::UsageLimit),
+                "{line}"
+            );
         }
-    }
-
-    /// LOO-974's `implement` step, 2026-11-18, as Codex reported it.
-    #[test]
-    fn codex_usage_limit_with_a_typographic_apostrophe_is_a_usage_limit() {
-        let message = "You\u{2019}ve hit your usage limit. Upgrade to Pro (https://chatgpt.com/explore/pro), visit https://chatgpt.com/settings/usage to purchase more credits or try again at 3:36 PM.";
-        assert_eq!(
-            provider_failure("codex_error", message),
-            Some(AgentFailure::UsageLimit)
-        );
     }
 
     #[test]
@@ -1668,7 +1765,7 @@ mod tests {
             "Fable 5 requires usage credits. Switch to another model to continue.",
             "Your seat type doesn't include usage credits",
         ] {
-            assert_eq!(subscription_limit_text(line), None, "{line}");
+            assert_ne!(provider_failure("claude_result", line), Some(AgentFailure::UsageLimit), "{line}");
         }
     }
 
@@ -1684,7 +1781,6 @@ mod tests {
         let result = _run_with_retries(
             &launch,
             &process,
-            &[Duration::ZERO],
             |_, _| {
                 attempts += 1;
                 Ok(failed_result("invalid request"))
@@ -1705,26 +1801,132 @@ mod tests {
         };
         let process = graph_process();
         let mut attempts = 0;
-        let mut waits = 0;
+        let mut waits = Vec::new();
 
         let result = _run_with_retries(
             &launch,
             &process,
-            &[Duration::ZERO, Duration::ZERO],
             |_, _| {
                 attempts += 1;
                 let mut result = failed_as("service unavailable", AgentFailure::Unavailable);
                 result.exit_code = attempts;
                 Ok(result)
             },
-            |_| waits += 1,
+            |delay| waits.push(delay),
         )
         .expect("last launch result is returned");
 
-        assert_eq!(result.exit_code, 3);
+        assert_eq!(result.exit_code, 5);
         assert_eq!(result.failure, Some(AgentFailure::Unavailable));
-        assert_eq!(attempts, 3);
-        assert_eq!(waits, 2);
+        assert_eq!(result.stderr, "service unavailable");
+        assert_eq!(attempts, 5);
+        assert_eq!(waits, TRANSIENT_RETRY_DELAYS);
+    }
+
+    #[test]
+    fn each_fallback_gets_its_own_retries_and_only_a_refusal_is_recorded() {
+        use loopflow_storage::{graph::GraphPosition, graph_process::ExecutionStart};
+
+        let ledger = crate::journal::TestLedgerGuard::new();
+        let path = ledger.home();
+        let store = crate::store::opening::open_ephemeral(&path.join("loopflow.db")).unwrap();
+        let launch = AgentConfig {
+            agent: Agent::parse("codex").unwrap(),
+            fallback_agents: vec![Agent::parse("claude").unwrap()],
+            ..default_launch()
+        };
+        for (failure, codex_waits) in [
+            (AgentFailure::Transport, TRANSIENT_RETRY_DELAYS.len()),
+            (AgentFailure::UsageLimit, 1),
+        ] {
+            crate::journal::with_runtime(path, &["test agent move".into()], || {
+                let graph = store.test_graph("code", path.to_str().unwrap(), &[], None);
+                let step = crate::journal::current_lf_process_id().unwrap();
+                store.record_graph_step(
+                    &graph,
+                    &step,
+                    &GraphPosition {
+                        key: 0,
+                        iterations: vec![vec![]],
+                    },
+                    &ExecutionStart::reserved(loopflow_storage::rows::now_unix()),
+                )?;
+                let mut codex_calls = 0;
+                let mut claude_calls = 0;
+                let mut waits = Vec::new();
+                let result = _run_with_retries(
+                    &launch,
+                    &ProcessConfig::default(),
+                    |attempt, _| {
+                        Ok(if attempt.agent == launch.agent {
+                            codex_calls += 1;
+                            let cause = if codex_calls <= codex_waits {
+                                AgentFailure::Transport
+                            } else {
+                                failure
+                            };
+                            failed_as("provider said when to retry\nBearer test-token", cause)
+                        } else {
+                            claude_calls += 1;
+                            if claude_calls > TRANSIENT_RETRY_DELAYS.len() {
+                                done()
+                            } else {
+                                failed_as("overloaded", AgentFailure::Capacity)
+                            }
+                        })
+                    },
+                    |delay| waits.push(delay),
+                )?;
+                assert_eq!(result.exit_code, 0);
+                assert_eq!(codex_calls, codex_waits + 1);
+                assert_eq!(claude_calls, TRANSIENT_RETRY_DELAYS.len() + 1);
+                assert_eq!(
+                    waits,
+                    [
+                        &TRANSIENT_RETRY_DELAYS[..codex_waits],
+                        &TRANSIENT_RETRY_DELAYS
+                    ]
+                    .concat()
+                );
+                let recovery = store.agent_limit_recovery(&step)?;
+                if failure == AgentFailure::UsageLimit {
+                    assert_eq!(
+                        recovery.unwrap().reason,
+                        "provider said when to retry · bearer [redacted]; continuing on claude"
+                    );
+                } else {
+                    assert!(recovery.is_none());
+                    assert!(store.unanswered_refusal("codex")?.is_none());
+                }
+                Ok(())
+            })
+            .unwrap();
+        }
+    }
+
+    #[test]
+    fn fallback_line_keeps_evidence_to_one_line_and_bounds_multibyte_text() {
+        let agent = Agent::parse("codex:gpt-6.2-astra").unwrap();
+        let next = Agent::parse("claude:fable").unwrap();
+        let evidence =
+            _single_line_evidence(&format!("stream disconnected\r\n{}", "雪".repeat(400)));
+        assert_eq!(evidence.chars().count(), 400);
+        assert!(evidence.starts_with("stream disconnected · 雪"));
+        assert!(evidence.ends_with("雪…"));
+        assert_eq!(
+            _agent_move(&agent, "provider transport", &evidence, 4, &next),
+            format!("codex:gpt-6.2-astra: provider transport after 4 retries ({evidence}); continuing on claude:fable")
+        );
+        assert_eq!(
+            _agent_move(
+                &agent,
+                "provider usage limit",
+                "provider usage limit",
+                0,
+                &next
+            ),
+            "codex:gpt-6.2-astra: provider usage limit; continuing on claude:fable"
+        );
     }
 
     #[test]
@@ -1815,7 +2017,7 @@ mod tests {
         };
         let refused = || {
             failed_as(
-                "codex_error: You’ve hit your usage limit",
+                "provider_usage_limit: You’ve hit your usage limit",
                 AgentFailure::UsageLimit,
             )
         };
@@ -1823,8 +2025,7 @@ mod tests {
         let mut attempts = Vec::new();
         let result = _run_with_retries(
             &launch,
-            &graph_process(),
-            &[],
+            &ProcessConfig::default(),
             |config, _| {
                 attempts.push(config.clone());
                 Ok(scripted.next().expect("scripted attempt"))
@@ -1835,6 +2036,18 @@ mod tests {
         assert_eq!(result.exit_code, 0);
         let agents: Vec<_> = attempts.iter().map(|c| c.agent.to_string()).collect();
         assert_eq!(agents, ["codex", "claude:fable", "claude:opus"]);
+        let routes: Vec<_> = attempts
+            .iter()
+            .map(|c| c.turn_route().fallback_reason)
+            .collect();
+        assert_eq!(
+            routes,
+            [
+                None,
+                Some("provider_usage_limit"),
+                Some("provider_usage_limit")
+            ]
+        );
         // Another provider starts on the whole task; another model of the
         // same provider keeps the thread.
         assert!(attempts[1].task_prompt.ends_with("compress the diff"));
@@ -1854,23 +2067,28 @@ mod tests {
         let result = _run_with_retries(
             &launch,
             &graph_process(),
-            &[],
             |_, _| {
                 attempts += 1;
                 Ok(failed_as(
-                    "codex_error: You’ve hit your usage limit",
+                    "provider_usage_limit: You’ve hit your usage limit",
                     AgentFailure::UsageLimit,
                 ))
             },
             |delay| waits.push(delay),
         )
         .unwrap();
-        assert_eq!(attempts, 5);
-        assert_eq!(waits, USAGE_LIMIT_WAITS);
+        assert_eq!(
+            attempts,
+            1 + REFUSAL_RETRY_WAITS.len() + USAGE_LIMIT_WAITS.len()
+        );
+        assert_eq!(
+            waits,
+            [&REFUSAL_RETRY_WAITS[..], &USAGE_LIMIT_WAITS[..]].concat()
+        );
         assert_eq!(result.failure, Some(AgentFailure::UsageLimit));
-        assert!(result
-            .stderr
-            .starts_with("codex_error: You’ve hit your usage limit\nNo fallback remains."));
+        assert!(result.stderr.starts_with(
+            "provider_usage_limit: You’ve hit your usage limit\nNo fallback remains."
+        ));
         // What it records names the way out; with an order, what was tried.
         let advice = _limit_stop_advice("codex", &launch, &[Agent::parse("codex").unwrap()]);
         assert_eq!(
@@ -1911,7 +2129,6 @@ mod tests {
         let result = _run_with_retries(
             &launch,
             &graph_process(),
-            &[],
             |config, _| {
                 attempts.push(config.clone());
                 Ok(scripted.next().expect("scripted attempt"))
@@ -1920,7 +2137,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(result.exit_code, 0);
-        assert_eq!(waits, [Duration::from_secs(5 * 60)]);
+        assert_eq!(waits, [REFUSAL_RETRY_WAITS[0]]);
         assert_eq!(attempts.len(), 2);
         assert_eq!(attempts[1].agent.to_string(), "claude:opus");
         assert_eq!(attempts[1].resume_token, Some("thread".into()));
@@ -1942,7 +2159,7 @@ mod tests {
         };
         let refused = || {
             failed_as(
-                "codex_error: You’ve hit your usage limit",
+                "provider_usage_limit: You’ve hit your usage limit",
                 AgentFailure::UsageLimit,
             )
         };
@@ -1959,7 +2176,6 @@ mod tests {
             let result = _run_with_retries(
                 &launch,
                 &ProcessConfig::default(),
-                &[],
                 |config, _| {
                     assert_eq!(config.skill_invocation, launch.skill_invocation);
                     assert!(config.task_prompt.contains(&launch.task_prompt));
@@ -1998,7 +2214,6 @@ mod tests {
         let result = _run_with_retries(
             &pinned,
             &graph_process(),
-            &[],
             |_, _| {
                 attempts += 1;
                 Ok(revoked())
@@ -2006,13 +2221,14 @@ mod tests {
             |delay| waits.push(delay),
         )
         .unwrap();
-        // Claude's other models share the dead login: one try, no wait.
-        assert_eq!(attempts, 1);
-        assert!(waits.is_empty());
+        // Claude's other models share the dead login: it is retried after
+        // the refusal waits, then stops.
+        assert_eq!(attempts, 1 + REFUSAL_RETRY_WAITS.len());
+        assert_eq!(waits, REFUSAL_RETRY_WAITS);
         assert!(
             result
                 .stderr
-                .ends_with("Please log in again; run `lf machine login claude`"),
+                .ends_with("Please log in again; run `lf machine auth login claude`"),
             "{}",
             result.stderr
         );
@@ -2025,12 +2241,11 @@ mod tests {
             ],
             ..pinned
         };
-        let mut scripted = vec![revoked(), done()].into_iter();
+        let mut scripted = vec![revoked(), revoked(), revoked(), done()].into_iter();
         let mut agents = Vec::new();
         let result = _run_with_retries(
             &ordered,
             &graph_process(),
-            &[],
             |config, _| {
                 agents.push(config.agent.to_string());
                 Ok(scripted.next().expect("scripted attempt"))
@@ -2039,7 +2254,142 @@ mod tests {
         )
         .unwrap();
         assert_eq!(result.exit_code, 0);
-        assert_eq!(agents, ["claude", "codex"]);
+        assert_eq!(agents, ["claude", "claude", "claude", "codex"]);
+    }
+
+    fn refused_as(failure: AgentFailure) -> AgentProcessResult {
+        AgentProcessResult {
+            failure: Some(failure),
+            agent_session: Some("thread".into()),
+            ..failed_result("provider refused the current turn")
+        }
+    }
+
+    #[test]
+    fn a_refused_agent_retries_after_one_then_five_minutes_before_moving() {
+        let launch = AgentConfig {
+            agent: Agent::parse("claude:opus").unwrap(),
+            fallback_agents: vec![Agent::parse("codex").unwrap()],
+            task_prompt: "finish".into(),
+            ..AgentConfig::default()
+        };
+        for failure in [
+            AgentFailure::CredentialInvalidated,
+            AgentFailure::UsageLimit,
+        ] {
+            for (refusals, expected_waits) in [
+                (1, vec![REFUSAL_RETRY_WAITS[0]]),
+                (2, REFUSAL_RETRY_WAITS.to_vec()),
+            ] {
+                let mut calls = 0;
+                let mut waits = Vec::new();
+                let mut attempts = Vec::new();
+                let result = _run_with_retries(
+                    &launch,
+                    &graph_process(),
+                    |config, _| {
+                        attempts.push(config.clone());
+                        calls += 1;
+                        Ok(if calls <= refusals {
+                            refused_as(failure)
+                        } else {
+                            done()
+                        })
+                    },
+                    |delay| waits.push(delay),
+                )
+                .unwrap();
+                assert_eq!(result.exit_code, 0);
+                assert_eq!(waits, expected_waits);
+                assert!(attempts.iter().all(|a| a.agent == launch.agent));
+                assert_eq!(attempts[1].resume_token, Some("thread".into()));
+                assert_eq!(attempts[1].route, None);
+            }
+        }
+    }
+
+    #[test]
+    fn the_refusal_waits_are_spent_once_per_provider() {
+        let launch = AgentConfig {
+            agent: Agent::parse("claude:opus").unwrap(),
+            fallback_agents: vec![
+                Agent::parse("claude:sonnet").unwrap(),
+                Agent::parse("codex").unwrap(),
+            ],
+            ..AgentConfig::default()
+        };
+        let mut agents = Vec::new();
+        let mut waits = Vec::new();
+        let process = graph_process();
+        let _ = _run_with_retries(
+            &launch,
+            &process,
+            |config, _| {
+                agents.push(config.agent.to_string());
+                Ok(refused_as(AgentFailure::UsageLimit))
+            },
+            |delay| waits.push(delay),
+        );
+        let both = REFUSAL_RETRY_WAITS.to_vec();
+        assert_eq!(
+            waits[..4],
+            [both.clone(), both].concat()[..],
+            "claude waits once, sonnet moves on, codex waits its own"
+        );
+        assert_eq!(
+            agents[..7],
+            [
+                "claude:opus",
+                "claude:opus",
+                "claude:opus",
+                "claude:sonnet",
+                "codex",
+                "codex",
+                "codex"
+            ]
+        );
+        // A later round after a usage-limit wait starts no new refusal waits.
+        assert_eq!(waits[4], USAGE_LIMIT_WAITS[0]);
+        assert_eq!(agents[7..10], ["claude:opus", "claude:sonnet", "codex"]);
+    }
+
+    #[test]
+    fn a_provider_never_signed_in_does_not_wait_unless_a_wait_is_under_way() {
+        let launch = AgentConfig {
+            agent: Agent::parse("claude").unwrap(),
+            ..AgentConfig::default()
+        };
+        let mut waits = Vec::new();
+        let mut attempts = 0;
+        let result = _run_with_retries(
+            &launch,
+            &graph_process(),
+            |_, _| {
+                attempts += 1;
+                Ok(failed_as("not signed in", AgentFailure::SignedOut))
+            },
+            |delay| waits.push(delay),
+        )
+        .unwrap();
+        assert_eq!((attempts, waits.len()), (1, 0));
+        assert_eq!(result.failure, Some(AgentFailure::SignedOut));
+
+        let mut scripted = vec![
+            refused_as(AgentFailure::CredentialInvalidated),
+            failed_as("not signed in", AgentFailure::SignedOut),
+            done(),
+        ]
+        .into_iter();
+        let mut waits = Vec::new();
+        let result = _run_with_retries(
+            &launch,
+            &graph_process(),
+            |_, _| Ok(scripted.next().expect("scripted attempt")),
+            |delay| waits.push(delay),
+        )
+        .unwrap();
+        assert_eq!(result.exit_code, 0);
+        assert_eq!(waits, REFUSAL_RETRY_WAITS);
     }
 
     #[test]
@@ -2100,7 +2450,7 @@ mod tests {
                 // Headless here is a Graph step; other headless work
                 // moves the same way and never waits (its own test).
                 let process = ProcessConfig {
-                    wait_for_capacity: true,
+                    waits_out_refusals: true,
                     task_input: task_bound.then(|| {
                         crate::ops::task_input::TaskInput::new(
                             store.clone(),
@@ -2123,7 +2473,6 @@ mod tests {
                     let result = _run_with_retries(
                         &launch,
                         &process,
-                        &[],
                         |config, _| {
                             attempts.push(config.clone());
                             Ok(AgentProcessResult {
@@ -2134,38 +2483,59 @@ mod tests {
                                 ..Default::default()
                             })
                         },
-                        |delay| waits.extend(Some(delay).filter(|delay| !delay.is_zero())),
+                        |delay| waits.push(delay),
                     )
                     .unwrap();
                     assert_eq!(result.failure, Some(failure));
-                    // Only a headless usage limit waits: 5, 15, 30 and 60
-                    // minutes, each followed by the whole order again.
+                    // A usage limit or revoked login waits 1 and 5 minutes on each
+                    // provider once; only a usage limit then waits 5, 15, 30
+                    // and 60 minutes, each followed by the whole order again.
+                    let refused = failure != AgentFailure::ModelUnavailable;
                     let backoff = failure == AgentFailure::UsageLimit;
-                    assert_eq!(
-                        waits,
-                        if backoff {
-                            USAGE_LIMIT_WAITS.to_vec()
-                        } else {
-                            vec![]
+                    let providers = if pinned { 1 } else { 2 };
+                    let mut expected = Vec::new();
+                    if refused {
+                        for _ in 0..providers {
+                            expected.extend(REFUSAL_RETRY_WAITS);
                         }
-                    );
+                    }
+                    if backoff {
+                        expected.extend(USAGE_LIMIT_WAITS);
+                    }
+                    assert_eq!(waits, expected);
                     // A revoked login skips its provider's other models.
                     let order = match (!pinned, failure) {
                         (false, _) => 1,
                         (true, AgentFailure::CredentialInvalidated) => 2,
                         (true, _) => 3,
                     };
-                    let tries = if backoff {
-                        1 + USAGE_LIMIT_WAITS.len()
+                    let spent = if refused {
+                        1 + REFUSAL_RETRY_WAITS.len()
                     } else {
                         1
                     };
-                    assert_eq!(attempts.len(), order * tries);
+                    let first_round = if pinned {
+                        spent
+                    } else {
+                        match failure {
+                            AgentFailure::CredentialInvalidated => 2 * spent,
+                            AgentFailure::UsageLimit => 2 * spent + 1,
+                            _ => order,
+                        }
+                    };
+                    let later_rounds = if backoff {
+                        USAGE_LIMIT_WAITS.len() * order
+                    } else {
+                        0
+                    };
+                    assert_eq!(attempts.len(), first_round + later_rounds);
                     if backoff && !pinned {
                         // After a wait the order starts again at its first agent.
-                        assert_eq!(attempts[3].agent.to_string(), "claude:fable");
-                        assert!(attempts[3].resume_token.is_none());
-                        assert!(attempts[3].task_prompt.contains("finish the operation"));
+                        assert_eq!(attempts[first_round].agent.to_string(), "claude:fable");
+                        assert!(attempts[first_round].resume_token.is_none());
+                        assert!(attempts[first_round]
+                            .task_prompt
+                            .contains("finish the operation"));
                     }
                     assert_eq!(
                         attempts[0]
@@ -2174,7 +2544,7 @@ mod tests {
                             .map(AgentSessionId::as_str),
                         Some("native-thread")
                     );
-                    if attempts.len() == 3 {
+                    if failure == AgentFailure::ModelUnavailable && !pinned {
                         assert_eq!(
                             attempts[1]
                                 .resume_token
@@ -2186,15 +2556,14 @@ mod tests {
                         assert!(attempts[2].resume_token.is_none());
                         assert!(attempts[2].task_prompt.contains("finish the operation"));
                     }
-                    if order == 2 {
-                        assert_eq!(attempts[1].agent.to_string(), "codex");
+                    if failure == AgentFailure::CredentialInvalidated && !pinned {
+                        assert_eq!(attempts[3].agent.to_string(), "codex");
                     }
                 }
                 let mut dispatches = 0;
                 let success = _run_with_retries(
                     &launch,
                     &process,
-                    &[],
                     |_, _| {
                         dispatches += 1;
                         Ok(AgentProcessResult {

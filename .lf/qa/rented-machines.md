@@ -5,7 +5,7 @@ Read when the change rents a Machine or moves Work onto one.
 Renting runs the provider bridge as `uv run … python -c <bridge> <provider> <op>`
 and reaches the sandbox with `ssh`, both from `PATH`. Stand-ins on a private
 `PATH` drive `lf machine ondemand rent`, `lf task move --machine` and
-`lf machine end` with no account or cloud: `uv` answers `create` with a unique
+`lf machine ondemand end` with no account or cloud: `uv` answers `create` with a unique
 `id` and an SSH `route` (`qa@sandbox<n>.invalid`), `get` with the sandbox or
 `null`, and `delete` with `null`; `ssh` takes its last argument as the remote
 command and runs it under a separate `HOME`/`LF_HOME` per sandbox, with the
@@ -36,20 +36,20 @@ from `~/.local/libexec/lf` behind a `~/.local/bin/lf` wrapper with
 
 From the caller, `lf --machine modal-1 -b <skill> '<message>'` records a batch
 Session on the rental with the forwarded login. With the caller's
-`lf server run` up, `lf session history show <id> --transcript` and
-`lf session usage --session <id>` read it within about a minute. To lose the
+`lf server run` up, `lf session show <id> --transcript` and
+`lf usage <id>` read it within about a minute. To lose the
 sandbox, terminate it behind lf's back:
 `uv run --with modal python -I -c "import modal; modal.Sandbox.from_id('<provider_id>').terminate()"`;
 `poll()` returning 137 confirms it is gone.
 Run `lf --machine modal-1 steer <id> …` from a directory outside any
 repository: from inside a caller repository the rental resolves that
 repository and refuses ("repository plan … has no local checkout").
-A copied Session's own views (`lf session history show <id> --context`,
+A copied Session's own views (`lf session show <id> --context`,
 `--instructions`, `--input <key>`) read its capture under
 `machines/<origin>/runs`; `--final` has no copy to read.
 
 `terminate()` returns before the sandbox is gone: `poll()` reads `None` at once
-and 137 a few seconds later. `lf machine end <label>` run in those seconds
+and 137 a few seconds later. `lf machine ondemand end <label>` run in those seconds
 already settles it without `--force`.
 
 A private `LF_HOME` last opened by an earlier branch build refuses to open
@@ -60,7 +60,7 @@ To see a start fail for want of a login, use the rental: it has `codex`
 installed and no Codex login. In a fresh repository there, run
 `lf session resume --prepare --json -a codex` (it prints "--agent has no
 effect", which is wrong: the Session records `codex`), then from the caller
-`lf --machine modal-1 steer <id> '<text>'`. The rental's `lf session list`
+`lf --machine modal-1 steer <id> '<text>'`. The rental's `lf session ls`
 then says `could not start: codex has no usable login…`, and its
 `lf.log` has `stopped Session not started`. A local private Machine is a poor stand-in: lf
 finds `opencode` under `~/.opencode/bin` whatever `PATH` says, and an

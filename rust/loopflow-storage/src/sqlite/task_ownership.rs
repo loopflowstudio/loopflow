@@ -6,8 +6,8 @@
 //! to it. Writes stay within one person's Machines: your Task's next entry is
 //! written on its Machine when that is one of yours, otherwise on your Machine
 //! for its Wave. Each entry names the Machine that wrote it. An entry another
-//! Machine wrote never ends this Machine's own open claim; only a later entry
-//! this Machine wrote does.
+//! Machine wrote never ends an open claim made here. The Machine that sent a
+//! claim here can take it back before this one writes its own entry.
 use std::collections::{HashMap, HashSet};
 
 use rusqlite::{params, Connection, TransactionBehavior};
@@ -106,6 +106,22 @@ fn logs_in(
     Ok(logs)
 }
 
+/// The synchronized claim used by planning, independent of this Machine's local hold.
+pub(super) fn planning_owners(
+    conn: &Connection,
+    tasks: &[TaskId],
+) -> StoreResult<HashMap<TaskId, TaskOwner>> {
+    Ok(logs_in(conn, tasks)?
+        .into_iter()
+        .filter_map(|(id, log)| {
+            standing(&log)
+                .last()
+                .and_then(|entry| holder_after(entry))
+                .map(|owner| (id, owner))
+        })
+        .collect())
+}
+
 /// Each listed Task's ownership as this Machine reads it, with Machine
 /// labels as written; Tasks without an owner are absent.
 pub(super) fn ownerships_in(
@@ -162,7 +178,7 @@ fn read_log(rows: &[TaskOwnershipEntry], local: &MachineId) -> Reading {
     let global = rows.last().and_then(|row| holder_after(row));
     let written_here = |row: &TaskOwnershipEntry| row.writer_machine_id.as_ref() == Some(local);
     let mut local_claim = None;
-    for (index, row) in rows.iter().enumerate() {
+    for (index, row) in rows.iter().copied().enumerate() {
         let holder = holder_after(row);
         if holder
             .as_ref()
@@ -170,7 +186,15 @@ fn read_log(rows: &[TaskOwnershipEntry], local: &MachineId) -> Reading {
             == Some(local)
         {
             local_claim = Some(index);
-        } else if written_here(row) {
+        } else if written_here(row)
+            || local_claim.is_some_and(|claim: usize| {
+                index == claim + 1
+                    && row.writer_machine_id.is_some()
+                    && row.writer_machine_id == rows[claim].writer_machine_id
+                    && (row.kind == OwnershipKind::Unassign
+                        || row.machine_id == row.writer_machine_id)
+            })
+        {
             local_claim = None;
         }
     }
@@ -462,7 +486,7 @@ fn require_writer_in(
     let (writer, _) = writer_in(conn, task, me)?;
     // Until a move this Machine began arrives, its target has not taken the
     // Task: the next entry, which ends the move, is written here.
-    if writer != local && super::task_moves::move_in_flight_in(conn, task)?.is_none() {
+    if writer != local && super::work_moves::move_in_flight_in(conn, task)?.is_none() {
         return Err(StoreError::InvalidAuthority(format!(
             "Task {task} ownership is written on Machine {writer}; run the command there"
         )));
@@ -521,6 +545,20 @@ fn move_in(
         target,
         me.planning_connected,
     )
+}
+
+pub(super) fn hand_off_in(
+    conn: &Connection,
+    task: &TaskId,
+    target: &MachineId,
+    me: &OwnershipFacts,
+) -> StoreResult<TaskOwnershipEntry> {
+    let entry = move_in(conn, task, target, me)?;
+    super::sessions::complete_primary_session_in(
+        conn,
+        &crate::session::PrimaryScope::Task(task.clone()),
+    )?;
+    Ok(entry)
 }
 
 /// Published text names only what the entry carries: a public name, else the
@@ -628,23 +666,12 @@ fn append_in(
         },
     )?;
     // A move keeps the person, so planning's assignee and state stay.
-    if planning_connected {
-        match kind {
-            OwnershipKind::Claim if *machine == local => {
-                start_claimed_task(conn, task)?;
-            }
-            OwnershipKind::Unassign => {
-                super::planning_write::local(
-                    conn,
-                    &crate::work::edit::WorkEdit::for_target(
-                        task.as_str(),
-                        &[loopflow_model::plan::WorkValue::TaskAssignee(None)],
-                    ),
-                )
-                .map(|_| ())?;
-            }
-            OwnershipKind::Claim => {}
+    match kind {
+        OwnershipKind::Claim if planning_connected && *machine == local => {
+            start_claimed_task(conn, task)?;
         }
+        OwnershipKind::Unassign => assign_task_owner_in(conn, task, None)?,
+        OwnershipKind::Claim => {}
     }
     Ok(entry)
 }
@@ -810,7 +837,7 @@ fn notify_superseded_in(
             let text = format!(
                 "Also claimed later by {later}. {owner} still owns this Task on this Machine and \
                  nothing was cancelled. Keep going, or run `lf task unassign` or \
-                 `lf task move <task> --machine <machine>` to end this claim."
+                 `lf work move <task> --to <machine>` to end this claim."
             );
             (text, false)
         }
@@ -832,6 +859,7 @@ fn notify_superseded_in(
         "local",
         &loopflow_model::durable::Author::Named("Loopflow".into()),
         &text,
+        crate::steer::SteerDeliveryMode::Immediate,
     )?;
     super::children::insert_task_event_in(
         conn,
@@ -951,6 +979,23 @@ pub(super) fn hand_back_in(
     Ok(Some(tasks))
 }
 
+pub(super) fn ingest_task_marker_in(
+    conn: &Connection,
+    task: &TaskId,
+    marker: &str,
+    me: &OwnershipFacts,
+) -> StoreResult<bool> {
+    let mut names = me.declared_machines.clone();
+    names.insert(
+        me.scope.placement.local_machine.clone(),
+        me.local_label.clone(),
+    );
+    let Some(entry) = parse_marker(marker).filter(|entry| entry.task_id == *task) else {
+        return Ok(false);
+    };
+    ingest_entry_in(conn, task, entry, None, &names)
+}
+
 impl SqliteStore {
     /// This Machine belongs to the person `id` names, as their planning
     /// tracker knows them; `name` is how they are shown.
@@ -1015,11 +1060,7 @@ impl SqliteStore {
         if !me.matches_task_in(&tx, task)? {
             return Ok(None);
         }
-        let entry = move_in(&tx, task, target, me)?;
-        super::sessions::complete_primary_session_in(
-            &tx,
-            &crate::session::PrimaryScope::Task(task.clone()),
-        )?;
+        let entry = hand_off_in(&tx, task, target, me)?;
         tx.commit()?;
         Ok(Some(entry))
     }
@@ -1043,28 +1084,29 @@ impl SqliteStore {
         super::task_pause::require_settled_in(&tx, task)?;
         let entry = move_in(&tx, task, target, me)?;
         tx.execute(
-            "DELETE FROM task_moves WHERE task_id=?1 AND state IN ('leaving','sent')",
+            "DELETE FROM work_moves WHERE work_id=?1 AND state IN ('leaving','sent')",
             [task.as_str()],
         )?;
         tx.execute(
-            "INSERT INTO task_moves(task_id,from_machine_id,to_machine_id,state,at,claim_id)
-             VALUES(?1,?2,?3,'leaving',?4,?5)",
+            "INSERT INTO work_moves(move_id,work_id,from_machine_id,to_machine_id,state,at,claim_id)
+             VALUES(?6,?1,?2,?3,'leaving',?4,?5)",
             params![
                 task.as_str(),
                 local_machine_in(&tx)?.as_str(),
                 target.as_str(),
                 crate::rows::now_unix(),
-                entry.id.as_str()
+                entry.id.as_str(),
+                loopflow_model::durable::MoveId::new().as_str()
             ],
         )?;
         tx.commit()?;
         Ok(Some(entry))
     }
 
-    /// Take back `sent`, the move claim this Machine wrote, when the move it
-    /// began could not leave; the move is no longer leaving. Nothing may follow
-    /// the claim in the log: until it is received, its target has not taken
-    /// the Task. The log keeps both entries.
+    /// Take back a claim this Machine sent if the move could not leave or the
+    /// destination confirmed its launch started nothing. Nothing may follow
+    /// the claim in the log. A failed move stays with its sender, while a failed
+    /// launch restores the owner from before placement, if any.
     pub fn hand_back_prepared(
         &self,
         task: &TaskId,
@@ -1076,25 +1118,28 @@ impl SqliteStore {
         if !me.matches_task_in(&tx, task)? {
             return Ok(None);
         }
+        let local = local_machine_in(&tx)?;
         let rows = log_in(&tx, task)?;
-        if rows.last().map(|row| &row.id) != Some(&sent.id) {
+        let Some((last, before)) = rows.split_last().filter(|(last, _)| {
+            last.id == sent.id
+                && last.kind == OwnershipKind::Claim
+                && last.writer_machine_id.as_ref() == Some(&local)
+        }) else {
             return Err(StoreError::InvalidAuthority(format!(
                 "Task {task} changed hands after its move {}; it stays where that left it",
                 sent.id
             )));
-        }
-        let entry = append_in(
-            &tx,
-            task,
-            OwnershipKind::Claim,
-            sent.owner().into(),
-            &local_machine_in(&tx)?,
-            me.planning_connected,
-        )?;
-        tx.execute(
-            "DELETE FROM task_moves WHERE task_id=?1 AND state='leaving'",
-            [task.as_str()],
-        )?;
+        };
+        let leaving = tx.execute(
+            "DELETE FROM work_moves WHERE work_id=?1 AND state='leaving' AND claim_id=?2",
+            params![task.as_str(), sent.id.as_str()],
+        )? > 0;
+        let (kind, owner) = match read_log(before, &local).owner {
+            Some(owner) => (OwnershipKind::Claim, owner),
+            None if leaving => (OwnershipKind::Claim, last.owner()),
+            None => (OwnershipKind::Unassign, last.owner()),
+        };
+        let entry = append_in(&tx, task, kind, owner.into(), &local, me.planning_connected)?;
         tx.commit()?;
         Ok(Some(entry))
     }
@@ -1113,15 +1158,7 @@ impl SqliteStore {
         if !me.matches_task_in(&tx, task)? {
             return Ok(None);
         }
-        let mut names = me.declared_machines.clone();
-        names.insert(
-            me.scope.placement.local_machine.clone(),
-            me.local_label.clone(),
-        );
-        let Some(entry) = parse_marker(marker).filter(|entry| entry.task_id == *task) else {
-            return Ok(Some(false));
-        };
-        let inserted = ingest_entry_in(&tx, task, entry, None, &names)?;
+        let inserted = ingest_task_marker_in(&tx, task, marker, me)?;
         tx.commit()?;
         Ok(Some(inserted))
     }
@@ -1164,26 +1201,34 @@ impl SqliteStore {
     pub fn assign_task_owner(&self, task: &TaskId, assignee: Option<&str>) -> StoreResult<()> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let current: Option<String> = tx.query_row(
-            "SELECT planning_assignee FROM tasks WHERE id=?1",
-            [task.as_str()],
-            |row| row.get(0),
-        )?;
-        if current.as_deref() != assignee {
-            super::planning_write::local(
-                &tx,
-                &crate::work::edit::WorkEdit::for_target(
-                    task.as_str(),
-                    &[loopflow_model::plan::WorkValue::TaskAssignee(
-                        assignee.map(str::to_owned),
-                    )],
-                ),
-            )
-            .map(|_| ())?;
-        }
+        assign_task_owner_in(&tx, task, assignee)?;
         tx.commit()?;
         Ok(())
     }
+}
+
+fn assign_task_owner_in(
+    conn: &Connection,
+    task: &TaskId,
+    assignee: Option<&str>,
+) -> StoreResult<()> {
+    let current: Option<String> = conn.query_row(
+        "SELECT planning_assignee FROM tasks WHERE id=?1",
+        [task.as_str()],
+        |row| row.get(0),
+    )?;
+    if current.as_deref() != assignee {
+        super::planning_write::local(
+            conn,
+            &crate::work::edit::WorkEdit::for_target(
+                task.as_str(),
+                &[loopflow_model::plan::WorkValue::TaskAssignee(
+                    assignee.map(str::to_owned),
+                )],
+            ),
+        )?;
+    }
+    Ok(())
 }
 
 #[cfg(test)]

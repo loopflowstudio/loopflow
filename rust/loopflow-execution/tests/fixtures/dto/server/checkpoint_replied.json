@@ -1,0 +1,19 @@
+{
+  "type": "response",
+  "id": "reply-1",
+  "trace_id": "4b0e1f2a-9c3d-4e5f-8a6b-7c8d9e0f1a2b",
+  "result": {
+    "kind": "already_answered",
+    "answer": {
+      "run_step_id": "step_00000000000000000000000000000001",
+      "generation": 2,
+      "answered_at": 1796507000,
+      "answered_value": "continue",
+      "answered_from": "home_00000000000000000000000000000002",
+      "answered_by": {
+        "kind": "person"
+      }
+    }
+  },
+  "revisions": null
+}

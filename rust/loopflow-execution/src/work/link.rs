@@ -1,11 +1,10 @@
 //! Public Work addresses: `loopflow://<repository>[/task/<id>|/wave/<name>]`.
 //!
-//! An address names Work, never a Session, provider, checkout path or
-//! presentation host. Opening resolves its conversation through the shared
-//! owners. `?repository=<id>` qualifies a short name shared by several
+//! Opening resolves Work through its shared owners.
+//! `?repository=<id>` qualifies a short name shared by several
 //! registered repositories. `session` is an explicit CLI selector carried to
 //! Desktop. An exact Session on another Machine can also carry `machine`.
-//! An ordinary Work link omits both selectors.
+//! `path` and `line` select a file location relative to the resolved checkout.
 
 use anyhow::{bail, ensure, Context, Result};
 
@@ -21,6 +20,12 @@ pub enum WorkTarget {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WorkFileLocation {
+    pub path: String,
+    pub line: Option<u32>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WorkUrl {
     /// The repository's folder name; it locates, the qualifier identifies.
     pub repository: String,
@@ -28,6 +33,7 @@ pub struct WorkUrl {
     pub target: WorkTarget,
     pub session: Option<String>,
     pub machine: Option<MachineId>,
+    pub file: Option<WorkFileLocation>,
 }
 
 impl WorkUrl {
@@ -38,6 +44,7 @@ impl WorkUrl {
             target,
             session: None,
             machine: None,
+            file: None,
         }
     }
 
@@ -83,17 +90,31 @@ impl WorkUrl {
         };
         let mut url = Self::new(repository, target);
         let mut seen = Vec::new();
+        let mut file_path = None;
+        let mut file_line = None;
         for pair in query.split('&').filter(|pair| !pair.is_empty()) {
             let (name, value) = pair
                 .split_once('=')
                 .ok_or_else(|| anyhow::anyhow!("Work link query `{pair}` has no value"))?;
             ensure!(!seen.contains(&name), "Work link query repeats `{name}`");
             seen.push(name);
+            if name == "path" {
+                file_path = Some(repo_relative_path(value)?);
+                continue;
+            }
             let value = component(value, name)?;
             match name {
                 "repository" => url.qualifier = Some(RepositoryId::parse(&value)?),
                 "session" => url.session = Some(value),
                 "machine" => url.machine = Some(MachineId::parse(&value)?),
+                "line" => {
+                    ensure!(
+                        value.bytes().all(|byte| byte.is_ascii_digit()),
+                        "Work link line must be a positive integer"
+                    );
+                    file_line = Some(value.parse::<u32>().context("Work link line exceeds u32")?);
+                    ensure!(file_line != Some(0), "Work link line must be positive");
+                }
                 _ => bail!("Unknown Work link query `{name}`"),
             }
         }
@@ -102,6 +123,14 @@ impl WorkUrl {
                 || (url.session.is_some() && url.target == WorkTarget::Repository),
             "A Machine link names an exact Session"
         );
+        ensure!(
+            file_line.is_none() || file_path.is_some(),
+            "Work link line requires a path"
+        );
+        url.file = file_path.map(|path| WorkFileLocation {
+            path,
+            line: file_line,
+        });
         Ok(url)
     }
 
@@ -110,6 +139,7 @@ impl WorkUrl {
         Self {
             session: None,
             machine: None,
+            file: None,
             ..self.clone()
         }
     }
@@ -138,8 +168,29 @@ impl std::fmt::Display for WorkUrl {
         if let Some(session) = &self.session {
             query(f, "session", session)?;
         }
+        if let Some(file) = &self.file {
+            query(f, "path", &file.path)?;
+            if let Some(line) = file.line {
+                query(f, "line", &line.to_string())?;
+            }
+        }
         Ok(())
     }
+}
+
+fn repo_relative_path(raw: &str) -> Result<String> {
+    let path = decode(raw).context("Work link path is not valid percent-encoded UTF-8")?;
+    let drive_prefix = matches!(path.as_bytes(), [drive, b':', ..] if drive.is_ascii_alphabetic());
+    ensure!(
+        !path.starts_with('/')
+            && !drive_prefix
+            && !path.contains('\\')
+            && !path.chars().any(char::is_control)
+            && !path.split('/').any(|part| part == "..")
+            && path.split('/').any(|part| !part.is_empty() && part != "."),
+        "Work link path must name a file relative to the checkout"
+    );
+    Ok(path)
 }
 
 /// One clickable identifier-and-title span for a terminal supporting OSC 8.
@@ -219,6 +270,8 @@ mod tests {
             "loopflow://loopflow?session=s",
             "loopflow://loopflow?machine=home_11111111111111111111111111111111&session=s",
             "loopflow://loopflow/wave/product?session=s",
+            "loopflow://loopflow/task/LOO-1?path=src%2Fone%20file.rs&line=42",
+            "loopflow://loopflow?session=s&path=README.md",
             &qualified,
             "loopflow://loopflow/task/LOO-1?session=a%2Bb%26c",
         ] {
@@ -255,6 +308,19 @@ mod tests {
             "loopflow://loopflow/task/A?session=x&session=y",
             "loopflow://loopflow/task/A?session=",
             "loopflow://loopflow/task/A?diff=true",
+            "loopflow://loopflow/task/A?line=4",
+            "loopflow://loopflow/task/A?path=src/lib.rs&line=0",
+            "loopflow://loopflow/task/A?path=src/lib.rs&line=4294967296",
+            "loopflow://loopflow/task/A?path=src/lib.rs&line=%2B1",
+            "loopflow://loopflow/task/A?path=src/lib.rs&line=1&line=2",
+            "loopflow://loopflow/task/A?path=x&path=y",
+            "loopflow://loopflow/task/A?path=",
+            "loopflow://loopflow/task/A?path=.",
+            "loopflow://loopflow/task/A?path=%2Fetc%2Fhosts",
+            "loopflow://loopflow/task/A?path=C%3A%2Ffile",
+            "loopflow://loopflow/task/A?path=%5Cfile",
+            "loopflow://loopflow/task/A?path=src%2F%2E%2E%2FREADME.md",
+            "loopflow://loopflow/task/A?path=src%2Fnew%00file",
             "loopflow://loop graph",
         ] {
             assert!(WorkUrl::parse(text).is_err(), "{text} parsed");
@@ -263,7 +329,11 @@ mod tests {
 
     #[test]
     fn ordinary_address_drops_explicit_selectors() {
-        let url = WorkUrl::parse("loopflow://loopflow/task/A?session=s").unwrap();
+        let url = WorkUrl::parse("loopflow://loopflow/task/A?session=s&path=src/example.rs&line=4")
+            .unwrap();
+        let file = url.file.as_ref().unwrap();
+        assert_eq!(file.path, "src/example.rs");
+        assert_eq!(file.line, Some(4));
         assert_eq!(url.work().to_string(), "loopflow://loopflow/task/A");
     }
 

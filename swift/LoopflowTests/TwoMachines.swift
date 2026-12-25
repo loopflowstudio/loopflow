@@ -1,5 +1,6 @@
 #if os(macOS)
 import Foundation
+import Loopflow
 import Testing
 @testable import LoopflowMac
 
@@ -99,8 +100,8 @@ final class TwoMachines {
     /// Migrate both stores before starting the servers and probing mini over SSH.
     func serve() async throws {
         struct Identity: Decodable { let id: String }
-        _ = try await mini.run(["desktop", "portfolio", "--json"])
-        _ = try await laptop.run(["desktop", "portfolio", "--json"])
+        _ = try await mini.run(["work", "ls", "--all", "--json"])
+        _ = try await laptop.run(["work", "ls", "--all", "--json"])
         _ = try await miniServer.status()
         _ = try await laptopServer.status()
         miniID = try await laptop.json(["machine", "add", "mini", "--json"], as: Identity.self).id
@@ -122,31 +123,29 @@ final class TwoMachines {
                                                    cwd: repo, as: Checkout.self).worktree)
     }
 
-    /// What a Desktop shell tab runs, with `command` in place of a login shell.
-    func shell(_ task: String, id: String, run command: String) -> [String] {
-        [laptop.binary, "desktop", "shell", task, "--id", id, "--create", "--", "/bin/sh", "-c", command]
-    }
-
     func disconnect(_ offline: Bool) throws {
         let marker = root.appendingPathComponent("bin/ssh.offline")
         if offline { try Data().write(to: marker) } else { try FileManager.default.removeItem(at: marker) }
     }
 
     /// Shells to close on the Machine where they started, even if the Task moved.
-    private var shells: [(task: String, id: String, machine: String)] = []
+    typealias Shell = (workspace: WorkspaceId, machine: String, shellID: String)
+    private var shells: [Shell] = []
 
-    func trackShell(_ task: String, id: String, on machine: String) {
-        shells.append((task, id, machine))
+    func trackShell(_ shell: Shell) {
+        shells.append(shell)
     }
 
-    func closeShell(_ task: String, id: String, on machine: String) async throws {
-        _ = try await laptop.run(["desktop", "shell", task, "--id", id, "--close", "--started-on", machine], cwd: repo)
-        shells.removeAll { $0 == (task, id, machine) }
+    func closeShell(_ shell: Shell) async throws {
+        _ = try await ServerClient.request(
+            .workspaceShellClose(shell.workspace, machine: shell.machine, shellID: shell.shellID),
+            location: laptopServer.location())
+        shells.removeAll { $0 == shell }
     }
 
     func stop() async {
-        for (task, id, machine) in shells {
-            try? await closeShell(task, id: id, on: machine)
+        for shell in shells {
+            try? await closeShell(shell)
         }
         await laptopServer.stop()
         await miniServer.stop()

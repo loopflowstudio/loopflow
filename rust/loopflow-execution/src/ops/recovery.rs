@@ -66,8 +66,8 @@ pub fn start_failure_reason(failure: &str) -> &str {
     failure.strip_prefix(WAITING_FOR_HARNESS).unwrap_or(failure)
 }
 
-/// What would stop `session`'s provider starting here: its recorded harness,
-/// or for one that never bound an agent, the harness its skill resolves to,
+/// What would stop `session`'s provider starting here: its queued or recorded
+/// harness, or for one that never bound an agent, the harness its skill resolves to,
 /// missing or without a usable login. Every server start of a stopped
 /// interactive Session asks this before spawning: Task recovery, a steer's
 /// wakeup and a provider restart. A Session no longer recorded has nothing
@@ -80,7 +80,12 @@ pub fn launch_failure(
     let Some(session) = store.session(session)? else {
         return Ok(None);
     };
-    let reason = match session.provider.as_deref() {
+    let target = super::session::switch::queued_agent(store, &session.id)?;
+    let provider = target
+        .as_ref()
+        .map(|target| target.harness.as_str())
+        .or(session.provider.as_deref());
+    let reason = match provider {
         Some(provider) => match loopflow_harness::HarnessKind::parse(provider) {
             Some(kind) => machine.failure(kind).map(str::to_owned),
             None => Some(format!("unknown harness {provider}")),
@@ -101,10 +106,11 @@ pub fn launch_failure(
 /// outlook from its summary; both ask [`server_start`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DownConversation {
-    /// It is the primary conversation of an open Task checked out here.
+    /// It is eligible for this Machine's automatic recovery.
     pub here: bool,
     /// Its last agent's exit; `None` when nobody saw one.
     pub exit_code: Option<i32>,
+    pub idle_stopped: bool,
     pub starts_since_turn: u32,
     pub last_started_at: Option<i64>,
 }
@@ -121,11 +127,13 @@ pub enum ServerStart {
 /// Why the server leaves a conversation that is down to a person.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Left {
+    /// Idle shutdown parked this Session until its next wake.
+    Idle,
     /// The person quit it.
     Quit,
     /// It was started [`CONVERSATION_STARTS`] times without finishing a turn.
     OutOfStarts,
-    /// It is not the primary conversation of an open Task checked out here.
+    /// Automatic recovery does not apply here.
     Elsewhere,
     /// Another Machine claims its Task.
     NotClaimedHere,
@@ -141,7 +149,9 @@ pub fn server_start(
     claimed_here: impl FnOnce() -> bool,
     server_runs: impl FnOnce() -> bool,
 ) -> ServerStart {
-    let left = if loopflow_storage::session::quit_by_person(conversation.exit_code) {
+    let left = if conversation.idle_stopped {
+        Left::Idle
+    } else if loopflow_storage::session::quit_by_person(conversation.exit_code) {
         Left::Quit
     } else if conversation.starts_since_turn >= CONVERSATION_STARTS {
         Left::OutOfStarts
@@ -183,8 +193,8 @@ pub struct DueConversations {
 }
 
 /// The server's own reading: open Tasks' conversations here that are down
-/// and that [`server_start`] says it starts. One was never started, or its
-/// agent ended. An agent still unfinished in the store counts as down only
+/// and that [`server_start`] says it restarts.
+/// An agent still unfinished in the store counts as down only
 /// when its recorded process is gone; unknown liveness waits.
 pub fn due_task_conversations(
     store: &SqliteStore,
@@ -192,8 +202,7 @@ pub fn due_task_conversations(
 ) -> crate::store::StoreResult<DueConversations> {
     let mut due = DueConversations::default();
     for conversation in store.task_conversations_here()? {
-        let down = conversation.agent.is_none()
-            || conversation.ended_at.is_some()
+        let down = conversation.ended_at.is_some()
             || conversation.identity.is_some_and(|(pid, start)| {
                 crate::process::os_process::process_identity_evidence(pid, start)
                     == ProcessIdentityEvidence::Dead
@@ -204,6 +213,7 @@ pub fn due_task_conversations(
         let facts = DownConversation {
             here: true,
             exit_code: conversation.exit_code,
+            idle_stopped: conversation.idle_stopped_at.is_some(),
             starts_since_turn: conversation.starts_since_turn,
             last_started_at: conversation.last_started_at,
         };

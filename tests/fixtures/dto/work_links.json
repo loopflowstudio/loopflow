@@ -16,7 +16,9 @@
       "task_id": "task_44444444444444444444444444444444",
       "wave": null,
       "session": null,
-      "execution_machine": "home_55555555555555555555555555555555"
+      "execution_machine": "home_55555555555555555555555555555555",
+      "path": null,
+      "line": null
     },
     "conversation": "other_conversation",
     "conversation_reason": null,
@@ -27,12 +29,12 @@
   },
   {
     "label": "loopflow \u00b7 product Wave",
-    "url": "loopflow://loopflow/wave/product?repository=repo_22222222222222222222222222222222",
-    "markdown": "[loopflow \u00b7 product Wave](loopflow://loopflow/wave/product?repository=repo_22222222222222222222222222222222)",
+    "url": "loopflow://loopflow/wave/product?repository=repo_22222222222222222222222222222222&path=src%2Fexample.rs&line=42",
+    "markdown": "[loopflow \u00b7 product Wave](loopflow://loopflow/wave/product?repository=repo_22222222222222222222222222222222&path=src%2Fexample.rs&line=42)",
     "fallback_argv": [
       "lf",
       "open",
-      "loopflow://loopflow/wave/product?repository=repo_22222222222222222222222222222222"
+      "loopflow://loopflow/wave/product?repository=repo_22222222222222222222222222222222&path=src%2Fexample.rs&line=42"
     ],
     "target": {
       "kind": "wave",
@@ -42,7 +44,9 @@
       "task_id": null,
       "wave": "product",
       "session": null,
-      "execution_machine": null
+      "execution_machine": null,
+      "path": "src/example.rs",
+      "line": 42
     },
     "conversation": "unknown",
     "conversation_reason": "No calling conversation identity was supplied",

@@ -35,9 +35,9 @@ pub struct TaskFilesRevision {
     pub scratch_files: Vec<TaskScratchFile>,
 }
 
-/// Follows one Task's recorded checkout: it opens a directory watcher when the
-/// checkout appears and replaces it when the record changes.
+/// Follow the requested Workspace, even if its Work has other checkouts.
 pub struct TaskFilesWatch {
+    workspace: loopflow_model::id::WorkspaceId,
     store: SqliteStore,
     wake: Arc<dyn Fn() + Send + Sync>,
     watching: Option<CheckoutWatch>,
@@ -66,19 +66,15 @@ struct PendingPaths {
 }
 
 impl TaskFilesWatch {
-    /// # Errors
-    /// The Task does not exist, or the registry cannot be read.
-    pub fn open(issue: &str, wake: impl Fn() + Send + Sync + 'static) -> Result<Self> {
+    pub fn open(
+        record: loopflow_storage::sqlite::workspaces::WorkspaceRecord,
+        wake: impl Fn() + Send + Sync + 'static,
+    ) -> Result<Self> {
+        let task_id = crate::ops::workspace::file_owner(&record)?.clone();
         let store = file_store()?;
-        let task_id =
-            crate::store::children::resolve_task_id(&store, issue, None)?.ok_or_else(|| {
-                crate::engine::Error::new(
-                    crate::engine::ErrorCode::NotFound,
-                    format!("no Task exists for {issue:?}"),
-                )
-            })?;
         let machine = crate::store::machines::local_machine(&store)?;
         Ok(Self {
+            workspace: record.id,
             store,
             wake: Arc::new(wake),
             watching: None,
@@ -126,8 +122,9 @@ impl TaskFilesWatch {
         // event is the next planning write, which reads it again.
         let checkout = self
             .store
-            .task_checkout(&self.current.task_id)?
-            .map(|checkout| checkout.worktree)
+            .live_workspace(&self.workspace)?
+            .filter(|record| record.work_id.as_ref() == Some(&self.current.task_id))
+            .map(|record| record.path)
             .filter(|worktree| worktree.join(".git").exists());
         if checkout == self.current.checkout {
             return Ok(false);

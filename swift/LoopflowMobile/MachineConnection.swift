@@ -19,12 +19,14 @@ final class MachineSocket: ServerCarrier, TerminalCarrier {
         return URLSession(configuration: configuration)
     }()
     private let socket: URLSessionWebSocketTask
+    private let sendTimeout: Int?
     private(set) var closed = false
     private var timedOut = false
     private var opened = false
     private var heartbeat: Task<Void, Never>?
 
-    init(endpoint: URL, path: String, maximumMessage: Int) throws {
+    init(endpoint: URL, path: String, maximumMessage: Int, sendTimeout: Int? = 5) throws {
+        self.sendTimeout = sendTimeout
         let url = try MachineAddress.socketURL(endpoint: endpoint, path: path)
         let request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 15)
         socket = Self.session.webSocketTask(with: request)
@@ -82,10 +84,10 @@ final class MachineSocket: ServerCarrier, TerminalCarrier {
     }
 
     /// Sends one protocol message. The first message on a socket waits for TLS
-    /// too, so it sends with no limit of its own inside the handshake's deadline.
+    /// too, so it uses the handshake's deadline. Bulk sends use the transfer deadline.
     func send(_ message: Data) async throws {
         guard !closed else { throw connectionError(RegistryQueryError("Machine connection closed")) }
-        let timeout = opened ? deadline(seconds: 5) : nil
+        let timeout = opened ? sendTimeout.map { deadline(seconds: $0) } : nil
         opened = true
         defer { timeout?.cancel() }
         do { try await socket.send(.string(String(decoding: message, as: UTF8.self))) } catch { throw connectionError(error) }
@@ -181,7 +183,8 @@ extension ServerEndpoint {
                 return socket
             },
             ticketed: { @MainActor in
-                try MachineSocket(endpoint: endpoint, path: ServerProtocol.ticketPath, maximumMessage: ServerProtocol.maxBulk)
+                try MachineSocket(endpoint: endpoint, path: ServerProtocol.ticketPath,
+                                  maximumMessage: ServerProtocol.maxBulk, sendTimeout: nil)
             })
     }
 }

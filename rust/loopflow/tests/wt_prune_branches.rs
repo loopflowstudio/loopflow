@@ -83,7 +83,6 @@ query = next(arg[6:] for arg in sys.argv if arg.startswith("query="))
 repository = {{}}
 for index, branch in re.findall(r'b(\d+): pullRequests\(first: 100, headRefName: "([^"]+)"', query):
     repository["b" + index] = {{"nodes": pulls.get(branch, [])}}
-    repository["r" + index] = {{"id": "ref"}}
 print(json.dumps({{"data": {{"repository": repository}}}}))
 "#,
         pulls = serde_json::to_string(pulls).unwrap(),
@@ -265,7 +264,6 @@ else:
     repository = {{}}
     for index, branch in re.findall(r'b(\d+): pullRequests\(first: 100, headRefName: "([^"]+)"', query):
         repository["b" + index] = {{"nodes": [{{key: node[key] for key in ("number", "headRefOid", "state")}} for node in pulls.get(branch, [])]}}
-        repository["r" + index] = {{"id": "ref"}}
     print(json.dumps({{"data": {{"repository": repository}}}}))
 json.dump(pulls, open(state_path, "w"))
 "#,
@@ -500,6 +498,29 @@ fn worktree_prune_requires_terminal_evidence_at_the_current_head() {
 }
 
 #[test]
+fn worktree_prune_keeps_a_commit_made_while_github_answers() {
+    let repo = github_fixture();
+    let checkout = repo.create_named_worktree("moving");
+    let head = git(&checkout, &["rev-parse", "HEAD"]);
+    let mut gh = gh_stub(&HashMap::from([(
+        "moving",
+        serde_json::json!([pull(1, &head, "MERGED")]),
+    )]));
+    gh.push_str(&format!(
+        "import subprocess\nsubprocess.run(['git', '-C', {}, 'commit', '--allow-empty', '-qm', 'new work'], check=True)\n",
+        serde_json::to_string(&checkout).unwrap()
+    ));
+
+    let run = run_lf(&repo, &gh, &["wt", "prune"]);
+    assert!(
+        run.status.success(),
+        "{}",
+        String::from_utf8_lossy(&run.stderr)
+    );
+    assert_eq!(git(&checkout, &["log", "-1", "--format=%s"]), "new work");
+}
+
+#[test]
 fn worktree_prune_retains_work_when_remote_evidence_is_unavailable() {
     let repo = github_fixture();
     let path = repo.create_named_worktree("unpublished");
@@ -646,7 +667,7 @@ fn worktree_prune_preserves_a_live_process_checkout() {
 }
 
 #[test]
-fn wt_placement_uses_workspace_registry_and_preserves_legacy_worktrees() {
+fn wt_placement_uses_workspace_registry_and_lists_legacy_worktrees_unregistered() {
     let repo = TestRepo::new();
     let home = tempfile::tempdir().unwrap();
     let lf_home = home.path().join(".lf");
@@ -676,42 +697,19 @@ fn wt_placement_uses_workspace_registry_and_preserves_legacy_worktrees() {
     assert!(path.join(".git").is_file());
 
     let legacy = repo.create_named_worktree("legacy");
-    let listed = || json(&["wt", "list", "--json"]);
+    let listed = || json(&["wt", "ls", "--json"]);
     let id_at = |rows: serde_json::Value, path: &Path| {
-        rows.as_array()
+        rows["workspaces"]
+            .as_array()
             .unwrap()
             .iter()
             .find(|row| row["path"] == path.to_string_lossy().as_ref())
-            .unwrap()["workspace_id"]
-            .clone()
+            .map_or(serde_json::Value::Null, |row| row["id"].clone())
     };
     let legacy = legacy.canonicalize().unwrap();
     let id = id_at(listed(), &path);
     assert!(id.as_str().unwrap().starts_with("ws_"));
     assert_eq!(id_at(listed(), &legacy), serde_json::Value::Null);
-
-    fs::write(legacy.join("README.md"), "tracked edit\n").unwrap();
-    fs::write(legacy.join("new.txt"), "new file\n").unwrap();
-    git(&legacy, &["add", "README.md"]);
-    let adopted = run(&["wt", "switch", "legacy"]);
-    assert!(
-        adopted.status.success(),
-        "{}",
-        String::from_utf8_lossy(&adopted.stderr)
-    );
-    let first = id_at(listed(), &legacy);
-    assert!(first.as_str().unwrap().starts_with("ws_"));
-    assert!(run(&["wt", "switch", "legacy"]).status.success());
-    assert_eq!(id_at(listed(), &legacy), first);
-    assert_eq!(
-        git(&legacy, &["diff", "--cached", "--name-only"]),
-        "README.md"
-    );
-    git(&legacy, &["add", "-A"]);
-    assert_eq!(
-        git(&legacy, &["diff", "--cached", "--name-only"]),
-        "README.md\nnew.txt"
-    );
 
     let conn = rusqlite::Connection::open(lf_home.join("loopflow.db")).unwrap();
     let owner = loopflow_model::durable::TaskId::new();

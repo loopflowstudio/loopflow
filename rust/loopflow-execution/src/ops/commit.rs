@@ -319,12 +319,14 @@ pub(crate) fn message_launch(
         config.agent = Some(agent.to_owned());
     }
     let (agent, fallback_agents) = crate::agent::MachineAgents::default().choose(&config)?;
+    let route = crate::agent::selection_route(&config, &agent)?;
     Ok(AgentConfig {
         chrome: config.chrome,
         codex_service_tier: config.codex.service_tier,
         task_prompt: prompt,
         cwd: Some(repo.to_path_buf()),
         yolo: config.yolo,
+        route: Some(route),
         fallback_agents,
         ..AgentConfig::new(agent)
     })

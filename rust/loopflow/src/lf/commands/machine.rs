@@ -5,7 +5,8 @@ use serde::{Deserialize, Serialize};
 use std::io::{self, IsTerminal, Write};
 use std::process::{Command, Stdio};
 
-use crate::lf::MachineCommand;
+use crate::lf::{MachineAuthCommand, MachineCommand, OndemandCommand};
+use loopflow_execution::machine::client::{service_is_stopped, Connection};
 use loopflow_execution::machine::connection::{
     find_machine, install_command, local_machine, pinned_install_command, probe, probe_machine,
     report_version, update_command, verify_identity, ConnectionFailure, FailureKind,
@@ -16,28 +17,195 @@ use loopflow_execution::machine::ssh::remote_path;
 use loopflow_execution::machine_route::bounded_ssh_args;
 use loopflow_execution::ops::plan_hub;
 use loopflow_execution::store::Store;
+use loopflow_model::contract::{
+    CheckpointParty, MachineReading, MachineReadingValue, MachineState, WorkExecutionStatus,
+};
+use loopflow_model::delivery::PrLandingState;
 use loopflow_model::durable::{DefaultScope, Machine, MachineDefault, MachineSetting};
+use loopflow_storage::sqlite::runs::CheckpointScope;
+use loopflow_storage::sqlite::SqliteStore;
 
-pub fn run(cmd: &MachineCommand, batch: bool, args: &[String]) -> anyhow::Result<()> {
+use super::read::Read;
+
+pub fn run(cmd: &MachineCommand, batch: bool, args: &[String], json: bool) -> anyhow::Result<()> {
     // Rentals own their runtimes, so they dispatch before this one opens.
     match cmd {
-        MachineCommand::End { label, force } => return super::rental::end(label, *force),
-        MachineCommand::Pool { cmd } => return super::rental::run_pool(cmd),
-        MachineCommand::Ondemand { cmd } => return super::rental::run_ondemand(cmd, batch, args),
-        MachineCommand::Prune { json } => return prune(*json),
         MachineCommand::Update { label } => return update(label),
+        MachineCommand::Pool { cmd } => return super::rental::run_pool(cmd, json),
+        MachineCommand::Ondemand {
+            cmd: OndemandCommand::End { label, force },
+        } => return super::rental::end(label, *force),
+        MachineCommand::Ondemand { cmd } => {
+            return super::rental::run_ondemand(cmd, batch, args, json)
+        }
+        MachineCommand::Doctor { prune: true, .. } => return prune(json),
+        // The exchange drives the shared runtime itself.
+        MachineCommand::Hub {
+            cmd: Some(crate::lf::HubCommand::Sync),
+            ..
+        } => {
+            let repo = std::env::current_dir()?;
+            println!("{}", loopflow_execution::ops::task::sync_plan(&repo)?);
+            return Ok(());
+        }
+        MachineCommand::State { subscribe } => return execution(None, json, *subscribe),
         // A rental the hub holds signs in with the hub's logins.
-        MachineCommand::Login { machines, .. } => {
+        MachineCommand::Auth {
+            cmd: MachineAuthCommand::Login { machines, .. },
+        } => {
             if let Some(hub) = super::rental::hub_holding(machines)? {
                 return super::rental::on_hub(&hub, args);
             }
         }
         _ => {}
     }
-    loopflow_execution::runtime::block_on(run_async(cmd, batch))
+    loopflow_execution::runtime::block_on(run_async(cmd, batch, json))
 }
 
-/// `lf machine prune`: store retention, as the Machine server runs it hourly.
+/// `lf ready`: checkpoints and blocked landings waiting on a person.
+pub fn ready(subscribe: bool, json: bool) -> anyhow::Result<()> {
+    execution(Some(vec![WorkExecutionStatus::Waiting]), json, subscribe)
+}
+
+fn execution(
+    status: Option<Vec<WorkExecutionStatus>>,
+    json: bool,
+    subscribe: bool,
+) -> anyhow::Result<()> {
+    let ready = status.is_some();
+    let read = Read::MachinesState { status };
+    if subscribe {
+        return super::server::print_subscription(
+            super::server::connect_or_start()?,
+            read,
+            loopflow_execution::read_stream::selected(),
+            |_| {},
+        );
+    }
+    let answer = match Connection::open() {
+        Ok(mut connection) => connection.query(&read)?.result,
+        Err(error) if service_is_stopped(&error) => read.clone().read()?,
+        Err(error) => return Err(error),
+    };
+    if json {
+        let answer = loopflow_execution::read_stream::selected_answer(&answer)?;
+        println!("{}", serde_json::to_string(&answer)?);
+    } else {
+        let store = loopflow_execution::store::read_existing_registry()?;
+        let local = store
+            .as_ref()
+            .map(|store| loopflow_execution::store::machines::local_machine(&store.sqlite))
+            .transpose()?
+            .map(|machine| machine.id);
+        for machine in serde_json::from_value::<Vec<MachineReading<MachineState>>>(answer)? {
+            let here = store
+                .as_ref()
+                .filter(|_| local.as_ref() == Some(&machine.machine))
+                .map(|store| &store.sqlite);
+            match machine.reading {
+                MachineReadingValue::Live { value } => {
+                    println!("{}", machine.label);
+                    print_state(value, ready, here)?;
+                }
+                MachineReadingValue::Cached { at, value } => {
+                    println!(
+                        "{}: as of {}",
+                        machine.label,
+                        loopflow_execution::output::format_time(at.0)
+                    );
+                    print_state(value, ready, here)?;
+                }
+                MachineReadingValue::Unreachable { reason, .. } => {
+                    println!("{}: unreachable ({reason})", machine.label);
+                }
+                _ => {}
+            }
+        }
+    }
+    Ok(())
+}
+
+fn print_state(state: MachineState, ready: bool, here: Option<&SqliteStore>) -> anyhow::Result<()> {
+    for limit in state.provider_limits {
+        println!("  {}", limit.sentence);
+    }
+    if let Some(disk) = state.disk {
+        println!("  {}", disk.sentence);
+    }
+    if state.works.is_empty() {
+        println!(
+            "{}",
+            if ready {
+                "  Nothing waits for you on this Machine."
+            } else {
+                "  No Work on this Machine."
+            }
+        );
+    }
+    let labels = loopflow_execution::ops::machine_state::work_labels(
+        state.works.iter().map(|work| &work.work_id),
+    )?;
+    for work in state.works {
+        let label = &labels[&work.work_id];
+        let attended = if work.attended { " (attended)" } else { "" };
+        if !ready {
+            println!("  {label}{attended}: {}", work.sentence);
+            continue;
+        }
+        for checkpoint in work
+            .checkpoints
+            .iter()
+            .filter(|stop| stop.addressee == CheckpointParty::Person)
+        {
+            println!(
+                "  {label}{attended}: {} is waiting for your answer.",
+                checkpoint.question
+            );
+            let label = shell_word(label);
+            println!("    inspect: lf work show {label}");
+            let generation = checkpoint.generation;
+            let stop = if let Some(store) = here {
+                let target = store
+                    .checkpoint_step(CheckpointScope::Work(&work.work_id), generation)?
+                    .reply_target(&checkpoint.run_step_id, &label);
+                format!("{target} --generation {generation}")
+            } else {
+                // A Run id routes to another Machine without a saved label here.
+                format!("{}@{generation}", checkpoint.run_id)
+            };
+            for option in &checkpoint.options {
+                let decision = if option.value == "continue" {
+                    String::new()
+                } else {
+                    format!(" --decision {}", option.value)
+                };
+                println!("    lf run {stop}{decision}");
+            }
+        }
+        for landing in work
+            .workspaces
+            .iter()
+            .filter_map(|workspace| workspace.landing.as_ref())
+        {
+            if landing.state == PrLandingState::Blocked {
+                println!("  {label}{attended}: {}", landing.sentence);
+            }
+        }
+    }
+    Ok(())
+}
+
+/// A Work label as one shell argument.
+fn shell_word(label: &str) -> String {
+    let plain = |c: char| c.is_ascii_alphanumeric() || "-_./:".contains(c);
+    if !label.is_empty() && label.chars().all(plain) {
+        label.to_string()
+    } else {
+        format!("'{}'", label.replace('\'', r"'\''"))
+    }
+}
+
+/// `lf machine doctor --prune`: store retention, as the Machine server runs it hourly.
 fn prune(json: bool) -> anyhow::Result<()> {
     let database = loopflow_execution::store::database_path_from_env()?;
     if !database.exists() {
@@ -73,8 +241,8 @@ async fn existing_store() -> anyhow::Result<Store> {
         .ok_or_else(|| anyhow!("machine commands need an initialized local store"))
 }
 
-/// `lf machine list`: your registered Machines with the defaults naming them.
-/// Desktop lists ended rentals too; its status read shows them as ended.
+/// `lf machine list`: your registered Machines with the defaults naming them,
+/// ended rentals included and marked.
 pub async fn machines() -> anyhow::Result<Vec<MachineListing>> {
     let store = existing_store().await?;
     let machines = store.machines().await?;
@@ -108,7 +276,7 @@ async fn listings(
     let defaults = loopflow_execution::store::placement::machine_defaults(&store.sqlite)?;
     let hub = plan_hub::hub(&store.sqlite)?;
     let local = store.local_machine().await?;
-    if with_local && (hub.is_local() || defaults.iter().any(|d| d.machine_id == local.id)) {
+    if with_local {
         machines.push(local);
     }
     let mut listed = Vec::new();
@@ -124,6 +292,7 @@ async fn listings(
             }
         }
         listed.push(MachineListing {
+            rental_ended: rental_ended(store, &machine.id)?,
             hub: hub.id == machine.id,
             defaults: defaults
                 .iter()
@@ -137,87 +306,64 @@ async fn listings(
     Ok(listed)
 }
 
-async fn run_async(cmd: &MachineCommand, batch: bool) -> anyhow::Result<()> {
+async fn run_async(cmd: &MachineCommand, batch: bool, json: bool) -> anyhow::Result<()> {
     match cmd {
-        MachineCommand::Forward {
-            label,
-            task,
-            session,
-        } => {
-            let machine =
-                loopflow_execution::machine::connection::find_registered_machine(label).await?;
-            let count = loopflow_execution::machine::forward::refresh_files(
-                &std::env::current_dir()?,
-                &machine,
-            )?;
-            let files = if count == 1 { "file" } else { "files" };
-            println!("Refreshed {count} {files} on {label}.");
-            if let Some(id) = task.as_ref().or(session.as_ref()) {
-                let mut args = vec!["machine".into(), "credentials".into(), "restart".into()];
-                if task.is_some() {
-                    args.push("--task".into());
-                }
-                args.extend(["--".into(), id.clone()]);
-                let reply =
-                    loopflow_execution::machine::ssh::request(&machine, &args, None).await?;
-                println!("Resuming {} on {label}.", String::from_utf8(reply)?.trim());
-            }
-            return Ok(());
-        }
-        MachineCommand::Login {
-            provider,
-            machines,
-            chrome_profile,
-            api_key,
-            refused,
-        } => {
-            if *refused || !machines.is_empty() {
-                login::require_reach(*provider, machines.first().map(String::as_str))?;
-            }
-            let targets = if *refused {
-                let targets = login::refused(*provider).await?;
-                if targets.is_empty() {
-                    println!("No Machine needs a {} login", provider.display_name());
-                }
-                targets
-            } else {
-                named_or_here(machines).await
-            };
-            return each(targets, "signed in", |machine| async move {
-                login::login(
-                    &machine,
-                    *provider,
-                    chrome_profile.as_deref(),
-                    *api_key,
-                    batch,
-                )
-                .await
-            })
-            .await;
-        }
-        MachineCommand::Logout { provider, machines } => {
-            return each(
-                named_or_here(machines).await,
-                "signed out",
-                |machine| async move { login::logout(&machine, *provider).await },
-            )
-            .await;
-        }
-        MachineCommand::Logins { machine, json } => {
-            let machine = match machine {
-                Some(target) => {
-                    loopflow_execution::machine::connection::resolve_target(target, false).await?
-                }
-                None => this_machine().await?,
-            };
-            return login::print_logins(&machine, *json).await;
-        }
+        MachineCommand::Auth { cmd } => return auth(cmd, batch, json).await,
         MachineCommand::Credentials { cmd } => {
             return super::machine_credentials::receive(cmd).await
         }
-        MachineCommand::Self_ { json } => {
+        MachineCommand::Run { run_id } => {
+            let run = loopflow_execution::ops::run::status_for_selector(run_id)?;
+            if json {
+                println!("{}", serde_json::to_string(&run)?);
+            } else {
+                println!("{}", run.sentence);
+                for step in &run.steps {
+                    print!(
+                        "{:>3}. {} ({:?})",
+                        step.execution_ordinal, step.name, step.state
+                    );
+                    if let Some(loopflow_model::contract::Stop::Checkpoint(checkpoint)) = &step.stop
+                    {
+                        print!(" · {} · generation {}", step.id, checkpoint.generation);
+                        if let Some(answer) = &checkpoint.answer {
+                            print!(" · answered {}", answer.answered_value);
+                        }
+                    }
+                    if let Some(session) = &step.session_id {
+                        print!(" · Session {session}");
+                    }
+                    if let Some(code) = step.exit_code {
+                        print!(" · exit {code}");
+                    }
+                    println!();
+                    if let Some(error) = &step.error {
+                        for line in error.lines() {
+                            println!("     {line}");
+                        }
+                    }
+                }
+            }
+            return Ok(());
+        }
+        MachineCommand::Runs {
+            issue,
+            current,
+            limit,
+            after,
+        } => {
+            return super::graph_inventory::list_runs(
+                &std::env::current_dir()?,
+                issue.as_deref(),
+                after.as_deref(),
+                *limit,
+                *current,
+                json,
+            );
+        }
+        MachineCommand::Id {} => {
             let machine = local_machine().await?;
-            if *json {
+            if json {
                 println!("{}", serde_json::to_string(&machine)?);
             } else {
                 println!("{}", machine.id);
@@ -232,29 +378,36 @@ async fn run_async(cmd: &MachineCommand, batch: bool) -> anyhow::Result<()> {
     )
     .await?;
     match cmd {
-        MachineCommand::Public { name } => {
-            let name = (name != "off").then_some(name.as_str());
-            store.sqlite.set_local_public_name(name)?;
-            match name {
-                Some(name) => println!("This Machine is public as {name}"),
-                None => println!("This Machine is private"),
-            }
-        }
         MachineCommand::Add {
             target,
             label,
             pool,
             cost_usd,
             expires_at,
-            json,
+            slots,
+            forward_agent,
         } => {
+            let renaming = pool.is_none()
+                && cost_usd.is_none()
+                && expires_at.is_none()
+                && slots.is_none()
+                && !forward_agent;
+            if let Some(name) = label.as_deref().filter(|_| renaming) {
+                let saved = store.machines().await?;
+                if saved.iter().any(|m| m.label.as_deref() == Some(target)) {
+                    store.rename_machine(target, name).await?;
+                    println!("Renamed {target} to {name}");
+                    return Ok(());
+                }
+            }
+            let named = label.is_some();
             let label = label.clone().unwrap_or_else(|| default_label(target));
             if label.trim().is_empty() {
                 return Err(anyhow!("label must be nonempty"));
             }
-            let ownership = loopflow_storage::rental::Ownership {
+            let ownership = loopflow_storage::rental::OwnershipUpdate {
                 pool: pool.clone(),
-                cost_usd: cost_usd.unwrap_or_default(),
+                cost_usd: *cost_usd,
                 expires_at: expires_at
                     .as_deref()
                     .map(|at| {
@@ -265,13 +418,10 @@ async fn run_async(cmd: &MachineCommand, batch: bool) -> anyhow::Result<()> {
                         .map_err(|error| anyhow!("--expires-at {at:?}: {error}"))
                     })
                     .transpose()?,
+                slots: *slots,
             };
             if let Some(pool) = pool {
-                if loopflow_execution::store::rentals::pool(&store.sqlite, pool)?.is_none() {
-                    return Err(anyhow!(
-                        "no pool {pool}; `lf machine pool add {pool}` creates it"
-                    ));
-                }
+                loopflow_execution::store::rentals::require_pool(&store.sqlite, pool)?;
             }
             let probe = match probe(target, false).await {
                 Err(error)
@@ -279,7 +429,7 @@ async fn run_async(cmd: &MachineCommand, batch: bool) -> anyhow::Result<()> {
                         .downcast_ref::<ConnectionFailure>()
                         .is_some_and(|failure| failure.kind == FailureKind::MissingLf)
                         && !batch
-                        && !*json
+                        && !json
                         && io::stdin().is_terminal()
                         && io::stderr().is_terminal() =>
                 {
@@ -296,18 +446,31 @@ async fn run_async(cmd: &MachineCommand, batch: bool) -> anyhow::Result<()> {
             } else {
                 target
             };
-            let machine = store.add_machine(&probe.id?, route, &label).await?;
+            let id = probe.id?;
+            // Adding a Machine again without a name keeps the one it has.
+            let saved = store.machines().await?;
+            let label = match saved.into_iter().find(|m| m.id == id).and_then(|m| m.label) {
+                Some(saved) if !named => saved,
+                _ => label,
+            };
+            let machine = store.add_machine(&id, route, &label).await?;
             report_version(&machine.name(), &probe.version);
-            if pool.is_some() || cost_usd.is_some() || expires_at.is_some() {
+            if pool.is_some() || cost_usd.is_some() || expires_at.is_some() || slots.is_some() {
                 loopflow_execution::store::rentals::set_machine_ownership(
                     &store.sqlite,
                     &machine.id,
                     &ownership,
                 )?;
             }
-            print_machine(&machine, *json)?;
+            if *forward_agent {
+                loopflow_execution::config::placement::forward_agent_to(
+                    &store.sqlite.home_dir()?,
+                    &machine.id,
+                )?;
+            }
+            print_machine(&machine, json)?;
         }
-        MachineCommand::Hub { machine, clear } => {
+        MachineCommand::Hub { machine, clear, .. } => {
             if let Some(machine) = machine {
                 let selected = find_machine(&store, machine).await?;
                 plan_hub::set_hub(&store.sqlite, Some(&selected.id))?;
@@ -361,15 +524,15 @@ async fn run_async(cmd: &MachineCommand, batch: bool) -> anyhow::Result<()> {
                 println!("{line}.");
             }
         }
-        MachineCommand::List { label, json } => {
+        MachineCommand::List {
+            label,
+            check: false,
+        } => {
             let machines = selected(&store, label.as_deref()).await?;
             let listings = listings(&store, machines, label.is_none()).await?;
-            if *json {
+            if json {
                 println!("{}", serde_json::to_string(&listings)?);
             } else {
-                if listings.is_empty() {
-                    println!("No Machines.");
-                }
                 for listing in &listings {
                     print_machine(&listing.machine, false)?;
                     if listing.hub {
@@ -403,18 +566,23 @@ async fn run_async(cmd: &MachineCommand, batch: bool) -> anyhow::Result<()> {
                 }
             }
         }
-        MachineCommand::Status { label, json } => {
-            let machines = selected(&store, label.as_deref()).await?;
-            if machines.is_empty() && !*json {
-                println!("No Machines.");
+        MachineCommand::List { label, check: true } => {
+            let mut machines = selected(&store, label.as_deref()).await?;
+            if label.is_none() {
+                machines.push(store.local_machine().await?);
             }
             let mut statuses = Vec::new();
             for machine in machines {
-                let status = connection_status(&store, machine).await?;
-                if !*json {
+                // This Machine answers for itself; there is nothing to connect to.
+                let status = if machine.route == "local" {
+                    local_status(machine)
+                } else {
+                    connection_status(&store, machine).await?
+                };
+                if !json {
                     println!(
                         "{}  {}  remote lf {} / local lf {}",
-                        status.machine.label.as_deref().unwrap_or(""),
+                        label_of(&status.machine),
                         status.error.as_deref().unwrap_or("reachable"),
                         status.remote_version.as_deref().unwrap_or("unknown"),
                         status.local_version
@@ -427,38 +595,114 @@ async fn run_async(cmd: &MachineCommand, batch: bool) -> anyhow::Result<()> {
                 }
                 statuses.push(status);
             }
-            if *json {
+            if json {
                 println!("{}", serde_json::to_string(&statuses)?);
             }
-        }
-        MachineCommand::Rename { label, name } => {
-            store.rename_machine(label, name).await?;
-            println!("Renamed {label} to {name}");
         }
         MachineCommand::Remove { label } => {
             store.remove_machine(label).await?;
             println!("Removed {label}");
         }
-        MachineCommand::Forward { .. }
-        | MachineCommand::Login { .. }
-        | MachineCommand::Logout { .. }
-        | MachineCommand::Logins { .. }
+        MachineCommand::Auth { .. }
         | MachineCommand::Credentials { .. }
-        | MachineCommand::Self_ { .. }
+        | MachineCommand::Id { .. }
+        | MachineCommand::Run { .. }
+        | MachineCommand::Runs { .. }
+        | MachineCommand::State { .. }
         | MachineCommand::Doctor { .. } => {
             unreachable!(
                 "credential, identity and doctor commands dispatch before opening the store"
             )
         }
-        MachineCommand::End { .. }
-        | MachineCommand::Prune { .. }
+        MachineCommand::Cleanup { .. }
         | MachineCommand::Pool { .. }
         | MachineCommand::Ondemand { .. }
         | MachineCommand::Update { .. } => {
-            unreachable!("rental operations, prune and update dispatch before the store opens")
+            unreachable!(
+                "machine cleanup, pool, ondemand and update dispatch before the store opens"
+            )
         }
     }
     Ok(())
+}
+
+/// `lf machine auth`: provider sign-in and forwarded files.
+async fn auth(cmd: &MachineAuthCommand, batch: bool, json: bool) -> anyhow::Result<()> {
+    match cmd {
+        MachineAuthCommand::Forward {
+            label,
+            work,
+            session,
+        } => {
+            let machine =
+                loopflow_execution::machine::connection::find_registered_machine(label).await?;
+            let count = loopflow_execution::machine::forward::refresh_files(
+                &std::env::current_dir()?,
+                &machine,
+            )?;
+            let files = if count == 1 { "file" } else { "files" };
+            println!("Refreshed {count} {files} on {label}.");
+            if let Some(id) = work.as_ref().or(session.as_ref()) {
+                let mut args = vec!["machine".into(), "credentials".into(), "restart".into()];
+                if work.is_some() {
+                    args.push("--task".into());
+                }
+                args.extend(["--".into(), id.clone()]);
+                let reply =
+                    loopflow_execution::machine::ssh::request(&machine, &args, None).await?;
+                println!("Resuming {} on {label}.", String::from_utf8(reply)?.trim());
+            }
+            Ok(())
+        }
+        MachineAuthCommand::Login {
+            provider,
+            machines,
+            chrome_profile,
+            api_key,
+            refused,
+        } => {
+            if *refused || !machines.is_empty() {
+                login::require_reach(*provider, machines.first().map(String::as_str))?;
+            }
+            let targets = if *refused {
+                let targets = login::refused(*provider).await?;
+                if targets.is_empty() {
+                    println!("No Machine needs a {} login", provider.display_name());
+                }
+                targets
+            } else {
+                named_or_here(machines).await
+            };
+            each(targets, "signed in", |machine| async move {
+                login::login(
+                    &machine,
+                    *provider,
+                    chrome_profile.as_deref(),
+                    *api_key,
+                    batch,
+                )
+                .await
+            })
+            .await
+        }
+        MachineAuthCommand::Logout { provider, machines } => {
+            each(
+                named_or_here(machines).await,
+                "signed out",
+                |machine| async move { login::logout(&machine, *provider).await },
+            )
+            .await
+        }
+        MachineAuthCommand::List { machine } => {
+            let machine = match machine {
+                Some(target) => {
+                    loopflow_execution::machine::connection::resolve_target(target, false).await?
+                }
+                None => this_machine().await?,
+            };
+            login::print_logins(&machine, json).await
+        }
+    }
 }
 
 /// Each named Machine in turn, or this one; one Machine failing leaves the rest to try.
@@ -507,19 +751,30 @@ where
     }
 }
 
+/// The saved name, else this host's own.
+fn label_of(machine: &Machine) -> String {
+    match (&machine.label, machine.route.as_str()) {
+        (Some(label), _) => label.clone(),
+        (None, "local") => loopflow_execution::store::ownership::local_label(),
+        (None, _) => String::new(),
+    }
+}
+
 fn print_machine(machine: &Machine, json: bool) -> anyhow::Result<()> {
     if json {
         println!("{}", serde_json::to_string(machine)?);
     } else {
-        let label = match (&machine.label, machine.route.as_str()) {
-            (Some(label), _) => label.clone(),
-            (None, "local") => format!(
-                "{} (this Machine)",
-                loopflow_execution::store::ownership::local_label()
-            ),
-            (None, _) => String::new(),
+        let here = if machine.route == "local" {
+            " (this machine)"
+        } else {
+            ""
         };
-        println!("{label}  {}  {}", machine.route, machine.id);
+        println!(
+            "{}{here}  {}  {}",
+            label_of(machine),
+            machine.route,
+            machine.id
+        );
     }
     Ok(())
 }
@@ -534,6 +789,28 @@ pub struct MachineListing {
     hub: bool,
     /// Unfinished Tasks it owns, as this Machine reads their ownership.
     tasks: Vec<HeldTask>,
+    /// Set once the rental behind this Machine was given back.
+    #[serde(deserialize_with = "Option::deserialize")]
+    rental_ended: Option<String>,
+}
+
+/// "rental ended <time>" for a Machine whose rental is over.
+fn rental_ended(
+    store: &Store,
+    id: &loopflow_model::durable::MachineId,
+) -> anyhow::Result<Option<String>> {
+    let rental = store.sqlite.rental_for_machine(id)?;
+    Ok(rental
+        .filter(|rental| !rental.state.is_live())
+        .map(|rental| {
+            let when = rental.ended_at.map_or_else(String::new, |at| {
+                format!(
+                    " {}",
+                    loopflow_execution::output::format_time(at.unix_timestamp())
+                )
+            });
+            format!("rental ended{when}")
+        }))
 }
 
 #[derive(Debug, Serialize, schemars::JsonSchema)]
@@ -544,34 +821,10 @@ struct HeldTask {
     since: i64,
 }
 
-/// Health of a registered connection, using the CLI's identity check and deadline.
-pub(super) async fn status_by_id(
-    id: &loopflow_model::durable::MachineId,
-) -> anyhow::Result<Vec<MachineStatus>> {
-    static PROBES: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(4);
-    let _permit = PROBES.acquire().await?;
-    let store = existing_store().await?;
-    let machine = loopflow_execution::store::machines::machine_by_id(&store.sqlite, id)?
-        .filter(|machine| machine.label.is_some())
-        .ok_or_else(|| anyhow!("Machine {id} is no longer registered"))?;
-    Ok(vec![connection_status(&store, machine).await?])
-}
-
 async fn connection_status(store: &Store, machine: Machine) -> anyhow::Result<MachineStatus> {
     let rental = store.sqlite.rental_for_machine(&machine.id)?;
-    let ended = rental.as_ref().filter(|rental| !rental.state.is_live());
-    let (state, remote_version, error) = if let Some(rental) = ended {
-        let when = rental.ended_at.map_or_else(String::new, |at| {
-            format!(
-                " {}",
-                loopflow_execution::output::format_time(at.unix_timestamp())
-            )
-        });
-        (
-            ConnectionState::EndedRental,
-            None,
-            Some(format!("rental ended{when}")),
-        )
+    let (state, remote_version, error) = if let Some(ended) = rental_ended(store, &machine.id)? {
+        (ConnectionState::EndedRental, None, Some(ended))
     } else {
         match probe_machine(&machine, false, rental.is_some()).await {
             Ok(probe) => {
@@ -664,6 +917,18 @@ pub(super) struct MachineStatus {
     #[serde(deserialize_with = "Option::deserialize")]
     error: Option<String>,
     update_command: String,
+}
+
+fn local_status(machine: Machine) -> MachineStatus {
+    let version = crate::build_info::BUILD_VERSION.to_owned();
+    MachineStatus {
+        state: ConnectionState::Reachable,
+        remote_version: Some(version.clone()),
+        error: None,
+        update_command: update_command(&machine.route),
+        local_version: version,
+        machine,
+    }
 }
 
 fn confirm_install(target: &str) -> anyhow::Result<bool> {

@@ -51,15 +51,16 @@ impl SqliteStore {
 
     /// Make this Machine public under `name`, or private again with `None`.
     pub fn set_local_public_name(&self, name: Option<&str>) -> StoreResult<()> {
-        if name.is_some_and(|name| name.trim().is_empty()) {
+        let name = name.map(str::trim);
+        if name == Some("") {
             return Err(StoreError::InvalidData(
                 "a public Machine name cannot be empty".into(),
             ));
         }
         let conn = self.conn.lock().expect("store mutex poisoned");
         conn.execute(
-            "UPDATE machines SET public_name=?1 WHERE is_local=1",
-            [name.map(str::trim)],
+            "UPDATE machines SET public_name=?1 WHERE is_local=1 AND public_name IS NOT ?1",
+            [name],
         )?;
         Ok(())
     }
@@ -215,16 +216,14 @@ impl SqliteStore {
         source: &str,
         revision: &str,
     ) -> StoreResult<Steer> {
-        let steer =
-            super::steers::save_in(tx, ("task", task.as_str()), source, revision, author, text)?;
-        super::children::insert_task_event_in(
+        crate::steer::SteerOwner::Task(task.clone()).save(
             tx,
-            task,
-            &TaskEventKind::Steer {
-                steer_id: steer.id.clone(),
-            },
-        )?;
-        Ok(steer)
+            source,
+            revision,
+            author,
+            text,
+            crate::steer::SteerDeliveryMode::Immediate,
+        )
     }
 
     /// Append a Task interrupt. A live run ends its current turn when it sees
@@ -319,14 +318,14 @@ pub(crate) fn task_state_sql(t: &str) -> String {
     format!(
         "CASE WHEN {t}.abandoned_at IS NOT NULL THEN 'abandoned' \
          WHEN {done} THEN 'done' \
-         WHEN EXISTS(SELECT 1 FROM task_pauses p WHERE p.task_id={t}.id) THEN 'idle' \
-         WHEN EXISTS(SELECT 1 FROM task_graphs tg WHERE tg.task_id={t}.id AND tg.run_pid IS NOT NULL) \
+         WHEN EXISTS(SELECT 1 FROM work_local p WHERE p.work_id={t}.id AND p.paused_at IS NOT NULL) THEN 'idle' \
+         WHEN EXISTS(SELECT 1 FROM primary_runs tg WHERE tg.task_id={t}.id AND tg.run_pid IS NOT NULL) \
              OR EXISTS({open_graphs}) \
          THEN 'moving' \
-         WHEN EXISTS(SELECT 1 FROM task_graphs tg WHERE tg.task_id={t}.id \
+         WHEN EXISTS(SELECT 1 FROM primary_runs tg WHERE tg.task_id={t}.id \
              AND tg.lf_process_id IS NULL AND tg.step NOT IN ('start','end')) THEN 'active' \
          WHEN NOT EXISTS(SELECT 1 FROM workspaces c WHERE c.work_id={t}.id AND c.ended_at IS NULL) \
-             AND NOT EXISTS(SELECT 1 FROM task_graphs tg WHERE tg.task_id={t}.id) THEN 'unstarted' \
+             AND NOT EXISTS(SELECT 1 FROM primary_runs tg WHERE tg.task_id={t}.id) THEN 'unstarted' \
          ELSE 'idle' END",
         done = ended_as_done(t),
         open_graphs = super::task_work::task_open_graph_pairs(&format!("{t}.id")),
@@ -496,6 +495,22 @@ mod durable_store_tests {
 
     use crate::work::task::TaskEventKind;
     use crate::work::wave::Wave;
+
+    #[test]
+    fn local_public_name_only_updates_the_row_when_it_changes() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = crate::test_fixture::open(&dir.path().join("loopflow.db")).unwrap();
+        let changes = || store.conn.lock().unwrap().total_changes();
+
+        for (name, equivalent) in [(Some("host"), Some(" host ")), (None, None)] {
+            store.set_local_public_name(name).unwrap();
+            assert_eq!(store.local_public_name().unwrap().as_deref(), name);
+
+            let before = changes();
+            store.set_local_public_name(equivalent).unwrap();
+            assert_eq!(changes(), before);
+        }
+    }
 
     #[test]
     fn task_events_reject_missing_tasks_without_returning_a_previous_event() {

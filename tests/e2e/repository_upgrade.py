@@ -99,19 +99,19 @@ def main() -> None:
         before = db.execute("SELECT id,trace_id,cwd FROM processes ORDER BY id").fetchall()
     invoke(candidate, "self", "install", "promote", "--cli-target", entry)
     for cwd in [repo, checkout]:
-        assert json.loads(invoke(entry, "config", "repository", "--json", cwd=cwd)) == identity
-        after = json.loads(invoke(entry, "desktop", "task", task["id"], "--json", cwd=cwd))
+        assert json.loads(invoke(entry, "repo", "--json", cwd=cwd)) == identity
+        after = json.loads(invoke(entry, "work", "pane", task["id"], "--json", cwd=cwd))
         assert after["task"]["id"] == task["id"]
         assert after["execution"]["worktree"] == str(checkout)
         invoke(entry, "session", "list", "--json", cwd=cwd)
         link = json.loads(
-            invoke(entry, "--task", task["id"], "open", "--link", "--json", cwd=cwd)
+            invoke(entry, "--work", task["id"], "open", "--link", "--json", cwd=cwd)
         )[0]["url"]
         assert urlparse(link).path.startswith("/task/")
         # The upgraded store resolves the Work address back to the same Work.
         again = json.loads(invoke(entry, "open", link, "--link", "--json", cwd=cwd))
         assert again[0]["url"] == link
-    resumed = json.loads(invoke(entry, "resume", "--prepare", "--task", task["id"], "--json"))
+    resumed = json.loads(invoke(entry, "--work", task["id"], "resume", "--prepare", "--json"))
     for field in ["id", "workspace", "provider", "title", "cwd"]:
         assert resumed[field] == session[field], field
     assert resumed["work"] == session["work"]["id"] == task["id"]
@@ -123,13 +123,13 @@ def main() -> None:
     assert all(after[row[0]] == row[1:] for row in before)
     moved = home / "renamed"
     repo.rename(moved)
-    assert json.loads(invoke(entry, "config", "repository", "--json", cwd=moved)) == identity
-    after_move = json.loads(invoke(entry, "desktop", "task", task["id"], "--json", cwd=moved))
+    assert json.loads(invoke(entry, "repo", "--json", cwd=moved)) == identity
+    after_move = json.loads(invoke(entry, "work", "pane", task["id"], "--json", cwd=moved))
     assert after_move["execution"]["worktree"] == str(checkout)
     assert unpublished.read_text() == "retained edit\n"
     # Promotion retry and ordinary reads retain the same identity and checkout.
     invoke(candidate, "self", "install", "promote", "--cli-target", entry, cwd=home)
-    assert json.loads(invoke(entry, "config", "repository", "--json", cwd=moved)) == identity
+    assert json.loads(invoke(entry, "repo", "--json", cwd=moved)) == identity
     print("PASS: populated 0.14.3 promotion, Task/Session identity, history, edits, move and retry")
     print(
         "Native provider resume and macOS Desktop installation are separate acceptance boundaries."

@@ -11,7 +11,7 @@ use loopflow_execution::machine::client::{Connection, RequestError};
 use loopflow_execution::machine::wire::{
     PlanReplicaAction, PlanReplicaAnswer, ServerMessage, ServerOperation,
 };
-use loopflow_execution::ops::{plan_hub, work};
+use loopflow_execution::ops::{plan_hub, tracker, work};
 use loopflow_execution::repository::location;
 use loopflow_execution::store;
 use loopflow_model::durable::{Machine, MachineId, RepositoryId};
@@ -20,7 +20,7 @@ use loopflow_model::plan::{
     SyncScope, PLAN_PROTOCOL_VERSION,
 };
 use loopflow_storage::changes::{StoreChanges, StoreWaker};
-use loopflow_storage::planning_sync::TrackerReading;
+use loopflow_storage::planning_sync::{TrackerKind, TrackerReading};
 use loopflow_storage::sqlite::plan_carriers::{NotTaken, PlanCarrier, PERSONAL_CHANNEL};
 use loopflow_storage::sqlite::SqliteStore;
 use loopflow_storage::StoreError;
@@ -118,9 +118,7 @@ async fn watch_trackers(sequence: watch::Receiver<Result<Option<i64>, Error>>) {
                     return Ok::<_, anyhow::Error>(());
                 };
                 for repo in store.sqlite.repository_paths()? {
-                    if loopflow_execution::ops::tracker::local_tracker(&store.sqlite, &repo)
-                        .is_some()
-                    {
+                    if tracker::local_tracker(&store.sqlite, &repo).is_some() {
                         loopflow_execution::ops::tracker_events::sync_repository(
                             &store,
                             &repo.to_string_lossy(),
@@ -684,9 +682,13 @@ impl PlanConnection {
         disconnected: ErrorCode,
         until: Option<Instant>,
     ) -> Result<serde_json::Value> {
-        let answer = self
-            .open()?
-            .request_as(operation, None, None, disconnected, until);
+        let answer = self.open()?.request_as(
+            operation,
+            loopflow_execution::machine::client::PeerScope::Resident,
+            None,
+            disconnected,
+            until,
+        );
         // The request may already have read a watch answer into its pending
         // queue, even if the underlying descriptor is no longer readable.
         if let Some(wake) = &self.wake {
@@ -757,11 +759,11 @@ fn exchange(
             return result;
         };
         match result {
-            Err(error) if missing_checkout(&error, repository) => {
+            Err(error) if missing_checkout(&error, &repository) => {
                 let origin = location::clone_origin(Path::new(repo)).ok_or_else(|| {
-                    anyhow!("this checkout has no origin; on the hub run `lf config repo --bind {repository}` in its checkout")
+                    anyhow!("this checkout has no origin; on the hub run `lf repo --bind {repository}` in its checkout")
                 })?;
-                client.prepare_checkout(repository, origin)?;
+                client.prepare_checkout(&repository, origin)?;
                 exchange_pages(
                     store,
                     repo,
@@ -818,7 +820,7 @@ fn exchange_pages(
     )?);
     if !sent {
         if let Some(repository) = scope.repository_id() {
-            refresh_tracker(store, client, repo, repository, hub);
+            refresh_tracker(store, client, repo, &repository, hub);
         }
     }
     Ok(skipped)
@@ -903,7 +905,7 @@ fn send(
         let applied = client.apply(request)?;
         // Show a new Task in the tracker queue before removing it from "unsent".
         if let Some(repository) = scope.repository_id() {
-            refresh_tracker(store, client, repo, repository, hub);
+            refresh_tracker(store, client, repo, &repository, hub);
         }
         store.acknowledge_plan_upload(repo, scope, hub.as_str(), sequence, &applied.not_taken)?;
         sent = true;
@@ -941,20 +943,45 @@ pub(super) fn apply_here(
 ) -> Result<PlanApplyResponse> {
     require_version(PLAN_PROTOCOL_VERSION, request.protocol_version)?;
     let repo = channel(store, &request.scope)?;
+    let tracker = upload_tracker(store, &repo, &request.scope)?;
     let not_taken = store
         .receive_plan_upload(
             &repo,
             request,
             &store::ownership::machine_names(store)?,
-            request.scope.repository_id().and_then(|_| {
-                loopflow_execution::ops::tracker::local_tracker(store, Path::new(&repo))
-            }),
+            tracker,
         )
         .map_err(|error| served_store_error(&error, "the hub"))?;
     Ok(PlanApplyResponse {
         protocol_version: PLAN_PROTOCOL_VERSION,
         not_taken,
     })
+}
+
+/// A receipt is final, so distinguish an absent tracker from a failed lookup.
+/// Keep paths and configuration contents out of the response to the spoke.
+fn upload_tracker(
+    store: &SqliteStore,
+    repo: &str,
+    scope: &SyncScope,
+) -> Result<Option<TrackerKind>, Error> {
+    let Some(repository) = scope.repository_id() else {
+        return Ok(None);
+    };
+    let unavailable = |operation: &str| {
+        Error::new(
+            ErrorCode::Unavailable,
+            format!("the hub could not {operation} for repository {repository}"),
+        )
+    };
+    let Some(tracker) = tracker::configured_tracker(Path::new(repo))
+        .map_err(|_| unavailable("read tracker settings"))?
+    else {
+        return Ok(None);
+    };
+    let local = plan_hub::carries_tracker(store, repo)
+        .map_err(|_| unavailable("determine which Machine handles the tracker"))?;
+    Ok(local.then_some(tracker))
 }
 
 /// `plan.changes`: what changed here after the spoke's cursor.
@@ -1002,7 +1029,7 @@ fn checkout(store: &SqliteStore, repository: &RepositoryId) -> Result<String> {
 
 fn channel(store: &SqliteStore, scope: &SyncScope) -> Result<String> {
     if let Some(repository) = scope.repository_id() {
-        checkout(store, repository)
+        checkout(store, &repository)
     } else if scope == &SyncScope::personal_root() {
         Ok(PERSONAL_CHANNEL.into())
     } else {
@@ -1248,7 +1275,26 @@ mod tests {
     use rusqlite::Connection;
     use std::path::{Path, PathBuf};
 
-    struct TestHub<'a, F>(&'a SqliteStore, F);
+    mod linked_upload;
+    mod reconcile_repository;
+
+    struct TestHub<'a, F> {
+        store: &'a SqliteStore,
+        changes: F,
+        uploaded: usize,
+        downloaded: usize,
+    }
+
+    impl<'a, F> TestHub<'a, F> {
+        fn new(store: &'a SqliteStore, changes: F) -> Self {
+            Self {
+                store,
+                changes,
+                uploaded: 0,
+                downloaded: 0,
+            }
+        }
+    }
 
     impl<F> PlanCarrierClient for TestHub<'_, F>
     where
@@ -1259,20 +1305,23 @@ mod tests {
         }
 
         fn apply(&mut self, request: PlanApplyRequest) -> Result<PlanApplyResponse> {
-            apply_here(self.0, &request)
+            self.uploaded += request.records.len();
+            apply_here(self.store, &request)
         }
 
         fn changes(&mut self, request: PlanChangesRequest) -> Result<PlanChangesResponse> {
-            self.1(self.0, &request)
+            let page = (self.changes)(self.store, &request)?;
+            self.downloaded += page.records.len();
+            Ok(page)
         }
 
         fn tracker(&mut self, repository: &RepositoryId) -> Result<TrackerReading> {
-            tracker_here(self.0, repository)
+            tracker_here(self.store, repository)
         }
 
         fn prepare_checkout(&mut self, repository: &RepositoryId, origin: String) -> Result<()> {
             loopflow_execution::repository::location::checkout_of(
-                self.0,
+                self.store,
                 repository,
                 Some(&origin),
             )?;
@@ -1318,7 +1367,7 @@ mod tests {
             &spoke,
             spoke_repo,
             &machine.id,
-            &mut TestHub(&hub, changes_here),
+            &mut TestHub::new(&hub, changes_here),
         )
         .unwrap();
         assert_eq!(spoke.task(&task).unwrap().unwrap().title, "from hub");
@@ -1478,22 +1527,23 @@ mod tests {
             peer_path,
             ..
         } = &recovery;
-        let mut disconnected = TestHub(hub, |hub: &SqliteStore, request: &PlanChangesRequest| {
-            recovery.assert_held(&peer, None);
-            anyhow::ensure!(
-                request.since.is_none(),
-                "hub unavailable after the first page"
-            );
-            let page = changes_here(hub, request)?;
-            assert!(page.more);
-            Ok(page)
-        });
+        let mut disconnected =
+            TestHub::new(hub, |hub: &SqliteStore, request: &PlanChangesRequest| {
+                recovery.assert_held(&peer, None);
+                anyhow::ensure!(
+                    request.since.is_none(),
+                    "hub unavailable after the first page"
+                );
+                let page = changes_here(hub, request)?;
+                assert!(page.more);
+                Ok(page)
+            });
         let error = exchange(&peer, REPO, hub_id, &mut disconnected).unwrap_err();
         assert_eq!(error.to_string(), "hub unavailable after the first page");
         drop(peer);
 
         let peer = opening::open_sqlite(peer_path).unwrap();
-        let mut refusing = TestHub(hub, |hub: &SqliteStore, request: &PlanChangesRequest| {
+        let mut refusing = TestHub::new(hub, |hub: &SqliteStore, request: &PlanChangesRequest| {
             recovery.assert_held(&peer, None);
             let mut page = changes_here(hub, request)?;
             if !page.more {
@@ -1509,7 +1559,7 @@ mod tests {
         assert_eq!(error.downcast_ref::<super::NotTaken>().unwrap().count, 1);
         recovery.assert_held(&peer, None);
 
-        let mut clean = TestHub(hub, changes_here);
+        let mut clean = TestHub::new(hub, changes_here);
         exchange(&peer, REPO, hub_id, &mut clean).unwrap();
         recovery.assert_recovered(&peer);
     }
@@ -1609,10 +1659,10 @@ mod tests {
         let hub_id = hub.saved_local_machine().unwrap().id;
         let channel = super::PERSONAL_CHANNEL;
         let work = WorkId::personal_root();
-        let mut client = TestHub(&hub, changes_here);
+        let mut client = TestHub::new(&hub, changes_here);
         exchange(&spoke, channel, &hub_id, &mut client).unwrap();
         spoke
-            .edit_work_settings(channel, &work, None, |settings| {
+            .edit_work_settings(&work, None, |settings| {
                 settings.insert(
                     "skills".into(),
                     serde_json::json!({"implement":{"agent":"codex"}}),
@@ -1650,8 +1700,7 @@ mod tests {
 
     #[test]
     fn usage_rollups_follow_personal_exchange_and_rental_closeout_without_a_checkout() {
-        use loopflow_model::contract::{Remote, SpendCompleteness};
-        use loopflow_storage::sqlite::work_detail::work_detail;
+        use loopflow_model::contract::SpendCompleteness;
 
         let root = tempfile::tempdir().unwrap();
         let open = |name: &str| {
@@ -1720,43 +1769,50 @@ mod tests {
             &mut |action| replica_here(&rental, PLAN_PROTOCOL_VERSION, &hub_id, action),
         )
         .unwrap();
-        let mut client = TestHub(&hub, changes_here);
+        let mut client = TestHub::new(&hub, changes_here);
         exchange(&spoke, super::PERSONAL_CHANNEL, &hub_id, &mut client).unwrap();
         exchange(&spoke, spoke_repo, &hub_id, &mut client).unwrap();
         let day = time::Date::from_calendar_date(2026, time::Month::December, 5).unwrap();
         for store in [&hub, &spoke] {
             let next = day.next_day().unwrap();
-            let rank = store.top_task_spend(day, next).unwrap();
-            let [first, second] = rank.as_slice() else {
-                panic!("two tasks with turns: {rank:?}")
+            let report = loopflow_storage::sqlite::usage_rollups::usage_report(
+                &store.path().unwrap(),
+                None,
+                day,
+                next,
+            )
+            .unwrap();
+            let [first] = report.top_works.as_slice() else {
+                panic!("one priced task: {report:?}")
             };
             assert_eq!(first.work_id.as_str(), measured.as_str());
-            assert_eq!(first.spend.completeness, SpendCompleteness::Partial);
-            assert_eq!(first.spend.totals.input_tokens, 30);
-            assert_eq!(first.spend.totals.cost_usd, Some(3.0));
-            assert_eq!(second.spend.completeness, SpendCompleteness::Unavailable);
-            assert_eq!(second.spend.totals.cost_usd, None);
-            let average = store.average_task_spend(day, next).unwrap();
-            assert_eq!((average.measured_tasks, average.total_tasks), (1, 2));
-            assert_eq!(average.average_cost_usd, Some(3.0));
-            assert_eq!(store.skill_agent_spend(day, next).unwrap().len(), 3);
+            assert_eq!(first.usage.cost_usd, Some(3.0));
+            assert_eq!((report.priced_work_count, report.work_count), (1, 2));
+            assert_eq!(report.average_work_cost_usd, Some(3.0));
         }
-        let detail = work_detail(&hub.path().unwrap(), repo, measured.as_str())
+        let detail = SqliteStore::open_work_reader(&hub.path().unwrap(), || unreachable!())
+            .unwrap()
+            .unwrap()
+            .work_detail(Some(repo), None, measured.as_str())
             .unwrap()
             .unwrap();
         assert_eq!(detail.spend.machines.len(), 3);
-        assert!(detail.spend.machines.iter().any(|row| matches!(
-            row, Remote::Cached { value, .. }
-                if value.machine_id == rental_id && value.cost_usd == Some(2.0)
-        )));
+        assert!(detail
+            .spend
+            .machines
+            .iter()
+            .any(|value| value.synced_at.is_some()
+                && value.machine_id == rental_id
+                && value.usage.cost_usd == Some(2.0)));
         let personal = hub.work_spend(&WorkId::personal_root()).unwrap();
         assert_eq!(personal.machines.len(), 3);
-        assert!(personal.machines.iter().any(|row| matches!(
-            row, Remote::Cached { value, .. }
-                if value.machine_id == rental_id
-                    && value.completeness == SpendCompleteness::Partial
-                    && value.input_tokens == Some(20)
-        )));
+        assert!(personal
+            .machines
+            .iter()
+            .any(|value| value.synced_at.is_some()
+                && value.machine_id == rental_id
+                && value.completeness == SpendCompleteness::Partial
+                && value.usage.input_tokens == Some(20)));
         assert_eq!(
             hub.work_cost(&WorkId::parse(measured.as_str()).unwrap())
                 .unwrap(),
@@ -2033,7 +2089,7 @@ mod tests {
         let error = changes_here(&store, &unbound).unwrap_err();
         assert!(!super::missing_checkout(
             &error,
-            unbound.scope.repository_id().unwrap()
+            &unbound.scope.repository_id().unwrap()
         ));
         reject(
             error,
@@ -2087,18 +2143,19 @@ mod tests {
                 .unwrap());
         };
         bind(&previous);
-        exchange(&spoke, repo, &peer, &mut TestHub(&hub, changes_here)).unwrap();
+        exchange(&spoke, repo, &peer, &mut TestHub::new(&hub, changes_here)).unwrap();
         let held = spoke.plan_carrier(repo).unwrap().unwrap();
         assert!(held.bootstrapped);
         assert!(held.seen_seq.unwrap() > 0);
         bind(&previous);
         assert_eq!(spoke.plan_carrier(repo).unwrap().unwrap(), held);
 
-        let mut in_flight = TestHub(&hub, |hub: &SqliteStore, request: &PlanChangesRequest| {
-            let page = changes_here(hub, request)?;
-            bind(&current);
-            Ok(page)
-        });
+        let mut in_flight =
+            TestHub::new(&hub, |hub: &SqliteStore, request: &PlanChangesRequest| {
+                let page = changes_here(hub, request)?;
+                bind(&current);
+                Ok(page)
+            });
         let error = exchange(&spoke, repo, &peer, &mut in_flight).unwrap_err();
         assert!(error.to_string().contains("no longer bound"), "{error}");
         let reset = spoke.plan_carrier(repo).unwrap().unwrap();
@@ -2107,8 +2164,8 @@ mod tests {
         assert_eq!(reset.error, None);
 
         let mut cursors = Vec::new();
-        let mut client = TestHub(&hub, |hub: &SqliteStore, request: &PlanChangesRequest| {
-            assert_eq!(request.scope.repository_id(), Some(&current));
+        let mut client = TestHub::new(&hub, |hub: &SqliteStore, request: &PlanChangesRequest| {
+            assert_eq!(request.scope.repository_id(), Some(current.clone()));
             cursors.push(request.since);
             changes_here(hub, request)
         });
@@ -2133,7 +2190,7 @@ mod tests {
             .unwrap();
         let task = TaskId::new();
         let mut seen = Vec::new();
-        let mut client = TestHub(&store, |_: &SqliteStore, request: &PlanChangesRequest| {
+        let mut client = TestHub::new(&store, |_: &SqliteStore, request: &PlanChangesRequest| {
             seen.push(request.since);
             let first = request.since.is_none();
             Ok(PlanChangesResponse {

@@ -42,7 +42,19 @@ struct ServerConnectionReading: Decodable, Equatable {
 final class ServerConnection {
     private let channel = Channel()
     var directory: URL { channel.directory }
-    var path: String { directory.appendingPathComponent("status.sock").path }
+    var path: String { channel.socketURL.path }
+
+    // The viewer receives the absolute path. Keep it in the per-process temp
+    // directory when the entire name and terminator fit in sockaddr_un.
+    nonisolated static func statusSocket(in temporary: URL) -> URL {
+        let name = "lf-view-" + UUID().uuidString.replacingOccurrences(of: "-", with: "").prefix(16)
+        let relative = "\(name)/status.sock"
+        let preferred = temporary.appendingPathComponent(relative)
+        if preferred.path.utf8.count < MemoryLayout.size(ofValue: sockaddr_un().sun_path) {
+            return preferred
+        }
+        return URL(fileURLWithPath: "/tmp").appendingPathComponent(relative)
+    }
     private(set) var reading = ServerConnectionReading(generation: 0, state: .connecting, nativeReady: false, message: nil)
     private var changed: (@MainActor (ServerConnectionReading) -> Void)?
     private var received = Data()
@@ -53,10 +65,6 @@ final class ServerConnection {
                                                attributes: [.posixPermissions: 0o700])
         var address = sockaddr_un()
         address.sun_family = sa_family_t(AF_UNIX)
-        guard path.utf8.count < MemoryLayout.size(ofValue: address.sun_path) else {
-            channel.stop()
-            throw POSIXError(.ENAMETOOLONG)
-        }
         withUnsafeMutableBytes(of: &address.sun_path) { $0.copyBytes(from: path.utf8) }
         let fd = socket(AF_UNIX, SOCK_STREAM, 0)
         guard fd >= 0 else {
@@ -158,7 +166,8 @@ final class ServerConnection {
 
     // Resource cleanup may run on the thread releasing the last surface.
     private final class Channel {
-        let directory = URL(fileURLWithPath: "/tmp").appendingPathComponent("lf-view-" + UUID().uuidString)
+        let socketURL = ServerConnection.statusSocket(in: terminalTemporaryDirectory())
+        var directory: URL { socketURL.deletingLastPathComponent() }
         var listener: DispatchSourceRead?
         var reader: DispatchSourceRead?
         var fd: Int32 = -1

@@ -26,8 +26,6 @@ _DESKTOP_BUILD_INPUTS = (
     "scripts/loopflow-dev.py",
     "rust/loopflow/build.rs",
     "rust/loopflow-execution/build.rs",
-    "rust/loopflow-terminal/build.rs",
-    "rust/loopflow-terminal/ghostty-vt",
 )
 # Protocol owners shared by Desktop and iOS, below the server dispatcher.
 _PROTOCOL_INPUTS = (
@@ -46,6 +44,7 @@ _PROTOCOL_INPUTS = (
 )
 IOS_INPUTS = (
     "swift/Loopflow/",
+    "swift/LoopflowDesign/",
     "swift/LoopflowMobile/",
     "swift/LoopflowiOS",
     "swift/ios.yml",
@@ -69,13 +68,9 @@ _SWIFT_TEST_INPUTS = (
     "scripts/swift_",
     "scripts/test_desktop.sh",
     "scripts/test_network.py",
-    "scripts/desktop_performance.py",
-    "scripts/desktop-",
+    "scripts/desktop-headless.sb",
     "scripts/check_swift_multiplatform_boundaries.py",
     "scripts/check_desktop_launch.py",
-    # swift-test runs this check, and pytest loads any conftest beside it.
-    "python/tests/test_desktop_performance.py",
-    "python/tests/conftest.py",
 )
 _PROCESS_INPUTS = (
     "rust/loopflow/src/server/mobile/tailscale/",

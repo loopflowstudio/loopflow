@@ -619,12 +619,7 @@ fn local_planning_creation_retry_keeps_identity_after_edit_and_restart() {
         .is_err());
     assert_eq!(store.task(&task.id).unwrap().unwrap(), edited);
     let conn = store.conn.lock().unwrap();
-    for table in [
-        "agent_sessions",
-        "processes",
-        "task_graphs",
-        "pull_requests",
-    ] {
+    for table in ["agent_sessions", "processes", "runs", "pull_requests"] {
         let count: i64 = conn
             .query_row(&format!("SELECT count(*) FROM {table}"), [], |row| {
                 row.get(0)
@@ -933,7 +928,7 @@ fn local_planning_migration_preserves_released_links() {
 #[test]
 fn an_admitted_creation_commits_task_graph_claim_and_conversation_together() {
     use loopflow_storage::sqlite::creation::{
-        CreationIdentity, RecoveryDisposition, TaskAdmission, TaskCreationRecord,
+        CreationIdentity, RecoveryDisposition, TaskAdmission, TaskCreationRecord, WORK_CREATE_KIND,
     };
     let directory = tempfile::tempdir().unwrap();
     let store =
@@ -958,7 +953,7 @@ fn an_admitted_creation_commits_task_graph_claim_and_conversation_together() {
         let record = TaskCreationRecord {
             identity: CreationIdentity {
                 request_id: request.into(),
-                kind: "task.create",
+                kind: WORK_CREATE_KIND,
                 fingerprint: "f".into(),
                 run: true,
             },

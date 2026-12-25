@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
-use super::{desktop_shell_bootstrap, Fixture};
+use super::Fixture;
 
 const TASK: &str = "task_5e55105e000040008000000000000007";
 
@@ -58,7 +58,7 @@ impl Ssh {
         )
         .unwrap();
         let root = source.home.path();
-        for name in ["host", "client", "unauthorized"] {
+        for name in ["host", "client"] {
             let mut command = Command::new("ssh-keygen");
             command
                 .args(["-q", "-t", "ed25519", "-N", "", "-f"])
@@ -132,19 +132,6 @@ impl Ssh {
             format!("{}:/usr/bin:/bin:/usr/sbin:/sbin", self.bin.display()),
         );
         command
-    }
-
-    fn command(&self, id: &str, action: &str) -> Command {
-        self.source_command(&[
-            "--machine",
-            &self.machine,
-            "desktop",
-            "shell",
-            TASK,
-            "--id",
-            id,
-            action,
-        ])
     }
 
     fn control(&self, socket: &Path, operation: &str) -> Command {
@@ -437,7 +424,7 @@ fn machine_update_over_ssh_refuses_a_store_ahead_then_matches_the_driver() {
 
     let status = || {
         fixture
-            .source_command(&["machine", "status", "fixture"])
+            .source_command(&["machine", "ls", "--check", "fixture"])
             .output()
             .unwrap()
     };
@@ -512,156 +499,6 @@ fn machine_update_over_ssh_refuses_a_store_ahead_then_matches_the_driver() {
     target_os = "macos",
     ignore = "sshd sandbox cannot nest inside test_network.py; run directly with --ignored"
 )]
-fn ssh_shell_lifecycles_reconnect_and_settle_processes_ptys_and_sockets() {
-    let fixture = Ssh::new();
-    // The destination's holder keeps each shell's PTY.
-    let _server = fixture.destination.machine_server();
-    for cycle in 0..2 {
-        let id = format!("ssh-shell-{cycle}");
-        let mut command = fixture.command(&id, "--create");
-        command.args(["--bootstrap", &desktop_shell_bootstrap()]);
-        command.args([
-            "--",
-            "/bin/sh",
-            "-c",
-            "printf 'launch\\n' >> \"$HOME/launches\"; printf 'remote-ready\\n'",
-        ]);
-        let mut pane = Pane::spawn(command);
-        pane.until("remote-ready");
-        let owner = fixture.destination.wait_shell_terminal(&id);
-        pane.input("export RETAINED=destination; sleep 300 & printf '%s %s\\n' $$ $! > \"$HOME/pids\"; printf 'where:%s\\n' \"$PWD\"; tty\r");
-        pane.until(&format!(
-            "where:{}",
-            fixture
-                .destination
-                .repo
-                .path()
-                .canonicalize()
-                .unwrap()
-                .display()
-        ));
-        pane.until("/dev/");
-        let pids: Vec<i32> = fixture
-            .destination
-            .wait_file("pids")
-            .split_whitespace()
-            .map(|s| s.parse().unwrap())
-            .collect();
-        assert_eq!(pids.len(), 2);
-        let shell = pids[0];
-        let mut owned: BTreeSet<_> = pids.into_iter().collect();
-        // Include the actual SSH client/master, server helpers, inner shell jobs
-        // and their PTY names in the inventory, rather than counting receipts.
-        let inventory = fixture.census();
-        owned.extend(fixture.descendants(&[
-            fixture.daemon.id() as i32,
-            pane.child.id() as i32,
-            shell,
-        ]));
-        assert!(
-            inventory
-                .iter()
-                .any(|(pid, _, _, tty)| *pid == shell && tty != "??" && tty != "?"),
-            "no inner PTY: {inventory:?}"
-        );
-        let masters = fixture.masters();
-        assert_eq!(masters.len(), 1);
-        owned.extend(&masters);
-        // Abrupt network transport loss, with the destination owner still alive.
-        for pid in masters {
-            // SAFETY: ssh -O check identified this fixture's isolated master.
-            assert_eq!(unsafe { libc::kill(pid, libc::SIGKILL) }, 0);
-        }
-        assert!(!pane.exit().success(), "connection loss must be reported");
-        assert!(fixture.destination.held_running(&owner));
-        let mut returning = Pane::spawn(fixture.command(&id, "--create"));
-        fixture.destination.wait_held_viewed(&owner);
-        returning.input("printf 'retained:%s:%s\\n' \"$RETAINED\" $$\r");
-        returning.until(&format!("retained:destination:{shell}"));
-        assert_eq!(fixture.destination.wait_shell_terminal(&id), owner);
-        assert_eq!(
-            fixture.destination.wait_file("launches").lines().count(),
-            cycle + 1
-        );
-        owned.extend(fixture.descendants(&[
-            fixture.daemon.id() as i32,
-            returning.child.id() as i32,
-            shell,
-        ]));
-        if cycle == 0 {
-            returning.input("printf 'machine:'; lf machine id\r");
-            returning.until(&format!("machine:{}", fixture.machine));
-        }
-        success(fixture.command(&id, "--close"));
-        returning.exit();
-        fixture.destination.held_ends(&owner);
-        fixture.destination.shell_settles(&owner);
-        owned.extend(fixture.masters());
-        fixture.disconnect();
-        fixture.assert_baseline(&owned);
-        let settled: bool = fixture
-            .destination
-            .sql()
-            .query_row(
-                "SELECT jobs_settled FROM desktop_shells WHERE id=?1",
-                [&id],
-                |r| r.get(0),
-            )
-            .unwrap();
-        assert!(settled, "cycle {cycle}");
-        std::fs::remove_file(fixture.destination.home.path().join("pids")).unwrap();
-    }
-    let (receipts, settled): (u32, u32) = fixture
-        .destination
-        .sql()
-        .query_row(
-            "SELECT count(*),sum(jobs_settled) FROM desktop_shells",
-            [],
-            |r| Ok((r.get(0)?, r.get(1)?)),
-        )
-        .unwrap();
-    assert_eq!((receipts, settled), (2, 2));
-    assert_eq!(
-        fixture.source.shell_count(),
-        0,
-        "remote panes must never create local shells"
-    );
-}
-
-#[test]
-#[cfg_attr(
-    target_os = "macos",
-    ignore = "sshd sandbox cannot nest inside test_network.py; run directly with --ignored"
-)]
-fn ssh_shell_authentication_failure_never_falls_back_to_a_local_shell() {
-    let fixture = Ssh::new();
-    let _server = fixture.destination.machine_server();
-    let original = std::fs::read_to_string(&fixture.config).unwrap();
-    std::fs::write(
-        &fixture.config,
-        original.replace("/client\n", "/unauthorized\n"),
-    )
-    .unwrap();
-    let mut denied = Pane::spawn(fixture.command("denied", "--create"));
-    assert!(!denied.exit().success());
-    assert!(
-        String::from_utf8_lossy(&denied.screen).contains("Permission denied"),
-        "{}",
-        String::from_utf8_lossy(&denied.screen)
-    );
-    assert_eq!(fixture.destination.shell_count(), 0);
-    std::fs::write(&fixture.config, original).unwrap();
-    // A stale checkout and an ended shell are the destination's rules, the
-    // same as a local Desktop shell's.
-    fixture.disconnect();
-    fixture.assert_baseline(&BTreeSet::new());
-}
-
-#[test]
-#[cfg_attr(
-    target_os = "macos",
-    ignore = "sshd sandbox cannot nest inside test_network.py; run directly with --ignored"
-)]
 fn ssh_prepared_viewer_reuses_held_terminal_without_an_extra_pty_and_releases_on_leave() {
     let fixture = Ssh::new();
     // The checkout's conversation is the Task's: the destination's server
@@ -694,7 +531,7 @@ fn ssh_prepared_viewer_reuses_held_terminal_without_an_extra_pty_and_releases_on
     let record: serde_json::Value = serde_json::from_str(&success(fixture.source_command(&[
         "--machine",
         &fixture.machine,
-        "--repo",
+        "--cwd",
         fixture.destination.repo.path().to_str().unwrap(),
         "--agent",
         "claude",

@@ -28,6 +28,7 @@ def test_rust_only_change_runs_no_macos_job() -> None:
     "path",
     [
         "swift/LoopflowMac/WorkModel.swift",
+        "swift/LoopflowDesign/Tokens/BrandColors.swift",
         "swift/LoopflowMobile/RemoteMobileClient.swift",
         "swift/LoopflowiOS/MobileClient.swift",
         "swift/project.yml",
@@ -44,9 +45,6 @@ def test_swift_change_runs_every_swift_job(path: str) -> None:
         "scripts/loopflow-dev.py",
         "rust/loopflow/build.rs",
         "rust/loopflow-execution/build.rs",
-        "rust/loopflow-terminal/build.rs",
-        "rust/loopflow-terminal/ghostty-vt.json",
-        "rust/loopflow-terminal/ghostty-vt-patches/0004-vt-darwin-runtime.patch",
     ],
 )
 def test_native_build_changes_run_both_desktop_builds(path: str) -> None:
@@ -56,7 +54,7 @@ def test_native_build_changes_run_both_desktop_builds(path: str) -> None:
 @pytest.mark.parametrize(
     "path",
     [
-        "python/tests/test_desktop_performance.py",
+        "scripts/desktop-headless.sb",
         "scripts/swift_test_limit.py",
         "scripts/check_desktop_launch.py",
     ],

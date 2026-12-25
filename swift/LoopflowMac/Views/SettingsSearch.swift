@@ -1,16 +1,20 @@
+import LoopflowDesign
 import Loopflow
 import SwiftUI
 
 enum SettingsMatch: Identifiable {
     case pane(SettingsPane)
-    case autosave, appearanceMode, theme, mobileAccess
+    case chatBusySendMode, chatActivity, appearanceMode, theme, interfaceDensity, mobileAccess
+    case chatFindCorner, chatLiveTail, contentSize, codeSize, notifications
+    case shortcut(DesktopShortcut)
     case setting(ConfigurationDefinition, SettingsPane)
 
     var pane: SettingsPane {
         switch self {
         case .pane(let pane): pane
-        case .autosave: .general
-        case .appearanceMode, .theme: .appearance
+        case .chatBusySendMode, .chatActivity, .chatFindCorner, .chatLiveTail, .notifications: .general
+        case .appearanceMode, .theme, .interfaceDensity, .contentSize, .codeSize: .appearance
+        case .shortcut: .shortcuts
         case .mobileAccess: .mobile
         case .setting(_, let pane): pane
         }
@@ -19,9 +23,17 @@ enum SettingsMatch: Identifiable {
     var key: String? {
         switch self {
         case .pane: nil
-        case .autosave: UserDefaults.taskFileAutosaveKey
+        case .chatBusySendMode: UserDefaults.chatBusySendModeKey
+        case .chatActivity: UserDefaults.chatActivityKey
         case .appearanceMode: "appearance-mode"
         case .theme: "theme"
+        case .interfaceDensity: UserDefaults.interfaceDensityKey
+        case .chatFindCorner: ChatFindCorner.defaultsKey
+        case .chatLiveTail: UserDefaults.chatLiveTailKey
+        case .contentSize: TypographyScale.contentSizeKey
+        case .codeSize: TypographyScale.codeSizeKey
+        case .notifications: AttentionNotificationService.enabledKey
+        case .shortcut(let shortcut): shortcut.settingsKey
         case .mobileAccess: "mobile-access"
         case .setting(let definition, _): definition.key
         }
@@ -37,9 +49,17 @@ enum SettingsMatch: Identifiable {
     var title: String {
         switch self {
         case .pane(let pane): pane.rawValue
-        case .autosave: "Autosave Task Files"
+        case .chatBusySendMode: "Send while Chat is busy"
+        case .chatActivity: "Activity"
         case .appearanceMode: "Appearance mode"
         case .theme: "Theme"
+        case .interfaceDensity: "Interface density"
+        case .chatFindCorner: "Find position"
+        case .chatLiveTail: "Live tail"
+        case .contentSize: "Content size"
+        case .codeSize: "Code size"
+        case .notifications: "Notifications"
+        case .shortcut(let shortcut): shortcut.title
         case .mobileAccess: "Mobile access"
         case .setting(let definition, _): definition.title
         }
@@ -47,10 +67,19 @@ enum SettingsMatch: Identifiable {
 
     var terms: [String] {
         switch self {
+        case .pane(.shortcuts): [title, "Navigation keybindings"]
         case .pane: [title]
-        case .autosave: [title, id, "Save Task files automatically"]
+        case .chatBusySendMode: [title, id, "Steer Queue Option Enter busy-send"]
+        case .chatActivity: [title, id, "Chat Grouped Full Essential transcript detail"]
+        case .chatFindCorner: [title, id, "Chat transcript search corner"]
+        case .chatLiveTail: [title, id, "Chat running terminal output"]
+        case .contentSize, .codeSize: [title, id, "Typography font size"]
+        case .notifications: [title, id, "Waiting macOS alerts checkpoints"]
+        case .shortcut(let shortcut):
+            [title, id, shortcut.table.rawValue, "Keyboard shortcut"]
         case .appearanceMode: [title, "System Light Dark"]
         case .theme: [title, "Customize or import a theme"]
+        case .interfaceDensity: [title, "Compact Comfortable"]
         case .mobileAccess: [title, "Tailscale iPhone pairing QR code and Machine address"]
         case .setting(let definition, _):
             [title, definition.key, definition.description, definition.lifecycle, definition.section?.rawValue,
@@ -60,16 +89,23 @@ enum SettingsMatch: Identifiable {
 }
 
 extension SettingsNavigation {
-    func matches(in catalogue: [ConfigurationDefinition]) -> [SettingsMatch] {
+    @MainActor func matches(in catalogue: [ConfigurationDefinition]) -> [SettingsMatch] {
         let query = search.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !query.isEmpty else { return [] }
         var rows = SettingsPane.allCases.map(SettingsMatch.pane)
-        rows += [.autosave, .appearanceMode, .theme, .mobileAccess]
+        rows += [.chatBusySendMode, .chatActivity, .appearanceMode, .theme, .interfaceDensity, .mobileAccess]
+        rows += [.chatFindCorner, .chatLiveTail, .contentSize, .codeSize, .notifications]
+        let shortcuts = WorkAction.all.map(\.shortcut)
+        let bindings = Dictionary(grouping: shortcuts, by: \.settingsKey)
+        rows += shortcuts.filter { bindings[$0.settingsKey]?.first?.id == $0.id }.map(SettingsMatch.shortcut)
         for definition in catalogue where !definition.isContainer && definition.pane != .appearance {
             rows += definition.panes.map { .setting(definition, $0) }
         }
         let found = rows.filter { row in
             var terms = row.terms
+            if case .shortcut(let shortcut) = row {
+                terms += (bindings[shortcut.settingsKey] ?? []).map { DesktopShortcutStore.shared.key(for: $0).display }
+            }
             if case .theme = row, let theme = catalogue.first(where: { $0.key == row.key }) {
                 terms += SettingsMatch.setting(theme, .appearance).terms
             }
@@ -83,23 +119,87 @@ extension SettingsNavigation {
     }
 }
 
-extension View {
-    func settingsForm(highlighted key: String?) -> some View {
-        ScrollViewReader { proxy in
-            self.formStyle(.grouped)
-                .task(id: key) {
-                    guard let key else { return }
-                    await Task.yield()
-                    if !Task.isCancelled { proxy.scrollTo(key, anchor: .center) }
-                }
-        }
+struct SettingsGroup<Content: View>: View {
+    var title: String?
+    @ViewBuilder let content: () -> Content
+
+    init(_ title: String? = nil, @ViewBuilder content: @escaping () -> Content) {
+        self.title = title
+        self.content = content
     }
 
-    func settingsRow(_ key: String, highlighted: String?) -> some View {
-        background(key == highlighted ? Color.accentColor.opacity(0.18) : .clear,
-                   in: RoundedRectangle(cornerRadius: CornerRadius.row))
-            .accessibilityAddTraits(key == highlighted ? .isSelected : [])
-            .id(key)
+    var body: some View {
+        VStack(alignment: .leading, spacing: Spacing.sm) {
+            if let title { SectionHeading(title) }
+            content()
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// SwiftUI still owns menu selection and the selected-item checkmark.
+struct SettingsPicker<Value: Hashable, Choices: View>: View {
+    let title: String
+    let value: String
+    @Binding var selection: Value
+    @ViewBuilder let choices: () -> Choices
+
+    var body: some View {
+        SettingRow(title) {
+            DropdownMenu(value, truncates: true) {
+                Picker(title, selection: $selection, content: choices)
+                    .pickerStyle(.inline)
+            }
+            .accessibilityLabel(title)
+            .accessibilityValue(value)
+        }
+    }
+}
+
+struct SettingsRule: View {
+    @Environment(\.palette) private var palette
+
+    var body: some View {
+        Rectangle().fill(palette.border).frame(height: Mark.hairline)
+            .padding(.vertical, Spacing.xs)
+            .accessibilityHidden(true)
+    }
+}
+
+extension View {
+    func settingsContent(highlighted key: String?) -> some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                VStack(alignment: .leading, spacing: Spacing.lg) { self }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(Spacing.lg)
+            }
+            .task(id: key) {
+                guard let key else { return }
+                await Task.yield()
+                if !Task.isCancelled { proxy.scrollTo(key, anchor: .center) }
+            }
+        }
+        .buttonStyle(LoopflowButtonStyle())
+        .toggleStyle(LoopflowToggleStyle())
+    }
+
+    func settingsRow(_ key: String, highlighted: String?, scrollAnchor: Bool = true) -> some View {
+        modifier(SettingHighlight(selected: key == highlighted, anchor: scrollAnchor ? key : nil))
+    }
+}
+
+private struct SettingHighlight: ViewModifier {
+    let selected: Bool
+    let anchor: String?
+    @Environment(\.palette) private var palette
+
+    @ViewBuilder func body(content: Content) -> some View {
+        let row = content.frame(maxWidth: .infinity, alignment: .leading)
+            .padding(Spacing.xs)
+            .background(selected ? palette.selectionFill : .clear, in: RoundedRectangle(cornerRadius: CornerRadius.row))
+            .accessibilityAddTraits(selected ? .isSelected : [])
+        if let anchor { row.id(anchor) } else { row }
     }
 }
 
@@ -125,47 +225,36 @@ struct SettingsSearchRow: View {
         if declaration.owner != .personalGlobal, let checkout = scope.work.checkout {
             parts.append(URL(fileURLWithPath: checkout).lastPathComponent)
         }
-        if declaration.owner?.isWave == true, let wave = scope.work.wave { parts.append(wave) }
+        if declaration.owner == .personalWave, let wave = scope.work.wave { parts.append(wave.rawValue) }
         if declaration.slot.key != declaration.catalogKey { parts.append(declaration.slot.key) }
         return parts.joined(separator: " · ")
     }
 
     var body: some View {
         let toggle = booleanToggle
-        HStack {
-            Button(action: open) {
-                VStack(alignment: .leading, spacing: Spacing.xxs) {
-                    Text(result.title)
-                    if case .setting(let definition, _) = result, definition.lifecycle == "inactive" {
-                        Text("Inactive").font(Typography.meta).foregroundStyle(.secondary)
-                    }
-                    if let declaration = toggle?.declaration {
-                        Text(destinationLabel(for: declaration))
-                            .font(Typography.meta).foregroundStyle(.secondary)
-                            .help(declaration.path)
-                        if let error = scope.errors[declaration.id] {
-                            Text(error.message).font(Typography.meta).foregroundStyle(.secondary)
-                        }
-                    } else if result.key != nil {
-                        Text(result.pane.rawValue).font(Typography.meta).foregroundStyle(.secondary)
+        let subtitle = if let declaration = toggle?.declaration { destinationLabel(for: declaration) }
+            else if result.key != nil { result.pane.rawValue }
+            else { String?.none }
+        VStack(alignment: .leading, spacing: Spacing.xxs) {
+            HStack(spacing: Spacing.xxs) {
+                SidebarRow(title: result.title, subtitle: subtitle, selected: selected, action: open)
+                switch result {
+                case .mobileAccess:
+                    MobileAccessToggle(setup: mobile).labelsHidden().fixedSize()
+                        .disabled(mobile.status == nil || mobile.error != nil)
+                default:
+                    if let toggle {
+                        toggle.labelsHidden().fixedSize().accessibilityHint(toggle.declaration.path)
                     }
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
-            .accessibilityAddTraits(selected ? .isSelected : [])
-            switch result {
-            case .autosave:
-                AutosaveToggle(notices: notices, undoManager: manager).labelsHidden()
-            case .mobileAccess:
-                MobileAccessToggle(setup: mobile).labelsHidden()
-                    .disabled(mobile.status == nil || mobile.error != nil)
-            default:
-                if let toggle {
-                    toggle.labelsHidden().accessibilityHint(toggle.declaration.path)
-                }
+            if case .setting(let definition, _) = result, definition.lifecycle == "inactive" {
+                MetaLine([.init("Inactive")])
+            }
+            if let declaration = toggle?.declaration, let error = scope.errors[declaration.id] {
+                InlineCallout("Setting could not be saved", machine: error.message)
             }
         }
+        .toggleStyle(LoopflowToggleStyle())
     }
 }

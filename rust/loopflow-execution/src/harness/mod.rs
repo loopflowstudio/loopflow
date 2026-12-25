@@ -19,10 +19,12 @@ pub(crate) mod exit;
 mod fact_writer;
 #[cfg(all(test, unix))]
 mod launch_matrix;
+pub(crate) mod models;
 pub mod native_session;
 pub mod opencode;
 pub mod pi;
 pub mod provider_launch;
+pub mod standalone;
 pub mod step_lines;
 pub mod task_updates;
 
@@ -303,6 +305,16 @@ pub struct Recording {
 }
 
 impl Recording {
+    pub(super) fn record_agent(&self, config: &AgentConfig) -> crate::store::StoreResult<()> {
+        self.store.record_session_agent(
+            &self.session,
+            &self.attachment,
+            config.agent.harness.as_str(),
+            config.agent.model.as_deref(),
+            &config.turn_route(),
+        )
+    }
+
     pub fn assigned_thread(&self) -> Result<AgentSessionId> {
         let session = self
             .store

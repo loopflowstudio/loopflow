@@ -4,12 +4,15 @@ use std::sync::Arc;
 
 use anyhow::{bail, Context, Result};
 use clap::{Args, Subcommand};
+use loopflow_execution::engine::{Error, ErrorCode};
 use loopflow_execution::ops::{memory, planning_sync, work};
 use loopflow_execution::read_stream::{self, Subscription, Transport, Watch};
+use loopflow_execution::repository::location::ensure_repository;
 use loopflow_execution::store::SharedStore;
 use loopflow_model::durable::{MemoryId, RepositoryId};
 use loopflow_model::id::WorkId;
-use loopflow_storage::sqlite::work_memories::MemoryEntry;
+use loopflow_storage::sqlite::plan_carriers::PERSONAL_CHANNEL;
+use loopflow_storage::sqlite::work_memories::{MemoryEntry, MemoryLookup, MemoryRepository};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Args)]
@@ -31,7 +34,7 @@ impl TargetArgs {
         if let Some(address) = self.work.as_deref().or(global_work) {
             let work = super::work::lookup(directory, address)?
                 .with_context(|| format!("unknown Work {address:?}"))?;
-            return Ok(if work.id.is_repository() {
+            return Ok(if work.is_repository() {
                 Target::Repository
             } else {
                 Target::Task(work.id.to_string())
@@ -111,7 +114,7 @@ pub(crate) struct MemoryReading {
     plan_error: Option<String>,
 }
 
-#[derive(Debug, Serialize, schemars::JsonSchema)]
+#[derive(Debug, Serialize, serde::Deserialize, schemars::JsonSchema)]
 pub(crate) struct MemorySaved {
     pub(crate) id: MemoryId,
 }
@@ -142,19 +145,24 @@ async fn list(
         .target
         .resolve(&store, directory, repo, repository)
         .await?;
-    let (selected, entries) =
-        if args.target == Target::Ambient && !args.local && owner.is_repository() {
-            (
-                None,
-                store.sqlite.repository_memory(repo, None, args.retired)?,
-            )
-        } else {
-            let (selected, entries) =
-                store
-                    .sqlite
-                    .list_memory(repo, &owner, args.local, args.retired)?;
-            (Some(selected), entries)
-        };
+    let (selected, entries) = if args.target == Target::Ambient
+        && !args.local
+        && store
+            .sqlite
+            .work_by_id(&owner)?
+            .is_some_and(|work| work.is_repository())
+    {
+        (
+            None,
+            store.sqlite.repository_memory(repo, None, args.retired)?,
+        )
+    } else {
+        let (selected, entries) =
+            store
+                .sqlite
+                .list_memory(repo, &owner, args.local, args.retired)?;
+        (Some(selected), entries)
+    };
     let (hub, plan_error) = match super::tracker::hub_status(&store, repo) {
         Ok(hub) => (Some(hub), None),
         Err(error) => (None, Some(format!("{error:#}"))),
@@ -223,43 +231,107 @@ impl Change<'_> {
     }
 }
 
+#[derive(Clone, Copy)]
+enum Scope<'a> {
+    Cli(&'a str),
+    Repository(MemoryRepository<'a>),
+}
+
 async fn save(
     store: &SharedStore,
     directory: &Path,
-    repo: &str,
+    scope: Scope<'_>,
     change: Change<'_>,
 ) -> Result<MemorySaved> {
     let sqlite = &store.sqlite;
+    let lookup = |prefix| -> Result<MemoryLookup<'_>> {
+        let repo = match scope {
+            Scope::Repository(repo) => return Ok(MemoryLookup::Prefix(repo, prefix)),
+            Scope::Cli(repo) => repo,
+        };
+        let id = match sqlite.find_memory(repo, prefix)? {
+            Some(id) => id,
+            None => sqlite
+                .find_memory(PERSONAL_CHANNEL, prefix)?
+                .with_context(|| format!("No memory entry {prefix} in this repository"))?,
+        };
+        Ok(MemoryLookup::Id(id))
+    };
+    let resolve = async |target: &Target| {
+        let (path, id) = match (scope, &change) {
+            (Scope::Repository(repo), _) => (repo.path, repo.id.clone()),
+            (Scope::Cli(path), Change::Add { .. }) => (path, ensure_repository(sqlite, path)?),
+            (Scope::Cli(path), _) => (
+                path,
+                sqlite
+                    .repository_id(path)?
+                    .context("No Work is registered in this checkout")?,
+            ),
+        };
+        target.resolve(store, directory, path, id).await
+    };
     let id = match change {
         Change::Add {
             target,
             text,
             source,
         } => {
-            let repository =
-                loopflow_execution::repository::location::ensure_repository(sqlite, repo)?;
-            let owner = target.resolve(store, directory, repo, repository).await?;
-            work::add_memory(sqlite, repo, &owner, text, source)?
+            let owner = resolve(target).await?;
+            match scope {
+                Scope::Cli(_) => work::add_memory(sqlite, &owner, text, source)?,
+                Scope::Repository(repo) => {
+                    work::add_repository_memory(sqlite, repo, &owner, text, source)?
+                }
+            }
         }
-        Change::Edit { id, text } => work::edit_memory(sqlite, repo, id, text)?,
-        Change::Retire { id } => work::retire_memory(sqlite, repo, id)?,
+        Change::Edit { id, text } => work::edit_memory(sqlite, lookup(id)?, text)?,
+        Change::Retire { id } => work::retire_memory(sqlite, lookup(id)?)?,
         Change::Promote { id, target } => {
             let destination = match target {
                 Target::Ambient => None,
-                target => {
-                    let repository = sqlite
-                        .repository_id(repo)?
-                        .context("No Work is registered in this checkout")?;
-                    Some(target.resolve(store, directory, repo, repository).await?)
-                }
+                target => Some(resolve(target).await?),
             };
-            work::promote_memory(sqlite, repo, id, destination.as_ref())?
+            work::promote_memory(sqlite, lookup(id)?, destination.as_ref())?
         }
     };
     Ok(MemorySaved { id })
 }
 
-pub(crate) fn write(directory: &Path, change: Change<'_>) -> Result<MemorySaved> {
+/// Machine operations carry a checkout, including those sent over native links.
+pub(crate) fn write_repository(directory: &Path, change: Change<'_>) -> Result<MemorySaved> {
+    let unregistered = || {
+        Error::new(
+            ErrorCode::NotFound,
+            "No Work is registered in this checkout. Run `lf memory add --repository <text>` here, then reload the page.",
+        )
+    };
+    let path = loopflow_execution::repository::containing(directory)?
+        .ok_or_else(|| {
+            Error::new(
+                ErrorCode::Invalid,
+                "Memory changes require a repository checkout",
+            )
+        })?
+        .to_string();
+    loopflow_execution::runtime::block_on(async {
+        let store = Arc::new(
+            loopflow_execution::store::open_existing_store()
+                .await?
+                .ok_or_else(unregistered)?,
+        );
+        let id = store
+            .sqlite
+            .repository_id(&path)?
+            .ok_or_else(unregistered)?;
+        let scope = Scope::Repository(MemoryRepository {
+            path: &path,
+            id: &id,
+        });
+        save(&store, directory, scope, change).await
+    })
+}
+
+fn write_cli(directory: &Path, change: Change<'_>) -> Result<MemorySaved> {
     let repo = loopflow_execution::repository::discover(directory)?.to_string();
     loopflow_execution::runtime::block_on(async {
         let store = match change.id() {
@@ -268,7 +340,7 @@ pub(crate) fn write(directory: &Path, change: Change<'_>) -> Result<MemorySaved>
                 .with_context(|| format!("No memory entry {id} in this repository"))?,
             None => planning_sync::planning_store().await?,
         };
-        save(&Arc::new(store), directory, &repo, change).await
+        save(&Arc::new(store), directory, Scope::Cli(&repo), change).await
     })
 }
 
@@ -308,10 +380,9 @@ pub enum MemoryCommand {
         target: TargetArgs,
         #[command(flatten)]
         note: Note,
-        #[arg(long)]
-        json: bool,
     },
     /// List notes across the repository or on selected Work and its ancestors.
+    #[command(name = "ls", alias = "list")]
     List {
         #[command(flatten)]
         target: TargetArgs,
@@ -321,18 +392,18 @@ pub enum MemoryCommand {
         /// Include retired notes.
         #[arg(long)]
         retired: bool,
-        #[arg(long)]
-        json: bool,
         /// Print a JSON line now and each time memory changes, until stdin closes.
-        #[arg(short = 's', long, requires = "json")]
+        #[arg(short = 's', long)]
         subscribe: bool,
     },
-    /// Read a full entry by ID or unique prefix.
-    Show {
-        id: String,
-        #[arg(long)]
-        json: bool,
+    /// Show memory size targets, their sources, and current usage.
+    Budget {
+        /// Inspect memory for this Work
+        #[arg(long, aliases = ["task", "wave"])]
+        work: Option<String>,
     },
+    /// Read a full entry by ID or unique prefix.
+    Show { id: String },
     /// Search notes across the repository.
     Search {
         text: String,
@@ -341,30 +412,20 @@ pub enum MemoryCommand {
         /// Include retired notes.
         #[arg(long)]
         retired: bool,
-        #[arg(long)]
-        json: bool,
     },
     /// Replace a note's text.
     Edit {
         id: String,
         #[command(flatten)]
         note: Note,
-        #[arg(long)]
-        json: bool,
     },
     /// Stop including a note in default reads and launches.
-    Retire {
-        id: String,
-        #[arg(long)]
-        json: bool,
-    },
+    Retire { id: String },
     /// Move a note to the selected ancestor, or one step up without a scope flag.
     Promote {
         id: String,
         #[command(flatten)]
         target: TargetArgs,
-        #[arg(long)]
-        json: bool,
     },
 }
 
@@ -372,49 +433,45 @@ impl MemoryCommand {
     pub(crate) fn changes_work(&self) -> bool {
         !matches!(
             self,
-            Self::List { .. } | Self::Show { .. } | Self::Search { .. }
+            Self::List { .. } | Self::Show { .. } | Self::Search { .. } | Self::Budget { .. }
         )
     }
 }
 
-pub fn run(directory: &Path, cmd: &MemoryCommand, work: Option<&str>) -> Result<()> {
+pub fn run(directory: &Path, cmd: &MemoryCommand, work: Option<&str>, json: bool) -> Result<()> {
     let source;
     let selected;
     let text;
-    let (change, json) = match cmd {
-        MemoryCommand::Add { target, note, json } => {
+    let change = match cmd {
+        MemoryCommand::Add { target, note } => {
             source = memory::source();
             selected = target.target(directory, work)?;
             text = note.read(directory)?;
-            (
-                Change::Add {
-                    target: &selected,
-                    text: &text,
-                    source: &source,
-                },
-                json,
-            )
+            Change::Add {
+                target: &selected,
+                text: &text,
+                source: &source,
+            }
         }
-        MemoryCommand::Edit { id, note, json } => {
+        MemoryCommand::Budget { .. } => {
+            unreachable!("memory budget dispatches before Work binding")
+        }
+        MemoryCommand::Edit { id, note } => {
             text = note.read(directory)?;
-            (Change::Edit { id, text: &text }, json)
+            Change::Edit { id, text: &text }
         }
-        MemoryCommand::Retire { id, json } => (Change::Retire { id }, json),
-        MemoryCommand::Promote { id, target, json } => {
+        MemoryCommand::Retire { id } => Change::Retire { id },
+        MemoryCommand::Promote { id, target } => {
             selected = target.target(directory, work)?;
-            (
-                Change::Promote {
-                    id,
-                    target: &selected,
-                },
-                json,
-            )
+            Change::Promote {
+                id,
+                target: &selected,
+            }
         }
         MemoryCommand::List {
             target,
             local,
             retired,
-            json,
             subscribe,
         } => {
             let args = ListArgs {
@@ -426,7 +483,7 @@ pub fn run(directory: &Path, cmd: &MemoryCommand, work: Option<&str>) -> Result<
                 return subscribe_list(directory.to_owned(), args, Transport::Stdio).map(drop);
             }
             let reading = read_list(directory, args)?;
-            if *json {
+            if json {
                 println!("{}", read_stream::selected_answer(&reading)?);
                 return Ok(());
             }
@@ -437,7 +494,6 @@ pub fn run(directory: &Path, cmd: &MemoryCommand, work: Option<&str>) -> Result<
             text,
             target,
             retired,
-            json,
         } => {
             let target = target.target(directory, work)?;
             return loopflow_execution::runtime::block_on(async {
@@ -461,7 +517,7 @@ pub fn run(directory: &Path, cmd: &MemoryCommand, work: Option<&str>) -> Result<
                 } else {
                     Vec::new()
                 };
-                if *json {
+                if json {
                     println!("{}", serde_json::to_string_pretty(&entries)?);
                 } else {
                     print_list(&entries, None);
@@ -469,20 +525,20 @@ pub fn run(directory: &Path, cmd: &MemoryCommand, work: Option<&str>) -> Result<
                 Ok(())
             });
         }
-        MemoryCommand::Show { id, json } => {
+        MemoryCommand::Show { id } => {
             let repo = loopflow_execution::repository::discover(directory)?.to_string();
             let store = loopflow_execution::store::read_existing_registry()?
                 .with_context(|| format!("No memory entry {id} in this repository"))?;
             let entry = store.sqlite.show_memory(&repo, id)?;
             let mut output = io::stdout().lock();
-            return match write_entry(&mut output, &entry, *json).and_then(|()| output.flush()) {
+            return match write_entry(&mut output, &entry, json).and_then(|()| output.flush()) {
                 Err(error) if error.kind() == io::ErrorKind::BrokenPipe => Ok(()),
                 result => Ok(result?),
             };
         }
     };
-    let saved = write(directory, change)?;
-    if *json {
+    let saved = write_cli(directory, change)?;
+    if json {
         println!("{}", serde_json::to_string(&saved)?);
     } else {
         println!("{}", saved.id);

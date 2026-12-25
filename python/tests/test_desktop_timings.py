@@ -416,7 +416,7 @@ def test_start_nests_machine_steps_and_splits_by_machine_kind(tmp_path: Path) ->
         "loopflow_execution::engine::creation: "
         "Creation step finished elapsed_ms=41.5 pid=1 lf=0.16.0 rev=abc\n"
         f'2026-11-16T00:00:01Z  INFO conversation_setup{{request_id="{local}" step="checkout"}}: '
-        "loopflow_execution::ops::human_session::setup: Setup step finished "
+        "loopflow_execution::ops::session::setup: Setup step finished "
         "elapsed_ms=180.25 pid=2 lf=0.16.0 rev=abc\n"
         "2026-11-16T00:00:01Z  WARN loopflow::server::service: unrelated pid=3 lf=0.16.0 rev=abc\n",
         encoding="utf-8",

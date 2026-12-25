@@ -15,7 +15,7 @@ use loopflow_storage::sqlite::SqliteStore;
 
 pub use loopflow_storage::transcript::{ThreadFacts, TurnFacts};
 
-/// `lf history show SESSION --transcript --json`.
+/// `lf session show SESSION --transcript --json`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SessionTranscript {
     pub session_id: String,

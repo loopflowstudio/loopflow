@@ -1,4 +1,14 @@
-# Phone access against the Mac's real Tailscale
+# Mobile QA
+
+## Hermetic offscreen screenshots
+
+```bash
+uv run python scripts/loopflow-dev.py screenshots
+```
+
+In `.lf/scratch/screenshots/manifest.json`, the mobile entries cover shared chat and Task components rendered on AppKit at 390×844 pt. Compare these PNGs with the plan's Visual Intent across themes. For iPhone navigation, `LoopflowiOS` screens, and the native composer, capture the affected screen in Simulator using `.lf/qa/iphone-simulator.md`.
+
+## Phone access against the Mac's real Tailscale
 
 Use a fresh private `LF_HOME` and the same branch binary for all commands.
 Put a `tailscale` script first on `PATH` that appends one line per invocation

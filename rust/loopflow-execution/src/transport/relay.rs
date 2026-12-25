@@ -935,7 +935,7 @@ fn replace_view(
             Err(error) => error.to_string(),
         }
     };
-    bail!("{skew} and {failure}; the agent keeps running. Run lf install, then lf session attach --terminal {terminal}")
+    bail!("{skew} and {failure}; the agent keeps running. Run lf install, then lf session resume --terminal {terminal}")
 }
 
 /// The code and Session provider of a held terminal's agent, when `error` is a

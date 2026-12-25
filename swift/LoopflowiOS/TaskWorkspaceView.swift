@@ -1,388 +1,657 @@
+import LoopflowDesign
 import Loopflow
 import LoopflowMobile
-import Observation
 import SwiftUI
 
-/// One Task on the phone: where it stands on its Graph and which Machine runs
-/// it, then its Session, Files, Changes and Shell on the Task's Machine.
+/// The Task's two panels share one reading, one files tree and one detail sheet.
 struct TaskWorkspaceView: View {
     let client: RemoteMobileClient
     let feed: TaskFeed
+    let ready: MobileReadyFeed
     let task: MobileTask
+    let deck: MobilePanelDeck
+    let width: CGFloat
+    let sheet: MobileSheetStack
+    let terminal: MobileTerminal
+    let showPanel: (MobilePanelDeck.Panel) -> Void
+    let openOverview: () -> Void
+    let connectionRetry: Int
+    @Binding var selectedSession: String?
+    let openDeepLink: (URL) -> Void
+    @State private var requestedPage: String?
+    @State private var reviewComments = ReviewComments()
     @Environment(\.theme) private var theme
-    @Environment(\.dismiss) private var dismiss
-    /// The pane chosen here; until then the Session, or Changes before there is one.
-    @State private var chosen: Pane?
-    @State private var confirmingAbandon = false
-    @State private var selectedSession: String?
-    @State private var takeover = TerminalTakeover()
-    @State private var terminalDrafts: [String: String] = [:]
-    @State private var outline: WorkflowOutline?
-    @State private var shellDraft = ""
-    /// The Task as the Machine last read it.
-    @State private var reading = Loaded<Reading>.loading
-    @State private var lastRow: RoadmapTask?
-    /// The conversation the Machine running the Task names, when the list's row named none.
-    @State private var begun: String?
-    @State private var files: TaskFilesTree
     @Environment(\.scenePhase) private var scenePhase
+    @State private var confirmingAbandon = false
+    @State private var terminalDrafts: [String: String] = [:]
+    @State private var retryDetails = 0
+    @State private var brief = Loaded<WorkDetail>.loading
+    @State private var workflow = Loaded<Run>.loading
+    @State private var shellDraft = ""
+    /// What the row doesn't carry, read as the screen shows.
+    @State private var details = Details()
+    /// The Work's unfinished Sessions on the Machine that runs it.
+    @State private var taskSessions: [TaskSession] = []
+    @State private var files: TaskFilesTree
 
-    init(client: RemoteMobileClient, feed: TaskFeed, task: MobileTask) {
+    init(client: RemoteMobileClient, feed: TaskFeed, ready: MobileReadyFeed, task: MobileTask, deck: MobilePanelDeck, width: CGFloat,
+         sheet: MobileSheetStack, terminal: MobileTerminal, showPanel: @escaping (MobilePanelDeck.Panel) -> Void,
+         openOverview: @escaping () -> Void, connectionRetry: Int,
+         selectedSession: Binding<String?>, openDeepLink: @escaping (URL) -> Void) {
         self.client = client
         self.feed = feed
+        self.ready = ready
         self.task = task
+        self.deck = deck
+        self.width = width
+        self.sheet = sheet
+        self.terminal = terminal
+        self.showPanel = showPanel
+        self.openOverview = openOverview
+        self.connectionRetry = connectionRetry
+        _selectedSession = selectedSession
+        self.openDeepLink = openDeepLink
         _files = State(initialValue: TaskFilesTree(client: client, issue: task.id))
     }
 
-    enum Pane: String, CaseIterable, Identifiable {
-        case session = "Session", files = "Files", changes = "Changes", shell = "Shell"
-        var id: Self { self }
-    }
-
-    @Observable @MainActor fileprivate final class TerminalTakeover {
-        enum Mode: Equatable {
-            case chat
-            case confirming(String)
-            case terminal(String)
-        }
-
-        var mode = Mode.chat
-    }
-
-    private var primarySession: String? { task.primarySession ?? begun }
+    private var work: WorkId { WorkId(task.id) }
+    /// The Task as the Machines last read it, with this phone's pending changes.
+    private var row: MobileTaskRow? { feed.row(task.id) }
+    private var primarySession: String? { row?.primarySession ?? task.primarySession }
     private var session: String? { selectedSession ?? primarySession }
-    private var pane: Pane { chosen ?? (session == nil ? .changes : .session) }
-    private var chatSession: String? {
-        guard pane == .session, let session, takeover.mode != .terminal(session) else { return nil }
+    private var sessionSeed: TranscriptSession? {
+        taskSessions.first { $0.id == session }?.transcriptSession
+    }
+    private var sessionStream: SessionTranscriptStream? {
+        session.map { feed.sessionChats.stream(for: $0, task: task.id) }
+    }
+
+    private var sheetStream: SessionTranscriptStream? {
+        sheet.shownSession.map { feed.sessionChats.stream(for: $0.id, task: task.id) }
+    }
+
+    private var terminalTarget: String? {
+        guard let stream = sessionStream, sessionSeed?.isHeadless != true,
+              stream.model.session?.isHeadless != true else { return nil }
+        return stream.sessionID
+    }
+
+    private var rawChatTerminal: TerminalLink? {
+        guard deck.resting == .chat, let link = terminal.link, case .session = link.target else { return nil }
+        return link
+    }
+
+    private var inSheet: Bool { sheet.top != nil }
+    private var link: PendingChanges.Link { feed.pendingChanges.link }
+    private var previewSession: String? {
+        guard link == .connected else { return nil }
+        if inSheet { return sheet.shownSession?.id }
+        guard deck.resting == .chat, !deck.showingOverview, rawChatTerminal == nil else { return nil }
         return session
     }
 
+    private var chatAsOf: String? {
+        guard link != .connected, deck.resting == .chat, terminal.link == nil,
+              let model = sessionStream?.model, model.receivedAt != nil else { return nil }
+        return SessionChatView.staleTitle(for: model, session: sessionSeed)
+    }
+    private var mode: MobileCompanion { MobileCompanion(deck.mode, terminal: terminal) }
+    private var filesAsOf: Date? {
+        guard case .value(let listing) = files.listings[""] else { return nil }
+        return listing.receivedAt
+    }
+
+    /// What `work.show`, `repo.path`, `run.show` and `flow.ls` add to the row.
+    struct Details: Equatable {
+        var link: URL?
+        var repositoryPath: String?
+        /// Where "Start from" can restart the primary Run.
+        var steps: [String] = []
+    }
+
+    private struct DetailKey: Hashable {
+        let machine: String?
+        let run: RunStatus?
+        let connection: Int
+        let retry: Int
+    }
+
+    private var detailKey: DetailKey {
+        DetailKey(machine: row?.primaryRun?.machine ?? row?.owner, run: row?.primaryRun?.status,
+                  connection: connectionRetry, retry: retryDetails)
+    }
+
+    private struct SessionsKey: Hashable {
+        let machine: String?
+        let connection: Int?
+    }
+
     var body: some View {
-        let current = patchedReading
-        VStack(spacing: 0) {
-            if let (reading, row, actions) = current, feed.pendingChanges.acceptsChanges {
-                header(reading, row, actions)
+        let current = row
+        ZStack {
+            VStack(spacing: 0) {
+                panelHeader(.chat, row: current)
+                chatPanel.frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-            Picker("View", selection: Binding(get: { pane }, set: {
-                if $0 != .session { takeover.mode = .chat }
-                chosen = $0
-            })) {
-                ForEach(Pane.allCases) { Text($0.rawValue).tag($0) }
+            .background(theme.palette.stage)
+            .preference(key: MobilePanelAsOf.self, value: chatAsOf)
+            .mobilePanel(.chat, in: deck, width: width, covered: inSheet)
+
+            VStack(spacing: 0) {
+                panelHeader(.companion, row: current)
+                companion.frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-            .pickerStyle(.segmented)
-            .padding(.horizontal, Spacing.lg)
-            .padding(.vertical, Spacing.sm)
-            content
+            .background(theme.palette.stage)
+            .mobilePanel(.companion, in: deck, width: width, covered: inSheet)
         }
-        .background(theme.palette.background)
-        .navigationTitle(task.title)
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            if let (reading, row, actions) = current {
-                ToolbarItem(placement: .topBarTrailing) {
-                    metadata(row, actions, sessions: reading.work.sessions)
-                }
+        .sheet(isPresented: Binding(get: { inSheet }, set: { if !$0 { sheet.dismissAll() } })) {
+            MobileSheetContainerView(stack: sheet, sessionModel: sheetStream?.model) { page in
+                sheetPage(page)
             }
         }
-        .overlay { NoticeView(center: feed.notices) }
         .confirmationDialog("Use terminal here?", isPresented: confirmingTerminal, titleVisibility: .visible,
-                            presenting: sessionToConfirm) { target in
+                            presenting: terminal.confirming) { target in
             Button("Open terminal") {
-                guard pane == .session, session == target else { return }
-                Perf.opening(task.id)
-                takeover.mode = .terminal(target)
+                guard deck.resting == .chat, terminalTarget == target else { return }
+                terminal.open(.session(target), client: client, task: task)
             }
-            Button("Cancel", role: .cancel) { takeover.mode = .chat }
+            Button("Cancel", role: .cancel, action: terminal.close)
         } message: { _ in
             Text("Opening the terminal takes over the held terminal’s grid size while active.")
         }
-        // A file pushed over Chat doesn't change the selected pane.
-        .onChange(of: chatSession, initial: true) { _, session in
-            feed.sessionChats.select(session.map { feed.sessionChats.stream(for: $0, task: task.id) })
+        .confirmationDialog("Abandon \(current?.identifier ?? task.title)?", isPresented: $confirmingAbandon,
+                            presenting: current) { row in
+            Button("Abandon Work", role: .destructive) {
+                let issue = issue(row)
+                feed.change(.abandon(task: issue), issue: issue, verb: "abandoned",
+                            write: .workAbandon(work: work))
+            }
+        } message: { _ in
+            Text("Cancels the Work, closes its PRs and deletes its branches.")
         }
-        .task(id: scenePhase == .active) {
-            guard scenePhase == .active else { return }
-            async let files: Void = files.follow()
-            await watchTask()
-            await files
+        .onChange(of: [session, sheet.shownSession?.id, previewSession], initial: true) {
+            feed.sessionChats.show(deck: sessionStream, sheet: sheetStream, previewSessionID: previewSession)
         }
+        // A conversation that begins while the screen shows takes the screen.
+        .onChange(of: primarySession) { previous, next in
+            if previous == nil, next != nil, deck.allowsHitTesting(.companion), mode == .mode(.brief), !inSheet {
+                showPanel(.chat)
+            }
+        }
+        .onChange(of: terminalTarget) { _, target in
+            if case .session(let open) = terminal.link?.target, open != target { terminal.close() }
+        }
+        .task(id: SessionsKey(machine: current?.workspace?.machine ?? current?.owner,
+                              connection: scenePhase == .active ? connectionRetry : nil)) {
+            await watchSessions()
+        }
+        .task(id: detailKey) { await readDetails() }
     }
 
-    private var patchedReading: (Reading, RoadmapTask, TaskActions)? {
-        guard case .value(let reading) = reading, let rawRow = reading.row else { return nil }
-        let row = feed.pendingChanges.apply(to: [rawRow], readAt: reading.readAt).first ?? rawRow
-        let actions = reading.actions(for: row, outline: outline,
-                                      autoPending: feed.pendingChanges.autoRequest(for: row.task.identifier))
-        return (reading, row, actions)
-    }
-
-    private var sessionToConfirm: String? {
-        if case .confirming(let session) = takeover.mode { return session }
-        return nil
-    }
-
-    private var confirmingTerminal: Binding<Bool> {
-        Binding(get: { sessionToConfirm != nil }, set: { presented in
-            if !presented, sessionToConfirm != nil { takeover.mode = .chat }
-        })
-    }
-
-    private func header(_ reading: Reading, _ row: RoadmapTask, _ actions: TaskActions) -> some View {
-        VStack(alignment: .leading, spacing: Spacing.xs) {
+    private func panelHeader(_ panel: MobilePanelDeck.Panel, row: MobileTaskRow?) -> some View {
+        let raw = panel == .chat ? rawChatTerminal : nil
+        let chat = panel == .chat ? sessionStream : nil
+        let name = panel == .chat ? (chat?.model.session ?? sessionSeed)?.headlessTitle ?? task.title : task.title
+        return VStack(spacing: 0) {
+            HStack(spacing: Spacing.xs) {
+                Button(action: openOverview) {
+                    Image(systemName: "square.grid.2x2").frame(minWidth: HitTarget.touch, minHeight: HitTarget.touch)
+                }
+                .accessibilityLabel("Session Overview")
+                .accessibilityIdentifier("task-overview")
+                Button(action: openOverview) {
+                    title(name)
+                        .frame(maxWidth: .infinity, minHeight: HitTarget.touch, alignment: .leading)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityHint("Open Session Overview")
+                if raw != nil {
+                    Button("Back to Chat", systemImage: "bubble.left", action: terminal.close)
+                        .labelStyle(.iconOnly)
+                        .frame(minWidth: HitTarget.touch, minHeight: HitTarget.touch)
+                }
+                let menuChat = raw == nil ? chat : nil
+                if row != nil || menuChat != nil {
+                    metadata(row, chat: menuChat)
+                        .frame(minWidth: HitTarget.touch, minHeight: HitTarget.touch)
+                }
+            }
+            .padding(.horizontal, Spacing.xs)
             if let machine = remoteMachine {
                 Label("On \(machine)", systemImage: "desktopcomputer")
                     .font(Typography.meta)
                     .foregroundStyle(theme.palette.textSecondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, Spacing.lg)
+                    .padding(.bottom, Spacing.xs)
                     .accessibilityIdentifier("task-machine")
             }
-            controls(row, actions)
-            if let reason = actions.primaryRefusal ?? actions.autoRefusal {
-                Text(reason).font(Typography.meta).foregroundStyle(theme.palette.warning)
-                    .accessibilityIdentifier("task-actions-refusal")
-            }
         }
-        .font(Typography.text)
-        .padding(.horizontal, Spacing.sm)
-        .padding(.vertical, Spacing.xs)
-        .overlay(alignment: .bottom) { Rectangle().fill(theme.palette.border).frame(height: 1) }
-        .task(id: reading.work.graph == nil ? row.graphName : nil) {
-            outline = nil
-            if reading.work.graph == nil, let name = row.graphName {
-                let catalog = try? await client.query.graphCatalog(cwd: row.task.repo)
-                if !Task.isCancelled { outline = catalog?.first { $0.name == name }?.workflow }
-            }
-        }
+        .tint(theme.palette.text)
+        .foregroundStyle(theme.palette.text)
     }
 
-    /// What a Machine read of one Task: its work (the Graph it took up and
-    /// its Sessions), its row, and its auto mark.
-    struct Reading: Equatable {
-        let work: TaskOverview
-        let row: RoadmapTask?
-        let execution: TaskExecution?
-        let readAt: Revisions?
-
-        func actions(for row: RoadmapTask, outline: WorkflowOutline? = nil, autoPending: Bool? = nil) -> TaskActions {
-            TaskActions(work: work, row: row, execution: execution, outline: outline, autoPending: autoPending)
-        }
+    private func title(_ text: String) -> some View {
+        Text(verbatim: text)
+            .font(Typography.textStrong)
+            .lineLimit(2)
+            .accessibilityAddTraits(.isHeader)
     }
 
-    /// Follow the Task's reading while the screen shows and the app is active.
-    /// A lost link resumes the same reading; one that cannot start leaves no
-    /// sentence, and the Notice says why the Machine is away.
-    private func watchTask() async {
+    private var confirmingTerminal: Binding<Bool> {
+        Binding(get: { terminal.confirming != nil }, set: { if !$0, terminal.confirming != nil { terminal.close() } })
+    }
+
+    /// Follow the Work's Sessions while the screen shows and the app is active.
+    /// A lost link keeps the last list; the deck says the Machine is away.
+    private func watchSessions() async {
         guard scenePhase == .active else { return }
-        let watch = client.observeTask(issue: task.id)
-        let key = "task-\(task.id)"
-        defer {
-            watch.cancel()
-            feed.pendingChanges.ended(key)
-        }
+        let watch = client.observeSessions(work: work, machine: row?.workspace?.machine ?? row?.owner)
+        defer { watch.cancel() }
         do {
-            for try await frame in watch.updates {
-                let next = Self.reading(in: frame, task: task.id)
-                reading = next
-                if case .value(let value) = next {
-                    if let row = value.row { lastRow = row }
-                    feed.pendingChanges.read(key, Loopflow.Reading.available(value.work, readAt: value.readAt))
-                }
-                await openConversation()
+            for try await update in watch.updates {
+                if let page = update.body { taskSessions = page.entries.map(TaskSession.init) }
             }
         } catch is CancellationError {
             return
         } catch {
-            reading = .failed(machineConnectionMessage(error))
+            sessionsFailed(error)
         }
     }
 
-    /// A Task whose row named no conversation gets one here once the Machine
-    /// running it names its primary. A reading that lists none yet asks nothing.
-    private func openConversation() async {
-        guard task.primarySession == nil, begun == nil else { return }
+    private func sessionsFailed(_ error: any Error) {
+        guard !ServerLink.lostLink(error) else { return }
+        feed.notices.post(Notice("Sessions couldn’t be read: \(machineConnectionMessage(error))",
+                                 key: "task-sessions-\(task.id)"))
+    }
+
+    private func readDetails() async {
+        var next = Details()
+        let query = client.query
+        let primary = row?.primaryRun
+        workflow = .loading
         do {
-            begun = try await Self.conversation(after: reading) { [client, id = task.id] in
-                try await client.primarySession(task: id)
-            }
+            let detail = try await query.workDetail(task.id)
+            try Task.checkCancellation()
+            brief = .value(detail)
+            next.link = detail.work.tracker?.url.flatMap(URL.init(string:))
         } catch {
-            feed.notices.post(Notice("The conversation couldn’t be opened: \(machineConnectionMessage(error))",
-                                     key: "task-conversation-\(task.id)"))
+            guard !Task.isCancelled else { return }
+            brief = .failed(machineConnectionMessage(error))
         }
-    }
-
-    /// The conversation to open after `reading`: once it lists a Session, the
-    /// primary one the Machine running the Task names.
-    static func conversation(after reading: Loaded<Reading>,
-                             primary: () async throws -> String?) async throws -> String? {
-        guard case .value(let reading) = reading, !reading.work.sessions.isEmpty else { return nil }
-        return try await primary()
-    }
-
-    /// One frame of the Task's reading.
-    static func reading(in frame: RawJSON, task: String) -> Loaded<Reading> {
-        do {
-            let scope = WorkScope(repo: nil, headless: false, task: task, activity: nil, taskListWave: nil)
-            let frame = try WorkFrame.decode(part: .task, scope: scope, sequence: 0, line: frame.bytes)
-            guard case .task(let part?) = frame.content else {
-                return .failed(frame.unavailable ?? "Task reading is unavailable")
+        if let repository = row?.lineage.last, let path = try? await query.repositoryPath(repository.rawValue) {
+            next.repositoryPath = path
+        }
+        if let primary {
+            let run: Run
+            do {
+                run = try await query.runShow(primary.status.id, work: work, machine: primary.machine)
+                try Task.checkCancellation()
+                workflow = .value(run)
+            } catch {
+                guard !Task.isCancelled else { return }
+                workflow = .failed(machineConnectionMessage(error))
+                details = next
+                return
             }
-            return .value(Reading(work: part.work, row: part.row, execution: part.execution, readAt: frame.readAt))
-        } catch {
-            return .failed(error.localizedDescription)
-        }
-    }
-
-    private func controls(_ row: RoadmapTask, _ actions: TaskActions) -> some View {
-        let (issue, directory) = (row.task.identifier, row.task.repo)
-        func change(_ command: PendingCommand, _ verb: String, _ write: ServedWrite) {
-            feed.change(command, issue: issue, verb: verb, write: write)
-        }
-        return TaskWorkflowControls(task: row, actions: actions, pending: feed.pendingChanges.controlRequest(for: issue),
-            run: { run(row, from: $0, arrival: $1) },
-            pause: { pause(row) },
-            toggleAuto: {
-                guard let auto = actions.auto else { return }
-                if auto == .on {
-                    change(.auto(task: issue, on: false), "taken off auto", .taskAutoOff(directory: directory, issue: issue))
-                } else {
-                    change(.auto(task: issue, on: true), "put on auto", .taskAutoOn(directory: directory, issue: issue))
+            switch run.flow {
+            case .named(let name):
+                if let path = next.repositoryPath, let catalog = try? await query.graphCatalog(cwd: path),
+                   let outline = catalog.first(where: { $0.name == name })?.workflow {
+                    next.steps = Self.starts(outline.steps.filter { $0.kind != .breakpoint }.map(\.name))
                 }
-            }, complete: { feed.complete(issue: issue, directory: directory) })
-            .confirmationDialog("Abandon \(issue)?", isPresented: $confirmingAbandon) {
-                Button("Abandon Task", role: .destructive) { change(.abandon(task: issue), "abandoned", .taskAbandon(directory: directory, issue: issue)) }
-            } message: {
-                Text("Cancels the Task, closes its PRs and deletes its branches.")
+            case .ephemeral:
+                next.steps = Self.starts(run.steps.map(\.name))
             }
+        }
+        if !Task.isCancelled { details = next }
     }
 
-    private func run(_ row: RoadmapTask, from step: String?, arrival: String? = nil) {
-        let issue = row.task.identifier
+    private static func starts(_ names: [String]) -> [String] {
+        var seen: Set<String> = [TaskGraph.start]
+        return [TaskGraph.start] + names.filter { seen.insert($0).inserted }
+    }
+
+    /// What commands and Notices call the Task.
+    private func issue(_ row: MobileTaskRow) -> String { row.identifier ?? row.id.rawValue }
+
+    private func run(_ row: MobileTaskRow, from step: String?) {
+        let issue = issue(row)
         feed.change(.run(task: issue), issue: issue, verb: "started",
-                    write: .taskRun(directory: row.task.repo, issue: issue, graph: nil, from: step, agent: nil,
-                                    approve: false, atArrival: arrival, decision: nil, reason: nil))
+                    write: .runContinue(work: work, from: step))
     }
 
-    private func pause(_ row: RoadmapTask) {
-        feed.pendingChanges.pause(issue: row.task.identifier, directory: row.task.repo, notices: feed.notices, show: nil) {
-            await feed.refresh()
-        }
+    private func pause(_ row: MobileTaskRow, stop: Bool) {
+        guard let running = row.runningRun else { return }
+        let issue = issue(row)
+        feed.change(stop ? .interrupt(task: issue) : .pause(task: issue), issue: issue,
+                    verb: stop ? "interrupted" : "paused",
+                    write: .runPause(work: work, run: running.status.id, stop: stop, machine: running.machine))
     }
 
-    private func metadata(_ row: RoadmapTask, _ actions: TaskActions, sessions: [TaskSession]) -> some View {
-        let (issue, directory) = (row.task.identifier, row.task.repo)
-        let pending = feed.pendingChanges.controlRequest(for: issue) != nil
-        func change(_ command: PendingCommand, _ verb: String, _ write: ServedWrite) {
-            feed.change(command, issue: issue, verb: verb, write: write)
-        }
-        return Menu {
-            if feed.pendingChanges.acceptsChanges {
-                if row.isCompleted {
-                    Button("Reopen Task") { change(.reopen(task: issue), "reopened", .taskReopen(directory: directory, issue: issue)) }
-                } else {
-                    if !actions.steps.isEmpty {
-                        TaskStartFromMenu(steps: actions.steps) { run(row, from: $0) }
-                            .disabled(!actions.canStartFrom || pending)
+    private func metadata(_ row: MobileTaskRow?, chat: SessionTranscriptStream?) -> some View {
+        Menu {
+            if let chat {
+                ChatHeaderControls(model: chat.model)
+                ChatLiveTailToggle(model: chat.model)
+                if let target = terminalTarget {
+                    Button("Use terminal here") {
+                        if terminalTarget == target { terminal.confirm(target) }
                     }
-                    if actions.control?.action == .pause {
-                        Button("Interrupt step") { change(.interrupt(task: issue), "interrupted", .taskInterrupt(directory: directory, issue: issue)) }
-                            .disabled(pending)
-                    } else if actions.canPause {
-                        Button("Pause") { pause(row) }.disabled(pending)
-                    }
-                    if row.isUnassigned {
-                        Button("Claim Task") { change(.claim(task: issue, owner: nil), "claimed", .taskClaim(directory: directory, issue: issue)) }
-                    } else {
-                        Button("Unassign Task") { change(.unassign(task: issue), "unassigned", .taskUnassign(directory: directory, issue: issue)) }
-                    }
-                    Button("Abandon…", role: .destructive) { confirmingAbandon = true }
                 }
-                Divider()
+                if row != nil { Divider() }
             }
-            Menu("Move to Wave") {
-                Button("No Wave") { move(row, to: nil) }.disabled(row.task.areaId == nil)
-                ForEach(feed.waves.filter { $0.repo == row.task.repo }) { wave in
-                    Button(wave.displayName) { move(row, to: wave.id) }.disabled(wave.id == row.task.areaId)
-                }
-            }
-            if let wave = row.task.areaId {
-                Button("Open owning Wave") { feed.wave = wave; dismiss() }
-            }
-            Button("Copy Task ID") { UIPasteboard.general.string = row.task.identifier }
-            if let link = row.reference.issueUrl {
-                Button("Copy Task link") { UIPasteboard.general.url = link }
-            }
-            if let branch = row.reference.workspace?.branch {
-                Button("Copy branch") { UIPasteboard.general.string = branch }
-            }
-            if let pr = row.pr?.publication?.github { Link("Open PR #\(pr.number)", destination: pr.url) }
-            ForEach(sessions.filter(\.interactive)) { session in
-                Button("Open \(session.title)") {
-                    if self.session != session.id { takeover.mode = .chat }
-                    selectedSession = session.id == primarySession ? nil : session.id
-                    chosen = .session
-                }
-            }
+            if let row { taskMetadata(row) }
         } label: {
             Image(systemName: "ellipsis")
         }
-        .accessibilityLabel("Task actions")
+        .menuOrder(.fixed)
+        .accessibilityLabel("Work actions")
         .accessibilityIdentifier("task-metadata-menu")
     }
 
-    private func move(_ row: RoadmapTask, to wave: String?) {
-        let issue = row.task.identifier
-        feed.change(.move(task: issue, wave: wave), issue: issue, verb: "moved",
-                    write: .taskMove(directory: row.task.repo, issue: issue, wave: wave, machine: nil))
+    @ViewBuilder
+    private func taskMetadata(_ row: MobileTaskRow) -> some View {
+        let issue = issue(row)
+        let pending = feed.pendingChanges.controlRequest(for: issue) != nil
+        if feed.pendingChanges.acceptsChanges {
+            if !row.ended { runItems(row, pending: pending) }
+            if row.ended {
+                Button("Reopen Work") {
+                    feed.change(.reopen(task: issue), issue: issue, verb: "reopened",
+                                write: .workReopen(work: work))
+                }
+            } else {
+                if !details.steps.isEmpty && row.unread == nil && row.runningRun == nil {
+                    TaskStartFromMenu(steps: details.steps) { run(row, from: $0) }
+                        .disabled(pending)
+                }
+                if row.runningRun != nil {
+                    Button("Interrupt step") { pause(row, stop: true) }.disabled(pending)
+                }
+                if row.owned {
+                    Button("Unassign Work") {
+                        feed.change(.unassign(task: issue), issue: issue, verb: "unassigned",
+                                    write: .workUnassign(work: work))
+                    }
+                } else {
+                    Button("Claim Work") {
+                        feed.change(.claim(task: issue), issue: issue, verb: "claimed",
+                                    write: .workClaim(work: work))
+                    }
+                }
+                Button("Abandon Work…", role: .destructive) { confirmingAbandon = true }
+            }
+            Divider()
+        }
+        if let wave = feed.wave(of: work) {
+            Button("Open owning Wave") { feed.wave = wave; showPanel(.list) }
+        }
+        Button("Copy Work ID") { UIPasteboard.general.string = issue }
+        if let link = details.link {
+            Button("Copy Work link") { UIPasteboard.general.url = link }
+        }
+        if let branch = row.workspace?.workspace.branch {
+            Button("Copy branch") { UIPasteboard.general.string = branch }
+        }
+        if let pr = row.workspace?.workspace.pullRequest, let number = pr.number,
+           let url = pr.url.flatMap(URL.init(string:)) {
+            Link("Open PR #\(number)", destination: url)
+        }
+        TaskSessionPicker(sessions: taskSessions, sheet: sheet, open: openSession)
     }
 
-    private var workspace: WorkspaceIdentity? { lastRow?.reference.workspace?.identity ?? task.workspace }
+    /// Run / Continue / Pause, Auto, Attend and Complete.
+    @ViewBuilder
+    private func runItems(_ row: MobileTaskRow, pending: Bool) -> some View {
+        let issue = issue(row)
+        if let unread = row.unread {
+            // The owner's execution is unknown, so nothing here starts or stops it.
+            Text(unread).accessibilityIdentifier("task-actions-refusal")
+        } else if ready.readyTarget(for: work) != nil {
+            Button("Review checkpoint") { showPanel(.chat) }
+                .accessibilityIdentifier("task-workflow-primary")
+        } else if row.runningRun != nil {
+            Button("Pause") { pause(row, stop: false) }.disabled(pending)
+                .accessibilityIdentifier("task-workflow-primary")
+        } else {
+            Button(row.state == .stopped ? "Continue" : "Run") { run(row, from: nil) }.disabled(pending)
+                .accessibilityIdentifier("task-workflow-primary")
+        }
+        Button(row.auto ? "Turn Auto off" : "Turn Auto on") {
+            feed.change(.auto(task: issue, on: !row.auto), issue: issue,
+                        verb: row.auto ? "taken off auto" : "put on auto",
+                        write: .workAuto(work: work, auto: !row.auto, reason: nil, machine: nil))
+        }
+        .disabled(!row.auto && pending)
+        .accessibilityIdentifier("task-auto")
+        Button(row.attended ? "Unattend" : "Attend") {
+            feed.change(.attend(task: issue, on: !row.attended), issue: issue,
+                        verb: row.attended ? "left unattended" : "attended",
+                        write: .workAttend(work: work, attended: !row.attended, machine: nil))
+        }
+        .accessibilityIdentifier("task-attend")
+        Button("Complete Work") { feed.complete(work, issue: issue) }
+            .accessibilityIdentifier("task-complete")
+        Divider()
+    }
+
+    private func openSession(_ session: TaskSession) {
+        if self.session != session.id { terminal.close() }
+        selectedSession = session.id == primarySession ? nil : session.id
+        showPanel(.chat)
+    }
+
+    private var workspace: WorkspaceIdentity? { row?.location ?? task.workspace }
 
     private var remoteMachine: String? {
         guard let id = workspace?.machineId,
               id != StructuredIdentity.prefixed(client.savedMachine.machineID, "home_") else { return nil }
-        return lastRow?.reference.workspace?.machineLabel ?? id
+        return feed.machineLabels[id] ?? id
     }
 
-    @ViewBuilder private var content: some View {
-        switch pane {
-        case .session:
-            if let session {
-                sessionPane(session).id(session)
-            } else {
-                StateView("No conversation yet", sentence: "Run the Task to start one.")
-            }
-        case .files:
-            TaskFilesTreeView(client: client, task: task, tree: files, path: "")
-        case .changes:
-            TaskChangesView(client: client, task: task, machine: workspace?.machineId)
-        case .shell:
-            TerminalView(client: client, task: task, target: .shell, draft: $shellDraft) { chosen = .changes }
-        }
-    }
-
-    @ViewBuilder private func sessionPane(_ session: String) -> some View {
-        if takeover.mode == .terminal(session) {
-            VStack(spacing: 0) {
-                Button("Back to Chat") { takeover.mode = .chat }
-                    .buttonStyle(LoopflowButtonStyle())
-                    .frame(maxWidth: .infinity, alignment: .trailing)
-                    .padding(.horizontal, Spacing.md)
-                Divider()
-                TerminalView(client: client, task: task, target: .session(session), draft: Binding(
-                    get: { terminalDrafts[session] ?? "" }, set: { terminalDrafts[session] = $0 }
-                )) {
-                    takeover.mode = .chat
-                    chosen = .changes
+    private var chatPanel: some View {
+        let raw = rawChatTerminal
+        return ZStack {
+            Group {
+                if let stream = sessionStream {
+                    chat(stream, seed: sessionSeed).id(stream.sessionID)
+                } else if let target = ready.readyTarget(for: work), link == .connected {
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: Spacing.md) {
+                            Text(verbatim: target.checkpoint.question).font(Typography.textStrong)
+                            ReadyCheckpointView(target: target, ready: ready, client: client, feed: feed).id(target.id)
+                        }
+                        .padding(Spacing.lg)
+                    }
+                } else {
+                    StateView("No conversation yet")
                 }
             }
-        } else {
-            SessionChatContainerView(client: client, task: task, notices: feed.notices,
-                stream: feed.sessionChats.stream(for: session, task: task.id), checkout: workspace?.worktree,
-                directory: lastRow?.task.repo ?? workspace?.worktree,
-                pullRequest: lastRow?.pr?.publication?.github?.url ?? lastRow?.reference.pullRequest?.url) {
-                takeover.mode = .confirming(session)
+            .visiblePane(raw == nil)
+            .disabled(raw != nil || inSheet || deck.showingOverview || deck.resting != .chat)
+
+            if let raw, case .session(let session) = raw.target {
+                TerminalView(link: raw, draft: Binding(
+                    get: { terminalDrafts[session] ?? "" }, set: { terminalDrafts[session] = $0 }
+                )) {
+                    deck.mode = .changes
+                    showPanel(.companion)
+                }
             }
         }
     }
+
+    @ViewBuilder private var companion: some View {
+        switch mode {
+        case .mode(.brief):
+            switch brief {
+            case .loading: StateView("Reading brief…")
+            case .failed(let message):
+                StateView("Brief unavailable", sentence: message) {
+                    Button("Retry") { retryDetails += 1 }.buttonStyle(LoopflowButtonStyle())
+                }
+            case .value(let detail):
+                ScrollView {
+                    VStack(alignment: .leading, spacing: Spacing.lg) {
+                        if let sentence = row?.context ?? detail.execution?.sentence {
+                            Text(verbatim: sentence).font(Typography.meta)
+                        }
+                        if detail.brief.isEmpty { StateView("No brief yet") }
+                        else { MarkdownBlocks(source: detail.brief).textSelection(.enabled) }
+                        if row?.primaryRun != nil {
+                            Button("View Workflow") { deck.mode = .workflow }.buttonStyle(LoopflowButtonStyle())
+                        }
+                        ProofOfWorkStrip(revision: detailKey) { try await client.query.workProof(work: task.id) }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(Spacing.lg)
+                }
+                .refreshable { retryDetails += 1 }
+            }
+        case .mode(.changes):
+            TaskChangesView(client: client, task: task, machine: workspace?.machineId, sheet: sheet,
+                            reportsAsOf: link != .connected && deck.resting == .companion,
+                            connectionRetry: connectionRetry)
+                .id(workspace)
+        case .mode(.files):
+            TaskFilesTreeView(tree: files, path: "", open: sheet.present)
+                .preference(key: MobilePanelAsOf.self, value: link != .connected && deck.resting == .companion
+                            ? MobileConnectionLine.asOf(filesAsOf) : nil)
+                .task(id: scenePhase == .active ? connectionRetry : nil) {
+                    guard scenePhase == .active else { return }
+                    if !files.listings.isEmpty { await files.reload() }
+                    await files.follow()
+                }
+        case .mode(.workflow):
+            MobileWorkflowView(query: client.query, work: work, machine: detailKey.machine,
+                               primary: detailKey.run?.id, current: workflow, retry: { retryDetails += 1 },
+                               waiting: ready.readyTarget(for: work), open: { id in
+                if let id { selectedSession = id }
+                showPanel(.chat)
+            })
+            .id(detailKey)
+        case .mode(.pages):
+            let current = row
+            if let placement = current?.workspace {
+                let address = WorkspaceAddress(workspace: placement.workspace.id, machine: placement.machine)
+                let checkpoints = current?.placements.first { $0.machine == address.machine }?.execution.checkpoints ?? []
+                CompanionPages(query: client.query, address: address, checkpoints: checkpoints,
+                               requested: $requestedPage, message: machineConnectionMessage) { path, html in
+                    MobileReviewPage(html: html, path: path, comments: reviewComments, client: client, openDeepLink: openDeepLink)
+                }
+                .id(address).id(connectionRetry)
+                .buttonStyle(LoopflowButtonStyle())
+            } else if let message = current?.unread {
+                StateView("Pages unavailable", sentence: message) {
+                    Button("Retry") { Task { await feed.refresh() } }.buttonStyle(LoopflowButtonStyle())
+                }
+            } else { StateView("No Workspace yet") }
+        case .shell:
+            if deck.resting == .companion, let link = terminal.link {
+                TerminalView(link: link, draft: $shellDraft) {
+                    terminal.close()
+                    deck.mode = .changes
+                }
+            }
+        }
+    }
+
+    private func chat(_ stream: SessionTranscriptStream, seed: TranscriptSession?) -> some View {
+        let details = _details
+        let initialDirectory = task.workspace?.worktree
+        return SessionChatContainerView(notices: feed.notices, stream: stream, session: seed,
+            machine: row?.owner ?? workspace?.machineId, checkout: workspace?.worktree,
+            directory: { details.wrappedValue.repositoryPath ?? initialDirectory },
+            pullRequest: row?.workspace?.workspace.pullRequest?.url.flatMap(URL.init(string:)),
+            link: link, openFile: { path in
+                if inSheet { sheet.push(.fileReference(path: path)) }
+                else { sheet.present(.fileReference(path: path)) }
+            }, openDeepLink: openDeepLink, reviewComments: reviewComments,
+            readPage: { path, maxBytes in
+                try await client.file(task: task.id, path: path, maxBytes: maxBytes)
+            },
+            openPage: { path in
+                if inSheet { sheet.push(.reviewPage(path: path)) }
+                else {
+                    requestedPage = path
+                    deck.mode = .pages
+                    showPanel(.companion)
+                }
+            }, readPatch: { before, after in
+                try await client.query.workDiff(work: work, base: before, head: after, machine: workspace?.machineId)
+            }, readyCheckpoint: link == .connected ? ready.readyTarget(for: work) : nil,
+            checkpoint: (submit: { value, target, id in
+                guard feed.pendingChanges.link == .connected, ready.canReply(to: target) else {
+                    throw RegistryQueryError("Wait for a live report of this checkpoint.")
+                }
+                return try await client.reply(value, to: target, requestID: id)
+            }, read: client.checkpointOutcome))
+    }
+
+    @ViewBuilder private func sheetPage(_ page: MobileSheetStack.Page) -> some View {
+        switch page {
+        case .fileReference(let path):
+            SessionFileReferenceView(client: client, task: task, sheet: sheet, path: path)
+        case .file(let path, let line):
+            TaskFileView(client: client, task: task, path: path, line: line)
+        case .reviewPage(let path):
+            TaskFileView(client: client, task: task, path: path, comments: reviewComments, openDeepLink: openDeepLink)
+        case .diff(let path):
+            TaskDiffView(client: client, task: task, path: path, machine: workspace?.machineId)
+        case .directory(let path):
+            TaskFilesTreeView(tree: files, path: path, open: sheet.push)
+        case .headlessSessions:
+            HeadlessSessionList(sessions: taskSessions, sheet: sheet)
+        case .headlessSession(let session):
+            if let sheetStream { chat(sheetStream, seed: session.transcriptSession).id(session.id) }
+        }
+    }
+}
+
+private extension View {
+    func visiblePane(_ visible: Bool) -> some View {
+        opacity(visible ? 1 : 0).allowsHitTesting(visible).accessibilityHidden(!visible)
+    }
+}
+
+/// Keep the Task menu short while giving every recorded headless Session a route to Chat.
+struct TaskSessionPicker: View {
+    let sessions: [TaskSession]
+    let sheet: MobileSheetStack
+    let open: (TaskSession) -> Void
+
+    var body: some View {
+        let headless = sessions.headlessSessions(forMenu: true)
+        ForEach(sessions.filter(\.interactive)) { session in
+            Button("Open \(session.title)") { open(session) }
+        }
+        if !headless.isEmpty {
+            Section("Headless Sessions") {
+                ForEach(headless) { session in
+                    Button(session.headlessLabel) { sheet.present(.headlessSession(session)) }
+                }
+                Button("All Sessions…") { sheet.present(.headlessSessions) }
+            }
+        }
+    }
+}
+
+struct HeadlessSessionList: View {
+    let sessions: [TaskSession]
+    let sheet: MobileSheetStack
+
+    var body: some View {
+        List(sessions.headlessSessions()) { session in
+            Button(session.headlessLabel) { sheet.push(.headlessSession(session)) }
+        }
+        .listStyle(.plain)
+    }
+}
+
+private extension TaskSession {
+    var headlessLabel: String { "\(title) · \(completedAt == nil ? "Headless" : "Ended")" }
 }
 
 /// Files the Task changed from its base, each opening its diff. It reads
@@ -391,59 +660,78 @@ struct TaskChangesView: View {
     let client: RemoteMobileClient
     let task: MobileTask
     let machine: String?
+    let sheet: MobileSheetStack
+    let reportsAsOf: Bool
+    let connectionRetry: Int
     @Environment(\.theme) private var theme
-    @State private var changes = Loaded<TaskChangesSnapshot>.loading
-    @State private var notStarted = false
+    @State private var changes = Loaded<TaskChangesSnapshot?>.loading
+    @State private var receivedAt: Date?
 
     var body: some View {
         Group {
             switch changes {
-            case _ where notStarted:
-                StateView("Not started", sentence: "The Task has no checkout yet.") {
-                    Button("Try again") { Task { await load() } }.buttonStyle(LoopflowButtonStyle(.accent))
+            case .value(nil):
+                StateView("No Workspace yet") {
+                    Button("Retry") { Task { await load() } }.buttonStyle(LoopflowButtonStyle())
                 }
             case .loading: ProgressView()
             case .failed(let message):
-                StateView("Couldn’t load", sentence: message) {
-                    Button("Try again") { Task { await load() } }.buttonStyle(LoopflowButtonStyle(.accent))
+                StateView("Changes unavailable", sentence: message) {
+                    Button("Retry") { Task { await load() } }.buttonStyle(LoopflowButtonStyle())
                 }
-            case .value(let changes) where changes.files.isEmpty:
-                StateView("No changes yet")
-            case .value(let changes):
-                List(changes.files) { file in
-                    NavigationLink {
-                        TaskDiffView(client: client, task: task, path: file.path)
-                    } label: {
-                        VStack(alignment: .leading, spacing: Spacing.xs) {
-                            Text((file.path as NSString).lastPathComponent)
-                                .font(Typography.textStrong)
-                                .foregroundStyle(theme.palette.text)
-                            Text(detail(file))
-                                .font(Typography.meta)
-                                .foregroundStyle(theme.palette.textSecondary)
-                                .lineLimit(2)
-                        }
+            case .value(let changes?):
+                List {
+                    ProofOfWorkStrip(revision: receivedAt.map { String($0.timeIntervalSinceReferenceDate) } ?? "") {
+                        try await client.query.workProof(work: task.id)
                     }
-                    .listRowBackground(theme.palette.background)
+                    .id(task.id)
+                    .listRowBackground(theme.palette.stage)
+                    if changes.files.isEmpty {
+                        Text("No changes yet").foregroundStyle(theme.palette.textSecondary)
+                            .listRowBackground(theme.palette.stage)
+                    }
+                    ForEach(changes.files) { file in
+                        Button {
+                            sheet.present(.diff(path: file.path))
+                        } label: {
+                            VStack(alignment: .leading, spacing: Spacing.xs) {
+                                Text((file.path as NSString).lastPathComponent)
+                                    .font(Typography.textStrong)
+                                    .foregroundStyle(theme.palette.text)
+                                Text(detail(file))
+                                    .font(Typography.meta)
+                                    .foregroundStyle(theme.palette.textSecondary)
+                                    .lineLimit(2)
+                            }
+                        }
+                        .listRowBackground(theme.palette.stage)
+                    }
                 }
                 .listStyle(.plain)
+                .scrollContentBackground(.hidden)
                 .refreshable { await load() }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(theme.palette.background)
-        .task(id: machine) { await load() }
+        .background(theme.palette.stage)
+        .preference(key: MobilePanelAsOf.self, value: reportsAsOf ? MobileConnectionLine.asOf(receivedAt) : nil)
+        .task(id: [machine, String(connectionRetry)]) { await load() }
     }
 
     private func load() async {
         do {
-            changes = .value(try await client.query.taskChanges(issue: task.id))
-            notStarted = false
+            let snapshot = try await client.query.workChanges(work: WorkId(task.id), machine: machine)
+            try Task.checkCancellation()
+            changes = .value(snapshot)
+            receivedAt = .now
         } catch let refusal as ServerError where refusal.notStarted {
-            notStarted = true
+            guard !Task.isCancelled else { return }
+            changes = .value(nil)
+            receivedAt = .now
         } catch {
-            notStarted = false
+            guard !Task.isCancelled else { return }
             changes = .failed(machineConnectionMessage(error))
+            receivedAt = nil
         }
     }
 
@@ -473,6 +761,9 @@ struct TaskFileView: View {
     let client: RemoteMobileClient
     let task: MobileTask
     let path: String
+    var line: Int? = nil
+    var comments: ReviewComments? = nil
+    var openDeepLink: ((URL) -> Void)? = nil
     @Environment(\.theme) private var theme
     @State private var file = Loaded<TaskFileSnapshot>.loading
 
@@ -486,12 +777,11 @@ struct TaskFileView: View {
                 }
             case .value(let file):
                 if let content = file.content {
-                    CodeScroll {
-                        Text(content)
-                            .font(Typography.mono)
-                            .foregroundStyle(theme.palette.text)
-                            .textSelection(.enabled)
-                            .padding(Spacing.md)
+                    if let comments, let openDeepLink,
+                       content.contains(ReviewPageBridge.stamp) {
+                        MobileReviewPage(html: content, path: path, comments: comments, client: client, openDeepLink: openDeepLink)
+                    } else {
+                        source(content)
                     }
                 } else {
                     StateView(file.state.title)
@@ -499,14 +789,44 @@ struct TaskFileView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(theme.palette.background)
-        .navigationTitle((path as NSString).lastPathComponent)
-        .navigationBarTitleDisplayMode(.inline)
+        .background(theme.palette.stage)
         .task { await load() }
     }
 
+    private func source(_ content: String) -> some View {
+        ScrollViewReader { proxy in
+            CodeScroll {
+                Group {
+                    if let line, let parts = Self.around(line, in: content) {
+                        VStack(alignment: .leading, spacing: 0) {
+                            if !parts.before.isEmpty { Text(verbatim: parts.before) }
+                            Text(verbatim: parts.line.isEmpty ? " " : parts.line)
+                                .background(theme.palette.surfaceMuted)
+                                .id(line)
+                            if !parts.after.isEmpty { Text(verbatim: parts.after) }
+                        }
+                        .task(id: line) { proxy.scrollTo(line, anchor: .topLeading) }
+                    } else {
+                        Text(verbatim: content)
+                    }
+                }
+                .font(Typography.mono)
+                .foregroundStyle(theme.palette.text)
+                .textSelection(.enabled)
+                .padding(Spacing.md)
+            }
+        }
+    }
+
+    private static func around(_ line: Int, in content: String) -> (before: String, line: String, after: String)? {
+        let lines = content.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
+        guard lines.indices.contains(line - 1) else { return nil }
+        return (lines.prefix(line - 1).joined(separator: "\n"), String(lines[line - 1]),
+                lines.dropFirst(line).joined(separator: "\n"))
+    }
+
     private func load() async {
-        do { file = .value(try await client.query.taskFile(issue: task.id, path: path)) } catch {
+        do { file = .value(try await client.file(task: task.id, path: path)) } catch {
             file = .failed(machineConnectionMessage(error))
         }
     }
@@ -517,6 +837,7 @@ struct TaskDiffView: View {
     let task: MobileTask
     let path: String
     @Environment(\.theme) private var theme
+    var machine: String?
     @State private var diff = Loaded<TaskDiffSnapshot>.loading
 
     var body: some View {
@@ -552,19 +873,12 @@ struct TaskDiffView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(theme.palette.background)
-        .navigationTitle((path as NSString).lastPathComponent)
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                NavigationLink("Whole file") { TaskFileView(client: client, task: task, path: path) }
-            }
-        }
+        .background(theme.palette.stage)
         .task { await load() }
     }
 
     private func load() async {
-        do { diff = .value(try await client.query.taskDiff(issue: task.id, path: path)) } catch {
+        do { diff = .value(try await client.query.workDiff(work: WorkId(task.id), path: path, machine: machine)) } catch {
             diff = .failed(machineConnectionMessage(error))
         }
     }

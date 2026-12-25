@@ -1,10 +1,12 @@
 //! Measure Wave memory against its size targets without changing launch input.
 
 use std::collections::BTreeMap;
+use std::path::Path;
 
 use crate::config::Config;
 use crate::error::CoreError;
 use crate::prompt::{count_tokens, Document, DocumentSource};
+use crate::work_context::WorkContextWalk;
 
 /// Keys in the `context.budgets` configuration block.
 #[derive(
@@ -44,18 +46,18 @@ impl BudgetKey {
     }
 }
 
-#[derive(Debug, Clone, serde::Serialize)]
+#[derive(Debug, Clone, serde::Serialize, schemars::JsonSchema)]
 pub struct BudgetLimit {
     pub value: usize,
     pub source: String,
 }
 
-#[derive(Debug, Clone, serde::Serialize)]
+#[derive(Debug, Clone, serde::Serialize, schemars::JsonSchema)]
 pub struct ContextBudgets(BTreeMap<BudgetKey, BudgetLimit>);
 
 impl ContextBudgets {
-    pub fn load(repo: &std::path::Path, wave: Option<&str>) -> Result<Self, CoreError> {
-        let mut layers = crate::config::config_layers(Some(repo), wave)?;
+    pub fn load(checkout: &Path, walk: &WorkContextWalk, home: &Path) -> Result<Self, CoreError> {
+        let mut layers = crate::config::context_config_layers(checkout, walk, home)?;
         // Measuring authored documents needs their budgets, not a valid provider
         // selection or the documents a future launch would request.
         for layer in &mut layers {
@@ -115,7 +117,7 @@ impl ContextBudgets {
     }
 }
 
-#[derive(Debug, Clone, serde::Serialize)]
+#[derive(Debug, Clone, serde::Serialize, schemars::JsonSchema)]
 pub struct ContextUsage {
     pub source: String,
     pub tokens: usize,
@@ -132,7 +134,7 @@ fn tokens_in(text: &str) -> usize {
     }
 }
 
-#[derive(Debug, Clone, serde::Serialize)]
+#[derive(Debug, Clone, serde::Serialize, schemars::JsonSchema)]
 pub struct ContextBudgetReport {
     pub budgets: ContextBudgets,
     pub usage: Vec<ContextUsage>,
@@ -140,7 +142,7 @@ pub struct ContextBudgetReport {
 
 impl ContextBudgetReport {
     pub fn render(&self) -> String {
-        let mut lines = vec!["Memory size targets (cl100k_base tokens; UTF-8 bytes). Query after edits: `lf context`. Targets do not truncate input or refuse launches.".into()];
+        let mut lines = vec!["Memory size targets (cl100k_base tokens; UTF-8 bytes). Query after edits: `lf memory budget`. Targets do not truncate input or refuse launches.".into()];
         for (key, limit) in &self.budgets.0 {
             lines.push(format!(
                 "{}: {} ({})",

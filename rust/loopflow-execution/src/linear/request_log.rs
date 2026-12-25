@@ -8,7 +8,7 @@
 //!
 //! Each request then appends one JSON line to `logs/linear-requests.jsonl`:
 //! what was asked, by which lf command and Process, and the allowance Linear
-//! reported back. `lf history linear` totals them. Nothing reaches the terminal.
+//! reported back. `lf repo tracker --requests` totals them. Nothing reaches the terminal.
 use std::collections::BTreeMap;
 use std::io::Write;
 use std::path::{Path, PathBuf};

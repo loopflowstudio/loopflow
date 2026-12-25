@@ -1,4 +1,5 @@
 #if os(macOS)
+import LoopflowDesign
 import AppKit
 import Foundation
 import Loopflow
@@ -7,28 +8,28 @@ import Testing
 import ViewInspector
 @testable import LoopflowMac
 
-@Suite("Settings navigation and preferences")
+@Suite("Settings navigation and preferences", .serialized)
 @MainActor
 struct SettingsWorkflowTests {
     @Test func sidebarSeparatesPersonalPreferencesFromProjectConfiguration() throws {
         var navigation = SettingsNavigation()
         let appearance = AppearanceStore(paths: .temporary(), systemDark: false)
         let window = SettingsWindow(navigation: Binding(get: { navigation }, set: { navigation = $0 }),
-                                    appearance: appearance, checkout: nil, portfolio: PortfolioService())
-        let split = try window.inspect().find(ViewType.NavigationSplitView.self)
-        let sidebar = try split.sidebarView()
-        #expect(try sidebar.findAll(ViewType.Label.self).map { try $0.title().find(ViewType.Text.self).string() } ==
-            ["General", "Appearance", "Shortcuts", "Agents", "Machines", "Mobile", "Project & Wave Config"])
-        #expect(sidebar.findAll(ViewType.Divider.self).count == 2)
-        #expect(try split.detailView().find(ViewType.Toggle.self).labelView().text().string() == "Autosave Task Files")
+                                    appearance: appearance, checkout: nil)
+        let sidebar = try window.inspect().find(viewWithId: "settings-sidebar")
+        for pane in SettingsPane.allCases {
+            _ = try sidebar.find(viewWithId: pane).find(text: pane.rawValue)
+        }
+        try sidebar.find(viewWithId: SettingsPane.agents).find(ViewType.Button.self).tap()
+        #expect(navigation.pane == .agents)
 
         navigation.search = "  CuTs "
-        let results = try window.inspect().find(ViewType.NavigationSplitView.self).sidebarView()
+        let results = try window.inspect().find(viewWithId: "settings-sidebar")
         #expect(try results.find(text: "Shortcuts").string() == "Shortcuts")
         #expect(throws: (any Error).self) { try results.find(text: "Appearance") }
         try results.find(ViewType.TextField.self).callOnSubmit()
-        let detail = try window.inspect().find(ViewType.NavigationSplitView.self).detailView()
-        _ = try detail.find(KeyboardShortcutsView.self)
+        _ = try window.inspect().find(KeyboardShortcutsView.self)
+
         navigation.open(.mobile)
         _ = try window.inspect().find(MobileSettings.self)
         navigation.open(.machines)
@@ -40,48 +41,44 @@ struct SettingsWorkflowTests {
         _ = try window.inspect().find(ThemeChooser.self)
     }
 
-    @Test func appSearchFindsAutosaveAppearanceAndPairingWithoutWaitingForTheCatalog() throws {
+    @Test func appSearchFindsLocalPreferencesWithoutWaitingForTheCatalog() throws {
         var navigation = SettingsNavigation()
         let window = SettingsWindow(navigation: Binding(get: { navigation }, set: { navigation = $0 }),
                                     appearance: AppearanceStore(paths: .temporary(), systemDark: false),
-                                    checkout: nil, portfolio: PortfolioService())
-        for (query, result) in [("automatically", SettingsMatch.autosave), ("theme", .theme), ("QR", .mobileAccess)] {
+                                    checkout: nil)
+        let matches: [(String, SettingsMatch)] = [
+            ("Queue", .chatBusySendMode), ("Essential", .chatActivity), ("theme", .theme),
+            ("comfortable", .interfaceDensity), ("QR", .mobileAccess),
+            ("Find position", .chatFindCorner), ("Live tail", .chatLiveTail),
+            ("Content size", .contentSize), ("Code size", .codeSize), ("Notifications", .notifications),
+            ("Next Waiting Work", .shortcut(WorkAction.nextWaiting.shortcut)),
+        ]
+        for (query, result) in matches {
             navigation.search = query
-            let sidebar = try window.inspect().find(ViewType.NavigationSplitView.self).sidebarView()
+            let sidebar = try window.inspect().find(viewWithId: "settings-sidebar")
             try sidebar.find(ViewType.TextField.self).callOnSubmit()
             #expect(navigation.pane == result.pane)
-            let detail = try window.inspect().find(ViewType.NavigationSplitView.self).detailView()
-            _ = try detail.find(viewWithId: result.id)
+            let detail = try window.inspect().find(viewWithId: "settings-detail")
+            try #require((try? detail.find(viewWithId: result.id)) != nil, "Missing setting for \(query) (\(result.id))")
         }
         navigation.search = "appear"
         navigation.move(1, in: navigation.matches(in: []))
-        let sidebar = try window.inspect().find(ViewType.NavigationSplitView.self).sidebarView()
+        let sidebar = try window.inspect().find(viewWithId: "settings-sidebar")
         try sidebar.find(ViewType.TextField.self).callOnSubmit()
         #expect(navigation.highlightedKey == SettingsMatch.appearanceMode.id)
 
     }
 
-    @Test(arguments: [true, false])
-    func autosaveWritesTheTaskFilePreferenceAndUndoRestoresItsPreviousState(keyboard: Bool) throws {
-        let suite = "loopflow-settings-\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
-        let notices = NoticeCenter()
-        let manager = UndoManager()
-        manager.groupsByEvent = false
-        manager.beginUndoGrouping()
-        let view = AutosaveToggle(notices: notices, undoManager: manager, defaults: defaults)
-        let toggle = try view.inspect().find(ViewType.Toggle.self)
-        #expect(try toggle.isOn())
-        try toggle.tap()
-        manager.endUndoGrouping()
-        #expect(!defaults.savesTaskFilesAutomatically)
-        #expect(try !AutosaveToggle(notices: notices, undoManager: manager, defaults: defaults).inspect().find(ViewType.Toggle.self).isOn())
-        let undo = try #require(notices.current?.action)
-        #expect(undo.title == "Undo")
-        if keyboard { manager.undo() } else { undo.perform() }
-        #expect(defaults.savesTaskFilesAutomatically)
-        #expect(defaults.object(forKey: "taskFilesAutosave") == nil)
+    @Test func interfaceDensityChangesGeometryWithoutChangingTheTypeRamp() {
+        #expect(EnvironmentValues().interfaceDensity == .compact)
+        #expect(InterfaceDensity.allCases.map(\.stripHeight) == [32, 38])
+        #expect(InterfaceDensity.allCases.map(\.controlHeight) == [24, 28])
+        #expect(InterfaceDensity.allCases.map(\.columnInset) == [16, 20])
+        #expect(InterfaceDensity.allCases.map(\.textInset) == [12, 14])
+        #expect(InterfaceDensity.allCases.map(\.turnGap) == [8, 12])
+        #expect(InterfaceDensity.allCases.map(\.requestPadV) == [4, 7])
+        #expect(Typography.paneTitleSize > Typography.textSize)
+        #expect(Typography.textSize > Typography.metaSize)
     }
 
     private func waitFor(_ condition: () -> Bool, sourceLocation: SourceLocation = #_sourceLocation) async throws {
@@ -89,30 +86,6 @@ struct SettingsWorkflowTests {
         while !condition() {
             try #require(ContinuousClock.now < deadline, sourceLocation: sourceLocation)
             try await Task.sleep(for: .milliseconds(20))
-        }
-    }
-
-    @Test func legacyWaveSettingsDoNotOfferASharedFileEdit() async throws {
-        try await withThemeServer { location, paths in
-            let repo = paths.config.deletingLastPathComponent().appending(path: "project").resolvingSymlinksInPath()
-            let wave = repo.appending(path: ".lf/wave/scan")
-            try FileManager.default.createDirectory(at: wave, withIntermediateDirectories: true)
-            let goal = wave.appending(path: "GOAL.md")
-            let yaml = wave.appending(path: "config.yaml")
-            let original = "---\nid: 6155f18a-1b7f-418c-9af3-8d6fa5ce4989\nagent: codex\n---\nKeep scanning.\n"
-            try Data(original.utf8).write(to: goal)
-            let model = ScopedSettingsModel(location: location)
-            model.select(checkout: repo.path, wave: "scan")
-            async let _: Void = model.observe()
-            try await waitFor { model.file != nil }
-            let mine = try #require(model.file)
-            #expect(mine.owner == .personalWave)
-            #expect(throws: RegistryQueryError.self) { try mine.prepareForOpening() }
-
-            model.destination = .sharedWave
-            #expect(model.file == nil)
-            #expect(!FileManager.default.fileExists(atPath: yaml.path))
-            #expect(try String(contentsOf: goal, encoding: .utf8) == original)
         }
     }
 
@@ -125,7 +98,7 @@ struct SettingsWorkflowTests {
             let model = ScopedSettingsModel(location: location)
             model.select(checkout: repo.path)
             let notices = NoticeCenter()
-            let pane = ScopedSettings(model: model, pane: .project, checkouts: [repo.path], waves: [], notices: notices)
+            let pane = ScopedSettings(model: model, pane: .project, checkouts: [repo.path], projects: SettingsProjects(), notices: notices)
             func row() throws -> InspectableView<ViewType.ClassifiedView> {
                 try pane.inspect().find(viewWithId: "merge_method")
             }
@@ -138,11 +111,11 @@ struct SettingsWorkflowTests {
             #expect(try picker.selectedValue(ConfigurationScope.Authored.self) == rebase)
             #expect(throws: (any Error).self) { try picker.find(text: "Rebase (from My repository settings)") }
 
-            model.destination = .sharedRepository
-            #expect(try row().find(ViewType.Picker.self).selectedValue(ConfigurationScope.Authored.self) == .present(.string("squash")))
+            #expect(model.file?.owner == .personalRepository)
+            #expect(throws: (any Error).self) { try pane.inspect().find(text: "Save in") }
+            #expect(throws: (any Error).self) { try row().find(button: "Move to Shared Repository…") }
             _ = try row().find(text: "Rebase · My repository settings")
 
-            model.destination = .personalRepository
             try row().find(button: "Reset").tap()
             try await waitFor { !model.saving && model.file?.slots["merge_method"]?.declared == .absent }
             let inherited = try row().find(ViewType.Picker.self)
@@ -152,6 +125,8 @@ struct SettingsWorkflowTests {
             try #require(notices.current?.action).perform()
             try await waitFor { model.file?.slots["merge_method"]?.declared == rebase }
             #expect(try row().find(ViewType.Picker.self).selectedValue(ConfigurationScope.Authored.self) == rebase)
+            #expect(try String(contentsOf: folder.appending(path: "config.yaml"), encoding: .utf8) == "merge_method: squash\n")
+            #expect(try String(contentsOf: folder.appending(path: "config.local.yaml"), encoding: .utf8).contains("rebase"))
         }
     }
 
@@ -166,14 +141,13 @@ struct SettingsWorkflowTests {
         let config = repo.appending(path: ".lf/config.yaml")
         try Data("chrome: true\n".utf8).write(to: config)
         let lf = try BuiltLf(home: home, cwd: repo)
-        _ = try await lf.run(["desktop", "portfolio", "--json"])
+        _ = try await lf.run(["work", "ls", "--all", "--json"])
         let server = LocalServerFixture(lf)
         // Only the test starts the server, so Settings can open while it is offline.
         let location = ServerLocation(startsServer: false) { try await lf.run($0) }
         let personal = ScopedSettingsModel(location: location)
         let project = ScopedSettingsModel(location: location)
         project.select(checkout: repo.path)
-        project.destination = .sharedRepository
 
         do {
             async let _: Void = personal.observe()
@@ -183,41 +157,44 @@ struct SettingsWorkflowTests {
             try await waitFor { personal.file != nil && project.file != nil }
             let personalPath = try #require(personal.file).path
             #expect(!personal.catalogue.isEmpty && !project.catalogue.isEmpty)
-            #expect(project.file?.slots["chrome"]?.declared == .present(.bool(true)))
+            #expect(project.reading.value?.settings["chrome"]?.value == .bool(true))
 
             await server.stop()
             try await waitFor { personal.reading.failure != nil && project.reading.failure != nil }
             #expect(personal.editsDisabled && project.editsDisabled)
             #expect(personal.file?.path == personalPath)
-            #expect(project.file?.slots["chrome"]?.declared == .present(.bool(true)))
+            #expect(project.reading.value?.settings["chrome"]?.value == .bool(true))
 
             try Data("chrome: false\n".utf8).write(to: config)
             _ = try await server.status()
             try await waitFor { !personal.editsDisabled && !project.editsDisabled }
             let chrome = try #require(project.file?.declaration("chrome"))
-            #expect(chrome.slot.declared == .present(.bool(false)))
-            #expect(await project.apply(.reset, to: chrome, notices: NoticeCenter(), manager: nil))
+            #expect(project.reading.value?.settings["chrome"]?.value == .bool(false))
+            #expect(chrome.slot.declared == .absent)
+            #expect(await project.apply(.set("true"), to: chrome, notices: NoticeCenter(), manager: nil))
+            #expect(project.reading.value?.settings["chrome"]?.value == .bool(true))
+            let override = try #require(project.file?.declaration("chrome"))
+            #expect(await project.apply(.reset, to: override, notices: NoticeCenter(), manager: nil))
             #expect(project.file?.slots["chrome"]?.declared == .absent)
-            #expect(try !String(contentsOf: config, encoding: .utf8).contains("chrome"))
+            #expect(try String(contentsOf: config, encoding: .utf8) == "chrome: false\n")
         } catch { await server.stop(); throw error }
         await server.stop()
     }
 
-    @Test func sharedCheckoutKeepsItsDestinationThroughValidationAndGlobalMachineEdits() async throws {
+    @Test func personalCheckoutKeepsItsDestinationThroughValidationAndGlobalMachineEdits() async throws {
         try await withThemeServer { location, paths in
             let home = paths.config.deletingLastPathComponent().resolvingSymlinksInPath()
             let repo = home.appending(path: "project")
             let folder = repo.appending(path: ".lf")
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            try Data("chrome: null\n".utf8).write(to: folder.appending(path: "config.yaml"))
+            try Data("chrome: null\n".utf8).write(to: folder.appending(path: "config.local.yaml"))
             let model = ScopedSettingsModel(location: location)
             model.select(checkout: repo.path)
             let notices = NoticeCenter()
             let personal = ScopedSettingsModel(location: location)
             var navigation = SettingsNavigation()
             let window = SettingsWindow(navigation: Binding(get: { navigation }, set: { navigation = $0 }),
-                appearance: AppearanceStore(paths: .temporary(), systemDark: false), checkout: repo.path,
-                portfolio: PortfolioService(), personal: personal, project: model)
+                appearance: AppearanceStore(paths: .temporary(), systemDark: false), checkout: repo.path, personal: personal, project: model)
             func pane(_ pane: SettingsPane) throws -> ScopedSettings {
                 navigation.open(pane)
                 return try window.inspect().find(ScopedSettings.self).actualView()
@@ -230,8 +207,7 @@ struct SettingsWorkflowTests {
                              "\(model.reading.failure ?? "Waiting for the checkout")")
                 try await Task.sleep(for: .milliseconds(20))
             }
-            try pane(.project).inspect().find(ViewType.Picker.self).select(value: ConfigurationDestination.sharedRepository)
-            let shared = try #require(model.file)
+            let local = try #require(model.file)
             let agents = try pane(.project).inspect()
             _ = try agents.find(text: "Effective agent order")
             let chrome = try agents.find(viewWithId: "chrome").find(ViewType.Picker.self)
@@ -243,17 +219,18 @@ struct SettingsWorkflowTests {
             }
             #expect(try chrome.selectedValue(ConfigurationScope.Authored.self) == .present(.null))
 
-            let defaultGraph = try #require(shared.declaration("wave.graph"))
+            let defaultGraph = try #require(local.declaration("wave.graph"))
             #expect(await !model.apply(.set("no-such-graph"), to: defaultGraph, notices: notices, manager: nil))
             let graph = try pane(.project).inspect().find(viewWithId: "wave.graph")
             let typo = try #require(model.errors[defaultGraph.id])
             _ = try graph.find(text: typo.message)
-            #expect(typo.recovery == nil)
+            #expect(!typo.isConflict)
             #expect(try !graph.find(ViewType.TextField.self).isDisabled())
 
-            _ = try agents.find(button: "Switch Save in to My repository settings")
+            let machine = try agents.find(viewWithId: "machine").find(ScopedSettingRow.self).actualView()
+            #expect(machine.declaration.owner == .personalRepository)
             _ = try agents.find(button: "Open file…")
-            let config = try shared.prepareForOpening()
+            let config = try local.prepareForOpening()
             #expect(try String(contentsOf: config, encoding: .utf8) == "chrome: null\n")
             let global = try #require(personal.file)
             let globalURL = try global.prepareForOpening()
@@ -268,15 +245,15 @@ struct SettingsWorkflowTests {
             }
             #expect(try pane(.general).inspect().find(viewWithId: "logs").find(ViewType.Toggle.self).isOn())
             navigation.search = "yolo"
-            let results = try window.inspect().find(ViewType.NavigationSplitView.self).sidebarView()
+            let results = try window.inspect().find(viewWithId: "settings-sidebar")
             let globalResult = try results.find(viewWithId: "yolo")
             _ = try globalResult.find(text: ConfigurationDestination.personalGlobal.title)
             try globalResult.find(ViewType.Button.self).tap()
             #expect(navigation.pane == .agents && navigation.highlightedKey == "yolo")
             navigation.search = "yolo"
-            try results.find(viewWithId: "project.yolo").find(ViewType.Button.self).tap()
+            try window.inspect().find(viewWithId: "settings-sidebar").find(viewWithId: "project.yolo").find(ViewType.Button.self).tap()
             #expect(navigation.pane == .project && navigation.highlightedKey == "yolo")
-            #expect(model.file?.owner == .sharedRepository)
+            #expect(model.file?.owner == .personalRepository)
             let machines = try pane(.machines).inspect()
             _ = try machines.find(button: "Open ~/.lf/config.yaml")
             #expect(machines.findAll(ViewType.TextEditor.self).isEmpty)
@@ -287,7 +264,7 @@ struct SettingsWorkflowTests {
             let saved = await personal.apply(.set(machineID), to: hub.declaration, notices: notices, manager: nil)
             try #require(saved, "\(personal.errors[hub.declaration.id]?.message ?? personal.reading.failure ?? "Plan hub unavailable")")
             #expect(notices.current?.text == "Saved Plan hub")
-            #expect(model.destination == .sharedRepository)
+            #expect(model.file?.path == local.path)
             #expect(model.file?.hasOverrides == true)
             #expect(try String(contentsOf: home.appending(path: "config.yaml"), encoding: .utf8).contains(machineID))
             #expect(model.errors[defaultGraph.id] != nil)
@@ -308,8 +285,7 @@ struct SettingsWorkflowTests {
             #expect(model.file?.slots["chrome"]?.declared == .absent)
 
             // An unset control shows the value in effect and where it comes from.
-            // A null default names what decides instead, from the catalogue.
-            _ = try pane(.project).inspect().find(viewWithId: "chrome").find(text: "Claude's own setting (Default)")
+            _ = try pane(.project).inspect().find(viewWithId: "chrome").find(text: "On (Default)")
             #expect(try pane(.general).inspect().find(viewWithId: "repo_root").find(ScopedSettingRow.self).actualView().unsetText == "~/src (Default)")
             let agentsPane = try pane(.agents)
             #expect(try agentsPane.inspect().find(viewWithId: "default_agent").find(ScopedSettingRow.self).actualView().unsetText == "First in fallback order (Default)")
@@ -341,7 +317,7 @@ struct SettingsWorkflowTests {
             model.select(checkout: paths.config.deletingLastPathComponent().path)
             let notices = NoticeCenter()
             func pane(_ key: String?) -> ScopedSettings {
-                ScopedSettings(model: model, pane: .project, checkouts: [], waves: [], notices: notices, highlightedKey: key)
+                ScopedSettings(model: model, pane: .project, checkouts: [], projects: SettingsProjects(), notices: notices, highlightedKey: key)
             }
             let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 520, height: 240),
                                   styleMask: [.titled], backing: .buffered, defer: false)
@@ -378,41 +354,33 @@ struct SettingsWorkflowTests {
         }
     }
 
-    @Test func machineRowsShowTheServedIdentityCheckAndEndedRental() async throws {
-        let wire = try JSONDecoder().decode([String: JSONValue].self, from: loadFixtureData("machine_status.json"))
-        let sample = try #require(JSONDecoder().decode([MachineConnectionStatus].self, from: JSONEncoder().encode(wire["status"])).first)
-        let id = sample.machine.id
-        let read = ServedRead.machineStatus(machine: id)
-        #expect(try JSONDecoder().decode(JSONValue.self, from: JSONEncoder().encode(read)) == wire["read"])
+    @Test func machineRowsShowAnUnansweredConnectionAndAnEndedRental() async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: "settings-machines-\(UUID())")
         let bin = root.appending(path: "bin")
         try FileManager.default.createDirectory(at: bin, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: root) }
+        let id = "home_11111111111111111111111111111111"
         let ssh = bin.appending(path: "ssh")
-        func answering(_ id: String) throws {
-            try Data("#!/bin/sh\necho 'lf 0.16.0'\necho '\(id)'\n".utf8).write(to: ssh)
+        func answering(_ script: String) throws {
+            try Data("#!/bin/sh\n\(script)\n".utf8).write(to: ssh)
             try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: ssh.path)
         }
-        try answering(id)
+        try answering("echo 'lf 0.16.0'\necho '\(id)'")
         let lf = try BuiltLf(home: root, overriding: ["PATH": bin.path + ":/usr/bin:/bin"])
         _ = try await lf.run(["machine", "add", "builder", "--json"])
+        try answering("echo 'host is down' >&2\nexit 255")
         let server = LocalServerFixture(lf)
         let location = server.location()
         let checks = MachineConnectionChecks()
         do {
-            let scope = try await ServerClient.read(.configScope(directory: nil, wave: nil, target: .general), location: location)
+            let scope = try await ServerClient.read(.configScope(directory: nil, workId: nil, target: .general), location: location)
                 .decode(ConfigurationScope.self)
             let declaration = try #require(scope.files.first?.slots["machines"]?.declared)
             let pane = MachineConnections(location: location, declaration: declaration, connections: checks)
             _ = try MachineConnectionRow(name: "builder", health: .checking).inspect().find(text: "Checking…")
             await checks.refresh(declaration, location: location)
             _ = try pane.inspect().find(text: "builder")
-            _ = try pane.inspect().find(text: "Reachable")
-            try answering("home_22222222222222222222222222222222")
-            await checks.refresh(declaration, location: location)
-            let wrongHost = try pane.inspect()
-            _ = try wrongHost.find(text: "Connection error")
-            #expect(try wrongHost.findAll(ViewType.Text.self).contains { try $0.string().contains("identity changed") })
+            _ = try pane.inspect().find(text: "Connection error")
             _ = try await lf.run([root.appending(path: "loopflow.db").path, """
                 INSERT INTO rentals(id,ondemand,provider,provider_name,by_hand,hardware,usd_per_hour,cap_usd,deadline,state,created_at,machine_id)
                 VALUES('rent_test','code','daytona','fixture',0,'{"vcpus":4,"memory_gb":8,"disk_gb":10,"gpu":null,"spot":false}',
@@ -424,22 +392,17 @@ struct SettingsWorkflowTests {
         await server.stop()
     }
 
-    @Test func shortcutsShowTheTaskFileCommandsAndBoundDesktopActions() throws {
-        let reference = try KeyboardShortcutsView().inspect()
-        let text = try reference.findAll(ViewType.Text.self).map { try $0.string() }
-        for label in ["Navigation", "App", "Task Files"] {
-            #expect(text.contains(label))
-        }
-        let rows = try reference.findAll(ViewType.LabeledContent.self).map {
-            try ($0.labelView().text().string(), $0.text(0).string())
-        }
-        let shortcuts = Dictionary(uniqueKeysWithValues: rows)
-        #expect(shortcuts["Save Task file"] == "⌘S")
-        #expect(shortcuts["Settings"] == "⌘,")
-        for action in DesktopAction.all where !action.keys.isEmpty {
-            let value = try #require(shortcuts[action.title])
-            #expect(value.contains(action.keys[0].display))
-            #expect(value.contains(action.keys[action.keys.count - 1].display))
+    @Test func typographyClampsIndependentlyAndKeepsPaneTitlesAboveContent() {
+        let small = TypographyScale(contentSize: 0, codeSize: 99)
+        #expect(small.contentSize == 11)
+        #expect(small.codeSize == 18)
+        let large = TypographyScale(contentSize: 99, codeSize: 0)
+        #expect(large.contentSize == 20)
+        #expect(large.codeSize == 11)
+        for size in TypographyScale.contentRange {
+            let scale = TypographyScale(contentSize: size)
+            #expect(scale.paneTitleSize >= CGFloat(size + 2))
+            #expect(scale.codeSize == TypographyScale.defaultCodeSize)
         }
     }
 }

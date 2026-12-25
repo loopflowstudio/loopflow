@@ -1,70 +1,201 @@
-/// One Machine's execution side of the planning/execution join. Subscription
-/// frames own revisions. Readers wrap this body in Remote when needed.
+/// One Machine's execution side of the planning and execution join.
 public struct MachineState: Codable, Equatable, Sendable {
-    public let machine: MachineRef
-    public let observedAt: Int64
-    public let works: [WorkState]
+    public let observedAt: UnixSeconds
+    /// The `planning` revision this reading saw. Mirrors Rust's `MachineState.read_at`.
+    public let readAt: Revisions
+    public let works: [WorkExecution]
     public let unboundWorkspaces: [Workspace]
     public let unboundSessions: [SessionStatus]
+    public let providerLimits: [ProviderLimit]
+    public let disk: DiskNotice?
 
     private enum CodingKeys: String, CodingKey, CaseIterable {
-        case machine, works
+        case works, disk
+        case providerLimits = "provider_limits"
         case observedAt = "observed_at"
+        case readAt = "read_at"
         case unboundWorkspaces = "unbound_workspaces"
         case unboundSessions = "unbound_sessions"
     }
 
     public init(from decoder: Decoder) throws {
         let fields = try decoder.contractFields(CodingKeys.self)
-        machine = try MachineRef.decodeContract(from: fields.superDecoder(forKey: .machine))
-        observedAt = try fields.decode(Int64.self, forKey: .observedAt)
-        works = try fields.decode([WorkState].self, forKey: .works)
+        observedAt = try fields.decode(UnixSeconds.self, forKey: .observedAt)
+        readAt = try fields.decode(Revisions.self, forKey: .readAt)
+        works = try fields.decode([WorkExecution].self, forKey: .works)
         unboundWorkspaces = try fields.decode([Workspace].self, forKey: .unboundWorkspaces)
         unboundSessions = try fields.decode([SessionStatus].self, forKey: .unboundSessions)
+        providerLimits = try fields.decode([ProviderLimit].self, forKey: .providerLimits)
+        disk = try fields.decode(DiskNotice?.self, forKey: .disk)
     }
 
     public func encode(to encoder: Encoder) throws {
         var fields = encoder.container(keyedBy: CodingKeys.self)
-        try machine.encodeContract(to: fields.superEncoder(forKey: .machine))
         try fields.encode(observedAt, forKey: .observedAt)
+        try fields.encode(readAt, forKey: .readAt)
         try fields.encode(works, forKey: .works)
         try fields.encode(unboundWorkspaces, forKey: .unboundWorkspaces)
         try fields.encode(unboundSessions, forKey: .unboundSessions)
+        try fields.encode(providerLimits, forKey: .providerLimits)
+        try fields.encode(disk, forKey: .disk)
     }
 }
 
-public struct WorkState: Codable, Equatable, Sendable {
+/// One sentence about a Machine's free space or disk cleaner; absent when healthy.
+public struct DiskNotice: Codable, Equatable, Sendable {
+    public let condition: DiskCondition
+    public let sentence: String
+
+    private enum CodingKeys: String, CodingKey, CaseIterable {
+        case condition, sentence
+    }
+
+    public init(from decoder: Decoder) throws {
+        let fields = try decoder.contractFields(CodingKeys.self)
+        condition = try fields.decode(DiskCondition.self, forKey: .condition)
+        sentence = try fields.decode(String.self, forKey: .sentence)
+    }
+}
+
+public enum DiskCondition: String, Codable, Equatable, Sendable {
+    case warning, unknown
+}
+
+public struct WorkExecution: Codable, Equatable, Sendable {
     public let workId: WorkId
+    public let attended: Bool
+    public let auto: Bool
+    public var status: WorkExecutionStatus
+    public var failed: Bool
     public let primaryRun: RunStatus?
     public let checkpoints: [Checkpoint]
     public let workspaces: [Workspace]
     public let sessions: [SessionStatus]
+    /// The saved primary conversation; `sessions` omits it once its terminal stops.
+    public let primarySessionId: String?
     public let sentence: String
 
     private enum CodingKeys: String, CodingKey, CaseIterable {
-        case workspaces, sessions, sentence
+        case workspaces, sessions, sentence, attended, auto, status, failed
         case workId = "work_id"
         case primaryRun = "primary_run"
         case checkpoints = "checkpoints"
+        case primarySessionId = "primary_session_id"
     }
 
     public init(from decoder: Decoder) throws {
         let fields = try decoder.contractFields(CodingKeys.self)
         workId = try fields.decode(WorkId.self, forKey: .workId)
+        attended = try fields.decode(Bool.self, forKey: .attended)
+        auto = try fields.decode(Bool.self, forKey: .auto)
+        status = try fields.decode(WorkExecutionStatus.self, forKey: .status)
+        failed = try fields.decode(Bool.self, forKey: .failed)
         primaryRun = try fields.decode(RunStatus?.self, forKey: .primaryRun)
         checkpoints = try fields.decode([Checkpoint].self, forKey: .checkpoints)
         workspaces = try fields.decode([Workspace].self, forKey: .workspaces)
         sessions = try fields.decode([SessionStatus].self, forKey: .sessions)
+        primarySessionId = try fields.decode(String?.self, forKey: .primarySessionId)
         sentence = try fields.decode(String.self, forKey: .sentence)
     }
 
     public func encode(to encoder: Encoder) throws {
         var fields = encoder.container(keyedBy: CodingKeys.self)
         try fields.encode(workId, forKey: .workId)
+        try fields.encode(attended, forKey: .attended)
+        try fields.encode(auto, forKey: .auto)
+        try fields.encode(status, forKey: .status)
+        try fields.encode(failed, forKey: .failed)
         try fields.encode(primaryRun, forKey: .primaryRun)
         try fields.encode(checkpoints, forKey: .checkpoints)
         try fields.encode(workspaces, forKey: .workspaces)
         try fields.encode(sessions, forKey: .sessions)
+        try fields.encode(primarySessionId, forKey: .primarySessionId)
         try fields.encode(sentence, forKey: .sentence)
+    }
+
+    /// When several live Machines report a Work, prefer the most urgent reading.
+    public var statusPriority: Int {
+        switch status {
+        case .waiting: 4
+        case .stopped where failed: 3
+        case .working: 2
+        case .stopped: 1
+        case .idle: 0
+        }
+    }
+}
+
+public enum WorkExecutionStatus: String, Codable, Equatable, Sendable {
+    case waiting, working, stopped, idle
+}
+
+public struct ProviderLimit: Codable, Equatable, Sendable {
+    public let provider: String
+    public let reason: String
+    public let retryAt: UnixSeconds
+    public let sentence: String
+
+    private enum CodingKeys: String, CodingKey, CaseIterable {
+        case provider, reason, sentence
+        case retryAt = "retry_at"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let fields = try decoder.contractFields(CodingKeys.self)
+        provider = try fields.decode(String.self, forKey: .provider)
+        reason = try fields.decode(String.self, forKey: .reason)
+        retryAt = try fields.decode(UnixSeconds.self, forKey: .retryAt)
+        sentence = try fields.decode(String.self, forKey: .sentence)
+    }
+}
+
+/// What `work.auto` answers: the Machine that was changed and what it now shows.
+public struct WorkAutoChange: Codable, Equatable, Sendable {
+    public let machineId: String
+    /// Auto was on before this.
+    public let wasOn: Bool
+    public let execution: WorkExecution
+
+    private enum CodingKeys: String, CodingKey, CaseIterable {
+        case execution
+        case machineId = "machine_id"
+        case wasOn = "was_on"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let fields = try decoder.contractFields(CodingKeys.self)
+        machineId = try fields.decode(String.self, forKey: .machineId)
+        wasOn = try fields.decode(Bool.self, forKey: .wasOn)
+        execution = try fields.decode(WorkExecution.self, forKey: .execution)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var fields = encoder.container(keyedBy: CodingKeys.self)
+        try fields.encode(machineId, forKey: .machineId)
+        try fields.encode(wasOn, forKey: .wasOn)
+        try fields.encode(execution, forKey: .execution)
+    }
+}
+
+/// What `work.attend` answers: the Machine that was changed and what it now shows.
+public struct WorkAttendance: Codable, Equatable, Sendable {
+    public let machineId: String
+    public let execution: WorkExecution
+
+    private enum CodingKeys: String, CodingKey, CaseIterable {
+        case execution
+        case machineId = "machine_id"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let fields = try decoder.contractFields(CodingKeys.self)
+        machineId = try fields.decode(String.self, forKey: .machineId)
+        execution = try fields.decode(WorkExecution.self, forKey: .execution)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var fields = encoder.container(keyedBy: CodingKeys.self)
+        try fields.encode(machineId, forKey: .machineId)
+        try fields.encode(execution, forKey: .execution)
     }
 }

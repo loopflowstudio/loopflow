@@ -1,3 +1,4 @@
+import LoopflowDesign
 import AppKit
 import SwiftUI
 import Loopflow
@@ -8,57 +9,76 @@ struct ThemeChooser: View {
     var highlightedKey: String?
     @Environment(\.undoManager) private var undoManager
     @Environment(\.palette) private var palette
+    @AppStorage(UserDefaults.interfaceDensityKey) private var density = InterfaceDensity.compact
+
+    @AppStorage(TypographyScale.contentSizeKey) private var contentSize = TypographyScale.defaultContentSize
+    @AppStorage(TypographyScale.codeSizeKey) private var codeSize = TypographyScale.defaultCodeSize
 
     var body: some View {
-        Form {
-            if appearance.readFailure != nil || appearance.notice != nil {
-                Section {
-                    if let failure = appearance.readFailure { Text(failure).foregroundStyle(palette.failure).textSelection(.enabled) }
-                    if let notice = appearance.notice { Text(notice).textSelection(.enabled) }
-                }
+        Group {
+            if let failure = appearance.readFailure {
+                InlineCallout("Appearance settings unavailable", machine: failure)
             }
+            if let notice = appearance.notice { Text(notice).textSelection(.enabled) }
             if appearance.editing {
                 ThemeEditor(appearance: appearance)
                     .settingsRow(SettingsMatch.theme.id, highlighted: highlightedKey)
             } else {
-                Section {
-                    Picker("Appearance", selection: Binding(get: { appearance.selection.mode }, set: { mode in
-                        Task { await appearance.applyMode(mode, notices: notices, manager: undoManager) }
-                    })) {
-                        ForEach(AppearanceMode.allCases, id: \.self) { Text($0.menuTitle).tag($0) }
+                SettingsGroup {
+                    SettingRow(SettingsMatch.appearanceMode.title) {
+                        SegmentedSwitch(items: AppearanceMode.allCases.map { .init($0, $0.menuTitle) },
+                                        selection: appearance.selection.mode) { mode in
+                            Task { await appearance.applyMode(mode, notices: notices, manager: undoManager) }
+                        }
+                        .accessibilityIdentifier("appearance-mode")
                     }
-                    .pickerStyle(.segmented)
-                    .accessibilityIdentifier("appearance-mode")
                     .settingsRow(SettingsMatch.appearanceMode.id, highlighted: highlightedKey)
+
+                    SettingRow(SettingsMatch.interfaceDensity.title) {
+                        SegmentedSwitch(items: InterfaceDensity.allCases.map { .init($0, $0.title) },
+                                        selection: density) { density = $0 }
+                    }
+                    .settingsRow(SettingsMatch.interfaceDensity.id, highlighted: highlightedKey)
 
                     Button("Customize \(appearance.selectedName)") { appearance.customize() }
                         .accessibilityIdentifier("appearance-customize-theme")
                         .settingsRow(SettingsMatch.theme.id, highlighted: highlightedKey)
                 }
 
+                SettingsGroup("Typography") {
+                    SettingsPicker(title: SettingsMatch.contentSize.title, value: "\(contentSize) pt", selection: $contentSize) {
+                        ForEach(TypographyScale.contentRange, id: \.self) { Text("\($0) pt").tag($0) }
+                    }
+                    .settingsRow(SettingsMatch.contentSize.id, highlighted: highlightedKey)
+
+                    SettingsPicker(title: SettingsMatch.codeSize.title, value: "\(codeSize) pt", selection: $codeSize) {
+                        ForEach(TypographyScale.codeRange, id: \.self) { Text("\($0) pt").tag($0) }
+                    }
+                    .settingsRow(SettingsMatch.codeSize.id, highlighted: highlightedKey)
+                }
+
                 let sides: [AppearanceMode] = appearance.selection.mode == .system ? [.light, .dark] : [appearance.selection.mode]
                 ForEach(sides, id: \.self) { side in
                     let entries = appearance.entries(for: side)
-                    Section {
+                    SettingsGroup {
+                        SectionHeading("\(side.menuTitle) themes · \(appearance.themeName(for: side))")
+                            .accessibilityIdentifier("appearance-heading-\(side.rawValue)")
                         Text("Built-in").font(Typography.meta)
                         grid(entries.builtins, side: side)
                         Text("Yours").font(Typography.meta)
                         grid(entries.yours, side: side, importTile: true)
-                    } header: {
-                        Text("\(side.menuTitle) themes · \(appearance.themeName(for: side))")
-                            .accessibilityIdentifier("appearance-heading-\(side.rawValue)")
                     }
                 }
                 if let config = appearance.configPath {
-                    Section {
-                        LabeledContent("Configuration file") {
+                    SettingsGroup {
+                        SettingRow("Configuration file") {
                             Text(config).font(Typography.mono).textSelection(.enabled)
                         }
                     }
                 }
             }
         }
-        .settingsForm(highlighted: highlightedKey)
+        .settingsContent(highlighted: highlightedKey)
         .disabled(appearance.saving)
         .onDisappear { if appearance.editing { appearance.cancel() } }
     }
@@ -95,11 +115,11 @@ struct ThemeChooser: View {
         return Button { Task { await appearance.selectTheme(entry.name, notices: notices, manager: undoManager) } } label: {
             ThemeCard(theme: entry.theme)
                 .overlay(RoundedRectangle(cornerRadius: CornerRadius.row)
-                    .strokeBorder(assigned ? Color.accentColor : entry.theme.palette.border, lineWidth: assigned ? 2 : 1))
+                    .strokeBorder(assigned ? palette.keyboardFocus : entry.theme.palette.border, lineWidth: assigned ? 2 : 1))
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .workFocusRing()
+        .modifier(ThemeCardFocusRing())
         .accessibilityLabel(entry.name)
         .accessibilityAddTraits(assigned ? .isSelected : [])
         .accessibilityIdentifier("appearance-theme-\(entry.name)")
@@ -158,41 +178,43 @@ private struct CardGrid: Layout {
     }
 }
 
-/// A theme where its colors land in the app: the title bar, a heading, three status
-/// words, ANSI 1–6, a selected row and a primary button. It reads the theme it is given,
-/// not the environment, so every card in the chooser shows its own theme.
+/// A preview of the theme's text, status colors, ANSI palette, selection and button.
 struct ThemeCard: View {
     let theme: ThemeDefinition
 
     var body: some View {
         let palette = theme.palette
-        VStack(alignment: .leading, spacing: 0) {
-            palette.titlebarBackground.frame(height: Spacing.md)
-            VStack(alignment: .leading, spacing: Spacing.sm) {
-                Text(theme.name).font(Typography.textStrong).foregroundStyle(palette.emphasisInk).lineLimit(1)
-                HStack(spacing: Spacing.sm) {
-                    Text("Busy").foregroundStyle(palette.working)
-                    Text("Blocked").foregroundStyle(palette.warning)
-                    Text("Error").foregroundStyle(palette.failure)
-                }
-                .font(Typography.meta)
-                HStack(spacing: Spacing.xxs) {
-                    ForEach(1..<7) { index in Circle().fill(theme.terminal.indexed[index].color).frame(width: 8, height: 8) }
-                }
-                HStack(spacing: Spacing.xs) {
-                    Text("Selected row").foregroundStyle(palette.workSelectedText)
-                        .padding(.horizontal, Spacing.xs).padding(.vertical, Spacing.xxs)
-                        .background(palette.workSelectedFill, in: RoundedRectangle(cornerRadius: CornerRadius.row))
-                    Text("Run").foregroundStyle(palette.accentText)
-                        .padding(.horizontal, Spacing.sm).padding(.vertical, Spacing.xxs)
-                        .background(palette.accent, in: RoundedRectangle(cornerRadius: CornerRadius.control))
-                }
-                .font(Typography.meta).lineLimit(1).fixedSize()
+        VStack(alignment: .leading, spacing: Spacing.sm) {
+            Text(theme.name).font(Typography.textStrong).foregroundStyle(palette.emphasisInk).lineLimit(1)
+            HStack(spacing: Spacing.sm) {
+                Text("Busy").foregroundStyle(palette.working)
+                Text("Blocked").foregroundStyle(palette.warning)
+                Text("Error").foregroundStyle(palette.failure)
             }
-            .padding(Spacing.sm)
+            .font(Typography.meta)
+            HStack(spacing: Spacing.xxs) {
+                ForEach(1..<7) { index in Circle().fill(theme.terminal.indexed[index].color).frame(width: 8, height: 8) }
+            }
+            HStack(spacing: Spacing.xs) {
+                Text("Selected row").foregroundStyle(palette.workSelectedText)
+                    .padding(.horizontal, Spacing.xs).padding(.vertical, Spacing.xxs)
+                    .background(palette.workSelectedFill, in: RoundedRectangle(cornerRadius: CornerRadius.row))
+                Text("Run").foregroundStyle(palette.accentText)
+                    .padding(.horizontal, Spacing.sm).padding(.vertical, Spacing.xxs)
+                    .background(palette.accent, in: RoundedRectangle(cornerRadius: CornerRadius.control))
+            }
+            .font(Typography.meta).lineLimit(1).fixedSize()
         }
+        .padding(Spacing.sm)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(palette.background)
         .clipShape(RoundedRectangle(cornerRadius: CornerRadius.row))
+    }
+}
+
+private struct ThemeCardFocusRing: ViewModifier {
+    @Environment(\.isFocused) private var focused
+    func body(content: Content) -> some View {
+        content.keyboardFocusRing(focused, cornerRadius: CornerRadius.control)
     }
 }

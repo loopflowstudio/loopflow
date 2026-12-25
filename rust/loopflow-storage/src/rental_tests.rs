@@ -218,6 +218,7 @@ fn owned(label: &str, expires_at: Option<OffsetDateTime>, tasks: &[&str]) -> Poo
             pool: Some("lab".into()),
             cost_usd: Usd::ZERO,
             expires_at,
+            slots: 1,
         },
         tasks: tasks.iter().map(|t| TaskId::from_raw(*t)).collect(),
     }
@@ -231,14 +232,27 @@ fn lab(off: bool) -> Pool {
 }
 
 #[test]
-fn a_pool_places_work_on_its_first_free_unexpired_machine() {
-    let machines = [
+fn a_pool_places_work_on_its_least_loaded_unexpired_machine_with_room() {
+    let mut machines = [
         owned("old", Some(now() - time::Duration::days(1)), &[]),
         owned("busy", None, &["task_00000000000000000000000000000001"]),
         owned("mini", None, &[]),
     ];
+    machines[1].ownership.slots = 2;
     let free = free_machine(&lab(false), &machines, now()).unwrap();
     assert_eq!(free.label(), "mini");
+    machines[2].tasks = machines[1].tasks.clone();
+    assert_eq!(
+        free_machine(&lab(false), &machines, now()).unwrap().label(),
+        "busy"
+    );
+
+    let mut tied = [owned("first", None, &[]), owned("second", None, &[])];
+    tied.sort_by(|a, b| b.machine.id.as_str().cmp(a.machine.id.as_str()));
+    assert_eq!(
+        free_machine(&lab(false), &tied, now()).unwrap().machine.id,
+        tied[1].machine.id
+    );
 }
 
 #[test]
@@ -251,7 +265,7 @@ fn a_pool_refuses_when_off_empty_or_busy_and_names_why() {
         free_machine(&lab(false), &[], now()),
         Err(PoolRefusal::Empty(_))
     ));
-    let busy = [
+    let mut busy = [
         owned("old", Some(now()), &[]),
         owned("mini", None, &["task_00000000000000000000000000000001"]),
     ];
@@ -259,6 +273,32 @@ fn a_pool_refuses_when_off_empty_or_busy_and_names_why() {
     assert_eq!(
         refusal.to_string(),
         "pool lab has no free machine: old expired, mini holds task_00000000000000000000000000000001"
+    );
+    busy[1].ownership.slots = 2;
+    assert!(free_machine(&lab(false), &busy, now()).is_ok());
+    busy[1]
+        .tasks
+        .push(TaskId::from_raw("task_00000000000000000000000000000002"));
+    assert!(free_machine(&lab(false), &busy, now())
+        .unwrap_err()
+        .to_string()
+        .ends_with("(2/2)"));
+}
+
+#[test]
+fn pool_machine_ownership_wire_includes_slots() {
+    let mut wire: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../tests/fixtures/dto/pool_machine_ownership.json"
+    ))
+    .unwrap();
+    let ownership: Ownership = serde_json::from_value(wire.clone()).unwrap();
+    assert_eq!(ownership.slots, 2);
+    assert_eq!(serde_json::to_value(ownership).unwrap(), wire);
+    wire.as_object_mut().unwrap().remove("slots").unwrap();
+    let error = serde_json::from_value::<Ownership>(wire).unwrap_err();
+    assert!(
+        error.to_string().contains("missing field `slots`"),
+        "{error}"
     );
 }
 

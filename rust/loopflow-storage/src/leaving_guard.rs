@@ -200,6 +200,10 @@ mod tests {
         for sql in [
             "SELECT issue_title, branch FROM tasks",
             "SELECT * FROM work_pane_layouts",
+            "SELECT * FROM dashboards",
+            "SELECT * FROM dashboard_arrangements",
+            "SELECT * FROM task_orders",
+            "SELECT * FROM wave_lifecycle_operations",
             "UPDATE tasks SET worktree=NULL",
             "INSERT INTO relocated_task_processes(task_id,process_id) VALUES('t','p')",
             "SELECT task_order_json FROM tracker_projects",
@@ -208,9 +212,6 @@ mod tests {
             assert!(error.is_some(), "{sql} was allowed");
         }
         conn.prepare("SELECT issue_title, planning_rank FROM tasks")
-            .unwrap();
-        // `keep_task_orders` takes back what `task_facts_once` marked leaving.
-        conn.prepare("SELECT repository_id, task_ids_json FROM task_orders")
             .unwrap();
         // Triggers that still compare every column keep working.
         conn.execute(

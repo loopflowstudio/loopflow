@@ -25,6 +25,14 @@ fn write(home: &Path, file: &str, text: &str) {
     std::fs::write(path, text).unwrap();
 }
 
+fn has_conflict() -> bool {
+    let path = super::receipts(&crate::store::lf_home_dir());
+    super::read_receipts(&path)
+        .unwrap()
+        .values()
+        .any(|receipt| receipt.status == "conflict")
+}
+
 fn inspected(
     repo: &Path,
     skill: Option<&str>,
@@ -113,27 +121,16 @@ fn forwarded_general_choice_excludes_executor_definition_preferences() {
             std::fs::read_to_string(executor.path().join(".lf/skills/probe.md")).unwrap(),
             body
         );
-        let receipts = remote::inspect(false, false).unwrap();
-        assert!(receipts
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|entry| entry["receipt"]["status"] == "conflict"));
+        assert!(has_conflict());
     }
     assert_eq!(
         probe(repo.path()).config.agent().unwrap(),
         "claude:executor"
     );
-    remote::inspect(true, false).unwrap();
-    assert_eq!(probe(repo.path()).config.agent().unwrap(), "codex:origin");
-    let retained = std::fs::read_to_string(executor.path().join(".lf/skills/probe.md")).unwrap();
-    assert!(retained.contains("Executor instructions."));
-    assert!(retained.contains("chrome: true"));
-    assert!(retained.contains("# independent preferences"));
 }
 
 #[test]
-fn origin_skill_fallback_survives_transport_and_explicit_adoption() {
+fn origin_skill_fallback_survives_transport() {
     let _env = loopflow_test_support::env_lock().lock().unwrap();
     let repo = TestRepo::new();
     repo.create_file("reference.md", "Reference from the executor checkout.");
@@ -180,16 +177,15 @@ fn origin_skill_fallback_survives_transport_and_explicit_adoption() {
             "claude:repository"
         );
     }
-    remote::inspect(true, false).unwrap();
+    std::fs::remove_file(repo.path().join(".lf/skills/probe.md")).unwrap();
     assert_eq!(
         probe(repo.path()).config.agent().unwrap(),
-        "claude:repository"
+        "claude:executor"
     );
-    std::fs::remove_file(repo.path().join(".lf/skills/probe.md")).unwrap();
-    assert_eq!(probe(repo.path()).config.agent().unwrap(), "codex:origin");
-    let retained = std::fs::read_to_string(executor.path().join(".lf/skills/probe.md")).unwrap();
-    assert!(retained.contains("default_agent: codex:origin"));
-    assert!(retained.ends_with("Executor body."));
+    let _profile = EnvVarGuard::set(
+        remote::PROFILE_ENV,
+        &serde_json::to_string(&profile).unwrap(),
+    );
     // Transport carries references, not their files; preparation keeps its actionable error.
     std::fs::remove_file(repo.path().join("reference.md")).unwrap();
     let config = crate::config::load_config(Some(repo.path()))
@@ -303,17 +299,6 @@ fn graph_preferences_keep_authored_identity_through_composition_capture_and_rete
         write(executor.path(), "graphs/inner.yaml", topology);
     }
     assert_eq!(selected()[0].agent().unwrap(), "claude:executor");
-    remote::inspect(true, false).unwrap();
-    let configs: Vec<_> = steps(repo.path())
-        .into_iter()
-        .map(|skill| resolve(repo.path(), skill).config)
-        .collect();
-    assert_eq!(configs[0].agent().unwrap(), "codex:named");
-    assert_eq!(configs[1].agent().unwrap(), "codex:anonymous");
-    let retained = std::fs::read_to_string(executor.path().join(".lf/graphs/inner.yaml")).unwrap();
-    assert!(retained.contains("# executor topology"));
-    assert!(retained.contains("chrome: true"));
-    assert!(retained.contains("id: work"));
     // General origin choices also exclude every executor occurrence preference.
     let mut general = profile;
     general.definitions.clear();
@@ -385,7 +370,7 @@ fn captured_origin_instructions_keep_executor_host_preferences() {
 }
 
 #[test]
-fn retained_definitions_refresh_and_remove_only_unchanged_preferences() {
+fn retained_definitions_refresh_and_conflict_once_the_executor_edits_them() {
     let _env = loopflow_test_support::env_lock().lock().unwrap();
     let repo = TestRepo::new();
     let origin = tempfile::tempdir().unwrap();
@@ -421,7 +406,7 @@ fn retained_definitions_refresh_and_remove_only_unchanged_preferences() {
     receive(&profile);
     receive(&first);
     assert_eq!(probe(repo.path()).config.agent().unwrap(), "codex:second");
-    // Body edits do not transfer preference ownership. Preference deletion does.
+    // Deleting a retained preference leaves it deleted and records the conflict.
     write(
         executor.path(),
         "skills/probe.md",
@@ -431,23 +416,7 @@ fn retained_definitions_refresh_and_remove_only_unchanged_preferences() {
     receive(&profile);
     let saved = std::fs::read_to_string(executor.path().join(".lf/skills/probe.md")).unwrap();
     assert!(!saved.contains("default_agent"));
-    let receipt = remote::inspect(false, false).unwrap();
-    assert!(receipt
-        .as_array()
-        .unwrap()
-        .iter()
-        .any(|entry| entry["receipt"]["status"] == "conflict"));
-    remote::inspect(true, false).unwrap();
-    assert_eq!(probe(repo.path()).config.agent().unwrap(), "codex:second");
-    profile.revision += 1;
-    profile.definitions.clear();
-    receive(&profile);
-    let saved = std::fs::read_to_string(executor.path().join(".lf/skills/probe.md")).unwrap();
-    assert!(!saved.contains("default_agent"));
-    assert!(!saved.contains("exclude"));
-    assert!(saved.contains("chrome: true"));
-    assert!(saved.contains("model: native-model"));
-    assert!(saved.ends_with("Changed executor body."));
+    assert!(has_conflict());
 }
 
 #[test]
@@ -485,10 +454,6 @@ fn unavailable_retention_keeps_forwarded_work_and_never_installs_definitions() {
         std::fs::read_to_string(executor.path().join(".lf/graphs/inner.yaml")).unwrap(),
         topology
     );
-    assert!(remote::inspect(true, false)
-        .unwrap_err()
-        .to_string()
-        .contains("missing incoming occurrences"));
     // Invalid unrelated executor preferences may prevent retention, not forwarded work.
     write(
         executor.path(),

@@ -8,13 +8,12 @@ public struct SubmittedCreation: Codable, Sendable, Identifiable {
     public let version: Int
     public let submittedAt: Date
     public var id: String { requestID }
-    /// The Task the saved request names (`session.new` for a Task), whose
-    /// Machine keeps the receipt.
+    /// Work helps the gateway route recovery when it has no saved origin.
     public var task: String? {
-        (try? JSONSerialization.jsonObject(with: payload) as? [String: Any])?["task"] as? String
+        let fields = try? JSONSerialization.jsonObject(with: payload) as? [String: Any]
+        return (fields?["work_id"] ?? fields?["work"] ?? fields?["task"]) as? String
     }
 }
-
 
 public struct SubmittedCreationError: LocalizedError {
     public let requestID: String
@@ -55,17 +54,21 @@ public actor CreationSubmissions {
         return directory.appendingPathComponent(name).appendingPathExtension("json")
     }
 
-    public func save(_ record: SubmittedCreation) throws {
+    public func save(_ record: SubmittedCreation) throws -> SubmittedCreation {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let file = url(record.id)
         if FileManager.default.fileExists(atPath: file.path) {
-            let existing = try JSONDecoder().decode(SubmittedCreation.self, from: Data(contentsOf: file))
-            guard existing.payload == record.payload, existing.destination == record.destination else {
+            let decoder = JSONDecoder()
+            let existing = try decoder.decode(SubmittedCreation.self, from: Data(contentsOf: file))
+            // Key order can change. Compare as JSON, then replay the saved bytes and revision.
+            guard existing.destination == record.destination,
+                  try decoder.decode(JSONValue.self, from: existing.payload) == decoder.decode(JSONValue.self, from: record.payload) else {
                 throw RegistryQueryError("This creation identity already has another submitted request")
             }
-            return
+            return existing
         }
         try JSONEncoder().encode(record).write(to: file, options: .atomic)
+        return record
     }
 
     public func pending() throws -> [SubmittedCreation] {
@@ -91,8 +94,7 @@ public actor CreationSubmissions {
     public func record(_ change: ServedWrite, requestID: String) async throws -> SubmittedCreation {
         let record = SubmittedCreation(requestID: requestID, destination: try await currentMachine(),
             payload: try JSONEncoder().encode(change), version: ServerProtocol.revision, submittedAt: Date())
-        try save(record)
-        return record
+        return try save(record)
     }
 
     public func submit(_ change: ServedWrite, requestID: String) async throws -> String {
@@ -113,22 +115,23 @@ public actor CreationSubmissions {
         guard try await currentMachine() == record.destination else {
             throw RegistryQueryError("Waiting for the original Machine \(record.destination)")
         }
-        var receipt = try await receipt(record)
-        if receipt == nil || receipt?.disposition == .continue {
-            // Revisions 15 and 16 encode the same creation requests.
-            guard record.version == 15 || record.version == ServerProtocol.revision else {
-                throw RegistryQueryError("This submitted creation requires protocol revision \(record.version); its request is retained")
-            }
-            _ = try await send(record.payload)
-            receipt = try await self.receipt(record)
-            guard receipt != nil else { throw RegistryQueryError("The Machine has no receipt for creation \(record.id)") }
+        if let receipt = try await receipt(record), receipt.disposition != .continue {
+            return receipt
+        }
+        // Revision 31 introduced the current Work, Run and Session requests.
+        guard (31...ServerProtocol.revision).contains(record.version) else {
+            throw RegistryQueryError("This submitted creation requires protocol revision \(record.version); its request is retained")
+        }
+        _ = try await send(record.payload)
+        guard let receipt = try await receipt(record) else {
+            throw RegistryQueryError("The Machine has no receipt for creation \(record.id)")
         }
         return receipt
     }
 
     private func receipt(_ record: SubmittedCreation) async throws -> CreationLookup? {
         let receipt = try await lookup(record.id, record.task).decode(CreationLookup?.self)
-        guard receipt == nil || receipt?.requestId == record.id else {
+        guard receipt == nil || receipt?.creationId == record.id else {
             throw RegistryQueryError("The Machine returned the receipt for another creation")
         }
         return receipt

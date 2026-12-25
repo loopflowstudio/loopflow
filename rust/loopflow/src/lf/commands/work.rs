@@ -8,11 +8,497 @@ use loopflow_execution::ops::{planning_sync, tracker, work};
 use loopflow_execution::repository::{discover, location};
 use loopflow_execution::runtime::block_on;
 use loopflow_execution::store::{read_existing_registry, Store};
+use loopflow_model::contract::{Work, WorkDetail, WorkExecution};
 use loopflow_model::id::WorkId;
 use loopflow_model::plan::PlanField;
 use loopflow_storage::planning_sync::TrackerKind;
-use loopflow_storage::sqlite::work_tree::WorkRow;
+use loopflow_storage::sqlite::work_tree::{WorkLink, WorkRow};
 use serde_json::json;
+
+/// `directory` scopes a selector; an ID needs none.
+fn read_saved<T>(
+    directory: Option<&Path>,
+    address: &str,
+    read: impl FnOnce(Option<&Path>, Option<&Path>, &str) -> Result<Option<T>>,
+) -> Result<T> {
+    let repo = directory
+        .map(loopflow_execution::repository::containing)
+        .transpose()?
+        .flatten();
+    let checkout =
+        directory.and_then(|directory| loopflow_execution::git::worktree_root(directory).ok());
+    read(
+        repo.as_ref().map(|repo| repo.as_path()),
+        checkout.as_deref(),
+        address,
+    )?
+    .ok_or_else(|| {
+        loopflow_execution::engine::Error::new(
+            loopflow_execution::engine::ErrorCode::NotFound,
+            format!("Work {address:?} was not found"),
+        )
+        .with(json!({ "work": address }))
+        .into()
+    })
+}
+
+pub(super) fn detail(directory: Option<&Path>, address: &str) -> Result<WorkDetail> {
+    read_saved(directory, address, work::detail)
+}
+
+/// The name people scan for: a short name, a tracker key, or the first six
+/// characters of the ID. `--json` carries the full ID.
+fn work_label(work: &Work) -> String {
+    work.short_name
+        .as_deref()
+        .or_else(|| work.tracker.as_ref()?.identifier.as_deref())
+        .map(str::to_owned)
+        .unwrap_or_else(|| {
+            let id = work.id.as_str();
+            let id = id.split_once('_').map_or(id, |(_, rest)| rest);
+            id.chars().take(6).collect()
+        })
+}
+
+pub(super) fn name(directory: &Path, address: &str) -> Result<String> {
+    Ok(work_label(&detail(Some(directory), address)?.work))
+}
+
+pub fn show(directory: &Path, address: &str, json: bool, subscribe: bool) -> Result<()> {
+    if subscribe {
+        return subscribe_detail(
+            Some(directory.to_owned()),
+            address.to_owned(),
+            loopflow_execution::read_stream::Transport::Stdio,
+        )
+        .map(drop);
+    }
+    let detail = detail(Some(directory), address)?;
+    if json {
+        println!(
+            "{}",
+            loopflow_execution::read_stream::selected_answer(&detail)?
+        );
+        return Ok(());
+    }
+    let personal = !detail.lineage.iter().any(|work| work.is_repository());
+    if personal {
+        println!("{}", detail.work.title);
+    } else {
+        println!("{} · {}", work_label(&detail.work), detail.work.title);
+    }
+    if !detail.brief.is_empty() && detail.brief.trim() != detail.work.title.trim() {
+        println!("{}", detail.brief);
+    }
+    if personal {
+        return Ok(());
+    }
+    let auto = work::auto(&detail.work.id)?
+        .map(|auto| super::task_row::auto_phrase(&auto))
+        .unwrap_or_default();
+    if let Some(state) = detail.execution {
+        println!("{}{auto}", state.sentence);
+        if let Some(run) = state.primary_run {
+            println!("  Run {}", run.id);
+        }
+        for workspace in state.workspaces {
+            println!("  Workspace {} · {}", workspace.branch, workspace.path);
+            if let Some(pr) = workspace.pull_request {
+                if let (Some(number), Some(url)) = (pr.number, pr.url) {
+                    println!("  PR #{number} · {} · {url}", pr.phase.as_str());
+                }
+            }
+        }
+        for session in state.sessions {
+            println!("  Session {} · {}", session.id, session.title);
+        }
+    } else if let Some(machine) = detail
+        .work
+        .owner
+        .as_ref()
+        .and_then(|owner| owner.machine_id.as_ref())
+        .map(work::remote_owner)
+        .transpose()?
+        .flatten()
+    {
+        let id = &detail.work.id;
+        println!(
+            "Runs on {machine} (execution unobserved here; run lf --machine {machine} work show {id}){auto}"
+        );
+    } else {
+        println!("No live execution recorded here.{auto}");
+    }
+    Ok(())
+}
+
+pub(crate) fn subscribe_tree(
+    root: Option<WorkId>,
+    depth: Option<u32>,
+    include_ended: bool,
+    transport: loopflow_execution::read_stream::Transport,
+) -> Result<Option<loopflow_execution::read_stream::Subscription>> {
+    use loopflow_execution::read_stream::{start, Watch};
+    start(
+        Watch::Planning,
+        (root, depth, include_ended),
+        |store, (root, depth, include_ended)| async move {
+            work::tree_in(
+                store.as_deref().map(|store| &store.sqlite),
+                root.as_ref(),
+                depth,
+                include_ended,
+            )
+        },
+        transport,
+    )
+}
+
+pub(crate) fn subscribe_detail(
+    directory: Option<std::path::PathBuf>,
+    work: String,
+    transport: loopflow_execution::read_stream::Transport,
+) -> Result<Option<loopflow_execution::read_stream::Subscription>> {
+    #[derive(Clone, serde::Deserialize)]
+    struct Args {
+        work: String,
+    }
+    use loopflow_execution::read_stream::{start, Watch};
+    start(
+        Watch::State,
+        Args { work },
+        move |_, args| {
+            let directory = directory.clone();
+            async move { detail(directory.as_deref(), &args.work) }
+        },
+        transport,
+    )
+}
+
+/// Default closed Work page size, also used by the released Desktop reader.
+pub const CLOSED_TASK_PAGE: usize = 50;
+
+#[derive(Debug, Clone, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct InventoryFilters {
+    query: Option<String>,
+    #[serde(alias = "wave")]
+    work: Option<String>,
+    project: Option<String>,
+    state: Option<String>,
+    named: Option<bool>,
+    pinned: Option<bool>,
+    depth: Option<u32>,
+}
+
+impl InventoryFilters {
+    fn as_query(&self) -> loopflow_storage::sqlite::work_tree::WorkListQuery<'_> {
+        loopflow_storage::sqlite::work_tree::WorkListQuery {
+            scope: self.work.as_deref(),
+            text: self.query.as_deref(),
+            project: self.project.as_deref(),
+            state: self.state.as_deref(),
+            named: self.named.unwrap_or(false),
+            pinned: self.pinned.unwrap_or(false),
+            depth: self.depth,
+            ..Default::default()
+        }
+    }
+}
+
+#[derive(serde::Serialize)]
+struct InventoryItem {
+    task: super::task_row::TaskRow,
+    execution: Option<WorkExecution>,
+    lifecycle: Option<loopflow_storage::execution::TaskState>,
+    section: loopflow_storage::execution::TaskSection,
+    owner: Option<loopflow_model::durable::TaskOwner>,
+    runs_on: Option<loopflow_model::durable::TaskRunsOn>,
+    pr: Option<loopflow_model::plan::PublishedPullRequest>,
+    held: bool,
+}
+
+impl From<work::InventoryRow> for InventoryItem {
+    fn from(row: work::InventoryRow) -> Self {
+        Self {
+            task: row.planning.work.into(),
+            execution: row.execution,
+            lifecycle: row.lifecycle,
+            section: row.section,
+            owner: row.planning.owner,
+            runs_on: row.planning.runs_on,
+            pr: row.planning.pr,
+            held: row.planning.held,
+        }
+    }
+}
+
+pub fn list(directory: &Path, args: &crate::lf::TaskListArgs, json: bool) -> Result<()> {
+    use loopflow_execution::read_stream::{run, selected_answer, Watch};
+
+    let repository = loopflow_execution::repository::containing(directory)?;
+    let Some(repo) = repository.as_ref().filter(|_| !args.all) else {
+        return list_saved(directory, args, json);
+    };
+    let heading = repo
+        .as_path()
+        .file_name()
+        .and_then(|name| name.to_str())
+        .map_or_else(|| repo.to_string(), str::to_owned);
+    let repo = repo.to_string();
+    let filters = InventoryFilters {
+        query: args.query.clone(),
+        work: args.work.clone(),
+        project: args.project.clone(),
+        state: args.state.clone(),
+        named: args.named.then_some(true),
+        pinned: args.attended.then_some(true),
+        depth: args.depth,
+    };
+    if args.subscribe {
+        return run(Watch::State, filters, move |store, filters| {
+            let repo = repo.clone();
+            async move {
+                let rows = match store {
+                    Some(store) => work::inventory_in(&store.sqlite, &repo, &filters.as_query())?,
+                    None => Vec::new(),
+                };
+                Ok(rows
+                    .into_iter()
+                    .map(InventoryItem::from)
+                    .collect::<Vec<_>>())
+            }
+        });
+    }
+    let since = args
+        .since
+        .as_deref()
+        .map(|since| {
+            let since =
+                loopflow_execution::output::parse_since(since, time::OffsetDateTime::now_utc())?;
+            Ok::<_, anyhow::Error>(
+                since
+                    .to_offset(time::UtcOffset::UTC)
+                    .replace_nanosecond(0)?
+                    .format(&time::format_description::well_known::Rfc3339)?,
+            )
+        })
+        .transpose()?;
+    let rows = work::inventory(
+        &repo,
+        &loopflow_storage::sqlite::work_tree::WorkListQuery {
+            closed: args.closed,
+            since: since.as_deref(),
+            after: args.after.as_deref(),
+            limit: args.limit,
+            ..filters.as_query()
+        },
+    )?;
+    if args.closed {
+        let more = rows.len() > args.limit;
+        let tasks: Vec<_> = rows
+            .into_iter()
+            .take(args.limit)
+            .map(InventoryItem::from)
+            .collect();
+        let next = tasks
+            .last()
+            .filter(|_| more)
+            .map(|row| row.task.id.as_str());
+        if json {
+            println!(
+                "{}",
+                selected_answer(&json!({ "tasks": tasks, "next": next }))?
+            );
+        } else {
+            println!("{heading} · closed Work");
+            for row in &tasks {
+                let task = &row.task;
+                let ended = task
+                    .ended_at
+                    .map(loopflow_execution::output::format_time)
+                    .unwrap_or_else(|| "-".into());
+                println!("{} · {ended} · {}", task.identifier, task.title);
+            }
+            if let Some(next) = next {
+                println!("more: lf work ls --closed --after {next} (keep the same filters)");
+            }
+        }
+    } else if json {
+        let items: Vec<_> = rows.into_iter().map(InventoryItem::from).collect();
+        println!("{}", selected_answer(&items)?);
+    } else {
+        println!("{heading} · open Work");
+        print_tree(&rows);
+    }
+    Ok(())
+}
+
+fn list_saved(directory: &Path, args: &crate::lf::TaskListArgs, json: bool) -> Result<()> {
+    ensure!(
+        args.query.is_none()
+            && !args.named
+            && !args.attended
+            && args.project.is_none()
+            && args.state.is_none()
+            && !args.closed,
+        "search and inventory filters require a Git checkout without --all"
+    );
+    let root = args
+        .work
+        .as_deref()
+        .map(|address| read_saved(Some(directory), address, work::select))
+        .transpose()?;
+    if args.subscribe {
+        subscribe_tree(
+            root,
+            args.depth,
+            false,
+            loopflow_execution::read_stream::Transport::Stdio,
+        )?;
+        return Ok(());
+    }
+
+    let tree = work::tree(root.as_ref(), args.depth, false)?;
+    if json {
+        println!(
+            "{}",
+            loopflow_execution::read_stream::selected_answer(&tree)?
+        );
+        return Ok(());
+    }
+
+    let mut children = std::collections::HashMap::<_, Vec<_>>::new();
+    let mut works = tree.works.iter();
+    let root = works.next();
+    for work in works {
+        children
+            .entry(work.parent_id.as_ref())
+            .or_default()
+            .push(work);
+    }
+    println!(
+        "{} · saved plan",
+        root.map_or("My Work", |root| &root.title)
+    );
+    let mut stack = Vec::new();
+    if let Some(root) = root {
+        stack.extend(
+            children
+                .remove(&Some(&root.id))
+                .into_iter()
+                .flatten()
+                .rev()
+                .map(|work| (work, 1)),
+        );
+    }
+    while let Some((work, depth)) = stack.pop() {
+        let indent = "  ".repeat(depth);
+        println!("{indent}{} · {}", work_label(work), work.title);
+        if let Some(children) = children.remove(&Some(&work.id)) {
+            stack.extend(children.into_iter().rev().map(|child| (child, depth + 1)));
+        }
+    }
+    Ok(())
+}
+
+fn print_tree(rows: &[work::InventoryRow]) {
+    use std::collections::{HashMap, HashSet};
+
+    let visible: HashSet<_> = rows.iter().map(|row| &row.planning.work.id).collect();
+    let mut children = HashMap::<_, Vec<_>>::new();
+    let mut roots = Vec::new();
+    for row in rows {
+        let parent = row.planning.work.parent_id.as_ref();
+        if let Some(parent) = parent.filter(|id| visible.contains(id)) {
+            children.entry(parent).or_default().push(row);
+        } else {
+            roots.push(row);
+        }
+    }
+    let mut stack: Vec<_> = roots.into_iter().rev().map(|row| (row, 0)).collect();
+    let mut previous_ended = None;
+    while let Some((row, mut depth)) = stack.pop() {
+        let work = &row.planning.work;
+        if depth == 0 {
+            let ended = work
+                .parent_id
+                .as_ref()
+                .filter(|_| row.planning.ended_parent);
+            if let Some(parent) = ended {
+                if ended != previous_ended {
+                    println!("{parent} (ended)");
+                }
+                depth += 1;
+            }
+            previous_ended = ended;
+        }
+        let indent = "  ".repeat(depth);
+        let state = match (&row.moving, &row.planning.runs_on) {
+            (Some(moving), _) => format!(" · {moving}"),
+            (None, Some(remote)) => format!(
+                " · {} (execution unobserved)",
+                loopflow_execution::ops::task_ownership::runs_elsewhere(remote)
+            ),
+            (None, None) if row.planning.held => " · Held".into(),
+            (None, None) => row
+                .execution
+                .as_ref()
+                .filter(|_| row.section != loopflow_storage::execution::TaskSection::Area)
+                .map_or_else(String::new, |state| format!(" · {}", state.sentence)),
+        };
+        let owner = row
+            .planning
+            .owner
+            .as_ref()
+            .filter(|_| row.planning.runs_on.is_none())
+            .map_or_else(String::new, |owner| format!(" · {}", owner.who()));
+        let pr = row.planning.pr.as_ref().map_or_else(String::new, |pr| {
+            format!(" · #{} {}", pr.number, pr.phase.as_str())
+        });
+        println!(
+            "{indent}{}{owner}{state}{pr} · {}",
+            work.identifier, work.title
+        );
+        if let Some(children) = children.remove(&work.id) {
+            stack.extend(children.into_iter().rev().map(|child| (child, depth + 1)));
+        }
+    }
+}
+
+/// Print a Work subtree's recorded spend, one line per Machine.
+pub fn print_spend(directory: &Path, address: &str) -> Result<()> {
+    let spend = read_saved(Some(directory), address, work::spend)?;
+    println!("SPEND (all Machines)");
+    for line in spend_lines(&spend) {
+        println!("{line}");
+    }
+    Ok(())
+}
+
+fn spend_lines(spend: &loopflow_model::contract::WorkSpend) -> Vec<String> {
+    if spend.machines.is_empty() {
+        return vec!["No recorded spend.".to_owned()];
+    }
+    let tokens =
+        |count: Option<u64>| count.map_or_else(|| "unknown".to_owned(), |count| count.to_string());
+    spend
+        .machines
+        .iter()
+        .map(|value| {
+            let cost = value
+                .usage
+                .cost_usd
+                .map_or_else(|| "unpriced".to_owned(), |cost| format!("${cost:.2}"));
+            format!(
+                "{} · {:?} · {cost} · {} in / {} out",
+                value.machine_id,
+                value.completeness,
+                tokens(value.usage.input_tokens),
+                tokens(value.usage.output_tokens)
+            )
+        })
+        .collect()
+}
 
 pub fn lookup(directory: &Path, address: &str) -> Result<Option<WorkRow>> {
     let Some(store) = read_existing_registry()? else {
@@ -108,7 +594,7 @@ pub(crate) fn create_named(
         if let Some(description) = description {
             fields.push(PlanField::Description(Some(description)));
         }
-        let work = work::create(&store.sqlite, &repo.to_string(), &fields)?;
+        let work = work::create(&store.sqlite, &fields)?;
         let work = if let Some(provider) = project_tracker {
             tracker::link_work_project(&store, repo.as_path(), &work, provider, None)
                 .await
@@ -171,7 +657,7 @@ pub(crate) fn update(
             "work update requires --name, --title, --description, --edit, --rank, --assignee or --parent"
         );
         let tracker = tracker::local_tracker(&store.sqlite, repo.as_path());
-        let work = work::update(&store.sqlite, &repo.to_string(), id, &fields, tracker, rank)?;
+        let work = work::update(&store.sqlite, id, &fields, tracker, rank)?;
         let owner = loopflow_storage::sqlite::tracker_actions::ActionOwner::Task(
             loopflow_model::durable::TaskId::from_raw(id.as_str()),
         );
@@ -180,16 +666,27 @@ pub(crate) fn update(
     })
 }
 
-pub fn links(directory: &Path, address: &str, json: bool) -> Result<()> {
+fn links_in(directory: &Path, address: &str) -> Result<(WorkId, Vec<WorkLink>)> {
     let repo = discover(directory)?;
     let store = read_existing_registry()?.context("no saved Work")?;
     let work = require_work(&store, &repo.to_string(), address)?;
     let links = store.sqlite.work_links(&work.id)?;
+    Ok((work.id, links))
+}
+
+/// The tracker links on Work and its ancestors.
+pub(crate) fn work_links(work: &WorkId) -> Result<Vec<WorkLink>> {
+    let store = read_existing_registry()?.context("no saved Work")?;
+    Ok(store.sqlite.work_links(work)?)
+}
+
+pub fn links(directory: &Path, address: &str, json: bool) -> Result<()> {
+    let (id, links) = links_in(directory, address)?;
     if json {
         println!("{}", serde_json::to_string_pretty(&links)?);
     } else {
         for link in links {
-            let inherited = if link.work_id == work.id {
+            let inherited = if link.work_id == id {
                 ""
             } else {
                 " (inherited)"
@@ -213,9 +710,13 @@ pub(crate) fn change_project_link(
     unlink: bool,
 ) -> Result<WorkRow> {
     let repo = discover(directory)?;
-    let (provider, _) = target
-        .split_once(':')
-        .context("expected provider:project")?;
+    let Some((provider, "project")) = target.split_once(':') else {
+        return Err(loopflow_execution::engine::Error::new(
+            loopflow_execution::engine::ErrorCode::Invalid,
+            "expected provider:project",
+        )
+        .into());
+    };
     let provider = TrackerKind::parse(provider)?;
     block_on(async {
         let store = planning_sync::planning_store().await?;
@@ -230,64 +731,83 @@ pub(crate) fn change_project_link(
     })
 }
 
-pub(crate) fn retire(
-    directory: &Path,
-    address: &str,
+/// `run.continue` on the Machine that runs the Task.
+pub(super) fn continue_run(
+    work: &WorkId,
+    request: loopflow_execution::engine::task::TaskRunRequest,
+    environment: &[(String, String)],
+) -> Result<loopflow_execution::engine::task::TaskRun> {
+    let store = block_on(super::session::open_shared_store())?;
+    let id = loopflow_model::durable::TaskId::from_raw(work.as_str());
+    let saved = store
+        .sqlite
+        .task(&id)?
+        .with_context(|| format!("Work {work} was not found"))?;
+    let repo = loopflow_execution::ops::task::repository_for_task(&store, &saved)?;
+    Ok(loopflow_execution::engine::task::run(
+        &repo,
+        work.as_str(),
+        &request,
+        environment,
+    )?)
+}
+
+/// `work.auto` on the Machine that runs the Task.
+pub(super) fn set_auto(
+    work: &WorkId,
+    auto: bool,
     reason: Option<&str>,
-    json: bool,
-    io: &mut CommandIo<'_>,
-) -> Result<()> {
-    let repo = discover(directory)?;
-    block_on(async {
-        let store = std::sync::Arc::new(planning_sync::planning_store().await?);
-        let work = require_work(&store, &repo.to_string(), address)?;
-        ensure!(
-            !work.id.is_repository(),
-            "the repository root has no Work lifecycle"
-        );
-        let retired = loopflow_execution::ops::task::retire_work(
-            &store,
-            repo.as_path(),
-            &work.id,
-            reason.unwrap_or("explicit Work retirement"),
-        )
-        .await?;
-        if json {
-            let work = require_work(&store, &repo.to_string(), work.id.as_str())?;
-            return print(&work, true, io);
-        }
-        // The receipt names the address as it was: ending frees the name, so a reread prints the ID.
-        let count = retired.children.len();
-        if count == 0 {
-            writeln!(
-                io.output,
-                "{}: retired; no open children moved",
-                work.identifier
-            )?;
-        } else {
-            let parent = store
-                .sqlite
-                .work_label(&loopflow_model::durable::TaskId::from_raw(
-                    retired.parent.as_str(),
-                ))?;
-            let unit = if count == 1 { "child" } else { "children" };
-            writeln!(
-                io.output,
-                "{}: retired; moved {count} open {unit} to {parent}",
-                work.identifier
-            )?;
-        }
-        Ok(())
+    environment: &[(String, String)],
+) -> Result<loopflow_model::contract::WorkAutoChange> {
+    use loopflow_execution::engine::task;
+    use loopflow_storage::sqlite::AutoState;
+
+    let store = block_on(super::session::open_shared_store())?;
+    let id = loopflow_model::durable::TaskId::from_raw(work.as_str());
+    let was_on = store
+        .sqlite
+        .task_auto(&id)?
+        .is_some_and(|mark| mark.state == AutoState::On);
+    if auto {
+        let missing = || format!("Work {work} was not found");
+        let saved = store.sqlite.task(&id)?.with_context(missing)?;
+        let repo = loopflow_execution::ops::task::repository_for_task(&store, &saved)?;
+        task::auto_on(
+            &repo,
+            work.as_str(),
+            environment,
+            super::super::navigation::command_merges,
+        )?;
+    } else {
+        task::auto_off(work.as_str(), reason)?;
+    }
+    Ok(loopflow_model::contract::WorkAutoChange {
+        machine_id: store.sqlite.saved_local_machine()?.id,
+        was_on,
+        execution: loopflow_execution::ops::machine_state::execution(&store.sqlite, work)?,
     })
 }
 
-pub(crate) fn pin(directory: &Path, address: &str, pin: bool) -> Result<()> {
+pub(crate) fn set_attended(
+    directory: &Path,
+    address: &str,
+    attended: bool,
+) -> Result<WorkExecution> {
     let repo = discover(directory)?;
-    block_on(async {
+    let work = block_on(async {
         let store = planning_sync::planning_store().await?;
-        let work = require_work(&store, &repo.to_string(), address)?;
-        Ok(work::pin(&store.sqlite, &work.id, pin)?)
+        require_work(&store, &repo.to_string(), address)
+    })?;
+    let super::write::WriteResult::WorkAttend(attendance) = (super::write::Write::WorkAttend {
+        work_id: work.id,
+        attended,
+        machine: None,
     })
+    .run()?
+    else {
+        unreachable!("work.attend answers with WorkAttendance")
+    };
+    Ok(attendance.execution)
 }
 
 pub(crate) fn print(work: &WorkRow, json: bool, io: &mut CommandIo<'_>) -> Result<()> {
@@ -303,4 +823,35 @@ pub(crate) fn print(work: &WorkRow, json: bool, io: &mut CommandIo<'_>) -> Resul
         writeln!(io.output, "{} · {}", work.identifier, work.title)?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod spend_tests {
+    use super::spend_lines;
+
+    fn spend(machines: serde_json::Value) -> loopflow_model::contract::WorkSpend {
+        serde_json::from_value(serde_json::json!({ "machines": machines })).expect("spend")
+    }
+
+    #[test]
+    fn spend_prints_one_line_per_machine_and_names_what_is_unknown() {
+        let lines = spend_lines(&spend(serde_json::json!([
+            {"machine_id": "mini", "completeness": "complete", "synced_at": null,
+             "usage": {"input_tokens": 120, "cached_input_tokens": null, "output_tokens": 30, "cost_usd": 1.5}},
+            {"machine_id": "air", "completeness": "partial", "synced_at": null,
+             "usage": {"input_tokens": null, "cached_input_tokens": null, "output_tokens": null, "cost_usd": null}},
+        ])));
+        assert_eq!(lines.len(), 2);
+        assert!(lines[0].contains("Complete") && lines[0].contains("$1.50"));
+        assert!(lines[0].contains("120 in / 30 out"));
+        assert!(lines[1].contains("unpriced") && lines[1].contains("unknown in / unknown out"));
+    }
+
+    #[test]
+    fn no_machines_says_so() {
+        assert_eq!(
+            spend_lines(&spend(serde_json::json!([]))),
+            ["No recorded spend."]
+        );
+    }
 }

@@ -2,10 +2,10 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
-use anyhow::{Context, Result};
+use anyhow::Result;
 use tokio::sync::{mpsc, oneshot, OwnedSemaphorePermit, Semaphore};
 
-use super::wire::{ServerMessage, SubscriptionEvent, MAX_BULK, MAX_MESSAGE};
+use super::wire::{ServerMessage, MAX_BULK, MAX_MESSAGE};
 
 pub(super) const MAX_OPEN: usize = 256;
 pub(super) const MAX_WRITES: usize = 16;
@@ -85,7 +85,7 @@ pub(super) struct Outbox {
 }
 
 pub(super) struct Frame {
-    pub payload: Payload,
+    pub line: String,
     pub delivered: oneshot::Sender<()>,
     pub id: String,
     pub task: Option<tokio::task::Id>,
@@ -93,34 +93,6 @@ pub(super) struct Frame {
     pub response: bool,
     // The reservation survives queueing and the socket's flush.
     pub reservation: Arc<Reservation>,
-}
-
-#[derive(Debug)]
-pub(super) enum Payload {
-    Line(String),
-    // Events acquire their sequence only after the connection discards cancelled frames.
-    Event {
-        id: String,
-        event: Box<SubscriptionEvent>,
-    },
-}
-
-impl Payload {
-    pub fn into_line(self, sequence: &mut u64) -> Result<String> {
-        match self {
-            Self::Line(line) => Ok(line),
-            Self::Event { id, event } => {
-                *sequence = sequence
-                    .checked_add(1)
-                    .context("event sequence exhausted")?;
-                Ok(serde_json::to_string(&ServerMessage::Event {
-                    id,
-                    seq: *sequence,
-                    event: *event,
-                })?)
-            }
-        }
-    }
 }
 
 type RequestSlots = (OwnedSemaphorePermit, Option<OwnedSemaphorePermit>);
@@ -211,26 +183,19 @@ impl Outbox {
 
     pub async fn deliver(
         &self,
-        mut message: ServerMessage,
+        message: ServerMessage,
         reservation: Arc<Reservation>,
     ) -> Result<()> {
-        if let ServerMessage::Event { seq, .. } = &mut message {
-            // Reserve enough digits before the connection assigns delivery order.
-            *seq = u64::MAX;
-        }
         let (id, complete, response) = match &message {
             ServerMessage::Response { id, .. } => (id.clone(), false, true),
-            ServerMessage::Reading { id, .. }
-            | ServerMessage::Event { id, .. }
-            | ServerMessage::Progress { id, .. } => (id.clone(), false, false),
+            ServerMessage::Reading { id, .. } | ServerMessage::Progress { id, .. } => {
+                (id.clone(), false, false)
+            }
             ServerMessage::Ended { id } => (id.clone(), true, false),
             ServerMessage::Error { id: Some(id), .. } => (id.clone(), true, false),
             _ => unreachable!("only request frames enter an outbox"),
         };
-        let limit = if matches!(
-            &message,
-            ServerMessage::Event { .. } | ServerMessage::Progress { .. }
-        ) {
+        let limit = if matches!(&message, ServerMessage::Progress { .. }) {
             MAX_MESSAGE
         } else {
             MAX_BULK
@@ -240,27 +205,14 @@ impl Outbox {
             limit,
         };
         serde_json::to_writer(&mut bytes, &message)?;
-        // Keep only one representation: readings are encoded; events wait for
-        // their delivery sequence under the batch's producer headroom.
-        let size = bytes.bytes.len();
-        let payload = match message {
-            ServerMessage::Event { id, event, .. } => {
-                drop(bytes);
-                Payload::Event {
-                    id,
-                    event: Box::new(event),
-                }
-            }
-            message => {
-                drop(message);
-                Payload::Line(String::from_utf8(bytes.bytes).expect("JSON is UTF-8"))
-            }
-        };
-        reservation.shrink(size);
+        // Keep only the encoded representation.
+        drop(message);
+        let line = String::from_utf8(bytes.bytes).expect("JSON is UTF-8");
+        reservation.shrink(line.len());
         let (delivered, taken) = oneshot::channel();
         self.sender
             .send(Frame {
-                payload,
+                line,
                 delivered,
                 reservation,
                 id,
@@ -375,10 +327,7 @@ mod tests {
                 .unwrap();
         });
         let frame = receiver.recv().await.unwrap();
-        assert_eq!(
-            outbox.retained(),
-            MAX_BULK + frame.payload.into_line(&mut 0).unwrap().len()
-        );
+        assert_eq!(outbox.retained(), MAX_BULK + frame.line.len());
         frame.delivered.send(()).unwrap();
         drop(frame.reservation);
         delivering.await.unwrap();

@@ -1,6 +1,6 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
 use std::time::Duration;
 
 use anyhow::{ensure, Context, Result};
@@ -82,7 +82,7 @@ fn read_login_environment(
             command.env_remove(name);
         }
     }
-    let output = collect_output(&mut command, deadline, SHELL_OUTPUT_LIMIT)
+    let output = collect_output(&mut command, deadline, Stdio::null(), SHELL_OUTPUT_LIMIT)
         .context("read the Machine login shell environment")?;
     ensure!(
         output.status.success(),

@@ -132,6 +132,7 @@ mod tests {
             graph: CapturedGraph {
                 name: "proof".into(),
                 steps: Vec::new(),
+                ephemeral: false,
             },
             step: "implement".into(),
             run: Some((
@@ -223,6 +224,7 @@ mod tests {
             graph: CapturedGraph {
                 name: "proof".into(),
                 steps: Vec::new(),
+                ephemeral: false,
             },
             step: "review".into(),
             run_start: Some(Default::default()),
@@ -386,30 +388,33 @@ pub(crate) fn task_graph_record(
         })
         .transpose()
 }
+pub(crate) fn saved_graph_record(
+    record: &TaskGraphRecord,
+) -> StoreResult<super::sqlite::task_work::SavedTaskGraphRecord> {
+    Ok(super::sqlite::task_work::SavedTaskGraphRecord {
+        breakpoint: record
+            .breakpoint
+            .as_ref()
+            .map(serde_json::to_string)
+            .transpose()?,
+        graph: serde_json::to_string(&record.graph)?,
+        step: record.step.clone(),
+        run_start: record
+            .run_start
+            .as_ref()
+            .map(serde_json::to_string)
+            .transpose()?,
+    })
+}
+
+#[cfg(test)]
 pub(crate) fn place_moved_task_graph(
     store: &SqliteStore,
     task: &TaskId,
     record: &TaskGraphRecord,
     by: Option<&LfProcessId>,
 ) -> StoreResult<()> {
-    store.place_moved_task_graph(
-        task,
-        &super::sqlite::task_work::SavedTaskGraphRecord {
-            breakpoint: record
-                .breakpoint
-                .as_ref()
-                .map(serde_json::to_string)
-                .transpose()?,
-            graph: serde_json::to_string(&record.graph)?,
-            step: record.step.clone(),
-            run_start: record
-                .run_start
-                .as_ref()
-                .map(serde_json::to_string)
-                .transpose()?,
-        },
-        by,
-    )
+    store.place_moved_task_graph(task, &saved_graph_record(record)?, by)
 }
 #[cfg(any(test, feature = "test-support"))]
 pub fn take_up_task_graph(

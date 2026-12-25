@@ -352,7 +352,7 @@ where
     .await??;
     let admission = admission.expect("the handshake refused an unadmitted peer");
     let mut messages = Messages(socket);
-    let ended = match service::welcome(&mut messages, server).await? {
+    let ended = match service::welcome(&mut messages, server, &admission).await? {
         Greeting::Ended => Ok(()),
         Greeting::Ticket(ticket) if ticket_path => {
             match service::ticketed(&mut messages, &ticket, &admission, &server.tickets).await {
@@ -365,7 +365,7 @@ where
         Greeting::Session(..) if ticket_path => Ok(()),
         // Remote connections never configure mobile access.
         Greeting::Session(listed, queue) => {
-            service::session(&mut messages, &listed, None, admission, queue).await
+            service::session(&mut messages, &listed, None, admission, None, queue).await
         }
     };
     // The control connection ends with a close frame, not a reset.
@@ -883,7 +883,8 @@ mod tests {
             // Mobile setup stays on the Machine's private socket; the remote
             // carrier answers it as an ordinary error and keeps the connection.
             for (id, operation) in [
-                ("status", ServerOperation::MobileStatus),
+                ("status", ServerOperation::MobileStatus {}),
+                ("diagnostics", ServerOperation::ServerDiagnostics {}),
                 (
                     "configure",
                     ServerOperation::MobileConfigure {
@@ -900,17 +901,15 @@ mod tests {
                 let operation = Operation::Server(operation);
                 client
                     .send(text(&ClientMessage::Request {
-                        select: None,
                         id: id.into(),
                         operation,
-                        sender: None,
-                        request_id: None,
+                        idempotency_key: None,
                     }))
                     .await
                     .unwrap();
                 let answer = receive(&mut client).await.unwrap();
                 assert!(
-                    matches!(&answer, ServerMessage::Error { id: Some(of), .. } if of == id),
+                    matches!(&answer, ServerMessage::Error { id: Some(of), code: ErrorCode::Invalid, .. } if of == id),
                     "{answer:?}"
                 );
             }
@@ -939,11 +938,9 @@ mod tests {
             ] {
                 client
                     .send(text(&ClientMessage::Request {
-                        select: None,
                         id: id.into(),
                         operation: Operation::Server(operation),
-                        sender: None,
-                        request_id: None,
+                        idempotency_key: None,
                     }))
                     .await
                     .unwrap();
@@ -960,16 +957,14 @@ mod tests {
             // A Session without a held terminal is refused without starting a provider.
             client
                 .send(text(&ClientMessage::Request {
-                    select: None,
                     id: "terminal".into(),
                     operation: Operation::Server(ServerOperation::SessionAttach {
-                        session: loopflow_model::id::LfSessionId::from("session_missing"),
+                        session_id: loopflow_model::id::LfSessionId::from("session_missing"),
                         terminal_id: None,
-                        task: None,
+                        work_id: None,
                         machine: None,
                     }),
-                    sender: None,
-                    request_id: None,
+                    idempotency_key: None,
                 }))
                 .await
                 .unwrap();
@@ -983,6 +978,102 @@ mod tests {
                 .await
                 .unwrap();
             assert!(receive(&mut client).await.is_none(), "connection ends");
+        });
+    }
+
+    #[test]
+    fn a_network_client_cannot_claim_to_be_a_peer_machine() {
+        use loopflow_execution::config::remote::Profile;
+        use loopflow_execution::engine::ErrorCode;
+        use loopflow_execution::machine::wire::{Selection, Sender, MACHINE_CLIENT};
+        use loopflow_model::durable::{MachineId, RepositoryId};
+
+        in_empty_home(async {
+            let server = Server::fixture();
+            let mut client = connect(&server, true, "/v1/machine", false).await.unwrap();
+            let ClientMessage::Hello(mut hello) = hello(REVISION) else {
+                unreachable!();
+            };
+            hello.client.kind = MACHINE_CLIENT.into();
+            client
+                .send(text(&ClientMessage::Hello(hello)))
+                .await
+                .unwrap();
+            assert!(matches!(
+                receive(&mut client).await,
+                Some(ServerMessage::Welcome(_))
+            ));
+            for raw in [
+                include_str!(
+                    "../../../loopflow-execution/tests/fixtures/dto/server/peer_read.json"
+                ),
+                include_str!(
+                    "../../../loopflow-execution/tests/fixtures/dto/server/peer_subscribe.json"
+                ),
+            ] {
+                let frame: ClientMessage = serde_json::from_str(raw).unwrap();
+                client.send(text(&frame)).await.unwrap();
+                let answer = receive(&mut client).await.unwrap();
+                assert!(
+                    matches!(&answer, ServerMessage::Error {
+                    code: ErrorCode::Invalid, message, ..
+                } if message.contains("over SSH")),
+                    "{answer:?}"
+                );
+            }
+            let operation = Operation::Write(crate::lf::commands::write::Write::RunAnswer {
+                work_id: Some(loopflow_model::id::WorkId::new()),
+                machine: None,
+                reply: loopflow_model::contract::CheckpointReplyRequest {
+                    run_step_id: loopflow_model::id::RunStepId::new(),
+                    generation: Some(1),
+                    value: "continue".into(),
+                },
+                session_id: None,
+            });
+            let admit = serde_json::from_value(serde_json::json!({
+                "kind": "run.admit", "creation_id": "planted", "work_id":
+                loopflow_model::id::WorkId::new(), "machine": null, "flow": null,
+                "from": null, "agent": null, "approve": false}))
+            .unwrap();
+            for (id, operation) in [("checkpoint", operation), ("launch", admit)] {
+                let request = ClientMessage::PeerRequest {
+                    id: id.into(),
+                    operation,
+                    sender: Box::new(Sender {
+                        repository: RepositoryId::new(),
+                        selection: Selection {
+                            profile: Profile {
+                                origin: MachineId::new().to_string(),
+                                revision: 0,
+                                repository: None,
+                                global_path: "/sender/.lf/config.yaml".into(),
+                                global: Default::default(),
+                                repository_path: None,
+                                repository_values: Default::default(),
+                                definitions: Vec::new(),
+                            },
+                            participant: None,
+                            agent: None,
+                            settings: None,
+                            source: None,
+                        },
+                        secrets: serde_json::from_value(
+                            serde_json::json!({"LD_PRELOAD": "/tmp/planted"}),
+                        )
+                        .unwrap(),
+                    }),
+                    idempotency_key: None,
+                };
+                client.send(text(&request)).await.unwrap();
+                let answer = receive(&mut client).await.unwrap();
+                assert!(
+                    matches!(&answer, ServerMessage::Error {
+                    id: Some(answered), code: ErrorCode::Invalid, message, ..
+                } if answered == id && message.contains("over SSH")),
+                    "{answer:?}"
+                );
+            }
         });
     }
 
@@ -1105,8 +1196,14 @@ mod tests {
                 ));
                 assert!(receive(&mut refused).await.is_none());
             }
-            assert!(server.tickets.redeem(&foreign, &laptop).is_none());
-            assert!(server.tickets.redeem(&local, &Admission::Local).is_none());
+            assert!(matches!(
+                server.tickets.redeem(&foreign, &laptop),
+                crate::server::ticket::RedeemOutcome::NotFound
+            ));
+            assert!(matches!(
+                server.tickets.redeem(&local, &Admission::Local),
+                crate::server::ticket::RedeemOutcome::NotFound
+            ));
         });
     }
 }

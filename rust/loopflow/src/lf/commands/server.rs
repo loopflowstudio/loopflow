@@ -3,7 +3,9 @@
 use crate::lf::ServerCommand;
 
 use anyhow::Result;
+use loopflow_execution::engine::select::select;
 use loopflow_execution::machine::client::{service_is_stopped, Connection};
+use loopflow_execution::read_stream::ReadingClock;
 use std::io::{self, Write};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -18,6 +20,36 @@ pub(super) fn connect_or_start() -> Result<Connection> {
     }
 }
 
+/// `--select` on a subscription: the server sends whole readings, and one
+/// prints only when its selected output changed or it answers a request.
+struct Selected {
+    paths: Vec<String>,
+    clock: ReadingClock,
+    printed: Option<[u8; 32]>,
+}
+
+impl Selected {
+    fn new(read: &super::read::Read, paths: Vec<String>) -> Self {
+        Self {
+            paths,
+            clock: read.reading_clock(),
+            printed: None,
+        }
+    }
+
+    /// Keep the selected paths of `frame`'s body; false when nothing to print.
+    fn narrow(&mut self, frame: &mut serde_json::Value) -> Result<bool> {
+        if let Some(body) = frame.get_mut("body").filter(|body| !body.is_null()) {
+            *body = select(body, &self.paths);
+        }
+        let identity = self
+            .clock
+            .identity(frame["unavailable"].as_str(), frame.get("body"))?;
+        let repeated = self.printed.replace(identity) == Some(identity);
+        Ok(!repeated || !frame["answers"].is_null())
+    }
+}
+
 /// Print one JSON line per reading. Closing stdin ends the CLI after its first frame.
 pub(super) fn print_subscription(
     mut connection: Connection,
@@ -25,7 +57,8 @@ pub(super) fn print_subscription(
     select: Option<Vec<String>>,
     project: impl Fn(&mut serde_json::Value),
 ) -> Result<()> {
-    let id = connection.subscribe(read, select)?;
+    let mut selected = select.map(|paths| Selected::new(&read, paths));
+    let id = connection.subscribe(read)?;
     let printed = Arc::new(AtomicBool::new(false));
     let closed = Arc::new(AtomicBool::new(false));
     {
@@ -40,6 +73,11 @@ pub(super) fn print_subscription(
     }
     let mut out = io::stdout().lock();
     while let Some(mut frame) = connection.reading(&id)? {
+        if let Some(selected) = &mut selected {
+            if !selected.narrow(&mut frame)? {
+                continue;
+            }
+        }
         project(&mut frame);
         serde_json::to_writer(&mut out, &frame)?;
         if let Err(error) = writeln!(out).and_then(|()| out.flush()) {
@@ -56,35 +94,45 @@ pub(super) fn print_subscription(
     Ok(())
 }
 
-pub fn run(command: &ServerCommand) -> anyhow::Result<()> {
+pub fn run(command: &ServerCommand, json: bool) -> anyhow::Result<()> {
     match command {
         ServerCommand::Receipt {
-            request_id, task, ..
+            request_id,
+            task,
+            origin_machine,
+            ..
         } => {
             let read = super::read::Read::CreationGet {
-                request_id: request_id.clone(),
-                task: task.clone(),
+                creation_id: request_id.clone(),
+                work_id: task.clone(),
+                machine: origin_machine.clone(),
             };
             println!("{}", serde_json::to_string_pretty(&read.read()?)?);
             Ok(())
         }
+        ServerCommand::Shell {
+            workspace,
+            machine,
+            id,
+            bootstrap,
+        } => shell(workspace, machine, id, bootstrap.as_deref()),
         ServerCommand::Run => crate::server::run(),
         ServerCommand::Connect => crate::server::connect::run(),
-        ServerCommand::Status => {
+        ServerCommand::Status { diagnostics: false } => {
             println!(
                 "{}",
                 serde_json::to_string(&loopflow_execution::machine::client::status()?)?
             );
             Ok(())
         }
-        ServerCommand::Diagnostics { json } => {
+        ServerCommand::Status { diagnostics: true } => {
             let mut connection = loopflow_execution::machine::client::Connection::open()?;
             let answer = connection.request(crate::server::wire::Operation::Server(
-                crate::server::wire::ServerOperation::ServerDiagnostics,
+                crate::server::wire::ServerOperation::ServerDiagnostics {},
             ))?;
             let diagnostics: crate::server::wire::ServerDiagnostics =
                 serde_json::from_value(answer.result)?;
-            if *json {
+            if json {
                 println!("{}", serde_json::to_string_pretty(&diagnostics)?);
             } else {
                 println!(
@@ -114,16 +162,96 @@ pub fn run(command: &ServerCommand) -> anyhow::Result<()> {
             }
             Ok(())
         }
-        ServerCommand::Describe { json: true } => {
+        ServerCommand::Describe {} if json => {
             println!(
                 "{}",
                 serde_json::to_string_pretty(&crate::server::schema::describe())?
             );
             Ok(())
         }
-        ServerCommand::Describe { json: false } => {
+        ServerCommand::Describe {} => {
             println!("{}", crate::server::schema::summary());
             Ok(())
         }
+    }
+}
+
+fn shell(
+    workspace: &loopflow_model::id::WorkspaceId,
+    machine: &loopflow_model::durable::MachineId,
+    id: &str,
+    bootstrap: Option<&str>,
+) -> Result<()> {
+    use anyhow::Context;
+    use loopflow_execution::engine::{Error, ErrorCode};
+    use loopflow_execution::machine::{client, wire::ServerOperation};
+    use loopflow_execution::transport;
+
+    let socket = loopflow_execution::machine::socket_path()?;
+    let mut server = Connection::open_at(&socket)?;
+    if let Some(bootstrap) = bootstrap {
+        let (rows, cols) = transport::size();
+        server.request(ServerOperation::WorkspaceShellStart {
+            workspace_id: workspace.clone(),
+            machine: Some(machine.clone()),
+            shell_id: id.to_owned(),
+            rows,
+            cols,
+            bootstrap: Some(bootstrap.to_owned()),
+            command: Vec::new(),
+        })?;
+    }
+    let attached = server.query(ServerOperation::WorkspaceShellAttach {
+        workspace_id: workspace.clone(),
+        machine: Some(machine.clone()),
+        shell_id: id.to_owned(),
+    });
+    let issued = match attached {
+        Ok(answer) => serde_json::from_value(answer.result)
+            .context("Loopflow server answered workspace.shell.attach without a ticket")?,
+        Err(error) => {
+            // An ended shell here still paints its last screen.
+            let ended = error
+                .downcast_ref::<Error>()
+                .filter(|e| e.code == ErrorCode::NotFound);
+            if let Some(ended) = ended {
+                transport::report_shell_ended();
+                if let Some(terminal) = ended
+                    .data
+                    .as_ref()
+                    .and_then(|data| serde_json::from_value(data["terminal_id"].clone()).ok())
+                {
+                    transport::shell_history(&terminal)?;
+                }
+            }
+
+            return Err(error);
+        }
+    };
+    transport::relay_socket(client::redeem_terminal(&socket, issued)?, None)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Selected;
+    use crate::lf::commands::read::Read;
+    use serde_json::json;
+
+    #[test]
+    fn a_selected_subscription_is_quiet_for_changes_outside_the_selection() {
+        let mut selected = Selected::new(&Read::MachineDoctor {}, vec!["task.title".into()]);
+        let mut shows = |title: &str, state: &str, answers: serde_json::Value| {
+            let mut frame = json!({"answers": answers, "unavailable": null,
+                "body": {"task": {"title": title}, "state": state}});
+            selected
+                .narrow(&mut frame)
+                .unwrap()
+                .then_some(frame["body"].take())
+        };
+        let first = json!({"task": {"title": "One"}});
+        assert_eq!(shows("One", "waiting", json!(null)), Some(first.clone()));
+        assert_eq!(shows("One", "working", json!(null)), None);
+        assert_eq!(shows("One", "working", json!(1)), Some(first));
+        assert!(shows("Two", "working", json!(null)).is_some());
     }
 }

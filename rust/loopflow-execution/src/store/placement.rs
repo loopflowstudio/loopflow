@@ -61,7 +61,7 @@ fn resolved_placement(
     let repo_depth = saved
         .work_machines
         .iter()
-        .find(|work| work.id.is_repository())
+        .find(|work| work.repository_id.is_some())
         .map(|work| work.depth);
     for work in &saved.work_machines {
         let Some(machine) = &work.value else {
@@ -76,7 +76,7 @@ fn resolved_placement(
         } else if repo_depth.is_some_and(|repo| work.depth >= repo) {
             (
                 Position::Work(work.depth, Some(work.id.clone())),
-                if work.id.is_repository() {
+                if work.repository_id.is_some() {
                     SettingScope::Repository
                 } else {
                     SettingScope::Work
@@ -89,6 +89,7 @@ fn resolved_placement(
             )
         };
         layers.push(ConfigDeclarations {
+            skipped_tracker: false,
             source: ConfigSource::Personal,
             scope,
             position,
@@ -121,6 +122,7 @@ fn resolved_placement(
             crate::config::settings::insert(&mut value, &["machine"], machine.clone());
         }
         layers.push(crate::config::ConfigDeclarations {
+            skipped_tracker: false,
             source: ConfigSource::Personal,
             position: if scope.is_some() {
                 crate::config::settings::Position::Work(depth, None)
@@ -172,14 +174,9 @@ pub(crate) fn owning_machine(
             .expect("resolved placement has a selection")
             .clone(),
     ));
-    let id = value.value.as_str().expect("typed Machine reference");
-    let aliases = crate::config::placement::global_settings_at(home)
-        .map(|config| config.machines)
-        .map_err(preference_error)?;
-    let machine = aliases
-        .get(id)
-        .map(|declaration| declaration.id.clone())
-        .unwrap_or_else(|| MachineId::from_raw(id));
+    let reference = value.value.as_str().expect("typed Machine reference");
+    let machine =
+        crate::config::placement::machine_id(home, reference).map_err(preference_error)?;
     Ok((machine, source))
 }
 

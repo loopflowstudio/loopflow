@@ -61,7 +61,7 @@ pub(super) fn normalize<'a>(rows: impl Iterator<Item = Row<'a>>, mut turns: Turn
                     }
                 }
                 let usage = &message["usage"];
-                let count = |key: &str| usage[key].as_u64().unwrap_or(0);
+                let count = |key: &str| usage[key].as_u64();
                 let turn = calls.add(
                     &mut turns,
                     "pi",
@@ -93,6 +93,7 @@ pub(super) fn normalize<'a>(rows: impl Iterator<Item = Row<'a>>, mut turns: Turn
                 message["durationMs"]
                     .as_u64()
                     .map_or(ToolTiming::Rows, |ms| ToolTiming::Measured(Some(ms))),
+                message["details"]["exitCode"].as_i64(),
             ),
             _ => {}
         }
@@ -189,7 +190,7 @@ mod tests {
                 "a1",
                 Some("u1"),
                 serde_json::json!({"role":"assistant","model":"gemini-4-argon","stopReason":"toolUse",
-                "usage":{"input":900,"output":20,"cacheRead":100,"cacheWrite":0,"reasoning":5,
+                "usage":{"input":900,"output":20,"cacheRead":100,"cacheWrite":75,"reasoning":5,
                     "cost":{"total":0.25}},
                 "content":[
                 {"type":"thinking","thinking":"use ls"},
@@ -224,13 +225,14 @@ mod tests {
         assert_eq!(
             turns[0].usage,
             Some(crate::transcript::live::TurnUsage {
-                input_tokens: 2000,
+                input_tokens: 2075,
                 cached_input_tokens: 1050,
                 output_tokens: 30,
             })
         );
         assert_eq!(turns[0].receipt.usage["usage"]["cost_usd"], 0.75);
         assert_eq!(turns[0].receipt.usage["usage"]["reasoning_tokens"], 5);
+        assert_eq!(turns[0].receipt.usage["usage"]["peak_input_tokens"], 1075);
         let said = turns[0].agent().collect::<Vec<_>>();
         assert!(matches!(said[1],
             ConversationItem::Tool { status: Lifecycle::Failed, output: Some(output), .. } if output == "denied"));

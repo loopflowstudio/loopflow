@@ -189,5 +189,3 @@ pub fn normalize_wave_name(value: &str) -> Option<String> {
         Some(normalized.to_string())
     }
 }
-
-pub mod lifecycle;

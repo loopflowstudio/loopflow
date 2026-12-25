@@ -1,0 +1,16 @@
+description: Build and deliver Desktop UI changes with Visual Intent and rendered screenshot checks.
+steps:
+- step: {name: design, docs: [DESIGN.md]}
+- flow: plan
+- loop:
+    - loop:
+        - loop:
+            - cmd: sync
+            - implement
+        - compress
+        - step: {name: qa, id: desktop-qa, docs: [DESIGN.md, .lf/qa/desktop.md]}
+        - concept-review
+    - review-and-publish
+    - step: {name: ship-review, docs: [DESIGN.md]}
+    - checkpoint
+- flow: deliver

@@ -146,7 +146,7 @@ async fn command_failures_exit_1_and_keep_retained_work() {
     for args in [
         vec!["session", "rename", "missing", "Name"],
         vec![
-            "--wave",
+            "--work",
             "fixture-wave-does-not-exist",
             "session",
             "resume",
@@ -274,7 +274,7 @@ async fn historical_sessions_are_not_live_availability() {
         )
         .unwrap();
     for id in ["waiting", "finished", "legacy_finished", "unobserved"] {
-        let output = command(home.path(), home.path(), &["session", "card", id, "--json"])
+        let output = command(home.path(), home.path(), &["session", "show", id, "--json"])
             .output()
             .unwrap();
         assert!(output.status.success(), "{output:?}");
@@ -304,11 +304,7 @@ async fn inspection_starts_no_work() {
     assert!(output.status.success(), "{output:?}");
     let connection = rusqlite::Connection::open(&database).unwrap();
     let work: i64 = connection
-        .query_row(
-            "SELECT count(*) FROM sqlite_master WHERE type='table' AND name='runs'",
-            [],
-            |row| row.get(0),
-        )
+        .query_row("SELECT count(*) FROM runs", [], |row| row.get(0))
         .unwrap();
     assert_eq!(work, 0, "inspection must not reserve agent or Task work");
 }

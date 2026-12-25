@@ -78,6 +78,14 @@ public enum MarkdownReference: Equatable, Sendable {
             func capture(_ name: String) -> String? {
                 Range(match.range(withName: name), in: plain).map { String(plain[$0]) }
             }
+            guard let range = Range(match.range, in: result),
+                  !result[range].runs.contains(where: { $0.link != nil }) else { continue }
+            let candidate = String(result[range].characters).trimmingCharacters(in: CharacterSet(charactersIn: ".,;!?"))
+            if candidate.lowercased().hasPrefix("loopflow://"), let url = URL(string: candidate),
+               let urlRange = result[range].range(of: candidate) {
+                result[urlRange].link = url
+                continue
+            }
             let reference: MarkdownReference
             if let path = capture("file") {
                 let line = capture("line")
@@ -91,8 +99,6 @@ public enum MarkdownReference: Equatable, Sendable {
             } else {
                 continue
             }
-            guard let range = Range(match.range, in: result),
-                  !result[range].runs.contains(where: { $0.link != nil }) else { continue }
             result[range].link = reference.url
         }
         return result

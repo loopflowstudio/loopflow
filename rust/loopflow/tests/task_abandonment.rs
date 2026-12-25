@@ -55,8 +55,8 @@ fn task_abandonment_cli_saves_offline_and_preserves_unresolved_work() {
         )
         .unwrap();
         db.execute(
-            "INSERT INTO session_events(session_id,kind,receipt_key,observed_at,payload)
-             VALUES('retained-session','captured',?1,1,'{}')",
+            "INSERT INTO session_inputs(session_id,receipt_key,observed_at,payload)
+             VALUES('retained-session',?1,1,'{}')",
             [uuid::Uuid::new_v4().simple().to_string()],
         )
         .unwrap();

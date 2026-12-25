@@ -328,10 +328,14 @@ def _python_commands(changed: list[str]) -> list[Command]:
             "python",
         ),
     ]
+    cli_python_tests = {
+        "python/tests/test_checkout_refresh.py",
+        "python/tests/test_disk_cleanup_placement.py",
+    }
     if platform.system() == "Darwin" and (
-        not test_files or touches_source or "python/tests/test_checkout_refresh.py" in test_files
+        not test_files or touches_source or any(path in cli_python_tests for path in test_files)
     ):
-        # The checkout refresh proofs use lf under network isolation. Fetch native
+        # These Python tests invoke lf under network isolation. Fetch native
         # archives and Cargo dependencies before entering that boundary.
         commands.insert(
             1,
@@ -349,24 +353,6 @@ def _python_commands(changed: list[str]) -> list[Command]:
                 REPO_ROOT,
                 "python-cli",
             ),
-        )
-    # macOS refuses nested Seatbelt profiles. This fixture installs its own
-    # network-denying, read-only policy around the observed subprocesses.
-    if platform.system() == "Darwin" and (
-        not test_files or touches_source or "python/tests/test_desktop_performance.py" in test_files
-    ):
-        commands.append(
-            Command(
-                [
-                    "uv",
-                    "run",
-                    "--no-sync",
-                    "pytest",
-                    "python/tests/test_desktop_performance.py::test_checkout_observation_preserves_read_boundary_and_detects_changes",
-                ],
-                REPO_ROOT,
-                "python-sandbox",
-            )
         )
     return commands
 
@@ -690,7 +676,6 @@ SUITES: list[Suite] = [
                 "swift/",
                 "rust/loopflow-storage/src/sqlite/sessions.rs",
                 "rust/loopflow-execution/src/naming.rs",
-                "rust/loopflow-terminal/ghostty-vt",
             )
             or _touches_exact(
                 c,
@@ -700,7 +685,6 @@ SUITES: list[Suite] = [
                 "scripts/loopflow-dev.py",
                 "rust/loopflow/build.rs",
                 "rust/loopflow-execution/build.rs",
-                "rust/loopflow-terminal/build.rs",
             )
         ),
         build=_swift_commands,
@@ -734,9 +718,9 @@ SUITES: list[Suite] = [
         match=lambda c: (
             _touches(
                 c,
+                "swift/LoopflowDesign/",
                 "swift/LoopflowMac/",
                 "swift/LoopflowUITests/",
-                "rust/loopflow-terminal/ghostty-vt",
             )
             or _touches_exact(
                 c,
@@ -744,7 +728,6 @@ SUITES: list[Suite] = [
                 "scripts/loopflow-dev.py",
                 "rust/loopflow/build.rs",
                 "rust/loopflow-execution/build.rs",
-                "rust/loopflow-terminal/build.rs",
             )
         ),
         build=_loopflow_commands,

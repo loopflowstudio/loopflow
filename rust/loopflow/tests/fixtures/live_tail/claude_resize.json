@@ -1,0 +1,142 @@
+{
+  "before_resize": {
+    "ms": 6056,
+    "size": [
+      34,
+      100
+    ],
+    "rows": [
+      "❯ Give three sentences of commentary starting with 'A sundial uses a shadow'. Then call your shell",
+      "  tool to pause for nine seconds using the system sleep executable. After it returns say 'Shadow",
+      "  timekeeper ready'.",
+      "",
+      "⏺ A sundial uses a shadow cast by its gnomon to mark the passing hours on a marked dial. As the sun",
+      "  moves across the sky, the shadow slowly sweeps across the numerals, turning daylight into a",
+      "  readable clock. It is simple, silent, and needs no power, though it only works when the sun is",
+      "  shining.",
+      "",
+      "⏺ Pause for nine seconds",
+      "  ⎿  $ /bin/sleep 9",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "· Forming… (4s · ↓ 57 tokens)",
+      "                                                                                ◐ medium · /effort",
+      "────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "❯",
+      "────────────────────────────────────────────────────────────────────────────────────────────────────",
+      "  ⏵⏵ bypass permissions on (shift+tab to cycle) · esc to interrupt · ← 2 agents"
+    ]
+  },
+  "resized": {
+    "ms": 6696,
+    "size": [
+      34,
+      63
+    ],
+    "rows": [
+      "❯ Give three sentences of commentary starting with 'A sundial u",
+      "  tool to pause for nine seconds using the system sleep executa",
+      "  timekeeper ready'.",
+      "",
+      "⏺ A sundial uses a shadow cast by its gnomon to mark the passin",
+      "  moves across the sky, the shadow slowly sweeps across the num",
+      "  readable clock. It is simple, silent, and needs no power, tho",
+      "  shining.",
+      "",
+      "⏺ Pause for nine seconds",
+      "  ⎿  $ /bin/sleep 9",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "· Forming… (4s · ↓ 57 tokens)",
+      "",
+      "───────────────────────────────────────────────────────────────",
+      "❯",
+      "───────────────────────────────────────────────────────────────",
+      "  ⏵⏵ bypass permissions on (shift+tab to cycle) · esc to interr"
+    ]
+  },
+  "repaint": {
+    "ms": 8694,
+    "size": [
+      34,
+      63
+    ],
+    "rows": [
+      "",
+      "❯ Give three sentences of commentary starting with 'A sundial",
+      "  uses a shadow'. Then call your shell tool to pause for nine",
+      "  seconds using the system sleep executable. After it returns",
+      "  say 'Shadow timekeeper ready'.",
+      "",
+      "⏺ A sundial uses a shadow cast by its gnomon to mark the",
+      "  passing hours on a marked dial. As the sun moves across the",
+      "  sky, the shadow slowly sweeps across the numerals, turning",
+      "  daylight into a readable clock. It is simple, silent, and",
+      "  needs no power, though it only works when the sun is shining.",
+      "",
+      "  Pause for nine seconds",
+      "  ⎿  $ /bin/sleep 9",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "· Forming… (6s · ↓ 184 tokens)",
+      "                                           ◐ medium · /effort",
+      "───────────────────────────────────────────────────────────────",
+      "❯",
+      "───────────────────────────────────────────────────────────────",
+      "  ⏵⏵ bypass permissions on · esc to interrupt · ← 2 agents"
+    ]
+  },
+  "later": {
+    "ms": 22018,
+    "size": [
+      34,
+      63
+    ],
+    "rows": [
+      "",
+      "❯ Give three sentences of commentary starting with 'A sundial",
+      "  uses a shadow'. Then call your shell tool to pause for nine",
+      "  seconds using the system sleep executable. After it returns",
+      "  say 'Shadow timekeeper ready'.",
+      "",
+      "⏺ A sundial uses a shadow cast by its gnomon to mark the",
+      "  passing hours on a marked dial. As the sun moves across the",
+      "  sky, the shadow slowly sweeps across the numerals, turning",
+      "  daylight into a readable clock. It is simple, silent, and",
+      "  needs no power, though it only works when the sun is shining.",
+      "",
+      "⏺ Pause for nine seconds · 14s",
+      "  ⎿  $ /bin/sleep 9 (8s)",
+      "     (ctrl+b to run in background)",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "✽ Forming… (20s · ↓ 184 tokens)",
+      "",
+      "───────────────────────────────────────────────────────────────",
+      "❯",
+      "───────────────────────────────────────────────────────────────",
+      "  ⏵⏵ bypass permissions on · esc to interrupt · ← 2 agents"
+    ]
+  }
+}

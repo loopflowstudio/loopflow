@@ -1,22 +1,30 @@
 //! Receipts outlive their resources: deleting work never makes an identity reusable.
+use loopflow_model::durable::{MachineId, RepositoryId, TaskId};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 
 use super::SqliteStore;
 use crate::{StoreError, StoreResult};
 
+pub const WORK_CREATE_KIND: &str = "work.create";
+
 #[derive(Debug, Clone, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct CreationReceipt {
     pub disposition: RecoveryDisposition,
     pub explanation: String,
     pub run: bool,
-    pub request_id: String,
+    pub creation_id: String,
     pub kind: String,
     pub milestone: String,
+    #[serde(deserialize_with = "Option::deserialize")]
     pub task_id: Option<String>,
+    #[serde(deserialize_with = "Option::deserialize")]
     pub session_id: Option<String>,
+    #[serde(deserialize_with = "Option::deserialize")]
     pub artifact_key: Option<String>,
+    #[serde(deserialize_with = "Option::deserialize")]
     pub result: Option<serde_json::Value>,
+    #[serde(deserialize_with = "Option::deserialize")]
     pub launch: Option<serde_json::Value>,
     pub created_at: i64,
     pub updated_at: i64,
@@ -37,6 +45,15 @@ pub struct CreationIdentity {
     pub kind: &'static str,
     pub fingerprint: String,
     pub run: bool,
+}
+
+/// A gateway's address for a forwarded creation, not evidence of admission.
+#[derive(Debug)]
+pub struct CreationDispatch {
+    pub fingerprint: String,
+    pub destination: MachineId,
+    pub repository: RepositoryId,
+    pub task: TaskId,
 }
 
 /// A Task creation's receipt, written in the transaction that files the Task.
@@ -103,14 +120,14 @@ impl SqliteStore {
             FROM creation_receipts WHERE request_id=?1", [id], |row| {
             Ok((CreationReceipt {
                 disposition: RecoveryDisposition::Inspect, explanation: String::new(), run: row.get(10)?,
-                request_id: row.get(0)?, kind: row.get(1)?, milestone: row.get(2)?,
+                creation_id: row.get(0)?, kind: row.get(1)?, milestone: row.get(2)?,
                 task_id: row.get(3)?, session_id: row.get(4)?, artifact_key: row.get(5)?,
                 result: None, launch: None, created_at: row.get(8)?, updated_at: row.get(9)?,
             }, row.get::<_,Option<String>>(6)?, row.get::<_,Option<String>>(7)?))
         }).optional()?;
         row.map(|(mut receipt, result, launch)| {
             receipt.result = result.map(|text| serde_json::from_str(&text)).transpose()?;
-            if receipt.kind == "task.create" {
+            if receipt.kind == WORK_CREATE_KIND {
                 if let Some(result) = &mut receipt.result {
                     for (stored, wire) in TASK_RECEIPT_FIELDS {
                         rename_task_field(result, stored, wire);
@@ -124,6 +141,46 @@ impl SqliteStore {
             Ok(receipt)
         })
         .transpose()
+    }
+
+    pub fn creation_dispatch(&self, id: &str) -> StoreResult<Option<CreationDispatch>> {
+        let conn = self.conn.lock().expect("store mutex poisoned");
+        Ok(conn
+            .query_row(
+                "SELECT fingerprint,destination_machine_id,repository_id,task_id
+             FROM creation_dispatches WHERE request_id=?1",
+                [id],
+                |row| {
+                    Ok(CreationDispatch {
+                        fingerprint: row.get(0)?,
+                        destination: MachineId::from_raw(row.get::<_, String>(1)?),
+                        repository: RepositoryId::from_raw(row.get::<_, String>(2)?),
+                        task: TaskId::from_raw(row.get::<_, String>(3)?),
+                    })
+                },
+            )
+            .optional()?)
+    }
+
+    pub fn record_creation_dispatch(
+        &self,
+        id: &str,
+        dispatch: &CreationDispatch,
+    ) -> StoreResult<()> {
+        let conn = self.conn.lock().expect("store mutex poisoned");
+        conn.execute(
+            "INSERT INTO creation_dispatches
+             (request_id,fingerprint,destination_machine_id,repository_id,task_id)
+             VALUES (?1,?2,?3,?4,?5)",
+            params![
+                id,
+                dispatch.fingerprint,
+                dispatch.destination.as_str(),
+                dispatch.repository.as_str(),
+                dispatch.task.as_str()
+            ],
+        )?;
+        Ok(())
     }
 
     pub fn check_creation(&self, identity: &CreationIdentity) -> StoreResult<()> {
@@ -191,51 +248,67 @@ fn recovery_in(
     match receipt.kind.as_str() {
         super::run_admission::KIND => {
             use super::run_admission::{ids_in, RunAdmissionIds};
-            let current = match receipt.task_id.as_deref() {
-                Some(task) => ids_in(conn, task)?,
-                None => None,
-            };
             let recorded: Option<RunAdmissionIds> = receipt
                 .result
                 .as_ref()
                 .map(RunAdmissionIds::deserialize)
                 .transpose()?;
-            if current.is_none() || current != recorded {
+            let (Some(task), Some(recorded)) = (receipt.task_id.as_deref(), recorded) else {
+                return Ok((Inspect, "Run admission is missing its recorded IDs"));
+            };
+            // A completed receipt names historical rows directly. A pending
+            // admission still needs the current slot to resume its carrier.
+            if receipt.milestone == "complete" {
+                let exists: bool = conn.query_row(
+                    "SELECT EXISTS(
+                        SELECT 1 FROM workspaces w JOIN runs r ON r.run_id=?2
+                        WHERE w.id=?1 AND w.work_id=?3 AND r.task_id=?3
+                    )",
+                    params![
+                        recorded.workspace_id.as_str(),
+                        recorded.run_id.as_str(),
+                        task
+                    ],
+                    |row| row.get(0),
+                )?;
+                return Ok(if exists {
+                    (Complete, "Run admitted")
+                } else {
+                    (Inspect, "The admitted Workspace or Run was removed")
+                });
+            }
+            if ids_in(conn, task)?.as_ref() != Some(&recorded) {
                 return Ok((
                     Inspect,
                     "The admitted Workspace or Run was removed or replaced",
                 ));
             }
-            if let (Some(task), Some(launch)) = (receipt.task_id.as_ref(), receipt.launch.as_ref())
-            {
-                if receipt.milestone != "complete" {
-                    let carrier = super::run_admission::AdmissionCarrier::deserialize(launch)?;
-                    let still_carried: bool = conn.query_row(
-                        "SELECT EXISTS(SELECT 1 FROM task_graphs WHERE task_id=?1 AND lf_process_id=?2)",
-                        params![task, carrier.carrier_id],
-                        |row| row.get(0),
-                    )?;
-                    if !still_carried
-                        && !super::run_admission::registered_in(
-                            conn,
-                            &loopflow_model::durable::TaskId::from_raw(task.as_str()),
-                            &carrier.carrier_id,
-                        )?
-                    {
-                        return Ok((
-                            Inspect,
-                            "The admitted carrier changed before registration could be confirmed",
-                        ));
-                    }
+            if let Some(launch) = &receipt.launch {
+                let carrier = super::run_admission::AdmissionCarrier::deserialize(launch)?;
+                let still_carried: bool = conn.query_row(
+                    "SELECT EXISTS(SELECT 1 FROM primary_runs WHERE task_id=?1 AND lf_process_id=?2)",
+                    params![task, carrier.carrier_id],
+                    |row| row.get(0),
+                )?;
+                if !still_carried
+                    && !super::run_admission::registered_in(
+                        conn,
+                        &loopflow_model::durable::TaskId::from_raw(task),
+                        &carrier.carrier_id,
+                    )?
+                {
+                    return Ok((
+                        Inspect,
+                        "The admitted carrier changed before registration could be confirmed",
+                    ));
                 }
             }
             Ok(match receipt.milestone.as_str() {
                 "admitted" | "placed" => (Continue, "Run admitted; startup pending"),
-                "complete" => (Complete, "Run admitted"),
                 _ => (Inspect, "Run admission needs inspection"),
             })
         }
-        "task.create" => {
+        WORK_CREATE_KIND => {
             let exists: bool = conn.query_row(
                 "SELECT EXISTS(SELECT 1 FROM tasks WHERE id=?1 AND planning_deleted_at IS NULL)",
                 [&receipt.task_id],

@@ -4,6 +4,7 @@ use std::time::Duration;
 
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 
+use crate::pool::{is_stamp_fresh, stamp_for, ValidatedStamp, Validation};
 use crate::provider::Provider;
 use crate::rows::{map_wave_row, now_unix};
 use crate::token_crypto;
@@ -25,7 +26,6 @@ pub mod durable;
 mod graph_inventory;
 pub mod linear_events;
 mod linear_issue_state;
-mod subscription_events;
 mod task_started;
 
 mod machine_records;
@@ -36,12 +36,15 @@ mod planning_sync;
 pub mod planning_write;
 mod pr_landings;
 mod processes;
-mod usage_rollups;
+pub mod usage_rollups;
+pub mod work_context;
 pub mod work_detail;
+mod work_local;
 mod work_records;
 pub mod work_tree;
 pub use processes::{ActiveFileOwners, PreviousAgentDisposition, SessionTransfer};
-pub use work_records::{LegacyWaveImport, WorkBrief, WorkSettings};
+pub use work_records::{LegacyWaveImport, WorkSettings};
+pub mod machine_state;
 mod program_status;
 #[cfg(test)]
 mod project_content_tests;
@@ -51,13 +54,16 @@ pub mod repositories;
 pub mod retention;
 mod revisions;
 pub mod run_admission;
+pub mod runs;
 pub mod scope_defaults;
 pub mod selections;
 mod session_events;
+pub mod session_idle;
 pub mod session_recovery;
 pub mod sessions;
 mod turns;
 pub use sessions::SessionCaller;
+pub use turns::TranscriptTurn;
 pub mod task_ownership;
 pub mod workspaces;
 
@@ -66,9 +72,9 @@ mod task_comments;
 pub use task_comments::TaskCommentThread;
 mod task_content;
 mod task_details;
-pub mod task_moves;
 mod task_retirement;
 mod transport;
+pub mod work_moves;
 pub use task_retirement::{TaskRetirement, ViewerHold, WORKSPACE_GRACE};
 pub mod task_pause;
 mod task_state;
@@ -76,7 +82,6 @@ pub mod task_summaries;
 pub mod task_work;
 pub mod tracker_actions;
 pub mod wave_definitions;
-mod wave_lifecycle;
 pub mod work_memories;
 
 pub use graph_inventory::{entry_of, AgentLimitRecovery, GraphExecutionFacts, UnrunGraph};
@@ -93,36 +98,9 @@ pub const SQLITE_WRITE_BUSY_TIMEOUT: Duration = Duration::from_secs(15);
 /// Bytes of write-ahead log kept on disk after a checkpoint resets it.
 const WAL_SIZE_LIMIT_BYTES: i64 = 64 * 1024 * 1024;
 
-/// The first rollback-to-WAL transition can return BUSY immediately even with
-/// a busy handler: two readers cannot both upgrade their journal lock. Reuse
-/// migration exclusion only for that transition; ordinary WAL opens stay reads.
-/// Why an ordinary open refuses a shared store this build is ahead of, and the fix.
-fn unapplied_message(path: &Path, pending: &str) -> String {
-    if super::migration_runner::unmerged_migrations().contains(&pending) {
-        format!(
-            "shared store {} does not have this build's unmerged migration {pending}; \
-             run this build with a private LF_HOME",
-            path.display()
-        )
-    } else {
-        format!(
-            "shared store {} does not have migration {pending} yet; run `lf install` to \
-             finish installing this build",
-            path.display()
-        )
-    }
-}
-
-fn configure_write_connection(
-    conn: &mut Connection,
-    path: &Path,
-    busy: Duration,
-) -> StoreResult<()> {
-    conn.busy_timeout(busy)?;
-    // A deferred transaction that reads, then writes after another process
-    // committed, fails at once with SQLITE_BUSY_SNAPSHOT: the busy handler
-    // never runs. Taking the write lock at BEGIN makes it wait instead.
-    conn.set_transaction_behavior(TransactionBehavior::Immediate);
+/// Writers that skip the migration runner still need WAL. An open on an
+/// existing WAL database can stay a read without taking the migration lock.
+fn ensure_wal(conn: &Connection, path: &Path) -> StoreResult<()> {
     let mode: String = conn.pragma_query_value(None, "journal_mode", |row| row.get(0))?;
     if mode != "wal" {
         let _lock = super::migration_runner::migration_lock(path)?;
@@ -131,6 +109,15 @@ fn configure_write_connection(
             conn.pragma_update(None, "journal_mode", "WAL")?;
         }
     }
+    Ok(())
+}
+
+fn configure_write_connection(conn: &mut Connection, busy: Duration) -> StoreResult<()> {
+    conn.busy_timeout(busy)?;
+    // A deferred transaction that reads, then writes after another process
+    // committed, fails at once with SQLITE_BUSY_SNAPSHOT: the busy handler
+    // never runs. Taking the write lock at BEGIN makes it wait instead.
+    conn.set_transaction_behavior(TransactionBehavior::Immediate);
     conn.pragma_update(None, "foreign_keys", "ON")?;
     super::write_holds::watch_write_holds(conn)?;
     // A WAL file never shrinks by itself: one migration or burst leaves its
@@ -149,14 +136,14 @@ pub struct SqliteStore {
     pub token_key: token_crypto::TokenKeySource,
     #[cfg(not(feature = "test-support"))]
     pub(crate) token_key: token_crypto::TokenKeySource,
-    /// This connection's writer of `history.db`, opened at its first write.
+    /// Shared readers and writer for the history beside this store.
     #[cfg(feature = "test-support")]
     pub history: Arc<crate::history::HistoryFile>,
     #[cfg(not(feature = "test-support"))]
     pub(crate) history: Arc<crate::history::HistoryFile>,
     /// Pool return handle; declared after `conn` so `self.conn` drops before
     /// `PoolLease::drop` calls `Arc::try_unwrap`.
-    lease: Option<Arc<crate::pool::PoolLease>>,
+    _lease: Option<Arc<crate::pool::PoolLease>>,
 }
 
 fn wave_rows_in(
@@ -275,7 +262,7 @@ impl SqliteStore {
             conn: Arc::new(Mutex::new(conn)),
             token_key,
             history: crate::history::HistoryFile::beside(path),
-            lease: None,
+            _lease: None,
         }
     }
 
@@ -284,7 +271,7 @@ impl SqliteStore {
         token_key: token_crypto::TokenKeySource,
         history: Arc<crate::history::HistoryFile>,
         key: Option<crate::pool::PoolKey>,
-        validated: Option<crate::pool::ValidatedStamp>,
+        validated: Option<ValidatedStamp>,
     ) -> Self {
         let conn = Arc::new(Mutex::new(conn));
         let lease = key.map(|key| {
@@ -299,7 +286,7 @@ impl SqliteStore {
             conn,
             token_key,
             history,
-            lease,
+            _lease: lease,
         }
     }
 
@@ -336,7 +323,7 @@ impl SqliteStore {
     }
 }
 
-fn open_fresh_read_only(path: &Path) -> StoreResult<Connection> {
+pub(crate) fn read_connection(path: &Path) -> StoreResult<Connection> {
     let conn = Connection::open_with_flags(
         path,
         rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY
@@ -347,41 +334,56 @@ fn open_fresh_read_only(path: &Path) -> StoreResult<Connection> {
     crate::instrumentation::record_connection_open();
     crate::instrumentation::observe_sqlite(&conn);
     conn.execute_batch("PRAGMA query_only = ON; PRAGMA busy_timeout = 5000;")?;
-    crate::history::attach(&conn, path);
     Ok(conn)
 }
 
-fn validate_shared_read_only(
-    path: &Path,
-    build: &super::migration_runner::MigrationBuild,
+pub(crate) fn validate_read_connection(
     conn: &Connection,
+    validated: &mut Option<ValidatedStamp>,
+    required: Validation,
+    validate: impl FnOnce(&Connection) -> StoreResult<()>,
 ) -> StoreResult<()> {
-    // Validate the applied history first (preserving divergent/incompatible
-    // and store-ahead errors), then refuse if this binary knows a migration
-    // the store has not applied. An ordinary open must not hand back a store
-    // whose schema is older than this binary's code, which may query the
-    // columns that pending migration adds.
-    super::migration_runner::validate_sqlite_schema(build, conn)?;
-    if let Some(pending) = super::migration_runner::pending_shared_migration(build, conn)? {
-        return Err(StoreError::InvalidData(unapplied_message(path, &pending)));
+    if !validated
+        .as_mut()
+        .is_some_and(|stamp| is_stamp_fresh(conn, stamp, required))
+    {
+        let stamp = stamp_for(conn, required, false);
+        validate(conn)?;
+        *validated = stamp;
     }
     Ok(())
 }
 
-fn validate_private_home(
+fn validate_frontier(
     path: &Path,
+    shared: bool,
     build: &super::migration_runner::MigrationBuild,
     conn: &Connection,
 ) -> StoreResult<()> {
-    // A private home holds exactly this build's schema; one changed outside lf
-    // is never repaired.
-    super::migration_runner::validate_sqlite_schema(build, conn).map_err(|error| {
-        StoreError::InvalidData(format!(
-            "{error}\nDatabase: {}\nA private LF_HOME is disposable: start a fresh one; \
-             lf will not repair it.",
-            path.display()
-        ))
-    })
+    let path = path.display();
+    let message = match super::migration_runner::validate_sqlite_schema(build, conn) {
+        Ok(None) => return Ok(()),
+        Ok(Some(pending)) if !shared => format!(
+            "{path} needs migration {} before read-only verification",
+            pending.version
+        ),
+        Ok(Some(pending)) if pending.merged => format!(
+            "shared store {path} does not have migration {} yet; run `lf install` to \
+             finish installing this build",
+            pending.version
+        ),
+        Ok(Some(pending)) => format!(
+            "shared store {path} does not have this build's unmerged migration {}; \
+             run this build with a private LF_HOME",
+            pending.version
+        ),
+        Err(error) if shared => return Err(error),
+        Err(error) => format!(
+            "{error}\nDatabase: {path}\nA private LF_HOME is disposable: start a fresh one; \
+             lf will not repair it."
+        ),
+    };
+    Err(StoreError::InvalidData(message))
 }
 
 fn require_existing_database(path: &Path, may_apply_migrations: bool) -> StoreResult<bool> {
@@ -446,16 +448,8 @@ fn copy_test_store(path: &Path) -> StoreResult<()> {
 
 /// Open a registry read-only without migrating it.
 fn open_unmigrated(path: &Path) -> StoreResult<Connection> {
-    let conn = Connection::open_with_flags(
-        path,
-        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY
-            | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX
-            | rusqlite::OpenFlags::SQLITE_OPEN_URI,
-    )?;
-    conn.set_prepared_statement_cache_capacity(crate::pool::STATEMENT_CACHE_CAPACITY);
-    crate::instrumentation::record_connection_open();
-    crate::instrumentation::observe_sqlite(&conn);
-    conn.execute_batch("PRAGMA query_only = ON; PRAGMA busy_timeout = 5000;")?;
+    let conn = read_connection(path)?;
+    super::migration_runner::check_reader_floor(&conn)?;
     Ok(conn)
 }
 
@@ -646,20 +640,12 @@ fn decrypt_token_row(
         encrypted,
     ) = row;
     let access_token = token_crypto::decrypt_if_needed(&access_token, encrypted, token_key)
-        .map_err(|error| {
-            StoreError::InvalidData(format!(
-                "failed to decrypt access token for provider '{provider}': {error}"
-            ))
-        })?;
+        .map_err(StoreError::ProviderTokenRead)?;
     let refresh_token = refresh_token
         .as_deref()
         .map(|token| token_crypto::decrypt_if_needed(token, encrypted, token_key))
         .transpose()
-        .map_err(|error| {
-            StoreError::InvalidData(format!(
-                "failed to decrypt refresh token for provider '{provider}': {error}"
-            ))
-        })?;
+        .map_err(StoreError::ProviderTokenRead)?;
     Ok(super::ProviderToken {
         provider,
         access_token,
@@ -700,32 +686,15 @@ fn read_provider_account(row: &rusqlite::Row) -> StoreResult<ProviderAccount> {
 }
 
 impl SqliteStore {
-    #[cfg(any(test, feature = "test-support"))]
-    pub fn assert_no_historical_runs(&self) {
-        let conn = self.conn.lock().unwrap();
-        let count: i64 = conn
-            .query_row(
-                "SELECT count(*) FROM sqlite_master WHERE type='table' AND name='runs'",
-                [],
-                |row| row.get(0),
-            )
-            .unwrap();
-        assert_eq!(
-            count, 0,
-            "current execution must not recreate the retired Run table"
-        );
-    }
-
     /// Revalidate a connection after a child executable may have upgraded it.
     pub fn validate_current_schema(
         &self,
         build: &super::migration_runner::MigrationBuild,
     ) -> StoreResult<()> {
         let conn = self.conn.lock().expect("store mutex poisoned");
+        // This checks compatibility only. Leave the checkout stamp alone so a
+        // changed ledger still gets the full frontier check on the next open.
         super::migration_runner::validate_sqlite_schema(build, &conn)?;
-        if let Some(lease) = &self.lease {
-            lease.set_validated(crate::pool::stamp_for(&conn, false, false));
-        }
         Ok(())
     }
 
@@ -753,7 +722,8 @@ impl SqliteStore {
         conn.set_prepared_statement_cache_capacity(crate::pool::STATEMENT_CACHE_CAPACITY);
         crate::instrumentation::record_connection_open();
         crate::instrumentation::observe_sqlite(&conn);
-        configure_write_connection(&mut conn, path, SQLITE_WRITE_BUSY_TIMEOUT)?;
+        configure_write_connection(&mut conn, SQLITE_WRITE_BUSY_TIMEOUT)?;
+        ensure_wal(&conn, path)?;
         super::migration_runner::apply_sqlite(build, &conn, observers)?;
         #[cfg(test)]
         crate::leaving_guard::install(&conn);
@@ -772,7 +742,6 @@ impl SqliteStore {
         token_key: token_crypto::TokenKeySource,
     ) -> StoreResult<Self> {
         let existing_database = require_existing_database(path, may_apply_migrations)?;
-        let require_shared = shared_database && !may_apply_migrations;
 
         let pooled = existing_database
             .then(|| crate::pool::PoolKey::for_path(path, crate::pool::PoolMode::Write))
@@ -783,7 +752,7 @@ impl SqliteStore {
             crate::instrumentation::rearm_sqlite(&pooled.conn);
             pooled.conn.busy_timeout(busy)?;
             if let Some(stamp) = &mut pooled.validated {
-                if crate::pool::is_stamp_fresh(&pooled.conn, stamp, require_shared) {
+                if is_stamp_fresh(&pooled.conn, stamp, Validation::Current) {
                     if may_apply_migrations && !stamp.tokens_migrated {
                         migrate_plaintext_provider_tokens(&mut pooled.conn, token_key)?;
                         stamp.tokens_migrated = true;
@@ -812,31 +781,33 @@ impl SqliteStore {
             conn.set_prepared_statement_cache_capacity(crate::pool::STATEMENT_CACHE_CAPACITY);
             crate::instrumentation::record_connection_open();
             crate::instrumentation::observe_sqlite(&conn);
-            // Install the handler before journal-mode negotiation: that pragma can
-            // itself meet another process opening the same WAL database.
-            configure_write_connection(&mut conn, path, busy)?;
+            configure_write_connection(&mut conn, busy)?;
             let history = crate::history::HistoryFile::beside(Some(path));
             let key = crate::pool::PoolKey::for_path(path, crate::pool::PoolMode::Write);
             (conn, history, key, true)
         };
 
-        if require_shared {
-            validate_shared_read_only(path, build, &conn)?;
-        } else if existing_database {
+        if may_apply_migrations {
+            // Serialize initial migration too: concurrent first opens otherwise
+            // contend on BEGIN EXCLUSIVE and can outrun SQLite's busy timeout.
             super::migration_runner::apply_sqlite_with_backup(build, &conn, path, observers)?;
-            if !shared_database {
-                validate_private_home(path, build, &conn)?;
-            }
+            conn.busy_timeout(busy)?;
+        }
+        let stamp = stamp_for(&conn, Validation::Current, may_apply_migrations);
+        if may_apply_migrations && (shared_database || !existing_database) {
+            // Another upgrader may have committed since the migration lock was released.
+            super::migration_runner::check_reader_floor(&conn)?;
         } else {
-            super::migration_runner::apply_sqlite(build, &conn, observers)?;
+            validate_frontier(path, shared_database, build, &conn)?;
         }
         if may_apply_migrations {
             migrate_plaintext_provider_tokens(&mut conn, token_key)?;
+        } else if fresh_conn {
+            ensure_wal(&conn, path)?;
         }
         if fresh_conn {
             crate::history::attach(&conn, path);
         }
-        let stamp = crate::pool::stamp_for(&conn, true, may_apply_migrations);
         Ok(Self::with_pooled(conn, token_key, history, key, stamp))
     }
 
@@ -846,22 +817,34 @@ impl SqliteStore {
         path: &Path,
         token_key: token_crypto::TokenKeySource,
     ) -> StoreResult<Self> {
+        Self::open_reader(
+            path,
+            token_key,
+            Validation::ReaderFloor,
+            super::migration_runner::check_reader_floor,
+        )
+    }
+
+    fn open_reader(
+        path: &Path,
+        token_key: token_crypto::TokenKeySource,
+        required: Validation,
+        validate: impl FnOnce(&Connection) -> StoreResult<()>,
+    ) -> StoreResult<Self> {
         let key = crate::pool::PoolKey::for_path(path, crate::pool::PoolMode::ReadOnly);
-        if let Some(pooled) = key.as_ref().and_then(crate::pool::take) {
-            crate::instrumentation::rearm_sqlite(&pooled.conn);
-            return Ok(Self::with_pooled(
-                pooled.conn,
-                token_key,
-                pooled.history,
-                key,
-                pooled.validated,
-            ));
-        }
-        let conn = open_fresh_read_only(path)?;
-        let history = crate::history::HistoryFile::beside(Some(path));
-        let key =
-            key.or_else(|| crate::pool::PoolKey::for_path(path, crate::pool::PoolMode::ReadOnly));
-        Ok(Self::with_pooled(conn, token_key, history, key, None))
+        let (conn, history, mut validated) = match key.as_ref().and_then(crate::pool::take) {
+            Some(pooled) => {
+                crate::instrumentation::rearm_sqlite(&pooled.conn);
+                (pooled.conn, Some(pooled.history), pooled.validated)
+            }
+            None => (read_connection(path)?, None, None),
+        };
+        validate_read_connection(&conn, &mut validated, required, validate)?;
+        let history = history.unwrap_or_else(|| {
+            crate::history::attach(&conn, path);
+            crate::history::HistoryFile::beside(Some(path))
+        });
+        Ok(Self::with_pooled(conn, token_key, history, key, validated))
     }
 
     /// Open for reading only with the same schema and frontier checks as
@@ -875,9 +858,8 @@ impl SqliteStore {
         observers: &super::migration_runner::MigrationObservers<'_>,
         token_key: token_crypto::TokenKeySource,
     ) -> StoreResult<Self> {
-        let existing_database = require_existing_database(path, may_apply_migrations)?;
-        if !existing_database {
-            drop(Self::open_prepared(
+        let migrate = || {
+            Self::open_prepared(
                 path,
                 shared_database,
                 may_apply_migrations,
@@ -885,54 +867,20 @@ impl SqliteStore {
                 build,
                 observers,
                 token_key,
-            )?);
-        }
-
-        let key = crate::pool::PoolKey::for_path(path, crate::pool::PoolMode::ReadOnly);
-        let (conn, history, mut validated) = match key.as_ref().and_then(crate::pool::take) {
-            Some(pooled) => {
-                crate::instrumentation::rearm_sqlite(&pooled.conn);
-                (pooled.conn, pooled.history, pooled.validated)
-            }
-            None => (
-                open_fresh_read_only(path)?,
-                crate::history::HistoryFile::beside(Some(path)),
-                None,
-            ),
+            )
+            .map(drop)
         };
-
-        let require_shared = shared_database && !may_apply_migrations;
-        if let Some(stamp) = &mut validated {
-            if crate::pool::is_stamp_fresh(&conn, stamp, require_shared) {
-                return Ok(Self::with_pooled(conn, token_key, history, key, validated));
+        if !require_existing_database(path, may_apply_migrations)? {
+            migrate()?;
+        }
+        Self::open_reader(path, token_key, Validation::Current, |conn| {
+            if may_apply_migrations
+                && super::migration_runner::requires_migration_sqlite(build, conn)?
+            {
+                migrate()?;
             }
-        }
-
-        if require_shared {
-            validate_shared_read_only(path, build, &conn)?;
-        } else if super::migration_runner::requires_migration_sqlite(build, &conn)? {
-            drop(conn);
-            drop(Self::open_prepared(
-                path,
-                shared_database,
-                may_apply_migrations,
-                SQLITE_WRITE_BUSY_TIMEOUT,
-                build,
-                observers,
-                token_key,
-            )?);
-            let conn = open_fresh_read_only(path)?;
-            let stamp = crate::pool::stamp_for(&conn, true, false);
-            let key = key
-                .or_else(|| crate::pool::PoolKey::for_path(path, crate::pool::PoolMode::ReadOnly));
-            return Ok(Self::with_pooled(conn, token_key, history, key, stamp));
-        } else if !shared_database {
-            validate_private_home(path, build, &conn)?;
-        } else {
-            super::migration_runner::validate_sqlite_schema(build, &conn)?;
-        }
-        let stamp = crate::pool::stamp_for(&conn, true, false);
-        Ok(Self::with_pooled(conn, token_key, history, key, stamp))
+            validate_frontier(path, shared_database, build, conn)
+        })
     }
 
     pub fn work_identities(&self) -> StoreResult<Vec<WorkIdentity>> {
@@ -1734,7 +1682,8 @@ mod wal_tests {
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("loopflow.db");
         let mut conn = rusqlite::Connection::open(&path).unwrap();
-        configure_write_connection(&mut conn, &path, SQLITE_WRITE_BUSY_TIMEOUT).unwrap();
+        configure_write_connection(&mut conn, SQLITE_WRITE_BUSY_TIMEOUT).unwrap();
+        super::ensure_wal(&conn, &path).unwrap();
         conn.execute_batch("CREATE TABLE history (payload BLOB)")
             .unwrap();
         let wal = directory.path().join("loopflow.db-wal");
@@ -1758,7 +1707,8 @@ mod wal_tests {
         let path = directory.path().join("loopflow.db");
         let open = || {
             let mut conn = rusqlite::Connection::open(&path).unwrap();
-            configure_write_connection(&mut conn, &path, SQLITE_WRITE_BUSY_TIMEOUT).unwrap();
+            configure_write_connection(&mut conn, SQLITE_WRITE_BUSY_TIMEOUT).unwrap();
+            super::ensure_wal(&conn, &path).unwrap();
             conn
         };
         let mut first = open();
@@ -1783,5 +1733,45 @@ mod wal_tests {
             .query_row("SELECT COUNT(*) FROM rows", [], |row| row.get(0))
             .unwrap();
         assert_eq!(count, 2);
+    }
+
+    #[test]
+    fn concurrent_first_opens_serialize_initial_migration_beyond_busy_timeout() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("loopflow.db");
+        // A zero-byte file skips the pre-migrated test image while still
+        // taking the fresh-database open path (`existing_database == false`).
+        std::fs::File::create(&path).unwrap();
+        let start = std::sync::Barrier::new(2);
+        let open = || {
+            start.wait();
+            super::SqliteStore::open_prepared(
+                &path,
+                false,
+                true,
+                std::time::Duration::from_millis(50),
+                &crate::test_fixture::build(),
+                &crate::test_fixture::observers(),
+                crate::test_fixture::key,
+            )
+        };
+        std::thread::scope(|scope| {
+            let first = scope.spawn(open);
+            let second = scope.spawn(open);
+            let first = first.join().unwrap().unwrap();
+            let second = second.join().unwrap().unwrap();
+            for store in [&first, &second] {
+                let conn = store.conn.lock().unwrap();
+                let mode: String = conn
+                    .pragma_query_value(None, "journal_mode", |row| row.get(0))
+                    .unwrap();
+                let timeout: i64 = conn
+                    .pragma_query_value(None, "busy_timeout", |row| row.get(0))
+                    .unwrap();
+                assert_eq!(mode, "wal");
+                assert_eq!(timeout, 50);
+            }
+        });
+        assert!(crate::migration_runner::migration_backups(&path).is_empty());
     }
 }

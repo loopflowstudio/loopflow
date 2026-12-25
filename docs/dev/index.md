@@ -60,12 +60,11 @@ Context flows **down** the tree; telemetry rolls **up**:
 
 ### Personal Hub sync
 
-Loopflow is personal across your own Machines; team collaboration happens
-through connected external tools. Between your Machines, the Hub syncs only the
-pure planning graph (`PLAN_PROTOCOL_VERSION = 2`):
+The [Hub protocol](../../rust/loopflow-model/src/plan.rs) syncs your own
+Machines. Team collaboration happens through connected external tools.
 
-- **Synced across your Machines:** `Work`, `Connection`, `Memory`, `Settings`,
-  and each Work's `Comments` timeline.
+- **Synced across your Machines:** Work, links, memory, portable settings,
+  and comments. The Personal channel also carries daily usage rollups.
 - **Machine-local only:** `Workspace` paths and branches, `Graph` cursors,
   `Steers`, `Ownership` claims, UI `Pins`, and live OS processes.
 
@@ -141,9 +140,9 @@ and exits:
 
 | Process | One per | Holds | Restarts |
 | --- | --- | --- | --- |
-| **Machine server** (`lf server run`) | Machine | Client sockets (terminal, Desktop, paired phone), `libghostty-vt` screens, active sizing view, hook boundaries, steer delivery | On every `lf install`; OS supervisor keeps it up |
+| **Machine server** (`lf server run`) | Machine | Client sockets (terminal, Desktop, paired phone), terminal state & replay, active sizing view, hook boundaries, steer delivery | On every `lf install`; OS supervisor keeps it up |
 | **Terminal holder** (`lf holder run`) | `lf` build with live terminals | Held PTYs, child agents, 2 MiB output ring per PTY, crash receipts. Zero database, zero async runtime | Never; exits 60 s after its last terminal ends |
-| **Graph runner** (`lf … graph run`) | Active Graph | Compiled graph, in-memory cursor, step child commands | Never; a stopped Graph is history and `lf work run` launches a fresh one |
+| **Graph runner** (`lf … graph run`) | Active Graph | Compiled graph, in-memory cursor, step child commands | Never; a stopped Graph is history and `lf run` launches a fresh one |
 
 ### Four launch modes
 
@@ -185,21 +184,21 @@ resolve `Work` ancestry, inherited `Settings`, and `Memory`, then pass ordinary
 launch inputs into execution.
 
 - **Graphs:** Taking up a Graph freezes its compiled steps on the `Work`.
-  `lf work run` advances from the saved cursor to the next `interactive:` step
+  `lf run` advances from the saved cursor to the next `interactive:` step
   (such as `ship-review`) unless `auto` is enabled. Mechanical steps create no
   `Session`; routing steps read structured answers from their step `Session`.
 - **Steers:** `lf steer <work> "…"` appends Machine-local ordered imperatives
   delivered to active workers and conversations after a tool call or before the
   next turn, waking idle sessions. Receipts report exact reach (`owner`,
   `shared`, or `here`).
-- **Workspaces & delivery:** Checkout placement (warm `<repo>.ready` worktree,
+- **Workspaces & delivery:** Checkout placement (warm `.ready` worktree,
   `lf sync` stacking), PR publication (`lf publish`), submission (`lf submit`),
   landing (`lf land`), and Work completion (`lf work complete`) are separate
   facts backed by Git and GitHub authority. Multiple Sessions can coexist in
   one workspace; sync locks serialize merge, push, and PR writes only.
 - **Machines:** One Machine is one OS user plus one data directory (`LF_HOME`;
   `~/.lf` is main). Reads are local by default; cross Machines explicitly with
-  `lf --machine <name>`. Owned Machines are never deleted; rented Machines rely
+  `lf --machine <name> <command>`. Owned Machines are never deleted; rented Machines rely
   on provider TTL or an on-host guardian.
 
 [Execution](execution.md) · [Delivery](delivery.md) · [Machines and processes](machines.md)
@@ -241,7 +240,7 @@ to the next area. Transitional SQLite table names (`tasks`, `task_checkouts`,
 | `Work` tree, Connections, Hub v2, tracker sync, Graphs, Steer | [Planning](planning.md) |
 | Skill discovery, prompts, provider routing, harnesses, `Session` recording | [Execution](execution.md) |
 | `Session`, `Command`, `Provider`, `GraphRun`, binding, and liveness | [Core models and APIs](reference-models.md#core-models-and-apis) |
-| Held PTYs, `lf holder run`, `libghostty-vt` screens, view protocol | [Transport](../../rust/loopflow-execution/src/transport/README.md) |
+| Held PTYs, `lf holder run`, terminal state & replay, view protocol | [Transport](../../rust/loopflow-execution/src/transport/README.md) |
 | Client admission, Desktop/phone subscriptions, hook boundaries | [Server](../../rust/loopflow/src/server/README.md) and [Client API server](server.md) |
 | Workspaces, commits, sole PR, checks, stacking, and landing | [Delivery](delivery.md) |
 | Machine routing, SSH, ownership, installation, and promotion | [Machines and processes](machines.md) |

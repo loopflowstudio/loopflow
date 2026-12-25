@@ -1,20 +1,23 @@
 {
   "request": {
-    "directory": "/repo",
-    "request_id": "req-1",
-    "work": "LOO-12",
-    "graph": null,
+    "creation_id": "req-1",
+    "work_id": "00000000-0000-4000-8000-000000000004",
+    "machine": "home_00000000000000000000000000000002",
+    "flow": {
+      "kind": "named",
+      "name": "deliver"
+    },
     "from": null,
     "agent": null,
     "approve": false
   },
   "result": {
-    "request_id": "req-1",
+    "creation_id": "req-1",
     "work_id": "00000000-0000-4000-8000-000000000004",
     "workspace": {
       "id": "ws_00000000000000000000000000000001",
       "work_id": "00000000-0000-4000-8000-000000000004",
-      "repository_id": "repo_00000000000000000000000000000002",
+      "repository": "repo_00000000000000000000000000000002",
       "path": "/checkout/studio-record-run",
       "branch": "record-run",
       "base_commit": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",

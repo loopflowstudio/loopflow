@@ -271,12 +271,39 @@ impl HomeRemovalWatcher {
         if wd < 0 {
             return Err(std::io::Error::last_os_error());
         }
+        // Linux defers IN_DELETE_SELF until the last dentry reference drops, which
+        // does not happen while a process holds an open file under `home` (such as
+        // `logs/server.log`) or keeps its working directory inside `home`. Watching
+        // the parent directory fires IN_DELETE / IN_MOVED_FROM as soon as `home` is
+        // unlinked or renamed out of its parent.
+        if let Some(parent) = home.parent() {
+            let parent = if parent.as_os_str().is_empty() {
+                Path::new(".")
+            } else {
+                parent
+            };
+            let parent_path = CString::new(parent.as_os_str().as_bytes()).map_err(|_| {
+                std::io::Error::new(std::io::ErrorKind::InvalidInput, "nul in path")
+            })?;
+            // SAFETY: `parent_path` is a valid NUL-terminated string and `watch_fd` is open.
+            let parent_wd = unsafe {
+                libc::inotify_add_watch(
+                    watch_fd.as_raw_fd(),
+                    parent_path.as_ptr(),
+                    libc::IN_DELETE | libc::IN_MOVED_FROM,
+                )
+            };
+            if parent_wd < 0 {
+                return Err(std::io::Error::last_os_error());
+            }
+        }
         Ok(Self { watch_fd })
     }
 
     pub fn drain(&self) {
         use std::os::fd::AsRawFd;
-        let mut buf = [0u8; 256];
+        // Must fit `sizeof(struct inotify_event) + NAME_MAX + 1` or `read` fails with EINVAL.
+        let mut buf = [0u8; 4096];
         // SAFETY: non-blocking read on inotify descriptor.
         unsafe {
             while libc::read(
@@ -342,54 +369,7 @@ fn may_apply_migrations(
     Ok(advance == FrontierAdvance::Authorized)
 }
 
-pub(crate) fn same_database_file(left: &Path, right: &Path) -> Result<bool, std::io::Error> {
-    if canonicalize_with_missing_tail(left)? == canonicalize_with_missing_tail(right)? {
-        return Ok(true);
-    }
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::MetadataExt;
-
-        if let (Ok(left), Ok(right)) = (left.metadata(), right.metadata()) {
-            return Ok(left.dev() == right.dev() && left.ino() == right.ino());
-        }
-    }
-    Ok(false)
-}
-
-pub(crate) fn canonicalize_with_missing_tail(path: &Path) -> Result<PathBuf, std::io::Error> {
-    let absolute = if path.is_absolute() {
-        path.to_path_buf()
-    } else {
-        std::env::current_dir()?.join(path)
-    };
-    let mut existing = absolute.as_path();
-    let mut missing = Vec::new();
-    while !existing.exists() {
-        let name = existing.file_name().ok_or_else(|| {
-            std::io::Error::new(
-                std::io::ErrorKind::NotFound,
-                "database path has no existing root",
-            )
-        })?;
-        missing.push(name.to_os_string());
-        existing = existing.parent().ok_or_else(|| {
-            std::io::Error::new(std::io::ErrorKind::NotFound, "database path has no parent")
-        })?;
-    }
-    let mut resolved = existing.canonicalize()?;
-    for component in missing.into_iter().rev() {
-        if component == "." {
-            continue;
-        }
-        if component == ".." {
-            resolved.pop();
-        } else {
-            resolved.push(component);
-        }
-    }
-    Ok(resolved)
-}
+pub(crate) use copy::{canonicalize_with_missing_tail, same_database_file};
 
 pub fn storage_config_from_env() -> Result<StorageConfig, std::io::Error> {
     Ok(StorageConfig::sqlite(database_path_from_env()?))
@@ -608,16 +588,6 @@ impl Store {
         run_sqlite(&self.sqlite, move |store| store.relocate_waves(&updates)).await
     }
 
-    pub(crate) async fn provider_auth_snapshot(
-        &self,
-        provider: Provider,
-    ) -> StoreResult<Option<crate::provider_auth::ProviderAuthSnapshot>> {
-        run_sqlite(&self.sqlite, move |store| {
-            store.provider_auth_snapshot(provider)
-        })
-        .await
-    }
-
     pub async fn get_provider_token(&self, provider: &str) -> StoreResult<Option<ProviderToken>> {
         let provider = provider.to_string();
         run_sqlite(&self.sqlite, move |store| {
@@ -779,6 +749,22 @@ pub async fn open_existing_store() -> StoreResult<Option<Store>> {
         return Ok(None);
     }
     open_store(&StorageConfig::sqlite(path)).await.map(Some)
+}
+
+/// Ownership entries read `machines.public_name`, a copy of this host's
+/// `machine.public` setting. Without a store there is nothing to copy into.
+pub fn copy_public_name() -> anyhow::Result<()> {
+    let path = default_db_path();
+    if !path.try_exists()? {
+        return Ok(());
+    }
+    let declared = crate::config::placement::read_at(&lf_home_dir(), None)?;
+    let name = declared
+        .get("machine")
+        .and_then(|machine| machine.get("public"))
+        .and_then(serde_yaml_ng::Value::as_str);
+    open_sqlite(&path)?.set_local_public_name(name)?;
+    Ok(())
 }
 
 pub type SharedStore = Arc<Store>;
@@ -1124,6 +1110,7 @@ mod tests {
                         sources: Vec::new(),
                     },
                 )],
+                ephemeral: false,
             };
             crate::store::task_work::take_up_task_graph(&store.sqlite, &task.id, &definition)
                 .unwrap();
@@ -1132,6 +1119,7 @@ mod tests {
                 .set_task_graph_step(&task.id, "review")
                 .unwrap();
             let graph = crate::store::task_work::task_graph(&store.sqlite, &task.id).unwrap();
+            assert!(graph.is_some());
             snapshot.snapshot.items[0].revision = Some("2026-10-05T12:01:00Z".into());
             snapshot.snapshot.items[0].state = None;
             snapshot.snapshot.items[0].completed = true;
@@ -1141,10 +1129,9 @@ mod tests {
                 store.sqlite.task(&task.id).unwrap().unwrap().completed_at,
                 snapshot.snapshot.items[0].completed_at
             );
-            assert_eq!(
-                crate::store::task_work::task_graph(&store.sqlite, &task.id).unwrap(),
-                graph
-            );
+            assert!(crate::store::task_work::task_graph(&store.sqlite, &task.id)
+                .unwrap()
+                .is_none());
             store
                 .complete_task(
                     &task,
@@ -1169,11 +1156,10 @@ mod tests {
                 .sqlite
                 .reopen_task(&task.id, Some("New scope"))
                 .unwrap();
-            store
-                .sqlite
-                .set_task_graph_step(&task.id, "review")
-                .unwrap();
-            let reopened = crate::store::task_work::task_graph(&store.sqlite, &task.id).unwrap();
+            assert_eq!(
+                crate::store::task_work::task_graph(&store.sqlite, &task.id).unwrap(),
+                graph
+            );
             snapshot.snapshot.items[0].state = Some("unstarted".into());
             snapshot.snapshot.items[0].completed = false;
             snapshot.snapshot.items[0].completed_at = None;
@@ -1197,7 +1183,7 @@ mod tests {
             assert_eq!(record.tracker_synced_at, Some(17));
             assert_eq!(
                 crate::store::task_work::task_graph(&store.sqlite, &task.id).unwrap(),
-                reopened
+                graph
             );
         }
     }

@@ -69,16 +69,16 @@ pub(super) fn normalize<'a>(rows: impl Iterator<Item = Row<'a>>, mut turns: Turn
                     turns.tool(Some(&call), tool["name"].as_str(), tool["args"].clone());
                     pending.push_back(call);
                 }
-                let count = |key: &str| row[key].as_u64().unwrap_or(0);
+                let count = |key: &str| row[key].as_u64();
                 calls.add(
                     &mut turns,
                     "agy",
                     [
                         count("input_tokens"),
                         count("cache_read_tokens"),
-                        0,
+                        None,
                         count("output_tokens"),
-                        0,
+                        None,
                     ],
                     None,
                     row["model"].as_str(),
@@ -96,6 +96,10 @@ pub(super) fn normalize<'a>(rows: impl Iterator<Item = Row<'a>>, mut turns: Turn
                     // `created_at` is when inference began, not when the tool
                     // started, and Antigravity records no per-tool duration.
                     ToolTiming::Measured(None),
+                    text("content")
+                        .split_once(".\n\nCommand output:")
+                        .and_then(|(head, _)| head.strip_prefix("Command exited with code "))
+                        .and_then(|code| code.parse().ok()),
                 );
             }
             None => {}
@@ -224,6 +228,7 @@ mod tests {
         );
         assert_eq!(turn.receipt.usage["provider"], "agy");
         assert_eq!(turn.receipt.usage["usage"]["input_tokens"], 11931);
+        assert_eq!(turn.receipt.usage["usage"]["peak_input_tokens"], 9892);
         let said = turn.agent().collect::<Vec<_>>();
         assert!(matches!(said[0],
             ConversationItem::Tool { name, status: Lifecycle::Completed, output: Some(output), .. }
@@ -236,6 +241,7 @@ mod tests {
             turns[1].requests().next().unwrap().from,
             RequestSource::Injected
         );
+        assert!(turns[1].receipt.usage["usage"]["peak_input_tokens"].is_null());
 
         // A denied tool failed, and a request sent while it ran cut the turn off.
         rows.truncate(4);
@@ -256,6 +262,20 @@ mod tests {
             }
         ));
         assert_eq!(turns[1].requests().next().unwrap().text, "stop");
+    }
+
+    #[test]
+    fn antigravity_does_not_infer_request_size_from_output_tokens() {
+        let mut rows = conversation();
+        rows.push(row(
+            8,
+            "PLANNER_RESPONSE",
+            "47",
+            serde_json::json!({"source":"MODEL","output_tokens":12,"content":"Done."}),
+        ));
+        let turns = read(&rows);
+        assert_eq!(turns[1].receipt.usage["usage"]["output_tokens"], 12);
+        assert!(turns[1].receipt.usage["usage"]["peak_input_tokens"].is_null());
     }
 
     #[test]

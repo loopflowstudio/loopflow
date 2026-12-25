@@ -18,7 +18,7 @@ use super::wire::{
     SessionAttached, Welcome, MAX_BULK, MAX_MESSAGE, MIN_REVISION, REVISION,
 };
 use crate::engine::{Error, ErrorCode};
-use loopflow_model::durable::Machine;
+use loopflow_model::durable::{Machine, RepositoryId};
 use loopflow_model::id::LfSessionId;
 
 type ClientMessage = super::wire::ClientMessage;
@@ -31,7 +31,7 @@ pub const HANDSHAKE: Duration = Duration::from_secs(10);
 pub const ANSWER: Duration = Duration::from_secs(120);
 
 /// `lf server status`: readiness observed without opening Work.
-#[derive(Debug, serde::Deserialize, serde::Serialize)]
+#[derive(Debug, serde::Deserialize, serde::Serialize, schemars::JsonSchema)]
 pub struct Status {
     pub socket: PathBuf,
     pub ready: bool,
@@ -86,12 +86,9 @@ pub fn status_at(path: &Path) -> Result<Status> {
             status.revision = Some(answer.revision);
             status.clients = answer.clients;
             status.executable_sha256 = Some(answer.executable_sha256);
-            (answer.min_revision > REVISION || answer.revision < MIN_REVISION).then(|| {
-                format!(
-                    "Loopflow server speaks protocol revisions {}–{}; this build speaks {MIN_REVISION}–{REVISION}; update the selected installation",
-                    answer.min_revision, answer.revision
-                )
-            })
+            super::wire::compatible_revision(answer.revision, answer.min_revision)
+                .is_none()
+                .then(|| incompatible_server(answer.revision, answer.min_revision).message)
         }
         Ok(Some(ServerMessage::Error { code, message, .. })) => Some(format!("{code}: {message}")),
         Ok(Some(_)) => Some("Server did not answer the readiness request".into()),
@@ -99,6 +96,28 @@ pub fn status_at(path: &Path) -> Result<Status> {
     };
     status.ready = status.error.is_none();
     Ok(status)
+}
+
+fn incompatible_server(revision: u32, min_revision: u32) -> Error {
+    Error::new(
+        ErrorCode::Incompatible,
+        format!(
+            "Loopflow server speaks protocol revisions {min_revision}–{revision}; this build speaks {MIN_REVISION}–{REVISION}; update the selected installation"
+        ),
+    )
+}
+
+/// Check a server's advertised range and the revision it selected.
+fn require_compatible(welcome: &Welcome) -> Result<(), Error> {
+    if super::wire::compatible_revision(welcome.server_revision, welcome.min_revision)
+        != Some(welcome.revision)
+    {
+        return Err(incompatible_server(
+            welcome.server_revision,
+            welcome.min_revision,
+        ));
+    }
+    Ok(())
 }
 
 pub fn service_is_stopped(error: &anyhow::Error) -> bool {
@@ -135,6 +154,8 @@ const OLDER_PROTOCOL: &str = "Loopflow server closed the connection without answ
 pub struct Response {
     pub trace_id: loopflow_model::id::TraceId,
     pub result: serde_json::Value,
+    /// The owning Machine's planning revision after a write. Absent for reads.
+    pub revisions: Option<loopflow_model::revisions::Revisions>,
 }
 
 /// A peer's answer can be a refusal on a healthy connection. Losing the
@@ -196,6 +217,24 @@ impl Carrier {
     }
 }
 
+/// What accompanies a request across the SSH connection.
+#[derive(Debug, Clone)]
+pub enum PeerScope {
+    Resident,
+    Repository(RepositoryId),
+    Sender(Box<Sender>),
+}
+
+impl PeerScope {
+    pub fn read(repository: Option<RepositoryId>) -> Self {
+        repository.map_or(Self::Resident, Self::Repository)
+    }
+
+    pub fn write(sender: Option<Sender>) -> Self {
+        sender.map_or(Self::Resident, |sender| Self::Sender(Box::new(sender)))
+    }
+}
+
 /// One connection: hello and welcome once, then requests, subscriptions and
 /// cancels by id for its lifetime.
 #[derive(Debug)]
@@ -217,13 +256,13 @@ impl Connection {
         &mut self,
         session: &LfSessionId,
         terminal_id: Option<loopflow_model::id::TerminalId>,
-        task: Option<&str>,
+        work: Option<&loopflow_model::id::WorkId>,
         machine: Option<&loopflow_model::durable::MachineId>,
     ) -> Result<SessionAttached> {
         let answer = self.query(ServerOperation::SessionAttach {
-            session: session.clone(),
+            session_id: session.clone(),
             terminal_id,
-            task: task.map(str::to_owned),
+            work_id: work.cloned(),
             machine: machine.cloned(),
         })?;
         serde_json::from_value(answer.result)
@@ -266,6 +305,7 @@ impl Connection {
             left(until).min(HANDSHAKE),
         )
         .map_err(|error| unavailable_on(machine, error))?;
+        verify_welcome(machine, connection.welcome())?;
         connection.set_read_timeout(None)?;
         Ok(connection)
     }
@@ -273,6 +313,7 @@ impl Connection {
     /// Hello and welcome within `within`, which stays set until the caller
     /// has what it opened the connection for.
     fn start(carrier: Carrier, client: ClientIdentity, within: Duration) -> Result<Self> {
+        let until = Some(Instant::now() + within);
         let mut socket = carrier.open(64 * 1024)?;
         socket.set_read_timeout(Some(within))?;
         let hello = socket.send(&ClientMessage::Hello(Hello {
@@ -292,24 +333,24 @@ impl Connection {
             Carrier::Ssh(machine) => unanswered(error, machine, within, ErrorCode::Unavailable),
             Carrier::Socket(_) => stalled(error, "welcome the connection", within),
         })?;
-        let answer = answer
-            .map(accepted)
-            .transpose()
-            .map_err(|error| match &carrier {
-                Carrier::Ssh(machine) if error.code == ErrorCode::Incompatible => {
-                    crate::runtime::block_on(incompatible_on(machine, error))
-                }
-                _ => error,
-            })?;
+        let answer =
+            answer
+                .map(accept_welcome)
+                .transpose()
+                .map_err(|error: Error| match &carrier {
+                    Carrier::Ssh(machine) if error.code == ErrorCode::Incompatible => {
+                        crate::runtime::block_on(incompatible_on(machine, error, until))
+                    }
+                    _ => error,
+                })?;
         match answer {
-            Some(ServerMessage::Welcome(welcome)) => Ok(Self {
+            Some(welcome) => Ok(Self {
                 socket,
                 welcome,
                 pending: VecDeque::new(),
                 carrier,
                 sender: None,
             }),
-            Some(other) => anyhow::bail!("Server did not welcome the connection: {other:?}"),
             None => Err(socket.ended(OLDER_PROTOCOL, ErrorCode::Unavailable)),
         }
     }
@@ -336,40 +377,52 @@ impl Connection {
         operation: impl serde::Serialize,
         until: Option<Instant>,
     ) -> Result<String> {
-        self.send_as(operation, None, None, until)
-            .map_err(RequestError::into_error)
+        self.send_as(
+            operation,
+            PeerScope::write(self.sender.clone()),
+            None,
+            until,
+        )
+        .map_err(RequestError::into_error)
     }
 
     fn send_as(
         &mut self,
         operation: impl serde::Serialize,
-        sender: Option<Sender>,
-        request_id: Option<String>,
+        scope: PeerScope,
+        idempotency_key: Option<String>,
         until: Option<Instant>,
     ) -> Result<String, RequestError> {
-        let sender = sender.or_else(|| self.sender.clone());
         let id = uuid::Uuid::new_v4().to_string();
-        let line = Socket::line(&ClientMessage::Request {
-            id: id.clone(),
-            operation: serde_json::to_value(operation).map_err(anyhow::Error::from)?,
-            select: None,
-            sender: sender.clone(),
-            request_id,
-        })?;
+        let operation = serde_json::to_value(operation).map_err(anyhow::Error::from)?;
+        let message = match scope {
+            PeerScope::Resident => ClientMessage::Request {
+                id: id.clone(),
+                operation,
+                idempotency_key,
+            },
+            PeerScope::Repository(repository) => ClientMessage::PeerRead {
+                id: id.clone(),
+                operation,
+                repository,
+            },
+            PeerScope::Sender(sender) => ClientMessage::PeerRequest {
+                id: id.clone(),
+                operation,
+                sender,
+                idempotency_key,
+            },
+        };
+        let line = Socket::line(&message)?;
         if line.len() <= MAX_MESSAGE {
             self.socket.write(&line, until)?;
         } else {
-            self.upload(line, sender, until)?;
+            self.upload(line, until)?;
         }
         Ok(id)
     }
 
-    fn upload(
-        &mut self,
-        line: String,
-        sender: Option<Sender>,
-        until: Option<Instant>,
-    ) -> Result<(), RequestError> {
+    fn upload(&mut self, line: String, until: Option<Instant>) -> Result<(), RequestError> {
         if line.len() > MAX_BULK {
             return Err(RequestError::Failed(anyhow::anyhow!(
                 "Server request exceeds {MAX_BULK} bytes"
@@ -378,7 +431,7 @@ impl Connection {
         let ticket = self
             .request_as(
                 ServerOperation::RequestUpload { bytes: line.len() },
-                sender,
+                PeerScope::Resident,
                 None,
                 ErrorCode::Unavailable,
                 until,
@@ -441,15 +494,15 @@ impl Connection {
 
     /// One request under the caller's ID, so a repeat can recover its answer.
     #[cfg(feature = "test-support")]
-    pub fn request_with_id(
+    pub fn request_with_key(
         &mut self,
         operation: impl serde::Serialize,
-        request_id: &str,
+        idempotency_key: &str,
     ) -> Result<Response> {
         self.request_as(
             operation,
-            None,
-            Some(request_id.into()),
+            PeerScope::write(self.sender.clone()),
+            Some(idempotency_key.into()),
             ErrorCode::OutcomeUnknown,
             None,
         )
@@ -462,8 +515,14 @@ impl Connection {
         operation: impl serde::Serialize,
         until: Option<Instant>,
     ) -> Result<Response> {
-        self.request_as(operation, None, None, ErrorCode::OutcomeUnknown, until)
-            .map_err(RequestError::into_error)
+        self.request_as(
+            operation,
+            PeerScope::write(self.sender.clone()),
+            None,
+            ErrorCode::OutcomeUnknown,
+            until,
+        )
+        .map_err(RequestError::into_error)
     }
 
     /// Rental bootstrap can take minutes. Wait for the hub's answer while SSH
@@ -474,7 +533,7 @@ impl Connection {
     ) -> Result<T> {
         let answer = match self.request_on(
             operation,
-            None,
+            PeerScope::Resident,
             None,
             ErrorCode::OutcomeUnknown,
             None,
@@ -500,26 +559,45 @@ impl Connection {
         operation: impl serde::Serialize,
         until: Option<Instant>,
     ) -> Result<Response> {
-        self.request_as(operation, None, None, ErrorCode::Unavailable, until)
-            .map_err(RequestError::into_error)
+        self.query_in(self.repository(), operation, until)
     }
 
-    /// Send one operation with the named sender or the connection's sender.
+    fn repository(&self) -> Option<RepositoryId> {
+        self.sender.as_ref().map(|sender| sender.repository.clone())
+    }
+
+    /// A forwarded read needs only the repository selected by its route.
+    pub fn query_in(
+        &mut self,
+        repository: Option<RepositoryId>,
+        operation: impl serde::Serialize,
+        until: Option<Instant>,
+    ) -> Result<Response> {
+        self.request_as(
+            operation,
+            PeerScope::read(repository),
+            None,
+            ErrorCode::Unavailable,
+            until,
+        )
+        .map_err(RequestError::into_error)
+    }
+
     /// A request ID names a repeatable write. `disconnected` is the outcome if
     /// no reply arrives. Over SSH, `until` bounds this exchange, including bulk
     /// transfers, to at most [`ANSWER`].
     pub fn request_as(
         &mut self,
         operation: impl serde::Serialize,
-        sender: Option<Sender>,
-        request_id: Option<String>,
+        scope: PeerScope,
+        idempotency_key: Option<String>,
         disconnected: ErrorCode,
         until: Option<Instant>,
     ) -> Result<Response, RequestError> {
         self.request_reporting(
             operation,
-            sender,
-            request_id,
+            scope,
+            idempotency_key,
             disconnected,
             until,
             &mut |_| {},
@@ -530,8 +608,8 @@ impl Connection {
     pub fn request_reporting(
         &mut self,
         operation: impl serde::Serialize,
-        sender: Option<Sender>,
-        request_id: Option<String>,
+        scope: PeerScope,
+        idempotency_key: Option<String>,
         disconnected: ErrorCode,
         until: Option<Instant>,
         progress: &mut dyn FnMut(String),
@@ -541,20 +619,27 @@ impl Connection {
             Carrier::Ssh(_) => Some(until.unwrap_or(answer_deadline).min(answer_deadline)),
             Carrier::Socket(_) => until,
         };
-        self.request_on(operation, sender, request_id, disconnected, until, progress)
+        self.request_on(
+            operation,
+            scope,
+            idempotency_key,
+            disconnected,
+            until,
+            progress,
+        )
     }
 
     fn request_on(
         &mut self,
         operation: impl serde::Serialize,
-        sender: Option<Sender>,
-        request_id: Option<String>,
+        scope: PeerScope,
+        idempotency_key: Option<String>,
         disconnected: ErrorCode,
         until: Option<Instant>,
         progress: &mut dyn FnMut(String),
     ) -> Result<Response, RequestError> {
         let within = left(until);
-        let sent = self.send_as(operation, sender, request_id, until);
+        let sent = self.send_as(operation, scope, idempotency_key, until);
         if matches!(self.carrier, Carrier::Ssh(_)) {
             self.set_read_timeout(until.map(|until| left(Some(until))))?;
         }
@@ -594,8 +679,15 @@ impl Connection {
         };
         match answer {
             ServerMessage::Response {
-                trace_id, result, ..
-            } => Ok(Response { trace_id, result }),
+                trace_id,
+                result,
+                revisions,
+                ..
+            } => Ok(Response {
+                trace_id,
+                result,
+                revisions,
+            }),
             ServerMessage::Error {
                 id,
                 code,
@@ -620,21 +712,15 @@ impl Connection {
         }
     }
 
-    /// Start a subscription keeping only `select` of each reading, and return
-    /// its id once the server confirms it.
-    pub fn subscribe(
-        &mut self,
-        operation: impl serde::Serialize,
-        select: Option<Vec<String>>,
-    ) -> Result<String> {
+    /// Start a subscription and return its id once the server confirms it.
+    pub fn subscribe(&mut self, operation: impl serde::Serialize) -> Result<String> {
         let id = uuid::Uuid::new_v4().to_string();
-        self.socket.send(&ClientMessage::Subscribe {
-            id: id.clone(),
-            operation: serde_json::to_value(operation)?,
-            select,
-            resume: None,
-            sender: self.sender.clone(),
-        })?;
+        self.socket.send(&ClientMessage::watch(
+            id.clone(),
+            serde_json::to_value(operation)?,
+            self.repository(),
+            None,
+        ))?;
         match self
             .wait(ErrorCode::Unavailable, None, |message| {
                 answers(message, &id)
@@ -689,44 +775,37 @@ impl Connection {
     /// The next reading of subscription `id`, or `None` once it ended after
     /// its last; an error for it ends the subscription.
     pub fn reading(&mut self, id: &str) -> Result<Option<serde_json::Value>> {
-        loop {
-            let message = self
-                .wait(ErrorCode::Unavailable, None, |message| {
-                    matches!(message,
-                        ServerMessage::Event { id: of, .. }
-                        | ServerMessage::Reading { id: of, .. }
-                        | ServerMessage::Ended { id: of } if of == id
-                    ) || answers(message, id)
-                })
-                .map_err(RequestError::into_error)?;
-            match message {
-                // Reading-only consumers must not accumulate an unused event queue.
-                ServerMessage::Event { .. } => continue,
-                ServerMessage::Reading { frame, .. } => return Ok(Some(frame)),
-                ServerMessage::Ended { .. } => return Ok(None),
-                ServerMessage::Error {
-                    code,
-                    message,
-                    data,
-                    ..
-                } => {
-                    return Err(Error {
-                        code,
-                        message,
-                        data,
-                    }
-                    .into());
-                }
-                other => anyhow::bail!("unexpected server message: {other:?}"),
+        let message = self
+            .wait(ErrorCode::Unavailable, None, |message| {
+                matches!(message,
+                    ServerMessage::Reading { id: of, .. }
+                    | ServerMessage::Ended { id: of } if of == id
+                ) || answers(message, id)
+            })
+            .map_err(RequestError::into_error)?;
+        match message {
+            ServerMessage::Reading { frame, .. } => Ok(Some(frame)),
+            ServerMessage::Ended { .. } => Ok(None),
+            ServerMessage::Error {
+                code,
+                message,
+                data,
+                ..
+            } => Err(Error {
+                code,
+                message,
+                data,
             }
+            .into()),
+            other => anyhow::bail!("unexpected server message: {other:?}"),
         }
     }
 
     /// Ask subscription `id` for a reading whose `answers` is `checkpoint`.
     pub fn checkpoint(&mut self, id: &str, checkpoint: u64) -> Result<()> {
-        self.socket.send(&ClientMessage::Checkpoint {
+        self.socket.send(&ClientMessage::Mark {
             id: id.into(),
-            checkpoint,
+            mark: checkpoint,
         })
     }
 
@@ -805,7 +884,7 @@ fn answers(message: &ServerMessage, id: &str) -> bool {
 }
 
 /// The message, unless the server refused: then its [`Error`].
-pub fn accepted(message: ServerMessage) -> Result<ServerMessage, Error> {
+fn accepted(message: ServerMessage) -> Result<ServerMessage, Error> {
     match message {
         ServerMessage::Error {
             code,
@@ -870,18 +949,45 @@ fn left(until: Option<Instant>) -> Duration {
     })
 }
 
+/// Read the peer's welcome or preserve its typed refusal.
+pub fn accept_welcome(message: ServerMessage) -> Result<Welcome, Error> {
+    match accepted(message)? {
+        ServerMessage::Welcome(welcome) => {
+            require_compatible(&welcome)?;
+            Ok(welcome)
+        }
+        other => Err(Error::new(
+            ErrorCode::Unavailable,
+            format!("Server did not welcome the connection: {other:?}"),
+        )),
+    }
+}
+
 /// Add repair directions at the peer that refused the handshake, before the
 /// error can be relayed through another Machine. Keep its wire code and data.
-pub async fn incompatible_on(machine: &Machine, mut refusal: Error) -> Error {
+pub async fn incompatible_on(
+    machine: &Machine,
+    mut refusal: Error,
+    until: Option<Instant>,
+) -> Error {
     if refusal.code != ErrorCode::Incompatible {
         return refusal;
     }
     let name = machine.name();
-    let version = tokio::time::timeout(HANDSHAKE, probe_machine(machine, false, true))
-        .await
-        .ok()
-        .and_then(Result::ok)
-        .map(|probe| probe.version);
+    let within = until.map_or(HANDSHAKE, |until| {
+        until
+            .saturating_duration_since(Instant::now())
+            .min(HANDSHAKE)
+    });
+    let version = if within.is_zero() {
+        None
+    } else {
+        tokio::time::timeout(within, probe_machine(machine, false, true))
+            .await
+            .ok()
+            .and_then(Result::ok)
+            .map(|probe| probe.version)
+    };
     let local_first = refusal
         .data
         .as_ref()
@@ -894,6 +1000,41 @@ pub async fn incompatible_on(machine: &Machine, mut refusal: Error) -> Error {
     let commands = repair_commands(&name, version.as_deref(), local_first);
     refusal.message = format!("{builds}: {}\n{commands}", refusal.message);
     refusal
+}
+
+/// Require the peer identity before sending any operations.
+pub fn verify_welcome(machine: &Machine, welcome: &Welcome) -> Result<()> {
+    if welcome
+        .machine
+        .as_ref()
+        .and_then(|value| value["id"].as_str())
+        == Some(machine.id.as_str())
+    {
+        return Ok(());
+    }
+    Err(Error::new(
+        ErrorCode::Unavailable,
+        format!(
+            "{} is unavailable: the peer welcome did not identify Machine {}",
+            machine.name(),
+            machine.id
+        ),
+    )
+    .with(serde_json::json!({
+        "resource": "machine",
+        "machine_id": machine.id,
+        "machine_label": machine.label,
+        "machine_name": machine.name(),
+        "identity_mismatch": true,
+    }))
+    .into())
+}
+
+pub fn wrong_machine(error: &anyhow::Error) -> bool {
+    error
+        .downcast_ref::<Error>()
+        .and_then(|error| error.data.as_ref())
+        .is_some_and(|data| data["identity_mismatch"] == true)
 }
 
 /// Name the unreachable Machine while retaining a peer's typed refusal.
@@ -1072,7 +1213,7 @@ impl Socket {
     /// Why the server closed before answering: SSH says, the socket cannot.
     fn ended(&mut self, local: &str, code: ErrorCode) -> anyhow::Error {
         match self.reader.get_mut() {
-            Stream::Ssh { pipe, .. } => pipe.ended(code),
+            Stream::Ssh { pipe, deadline, .. } => pipe.ended(code, deadline.get()),
             Stream::Local(_) => anyhow::anyhow!("{local}"),
         }
     }
@@ -1222,6 +1363,22 @@ mod tests {
         assert!(super::timed_out(&silent.into()));
         drop(writer);
         assert_eq!(super::read_pipe(&mut reader, None, &mut buffer).unwrap(), 0);
+    }
+
+    #[test]
+    fn an_earlier_server_cannot_negotiate_the_current_wire_cut() {
+        let ServerMessage::Welcome(mut welcome) =
+            serde_json::from_str(include_str!("../../tests/fixtures/dto/server/welcome.json"))
+                .unwrap()
+        else {
+            panic!("expected welcome");
+        };
+        super::require_compatible(&welcome).unwrap();
+        welcome.revision = 25;
+        welcome.server_revision = 25;
+        welcome.min_revision = 25;
+        let error = super::require_compatible(&welcome).unwrap_err();
+        assert_eq!(error.code, super::ErrorCode::Incompatible,);
     }
 
     /// A server that accepts one connection and answers nothing until the

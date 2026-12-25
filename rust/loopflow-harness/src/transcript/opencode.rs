@@ -172,7 +172,7 @@ pub(super) fn normalize_message(
             turns.current();
             parts(turns, id, &message["content"], projection.as_ref());
             let tokens = &message["tokens"];
-            let count = |value: &Value| value.as_u64().unwrap_or(0);
+            let count = |value: &Value| value.as_u64();
             let turn = calls.add(
                 turns,
                 "opencode",
@@ -262,18 +262,34 @@ fn parts(turns: &mut Turns, id: &str, content: &Value, projection: Option<&Proje
             Some("tool") => {
                 let state = &part["state"];
                 let call = part["id"].as_str().unwrap_or_default();
-                turns.tool(Some(call), part["name"].as_str(), state["input"].clone());
+                let name = part["name"].as_str();
+                turns.tool_as(
+                    Some(call),
+                    name,
+                    state["input"].clone(),
+                    super::tool_effect(name.unwrap_or("unknown")),
+                    projection
+                        .and_then(|_| state.get("subject_input"))
+                        .filter(|input| !input.is_null()),
+                );
                 let timing = ToolTiming::Measured(tool_duration_ms(part));
+                let exit_code = state["metadata"]["metadata"]["exit"]
+                    .as_i64()
+                    .or_else(|| state["metadata"]["exit"].as_i64());
                 match state["status"].as_str() {
-                    Some("error") => {
-                        turns.resolve(Some(call), true, text_of(&state["error"]), timing)
-                    }
+                    Some("error") => turns.resolve(
+                        Some(call),
+                        true,
+                        text_of(&state["error"]),
+                        timing,
+                        exit_code,
+                    ),
                     Some("completed") => {
                         let output = match state["output"].as_str() {
                             Some(output) => output.to_owned(),
                             None => text_of(&state["content"]),
                         };
-                        turns.resolve(Some(call), false, output, timing);
+                        turns.resolve(Some(call), false, output, timing, exit_code);
                     }
                     _ => {}
                 }
@@ -359,6 +375,7 @@ mod tests {
         );
         assert_eq!(turn.receipt.usage["provider"], "opencode");
         assert_eq!(turn.receipt.usage["usage"]["cost_usd"], 0.02);
+        assert_eq!(turn.receipt.usage["usage"]["peak_input_tokens"], 1200);
     }
 
     #[test]

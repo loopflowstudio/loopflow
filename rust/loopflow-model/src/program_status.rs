@@ -1,7 +1,8 @@
 //! Program Status revision 0.2 (OSC 7501). Reports are display evidence only.
 //! Authored from https://www.superlogical.com/rex/docs/build/program-status.
 
-use base64::Engine;
+use base64::{engine::general_purpose::STANDARD, Engine};
+use serde::de::value::{Error, StrDeserializer};
 use serde::{Deserialize, Serialize};
 
 const MAX_RECORDS: usize = 64;
@@ -69,7 +70,7 @@ impl Report {
         }
         for (key, value) in [("title", &self.title), ("msg", &self.msg)] {
             if let Some(value) = value {
-                let encoded = base64::engine::general_purpose::STANDARD.encode(value);
+                let encoded = STANDARD.encode(value);
                 text.push_str(&format!(":{key}={encoded}"));
             }
         }
@@ -77,11 +78,45 @@ impl Report {
         text.into_bytes()
     }
 
+    /// Decode the fields between the OSC 7501 prefix and its terminator.
+    pub fn decode_payload(bytes: &[u8]) -> Option<Self> {
+        let mut state = None;
+        let mut id = None;
+        let mut kind = None;
+        let mut progress = None;
+        let mut app = None;
+        let mut title = None;
+        let mut msg = None;
+        for field in std::str::from_utf8(bytes).ok()?.split(':') {
+            let (key, value) = field.split_once('=')?;
+            let word = StrDeserializer::<Error>::new(value);
+            match key {
+                "state" if state.is_none() => state = Some(State::deserialize(word).ok()?),
+                "kind" if kind.is_none() => kind = Some(Kind::deserialize(word).ok()?),
+                "id" if id.is_none() => id = Some(value.to_owned()),
+                "progress" if progress.is_none() => progress = Some(value.parse().ok()?),
+                "app" if app.is_none() => app = Some(value.to_owned()),
+                "title" if title.is_none() => title = Some(decode_text(value)?),
+                "msg" if msg.is_none() => msg = Some(decode_text(value)?),
+                _ => return None,
+            }
+        }
+        let report = Self {
+            state: state?,
+            id,
+            kind,
+            progress,
+            app,
+            title,
+            msg,
+        };
+        report.validate().then_some(report)
+    }
+
     // The observer receives decoded records, not terminal bytes. Enforce the
     // spec's field limits directly; together they fit below its sequence cap.
     fn validate(&self) -> bool {
-        self.state != State::Clear
-            && (self.kind.is_none() || self.state == State::Blocked)
+        (self.kind.is_none() || self.state == State::Blocked)
             && self.progress.is_none_or(|progress| {
                 progress <= 100 && matches!(self.state, State::Working | State::Blocked)
             })
@@ -98,6 +133,10 @@ impl Report {
                 .as_deref()
                 .is_none_or(|text| valid_text(text, 2048))
     }
+}
+
+fn decode_text(value: &str) -> Option<String> {
+    String::from_utf8(STANDARD.decode(value).ok()?).ok()
 }
 
 fn valid_segment(value: &str) -> bool {
@@ -160,7 +199,10 @@ impl Records {
     pub fn validate(&self) -> bool {
         self.records.len() <= MAX_RECORDS
             && (self.seen || self.records.is_empty())
-            && self.records.iter().all(Report::validate)
+            && self
+                .records
+                .iter()
+                .all(|report| report.state != State::Clear && report.validate())
             && self
                 .records
                 .iter()

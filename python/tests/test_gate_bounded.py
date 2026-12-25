@@ -655,9 +655,12 @@ def test_mechanical_cleanup_checks_need_no_cli_build(monkeypatch: pytest.MonkeyP
     monkeypatch.setattr(gate.platform, "system", lambda: "Darwin")
     commands = gate._python_commands(["python/tests/test_disk_cleanup.py"])
     assert [command.label for command in commands] == ["python-dependencies", "python"]
-    refresh = gate._python_commands(["python/tests/test_checkout_refresh.py"])
-    labels = [command.label for command in refresh]
-    assert labels.index("python-cli") < labels.index("python")
+    for cli_test in (
+        "python/tests/test_checkout_refresh.py",
+        "python/tests/test_disk_cleanup_placement.py",
+    ):
+        labels = [command.label for command in gate._python_commands([cli_test])]
+        assert labels.index("python-cli") < labels.index("python")
 
 
 def test_python_verifier_change_runs_the_full_python_suite():
@@ -701,6 +704,7 @@ def test_changed_gate_always_runs_architecture_check():
         "swift/LoopflowiOS/MobileClient.swift",
         "swift/LoopflowMobile/RemoteMobileClient.swift",
         "swift/Loopflow/Services/ServerProtocol.swift",
+        "swift/LoopflowDesign/Tokens/BrandColors.swift",
         "tests/fixtures/dto/server/welcome.json",
     ],
 )
@@ -892,9 +896,6 @@ def test_ui_host_suite_serializes_and_checks_machine_state():
         "scripts/loopflow-dev.py",
         "rust/loopflow/build.rs",
         "rust/loopflow-execution/build.rs",
-        "rust/loopflow-terminal/build.rs",
-        "rust/loopflow-terminal/ghostty-vt.json",
-        "rust/loopflow-terminal/ghostty-vt-patches/0004-vt-darwin-runtime.patch",
     ],
 )
 def test_desktop_changes_select_headless_checks_without_host_automation(path: str) -> None:
@@ -904,7 +905,6 @@ def test_desktop_changes_select_headless_checks_without_host_automation(path: st
     assert "ui-host" not in selected
     commands = selected["swift"].commands
     assert any(command.argv[0] == "scripts/test_desktop.sh" for command in commands)
-    assert not any("scripts/prove_wave_surface_states.sh" in command.argv for command in commands)
     # The slower Xcode compile remains explicit, but must recognize these inputs.
     assert next(s for s in gate.SUITES if s.name == "loopflow").match([path])
 

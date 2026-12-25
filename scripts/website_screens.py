@@ -116,8 +116,6 @@ def capture_environment(shot: LiveCapture, output: Path) -> dict[str, str]:
         "LOOPFLOW_UI_TEST_APPEARANCE": "light",
         "LOOPFLOW_UI_TEST_SNAPSHOT_PATH": str(output),
     }
-    if shot.view != "roadmap":
-        env["LOOPFLOW_UI_TEST_SELECT_BRANCH"] = shot.wave
     return env
 
 

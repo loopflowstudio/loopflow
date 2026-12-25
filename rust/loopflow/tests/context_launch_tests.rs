@@ -192,9 +192,9 @@ fn assert_codex_service_tier(mode: &str, setting: Option<&str>, expected: Option
             None,
             "Tier probe",
         );
-        run(&[mode, "--task", task, "-a", "codex", "resume", &session]);
+        run(&[mode, "--work", task, "-a", "codex", "resume", &session]);
     } else {
-        run(&[mode, "-a", "codex", "graph", "tier-check"]);
+        run(&[mode, "-a", "codex", "flow", "run", "tier-check"]);
     }
     let params = read("native-config.json");
     assert_eq!(
@@ -232,10 +232,10 @@ fn assert_codex_service_tier(mode: &str, setting: Option<&str>, expected: Option
         fs::write(home.path().join("check-child-tiers"), "").unwrap();
     }
     let resume_tier = setting.map(|_| "default");
-    let mut args = vec![mode];
-    if resume_tier.is_some() {
-        args.extend(["--setting", "codex.service_tier=default"]);
+    if let Some(tier) = resume_tier {
+        run(&["set", "--global", "codex.service_tier", tier]);
     }
+    let mut args = vec![mode];
     if mode == "-b" {
         args.extend(["steer", &session, "Resume tier probe"]);
     } else {
@@ -297,7 +297,7 @@ fn codex_startup_failures_preserve_input_and_allow_reconnect() {
         let output = native_codex_command(
             &worktree,
             home.path(),
-            &["-i", "--task", &task, "resume", &session],
+            &["-i", "--work", &task, "resume", &session],
         )
         .output()
         .unwrap();
@@ -347,7 +347,7 @@ fn codex_startup_failures_preserve_input_and_allow_reconnect() {
             unrelated
         );
         let adopted: i64 = database.query_row(
-            "SELECT count(*) FROM session_events WHERE kind='captured' AND provider_thread='unrelated-native-session'",
+            "SELECT count(*) FROM session_inputs WHERE provider_thread='unrelated-native-session'",
             [], |row| row.get(0),
         ).unwrap();
         assert_eq!(
@@ -416,7 +416,7 @@ fn codex_terminal_delivers_large_input_and_approvals_then_reconnects_without_rep
         Some("probe"),
         "Find the bug.",
     );
-    let output = command(&["-i", "--task", &task, "resume", &session])
+    let output = command(&["-i", "--work", &task, "resume", &session])
         .output()
         .unwrap();
     assert!(
@@ -589,7 +589,7 @@ exit 23
             "-i",
             "-a",
             harness,
-            "--wave",
+            "--work",
             "fixture",
             "probe",
             "Find the bug.",
@@ -698,9 +698,13 @@ exit 23
     assert!(first.len() <= 10_000);
     let entries = manifest(&first)["memory"].clone();
     assert_eq!(entries.as_array().unwrap().len(), 2);
-    assert_eq!(entries[0]["id"], note["id"]);
-    assert_eq!(entries[0]["owner_name"], "fixture");
-    assert_eq!(entries[1]["id"], inherited["id"]);
+    assert_eq!(entries[0]["id"], inherited["id"]);
+    assert_eq!(entries[1]["id"], note["id"]);
+    assert_eq!(entries[1]["owner_name"], "fixture");
+    assert!(
+        first.find("Keep inherited direction").unwrap()
+            < first.find("CURRENT_WAVE_MEMORY").unwrap()
+    );
     repo.create_file(".lf/scratch/small.md", "FRESH_SCRATCH");
     let overflow = "雪 $native ".repeat(760);
     assert!(overflow.len() < 10_000);
@@ -717,7 +721,7 @@ exit 23
     assert!(compact.contains("Saved active skill."));
     assert!(!compact.contains("Find the bug."));
     assert!(compact.len() <= 10_000);
-    let listed = manifest(&compact)["memory"][0].clone();
+    let listed = manifest(&compact)["memory"][1].clone();
     assert_eq!(listed, edited);
     assert_eq!(listed["body"], overflow);
     assert_eq!(
@@ -915,20 +919,18 @@ fn claude_terminal_delivers_large_first_turn_without_prompt_arguments() {
 #[test]
 fn claude_opens_lf_created_worktree_already_trusted() {
     let repo = TestRepo::new();
-    let worktree = repo.path().with_file_name(format!(
-        "{}.agent-trust",
-        repo.path().file_name().unwrap().to_string_lossy()
-    ));
-    loopflow_execution::git::worktree_add(
-        repo.path(),
-        &worktree,
-        "agent-trust",
-        loopflow_execution::git::WorktreeBranch::New {
-            start_point: "HEAD",
-        },
-    )
-    .unwrap();
     let home = tempfile::tempdir().unwrap();
+    let placed = native_codex_command(
+        repo.path(),
+        home.path(),
+        &["wt", "create", "agent-trust", "--persistent", "--json"],
+    )
+    .env("LF_HOME", home.path().join("machine"))
+    .output()
+    .unwrap();
+    assert!(placed.status.success(), "{placed:?}");
+    let placed: serde_json::Value = serde_json::from_slice(&placed.stdout).unwrap();
+    let worktree = Path::new(placed["path"].as_str().unwrap());
     let bin = home.path().join("bin");
     fs::create_dir(&bin).unwrap();
     let provider = bin.join("claude");
@@ -945,7 +947,7 @@ fn claude_opens_lf_created_worktree_already_trusted() {
         .env("LF_HOME", home.path().join("machine"))
         .env("LF_BIN", env!("CARGO_BIN_EXE_lf"))
         .env("CLAUDE_CONFIG_DIR", home.path().join(".claude"))
-        .current_dir(&worktree)
+        .current_dir(worktree)
         .args(["-i", "-a", "claude", ":", "hello"])
         .stdin(std::process::Stdio::null())
         .output()
@@ -1148,23 +1150,13 @@ fn open_task_conversations(db: &Path, task: &str) -> i64 {
 }
 
 #[test]
-fn a_task_checkout_starts_its_conversation_in_the_background() {
-    assert_background_conversation(false);
-}
-
-#[test]
-fn a_task_run_starts_its_conversation_and_abandon_stops_it() {
-    assert_background_conversation(true);
-}
-
-fn assert_background_conversation(run_graph: bool) {
+fn a_task_run_leaves_its_conversation_prepared_until_steered_and_abandon_stops_it() {
     let repo = TestRepo::new();
     repo.create_file(".lf/graphs/pause.yaml", "- breakpoint: demo\n");
     repo.stage_all();
     repo.commit("Add a graph that waits for review");
     repo.push();
     let home = tempfile::tempdir().unwrap();
-    // The server's recovery pass starts the conversation, with the stand-in.
     let _server = loopflow_test_support::MachineServer::start_with_path(
         env!("CARGO_BIN_EXE_lf"),
         &home.path().join("machine"),
@@ -1177,7 +1169,6 @@ fn assert_background_conversation(run_graph: bool) {
         "while [ -d \"$HOME\" ] && [ ! -e '{}' ]; do sleep 0.1; done",
         stop.display()
     );
-    // Polling must leave the script intact while the background launch opens it.
     install_claude_fixture(home.path(), &script);
     let command = || claude_command(home.path());
     succeed(command().current_dir(repo.path()).args([
@@ -1197,53 +1188,31 @@ fn assert_background_conversation(run_graph: bool) {
         .unwrap();
     let id = created["task"]["id"].as_str().unwrap();
     let db = home.path().join("machine/loopflow.db");
-    // Older open Tasks must not prevent this newly checked-out conversation
-    // from starting. These receipts deliberately exceed the former count cap.
-    let conn = rusqlite::Connection::open(&db).unwrap();
-    for _ in 0..16 {
-        let task = loopflow_execution::durable::TaskId::new();
-        let terminal = loopflow_model::id::TerminalId::new();
-        let session = uuid::Uuid::new_v4().to_string();
-        conn.execute(
-            "INSERT INTO tasks(id,repository_id,issue_identifier,created_at)
-            SELECT ?1,repository_id,?1,1 FROM tasks WHERE id=?2",
-            rusqlite::params![task.as_str(), id],
+    succeed(
+        command()
+            .current_dir(repo.path())
+            .args(["task", "run", id, "pause"]),
+    );
+    let path: String = rusqlite::Connection::open(&db)
+        .unwrap()
+        .query_row(
+            "SELECT path FROM workspaces WHERE work_id=?1",
+            [id],
+            |row| row.get(0),
         )
         .unwrap();
-        conn.execute(
-            "INSERT INTO held_terminals(id,holder_build,created_at) VALUES(?1,'fixture',1)",
-            [&terminal],
-        )
-        .unwrap();
-        conn.execute("INSERT INTO agent_sessions(id,title,title_source,created_at,input_published,cwd,task_id,interactive,held_terminal_id)
-            VALUES(?1,'Older conversation','generated',1,1,'/older',?2,1,?3)", rusqlite::params![session,task.as_str(),terminal]).unwrap();
-    }
-    drop(conn);
-
-    let worktree = if run_graph {
-        succeed(
-            command()
-                .current_dir(repo.path())
-                .args(["task", "run", id, "pause"]),
-        );
-        let path: String = rusqlite::Connection::open(&db)
-            .unwrap()
-            .query_row(
-                "SELECT path FROM workspaces WHERE work_id=?1",
-                [id],
-                |row| row.get(0),
-            )
-            .unwrap();
-        PathBuf::from(path)
-    } else {
-        let placed: serde_json::Value = serde_json::from_str(&succeed(
-            command()
-                .current_dir(repo.path())
-                .args(["checkout", id, "--json"]),
-        ))
-        .unwrap();
-        PathBuf::from(placed["worktree"].as_str().unwrap())
-    };
+    let worktree = PathBuf::from(path);
+    assert_eq!(open_task_conversations(&db, id), 0);
+    succeed(
+        command()
+            .current_dir(&worktree)
+            .args(["work", "attend", id]),
+    );
+    succeed(
+        command()
+            .current_dir(&worktree)
+            .args(["steer", id, "Let's review the checkpoint"]),
+    );
 
     // The conversation shows up in the worktree once its provider is running.
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
@@ -1269,7 +1238,7 @@ fn assert_background_conversation(run_graph: bool) {
         }
         assert!(
             std::time::Instant::now() < deadline,
-            "the checkout started no conversation: {listed}\n{}",
+            "the steer started no conversation: {listed}\n{}",
             fs::read_to_string(home.path().join("machine/logs/lf.log")).unwrap_or_default()
         );
         std::thread::sleep(std::time::Duration::from_millis(200));
@@ -1384,6 +1353,8 @@ while [ -d "$HOME" ] && [ ! -f "$HOME/quit" ]; do sleep 0.1; done
                 .unwrap();
         let id = created["task"]["id"].as_str().unwrap();
         remote_cli(&["checkout", id, "--json"]);
+        remote_cli(&["work", "attend", id]);
+        remote_cli(&["steer", id, "Open the conversation"]);
         let agent = next_task_conversation_agent(&db, remote.path(), id, None);
         (id.to_owned(), agent)
     };
@@ -1444,7 +1415,7 @@ fi
     let login = machine.join("login");
     fs::write(&login, "old-fixture").unwrap();
     fs::write(machine.join("cut-input"), "").unwrap();
-    let forward = ["machine", "forward", "sandbox", "--task", &target];
+    let forward = ["machine", "auth", "forward", "sandbox", "--work", &target];
     let failed = local_cli(&forward).output().unwrap();
     assert!(!failed.status.success());
     let error = String::from_utf8_lossy(&failed.stderr);
@@ -1454,7 +1425,7 @@ fi
     fs::remove_file(machine.join("cut-input")).unwrap();
     // An existing reader keeps the complete old file when the new login arrives.
     let previous = fs::File::open(&login).unwrap();
-    succeed(&mut local_cli(&["machine", "forward", "sandbox"]));
+    succeed(&mut local_cli(&["machine", "auth", "forward", "sandbox"]));
     assert_eq!(std::io::read_to_string(previous).unwrap(), "old-fixture");
     assert_eq!(fs::read_to_string(&login).unwrap(), "rotated-fixture");
     assert_eq!(
@@ -1478,6 +1449,7 @@ fi
     let session = primary();
     succeed(&mut local_cli(&[
         "machine",
+        "auth",
         "forward",
         "sandbox",
         "--session",
@@ -1563,6 +1535,16 @@ fn a_killed_task_conversation_comes_back_once_and_a_quit_one_stays_quit() {
             .args(["checkout", id, "--json"]),
     );
     let db = machine.join("loopflow.db");
+    succeed(
+        claude_command(home.path())
+            .current_dir(repo.path())
+            .args(["work", "attend", id]),
+    );
+    succeed(claude_command(home.path()).current_dir(repo.path()).args([
+        "steer",
+        id,
+        "Open the conversation",
+    ]));
     let (first, pid, attempts) = next_task_conversation_agent(&db, home.path(), id, None);
     assert_eq!(attempts, 0, "a first start is not a death");
     let thread = launches(1)[0]
@@ -1573,6 +1555,14 @@ fn a_killed_task_conversation_comes_back_once_and_a_quit_one_stays_quit() {
     let transcript = machine.join(format!(".claude/projects/-repo/{thread}.jsonl"));
     fs::create_dir_all(transcript.parent().unwrap()).unwrap();
     fs::write(&transcript, "{}\n").unwrap();
+    // A completed turn clears the start timestamp before the first death.
+    rusqlite::Connection::open(&db)
+        .unwrap()
+        .execute(
+            "UPDATE agent_sessions SET last_started_at=NULL WHERE agent_process_id=?1",
+            [&first],
+        )
+        .unwrap();
 
     // Killed: it comes back on its thread, counted once. Coming back is what
     // says the death was not read as a quit.
@@ -1717,6 +1707,28 @@ fn a_task_conversation_whose_agent_is_not_installed_says_why_it_did_not_start() 
     .unwrap();
     assert!(Path::new(placed["worktree"].as_str().unwrap()).is_dir());
     let db = home.path().join("machine/loopflow.db");
+    let status = || {
+        succeed(
+            claude_command(home.path())
+                .current_dir(repo.path())
+                .args(["task", "status", id]),
+        )
+    };
+    let prepared = status();
+    assert!(
+        prepared.contains("Conversation: not started; "),
+        "{prepared}"
+    );
+    succeed(
+        claude_command(home.path())
+            .current_dir(repo.path())
+            .args(["work", "attend", id]),
+    );
+    succeed(claude_command(home.path()).current_dir(repo.path()).args([
+        "steer",
+        id,
+        "Open the conversation",
+    ]));
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
     let failure = loop {
         let failure: Option<String> = rusqlite::Connection::open(&db)
@@ -1744,12 +1756,7 @@ fn a_task_conversation_whose_agent_is_not_installed_says_why_it_did_not_start() 
     let starts: u32 = rusqlite::Connection::open(&db).unwrap().query_row("SELECT starts_since_turn FROM agent_sessions WHERE id=(SELECT session_id FROM task_primary_sessions WHERE task_id=?1)", [id], |row| row.get(0)).unwrap();
     assert_eq!(starts, 0);
     assert_eq!(open_task_conversations(&db, id), 0);
-    // It never ran, so it reads as that, never as a death.
-    let status = succeed(
-        claude_launch(home.path(), "exit 0")
-            .current_dir(repo.path())
-            .args(["task", "status", id]),
-    );
+    let status = status();
     assert!(
         status.contains("Conversation: could not start: 'claude' is not installed"),
         "{status}"
@@ -1825,226 +1832,311 @@ exit 17
 }
 
 #[test]
-fn context_preview_matches_launched_input_without_writing_or_running_provider() {
+fn work_context_walk_unifies_config_prompt_memory_and_workspace_scratch() {
+    use loopflow_execution::context_block::{ContextDelivery, ContextMoment, SessionIdentity};
+    use loopflow_execution::prompt::process::{preview_process_prompt, ProcessPromptInput};
+    use loopflow_execution::prompt::DocumentSource;
+    use loopflow_model::{id::WorkId, plan::PlanField};
+    use serde_json::{json, Value};
+
     let repo = TestRepo::new();
-    let home = tempfile::tempdir().unwrap();
-    repo.create_file(".lf/skills/probe.md", "Read this exact preview marker.");
-    repo.create_file(
-        ".lf/config.yaml",
-        "diff: false\ndiff_files: false\npaste: false\ncontext_budgets:\n  memory_tokens: 300\n",
+    let main = repo.path().canonicalize().unwrap();
+    let home_dir = tempfile::tempdir().unwrap();
+    let home = home_dir.path().canonicalize().unwrap();
+    let home = home.as_path();
+    let checkout = home.join("checkout");
+    succeed(Command::new("git").current_dir(&main).args([
+        "worktree",
+        "add",
+        "--detach",
+        checkout.to_str().unwrap(),
+        "HEAD",
+    ]));
+    let database = home.join("loopflow.db");
+    for (root, bytes, marker) in [
+        (main.as_path(), 11_000, "main"),
+        (checkout.as_path(), 22_000, "workspace"),
+    ] {
+        fs::create_dir_all(root.join(".lf/scratch")).unwrap();
+        fs::write(
+            root.join(".lf/config.yaml"),
+            format!("agent: codex\ngraph: config\ncontext:\n  diff: false\n  diff_files: false\n  paste: false\n  budgets: {{memory_bytes: {bytes}}}\n"),
+        ).unwrap();
+        fs::write(
+            root.join("MEMORY.md"),
+            format!("{marker} repository memory"),
+        )
+        .unwrap();
+        fs::write(
+            root.join(".lf/scratch/plan.md"),
+            format!("{marker} scratch"),
+        )
+        .unwrap();
+    }
+    let legacy = main.join(".lf/wave/platform/sync");
+    fs::create_dir_all(&legacy).unwrap();
+    fs::write(legacy.join("GOAL.md"), "Old checkout goal").unwrap();
+    fs::write(legacy.join("README.md"), "Legacy area note").unwrap();
+    let read = |path: &Path, args: &[&str]| -> Value {
+        serde_json::from_str(&succeed(&mut native_codex_command(path, home, args))).unwrap()
+    };
+    let unregistered = read(&main, &["memory", "budget", "--json"]);
+    assert_eq!(
+        unregistered["context"]["budgets"]["memory_bytes"]["value"],
+        11_000
     );
-    let bin = home.path().join("bin");
-    fs::create_dir(&bin).unwrap();
-    let provider = bin.join("claude");
-    fs::write(
-        &provider,
-        r#"#!/bin/sh
-printf 'called\n' >> "$HOME/provider-calls"
-if [ "$1" = --version ]; then echo fixture; exit 0; fi
-if [ "$1" = --dangerously-bypass-hook-trust ] && [ "$2" = --model ]; then
-    echo "error: a value is required for '--model <MODEL>' but none was supplied" >&2
-    exit 2
-fi
-for arg in "$@"; do
-    if [ "$next" = yes ]; then cp "$arg" "$HOME/received-context"; next=no; fi
-    [ "$arg" = --append-system-prompt-file ] && next=yes
-done
-printf 'fixture finished\n' >&2
-exit 23
-"#,
+    assert!(!database.exists());
+
+    let env = support::EnvGuard::with_lf_home(&[], home);
+    let store = loopflow_execution::store::opening::open_ephemeral(&database).unwrap();
+    let repo_path = main.to_str().unwrap();
+    let repo_id =
+        loopflow_execution::repository::location::ensure_repository(&store, repo_path).unwrap();
+    let root = WorkId::personal_root();
+    let org = WorkId::new();
+    let repository = WorkId::parse(repo_id.as_str()).unwrap();
+    let platform = WorkId::new();
+    let sync = WorkId::new();
+    let retired = WorkId::new();
+    let task = WorkId::new();
+    for (id, parent, name, label, limit) in [
+        (&root, None, None, "personal", 100),
+        (&org, Some(&root), Some("studio"), "org", 200),
+        (&repository, Some(&org), None, "repository", 300),
+        (
+            &platform,
+            Some(&repository),
+            Some("platform"),
+            "platform",
+            400,
+        ),
+        (&sync, Some(&platform), Some("sync"), "sync", 500),
+        (&task, Some(&sync), None, "task", 600),
+        (&retired, Some(&sync), Some("old"), "retired", 700),
+    ] {
+        store
+            .save_work(
+                id,
+                &[
+                    PlanField::Parent(parent.cloned()),
+                    PlanField::ShortName(name.map(str::to_owned)),
+                    PlanField::Description(Some(format!("{label} brief"))),
+                ],
+                None,
+            )
+            .unwrap();
+        store
+            .edit_work_settings(id, None, |values| {
+                values.insert("graph".into(), json!(label));
+                values.insert("context.budgets.memory_tokens".into(), json!(limit));
+                Ok(())
+            })
+            .unwrap();
+    }
+    let notes: Vec<_> = [
+        (&repository, "root note"),
+        (&sync, "area note"),
+        (&retired, "handed up note"),
+        (&task, "task note"),
+    ]
+    .into_iter()
+    .map(|(owner, body)| {
+        store
+            .add_memory(owner, body, "fixture")
+            .unwrap()
+            .to_string()
+    })
+    .collect();
+    store
+        .save_work(&retired, &[PlanField::EndedAt(Some(1))], None)
+        .unwrap();
+    let db = rusqlite::Connection::open(&database).unwrap();
+    db.execute(
+        "UPDATE work_memories SET updated_at=1 WHERE id=?1",
+        [&notes[2]],
     )
     .unwrap();
-    fs::set_permissions(&provider, fs::Permissions::from_mode(0o755)).unwrap();
-    let message = "Exact supplied direction. ".repeat(500);
-    let invoke = |preview: bool| {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_lf"));
-        command
-            .env_clear()
-            .env("HOME", home.path())
-            .env("LF_HOME", home.path().join("machine"))
-            .env("LF_BIN", env!("CARGO_BIN_EXE_lf"))
-            .env("CLAUDE_CONFIG_DIR", home.path().join(".claude"))
-            .env("PATH", format!("{}:/usr/bin:/bin", bin.display()))
-            .env("NO_COLOR", "1")
-            .current_dir(repo.path())
-            .args(["-i", "-a", "claude", "skill", "probe", &message]);
-        if preview {
-            command.args(["--context", "--json"]);
-        }
-        command.output().unwrap()
-    };
-    let preview = invoke(true);
-    assert!(
-        preview.status.success(),
-        "{}",
-        String::from_utf8_lossy(&preview.stderr)
-    );
-    let input: serde_json::Value = serde_json::from_slice(&preview.stdout).unwrap();
-    assert!(input["task_prompt"].as_str().unwrap().contains(&message));
-    assert!(!repo.path().join(".lf/prompts").exists());
-    assert!(!home.path().join("provider-calls").exists());
-    assert!(!home.path().join("machine").exists());
-    assert!(!repo.path().join(".lf/tmp").exists());
+    db.execute(
+        "UPDATE tasks SET issue_identifier='LOO-14' WHERE id=?1",
+        [task.as_str()],
+    )
+    .unwrap();
+    db.execute(
+        "INSERT INTO workspaces(work_id,repo_id,path) VALUES(?1,?2,?3)",
+        [task.as_str(), repo_id.as_str(), checkout.to_str().unwrap()],
+    )
+    .unwrap();
 
-    let launch = invoke(false);
-    assert!(!launch.status.success());
-    assert!(String::from_utf8_lossy(&launch.stderr).contains("fixture finished"));
-    assert_eq!(
-        fs::read_to_string(home.path().join("received-context")).unwrap(),
-        input["system_prompt"].as_str().unwrap()
-    );
-}
-
-#[test]
-fn graph_context_preview_preserves_absent_store_and_captured_first_skill() {
-    let repo = TestRepo::new();
-    let home = tempfile::tempdir().unwrap();
-    repo.create_file(
-        ".lf/config.yaml",
-        "agent: codex\ncontext: {diff: false, diff_files: false, paste: false}\n",
-    );
-    repo.create_file(".lf/skills/probe.md", "First input marker.");
-    repo.create_file(".lf/skills/decide.md", "Do not assemble future input.");
-    repo.create_file(
-        ".lf/graphs/inspect.yaml",
-        "- loop:\n    - probe\n    - decide\n",
-    );
-    let output = Command::new(env!("CARGO_BIN_EXE_lf"))
-        .env_clear()
-        .env("HOME", home.path())
-        .env("LF_HOME", home.path().join("machine"))
-        .env("LF_BIN", env!("CARGO_BIN_EXE_lf"))
-        .env("PATH", "/usr/bin:/bin")
-        .current_dir(repo.path())
-        .args(["graph", "inspect", "literal input", "--context", "--json"])
-        .output()
-        .unwrap();
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
-    assert_eq!(report["compiled"]["steps"][1]["returns_to"], 0);
-    assert_eq!(report["inputs"][0]["node"], 0);
-    let prompt = report["inputs"][0]["input"]["task_prompt"]
-        .as_str()
-        .unwrap();
-    assert!(prompt.contains("First input marker."));
-    assert!(prompt.contains("literal input"));
-    assert!(!prompt.contains("Do not assemble future input."));
-    assert_eq!(report["inputs"][1]["state"], "unavailable");
-    assert!(!home.path().join("machine").exists());
-    assert!(!repo.path().join(".lf/tmp").exists());
-}
-
-#[test]
-fn graph_context_preview_retains_native_arguments_and_operating_guidance() {
-    let repo = TestRepo::new();
-    let home = tempfile::tempdir().unwrap();
-    repo.create_file(
-        ".lf/config.yaml",
-        "diff: false\ndiff_files: false\npaste: false\n",
-    );
-    repo.create_file(
-        ".claude/skills/audit/SKILL.md",
-        "---\nname: audit\ndescription: Native audit\n---\nAudit these exact arguments.",
-    );
-    repo.create_file(".lf/graphs/inspect.yaml", "- audit\n");
-    let output = Command::new(env!("CARGO_BIN_EXE_lf"))
-        .env_clear()
-        .env("HOME", home.path())
-        .env("LF_HOME", home.path().join("machine"))
-        .env("LF_BIN", env!("CARGO_BIN_EXE_lf"))
-        .env("PATH", "/usr/bin:/bin")
-        .current_dir(repo.path())
-        .args([
-            "-a",
-            "claude",
-            "graph",
-            "inspect",
-            "  literal input  ",
-            "--context",
-            "--json",
-        ])
-        .output()
-        .unwrap();
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
-    let input = &report["inputs"][0]["input"];
-    assert_eq!(input["skill_invocation"]["skill"]["name"], "audit");
-    assert_eq!(input["skill_invocation"]["arguments"], "  literal input  ");
-    assert!(input["system_prompt"]
-        .as_str()
+    let resolved = loopflow_execution::config::resolved(Some(&main), Some("LOO-14")).unwrap();
+    assert_eq!(resolved.config.graph.as_deref(), Some("task"));
+    let explained = support::assert_git_config_unchanged(&main, || {
+        read(
+            &main,
+            &["--work", "LOO-14", "config", "explain", "graph", "--json"],
+        )
+    });
+    let declared = explained["layers"]
+        .as_array()
         .unwrap()
-        .contains("<lf:loopflow>"));
-    assert!(!home.path().join("machine").exists());
-    assert!(!repo.path().join(".lf/tmp").exists());
-}
-
-#[test]
-fn operator_context_preview_uses_resolved_skills_without_preparing_checkouts() {
-    let repo = TestRepo::new();
-    let home = tempfile::tempdir().unwrap();
-    repo.create_file(
-        ".lf/config.yaml",
-        "agent: codex\ncontext: {diff: false, diff_files: false, paste: false}\n",
+        .iter()
+        .filter_map(|layer| layer["value"].get("value").and_then(Value::as_str))
+        .collect::<Vec<_>>();
+    assert_eq!(
+        &declared[..7],
+        [
+            "task",
+            "sync",
+            "platform",
+            "repository",
+            "config",
+            "org",
+            "personal"
+        ]
     );
-    repo.create_file(".lf/graphs/inspect.yaml", "- repo/operate\n");
-    let preview = |args: &[&str]| {
-        Command::new(env!("CARGO_BIN_EXE_lf"))
-            .env_clear()
-            .env("HOME", home.path())
-            .env("LF_HOME", home.path().join("machine"))
-            .env("LF_BIN", env!("CARGO_BIN_EXE_lf"))
-            .env("PATH", "/usr/bin:/bin")
-            .current_dir(repo.path())
-            .args(args)
-            .args(["--context", "--json"])
-            .output()
+    assert!(!main.join(".lf/prompts").exists());
+
+    let prepared = preview_process_prompt(
+        &resolved.config,
+        ProcessPromptInput {
+            repo_root: main.clone(),
+            task: Some("LOO-14".into()),
+            wave: Some("platform".into()),
+            references: vec![("Task brief".into(), "task brief".into())],
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let chain =
+        [&root, &org, &repository, &platform, &sync].map(|id| format!("work/{id}/description"));
+    let docs = &prepared.components.docs;
+    assert_eq!(
+        docs.iter()
+            .filter(|doc| doc.source == DocumentSource::WorkBrief)
+            .map(|doc| &doc.path)
+            .collect::<Vec<_>>(),
+        chain.iter().collect::<Vec<_>>(),
+    );
+    assert_eq!(
+        docs.iter()
+            .filter(|doc| doc.source == DocumentSource::WorkMemory)
+            .map(|doc| &doc.path)
+            .collect::<Vec<_>>(),
+        notes.iter().collect::<Vec<_>>(),
+    );
+    assert!(docs.iter().any(|doc| doc.content == "main scratch"));
+    assert!(!docs.iter().any(|doc| doc.content == "workspace scratch"));
+    assert_eq!(prepared.components.summaries[0].path, "Task brief");
+
+    let mut delivery = ContextDelivery::prepare(&prepared.components).unwrap();
+    drop(env);
+    delivery.identity = Some(SessionIdentity {
+        session: "session_fixture".into(),
+        task: Some(("LOO-14".into(), "Task".into())),
+    });
+    let block = delivery.block(ContextMoment::Start).unwrap();
+    for harness in loopflow_harness::HarnessKind::ALL {
+        let reply = loopflow_execution::harness::launcher(harness)
+            .hook_reply("SessionStart", &delivery, ContextMoment::Start, "")
+            .unwrap();
+        let text = reply
+            .pointer("/hookSpecificOutput/additionalContext")
+            .or_else(|| reply.pointer("/injectSteps/0/systemMessage/systemMessage"))
+            .and_then(Value::as_str);
+        assert_eq!(text, Some(block.text.as_str()), "{harness:?}");
+    }
+    let manifest: Value = serde_json::from_slice(&fs::read(block.manifest_path).unwrap()).unwrap();
+    assert_eq!(manifest["scratch"], json!(main.join(".lf/scratch")));
+    assert_eq!(manifest["wave"], json!(legacy));
+    assert!(block.text.contains("Legacy area note"));
+    assert!(!block.text.contains("Old checkout goal"));
+    assert!(block.text.contains("main scratch"));
+    assert!(!block.text.contains("workspace scratch"));
+    let listed = manifest["files"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|file| {
+            file["source"]
+                .as_str()
+                .filter(|source| source.starts_with("work/"))
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(listed, chain);
+    assert_eq!(
+        manifest["memory"]
+            .as_array()
             .unwrap()
-    };
-    for args in [
-        vec!["operate"],
-        vec!["repo/operate"],
-        vec!["skill", "repo-operate"],
-        vec!["graph", "inspect"],
-    ] {
-        let output = preview(&args);
-        assert!(!output.status.success(), "{args:?}");
-        assert!(
-            String::from_utf8_lossy(&output.stderr)
-                .contains("context unavailable before the operator's scope checkout is prepared"),
-            "{args:?}: {}",
-            String::from_utf8_lossy(&output.stderr)
-        );
-    }
-    // A literal hierarchical override is not the builtin operator. Preview must
-    // follow the resolved skill, rather than imposing policy on its spelling.
-    repo.create_file(
-        ".lf/skills/repo/operate.md",
-        "Local skill, current checkout.",
+            .iter()
+            .map(|entry| entry["id"].as_str().unwrap())
+            .collect::<Vec<_>>(),
+        notes
     );
-    for args in [vec!["repo/operate"], vec!["graph", "inspect"]] {
-        let output = preview(&args);
-        assert!(
-            output.status.success(),
-            "{args:?}: {}",
-            String::from_utf8_lossy(&output.stderr)
-        );
-        assert!(String::from_utf8_lossy(&output.stdout).contains("Local skill, current checkout."));
-    }
-    assert!(!home.path().join("machine").exists());
-    assert!(!repo.path().join(".lf/tmp").exists());
-    assert!(!repo.path().join(".git/worktrees").exists());
+    assert_eq!(manifest["memory"][2]["owner"], sync.as_str());
+
+    let inspect = || read(&main, &["memory", "budget", "--work", "LOO-14", "--json"]);
+    let report = inspect();
+    assert!(!checkout.join(".lf/prompts").exists());
+    assert_eq!(report["checkout"], json!(checkout));
+    assert_eq!(report["wave"], "platform/sync");
+    assert_eq!(report["task"], task.as_str());
+    assert_eq!(report["context"]["budgets"]["memory_tokens"]["value"], 600);
+    assert_eq!(
+        report["context"]["budgets"]["memory_bytes"]["value"],
+        22_000
+    );
+    assert_eq!(
+        report["memory"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|entry| entry["id"].as_str().unwrap())
+            .collect::<Vec<_>>(),
+        notes
+    );
+    let implicit = read(&checkout, &["memory", "budget", "--json"]);
+    assert_eq!(implicit, report);
+    assert_eq!(
+        report["context"]["usage"][0]["bytes"].as_u64().unwrap(),
+        "workspace repository memory".len() as u64
+            + report["memory"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|entry| entry["text"].as_str().unwrap().len() as u64)
+                .sum::<u64>()
+    );
+
+    fs::remove_dir_all(checkout.join(".lf/scratch")).unwrap();
+    std::os::unix::fs::symlink(main.join(".lf/scratch"), checkout.join(".lf/scratch")).unwrap();
+    let refused = native_codex_command(
+        &main,
+        home,
+        &["memory", "budget", "--work", "LOO-14", "--json"],
+    )
+    .output()
+    .unwrap();
+    assert!(!refused.status.success());
+    assert!(String::from_utf8_lossy(&refused.stderr).contains(&format!(
+        "{} must be a directory",
+        checkout.join(".lf/scratch").display()
+    )));
+
+    db.execute(
+        "UPDATE workspaces SET ended_at=1 WHERE work_id=?1",
+        [task.as_str()],
+    )
+    .unwrap();
+    let fallback = inspect();
+    assert_eq!(fallback["checkout"], json!(main));
+    assert_eq!(
+        fallback["context"]["budgets"]["memory_bytes"]["value"],
+        11_000
+    );
+    assert_eq!(fallback["memory"], report["memory"]);
 }
 
 #[test]
-fn explicit_documents_match_preview_capture_and_codex_input() {
+fn explicit_documents_match_capture_and_codex_input() {
     for (selection, native) in [("relative", false), ("absolute", true), ("external", false)] {
         for large in [false, true] {
             let repo = TestRepo::new();
@@ -2103,7 +2195,7 @@ fn explicit_documents_match_preview_capture_and_codex_input() {
             };
             let mut args = vec![if selection == "external" { "-i" } else { "-b" }];
             if let Some((_, _, task)) = &work {
-                args.extend(["--task", task.as_str()]);
+                args.extend(["--work", task.as_str()]);
             }
             args.extend([
                 "-a",
@@ -2111,40 +2203,10 @@ fn explicit_documents_match_preview_capture_and_codex_input() {
                 "--docs",
                 &selected,
                 "skill",
+                "run",
                 "probe",
                 "Report final marker.",
             ]);
-            let preview = native_codex_command(&checkout, home.path(), &args)
-                .args(["--context", "--json"])
-                .output()
-                .unwrap();
-            assert!(
-                preview.status.success(),
-                "{}",
-                String::from_utf8_lossy(&preview.stderr)
-            );
-            let preview: serde_json::Value = serde_json::from_slice(&preview.stdout).unwrap();
-            let expected = preview["task_prompt"].as_str().unwrap();
-            assert!(expected.contains(&body.replace('$', "&#36;")));
-            assert_eq!(expected.matches("FIRST-662").count(), 1);
-            assert!(expected.contains("CONFIG-DOCUMENT-662"));
-            assert_eq!(expected.contains("FRONTMATTER-DOCUMENT-662"), !native);
-            // The document rides the prompt, never as a reference; a Task's
-            // launch references only its own context.
-            assert!(!preview["references"]
-                .as_array()
-                .unwrap()
-                .iter()
-                .any(|reference| reference.to_string().contains(&selected)));
-            assert_eq!(
-                preview["references"].as_array().unwrap().is_empty(),
-                work.is_none()
-            );
-            assert!(!checkout.join(".lf/prompts").exists());
-            assert!(!home.path().join("native-argv.jsonl").exists());
-            assert!(!home.path().join("runs").exists());
-            // Creating the Task opened the store; preview still writes nothing.
-            assert_eq!(home.path().join("loopflow.db").exists(), work.is_some());
             let managed_session = (selection == "external").then(|| {
                 support::prepare_native_conversation(
                     &home.path().join("loopflow.db"),
@@ -2174,11 +2236,14 @@ fn explicit_documents_match_preview_capture_and_codex_input() {
                 serde_json::from_slice(&fs::read(home.path().join("native-turns.json")).unwrap())
                     .unwrap();
             let inputs = turns[0]["items"][0]["content"].as_array().unwrap();
-            assert_eq!(inputs.last().unwrap()["text"], expected);
-            assert_eq!(!preview["skill_invocation"].is_null(), native);
+            let delivered = inputs.last().unwrap()["text"].as_str().unwrap();
+            assert!(delivered.contains(&body.replace('$', "&#36;")));
+            assert_eq!(delivered.matches("FIRST-662").count(), 1);
+            assert!(delivered.contains("CONFIG-DOCUMENT-662"));
+            assert_eq!(delivered.contains("FRONTMATTER-DOCUMENT-662"), !native);
             let contexts = explicit_document_captures(home.path());
             assert_eq!(contexts.len(), 1);
-            assert_eq!(contexts[0]["context"]["task"]["text"], expected);
+            assert_eq!(contexts[0]["context"]["task"]["text"], delivered);
             assert!(contexts[0]["context"]["task"]["assets"]
                 .as_array()
                 .unwrap()
@@ -2188,7 +2253,7 @@ fn explicit_documents_match_preview_capture_and_codex_input() {
                         && asset["source_path"].as_str().is_some_and(|source| {
                             checkout.join(source).canonicalize().unwrap()
                                 == path.canonicalize().unwrap()
-                                && expected.contains(&format!(
+                                && delivered.contains(&format!(
                                     "Document: {}",
                                     serde_json::to_string(source).unwrap()
                                 ))

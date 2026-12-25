@@ -3,17 +3,18 @@
 use std::path::Path;
 
 use crate::ops::{OpsError, OpsResult};
-use crate::store::StoreResult;
-use loopflow_model::durable::{MachineId, TaskId, TaskOwnership, TaskRunsOn};
-use loopflow_storage::sqlite::task_moves::{MoveInFlight, MoveStage};
+use crate::store::{StoreError, StoreResult};
+use loopflow_model::durable::{
+    Machine, MachineId, TaskId, TaskOwnership, TaskOwnershipEntry, TaskRunsOn,
+};
 use loopflow_storage::sqlite::tracker_actions::ActionOwner;
+use loopflow_storage::sqlite::work_moves::{MoveInFlight, MoveStage};
 use loopflow_storage::sqlite::SqliteStore;
+use loopflow_storage::work::task::Task;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum OwnershipChange {
     Claim,
-    /// A registered Machine label or a Machine id.
-    Move(String),
     /// Nobody owns it, and Linear shows no assignee.
     Unassign,
 }
@@ -52,18 +53,17 @@ pub fn change(repo: &Path, issue: &str, change: OwnershipChange) -> OpsResult<Ta
             OwnershipChange::Claim => {
                 crate::store::ownership::claim_task(&store.sqlite, &task.id).map_err(message)?;
             }
-            OwnershipChange::Move(target) => {
-                let target = resolve_machine(&store.sqlite, target)?;
-                crate::store::ownership::move_claim(&store.sqlite, &task.id, &target)
-                    .map_err(message)?;
-            }
             OwnershipChange::Unassign => {
                 super::task::pause::settle_if_idle(&store.sqlite, &task)?;
-                crate::store::ownership::unassign_task(&store.sqlite, &task.id).map_err(message)?;
-                store
-                    .sqlite
-                    .assign_task_owner(&task.id, None)
-                    .map_err(message)?;
+                if crate::store::ownership::unassign_task(&store.sqlite, &task.id)
+                    .map_err(message)?
+                    .is_none()
+                {
+                    store
+                        .sqlite
+                        .assign_task_owner(&task.id, None)
+                        .map_err(message)?;
+                }
             }
         }
         // The assignee and its sync run after a served answer, as one job.
@@ -90,6 +90,54 @@ pub fn change(repo: &Path, issue: &str, change: OwnershipChange) -> OpsResult<Ta
         }
         crate::store::ownership::task_ownership(&store.sqlite, &task.id).map_err(message)
     })
+}
+
+/// Place a Task and keep the exact claim, even if planning learns a later one.
+pub fn hand_off(
+    store: &crate::store::Store,
+    task: &Task,
+    target: &MachineId,
+) -> OpsResult<TaskOwnershipEntry> {
+    let repo = super::task::repository_for_task(store, task)?;
+    let entry =
+        crate::store::ownership::move_claim(&store.sqlite, &task.id, target).map_err(message)?;
+    sync_ownership(store, &task.id, &repo);
+    Ok(entry)
+}
+
+pub fn place_in_pool(
+    store: &crate::store::Store,
+    task: &Task,
+    pool: &str,
+) -> anyhow::Result<(Machine, TaskOwnershipEntry)> {
+    let repo = super::task::repository_for_task(store, task)?;
+    let result = match crate::store::rentals::place_in_pool(&store.sqlite, &task.id, pool) {
+        Err(StoreError::Pool(refusal)) => return Err(refusal.into()),
+        other => other?,
+    };
+    sync_ownership(store, &task.id, &repo);
+    Ok(result)
+}
+
+/// Undo a placement after the destination confirmed nothing started there.
+pub fn release_placement(
+    store: &crate::store::Store,
+    task: &Task,
+    sent: &TaskOwnershipEntry,
+) -> OpsResult<TaskOwnershipEntry> {
+    let repo = super::task::repository_for_task(store, task)?;
+    let entry =
+        crate::store::ownership::hand_back(&store.sqlite, &task.id, sent).map_err(message)?;
+    sync_ownership(store, &task.id, &repo);
+    Ok(entry)
+}
+
+fn sync_ownership(store: &crate::store::Store, task: &TaskId, repo: &Path) {
+    crate::runtime::block_on(super::planning_sync::sync_after_save(
+        store,
+        &repo.to_string_lossy(),
+        Some(&ActionOwner::Task(task.clone())),
+    ));
 }
 
 /// While this Machine holds an unsuperseded claim, Linear shows its person as
@@ -156,7 +204,7 @@ pub fn not_checked_out_here() -> String {
 
 /// A move of the Task this Machine began that has not arrived, with the
 /// command that carries it on: `Moving to mini since Nov 12 10:42: not sent`
-/// or `…: sent, not arrived`, since when the move began. `None` when no move
+/// or `…: sent, arrival unknown`, since when the move began. `None` when no move
 /// is in flight.
 pub fn moving_here(task: &TaskId, identifier: &str) -> OpsResult<Option<String>> {
     let Some(store) = crate::store::read_existing_registry().map_err(message)? else {
@@ -193,7 +241,7 @@ pub(crate) fn describe_check(
     let from = crate::store::machines::machine_by_id(store, from)?
         .map_or_else(|| from.to_string(), |machine| machine.name());
     Ok(Some(format!(
-        "Checked move from {from} at {}\n  retry: lf task move {identifier} --machine {}",
+        "Checked move from {from} at {}\n  retry: lf work move {identifier} --to {}",
         crate::output::format_time(check.at),
         crate::store::ownership::local_label(),
     )))
@@ -215,7 +263,7 @@ pub(crate) fn describe_move(
 /// unreachable target may still be running it.
 pub(crate) fn ways_out(identifier: &str, place: &str) -> String {
     format!(
-        "  retry: lf task move {identifier} --machine {place}\n  take back: lf task claim {identifier}"
+        "  retry: lf work move {identifier} --to {place}\n  take back: lf task claim {identifier}"
     )
 }
 
@@ -229,14 +277,14 @@ pub fn move_line(store: &SqliteStore, task: &TaskId) -> StoreResult<Option<Strin
 }
 
 /// The Machine `moving` names and its one line, without the retry:
-/// `Moving to mini since Nov 12 10:42: sent, not arrived`.
+/// `Moving to mini since Nov 12 10:42: sent, arrival unknown`.
 fn moving_to(store: &SqliteStore, moving: &MoveInFlight) -> StoreResult<(String, String)> {
     let to = &moving.to_machine_id;
     let place = crate::store::machines::machine_by_id(store, to)?
         .map_or_else(|| to.to_string(), |machine| machine.name());
     let progress = match moving.stage {
         MoveStage::Leaving { .. } => "not sent",
-        MoveStage::Sent { .. } => "sent, not arrived",
+        MoveStage::Sent { .. } => "sent, arrival unknown",
     };
     let line = format!(
         "Moving to {place} since {}: {progress}",

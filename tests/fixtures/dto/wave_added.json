@@ -2,9 +2,5 @@
   "id": "77eb41ad-2407-49d7-bd33-26db469aa06f",
   "name": "research",
   "created": true,
-  "main_checkout": "/Users/jack/src/loopflow",
-  "files": {"state": "uncommitted", "reason": "HEAD is detached"},
-  "summary": [
-    ".lf/wave/research is not committed: HEAD is detached."
-  ]
+  "main_checkout": "/Users/jack/src/loopflow"
 }

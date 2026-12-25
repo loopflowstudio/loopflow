@@ -2,7 +2,7 @@
 //!
 //! Each row calls what the CLI handler calls: `lf task create` reaches
 //! `engine::creation::create` (`lf/commands/task_create.rs`); `lf session bind`
-//! reaches `human_session::bind`, and `--dry-run` reaches `preview_binding`
+//! reaches `session::bind`, and `--dry-run` reaches `preview_binding`
 //! (`lf/commands/session.rs`). Clap selectors, `LF_AGENT_CALLER`, provider
 //! launches and `resume` stay with the full-Machine tests in `tests/README.md`.
 
@@ -11,11 +11,12 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use crate::engine::creation::{self, TaskCreation};
-use crate::ops::human_session::tests::SessionHome;
+use crate::ops::session::tests::SessionHome;
 use crate::session::{LfSession, SessionWork, WorkSource};
 use crate::session_record::{SessionCaptureSpec, SessionGraphMembership, SessionRecorder};
 use crate::store::SharedStore;
 use loopflow_model::id::LfSessionId;
+use loopflow_storage::sqlite::creation::WORK_CREATE_KIND;
 use loopflow_storage::work::task::{Task, TaskId};
 
 struct Table {
@@ -135,7 +136,7 @@ impl Table {
 
     fn bind(&self, session: &str, task: &Task) -> anyhow::Result<()> {
         self.runtime
-            .block_on(crate::ops::human_session::bind(
+            .block_on(crate::ops::session::bind(
                 &self.store,
                 session,
                 task.id.as_str(),
@@ -285,7 +286,7 @@ fn adopting_a_checkout_skips_a_conversation_bound_to_another_task() {
         },
         None,
         None,
-        creation::identity("task.create", "adopt-research", &research, true).unwrap(),
+        creation::identity(WORK_CREATE_KIND, "adopt-research", &research, true).unwrap(),
     )
     .unwrap();
     assert_eq!(task.worktree.as_ref(), Some(&research));
@@ -315,10 +316,10 @@ fn a_worktree_inside_a_tasks_checkout_becomes_its_own_tasks_checkout() {
     let resume = |cwd: &Path| {
         table
             .runtime
-            .block_on(crate::ops::human_session::existing_connection(
+            .block_on(crate::ops::session::existing_connection(
                 &table.store,
                 cwd,
-                crate::ops::human_session::SessionTarget::Context,
+                crate::ops::session::SessionTarget::Context,
             ))
     };
     let error = resume(&nested_root).unwrap_err().to_string();
@@ -470,7 +471,7 @@ fn a_shared_primary_moves_to_the_task_and_its_scope_gets_a_new_one() {
         let ensure = || {
             let (record, _) = table
                 .runtime
-                .block_on(crate::ops::human_session::primary::ensure(
+                .block_on(crate::ops::session::primary::ensure(
                     store,
                     table.repo.path(),
                     wave,
@@ -517,7 +518,7 @@ fn binding_selects_the_task_conversation() {
     // Preview resolves identity without binding; artifact keys are not Session ids.
     let preview = table
         .runtime
-        .block_on(crate::ops::human_session::preview_binding(
+        .block_on(crate::ops::session::preview_binding(
             &table.store,
             session.id.as_str(),
             filed.id.as_str(),
@@ -569,10 +570,7 @@ fn binding_selects_the_task_conversation() {
     assert!(primary.bound_at.is_none());
     let admitted = table
         .runtime
-        .block_on(crate::ops::human_session::admit_workspace(
-            &table.store,
-            primary,
-        ))
+        .block_on(crate::ops::session::admit_workspace(&table.store, primary))
         .unwrap();
     assert_eq!(admitted.cwd, origin);
     assert_eq!(table.session(&research).cwd, origin);
@@ -613,7 +611,7 @@ fn reselecting_an_assigned_session_in_another_tasks_checkout_keeps_both_checkout
         Some(research_root.as_path())
     );
 
-    // A conversation started with `lf --task Delivery` inside Research's checkout
+    // A conversation started with `lf --work Delivery` inside Research's checkout
     // can also become Delivery's primary, while refusing reassignment to Research.
     let declared = table.conversation(&research_root, "tui", Some(&delivery));
     table.bind(declared.id.as_str(), &delivery).unwrap();
@@ -823,5 +821,5 @@ fn checkout_adoption_records_its_open_pull_request() {
         .unwrap();
     assert_eq!(publication, "https://github.com/test/repo/pull/42");
     assert_eq!(table.count("agent_sessions"), 0);
-    assert_eq!(table.count("task_graphs"), 0);
+    assert_eq!(table.count("primary_runs"), 0);
 }

@@ -14,17 +14,22 @@ use loopflow_storage::sqlite::task_pause::StoppingSession;
 
 /// Bound both execution and inherited output pipes, then reap the owned group.
 pub fn bounded_output(command: &mut Command, timeout: Duration) -> std::io::Result<Output> {
-    collect_output(command, timeout, u64::MAX - 1)
+    collect_output(command, timeout, Stdio::null(), u64::MAX - 1)
 }
 
-fn collect_output(command: &mut Command, timeout: Duration, max_stream: u64) -> io::Result<Output> {
+pub(crate) fn collect_output(
+    command: &mut Command,
+    timeout: Duration,
+    stdin: Stdio,
+    max_stream: u64,
+) -> io::Result<Output> {
     #[cfg(unix)]
     {
         use std::os::unix::process::CommandExt;
         command.process_group(0);
     }
     let mut child = command
-        .stdin(Stdio::null())
+        .stdin(stdin)
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()?;

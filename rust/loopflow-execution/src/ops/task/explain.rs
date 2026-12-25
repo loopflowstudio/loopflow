@@ -7,7 +7,8 @@ use crate::ops::context::{ContextExplanation, ContextFact};
 use crate::ops::run::WorkSelection;
 use crate::store::SharedStore;
 
-use super::{select_task_run, SelectedGraph, TaskProcessOptions};
+use super::{definitions::DefinitionRoot, select_task_run, SelectedGraph, TaskProcessOptions};
+use crate::ops::workspace;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
@@ -108,9 +109,6 @@ async fn read_task_run(
     merges: fn(&[String]) -> bool,
 ) -> anyhow::Result<()> {
     let task = read_local_task(store, &mut report.resolution).await?;
-    if task.worktree.is_none() {
-        report.unavailable.push("Future checkout is not observed; definitions are read from the local repository before preparation".into());
-    }
     // The launch owner's read-only check includes planning validity, current
     // project, completion and cancellation, rather than a status approximation.
     if let Err(error) = store.sqlite.require_task_run(&task.id) {
@@ -136,16 +134,37 @@ async fn read_task_run(
         report
             .unavailable
             .push("Stack placement requires preparation; it has not been performed".into());
+        if task.worktree.is_none() {
+            return Ok(());
+        }
     }
     let repo = super::repository_for_task(store, &task)?;
-    let checkout = task.worktree.as_deref().unwrap_or(&repo);
-    if task.worktree.is_some() && !checkout.exists() {
-        anyhow::bail!(
-            "Recorded checkout definitions are unavailable at {}",
-            checkout.display()
+    let placement = if task.worktree.is_none() {
+        report.unavailable.push(
+            "Future checkout is previewed from the last fetch; launch may fetch newer definitions"
+                .into(),
         );
-    }
-    let choice = match select_task_run(store, &task, checkout, options, merges) {
+        let branch = options
+            .branch
+            .clone()
+            .or(store.sqlite.task_issue_branch(&task.id)?);
+        let (plan, slug) = workspace::plan_task_placement(
+            &store.sqlite,
+            &repo,
+            &task,
+            branch.as_deref(),
+            options,
+        )?;
+        Some(workspace::prepare_placement(
+            &repo, plan, slug, None, false, false,
+        )?)
+    } else {
+        None
+    };
+    let commit = workspace::checkout_commit(store, &repo, &task, placement.as_ref(), false).await?;
+    let definitions =
+        || DefinitionRoot::for_task(&repo, &task, placement.as_ref(), commit.as_deref());
+    let choice = match select_task_run(store, &task, definitions, options, merges) {
         Ok(choice) => choice,
         Err(error) => {
             report.impediments.push(error.to_string());

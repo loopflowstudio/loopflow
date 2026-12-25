@@ -195,7 +195,7 @@ esac
 }
 
 #[test]
-fn custom_home_initializes_once_and_refuses_schema_repair() {
+fn work_list_leaves_a_fresh_home_empty_and_storage_refuses_schema_repair() {
     let home = tempfile::tempdir().unwrap();
     let repo = TestRepo::new();
     success(
@@ -209,6 +209,9 @@ fn custom_home_initializes_once_and_refuses_schema_repair() {
             .unwrap(),
     );
     let database = home.path().join("loopflow.db");
+    assert!(!database.exists());
+    assert!(!home.path().join("history.db").exists());
+    support::seed_store(home.path());
     let connection = Connection::open(&database).unwrap();
     connection
         .execute_batch(
@@ -245,7 +248,7 @@ fn graph_steps_keep_the_explicit_home() {
     let output = command(
         home.path(),
         repo.path(),
-        &["graph", "home-proof", "--batch"],
+        &["flow", "run", "home-proof", "--batch"],
     )
     .output()
     .unwrap();
@@ -253,7 +256,7 @@ fn graph_steps_keep_the_explicit_home() {
     let connection = Connection::open(home.path().join("loopflow.db")).unwrap();
     let child_commands: i64 = connection
         .query_row(
-            "SELECT count(*) FROM graph_process_steps WHERE exit_code=0",
+            "SELECT count(*) FROM run_steps WHERE exit_code=0",
             [],
             |row| row.get(0),
         )

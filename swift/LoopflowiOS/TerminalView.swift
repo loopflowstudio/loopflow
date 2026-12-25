@@ -1,38 +1,68 @@
+import LoopflowDesign
 import Loopflow
+import Observation
 import SwiftUI
 import LoopflowMobile
 
-/// One terminal of a Task, its Session or its shell: the live terminal, and a
-/// reply field under your thumb.
-struct TerminalView: View {
-    @Environment(\.theme) private var theme
-    let showChanges: () -> Void
-    @Binding var draft: String
-    @State private var link: TerminalLink
-    @State private var actions = TerminalActions()
-    @State private var showingKeys = false
-    @FocusState private var replying: Bool
-    @Environment(\.scenePhase) private var scenePhase
+/// A grid takeover is either awaiting confirmation or holding one live link.
+@MainActor
+@Observable
+final class MobileTerminal {
+    private enum Mode {
+        case inactive, confirming(String), open(TerminalLink)
+    }
 
-    init(client: RemoteMobileClient, task: MobileTask, target: TerminalTarget, draft: Binding<String>,
-         showChanges: @escaping () -> Void) {
-        self.showChanges = showChanges
-        _draft = draft
-        let timing = TerminalLink.TimingObserver(begin: { event in
+    private var mode = Mode.inactive
+
+    var link: TerminalLink? {
+        if case .open(let link) = mode { return link }
+        return nil
+    }
+
+    var confirming: String? {
+        if case .confirming(let target) = mode { return target }
+        return nil
+    }
+
+    func confirm(_ session: String) {
+        close()
+        mode = .confirming(session)
+    }
+
+    func open(_ target: TerminalTarget, client: RemoteMobileClient, task: MobileTask) {
+        close()
+        if case .session = target { Perf.opening(task.id) }
+        mode = .open(TerminalLink(client: client, task: task, target: target, timing: .init(begin: { event in
             switch event {
             case .opening(let task):
                 Perf.takeOpening(task) ?? Perf.begin("return_session", scenario: "remote_attach")
             case .echo:
                 Perf.begin("typing_echo", scenario: "remote_terminal")
             }
-        }, end: Perf.end)
-        _link = State(initialValue: TerminalLink(client: client, task: task, target: target, timing: timing))
+        }, end: Perf.end)))
     }
+
+    func close() {
+        link?.close()
+        mode = .inactive
+    }
+}
+
+/// One terminal of a Task, its Session or its shell: the live terminal, and a
+/// reply field under your thumb.
+struct TerminalView: View {
+    @Environment(\.theme) private var theme
+    let link: TerminalLink
+    @Binding var draft: String
+    let showChanges: () -> Void
+    @State private var actions = TerminalActions()
+    @State private var showingKeys = false
+    @FocusState private var replying: Bool
 
     var body: some View {
         VStack(spacing: 0) {
             if case .unavailable(let reason) = link.state {
-                StateView("No Session here", sentence: reason) {
+                StateView("No conversation here", sentence: reason) {
                     Button("Changes", action: showChanges).buttonStyle(LoopflowButtonStyle(.accent))
                 }
             } else {
@@ -45,13 +75,6 @@ struct TerminalView: View {
             }
         }
         .background(theme.palette.background)
-        .onChange(of: scenePhase) { _, phase in
-            if phase == .background { link.suspend() }
-        }
-        .task(id: scenePhase == .active) {
-            if scenePhase == .active { await link.resume() }
-        }
-        .onDisappear { link.close() }
     }
 
     /// Shown only when the terminal is not live here; a healthy terminal has no status chrome.
@@ -73,7 +96,7 @@ struct TerminalView: View {
         case (.notRunning, _):
             state("The Session is saved, but not running.", action: "Start it") { Task { await link.start() } }
         case (.notStarted, _):
-            state("Not started", sentence: "The Task has no checkout yet.", action: "Try again") { Task { await link.open() } }
+            state("No Workspace yet", action: "Retry") { Task { await link.open() } }
         case (.disconnected(let reason), _):
             state("Disconnected", sentence: reason, action: "Reconnect") { Task { await link.open() } }
         }

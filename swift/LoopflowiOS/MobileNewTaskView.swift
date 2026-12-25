@@ -1,3 +1,4 @@
+import LoopflowDesign
 import Loopflow
 import SwiftUI
 import LoopflowMobile
@@ -31,7 +32,7 @@ struct MobileNewTaskView: View {
                     }
                     VStack(alignment: .leading, spacing: Spacing.md) {
                         Text("What do you want?")
-                            .serif(.display)
+                            .font(Typography.lede)
                             .accessibilityAddTraits(.isHeader)
                         Text("Type or use your keyboard’s microphone to dictate. You can edit before starting.")
                             .font(Typography.meta)
@@ -45,7 +46,7 @@ struct MobileNewTaskView: View {
                             .overlay(RoundedRectangle(cornerRadius: CornerRadius.pane).stroke(theme.palette.border))
                             .focused($editing)
                             .disabled(model.draft.submission != nil || model.storageUnavailable)
-                            .accessibilityLabel("Task instructions")
+                            .accessibilityLabel("Work instructions")
                         if model.instructionsTooLong {
                             Text("Shorten these instructions before starting.")
                                 .font(Typography.meta).foregroundStyle(theme.palette.warning)
@@ -69,7 +70,7 @@ struct MobileNewTaskView: View {
             .background(theme.palette.background)
             .foregroundStyle(theme.palette.text)
             .safeAreaInset(edge: .bottom) { actions }
-            .navigationTitle("New Task")
+            .navigationTitle("New Work")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
@@ -89,7 +90,7 @@ struct MobileNewTaskView: View {
             do { try await Task.sleep(for: .milliseconds(350)); _ = model.saveDraft() }
             catch { /* The next edit or disappearance saves the latest draft. */ }
         }
-        .onChange(of: model.draft.directory) { _, _ in _ = model.saveDraft() }
+        .onChange(of: model.draft.repository) { _, _ in _ = model.saveDraft() }
         .onChange(of: scenePhase) { _, phase in if phase != .active { _ = model.saveDraft() } }
         .onDisappear { action?.cancel(); _ = model.saveDraft() }
     }
@@ -105,8 +106,7 @@ struct MobileNewTaskView: View {
                     MobileRepositoryPicker(model: model)
                 } label: {
                     HStack(spacing: Spacing.md) {
-                        Text(context.repositories.first(where: { $0.path == model.draft.directory })?.displayName
-                            ?? "Choose a repository")
+                        Text(model.selectedRepository?.name ?? "Choose a repository")
                             .font(Typography.textStrong)
                             .fixedSize(horizontal: false, vertical: true)
                         Spacer(minLength: 0)
@@ -117,14 +117,14 @@ struct MobileNewTaskView: View {
                 }
                 .disabled(model.busy || model.storageUnavailable)
                 .accessibilityHint("Search repositories or refresh destinations on this Machine")
-                if !model.draft.directory.isEmpty,
-                   !context.repositories.contains(where: { $0.path == model.draft.directory && $0.error == nil }) {
+                if model.draft.repository != nil,
+                   model.selectedRepository.map({ $0.error != nil }) ?? true {
                     Text("The saved repository is unavailable. Choose a destination.")
                         .font(Typography.text)
                 }
             }
-            if !model.draft.directory.isEmpty {
-                Text(model.draft.submission?.directory ?? model.draft.directory)
+            if let detail = model.draft.submission?.repositoryName ?? model.selectedRepository?.path {
+                Text(detail)
                     .font(Typography.meta).foregroundStyle(theme.palette.textSecondary)
                     .textSelection(.enabled)
             }
@@ -138,10 +138,10 @@ struct MobileNewTaskView: View {
         VStack(spacing: Spacing.sm) {
             if model.busy {
                 ProgressView(model.starting ? "Starting…"
-                    : model.draft.submission == nil ? "Loading destinations…" : "Checking your Task…")
+                    : model.draft.submission == nil ? "Loading destinations…" : "Checking your Work…")
                     .frame(minHeight: HitTarget.touch)
             } else if model.settled {
-                Button("Open Task") { action = Task { if let task = await model.openTask() { onOpen(task) } } }
+                Button("Open Work") { action = Task { if let task = await model.openTask() { onOpen(task) } } }
                     .buttonStyle(LoopflowButtonStyle(.accent))
             } else if model.draft.submission != nil {
                 Button("Check status") { editing = false; action = Task { await submit() } }
@@ -188,10 +188,10 @@ private struct MobileCreationResult: View {
 
     static func title(_ outcome: MobileTaskOutcome) -> String {
         switch outcome.state {
-        case .inProgress: "Your Task is starting"
-        case .started: "Your Task is ready"
-        case .failed: "Task created; start needs attention"
-        case .unknown: "Task created; start could not be confirmed"
+        case .inProgress: "Your Work is starting"
+        case .started: "Work started"
+        case .failed: "Work created. Start needs attention."
+        case .unknown: "Work created. Start could not be confirmed."
         }
     }
 }
@@ -221,7 +221,7 @@ struct MobileSavedRequestsView: View {
                     .listRowBackground(theme.palette.surface)
                 }
             } footer: {
-                Text("Saving a request does not cancel it. Reconnect its original Machine to check the result or open the Task. Your new draft stays separate.")
+                Text("Saving a request does not cancel it. Reconnect its original Machine to check the result or open the Work. Your new draft stays separate.")
                     .font(Typography.meta)
             }
         }
@@ -246,7 +246,7 @@ struct MobileSavedTaskRequestView: View {
                 VStack(alignment: .leading, spacing: Spacing.xl) {
                     Label(request.submission.machineName, systemImage: "desktopcomputer")
                         .font(Typography.textStrong)
-                    Text(request.submission.directory)
+                    Text(request.submission.repositoryName)
                         .font(Typography.meta).foregroundStyle(theme.palette.textSecondary)
                         .textSelection(.enabled)
                     Text(request.submission.request).font(Typography.text).textSelection(.enabled)
@@ -274,10 +274,10 @@ struct MobileSavedTaskRequestView: View {
         .safeAreaInset(edge: .bottom) {
             VStack {
                 if model.busy {
-                    ProgressView("Checking your Task…").frame(minHeight: HitTarget.touch)
+                    ProgressView("Checking your Work…").frame(minHeight: HitTarget.touch)
                 } else if let request = model.savedRequest(id) {
                     if let outcome = request.outcome, outcome.state != .inProgress {
-                        Button("Open Task") { action = Task { await open() } }
+                        Button("Open Work") { action = Task { await open() } }
                             .buttonStyle(LoopflowButtonStyle(.accent))
                     } else {
                         Button("Check status") {

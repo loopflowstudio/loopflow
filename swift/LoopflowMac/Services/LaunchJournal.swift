@@ -65,7 +65,7 @@ final class LaunchJournal: @unchecked Sendable {
     /// The journal of the Machine this process's `lf` reads resolve to. It writes
     /// nothing until the app calls `begin`, so tests and fixture runs stay silent.
     static let home = LaunchJournal(
-        directory: WorkCache.homeDirectory.appendingPathComponent("timings", isDirectory: true))
+        directory: DesktopPaths.homeDirectory.appendingPathComponent("timings", isDirectory: true))
 
     static var appVersion: String {
         Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev"

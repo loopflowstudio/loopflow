@@ -1,4 +1,4 @@
-//! One editor for personal and shared preference files. Locks protect LF writers;
+//! Read shared defaults and edit personal preferences. Locks protect LF writers;
 //! a content comparison also detects hand edits made while an edit is prepared.
 pub mod edit;
 
@@ -15,6 +15,7 @@ use yaml_edit::{Mapping, YamlFile};
 use super::{settings::SettingScope, ConfigSource};
 use crate::engine::Error;
 use crate::work::wave::context::{resolve_address, WaveResolveError};
+use crate::work_context::WorkContextWalk;
 
 /// Your own settings for a clone, beside the committed `.lf/config.yaml`.
 pub const PRIVATE_FILE: &str = ".lf/config.local.yaml";
@@ -59,10 +60,16 @@ pub(crate) fn wave_key(repo: &Path, name: &str) -> Result<Option<String>> {
     if let Ok(id) = loopflow_model::id::WaveId::parse(name) {
         return Ok(Some(id.to_string()));
     }
-    if let Some(work) =
-        super::settings::stored_lineage(repo, Some(name), &crate::store::lf_home_dir())?.last()
-    {
+    let walk = WorkContextWalk::load(Some(repo), &[name], &crate::store::lf_home_dir())?;
+    if let Some(work) = walk.matched_work() {
         return Ok(Some(work.id.to_string()));
+    }
+    legacy_wave_key(repo, name)
+}
+
+pub(super) fn legacy_wave_key(repo: &Path, name: &str) -> Result<Option<String>> {
+    if let Ok(id) = loopflow_model::id::WaveId::parse(name) {
+        return Ok(Some(id.to_string()));
     }
     let config = crate::work::wave::config::try_read_wave_config(repo, name)?;
     Ok(config.and_then(|config| config.id).map(|id| id.to_string()))
@@ -90,11 +97,10 @@ pub enum Destination {
         #[serde(rename = "repo")]
         repository: PathBuf,
         wave: String,
-    }, // Released Desktop requests may still decode this destination.
-    SharedWave {
-        #[serde(rename = "repo")]
-        repository: PathBuf,
-        wave: String,
+    },
+    /// A setting declared on Work, which no file holds.
+    Work {
+        work_id: loopflow_model::id::WorkId,
     },
 }
 
@@ -107,6 +113,21 @@ pub struct ResolvedDestination {
     pub repository: Option<PathBuf>,
     pub wave: Option<String>,
 }
+
+/// Only personal files can be targets of checked edits and moves.
+#[derive(Debug)]
+pub(crate) struct Editable(ResolvedDestination);
+
+impl std::ops::Deref for Editable {
+    type Target = ResolvedDestination;
+
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+
+pub(crate) const SHARED_READ_ONLY: &str =
+    ".lf/config.yaml is read-only to lf; edit the file in Git";
 
 impl ResolvedDestination {
     pub(crate) fn read(&self) -> Result<Value> {
@@ -135,28 +156,25 @@ impl ResolvedDestination {
 impl Destination {
     pub fn repository(&self) -> Option<&Path> {
         match self {
-            Self::PersonalGlobal {} => None,
+            Self::PersonalGlobal {} | Self::Work { .. } => None,
             Self::PersonalRepository { repository }
             | Self::SharedRepository { repository }
-            | Self::PersonalWave { repository, .. }
-            | Self::SharedWave { repository, .. } => Some(repository),
+            | Self::PersonalWave { repository, .. } => Some(repository),
         }
     }
 
     pub fn wave(&self) -> Option<&str> {
         match self {
-            Self::PersonalWave { wave, .. } | Self::SharedWave { wave, .. } => Some(wave),
+            Self::PersonalWave { wave, .. } => Some(wave),
             Self::PersonalGlobal {}
             | Self::PersonalRepository { .. }
-            | Self::SharedRepository { .. } => None,
+            | Self::SharedRepository { .. }
+            | Self::Work { .. } => None,
         }
     }
 
     pub fn is_shared(&self) -> bool {
-        matches!(
-            self,
-            Self::SharedRepository { .. } | Self::SharedWave { .. }
-        )
+        matches!(self, Self::SharedRepository { .. })
     }
 
     pub fn from_cli(repo: &Path, wave: Option<&str>, global: bool, shared: bool) -> Result<Self> {
@@ -173,6 +191,11 @@ impl Destination {
             (_, false, Some(wave)) => Self::PersonalWave { repository, wave },
             (_, true, Some(_)) => anyhow::bail!("--shared selects repository settings"),
         })
+    }
+
+    pub(crate) fn editable(&self) -> Result<Editable> {
+        ensure!(!self.is_shared(), SHARED_READ_ONLY);
+        self.resolve().map(Editable)
     }
 
     pub fn resolve(&self) -> Result<ResolvedDestination> {
@@ -192,7 +215,7 @@ impl Destination {
             Self::PersonalWave { repository, wave } => {
                 (repository, Some(wave), ConfigSource::Personal)
             }
-            Self::SharedWave { .. } => anyhow::bail!("Wave settings are stored with Work"),
+            Self::Work { .. } => anyhow::bail!("Work settings are not a file"),
         };
         ensure!(!repository.as_os_str().is_empty(), "select a repository");
         let repository =
@@ -398,23 +421,18 @@ impl SettingsSource {
         })
     }
 
-    pub(crate) fn verify(&self, path: &Path, text: &str) -> Result<()> {
-        let current = Self::read(path)?;
+    pub(crate) fn write(&self, text: &str) -> Result<()> {
+        let path = &self.path;
+        if path.ends_with(PRIVATE_FILE) {
+            protect_private_file(path)?;
+        }
         ensure!(
-            current.text == text,
+            Self::read(path)?.text == self.text,
             Error::conflict(format!(
                 "{} changed during this edit; retry with the current file",
                 path.display()
             ))
         );
-        Ok(())
-    }
-
-    pub(crate) fn write(&self, path: &Path, text: &str) -> Result<()> {
-        if path.ends_with(PRIVATE_FILE) {
-            protect_private_file(path)?;
-        }
-        self.verify(path, &self.text)?;
         if text != self.text {
             atomic_write(path, text)?;
         }
@@ -544,7 +562,8 @@ pub(crate) fn export_local_settings(
             super::normalize_preferences(&mut folded);
             let typed = super::keys::typed_key(&setting.key);
             let preference: Vec<_> = typed.split('.').collect();
-            if local_slot(&folded, &setting.owner).is_some_and(|owner| {
+            let work = setting.repository_id.is_none().then_some(&setting.owner);
+            if local_slot(&folded, work).is_some_and(|owner| {
                 preference
                     .iter()
                     .try_fold(owner, |node, key| node.get(*key))
@@ -552,11 +571,9 @@ pub(crate) fn export_local_settings(
             }) {
                 continue;
             }
-            let mut parts = if setting.owner.is_repository() {
-                Vec::new()
-            } else {
-                vec!["waves", setting.owner.as_str()]
-            };
+            let mut parts = work
+                .map(|id| vec!["waves", id.as_str()])
+                .unwrap_or_default();
             parts.extend(preference);
             edit_document(
                 document,
@@ -573,12 +590,11 @@ pub(crate) fn export_local_settings(
 
 pub(super) fn local_slot<'a>(
     document: &'a Value,
-    owner: &loopflow_model::id::WorkId,
+    work: Option<&loopflow_model::id::WorkId>,
 ) -> Option<&'a Value> {
-    if owner.is_repository() {
-        Some(document)
-    } else {
-        document.get("waves")?.get(owner.as_str())
+    match work {
+        None => Some(document),
+        Some(id) => document.get("waves")?.get(id.as_str()),
     }
 }
 
@@ -615,7 +631,7 @@ impl LockedFile {
     fn update_text<T>(&self, change: impl FnOnce(&str) -> Result<(String, T)>) -> Result<T> {
         let original = SettingsSource::read(&self.path)?;
         let (text, result) = change(&original.text)?;
-        original.write(&self.path, &text)?;
+        original.write(&text)?;
         Ok(result)
     }
 }
@@ -670,6 +686,22 @@ pub(crate) fn overlay(target: &mut Value, source: &Value) {
     } else {
         *target = source.clone();
     }
+}
+
+/// Remove every leaf named by `keys`, including explicit clears. A partially
+/// emptied document must still validate (a Machine alias requires its ID).
+pub(crate) fn remove_leaves(document: &mut Value, keys: &Value) {
+    let (Some(map), Some(keys)) = (document.as_mapping_mut(), keys.as_mapping()) else {
+        return;
+    };
+    map.retain(|key, value| match keys.get(key) {
+        Some(child) if child.is_mapping() && value.is_mapping() => {
+            remove_leaves(value, child);
+            !value.as_mapping().is_some_and(|map| map.is_empty())
+        }
+        Some(_) => false,
+        None => true,
+    });
 }
 
 pub fn remove(root: &mut Value, path: &[&str]) -> bool {
@@ -730,17 +762,23 @@ pub(crate) fn edit_document(
     let mut value = value;
     if let [prefix @ .., "machine"] = written.as_slice() {
         if let Some(incoming) = value.as_mut().filter(|v| v.is_string()) {
-            let existing_jobs = prefix
-                .iter()
-                .try_fold(&*document, |node, key| node.get(*key))
-                .and_then(|block| block.get("machine"))
-                .and_then(|machine| machine.get("jobs"))
-                .filter(|jobs| !jobs.is_null())
-                .cloned();
-            if let Some(jobs) = existing_jobs {
+            // The shorthand names destinations; it keeps this host's own fields.
+            let host: Vec<_> = ["jobs", "public"]
+                .into_iter()
+                .filter_map(|field| {
+                    let value = prefix
+                        .iter()
+                        .try_fold(&*document, |node, key| node.get(*key))?
+                        .get("machine")?
+                        .get(field)
+                        .filter(|value| !value.is_null())?;
+                    Some((field, value.clone()))
+                })
+                .collect();
+            if !host.is_empty() {
                 super::placement::expand_shorthand(incoming)?;
                 if let Some(map) = incoming.as_mapping_mut() {
-                    map.insert("jobs".into(), jobs);
+                    map.extend(host.into_iter().map(|(field, value)| (field.into(), value)));
                 }
             }
         }
@@ -782,53 +820,6 @@ pub(crate) fn edit_document(
         super::settings::validate_value(&[parts[root_index]], value)?;
     }
     Ok(changed || removed_alias)
-}
-
-/// Explicitly adopt authored recovery declarations into the addressed clone or global file.
-pub fn import(
-    repo: &Path,
-    wave: Option<&str>,
-    global: bool,
-    source: &Path,
-    pointer: &str,
-    replace: bool,
-) -> Result<PathBuf> {
-    let document = read(source)?;
-    let json = serde_json::to_value(document)?;
-    let incoming: Value = serde_json::from_value(
-        json.pointer(pointer)
-            .context("recovery pointer not found")?
-            .clone(),
-    )?;
-    super::settings::validate_preferences(&incoming, false, true)?;
-    let incoming = incoming
-        .as_mapping()
-        .context("import selects a settings mapping")?;
-    let destination = Destination::from_cli(repo, wave, global, false)?.resolve()?;
-    for (key, value) in incoming {
-        let key = key.as_str().context("setting key must be text")?;
-        if key == "skills" || key == "graphs" {
-            continue;
-        }
-        super::settings::validate_scope(key, destination.source, destination.scope)?;
-        super::settings::validate_value(&[key], value)?;
-    }
-    let (path, prefix) = (destination.path, destination.prefix);
-    update(&path, |document| {
-        for (key, value) in incoming {
-            let key = key.as_str().context("setting key must be text")?;
-            let parts: Vec<_> = prefix.iter().map(String::as_str).chain([key]).collect();
-            let written = super::keys::gather(document, &parts, super::keys::Root::General);
-            let written: Vec<&str> = written.iter().map(String::as_str).collect();
-            let existing = written
-                .iter()
-                .try_fold(&*document, |value, key| value.get(*key));
-            ensure!(replace || existing.is_none_or(|old| old == value), "{key} conflicts with saved settings; use --replace to adopt the imported declaration");
-            super::settings::insert(document, &written, value.clone());
-        }
-        Ok(())
-    })?;
-    Ok(path)
 }
 
 /// Copy a relocating Wave's declarations before its address changes. Cleanup
@@ -913,7 +904,6 @@ mod tests {
         let work = WorkId::new();
         store
             .save_work(
-                repo_str,
                 &work,
                 &[
                     PlanField::Parent(Some(identity.as_str().parse().unwrap())),
@@ -1107,28 +1097,6 @@ mod tests {
             None => crate::engine::config::unset(&destination, key)?,
         }
         .path)
-    }
-
-    #[test]
-    fn recovery_import_keeps_order_and_requires_explicit_replacement() {
-        let dir = tempfile::tempdir().unwrap();
-        let recovery = dir.path().join("recovery.yaml");
-        std::fs::write(&recovery, "repo: {old: {agents: [codex, claude]}}\n").unwrap();
-        let repo = dir.path().join("clone");
-        std::fs::create_dir(&repo).unwrap();
-        super::import(&repo, None, false, &recovery, "/repo/old", false).unwrap();
-        let path = private_path(&repo).unwrap();
-        assert_eq!(
-            crate::config::files::read(&path).unwrap()["agents"][0],
-            "codex"
-        );
-        set(&repo, None, false, false, "agents", Some("[claude, codex]")).unwrap();
-        assert!(super::import(&repo, None, false, &recovery, "/repo/old", false).is_err());
-        super::import(&repo, None, false, &recovery, "/repo/old", true).unwrap();
-        assert_eq!(
-            crate::config::files::read(&path).unwrap()["agents"][0],
-            "codex"
-        );
     }
 
     #[test]

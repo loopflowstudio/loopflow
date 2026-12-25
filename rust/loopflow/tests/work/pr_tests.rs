@@ -124,8 +124,8 @@ fn task_delivery_works_on_an_ordinary_branch_without_registration() {
     run(&["sync", "--plan"]);
     assert_eq!(repo.head_sha(), committed);
     let worktrees: serde_json::Value =
-        serde_json::from_slice(&run(&["wt", "list", "--json"])).unwrap();
-    assert_eq!(worktrees.as_array().unwrap().len(), 1);
+        serde_json::from_slice(&run(&["wt", "ls", "--json"])).unwrap();
+    assert_eq!(worktrees["workspaces"], serde_json::json!([]));
     let receipt = String::from_utf8(run(&[
         "publish",
         "--title",
@@ -451,23 +451,15 @@ fn task_snapshot_reads_its_current_parent_project() {
     repo.create_branch(branch);
     let task = register_task_with_pr(home.path(), repo.path(), branch, &base);
     let runtime = tokio::runtime::Runtime::new().expect("task runtime");
+    let scope = repo.path().canonicalize().unwrap().display().to_string();
     let mut observation: crate::test_linear_input::IssueFixture =
-        loopflow_test_support::retained_task_input(
-            &task.database,
-            &repo.path().to_string_lossy(),
-            &task.task.identifier,
-        );
+        loopflow_test_support::retained_task_input(&task.database, &scope, &task.task.identifier);
     let project = observation.project.as_mut().unwrap();
     project.slug = "current-project".into();
     project.revision = Some("2026-10-05T12:00:00Z".into());
     let project_id = project.id.clone();
     runtime
-        .block_on(task.store.seed_issue(
-            &repo.path().to_string_lossy(),
-            "linear",
-            observation,
-            None,
-        ))
+        .block_on(task.store.seed_issue(&scope, "linear", observation, None))
         .unwrap();
 
     let snapshot =
@@ -761,21 +753,13 @@ fn task_pr_missing_cached_linear_url_refuses_before_remote_mutation() {
     push_branch(&repo, branch);
     let task = register_task_with_pr(home.path(), repo.path(), branch, &base);
     let runtime = tokio::runtime::Runtime::new().expect("task runtime");
+    let scope = repo.path().canonicalize().unwrap().display().to_string();
     let mut observation: crate::test_linear_input::IssueFixture =
-        loopflow_test_support::retained_task_input(
-            &task.database,
-            &repo.path().to_string_lossy(),
-            &task.task.identifier,
-        );
+        loopflow_test_support::retained_task_input(&task.database, &scope, &task.task.identifier);
     observation.item.url = None;
     observation.item.revision = Some("2026-09-30T00:00:00Z".into());
     runtime
-        .block_on(task.store.seed_issue(
-            &repo.path().to_string_lossy(),
-            "linear",
-            observation,
-            None,
-        ))
+        .block_on(task.store.seed_issue(&scope, "linear", observation, None))
         .unwrap();
 
     let result = create_or_update_pr(
@@ -789,7 +773,7 @@ fn task_pr_missing_cached_linear_url_refuses_before_remote_mutation() {
     );
 
     assert!(
-        matches!(result, Err(OpsError::Message(ref message)) if message.contains("no valid provider URL") && message.contains("lf work sync")),
+        matches!(result, Err(OpsError::Message(ref message)) if message.contains("no valid provider URL") && message.contains("lf work link sync")),
         "missing provider identity should be actionable: {result:?}"
     );
     assert!(!github_marker.exists(), "GitHub must not mutate");
@@ -1189,7 +1173,7 @@ fn repeated_status_of_merged_task_never_completes_work() {
         rusqlite::Connection::open(home.path().join("loopflow.db")).expect("open test registry");
     let moves = || -> Option<String> {
         conn.query_row(
-            "SELECT json_object('step',step,'run',lf_process_id,'at',updated_at) FROM task_graphs WHERE task_id=?1",
+            "SELECT json_object('step',step,'run',lf_process_id,'at',updated_at) FROM primary_runs WHERE task_id=?1",
             [task.task.id.as_str()],
             |row| row.get(0),
         )
@@ -1319,7 +1303,7 @@ fn default_branch_refuses_pr_before_committing_or_pushing() {
         result,
         Err(OpsError::Message(message))
             if message.contains("default branch")
-                && message.contains("lf wt create")
+                && message.contains("lf worktree create")
     ));
     assert_eq!(repo.head_sha(), head);
     assert_eq!(

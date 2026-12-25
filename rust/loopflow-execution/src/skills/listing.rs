@@ -60,6 +60,12 @@ impl BuiltinRelation {
     }
 }
 
+pub fn definition_invocation(name: &str, kind: DefinitionKind) -> String {
+    let args = crate::engine::graph::run_argv(kind, name, None);
+    shlex::try_join(std::iter::once("lf").chain(args))
+        .expect("a catalog name from a file path has no NUL")
+}
+
 pub fn definition_source(repo: &Path, path: Option<&Path>) -> String {
     path.map(|path| {
         path.strip_prefix(repo)
@@ -125,7 +131,7 @@ fn graph_entry(repo: &Path, name: String) -> Result<Entry> {
             repo,
             crate::graph::find_graph_source_path(&name, repo)?.as_deref(),
         ),
-        invocation: format!("lf graph -- {name}"),
+        invocation: definition_invocation(&name, kind),
         name,
         kind: kind.as_str().to_string(),
         description,
@@ -141,7 +147,7 @@ pub fn discover(path: &[String], repo: &Path) -> Result<Vec<Entry>> {
             let summary = crate::work::wave::config::read_wave_summary(repo, &name)?;
             entries.push(Entry {
                 source: format!(".lf/wave/{name}/GOAL.md"),
-                invocation: format!("lf work status {name}"),
+                invocation: format!("lf work show {name}"),
                 name,
                 kind: "wave".to_string(),
                 description: if summary.is_empty() {
@@ -180,7 +186,7 @@ pub fn discover(path: &[String], repo: &Path) -> Result<Vec<Entry>> {
                 kind: "skill".into(),
                 source: definition_source(repo, source.path.as_deref()),
                 description,
-                invocation: format!("lf skill -- {name}"),
+                invocation: definition_invocation(name, DefinitionKind::Skill),
                 builtin,
                 extends,
             });

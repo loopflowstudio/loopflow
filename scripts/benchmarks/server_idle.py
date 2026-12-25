@@ -17,6 +17,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from contextlib import closing
 from pathlib import Path
 
 BUDGETS_PATH = Path(__file__).resolve().parents[1] / "performance-budgets.json"
@@ -27,9 +28,14 @@ VIEWED_TERMINAL_COUNT = 5
 
 class ServerPeer:
     def __init__(self, path: Path) -> None:
+        self.path = path
         self.socket = socket.socket(socket.AF_UNIX)
         self.socket.settimeout(30)
-        self.socket.connect(str(path))
+        try:
+            self.socket.connect(str(path))
+        except OSError:
+            self.socket.close()
+            raise
         self.buffer = b""
 
     def send(self, message: dict) -> None:
@@ -42,7 +48,17 @@ class ServerPeer:
                 raise RuntimeError("server socket closed")
             self.buffer += data
         line, self.buffer = self.buffer.split(b"\n", 1)
-        return json.loads(line)
+        return self._message(line)
+
+    def _message(self, line: bytes) -> dict:
+        message = json.loads(line)
+        if message.get("type") != "bulk":
+            return message
+        with closing(ServerPeer(self.path)) as bulk:
+            bulk.send({"type": "attach", "ticket": message["ticket"]})
+            if bulk.receive()["type"] != "admitted":
+                raise RuntimeError("server refused a bulk ticket")
+            return bulk.receive()
 
     def drain_nonblocking(self) -> int:
         frames = 0
@@ -62,15 +78,13 @@ class ServerPeer:
                     frames += 1
         return frames
 
-    def request(self, req_id: str, operation: dict) -> dict:
+    def request(self, req_id: str, operation: dict, *, idempotency_key: str | None = None) -> dict:
         self.send(
             {
                 "type": "request",
                 "id": req_id,
                 "operation": operation,
-                "select": None,
-                "sender": None,
-                "request_id": None,
+                "idempotency_key": idempotency_key,
             }
         )
         while True:
@@ -166,15 +180,18 @@ def _start_held_terminals(
     )
     conn = sqlite3.connect(db_path, timeout=15.0)
     try:
-        task_ids = [
-            row[0] for row in conn.execute("SELECT task_id FROM task_checkouts ORDER BY task_id")
-        ]
+        workspaces = conn.execute(
+            "SELECT id, work_id FROM workspaces "
+            "WHERE ended_at IS NULL AND work_id IS NOT NULL ORDER BY work_id"
+        ).fetchall()
+        task_ids = [work_id for _, work_id in workspaces]
         for i in range(HELD_TERMINAL_COUNT):
             result = peer.request(
                 f"held-start-{i}",
                 {
-                    "kind": "task.shell.start",
-                    "issue": task_ids[i % len(task_ids)],
+                    "kind": "workspace.shell.start",
+                    "workspace_id": workspaces[i % len(workspaces)][0],
+                    "machine": None,
                     "shell_id": f"bench-held-{i}",
                     "rows": 24,
                     "cols": 80,
@@ -312,8 +329,9 @@ def _seed_fixture(binary: Path, home: Path, env: dict[str, str]) -> tuple[Path, 
         now = int(time.time())
         for idx, (task_id, repo) in enumerate(created_tasks):
             conn.execute(
-                "INSERT OR IGNORE INTO task_checkouts (task_id, worktree, branch) VALUES (?, ?, ?)",
-                (task_id, str(repo), f"bench-{idx}"),
+                "INSERT OR IGNORE INTO workspaces (work_id, repo_id, path, branch) "
+                "SELECT id, repository_id, ?, ? FROM tasks WHERE id = ?",
+                (str(repo), f"bench-{idx}", task_id),
             )
         for i in range(64):
             repo_path = str(repos[i % len(repos)])
@@ -331,9 +349,7 @@ def _seed_fixture(binary: Path, home: Path, env: dict[str, str]) -> tuple[Path, 
     return repos[0], first_task_id, db_path
 
 
-def _wait_ready(
-    binary: Path, env: dict[str, str], server: subprocess.Popen
-) -> tuple[Path, int]:
+def _wait_ready(binary: Path, env: dict[str, str], server: subprocess.Popen) -> tuple[Path, int]:
     deadline = time.monotonic() + 30
     while time.monotonic() < deadline:
         if server.poll() is not None:
@@ -405,6 +421,8 @@ def _measure_phase(
     peer: ServerPeer,
     seconds: float,
     on_tick,
+    *,
+    reading_count=None,
 ) -> dict:
     before_diag = peer.diagnostics(f"{name}-before")
     before_cpu = _ps_cputime_seconds(pid)
@@ -412,6 +430,7 @@ def _measure_phase(
     deadline = t0 + seconds
     max_threads = max(before_diag["threads"], _ps_thread_count(pid))
     frames = 0
+    before_frames = reading_count() if reading_count else 0
     tick = 0
     while True:
         now = time.monotonic()
@@ -419,7 +438,8 @@ def _measure_phase(
             break
         tick += 1
         on_tick(tick, now - t0)
-        frames += peer.drain_nonblocking()
+        if reading_count is None:
+            frames += peer.drain_nonblocking()
         if tick % 5 == 0:
             max_threads = max(max_threads, _ps_thread_count(pid))
         sleep_for = min(1.0, max(0.0, deadline - time.monotonic()))
@@ -429,6 +449,8 @@ def _measure_phase(
     elapsed = time.monotonic() - t0
     after_cpu = _ps_cputime_seconds(pid)
     after_diag = peer.diagnostics(f"{name}-after")
+    if reading_count:
+        frames = reading_count() - before_frames
     max_threads = max(max_threads, after_diag["threads"], _ps_thread_count(pid))
     cpu_percent = ((after_cpu - before_cpu) / elapsed) * 100.0 if elapsed > 0 else 0.0
     spawns = after_diag["spawns"] - before_diag["spawns"]
@@ -444,33 +466,35 @@ def _measure_phase(
     }
 
 
-def _check_budgets(results: dict, seconds: float) -> list[str]:
-    if not BUDGETS_PATH.exists():
-        return []
-    budgets = json.loads(BUDGETS_PATH.read_text()).get("server_idle")
-    if not budgets:
-        return []
+# Threads must stay below their limit. The other counters may reach it.
+SERVER_COUNTERS = {
+    "cpu_percent": ("%", "≤"),
+    "threads": ("threads", "<"),
+    "spawns": ("spawns", "≤"),
+    "store_opens": ("opens", "≤"),
+}
+
+
+def exceeds(value: float, comparison: str, limit: float) -> bool:
+    return value >= limit if comparison == "<" else value > limit
+
+
+def _check_budgets(results: dict, budgets: dict, section: str, seconds: float) -> list[str]:
     violations: list[str] = []
-    for phase, limits in budgets.items():
+    for phase, limits in budgets.get(section, {}).items():
         if phase not in results:
+            violations.append(f"{section}: missing {phase} phase.")
             continue
-        r = results[phase]
-        if r["cpu_percent"] > limits["max_cpu_percent"]:
-            violations.append(
-                f"{phase}: cpu_percent {r['cpu_percent']}% > {limits['max_cpu_percent']}%"
-            )
-        if r["threads"] >= limits["max_threads"]:
-            violations.append(f"{phase}: threads {r['threads']} >= {limits['max_threads']}")
-        if "max_spawns" in limits and r["spawns"] > limits["max_spawns"]:
-            violations.append(f"{phase}: spawns {r['spawns']} > {limits['max_spawns']}")
-        if "max_spawns_per_3s" in limits:
-            allowed = int((seconds / 3.0) * limits["max_spawns_per_3s"]) + 1
-            if r["spawns"] > allowed:
-                violations.append(f"{phase}: spawns {r['spawns']} > {allowed}")
-        if r["store_opens"] > limits["max_store_opens"]:
-            violations.append(
-                f"{phase}: store_opens {r['store_opens']} > {limits['max_store_opens']}"
-            )
+        for field, (unit, op) in SERVER_COUNTERS.items():
+            if field == "spawns" and "max_spawns_per_3s" in limits:
+                limit = int((seconds / 3.0) * limits["max_spawns_per_3s"]) + 1
+            else:
+                limit = limits[f"max_{field}"]
+            value = results[phase][field]
+            if exceeds(value, op, limit):
+                suffix = "%" if unit == "%" else ""
+                comparison = ">=" if op == "<" else ">"
+                violations.append(f"{phase}: {field} {value}{suffix} {comparison} {limit}{suffix}")
     return violations
 
 
@@ -536,15 +560,12 @@ def main() -> int:
                         "type": "subscribe",
                         "id": "board-1",
                         "operation": {
-                            "kind": "plan.list",
-                            "directory": str(repo0),
-                            "wave": None,
-                            "task": None,
-                            "all": True,
+                            "kind": "work.ls",
+                            "root": None,
+                            "depth": None,
+                            "include_ended": True,
                         },
-                        "select": None,
                         "resume": None,
-                        "sender": None,
                     }
                 )
                 peer.send(
@@ -552,13 +573,10 @@ def main() -> int:
                         "type": "subscribe",
                         "id": "task-1",
                         "operation": {
-                            "kind": "task.get",
-                            "directory": str(repo0),
-                            "issue": task_id,
+                            "kind": "work.show",
+                            "work_id": task_id,
                         },
-                        "select": None,
                         "resume": None,
-                        "sender": None,
                     }
                 )
                 needed = {("board-1", "reading"), ("task-1", "reading")}
@@ -648,7 +666,8 @@ def main() -> int:
     if args.json_out:
         args.json_out.write_text(json.dumps(results, indent=2) + "\n")
 
-    violations = _check_budgets(results, args.seconds)
+    budgets = json.loads(BUDGETS_PATH.read_text()) if BUDGETS_PATH.exists() else {}
+    violations = _check_budgets(results, budgets, "server_idle", args.seconds)
     if violations:
         print("\nBudget violations:", file=sys.stderr)
         for v in violations:

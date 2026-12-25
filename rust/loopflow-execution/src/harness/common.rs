@@ -169,13 +169,14 @@ impl Stderr {
 }
 
 /// Writes what one run's turn establishes.
-pub(super) fn writer(owner: &Recording) -> FactWriter {
+pub(super) fn writer(owner: &Recording, config: &AgentConfig) -> FactWriter {
     FactWriter::new(
         owner.store.clone(),
         owner.session.clone(),
         Some(owner.attachment.clone()),
         Default::default(),
     )
+    .with_route(config)
 }
 
 /// What a turn sends: the task opens the first turn, ahead of the input.

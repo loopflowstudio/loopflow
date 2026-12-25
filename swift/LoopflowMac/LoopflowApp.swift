@@ -1,6 +1,8 @@
+import LoopflowDesign
 import SwiftUI
 import AppKit
 import Loopflow
+import UserNotifications
 
 private func enrichProcessPathForGUILaunch() {
     let existing = ProcessInfo.processInfo.environment
@@ -12,11 +14,39 @@ private func enrichProcessPathForGUILaunch() {
 }
 
 @MainActor
-final class DesktopAppDelegate: NSObject, NSApplicationDelegate {
-    let workspaces = RepositoryWorkspaces(
-        localMachineId: AppTestMode.shouldBypassRegistry ? nil : WorkCache.home.load()?.machineId,
-        runtime: .shared)
+final class DesktopAppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDelegate {
+    lazy var workStore = WorkStore(
+        transport: LiveWorkTransport(),
+        attentionNotifications: AppTestMode.current() == nil ? .init(delivery: SystemAttentionNotifications()) : nil)
+    var openWorkWindow: (() -> Void)?
+    let workDeck = WorkSessionDeckStore()
     private var quitting = false
+    private var workObservation: Task<Void, Never>?
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        guard !AppTestMode.shouldBypassRegistry else { return }
+        if AppTestMode.current() == nil { SystemAttentionNotifications.center?.delegate = self }
+        workObservation = Task { [workStore] in await workStore.observe() }
+    }
+
+    nonisolated func userNotificationCenter(
+        _ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse
+    ) async {
+        guard response.actionIdentifier == UNNotificationDefaultActionIdentifier,
+              let work = response.notification.request.content.userInfo[SystemAttentionNotifications.workKey] as? String
+        else { return }
+        await openNotification(work: WorkId(work))
+    }
+
+    nonisolated func userNotificationCenter(
+        _ center: UNUserNotificationCenter, willPresent notification: UNNotification
+    ) async -> UNNotificationPresentationOptions { [.banner, .list] }
+
+    private func openNotification(work: WorkId) {
+        workStore.navigate(to: .init(place: .work(work)))
+        NSApp.activate()
+        openWorkWindow?()
+    }
 
     /// Quit can start inside a MainActor job (the UI-test snapshot's `.task`).
     /// AppKit's terminate-later loop then runs nested inside that job, where
@@ -24,15 +54,13 @@ final class DesktopAppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         guard !quitting else { return .terminateLater }
         quitting = true
-        workspaces.prepareForQuit()
-        // Let leave cross SSH before AppKit tears down the PTYs. If delivery
-        // fails, the remote connection's bounded absence policy owns cleanup.
-        workspaces.detachViewersForQuit()
-        guard workspaces.hasRunningRelays else { return .terminateNow }
+        workObservation?.cancel()
+        workDeck.surfaces.detachForQuit()
+        guard hasRunningRelays else { return .terminateNow }
         let deadline = Date().addingTimeInterval(2)
-        let timer = Timer(timeInterval: 0.05, repeats: true) { [workspaces] timer in
+        let timer = Timer(timeInterval: 0.05, repeats: true) { [self] timer in
             let done = MainActor.assumeIsolated {
-                Date() >= deadline || !workspaces.hasRunningRelays
+                Date() >= deadline || !hasRunningRelays
             }
             guard done else { return }
             timer.invalidate()
@@ -41,29 +69,27 @@ final class DesktopAppDelegate: NSObject, NSApplicationDelegate {
         RunLoop.main.add(timer, forMode: .common)
         return .terminateLater
     }
+
+    private var hasRunningRelays: Bool { workDeck.surfaces.hasRunningRelays }
 }
 
 @main
 struct LoopflowApp: App {
     @NSApplicationDelegateAdaptor(DesktopAppDelegate.self) private var delegate
-    @State private var taskLinks = WorkLinkRouter.shared
-    @State private var portfolioService = PortfolioService()
-    private var workspaces: RepositoryWorkspaces { delegate.workspaces }
     @Environment(\.openWindow) private var openWindow
     @State private var snapshotError: String?
     @State private var showSnapshotError = false
     @State private var openingError: String?
+    @State private var linkRequest = 0
     @State private var didOpenCaptureView = false
+    @State private var didSelectLaunchRepo = false
     @State private var settings = SettingsNavigation()
     @State private var appearance: AppearanceStore
-    /// `lf desktop`'s socket, held for the app's lifetime.
-    @State private var desktopServer: DesktopServer?
 
     init() {
         NSWindow.allowsAutomaticWindowTabbing = false
         if AppTestMode.current() == nil { Perf.startRecording() }
         Perf.begin(.coldStart, "process_start_to_typing", id: "launch")
-        Perf.begin(Perf.workspaceCurrent, "launch", id: "launch")
         if AppTestMode.current() == nil {
             DesktopLog.home.begin()
             LaunchJournal.home.begin()
@@ -71,68 +97,36 @@ struct LoopflowApp: App {
             DesktopVitals.home.start()
             AppUpdates.adoptIfUpdated()
         }
-        bootstrapLoopflowApp()
+        LoopflowDesign.bootstrapLoopflowApp()
         // Enrich our own process PATH before any children spawn, so tools launched
         // by Wave launchers can find git and agent CLIs that live in
         // Homebrew or ~/.local/bin.
         enrichProcessPathForGUILaunch()
         // Ghostty borrows the process environment when appearance initializes it.
         // Finish environment changes before publishing the initial theme.
-        if AppTestMode.current() == .atlas {
-            let themes = AtlasFixtureView.directory.appendingPathComponent("themes", isDirectory: true)
-            _appearance = State(initialValue: AppearanceStore(
-                paths: ThemePaths(themes: themes), systemDark: AppTestMode.forcesLightAppearance ? false : nil))
-        } else {
-            _appearance = State(initialValue: AppearanceStore.shared)
-        }
+        _appearance = State(initialValue: AppearanceStore.shared)
         if AppTestMode.current() == nil {
-            _desktopServer = State(initialValue: DesktopServer.start())
             AppUpdater.shared.start()
-            CreationRecovery.shared.start()
         }
     }
 
     var body: some Scene {
         let launchRepoURL = LaunchArguments.repoURL()
-        let registryQuery = RegistryQueryLocal.shared
-
-        WindowGroup(id: "workspace", for: RepositoryWorkspace.self) { $workspace in
-            Group {
-                // A capture opens its target window from a window that stays:
-                // the launch view hands off to a repository window, and opening
-                // another window during that hand-off aborts in AttributeGraph.
-                // A window restored from another Machine takes the launch path.
-                if AppTestMode.current() == .atlas {
-                    AtlasFixtureView()
-                } else if let workspace = workspace?.opened() {
-                    RepositoryWorkspaceView(workspace: workspace, portfolioService: portfolioService,
-                                            workspaces: workspaces,
-                                            query: registryQuery, router: taskLinks,
-                                            openRepository: requestRepository,
-                                            openResolvedWorkLink: { try await openResolvedWorkLink($0) })
-                        .task { openCaptureViewIfNeeded() }
-                } else if AppTestMode.shouldBypassRegistry {
-                    RepoView(portfolioService: portfolioService,
-                             sessionWorkspaces: workspaces.registry(for: "fixture"), initialRepoPath: launchRepoURL?.path,
-                             query: registryQuery)
-                        .task { openCaptureViewIfNeeded() }
-                } else {
-                    WorkspaceLaunchView {
-                        if let path = launchRepoURL?.path ?? loadLoopflowState()?.selectedRepoPath {
-                            try await openRepository(path)
-                        } else {
-                            openWindow(id: "portfolio")
-                        }
-                    }
+        Window("Loopflow", id: "workspace") {
+            WorkWindowView(store: delegate.workStore, deck: delegate.workDeck)
+                .persistedInterfaceDensity()
+                .onAppear {
+                    let openWindow = openWindow
+                    delegate.openWorkWindow = { openWindow(id: "workspace") }
                 }
-            }
+                .task { await selectLaunchRepo(launchRepoURL) }
+            .task { openCaptureViewIfNeeded() }
             .modifier(appAppearance)
             .onOpenURL { handleDeepLink($0) }
             .uiTestWindowWidth()
             .uiTestSnapshot()
         }
-        .windowStyle(.automatic)
-        .windowToolbarStyle(.unifiedCompact(showsTitle: false))
+        .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 1280, height: 800)
         .commands {
             ConsoleCommands(appearance: appearance)
@@ -140,10 +134,6 @@ struct LoopflowApp: App {
                 Button("About Loopflow") { openWindow(id: "about-loopflow") }
             }
 
-            CommandGroup(replacing: .newItem) {
-                Button("Open Repo…") { openRepoPanel() }
-                    .keyboardShortcut("o", modifiers: [.command, .shift])
-            }
             CommandGroup(replacing: .help) {
                 Button("Enable Visual Timing…") { InteractionFrame.requestAccess() }
                 Button("Keyboard Shortcuts") { openWindow(id: "keyboard-shortcuts") }
@@ -152,35 +142,14 @@ struct LoopflowApp: App {
                 }
             }
 
-            if RenderFlash.available {
-                CommandMenu("Debug") {
-                    Toggle("Flash Re-renders", isOn: Binding(
-                        get: { RenderFlash.shared.enabled }, set: { RenderFlash.shared.setEnabled($0) }))
-                        .keyboardShortcut("r", modifiers: [.command, .option, .control])
-                }
-            }
-
             CommandMenu("Go") {
-                Button("Portfolio") {
-                    openWindow(id: "portfolio")
+                WorkGoActions {
+                    if !AppTestMode.shouldBypassRegistry { WorkAction.allWork.perform(delegate.workStore) }
+                    openWindow(id: "workspace")
                 }
-
                 Button("Telemetry") {
                     openWindow(id: "telemetry")
                 }
-
-                if !portfolioService.repos.isEmpty {
-                    Menu("Move to Repo") {
-                        ForEach(portfolioService.repos) { repo in
-                            Button(repo.displayName) {
-                                requestRepository(repo.path, nil)
-                            }
-                            .disabled(repo.error != nil)
-                            .help(repo.error ?? repo.path)
-                        }
-                    }
-                }
-
             }
         }
 
@@ -194,15 +163,6 @@ struct LoopflowApp: App {
         }
         .defaultSize(width: 760, height: 600)
 
-        Window("Portfolio", id: "portfolio") {
-            WavesView(portfolioService: portfolioService, openTask: { path, id in
-                requestRepository(path, .task(TaskLink(issue: id, repo: path)))
-            })
-                .modifier(appAppearance)
-                .onOpenURL { handleDeepLink($0) }
-        }
-        .defaultSize(width: 1080, height: 760)
-
         Window("Open Work", id: "open-work") {
             WorkspaceOpeningFeedback(error: $openingError)
                 .modifier(appAppearance)
@@ -211,10 +171,14 @@ struct LoopflowApp: App {
 
         Settings {
             SettingsWindow(navigation: $settings, appearance: appearance,
-                           checkout: launchRepoURL?.path ?? loadLoopflowState()?.selectedRepoPath, portfolio: portfolioService)
+                           checkout: launchRepoURL?.path)
+                .environment(\.palette, appearance.effectiveTheme.palette)
+                .environment(\.theme, appearance.effectiveTheme)
+                .preferredColorScheme(appearance.effectiveTheme.colorScheme)
+                .persistedInterfaceDensity()
         }
         .defaultSize(width: 960, height: 620)
-        Window("Keyboard Shortcuts", id: "keyboard-shortcuts") { KeyboardShortcutsView() }
+        Window("Keyboard Shortcuts", id: "keyboard-shortcuts") { KeyboardShortcutsView().modifier(appAppearance) }
             .defaultSize(width: 540, height: 480)
 
         Window("Telemetry", id: "telemetry") {
@@ -243,6 +207,23 @@ struct LoopflowApp: App {
     }
 
     @MainActor
+    private func selectLaunchRepo(_ url: URL?) async {
+        guard let url, !didSelectLaunchRepo else { return }
+        didSelectLaunchRepo = true
+        let workStore = delegate.workStore
+        let navigation = workStore.navigationGeneration
+        do {
+            let repository = try await RegistryQueryLocal.shared.workDetail(selector: "repository", directory: url.path)
+            try Task.checkCancellation()
+            if navigation == workStore.navigationGeneration { workStore.navigate(to: .init(place: .work(repository.work.id))) }
+        } catch is CancellationError {
+            return
+        } catch {
+            workStore.notices.post(Notice(error.localizedDescription))
+        }
+    }
+
+    @MainActor
     private func snapshotCurrentWindow() {
         let snapshotService = SnapshotService()
 
@@ -262,39 +243,24 @@ struct LoopflowApp: App {
     private func handleDeepLink(_ url: URL) {
         guard url.scheme == "loopflow" else { return }
         switch url.host {
-        case "open" where url.path.isEmpty && viewItems(url) != nil:
-            // `lf desktop view` names a selection expression, not a Work address.
-            guard let (repoPath, expression) = viewItems(url) else { return }
-            requestRepository(repoPath, .view(expression: expression, address: url.absoluteString))
-        case "portfolio" where url.path.isEmpty:
-            openWindow(id: "portfolio")
-        case "sessions" where url.path.isEmpty:
-            NotificationCenter.default.post(name: .openSessions, object: nil)
         case "update" where url.path.isEmpty:
             AppUpdater.shared.checkForUpdates()
         default:
-            taskLinks.receiveAddress { isLatest in
+            let request = linkRequest + 1
+            linkRequest = request
+            Task {
                 do {
-                    let resolved = try await RegistryQueryLocal.shared.workLink(url)
-                    try await openResolvedWorkLink(resolved, raises: isLatest)
-                } catch { reportOpeningError(error) }
+                    let address = try await delegate.workStore.resolveLink(url, using: RegistryQueryLocal.shared)
+                    // A later link wins over a slower earlier one.
+                    guard request == linkRequest else { return }
+                    delegate.workStore.navigate(to: address)
+                    openWindow(id: "workspace")
+                } catch {
+                    guard request == linkRequest else { return }
+                    reportOpeningError(error)
+                }
             }
         }
-    }
-
-    @MainActor
-    private func openResolvedWorkLink(_ resolved: WorkLink, raises: @MainActor () -> Bool = { true }) async throws {
-        let link = LinkedWork(resolved)
-        var path = resolved.target.repositoryPath
-        if case .task(let task) = link, let repo = task.repo { path = repo }
-        try await openRepository(path, link: link, address: resolved.url, raises: raises)
-    }
-
-    private func viewItems(_ url: URL) -> (repo: String, expression: String)? {
-        let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
-        guard let repo = items.first(where: { $0.name == "repo" })?.value,
-              let expression = items.first(where: { $0.name == "view" })?.value else { return nil }
-        return (repo, expression)
     }
 
     @MainActor
@@ -304,34 +270,59 @@ struct LoopflowApp: App {
         openWindow(id: "open-work")
     }
 
-    @MainActor
-    private func requestRepository(_ path: String, _ link: LinkedWork?) {
-        Task {
-            do { try await openRepository(path, link: link) }
-            catch { reportOpeningError(error) }
+}
+
+/// The View and window items every Loopflow window shares.
+private struct ConsoleCommands: Commands {
+    let appearance: AppearanceStore
+    @Environment(\.undoManager) private var undoManager
+    @FocusedValue(\.workStore) private var workStore
+    @AppStorage(UserDefaults.interfaceDensityKey) private var density = InterfaceDensity.compact
+
+    var body: some Commands {
+        CommandGroup(after: .newItem) {
+            if let workStore, workStore.selectedAttendedWork != nil {
+                Button(WorkAction.unattend.title) { WorkAction.unattend.perform(workStore) }
+                    .keyboardShortcut(WorkAction.unattend.key)
+                    .disabled(!WorkAction.unattend.enabled(workStore))
+            }
+            Button("Close Window") { NSApp.keyWindow?.performClose(nil) }
+                .keyboardShortcut("w", modifiers: [.command, .shift])
+        }
+        CommandMenu("View") {
+            Picker("Appearance", selection: Binding(get: { appearance.selection.mode }, set: { mode in
+                Task { await appearance.applyMode(mode, manager: undoManager) }
+            })) {
+                ForEach(AppearanceMode.allCases, id: \.self) { Text($0.menuTitle).tag($0) }
+            }
+            .disabled(appearance.saving || appearance.editing)
+            Picker("Interface Density", selection: $density) {
+                ForEach(InterfaceDensity.allCases, id: \.self) { Text($0.title).tag($0) }
+            }
+            ChatActivityPicker()
         }
     }
+}
 
-    @MainActor
-    private func openRepository(_ path: String, link: LinkedWork? = nil, address: String? = nil,
-                                raises: @MainActor () -> Bool = { true }) async throws {
-        let query = RegistryQueryLocal.shared
-        let workspace = try await taskLinks.openRepository(path: path, link: link, address: address, query: query,
-                                                           raises: raises) { workspace in
-            openWindow(id: "workspace", value: workspace)
+private struct WorkspaceOpeningFeedback: View {
+    @Binding var error: String?
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        VStack(alignment: .leading) {
+            if let error {
+                InlineCallout("Work did not open.", machine: error) {
+                    Button("OK") { self.error = nil; dismiss() }
+                }
+            } else {
+                Text("No pending Work requests")
+                Button("Close") { dismiss() }.buttonStyle(LoopflowButtonStyle())
+            }
         }
-        try? saveLoopflowState(LoopflowState(selectedRepoPath: workspace.path))
-    }
-
-    @MainActor
-    private func openRepoPanel() {
-        let panel = NSOpenPanel()
-        panel.canChooseDirectories = true
-        panel.canChooseFiles = false
-        panel.allowsMultipleSelection = false
-        panel.prompt = "Open Repo"
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        requestRepository(url.path, nil)
+        .padding()
+        // The window's smallest size is this view's: without a width the
+        // message wraps to a letter a line and the window opens taller than the screen.
+        .frame(minWidth: 440, maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 }
 
@@ -348,6 +339,7 @@ struct AppAppearance: ViewModifier {
             .environment(\.colorScheme, theme.colorScheme)
             .environment(\.palette, theme.palette)
             .environment(\.theme, theme)
+            .persistedTypographyScale()
             .tint(theme.palette.accentInk)
             .foregroundStyle(theme.palette.text)
             .background(theme.palette.background)
@@ -389,9 +381,7 @@ private extension View {
     /// In a UI-test run, once the surface has settled, render the key window to
     /// a PNG at `LOOPFLOW_UI_TEST_SNAPSHOT_PATH` and exit. `SnapshotService`
     /// renders the view (`cacheDisplay`) rather than the screen, so this needs
-    /// no Screen Recording or Automation permission — it is the run-here leg of
-    /// the state-distinctness proof (`scripts/prove_wave_surface_states.sh`),
-    /// complementing the permissioned XCUITest.
+    /// no Screen Recording or Automation permission, unlike the XCUITest.
     @ViewBuilder
     func uiTestSnapshot() -> some View {
         if AppTestMode.current() != nil,

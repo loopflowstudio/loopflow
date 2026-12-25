@@ -1,4 +1,4 @@
-//! `lf steer` and `lf task report` against an isolated Linear GraphQL fixture.
+//! `lf steer` against an isolated Linear GraphQL fixture.
 
 use loopflow_model::comment::TaskCommentAuthor;
 

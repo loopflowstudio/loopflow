@@ -8,7 +8,7 @@
 //! runs here: the caller sends a Task another Machine runs to that Machine,
 //! whose server starts it with the `environment` the sender carried.
 
-use super::steer::{SteerDelivery, SteerReached, SteerReaders, SteerReceipt};
+use super::steer::{SteerDelivery, SteerReached, SteerReceipt};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -17,10 +17,8 @@ use serde::{Deserialize, Serialize};
 use super::{launch, Error, ErrorCode, Result};
 use crate::ops::task::{TaskControlResult, TaskSnapshot, TaskWaitUntil};
 use crate::ops::task_ownership::OwnershipChange;
-use crate::read_stream::{Subscription, Transport};
-use loopflow_model::comment::TaskComments;
 use loopflow_model::durable::TaskOwnership;
-use loopflow_model::id::LfProcessId;
+use loopflow_model::id::{LfProcessId, RunId};
 
 /// What `task.run` started.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
@@ -34,6 +32,7 @@ pub enum TaskRun {
         /// The run can reach a merging step before stopping, and nobody turned
         /// auto off.
         merges: bool,
+        run_id: RunId,
         graph_process: LfProcessId,
         /// Where the run's output goes once its launcher lets go; null while a
         /// terminal (`-b`, `-i`) keeps it.
@@ -53,12 +52,13 @@ impl TaskRun {
                 issue,
                 run,
                 merges,
-                graph_process,
+                run_id,
                 log: Some(log),
+                ..
             } => Some(format!(
-                "{issue} · {run} running as Graph run {graph_process}{}\n  follow: lf task status {issue}\n  log:    {}",
+                "{issue} · {run} running as Run {run_id}{}\n  follow: lf run show {run_id}\n  log:    {}",
                 if *merges {
-                    format!("\n  merges: this run may merge the PR; `lf task auto off {issue}` stops it")
+                    format!("\n  merges: this run may merge the PR; `lf work update {issue} --auto off` stops it")
                 } else {
                     String::new()
                 },
@@ -66,12 +66,12 @@ impl TaskRun {
             )),
             Self::Running { log: None, .. } => None,
             Self::Waiting { issue, step } => Some(format!("Task {issue} waits at {step}")),
-            Self::Ended { issue } => Some(format!("Task {issue} reached the end of its graph")),
+            Self::Ended { issue } => Some(format!("Task {issue} reached the end of its Flow")),
         }
     }
 }
 
-/// What `task.auto.off` turned off.
+/// What `lf work update --auto off` turned off.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct AutoOff {
@@ -111,17 +111,20 @@ pub fn run(
 /// Start the request's own carrier. Its report is sent after the Graph
 /// registers, or after the admission reaches a stop without launching.
 pub fn admit(
+    directory: &Path,
     request: &loopflow_model::contract::RunAdmitRequest,
     environment: &[(String, String)],
 ) -> Result<loopflow_model::contract::RunAdmitResult> {
+    use loopflow_model::contract::FlowSelector;
+
     let loopflow_model::contract::RunAdmitRequest {
-        directory,
-        request_id,
-        work,
-        graph,
+        creation_id: request_id,
+        work_id,
+        flow,
         from,
         agent,
         approve,
+        ..
     } = request;
     super::creation::validate_id(request_id)?;
     let mut args = Vec::new();
@@ -132,30 +135,82 @@ pub fn admit(
         args.extend(["-a".into(), agent.clone()]);
     }
     args.extend([
-        "work".into(),
-        "admit".into(),
+        "run".into(),
         "--json".into(),
         format!("--request-id={request_id}"),
     ]);
     if let Some(from) = from {
         args.push(format!("--from={from}"));
     }
-    args.extend(["--".into(), work.clone()]);
-    args.extend(graph.iter().cloned());
+    if let Some(FlowSelector::Inline { yaml }) = flow {
+        args.push(format!("--flow={yaml}"));
+    }
+    args.extend(["--".into(), work_id.to_string()]);
+    match flow {
+        Some(FlowSelector::Named { name }) => args.push(name.clone()),
+        Some(FlowSelector::Inline { .. }) | None => {}
+        Some(_) => return Err(Error::new(ErrorCode::Invalid, "Unsupported Flow selector")),
+    }
     launch::start_with(directory, &args, environment)
 }
 
-/// `task.auto.on`: turn auto on and start the Task's run detached, as
-/// `lf task auto on <issue>` does: it returns what `task.run` returns, and the
-/// run passes each breakpoint until the PR lands. It is the one
-/// way to turn auto on.
-pub fn auto_on(directory: &Path, issue: &str, environment: &[(String, String)]) -> Result<TaskRun> {
-    launch::start_with(directory, &spell_auto_on(issue), environment)
+/// `work.auto`: turn auto on and start the Task's run detached. A live run
+/// carries on and a finished one stays finished; either way this returns the Task's Run status.
+pub fn auto_on(
+    directory: &Path,
+    issue: &str,
+    environment: &[(String, String)],
+    merges: fn(&[String]) -> bool,
+) -> Result<TaskRun> {
+    use crate::ops::task::auto::Settled;
+    let settled = crate::ops::task::auto::on_before_run(issue, merges)
+        .map_err(written)?
+        .ok_or_else(|| missing(issue))?;
+    match settled {
+        None => {
+            let request = TaskRunRequest {
+                graph: None,
+                from: None,
+                agent: None,
+                approve: false,
+                at_arrival: None,
+                decision: None,
+                reason: None,
+            };
+            run(directory, issue, &request, environment)
+        }
+        Some(Settled::Ended(task)) => Ok(TaskRun::Ended {
+            issue: task.identifier,
+        }),
+        Some(Settled::Running {
+            task,
+            run,
+            merges,
+            graph_process,
+        }) => {
+            let store = crate::runtime::block_on(crate::store::open_existing_store())
+                .map_err(written)?
+                .ok_or_else(|| missing(issue))?;
+            let run_id = store
+                .sqlite
+                .run_id_for_attempt(&graph_process)
+                .map_err(written)?
+                .ok_or_else(|| missing(issue))?;
+            let log = crate::process::launch_log::graph_log_path(graph_process.as_str());
+            Ok(TaskRun::Running {
+                issue: task.identifier,
+                run,
+                merges,
+                run_id,
+                graph_process,
+                log: Some(log),
+            })
+        }
+    }
 }
 
-/// `task.auto.off`: turn the Task's auto setting off, as `lf task auto off
-/// <issue>` does. Nothing is killed: the run waits at its next breakpoint or
-/// merging step until `task.auto.on` turns auto on again.
+/// `work.auto`: turn the Task's auto setting off. Nothing is killed: the run waits at its next breakpoint or
+/// merging step until `work.auto` turns auto on again.
 pub fn auto_off(issue: &str, reason: Option<&str>) -> Result<AutoOff> {
     let (issue, was_on) = crate::ops::task::auto::off(issue, reason)
         .map_err(written)?
@@ -169,12 +224,13 @@ pub async fn steer(
     store: &crate::store::Store,
     task: &crate::work::task::Task,
     message: &str,
+    delivery_mode: loopflow_storage::steer::SteerDeliveryMode,
     participant: Option<String>,
     elsewhere: Option<(loopflow_model::durable::MachineRef, String)>,
     read_delivery: impl FnOnce(
         &loopflow_storage::sqlite::SqliteStore,
         &loopflow_model::id::SteerId,
-    ) -> anyhow::Result<SteerReaders>,
+    ) -> anyhow::Result<SteerDelivery>,
 ) -> anyhow::Result<SteerReceipt> {
     use crate::ops::{
         planning_sync,
@@ -185,7 +241,9 @@ pub async fn steer(
     let repo = repo.to_string_lossy();
     let owner = ActionOwner::Task(task.id.clone());
     // Callers validate before any peer is dialed; the append validates again.
-    let comment = append_task_comment_as(store, task, message, true, || Ok(participant))?;
+    let comment = append_task_comment_as(store, task, message, Some(delivery_mode), || {
+        Ok(participant)
+    })?;
     let steer = store
         .sqlite
         .steer_by_source(&format!("comment:{comment}"), "local")?
@@ -244,26 +302,6 @@ pub async fn steer(
     })
 }
 
-/// `task.report`: progress for the Task's thread, as `lf task report <issue>
-/// <message>` does. An agent's report carries its Session's provenance
-/// (`<!-- loopflow-progress:… -->`) and steers nobody. Returns the thread
-/// with the entry.
-pub fn report(
-    directory: &Path,
-    issue: &str,
-    wave: Option<&str>,
-    message: &str,
-) -> Result<TaskComments> {
-    if message.trim().is_empty() {
-        return Err(Error::new(
-            ErrorCode::Invalid,
-            "Task comment cannot be empty",
-        ));
-    }
-    let repo = crate::ops::task::task_repository(directory, Some(issue)).map_err(written)?;
-    crate::ops::task::task_comment(&repo, issue, wave, Some(message), false).map_err(written)
-}
-
 /// `task.interrupt`: stop the Task's live Graph or Task run and its scheduled
 /// automation, as `lf task interrupt <issue>` does. The receipt says what the
 /// interrupt reached, or that nothing ran.
@@ -302,28 +340,6 @@ pub fn wait(
     }
 }
 
-/// `task.wait` as a subscription: a reading whenever the Task changes, the
-/// last one `reached`.
-pub fn subscribe_wait(
-    issue: String,
-    until: TaskWaitUntil,
-    merges: fn(&[String]) -> bool,
-    transport: Transport,
-) -> anyhow::Result<Option<Subscription>> {
-    crate::read_stream::start(
-        crate::read_stream::Watch::State,
-        (issue, until),
-        move |store, (issue, until): (String, TaskWaitUntil)| async move {
-            let store = crate::read_stream::require_store(store)?;
-            match crate::ops::task::task_wait_reading(&store, &issue, until, merges).await? {
-                Some((task, reached)) => Ok(Waited { reached, task }),
-                None => Err(missing(&issue).into()),
-            }
-        },
-        transport,
-    )
-}
-
 fn written(error: impl Into<anyhow::Error>) -> Error {
     Error::written(&error.into())
 }
@@ -335,12 +351,18 @@ pub(super) fn missing(issue: &str) -> Error {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct TaskRunRequest {
+    #[serde(deserialize_with = "Option::deserialize")]
     pub graph: Option<String>,
+    #[serde(deserialize_with = "Option::deserialize")]
     pub from: Option<String>,
+    #[serde(deserialize_with = "Option::deserialize")]
     pub agent: Option<String>,
     pub approve: bool,
+    #[serde(deserialize_with = "Option::deserialize")]
     pub at_arrival: Option<LfProcessId>,
+    #[serde(deserialize_with = "Option::deserialize")]
     pub decision: Option<crate::graph::transitions::GraphDecision>,
+    #[serde(deserialize_with = "Option::deserialize")]
     pub reason: Option<String>,
 }
 
@@ -378,12 +400,6 @@ fn run_flags(agent: Option<&str>, approve: bool) -> Vec<String> {
     args
 }
 
-pub fn spell_auto_on(issue: &str) -> Vec<String> {
-    ["--task", issue, "task", "auto", "on", "--json"]
-        .map(str::to_owned)
-        .to_vec()
-}
-
 #[cfg(test)]
 mod tests {
     use super::{AutoOff, TaskRun};
@@ -403,12 +419,14 @@ mod tests {
             "../../tests/fixtures/dto/server/task_running.json"
         ));
         let text = running.render().unwrap();
-        assert!(text.contains("running as Graph run"));
+        assert!(text.contains("running as Run run_"));
+        assert!(text.contains("follow: lf run show run_"));
         assert!(!text.contains("may merge the PR"));
         let TaskRun::Running {
             issue,
             run,
             graph_process,
+            run_id,
             log,
             ..
         } = running
@@ -420,15 +438,17 @@ mod tests {
             run,
             merges: true,
             graph_process,
+            run_id,
             log,
         };
         assert!(merging
             .render()
             .unwrap()
-            .contains("this run may merge the PR; `lf task auto off LOO-1` stops it"));
-        let off: AutoOff = result(include_str!(
-            "../../tests/fixtures/dto/server/task_auto_off_answer.json"
-        ));
+            .contains("this run may merge the PR; `lf work update LOO-1 --auto off` stops it"));
+        let off = AutoOff {
+            issue: "LOO-1".into(),
+            was_on: true,
+        };
         assert_eq!(off.render(), "LOO-1: auto off");
         // A missing field is an error, never a default.
         assert!(serde_json::from_str::<TaskRun>(r#"{"state":"running","issue":"LOO-1"}"#).is_err());
@@ -441,7 +461,7 @@ mod tests {
         );
         assert_eq!(
             ended.render().unwrap(),
-            "Task LOO-1 reached the end of its graph"
+            "Task LOO-1 reached the end of its Flow"
         );
     }
 }

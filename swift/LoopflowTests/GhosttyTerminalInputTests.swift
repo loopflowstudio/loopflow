@@ -81,7 +81,7 @@ struct GhosttyTerminalMountTests {
 
     @Test("A retired viewer cannot take focus back from its Refresh replacement")
     @MainActor
-    func retiredViewerCannotRegainFocus() throws {
+    func retiredViewerCannotRegainFocus() async throws {
         _ = NSApplication.shared
         let pool = GhosttySurfacePool()
         let identity = TerminalIdentity.session("retired-viewer", machineId: fixtureMachineId)
@@ -96,14 +96,62 @@ struct GhosttyTerminalMountTests {
         try #require(window.firstResponder === retired)
         pool.release(identity)
         let replacement = pool.view(for: identity)
-        root.addSubview(GhosttyTerminalMount(terminal: replacement))
-        replacement.updateFocus(isFocused: true, isEnabled: true)
+        let mount = GhosttyTerminalMount(terminal: replacement)
+        mount.frame = root.bounds
+        root.addSubview(mount)
+        mount.layoutSubtreeIfNeeded()
+        replacement.updateFocus(isFocused: false, isEnabled: true)
+        pool.focus(identity)
+        let manager = GhosttyManager.shared
+        manager.initialize()
+        replacement.workingDirectory = NSTemporaryDirectory()
+        replacement.command = echoingSessionRelay
+        replacement.createSurface(manager: manager)
+        defer { replacement.destroySurface() }
+        try #require(replacement.surface != nil)
+        try await waitForTerminal(replacement, timeout: .seconds(5)) {
+            replacement.connectionReading?.acceptsInput == true
+        }
         try #require(window.firstResponder === replacement)
+
         // SwiftUI can update the outgoing representable after the replacement mounts.
         retired.updateFocus(isFocused: true, isEnabled: true)
-        #expect(window.firstResponder === replacement)
         #expect(retired.childExited)
-        #expect(!window.makeFirstResponder(retired))
+        #expect(!retired.requestFocus())
+        try #require(window.firstResponder === replacement)
+        try #require(!terminalViewport(replacement).split(separator: "\n").contains("x"))
+        window.sendEvent(try terminalKeyEvent("x", 7, windowNumber: window.windowNumber))
+        try await waitForTerminalLine("x", in: replacement, timeout: .seconds(5))
+    }
+
+    @Test("A pooled terminal cannot take focus while detached or hidden by its mount")
+    @MainActor
+    func detachedOrHiddenTerminalCannotTakeFocus() throws {
+        _ = NSApplication.shared
+        let pool = GhosttySurfacePool()
+        let activeID = TerminalIdentity.shell("active", workspaceId: .init(rawValue: "ws_fixture"), machineId: fixtureMachineId)
+        let hiddenID = TerminalIdentity.shell("hidden", workspaceId: .init(rawValue: "ws_fixture"), machineId: fixtureMachineId)
+        let active = pool.view(for: activeID)
+        let hidden = pool.view(for: hiddenID)
+        let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 600, height: 400),
+            styleMask: [.titled], backing: .buffered, defer: false)
+        let root = NSView(frame: window.contentLayoutRect)
+        window.contentView = root
+        defer { window.contentView = nil }
+        root.addSubview(GhosttyTerminalMount(terminal: active))
+        active.updateFocus(isFocused: true, isEnabled: true)
+        try #require(window.firstResponder === active)
+
+        hidden.updateFocus(isFocused: false, isEnabled: true)
+        #expect(!hidden.requestFocus())
+        let mount = GhosttyTerminalMount(terminal: hidden)
+        mount.isHidden = true
+        root.addSubview(mount)
+        pool.focus(hiddenID)
+        #expect(window.firstResponder === active)
+        mount.isHidden = false
+        pool.focus(hiddenID)
+        #expect(window.firstResponder === hidden)
     }
 
     @Test("An off-window representable cannot steal a displayed terminal")
@@ -111,7 +159,7 @@ struct GhosttyTerminalMountTests {
     func offWindowTerminalMount() async throws {
         _ = NSApplication.shared
         let pool = GhosttySurfacePool()
-        let identity = TerminalIdentity.shell("off-window-proof", machineId: fixtureMachineId)
+        let identity = TerminalIdentity.shell("off-window-proof", workspaceId: .init(rawValue: "ws_fixture"), machineId: fixtureMachineId)
         let terminal = pool.view(for: identity)
         let content = GhosttyTerminalView(
             workingDirectory: NSTemporaryDirectory(), argv: ["/bin/cat"], env: [:],
@@ -149,12 +197,14 @@ struct GhosttyTerminalMountTests {
     func retainedTerminalRemount() async throws {
         _ = NSApplication.shared
         let pool = GhosttySurfacePool()
-        let identity = TerminalIdentity.shell("remount-proof", machineId: fixtureMachineId)
+        let identity = TerminalIdentity.shell("remount-proof", workspaceId: .init(rawValue: "ws_fixture"), machineId: fixtureMachineId)
         let terminal = pool.view(for: identity)
+        // A split can propose a fractional width that AppKit aligns to a pixel.
         let content = GhosttyTerminalView(
-            workingDirectory: NSTemporaryDirectory(), argv: ["/bin/cat"], env: [:],
+            workingDirectory: terminalTemporaryDirectory().path, argv: ["/bin/cat"], env: [:],
             terminal: identity, surfacePool: pool
         )
+        .padding(.trailing, 0.1)
         let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 600, height: 400),
                               styleMask: [.titled], backing: .buffered, defer: false)
         let root = NSView(frame: window.contentLayoutRect)
@@ -170,6 +220,8 @@ struct GhosttyTerminalMountTests {
         try await Task.sleep(for: .milliseconds(100))
         let surface = try #require(terminal.surface)
         #expect(terminal.window === window)
+        #expect(terminal.frame.size == root.bounds.size)
+        #expect(terminal.surfaceResizeCount == 1)
 
         // A split mounts its new subtree before SwiftUI retires the old subtree.
         let newMount = NSHostingView(rootView: AnyView(content))
@@ -194,6 +246,12 @@ struct GhosttyTerminalMountTests {
         #expect(terminal.window === window)
         #expect(terminal.isDescendant(of: newMount))
         #expect(terminal.surface == surface)
+        #expect(terminal.surfaceResizeCount == 1)
+
+        newMount.setFrameSize(NSSize(width: 480, height: 400))
+        root.layoutSubtreeIfNeeded()
+        #expect(terminal.frame.size == newMount.bounds.size)
+        #expect(terminal.surfaceResizeCount == 2)
     }
 }
 
@@ -407,7 +465,7 @@ struct GhosttyTerminalInputTests {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: directory) }
         let reports = directory.appendingPathComponent("visibility")
-        let view = GhosttyMetalView(terminal: .shell("visibility-proof", machineId: fixtureMachineId),
+        let view = GhosttyMetalView(terminal: .shell("visibility-proof", workspaceId: .init(rawValue: "ws_fixture"), machineId: fixtureMachineId),
                                    frame: CGRect(x: 0, y: 0, width: 400, height: 200))
         view.workingDirectory = directory.path
         view.command = "/bin/sh -c " + shellEscape(
@@ -437,7 +495,7 @@ struct GhosttyTerminalInputTests {
         _ = NSApplication.shared
         let manager = GhosttyManager.shared
         manager.initialize()
-        let terminal = GhosttyMetalView(terminal: .shell("find-proof", machineId: fixtureMachineId))
+        let terminal = GhosttyMetalView(terminal: .shell("find-proof", workspaceId: .init(rawValue: "ws_fixture"), machineId: fixtureMachineId))
         terminal.workingDirectory = NSTemporaryDirectory()
         terminal.command = "/bin/cat"
         let mount = GhosttyTerminalMount(terminal: terminal)
@@ -468,49 +526,6 @@ struct GhosttyTerminalInputTests {
         #expect(terminal.surface == surface)
     }
 
-    @Test("Shell-launched sessions focus their live terminal; another window holds no view of them")
-    @MainActor
-    func shellSessionAttachment() async throws {
-        _ = NSApplication.shared
-        let manager = GhosttyManager.shared
-        manager.initialize()
-        let registry = SessionsWorkspaceRegistry(localMachineId: fixtureMachineId)
-        let workspace = fixtureWork(registry, fixtureWorkspace(NSTemporaryDirectory()))
-        let store = SessionsStore(repoPath: NSTemporaryDirectory(), surfaces: registry.surfaces)
-        var views: [GhosttyMetalView] = []
-        defer { for view in views { view.handleSurfaceClose() } }
-        var records: [SessionRecord] = []
-        for id in ["one", "two"] {
-            workspace.multiplexer.newShell(location: workspace.location)
-            let pane = workspace.multiplexer.focusedPane.content.selectedShell!.id
-            let view = registry.surfaces.view(for: .shell(pane, machineId: fixtureMachineId))
-            view.frame = CGRect(x: 0, y: 0, width: 600, height: 300)
-            view.workingDirectory = NSTemporaryDirectory()
-            view.command = buildGhosttyShellCommand(argv: ["/bin/sh", "-c", "printf 'attachment-ready\\n'; exec /bin/cat"], env: [:])
-            view.createSurface(manager: manager)
-            views.append(view)
-            _ = try #require(view.surface)
-            let data = try JSONSerialization.data(withJSONObject: [
-                "id": id, "run_id": id, "interactive": true, "work": NSNull(), "title": id,
-                "workspace": ["machine_id": fixtureMachineId, "worktree": NSTemporaryDirectory(), "task_id": NSNull(), "unavailable": NSNull()],
-                "detail": "test", "cwd": NSTemporaryDirectory(), "state": "active",
-                "work_path": NSNull(), "action": sessionActionFixture(state: "active"), "blocked": false, "title_source": "generated", "ended": NSNull(), "start": NSNull(), "outlook": NSNull(), "status_line": NSNull(), "graph_membership": ["kind": "independent"], "task_ids": [], "agent_process_id": "44444444-4444-4444-8444-444444444444", "turn": NSNull(), "raw": false, "terminal_ids": [pane], "open_argv": ["unused"],
-            ])
-            records.append(try JSONDecoder().decode(SessionRecord.self, from: data))
-        }
-        store.reconcile(records)
-        for record in records {
-            #expect(store.sessions.first { $0.id == record.id }?.state == .live)
-            await store.select(record.id)
-            #expect(store.sessions.first { $0.id == record.id }?.surface == record)
-            #expect(store.localTerminal(for: record) == .shell(record.terminalIds[0], machineId: fixtureMachineId))
-        }
-        let otherWindow = SessionsStore(repoPath: NSTemporaryDirectory())
-        otherWindow.reconcile(records)
-        #expect(otherWindow.sessions.allSatisfy { $0.state == .pending && $0.surface == nil })
-        #expect(registry.surfaces.hasSurface(.shell(records[0].terminalIds[0], machineId: fixtureMachineId)))
-    }
-
     @Test("text and block selection replace each other, and copy follows the one shown")
     @MainActor
     func commandBlockClickAndCopy() async throws {
@@ -521,7 +536,7 @@ struct GhosttyTerminalInputTests {
             contentRect: CGRect(x: 0, y: 0, width: 600, height: 300),
             styleMask: [.titled], backing: .buffered, defer: false
         )
-        let view = GhosttyMetalView(terminal: .shell("block-copy-proof", machineId: fixtureMachineId), frame: window.contentLayoutRect)
+        let view = GhosttyMetalView(terminal: .shell("block-copy-proof", workspaceId: .init(rawValue: "ws_fixture"), machineId: fixtureMachineId), frame: window.contentLayoutRect)
         window.contentView = view
         view.workingDirectory = NSTemporaryDirectory()
         // Feed known OSC 133 boundaries through a real PTY and Ghostty parser:
@@ -764,7 +779,7 @@ struct GhosttyTerminalInputTests {
         manager.initialize()
         let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 600, height: 300),
                               styleMask: [.titled], backing: .buffered, defer: false)
-        let view = GhosttyMetalView(terminal: .shell("keyboard-restore", machineId: fixtureMachineId))
+        let view = GhosttyMetalView(terminal: .shell("keyboard-restore", workspaceId: .init(rawValue: "ws_fixture"), machineId: fixtureMachineId))
         window.contentView = view
         view.workingDirectory = NSTemporaryDirectory()
         view.command = buildGhosttyShellCommand(argv: ["/bin/sh", "-c",
@@ -799,7 +814,7 @@ struct GhosttyTerminalInputTests {
         let root = NSView(frame: window.contentLayoutRect)
         window.contentView = root
         let left = GhosttyMetalView(terminal: .session("left", machineId: fixtureMachineId), frame: CGRect(x: 0, y: 0, width: 400, height: 300))
-        let right = GhosttyMetalView(terminal: .shell("right", machineId: fixtureMachineId), frame: CGRect(x: 400, y: 0, width: 400, height: 300))
+        let right = GhosttyMetalView(terminal: .shell("right", workspaceId: .init(rawValue: "ws_fixture"), machineId: fixtureMachineId), frame: CGRect(x: 400, y: 0, width: 400, height: 300))
         left.command = echoingSessionRelay
         right.command = "/bin/cat"
         for view in [left, right] {
@@ -847,7 +862,7 @@ struct GhosttyTerminalInputTests {
         )
         let root = NSView(frame: window.contentLayoutRect)
         let left = GhosttyMetalView(terminal: .session("left", machineId: fixtureMachineId), frame: CGRect(x: 0, y: 0, width: 200, height: 200))
-        let right = GhosttyMetalView(terminal: .shell("right", machineId: fixtureMachineId), frame: CGRect(x: 200, y: 0, width: 200, height: 200))
+        let right = GhosttyMetalView(terminal: .shell("right", workspaceId: .init(rawValue: "ws_fixture"), machineId: fixtureMachineId), frame: CGRect(x: 200, y: 0, width: 200, height: 200))
         var focusedPane = "left"
         left.onFocus = { focusedPane = "left" }
         right.onFocus = { focusedPane = "right" }

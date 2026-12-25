@@ -1,7 +1,4 @@
-# Two capture pipelines, one manifest.
-#
-#   uv run python scripts/capture_screenshots.py       # live product images for the site
-#   uv run python scripts/generate_screenshots.py      # deterministic Wave-surface proof
+# Live product images for the site: uv run python scripts/capture_screenshots.py
 
 # Public captures: the installed app against this repo's own registry.
 website:
@@ -28,19 +25,3 @@ website:
     height: 900
     delay: 8
     output: website/static/roadmap.png
-
-# Loading and unavailable Wave surfaces at both widths.
-wave-proof:
-  - name: control-room-loading-narrow
-    detail_state: loading
-    width: 900
-  - name: control-room-loading-wide
-    detail_state: loading
-    width: 1440
-
-  - name: control-room-error-narrow
-    detail_state: error
-    width: 900
-  - name: control-room-error-wide
-    detail_state: error
-    width: 1440

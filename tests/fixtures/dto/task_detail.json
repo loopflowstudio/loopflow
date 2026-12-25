@@ -169,7 +169,7 @@
     "url": "https://github.com/loopflowstudio/loopflow/pull/1719",
     "phase": "open"
   },
-  "next": "lf work run LOO-2",
+  "next": "lf run LOO-2",
   "runs_on": null,
   "runtime": null
 }

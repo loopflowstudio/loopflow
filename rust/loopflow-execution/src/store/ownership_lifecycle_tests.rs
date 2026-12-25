@@ -4,7 +4,7 @@ use crate::durable::{OwningMachineSource, TaskExecutionSource};
 use crate::store::ownership::local_label;
 use loopflow_model::comment::{TaskComment, TaskCommentAuthor};
 use loopflow_model::durable::{MachineId, OwnershipKind, RepositoryId, TaskId};
-use loopflow_storage::sqlite::task_moves::MoveStage;
+use loopflow_storage::sqlite::work_moves::MoveStage;
 use loopflow_storage::sqlite::SqliteStore;
 use loopflow_storage::work::task::NewTask;
 use loopflow_test_support::TestRepo;
@@ -172,7 +172,7 @@ fn a_move_leaves_from_its_claim_until_it_is_sent_or_handed_back() {
         .lock()
         .unwrap()
         .query_row(
-            "SELECT count(*) FROM task_moves WHERE task_id=?1 AND state='sent'",
+            "SELECT count(*) FROM work_moves WHERE work_id=?1 AND state='sent'",
             [task.as_str()],
             |row| row.get(0),
         )
@@ -188,7 +188,7 @@ struct Side {
 }
 
 /// A laptop whose plan is on mini, its hub; `to_laptop`/`to_mini` are one
-/// exchange each, as `lf task sync` on the laptop makes it.
+/// exchange each, as `lf machine hub sync` on the laptop makes it.
 struct Pair {
     laptop: Side,
     mini: Side,
@@ -253,6 +253,68 @@ impl Pair {
 
     fn to_mini(&self) {
         self.exchange();
+    }
+}
+
+#[test]
+fn a_failed_placement_restores_the_previous_owner_on_both_machines() {
+    use crate::store::{machines, ownership};
+
+    for claimed in [false, true] {
+        let pair = Pair::new();
+        let task = &pair.task;
+        let local = &pair.laptop.store;
+        let remote = &pair.mini.store;
+        let laptop = machines::local_machine(local).unwrap().id;
+        let mini = machines::local_machine(remote).unwrap().id;
+        machines::add_machine(local, &mini, "mini", "mini").unwrap();
+        pair.exchange();
+        local.assign_task_owner(task, Some("assignee")).unwrap();
+        if claimed {
+            ownership::claim_task(local, task).unwrap().unwrap();
+        }
+        let sent = ownership::move_claim(local, task, &mini).unwrap();
+        pair.exchange();
+        assert!(remote.task_claimed_here(task).unwrap());
+        let returned = ownership::hand_back(local, task, &sent).unwrap();
+        pair.exchange();
+
+        assert_eq!(
+            returned.kind,
+            if claimed {
+                OwnershipKind::Claim
+            } else {
+                OwnershipKind::Unassign
+            }
+        );
+        for side in [local, remote] {
+            let ownership = ownership::task_ownership(side, task).unwrap();
+            assert_eq!(
+                ownership.owner.and_then(|owner| owner.machine.id),
+                claimed.then(|| laptop.clone())
+            );
+            let assignee: Option<String> = side
+                .conn
+                .lock()
+                .unwrap()
+                .query_row(
+                    "SELECT planning_assignee FROM tasks WHERE id=?1",
+                    [task.as_str()],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            assert_eq!(assignee.as_deref(), claimed.then_some("assignee"));
+        }
+        assert!(ownership::hand_back(local, task, &sent).is_err());
+        assert_eq!(
+            ownership::task_ownership(local, task)
+                .unwrap()
+                .log
+                .last()
+                .unwrap()
+                .id,
+            returned.id
+        );
     }
 }
 

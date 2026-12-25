@@ -35,15 +35,15 @@ What to read afterwards:
   `json_extract(data,'$.model.id')` of its `assistant` rows. The account's
   default is `model` in `~/.config/opencode/opencode.json`; configure a
   different one in `agent:` to tell them apart on screen.
-- `lf session history` shows an open OpenCode work session's finished turns as
+- `lf session show <id> --receipts` shows an open OpenCode work session's finished turns as
   `running`: completions are written when OpenCode exits.
 - A steer the plugin claimed: `steer_delivered` in `$LF_HOME/loopflow.db`;
   `.lf/prompts/*-steer.md` in the checkout. Plugin context goes into the
   request's system text, which OpenCode does not store, so a steer is never in
   `session_message`; read the code the model wrote.
-- Usage: `lf history usage --task <id>`.
+- Usage: `lf usage <id>`.
 - Interrupt: `lf task interrupt <id>` a few seconds in; the worker's turn reads
-  `interrupted` in `lf session history <worker session>`.
+  `interrupted` in `lf session show <worker session> --receipts`.
 - Not installed: run `lf task run` with a `PATH` lacking the CLI (Pi lives
   under `~/.nvm/.../bin`, OpenCode under `/opt/homebrew/bin`). For a move,
   `lf set --global agents pi:…,opencode:…`; the move row is in

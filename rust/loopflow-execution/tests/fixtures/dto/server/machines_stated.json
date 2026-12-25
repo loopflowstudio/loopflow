@@ -1,0 +1,50 @@
+{
+  "type": "response",
+  "id": "machines-state-1",
+  "trace_id": "4b0e1f2a-9c3d-4e5f-8a6b-7c8d9e0f1a2b",
+  "result": [
+    {
+      "machine": "home_00000000000000000000000000000002",
+      "label": "Laptop",
+      "reading": {
+        "kind": "live",
+        "value": {
+          "observed_at": 1796507000,
+          "read_at": { "planning": 4 },
+          "works": [],
+          "unbound_workspaces": [],
+          "unbound_sessions": [],
+          "provider_limits": [],
+          "disk": null
+        }
+      }
+    },
+    {
+      "machine": "home_00000000000000000000000000000003",
+      "label": "Studio",
+      "reading": {
+        "kind": "cached",
+        "at": 1796506979,
+        "value": {
+          "observed_at": 1796506979,
+          "read_at": { "planning": 4 },
+          "works": [],
+          "unbound_workspaces": [],
+          "unbound_sessions": [],
+          "provider_limits": [],
+          "disk": null
+        }
+      }
+    },
+    {
+      "machine": "home_00000000000000000000000000000001",
+      "label": "Mini",
+      "reading": {
+        "kind": "unreachable",
+        "last_seen_at": 1796506970,
+        "reason": "Machine did not answer"
+      }
+    }
+  ],
+  "revisions": null
+}

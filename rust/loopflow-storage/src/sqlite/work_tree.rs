@@ -1,21 +1,26 @@
 //! Work selection and tree reads shared by the command surfaces.
 use std::collections::HashMap;
+use std::path::Path;
 
-use loopflow_model::durable::TaskId;
+use loopflow_model::durable::{RepositoryId, TaskId, TaskOwner, TaskRunsOn};
 use loopflow_model::id::{WorkId, WorkSelector};
 use loopflow_model::plan::PlanField;
+use loopflow_model::plan::PublishedPullRequest;
 use rusqlite::{params, Connection, OptionalExtension, Row};
 use serde::{Deserialize, Serialize};
 
 use super::repositories::repository_id_in;
+use super::work_detail::WORK_COLUMNS;
 use super::{work_records, SqliteStore};
+use crate::execution::TaskState;
 use crate::planning_sync::TrackerKind;
-use crate::work::ancestry::select_in;
+use crate::work::ancestry::{select_in, select_in_scope, select_personal_name};
 use crate::{StoreError, StoreResult};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WorkRow {
     pub id: WorkId,
+    pub repository_id: Option<RepositoryId>,
     pub parent_id: Option<WorkId>,
     pub short_name: Option<String>,
     pub area_id: Option<WorkId>,
@@ -26,6 +31,46 @@ pub struct WorkRow {
     pub ended_at: Option<i64>,
     pub end_reason: Option<String>,
     pub pinned: bool,
+}
+
+impl WorkRow {
+    pub fn is_repository(&self) -> bool {
+        self.repository_id.is_some()
+    }
+}
+
+/// Filters for the Work tree and, for closed Work, its page cursor.
+#[derive(Debug, Default)]
+pub struct WorkListQuery<'a> {
+    pub scope: Option<&'a str>,
+    pub text: Option<&'a str>,
+    pub project: Option<&'a str>,
+    pub named: bool,
+    pub pinned: bool,
+    pub closed: bool,
+    pub since: Option<&'a str>,
+    pub after: Option<&'a str>,
+    pub state: Option<&'a str>,
+    pub limit: usize,
+    pub depth: Option<u32>,
+}
+
+/// When a closed Task closed, as RFC 3339 text: abandonment, else completion,
+/// else its last update. Orders the closed-Task pages.
+const TASK_CLOSED_AT: &str = "CASE WHEN w.abandoned_at IS NOT NULL
+    THEN strftime('%Y-%m-%dT%H:%M:%SZ',w.abandoned_at,'unixepoch')
+    ELSE COALESCE(w.planning_completed_at,strftime('%Y-%m-%dT%H:%M:%SZ',w.updated_at,'unixepoch')) END";
+
+/// The planning facts and recorded claim behind one Work inventory row.
+#[derive(Debug)]
+pub struct ListedWork {
+    pub work: WorkRow,
+    pub closed: Option<TaskState>,
+    pub ended_parent: bool,
+    pub held: bool,
+    pub owner: Option<TaskOwner>,
+    pub runs_on: Option<TaskRunsOn>,
+    pub pr: Option<PublishedPullRequest>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
@@ -39,24 +84,41 @@ pub struct WorkLink {
     pub url: Option<String>,
 }
 
-const COLUMNS: &str = "w.id,w.parent_task_id,w.short_name,
-    COALESCE(w.issue_identifier,w.id),COALESCE(w.issue_title,w.issue_identifier,w.id),
-    w.issue_description,w.planning_state,COALESCE(w.abandoned_at,unixepoch(w.planning_completed_at)),
-    EXISTS(SELECT 1 FROM work_pins p WHERE p.work_id=w.id),w.abandon_reason";
+impl WorkLink {
+    pub(super) fn read(row: &Row<'_>) -> rusqlite::Result<Self> {
+        Ok(Self {
+            work_id: row.get("work_id")?,
+            domain: row.get("domain")?,
+            provider: row.get("provider")?,
+            kind: row.get("external_kind")?,
+            external_id: row.get("external_id")?,
+            identifier: row.get("external_identifier")?,
+            url: row.get("external_url")?,
+        })
+    }
+}
 
-fn row(row: &Row<'_>) -> rusqlite::Result<WorkRow> {
+const LIST_COLUMNS: &str = "COALESCE(w.issue_identifier,w.id),
+    w.issue_description,w.planning_state,COALESCE(w.abandoned_at,unixepoch(w.planning_completed_at)),
+    EXISTS(SELECT 1 FROM work_local p WHERE p.work_id=w.id AND p.open_at IS NOT NULL),w.abandon_reason,
+    CASE WHEN w.id=w.repository_id THEN w.repository_id END";
+
+fn work_row(row: &Row<'_>) -> rusqlite::Result<WorkRow> {
     Ok(WorkRow {
         id: row.get(0)?,
         parent_id: row.get(1)?,
         short_name: row.get(2)?,
-        identifier: row.get(3)?,
-        title: row.get(4)?,
+        identifier: row.get(4)?,
+        title: row.get(3)?,
         description: row.get(5)?,
         status: row.get(6)?,
         ended_at: row.get(7)?,
         pinned: row.get(8)?,
         end_reason: row.get(9)?,
-        area_id: row.get(10)?,
+        repository_id: row
+            .get::<_, Option<String>>(10)?
+            .map(RepositoryId::from_raw),
+        area_id: row.get(11)?,
     })
 }
 
@@ -76,6 +138,52 @@ pub(super) fn selected(
             .map(Some)
             .map_err(|error| StoreError::InvalidData(error.to_string())),
     }
+}
+
+pub(super) fn select_anywhere(
+    conn: &Connection,
+    repo: Option<&str>,
+    checkout: Option<&Path>,
+    address: &str,
+) -> StoreResult<Option<WorkId>> {
+    let selector = WorkSelector::parse(address);
+    if let Some(repo) = repo {
+        if let Some(repository) = repository_id_in(conn, repo)? {
+            let scope = checkout
+                .map(|root| super::task_work::checkout_owner_in(conn, root, Some(&repository)))
+                .transpose()?
+                .flatten();
+            if let Some(id) = select_in_scope(
+                conn,
+                &repository,
+                &selector,
+                scope.as_ref().map(TaskId::as_str),
+            )? {
+                return Ok(Some(id));
+            }
+        }
+    }
+    let exact = if address.eq_ignore_ascii_case("My Work") {
+        Some(WorkId::personal_root())
+    } else {
+        selector.exact_id.clone()
+    };
+    if let Some(id) = exact {
+        if conn
+            .prepare_cached("SELECT 1 FROM tasks WHERE id=?1")?
+            .exists([&id])?
+        {
+            return Ok(Some(id));
+        }
+    }
+    if let Some(id) = select_personal_name(conn, &selector)? {
+        return Ok(Some(id));
+    }
+    super::children::resolve_task_id_in(conn, address, None, None)?
+        .map(|id| {
+            WorkId::parse(id.as_str()).map_err(|error| StoreError::InvalidData(error.to_string()))
+        })
+        .transpose()
 }
 
 pub(super) fn label(conn: &Connection, id: &WorkId) -> StoreResult<String> {
@@ -106,9 +214,9 @@ fn at(conn: &Connection, id: &WorkId) -> StoreResult<Option<WorkRow>> {
     let area = crate::work::ancestry::nearest_area("w.id");
     let mut work = conn
         .prepare_cached(&format!(
-            "SELECT {COLUMNS}, {area} FROM tasks w WHERE w.id=?1"
+            "SELECT {WORK_COLUMNS},{LIST_COLUMNS},{area} FROM tasks w WHERE w.id=?1"
         ))?
-        .query_row([id], row)
+        .query_row([id], work_row)
         .optional()?;
     if let Some(work) = &mut work {
         work.identifier = label(conn, id)?;
@@ -131,8 +239,148 @@ pub(super) fn project_binding(
 }
 
 impl SqliteStore {
+    /// A page of the selected Work subtree, including named rows and traversing
+    /// ended ancestors. Live execution is joined by the caller, never inferred here.
+    pub fn work_list(&self, repo: &str, query: &WorkListQuery<'_>) -> StoreResult<Vec<ListedWork>> {
+        let mut conn = self.conn.lock().expect("store mutex poisoned");
+        let conn = conn.savepoint()?;
+        let Some(root) = selected(&conn, repo, query.scope)? else {
+            return Ok(Vec::new());
+        };
+        let after = query
+            .after
+            .map(|after| selected(&conn, repo, Some(after))?.ok_or(StoreError::NotFound))
+            .transpose()?;
+        let open = super::durable::task_open_sql("w");
+        let parent_open = super::durable::task_open_sql("parent");
+        let project_filter = query
+            .project
+            .map(|_| {
+                let link = crate::work::ancestry::nearest_project_link("w.id", "NULL");
+                let area = crate::work::ancestry::nearest_area("w.id");
+                format!(
+                    "AND (EXISTS(SELECT 1 FROM work_links l WHERE l.id={link}
+                    AND (?5 IN (l.external_id,l.external_identifier)
+                         OR lower(json_extract(l.config_json,'$.name'))=lower(?5)))
+                 OR EXISTS(SELECT 1 FROM tasks area WHERE area.id={area}
+                    AND (?5 IN (area.id,area.short_name)
+                    OR EXISTS(SELECT 1 FROM projects p WHERE p.id=?5 AND p.wave_id=area.id))))"
+                )
+            })
+            .unwrap_or_else(|| "AND ?5 IS NULL".into());
+        let closed = if query.closed {
+            format!(
+                "AND NOT {open}
+             AND (?7 IS NULL OR ({TASK_CLOSED_AT},w.id) < (
+                SELECT {TASK_CLOSED_AT},w.id FROM tasks w WHERE w.id=?7))
+             AND (?8 IS NULL OR {TASK_CLOSED_AT}>=?8)
+             AND (?9 IS NULL OR {}=?9)
+             ORDER BY {TASK_CLOSED_AT} DESC,w.id DESC LIMIT ?10",
+                "CASE WHEN w.abandoned_at IS NOT NULL THEN 'abandoned' ELSE 'done' END",
+            )
+        } else {
+            format!("AND {open} AND ?7 IS NULL AND ?8 IS NULL AND ?9 IS NULL AND ?10 IS NULL ORDER BY w.planning_rank,w.id")
+        };
+        let address = named_address();
+        let area = crate::work::ancestry::nearest_area("w.id");
+        let sql = format!(
+            "{} SELECT {WORK_COLUMNS},{LIST_COLUMNS},{area},{address} AS named_address,
+                    w.abandoned_at IS NOT NULL AS abandoned,
+                    parent.id IS NOT NULL AND NOT {parent_open} AS ended_parent,
+                    w.planning_pull_request,
+                    EXISTS(SELECT 1 FROM work_local p WHERE p.work_id=w.id AND p.paused_at IS NOT NULL) AS held
+             FROM subtree b CROSS JOIN tasks w ON w.id=b.id
+             LEFT JOIN tasks parent ON parent.id=w.parent_task_id
+             WHERE (b.depth>0 OR ?2) AND (?11 IS NULL OR b.depth<=?11)
+             AND w.id<>w.repository_id AND w.planning_deleted_at IS NULL
+             AND (NOT ?3 OR w.short_name IS NOT NULL)
+             AND (NOT ?4 OR EXISTS(SELECT 1 FROM work_local p WHERE p.work_id=w.id AND p.open_at IS NOT NULL))
+             AND (?6='' OR instr(lower(w.issue_title),?6) OR instr(lower(w.issue_identifier),?6)
+                OR instr(lower(w.short_name),?6) OR instr(lower(w.id),?6))
+             {project_filter} {closed}",
+            crate::work::ancestry::subtree("?1"),
+        );
+        let mut statement = conn.prepare_cached(&sql)?;
+        let rows = statement
+            .query_map(
+                params![
+                    root,
+                    query.scope.is_some(),
+                    query.named,
+                    query.pinned,
+                    query.project,
+                    query.text.unwrap_or_default().to_lowercase(),
+                    after,
+                    query.since,
+                    query.closed.then_some(query.state).flatten(),
+                    query.closed.then_some(
+                        i64::try_from(query.limit.saturating_add(1)).unwrap_or(i64::MAX)
+                    ),
+                    query.depth,
+                ],
+                |row| {
+                    Ok((
+                        work_row(row)?,
+                        row.get::<_, Option<String>>("named_address")?,
+                        row.get::<_, bool>("abandoned")?,
+                        row.get::<_, bool>("ended_parent")?,
+                        row.get::<_, Option<String>>("planning_pull_request")?,
+                        row.get::<_, bool>("held")?,
+                    ))
+                },
+            )?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        if rows.is_empty() {
+            return Ok(Vec::new());
+        }
+        let ids: Vec<_> = rows
+            .iter()
+            .map(|(row, ..)| TaskId::from_raw(row.id.as_str()))
+            .collect();
+        let (local, mut owners) = super::task_ownership::ownerships_in(&conn, &ids)?;
+        rows.into_iter()
+            .zip(ids)
+            .map(
+                |((mut work, address, abandoned, ended_parent, pr, held), id)| {
+                    work.identifier = match address {
+                        Some(address) => address,
+                        None => super::children::shorten_task_label(&conn, &id, work.identifier)?,
+                    };
+                    let ownership = owners.remove(&id);
+                    Ok(ListedWork {
+                        work,
+                        closed: query.closed.then_some(if abandoned {
+                            TaskState::Abandoned
+                        } else {
+                            TaskState::Done
+                        }),
+                        ended_parent,
+                        held,
+                        runs_on: ownership
+                            .as_ref()
+                            .and_then(|ownership| ownership.runs_on(&local)),
+                        owner: ownership.and_then(|ownership| ownership.owner),
+                        pr: pr.map(|pr| serde_json::from_str(&pr)).transpose()?,
+                    })
+                },
+            )
+            .collect()
+    }
+
     pub fn work_at(&self, repo: &str, address: &str) -> StoreResult<Option<WorkRow>> {
         self.work_at_from(repo, address, None)
+    }
+
+    /// Prefer the current repository, then resolve in the Machine's saved tree.
+    pub fn select_work_anywhere(
+        &self,
+        repo: Option<&str>,
+        checkout: Option<&Path>,
+        address: &str,
+    ) -> StoreResult<Option<WorkId>> {
+        let mut conn = self.conn.lock().expect("store mutex poisoned");
+        let snapshot = conn.savepoint()?;
+        select_anywhere(&snapshot, repo, checkout, address)
     }
 
     pub fn work_at_from(
@@ -169,11 +417,7 @@ impl SqliteStore {
             .work_spend(id)?
             .machines
             .into_iter()
-            .filter_map(|row| match row {
-                loopflow_model::contract::Remote::Live { value }
-                | loopflow_model::contract::Remote::Cached { value, .. } => value.cost_usd,
-                _ => None,
-            })
+            .filter_map(|row| row.usage.cost_usd)
             .reduce(|left, right| left + right))
     }
 
@@ -189,7 +433,6 @@ impl SqliteStore {
 
     pub fn save_work(
         &self,
-        repo: &str,
         id: &WorkId,
         fields: &[PlanField],
         tracker: Option<TrackerKind>,
@@ -200,7 +443,7 @@ impl SqliteStore {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let transaction =
             conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-        work_records::save_work(&transaction, repo, id, fields, tracker)?;
+        work_records::save_work(&transaction, id, fields, tracker)?;
         let work = at(&transaction, id)?.ok_or(StoreError::NotFound)?;
         transaction.commit()?;
         Ok(work)
@@ -209,7 +452,6 @@ impl SqliteStore {
     /// Save fields and any requested repositioning on the board together.
     pub fn update_work(
         &self,
-        repo: &str,
         id: &WorkId,
         fields: &[PlanField],
         tracker: Option<TrackerKind>,
@@ -221,6 +463,8 @@ impl SqliteStore {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let transaction =
             conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        let repo = super::plan_carriers::owner_repo(&transaction, "tasks", id.as_str())?
+            .ok_or(StoreError::NotFound)?;
         let task = TaskId::from_raw(id.as_str());
         if repo == super::plan_carriers::PERSONAL_CHANNEL {
             if rank.is_some() {
@@ -228,13 +472,12 @@ impl SqliteStore {
                     "only repository Work has a board rank".into(),
                 ));
             }
-            at(&transaction, id)?.ok_or(StoreError::NotFound)?;
         } else {
             let before =
                 super::children::task_on(&transaction, &task)?.ok_or(StoreError::NotFound)?;
             super::children::require_task_not_deleted(&transaction, &before)?;
         }
-        work_records::save_work(&transaction, repo, id, fields, tracker)?;
+        work_records::save_work(&transaction, id, fields, tracker)?;
         if let Some(rank) = rank {
             let current =
                 super::children::task_on(&transaction, &task)?.ok_or(StoreError::NotFound)?;
@@ -243,20 +486,6 @@ impl SqliteStore {
         let work = at(&transaction, id)?.ok_or(StoreError::NotFound)?;
         transaction.commit()?;
         Ok(work)
-    }
-
-    pub fn set_work_pin(&self, id: &WorkId, pinned: bool) -> StoreResult<()> {
-        let conn = self.conn.lock().expect("store mutex poisoned");
-        if pinned {
-            conn.prepare_cached(
-                "INSERT OR IGNORE INTO work_pins(work_id,pinned_at) VALUES(?1,unixepoch())",
-            )?
-            .execute([id])?;
-        } else {
-            conn.prepare_cached("DELETE FROM work_pins WHERE work_id=?1")?
-                .execute([id])?;
-        }
-        Ok(())
     }
 
     /// The live Work that owns a tracker Project in the selected repository.
@@ -338,13 +567,13 @@ pub(super) fn work_rows_in(
     let address = named_address();
     let area = crate::work::ancestry::nearest_area("w.id");
     let mut statement = conn.prepare_cached(&format!(
-        "SELECT {COLUMNS}, {area}, {address}
+        "SELECT {WORK_COLUMNS},{LIST_COLUMNS},{area}, {address}
          FROM json_each(?1) ids CROSS JOIN tasks w ON w.id=ids.value"
     ))?;
     let rows = statement.query_map([ids], |record| {
-        let mut work = row(record)?;
+        let mut work = work_row(record)?;
         work.identifier = record
-            .get::<_, Option<String>>(11)?
+            .get::<_, Option<String>>(12)?
             .unwrap_or_else(|| identifiers[work.id.as_str()].to_owned());
         Ok((work.id.clone(), work))
     })?;
@@ -373,20 +602,7 @@ pub(super) fn work_links_in(
          ) SELECT root,work_id,domain,provider,external_kind,external_id,external_identifier,external_url
            FROM links WHERE nearest=1 ORDER BY root,depth,domain,provider,external_kind",
     )?;
-    let rows = statement.query_map([ids], |row| {
-        Ok((
-            row.get(0)?,
-            WorkLink {
-                work_id: row.get(1)?,
-                domain: row.get(2)?,
-                provider: row.get(3)?,
-                kind: row.get(4)?,
-                external_id: row.get(5)?,
-                identifier: row.get(6)?,
-                url: row.get(7)?,
-            },
-        ))
-    })?;
+    let rows = statement.query_map([ids], |row| Ok((row.get(0)?, WorkLink::read(row)?)))?;
     let mut links = HashMap::<_, Vec<_>>::new();
     for row in rows {
         let (id, link) = row?;

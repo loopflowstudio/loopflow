@@ -85,6 +85,7 @@ pub(crate) enum Position {
     OrgArea(usize, WorkId),
     RepoGit(usize, Option<RepositoryId>),
     Work(usize, Option<WorkId>),
+    LocalWork(usize, WorkId),
     Invocation,
 }
 
@@ -113,7 +114,7 @@ impl Position {
             Self::PersonalGlobal => (1, 0),
             Self::OrgArea(depth, _) => (2, *depth),
             Self::RepoGit(depth, _) => (3, *depth),
-            Self::Work(depth, _) => (4, *depth),
+            Self::Work(depth, _) | Self::LocalWork(depth, _) => (4, *depth),
             Self::Invocation => (5, 0),
         }
     }
@@ -121,14 +122,15 @@ impl Position {
     fn layer_source(&self) -> Option<ConfigLayerSource> {
         Some(match self {
             Self::Builtin => ConfigLayerSource::Builtin,
-            Self::PersonalGlobal => ConfigLayerSource::PersonalGlobal {
-                work_id: WorkId::personal_root(),
-            },
+            Self::PersonalGlobal => ConfigLayerSource::PersonalRoot,
             Self::OrgArea(_, id) | Self::Work(_, Some(id)) => ConfigLayerSource::WorkSetting {
                 work_id: id.clone(),
             },
-            Self::RepoGit(_, Some(id)) => ConfigLayerSource::RepoGitConfig {
-                repository_id: id.clone(),
+            Self::LocalWork(_, id) => ConfigLayerSource::LocalWorkSetting {
+                work_id: id.clone(),
+            },
+            Self::RepoGit(_, Some(id)) => ConfigLayerSource::RepoFile {
+                work_id: WorkId::parse(id.as_str()).expect("repository plans have Work IDs"),
             },
             Self::Invocation => ConfigLayerSource::Invocation,
             Self::RepoGit(_, None) | Self::Work(_, None) => return None,
@@ -169,6 +171,7 @@ impl EffectiveSetting {
 pub struct ResolvedSettings {
     pub config: Config,
     pub settings: BTreeMap<String, EffectiveSetting>,
+    pub(super) invalid_tracker: bool,
 }
 
 impl ResolvedSettings {
@@ -179,6 +182,8 @@ impl ResolvedSettings {
         key: &str,
         skill: Option<&Skill>,
     ) -> Result<ConfigExplain, LoadError> {
+        // Selection combines agent preferences, but a clear names the requested key.
+        let path: Vec<_> = key.split('.').collect();
         let key = if key == "default_agent" { "agent" } else { key };
         let setting = self.settings.get(key);
         let value =
@@ -226,11 +231,7 @@ impl ResolvedSettings {
                 }
             }
         }
-        let path: Vec<_> = key.split('.').collect();
-        for layer in layers
-            .iter()
-            .filter(|layer| is_work_locator(&layer.path.to_string_lossy()))
-        {
+        for layer in layers.iter().filter(|layer| is_work_locator(&layer.path)) {
             let Some(wire) = layer.position.layer_source().and_then(|source| {
                 chain
                     .iter_mut()
@@ -267,48 +268,12 @@ pub(crate) fn work_locator(id: &loopflow_model::id::WorkId) -> std::path::PathBu
     std::path::Path::new("work_settings").join(id.as_str())
 }
 
-pub fn is_work_locator(locator: &str) -> bool {
-    std::path::Path::new(locator).starts_with("work_settings")
+pub fn locator_work(path: &std::path::Path) -> Option<loopflow_model::id::WorkId> {
+    loopflow_model::id::WorkId::parse(path.strip_prefix("work_settings").ok()?.to_str()?).ok()
 }
 
-pub(crate) fn stored_lineage(
-    repo: &std::path::Path,
-    address: Option<&str>,
-    home: &std::path::Path,
-) -> Result<Vec<loopflow_storage::sqlite::WorkSettings>, LoadError> {
-    let Some(store) = settings_store(home)? else {
-        return Ok(Vec::new());
-    };
-    let repository =
-        crate::repository::discover(repo).map_err(|error| invalid(error.to_string()))?;
-    store
-        .work_settings_lineage(&repository.to_string(), address)
-        .map_err(|error| invalid(error.to_string()))
-}
-
-pub(crate) fn personal_settings(
-    home: &std::path::Path,
-) -> Result<Option<loopflow_storage::sqlite::WorkSettings>, LoadError> {
-    settings_store(home)?
-        .map(|store| store.personal_settings())
-        .transpose()
-        .map(Option::flatten)
-        .map_err(|error| invalid(error.to_string()))
-}
-
-fn settings_store(
-    home: &std::path::Path,
-) -> Result<Option<loopflow_storage::sqlite::SqliteStore>, LoadError> {
-    let database = home.join("loopflow.db");
-    if !crate::observe::database_exists(&database).map_err(|error| invalid(error.to_string()))? {
-        return Ok(None);
-    }
-    loopflow_storage::sqlite::SqliteStore::open_read_only(
-        &database,
-        crate::store::token_key::encryption_key,
-    )
-    .map(Some)
-    .map_err(|error| invalid(error.to_string()))
+pub fn is_work_locator(locator: impl AsRef<std::path::Path>) -> bool {
+    locator.as_ref().starts_with("work_settings")
 }
 
 pub fn validate_scope(
@@ -413,6 +378,16 @@ fn validate_parsed_config(
     }
     if parsed.machine.jobs == Some(0) {
         return Err(invalid("machine.jobs must be a positive integer"));
+    }
+    if parsed
+        .machine
+        .public
+        .as_deref()
+        .is_some_and(|name| name.trim().is_empty())
+    {
+        return Err(invalid(
+            "machine.public needs a name; unset it to stay private",
+        ));
     }
     for (provider, approver) in &parsed.approvers {
         provider
@@ -580,6 +555,21 @@ pub fn insert(root: &mut Value, path: &[&str], value: Value) {
     );
 }
 
+/// Clear paths use the same typed layout as the preferences they suppress.
+pub(crate) fn cleared_preferences(cleared: &[String]) -> Value {
+    let mut document = Value::Mapping(Default::default());
+    // Storage returns keys in order. Insert parents last so they cover their children.
+    for key in cleared.iter().rev() {
+        let key = super::keys::typed_key(key);
+        insert(
+            &mut document,
+            &key.split('.').collect::<Vec<_>>(),
+            Value::Null,
+        );
+    }
+    document
+}
+
 pub fn metadata(value: &Value) -> Result<BTreeMap<String, Value>, LoadError> {
     let mut value = value.clone();
     super::normalize_context(&mut value);
@@ -737,24 +727,31 @@ fn leaves(value: &Value, path: &mut Vec<String>, result: &mut Vec<(Vec<String>, 
     }
 }
 
-// File mistakes must not stop unrelated work. Keep usable preferences;
-// explicit setters and invocation overrides remain strict.
+/// Keep usable preferences. Report a malformed tracker separately so a Hub
+/// cannot mistake recovery for a decision to sync without a tracker.
 pub(crate) fn filter_file_preferences(
     value: &mut Value,
     file: &std::path::Path,
     source: ConfigSource,
     scope: SettingScope,
-) {
+) -> bool {
     if !value.is_mapping() && !value.is_null() {
         super::reader::warn(file, None, "skipping settings that are not a mapping");
         *value = Value::Mapping(Default::default());
     }
     super::normalize_preferences(value);
+    let planning = value.get("planning").cloned();
     _filter_file_structure(value, &mut Vec::new(), file, source, scope);
     let Some(root) = value.as_mapping_mut() else {
-        return;
+        return false;
     };
+    // Structure filtering removes clears and out-of-scope declarations.
+    let planning = planning.filter(|_| root.contains_key("planning"));
     _validate_or_filter_block(root, Vec::new(), file);
+    let invalid_tracker = planning.is_some_and(|declaration| {
+        root.get("planning") != Some(&declaration)
+            && serde_yaml_ng::from_value::<super::TrackerConfig>(declaration).is_err()
+    });
     if let Some(skills) = root.get_mut("skills").and_then(Value::as_mapping_mut) {
         for (skill_key, target) in skills.iter_mut() {
             if let (Some(skill_name), Some(skill_map)) =
@@ -798,6 +795,7 @@ pub(crate) fn filter_file_preferences(
             }
         }
     }
+    invalid_tracker
 }
 
 /// Account routing preferences the released lf still reads from personal
@@ -854,6 +852,11 @@ fn _filter_file_structure(
         let mut reason = (!known).then_some("unknown setting");
         if known {
             _filter_file_structure(value, path, file, source, scope);
+            // Work stores leaves only. Removing a clear can empty its parents.
+            if is_work_locator(file) && value.as_mapping().is_some_and(|map| map.is_empty()) {
+                path.pop();
+                return false;
+            }
             if selector {
                 if !value.is_mapping() {
                     reason = Some("settings must be a mapping");
@@ -1083,6 +1086,7 @@ pub(crate) fn resolve_with(
             target: SettingTarget::General,
             value: defaults,
         },
+        false,
     ));
     if let Some(skill) = skill {
         candidates.extend(
@@ -1093,12 +1097,14 @@ pub(crate) fn resolve_with(
                     (
                         Position::file(candidate.source, candidate.scope, 0),
                         candidate,
+                        false,
                     )
                 }),
         );
     }
     let invocation = [
         ConfigDeclarations {
+            skipped_tracker: false,
             source: ConfigSource::Environment,
             scope: SettingScope::Global,
             position: Position::Invocation,
@@ -1106,6 +1112,7 @@ pub(crate) fn resolve_with(
             value: outside.environment.clone(),
         },
         ConfigDeclarations {
+            skipped_tracker: false,
             source: ConfigSource::CommandLine,
             scope: SettingScope::Global,
             position: Position::Invocation,
@@ -1113,11 +1120,10 @@ pub(crate) fn resolve_with(
             value: outside.invocation.clone(),
         },
     ];
-    // The released global file is a fallback for each un-imported leaf, not
-    // another declaration that can resurrect a clear on My Work.
-    let global = layers.iter().find(|layer| {
-        layer.position == Position::PersonalGlobal && is_work_locator(&layer.path.to_string_lossy())
-    });
+    // The personal file supplies only leaves My Work has neither set nor cleared.
+    let global = layers
+        .iter()
+        .find(|layer| layer.position == Position::PersonalGlobal && is_work_locator(&layer.path));
     for layer in layers.iter().chain(&invocation) {
         let mut layer = layer.clone();
         let file_filtered = matches!(
@@ -1127,20 +1133,6 @@ pub(crate) fn resolve_with(
         if let Some(global) = global.filter(|global| {
             layer.position == Position::PersonalGlobal && global.path != layer.path
         }) {
-            fn remove_imported(fallback: &mut Value, stored: &Value) {
-                if let (Some(fallback), Some(stored)) =
-                    (fallback.as_mapping_mut(), stored.as_mapping())
-                {
-                    fallback.retain(|key, value| match stored.get(key) {
-                        Some(stored) if stored.is_mapping() && value.is_mapping() => {
-                            remove_imported(value, stored);
-                            true
-                        }
-                        Some(_) => false,
-                        None => true,
-                    });
-                }
-            }
             let mut stored = global.value.clone();
             for document in [&mut layer.value, &mut stored] {
                 super::normalize_preferences(document);
@@ -1149,17 +1141,19 @@ pub(crate) fn resolve_with(
                         .map_err(|error| invalid(error.to_string()))?;
                 }
             }
-            remove_imported(&mut layer.value, &stored);
+            if stored.get("planning").is_some() {
+                layer.skipped_tracker = false;
+            }
+            super::files::remove_leaves(&mut layer.value, &stored);
         }
         if file_filtered {
-            filter_file_preferences(&mut layer.value, &layer.path, layer.source, layer.scope);
+            layer.skipped_tracker |=
+                filter_file_preferences(&mut layer.value, &layer.path, layer.source, layer.scope);
         } else {
             super::normalize_preferences(&mut layer.value);
-        }
-        if layer.value.is_null() {
-            continue;
-        }
-        if !file_filtered {
+            if layer.value.is_null() {
+                continue;
+            }
             validate_preferences(&layer.value, false, true)
                 .map_err(|error| invalid(format!("{}: {error}", layer.path.display())))?;
             if let Some(values) = layer.value.as_mapping() {
@@ -1184,6 +1178,7 @@ pub(crate) fn resolve_with(
                     target,
                     value: value.clone(),
                 },
+                layer.skipped_tracker,
             ));
         }
     }
@@ -1197,16 +1192,23 @@ pub(crate) fn resolve_with(
             },
             candidate.target.clone(),
             candidate.source,
-            // The released global file only fills gaps. Explicit checkout
+            // The personal file only fills gaps. Explicit checkout
             // overrides still win over the matching position in the store.
             (*position == Position::PersonalGlobal) == is_work_locator(&candidate.locator),
         )
     };
-    candidates.sort_by_key(|(position, candidate)| priority(position, candidate));
+    candidates.sort_by_key(|(position, candidate, _)| priority(position, candidate));
     let mut explanations: BTreeMap<String, EffectiveSetting> = BTreeMap::new();
     let mut ranks = BTreeMap::new();
     let mut merged = Value::Mapping(Default::default());
-    for (position, mut candidate) in candidates {
+    let mut invalid_tracker = false;
+    for (position, mut candidate, skipped_tracker) in candidates {
+        // A higher declaration replaces the entire tracker, including any error.
+        if candidate.target == SettingTarget::General
+            && (skipped_tracker || candidate.value.get("planning").is_some())
+        {
+            invalid_tracker = skipped_tracker;
+        }
         let mut values = std::mem::replace(&mut candidate.value, Value::Null);
         if let Some(map) = values.as_mapping_mut() {
             if let Some(value) = map.get_mut("machine") {
@@ -1388,6 +1390,7 @@ pub(crate) fn resolve_with(
     Ok(ResolvedSettings {
         config,
         settings: explanations,
+        invalid_tracker,
     })
 }
 
@@ -1425,6 +1428,7 @@ pub fn resolve(config: &Config, skill: Option<&Skill>) -> Result<ResolvedSetting
     }
     resolve_layers(
         &[ConfigDeclarations {
+            skipped_tracker: false,
             source: ConfigSource::Repository,
             scope: SettingScope::Repository,
             position: Position::RepoGit(0, None),
@@ -1577,6 +1581,7 @@ mod tests {
 
     fn layer(kind: ConfigSource, scope: SettingScope, text: &str) -> ConfigDeclarations {
         ConfigDeclarations {
+            skipped_tracker: false,
             position: super::Position::file(kind, scope, 0),
             source: kind,
             scope,
@@ -1987,7 +1992,7 @@ mod tests {
     }
 
     #[test]
-    fn my_work_only_inherits_unimported_global_file_keys() {
+    fn my_work_inherits_only_file_keys_it_has_neither_set_nor_cleared() {
         use loopflow_model::contract::ConfigValue;
         use loopflow_model::id::WorkId;
         let _env = loopflow_test_support::env_lock().lock().unwrap();
@@ -2014,6 +2019,79 @@ mod tests {
             resolved.explain("yolo", None).unwrap().layers[1].value,
             ConfigValue::Cleared
         );
+    }
+
+    #[test]
+    fn my_work_can_clear_a_malformed_global_tracker() {
+        use crate::config::{environment::EnvVarGuard, resolved_with_work_settings};
+        use loopflow_model::id::WorkId;
+        use loopflow_storage::sqlite::WorkSettings;
+
+        let _lock = loopflow_test_support::env_lock().lock().unwrap();
+        let home = tempfile::tempdir().unwrap();
+        let _home = EnvVarGuard::set("LF_HOME", home.path().to_str().unwrap());
+        std::fs::write(home.path().join("config.yaml"), "planning: [broken").unwrap();
+        let resolve = |work| resolved_with_work_settings(None, None, work, None).unwrap();
+        assert!(resolve(&[]).invalid_tracker);
+        let cleared = resolve(&[WorkSettings {
+            id: WorkId::personal_root(),
+            repository_id: None,
+            short_name: None,
+            values: Default::default(),
+            cleared: vec!["planning".into()],
+            local: Default::default(),
+            legacy_imported: false,
+        }]);
+        assert!(!cleared.invalid_tracker);
+        assert_eq!(cleared.config.planning_transport(), None);
+    }
+
+    #[test]
+    fn personal_defaults_yield_to_org_repository_work_and_invocation_in_order() {
+        use crate::config::{environment::EnvVarGuard, resolved_with_work_settings};
+        use loopflow_model::{durable::RepositoryId, id::WorkId};
+        use loopflow_storage::sqlite::WorkSettings;
+
+        let _lock = loopflow_test_support::env_lock().lock().unwrap();
+        let home = tempfile::tempdir().unwrap();
+        let _home = EnvVarGuard::set("LF_HOME", home.path().to_str().unwrap());
+        let repo = loopflow_test_support::TestRepo::new();
+        let checkout = Some(repo.path());
+        let tokens = |work: &[WorkSettings]| {
+            resolved_with_work_settings(checkout, checkout, work, None)
+                .unwrap()
+                .config
+                .summary_tokens
+        };
+        let stored = |id, repository_id, count: usize| WorkSettings {
+            id,
+            repository_id,
+            short_name: None,
+            values: [("summary_tokens".into(), count.into())].into(),
+            cleared: vec![],
+            local: Default::default(),
+            legacy_imported: false,
+        };
+        let repository = RepositoryId::new();
+        let work = [
+            stored(WorkId::personal_root(), None, 2),
+            stored(WorkId::new(), None, 3),
+            stored(repository.as_str().parse().unwrap(), Some(repository), 5),
+        ];
+        assert_eq!(tokens(&[]), crate::config::Config::default().summary_tokens);
+        std::fs::write(home.path().join("config.yaml"), "summary_tokens: 1").unwrap();
+        assert_eq!(tokens(&[]), 1);
+        assert_eq!(tokens(&work[..1]), 2);
+        assert_eq!(tokens(&work[..2]), 3);
+        repo.create_file(".lf/config.yaml", "summary_tokens: 4");
+        assert_eq!(tokens(&work[..2]), 4);
+        assert_eq!(tokens(&work), 5);
+        repo.create_file(".lf/config.local.yaml", "summary_tokens: 6");
+        assert_eq!(tokens(&work), 6);
+        let _environment = EnvVarGuard::set("LF_SETTINGS", "summary_tokens: 7");
+        assert_eq!(tokens(&work), 7);
+        let _cli = select_invocation(serde_yaml_ng::from_str("summary_tokens: 8").unwrap());
+        assert_eq!(tokens(&work), 8);
     }
 
     #[test]

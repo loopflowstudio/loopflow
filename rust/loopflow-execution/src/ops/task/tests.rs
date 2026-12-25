@@ -54,16 +54,21 @@ fn task_wait_condition_releases_terminal_tasks() {
         .take_up_task_graph(&fixture.task.id, "{}")
         .unwrap();
     let park = |breakpoint: Option<&str>| {
-        store
-            .sqlite
-            .conn
-            .lock()
-            .unwrap()
-            .execute(
-                "UPDATE task_graphs SET breakpoint=?2 WHERE task_id=?1",
-                rusqlite::params![fixture.task.id.as_str(), breakpoint],
+        let conn = store.sqlite.conn.lock().unwrap();
+        if let Some(payload) = breakpoint {
+            conn.execute(
+                "INSERT INTO run_steps(run_id,stop_kind,stop_generation,stop_payload)
+                 SELECT run_id,'checkpoint',1,?2 FROM primary_runs WHERE task_id=?1",
+                rusqlite::params![fixture.task.id.as_str(), payload],
             )
             .unwrap();
+        } else {
+            conn.execute(
+                "UPDATE run_steps SET ended_at=2
+                 WHERE run_id=(SELECT run_id FROM primary_runs WHERE task_id=?1) AND stop_kind='checkpoint'",
+                [fixture.task.id.as_str()],
+            ).unwrap();
+        }
     };
     park(Some(r#"{"id":"arrival"}"#));
     assert!(read(TaskWaitUntil::Breakpoint).1);
@@ -239,7 +244,7 @@ fn task_decision_preserves_unknown_history_and_live_process_protection() {
     let conn = rusqlite::Connection::open(&fixture.database_path).unwrap();
     conn.execute("UPDATE agent_sessions SET cwd=?1,task_id=?2,wave_id=?3,input_published=0,interactive=0 WHERE id=?4",
             rusqlite::params![fixture.task.worktree.as_ref().unwrap().to_str().unwrap(), fixture.task.id.as_str(), fixture.task.wave_id.as_ref().unwrap().as_str(), session.id]).unwrap();
-    conn.execute("INSERT INTO session_events(session_id,kind,receipt_key,observed_at,payload) VALUES(?1,'captured',?2,1,'{}')",
+    conn.execute("INSERT INTO session_inputs(session_id,receipt_key,observed_at,payload) VALUES(?1,?2,1,'{}')",
             rusqlite::params![session.id, crate::session_record::new_artifact_key()]).unwrap();
     conn.execute(
         "UPDATE agent_sessions SET current_capture=?1 WHERE id=?2",
@@ -259,7 +264,7 @@ fn task_decision_preserves_unknown_history_and_live_process_protection() {
     )
     .unwrap();
     assert_eq!(blockers.len(), 1, "{blockers:?}");
-    assert!(blockers[0].contains(&format!("lf history show {graph}")));
+    assert!(blockers[0].contains(&format!("lf session show {graph} --history")));
     let gate = runtime
         .block_on(super::task_completion_refusal(
             &fixture.store,
@@ -273,7 +278,7 @@ fn task_decision_preserves_unknown_history_and_live_process_protection() {
     rusqlite::Connection::open(&fixture.database_path)
         .unwrap()
         .execute(
-            "UPDATE graph_processes SET pid=?2,os_started_at=?3 WHERE lf_process_id=?1",
+            "UPDATE run_attempts SET pid=?2,os_started_at=?3 WHERE lf_process_id=?1",
             rusqlite::params![
                 graph,
                 pid,
@@ -378,6 +383,7 @@ fn prepared_placement_consumes_accepted_facts_before_checkout_or_execution() {
                 worktree_path: path,
                 strategy: crate::git::worktrees::PlacementStrategy::UseExistingWorktree,
             },
+            checkout_rev: repo.head_sha(),
             workspace_slug: "reserved-checkout".into(),
             stack_parent: None,
             github: None,
@@ -576,12 +582,12 @@ fn adopting_a_checkout_with_a_running_graph_prevents_another_run() {
         graph
     ];
     conn.execute(
-        "UPDATE graph_processes SET pid=?1,os_started_at=?2 WHERE lf_process_id=?3",
+        "UPDATE run_attempts SET pid=?1,os_started_at=?2 WHERE lf_process_id=?3",
         live,
     )
     .unwrap();
     conn.execute(
-        "UPDATE graph_process_steps SET pid=?1,os_started_at=?2 WHERE graph_lf_process_id=?3",
+        "UPDATE run_steps SET pid=?1,os_started_at=?2 WHERE graph_lf_process_id=?3",
         live,
     )
     .unwrap();
@@ -613,7 +619,7 @@ fn adopting_a_checkout_with_a_running_graph_prevents_another_run() {
         let error = super::select_task_run(
             &fixture.store,
             &fixture.task,
-            adopted.path(),
+            || Ok(super::definitions::DefinitionRoot::Checkout(adopted.path())),
             &Default::default(),
             |_| false,
         )
@@ -628,7 +634,7 @@ fn adopting_a_checkout_with_a_running_graph_prevents_another_run() {
     };
     assert_running(crate::ops::task_execution::TaskExecutionState::Running);
     conn.execute(
-        "UPDATE graph_processes SET pid=NULL,os_started_at=NULL WHERE lf_process_id=?1",
+        "UPDATE run_attempts SET pid=NULL,os_started_at=NULL WHERE lf_process_id=?1",
         [&graph],
     )
     .unwrap();
@@ -636,7 +642,7 @@ fn adopting_a_checkout_with_a_running_graph_prevents_another_run() {
     // The Graph run's end is the end of its execution in the Task's work; a
     // step still running is a Session of its own.
     conn.execute(
-        "UPDATE graph_processes SET ended_at=started_at,exit_code=130 WHERE lf_process_id=?1",
+        "UPDATE run_attempts SET ended_at=started_at,exit_code=130 WHERE lf_process_id=?1",
         [&graph],
     )
     .unwrap();
@@ -655,7 +661,7 @@ fn adopting_a_checkout_with_a_running_graph_prevents_another_run() {
     assert!(super::select_task_run(
         &fixture.store,
         &fixture.task,
-        adopted.path(),
+        || Ok(super::definitions::DefinitionRoot::Checkout(adopted.path())),
         &Default::default(),
         |_| false
     )
@@ -697,7 +703,7 @@ fn a_dead_graph_is_history_while_a_live_graph_process_retains_the_checkout() {
         .any(|reason| reason.contains(live.as_str())));
     let conn = rusqlite::Connection::open(&fixture.database_path).unwrap();
     conn.execute(
-        "UPDATE graph_processes SET ended_at=started_at,exit_code=130 WHERE ended_at IS NULL",
+        "UPDATE run_attempts SET ended_at=started_at,exit_code=130 WHERE ended_at IS NULL",
         [],
     )
     .unwrap();
@@ -932,6 +938,12 @@ fn task_checkout_machine_survives_without_lifecycle_reconciliation() {
             assert_eq!(snapshot.machine_id, Some(local.clone()));
             assert_eq!(snapshot.task_id, fixture.task.id.as_str());
             assert_eq!(snapshot.pr.as_ref().map(|pr| &pr.id), Some(&pr.id));
+            let record = fixture
+                .store
+                .sqlite
+                .workspace_at(&repo.path().canonicalize().unwrap())
+                .unwrap()
+                .unwrap();
             let compact = fixture.task.id.as_str().replace('-', "");
             for issue in [
                 "FILES-1",
@@ -940,8 +952,6 @@ fn task_checkout_machine_survives_without_lifecycle_reconciliation() {
                 &compact[..9],
                 fixture.task.tracker_id.as_ref().unwrap().as_str(),
             ] {
-                let file = super::task_file(issue, ".lf/scratch/note.md", None, false).unwrap();
-                assert_eq!(file.content.as_deref(), Some("local note\n"));
                 let changes = super::task_changes(issue, "parent", None).unwrap();
                 assert_eq!(changes.base_commit, pr.base_commit);
                 assert_eq!(changes.scratch, [".lf/scratch/note.md"]);
@@ -949,9 +959,10 @@ fn task_checkout_machine_survives_without_lifecycle_reconciliation() {
                 assert!(!diff.patch.contains(".lf/scratch/note.md"));
                 assert!(diff.patch.contains("scratch/catalog.md"));
             }
-            let file = super::task_file("FILES-1", ".lf/scratch/note.md", None, false).unwrap();
+            let file = super::task_file(&record, ".lf/scratch/note.md", None, None, false).unwrap();
+            assert_eq!(file.content.as_deref(), Some("local note\n"));
             let saved = super::file_save::task_save(
-                "FILES-1",
+                &record,
                 ".lf/scratch/note.md",
                 file.revision.as_deref().unwrap(),
                 "saved\n",
@@ -985,9 +996,15 @@ fn task_checkout_machine_survives_without_lifecycle_reconciliation() {
             graphql_url: "http://127.0.0.1:1".into(),
         },
         || {
-            let file = super::task_file("FILES-1", ".lf/scratch/note.md", None, false).unwrap();
+            let record = fixture
+                .store
+                .sqlite
+                .workspace_at(&repo.path().canonicalize().unwrap())
+                .unwrap()
+                .unwrap();
+            let file = super::task_file(&record, ".lf/scratch/note.md", None, None, false).unwrap();
             let saved = super::task_save(
-                "FILES-1",
+                &record,
                 ".lf/scratch/note.md",
                 file.revision.as_deref().unwrap(),
                 "no PR needed\n",
@@ -995,13 +1012,13 @@ fn task_checkout_machine_survives_without_lifecycle_reconciliation() {
             .unwrap();
             assert!(saved.published);
             assert_eq!(saved.file.content.as_deref(), Some("no PR needed\n"));
-            let directory = super::task_files("FILES-1", ".lf/scratch", None, false).unwrap();
+            let directory = super::task_files(&record.path, ".lf/scratch", None, false).unwrap();
             assert_eq!(directory.entries[0].path, ".lf/scratch/note.md");
             let changes = super::task_changes("FILES-1", "parent", None).unwrap();
             assert_eq!(changes.base_commit, pr.base_commit);
             assert_eq!(changes.scratch, [".lf/scratch/note.md"]);
             let conflict = super::task_save(
-                "FILES-1",
+                &record,
                 ".lf/scratch/note.md",
                 file.revision.as_deref().unwrap(),
                 "stale",
@@ -1051,15 +1068,13 @@ fn task_without_a_local_checkout_never_reads_a_local_path() {
         },
         || {
             let expected = "is not started";
-            assert!(super::task_file("LOCATION-1", "note.md", None, false)
-                .unwrap_err()
-                .to_string()
-                .contains(expected));
+            assert!(fixture
+                .store
+                .sqlite
+                .workspace_at(&repo.path().canonicalize().unwrap())
+                .unwrap()
+                .is_none());
             assert!(super::task_changes("LOCATION-1", "head", None)
-                .unwrap_err()
-                .to_string()
-                .contains(expected));
-            assert!(super::task_files("LOCATION-1", "", None, false)
                 .unwrap_err()
                 .to_string()
                 .contains(expected));
@@ -1358,7 +1373,8 @@ fn task_files_compare_net_parent_head_and_revisioned_drafts() {
         .iter()
         .any(|file| file.path == "cancelled.txt"));
     assert!(!head_changes.files.iter().any(|file| file.path == "new.txt"));
-    let file = super::file_snapshot(workspace.checkout, ".lf/scratch/nested/notes.md").unwrap();
+    let file =
+        super::file_snapshot(workspace.checkout, ".lf/scratch/nested/notes.md", None).unwrap();
     assert_eq!(file.content.as_deref(), Some("\u{feff}notes\r\n"));
     assert_eq!(file.revision.as_ref().unwrap().len(), 64);
     let draft = super::snapshot::draft_snapshot(workspace, "new.txt", "local draft\n").unwrap();
@@ -1380,7 +1396,7 @@ fn task_files_compare_net_parent_head_and_revisioned_drafts() {
         "rename me\n"
     );
     assert_eq!(
-        super::file_snapshot(workspace.checkout, "gone")
+        super::file_snapshot(workspace.checkout, "gone", None)
             .unwrap()
             .state,
         super::TaskFileState::Missing
@@ -1391,25 +1407,25 @@ fn task_files_compare_net_parent_head_and_revisioned_drafts() {
         (vec![b'a'; 1_000_001], super::TaskFileState::Truncated),
     ] {
         std::fs::write(repo.path().join("edge"), bytes).unwrap();
-        let file = super::file_snapshot(workspace.checkout, "edge").unwrap();
+        let file = super::file_snapshot(workspace.checkout, "edge", None).unwrap();
         assert_eq!(file.state, state);
         assert!(file.content.is_none());
         assert!(file.revision.is_none());
     }
-    assert!(super::file_snapshot(workspace.checkout, "../outside").is_err());
+    assert!(super::file_snapshot(workspace.checkout, "../outside", None).is_err());
     #[cfg(unix)]
     {
-        let before = super::file_snapshot(workspace.checkout, "new.txt").unwrap();
+        let before = super::file_snapshot(workspace.checkout, "new.txt", None).unwrap();
         assert!(before.read_only_reason.is_none());
         std::fs::rename(repo.path().join("new.txt"), repo.path().join("target.txt")).unwrap();
         std::os::unix::fs::symlink("target.txt", repo.path().join("new.txt")).unwrap();
-        let after = super::file_snapshot(workspace.checkout, "new.txt").unwrap();
+        let after = super::file_snapshot(workspace.checkout, "new.txt", None).unwrap();
         assert_eq!(before.revision, after.revision);
         assert_eq!(before.content, after.content);
         assert!(after.read_only_reason.is_some());
         std::os::unix::fs::symlink("nested", repo.path().join(".lf/scratch/alias")).unwrap();
         let nested =
-            super::file_snapshot(workspace.checkout, ".lf/scratch/alias/notes.md").unwrap();
+            super::file_snapshot(workspace.checkout, ".lf/scratch/alias/notes.md", None).unwrap();
         assert_eq!(nested.content, file.content);
         assert!(nested.read_only_reason.is_some());
         let outside = tempfile::tempdir().unwrap();
@@ -1419,7 +1435,9 @@ fn task_files_compare_net_parent_head_and_revisioned_drafts() {
             crate::git::scratch::paths(repo.path()).unwrap().0,
             [".lf/scratch/nested/notes.md"]
         );
-        assert!(super::file_snapshot(workspace.checkout, ".lf/scratch/link/private").is_err());
+        assert!(
+            super::file_snapshot(workspace.checkout, ".lf/scratch/link/private", None).is_err()
+        );
     }
 }
 
@@ -1437,6 +1455,9 @@ fn task_files_read_committed_versions_and_carry_binary_bytes() {
     let image = [b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR".as_slice(), &[7; 1_500_000]].concat();
     std::fs::write(repo.path().join("notes.md"), "first\n").unwrap();
     std::fs::write(repo.path().join("image.png"), &image).unwrap();
+    let page_cap = 256 * 1024;
+    let html = "x".repeat(page_cap);
+    std::fs::write(repo.path().join("review.html"), &html).unwrap();
     git(&["add", "."]);
     git(&[
         "-c",
@@ -1457,20 +1478,21 @@ fn task_files_read_committed_versions_and_carry_binary_bytes() {
         worktree: repo.path(),
     };
 
-    let old = super::snapshot::committed_file_snapshot(workspace, &parent, "notes.md").unwrap();
+    let old =
+        super::snapshot::committed_file_snapshot(workspace, &parent, "notes.md", None).unwrap();
     assert_eq!(old.content.as_deref(), Some("first\n"));
     assert_eq!(old.state, super::TaskFileState::Text);
     assert_eq!(
         old.read_only_reason.as_deref(),
         Some("A committed version is read-only.")
     );
-    let current = super::file_snapshot(workspace, "notes.md").unwrap();
+    let current = super::file_snapshot(workspace, "notes.md", None).unwrap();
     assert_eq!(current.content.as_deref(), Some("second\n"));
     assert!(current.read_only_reason.is_none());
 
     // A binary file past the 1 MB text limit still carries its bytes, at a commit and on disk.
     let committed =
-        super::snapshot::committed_file_snapshot(workspace, &parent, "image.png").unwrap();
+        super::snapshot::committed_file_snapshot(workspace, &parent, "image.png", None).unwrap();
     assert_eq!(committed.state, super::TaskFileState::Binary);
     assert_eq!(committed.size_bytes, image.len() as u64);
     let decoded = base64::engine::general_purpose::STANDARD
@@ -1478,21 +1500,44 @@ fn task_files_read_committed_versions_and_carry_binary_bytes() {
         .unwrap();
     assert_eq!(decoded, image);
     assert_eq!(
-        super::file_snapshot(workspace, "image.png").unwrap().state,
+        super::file_snapshot(workspace, "image.png", None)
+            .unwrap()
+            .state,
         super::TaskFileState::Missing
     );
     std::fs::write(repo.path().join("image.png"), &image).unwrap();
-    let on_disk = super::file_snapshot(workspace, "image.png").unwrap();
+    let on_disk = super::file_snapshot(workspace, "image.png", None).unwrap();
     assert_eq!(on_disk.state, super::TaskFileState::Binary);
     assert_eq!(
         on_disk.data,
         Some(base64::engine::general_purpose::STANDARD.encode(&image))
     );
 
-    let absent = super::snapshot::committed_file_snapshot(workspace, &parent, "new.md").unwrap();
+    for at in [None, Some(parent.as_str())] {
+        let read = |path, cap| match at {
+            Some(commit) => super::snapshot::committed_file_snapshot(workspace, commit, path, cap),
+            None => super::file_snapshot(workspace, path, cap),
+        };
+        let exact = read("review.html", Some(page_cap)).unwrap();
+        assert_eq!(exact.content.as_deref(), Some(html.as_str()));
+        for (path, cap, size) in [
+            ("review.html", page_cap - 1, page_cap),
+            ("image.png", page_cap, image.len()),
+        ] {
+            let capped = read(path, Some(cap)).unwrap();
+            assert_eq!(capped.state, super::TaskFileState::Truncated);
+            assert_eq!(capped.size_bytes, size as u64);
+            assert!(capped.content.is_none() && capped.data.is_none() && capped.revision.is_none());
+        }
+    }
+
+    let absent =
+        super::snapshot::committed_file_snapshot(workspace, &parent, "new.md", None).unwrap();
     assert_eq!(absent.state, super::TaskFileState::Missing);
     assert!(absent.data.is_none());
-    assert!(super::snapshot::committed_file_snapshot(workspace, &parent, "../outside").is_err());
+    assert!(
+        super::snapshot::committed_file_snapshot(workspace, &parent, "../outside", None).is_err()
+    );
 }
 
 #[tokio::test]
@@ -2447,7 +2492,7 @@ async fn task_preparation_rejects_invalid_inputs_before_allocating_placement() {
         assert!(error.to_string().contains(message), "{error}");
     }
     assert_eq!(
-        crate::git::worktrees::list_worktrees(repo.path())
+        crate::git::worktrees::list_porcelain(repo.path())
             .unwrap()
             .len(),
         1
@@ -2517,6 +2562,13 @@ async fn task_checkout_pins_upstream_without_requiring_clean_canonical_main() {
 async fn task_preparation_keeps_the_resolved_base_when_the_remote_ref_advances() {
     let repo = loopflow_test_support::TestRepo::new();
     let fixture = task_fixture_at("FIX-2", repo.path().to_path_buf()).await;
+    rusqlite::Connection::open(&fixture.database_path)
+        .unwrap()
+        .execute(
+            "UPDATE workspaces SET ended_at=unixepoch() WHERE work_id=?1",
+            [fixture.task.id.as_str()],
+        )
+        .unwrap();
     let prepared = super::prepare_task_placement(
         &fixture.store,
         repo.path(),
@@ -2536,8 +2588,39 @@ async fn task_preparation_keeps_the_resolved_base_when_the_remote_ref_advances()
         original
     );
 
-    crate::git::worktrees::apply_placement_plan(repo.path(), &prepared.plan, false).unwrap();
     let path = &prepared.plan.worktree_path;
+    assert!(super::restore_task_checkout(
+        &fixture.store,
+        &fixture.task,
+        super::CheckoutSource::Prepared(&prepared.checkout_rev),
+        false,
+    )
+    .await
+    .unwrap_err()
+    .to_string()
+    .contains("has no checkout"));
+    assert!(!path.exists());
+    fixture
+        .store
+        .place_task(
+            &fixture.task.id,
+            path,
+            &prepared.workspace_slug,
+            &prepared.pr(&fixture.task.id),
+            None,
+        )
+        .await
+        .unwrap();
+    // The stale Task snapshot still points at the fixture's primary checkout.
+    // Restoration must take its destination and branch from the reservation.
+    super::restore_task_checkout(
+        &fixture.store,
+        &fixture.task,
+        super::CheckoutSource::Prepared(&prepared.checkout_rev),
+        false,
+    )
+    .await
+    .unwrap();
     let placed_head = crate::git::rev_parse(path, "HEAD").unwrap();
     let has_later_file = path.join("later.txt").exists();
     std::fs::remove_dir_all(path).unwrap();
@@ -2545,6 +2628,49 @@ async fn task_preparation_keeps_the_resolved_base_when_the_remote_ref_advances()
     assert_eq!(placed_head, original);
     assert_eq!(placed_head, prepared.plan.base_ref);
     assert!(!has_later_file);
+}
+
+#[test]
+fn task_preparation_uses_the_existing_branch_tip_not_its_integration_base() {
+    use crate::git::worktrees::{PlacementPlan, PlacementStrategy};
+    let repo = loopflow_test_support::TestRepo::new();
+    let base = repo.head_sha();
+    let branch = "retained";
+    repo.create_branch(branch);
+    repo.create_file(".lf/graphs/retained.yaml", "- cmd: help task\n");
+    repo.stage_all();
+    repo.commit("Definitions committed on the retained branch");
+    let remote = repo.head_sha();
+    repo.push_new_branch(branch);
+    repo.create_file(".lf/graphs/retained.yaml", "- cmd: help work\n");
+    repo.stage_all();
+    repo.commit("Local definitions lead the remote branch");
+    let local = repo.head_sha();
+    repo.checkout("main");
+
+    let prepare = || {
+        super::prepare_placement(
+            repo.path(),
+            PlacementPlan {
+                base_ref: "main".into(),
+                branch: branch.into(),
+                worktree_path: repo.path().join("checkout"),
+                strategy: PlacementStrategy::CheckoutExisting,
+            },
+            "checkout".into(),
+            None,
+            false,
+            false,
+        )
+        .unwrap()
+    };
+    let prepared = prepare();
+    assert_eq!(prepared.checkout_rev, local);
+    assert_eq!(prepared.plan.base_ref, base);
+    crate::git::delete_local_branch(repo.path(), branch).unwrap();
+    let prepared = prepare();
+    assert_eq!(prepared.checkout_rev, remote);
+    assert_eq!(prepared.plan.base_ref, base);
 }
 
 #[tokio::test]
@@ -2579,7 +2705,7 @@ async fn task_preparation_refuses_an_unresolvable_base_before_allocating_placeme
         "{error}"
     );
     assert_eq!(
-        crate::git::worktrees::list_worktrees(repo.path())
+        crate::git::worktrees::list_porcelain(repo.path())
             .unwrap()
             .len(),
         1
@@ -3085,6 +3211,7 @@ async fn task_preparation_stacks_on_origin_when_the_parent_branch_diverged() {
         super::prepare_task_placement(&parent.store, repo.path(), &child, None, &options)
             .await
             .unwrap();
+    assert_eq!(prepared.checkout_rev, origin_tip);
     assert_eq!(prepared.plan.base_ref, origin_tip);
     let (_, _, note) = super::record_stack_parent(&parent.store, repo.path(), &child, "FIX-1")
         .await
@@ -3198,7 +3325,7 @@ async fn breakpoint_edges_cover_launch_failure_terminal_auto_race_and_named_rest
             )
             .unwrap();
             conn.execute(
-                "UPDATE task_graphs SET breakpoint=NULL,lf_process_id=?2,run_start='{\"index\":0}' WHERE task_id=?1",
+                "UPDATE runs SET lf_process_id=?2,run_start='{\"index\":0}' WHERE task_id=?1",
                 rusqlite::params![fx.task.id.as_str(), carrier.as_str()],
             )
             .unwrap();
@@ -3233,7 +3360,7 @@ async fn breakpoint_edges_cover_launch_failure_terminal_auto_race_and_named_rest
     let selection = super::select_task_run(
         &fx.store,
         &fx.task,
-        &checkout,
+        || Ok(super::definitions::DefinitionRoot::Checkout(&checkout)),
         &super::TaskProcessOptions {
             at_arrival: Some(first.clone()),
             reason: Some(reply.into()),
@@ -3276,7 +3403,7 @@ async fn breakpoint_edges_cover_launch_failure_terminal_auto_race_and_named_rest
     let retry = super::select_task_run(
         &fx.store,
         &fx.task,
-        &checkout,
+        || Ok(super::definitions::DefinitionRoot::Checkout(&checkout)),
         &super::TaskProcessOptions::default(),
         |_| false,
     )
@@ -3291,7 +3418,7 @@ async fn breakpoint_edges_cover_launch_failure_terminal_auto_race_and_named_rest
     let restart = super::select_task_run(
         &fx.store,
         &fx.task,
-        &checkout,
+        || Ok(super::definitions::DefinitionRoot::Checkout(&checkout)),
         &super::TaskProcessOptions {
             at_arrival: Some(second.clone()),
             from: Some("second_a".into()),
@@ -3316,7 +3443,7 @@ async fn breakpoint_edges_cover_launch_failure_terminal_auto_race_and_named_rest
     let late = super::select_task_run(
         &fx.store,
         &fx.task,
-        &checkout,
+        || Ok(super::definitions::DefinitionRoot::Checkout(&checkout)),
         &super::TaskProcessOptions {
             at_arrival: Some(visit_one.clone()),
             reason: Some("Late reply for visit 1".into()),
@@ -3365,7 +3492,7 @@ async fn breakpoint_edges_cover_launch_failure_terminal_auto_race_and_named_rest
     let terminal = super::select_task_run(
         &fx.store,
         &fx.task,
-        &checkout,
+        || Ok(super::definitions::DefinitionRoot::Checkout(&checkout)),
         &super::TaskProcessOptions {
             at_arrival: Some(final_visit.clone()),
             ..Default::default()
@@ -3450,7 +3577,7 @@ fn abandoning_children_waits_for_live_work_but_not_an_idle_conversation() {
         "{blocked}"
     );
     conn.execute(
-        "UPDATE graph_processes SET ended_at=started_at,exit_code=0 WHERE ended_at IS NULL",
+        "UPDATE run_attempts SET ended_at=started_at,exit_code=0 WHERE ended_at IS NULL",
         [],
     )
     .unwrap();
@@ -3530,7 +3657,7 @@ fn abandoning_children_waits_for_live_work_but_not_an_idle_conversation() {
     )
     .unwrap();
     conn.execute(
-        "INSERT INTO task_graphs(task_id,graph,step,updated_at) VALUES(?1,?2,'ship-review',1)",
+        "INSERT INTO runs(task_id,graph,step,updated_at) VALUES(?1,?2,'ship-review',1)",
         rusqlite::params![
             fixture.task.id.as_str(),
             serde_json::json!({"name":"code","steps":[]}).to_string()
@@ -3612,7 +3739,7 @@ async fn breakpoint_loop_decisions_follow_graph_topology_and_scope_replies() {
             )
             .unwrap();
             conn.execute(
-                "UPDATE task_graphs SET lf_process_id=?2, run_start='{}', breakpoint=NULL WHERE task_id=?1",
+                "UPDATE runs SET lf_process_id=?2, run_start='{}' WHERE task_id=?1",
                 rusqlite::params![fx.task.id.as_str(), carrier.as_str()],
             )
             .unwrap();
@@ -3641,7 +3768,7 @@ async fn breakpoint_loop_decisions_follow_graph_topology_and_scope_replies() {
     let missing_reason = super::select_task_run(
         &fx.store,
         &fx.task,
-        &checkout,
+        || Ok(super::definitions::DefinitionRoot::Checkout(&checkout)),
         &super::TaskProcessOptions {
             at_arrival: Some(ship_arrival.clone()),
             decision: Some(crate::graph::transitions::GraphDecision::Iterate),
@@ -3657,7 +3784,7 @@ async fn breakpoint_loop_decisions_follow_graph_topology_and_scope_replies() {
     let iterate = super::select_task_run(
         &fx.store,
         &fx.task,
-        &checkout,
+        || Ok(super::definitions::DefinitionRoot::Checkout(&checkout)),
         &super::TaskProcessOptions {
             at_arrival: Some(ship_arrival.clone()),
             decision: Some(crate::graph::transitions::GraphDecision::Iterate),
@@ -3686,7 +3813,7 @@ async fn breakpoint_loop_decisions_follow_graph_topology_and_scope_replies() {
     let advance = super::select_task_run(
         &fx.store,
         &fx.task,
-        &checkout,
+        || Ok(super::definitions::DefinitionRoot::Checkout(&checkout)),
         &super::TaskProcessOptions {
             at_arrival: Some(ship_advance.clone()),
             decision: Some(crate::graph::transitions::GraphDecision::Advance),
@@ -3708,7 +3835,7 @@ async fn breakpoint_loop_decisions_follow_graph_topology_and_scope_replies() {
     let non_loop = super::select_task_run(
         &fx.store,
         &fx.task,
-        &checkout,
+        || Ok(super::definitions::DefinitionRoot::Checkout(&checkout)),
         &super::TaskProcessOptions {
             at_arrival: Some(explore_arrival.clone()),
             decision: Some(crate::graph::transitions::GraphDecision::Iterate),
@@ -3776,7 +3903,7 @@ async fn task_snapshot_owns_breakpoint_actions_across_pr_phases_and_blocked_auto
             )
             .unwrap();
             conn.execute(
-                "UPDATE task_graphs SET lf_process_id=?2, run_start='{}', breakpoint=NULL WHERE task_id=?1",
+                "UPDATE runs SET lf_process_id=?2, run_start='{}' WHERE task_id=?1",
                 rusqlite::params![fx.task.id.as_str(), carrier.as_str()],
             )
             .unwrap();
@@ -3901,4 +4028,30 @@ async fn task_snapshot_owns_breakpoint_actions_across_pr_phases_and_blocked_auto
         crate::task_graph::TaskGraphPosition::Breakpoint { blocker: Some(reason), .. }
             if reason == "Two incompatible schema migrations"
     ));
+}
+
+#[tokio::test]
+async fn task_placement_starts_a_new_branch_at_the_requested_commit() {
+    let repo = loopflow_test_support::TestRepo::new();
+    let fixture = task_fixture_at("FIX-2", repo.path().canonicalize().unwrap()).await;
+    let first = repo.head_sha();
+    repo.create_file("later.txt", "after the requested commit");
+    repo.stage_all();
+    repo.commit("Later work");
+    repo.push();
+    let later = repo.head_sha();
+    assert_ne!(first, later);
+
+    let options = super::TaskProcessOptions {
+        name: Some("forked".into()),
+        start_at: Some(first.clone()),
+        from_last_fetch: true,
+        ..Default::default()
+    };
+    let prepared =
+        super::prepare_task_placement(&fixture.store, repo.path(), &fixture.task, None, &options)
+            .await
+            .unwrap();
+    assert_eq!(prepared.checkout_rev, first);
+    assert_eq!(prepared.plan.base_ref, later);
 }

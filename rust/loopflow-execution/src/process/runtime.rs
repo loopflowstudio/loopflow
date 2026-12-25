@@ -97,7 +97,7 @@ impl LfProcessRuntime {
         )?;
         // Continue the Session's attribution; the manifest still describes the
         // actual process cwd supplied by the caller.
-        spec.subjects = crate::ops::human_session::capture_subjects(&next);
+        spec.subjects = crate::ops::session::capture_subjects(&next);
         let result = SessionRecorder::begin_reserved_at(
             &home,
             spec,
@@ -321,6 +321,7 @@ impl LfProcessRuntime {
         provider: String,
         model: Option<String>,
         resume_thread: Option<&AgentSessionId>,
+        route: &loopflow_storage::session::TurnRoute,
     ) -> anyhow::Result<()> {
         let mut runtime = self.0.lock().expect("Process runtime mutex poisoned");
         if runtime.settled_outcome.is_some() {
@@ -350,7 +351,8 @@ impl LfProcessRuntime {
             resume_thread,
             || close_session_agent_process(store, session),
         )?;
-        let recorded = store.record_session_agent(session, &next, &provider, model.as_deref());
+        let recorded =
+            store.record_session_agent(session, &next, &provider, model.as_deref(), route);
         // The old attachment is gone either way; a failed write must not
         // leave the runtime holding it.
         runtime.owner = Some(crate::harness::Recording {
@@ -670,7 +672,12 @@ mod tests {
             .release_session_attachment("resume", &attached)
             .unwrap();
         store
-            .save_session_steer("resume", "Test author", "Keep this direction")
+            .save_session_steer(
+                "resume",
+                "Test author",
+                "Keep this direction",
+                loopflow_storage::steer::SteerDeliveryMode::Immediate,
+            )
             .unwrap();
         let pending =
             serde_json::to_value(store.session_steers("resume", 0, 100).unwrap()).unwrap();

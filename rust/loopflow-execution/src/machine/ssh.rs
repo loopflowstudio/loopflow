@@ -4,7 +4,10 @@ use std::io::IsTerminal;
 use std::os::fd::OwnedFd;
 use std::os::unix::net::UnixStream;
 use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
 
+pub const REPO_ID_ENV: &str = "LF_REPO_ID";
+pub const REMOTE_REPO_ENV: &str = "LF_REMOTE_REPO";
 pub const EXPECTED_MACHINE_ID_ENV: &str = "LF_EXPECTED_MACHINE_ID";
 /// Shell that finds `lf` in standard tool directories before lf can repair its
 /// own `PATH`: non-interactive SSH skips shell profiles.
@@ -70,8 +73,27 @@ pub async fn request(
     args: &[String],
     input: Option<&[u8]>,
 ) -> anyhow::Result<Vec<u8>> {
+    request_with_env(machine, args, input, &[], false).await
+}
+
+pub async fn request_with_env(
+    machine: &loopflow_model::durable::Machine,
+    args: &[String],
+    input: Option<&[u8]>,
+    environment: &[(&str, &str)],
+    forward_agent: bool,
+) -> anyhow::Result<Vec<u8>> {
     let bound = std::time::Duration::from_secs(if input.is_some() { 300 } else { 20 });
-    request_at(&machine.id, &machine.route, args, input, bound).await
+    request_at(
+        &machine.id,
+        &machine.route,
+        args,
+        input,
+        bound,
+        environment,
+        forward_agent,
+    )
+    .await
 }
 
 pub async fn request_at(
@@ -80,15 +102,22 @@ pub async fn request_at(
     args: &[String],
     input: Option<&[u8]>,
     bound: std::time::Duration,
+    environment: &[(&str, &str)],
+    forward_agent: bool,
 ) -> anyhow::Result<Vec<u8>> {
     use tokio::io::AsyncWriteExt;
     let cmd = std::iter::once("lf".to_string())
         .chain(args.iter().cloned())
         .collect::<Vec<_>>();
-    let preamble = build_lf_preamble(&cmd, &[(EXPECTED_MACHINE_ID_ENV, machine.as_str())]);
+    let mut environment = environment.to_vec();
+    environment.push((EXPECTED_MACHINE_ID_ENV, machine.as_str()));
+    let preamble = build_lf_preamble(&cmd, &environment);
     let mut command = tokio::process::Command::new("ssh");
     command
-        .args(crate::machine_route::bounded_ssh_args(route, false)?)
+        .args(crate::machine_route::bounded_ssh_args(
+            route,
+            forward_agent,
+        )?)
         .arg(preamble)
         .stdin(if input.is_some() {
             Stdio::piped()
@@ -185,12 +214,17 @@ impl Pipe {
     /// Why the destination closed the pipe before answering: an `lf` too old
     /// for the entry, one that failed, or SSH's own failure, with what it
     /// said. `code` is what the failure means for the request.
-    pub fn ended(&mut self, code: crate::engine::ErrorCode) -> anyhow::Error {
+    pub fn ended(
+        &mut self,
+        code: crate::engine::ErrorCode,
+        until: Option<Instant>,
+    ) -> anyhow::Error {
         use crate::engine::{Error, ErrorCode};
-        let status = self.child.wait();
+        let status = self.exit_status(until);
         let said = self
             .said
             .take()
+            .filter(|reader| until.is_none() || reader.is_finished())
             .and_then(|said| said.join().ok())
             .unwrap_or_default();
         let said = String::from_utf8_lossy(&said);
@@ -210,6 +244,7 @@ impl Pipe {
                 return crate::runtime::block_on(super::client::incompatible_on(
                     &self.machine,
                     refusal,
+                    until,
                 ))
                 .into();
             }
@@ -222,7 +257,7 @@ impl Pipe {
             Ok(Some(code)) => format!(
                 "{}; check `{}`",
                 destination(format!(
-                    "lf on {name} exited with status {code} before answering"
+                    "lf --machine {name} exited with status {code} before answering"
                 )),
                 super::connection::status_command(&name)
             ),
@@ -233,6 +268,25 @@ impl Pipe {
             code => Error::new(code, message),
         }
         .into()
+    }
+
+    fn exit_status(&mut self, until: Option<Instant>) -> std::io::Result<std::process::ExitStatus> {
+        let Some(until) = until else {
+            return self.child.wait();
+        };
+        loop {
+            let status = self.child.try_wait()?;
+            if let Some(status) =
+                status.filter(|_| self.said.as_ref().is_none_or(|r| r.is_finished()))
+            {
+                return Ok(status);
+            }
+            let left = until.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                return status.ok_or_else(|| std::io::ErrorKind::TimedOut.into());
+            }
+            std::thread::sleep(left.min(Duration::from_millis(5)));
+        }
     }
 }
 
@@ -325,7 +379,7 @@ pub fn run_ssh(dest: &str, forward_agent: bool, preamble: &str) -> anyhow::Resul
 
 #[cfg(test)]
 mod tests {
-    use super::{build_preamble, command_result};
+    use super::{build_preamble, command_result, EXPECTED_MACHINE_ID_ENV, REPO_ID_ENV};
     #[test]
     fn repository_addressed_transport_preserves_arguments_in_the_home_directory() {
         use std::os::unix::fs::PermissionsExt;
@@ -333,19 +387,24 @@ mod tests {
         let bin = dir.path().join(".local/bin");
         std::fs::create_dir_all(&bin).unwrap();
         let lf = bin.join("lf");
-        std::fs::write(&lf, "#!/bin/sh\nprintf '%s\\n' \"$PWD\" \"$@\"\n").unwrap();
+        std::fs::write(
+            &lf,
+            "#!/bin/sh\nprintf '%s\\n' \"$PWD\" \"$LF_REPO_ID\" \"$@\"\n",
+        )
+        .unwrap();
         std::fs::set_permissions(&lf, std::fs::Permissions::from_mode(0o755)).unwrap();
         let script = build_preamble(
             &[
                 "lf".into(),
-                "--repo-id".into(),
-                "repo_exact".into(),
-                "--task".into(),
+                "--work".into(),
                 "task_exact".into(),
                 ":".into(),
                 "literal 'draft'; $(false)".into(),
             ],
-            &[("LF_EXPECTED_MACHINE_ID", "home_fixture")],
+            &[
+                (EXPECTED_MACHINE_ID_ENV, "home_fixture"),
+                (REPO_ID_ENV, "repo_exact"),
+            ],
         );
         let output = std::process::Command::new("/bin/bash")
             .args(["-c", &script])
@@ -365,9 +424,8 @@ mod tests {
         assert_eq!(
             &lines[1..],
             &[
-                "--repo-id",
                 "repo_exact",
-                "--task",
+                "--work",
                 "task_exact",
                 ":",
                 "literal 'draft'; $(false)"

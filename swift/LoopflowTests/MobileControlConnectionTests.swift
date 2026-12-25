@@ -6,6 +6,72 @@ import Testing
 
 @MainActor
 struct MobileControlConnectionTests {
+    @Test(arguments: ["redeem", "expired_again", "closed", "ended"])
+    func expiredTerminalTicketRetriesAttachOnlyOnce(next: String) async throws {
+        let peer = PhoneControlPeer(machine: "paired-machine", terminalEnds: next == "ended")
+        defer { peer.close() }
+        let endpoint = ServerEndpoint(
+            client: ServerClientIdentity(kind: "mobile", platform: "ios", name: "Loopflow", version: "test"),
+            control: { peer }, ticketed: { throw RegistryQueryError("Unexpected bulk ticket") })
+        let expired = ServerError(code: "conflict", message: "Ticket expired", data: .object(["reason": .string("ticket_expired")]))
+        let carrier = TerminalFixtureCarrier()
+        var redeemed: [String] = []
+        var current = true
+        let client = RemoteMobileClient(
+            savedMachine: SavedMachine(endpoint: try #require(URL(string: "https://machine.invalid")), machineID: "paired-machine"),
+            endpoint: endpoint, openTerminal: { _, ticket in
+                redeemed.append(ticket)
+                if redeemed.count == 1 {
+                    current = next != "closed"
+                    throw expired
+                }
+                if next == "expired_again" { throw expired }
+                return carrier
+            })
+
+        do {
+            let attachment = try await client.terminalAttachment(.shell, task: "task_phone") { current }
+            #expect(next == "redeem")
+            attachment.close()
+        } catch {
+            if next == "closed" { #expect(error is CancellationError) }
+            else {
+                #expect(next == "expired_again" || next == "ended")
+                #expect((error as? ServerError)?.ticketExpired == true)
+            }
+        }
+        #expect(redeemed == (["closed", "ended"].contains(next) ? ["ticket-1"] : ["ticket-1", "ticket-2"]))
+        // Each ticket first looks up which Machine and Workspace hold the shell.
+        let attach = ["work.show", "workspace.ls", "workspace.shell.attach"].map(JSONValue.string)
+        #expect(await peer.operations == (next == "closed" ? attach : attach + attach))
+    }
+
+    @Test func idleControlLossAndReturnDoNotNeedATaskListReading() async throws {
+        let first = PhoneControlPeer(machine: "paired-machine")
+        let next = PhoneControlPeer(machine: "paired-machine")
+        defer { first.close(); next.close() }
+        let peers = Mutex([first, next])
+        let endpoint = ServerEndpoint(
+            client: ServerClientIdentity(kind: "mobile", platform: "ios", name: "Loopflow", version: "test"),
+            control: { try peers.withLock {
+                guard !$0.isEmpty else { throw RegistryQueryError("Unexpected hello") }
+                return $0.removeFirst()
+            } },
+            ticketed: { throw RegistryQueryError("Unexpected ticket") })
+        let client = RemoteMobileClient(
+            savedMachine: SavedMachine(endpoint: try #require(URL(string: "https://machine.invalid")), machineID: "paired-machine"),
+            endpoint: endpoint)
+        let changes = PendingChanges(send: { _, _ in nil }, transportReportsLink: true)
+        client.reportControlLink(to: changes)
+        #expect(try await client.themeChoice() == "fixture-theme")
+        #expect(changes.link == .connected)
+
+        first.close()
+        try await eventually("control closes even with no subscriptions", timeout: .seconds(2)) { changes.link == .blip }
+        #expect(try await client.themeChoice() == "fixture-theme")
+        #expect(changes.link == .connected)
+    }
+
     @Test(arguments: [nil, "other-machine"] as [String?])
     func aRejectedWelcomeClosesTheLinkAndTheNextRequestGreetsAgain(machine: String?) async throws {
         let rejected = PhoneControlPeer(machine: machine)
@@ -46,11 +112,14 @@ private actor PhoneControlPeer: ServerCarrier {
     private let responses: AsyncStream<Data>
     private nonisolated let reply: AsyncStream<Data>.Continuation
     private nonisolated let closeState = Mutex(false)
+    private let terminalEnds: Bool
+    private(set) var operations: [JSONValue] = []
 
     nonisolated var closed: Bool { closeState.withLock { $0 } }
 
-    init(machine: String?) {
+    init(machine: String?, terminalEnds: Bool = false) {
         self.machine = machine
+        self.terminalEnds = terminalEnds
         (responses, reply) = AsyncStream.makeStream()
     }
 
@@ -67,10 +136,24 @@ private actor PhoneControlPeer: ServerCarrier {
             ]
         } else {
             guard case .string(let id) = request["id"] else { throw RegistryQueryError("Missing request ID") }
-            response = [
-                "type": "response", "id": id, "trace_id": "fixture", "revisions": NSNull(),
-                "result": ["path": "/config.yaml", "key": "theme", "value": "fixture-theme", "lifecycle": "live"],
-            ]
+            let kind = request["operation"]["kind"]
+            operations.append(kind)
+            let attaches = operations.filter { $0 == .string("workspace.shell.attach") }.count
+            if kind == .string("workspace.shell.attach") && terminalEnds && attaches == 2 {
+                response = ["type": "error", "id": id, "code": "not_found",
+                            "message": "Shell ended", "data": NSNull(), "revisions": NSNull()]
+            } else {
+                let result: [String: Any] = if kind == .string("workspace.shell.attach") {
+                    ["ticket": "ticket-\(attaches)", "expires_in_ms": 1]
+                } else if kind == .string("work.show") {
+                    try Self.fixture("contract_work", key: "detail")
+                } else if kind == .string("workspace.ls") {
+                    try Self.fixture("contract_workspace")
+                } else {
+                    ["path": "/config.yaml", "key": "theme", "value": "fixture-theme", "lifecycle": "live"]
+                }
+                response = ["type": "response", "id": id, "trace_id": "fixture", "revisions": NSNull(), "result": result]
+            }
         }
         reply.yield(try JSONSerialization.data(withJSONObject: response))
     }
@@ -79,8 +162,24 @@ private actor PhoneControlPeer: ServerCarrier {
         await responses.first { _ in true }
     }
 
+    private static func fixture(_ name: String, key: String? = nil) throws -> [String: Any] {
+        let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .appendingPathComponent("../../tests/fixtures/dto/\(name).json").standardized
+        let value = try JSONSerialization.jsonObject(with: Data(contentsOf: url))
+        let object = try #require(value as? [String: Any])
+        guard let key else { return object }
+        return try #require(object[key] as? [String: Any])
+    }
+
     nonisolated func close() {
         closeState.withLock { $0 = true }
         reply.finish()
     }
+}
+
+@MainActor
+private final class TerminalFixtureCarrier: TerminalCarrier {
+    func sendBytes(_ bytes: Data) async throws { Issue.record("Redeeming a ticket must not send input") }
+    func receiveBytes() async throws -> Data { throw CancellationError() }
+    func close() {}
 }

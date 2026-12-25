@@ -1,0 +1,11 @@
+{
+  "type": "response",
+  "id": "turn-fork-1",
+  "trace_id": "4b0e1f2a-9c3d-4e5f-8a6b-7c8d9e0f1a2b",
+  "result": {
+    "work": "task_00000000000000000000000000000002",
+    "identifier": "LOO-13",
+    "url": "loopflow://loopflow/task/LOO-13"
+  },
+  "revisions": null
+}

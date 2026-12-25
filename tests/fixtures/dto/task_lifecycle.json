@@ -28,8 +28,8 @@
         "state": "idle",
         "step": null
       },
-      "graph_name": "delivery",
-      "graph_source": null,
+      "graph_name": "code",
+      "graph_source": "builtin",
       "latest_graph_process": {
         "compiled": {
           "name": "delivery",
@@ -451,30 +451,7 @@
         "updated_at": "2026-10-28T02:59:03Z",
         "wave": "product",
         "work": {
-          "graph": {
-            "current_step": null,
-            "control": {
-              "action": "done",
-              "label": "Done"
-            },
-            "name": "delivery",
-            "position": {
-              "kind": "at",
-              "step": "end"
-            },
-            "sentence": "At its end.",
-            "steps": [
-              {
-                "kind": "stage",
-                "name": "hold"
-              },
-              {
-                "kind": "stage",
-                "name": "task complete FIX-1"
-              }
-            ],
-            "breakpoints": []
-          },
+          "graph": null,
           "graph_processes": [
             {
               "ended_at": 1793156346,
@@ -577,30 +554,7 @@
         }
       ],
       "overview": {
-        "graph": {
-          "current_step": null,
-          "control": {
-            "action": "done",
-            "label": "Done"
-          },
-          "name": "delivery",
-          "position": {
-            "kind": "at",
-            "step": "end"
-          },
-          "sentence": "At its end.",
-          "steps": [
-            {
-              "kind": "stage",
-              "name": "hold"
-            },
-            {
-              "kind": "stage",
-              "name": "task complete FIX-1"
-            }
-          ],
-          "breakpoints": []
-        },
+        "graph": null,
         "graph_processes": [
           {
             "ended_at": 1793156346,
@@ -674,8 +628,8 @@
           "state": "idle",
           "step": null
         },
-        "graph_name": "delivery",
-        "graph_source": null,
+        "graph_name": "code",
+        "graph_source": "builtin",
         "latest_graph_process": {
           "compiled": {
             "name": "delivery",
@@ -1082,8 +1036,8 @@
         "state": "running",
         "step": "session serve -- python3 /var/folders/m6/r3tllnrs1yq7yfbwm680tss40000gn/T/.tmpH8HBDJ/hold.py"
       },
-      "graph_name": "delivery",
-      "graph_source": null,
+      "graph_name": "code",
+      "graph_source": "builtin",
       "latest_graph_process": {
         "compiled": {
           "name": "delivery",
@@ -1489,33 +1443,7 @@
         "updated_at": "2026-10-28T02:59:03Z",
         "wave": "product",
         "work": {
-          "graph": {
-            "current_step": 1,
-            "control": {
-              "action": "pause",
-              "label": "task complete FIX-1"
-            },
-            "name": "delivery",
-            "position": {
-              "at": "task complete FIX-1",
-              "kind": "run",
-              "lf_process_id": "1a6eca5d-1b13-4239-981d-abe5e0713e34",
-              "running": true,
-              "step": "start"
-            },
-            "sentence": "task complete FIX-1 is running.",
-            "steps": [
-              {
-                "kind": "stage",
-                "name": "hold"
-              },
-              {
-                "kind": "stage",
-                "name": "task complete FIX-1"
-              }
-            ],
-            "breakpoints": []
-          },
+          "graph": null,
           "graph_processes": [
             {
               "ended_at": null,
@@ -1602,33 +1530,7 @@
         }
       ],
       "overview": {
-        "graph": {
-          "current_step": 1,
-          "control": {
-            "action": "pause",
-            "label": "task complete FIX-1"
-          },
-          "name": "delivery",
-          "position": {
-            "at": "task complete FIX-1",
-            "kind": "run",
-            "lf_process_id": "1a6eca5d-1b13-4239-981d-abe5e0713e34",
-            "running": true,
-            "step": "start"
-          },
-          "sentence": "task complete FIX-1 is running.",
-          "steps": [
-            {
-              "kind": "stage",
-              "name": "hold"
-            },
-            {
-              "kind": "stage",
-              "name": "task complete FIX-1"
-            }
-          ],
-          "breakpoints": []
-        },
+        "graph": null,
         "graph_processes": [
           {
             "ended_at": null,
@@ -1702,8 +1604,8 @@
           "state": "running",
           "step": "session serve -- python3 /var/folders/m6/r3tllnrs1yq7yfbwm680tss40000gn/T/.tmpH8HBDJ/hold.py"
         },
-        "graph_name": "delivery",
-        "graph_source": null,
+        "graph_name": "code",
+        "graph_source": "builtin",
         "latest_graph_process": {
           "compiled": {
             "name": "delivery",

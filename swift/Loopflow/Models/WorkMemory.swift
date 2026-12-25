@@ -7,15 +7,6 @@ public enum MemoryTarget: Hashable, Sendable, Encodable {
     case wave(String)
     case task(String)
 
-    var flags: [String] {
-        switch self {
-        case .ambient: []
-        case .repository: ["--repository"]
-        case .wave(let id): ["--wave", id]
-        case .task(let id): ["--task", id]
-        }
-    }
-
     public var id: String? {
         switch self {
         case .ambient, .repository: nil

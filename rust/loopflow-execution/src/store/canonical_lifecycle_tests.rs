@@ -160,19 +160,14 @@ fn canonical_ids_commands_read_the_upgraded_work_and_native_history() {
             .unwrap()
     };
     // The released checkout predates Git locators; establish it as the original.
-    let bound = lf(&[
-        "config",
-        "repository",
-        "--bind",
-        "REPO_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
-    ]);
+    let bound = lf(&["repo", "--bind", "REPO_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"]);
     assert!(
         bound.status.success(),
         "{}",
         String::from_utf8_lossy(&bound.stderr)
     );
     for args in [
-        vec!["desktop", "task", "lOo-506", "--json"],
+        vec!["work", "pane", "lOo-506", "--json"],
         vec![
             "task",
             "status",
@@ -185,8 +180,8 @@ fn canonical_ids_commands_read_the_upgraded_work_and_native_history() {
             "FFFFFFFF-FFFF-4FFF-8FFF-FFFFFFFFFFFF",
             "--json",
         ],
-        vec!["session", "history", SESSION, "--json"],
-        vec!["history", "show", SESSION, "--json"],
+        vec!["session", "show", SESSION, "--receipts", "--json"],
+        vec!["session", "show", SESSION, "--history", "--json"],
     ] {
         let output = lf(&args);
         assert!(
@@ -201,7 +196,7 @@ fn canonical_ids_commands_read_the_upgraded_work_and_native_history() {
             "{json}"
         );
         assert!(!json.contains(PROCESS), "{json}");
-        if args[1] == "show" {
+        if args.contains(&"--history") {
             let canonical = args[2].to_ascii_lowercase();
             assert!(json.contains(&canonical), "{json}");
         }

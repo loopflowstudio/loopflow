@@ -62,18 +62,29 @@ fn session_cli_uses_one_truthful_resolution_contract() {
     assert!(!help.contains("iterate"));
     assert!(!help.contains("complete"));
     assert!(!help.contains("ready"));
-    assert!(help.contains("resume"));
-    assert!(help.contains("new"));
+    for verb in ["resume", "ls", "restart"] {
+        assert!(
+            help.lines()
+                .any(|line| line.trim_start().starts_with(&format!("{verb} "))),
+            "{help}"
+        );
+    }
+    for alias in ["attach", "list", "new", "switch", "move"] {
+        assert!(
+            !help
+                .lines()
+                .any(|line| line.trim_start().starts_with(&format!("{alias} "))),
+            "{help}"
+        );
+    }
+    assert!(help.contains("restart"));
     assert!(!help.contains("connect"));
-    assert!(!help
-        .lines()
-        .any(|line| line.trim_start().starts_with("attach ")));
     assert!(!help.contains("accept"));
     assert!(!help.contains("decline"));
     assert!(!help.contains("send-back"));
 
     for flag in ["--resume", "--events"] {
-        let removed = run(home.path(), &["history", "show", "historical-input", flag]);
+        let removed = run(home.path(), &["session", "show", "historical-input", flag]);
         assert_eq!(removed.status.code(), Some(2));
         assert!(String::from_utf8_lossy(&removed.stderr)
             .contains(&format!("unexpected argument '{flag}'")));
@@ -92,11 +103,14 @@ fn session_cli_uses_one_truthful_resolution_contract() {
         assert!(!output.status.success());
         assert!(String::from_utf8_lossy(&output.stderr).contains("unrecognized subcommand"));
     }
-    // A relay that names no host is told the form it takes.
-    let output = run(home.path(), &["session", "attach", "missing-session"]);
+    // The explicit terminal marker still selects the legacy relay path.
+    let output = run(
+        home.path(),
+        &["session", "resume", "--terminal", "not-a-terminal-id"],
+    );
     assert!(!output.status.success());
     assert!(String::from_utf8_lossy(&output.stderr)
-        .contains("lf session attach names `--terminal TERMINAL_ID`"));
+        .contains("lf session resume names `--terminal TERMINAL_ID`"));
     let output = run(
         home.path(),
         &[
@@ -112,6 +126,33 @@ fn session_cli_uses_one_truthful_resolution_contract() {
         String::from_utf8_lossy(&output.stderr).trim(),
         "Error: Session missing-session was not found"
     );
+}
+
+#[test]
+fn session_restart_on_a_harness_moves_only_that_harness() {
+    let home = tempfile::tempdir().unwrap();
+    let repo = loopflow_test_support::TestRepo::new();
+    let (target, ..) = prepare_conversation(home.path(), repo.path(), "claude", "Switch me");
+    let (other, ..) = prepare_conversation(home.path(), repo.path(), "opencode", "Leave me alone");
+
+    let invoke = |args: &[&str]| -> serde_json::Value {
+        let output = command(home.path(), args)
+            .current_dir(repo.path())
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{args:?}: {output:?}");
+        serde_json::from_slice(&output.stdout).unwrap()
+    };
+    let switched = invoke(&[
+        "session", "restart", "--on", "claude", "-a", "codex", "--all", "--json",
+    ]);
+    assert_eq!(switched["moved"][0]["id"], target, "{switched}");
+    assert_eq!(switched["pending"], serde_json::json!([]));
+    assert_eq!(switched["skipped"], serde_json::json!([]));
+    let card = |id: &str| invoke(&["session", "show", id, "--json"]);
+    assert_eq!(card(&target)["session"]["provider"], "codex");
+    assert_eq!(card(&other)["session"]["provider"], "opencode");
+    assert_eq!(switched["moved"].as_array().unwrap().len(), 1, "{switched}");
 }
 
 #[cfg(unix)]
@@ -165,7 +206,7 @@ fn development_session_handoff_keeps_its_binary_and_home() {
         String::from_utf8_lossy(&prepared.stderr)
     );
     let output = command(env!("CARGO_BIN_EXE_lf"))
-        .args(["desktop", "sessions", "--json", "--all"])
+        .args(["session", "ls", "--json", "--all"])
         .output()
         .unwrap();
     assert!(
@@ -221,7 +262,10 @@ fn prepared_conversation_keeps_captured_input_without_a_run_before_provider_star
     assert!(dir.join("prepared").exists());
     assert!(!dir.join("provider-clients").exists());
     assert!(!dir.join("terminal.json").exists());
-    let inspected = run(home.path(), &["history", "show", &id, "--json"]);
+    let inspected = run(
+        home.path(),
+        &["session", "show", &id, "--history", "--json"],
+    );
     assert!(
         inspected.status.success(),
         "{}",
@@ -231,7 +275,7 @@ fn prepared_conversation_keeps_captured_input_without_a_run_before_provider_star
     assert_eq!(inspected["artifact_key"], run_id.as_str());
     assert_eq!(inspected["caller_artifact_key"], CALLER);
     assert!(inspected["recorded_outcome"].is_null());
-    let listed = run(home.path(), &["session", "card", &id, "--json"]);
+    let listed = run(home.path(), &["session", "show", &id, "--json"]);
     assert!(
         listed.status.success(),
         "{}",
@@ -242,17 +286,13 @@ fn prepared_conversation_keeps_captured_input_without_a_run_before_provider_star
     assert!(!dir.join("events.jsonl").exists());
     let db = rusqlite::Connection::open(home.path().join("loopflow.db")).unwrap();
     assert_eq!(
-        db.query_row(
-            "SELECT count(*) FROM sqlite_master WHERE type='table' AND name='runs'",
-            [],
-            |row| row.get::<_, i64>(0)
-        )
-        .unwrap(),
+        db.query_row("SELECT count(*) FROM runs", [], |row| row.get::<_, i64>(0))
+            .unwrap(),
         0
     );
     assert_eq!(
         db.query_row(
-            "SELECT count(*) FROM session_events WHERE kind='captured' AND session_id=?1",
+            "SELECT count(*) FROM session_inputs WHERE session_id=?1",
             [&id],
             |row| row.get::<_, i64>(0)
         )
@@ -290,8 +330,8 @@ fn boundary_launch_and_resume_remain_openable_while_provider_waits() {
             )
             .unwrap();
             db.execute(
-                "UPDATE session_events SET provider_thread='ses_resume-proof',provider_account=NULL
-                 WHERE session_id=?1 AND kind='captured' AND receipt_key=?2",
+                "UPDATE session_inputs SET provider_thread='ses_resume-proof',provider_account=NULL
+                 WHERE session_id=?1 AND receipt_key=?2",
                 [id, run_id],
             )
             .unwrap();
@@ -376,7 +416,7 @@ fn boundary_launch_and_resume_remain_openable_while_provider_waits() {
         let mut reopened = second.wait_with_output().unwrap();
         reopened.stdout = std::fs::read(metadata_stdout).unwrap();
         reopened.stderr = std::fs::read(metadata_stderr).unwrap();
-        let active = run(home.path(), &["session", "card", id, "--json"]);
+        let active = run(home.path(), &["session", "show", id, "--json"]);
         // Release the owned provider before asserting, including on the failure path.
         first.stdin.take().unwrap().write_all(b"done\n").unwrap();
         let first = first.wait_with_output().unwrap();
@@ -389,7 +429,7 @@ fn boundary_launch_and_resume_remain_openable_while_provider_waits() {
         let reopened: serde_json::Value = serde_json::from_slice(&reopened.stdout).unwrap();
         assert!(reopened.get("run_id").is_none());
         let selected: String = rusqlite::Connection::open(home.path().join("loopflow.db")).unwrap()
-            .query_row("SELECT receipt_key FROM session_events WHERE seq=(SELECT current_capture FROM agent_sessions WHERE id=?1)", [id], |row| row.get(0)).unwrap();
+            .query_row("SELECT receipt_key FROM session_inputs WHERE seq=(SELECT current_capture FROM agent_sessions WHERE id=?1)", [id], |row| row.get(0)).unwrap();
         assert_eq!(std::fs::read_to_string(evidence).unwrap(), selected);
         let caller: loopflow_execution::process::AgentCaller =
             serde_json::from_slice(&std::fs::read(home.path().join("resumed.caller")).unwrap())
@@ -418,7 +458,7 @@ fn boundary_launch_and_resume_remain_openable_while_provider_waits() {
             rows["session"]["state"].clone()
         };
         assert_eq!(state(active), "active");
-        let ended = run(home.path(), &["session", "card", id, "--json"]);
+        let ended = run(home.path(), &["session", "show", id, "--json"]);
         assert_ne!(state(ended), "active");
         if !resume {
             let manifest: serde_json::Value =
@@ -675,11 +715,11 @@ fn explicit_parent_shows_under_parent_and_update_reparents_without_cycles() {
     let cleared = json(lf(&["task", "status", &apart_name, "--json"], None));
     assert_eq!(cleared["parent"]["id"], cleared["task"]["parent_id"]);
 
-    // `lf task show` carries the same two keys as `lf task status`.
-    let shown = json(lf(&["task", "show", &parent_name, "--json"], None));
+    // The released Desktop pane and legacy status carry the same family keys.
+    let shown = json(lf(&["task", "pane", &parent_name, "--json"], None));
     assert_eq!(shown["parent"]["id"], shown["row"]["task"]["parent_id"]);
     assert_eq!(shown["children"][0]["identifier"], child_name);
-    let shown = json(lf(&["task", "show", &child_name, "--json"], None));
+    let shown = json(lf(&["task", "pane", &child_name, "--json"], None));
     assert_eq!(shown["parent"]["identifier"], parent_name);
     assert_eq!(shown["children"], serde_json::json!([]));
 
@@ -696,21 +736,20 @@ fn explicit_parent_shows_under_parent_and_update_reparents_without_cycles() {
     assert_eq!(status["task"]["parent_id"], parent_id);
     assert_eq!(status["children"], serde_json::json!([]));
 
-    let shown = lf(&["task", "status", &parent_name], None);
+    let shown = lf(&["work", "ls", "--work", &parent_name], None);
+    // The first line names the repository; the selected subtree follows.
+    let mut lines = shown.lines().skip(1);
     assert!(
-        shown.lines().any(|line| line.split_whitespace().eq([
-            "child:",
-            child_name.as_str(),
-            "Retry",
-            "budget",
-            "per",
-            "host",
-            "unstarted",
-        ])),
+        lines
+            .next()
+            .is_some_and(|line| line.starts_with(&parent_name)),
         "{shown}"
     );
-    let shown = lf(&["task", "status", &child_name], None);
-    assert!(shown.contains(&format!("parent: {parent_name}")), "{shown}");
+    assert!(
+        lines.any(|line| line.starts_with(&format!("  {child_name}"))
+            && line.ends_with("Retry budget per host")),
+        "{shown}"
+    );
 }
 
 #[test]
@@ -856,7 +895,7 @@ fn a_merged_parent_stays_open_until_it_is_completed_with_its_children() {
     assert_ne!(status["lifecycle"], "done");
     let written: (Option<i64>, i64) = database
         .query_row(
-            "SELECT (SELECT request FROM task_completion_requests WHERE task_id=?1),
+            "SELECT (SELECT completion_request FROM work_local WHERE work_id=?1),
                     (SELECT COUNT(*) FROM task_events WHERE task_id=?1
                          AND json_extract(kind_json,'$.kind') LIKE '%complet%')",
             [&parent_id],
@@ -953,7 +992,7 @@ fn a_merged_parent_stays_open_until_it_is_completed_with_its_children() {
     let (_, follow_up) = file("Cache responses per host", Some(&planned));
     database
         .execute(
-            "INSERT INTO task_graphs(task_id,graph,step,updated_at) VALUES(?1,?2,'end',1)",
+            "INSERT INTO runs(task_id,graph,step,updated_at) VALUES(?1,?2,'end',1)",
             rusqlite::params![
                 planned_id,
                 serde_json::json!({"name": "code", "steps": []}).to_string()
@@ -1044,7 +1083,7 @@ fn a_merged_parent_stays_open_until_it_is_completed_with_its_children() {
     }
     let request: Option<i64> = database
         .query_row(
-            "SELECT (SELECT request FROM task_completion_requests WHERE task_id=?1)",
+            "SELECT (SELECT completion_request FROM work_local WHERE work_id=?1)",
             [&unmerged_id],
             |row| row.get(0),
         )
@@ -1313,7 +1352,7 @@ fn available_lists_only_conversations_ready_for_input() {
 }
 
 fn listed(home: &std::path::Path, id: &str) -> serde_json::Value {
-    let output = run(home, &["session", "card", id, "--json"]);
+    let output = run(home, &["session", "show", id, "--json"]);
     assert!(output.status.success(), "{output:?}");
     let card: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
     card["session"].clone()
@@ -1558,7 +1597,7 @@ exit 2
                 );
             }
             if first {
-                let listed = inspect(&["desktop", "sessions", "--all", "--json"]);
+                let listed = inspect(&["session", "ls", "--all", "--json"]);
                 assert_eq!(listed.as_array().unwrap().len(), 1, "{listed}");
                 id = listed[0]["id"].as_str().unwrap().to_string();
                 assert_eq!(listed[0]["title"], title(name));
@@ -1612,7 +1651,7 @@ exit 2
                 terminal.contains("latest agent message: done"),
                 "{terminal}"
             );
-            let card = inspect(&["session", "card", &id, "--json"]);
+            let card = inspect(&["session", "show", &id, "--json"]);
             assert_eq!(card["session"]["title"], "Release notes");
         }
     }
@@ -1748,9 +1787,7 @@ fn session_inventory_pages_are_explicit_bounded_and_complete() {
     let home = tempfile::tempdir().unwrap();
     let output = run(
         home.path(),
-        &[
-            "session", "list", "--page", "--json", "--all", "--limit", "1",
-        ],
+        &["session", "ls", "--page", "--json", "--all", "--limit", "1"],
     );
     assert!(
         output.status.success(),
@@ -1848,7 +1885,7 @@ fn resume_shorthand_help_and_empty_worktree() {
     for args in [&["resume", "--help"][..], &["session", "resume", "--help"]] {
         let output = run(home.path(), args);
         assert!(output.status.success(), "{output:?}");
-        assert!(String::from_utf8_lossy(&output.stdout).contains("[ID]"));
+        assert!(String::from_utf8_lossy(&output.stdout).contains("[TARGET]"));
         assert!(String::from_utf8_lossy(&output.stdout).contains("--work"));
     }
     for args in [&["resume"][..], &["session", "resume"]] {
@@ -1933,8 +1970,8 @@ fn terminal_first_launch_and_failed_startup_reopen_the_same_conversation() {
     // Every start continues the one native conversation lf named.
     let native: Option<String> = db
         .query_row(
-            "SELECT max(provider_thread) FROM session_events
-             WHERE session_id=?1 AND kind='captured'",
+            "SELECT max(provider_thread) FROM session_inputs
+             WHERE session_id=?1",
             [id.as_str()],
             |row| row.get(0),
         )
@@ -2037,7 +2074,10 @@ fn prepared(home: &std::path::Path, args: &[&str]) -> serde_json::Value {
 fn session_new_restarts_the_same_conversation_on_a_seeded_thread() {
     let home = tempfile::tempdir().unwrap();
     let (id, input) = claude_conversation_with_transcript(home.path());
-    let record = prepared(home.path(), &["session", "new", &id, "--prepare", "--json"]);
+    let record = prepared(
+        home.path(),
+        &["session", "restart", &id, "--prepare", "--json"],
+    );
     assert_eq!(record["id"], id.as_str());
     let argv = record["open_argv"].as_array().unwrap();
     assert_eq!(argv[argv.len() - 3..], ["session", "resume", id.as_str()]);
@@ -2056,8 +2096,8 @@ fn session_new_restarts_the_same_conversation_on_a_seeded_thread() {
         .lock()
         .unwrap()
         .query_row(
-            "SELECT provider_thread FROM session_events
-             WHERE session_id=?1 AND kind='captured' AND receipt_key=?2",
+            "SELECT provider_thread FROM session_inputs
+             WHERE session_id=?1 AND receipt_key=?2",
             [id.as_str(), input.as_str()],
             |row| row.get(0),
         )
@@ -2250,7 +2290,7 @@ fn resume_admits_native_claude_and_codex_ids_and_keeps_their_identity() {
         let db = rusqlite::Connection::open(home.path().join("loopflow.db")).unwrap();
         let count: i64 = db
             .query_row(
-                "SELECT count(DISTINCT session_id) FROM session_events WHERE kind='captured' AND provider_thread=?1",
+                "SELECT count(DISTINCT session_id) FROM session_inputs WHERE provider_thread=?1",
                 [&id],
                 |row| row.get(0),
             )
@@ -2324,7 +2364,7 @@ fn program_status_cli_observes_available_without_completing_work() {
     let mut subscription = Child(
         command(
             home.path(),
-            &["desktop", "sessions", "--all", "--json", "--subscribe"],
+            &["session", "ls", "--all", "--json", "--subscribe"],
         )
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -2399,7 +2439,7 @@ fn program_status_cli_observes_available_without_completing_work() {
         "progress":null,"app":"fixture","title":null,"msg":"Use **literal** text?"}]})
     };
     let read_session = || {
-        let output = run(home.path(), &["desktop", "sessions", "--json", "--all"]);
+        let output = run(home.path(), &["session", "ls", "--json", "--all"]);
         assert!(output.status.success(), "{output:?}");
         let items: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
         items
@@ -2537,7 +2577,7 @@ fn instruction_inspection_reports_recorded_reasons_and_missing_evidence() {
         }
     ]);
     std::fs::write(&path, serde_json::to_vec(&artifact).unwrap()).unwrap();
-    let args = ["history", "show", &id, "--instructions"];
+    let args = ["session", "show", &id, "--instructions"];
     let output = run(home.path(), &args);
     assert!(
         output.status.success(),
@@ -2549,7 +2589,7 @@ fn instruction_inspection_reports_recorded_reasons_and_missing_evidence() {
     assert!(!text.contains("captured memory"));
     let output = run(
         home.path(),
-        &["history", "show", &id, "--instructions", "--json"],
+        &["session", "show", &id, "--instructions", "--json"],
     );
     assert!(output.status.success());
     let decisions: Vec<loopflow_execution::trace::ContextDecision> =
@@ -2558,7 +2598,7 @@ fn instruction_inspection_reports_recorded_reasons_and_missing_evidence() {
     assert_eq!(decisions[0].reason, "no Task or Wave association");
     assert!(!run(
         home.path(),
-        &["history", "show", &id, "--instructions", "--context"]
+        &["session", "show", &id, "--instructions", "--context"]
     )
     .status
     .success());

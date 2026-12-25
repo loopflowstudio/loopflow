@@ -1,24 +1,33 @@
 //! Standalone transport for shared reads and commands; owns no execution.
 mod answers;
 pub(crate) mod boundary;
+pub(crate) mod catalog;
 pub mod connect;
+mod continuity;
+mod idle_shutdown;
+mod live_tail;
 mod loopback;
+pub(crate) mod machines;
 mod maintenance;
 pub mod mobile;
 mod outbox;
+pub(crate) mod page_grant;
+#[cfg(test)]
+mod pauses;
 mod peers;
 pub(crate) mod plan_sync;
 mod recovery;
 mod remote;
 pub mod schema;
 mod service;
-mod session_runtime;
+pub(crate) mod session_runtime;
 mod subscriptions;
 mod ticket;
 mod wake;
 pub mod wire;
 
 pub use loopflow_execution::machine::socket_path;
+pub(crate) use session_runtime::HostedSessions;
 
 /// Each terminal bridge holds two descriptors, and a supervisor's default soft
 /// limit is low. macOS refuses a soft limit above `OPEN_MAX` even when the hard

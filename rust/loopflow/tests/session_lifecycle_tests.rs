@@ -5,7 +5,6 @@
 use loopflow_execution::process::attachment;
 mod support;
 
-use std::collections::BTreeSet;
 use std::io::Write;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
@@ -116,8 +115,13 @@ impl Fixture {
         serde_json::from_slice(&output.stdout).unwrap()
     }
 
+    /// `plan.list --all`, as the server reads it for this Machine.
+    fn planning(&self) -> Value {
+        support::plan_list(self.home.path(), self.repo.path(), None, None, true)
+    }
+
     fn sessions(&self) -> Vec<Value> {
-        serde_json::from_value(self.json(&["desktop", "sessions", "--all", "--json"])).unwrap()
+        serde_json::from_value(self.json(&["session", "ls", "--all", "--json"])).unwrap()
     }
 
     fn recorded_sessions(&self) -> Vec<Value> {
@@ -131,7 +135,7 @@ impl Fixture {
             .collect::<Result<Vec<_>, _>>()
             .unwrap();
         ids.iter()
-            .map(|id| self.json(&["session", "card", id, "--json"])["session"].clone())
+            .map(|id| self.json(&["session", "show", id, "--json"])["session"].clone())
             .collect()
     }
 
@@ -248,11 +252,7 @@ impl Fixture {
 
     fn captures(&self) -> i64 {
         self.db()
-            .query_row(
-                "SELECT count(*) FROM session_events WHERE kind='captured'",
-                [],
-                |row| row.get(0),
-            )
+            .query_row("SELECT count(*) FROM session_inputs", [], |row| row.get(0))
             .unwrap()
     }
 
@@ -269,12 +269,10 @@ impl Fixture {
         self.db()
             .query_row(
                 "SELECT s.id, s.title, s.title_source, s.completed_at IS NOT NULL
-                 FROM agent_sessions s JOIN session_events i ON i.session_id=s.id AND i.kind='captured'
+                 FROM agent_sessions s JOIN session_inputs i ON i.session_id=s.id
                  WHERE i.receipt_key=?1",
                 [run_id],
-                |row| {
-Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
-                },
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
             )
             .unwrap_or_else(|error| panic!("Capture {run_id} has no Session: {error}"))
     }
@@ -291,7 +289,7 @@ Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
                          ELSE coalesce(json_extract(m.payload,'$.evidence.subjects[0].source'),
                             CASE WHEN m.task_id IS s.task_id AND m.wave_id IS s.wave_id THEN s.work_source END)
                     END
-                 FROM agent_sessions s JOIN session_events i ON i.session_id=s.id AND i.kind='captured'
+                 FROM agent_sessions s JOIN session_inputs i ON i.session_id=s.id
                  LEFT JOIN history.session_history m ON m.session_id=s.id
                     AND m.receipt_key=i.receipt_key||':manifest.json'
                  WHERE i.receipt_key=?1",
@@ -429,7 +427,7 @@ fn task_checkout_prepares_the_conversation_and_manual_launch_reuses_it() {
         );
         assert_eq!(fixture.captures(), 1);
         let native: String = db.query_row(
-            "SELECT provider_thread FROM session_events WHERE session_id=?1 AND kind='captured' AND provider_thread IS NOT NULL ORDER BY seq DESC LIMIT 1",
+            "SELECT provider_thread FROM session_inputs WHERE session_id=?1 AND provider_thread IS NOT NULL ORDER BY seq DESC LIMIT 1",
             [&session], |row| row.get(0)).unwrap();
         assert!(
             !native.is_empty(),
@@ -502,12 +500,7 @@ fn work_first_repository_entry_preserves_primary_and_mixed_inventory() {
         .create_file(".lf/config.yaml", "agent: opencode:opencode/test-model\n");
     fixture.repo.stage_all();
     fixture.repo.commit("Configure repository conversation");
-    let preview = fixture.json(&["skill", "repo/session", "--context", "--json"]);
-    let prompt = preview["task_prompt"].as_str().unwrap();
-    assert!(prompt.contains("No saved Work or tracker is required"));
-    assert!(prompt.contains("skip setup checklists"));
-    assert!(prompt.contains("A first turn without a request is a reading pass"));
-    let empty = fixture.json(&["desktop", "plan", "--all", "--json"]);
+    let empty = fixture.planning();
     let primary = fixture.json(&["session", "resume", "--prepare", "--json"]);
     let again = fixture.json(&["session", "resume", "--prepare", "--json"]);
     assert_eq!(primary["id"], again["id"]);
@@ -554,10 +547,10 @@ fn work_first_repository_entry_preserves_primary_and_mixed_inventory() {
         "reopened": again,
         "task_primary": task_primary,
         "sessions": fixture.recorded_sessions(),
-        "roadmap": fixture.json(&["desktop", "plan", "--all", "--json"]),
+        "roadmap": fixture.planning(),
     });
     assert_eq!(fixture.count("agent_sessions"), 3);
-    assert_eq!(fixture.count("graph_processes"), 0);
+    assert_eq!(fixture.count("run_attempts"), 0);
     assert!(task.task.worktree.is_some());
     assert_work_first_capture(&population);
     let path = Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -635,7 +628,7 @@ fn personal_task_launch_resume_and_skill_graph_keep_native_identity() {
     let launch = fixture
         .command(&[
             "-i",
-            "--task",
+            "--work",
             task_id,
             "--agent",
             "codex",
@@ -665,7 +658,7 @@ fn personal_task_launch_resume_and_skill_graph_keep_native_identity() {
     let native: String = fixture
         .db()
         .query_row(
-            "SELECT provider_thread FROM session_events WHERE session_id=?1 AND kind='captured' AND provider_thread IS NOT NULL ORDER BY seq DESC LIMIT 1",
+            "SELECT provider_thread FROM session_inputs WHERE session_id=?1 AND provider_thread IS NOT NULL ORDER BY seq DESC LIMIT 1",
             [&session],
             |row| row.get(0),
         )
@@ -681,7 +674,7 @@ fn personal_task_launch_resume_and_skill_graph_keep_native_identity() {
         fixture
             .db()
             .query_row(
-                "SELECT provider_thread FROM session_events WHERE session_id=?1 AND kind='captured' AND provider_thread IS NOT NULL ORDER BY seq DESC LIMIT 1",
+                "SELECT provider_thread FROM session_inputs WHERE session_id=?1 AND provider_thread IS NOT NULL ORDER BY seq DESC LIMIT 1",
                 [&session],
                 |row| row.get::<_, String>(0)
             )
@@ -699,7 +692,7 @@ fn personal_task_launch_resume_and_skill_graph_keep_native_identity() {
     assert!(run.status.success(), "{run:?}");
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
     loop {
-        let status = fixture.json(&["desktop", "task", task_id, "--json"]);
+        let status = fixture.json(&["work", "pane", task_id, "--json"]);
         let finished = support::recorded_graphs(fixture.home.path())
             .first()
             .is_some_and(|graph| graph.0.is_some());
@@ -748,14 +741,6 @@ fn personal_task_launch_resume_and_skill_graph_keep_native_identity() {
     let terminal = fixture.run(&["-b", "--agent", "codex", "task", "run", task_id]);
     assert!(!terminal.status.success());
     assert_eq!(fixture.count("agent_sessions"), 2);
-    let removed = fixture.run(&["task", "delete", task_id]);
-    assert!(removed.status.success(), "{removed:?}");
-    let history = fixture.json(&["desktop", "task", task_id, "--json"]);
-    assert_eq!(history["tracker_state"]["state"], "removed");
-    assert_eq!(
-        history["execution"]["actions"]["reason"],
-        "Task was deleted; retained history is read-only"
-    );
     let refused = fixture
         .command(&["session", "resume", &session])
         .current_dir(fixture.repo.path())
@@ -858,7 +843,7 @@ fn conversation_keeps_its_name_and_identity_until_completed() {
         (saved_title.as_str(), saved_source.as_str()),
         ("Parser review", "human")
     );
-    let card = fixture.json(&["session", "card", &id, "--json"]);
+    let card = fixture.json(&["session", "show", &id, "--json"]);
     assert_eq!(card["session"]["id"], id);
     assert_eq!(card["session"]["state"], "closed");
 
@@ -893,7 +878,7 @@ fn sigint_records_session_interruption_and_retires_the_orphan() {
     }
     assert!(fixture.sessions().is_empty());
     assert!(fixture.session_row(&input).3);
-    let history = fixture.json(&["session", "history", &id, "--json"]);
+    let history = fixture.json(&["session", "show", &id, "--receipts", "--json"]);
     assert!(history["events"]
         .as_array()
         .unwrap()
@@ -1068,7 +1053,7 @@ fn inventory_scopes_before_paging_and_keeps_worktree_repository_identity() {
         "--json",
     ]);
     assert_eq!(current.as_array().unwrap().len(), 2);
-    let history = fixture.json(&["session", "card", "inventory-110", "--json"]);
+    let history = fixture.json(&["session", "show", "inventory-110", "--json"]);
     // A historical Session completion without an AgentProcess proves no death.
     assert_eq!(history["session"]["state"], "unknown");
     assert_eq!(
@@ -1112,7 +1097,7 @@ fn public_history_discovers_unlinked_native_receipts_without_borrowing_a_later_b
         .unwrap();
     let captures = fixture.count("agent_sessions");
     {
-        let command = vec!["history", "usage", "--days", "0", "--json"];
+        let command = vec!["usage", "--days", "0", "--json"];
         // Read Machine-wide: an unlinked receipt cannot belong to a repository subtree.
         let output = fixture
             .command(&command)
@@ -1137,7 +1122,7 @@ fn public_history_discovers_unlinked_native_receipts_without_borrowing_a_later_b
         assert_eq!(recovered["usage"]["input_tokens"], 12);
         assert_eq!(recovered["usage"]["final_streams"], 0);
         let mut filtered = command;
-        filtered.extend(["--task", task.task.id.as_str()]);
+        filtered.extend(["--work", task.task.id.as_str()]);
         assert!(fixture.json(&filtered).as_array().unwrap().is_empty());
     }
     assert_eq!(fixture.count("agent_sessions"), captures);
@@ -1304,33 +1289,7 @@ fn a_task_primary_is_one_of_its_own_conversations() {
     let several_path = fixture.repo.create_named_worktree("task-several");
     support::register_sibling_task(&task, "INF-124", "task-several", &several_path);
     let empty_path = fixture.repo.create_named_worktree("task-empty");
-    support::register_sibling_task(&task, "INF-125", "task-empty", &empty_path);
-    let converse = |checkout: &Path, opened_at: i64| -> String {
-        let before = fixture.launches().len();
-        let output = fixture
-            .command(&LAUNCH)
-            .current_dir(checkout)
-            .output()
-            .unwrap();
-        assert!(output.status.success(), "{output:?}");
-        let launches = fixture.launches();
-        let [launch] = &launches[before..] else {
-            panic!(
-                "expected one launch for {}, got {:?}",
-                checkout.display(),
-                &launches[before..]
-            );
-        };
-        let session = fixture.session_row(launch).0;
-        fixture
-            .db()
-            .execute(
-                "UPDATE agent_sessions SET opened_at=?2 WHERE id=?1",
-                rusqlite::params![session, opened_at],
-            )
-            .unwrap();
-        session
-    };
+    let empty = support::register_sibling_task(&task, "INF-125", "task-empty", &empty_path);
     let primary = |args: &[&str]| -> Value {
         fixture.json(
             &[
@@ -1349,6 +1308,31 @@ fn a_task_primary_is_one_of_its_own_conversations() {
             .map(|session| session["id"].as_str().unwrap().to_string())
             .collect()
     };
+    let converse = |issue: &str, checkout: &Path, opened_at: i64| -> String {
+        let before = members(issue);
+        let output = fixture
+            .command(&LAUNCH)
+            .current_dir(checkout)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+        // Recovery can launch providers for existing conversations independently.
+        let added: Vec<_> = members(issue)
+            .into_iter()
+            .filter(|id| !before.contains(id))
+            .collect();
+        let [session] = added.as_slice() else {
+            panic!("expected one new conversation for {issue}, got {added:?}");
+        };
+        fixture
+            .db()
+            .execute(
+                "UPDATE agent_sessions SET opened_at=?2 WHERE id=?1",
+                rusqlite::params![session, opened_at],
+            )
+            .unwrap();
+        session.clone()
+    };
 
     // No Session is different from an existing Session without native history.
     // Reading the Start offer must not admit either a Session or a turn.
@@ -1359,7 +1343,7 @@ fn a_task_primary_is_one_of_its_own_conversations() {
     assert!(members("INF-125").is_empty());
 
     // The Task's only unfinished interactive conversation is its primary.
-    let sole = converse(&sole_path, 1_000);
+    let sole = converse("INF-123", &sole_path, 1_000);
     let chosen = primary(&["inf-123"]);
     assert_eq!(chosen["id"], sole.as_str());
     // Its row is marked for its Task, and it stays a member of that Task.
@@ -1367,14 +1351,14 @@ fn a_task_primary_is_one_of_its_own_conversations() {
     assert_eq!(members("Inf-123"), std::slice::from_ref(&sole));
     for args in [
         vec!["resume", "--task", "inf-123", "--prepare", "--json"],
-        vec!["--task", "Inf-123", "resume", "--prepare", "--json"],
+        vec!["--work", "Inf-123", "resume", "--prepare", "--json"],
     ] {
         assert_eq!(fixture.json(&args)["id"], sole.as_str());
     }
 
     // Among several, the most recently used one; the others stay open.
-    let earlier = converse(&several_path, 1_000);
-    let later = converse(&several_path, 2_000);
+    let earlier = converse("INF-124", &several_path, 1_000);
+    let later = converse("INF-124", &several_path, 2_000);
     assert_eq!(primary(&["INF-124"])["id"], later.as_str());
     assert_eq!(members("INF-124").len(), 2);
 
@@ -1385,14 +1369,12 @@ fn a_task_primary_is_one_of_its_own_conversations() {
     );
     let explained = fixture.json(&["resume", "--task", "inf-124", "--explain", "--json"]);
     assert_eq!(explained["resolution"]["session"]["value"], later.as_str());
-    let newest = converse(&several_path, 3_000);
+    let newest = converse("INF-124", &several_path, 3_000);
     assert_eq!(primary(&["INF-124"])["id"], later.as_str());
     assert_eq!(members("INF-124").len(), 3);
     // The listing marks it, so a reader finds it without choosing one.
     let marked: Vec<String> = fixture
-        .json(&[
-            "desktop", "sessions", "--all", "--task", "INF-124", "--json",
-        ])
+        .json(&["session", "ls", "--all", "--task", "INF-124", "--json"])
         .as_array()
         .unwrap()
         .iter()
@@ -1426,9 +1408,17 @@ fn a_task_primary_is_one_of_its_own_conversations() {
         .unwrap()
         .stdout;
     std::fs::remove_dir_all(&empty_path).unwrap();
-    let launches_before = fixture.launches().len();
     let created = primary(&["INF-125"]);
-    assert_eq!(fixture.launches().len(), launches_before);
+    assert_eq!(created.get("agent_process_id"), Some(&Value::Null));
+    let graphs: i64 = fixture
+        .db()
+        .query_row(
+            "SELECT count(*) FROM graph_processes WHERE task_id=?1",
+            [empty.id.as_str()],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(graphs, 0);
     assert!(created["open_argv"]
         .as_array()
         .unwrap()
@@ -1485,9 +1475,10 @@ fn a_task_primary_is_one_of_its_own_conversations() {
         );
         let repository = fixture
             .command(&[
-                "--repo",
+                "--cwd",
                 fixture.repo.path().to_str().unwrap(),
                 verb,
+                "--repository",
                 "--prepare",
                 "--json",
             ])
@@ -1521,7 +1512,7 @@ fn provider_parentage_does_not_assign_work_outside_its_checkout() {
     let origin: String = fixture
         .db()
         .query_row(
-            "SELECT lf_process_id FROM session_events WHERE kind='captured' ORDER BY rowid LIMIT 1",
+            "SELECT lf_process_id FROM session_inputs ORDER BY rowid LIMIT 1",
             [],
             |row| row.get(0),
         )
@@ -1618,7 +1609,7 @@ fn declared_agent_tools_use_their_checkout() {
         "argv": [env!("CARGO_BIN_EXE_lf"), "-i", "--agent", "opencode", ":", "Work in Y"], "cwd": y,
     })).unwrap()).unwrap();
     let output = fixture.run(&[
-        "--task",
+        "--work",
         "INF-123",
         "-i",
         "--agent",
@@ -1687,7 +1678,7 @@ fn declared_agent_can_start_another_tasks_graph() {
     );
     let bin = fixture.home.path().join("bin");
     std::fs::remove_file(bin.join("lf")).unwrap();
-    // Record only the Graph command; background conversation hooks also use lf.
+    // Record only the Graph command; conversation hooks also use lf.
     std::fs::write(
         bin.join("lf"),
         format!(
@@ -1707,7 +1698,7 @@ fn declared_agent_can_start_another_tasks_graph() {
     )
     .unwrap();
     let output = fixture
-        .command(&["--task", "INF-124", "-a", "opencode", "-i", ":", "Start Y"])
+        .command(&["--work", "INF-124", "-a", "opencode", "-i", ":", "Start Y"])
         .output()
         .unwrap();
     assert!(output.status.success(), "{output:?}");
@@ -1717,7 +1708,6 @@ fn declared_agent_can_start_another_tasks_graph() {
     .unwrap();
     assert_eq!(result["code"], 0, "{result}");
     // A bare run returns after registration; wait for Y to stop at demo.
-    // Its background conversation opens separately from the Graph's demo step.
     let deadline = Instant::now() + PATIENCE;
     let graphs = loop {
         let graphs = support::recorded_graphs(fixture.home.path());
@@ -1732,7 +1722,7 @@ fn declared_agent_can_start_another_tasks_graph() {
     };
     assert_eq!(graphs.len(), 1);
     assert_eq!(graphs[0].0.as_deref(), Some("succeeded"));
-    let status = fixture.json(&["desktop", "task", "INF-123", "--json"]);
+    let status = fixture.json(&["work", "pane", "INF-123", "--json"]);
     assert_eq!(
         status["execution"]["work"]["graph"]["position"]["step"],
         "demo"
@@ -1746,7 +1736,7 @@ fn declared_agent_can_start_another_tasks_graph() {
         fixture
             .db()
             .query_row(
-                "SELECT g.cwd,s.id,s.task_id,p.session_id FROM graph_processes g
+                "SELECT g.cwd,s.id,s.task_id,p.session_id FROM run_attempts g
              JOIN agent_sessions s ON s.id=g.caller_session_id
              JOIN task_primary_sessions p ON p.task_id=g.task_id
              WHERE g.task_id=?1",
@@ -1757,40 +1747,30 @@ fn declared_agent_can_start_another_tasks_graph() {
     assert_eq!(cwd, y.display().to_string());
     assert_eq!(caller_task, caller.id.as_str());
 
-    // Breakpoint review can launch another turn in Y's primary Session.
-    let expected = BTreeSet::from([
-        (caller_session, caller_task),
-        (target_session, target.task.id.to_string()),
-    ]);
-    let deadline = Instant::now() + PATIENCE;
-    loop {
-        let launched: BTreeSet<_> = fixture
-            .launches()
-            .iter()
-            .map(|capture| {
-                (
-                    fixture.session_row(capture).0,
-                    fixture.run_parents(capture).0.unwrap(),
-                )
-            })
-            .collect();
-        assert!(
-            launched.is_subset(&expected),
-            "unexpected Sessions launched: {launched:?}, expected {expected:?}"
-        );
-        if launched == expected {
-            break;
-        }
-        assert!(
-            Instant::now() < deadline,
-            "Y's background conversation never opened: {launched:?}"
-        );
-        std::thread::sleep(Duration::from_millis(20));
-    }
+    // The review is recorded for Y without opening its prepared conversation.
+    let arrival = status["execution"]["work"]["graph"]["position"]["arrival"]
+        .as_str()
+        .unwrap();
+    assert!(store
+        .steer_by_source(&format!("breakpoint:{}", target.task.id), arrival)
+        .unwrap()
+        .is_some());
+    let agent: Option<String> = fixture
+        .db()
+        .query_row(
+            "SELECT agent_process_id FROM agent_sessions WHERE id=?1",
+            [target_session],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert!(agent.is_none(), "Y's conversation was never opened");
+    let launches = fixture.launches();
+    assert_eq!(launches.len(), 1, "{launches:?}");
+    assert_eq!(fixture.session_row(&launches[0]).0, caller_session);
 }
 
 const BOUND_LAUNCH: [&str; 7] = [
-    "--task",
+    "--work",
     "INF-123",
     "-i",
     "--agent",
@@ -1898,7 +1878,8 @@ fn unavailable_store_starts_no_provider() {
         &[
             "--agent",
             "opencode",
-            "graph",
+            "flow",
+            "run",
             "work-then-decide",
             "--batch",
         ],
@@ -1945,7 +1926,7 @@ fn finished_headless_runs_leave_the_open_list_and_keep_their_history() {
         &fixture.repo.head_sha(),
     );
     let output = fixture.run(&[
-        "--wave",
+        "--work",
         "task-pr-tests",
         "--batch",
         "--agent",
@@ -1963,12 +1944,19 @@ fn finished_headless_runs_leave_the_open_list_and_keep_their_history() {
     assert_eq!(sessions.len(), 1);
     let session = &sessions[0]["id"];
     {
-        let rows = fixture.json(&["history", "usage", "--wave", "task-pr-tests", "--json"]);
+        let rows = fixture.json(&["usage", "--work", "task-pr-tests", "--json"]);
         assert_eq!(rows.as_array().unwrap().len(), 1);
         assert_eq!(&rows[0]["session_id"], session);
         assert_eq!(rows[0]["recorded_outcome"], "completed");
     }
-    let activity = fixture.json(&["history", "--wave", "task-pr-tests", "--json"]);
+    let activity = fixture.json(&[
+        "session",
+        "ls",
+        "--finished",
+        "--work",
+        "task-pr-tests",
+        "--json",
+    ]);
     let captures = activity["items"]
         .as_array()
         .unwrap()
@@ -2017,7 +2005,8 @@ fn taskless_structured_output_correction_is_bounded_and_preserves_the_conversati
         let output = fixture.run(&[
             "--agent",
             "opencode",
-            "graph",
+            "flow",
+            "run",
             "work-then-decide",
             "--batch",
         ]);
@@ -2074,7 +2063,8 @@ fn failed_taskless_decision_stops_and_keeps_its_history() {
     let mut command = fixture.command(&[
         "--agent",
         "opencode",
-        "graph",
+        "flow",
+        "run",
         "work-then-decide",
         "--batch",
     ]);
@@ -2108,7 +2098,7 @@ fn failed_taskless_decision_stops_and_keeps_its_history() {
     assert_eq!(stopped["iterations"], serde_json::json!([[0]]));
     let error: String = fixture
         .db()
-        .query_row("SELECT error FROM graph_processes", [], |row| row.get(0))
+        .query_row("SELECT error FROM run_attempts", [], |row| row.get(0))
         .unwrap();
     assert!(error.contains("Release target is missing"), "{error}");
     assert!(fixture.sessions().is_empty());
@@ -2122,7 +2112,7 @@ fn failed_taskless_decision_stops_and_keeps_its_history() {
         )
         .unwrap();
     // The decision that stopped it is the answer its conversation kept.
-    let answer = fixture.run(&["history", "show", &session, "--final"]);
+    let answer = fixture.run(&["session", "show", &session, "--final"]);
     assert!(answer.status.success(), "{answer:?}");
     assert!(
         String::from_utf8_lossy(&answer.stdout).contains("Release target is missing"),
@@ -2138,7 +2128,7 @@ fn custom_router_returns_a_captured_path_without_an_in_turn_command() {
         "- xor:\n    router: decide-proof\n    paths:\n      alpha:\n        description: Do the selected work\n        skill: work-proof\n      zeta:\n        description: Leave this path untouched\n        skill: review-proof\n").unwrap();
     fixture.repo.stage_all();
     fixture.repo.commit("Define the routed Graph");
-    let output = fixture.run(&["--agent", "opencode", "graph", "choose", "--batch"]);
+    let output = fixture.run(&["--agent", "opencode", "flow", "run", "choose", "--batch"]);
     assert!(
         output.status.success(),
         "{}",
@@ -2198,7 +2188,7 @@ fn standalone_graph_launches_in_a_completed_tasks_checkout() {
     fixture
         .db()
         .execute(
-            "INSERT INTO task_graphs(task_id,graph,step,updated_at) VALUES(?1,?2,'end',1)",
+            "INSERT INTO runs(task_id,graph,step,updated_at) VALUES(?1,?2,'end',1)",
             rusqlite::params![
                 task,
                 serde_json::json!({"name": "code", "steps": []}).to_string()
@@ -2270,7 +2260,8 @@ fn public_taskless_graph_records_distinct_completed_loop_passes() {
     let output = fixture.run(&[
         "--agent",
         "opencode",
-        "graph",
+        "flow",
+        "run",
         "work-then-decide",
         "--batch",
     ]);
@@ -2353,7 +2344,8 @@ fn an_opencode_run_that_dies_after_a_tool_fails_its_turn_and_is_not_retried() {
     let output = fixture.run(&[
         "--agent",
         "opencode",
-        "graph",
+        "flow",
+        "run",
         "work-then-decide",
         "--batch",
     ]);
@@ -2399,7 +2391,8 @@ fn opencode_transient_failure_does_not_invent_a_continuation_or_accept_failed_ou
     let output = fixture.run(&[
         "--agent",
         "opencode",
-        "graph",
+        "flow",
+        "run",
         "work-then-decide",
         "--batch",
     ]);
@@ -2421,13 +2414,13 @@ fn opencode_transient_failure_does_not_invent_a_continuation_or_accept_failed_ou
 #[test]
 fn repository_upgrade_and_move_resume_the_same_native_conversation() {
     let fixture = Fixture::native_codex();
-    let identity = fixture.json(&["config", "repository", "--json"]);
+    let identity = fixture.json(&["repo", "--json"]);
     let task =
         fixture.json(&["task", "create", "--title", "Retained checkout", "--json"])["task"].clone();
     let task_id = task["id"].as_str().unwrap();
     fixture.json(&["task", "checkout", task_id, "--json"]);
     let launch = fixture.run(&[
-        "--task",
+        "--work",
         task_id,
         "-i",
         "--agent",
@@ -2442,7 +2435,7 @@ fn repository_upgrade_and_move_resume_the_same_native_conversation() {
         .unwrap();
     let native = || {
         fixture.db().query_row(
-        "SELECT provider_thread FROM session_events WHERE session_id=?1 AND kind='captured' AND provider_thread IS NOT NULL ORDER BY seq DESC LIMIT 1",
+        "SELECT provider_thread FROM session_inputs WHERE session_id=?1 AND provider_thread IS NOT NULL ORDER BY seq DESC LIMIT 1",
         [&session], |row| row.get::<_, String>(0)).unwrap()
     };
     let before = native();
@@ -2482,7 +2475,7 @@ fn repository_upgrade_and_move_resume_the_same_native_conversation() {
     assert_eq!(fixture.count("agent_sessions"), 1);
     assert_eq!(native(), before);
     let output = fixture
-        .command(&["config", "repository", "--json"])
+        .command(&["repo", "--json"])
         .current_dir(&moved)
         .output()
         .unwrap();
@@ -2533,11 +2526,12 @@ fn pi_managed_graph_routes_one_branch_and_nested_lf_retains_task_and_checkout() 
     let received = fixture.home.path().join("pi-received.json");
     let output = fixture
         .command(&[
-            "--task",
+            "--work",
             task.task.id.as_str(),
             "--agent",
             "pi:fixture/model",
-            "graph",
+            "flow",
+            "run",
             "choose",
             "--batch",
         ])
@@ -2608,7 +2602,7 @@ fn promotion_explicit_sources_with_run_keep_the_selected_work() {
             .canonicalize()
             .unwrap();
         let (child, capture) = fixture.attach(&[
-            "--repo",
+            "--cwd",
             root.to_str().unwrap(),
             "-i",
             "--agent",
@@ -2697,7 +2691,7 @@ fn binding_keeps_the_conversation_in_its_worktree() {
         .clone();
     let task_id = task["id"].as_str().unwrap();
     let (child, capture) = fixture.attach(&[
-        "--repo",
+        "--cwd",
         origin.to_str().unwrap(),
         "-i",
         "--agent",
@@ -2762,7 +2756,7 @@ fn binding_keeps_the_conversation_in_its_worktree() {
         assert_eq!(status["sessions"][0]["cwd"], after["cwd"]);
         assert_eq!(fixture.captures(), captures);
         assert_eq!(fixture.launches().len(), 1);
-        assert_eq!(fixture.count("task_graphs"), 0);
+        assert_eq!(fixture.count("primary_runs"), 0);
         id
     });
     let native_before: Value = serde_json::from_str(
@@ -2826,7 +2820,7 @@ fn promotion_selects_session_in_owned_and_shared_checkouts() {
         .canonicalize()
         .unwrap();
     let args = [
-        "--repo",
+        "--cwd",
         root.to_str().unwrap(),
         "-i",
         "--agent",

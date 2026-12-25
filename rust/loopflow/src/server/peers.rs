@@ -7,14 +7,15 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, Result};
 use futures_util::StreamExt;
 use loopflow_execution::engine::ErrorCode;
-use loopflow_execution::machine::client::{self, Connection, RequestError, Response};
+use loopflow_execution::machine::client::{self, Connection, PeerScope, RequestError, Response};
 use loopflow_execution::machine::ssh::Pipe;
 use loopflow_execution::machine::wire::Sender;
-use loopflow_model::durable::{Machine, MachineId};
+use loopflow_model::durable::{Machine, MachineId, RepositoryId};
 use tokio::io::AsyncWriteExt;
 use tokio::process::{Child, ChildStdout};
 use tokio_util::codec::{FramedRead, LinesCodec};
 
+use super::catalog::{self, Effect, PeerPipe};
 use super::service::lock;
 use super::wire::{
     ClientMessage, Hello, ServerMessage, ServerOperation, MACHINE_CLIENT, MAX_MESSAGE,
@@ -26,6 +27,7 @@ const MAX_IDLE: usize = 4;
 const IDLE_TIME: Duration = Duration::from_secs(60);
 // Leave time for the local server to reply before the app's 60s read deadline.
 pub(super) const READ_TIME: Duration = Duration::from_secs(45);
+pub(super) const MACHINE_READ_TIME: Duration = Duration::from_secs(3);
 
 #[derive(Debug, Default)]
 pub(super) struct PeerPool {
@@ -44,45 +46,53 @@ struct Idle {
     connection: Connection,
 }
 
+enum Exchange {
+    Read(Duration),
+    Write { repeatable: bool },
+}
+
 impl PeerPool {
     pub fn query(
         &self,
         machine: &Machine,
-        sender: Sender,
+        repository: Option<RepositoryId>,
         read: &impl serde::Serialize,
+        timeout: Duration,
     ) -> Result<Response> {
         self.request(
             machine,
-            Some(sender),
+            PeerScope::read(repository),
             read,
             None,
-            ErrorCode::Unavailable,
+            Exchange::Read(timeout),
             &mut |_| {},
         )
     }
 
-    /// Attach reads a ticket. Starting or closing a terminal may have taken
-    /// effect even when its answer is lost.
-    pub fn terminal(
+    pub fn operate(
         &self,
         machine: &Machine,
-        sender: Option<Sender>,
+        repository: Option<RepositoryId>,
         operation: &ServerOperation,
-        request_id: Option<String>,
         progress: &mut dyn FnMut(String),
     ) -> Result<Response> {
-        let disconnected = match operation {
-            ServerOperation::SessionAttach { .. } | ServerOperation::TaskShellAttach { .. } => {
-                ErrorCode::Unavailable
-            }
-            _ => ErrorCode::OutcomeUnknown,
-        };
+        use ServerOperation::*;
+        // Attach only fetches a ticket. Starts repeat by request or shell ID.
+        if catalog::of(operation).effect == Effect::Read
+            || matches!(
+                operation,
+                SessionAttach { .. } | WorkspaceShellAttach { .. }
+            )
+        {
+            return self.query(machine, repository, operation, READ_TIME);
+        }
+        let repeatable = matches!(operation, SessionOpen { .. } | WorkspaceShellStart { .. });
         self.request(
             machine,
-            sender,
+            PeerScope::Resident,
             operation,
-            request_id,
-            disconnected,
+            None,
+            Exchange::Write { repeatable },
             progress,
         )
     }
@@ -90,16 +100,18 @@ impl PeerPool {
     pub fn save(
         &self,
         machine: &Machine,
-        sender: Sender,
+        sender: Option<Sender>,
         change: &Write,
-        request_id: Option<String>,
+        idempotency_key: Option<String>,
     ) -> Result<Response> {
         self.request(
             machine,
-            Some(sender),
+            PeerScope::write(sender),
             change,
-            request_id,
-            ErrorCode::OutcomeUnknown,
+            idempotency_key,
+            // No write is `Replay::Never`: a keyed one gets its first answer
+            // again, and a `Body` one is judged by its own identity.
+            Exchange::Write { repeatable: true },
             &mut |_| {},
         )
     }
@@ -107,13 +119,30 @@ impl PeerPool {
     fn request(
         &self,
         machine: &Machine,
-        sender: Option<Sender>,
+        scope: PeerScope,
         operation: &impl serde::Serialize,
-        request_id: Option<String>,
-        disconnected: ErrorCode,
+        idempotency_key: Option<String>,
+        exchange: Exchange,
         progress: &mut dyn FnMut(String),
     ) -> Result<Response> {
-        let until = (disconnected == ErrorCode::Unavailable).then(|| Instant::now() + READ_TIME);
+        let (until, disconnected) = match exchange {
+            Exchange::Read(timeout) => (Some(Instant::now() + timeout), ErrorCode::Unavailable),
+            Exchange::Write { .. } => (None, ErrorCode::OutcomeUnknown),
+        };
+        // An idle pipe can outlive the peer. Establish reachability now,
+        // and never retry after losing the answer on this connection.
+        if catalog::of(operation).pipe == PeerPipe::Fresh {
+            return Connection::open_peer(machine, until)?
+                .request_reporting(
+                    operation,
+                    scope,
+                    idempotency_key,
+                    disconnected,
+                    until,
+                    progress,
+                )
+                .map_err(RequestError::into_error);
+        }
         let mut peers = lock(&self.peers);
         let old = if peers
             .get(&machine.id)
@@ -140,8 +169,8 @@ impl PeerPool {
         let mut send = |connection: &mut Connection| {
             connection.request_reporting(
                 operation,
-                sender.clone(),
-                request_id.clone(),
+                scope.clone(),
+                idempotency_key.clone(),
                 disconnected,
                 until,
                 progress,
@@ -153,7 +182,10 @@ impl PeerPool {
             None => Connection::open_peer(machine, until)?,
         };
         let mut answer = send(&mut connection);
-        let retry = request_id.is_some() || (reused && disconnected == ErrorCode::Unavailable);
+        let retry = match exchange {
+            Exchange::Read(_) => reused,
+            Exchange::Write { repeatable } => repeatable,
+        };
         if retry && matches!(answer, Err(RequestError::Disconnected(_))) {
             drop(connection);
             connection = match Connection::open_peer(machine, until) {
@@ -213,9 +245,8 @@ pub(super) struct PeerSubscription {
 impl PeerSubscription {
     pub async fn open(
         machine: &Machine,
-        sender: Sender,
+        repository: Option<RepositoryId>,
         read: Read,
-        select: Option<Vec<String>>,
     ) -> Result<Self> {
         let connect = async {
             let mut child = tokio::process::Command::from(Pipe::command(machine)?)
@@ -244,22 +275,15 @@ impl PeerSubscription {
                         client::HANDSHAKE.as_secs()
                     )
                 })??;
-            let welcome = match client::accepted(welcome) {
+            let welcome = match client::accept_welcome(welcome) {
                 Ok(welcome) => welcome,
-                Err(error) => return Err(client::incompatible_on(machine, error).await.into()),
+                Err(error) => {
+                    return Err(client::incompatible_on(machine, error, None).await.into())
+                }
             };
-            anyhow::ensure!(
-                matches!(welcome, ServerMessage::Welcome(_)),
-                "expected peer welcome"
-            );
-            peer.send(ClientMessage::Subscribe {
-                id: "task".into(),
-                operation: read,
-                select,
-                resume: None,
-                sender: Some(sender),
-            })
-            .await?;
+            client::verify_welcome(machine, &welcome)?;
+            peer.send(ClientMessage::watch("task".into(), read, repository, None))
+                .await?;
             anyhow::ensure!(
                 matches!(peer.receive().await?, ServerMessage::Response { .. }),
                 "expected subscription acknowledgement"
@@ -295,9 +319,9 @@ impl PeerSubscription {
     }
 
     pub async fn checkpoint(&mut self, checkpoint: u64) -> Result<()> {
-        self.send(ClientMessage::Checkpoint {
+        self.send(ClientMessage::Mark {
             id: "task".into(),
-            checkpoint,
+            mark: checkpoint,
         })
         .await
     }
@@ -326,13 +350,14 @@ impl PeerSubscription {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::{PeerPool, PeerSubscription, READ_TIME};
-    use crate::lf::commands::read::Read;
+pub(super) mod tests {
+    use super::{client, PeerPool, PeerSubscription, READ_TIME};
+    use crate::lf::commands::{read::Read, write::Write};
     use crate::server::wire::{
-        Limits, Selection, Sender, ServerMessage, ServerOperation, Welcome, MIN_REVISION, REVISION,
+        ClientMessage, Limits, Sender, ServerMessage, ServerOperation, Welcome, MIN_REVISION,
+        REVISION,
     };
-    use loopflow_execution::config::{environment::EnvVarGuard, remote::Profile};
+    use loopflow_execution::config::environment::EnvVarGuard;
     use loopflow_execution::engine::{Error, ErrorCode};
     use loopflow_model::durable::{Machine, MachineId, RepositoryId};
     use loopflow_model::id::TraceId;
@@ -340,7 +365,11 @@ mod tests {
     use std::path::Path;
     use std::time::Duration;
 
-    fn peer_script(bin: &Path, after_welcome: &str) -> EnvVarGuard {
+    pub(in crate::server) fn peer_script(
+        bin: &Path,
+        identity: Option<&MachineId>,
+        after_welcome: &str,
+    ) -> EnvVarGuard {
         let welcome = ServerMessage::Welcome(Welcome {
             client_id: "fixture".into(),
             revision: REVISION,
@@ -349,7 +378,7 @@ mod tests {
             instance: "fixture".into(),
             build: "fixture".into(),
             executable_sha256: "fixture".into(),
-            machine: None,
+            machine: identity.map(|id| serde_json::json!({"id":id})),
             limits: Limits {
                 max_message: 1024 * 1024,
                 max_connections: 64,
@@ -370,14 +399,14 @@ printf '%s\n' '{}'
         )
     }
 
-    fn ssh_script(bin: &Path, script: impl AsRef<[u8]>) -> EnvVarGuard {
+    pub(in crate::server) fn ssh_script(bin: &Path, script: impl AsRef<[u8]>) -> EnvVarGuard {
         let ssh = bin.join("ssh");
         std::fs::write(&ssh, script).unwrap();
         std::fs::set_permissions(&ssh, std::fs::Permissions::from_mode(0o755)).unwrap();
         EnvVarGuard::set("PATH", bin.to_str().unwrap())
     }
 
-    fn machine() -> Machine {
+    pub(in crate::server) fn machine() -> Machine {
         Machine {
             id: MachineId::new(),
             route: "mini".into(),
@@ -387,32 +416,20 @@ printf '%s\n' '{}'
         }
     }
 
-    fn sender(bin: &Path) -> Sender {
-        Sender {
-            repository: RepositoryId::new(),
-            selection: Selection {
-                profile: Profile {
-                    origin: "fixture".into(),
-                    revision: 0,
-                    repository: None,
-                    global_path: bin.join("config.yaml"),
-                    global: Default::default(),
-                    repository_path: None,
-                    repository_values: Default::default(),
-                    definitions: Vec::new(),
-                },
-                participant: None,
-                agent: None,
-                settings: None,
-                source: None,
-            },
-            secrets: Default::default(),
-        }
+    fn sender() -> Sender {
+        let ClientMessage::PeerRequest { sender, .. } = serde_json::from_str(include_str!(
+            "../../../loopflow-execution/tests/fixtures/dto/server/machine_request.json"
+        ))
+        .unwrap() else {
+            panic!("expected a peer write")
+        };
+        *sender
     }
 
     fn read() -> Read {
-        Read::TaskChanges {
-            issue: "task_fixture".into(),
+        Read::WorkChanges {
+            work_id: loopflow_model::id::WorkId::new(),
+            machine: None,
             base: "HEAD".into(),
             head: None,
         }
@@ -441,6 +458,161 @@ printf '%s\n' '{}'
     }
 
     #[test]
+    fn protocol_p1_rejects_wrong_identity_on_direct_pooled_and_subscription_peers() {
+        let _env = loopflow_test_support::env_lock().lock().unwrap();
+        let bin = tempfile::tempdir().unwrap();
+        let machine = machine();
+        let wrong_id = MachineId::new();
+        let read = Read::MachineStateGet { status: None };
+        for identity in [None, Some(&wrong_id)] {
+            let _path = peer_script(
+                bin.path(),
+                identity,
+                "while IFS= read -r ignored; do :; done",
+            );
+            // A CLI connection with a sender also checks the peer identity.
+            let direct = client::Connection::open_on(&machine, sender(), None)
+                .map(drop)
+                .expect_err("a direct control must not dispatch to this peer");
+            assert!(client::wrong_machine(&direct), "{direct:#}");
+            let pooled = PeerPool::default()
+                .query(&machine, None, &read, READ_TIME)
+                .unwrap_err();
+            assert!(client::wrong_machine(&pooled), "{pooled:#}");
+            assert!(unavailable_peer(pooled).contains("did not identify Machine"));
+            let subscription = loopflow_execution::runtime::block_on(PeerSubscription::open(
+                &machine,
+                None,
+                read.clone(),
+            ))
+            .err()
+            .expect("an unverified welcome must be rejected");
+            assert!(client::wrong_machine(&subscription), "{subscription:#}");
+            assert!(unavailable_peer(subscription).contains("did not identify Machine"));
+        }
+    }
+
+    fn recording_peer(bin: &Path, machine: &Machine) -> EnvVarGuard {
+        let response = ServerMessage::Response {
+            id: "%s".into(),
+            trace_id: TraceId::new(),
+            result: serde_json::json!("%s"),
+            revisions: None,
+        };
+        peer_script(
+            bin,
+            Some(&machine.id),
+            &format!(
+                r#"while IFS= read -r first; do
+printf '%s\n' "$first" >> "{}"
+id=${{first#*\"id\":\"}}
+id=${{id%%\"*}}
+printf '{}\n' "$id" "$$"
+done"#,
+                bin.join("frames").display(),
+                serde_json::to_string(&response).unwrap()
+            ),
+        )
+    }
+
+    #[test]
+    fn a_connection_with_a_write_sender_forwards_only_the_repository_on_reads() {
+        let _env = loopflow_test_support::env_lock().lock().unwrap();
+        let bin = tempfile::tempdir().unwrap();
+        let machine = machine();
+        let _path = recording_peer(bin.path(), &machine);
+        let sender = sender();
+        let repository = sender.repository.clone();
+        let mut connection = client::Connection::open_on(&machine, sender, None).unwrap();
+        connection.query(read()).unwrap();
+        connection.subscribe(read()).unwrap();
+        let captured = std::fs::read_to_string(bin.path().join("frames")).unwrap();
+        let frames: Vec<serde_json::Value> = captured
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect();
+        assert_eq!(frames.len(), 2);
+        for (frame, kind) in frames.iter().zip(["peer_read", "peer_subscribe"]) {
+            assert_eq!(frame["type"], kind);
+            assert_eq!(frame["repository"], repository.as_str());
+            assert!(frame.get("sender").is_none());
+            assert!(frame.get("idempotency_key").is_none());
+        }
+    }
+
+    fn write_fixture(kind: &str) -> Write {
+        crate::server::schema::REQUESTS
+            .iter()
+            .find_map(|raw| {
+                let mut frame: serde_json::Value = serde_json::from_str(raw).unwrap();
+                (frame["operation"]["kind"] == kind)
+                    .then(|| serde_json::from_value(frame["operation"].take()).unwrap())
+            })
+            .unwrap_or_else(|| panic!("missing {kind} fixture"))
+    }
+
+    #[test]
+    fn controls_bypass_the_idle_pipe_while_attendance_reuses_it() {
+        let _env = loopflow_test_support::env_lock().lock().unwrap();
+        let bin = tempfile::tempdir().unwrap();
+        let machine = machine();
+        let _path = recording_peer(bin.path(), &machine);
+        let pool = PeerPool::default();
+        let pipe = |change: &Write| {
+            pool.save(&machine, Some(sender()), change, None)
+                .unwrap()
+                .result
+        };
+        let attend = write_fixture("work.attend");
+        let warm = pipe(&attend);
+        for kind in [
+            "run.admit",
+            "run.answer",
+            "run.pause",
+            "run.continue",
+            "work.claim",
+            "work.unassign",
+            "work.auto",
+        ] {
+            let mut change = write_fixture(kind);
+            assert_ne!(pipe(&change), warm, "{kind}");
+            if let Write::WorkAuto { auto, .. } = &mut change {
+                *auto = !*auto;
+                assert_ne!(pipe(&change), warm, "{kind} toggled");
+            }
+        }
+        assert_eq!(pipe(&attend), warm);
+    }
+
+    #[test]
+    fn a_lost_fresh_write_answer_is_never_retried() {
+        let _env = loopflow_test_support::env_lock().lock().unwrap();
+        let bin = tempfile::tempdir().unwrap();
+        let machine = machine();
+        let attempts = bin.path().join("attempts");
+        let _path = peer_script(
+            bin.path(),
+            Some(&machine.id),
+            &format!(
+                r#"IFS= read -r request && echo sent >> "{}""#,
+                attempts.display()
+            ),
+        );
+        let error = PeerPool::default()
+            .save(
+                &machine,
+                Some(sender()),
+                &write_fixture("run.pause"),
+                Some("pause-1".into()),
+            )
+            .unwrap_err()
+            .downcast::<Error>()
+            .unwrap();
+        assert_eq!(error.code, ErrorCode::OutcomeUnknown);
+        assert_eq!(std::fs::read_to_string(attempts).unwrap(), "sent\n");
+    }
+
+    #[test]
     fn a_stalled_routed_read_names_its_machine_before_the_client_deadline() {
         let _env = loopflow_test_support::env_lock().lock().unwrap();
         let bin = tempfile::tempdir().unwrap();
@@ -451,8 +623,10 @@ printf '%s\n' '{}'
             revisions: None,
         };
         // Answer once, then consume requests without replying on the warm pipe.
+        let machine = machine();
         let _path = peer_script(
             bin.path(),
+            Some(&machine.id),
             &format!(
                 r#"IFS= read -r first
 id=${{first#*\"id\":\"}}
@@ -462,13 +636,14 @@ while IFS= read -r ignored; do :; done"#,
                 serde_json::to_string(&response).unwrap(),
             ),
         );
-        let machine = machine();
-        let sender = sender(bin.path());
+        let repository = RepositoryId::new();
         let pool = PeerPool::default();
-        let first = pool.query(&machine, sender.clone(), &read()).unwrap();
+        let first = pool
+            .query(&machine, Some(repository.clone()), &read(), READ_TIME)
+            .unwrap();
         assert_eq!(first.result, "first read");
         assert_read_timeout(
-            pool.query(&machine, sender, &read())
+            pool.query(&machine, Some(repository), &read(), READ_TIME)
                 .expect_err("the peer ignored the second request"),
         );
     }
@@ -477,16 +652,21 @@ while IFS= read -r ignored; do :; done"#,
     fn a_stalled_attach_names_its_machine_before_the_client_deadline() {
         let _env = loopflow_test_support::env_lock().lock().unwrap();
         let bin = tempfile::tempdir().unwrap();
-        let _path = peer_script(bin.path(), "while IFS= read -r ignored; do :; done");
+        let machine = machine();
+        let _path = peer_script(
+            bin.path(),
+            Some(&machine.id),
+            "while IFS= read -r ignored; do :; done",
+        );
         let attach = ServerOperation::SessionAttach {
-            session: "session_fixture".into(),
+            session_id: "session_fixture".into(),
             terminal_id: None,
-            task: None,
+            work_id: None,
             machine: None,
         };
         assert_read_timeout(
             PeerPool::default()
-                .terminal(&machine(), None, &attach, None, &mut |_| {})
+                .operate(&machine, None, &attach, &mut |_| {})
                 .expect_err("the peer ignored the attach"),
         );
     }
@@ -495,11 +675,16 @@ while IFS= read -r ignored; do :; done"#,
     fn a_stalled_watch_open_names_its_machine_before_the_client_deadline() {
         let _env = loopflow_test_support::env_lock().lock().unwrap();
         let bin = tempfile::tempdir().unwrap();
-        let _path = peer_script(bin.path(), "while IFS= read -r ignored; do :; done");
+        let machine = machine();
+        let _path = peer_script(
+            bin.path(),
+            Some(&machine.id),
+            "while IFS= read -r ignored; do :; done",
+        );
         let error = loopflow_execution::runtime::block_on(async {
             tokio::time::timeout(
                 Duration::from_secs(60),
-                PeerSubscription::open(&machine(), sender(bin.path()), read(), None),
+                PeerSubscription::open(&machine, Some(RepositoryId::new()), read()),
             )
             .await
             .expect("the server diagnoses the missing acknowledgement before the client gives up")
@@ -525,16 +710,16 @@ while IFS= read -r ignored; do :; done"#,
             bin.path(),
             "#!/bin/sh\nwhile IFS= read -r ignored; do :; done\n",
         );
+        let machine = machine();
         let error = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .start_paused(true)
             .build()
             .unwrap()
             .block_on(PeerSubscription::open(
-                &machine(),
-                sender(bin.path()),
+                &machine,
+                Some(RepositoryId::new()),
                 read(),
-                None,
             ))
             .err()
             .expect("the peer never sent a welcome");
@@ -551,20 +736,15 @@ while IFS= read -r ignored; do :; done"#,
     fn a_shell_close_whose_reply_is_lost_reports_an_unknown_outcome() {
         let _env = loopflow_test_support::env_lock().lock().unwrap();
         let bin = tempfile::tempdir().unwrap();
-        let _path = peer_script(bin.path(), "IFS= read -r close");
-        let close = ServerOperation::TaskShellClose {
-            issue: "task_fixture".into(),
-            shell_id: "fixture-shell".into(),
+        let machine = machine();
+        let _path = peer_script(bin.path(), Some(&machine.id), "IFS= read -r close");
+        let close = ServerOperation::WorkspaceShellClose {
+            workspace_id: loopflow_model::id::WorkspaceId::new(),
             machine: None,
+            shell_id: "fixture-shell".into(),
         };
         let error = PeerPool::default()
-            .terminal(
-                &machine(),
-                Some(sender(bin.path())),
-                &close,
-                None,
-                &mut |_| {},
-            )
+            .operate(&machine, None, &close, &mut |_| {})
             .expect_err("the peer closed the pipe after receiving the close")
             .downcast::<Error>()
             .unwrap();

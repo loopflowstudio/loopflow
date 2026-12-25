@@ -1,31 +1,110 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use super::{Checkpoint, MachineWire, RunStatus, SessionStatus, Workspace};
-use crate::durable::MachineRef;
-use crate::id::WorkId;
+use super::UnixSeconds;
+use super::{Checkpoint, RunStatus, SessionStatus, Workspace};
+use crate::durable::MachineId;
+use crate::id::{LfSessionId, WorkId};
+use crate::revisions::Revisions;
 
-/// One Machine's execution side of the planning/execution join. Subscription
-/// frames own revisions; readers wrap this body in Remote when needed.
+/// What `work.auto` answers.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct WorkAutoChange {
+    pub machine_id: MachineId,
+    /// Auto was on before this.
+    pub was_on: bool,
+    pub execution: WorkExecution,
+}
+
+/// What `work.attend` answers: the Machine that was changed and what it now
+/// shows. The envelope's `revisions` say what a reading must have seen.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct WorkAttendance {
+    pub machine_id: MachineId,
+    pub execution: WorkExecution,
+}
+
+/// One Machine's execution side of the planning and execution join.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct MachineState {
-    #[serde(deserialize_with = "MachineWire::deserialize")]
-    pub machine: MachineRef,
-    pub observed_at: i64,
-    pub works: Vec<WorkState>,
+    pub observed_at: UnixSeconds,
+    /// The `planning` revision this reading saw, from its own read snapshot.
+    /// A fleet reading holds several Machines, so each carries its own.
+    pub read_at: Revisions,
+    pub works: Vec<WorkExecution>,
     pub unbound_workspaces: Vec<Workspace>,
     pub unbound_sessions: Vec<SessionStatus>,
+    pub provider_limits: Vec<ProviderLimit>,
+    /// Present only when this Machine's disk has something to say; `null` is health.
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub disk: Option<DiskNotice>,
+}
+
+impl MachineState {
+    pub fn filter(&mut self, status: &[WorkExecutionStatus]) {
+        self.works.retain(|work| status.contains(&work.status));
+        self.unbound_workspaces.clear();
+        self.unbound_sessions.clear();
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-pub struct WorkState {
+pub struct WorkExecution {
     pub work_id: WorkId,
+    /// Attending routes checkpoints to the person on this Machine.
+    pub attended: bool,
+    /// Auto runs the Task through checkpoints and merges with nobody waited for.
+    pub auto: bool,
+    pub status: WorkExecutionStatus,
+    /// A stopped Run failed or an active Workspace has a CI incident.
+    pub failed: bool,
     #[serde(deserialize_with = "Option::deserialize")]
     pub primary_run: Option<RunStatus>,
     pub checkpoints: Vec<Checkpoint>,
     pub workspaces: Vec<Workspace>,
     pub sessions: Vec<SessionStatus>,
+    /// The Work's saved primary conversation. It outlives a stopped
+    /// terminal, so `sessions` need not list it.
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub primary_session_id: Option<LfSessionId>,
     pub sentence: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum WorkExecutionStatus {
+    Waiting,
+    Working,
+    Stopped,
+    Idle,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ProviderLimit {
+    pub provider: String,
+    pub reason: String,
+    pub retry_at: UnixSeconds,
+    pub sentence: String,
+}
+
+/// One sentence about a Machine's free space or its disk cleaner.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct DiskNotice {
+    pub condition: DiskCondition,
+    pub sentence: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum DiskCondition {
+    Warning,
+    Unknown,
 }

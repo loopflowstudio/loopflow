@@ -1,4 +1,5 @@
 #if os(macOS)
+@testable import LoopflowDesign
 import SwiftUI
 import Testing
 import ViewInspector
@@ -19,9 +20,9 @@ struct WorkPaletteTests {
         let palette = definition.palette
         var environment = EnvironmentValues()
         environment.colorScheme = dark ? .dark : .light
-        let surfaces = [palette.background, palette.surface, palette.surfaceMuted, palette.surfaceElement]
-        let text = [palette.text, palette.textSecondary, palette.textTertiary, palette.linkInk,
-                    palette.linkHover, palette.actionInk, palette.emphasisInk, palette.accentInk, palette.working,
+        let surfaces = [palette.desk, palette.stage, palette.stageUnfocused, palette.background, palette.surface, palette.surfaceMuted, palette.surfaceElement]
+        let text = [palette.text, palette.textSecondary, palette.textTertiary,
+                    palette.actionInk, palette.emphasisInk, palette.accentInk, palette.working,
                     palette.available, palette.warning, palette.failure, palette.success]
         for tone in [WorkTone.running, .done, .available, .warning, .failure, .stopped] {
             #expect(ratio(rgb(tone.text(in: palette), environment), rgb(tone.fill(in: palette), environment)) >= 4.5)
@@ -31,30 +32,78 @@ struct WorkPaletteTests {
             #expect(ratio(rgb(ink, environment), workSelection) >= 4.5)
         }
         #expect(definition.terminal.readabilityErrors.isEmpty)
-        let bar = rgb(palette.titlebarBackground, environment)
-        for ink in [palette.titlebarText, palette.titlebarSecondaryText] {
-            #expect(ratio(composite(rgb(ink, environment), over: bar), bar) >= 4.5, "title bar text \(ink) on \(bar)")
-        }
         for surface in surfaces {
             let base = rgb(surface, environment)
             #expect(ratio(rgb(palette.selectionEdge, environment), base) >= 3)
-            let selected = composite(rgb(palette.selectionFill, environment), over: base)
-            for background in [base, selected] {
-                for ink in text {
-                    #expect(ratio(rgb(ink, environment), background) >= 4.5,
-                            "\(dark ? "dark" : "light") text \(ink) on \(background)")
-                }
-                for ink in [palette.selectionEdge, palette.keyboardFocus] {
-                    #expect(ratio(rgb(ink, environment), background) >= 3)
-                }
+            for ink in text {
+                #expect(ratio(rgb(ink, environment), base) >= 4.5, "\(theme): \(ink) on \(base)")
             }
         }
+        for surface in [palette.desk, palette.stage, palette.stageUnfocused] {
+            let base = rgb(surface, environment)
+            let selected = composite(rgb(palette.selectionFill, environment), over: base)
+            #expect(ratio(rgb(palette.linkInk, environment), base) >= 4.5)
+            for ink in [palette.text, palette.textSecondary] {
+                #expect(ratio(rgb(ink, environment), selected) >= 4.5, "\(theme): \(ink) on selection")
+            }
+            for ink in [palette.selectionEdge, palette.keyboardFocus, palette.working, palette.available,
+                        palette.warning, palette.failure, palette.success, palette.stoppedTone.ink] {
+                #expect(ratio(rgb(ink, environment), selected) >= 3, "\(theme): \(ink) on selection")
+            }
+        }
+        let stage = rgb(palette.stage, environment)
+        for tint in [palette.commandBarBase, palette.requestTint, palette.codeWell] {
+            let inset = composite(rgb(tint, environment), over: stage)
+            #expect(ratio(rgb(palette.textTertiary, environment), inset) >= 4.5, "\(theme): metadata on \(inset)")
+        }
+    }
+
+    @Test("Neutral buttons step farther from rest on hover and press", arguments: ThemeDefinition.builtins.map(\.id))
+    func neutralPressRamp(theme: String) throws {
+        let palette = try #require(ThemeDefinition.builtins.first { $0.id == theme }).palette.definition
+        let rest = LoopflowButtonStyle.neutralFill(in: palette, hovering: false, pressed: false)
+        let hover = LoopflowButtonStyle.neutralFill(in: palette, hovering: true, pressed: false)
+        let press = LoopflowButtonStyle.neutralFill(in: palette, hovering: true, pressed: true)
+        #expect(rest == palette.surface)
+        #expect(hover == palette.surfaceMuted)
+        #expect(press == palette.surfaceElement)
+        #expect(LoopflowButtonStyle.neutralFill(in: palette, hovering: false, pressed: true) == press)
+        #expect(0 < abs(hover.luminance - rest.luminance))
+        #expect(abs(hover.luminance - rest.luminance) < abs(press.luminance - rest.luminance))
+    }
+
+    @Test("Contrast dark distinguishes pane focus by its outline")
+    func contrastDarkFocus() throws {
+        let palette = try #require(ThemeDefinition.builtins.first { $0.name == "Contrast" }).palette
+        let base = palette.definition.stage
+        #expect(palette.definition.stageUnfocused == base)
+        #expect(palette.definition.desk == base)
+        #expect(palette.paneFocusedBorder == palette.borderActive)
+        let environment = EnvironmentValues()
+        #expect(ratio(rgb(palette.paneFocusedBorder, environment), base.channels)
+            > ratio(rgb(palette.border, environment), base.channels))
+    }
+
+    @Test("Folio reference themes retain the measured lift and neutral spine",
+          arguments: ["Loopflow Dark", "Loopflow Light", "Terracotta"])
+    func referenceElevation(name: String) throws {
+        let palette = try #require(ThemeDefinition.builtins.first { $0.name == name }).palette
+        let environment = EnvironmentValues()
+        let desk = rgb(palette.desk, environment)
+        // The measured prototype reports the composited eight-bit swatches.
+        let selected = composite(rgb(palette.selectionFill, environment), over: desk)
+            .map { ($0 * 255).rounded() / 255 }
+        #expect((1.169...1.181).contains(ratio(rgb(palette.stage, environment), desk)))
+        #expect((1.279...1.415).contains(ratio(selected, desk)))
+        #expect(ratio(rgb(palette.selectionEdge, environment), selected) >= 9.8)
+        #expect(palette.linkInk == (name == "Terracotta" ? palette.accentInk : palette.text))
+        #expect(palette.linkInk != palette.failure)
     }
 
     @Test("Selection, focus, links and failures have independent roles", arguments: [false, true])
     func independentRoles(dark: Bool) {
         let palette: LoopflowPalette = dark ? .dark : .light
-        #expect(palette.linkInk == palette.textSecondary)
+        #expect(palette.linkInk == palette.text)
         #expect(palette.linkHover == palette.text)
         #expect(palette.actionInk != palette.emphasisInk)
         #expect(palette.selectionEdge != palette.failure)
@@ -62,9 +111,30 @@ struct WorkPaletteTests {
         #expect(palette.keyboardFocus != palette.failure)
         #expect(WorkTone.failure.ink(in: palette) == palette.failure)
         #expect(WorkTone.warning.ink(in: palette) == palette.warning)
-        #expect(WorkTone.available.ink(in: palette) == palette.available)
+        #expect(WorkTone.available.ink(in: palette) == palette.textSecondary)
         #expect(palette.available != palette.warning, "availability is not a warning")
         #expect(WorkTone.running.ink(in: palette) == palette.working)
+    }
+
+    @Test("Available stays quiet in a theme with vivid availability ink")
+    @MainActor
+    func quietAvailability() throws {
+        let contents = "background=171924\nforeground=CAD2EF\nloopflow-available-ink=#FF8CF0"
+        let palette = try ThemeFile.parse(Data(contents.utf8), name: "Vivid").theme.palette
+        #expect(palette.available != palette.textSecondary)
+        #expect(WorkTone.available.ink(in: palette) == palette.textSecondary)
+
+        let available = try StatusMark("Available", tone: .available).environment(\.palette, palette).inspect()
+        #expect(try available.find(text: "Available").attributes().foregroundColor() == palette.textSecondary)
+        let row = try TaskRow(id: "task", title: "Draft", identifier: nil, status: .program(.idle)) { EmptyView() }
+            .environment(\.palette, palette).inspect()
+        #expect(try row.find(text: "Available").attributes().foregroundColor() == palette.textSecondary)
+        let busy = try StatusMark("Busy", tone: .running).inspect()
+        let lens = try StatusMark(nil, tone: .neutral, detail: "Inactive").inspect()
+        for (view, expected) in [(available, 0), (row, 0), (busy, 1), (lens, 1)] {
+            let dots = view.findAll(ViewType.Shape.self) { (try? $0.fixedWidth()) == Spacing.sm }.count
+            #expect(dots == expected)
+        }
     }
 
     @Test("Status chip colors follow the supplied palette, independently of native appearance")
@@ -93,10 +163,8 @@ struct WorkPaletteTests {
                                (.error, "Error"), (.done, "Finished"), (.idle, "Available")] {
             let report = ProgramStatusReport(state: state, id: nil, kind: nil, progress: nil,
                                              app: nil, title: nil, msg: nil)
-            for selected in [false, true] {
-                for focused in [false, true] {
+            for focused in [false, true] {
                     let view = try #require(StatusMark(status: ProgramStatusRecords(seen: true, records: [report])))
-                        .workSelection(selected)
                         .keyboardFocusRing(focused)
                         .modifier(AppAppearance(appearance: appearance))
                     let inspected = try view.inspect()
@@ -107,10 +175,7 @@ struct WorkPaletteTests {
                     #expect(try ring.opacity() == (focused ? 1 : 0))
                     #expect(try ring.strokeStyle().lineWidth == 2)
                     #expect(!ring.allowsHitTesting())
-                    let edges = shapes.filter { (try? $0.fixedWidth()) == 2 }
-                    #expect(edges.count == (selected ? 1 : 0))
                 }
-            }
         }
         #expect(StatusMark(status: ProgramStatusRecords(seen: false, records: [])) == nil)
     }

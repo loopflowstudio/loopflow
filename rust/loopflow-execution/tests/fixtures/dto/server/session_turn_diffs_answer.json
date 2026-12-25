@@ -1,0 +1,28 @@
+{
+  "type": "response",
+  "id": "turn-diffs-1",
+  "trace_id": "4b0e1f2a-9c3d-4e5f-8a6b-7c8d9e0f1a2b",
+  "result": [
+    {
+      "before_oid": "0123456789012345678901234567890123456789",
+      "after_oid": "9876543210987654321098765432109876543210",
+      "recorded_at": 1796710000,
+      "files": 3,
+      "added": 18,
+      "removed": 2,
+      "missed_reason": null,
+      "turn": {"source_gen":"gen_1","record_locator":"line:18","part_ordinal":0}
+    },
+    {
+      "before_oid": "9876543210987654321098765432109876543210",
+      "after_oid": null,
+      "recorded_at": 1796710400,
+      "files": 0,
+      "added": 0,
+      "removed": 0,
+      "missed_reason": "An untracked file exceeds 2 MiB",
+      "turn": null
+    }
+  ],
+  "revisions": null
+}

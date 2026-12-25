@@ -7,9 +7,9 @@ contracts that span processes, crash boundaries, and shared request budgets.
 ## Workspace and Run admission
 
 `run.admit` and hidden `lf work admit` recover a Run under a request ID.
-`lf work run` and `task.run` can also continue a standing Run. Both paths use
+`lf run` and `run.continue` can also continue a standing Run. Both paths use
 `admit_workspace_and_run` to reserve the Workspace and save the primary Run.
-`task.create --run` shares the same `admit_run_in` store writer.
+`work.create --run` shares the same `admit_run_in` store writer.
 
 ```text
 Phase A  validate Work, fingerprint the request, prepare Git placement (no DB write lock)
@@ -29,7 +29,7 @@ Phase C  realize Git worktree if absent, start the Graph if needed
   a late child cannot start after recovery reattaches the Run.
 - **Standing-Run policy.** `Refuse` (`run.admit`, hidden `lf work admit`) only
   returns a Run it created and rejects any standing primary Run with `conflict`.
-  `Continue` (`lf work run`, `task.run`) preserves existing continue, `--from`,
+  `Continue` (`lf run`, `run.continue`) preserves existing continue, `--from`,
   and auto-join semantics without writing a receipt.
 - **Module seams (`OPS_SEAMS`).** `ops/work.rs` reads SQLite/model only (no
   `git/`, no `linear/`). `ops::task::admit_task_run` fetches unknown Work from
@@ -46,7 +46,7 @@ them, through the repository's tracker in `tracker.rs`.
 ```text
 any save                  queue the action → one pass, the saved owner first
 lf repo tracker           list unconfirmed actions: owner, kind, phase, error
-lf task sync ISSUE        drain that owner now, looking for lost replies at once
+lf work link sync ISSUE        drain that owner now, looking for lost replies at once
 ```
 
 **Pass cost.** A pass sends at most 20 requests or runs 5 s, four owners at a
@@ -61,7 +61,7 @@ Before anything else on that subject goes, a pass looks for it in the tracker,
 at most once per `max(600, delta_fresh_secs())` seconds (`looked_at`): ten
 minutes while the budget is healthy, one pacing interval while it is paced.
 Linear comments and every link are sent again instead, since repeating them
-cannot duplicate. `lf task sync ISSUE` ignores the window.
+cannot duplicate. `lf work link sync ISSUE` ignores the window.
 
 **Deadline.** Each request has its own five-second deadline; the pass bound
 counts requests, so one slow creation cannot starve every later owner. No scope
@@ -70,4 +70,4 @@ given); freshness belongs to work boundaries (`tracker_events::sync_scope`,
 `team_current`).
 
 Request accounting lives in `logs/linear-requests.jsonl` when
-`logs.linear_requests` is on (`lf history linear`).
+`logs.linear_requests` is on (`lf repo tracker --requests`).

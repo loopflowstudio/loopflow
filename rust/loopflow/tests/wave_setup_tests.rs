@@ -1,22 +1,18 @@
 //! Set up each area of work once: a Wave's imported or stored settings and your
 //! own `lf set` values choose how its work runs, with no flags.
-use std::io::{BufRead, BufReader};
 use std::path::Path;
-use std::process::{Child, Command, Stdio};
-use std::sync::mpsc;
-use std::time::Duration;
+use std::process::Command;
 
-use loopflow_test_support::TestRepo;
+use loopflow::lf::commands::read::Read;
+use loopflow_execution::engine::config::ScopeTarget;
+use loopflow_execution::machine::client::Connection;
+use loopflow_model::id::WorkId;
+use loopflow_model::revisions::Revisions;
+use loopflow_test_support::{MachineServer, TestRepo};
+use serde::Deserialize;
 use serde_json::Value;
 
 fn lf(repo: &Path, home: &Path, args: &[&str]) -> std::process::Output {
-    command(repo, home, args)
-        .stdin(Stdio::null())
-        .output()
-        .unwrap()
-}
-
-fn command(repo: &Path, home: &Path, args: &[&str]) -> Command {
     // A routed launch signs the shared provider home in, which is the Keychain
     // for Claude on macOS; keep it out of the real one.
     let bin = home.join("bin");
@@ -27,8 +23,7 @@ fn command(repo: &Path, home: &Path, args: &[&str]) -> Command {
         std::os::unix::fs::PermissionsExt::from_mode(0o755),
     )
     .unwrap();
-    let mut command = Command::new(env!("CARGO_BIN_EXE_lf"));
-    command
+    Command::new(env!("CARGO_BIN_EXE_lf"))
         .env_clear()
         .env("HOME", home)
         .env("LF_HOME", home)
@@ -37,17 +32,9 @@ fn command(repo: &Path, home: &Path, args: &[&str]) -> Command {
         .env("USER", "fixture")
         .env("NO_COLOR", "1")
         .current_dir(repo)
-        .args(args);
-    command
-}
-
-struct Subscription(Child);
-
-impl Drop for Subscription {
-    fn drop(&mut self) {
-        let _ = self.0.kill();
-        let _ = self.0.wait();
-    }
+        .args(args)
+        .output()
+        .unwrap()
 }
 
 #[test]
@@ -60,86 +47,61 @@ fn configuration_edits_reach_an_open_scope_watch_without_store_writes() {
         &["work", "create", "--name", "frontend"][..],
         &["work", "create", "--name", "design", "--parent", "frontend"],
     ] {
-        let created = command(repo.path(), home.path(), args).output().unwrap();
+        let created = lf(repo.path(), home.path(), args);
         assert!(created.status.success(), "{created:?}");
     }
-    let mut subscription = Subscription(
-        command(
-            repo.path(),
-            home.path(),
-            &[
-                "--work",
-                "frontend/design",
-                "config",
-                "scope",
-                "--json",
-                "--subscribe",
-            ],
-        )
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::inherit())
-        .spawn()
-        .unwrap(),
-    );
-    let stdout = subscription.0.stdout.take().unwrap();
-    let (sender, frames) = mpsc::channel();
-    let reader = std::thread::spawn(move || {
-        for line in BufReader::new(stdout).lines() {
-            let frame: Value = serde_json::from_str(&line.unwrap()).unwrap();
-            if sender.send(frame).is_err() {
-                break;
-            }
-        }
-    });
-    let agent = |value: &str, source: &str| {
-        let frame = frames.recv_timeout(Duration::from_secs(5)).unwrap();
+    let _server = MachineServer::start(env!("CARGO_BIN_EXE_lf"), home.path());
+    let socket = loopflow_execution::machine::socket_path_at(home.path()).unwrap();
+    let mut connection = Connection::open_at(&socket).unwrap();
+    let work = json(lf(
+        repo.path(),
+        home.path(),
+        &["work", "show", "frontend/design", "--json"],
+    ));
+    let work_id = WorkId::deserialize(&work["work"]["id"]).unwrap();
+    let watch = connection
+        .subscribe(Read::ConfigScope {
+            target: ScopeTarget::General,
+            directory: Some(repo.path().to_path_buf()),
+            work_id: Some(work_id),
+        })
+        .unwrap();
+    let mut agent = |value: &str, source: &str| {
+        let frame = connection.reading(&watch).unwrap().expect("watch ended");
         assert!(frame["unavailable"].is_null(), "{frame}");
-        assert_eq!(
-            frame["body"]["settings"]["agent"]["value"], value,
-            "{frame}"
-        );
-        let candidates = frame["body"]["settings"]["agent"]["candidates"]
+        let setting = &frame["body"]["settings"]["agent"];
+        assert_eq!(setting["value"], value, "{frame}");
+        let selected = setting["candidates"]
             .as_array()
-            .unwrap();
-        let selected = candidates
+            .unwrap()
             .iter()
             .find(|candidate| candidate["reason"] == "selected")
             .unwrap();
         assert_eq!(selected["source"], source);
+        Revisions::deserialize(&frame["read_at"]).unwrap()
     };
-    agent("claude", "repository");
-    let connection = rusqlite::Connection::open(home.path().join("loopflow.db")).unwrap();
-    let revision = || {
-        connection
-            .query_row("PRAGMA data_version", [], |row| row.get::<_, i64>(0))
-            .unwrap()
-    };
-    let before = revision();
+    // Startup maintenance can update SQLite statistics without changing any watched data.
+    let before = agent("claude", "repository");
     repo.create_file(".lf/config.local.yaml", "agent: codex\n");
-    agent("codex", "personal");
+    assert_eq!(agent("codex", "personal"), before);
     repo.create_file(".lf/config.local.yaml", "agent: pi\n");
-    agent("pi", "personal");
+    assert_eq!(agent("pi", "personal"), before);
     std::fs::remove_file(repo.path().join(".lf/config.local.yaml")).unwrap();
-    agent("claude", "repository");
+    assert_eq!(agent("claude", "repository"), before);
     std::fs::write(home.path().join("config.yaml"), "agent: opencode\n").unwrap();
-    agent("claude", "repository");
-    assert_eq!(revision(), before);
-    let written = command(
+    assert_eq!(agent("claude", "repository"), before);
+    let written = lf(
         repo.path(),
         home.path(),
         &["--work", "frontend", "config", "set", "agent", "codex"],
-    )
-    .output()
-    .unwrap();
+    );
     assert!(
         written.status.success(),
         "{}",
         String::from_utf8_lossy(&written.stderr)
     );
-    agent("codex", "personal");
-    drop(subscription);
-    reader.join().unwrap();
+    let after = agent("codex", "personal");
+    assert!(after.0["planning"] > before.0["planning"]);
 }
 
 fn json(output: std::process::Output) -> Value {
@@ -156,9 +118,9 @@ fn json(output: std::process::Output) -> Value {
 fn launch_agent(repo: &Path, home: &Path, wave: Option<&str>) -> String {
     let mut args = vec!["-v", "-b"];
     if let Some(wave) = wave {
-        args.extend(["--wave", wave]);
+        args.extend(["--work", wave]);
     }
-    args.extend(["skill", "probe"]);
+    args.extend(["skill", "run", "probe"]);
     let output = lf(repo, home, &args);
     let stderr = String::from_utf8_lossy(&output.stderr);
     stderr
@@ -236,24 +198,6 @@ fn documented_recipes_share_file_cli_and_inspection_without_a_database() {
         selected(&["-a", "codex", "config", "settings", "--skill", "design", "--json"]),
         "codex"
     );
-    let settings = json(lf(
-        repo.path(),
-        home.path(),
-        &[
-            "--setting",
-            "skills.implement.yolo=false",
-            "config",
-            "show",
-            "--skill",
-            "implement",
-            "--json",
-        ],
-    ));
-    assert_eq!(settings[0]["settings"]["yolo"]["value"], false);
-    assert_eq!(
-        json(lf(repo.path(), home.path(), &["config", "retained"])),
-        serde_json::json!([])
-    );
     assert!(!home.path().join("loopflow.db").exists());
 }
 
@@ -289,7 +233,7 @@ fn each_wave_runs_its_own_setup_and_the_repository_is_the_default() {
     let output = lf(
         repo.path(),
         home.path(),
-        &["--wave", "infra", "set", "machine.tasks", here.as_str()],
+        &["--work", "infra", "set", "machine.tasks", here.as_str()],
     );
     assert!(
         output.status.success(),
@@ -307,39 +251,6 @@ fn each_wave_runs_its_own_setup_and_the_repository_is_the_default() {
         "codex:o3"
     );
     assert_eq!(launch_agent(repo.path(), home.path(), None), "codex");
-
-    let _env = crate::support::EnvGuard::with_lf_home(&[], home.path());
-    let setup = |wave: &str| {
-        loopflow::lf::commands::read::Read::WavePlan {
-            directory: repo.path().into(),
-            wave: wave.into(),
-        }
-        .read()
-        .unwrap()["setup"]
-            .clone()
-    };
-    let infra = setup("infra");
-    assert_eq!(infra["graph"]["value"], "code");
-    assert_eq!(infra["graph"]["source"], "personal");
-    assert_eq!(infra["auto"]["value"], "on");
-    assert_eq!(infra["auto"]["scope"], "work");
-    assert_eq!(infra["agent"]["value"], "claude");
-    assert_eq!(infra["skill_agents"]["probe"]["value"], "claude:opus");
-    assert_eq!(infra["tasks_machine"]["value"], here.as_str());
-    assert_eq!(infra["tasks_machine"]["source"], "personal");
-    assert_eq!(infra["session_machine"]["source"], "builtin");
-
-    let research = setup("research");
-    assert_eq!(research["graph"]["value"], "repo-flow");
-    assert_eq!(research["graph"]["source"], "repository");
-    assert_eq!(research["agent"]["value"], "codex:o3");
-    assert_eq!(research["agent"]["source"], "personal");
-    assert_eq!(research["tasks_machine"]["source"], "builtin");
-
-    let plain = setup("plain");
-    assert_eq!(plain["graph"]["source"], "repository");
-    assert_eq!(plain["agent"]["value"], "codex");
-    assert_eq!(plain["agent"]["source"], "repository");
 }
 
 #[test]
@@ -423,17 +334,12 @@ fn a_legacy_release_block_loads_but_cannot_be_set() {
     let settings = json(output);
     assert_eq!(settings[0]["settings"]["agent"]["value"], "codex");
 
-    for args in [
-        &["set", "release", "{}"][..],
-        &["--setting", "release={}", "config", "show", "--json"][..],
-    ] {
-        let output = lf(repo.path(), home.path(), args);
-        assert!(!output.status.success(), "{output:?}");
-        assert!(
-            String::from_utf8_lossy(&output.stderr).contains("unknown setting release"),
-            "{output:?}"
-        );
-    }
+    let output = lf(repo.path(), home.path(), &["set", "release", "{}"]);
+    assert!(!output.status.success(), "{output:?}");
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains("unknown setting release"),
+        "{output:?}"
+    );
 }
 
 #[test]
@@ -461,7 +367,7 @@ fn a_wave_file_skips_repository_settings_with_a_warning() {
         repo.path(),
         home.path(),
         &[
-            "--wave", "infra", "config", "settings", "--skill", "probe", "--json",
+            "--work", "infra", "config", "settings", "--skill", "probe", "--json",
         ],
     );
     assert!(
@@ -599,22 +505,6 @@ fn setting_targets_inspect_and_unset_through_the_cli() {
     );
     assert!(output.status.success());
     assert_eq!(inspect()[0]["settings"]["chrome"]["value"], true);
-    let selected = json(lf(
-        repo.path(),
-        home.path(),
-        &[
-            "--setting",
-            "graphs.release.steps.write-code.chrome=false",
-            "config",
-            "show",
-            "--graph",
-            "release",
-            "--step",
-            "write-code",
-            "--json",
-        ],
-    ));
-    assert_eq!(selected[0]["settings"]["chrome"]["value"], false);
 }
 
 #[test]

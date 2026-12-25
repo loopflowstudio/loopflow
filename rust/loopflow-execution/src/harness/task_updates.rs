@@ -184,6 +184,7 @@ pub fn write(store: &SqliteStore, session_id: &str) -> StoreResult<()> {
     if !session.interactive || session.completed_at.is_some() {
         return Ok(());
     }
+    store.save_checkpoint_notices(&session.id)?;
     let revision = store.task_update_revision()?;
     if let Some(task) = store.session_task(session_id)? {
         let quiet = quiet_key(store, &task);
@@ -193,17 +194,38 @@ pub fn write(store: &SqliteStore, session_id: &str) -> StoreResult<()> {
         }
     }
     for (task, closed) in store.session_conducted_tasks(session_id)? {
-        let quiet = quiet_key(store, &task);
-        if quiet_at(quiet.as_ref()) == Some(revision) {
-            continue;
-        }
-        // A closed child whose reading says so has no more news; a hook has
-        // no quiet cache and would rebuild its history at every boundary.
-        if closed.is_none() || reading(store, &task)?.1.and_then(|old| old.closed) != closed {
-            write_task(store, &task)?;
-        }
-        set_quiet_at(quiet, revision);
+        write_child(store, &task, closed, revision)?;
     }
+    Ok(())
+}
+
+/// Dormant conductors have no hook to discover new direction. Ordinary
+/// progress on their own Work can still wait for the next turn.
+pub fn write_dormant(store: &SqliteStore) -> StoreResult<()> {
+    store.save_dormant_checkpoint_notices()?;
+    let revision = store.task_update_revision()?;
+    for (task, closed) in store.dormant_conducted_tasks()? {
+        write_child(store, &task, closed, revision)?;
+    }
+    Ok(())
+}
+
+fn write_child(
+    store: &SqliteStore,
+    task: &TaskId,
+    closed: Option<String>,
+    revision: i64,
+) -> StoreResult<()> {
+    let quiet = quiet_key(store, task);
+    if quiet_at(quiet.as_ref()) == Some(revision) {
+        return Ok(());
+    }
+    // A closed child whose reading says so has no more news; a hook has
+    // no quiet cache and would rebuild its history at every boundary.
+    if closed.is_none() || reading(store, task)?.1.and_then(|old| old.closed) != closed {
+        write_task(store, task)?;
+    }
+    set_quiet_at(quiet, revision);
     Ok(())
 }
 
@@ -220,10 +242,10 @@ fn reading(
     Ok((stored, old))
 }
 
-/// The Task's first reading is a baseline: its history is in every prompt
-/// already. After that, one steer says how its position and runs moved, and
-/// one per comment that is not direction, named for the Session that wrote it
-/// so that Session is not told. A Task with a parent also gets one notice for
+/// The Task's first reading is a baseline for position and runs. After that,
+/// one steer says how they moved. Each unread non-directional comment gets
+/// its own update, named for the Session that wrote it so it is not told.
+/// A Task with a parent also gets one notice for
 /// the conversations that conduct it when its standing moved; a child starts
 /// from nothing, so its first reading is news to them.
 fn write_task(store: &SqliteStore, task: &TaskId) -> StoreResult<()> {
@@ -287,18 +309,16 @@ fn write_task(store: &SqliteStore, task: &TaskId) -> StoreResult<()> {
     let key = format!("{:x}", Sha256::digest(reading.as_bytes()));
     let identifier = &row.identifier;
     let mut updates = Vec::new();
-    if row.parent_task_id.is_some() {
-        let news = observation.news(old.as_ref().unwrap_or(&TaskObservation::default()));
-        if !news.is_empty() {
-            updates.push((
-                format!("notice:{task}:{key}"),
-                format!(
-                    "{identifier} {:?}, which this conversation conducts, {}. lf task status {identifier}",
-                    row.title,
-                    news.join(" and ")
-                ),
-            ));
-        }
+    let news = observation.news(old.as_ref().unwrap_or(&TaskObservation::default()));
+    if !news.is_empty() && store.task_has_conductor(task)? {
+        updates.push((
+            format!("notice:{task}:{key}"),
+            format!(
+                "{identifier} {:?}, which this conversation conducts, {}. lf work show {identifier}",
+                row.title,
+                news.join(" and ")
+            ),
+        ));
     }
     if let Some(old) = &old {
         if observation.merged() && !old.merged() {
@@ -309,8 +329,8 @@ fn write_task(store: &SqliteStore, task: &TaskId) -> StoreResult<()> {
         }
         let took_up_graph = old.position.is_none()
             && matches!(&observation.position, Some(TaskGraphPosition::At { step }) if step == "start");
-        // A parked review has its own steer. While held, a generic Graph
-        // update would wake the same conversation ahead of the review.
+        // A parked review has its own steer. While held, it already tells
+        // the conversation where the Graph stopped.
         if (!held_breakpoint && old.position != observation.position && !took_up_graph)
             || !changes.is_empty()
         {
@@ -322,30 +342,33 @@ fn write_task(store: &SqliteStore, task: &TaskId) -> StoreResult<()> {
                 text.push(' ');
                 text.push_str(change);
                 if text.len() > UPDATE_BYTES {
-                    let more = "… Read `lf task status` for the full update.";
+                    let more = format!("… Read `lf work show {identifier}` for the full update.");
                     text.truncate(text.floor_char_boundary(UPDATE_BYTES - more.len()));
-                    text.push_str(more);
+                    text.push_str(&more);
                     break;
                 }
             }
             updates.push((format!("update:-:{task}:{key}"), text));
         }
-        for comment in &comments {
-            if old.comments.contains(&comment.id) {
-                continue;
-            }
-            let writer = match &comment.author {
-                TaskCommentAuthor::Session { session_id, .. } => session_id,
-                _ => "-",
-            };
-            updates.push((
-                format!("update:{writer}:{}", comment.id),
-                format!(
-                    "Task {identifier}: new comment from {}: {}",
-                    comment.author, comment.body
-                ),
-            ));
+    }
+    for comment in &comments {
+        if old
+            .as_ref()
+            .is_some_and(|old| old.comments.contains(&comment.id))
+        {
+            continue;
         }
+        let writer = match &comment.author {
+            TaskCommentAuthor::Session { session_id, .. } => session_id,
+            _ => "-",
+        };
+        updates.push((
+            format!("update:{writer}:{}", comment.id),
+            format!(
+                "Task {identifier}: new comment from {}: {}",
+                comment.author, comment.body
+            ),
+        ));
     }
     // Another reader that wrote first reported the same change.
     store.save_task_update(task, stored.as_deref(), &reading, &updates)
@@ -484,7 +507,7 @@ mod tests {
             .lock()
             .unwrap()
             .execute(
-                "UPDATE graph_processes SET started_at=1 WHERE lf_process_id=?1",
+                "UPDATE run_attempts SET started_at=1 WHERE lf_process_id=?1",
                 [&run],
             )
             .unwrap();
@@ -499,6 +522,7 @@ mod tests {
         let graph = crate::task_graph::CapturedGraph {
             name: "feature".into(),
             steps: Vec::new(),
+            ephemeral: false,
         };
         crate::store::task_work::take_up_task_graph(&store, &task, &graph).unwrap();
         let start = loopflow_storage::graph_process::ExecutionStart {
@@ -557,6 +581,7 @@ mod tests {
             &crate::task_graph::CapturedGraph {
                 name: "feature".into(),
                 steps: Vec::new(),
+                ephemeral: false,
             },
         )
         .unwrap();
@@ -697,6 +722,7 @@ mod tests {
             &crate::task_graph::CapturedGraph {
                 name: "feature".into(),
                 steps: Vec::new(),
+                ephemeral: false,
             },
         )
         .unwrap();
@@ -721,7 +747,7 @@ mod tests {
         assert_eq!(
             notices,
             [format!(
-                "{identifier} \"Log each retry\", which this conversation conducts, stopped at ship-review. lf task status {identifier}"
+                "{identifier} \"Log each retry\", which this conversation conducts, stopped at ship-review. lf work show {identifier}"
             )]
         );
         assert!(updates.is_empty(), "a child's updates stay with the child");
@@ -764,7 +790,7 @@ mod tests {
         let (notices, _) = unread(&store, "reader");
         assert_eq!(notices.len(), 1, "{notices:?}");
         assert!(
-            notices[0].contains("conducts, failed at gate. lf task status"),
+            notices[0].contains("conducts, failed at gate. lf work show"),
             "{notices:?}"
         );
     }
@@ -960,13 +986,13 @@ mod tests {
     }
 
     #[test]
-    fn comments_after_launch_reach_the_conversation_but_its_own_do_not() {
+    fn comments_before_and_after_opening_reach_the_conversation_but_its_own_do_not() {
         let (_home, store, task) = task_session();
         let person = || TaskCommentAuthor::Person {
             name: Some("jack".into()),
         };
-        comment(&store, &task, "already in the prompt", person());
-        assert!(quiet(&store));
+        comment(&store, &task, "PR: saved before opening", person());
+        assert!(deliver(&store).contains("new comment from jack: PR: saved before opening"));
         comment(
             &store,
             &task,
@@ -983,7 +1009,7 @@ mod tests {
         comment(&store, &task, "PR: https://example.test/pr/1", person());
         let update = deliver(&store);
         assert!(update.contains("new comment from jack: PR: https://example.test/pr/1"));
-        assert!(!update.contains("already in the prompt"));
+        assert!(!update.contains("saved before opening"));
         assert!(!update.contains("own progress"));
     }
 
@@ -1067,6 +1093,7 @@ mod tests {
             &crate::task_graph::CapturedGraph {
                 name: "feature".into(),
                 steps: Vec::new(),
+                ephemeral: false,
             },
         )
         .unwrap();
@@ -1079,7 +1106,7 @@ mod tests {
             )
             .unwrap();
             conn.execute(
-                "UPDATE task_graphs SET lf_process_id=?2,run_start='{\"index\":0}' WHERE task_id=?1",
+                "UPDATE runs SET lf_process_id=?2,run_start='{\"index\":0}' WHERE task_id=?1",
                 rusqlite::params![child.as_str(), carrier.as_str()],
             )
             .unwrap();
@@ -1098,7 +1125,7 @@ mod tests {
         assert_eq!(
             notices,
             [format!(
-                "{identifier} \"Compare layouts\", which this conversation conducts, stopped at after-explore. lf task status {identifier}"
+                "{identifier} \"Compare layouts\", which this conversation conducts, stopped at after-explore. lf work show {identifier}"
             )]
         );
         assert!(updates.is_empty());

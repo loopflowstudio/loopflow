@@ -187,7 +187,7 @@ mod tests {
     use tempfile::TempDir;
 
     use super::{_accept, accept_created_worktree, awaits_dialog};
-    use crate::git::{git_stdout, worktree_add, WorktreeBranch};
+    use crate::git::{git_stdout, mark_lf_created};
 
     struct Fixture {
         _root: TempDir,
@@ -226,15 +226,19 @@ mod tests {
 
         fn lf_worktree(&self) -> PathBuf {
             let path = self.repo.with_file_name("kata.agent-1");
-            worktree_add(
+            git_stdout(
                 &self.repo,
-                &path,
-                "agent-1",
-                WorktreeBranch::New {
-                    start_point: "HEAD",
-                },
+                &[
+                    "worktree",
+                    "add",
+                    "-b",
+                    "agent-1",
+                    path.to_str().unwrap(),
+                    "HEAD",
+                ],
             )
             .unwrap();
+            mark_lf_created(&path);
             path
         }
 

@@ -109,12 +109,14 @@ fn emit_migration_catalog(
         )
         .expect("normalize the fixture Machine");
     for (index, entry) in catalog.iter().enumerate() {
-        let sql = fs::read(&entry.path).expect("read fixture migration");
+        let sql = fs::read_to_string(&entry.path).expect("read fixture migration");
         let checksum = format!("{:x}", Sha256::digest(&sql));
+        let floor = migration_catalog::reader_floor(&entry.version, &sql);
         connection
             .execute(
-                "INSERT INTO schema_migrations(version,applied_at,checksum) VALUES(?1,?2,?3)",
-                rusqlite::params![entry.version, index as i64, checksum],
+                "INSERT INTO schema_migrations(version, applied_at, checksum, reader_floor)
+                 VALUES(?1, ?2, ?3, ?4)",
+                rusqlite::params![entry.version, index as i64, checksum, floor],
             )
             .expect("record fixture migration");
     }

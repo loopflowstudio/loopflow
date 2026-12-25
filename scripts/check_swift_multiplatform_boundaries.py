@@ -20,9 +20,9 @@ PLATFORM_ONLY_IMPORTS = {
     "UIKit",
 }
 
-# The shared library must build on every platform; the per-platform app targets
+# Shared libraries must build on every platform; the per-platform app targets
 # are single-platform shells where `#if` and platform-only imports are expected.
-SHARED_PREFIXES = ("swift/Loopflow/", "swift/LoopflowMobile/")
+SHARED_PREFIXES = ("swift/Loopflow/", "swift/LoopflowDesign/", "swift/LoopflowMobile/")
 PLATFORM_PREFIXES = (
     "swift/LoopflowMac/",
     "swift/LoopflowiOS/",

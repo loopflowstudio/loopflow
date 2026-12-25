@@ -99,9 +99,10 @@ pub(super) fn register_in(
 }
 
 pub(crate) fn repository_id_in(conn: &Connection, repo: &str) -> StoreResult<Option<RepositoryId>> {
+    // Git checkout discovery reads this before an upgrade can create the repo_paths view.
     let id: Option<String> = conn
         .query_row(
-            "SELECT repo_id FROM repo_paths WHERE path=?1",
+            "SELECT id FROM repository_plans WHERE repo=?1 AND selected=1",
             [repo],
             |row| row.get(0),
         )

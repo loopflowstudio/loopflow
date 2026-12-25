@@ -7,8 +7,7 @@ use std::time::Duration;
 
 use futures_util::{SinkExt, StreamExt};
 use loopflow::server::wire::{
-    ClientIdentity, ClientMessage, Hello, Operation, ServerMessage, ServerOperation, MIN_REVISION,
-    REVISION,
+    ClientIdentity, ClientMessage, Hello, ServerMessage, MIN_REVISION, REVISION,
 };
 use loopflow_test_support::{MachineServer, TestRepo};
 use tokio_tungstenite::tungstenite::client::IntoClientRequest;
@@ -46,13 +45,229 @@ fn install_fake_browser_opener(home: &std::path::Path) -> (String, std::path::Pa
     )
 }
 
+type PageSocket =
+    tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
+
+async fn connect_page(url: &reqwest::Url) -> PageSocket {
+    let token = url.path_segments().unwrap().next().unwrap();
+    let port = url.port().unwrap();
+    let mut req = format!("ws://127.0.0.1:{port}/{token}/machine")
+        .into_client_request()
+        .unwrap();
+    req.headers_mut().insert(
+        "origin",
+        url.origin().ascii_serialization().parse().unwrap(),
+    );
+    let (mut ws, _) = tokio_tungstenite::connect_async(req).await.unwrap();
+    let hello = ClientMessage::Hello(Hello {
+        revision: REVISION,
+        min_revision: REVISION,
+        client: ClientIdentity {
+            kind: "page".into(),
+            platform: "browser".into(),
+            name: "review-page".into(),
+            version: "1".into(),
+        },
+    });
+    assert!(matches!(
+        page_exchange(&mut ws, hello).await,
+        ServerMessage::Welcome(_)
+    ));
+    ws
+}
+
+async fn page_exchange(ws: &mut PageSocket, request: impl serde::Serialize) -> ServerMessage {
+    let text = serde_json::to_string(&request).unwrap();
+    ws.send(Message::Text(text.into())).await.unwrap();
+    let reply = tokio::time::timeout(Duration::from_secs(5), ws.next())
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    let Message::Text(text) = reply else {
+        panic!("expected a text frame, got {reply:?}");
+    };
+    serde_json::from_str(&text).unwrap()
+}
+
+fn page_stamp(html: &str) -> serde_json::Value {
+    let (_, rest) = html.split_once(r#"id="lf-page">"#).unwrap();
+    let (stamp, _) = rest.split_once("</script>").unwrap();
+    serde_json::from_str(stamp).unwrap()
+}
+
+#[tokio::test]
+async fn repository_page_memory() {
+    use crate::isolated_lf::isolated_read;
+    use loopflow_execution::ops::work;
+    use loopflow_model::id::WorkId;
+    use loopflow_model::plan::PlanField;
+    use loopflow_storage::sqlite::plan_carriers::PERSONAL_CHANNEL;
+    use serde_json::{json, Value};
+
+    let repo = TestRepo::new();
+    let other = TestRepo::new();
+    let home = tempfile::tempdir_in("/tmp").unwrap();
+    let _server = MachineServer::start(env!("CARGO_BIN_EXE_lf"), home.path());
+    let run = |args: &[&str]| isolated_read(repo.path(), home.path(), args, None);
+    run(&["work", "create", "--name", "parent"]);
+    let foreign = isolated_read(
+        other.path(),
+        home.path(),
+        &["memory", "add", "--repository", "Foreign"],
+        None,
+    );
+    let store =
+        loopflow_execution::store::opening::open_ephemeral(&home.path().join("loopflow.db"))
+            .unwrap();
+    let channel = repo.path().canonicalize().unwrap().display().to_string();
+    let second = other.path().canonicalize().unwrap().display().to_string();
+    let root = WorkId::parse(store.repository_id(&channel).unwrap().unwrap().as_str()).unwrap();
+    let parent = store.work_at(&channel, "parent").unwrap().unwrap().id;
+    let child = work::create(
+        &store,
+        &[
+            PlanField::Parent(Some(parent.clone())),
+            PlanField::Title(Some("Child".into())),
+        ],
+    )
+    .unwrap()
+    .id;
+    let local = work::add_memory(&store, &child, "Local", "fixture").unwrap();
+    let personal =
+        work::add_memory(&store, &WorkId::personal_root(), "Private", "fixture").unwrap();
+    let private = || {
+        store
+            .show_memory(PERSONAL_CHANNEL, personal.as_str())
+            .unwrap()
+    };
+    let original = private();
+    let outside = store.show_memory(&second, foreign.trim()).unwrap();
+
+    // "mem_" matches one note in each channel until the declared add runs.
+    let edit = |id: &str, body: &str| json!({"kind":"memory.edit","id":id,"body":body});
+    let promote =
+        |id: &str, kind: &str| json!({"kind":"memory.promote","id":id,"target":{"kind":kind}});
+    let retire = |id: &str| json!({"kind":"memory.retire","id":id});
+    let edits = [
+        (edit("mem_", "Revised"), &child),
+        (promote(local.as_str(), "ambient"), &parent),
+        (promote(local.as_str(), "repository"), &root),
+    ];
+    let add = json!({"kind":"memory.add","target":{"kind":"task","id":child},"body":"New"});
+    let missing = "No memory entry";
+    let mut refused = vec![
+        (retire("mem_"), "ambiguous"),
+        (edit(local.as_str(), "Retired"), "is retired"),
+        (edit("", "Empty"), "Supply a memory ID"),
+        (edit(personal.as_str(), "Wrong owner"), missing),
+        (promote(personal.as_str(), "ambient"), missing),
+        (retire(personal.as_str()), missing),
+        (retire(outside.id.as_str()), missing),
+        (edit("mem_unknown", "Missing"), missing),
+    ];
+    let retire_local = retire(local.as_str());
+    for owner in [&original.owner, &outside.owner] {
+        let target = json!({"kind":"task","id":owner});
+        refused.push((
+            json!({"kind":"memory.add","target":target,"body":"Outside"}),
+            "not registered",
+        ));
+        refused.push((
+            json!({"kind":"memory.promote","id":local,"target":target}),
+            "not registered",
+        ));
+    }
+    let source: String = edits
+        .iter()
+        .map(|(action, _)| action)
+        .chain([&add, &retire_local, &retire_local])
+        .chain(refused.iter().map(|(action, _)| action))
+        .map(|action| format!("<button data-lf='{action}'>Save</button>"))
+        .collect();
+    fs::write(repo.path().join("memory.page.html"), source).unwrap();
+    run(&["page", "build", "memory.page.html", "--base", "HEAD"]);
+    let url = run(&["page", "show", "memory.html", "--print"]);
+    let html = fs::read_to_string(repo.path().join("memory.html")).unwrap();
+    let stamp = page_stamp(&html);
+    let mut ws = connect_page(&reqwest::Url::parse(url.trim()).unwrap()).await;
+    let mut operations = stamp["operations"].as_array().unwrap().iter().enumerate();
+    let mut send = async |expected: &Value| {
+        let (index, operation) = operations.next().unwrap();
+        let mut stamped = expected.clone();
+        stamped["directory"] = json!(channel);
+        assert_eq!(*operation, stamped);
+        let request = json!({"type":"request", "id":format!("save-{index}"), "operation":operation,
+            "idempotency_key":format!("page-memory-{index}")});
+        page_exchange(&mut ws, request).await
+    };
+    let saved = |reply| {
+        let ServerMessage::Response { result, .. } = reply else {
+            panic!("expected a saved note, got {reply:?}");
+        };
+        let id = result["id"].as_str().unwrap();
+        let note = store.show_memory(&channel, id).unwrap();
+        assert_eq!(note.id.as_str(), id);
+        note
+    };
+    for (action, owner) in edits {
+        let note = saved(send(&action).await);
+        assert_eq!(note.id, local);
+        assert_eq!(&note.owner, owner);
+        assert_eq!(note.body, "Revised");
+        assert_eq!(note.retired_at, None);
+    }
+    let added = saved(send(&add).await);
+    assert_eq!(added.owner, child);
+    assert_eq!(added.body, "New");
+    assert_eq!(added.retired_at, None);
+    let retired = saved(send(&retire_local).await);
+    assert_eq!(retired.id, local);
+    assert!(retired.retired_at.is_some());
+
+    let notes = || {
+        [&channel[..], &second, PERSONAL_CHANNEL]
+            .map(|repo| store.repository_memory(repo, None, true).unwrap())
+    };
+    let before = notes();
+    let revision = store.planning_revision().unwrap();
+    // A second retirement with a new request key is a successful no-op.
+    assert_eq!(saved(send(&retire_local).await), retired);
+    let mut missing_message = None;
+    for (action, expected) in refused {
+        let reply = send(&action).await;
+        let ServerMessage::Error { code, message, .. } = reply else {
+            panic!("{action}: {reply:?}")
+        };
+        assert_ne!(
+            code,
+            loopflow_execution::engine::ErrorCode::OutcomeUnknown,
+            "{action}"
+        );
+        assert!(message.contains(expected), "{action}: {message}");
+        if expected == missing {
+            let normalized = message.replace(action["id"].as_str().unwrap(), "<id>");
+            assert_eq!(
+                missing_message.get_or_insert(normalized.clone()),
+                &normalized
+            );
+        }
+    }
+    assert_eq!(store.planning_revision().unwrap(), revision);
+    assert_eq!(notes(), before);
+    assert_eq!(private(), original);
+    assert_eq!(store.show_memory(&second, foreign.trim()).unwrap(), outside);
+    run(&["memory", "edit", personal.as_str(), "CLI revision"]);
+    assert_eq!(private().body, "CLI revision");
+}
+
 #[test]
 fn loopback_serves_page_enforces_admission_and_steers_task() {
     let repo = TestRepo::new();
     let home = tempfile::tempdir_in("/tmp").unwrap();
     let _server = MachineServer::start(env!("CARGO_BIN_EXE_lf"), home.path());
 
-    // Create a Task in the test repo so `task.steer` has a real target.
+    // Create a Task in the test repo so `steer.send` has a real target.
     let created = lf_cmd(repo.path(), home.path())
         .args(["task", "create", "Review page steer target", "--json"])
         .output()
@@ -67,18 +282,30 @@ fn loopback_serves_page_enforces_admission_and_steers_task() {
         .as_str()
         .expect("task create JSON includes task.identifier")
         .to_owned();
+    let task_id = task_json["task"]["id"]
+        .as_str()
+        .expect("task create JSON includes task.id")
+        .to_owned();
 
-    // Write a compiled page and a raw `.page.html` source.
+    // Build a page with a dock target and a declared action.
     let scratch = repo.path().join("scratch");
     fs::create_dir_all(&scratch).unwrap();
     let page = scratch.join("ship-review.html");
-    fs::write(&page, "<!doctype html><h1>Ship review</h1>").unwrap();
     let source = scratch.join("ship-review.page.html");
-    fs::write(&source, "<h1>Raw source</h1>").unwrap();
+    fs::write(&source, r#"<h1>Ship review</h1>
+<button data-lf='{"kind":"work.create","title":"Declared follow-up"}'>File follow-up</button>
+<button data-lf='{"kind":"server.diagnostics"}'>Diagnostics</button>
+<button data-lf='{"kind":"machines.state","status":null}'>Machines</button>
+<button data-lf='{"kind":"session.attach","session_id":"session_fixture"}'>Terminal</button>
+<button data-lf='{"kind":"request.upload","bytes":65536}'>Upload</button>
+<button data-lf='{"kind":"config.set","destination":{"kind":"personal_global"},"key":"theme","value":"dark"}'>Config</button>
+<button data-lf='{"kind":"work.create","parent_id":"repo_33333333333333333333333333333333","title":"Different repository"}'>Other repo</button>
+<!-- <button data-lf='{"kind":"work.create","title":"Commented action"}'>Inert</button> -->
+"#).unwrap();
 
-    // Passing `.page.html` to `lf page open` exits non-zero naming `lf page build`.
+    // Passing `.page.html` to `lf page show` exits non-zero naming `lf page build`.
     let rejected_source = lf_cmd(repo.path(), home.path())
-        .args(["page", "open", "scratch/ship-review.page.html", "--print"])
+        .args(["page", "show", "scratch/ship-review.page.html", "--print"])
         .output()
         .unwrap();
     assert!(!rejected_source.status.success());
@@ -88,14 +315,36 @@ fn loopback_serves_page_enforces_admission_and_steers_task() {
         "expected build hint in stderr, got: {stderr}"
     );
 
-    // `lf page open --print` returns the loopback capability URL.
+    let built = lf_cmd(repo.path(), home.path())
+        .args([
+            "--work",
+            &issue,
+            "page",
+            "build",
+            "scratch/ship-review.page.html",
+            "--base",
+            "HEAD",
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        built.status.success(),
+        "{}",
+        String::from_utf8_lossy(&built.stderr)
+    );
+    let page_html = fs::read_to_string(&page).unwrap();
+    let sibling = scratch.join("unrelated.html");
+    fs::write(&sibling, "<h1>Unrelated</h1>").unwrap();
+    symlink(&sibling, scratch.join("unrelated-link.html")).unwrap();
+
+    // `lf page show --print` returns the loopback capability URL.
     let printed = lf_cmd(repo.path(), home.path())
-        .args(["page", "open", "scratch/ship-review.html", "--print"])
+        .args(["page", "show", "scratch/ship-review.html", "--print"])
         .output()
         .unwrap();
     assert!(
         printed.status.success(),
-        "lf page open --print failed: {}",
+        "lf page show --print failed: {}",
         String::from_utf8_lossy(&printed.stderr)
     );
     let url = String::from_utf8(printed.stdout).unwrap().trim().to_owned();
@@ -104,7 +353,7 @@ fn loopback_serves_page_enforces_admission_and_steers_task() {
         "expected loopback URL, got: {url}"
     );
 
-    // Headless `lf page open` (with LF_AGENT_CALLER and no viewer) prints the URL
+    // Headless `lf page show` (with LF_AGENT_CALLER and no viewer) prints the URL
     // without invoking the OS browser opener.
     let (test_path, opener_marker) = install_fake_browser_opener(home.path());
     let caller = serde_json::to_string(&loopflow_storage::process::AgentCaller {
@@ -117,23 +366,59 @@ fn loopback_serves_page_enforces_admission_and_steers_task() {
     let headless = lf_cmd(repo.path(), home.path())
         .env("LF_AGENT_CALLER", caller)
         .env("PATH", &test_path)
-        .args(["page", "open", "scratch/ship-review.html"])
+        .args(["page", "show", "scratch/ship-review.html"])
         .output()
         .unwrap();
     assert!(
         headless.status.success(),
-        "headless lf page open failed: {}",
+        "headless lf page show failed: {}",
         String::from_utf8_lossy(&headless.stderr)
     );
     let headless_url = String::from_utf8(headless.stdout)
         .unwrap()
         .trim()
         .to_owned();
-    assert_eq!(headless_url, url);
+    assert_ne!(headless_url, url);
+    assert!(headless_url.ends_with("/scratch/ship-review.html"));
     assert!(
         !opener_marker.exists(),
-        "headless lf page open must never invoke OS browser opener"
+        "headless lf page show must never invoke OS browser opener"
     );
+
+    // The stamp is the page's own claim. Edited to name another repository's
+    // Task, it is granted neither that Task's update nor a steer to it.
+    let other = TestRepo::new();
+    let foreign = lf_cmd(other.path(), home.path())
+        .args(["task", "create", "Another repository's Task", "--json"])
+        .output()
+        .unwrap();
+    assert!(
+        foreign.status.success(),
+        "{}",
+        String::from_utf8_lossy(&foreign.stderr)
+    );
+    let foreign: serde_json::Value = serde_json::from_slice(&foreign.stdout).unwrap();
+    let foreign_id = foreign["task"]["id"].as_str().unwrap();
+    let foreign_actions = [
+        serde_json::json!({"kind": "work.update", "work_id": foreign_id, "notes": "Taken over", "rank": null}),
+        serde_json::json!({"kind": "steer.send", "target": {"kind": "work", "work_id": foreign_id},
+            "body": "note", "delivery": "immediate", "work_id": null, "machine": null}),
+    ];
+    let (head, rest) = page_html.split_once(r#"id="lf-page">"#).unwrap();
+    let (stamp, tail) = rest.split_once("</script>").unwrap();
+    let mut stamp: serde_json::Value = serde_json::from_str(stamp).unwrap();
+    stamp["steer"] = serde_json::json!({"kind": "work", "work_id": foreign_id});
+    stamp["operations"] = serde_json::json!(foreign_actions);
+    fs::write(
+        scratch.join("edited.html"),
+        format!(r#"{head}id="lf-page">{stamp}</script>{tail}"#),
+    )
+    .unwrap();
+    let edited = lf_cmd(repo.path(), home.path())
+        .args(["page", "show", "scratch/edited.html", "--print"])
+        .output()
+        .unwrap();
+    let edited = reqwest::Url::parse(String::from_utf8(edited.stdout).unwrap().trim()).unwrap();
 
     // Parse port and token from `http://127.0.0.1:<port>/<token>/f/...`.
     let parsed_url = reqwest::Url::parse(&url).unwrap();
@@ -168,10 +453,13 @@ fn loopback_serves_page_enforces_admission_and_steers_task() {
             response.headers().get("x-content-type-options").unwrap(),
             "nosniff"
         );
-        assert_eq!(
-            response.text().await.unwrap(),
-            "<!doctype html><h1>Ship review</h1>"
-        );
+        assert_eq!(response.text().await.unwrap(), page_html);
+        for name in ["unrelated.html", "unrelated-link.html"] {
+            let sibling_url = parsed_url.join(name).unwrap();
+            let response = client.get(sibling_url).send().await.unwrap();
+            assert_eq!(response.status(), reqwest::StatusCode::NOT_FOUND);
+            assert!(response.text().await.unwrap().is_empty());
+        }
 
         // Admission checks: missing Origin, foreign Origin, wrong Host, wrong token → 404.
         let ws_url = format!("ws://127.0.0.1:{port}/{token}/machine");
@@ -205,80 +493,74 @@ fn loopback_serves_page_enforces_admission_and_steers_task() {
         }
 
         // Valid upgrade speaks Machine protocol (`client.kind = "page"`),
-        // refuses `page.url` over loopback, and delivers `task.steer` with `delivery.sentence`.
-        let mut req = ws_url.into_client_request().unwrap();
-        req.headers_mut()
-            .insert("origin", good_origin.parse().unwrap());
-        let (mut ws, _) = tokio_tungstenite::connect_async(req).await.unwrap();
+        // refuses `page.url` over loopback, and delivers `steer.send` with `delivery.sentence`.
+        let mut ws = connect_page(&parsed_url).await;
 
-        let hello = ClientMessage::Hello(Hello {
-            revision: REVISION,
-            min_revision: REVISION,
-            client: ClientIdentity {
-                kind: "page".into(),
-                platform: "browser".into(),
-                name: "review-page".into(),
-                version: "1".into(),
-            },
+        let request = |operation| serde_json::json!({
+            "type": "request", "id": "page-action", "operation": operation,
+            "idempotency_key": null,
         });
-        ws.send(Message::Text(serde_json::to_string(&hello).unwrap().into()))
-            .await
-            .unwrap();
-        let welcome = tokio::time::timeout(Duration::from_secs(5), ws.next())
-            .await
-            .unwrap()
-            .unwrap()
-            .unwrap();
-        let Message::Text(text) = welcome else {
-            panic!("expected welcome text frame");
-        };
-        assert!(matches!(
-            serde_json::from_str::<ServerMessage>(&text).unwrap(),
-            ServerMessage::Welcome(_)
-        ));
+        let stamp = page_stamp(&page_html);
+        let repository_work = stamp["operations"][0]["parent_id"].as_str().unwrap().to_owned();
+        let foreign = "repo_33333333333333333333333333333333";
+        assert_eq!(stamp["operations"].as_array().unwrap().len(), 1, "{stamp}");
+        let declared = |title, parent_id: &str, run| serde_json::json!({
+            "kind": "work.create", "creation_id": "create-1", "parent_id": parent_id, "title": title,
+            "request": null, "flow": null, "session_id": null, "run": run,
+        });
+        for denied in [
+            request(serde_json::json!({"kind": "page.url", "path": page})),
+            request(serde_json::json!({"kind": "server.diagnostics"})),
+            request(serde_json::json!({"kind": "session.attach", "session_id": "session_fixture", "terminal_id": null, "work_id": null, "machine": null})),
+            request(serde_json::json!({"kind": "request.upload", "bytes": 65536})),
+            request(serde_json::json!({"kind": "config.set", "destination": {"kind": "personal_global"}, "key": "theme", "value": "dark"})),
+            request(serde_json::json!({"kind": "steer.send", "target": {"kind": "work", "work_id": "task_00000000000040008000000000000001"},
+                "body": "note", "delivery": "immediate", "work_id": null, "machine": null})),
+            request(declared("Changed title", &repository_work, false)),
+            request(declared("Commented action", &repository_work, false)),
+            request(declared("Different repository", foreign, false)),
+            request(serde_json::json!({"kind": "session.show", "session_id": "session_fixture", "work_id": null, "machine": null})),
+            request(declared("Declared follow-up", &repository_work, true)),
+            request(serde_json::json!({"kind": "performance.write", "change": declared("Declared follow-up", &repository_work, false)})),
+            serde_json::json!({
+                "type": "subscribe", "id": "page-action", "operation": {"kind": "machines.state", "status": null},
+                "resume": null,
+            }),
+        ] {
+            let reply = page_exchange(&mut ws, denied).await;
+            assert!(matches!(
+                &reply, ServerMessage::Error {
+                    id: Some(id), code: loopflow_execution::engine::ErrorCode::Invalid, message, ..
+                } if id == "page-action" && message.contains("page grant")
+            ), "{reply:?}");
+        }
 
-        // `page.url` is local-Unix-socket-only and refused over loopback.
-        let mint_req = ClientMessage::Request {
-            id: "mint-loopback".into(),
-            operation: Operation::Server(ServerOperation::PageUrl { path: page.clone() }),
-            select: None,
-            sender: None,
-            request_id: None,
-        };
-        ws.send(Message::Text(
-            serde_json::to_string(&mint_req).unwrap().into(),
-        ))
-        .await
-        .unwrap();
-        let mint_reply = tokio::time::timeout(Duration::from_secs(5), ws.next())
-            .await
-            .unwrap()
-            .unwrap()
-            .unwrap();
-        let Message::Text(text) = mint_reply else {
-            panic!("expected error text frame");
-        };
-        assert!(matches!(
-            serde_json::from_str::<ServerMessage>(&text).unwrap(),
-            ServerMessage::Error {
-                id: Some(ref id),
-                ..
-            } if id == "mint-loopback"
-        ));
+        let mut other_page = connect_page(&edited).await;
+        for action in foreign_actions {
+            let reply = page_exchange(&mut other_page, request(action)).await;
+            assert!(
+                matches!(&reply, ServerMessage::Error { message, .. } if message.contains("page grant")),
+                "{reply:?}"
+            );
+        }
 
-        // `task.steer` saves the steer on the Task and returns `delivery.sentence`.
+        let create = request(declared("Declared follow-up", &repository_work, false));
+        let reply = page_exchange(&mut ws, create).await;
+        assert!(matches!(&reply, ServerMessage::Response { result, .. } if result["task"]["title"] == "Declared follow-up"), "{reply:?}");
+
+        // `steer.send` saves the steer on the Task and returns `delivery.sentence`.
         let steer_msg = serde_json::json!({
             "type": "request",
             "id": "steer-1",
             "operation": {
-                "kind": "task.steer",
-                "directory": repo.path(),
-                "issue": issue,
-                "message": "(1) `scratch/ship-review.html` § Overview › \"Ship review\" Looks solid"
+                "kind": "steer.send",
+                "target": {"kind": "work", "work_id": task_id},
+                "delivery": "immediate",
+                "work_id": null,
+                "machine": null,
+                "body": "(1) `scratch/ship-review.html` § Overview › \"Ship review\" Looks solid"
             },
-            "select": null,
-            "sender": null,
-            "request_id": "req-page-steer-1"
+            "idempotency_key": "req-page-steer-1"
         });
         ws.send(Message::Text(steer_msg.to_string().into()))
             .await
@@ -293,15 +575,347 @@ fn loopback_serves_page_enforces_admission_and_steers_task() {
         };
         let parsed: ServerMessage = serde_json::from_str(&text).unwrap();
         let ServerMessage::Response { id, result, .. } = parsed else {
-            panic!("expected task.steer response, got: {parsed:?}");
+            panic!("expected steer.send response, got: {parsed:?}");
         };
         assert_eq!(id, "steer-1");
         let sentence = result["delivery"]["sentence"]
             .as_str()
-            .expect("task.steer returns delivery.sentence");
+            .expect("steer.send returns delivery.sentence");
         assert!(!sentence.is_empty(), "delivery.sentence must be non-empty");
         let _ = ws.close(None).await;
     });
+}
+
+#[test]
+fn page_build_compiles_map_with_live_file_panels() {
+    let repo = TestRepo::new();
+    let home = tempfile::tempdir_in("/tmp").unwrap();
+    let source = r#"<h1>Architecture</h1>
+<lf-map>
+  <lf-node key="work" title="Work">Contract</lf-node>
+  <lf-node key="session" title="Session">Continuity</lf-node>
+  <lf-node key="run" title="Run">Execution</lf-node>
+  <lf-node key="config" title="Config">Settings</lf-node>
+  <lf-tier>work session</lf-tier>
+  <lf-tier>run config</lf-tier>
+  <lf-edge from="work" to="config"/>
+</lf-map>
+<button data-show="node:work">Open contract</button>
+<section data-panel="node:work"><lf-file path="work.rs" lines="1-1"/></section>
+<section data-panel="node:session">Session</section>
+<section data-panel="node:run">Run</section>
+<section data-panel="node:config">Config</section>"#;
+    fs::write(repo.path().join("work.rs"), "pub struct Work;\n").unwrap();
+    let build = |source: &str| {
+        let path = "architecture.page.html";
+        fs::write(repo.path().join(path), source).unwrap();
+        lf_cmd(repo.path(), home.path())
+            .args(["page", "build", path, "--base", "HEAD"])
+            .output()
+            .unwrap()
+    };
+
+    let result = build(source);
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let html = fs::read_to_string(repo.path().join("architecture.html")).unwrap();
+    for expected in [
+        "data-show=\"node:work\"",
+        "data-lf-edges=",
+        "pub struct Work;",
+    ] {
+        assert!(html.contains(expected), "compiled page omitted {expected}");
+    }
+
+    let crossed = source.replace(
+        "</lf-map>",
+        "  <lf-edge from=\"session\" to=\"run\"/>\n</lf-map>",
+    );
+    let result = build(&crossed);
+    assert!(!result.status.success());
+    let error = String::from_utf8_lossy(&result.stderr);
+    assert!(
+        error.contains("work → config (line 9) crosses session → run (line 10). Reorder tier 2"),
+        "{error}"
+    );
+
+    let dangling = source.replace("data-panel=\"node:run\"", "id=\"run\"");
+    let result = build(&dangling);
+    assert!(!result.status.success());
+    let error = String::from_utf8_lossy(&result.stderr);
+    assert!(
+        error.contains("line 5: <lf-node> data-show targets missing data-panel=\"node:run\""),
+        "{error}"
+    );
+}
+
+#[test]
+fn page_build_compiles_tech_map_groups_and_topic_cross_links() {
+    let repo = TestRepo::new();
+    let home = tempfile::tempdir_in("/tmp").unwrap();
+    let base = repo.head_sha();
+    repo.create_file("cli.rs", "pub fn status() {}\n");
+    repo.create_file("api.rs", "pub fn read_status() {}\n");
+    repo.stage_all();
+    repo.commit("Expose status through the CLI and API");
+    let head = repo.head_sha();
+    let build = |name: &str, source: &str, base: &str| {
+        let path = format!(".lf/scratch/{name}.page.html");
+        repo.create_file(&path, source);
+        let result = lf_cmd(repo.path(), home.path())
+            .args(["page", "build", &path, "--base", base])
+            .output()
+            .unwrap();
+        assert!(
+            result.status.success(),
+            "{path}: {}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+        fs::read_to_string(repo.path().join(format!(".lf/scratch/{name}.html"))).unwrap()
+    };
+    let assert_link = |from: &str, to: &str, file: &str, panel: &str| {
+        assert!(from.contains(&format!(r#"href="{file}#{panel}""#)));
+        assert!(to.contains(&format!(r#"data-panel="{panel}""#)));
+    };
+    // One tech-map page: an internal seam and a public surface as two map groups,
+    // built against the base so a snapshot and a range share one path.
+    let tech_map = format!(
+        r#"<h1>Technical map at <code>{head}</code></h1>
+<lf-map group="seams">
+  <lf-node key="contract" title="Status contract" diff="added">Read boundary</lf-node>
+  <lf-node key="store" title="Store">Persistence</lf-node>
+  <lf-edge from="contract" to="store" diff="added"/>
+  <lf-tier>contract</lf-tier>
+  <lf-tier>store</lf-tier>
+</lf-map>
+<lf-map group="surface">
+  <lf-node key="cli" title="CLI" kicker="1 command">Status command</lf-node>
+  <lf-tier>cli</lf-tier>
+</lf-map>
+<section data-panel="seams:contract">
+  <lf-file path="api.rs" lines="1-1" changes="inline"/>
+  <ul class="lf-topic-links"><li><a href="tech-topics.html#topic:1">Status naming</a></li></ul>
+</section>
+<section data-panel="seams:store"><p>Persistence.</p></section>
+<section data-panel="surface:cli">
+  <lf-file path="cli.rs" lines="1-1"/>
+  <ul class="lf-topic-links"><li><a href="tech-topics.html#topic:1">Status naming</a></li></ul>
+</section>"#
+    );
+    let tech = build("tech-map", &tech_map, &base);
+    assert!(tech.contains(r#"data-lf-diff="added""#));
+    assert!(tech.contains(r#""diff""#));
+    assert_eq!(tech.matches(r#"class="lf-map""#).count(), 2);
+    assert!(!tech.contains("lens"));
+    assert!(tech.contains(r#"class="lf-add lf-code-row""#));
+    let snapshot = build("tech-map", &tech_map, &head);
+    assert!(!snapshot.contains("lf-add lf-code-row"));
+    assert!(!snapshot.contains("lf-del lf-code-row"));
+    for html in [&tech, &snapshot] {
+        assert!(html.contains(r#"data-panel="seams:contract""#));
+        assert!(html.contains(r#"data-panel="surface:cli""#));
+        assert!(html.contains("pub fn read_status() {}"));
+    }
+    let tech_topics = build(
+        "tech-topics",
+        r#"<div class="lf-rail-layout">
+  <nav class="lf-rail-list"><button data-show="topic:1">1. Status naming</button></nav>
+  <section class="lf-pane" data-panel="topic:1">
+    <a href="tech-map.html#seams:contract">Status contract</a>
+    <lf-file path="cli.rs" lines="1-1"/>
+    <lf-diff path="api.rs"/>
+    <div class="lf-perspectives">Grammarian: both names describe one concept.</div>
+    <div data-choice="status"><button data-value="align">Align the verbs</button></div>
+    <div data-question="compatibility"><textarea></textarea></div>
+  </section>
+</div>"#,
+        &base,
+    );
+    assert!(tech_topics.contains("pub fn read_status() {}"));
+    assert_link(&tech, &tech_topics, "tech-topics.html", "topic:1");
+    assert_link(&tech_topics, &tech, "tech-map.html", "seams:contract");
+}
+
+#[test]
+fn page_build_shows_a_file_as_it_was_at_the_base() {
+    let repo = TestRepo::new();
+    let home = tempfile::tempdir_in("/tmp").unwrap();
+    repo.create_file("old.rs", "pub struct Old;\npub fn old() {}\n");
+    repo.create_file("kept.rs", "pub struct Before;\n");
+    repo.stage_all();
+    repo.commit("Add the earlier concept");
+    let base = repo.head_sha();
+    fs::remove_file(repo.path().join("old.rs")).unwrap();
+    repo.create_file("kept.rs", "pub struct After;\n");
+    repo.stage_all();
+    repo.commit("Replace the earlier concept");
+    let build = |body: &str| {
+        repo.create_file(".lf/scratch/m.page.html", body);
+        lf_cmd(repo.path(), home.path())
+            .args(["page", "build", ".lf/scratch/m.page.html", "--base", &base])
+            .output()
+            .unwrap()
+    };
+
+    let result = build(
+        r#"<h1>M</h1>
+<lf-component name="before-after">
+  <div slot="before"><lf-file rev="base" path="old.rs" lines="1-1"/></div>
+  <div slot="after"><lf-file path="kept.rs"/></div>
+</lf-component>
+<lf-file rev="base" path="kept.rs"/>"#,
+    );
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let html = fs::read_to_string(repo.path().join(".lf/scratch/m.html")).unwrap();
+    assert!(html.contains("pub struct Old;"));
+    assert!(
+        !html.contains("pub fn old()"),
+        "lines=1-1 slices the base file"
+    );
+    assert!(html.contains("pub struct Before;") && html.contains("pub struct After;"));
+    assert!(
+        html.contains(r#"data-old-line="1""#),
+        "base rows carry old-side numbers"
+    );
+    for header in [
+        "old.rs</span><span class=\"lf-codeblock-range\">:1 at base<",
+        "kept.rs</span><span class=\"lf-codeblock-range\"> at base<",
+    ] {
+        assert!(html.contains(header), "missing {header}");
+    }
+    assert!(
+        html.contains(r#"<tr class="lf-code-row" data-line="1">"#),
+        "the working-tree block keeps data-line"
+    );
+
+    for (body, expected) in [
+        (
+            "<lf-file rev=\"head\" path=\"kept.rs\"/>",
+            "line 1: <lf-file rev=\"head\"> is invalid",
+        ),
+        (
+            "<lf-file rev=\"base\" changes=\"inline\" path=\"kept.rs\"/>",
+            "line 1: <lf-file rev=\"base\"> cannot combine",
+        ),
+        (
+            "<lf-file rev=\"base\" path=\"new.rs\"/>",
+            "line 1: <lf-file path=\"new.rs\" rev=\"base\"> does not exist at base",
+        ),
+    ] {
+        let result = build(body);
+        assert!(!result.status.success());
+        let error = String::from_utf8_lossy(&result.stderr);
+        assert!(error.contains(expected), "{error}");
+    }
+}
+
+#[test]
+fn page_build_marks_changes_without_a_local_default_branch_and_refuses_a_non_commit_base() {
+    let repo = TestRepo::new();
+    let home = tempfile::tempdir_in("/tmp").unwrap();
+    let git = |args: &[&str]| {
+        let status = Command::new("git")
+            .current_dir(repo.path())
+            .args(args)
+            .status()
+            .unwrap();
+        assert!(status.success(), "git {args:?}");
+    };
+    git(&["update-ref", "refs/remotes/origin/main", "HEAD"]);
+    git(&[
+        "symbolic-ref",
+        "refs/remotes/origin/HEAD",
+        "refs/remotes/origin/main",
+    ]);
+    git(&["checkout", "-q", "-b", "feature"]);
+    git(&["branch", "-q", "-D", "main"]);
+    repo.create_file("new.rs", "pub struct New;\n");
+    repo.stage_all();
+    repo.commit("Add a contract");
+    repo.create_file(
+        ".lf/scratch/m.page.html",
+        "<h1>M</h1><lf-file path=\"new.rs\" changes=\"inline\"/>",
+    );
+    let build = |extra: &[&str]| {
+        lf_cmd(repo.path(), home.path())
+            .args(["page", "build", ".lf/scratch/m.page.html"])
+            .args(extra)
+            .output()
+            .unwrap()
+    };
+
+    let result = build(&[]);
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let html = fs::read_to_string(repo.path().join(".lf/scratch/m.html")).unwrap();
+    assert!(
+        html.contains("lf-add lf-code-row"),
+        "the branch's line is marked"
+    );
+
+    let written = home.path().join("written");
+    let result = build(&[&format!("--base=--output={}", written.display())]);
+    assert!(!result.status.success());
+    assert!(String::from_utf8_lossy(&result.stderr).contains("is not a commit"));
+    assert!(!written.exists());
+}
+
+#[test]
+fn page_build_checks_component_focus_bindings_at_original_source_lines() {
+    let repo = TestRepo::new();
+    let home = tempfile::tempdir_in("/tmp").unwrap();
+    let component = repo.path().join(".lf/components/pane");
+    fs::create_dir_all(&component).unwrap();
+    let template = component.join("template.html");
+    let source = r#"<h1>Architecture</h1>
+<lf-component name="pane" key="node:work">
+  <slot name="unused"><button data-show="node:discarded">Discarded</button></slot>
+  <button data-show="node:work">Show contract</button>
+</lf-component>"#;
+    fs::write(repo.path().join("architecture.page.html"), source).unwrap();
+    let build = |template_text| {
+        fs::write(&template, template_text).unwrap();
+        lf_cmd(repo.path(), home.path())
+            .args(["page", "build", "architecture.page.html", "--base", "HEAD"])
+            .output()
+            .unwrap()
+    };
+
+    let result = build("<section data-panel=\"{{key}}\"><slot></slot></section>");
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let html = fs::read_to_string(repo.path().join("architecture.html")).unwrap();
+    assert!(html.contains(r#"<section data-panel="node:work">"#));
+    assert!(!html.contains("node:discarded"));
+
+    let result = build("<article>\n<div>\n<slot></slot>\n</div>\n</article>");
+    assert!(!result.status.success());
+    let error = String::from_utf8_lossy(&result.stderr);
+    assert!(
+        error.contains(r#"line 4: <button> data-show targets missing data-panel="node:work""#),
+        "{error}"
+    );
+
+    let result = build("<section data-panel=\"{{key}}\">\n<section data-panel=\"node:orphan\">\n<slot></slot></section>\n</section>");
+    assert!(!result.status.success());
+    let error = String::from_utf8_lossy(&result.stderr);
+    assert!(
+        error.contains(r#"line 2: <section> unreachable data-panel="node:orphan""#),
+        "{error}"
+    );
 }
 
 #[test]
@@ -409,7 +1023,16 @@ fn page_build_expands_diffs_components_data_lf_and_rejects_broken_references() {
   <p>Rows grow unbounded on long Tasks.</p>
 </lf-component>
 
-<button data-lf='{{"kind":"task.create","title":"Prune retry log"}}'>File Task now</button>
+<!-- <div data-choice="comment"><button>Ignore</button></div> -->
+<template><div data-choice="inactive"><button>Ignore</button></div></template>
+<div DATA-MULTISELECT=checks data-label="Checks &amp; receipts">
+  <button data-value="Unit&#10;tests"><b>Unit</b> tests &gt; 0</button>
+  <button>  Smoke &nbsp; test  </button>
+  <button data-value="&lt;!--&lt;script test">HTML markers</button>
+</div>
+<div data-question="q1"><textarea></textarea></div>
+
+<button data-lf='{{"kind":"work.create","title":"Prune retry log"}}'>File Task now</button>
 "#
         ),
     )
@@ -423,7 +1046,7 @@ fn page_build_expands_diffs_components_data_lf_and_rejects_broken_references() {
 
     let built = lf_cmd(repo.path(), home.path())
         .args([
-            "--task",
+            "--work",
             &issue,
             "page",
             "build",
@@ -497,12 +1120,12 @@ fn page_build_expands_diffs_components_data_lf_and_rejects_broken_references() {
 
     // Strict expanded `data-lf` operation JSON.
     assert!(
-        html.contains("__LF_REQUEST_ID__"),
-        "missing request_id sentinel"
+        html.contains("__LF_CREATION_ID__"),
+        "missing creation_id sentinel"
     );
     assert!(
-        html.contains("\"kind\":\"task.create\""),
-        "missing task.create kind"
+        html.contains("\"kind\":\"work.create\""),
+        "missing work.create kind"
     );
     assert!(
         html.contains("\"run\":false"),
@@ -515,14 +1138,53 @@ fn page_build_expands_diffs_components_data_lf_and_rejects_broken_references() {
         .expect("missing stamp script");
     let stamp_json_start = stamp_start + r#"<script type="application/json" id="lf-page">"#.len();
     let stamp_json_end = html[stamp_json_start..].find("</script>").unwrap() + stamp_json_start;
-    let stamp: serde_json::Value =
-        serde_json::from_str(&html[stamp_json_start..stamp_json_end]).unwrap();
+    let stamp_text = &html[stamp_json_start..stamp_json_end];
+    assert!(!stamp_text.contains('<'));
+    let stamp: serde_json::Value = serde_json::from_str(stamp_text).unwrap();
     assert_eq!(stamp["work"]["kind"], "task");
     assert_eq!(stamp["work"]["issue"], issue);
     assert_eq!(stamp["path"], ".lf/scratch/ship-review.html");
     assert_eq!(stamp["build_id"].as_str().unwrap().len(), 16);
     assert_eq!(stamp["protocol"]["revision"], REVISION);
     assert_eq!(stamp["protocol"]["min_revision"], MIN_REVISION);
+    assert_eq!(stamp["operations"].as_array().unwrap().len(), 1);
+    assert_eq!(stamp["operations"][0]["kind"], "work.create");
+    assert_eq!(stamp["operations"][0]["title"], "Prune retry log");
+    assert_eq!(stamp["operations"][0]["creation_id"], "__LF_CREATION_ID__");
+    assert_eq!(
+        stamp["controls"],
+        serde_json::json!([
+            {
+                "kind": "choice",
+                "id": "f1",
+                "label": "Prune retry log",
+                "reference": "`.lf/scratch/ship-review.html` § Prune retry log: ",
+                "options": [
+                    {"value": "Fix here", "label": "Fix here", "reply": "Fix here"},
+                    {"value": "File Task", "label": "File Task", "reply": "File Task"},
+                    {"value": "Drop", "label": "Drop", "reply": "Drop"}
+                ]
+            },
+            {
+                "kind": "multiselect",
+                "id": "checks",
+                "label": "Checks & receipts",
+                "reference": "`.lf/scratch/ship-review.html` § Checks & receipts: ",
+                "options": [
+                    {"value": "Unit\ntests", "label": "Unit tests > 0", "reply": "Unit tests"},
+                    {"value": "Smoke test", "label": "Smoke test", "reply": "Smoke test"},
+                    {"value": "<!--<script test", "label": "HTML markers", "reply": "<!--<script test"}
+                ]
+            },
+            {
+                "kind": "question",
+                "id": "q1",
+                "label": "q1",
+                "reference": "`.lf/scratch/ship-review.html` § q1: ",
+                "options": []
+            }
+        ])
+    );
     assert!(
         html.contains("window.__lfDesktopApplyState"),
         "missing runtime JS"
@@ -558,7 +1220,7 @@ fn page_build_expands_diffs_components_data_lf_and_rejects_broken_references() {
         ),
         (
             "invalid-op",
-            "<h1>T</h1>\n<button data-lf='{\"kind\":\"task.create\",\"bogus\":true}'>Go</button>\n",
+            "<h1>T</h1>\n<button data-lf='{\"kind\":\"work.create\",\"bogus\":true}'>Go</button>\n",
             "<button",
             "line 2",
         ),
@@ -658,12 +1320,12 @@ fn page_open_routes_interactive_plain_terminal_to_browser_and_headless_worker_qu
         .env("LF_AGENT_CALLER", headless_caller)
         .env("LF_DESKTOP", "1")
         .env("PATH", &test_path)
-        .args(["page", "open", "scratch/explore.html"])
+        .args(["page", "show", "scratch/explore.html"])
         .output()
         .unwrap();
     assert!(
         headless.status.success(),
-        "headless worker lf page open failed: {}",
+        "headless worker lf page show failed: {}",
         String::from_utf8_lossy(&headless.stderr)
     );
     let expected_url = String::from_utf8(headless.stdout)
@@ -690,23 +1352,24 @@ fn page_open_routes_interactive_plain_terminal_to_browser_and_headless_worker_qu
     let interactive = lf_cmd(repo.path(), home.path())
         .env("LF_AGENT_CALLER", interactive_caller)
         .env("PATH", &test_path)
-        .args(["page", "open", "scratch/explore.html"])
+        .args(["page", "show", "scratch/explore.html"])
         .output()
         .unwrap();
     assert!(
         interactive.status.success(),
-        "interactive plain-terminal lf page open failed: {}",
+        "interactive plain-terminal lf page show failed: {}",
         String::from_utf8_lossy(&interactive.stderr)
     );
     let interactive_url = String::from_utf8(interactive.stdout)
         .unwrap()
         .trim()
         .to_owned();
-    assert_eq!(interactive_url, expected_url);
+    assert_ne!(interactive_url, expected_url);
+    assert!(interactive_url.ends_with("/scratch/explore.html"));
     assert_eq!(
         fs::read_to_string(&opener_marker)
             .expect("interactive plain-terminal session should invoke OS browser opener")
             .trim(),
-        expected_url
+        interactive_url
     );
 }

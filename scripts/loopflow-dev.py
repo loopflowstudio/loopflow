@@ -10,8 +10,6 @@ Commands:
     install         Build and install without launching
     test            Build and run tests
     ghostty-build   Build the pinned patched GhosttyKit
-    ghostty-vt-build  Build the libghostty-vt archives lf links (--publish uploads)
-    grammars-build  Build TreeSitterGrammars.xcframework (--queries copies upstream queries)
     run             Build and launch Loopflow Dev on the live Machine
     run-debug       The same, with stdout visible
     release         Build release .app and .dmg (delegates to release-loopflow.py)
@@ -19,7 +17,7 @@ Commands:
     xcode           Open in Xcode
     logs            Tail the app logs
 
-    screenshots     Generate app screenshots
+    screenshots     Capture offscreen UI screenshots
 
 Streaming logs (long-running commands):
     ~/.lf/logs/dev/<repo>.loopflow-run-debug.log
@@ -28,8 +26,7 @@ Streaming logs (long-running commands):
 from __future__ import annotations
 
 import argparse
-import gzip
-import hashlib
+import html
 import json
 import os
 import plistlib
@@ -42,11 +39,8 @@ import time
 import urllib.request
 from pathlib import Path
 
-import boto3
-import botocore.exceptions
 from app_bundle import install_app_executable
 from bundle_version import read_build_revision, read_release_version, stamp_bundle_version
-from third_party import download as download_source
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SWIFT_DIR = REPO_ROOT / "swift"
@@ -65,22 +59,8 @@ LOGIN_KEYCHAIN = Path.home() / "Library" / "Keychains" / "login.keychain-db"
 ENV_SETUP = REPO_ROOT / "scripts" / "env-setup.sh"
 DEV_LOG_DIR = Path.home() / ".lf" / "logs" / "dev"
 LOOPFLOW_STREAM_LOG = DEV_LOG_DIR / f"{REPO_ROOT.name}.loopflow-run-debug.log"
-# One pin for the Ghostty revision Desktop's framework and lf's terminal library
-# are built from; build.rs reads the same file to fetch and link libghostty-vt.
-GHOSTTY_VT_PIN = REPO_ROOT / "rust" / "loopflow-terminal" / "ghostty-vt.json"
-GHOSTTY_REVISION = json.loads(GHOSTTY_VT_PIN.read_text())["revision"]
+GHOSTTY_REVISION = (SWIFT_DIR / "LoopflowMac/GhosttyResources/REVISION").read_text().strip()
 GHOSTTY_ARTIFACT = "GhosttyKit-a60e9e2-lf8.xcframework.zip"
-# The tree-sitter grammars Desktop colors with, pinned with their notices.
-THIRD_PARTY_MANIFEST = REPO_ROOT / "third_party" / "manifest.json"
-GRAMMARS_SCOPE = "TreeSitterGrammars"
-GRAMMAR_QUERIES = SWIFT_DIR / "LoopflowMac" / "Grammars"
-# Rust target → Zig target for the libghostty-vt archives `lf` links.
-GHOSTTY_VT_TARGETS = {
-    "aarch64-apple-darwin": "aarch64-macos",
-    "x86_64-apple-darwin": "x86_64-macos",
-    "x86_64-unknown-linux-gnu": "x86_64-linux-gnu",
-    "aarch64-unknown-linux-gnu": "aarch64-linux-gnu",
-}
 
 
 def run(cmd: list[str], cwd: Path | None = None, check: bool = True) -> subprocess.CompletedProcess:
@@ -312,95 +292,6 @@ def cmd_ghostty_build() -> int:
     return 0
 
 
-def _grammar_components() -> list[dict]:
-    manifest = json.loads(THIRD_PARTY_MANIFEST.read_text())
-    return [c for c in manifest["components"] if c["scope"] == GRAMMARS_SCOPE]
-
-
-def _extract_grammar_source(component: dict, build_root: Path) -> Path:
-    """The component's source tree, with a single top-level directory stripped."""
-    archive = download_source(component["source"], REPO_ROOT / ".lf/tmp/third-party")
-    root = build_root / component["id"]
-    if root.exists():
-        shutil.rmtree(root)
-    root.mkdir(parents=True)
-    with tarfile.open(archive) as source:
-        source.extractall(root, filter="data")
-    entries = [p for p in root.iterdir() if p.name != "pax_global_header"]
-    return entries[0] if len(entries) == 1 and entries[0].is_dir() else root
-
-
-def _compile_grammar(name: str, source: Path, objects: Path) -> list[Path]:
-    built = []
-    for file in ["parser.c", "scanner.c"]:
-        if not (source / file).is_file():
-            continue
-        output = objects / f"{name}-{Path(file).stem}.o"
-        command = ["xcrun", "clang", "-c", "-Os", "-std=c11", "-w", "-arch", "arm64"]
-        command += ["-mmacosx-version-min=26.0", "-I", str(source), str(source / file), "-o"]
-        run([*command, str(output)])
-        built.append(output)
-    return built
-
-
-def cmd_grammars_build(queries: bool = False) -> int:
-    """Build every pinned grammar into one static xcframework the app links."""
-    build_root = SWIFT_DIR / ".build" / "grammars"
-    local_framework = SWIFT_DIR / ".build" / "local" / "TreeSitterGrammars.xcframework"
-    objects = build_root / "objects"
-    include = build_root / "include"
-    for directory in [objects, include]:
-        if directory.exists():
-            shutil.rmtree(directory)
-        directory.mkdir(parents=True)
-
-    names = []
-    built: list[Path] = []
-    for component in _grammar_components():
-        root = _extract_grammar_source(component, build_root)
-        for grammar in component["grammars"]:
-            print(f"Compiling {grammar['name']}...", flush=True)
-            built += _compile_grammar(grammar["name"], root / grammar["path"], objects)
-            names.append(grammar["name"])
-            if queries and "queries" in grammar:
-                destination = GRAMMAR_QUERIES / grammar["name"]
-                destination.mkdir(parents=True, exist_ok=True)
-                for query in (root / grammar["queries"]).glob("highlights*.scm"):
-                    shutil.copyfile(query, destination / query.name)
-
-    library = build_root / "libTreeSitterGrammars.a"
-    library.unlink(missing_ok=True)
-    run(["xcrun", "libtool", "-static", "-o", str(library), *map(str, built)])
-    declarations = "".join(f"const TSLanguage *tree_sitter_{n}(void);\n" for n in names)
-    (include / "TreeSitterGrammars.h").write_text(
-        "#pragma once\n\ntypedef struct TSLanguage TSLanguage;\n\n" + declarations
-    )
-    (include / "module.modulemap").write_text(
-        'module TreeSitterGrammars {\n    header "TreeSitterGrammars.h"\n    export *\n}\n'
-    )
-    if local_framework.exists():
-        shutil.rmtree(local_framework)
-    local_framework.parent.mkdir(parents=True, exist_ok=True)
-    run(
-        ["xcodebuild", "-create-xcframework", "-library", str(library), "-headers", str(include)]
-        + ["-output", str(local_framework)]
-    )
-    run(
-        [sys.executable, str(REPO_ROOT / "scripts/third_party.py"), "package"]
-        + [str(local_framework), "--scope", GRAMMARS_SCOPE]
-    )
-
-    artifact = SWIFT_DIR / ".build" / "artifacts" / "TreeSitterGrammars.xcframework.zip"
-    artifact.parent.mkdir(parents=True, exist_ok=True)
-    artifact.unlink(missing_ok=True)
-    run(["ditto", "-c", "-k", "--keepParent", str(local_framework), str(artifact)])
-    checksum = run_capture(["swift", "package", "compute-checksum", str(artifact)])
-    print(f"{len(names)} grammars in {local_framework}")
-    print(f"Artifact: {artifact}")
-    print(f"SwiftPM checksum: {checksum.stdout.strip()}")
-    return checksum.returncode
-
-
 def _download_ghostty_source(build_root: Path) -> Path:
     """Extract the pinned upstream Ghostty revision under build_root."""
     source = build_root / f"ghostty-{GHOSTTY_REVISION}"
@@ -432,154 +323,6 @@ def _apply_patches(source: Path, patches: Path) -> int:
     return 0
 
 
-def _zig_0_16() -> str:
-    """The Zig the pinned Ghostty revision builds with: `LOOPFLOW_ZIG` or `zig` on PATH."""
-    zig = os.environ.get("LOOPFLOW_ZIG") or shutil.which("zig")
-    if not zig:
-        raise SystemExit("zig 0.16 is required: install it and set LOOPFLOW_ZIG or PATH")
-    version = run_capture([zig, "version"]).stdout.strip()
-    if not version.startswith("0.16."):
-        raise SystemExit(f"{zig} is Zig {version}; the pinned Ghostty needs 0.16.x")
-    return zig
-
-
-def cmd_ghostty_vt_build(publish: bool = False) -> int:
-    """Cross-compile the libghostty-vt archives `lf` links, one per release target."""
-    pin = json.loads(GHOSTTY_VT_PIN.read_text())
-    zig = _zig_0_16()
-    build_root = SWIFT_DIR / ".build" / "ghostty-vt"
-    source = _download_ghostty_source(build_root)
-    if (code := _apply_patches(source, GHOSTTY_VT_PIN.parent / "ghostty-vt-patches")) != 0:
-        return code
-    # Prove each formatter patch before producing archives.
-    for test_filter in (
-        "hyperlink",
-        "TerminalFormatter vt with palette",
-        "Screen vt with kitty",
-        "Terminal vt with",
-    ):
-        result = run(
-            [
-                zig,
-                "build",
-                "test-lib-vt",
-                "-Demit-lib-vt=true",
-                "-Dsimd=false",
-                f"-Dtest-filter={test_filter}",
-            ],
-            cwd=source,
-            check=False,
-        )
-        if result.returncode != 0:
-            return result.returncode
-    artifacts = SWIFT_DIR / ".build" / "artifacts"
-    artifacts.mkdir(parents=True, exist_ok=True)
-    for rust_target, zig_target in GHOSTTY_VT_TARGETS.items():
-        prefix = build_root / "out" / rust_target
-        print(f"Building libghostty-vt for {rust_target}...")
-        result = run(
-            [
-                zig,
-                "build",
-                "-Demit-lib-vt=true",
-                "-Demit-xcframework=false",
-                "-Dsimd=false",
-                "-Dcpu=baseline",
-                "-Dstrip=true",
-                # The owner needs the terminal, its snapshot codec and the VT
-                # formatter; a selection restricts the formatter to a row range.
-                "-Dvt-features=-all,+snapshot,+formatter,+selection",
-                "-Doptimize=ReleaseFast",
-                f"-Dtarget={zig_target}",
-                "--prefix",
-                str(prefix),
-            ],
-            cwd=source,
-            check=False,
-        )
-        if result.returncode != 0:
-            return result.returncode
-        name = f"libghostty-vt-{pin['revision'][:7]}-{pin['artifact']}-{rust_target}.tar.gz"
-        archive = artifacts / name
-        _write_ghostty_vt_archive(archive, prefix, source)
-        pin["sha256"][rust_target] = hashlib.sha256(archive.read_bytes()).hexdigest()
-        print(f"Artifact: {archive}\nSHA-256: {pin['sha256'][rust_target]}")
-        if publish:
-            pin["sha256"][rust_target] = _publish_ghostty_vt_archive(
-                archive, name, pin["sha256"][rust_target], pin["base_url"]
-            )
-    GHOSTTY_VT_PIN.write_text(json.dumps(pin, indent=2) + "\n")
-    print(f"Pinned checksums in {GHOSTTY_VT_PIN}")
-    return 0
-
-
-def _write_ghostty_vt_archive(archive: Path, prefix: Path, source: Path) -> None:
-    """Normalize archive metadata; Zig output itself is not byte-reproducible."""
-
-    def _normalize(info: tarfile.TarInfo) -> tarfile.TarInfo:
-        info.mtime = 0
-        info.uid = info.gid = 0
-        info.uname = info.gname = ""
-        return info
-
-    with (
-        archive.open("wb") as raw,
-        gzip.GzipFile(filename="", mode="wb", fileobj=raw, mtime=0) as compressed,
-        tarfile.open(fileobj=compressed, mode="w") as output,
-    ):
-        output.add(prefix / "lib" / "libghostty-vt.a", arcname="libghostty-vt.a", filter=_normalize)
-        output.add(prefix / "include" / "ghostty", arcname="include/ghostty", filter=_normalize)
-        output.add(source / "LICENSE", arcname="LICENSE", filter=_normalize)
-
-
-def _publish_ghostty_vt_archive(archive: Path, name: str, sha256: str, base_url: str) -> str:
-    """Publish an immutable archive, retaining an existing name's checksum."""
-    # Check the bucket directly: the edge caches misses for four hours and
-    # published names for a year. Changed patches or flags need a new artifact.
-    bucket = boto3.client(
-        "s3",
-        endpoint_url=f"https://{os.environ['R2_ACCOUNT_ID'].strip()}.r2.cloudflarestorage.com",
-        aws_access_key_id=os.environ["R2_ACCESS_KEY_ID"].strip(),
-        aws_secret_access_key=os.environ["R2_SECRET_ACCESS_KEY"].strip(),
-        region_name="auto",
-    )
-    try:
-        stored = bucket.head_object(Bucket="bin", Key=name)["Metadata"].get("sha256")
-    except botocore.exceptions.ClientError as error:
-        if error.response["Error"]["Code"] != "404":
-            raise
-        stored = None
-    else:
-        stored = (
-            stored
-            or hashlib.sha256(bucket.get_object(Bucket="bin", Key=name)["Body"].read()).hexdigest()
-        )
-    if stored is not None:
-        print(f"Already published {base_url}/{name}; keeping its SHA-256 {stored}")
-        return stored
-    print(f"Uploading {name} to R2...")
-    bucket.upload_file(
-        str(archive),
-        "bin",
-        name,
-        ExtraArgs={
-            "ContentType": "application/gzip",
-            "CacheControl": "public, max-age=31536000, immutable",
-            "Metadata": {"sha256": sha256},
-        },
-    )
-    # A query string keeps the read-back off the edge cache; the bucket ignores it.
-    request = urllib.request.Request(
-        f"{base_url}/{name}?sha256={sha256}", headers={"User-Agent": "loopflow-dev"}
-    )
-    with urllib.request.urlopen(request) as response:
-        published = hashlib.sha256(response.read()).hexdigest()
-    if published != sha256:
-        raise SystemExit(f"{name} read back with SHA-256 {published}, built {sha256}")
-    print(f"Published {base_url}/{name}")
-    return sha256
-
-
 def cmd_run(repo: Path = REPO_ROOT, debug: bool = False) -> int:
     result = cmd_install()
     if result != 0:
@@ -602,7 +345,7 @@ def cmd_run(repo: Path = REPO_ROOT, debug: bool = False) -> int:
         print("Review checklist:")
         print("  1. Select a Wave: inspect its plan, Tasks and Runs.")
         print("  2. Open a Task Session and check that its terminal survives navigation.")
-        print("  3. Verify Task conditions and PR delivery refresh from lf work status.")
+        print("  3. Verify Task conditions and PR delivery in lf work show.")
         print(f"Stream log: {LOOPFLOW_STREAM_LOG} (Ctrl+C to quit)")
         return run_app_bundle_with_log(open_args, env)
     return subprocess.run(["open", *open_args], env=env).returncode
@@ -855,11 +598,135 @@ def cmd_bundle_control_tools(output: Path) -> int:
 # --- Screenshots ---
 
 
-def cmd_screenshots() -> int:
-    """Generate app screenshots."""
-    script = REPO_ROOT / "scripts" / "generate_screenshots.py"
-    result = subprocess.run([sys.executable, str(script)], cwd=REPO_ROOT)
-    return result.returncode
+def _catalog_index(staging: Path, pngs: list[Path]) -> Path:
+    entries = json.loads((staging / "manifest.json").read_text(encoding="utf-8"))
+    if sorted(entry["file"] for entry in entries) != [path.name for path in pngs]:
+        raise ValueError("Catalog manifest does not match captured PNGs")
+
+    groups: dict[str, dict[str, list[str]]] = {}
+    for entry in entries:
+        cards = groups.setdefault(entry["group"], {}).setdefault(entry["surface"], [])
+        file = html.escape(entry["file"], quote=True)
+        theme = (
+            entry["theme"] if entry["surface"] != "theme-contact-sheet" else "All bundled themes"
+        )
+        label = html.escape(f"{theme} · {entry['density'].capitalize()}")
+        viewport = f"{entry['width'] // 2}×{entry['height'] // 2}"
+        cards.append(
+            f'<figure><a href="{file}"><img src="{file}" alt="{label}" loading="lazy"></a>'
+            f"<figcaption>{label} · {viewport}</figcaption></figure>"
+        )
+
+    sections = []
+    for group, surfaces in groups.items():
+        rows = [
+            f"<h3>{html.escape(surface.replace('-', ' ').capitalize())}</h3>"
+            f'<div class="captures">{"".join(cards)}</div>'
+            for surface, cards in surfaces.items()
+        ]
+        sections.append(f"<section><h2>{html.escape(group)}</h2>{''.join(rows)}</section>")
+
+    index = staging / "index.html"
+    index.write_text(
+        """<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Loopflow Design Catalog</title>
+<style>
+  :root { color-scheme: light dark; font-family: system-ui, sans-serif; }
+  body { margin: 2rem auto; max-width: 100rem; padding: 0 1rem; }
+  section { margin-block: 2.5rem; }
+  .captures { display: grid; gap: 1rem;
+              grid-template-columns: repeat(auto-fit, minmax(min(100%, 25rem), 1fr)); }
+  figure { margin: 0; }
+  img { display: block; width: 100%; }
+  figcaption { margin-block-start: .4rem; }
+</style>
+<h1>Loopflow Design Catalog</h1>
+"""
+        + "\n".join(sections),
+        encoding="utf-8",
+    )
+    return index
+
+
+def cmd_screenshots(
+    output: Path | None = None,
+    themes: str | None = None,
+    skip_build: bool = False,
+    catalog: bool = False,
+) -> int:
+    """Capture the Swift fixture views without opening an app or connecting to a Machine."""
+    if output is None:
+        output = REPO_ROOT / ".lf/scratch/screenshots"
+        if catalog:
+            output /= "catalog"
+    env = {name: value for name, value in os.environ.items() if not name.startswith("LF_")}
+    env.pop("LOOPFLOW_SNAPSHOT_THEMES", None)
+    if themes is not None:
+        env["LOOPFLOW_SNAPSHOT_THEMES"] = themes
+    already_headless = env.get("LOOPFLOW_DESKTOP_ISOLATED") == "1"
+    if not skip_build:
+        build_command = ["swift", "build", "--build-tests", "--package-path", str(SWIFT_DIR)]
+        if already_headless:
+            build_command.append("--disable-sandbox")
+        build = subprocess.run(
+            build_command,
+            cwd=REPO_ROOT,
+            env=env,
+            stdin=subprocess.DEVNULL,
+        )
+        if build.returncode:
+            return build.returncode
+
+    capture = [
+        "swift",
+        "test",
+        "--skip-build",
+        "--disable-sandbox",
+        "--disable-xctest",
+        "--package-path",
+        str(SWIFT_DIR),
+        "--filter",
+        "DesignCatalogSnapshotTests/captureRequestedCatalog"
+        if catalog
+        else "OffscreenSnapshotHarnessTests/captureRequestedSnapshots",
+    ]
+    if not already_headless:
+        capture = [
+            sys.executable,
+            str(REPO_ROOT / "scripts/test_network.py"),
+            "--desktop",
+            *capture,
+        ]
+
+    # Publish only files created by this run. A skipped test must fail even
+    # when the output directory already holds a previous capture.
+    output.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix=".capture-", dir=output) as directory:
+        staging = Path(directory)
+        env["LOOPFLOW_SNAPSHOT_OUTPUT_DIR"] = str(staging.resolve())
+        result = subprocess.run(capture, cwd=REPO_ROOT, env=env, stdin=subprocess.DEVNULL)
+        if result.returncode:
+            return result.returncode
+
+        pngs = sorted(staging.glob("*.png"))
+        files = [*pngs, staging / "manifest.json"]
+        if not pngs or any(not path.is_file() or path.stat().st_size == 0 for path in files):
+            print("Screenshot capture did not produce PNGs and a manifest.", file=sys.stderr)
+            return 1
+        if catalog:
+            try:
+                files.append(_catalog_index(staging, pngs))
+            except (KeyError, TypeError, ValueError) as error:
+                print(f"Invalid screenshot catalog manifest: {error}", file=sys.stderr)
+                return 1
+        for path in files:
+            destination = output / path.name
+            path.replace(destination)
+            print(destination)
+    return 0
 
 
 # --- Main ---
@@ -871,8 +738,6 @@ COMMANDS = {
     "install": (cmd_install, "Build and install without launching"),
     "test": (cmd_test, "Build and run tests"),
     "ghostty-build": (cmd_ghostty_build, "Build the pinned patched GhosttyKit"),
-    "ghostty-vt-build": (cmd_ghostty_vt_build, "Build the libghostty-vt archives lf links"),
-    "grammars-build": (cmd_grammars_build, "Build the tree-sitter grammars Desktop colors with"),
     "run": (cmd_run, "Build and launch the app"),
     "run-debug": (cmd_run, "Build and run with stdout visible"),
     "release": (cmd_release, "Build release .app and .dmg"),
@@ -884,7 +749,7 @@ COMMANDS = {
         "Build control tools into an app bundle",
     ),
     "prepare-control-tools": (cmd_prepare_control_tools, "Prepare control tools"),
-    "screenshots": (cmd_screenshots, "Generate app screenshots"),
+    "screenshots": (cmd_screenshots, "Capture offscreen UI screenshots"),
 }
 
 
@@ -904,17 +769,18 @@ def main() -> int:
                 default=REPO_ROOT,
                 help="Repo the app opens on launch (default: this checkout)",
             )
-        if name == "ghostty-vt-build":
+        if name == "screenshots":
+            sub.add_argument("--themes", help="Comma-separated bundled theme names")
             sub.add_argument(
-                "--publish",
-                action="store_true",
-                help="upload each archive to bin.loopflow.studio (R2 credentials from Doppler)",
+                "--output",
+                type=lambda p: Path(p).expanduser().resolve(),
+                help="Destination (default: .lf/scratch/screenshots, or its catalog subdirectory)",
             )
-        if name == "grammars-build":
+            sub.add_argument("--skip-build", action="store_true", help="Reuse the Swift test build")
             sub.add_argument(
-                "--queries",
+                "--catalog",
                 action="store_true",
-                help="overwrite swift/LoopflowMac/Grammars with each grammar's upstream highlights",
+                help="Capture the design catalog in both densities",
             )
         if name == "setup":
             sub.add_argument(
@@ -947,10 +813,10 @@ def main() -> int:
         return func(install=args.install, dry_run=args.dry_run)
     if args.command == "bundle-control-tools":
         return func(output=args.output)
-    if args.command == "ghostty-vt-build":
-        return func(publish=args.publish)
-    if args.command == "grammars-build":
-        return func(queries=args.queries)
+    if args.command == "screenshots":
+        return func(
+            output=args.output, themes=args.themes, skip_build=args.skip_build, catalog=args.catalog
+        )
     return func()
 
 

@@ -179,7 +179,7 @@ signed, notarized app from the CI run and reopens it if it was running.
 
 ```bash
 uv run python scripts/install.py local         # build under local-bin/
-LF_HOME="$(mktemp -d)" local-bin/lf plan list --all --json
+LF_HOME="$(mktemp -d)" local-bin/lf work ls --all --json
 ```
 
 `lf install` names each package as it downloads. In a terminal, release
@@ -247,7 +247,7 @@ and cleanup are unscheduled.
 Linux the next install adds the line back.
 
 Installation also provisions a separate minute-based cleanup job:
-`lf task retire` reads completed Tasks' local retirement queue and exits after
+`lf machine cleanup` reads completed Tasks' local retirement queue and exits after
 one pass. It pins the installed executable and Machine home. Private Homes
 skip account-wide scheduling. Cleanup does not update LF, and the updater
 does not execute cleanup. See

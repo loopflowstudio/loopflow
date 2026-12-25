@@ -1,9 +1,9 @@
-use loopflow_model::durable::{MachineId, TaskId};
-use loopflow_storage::sqlite::task_moves::MoveStage;
+use loopflow_model::durable::{MachineId, MoveId, TaskId};
+use loopflow_storage::sqlite::work_moves::{ArrivalReceipt, MoveStage};
 use loopflow_storage::work::task::NewTask;
 
 #[test]
-fn a_sent_move_stays_until_it_arrives_and_then_keeps_no_payload() {
+fn a_sent_move_stays_until_its_receipt_arrives_and_then_keeps_no_packet() {
     let dir = tempfile::tempdir().unwrap();
     let store = crate::store::opening::open_ephemeral(&dir.path().join("db")).unwrap();
     let repo = dir.path().canonicalize().unwrap();
@@ -36,7 +36,7 @@ fn a_sent_move_stays_until_it_arrives_and_then_keeps_no_payload() {
         .conn
         .lock()
         .unwrap()
-        .execute("UPDATE task_moves SET at=?1", [began])
+        .execute("UPDATE work_moves SET at=?1", [began])
         .unwrap();
     store.record_move_sent(&task, "{\"first\":1}").unwrap();
     let sent = store.task_move_in_flight(&task).unwrap().unwrap();
@@ -45,15 +45,22 @@ fn a_sent_move_stays_until_it_arrives_and_then_keeps_no_payload() {
     assert_eq!(
         sent.stage,
         MoveStage::Sent {
-            payload: "{\"first\":1}".into()
+            packet: "{\"first\":1}".into()
         }
     );
 
-    store.record_move_arrived(&task, &laptop, &mini).unwrap();
+    let receipt = ArrivalReceipt {
+        move_id: sent.move_id,
+        work_id: task.clone(),
+        from_machine_id: laptop.clone(),
+        to_machine_id: mini.clone(),
+        at: 2_000,
+    };
+    assert!(store.record_move_arrived(&receipt).unwrap());
     assert_eq!(store.task_move_in_flight(&task).unwrap(), None);
     let conn = store.conn.lock().unwrap();
     let rows: Vec<(String, Option<String>)> = conn
-        .prepare("SELECT state,payload FROM task_moves WHERE task_id=?1")
+        .prepare("SELECT state,packet_json FROM work_moves WHERE work_id=?1")
         .unwrap()
         .query_map([task.as_str()], |row| Ok((row.get(0)?, row.get(1)?)))
         .unwrap()
@@ -61,7 +68,7 @@ fn a_sent_move_stays_until_it_arrives_and_then_keeps_no_payload() {
         .unwrap();
     assert_eq!(rows, [("arrived".to_string(), None)]);
     drop(conn);
-    assert!(store.task_move_arrived_on(&task, &mini).unwrap());
+    assert_eq!(store.task_arrival_on(&task, &mini).unwrap(), Some(receipt));
 
     // Sent on to a third Machine, whose arrival this one never hears of,
     // then back here: nothing is in flight any more.
@@ -71,13 +78,20 @@ fn a_sent_move_stays_until_it_arrives_and_then_keeps_no_payload() {
         .lock()
         .unwrap()
         .execute(
-            "INSERT INTO task_moves(task_id,from_machine_id,to_machine_id,state,at,claim_id,payload)
-             VALUES(?1,?2,?3,'sent',1,'claim','{}')",
-            [task.as_str(), laptop.as_str(), third.as_str()],
+            "INSERT INTO work_moves(move_id,work_id,from_machine_id,to_machine_id,state,at,claim_id,packet_json)
+             VALUES(?4,?1,?2,?3,'sent',1,'claim','{}')",
+            [
+                task.as_str(),
+                laptop.as_str(),
+                third.as_str(),
+                MoveId::new().as_str(),
+            ],
         )
         .unwrap();
-    assert!(!store.task_move_arrived_on(&task, &third).unwrap());
-    store.record_move_arrived(&task, &third, &laptop).unwrap();
+    assert_eq!(store.task_arrival_on(&task, &third).unwrap(), None);
+    let back = store
+        .record_arrival_here(&task, &MoveId::new(), &third)
+        .unwrap();
     assert_eq!(store.task_move_in_flight(&task).unwrap(), None);
-    assert!(store.task_move_arrived_on(&task, &laptop).unwrap());
+    assert_eq!(store.task_arrival_on(&task, &laptop).unwrap(), Some(back));
 }

@@ -1,8 +1,8 @@
 description: Build and deliver. You review the change before it merges.
 steps:
-- graph: plan
+- flow: plan
 - loop:
-    - graph: build
+    - flow: build
     - step: ship-review
-    - breakpoint
-- graph: deliver
+    - checkpoint
+- flow: deliver

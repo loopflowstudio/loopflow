@@ -1,0 +1,958 @@
+import Foundation
+import Loopflow
+@testable import LoopflowMac
+
+/// The scenario is made from the strict contract fixtures, with a second
+/// Machine and enough sibling Work to exercise the cached first paint.
+actor WorkFixtureTransport: WorkTransport {
+    private var workListFailure: String?
+    private let list: WorkList
+    private let listIncludingEnded: WorkList
+    private let works: [WorkId: Work]
+    private let fixtureDetail: WorkDetail
+    private let emptyProof: WorkProof
+    private var workProofs: [WorkId: WorkProof]
+    private let routingSeed: ConfigExplain
+    private let fixtureUsage: UsageReport
+    private var routeChanges: [WorkId: [String: ConfigValue]] = [:]
+    private let localMachineId: String
+    private var runs: [String: [RunId: Run]]
+    private var sessions: [String: [String: Session]]
+    private var readings: [String: MachineReport]
+    private var stateReadings: [String: MachineReadingValue<MachineState>] = [:]
+    private var feeds: [UUID: AsyncThrowingStream<Reading<[MachineReading<MachineState>]>, any Error>.Continuation] = [:]
+    private var attendWrite: (@Sendable (WorkId, Bool, String) async throws -> AttendReceipt)?
+    private var triageWrite: (@Sendable (String, WorkId) throws -> Void)?
+    private(set) var triageWrites: [(action: String, work: WorkId)] = []
+    private let draftUpdates = AsyncStream.makeStream(of: (session: String, text: String, seat: ContinuitySeat).self)
+    private var sessionFeeds: [String: [String: [UUID: AsyncThrowingStream<Session, any Error>.Continuation]]] = [:]
+    private(set) var closedShells: [String] = []
+    private(set) var shellStarts: [String] = []
+    var closeFailure: ServerError?
+    private(set) var attachmentCalls = 0
+    private var attachmentFailures: [ServerError] = []
+    private var steers: [String: Steer] = [:]
+    private var steerFeeds: [String: [UUID: AsyncThrowingStream<Steer, any Error>.Continuation]] = [:]
+    private(set) var viewerLaunches: [(viewer: WorkTerminalViewer, session: String, machine: String)] = []
+    private var loseCheckpointResponse = false
+    private(set) var checkpointReads: [WaitingStop.ID] = []
+    private(set) var checkpointWrites: [CheckpointReplyRequest] = []
+    private(set) var callCount = 0
+    private(set) var runReadCount = 0
+    private(set) var runReadIds: [RunId] = []
+    private(set) var workTreeScopes: [Bool] = []
+
+    init(
+        lowDisk: Bool = true,
+        workListFailure: String? = nil,
+        providerLimited: Bool = true,
+        workCount: Int = 250,
+        nestedTail: Bool = false
+    ) throws {
+        self.workListFailure = workListFailure
+        let work = try loadFixture("contract_work.json")
+        var listObject: [String: Any] = try Self.cast(work["list"])
+        var nodes: [[String: Any]] = try Self.cast(listObject["works"])
+        let task: [String: Any] = try Self.cast(nodes.last)
+        let total = max(workCount, nodes.count)
+        for index in nodes.count..<total {
+            var sibling = task
+            sibling["id"] = String(format: "00000000-0000-4000-8000-%012d", index + 1)
+            sibling["short_name"] = "fixture-\(index)"
+            sibling["title"] = "Fixture Work \(index)"
+            if nestedTail && index >= total - 3 && index > 0 {
+                sibling["parent_id"] = nodes[index - 1]["id"]
+            }
+            nodes.append(sibling)
+        }
+        listObject["works"] = nodes
+        let workList: WorkList = try Self.decode(listObject)
+        list = workList
+        var ended = task
+        ended["id"] = String(format: "00000000-0000-4000-8000-%012d", total + 1)
+        ended["short_name"] = "retired-fixture"
+        ended["title"] = "Retired fixture"
+        ended["ended"] = ["at": 1_796_000_000, "reason": "completed"]
+        listObject["works"] = nodes + [ended]
+        let archived: WorkList = try Self.decode(listObject)
+        listIncludingEnded = archived
+        works = Dictionary(uniqueKeysWithValues: archived.works.map { ($0.id, $0) })
+        let detail: [String: Any] = try Self.cast(work["detail"])
+        fixtureDetail = try Self.decode(detail)
+        emptyProof = try Self.decode([
+            "receipts": [], "availability": ["kind": "available"], "truncated": false,
+        ])
+        workProofs = [fixtureDetail.work.id: try Self.decode([
+            "receipts": [[
+                "command": "swift test --filter WorkDesktopTests", "outcome": "passed", "duration_ms": 420,
+                "at": "2026-12-08T06:15:00Z", "session_id": "session_00000000000000000000000000000001",
+                "stale_after_edits": false,
+            ]],
+            "availability": ["kind": "available"], "truncated": false,
+        ])]
+        routingSeed = try Self.decode(loadFixture("contract_config_explain.json"))
+        fixtureUsage = try Self.decode(loadFixture("contract_usage_report.json"))
+
+        let readingData = try loadFixtureData("contract_machine_reading.json")
+        let machineReadings = try JSONDecoder().decode([MachineReading<MachineState>].self, from: readingData)
+        let laptopReading = try Self.cast(machineReadings.first) as MachineReading<MachineState>
+        let overlay = try loadFixture("contract_machine_state.json")
+        let laptopSeed: MachineState = try Self.decode(overlay)
+        var laptopFields = overlay
+        if !providerLimited { laptopFields["provider_limits"] = [] }
+        var laptopUnbound: [[String: Any]] = try Self.cast(overlay["unbound_workspaces"])
+        for index in laptopUnbound.indices { laptopUnbound[index]["pull_request"] = NSNull() }
+        laptopFields["unbound_workspaces"] = laptopUnbound
+        let rows: [[String: Any]] = try Self.cast(overlay["works"])
+        var first: [String: Any] = try Self.cast(rows.first)
+        var checkpoints: [[String: Any]] = try Self.cast(first["checkpoints"])
+        for index in checkpoints.indices { checkpoints[index]["addressee"] = ["kind": "person"] }
+        first["checkpoints"] = checkpoints
+        var bound: [[String: Any]] = try Self.cast(first["workspaces"])
+        for index in bound.indices {
+            bound[index]["landing"] = NSNull()
+            bound[index]["ci_incident"] = NSNull()
+        }
+        first["workspaces"] = bound
+        laptopFields["works"] = [first] + rows.dropFirst()
+        if !lowDisk { laptopFields["disk"] = NSNull() }
+        let laptop: MachineState = try Self.decode(laptopFields)
+        let laptopId = laptopReading.machine
+
+        let secondId = "home_00000000000000000000000000000001"
+        let secondLabel = "Studio Mac"
+        var second = overlay
+        if !providerLimited { second["provider_limits"] = [] }
+        if !lowDisk { second["disk"] = NSNull() }
+        second["unbound_sessions"] = []
+        let primaryWorkId: String = try Self.cast(first["work_id"])
+        var running = first
+        running["work_id"] = nodes[4]["id"]
+        running["primary_run"] = [
+            "id": "run_work_fixture",
+            "state": "running",
+            "current_step_id": "step_work_fixture",
+        ]
+        running["status"] = "working"
+        running["checkpoints"] = []
+        running["workspaces"] = []
+        let studioPresence: [String: Any] = [
+            "id": "session_work_fixture", "title": "Fixture Work 4", "state": "active", "availability": NSNull(),
+        ]
+        running["sessions"] = [studioPresence]
+        running["sentence"] = "Implement is running."
+        let companionId = "session_work_companion"
+        let companionPresence: [String: Any] = [
+            "id": companionId, "title": "Inspect the checked head", "state": "active", "availability": "available",
+        ]
+        second["works"] = [running, [
+            "work_id": primaryWorkId, "attended": false, "auto": false, "status": "idle", "failed": false,
+            "primary_run": NSNull(), "checkpoints": [],
+            "workspaces": [], "sessions": [companionPresence], "primary_session_id": NSNull(), "sentence": "A Session is attached.",
+        ]]
+
+        let seedWork = try Self.cast(laptopSeed.works.first) as WorkExecution
+        var landing = try Self.fields(Self.cast(seedWork.workspaces.first?.landing) as Landing)
+        let unbound: [[String: Any]] = try Self.cast(overlay["unbound_workspaces"])
+        var workspace: [String: Any] = try Self.cast(unbound.first)
+        let workspaceId = "ws_work_fixture"
+        let landingId = "landing_work_fixture"
+        landing["id"] = landingId
+        workspace["id"] = workspaceId
+        workspace["landing"] = landing
+        let head: String = try Self.cast(landing["requested_head_sha"])
+        workspace["pull_request"] = [
+            "id": "pr_work_fixture", "phase": "open", "number": 43,
+            "url": "https://example.com/studio/pull/43", "head_sha": head,
+        ]
+        second["unbound_workspaces"] = [workspace]
+        let studio: MachineState = try Self.decode(second)
+        let runObjects: [[String: Any]] = try Self.cast(loadFixture("contract_run.json")["runs"])
+        let laptopRun: Run = try Self.decode(Self.cast(runObjects.first))
+        var studioRunObject: [String: Any] = try Self.cast(runObjects.first)
+        studioRunObject["status"] = running["primary_run"]
+        studioRunObject["work_id"] = running["work_id"]
+        studioRunObject["workspace_id"] = NSNull()
+        studioRunObject["flow"] = ["kind": "named", "name": "build"]
+        studioRunObject["steps"] = [[
+            "id": "step_work_fixture", "execution_ordinal": 1, "name": "implement",
+            "state": "running", "session_id": "session_work_fixture", "stop": NSNull(),
+            "exit_code": NSNull(), "error": NSNull(),
+        ]]
+        studioRunObject["sentence"] = running["sentence"]
+        let studioRun: Run = try Self.decode(studioRunObject)
+        runs = [laptopId: [laptopRun.status.id: laptopRun], secondId: [studioRun.status.id: studioRun]]
+
+        let sessionObjects: [[String: Any]] = try Self.cast(loadFixture("contract_session.json")["sessions"])
+        let laptopSessions: [Session] = try sessionObjects.map(Self.decode)
+        var studioSession = try Self.cast(sessionObjects.first) as [String: Any]
+        studioSession["status"] = studioPresence
+        studioSession["work_id"] = running["work_id"]
+        studioSession["workspace_id"] = NSNull()
+        studioSession["viewers"] = NSNull()
+        studioSession["run_id"] = studioRun.status.id.rawValue
+        studioSession["run_step_id"] = studioRun.status.currentStepId?.rawValue
+        studioSession["ended_at"] = NSNull()
+        var companion = studioSession
+        companion["status"] = companionPresence
+        companion["work_id"] = primaryWorkId
+        companion["run_id"] = NSNull()
+        companion["run_step_id"] = NSNull()
+        sessions = [
+            laptopId: Dictionary(uniqueKeysWithValues: laptopSessions.map { ($0.status.id, $0) }),
+            secondId: ["session_work_fixture": try Self.decode(studioSession), companionId: try Self.decode(companion)],
+        ]
+        localMachineId = laptopId
+        readings = [
+            laptopId: .init(label: laptopReading.label, state: laptop),
+            secondId: .init(label: secondLabel, state: studio),
+        ]
+    }
+
+    init(stage: WorkflowStage) throws {
+        typealias Fields = WorkflowStage.Fields
+        let work = try loadFixture("contract_work.json")
+        var tree: Fields = try Self.cast(work["list"])
+        var nodes: [Fields] = try Self.cast(tree["works"])
+        stage.populate(&nodes)
+        tree["works"] = nodes
+        let all: WorkList = try Self.decode(tree)
+        list = all
+        listIncludingEnded = all
+        works = Dictionary(uniqueKeysWithValues: all.works.map { ($0.id, $0) })
+        let lineage = nodes.prefix(4)
+        var detail: Fields = try Self.cast(work["detail"])
+        detail["work"] = lineage.last
+        detail["lineage"] = Array(lineage)
+        detail["brief"] = stage.brief
+        detail["spend"] = ["machines": []]
+        detail["execution"] = NSNull()
+        detail["comments"] = []
+        detail["memory"] = []
+        detail["settings"] = []
+        fixtureDetail = try Self.decode(detail)
+        emptyProof = try Self.decode([
+            "receipts": [], "availability": ["kind": "available"], "truncated": false,
+        ])
+        workProofs = [:]
+        if stage.waiting {
+            workProofs[fixtureDetail.work.id] = try Self.decode([
+                "receipts": [[
+                    "command": "swift test --filter TransportTests", "outcome": "passed", "duration_ms": 1730,
+                    "at": "2026-12-08T06:15:00Z", "session_id": "session_00000000000000000000000000000001",
+                    "stale_after_edits": false,
+                ]],
+                "availability": ["kind": "available"], "truncated": false,
+            ])
+        }
+        routingSeed = try Self.decode(loadFixture("contract_config_explain.json"))
+        fixtureUsage = try Self.decode(loadFixture("contract_usage_report.json"))
+        var machine = try loadFixture("contract_machine_state.json")
+        machine["provider_limits"] = []
+        machine["disk"] = NSNull()
+        machine["unbound_sessions"] = []
+        machine["unbound_workspaces"] = []
+        let rows: [Fields] = try Self.cast(machine["works"])
+        var primary: Fields = try Self.cast(rows.first)
+        var executions: [Fields] = []
+        for node in all.works.dropFirst() {
+            let index = Self.executionIndex(for: node.id, in: &executions)
+            executions[index]["attended"] = true
+        }
+        let laptop = "home_00000000000000000000000000000002"
+        localMachineId = laptop
+        runs = [:]
+        sessions = [:]
+        if stage != .fresh {
+            let workspaces: [Fields] = try Self.cast(primary["workspaces"])
+            var workspace: Fields = try Self.cast(workspaces.first)
+            workspace["landing"] = NSNull()
+            workspace["ci_incident"] = NSNull()
+            let checkpoints: [Fields] = try Self.cast(primary["checkpoints"])
+            var checkpoint: Fields = try Self.cast(checkpoints.first)
+            checkpoint["addressee"] = ["kind": "person"]
+            let runObjects: [Fields] = try Self.cast(loadFixture("contract_run.json")["runs"])
+            var run: Fields = try Self.cast(runObjects.first)
+            try stage.configure(&primary, workspace: &workspace, checkpoint: &checkpoint, run: &run)
+            primary["attended"] = true
+            let index = Self.executionIndex(for: fixtureDetail.work.id, in: &executions)
+            executions[index] = primary
+            let workflow: Run = try Self.decode(run)
+            runs[laptop] = [workflow.status.id: workflow]
+            let sessionObjects: [Fields] = try Self.cast(loadFixture("contract_session.json")["sessions"])
+            var session: Fields = try Self.cast(sessionObjects.first)
+            let presence: [Fields] = try Self.cast(primary["sessions"])
+            session["status"] = presence.first
+            let thread: Session = try Self.decode(session)
+            sessions[laptop] = [thread.status.id: thread]
+        }
+        machine["works"] = executions
+        let state: MachineState = try Self.decode(machine)
+        readings = [laptop: .init(label: "MacBook", state: state)]
+    }
+
+    /// Bare fixtures for preparing a demo cache without first opening feeds.
+    func snapshot() -> DesktopSnapshotCache.Snapshot {
+        .init(work: list, machines: readings)
+    }
+
+    func observeWorkTree(includeEnded: Bool) -> AsyncThrowingStream<Reading<WorkList>, any Error> {
+        callCount += 1
+        workTreeScopes.append(includeEnded)
+        return AsyncThrowingStream { continuation in
+            if let workListFailure {
+                continuation.finish(throwing: RegistryQueryError(workListFailure))
+            } else {
+                continuation.yield(.available(includeEnded ? listIncludingEnded : list))
+            }
+        }
+    }
+
+    func localMachine() -> String { localMachineId }
+
+    func handleAttendWrites(_ write: @escaping @Sendable (WorkId, Bool, String) async throws -> AttendReceipt) {
+        attendWrite = write
+    }
+
+    func handleTriageWrites(_ write: @escaping @Sendable (String, WorkId) throws -> Void) {
+        triageWrite = write
+    }
+
+    func pauseWork(_ work: WorkId, run: RunId) throws { try recordTriage("pause", work) }
+    func completeWork(_ work: WorkId) throws { try recordTriage("complete", work) }
+    func reopenWork(_ work: WorkId) throws { try recordTriage("reopen", work) }
+
+    private func recordTriage(_ action: String, _ work: WorkId) throws {
+        try triageWrite?(action, work)
+        triageWrites.append((action, work))
+    }
+
+    func stageSessionDraft(session: String, work: WorkId, machine: String, seat: ContinuitySeat, text: String) throws {
+        guard let target = sessions[machine]?[session], target.workId == work else { throw FixtureError.missingWork }
+        draftUpdates.continuation.yield((session, text, seat))
+    }
+
+    func observeDraftUpdates() -> AsyncStream<(session: String, text: String, seat: ContinuitySeat)> { draftUpdates.stream }
+
+    func attendWork(_ work: WorkId, attended: Bool, requestID: String) async throws -> AttendReceipt {
+        callCount += 1
+        if let attendWrite { return try await attendWrite(work, attended, requestID) }
+        let machine = attendingMachine(for: work) ?? localMachineId
+        guard isAvailable(machine), let state = readings[machine]?.state else { throw FixtureError.offline }
+        guard works[work] != nil else { throw FixtureError.missingWork }
+        var body = try Self.fields(state)
+        var rows: [[String: Any]] = try Self.cast(body["works"])
+        let index = Self.executionIndex(for: work, in: &rows)
+        rows[index]["attended"] = attended
+        body["works"] = rows
+        let revisions = Revisions(["planning": (state.readAt.domains["planning"] ?? 0) + 1])
+        body["read_at"] = revisions.domains
+        let updated: MachineState = try Self.decode(body)
+        publish(updated, on: machine)
+        return try Self.receipt(updated.works[index], on: machine, revisions: revisions)
+    }
+
+    static func receipt(_ execution: WorkExecution, on machine: String, revisions: Revisions) throws -> AttendReceipt {
+        let attendance: WorkAttendance = try decode([
+            "machine_id": machine,
+            "execution": JSONSerialization.jsonObject(with: JSONEncoder().encode(execution)),
+        ])
+        return AttendReceipt(attendance: attendance, revisions: revisions)
+    }
+
+    func workDetail(_ work: WorkId) throws -> WorkDetail {
+        callCount += 1
+        if fixtureDetail.work.id == work { return fixtureDetail }
+        guard let node = works[work] else { throw FixtureError.missingWork }
+        let lineage = sequence(first: node) { $0.parentId.flatMap { self.works[$0] } }.reversed()
+        let encoder = JSONEncoder()
+        return try Self.decode([
+            "work": JSONSerialization.jsonObject(with: encoder.encode(node)),
+            "lineage": JSONSerialization.jsonObject(with: encoder.encode(Array(lineage))),
+            "brief": "",
+            "memory": [], "settings": [], "comments": [],
+            "spend": ["machines": []], "execution": NSNull(),
+        ])
+    }
+
+    func workProof(_ work: WorkId) throws -> WorkProof {
+        callCount += 1
+        guard works[work] != nil else { throw FixtureError.missingWork }
+        return workProofs[work] ?? emptyProof
+    }
+
+    func setWorkProof(_ proof: WorkProof?, for work: WorkId) {
+        workProofs[work] = proof
+    }
+
+    private(set) var fileWatches: [WorkspaceId] = []
+
+    func observeFiles(_ workspace: WorkspaceId, on machine: String)
+        -> AsyncThrowingStream<Reading<TaskFilesRevision>, any Error> {
+        fileWatches.append(workspace)
+        return AsyncThrowingStream { $0.finish() }
+    }
+
+    func registerRun(_ run: Run, on machine: String) {
+        runs[machine, default: [:]][run.status.id] = run
+    }
+
+    func run(_ id: RunId, on machine: String) throws -> Run {
+        callCount += 1
+        runReadCount += 1
+        runReadIds.append(id)
+        guard isAvailable(machine) else { throw FixtureError.offline }
+        guard let run = runs[machine]?[id] else { throw FixtureError.invalidFixture }
+        return run
+    }
+
+    func bindSession(_ id: String, on machine: String, to work: WorkId) throws {
+        callCount += 1
+        let state = try stateForBinding(on: machine, to: work)
+        guard let session = sessions[machine]?[id],
+              state.unboundSessions.contains(where: { $0.id == id }) else { throw FixtureError.notUnbound }
+        var resource = try Self.fields(session)
+        resource["work_id"] = work.rawValue
+        let bound: Session = try Self.decode(resource)
+        try publishBinding(state, collection: "sessions", id: id, bound: Self.fields(bound.status), work: work, on: machine)
+        publishSession(bound, on: machine)
+    }
+
+    func reportWorkspace(_ workspace: Workspace, on machine: String, for work: WorkId) throws {
+        let state = try stateForBinding(on: machine, to: work)
+        var fields = try Self.fields(workspace)
+        fields["work_id"] = work.rawValue
+        try publishBinding(state, collection: "workspaces", id: workspace.id.rawValue, bound: fields, work: work, on: machine)
+    }
+
+    private func stateForBinding(on machine: String, to work: WorkId) throws -> MachineState {
+        guard isAvailable(machine), let state = readings[machine]?.state else { throw FixtureError.offline }
+        guard works[work] != nil else { throw FixtureError.missingWork }
+        return state
+    }
+
+    private func publishBinding(
+        _ state: MachineState, collection: String, id: String, bound: [String: Any], work: WorkId, on machine: String
+    ) throws {
+        var object = try Self.fields(state)
+        let unboundKey = "unbound_\(collection)"
+        let unbound: [[String: Any]] = try Self.cast(object[unboundKey])
+        object[unboundKey] = unbound.filter { $0["id"] as? String != id }
+        var rows: [[String: Any]] = try Self.cast(object["works"])
+        let index = Self.executionIndex(for: work, in: &rows)
+        let attached: [[String: Any]] = try Self.cast(rows[index][collection])
+        rows[index][collection] = attached + [bound]
+        try Self.refreshExecutionStatus(&rows[index])
+        object["works"] = rows
+        let updated: MachineState = try Self.decode(object)
+        publish(updated, on: machine)
+    }
+
+    private static func executionIndex(for work: WorkId, in rows: inout [[String: Any]]) -> Int {
+        if let index = rows.firstIndex(where: { $0["work_id"] as? String == work.rawValue }) { return index }
+        rows.append([
+            "work_id": work.rawValue, "attended": false, "auto": false, "status": "idle", "failed": false, "primary_run": NSNull(),
+            "checkpoints": [], "workspaces": [], "sessions": [], "primary_session_id": NSNull(),
+            "sentence": "No Run reported.",
+        ])
+        return rows.count - 1
+    }
+
+    func observeFleet() -> AsyncThrowingStream<Reading<[MachineReading<MachineState>]>, any Error> {
+        callCount += 1
+        let (stream, continuation) = AsyncThrowingStream<Reading<[MachineReading<MachineState>]>, any Error>
+            .makeStream(bufferingPolicy: .bufferingNewest(1))
+        let token = UUID()
+        feeds[token] = continuation
+        continuation.yield(fleetState)
+        continuation.onTermination = { [weak self] _ in
+            Task { await self?.removeFeed(token) }
+        }
+        return stream
+    }
+
+    func restoreWorkList() { workListFailure = nil }
+
+    func closeFleet() {
+        for continuation in feeds.values { continuation.finish(throwing: FixtureError.offline) }
+        feeds.removeAll()
+    }
+
+    func disconnect(_ id: String) {
+        publishState(.unreachable(lastSeenAt: readings[id]?.state?.observedAt,
+                                  reason: FixtureError.offline.localizedDescription), to: id)
+        let sessionReaders = sessionFeeds.removeValue(forKey: id) ?? [:]
+        for continuations in sessionReaders.values {
+            for continuation in continuations.values { continuation.finish(throwing: FixtureError.offline) }
+        }
+    }
+
+    func publishState(_ reading: MachineReadingValue<MachineState>, to id: String) {
+        if case .live(let state) = reading { readings[id]?.state = state }
+        stateReadings[id] = reading
+        for continuation in feeds.values { continuation.yield(fleetState) }
+    }
+
+    private func publish(_ state: MachineState, on machine: String) {
+        publishState(.live(value: state), to: machine)
+    }
+
+    private var fleetState: Reading<[MachineReading<MachineState>]> {
+        .available(readings.keys.sorted().compactMap { id in
+            guard let snapshot = readings[id], let state = snapshot.state else { return nil }
+            return .init(machine: id, label: snapshot.label, reading: stateReadings[id] ?? .live(value: state))
+        })
+    }
+
+    private func isAvailable(_ id: String) -> Bool {
+        guard readings[id] != nil else { return false }
+        switch stateReadings[id] {
+        case .none, .live: return true
+        case .cached, .unreachable: return false
+        }
+    }
+
+    private func attendingMachine(for work: WorkId) -> String? {
+        readings.keys.sorted().first { id in
+            readings[id]?.state?.works.contains { $0.workId == work && $0.attended } == true
+        }
+    }
+
+    private func removeFeed(_ token: UUID) { feeds[token] = nil }
+
+    private static func cast<T>(_ value: Any?) throws -> T {
+        guard let value = value as? T else { throw FixtureError.invalidFixture }
+        return value
+    }
+
+    private static func decode<T: Decodable>(_ object: [String: Any]) throws -> T {
+        try JSONDecoder().decode(T.self, from: JSONSerialization.data(withJSONObject: object))
+    }
+
+    private static func fields(_ value: some Encodable) throws -> [String: Any] {
+        try cast(JSONSerialization.jsonObject(with: JSONEncoder().encode(value)))
+    }
+
+    private enum FixtureError: LocalizedError {
+        case missingWork, invalidFixture, offline, notUnbound, checkpointChanged, invalidAnswer, noRecipients
+        case workspaceUnavailable, moveHasExecution, workspaceAlreadyPresent
+        var errorDescription: String? {
+            switch self {
+            case .missingWork: "Work is absent from the Work fixture."
+            case .invalidFixture: "Work fixture does not match the scenario."
+            case .offline: "Fixture Machine is offline."
+            case .notUnbound: "This resource is no longer unbound."
+            case .checkpointChanged: "This Checkpoint generation is no longer available."
+            case .invalidAnswer: "That answer is not offered by this Checkpoint."
+            case .noRecipients: "No live Sessions match this Steer target."
+            case .workspaceUnavailable: "The fixture Workspace is no longer available."
+            case .moveHasExecution: "The fixture moves Workspaces without attached execution."
+            case .workspaceAlreadyPresent: "The destination already has this Workspace or a checkout for its Work."
+            }
+        }
+    }
+}
+
+extension WorkFixtureTransport {
+    func removeSessions(from work: WorkId) throws {
+        for (machine, report) in readings {
+            guard let state = report.state, let index = state.works.firstIndex(where: { $0.workId == work }) else { continue }
+            var fields = try Self.fields(state)
+            var rows: [[String: Any]] = try Self.cast(fields["works"])
+            rows[index]["sessions"] = []
+            rows[index]["primary_session_id"] = NSNull()
+            fields["works"] = rows
+            publish(try Self.decode(fields), on: machine)
+        }
+    }
+
+    func loseNextCheckpointResponse() { loseCheckpointResponse = true }
+
+    func checkpointOutcome(_ stop: WaitingStop) throws -> CheckpointOutcome {
+        checkpointReads.append(stop.id)
+        guard isAvailable(stop.machine) else { throw FixtureError.offline }
+        let checkpoints = readings[stop.machine]?.state?.works.first { $0.workId == stop.work }?.checkpoints ?? []
+        guard let checkpoint = checkpoints.first(where: { $0.runStepId == stop.id.runStepId }) else { return .notFound }
+        guard checkpoint.generation == stop.id.generation else { return .stale }
+        return checkpoint.answer.map { .answered(answer: $0) } ?? .waiting
+    }
+
+    func reply(_ value: String, to target: WaitingStop, requestID: String) throws -> CheckpointReplyResult {
+        callCount += 1
+        let request = target.answerRequest(value)
+        let machine = target.machine
+        let work = target.work
+        checkpointWrites.append(request)
+        guard isAvailable(machine), let state = readings[machine]?.state else { throw FixtureError.offline }
+        guard let index = state.works.firstIndex(where: { row in
+            row.workId == work && row.checkpoints.contains { $0.runStepId == request.runStepId && $0.generation == request.generation }
+        }), let checkpoint = state.works[index].checkpoints.first(where: {
+            $0.runStepId == request.runStepId && $0.generation == request.generation
+        }) else { throw FixtureError.checkpointChanged }
+
+        if let answer = checkpoint.answer { return .alreadyAnswered(answer: answer) }
+        let answerFields: [String: Any] = [
+            "run_step_id": request.runStepId.rawValue, "generation": request.generation,
+            "answered_at": Int64(Date().timeIntervalSince1970),
+            "answered_value": request.value,
+            "answered_from": machine,
+            "answered_by": try Self.fields(CheckpointParty.person),
+        ]
+        let answer: CheckpointAnswer = try Self.decode(answerFields)
+        guard checkpoint.options.isEmpty || checkpoint.options.contains(where: { $0.value == request.value }) else {
+            throw FixtureError.invalidAnswer
+        }
+
+        let row = state.works[index]
+        guard let runId = row.primaryRun?.id, let run = runs[machine]?[runId] else { throw FixtureError.checkpointChanged }
+        var stop = try Self.fields(checkpoint)
+        stop["answer"] = answerFields
+        var runFields = try Self.fields(run)
+        var steps: [[String: Any]] = try Self.cast(runFields["steps"])
+        guard let stepIndex = run.steps.firstIndex(where: { $0.id == request.runStepId }) else {
+            throw FixtureError.checkpointChanged
+        }
+        var taggedStop = stop
+        taggedStop["kind"] = "checkpoint"
+        steps[stepIndex]["stop"] = taggedStop
+        steps[stepIndex]["state"] = "succeeded"
+        runFields["steps"] = steps
+        runFields["status"] = ["id": runId.rawValue, "state": "ended", "current_step_id": NSNull()]
+        runFields["sentence"] = "Review finished."
+        let updatedRun: Run = try Self.decode(runFields)
+
+        var fields = try Self.fields(state)
+        var rows: [[String: Any]] = try Self.cast(fields["works"])
+        rows[index]["primary_run"] = runFields["status"]
+        rows[index]["sentence"] = runFields["sentence"]
+        rows[index]["checkpoints"] = try row.checkpoints.map {
+            $0.stopId == checkpoint.stopId ? stop : try Self.fields($0)
+        }
+        try Self.refreshExecutionStatus(&rows[index])
+        fields["works"] = rows
+        fields["observed_at"] = answer.answeredAt.rawValue
+        let updatedState: MachineState = try Self.decode(fields)
+        runs[machine]?[runId] = updatedRun
+        publish(updatedState, on: machine)
+        if loseCheckpointResponse {
+            loseCheckpointResponse = false
+            throw ServerError(code: "outcome_unknown", message: "Reply lost.", data: .null)
+        }
+        return .accepted(answer: answer)
+    }
+
+    private func steerReaders(_ target: SteerTarget, on machine: String?) -> [String] {
+        let reachable = readings.filter { isAvailable($0.key) && (machine == nil || $0.key == machine) }.mapValues { reading in
+            var machine = reading
+            machine.stateReach = .live
+            return machine
+        }
+        let projection = WorkTreeProjection(works: list.works,
+            machines: reachable)
+        let ids: [String]
+        switch target {
+        case .work(let work):
+            ids = Set(projection.steerReach(for: work).sessions.map(\.value.id)).sorted()
+        case .session(let id):
+            ids = reachable.keys.contains { projection.hasLiveSession(.init(machine: $0, id: id)) } ? [id] : []
+        }
+        return ids
+    }
+
+    func previewSteer(_ target: SteerTarget, on machine: String?) throws -> SteerReaders? {
+        callCount += 1
+        return try Self.decode(["sessions": steerReaders(target, on: machine).map { ["session": $0, "sentence": "Saved for its next turn."] },
+                                "summary": NSNull()])
+    }
+
+    func sendSteer(_ body: String, to target: SteerTarget, task: WorkId?, on machine: String?,
+                   delivery: SteerDeliveryMode, requestID: String) throws -> SteerReceipt {
+        callCount += 1
+        let ids = steerReaders(target, on: machine)
+        guard !ids.isEmpty else { throw FixtureError.noRecipients }
+        let id = UUID().uuidString
+        let steer: Steer = try Self.decode([
+            "id": id, "origin_id": "origin_\(UUID().uuidString)", "target": try Self.fields(target), "body": body,
+            "retracted_at": NSNull(), "retractable": true, "sentence": "Saved \(id) · Saved for its next turn.",
+            "deliveries": ids.map { ["session": $0, "sentence": "Saved for its next turn."] },
+        ])
+        publishSteer(steer)
+        return try Self.decode(["identifier": NSNull(), "steer_id": id, "delivery": [
+            "reached": "here", "runs_on": NSNull(), "sentence": steer.sentence,
+            "sessions": try steer.deliveries.map(Self.fields),
+        ]])
+    }
+
+    func retractSteer(_ id: String, on machine: String?, requestID: String) throws -> SteerRetraction {
+        callCount += 1
+        guard let steer = steers[id] else { throw FixtureError.invalidFixture }
+        if let at = steer.retractedAt { return .alreadyRetracted(at: at.rawValue) }
+        guard steer.retractable else { return .claimed }
+        let at = Int64(Date().timeIntervalSince1970)
+        var fields = try Self.fields(steer)
+        fields["retractable"] = false
+        fields["sentence"] = "Retracted \(id)."
+        fields["retracted_at"] = at
+        fields["deliveries"] = steer.deliveries.map { ["session": $0.session, "sentence": "Taken back before its next turn."] }
+        let updated: Steer = try Self.decode(fields)
+        publishSteer(updated)
+        return .retracted(at: at)
+    }
+
+    func observeSteer(_ id: String, on machine: String?) -> AsyncThrowingStream<Steer, any Error> {
+        callCount += 1
+        let (stream, continuation) = AsyncThrowingStream<Steer, any Error>.makeStream(bufferingPolicy: .bufferingNewest(1))
+        guard let steer = steers[id] else { continuation.finish(); return stream }
+        let token = UUID()
+        steerFeeds[id, default: [:]][token] = continuation
+        continuation.yield(steer)
+        continuation.onTermination = { [weak self] _ in
+            Task { await self?.removeSteerFeed(id, token: token) }
+        }
+        return stream
+    }
+
+    private func publishSteer(_ steer: Steer) {
+        steers[steer.id] = steer
+        for continuation in steerFeeds[steer.id]?.values ?? [:].values { continuation.yield(steer) }
+    }
+
+    private func removeSteerFeed(_ id: String, token: UUID) {
+        steerFeeds[id]?.removeValue(forKey: token)
+        if steerFeeds[id]?.isEmpty == true { steerFeeds.removeValue(forKey: id) }
+    }
+
+    func observeSession(_ id: String, on machine: String) -> AsyncThrowingStream<Session, any Error> {
+        callCount += 1
+        let (stream, continuation) = AsyncThrowingStream<Session, any Error>.makeStream(bufferingPolicy: .bufferingNewest(1))
+        guard isAvailable(machine), let session = sessions[machine]?[id] else {
+            continuation.finish(throwing: FixtureError.offline)
+            return stream
+        }
+        let token = UUID()
+        sessionFeeds[machine, default: [:]][id, default: [:]][token] = continuation
+        continuation.yield(session)
+        continuation.onTermination = { [weak self] _ in
+            Task { await self?.removeSessionFeed(id, on: machine, token: token) }
+        }
+        return stream
+    }
+
+    private func removeSessionFeed(_ id: String, on machine: String, token: UUID) {
+        sessionFeeds[machine]?[id]?.removeValue(forKey: token)
+        if sessionFeeds[machine]?[id]?.isEmpty == true { sessionFeeds[machine]?.removeValue(forKey: id) }
+    }
+
+    private func publishSession(_ session: Session, on machine: String) {
+        let id = session.status.id
+        sessions[machine]?[id] = session
+        for continuation in sessionFeeds[machine]?[id]?.values ?? [:].values { continuation.yield(session) }
+    }
+
+    func attachment(for session: String, on machine: String) throws -> WorkTerminalAttachment? {
+        attachmentCalls += 1
+        callCount += 1
+        if !attachmentFailures.isEmpty { throw attachmentFailures.removeFirst() }
+        guard isAvailable(machine) else { throw FixtureError.offline }
+        guard sessions[machine]?[session] != nil else { return nil }
+        return WorkTerminalAttachment(workingDirectory: terminalTemporaryDirectory().path,
+            executable: "/bin/sh", arguments: ["-c", "printf 'Work fixture terminal\\r\\n'; exec /bin/cat"])
+    }
+
+    func failAttachments(_ failures: [ServerError]) { attachmentFailures = failures }
+
+    func shellAttachment(_ id: String, in workspace: WorkspaceId, on machine: String, create: Bool) -> WorkTerminalAttachment {
+        if create { shellStarts.append(id) }
+        return WorkTerminalAttachment(workingDirectory: NSTemporaryDirectory(), executable: "/bin/cat")
+    }
+
+    func failShellClose(_ error: ServerError?) { closeFailure = error }
+    func closeShell(_ id: String, in workspace: WorkspaceId, on machine: String) throws {
+        if let closeFailure { throw closeFailure }
+        closedShells.append(id)
+    }
+
+    func openViewer(_ viewer: WorkTerminalViewer, session: String, on machine: String) throws {
+        callCount += 1
+        guard isAvailable(machine) else { throw FixtureError.offline }
+        guard let reading = sessions[machine]?[session] else { throw FixtureError.invalidFixture }
+        viewerLaunches.append((viewer, session, machine))
+        if let viewers = reading.viewers {
+            try setViewerCount(viewers.viewerCount + 1, for: session, on: machine)
+        }
+    }
+
+    func setViewerCount(_ count: UInt32, for id: String, on machine: String) throws {
+        guard let session = sessions[machine]?[id], let viewers = session.viewers else { throw FixtureError.invalidFixture }
+        var fields = try Self.fields(session)
+        var viewerFields = try Self.fields(viewers)
+        viewerFields["viewer_count"] = count
+        fields["viewers"] = viewerFields
+        publishSession(try Self.decode(fields), on: machine)
+    }
+}
+
+extension WorkFixtureTransport {
+    func routing(for work: WorkId) throws -> [ConfigExplain] {
+        callCount += 1
+        return try fixtureUsage.skills.map { try explainAgent("agents.\($0.skill)", in: work) }
+    }
+
+    func usage(for work: WorkId) throws -> UsageReport? {
+        callCount += 1
+        guard works[work] != nil else { throw FixtureError.missingWork }
+        // The single aggregate sample covers these two Tasks and an unpriced
+        // Task in Delivery. Don't present that population on a leaf Page.
+        guard fixtureDetail.lineage.dropLast().contains(where: { $0.id == work }) else { return nil }
+        return fixtureUsage
+    }
+
+    func setAgent(_ agent: String?, for key: String, in work: WorkId) throws -> ConfigExplain {
+        callCount += 1
+        guard works[work] != nil else { throw FixtureError.missingWork }
+        routeChanges[work, default: [:]][key] = agent.map { .set(value: .string($0)) } ?? .cleared
+        return try explainAgent(key, in: work)
+    }
+
+    private func explainAgent(_ key: String, in work: WorkId) throws -> ConfigExplain {
+        guard let leaf = works[work] else { throw FixtureError.missingWork }
+        let chain = Array(sequence(first: leaf) { $0.parentId.flatMap { self.works[$0] } })
+        func declared(_ source: ConfigLayerSource) -> ConfigValue {
+            routingSeed.layers.first { $0.source == source }?.value ?? .inherited
+        }
+        func personal(_ id: WorkId) -> ConfigValue {
+            if let changed = routeChanges[id]?[key] { return changed }
+            guard let saved = fixtureDetail.settings.first(where: { $0.workId == id && $0.key == key }) else {
+                return .inherited
+            }
+            return saved.value
+        }
+        var sources: [(ConfigLayerSource, ConfigValue)] = [(.invocation, .inherited)]
+        for node in chain.dropLast() {
+            let source = ConfigLayerSource.workSetting(workId: node.id)
+            sources.append((source, personal(node.id)))
+        }
+        if let repository = chain.first(where: \.isRepository)?.id {
+            let source = ConfigLayerSource.repoFile(workId: repository)
+            // Use the wire fixture's Git example for the Implement row of the matrix.
+            sources.append((source, key == "agents.implement" ? declared(source) : .inherited))
+        }
+        if let root = chain.last {
+            let source = ConfigLayerSource.personalRoot
+            sources.append((source, personal(root.id)))
+        }
+        sources.append((.builtin, declared(.builtin)))
+        let values = sources.compactMap { _, declaration -> JSONValue? in
+            if case .set(let value) = declaration { return value }
+            return nil
+        }
+        return try Self.decode([
+            "key": key,
+            "value": try values.first.map { try JSONSerialization.jsonObject(with: JSONEncoder().encode($0), options: .fragmentsAllowed) } ?? NSNull(),
+            "layers": try sources.map { source, value in ["source": try Self.fields(source), "value": try Self.fields(value)] },
+        ])
+    }
+}
+
+extension WorkFixtureTransport {
+    func perform(_ action: WorkspaceAction, workspace id: WorkspaceId, on machine: String) throws -> Workspace {
+        callCount += 1
+        guard isAvailable(machine), let state = readings[machine]?.state else { throw FixtureError.offline }
+        guard let workspace = workspace(id, in: state), workspace.endedAt == nil else {
+            throw FixtureError.workspaceUnavailable
+        }
+        var fields = try Self.fields(workspace)
+        switch action {
+        case .sync:
+            fields["base_commit"] = String(repeating: "c", count: 40)
+        case .publish:
+            let existing = workspace.pullRequest
+            let number = existing?.number ?? 44
+            fields["pull_request"] = [
+                "id": existing?.id.rawValue ?? "pr_\(id.rawValue)",
+                "phase": "open", "number": number,
+                "url": existing?.url ?? "https://example.com/studio/pull/\(number)",
+                "head_sha": existing?.headSha ?? String(repeating: "a", count: 40),
+            ]
+        case .move(let destination):
+            return try moveWorkspace(workspace, from: state, on: machine, to: destination)
+        }
+        let updated: Workspace = try Self.decode(fields)
+        let stateUpdate = try replacingWorkspace(id, in: state, with: updated)
+        publish(stateUpdate, on: machine)
+        return updated
+    }
+
+    private func workspace(_ id: WorkspaceId, in state: MachineState) -> Workspace? {
+        state.unboundWorkspaces.first { $0.id == id } ??
+            state.works.lazy.compactMap { $0.workspaces.first { $0.id == id } }.first
+    }
+
+    private func moveWorkspace(_ workspace: Workspace, from state: MachineState, on source: String, to destination: String) throws -> Workspace {
+        guard source != destination, isAvailable(destination), let target = readings[destination]?.state else {
+            throw FixtureError.offline
+        }
+        guard workspace.primaryRunId == nil, sessions[source]?.values.contains(where: { $0.workspaceId == workspace.id }) != true else {
+            throw FixtureError.moveHasExecution
+        }
+        let occupied = target.works.lazy.flatMap(\.workspaces).contains {
+            workspace.workId != nil && workspace.workId == $0.workId && workspace.repository == $0.repository && $0.endedAt == nil
+        }
+        guard self.workspace(workspace.id, in: target) == nil, !occupied else { throw FixtureError.workspaceAlreadyPresent }
+
+        var fields = try Self.fields(workspace)
+        fields["path"] = "/checkout/\(destination)/\(workspace.branch)"
+        let moved: Workspace = try Self.decode(fields)
+        let departed = try replacingWorkspace(workspace.id, in: state, with: nil)
+        let arrived = try replacingWorkspace(workspace.id, in: target, with: moved)
+        publish(departed, on: source)
+        publish(arrived, on: destination)
+        return moved
+    }
+
+    private func replacingWorkspace(_ id: WorkspaceId, in state: MachineState, with workspace: Workspace?) throws -> MachineState {
+        var fields = try Self.fields(state)
+        var unbound = state.unboundWorkspaces.filter { $0.id != id }
+        if let workspace, workspace.workId == nil { unbound.append(workspace) }
+        fields["unbound_workspaces"] = try unbound.map(Self.fields)
+        var rows = try state.works.map { row in
+            var fields = try Self.fields(row)
+            var workspaces = row.workspaces.filter { $0.id != id }
+            if let workspace, workspace.workId == row.workId { workspaces.append(workspace) }
+            fields["workspaces"] = try workspaces.map(Self.fields)
+            try Self.refreshExecutionStatus(&fields)
+            return fields
+        }
+        if let workspace, let work = workspace.workId, !state.works.contains(where: { $0.workId == work }) {
+            let index = Self.executionIndex(for: work, in: &rows)
+            rows[index]["workspaces"] = [try Self.fields(workspace)]
+            try Self.refreshExecutionStatus(&rows[index])
+        }
+        fields["works"] = rows
+        fields["observed_at"] = Int64(Date().timeIntervalSince1970)
+        return try Self.decode(fields)
+    }
+
+    private static func refreshExecutionStatus(_ fields: inout [String: Any]) throws {
+        let row: WorkExecution = try decode(fields)
+        let workspaces = row.workspaces.filter { $0.endedAt == nil }
+        let status: WorkExecutionStatus
+        let failed: Bool
+        if row.status == .stopped, row.sentence == "Held here." {
+            (status, failed) = (.stopped, false)
+        } else if row.checkpoints.contains(where: { $0.answer == nil && $0.addressee == .person })
+                    || workspaces.contains(where: { $0.landing?.state == .blocked }) {
+            (status, failed) = (.waiting, false)
+        } else if row.primaryRun?.state == .running || row.primaryRun?.state == .waiting {
+            (status, failed) = (.working, false)
+        } else if row.primaryRun?.state == .failed || workspaces.contains(where: { $0.ciIncident != nil }) {
+            (status, failed) = (.stopped, true)
+        } else if row.primaryRun?.state == .interrupted {
+            (status, failed) = (.stopped, false)
+        } else {
+            (status, failed) = (.idle, false)
+        }
+        fields["status"] = status.rawValue
+        fields["failed"] = failed
+    }
+}

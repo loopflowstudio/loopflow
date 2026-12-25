@@ -18,11 +18,6 @@ pub enum TaskPlanningRequest<'a> {
         update: TaskUpdate,
         parent: Option<&'a str>,
     },
-    Save {
-        path: &'a str,
-        revision: &'a str,
-        content: &'a str,
-    },
     Comment {
         message: Option<&'a str>,
         steer: bool,
@@ -45,11 +40,6 @@ pub enum TaskPlanningAction {
         wave: Option<String>,
         project: Option<String>,
         previous_project: Option<String>,
-    },
-    Save {
-        path: String,
-        revision: String,
-        draft_bytes: usize,
     },
     Comment {
         message: Option<String>,
@@ -106,11 +96,6 @@ impl TaskPlanningExplanation {
                     project.as_deref().unwrap_or("none")
                 )
             }
-            Some(TaskPlanningAction::Save {
-                path,
-                revision,
-                draft_bytes,
-            }) => format!("save {path:?} at revision {revision} with {draft_bytes} draft bytes"),
             None => "unavailable".into(),
         };
         let mut lines = vec![
@@ -199,36 +184,6 @@ async fn read_planning(
                 fields,
             });
             report.effects.push("Save changed fields and pending planning mutations locally; attempt configured synchronization. Workflow, checkout and Processes stay unchanged".into());
-        }
-        TaskPlanningRequest::Save {
-            path,
-            revision,
-            content,
-        } => {
-            let task = read_saved_task(store, cwd, selection.wave, &report.resolution).await?;
-            let validation =
-                super::file_context(&store.sqlite, task.id.as_str()).and_then(|checkout| {
-                    super::file_save::validate_save(
-                        super::TaskWorkspace::from(&checkout),
-                        path,
-                        revision,
-                        content,
-                    )
-                });
-            let path = match validation {
-                Ok(path) => path,
-                Err(error) => {
-                    report.impediments.push(error.to_string());
-                    (*path).into()
-                }
-            };
-            report.action = Some(TaskPlanningAction::Save {
-                path,
-                revision: (*revision).into(),
-                draft_bytes: content.len(),
-            });
-            report.effects.push("Retain the submitted draft, receipt and displaced file under Git metadata, then atomically exchange the file. Planning and execution stay unchanged".into());
-            report.unavailable.push("File permissions at publication and concurrent filesystem changes are not reserved; execution revalidates before exchange".into());
         }
         TaskPlanningRequest::Comment { message, steer } => {
             if let Some(message) = message {

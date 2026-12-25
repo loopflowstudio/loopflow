@@ -1,0 +1,1 @@
+{"type":"request","id":"config_scope","operation":{"kind":"config.scope","directory":"/Users/test/code/loopflow","work_id":null,"target":{"kind":"general"}},"idempotency_key":null}

@@ -77,7 +77,7 @@ pub struct TurnUsage {
 }
 
 impl SessionTurn {
-    /// What `lf session list` and `lf history show` print for it.
+    /// What `lf session list` and `lf session show` print for it.
     pub fn describe(&self, now: i64) -> String {
         let since = |at: &Option<String>| seconds(at).map(|at| duration(now.saturating_sub(at)));
         let mut line = match self.state {

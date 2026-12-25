@@ -1,0 +1,13 @@
+{
+  "type": "request",
+  "id": "run-continue-1",
+  "idempotency_key": null,
+  "operation": {
+    "kind": "run.continue",
+    "work_id": "00000000-0000-4000-8000-000000000004",
+    "flow": null,
+    "from": "implement",
+    "agent": null,
+    "machine": null
+  }
+}

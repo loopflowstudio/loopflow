@@ -1293,7 +1293,7 @@ fn nonwaiting_land_publishes_and_leaves_worktree_in_place() {
     let directive_path = repo.path().join("directive.txt");
     let status = Command::new(env!("CARGO_BIN_EXE_lf"))
         .args([
-            "wt",
+            "ws",
             "land",
             "--no-wait",
             "--strict",
@@ -1369,7 +1369,7 @@ fn wt_land_after_force_push_keeps_one_pr_and_two_landing_receipts() {
             &worktree,
             home.path(),
             &[
-                "wt",
+                "ws",
                 "land",
                 "--no-wait",
                 "--strict",
@@ -1486,7 +1486,7 @@ esac
     let publish = |title: &str| {
         Command::new(env!("CARGO_BIN_EXE_lf"))
             .args([
-                "wt",
+                "ws",
                 "publish",
                 "--title",
                 title,
@@ -1587,7 +1587,7 @@ exit 1
     }
     for verb in ["publish", "land"] {
         let mut command = Command::new(env!("CARGO_BIN_EXE_lf"));
-        command.args(["wt", verb, "--title", "A change", "--body", "Authored work"]);
+        command.args(["ws", verb, "--title", "A change", "--body", "Authored work"]);
         if verb == "land" {
             command.arg("--no-wait");
         }
@@ -1666,7 +1666,7 @@ fn nonwaiting_land_returns_and_lets_its_graph_finish() {
         };
         let output = if graph {
             command()
-                .args(["graph", "repair-proof", "--batch"])
+                .args(["flow", "run", "repair-proof", "--batch"])
                 .output()
                 .unwrap()
         } else {
@@ -1695,9 +1695,7 @@ fn nonwaiting_land_returns_and_lets_its_graph_finish() {
         let conn = rusqlite::Connection::open(&database).unwrap();
         if graph {
             let exit_code: i64 = conn
-                .query_row("SELECT exit_code FROM graph_processes", [], |row| {
-                    row.get(0)
-                })
+                .query_row("SELECT exit_code FROM run_attempts", [], |row| row.get(0))
                 .unwrap();
             assert_eq!(exit_code, 0);
         }
@@ -1800,7 +1798,7 @@ fn waited_task_landing(destination: &str, failed_startup: bool) {
     repo.create_branch("waited-repair");
     let worktree = repo.path().canonicalize().unwrap();
     // The graph lands, then reaches a breakpoint or its end.
-    let mut graph = "- cmd: graph show deliver\n- cmd: land --strict --title waited-repair --body Repair-without-Desktop\n".to_string();
+    let mut graph = "- cmd: flow show deliver\n- cmd: land --strict --title waited-repair --body Repair-without-Desktop\n".to_string();
     if destination != "end" {
         graph.push_str("- breakpoint: review\n");
     }
@@ -1860,7 +1858,7 @@ git rev-parse HEAD > "$LF_TEST_REPAIR_PROOF"
         &launcher,
         if failed_startup {
             // The repair's `lf` is admitted, then fails before it opens a Session.
-            "#!/bin/sh\nfor arg do shift; [ \"$prev $arg\" = 'skill ci-fix' ] && arg=absent-ci-fix; set -- \"$@\" \"$arg\"; prev=$arg; done\nexec \"$LF_TEST_BIN\" \"$@\"\n"
+            "#!/bin/sh\nfor arg do shift; [ \"$prev $arg\" = 'run ci-fix' ] && arg=absent-ci-fix; set -- \"$@\" \"$arg\"; prev=$arg; done\nexec \"$LF_TEST_BIN\" \"$@\"\n"
         } else {
             "#!/bin/sh\nexec \"$LF_TEST_BIN\" \"$@\"\n"
         },
@@ -1927,8 +1925,8 @@ git rev-parse HEAD > "$LF_TEST_REPAIR_PROOF"
             };
             let pids: Vec<i64> = db
                 .prepare(
-                    "SELECT pid FROM graph_processes WHERE ended_at IS NULL AND pid IS NOT NULL
-                     UNION SELECT pid FROM graph_process_steps WHERE ended_at IS NULL AND pid IS NOT NULL",
+                    "SELECT pid FROM run_attempts WHERE ended_at IS NULL AND pid IS NOT NULL
+                     UNION SELECT pid FROM run_steps WHERE ended_at IS NULL AND pid IS NOT NULL",
                 )
                 .and_then(|mut rows| rows.query_map([], |row| row.get(0))?.collect())
                 .unwrap_or_default();
@@ -1985,9 +1983,13 @@ git rev-parse HEAD > "$LF_TEST_REPAIR_PROOF"
     };
     // The Graph run a bare run hands off, once it ends.
     let carrier_exit = || -> Option<i64> {
-        let graph = printed("running as Graph run ")?;
+        let log = printed("log:    ")?;
+        let graph = std::path::Path::new(&log)
+            .file_stem()?
+            .to_str()?
+            .strip_prefix("graph-")?;
         db.query_row(
-            "SELECT exit_code FROM graph_processes WHERE lf_process_id=?1 AND ended_at IS NOT NULL",
+            "SELECT exit_code FROM run_attempts WHERE lf_process_id=?1 AND ended_at IS NOT NULL",
             [graph],
             |row| row.get(0),
         )
@@ -2034,7 +2036,7 @@ git rev-parse HEAD > "$LF_TEST_REPAIR_PROOF"
             break code == 0;
         }
         if let Some(status) = waiter.0.try_wait().unwrap() {
-            if printed("running as Graph run ").is_none() {
+            if printed("running as Run ").is_none() {
                 break status.success();
             }
         }
@@ -2086,7 +2088,7 @@ git rev-parse HEAD > "$LF_TEST_REPAIR_PROOF"
     );
     let step: String = db
         .query_row(
-            "SELECT step FROM task_graphs WHERE task_id=?1",
+            "SELECT step FROM primary_runs WHERE task_id=?1",
             [fixture.task.id.as_str()],
             |row| row.get(0),
         )
@@ -2108,7 +2110,7 @@ git rev-parse HEAD > "$LF_TEST_REPAIR_PROOF"
         "the Graph must settle completion before returning, without a status command"
     );
     let status = command()
-        .args(["desktop", "task", "INF-123", "--json"])
+        .args(["work", "pane", "INF-123", "--json"])
         .output()
         .unwrap();
     assert!(
@@ -2243,7 +2245,7 @@ esac
     };
     let pending = || {
         let output = command()
-            .args(["desktop", "task", "INF-123", "--json"])
+            .args(["work", "pane", "INF-123", "--json"])
             .output()
             .unwrap();
         assert!(
@@ -2478,7 +2480,7 @@ esac
         .unwrap();
     let retired = command()
         .current_dir(repo.path())
-        .args(["task", "retire", "INF-123"])
+        .args(["machine", "cleanup", "INF-123"])
         .output()
         .unwrap();
     assert!(

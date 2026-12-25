@@ -21,6 +21,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 
+import cargo_sweep
 from cleanup_evidence import evidence_outcome
 from resource_envelope import _lock_recovery, load_policy
 
@@ -33,10 +34,16 @@ DISCOVERY_SECONDS = 120
 OWNER_GRACE_SECONDS = 5
 HISTORY_LIMIT = 168
 HISTORY_BYTES = 4 * 1024 * 1024
+SWEEPABLE_RETENTION = ("written in the last", "held open", "builder in checkout")
 RETENTIONS = {"keep_forever", "emergency_reducible", "mixed", "unclassified", "project_owned"}
 CONTENT_TYPES = {"code/development", "media", "entertainment", "desktop apps", "system/other"}
 EVIDENCE_CATEGORIES = {"pytest", "coding-temp", "demo", "test-evidence"}
 TEMP_PREFIXES = ("ghostty-shaders-", "swift-test-")
+DOCKER_NOT_RUNNING = (
+    "Cannot connect to the Docker daemon",
+    "Is the docker daemon running",
+    "failed to connect to the docker API at unix://",
+)
 BUILDERS = re.compile(
     r"^(cargo|rustc|rustdoc|swift|xcodebuild|clang|gcc|cc$|c\+\+$|ld$|"
     r"ninja|make|cmake|node|npm|npx|yarn|pnpm|uv$|python|go$|java|gradle|bazel)",
@@ -385,6 +392,9 @@ class Cleaner:
                 return "newest Chrome copy"
             if {path.name for path in candidate.path.iterdir()} != {"Google Chrome.app.bundle"}:
                 return "unexpected Chrome copy contents"
+        return self._not_source(candidate)
+
+    def _not_source(self, candidate: Candidate) -> str | None:
         if candidate.checkout:
             relative = str(candidate.path.relative_to(candidate.checkout))
             # check-ignore's status 1 is normal but cannot authorize deletion.
@@ -475,6 +485,14 @@ class Cleaner:
         if self._activity().owners(candidate):
             raise RuntimeError("output still has owners after teardown")
 
+    def _registered_worktrees(self, checkout: Path) -> list[Path]:
+        listing = self._command(
+            ["git", "worktree", "list", "--porcelain", "-z"], cwd=checkout, timeout=10
+        )
+        paths = (Path(field[9:]) for field in listing.split("\0") if field.startswith("worktree "))
+        # Git also lists bare repositories and stale registrations.
+        return [path for path in paths if (path / ".git").exists()]
+
     def _ignored_directories(self, checkout: Path) -> set[Path]:
         # Discovery collects these roots without walking their contents. Give
         # Git the same boundary, including when output is not gitignored.
@@ -510,7 +528,9 @@ class Cleaner:
     def _builds(self) -> list[Candidate]:
         candidates = []
         derived = self.home / "Library/Developer/Xcode/DerivedData"
-        pending = deque([(self.src, True, _owning_checkout(self.src)), (derived, False, None)])
+        roots = (self.src, self.lf_home / "workspaces")
+        pending = deque((root, True, _owning_checkout(root)) for root in roots)
+        pending.append((derived, False, None))
         started = time.time()
         deadline = started + DISCOVERY_SECONDS
         inspected = 0
@@ -533,17 +553,9 @@ class Cleaner:
                 if checkout:
                     if checkout not in ignored_by_checkout:
                         if checkout not in registered:
-                            worktrees = self._command(
-                                ["git", "worktree", "list", "--porcelain", "-z"],
-                                cwd=checkout,
-                                timeout=10,
-                            )
-                            for field in worktrees.split("\0"):
-                                if field.startswith("worktree "):
-                                    worktree = Path(field[9:])
-                                    registered.add(worktree)
-                                    if _within(worktree, self.src):
-                                        pending.append((worktree, True, worktree))
+                            worktrees = self._registered_worktrees(checkout)
+                            registered.update(worktrees)
+                            pending.extend((path, True, path) for path in worktrees)
                         ignored_by_checkout[checkout] = self._ignored_directories(checkout)
                         gate = checkout / ".lf/tmp/gate"
                         candidates.extend(
@@ -672,6 +684,27 @@ class Cleaner:
 
     def _usage(self) -> dict:
         roots = {path: "repository" for path in self.src.iterdir()} if self.src.exists() else {}
+        workspaces = self.lf_home / "workspaces"
+        if workspaces.is_symlink():
+            roots[workspaces] = "repository"
+        elif workspaces.is_dir():
+            for repo in workspaces.iterdir():
+                if repo.is_symlink() or not repo.is_dir() or (repo / ".git").exists():
+                    roots[repo] = "repository"
+                else:
+                    roots.update((slot, "repository") for slot in repo.iterdir())
+        roots.update(
+            (self.lf_home / relative, "tooling")
+            for relative in (
+                "accounts",
+                "backups",
+                "logs",
+                "runs",
+                "demos",
+                "loopflow.db",
+                "history.db",
+            )
+        )
         roots.update(
             (self.home / relative, "tooling")
             for relative in (
@@ -686,7 +719,6 @@ class Cleaner:
                 ".bun",
                 "Library/Developer",
                 "Library/Containers/com.docker.docker",
-                ".lf",
                 ".lf-machine",
                 ".local",
                 ".lf-machine/demos",
@@ -847,12 +879,11 @@ class Cleaner:
                     )
                 else:
                     eligible.append((candidate, allocated))
-                self._note(
-                    f"candidate {candidate.category} {allocated} bytes {candidate.path}: "
-                    f"{reason or 'eligible'}"
-                )
+                if reason:
+                    self._note(f"retained {candidate.path} ({reason})")
+                    self._sweep(candidate, reason)
             except ValueError as exc:
-                self._note(f"kept {candidate.path} ({exc})")
+                self._note(f"retained {candidate.path} ({exc})")
                 self.entries.append(
                     {"path": str(candidate.path), "status": "retained", "reason": str(exc)}
                 )
@@ -869,12 +900,83 @@ class Cleaner:
                     self._failure(f"inspection {candidate.path}: {exc}")
         return sorted(eligible, key=lambda item: -item[1])
 
+    def _sweep(self, candidate: Candidate, retained: str) -> None:
+        """Reclaim superseded Cargo generations from a target a build still uses."""
+        if candidate.path.name != "target" or not retained.startswith(SWEEPABLE_RETENTION):
+            return
+        try:
+            if self._not_source(candidate):
+                return
+            profiles = cargo_sweep.profiles(candidate.path)
+            odd = cargo_sweep.unrecognized(candidate.path)
+        except (OSError, RuntimeError, subprocess.TimeoutExpired):
+            return
+        def sweep_entry(path: Path, reason: str | None = None) -> dict:
+            return {
+                "path": str(path),
+                "category": "cargo-superseded",
+                "bytes": None,
+                "status": "retained",
+                "reason": reason,
+                "owner_pids": [],
+                "evidence_outcome": None,
+            }
+
+        for path in odd:
+            reason = "unrecognised Cargo layout: no .fingerprint/ and deps/ together"
+            self._note(f"retained {path} ({reason})")
+            self.entries.append(sweep_entry(path, reason))
+        for profile in profiles:
+            entry = sweep_entry(profile)
+            try:
+                with cargo_sweep.build_lock(profile) as locked:
+                    if not locked:
+                        built = any((profile / name).exists() for name in cargo_sweep.LOCK_NAMES)
+                        entry["reason"] = (
+                            "Cargo build lock held" if built else "no Cargo lock file here"
+                        )
+                        self._note(f"retained {profile} ({entry['reason']})")
+                    else:
+                        activity = self._activity()
+                        held = {
+                            ancestor
+                            for file in activity.files
+                            if _within(file.path, profile)
+                            for ancestor in (file.path, *file.path.parents)
+                            if _within(ancestor, profile)
+                        }
+                        plan = cargo_sweep.plan(
+                            profile,
+                            time.time(),
+                            held.__contains__,
+                            self._check_time,
+                            idle=self._build_minutes() * 60,
+                        )
+                        entry.update(bytes=plan.bytes, kept=dict(plan.kept))
+                        if not plan.bytes:
+                            entry["reason"] = "nothing superseded"
+                        elif self.dry_run:
+                            entry["status"] = "eligible"
+                        else:
+                            cargo_sweep.apply(plan)
+                            self.removed_bytes += plan.bytes
+                            entry["status"] = "removed"
+                            self._log_removal("cargo-superseded", plan.bytes, profile)
+                        self._note(f"{entry['status']} {profile}: {cargo_sweep.summary(plan)}")
+            except (OSError, RuntimeError, subprocess.TimeoutExpired) as exc:
+                entry.update(status="failed", reason=str(exc))
+                self._failure(f"cargo sweep {profile}: {exc}")
+            self.entries.append(entry)
+
     def _remove(self, candidate: Candidate, allocated: int) -> None:
         self._command(["/bin/rm", "-rf", "--", str(candidate.path)])
         self.removed_bytes += allocated
+        self._log_removal(candidate.category, allocated, candidate.path)
+
+    def _log_removal(self, category: str, allocated: int, path: Path) -> None:
         line = (
             f"{time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())} "
-            f"removed {candidate.category} {allocated} bytes {candidate.path}\n"
+            f"removed {category} {allocated} bytes {path}\n"
         )
         try:
             self.disk_log.parent.mkdir(parents=True, exist_ok=True)
@@ -890,30 +992,36 @@ class Cleaner:
         # Record the observed outcome before deletion removes its evidence.
         entry = self._candidate_entry(candidate, allocated, "eligible", None, activity)
         reason = None
+        stops: set[int] = set()
         try:
             # Only eligible output reaches cleanup; refresh authority before removal.
-            if not self.dry_run:
-                allocated, newest = self._measure(candidate)
-                reason = self._reason(candidate, newest, activity)
-                if not reason:
+            # A dry run takes every decision a real run would, short of acting.
+            allocated, newest = self._measure(candidate)
+            reason = self._reason(candidate, newest, activity)
+            if not reason:
+                fresh = self._activity()
+                reason = self._reason(candidate, newest, fresh)
+                stops = fresh.owners(candidate)
+                if not reason and stops and not self.dry_run:
+                    self._stop_owners(candidate, fresh)
+                    allocated, newest = self._measure(candidate)
                     fresh = self._activity()
+                    if fresh.owners(candidate):
+                        raise RuntimeError("owner appeared before removal")
                     reason = self._reason(candidate, newest, fresh)
-                    if not reason and fresh.owners(candidate):
-                        self._stop_owners(candidate, fresh)
-                        allocated, newest = self._measure(candidate)
-                        fresh = self._activity()
-                        if fresh.owners(candidate):
-                            raise RuntimeError("owner appeared before removal")
-                        reason = self._reason(candidate, newest, fresh)
-            if reason or self.dry_run:
-                status = "retained" if reason else "eligible"
-                self._note(f"kept {candidate.path} ({reason or 'dry run'})")
+            if reason:
+                status = "retained"
+                self._note(f"retained {candidate.path} ({reason})")
+            elif self.dry_run:
+                status = "eligible"
+                owners = f", stopping pid {', '.join(map(str, sorted(stops)))}" if stops else ""
+                self._note(f"would remove {allocated} bytes {candidate.path}{owners}")
             else:
                 self._remove(candidate, allocated)
                 status = "removed"
         except ValueError as exc:
             status, reason = "retained", str(exc)
-            self._note(f"kept {candidate.path} ({reason})")
+            self._note(f"retained {candidate.path} ({reason})")
         except (OSError, RuntimeError, subprocess.TimeoutExpired) as exc:
             # A failed removal may be partial; do not credit its allocation.
             status, reason = "failed", str(exc)
@@ -1014,6 +1122,11 @@ class Cleaner:
                 {"step": "docker", "status": "retained", "reason": "explicit reservation"}
             )
             return
+        engine_offline = {
+            "step": "docker",
+            "status": "retained",
+            "reason": "local engine not running",
+        }
         try:
             context = self._command(["docker", "context", "show"]).strip()
             host = json.loads(
@@ -1035,6 +1148,9 @@ class Cleaner:
                 return
             docker = ["docker", "--context", context]
             builder = self._command([*docker, "buildx", "inspect", context])
+            if any(message in builder for message in DOCKER_NOT_RUNNING):
+                self.maintenance.append(engine_offline)
+                return
             if re.search(r"^Driver:\s+docker$", builder, re.MULTILINE) and re.search(
                 r"^Endpoint:\s+" + re.escape(context) + r"$", builder, re.MULTILINE
             ):
@@ -1113,12 +1229,8 @@ class Cleaner:
                 entry = self._step("docker image", [*docker, "image", "rm", image_id])
                 entry.update(image=image_id, created=created, registry_backed=True)
         except (OSError, ValueError, RuntimeError, subprocess.TimeoutExpired) as exc:
-            if "Cannot connect to the Docker daemon" in str(
-                exc
-            ) or "Is the docker daemon running" in str(exc):
-                self.maintenance.append(
-                    {"step": "docker", "status": "retained", "reason": "local engine not running"}
-                )
+            if any(message in str(exc) for message in DOCKER_NOT_RUNNING):
+                self.maintenance.append(engine_offline)
             else:
                 self._failure(f"Docker maintenance: {exc}")
 
@@ -1179,6 +1291,9 @@ class Cleaner:
             self._failure(str(exc))
         signal.setitimer(signal.ITIMER_REAL, 0)
         after = shutil.disk_usage(self.home).free
+        shortfall = max(0, self.policy.cleanup_target_free_disk_bytes - after)
+        if shortfall and not self.dry_run and not self.removed_bytes:
+            self._failure(f"{shortfall} bytes below the free-space target and nothing was removed")
         self._note(
             f"{'incomplete' if self.failures else 'done'}: {after} bytes free, "
             f"delta {after - before}; removed {self.removed_bytes} allocated bytes; "
@@ -1188,7 +1303,7 @@ class Cleaner:
             "started_free_bytes": before,
             "finished_free_bytes": after,
             "free_delta_bytes": after - before,
-            "target_shortfall_bytes": max(0, self.policy.cleanup_target_free_disk_bytes - after),
+            "target_shortfall_bytes": shortfall,
             "removed_allocated_bytes": self.removed_bytes,
             "dry_run": self.dry_run,
             "failures": self.failures,
@@ -1233,6 +1348,7 @@ def _schedule(action: str, chrome_copies: bool = False) -> int:
         names = (
             "disk-cleanup.sh",
             "disk_cleanup.py",
+            "cargo_sweep.py",
             "cleanup_evidence.py",
             "resource_envelope.py",
             "performance-budgets.json",

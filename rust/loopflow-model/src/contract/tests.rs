@@ -12,89 +12,25 @@ fn fixture(name: &str) -> Value {
 }
 
 #[test]
-fn unreachable_machine_has_no_execution_or_attention_body() {
-    let wire = fixture("remote");
-    let mut execution = wire["overlays"][2].clone();
-    let mut attention = wire["attention"][2].clone();
+fn machine_identity_and_freshness_live_outside_the_execution_body() {
+    let wire = fixture("machine_reading");
+    let mut live = wire[0].clone();
+    assert!(serde_json::from_value::<MachineReading<MachineState>>(live.clone()).is_ok());
+    live["reading"]["value"]["machine"] = live["machine"].clone();
+    assert!(serde_json::from_value::<MachineReading<MachineState>>(live).is_err());
+
+    let mut unreachable = wire[2].clone();
     assert!(matches!(
-        serde_json::from_value::<Remote<MachineState>>(execution.clone()).unwrap(),
-        Remote::Unreachable {
+        serde_json::from_value::<MachineReading<MachineState>>(unreachable.clone())
+            .unwrap()
+            .reading,
+        MachineReadingValue::Unreachable {
             last_seen_at: Some(_),
             ..
         }
     ));
-    assert!(matches!(
-        serde_json::from_value::<Remote<ReadyList>>(attention.clone()).unwrap(),
-        Remote::Unreachable {
-            last_seen_at: None,
-            ..
-        }
-    ));
-
-    execution["value"] = wire["overlays"][0]["value"].clone();
-    attention["value"] = wire["attention"][0]["value"].clone();
-    for result in [
-        serde_json::from_value::<Remote<MachineState>>(execution).unwrap_err(),
-        serde_json::from_value::<Remote<ReadyList>>(attention).unwrap_err(),
-    ] {
-        assert!(
-            result.to_string().contains("unknown field `value`"),
-            "{result}"
-        );
-    }
-}
-
-#[test]
-fn a_reading_nests_freshness_outside_the_machine_payload() {
-    let mut overlay = fixture("machine_state");
-    assert!(serde_json::from_value::<MachineState>(overlay.clone()).is_ok());
-    overlay["revisions"] = json!({"planning": 10});
-    assert!(serde_json::from_value::<MachineState>(overlay).is_err());
-
-    let mut attention = fixture("ready_list");
-    assert!(serde_json::from_value::<ReadyList>(attention.clone()).is_ok());
-    attention["freshness"] = json!("live");
-    assert!(serde_json::from_value::<ReadyList>(attention).is_err());
-}
-
-#[test]
-fn attention_keys_identify_targets_across_readers() {
-    let list: ReadyList = serde_json::from_value(fixture("ready_list")).unwrap();
-    assert_eq!(list.items.len(), 3);
-    for item in list.items {
-        let expected = match item.kind {
-            ReadyItemKind::Checkpoint { checkpoint } => {
-                format!(
-                    "checkpoint:{}:{}",
-                    checkpoint.stop_id, checkpoint.generation
-                )
-            }
-            ReadyItemKind::LandingBlocked { landing, .. } => {
-                format!("landing:{}:{}", landing.id, landing.generation)
-            }
-            ReadyItemKind::QuotaLimit {
-                account_id, limit, ..
-            } => {
-                format!("quota:{account_id}:{limit}")
-            }
-        };
-        assert_eq!(item.key, expected);
-    }
-}
-
-#[test]
-fn a_session_handing_back_its_turn_is_not_readiness() {
-    let mut ready = fixture("ready_list");
-    ready["items"][0]["kind"] = json!({
-        "kind": "available_session",
-        "session": {
-            "id": "session_00000000000000000000000000000001",
-            "title": "Review",
-            "state": "detached",
-            "availability": "available"
-        }
-    });
-    assert!(serde_json::from_value::<ReadyList>(ready).is_err());
+    unreachable["reading"]["value"] = wire[0]["reading"]["value"].clone();
+    assert!(serde_json::from_value::<MachineReading<MachineState>>(unreachable).is_err());
 }
 
 #[test]
@@ -136,7 +72,7 @@ fn assert_contract<T: DeserializeOwned + Serialize>(wire: &Value) {
                 for (key, field) in fields {
                     keys.push((pointer.to_owned(), key.clone()));
                     // These members contain open JSON or revision domain names.
-                    if !matches!(key.as_str(), "compiled" | "revisions") {
+                    if !matches!(key.as_str(), "compiled" | "revisions" | "read_at") {
                         let escaped = key.replace('~', "~0").replace('/', "~1");
                         required_keys(field, &format!("{pointer}/{escaped}"), keys);
                     }
@@ -185,9 +121,24 @@ fn contract_admission_round_trips_and_names_its_primary_run() {
     assert_contract::<RunAdmitResult>(&fixture["result"]);
     let request: RunAdmitRequest = serde_json::from_value(fixture["request"].clone()).unwrap();
     let result: RunAdmitResult = serde_json::from_value(fixture["result"].clone()).unwrap();
-    assert_eq!(result.request_id, request.request_id);
+    assert_eq!(
+        request.machine.as_ref().unwrap().as_str(),
+        "home_00000000000000000000000000000002"
+    );
+    assert_eq!(result.creation_id, request.creation_id);
     assert_eq!(result.workspace.work_id, Some(result.work_id));
     assert_eq!(result.workspace.primary_run_id, Some(result.run_id));
+
+    let mut inline = fixture["request"].clone();
+    inline["flow"] = json!({"kind": "inline", "yaml": "- checkpoint: review\n"});
+    assert_contract::<RunAdmitRequest>(&inline);
+    inline["flow"]["name"] = json!("deliver");
+    assert!(serde_json::from_value::<RunAdmitRequest>(inline).is_err());
+    let mut default_flow = fixture["request"].clone();
+    default_flow["flow"] = Value::Null;
+    assert_contract::<RunAdmitRequest>(&default_flow);
+    default_flow["graph"] = json!("deliver");
+    assert!(serde_json::from_value::<RunAdmitRequest>(default_flow).is_err());
 }
 
 #[test]
@@ -199,6 +150,7 @@ fn contract_workspace_round_trips_and_requires_keys() {
 fn contract_run_round_trips_and_requires_keys() {
     let fixture = fixture("run");
     assert_contract::<Vec<Run>>(&fixture["runs"]);
+    assert_contract::<RunList>(&fixture["page"]);
     assert_contract::<CheckpointReplyRequest>(&fixture["answer_request"]);
     assert_contract::<Vec<CheckpointReplyResult>>(&fixture["answer_responses"]);
 }
@@ -211,16 +163,14 @@ fn contract_session_round_trips_and_requires_keys() {
 }
 
 #[test]
-fn contract_execution_and_attention_round_trip_and_require_keys() {
+fn contract_execution_round_trips_and_requires_keys() {
     assert_contract::<MachineState>(&fixture("machine_state"));
-    assert_contract::<ReadyList>(&fixture("ready_list"));
+    assert_contract::<WorkAttendance>(&fixture("work_attendance"));
 }
 
 #[test]
 fn contract_machine_readings_round_trip_and_require_keys() {
-    let fixture = fixture("remote");
-    assert_contract::<Vec<Remote<MachineState>>>(&fixture["overlays"]);
-    assert_contract::<Vec<Remote<ReadyList>>>(&fixture["attention"]);
+    assert_contract::<Vec<MachineReading<MachineState>>>(&fixture("machine_reading"));
 }
 
 #[test]
@@ -234,12 +184,43 @@ fn usage_report_round_trips_and_requires_null_for_unpriced_usage() {
     let wire = fixture("usage_report");
     assert_contract::<UsageReport>(&wire);
     let report: UsageReport = serde_json::from_value(wire).unwrap();
-    assert_eq!(report.skills[0].fallbacks, 2);
-    assert_eq!(report.skills[2].cost_usd, None);
+    assert_eq!(report.skills[0].fallbacks, Some(2));
+    assert_eq!(report.skills[1].fallbacks, Some(0));
+    assert_eq!(report.skills[2].fallbacks, None);
+    assert_eq!(report.skills[2].usage.cost_usd, None);
     assert_eq!(report.skills[2].cost_share, None);
-    assert_eq!(report.top_tasks[0].cost_usd, Some(8.0));
-    assert_eq!(report.average_task_cost_usd, Some(6.0));
-    assert_eq!((report.priced_task_count, report.task_count), (2, 3));
+    assert_eq!(report.top_works[0].usage.cost_usd, Some(8.0));
+    assert_eq!(report.average_work_cost_usd, Some(6.0));
+    assert_eq!((report.priced_work_count, report.work_count), (2, 3));
+}
+
+#[test]
+fn continuity_timestamps_round_trip_as_unix_milliseconds() {
+    assert_contract::<SessionContinuity>(&json!({
+        "session_id": "session_00000000000000000000000000000001",
+        "machine_id": null,
+        "draft": {
+            "holder": {"id": "desktop", "device": "Mac"},
+            "char_count": 4,
+            "updated_at": 1796507000123_i64,
+            "revision": "draft-1"
+        },
+        "handoff": {
+            "from": {"id": "phone", "device": "iPhone"},
+            "last_read_key": {"source_gen": "source", "record_locator": "10", "part_ordinal": 0},
+            "handed_off_at": 1796507000789_i64
+        },
+        "claimed_draft_revision": null
+    }));
+}
+
+#[test]
+fn checkpoint_outcomes_round_trip_all_four_states() {
+    let fixture = serde_json::from_str(include_str!(
+        "../../../../tests/fixtures/dto/checkpoint_outcomes.json"
+    ))
+    .unwrap();
+    assert_contract::<Vec<CheckpointOutcome>>(&fixture);
 }
 
 #[test]
@@ -278,4 +259,65 @@ fn session_transcript_round_trips_and_requires_exact_fields() {
 
     assert_exact::<Vec<SessionTranscriptPage>>(&wire["pages"]);
     assert_exact::<Vec<TranscriptItemChunk>>(&wire["chunks"]);
+    for key in ["harness", "model", "model_switch"] {
+        let mut page = wire["pages"][0].clone();
+        page["session"].as_object_mut().unwrap().remove(key);
+        assert!(
+            serde_json::from_value::<SessionTranscriptPage>(page).is_err(),
+            "missing {key}"
+        );
+    }
+
+    let mut tool = wire["pages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|page| page.pointer("/conversation/content/turns"))
+        .flat_map(|turns| turns.as_array().into_iter().flatten())
+        .flat_map(|turn| turn["items"].as_array().into_iter().flatten())
+        .map(|item| &item["content"])
+        .find(|content| content["kind"] == "tool")
+        .expect("a pinned tool item")
+        .clone();
+    tool["subject"] = Value::Null;
+    assert_exact::<TranscriptItemContent>(&tool);
+    for key in ["subject", "exit_code"] {
+        let mut missing = tool.clone();
+        missing.as_object_mut().unwrap().remove(key);
+        assert!(serde_json::from_value::<TranscriptItemContent>(missing).is_err());
+    }
+    let mut turn = wire["pages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find_map(|page| page.pointer("/conversation/content/turns/0"))
+        .unwrap()
+        .clone();
+    turn.as_object_mut().unwrap().remove("provenance");
+    assert!(serde_json::from_value::<TranscriptTurn>(turn).is_err());
+
+    for content in [
+        json!({"kind": "read", "turns": [], "reason": "unexpected"}),
+        json!({"kind": "facts_only", "reason": "missing", "facts": [], "turns": []}),
+    ] {
+        assert!(serde_json::from_value::<TranscriptContent>(content).is_err());
+    }
+}
+
+#[test]
+fn disk_notice_says_warning_or_unknown_and_nothing_else() {
+    let wire = fixture("machine_state");
+    let state: MachineState = serde_json::from_value(wire.clone()).unwrap();
+    assert_eq!(state.disk.unwrap().condition, DiskCondition::Warning);
+
+    let mut healthy = wire.clone();
+    healthy["disk"] = Value::Null;
+    assert!(serde_json::from_value::<MachineState>(healthy)
+        .unwrap()
+        .disk
+        .is_none());
+
+    let mut healthy_word = wire;
+    healthy_word["disk"]["condition"] = json!("healthy");
+    assert!(serde_json::from_value::<MachineState>(healthy_word).is_err());
 }

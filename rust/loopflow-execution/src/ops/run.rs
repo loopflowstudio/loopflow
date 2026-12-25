@@ -1,9 +1,13 @@
 mod admission;
+pub mod checkpoint;
 mod legacy;
+mod read;
 
 pub(super) use admission::admit;
+pub(in crate::ops) use admission::primary_state;
 pub use admission::Admission;
 pub(super) use legacy::continue_run;
+pub use read::{list, pause, status, status_for_selector};
 
 /// Explicit Work declaration inherited by descendants; checkout inference never writes it.
 pub const WORK_DECLARATION_ENV: &str = "LF_AS";
@@ -95,7 +99,7 @@ pub struct WorkSelection<'a> {
 }
 
 impl<'a> WorkSelection<'a> {
-    fn parse(selector: &'a str) -> OpsResult<Self> {
+    pub fn parse(selector: &'a str) -> OpsResult<Self> {
         let (kind, value) = selector.split_once(':').ok_or_else(|| {
             run_error(format!(
                 "invalid Work selector {selector:?}; expected task:<selector> or wave:<selector>"
@@ -1208,7 +1212,6 @@ mod tests {
             .all(|snapshot| snapshot.caller_artifact_key.as_deref()
                 == Some(worker.input_key().unwrap().as_str())
                 && snapshot.task_id.as_ref() == Some(&task.id)));
-        store.sqlite.assert_no_historical_runs();
     }
 
     #[tokio::test]

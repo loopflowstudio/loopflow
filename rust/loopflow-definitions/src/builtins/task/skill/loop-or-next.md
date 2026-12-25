@@ -3,7 +3,7 @@ requires: objective, current results and feedback
 produces: Advance or Iterate with the reasons, or Blocked with what needs resolving
 action_style: procedural
 ---
-Decide whether the Graph should advance, iterate, or stop because progress is blocked.
+Decide whether the Flow should advance, iterate, or stop because progress is blocked.
 
 The last skill in a loop decides. Use a skill with its own review criteria
 there when it can judge the work. Each `iterate` starts every step in the
@@ -19,6 +19,6 @@ Reviews feed this judgment; they aren't verdicts. Requirements people stated
 stand; a newer proposal doesn't override them. Missing results don't show there
 was no progress; say they are missing.
 
-The Graph supplies the decision format and what each decision means. Without
+The Flow supplies the decision format and what each decision means. Without
 one, give the assessment in the conversation. Don't invent a command, create a
 Task, launch the next step or write a file for a later agent to act on.

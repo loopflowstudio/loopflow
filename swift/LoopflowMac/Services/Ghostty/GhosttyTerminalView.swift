@@ -1,6 +1,7 @@
 // SwiftUI view for embedding Ghostty terminal.
 // Uses NSViewRepresentable to bridge the Metal-rendered terminal surface.
 
+import LoopflowDesign
 import SwiftUI
 import AppKit
 import OSLog
@@ -16,13 +17,14 @@ import GhosttyKit
 private let shortcutModifiers: NSEvent.ModifierFlags = [.command, .control, .option, .shift]
 
 enum GhosttyTerminalShortcut {
-    case copy, paste, find, cycleWindows
+    case copy, paste, find, useSelectionForFind, cycleWindows
 
     init?(characters: String?, modifiers: NSEvent.ModifierFlags) {
         switch (modifiers.intersection(shortcutModifiers), characters?.lowercased()) {
         case (.command, "c"): self = .copy
         case (.command, "v"): self = .paste
         case (.command, "f"): self = .find
+        case (.command, "e"): self = .useSelectionForFind
         case (.command, "`"), ([.command, .shift], "~"): self = .cycleWindows
         default: return nil
         }
@@ -54,14 +56,14 @@ enum GhosttyTerminalShortcut {
     }
 }
 
-struct GhosttyTerminalView: View {
+struct GhosttyTerminalView: NSViewRepresentable {
+    @Environment(\.isEnabled) private var isEnabled
     let repository: String?
     let workingDirectory: String
     let argv: [String]
     let env: [String: String]
     let terminal: TerminalIdentity
     let surfacePool: GhosttySurfacePool?
-    let startsSurface: Bool
     let isFocused: Bool
     let onSurfaceCreated: () -> Void
     let onSurfaceFailed: (String) -> Void
@@ -76,7 +78,6 @@ struct GhosttyTerminalView: View {
         env: [String: String] = [:],
         terminal: TerminalIdentity,
         surfacePool: GhosttySurfacePool? = nil,
-        startsSurface: Bool = true,
         isFocused: Bool = false,
         onSurfaceCreated: @escaping () -> Void = {},
         onSurfaceFailed: @escaping (String) -> Void = { _ in },
@@ -90,7 +91,6 @@ struct GhosttyTerminalView: View {
         self.env = env
         self.terminal = terminal
         self.surfacePool = surfacePool
-        self.startsSurface = startsSurface
         self.isFocused = isFocused
         self.onSurfaceCreated = onSurfaceCreated
         self.onSurfaceFailed = onSurfaceFailed
@@ -99,49 +99,12 @@ struct GhosttyTerminalView: View {
         self.manager = manager
     }
 
-    var body: some View {
-        GeometryReader { geo in
-            GhosttyTerminalRepresentable(
-                repository: repository,
-                workingDirectory: workingDirectory,
-                command: shellCommand,
-                terminal: terminal,
-                surfacePool: surfacePool,
-                startsSurface: startsSurface,
-                isFocused: isFocused,
-                onSurfaceCreated: onSurfaceCreated,
-                onSurfaceFailed: onSurfaceFailed,
-                onFocus: onFocus,
-                onOpenLink: onOpenLink,
-                size: geo.size,
-                manager: manager
-            )
-        }
-    }
-
     private var shellCommand: String? {
         let command = buildGhosttyShellCommand(argv: argv, env: env)
         // An attachment with no command must never become a local login shell.
         if case .shell = terminal { return command ?? "/usr/bin/false" }
         return command
     }
-}
-
-struct GhosttyTerminalRepresentable: NSViewRepresentable {
-    let repository: String?
-    @Environment(\.isEnabled) private var isEnabled
-    let workingDirectory: String
-    let command: String?
-    let terminal: TerminalIdentity
-    let surfacePool: GhosttySurfacePool?
-    let startsSurface: Bool
-    let isFocused: Bool
-    let onSurfaceCreated: () -> Void
-    let onSurfaceFailed: (String) -> Void
-    let onFocus: () -> Void
-    let onOpenLink: TerminalLinkAction
-    let size: CGSize
-    @ObservedObject var manager: GhosttyManager
 
     func makeNSView(context: Context) -> GhosttyTerminalMount {
         let view: GhosttyMetalView
@@ -162,6 +125,7 @@ struct GhosttyTerminalRepresentable: NSViewRepresentable {
         let nsView = mount.terminal
         nsView.recordMountLifecycle("update focused=\(isFocused) enabled=\(isEnabled)", host: mount)
         let enabled = isEnabled
+        let command = shellCommand
         mount.configure = { nsView in
             nsView.measurementRepository = repository
             nsView.workingDirectory = workingDirectory
@@ -170,15 +134,12 @@ struct GhosttyTerminalRepresentable: NSViewRepresentable {
             nsView.onSurfaceFailed = onSurfaceFailed
             nsView.onFocus = onFocus
             nsView.onOpenLink = onOpenLink
-            let searchHeight = nsView.searchBar.isHidden ? 0 : TerminalSearchBar.height
-            nsView.sizeDidChange(CGSize(width: size.width, height: max(0, size.height - searchHeight)))
-
-            if startsSurface, case .ready = manager.state, nsView.surface == nil, !nsView.childExited,
-               size.width > 0, size.height > 0 {
-                nsView.createSurface(manager: manager)
-            }
             if case .failed(let reason) = manager.state { onSurfaceFailed(reason) }
             nsView.updateFocus(isFocused: isFocused, isEnabled: enabled)
+        }
+        if case .ready = manager.state, nsView.surface == nil {
+            mount.pendingSurface = manager
+            mount.needsLayout = true
         }
         guard nsView.superview === mount else { return }
         mount.configure?(nsView)
@@ -192,6 +153,7 @@ struct GhosttyTerminalRepresentable: NSViewRepresentable {
 final class GhosttyTerminalMount: NSView {
     let terminal: GhosttyMetalView
     var configure: ((GhosttyMetalView) -> Void)?
+    var pendingSurface: GhosttyManager?
 
     init(terminal: GhosttyMetalView) {
         self.terminal = terminal
@@ -225,6 +187,12 @@ final class GhosttyTerminalMount: NSView {
         // Connection feedback overlays the retained screen. Showing or clearing
         // it must not resize the provider or move its cursor.
         terminal.frame = NSRect(x: 0, y: 0, width: bounds.width, height: max(0, bounds.height - searchHeight))
+        // SwiftUI's proposed width can differ from the mounted frame by a
+        // fraction of a point. Give the PTY only AppKit's final pixel grid.
+        if let manager = pendingSurface, window != nil, !terminal.bounds.isEmpty {
+            pendingSurface = nil
+            terminal.createSurface(manager: manager)
+        }
         let connectionHeight: CGFloat = terminal.connectionBar.isHidden ? 0 : min(36, terminal.frame.height)
         terminal.connectionBar.frame = NSRect(x: 8, y: terminal.frame.maxY - connectionHeight, width: max(0, bounds.width - 16), height: connectionHeight)
         terminal.layoutConnectionBar()
@@ -232,22 +200,11 @@ final class GhosttyTerminalMount: NSView {
     }
 }
 
-/// Retains live terminal views for one repository across navigation and window
-/// closure. Its current window mounts the views; different repositories have
-/// separate pools because an NSView can only live in one view hierarchy.
-/// With a runtime, a Session's terminal can start before any pane mounts it;
-/// a pool without one (a headless store) only retains views mounts create.
+/// Each terminal retains its own native view and last nonzero size across mounts.
 @MainActor @Observable
 final class GhosttySurfacePool {
     private var views: [TerminalIdentity: GhosttyMetalView] = [:]
     @ObservationIgnored private var retiring: [TerminalIdentity: (view: GhosttyMetalView, task: Task<Void, Never>)] = [:]
-    @ObservationIgnored private let runtime: GhosttyManager?
-    /// The size mounts last gave a terminal; an unmounted start uses it so the
-    /// provider lays out for the pane it will appear in.
-    @ObservationIgnored var lastMountedSize: CGSize?
-    private static let unmountedSize = CGSize(width: 1100, height: 700)
-
-    init(runtime: GhosttyManager? = nil) { self.runtime = runtime }
 
     func view(for id: TerminalIdentity) -> GhosttyMetalView {
         if let existing = views[id] { return existing }
@@ -255,33 +212,6 @@ final class GhosttySurfacePool {
         view.pool = self
         views[id] = view
         return view
-    }
-
-    /// Start `argv` in a Session's terminal now, mounted or not. The view later
-    /// mounted for this identity adopts the running surface. Nothing starts without
-    /// a runtime, a command, or after this view's child exited.
-    @discardableResult
-    func start(_ id: TerminalIdentity, workingDirectory: String, argv: [String],
-               onSurfaceCreated: @escaping () -> Void, onSurfaceFailed: @escaping (String) -> Void) -> Bool {
-        guard let runtime, let command = buildGhosttyShellCommand(argv: argv, env: [:]) else { return false }
-        let view = view(for: id)
-        guard view.surface == nil, !view.childExited else { return false }
-        view.workingDirectory = workingDirectory
-        view.command = command
-        view.onSurfaceCreated = onSurfaceCreated
-        view.onSurfaceFailed = onSurfaceFailed
-        if case .uninitialized = runtime.state { runtime.initialize() }
-        switch runtime.state {
-        case .ready:
-            view.sizeDidChange(lastMountedSize ?? Self.unmountedSize)
-            view.createSurface(manager: runtime)
-            return view.surface != nil
-        case .failed(let reason):
-            onSurfaceFailed(reason)
-            return false
-        case .uninitialized, .initializing:
-            return false
-        }
     }
 
     /// Type `line` and Enter into a shell, as a person would: at once when its
@@ -417,16 +347,16 @@ final class GhosttySurfacePool {
         views.removeValue(forKey: view.terminal)
     }
 
-    func scrollToBottom(_ id: TerminalIdentity) {
-        guard let surface = views[id]?.surface else { return }
-        let action = "scroll_to_bottom"
-        action.withCString { _ = ghostty_surface_binding_action(surface, $0, UInt(action.utf8.count)) }
+    func enterTerminal(_ id: TerminalIdentity, from model: SessionChatModel) {
+        view(for: id).enterTerminal(from: model)
     }
 
-    func screen(_ id: TerminalIdentity) -> String? {
-        guard let view = views[id], case .available(let text, _) = try? view.readText(region: .screen, maxBytes: 16384) else { return nil }
-        return text
+    func returnToChat(_ id: TerminalIdentity, model: SessionChatModel) {
+        if let view = views[id] { view.returnToChat(model) }
+        else { model.returnToChat(offset: nil, atBottom: false) { nil } }
     }
+
+    func retirement(of id: TerminalIdentity) -> Task<Void, Never>? { retiring[id]?.task }
 
     /// Leaving a pane detaches its lf relay (Ctrl+]) before freeing the surface,
     /// so the Session owner records a deliberate leave without waiting for
@@ -468,8 +398,7 @@ final class GhosttySurfacePool {
     }
 
     func focus(_ id: TerminalIdentity) {
-        guard let view = views[id] else { return }
-        view.window?.makeFirstResponder(view)
+        views[id]?.requestFocus()
     }
 }
 
@@ -590,6 +519,8 @@ final class GhosttyMetalView: NSView, @preconcurrency NSTextInputClient {
     }
 
     var pendingInput: String?
+    private(set) var scrollbar: (total: Int, offset: Int, visible: Int)?
+    private weak var pendingChatPlace: SessionChatModel?
     /// Lines `lf desktop run` submitted, and commands the shell reported finished.
     var submitted = 0
     var finished = 0
@@ -600,7 +531,7 @@ final class GhosttyMetalView: NSView, @preconcurrency NSTextInputClient {
     let programStatus = ProgramStatusSurface()
     var terminalMarker: String {
         switch terminal {
-        case .shell(let id, _): id
+        case .shell(let id, _, _): id
         case .session: programStatus.incarnation.uuidString.lowercased()
         }
     }
@@ -616,7 +547,7 @@ final class GhosttyMetalView: NSView, @preconcurrency NSTextInputClient {
     private var copyDismissal: Task<Void, Never>?
     nonisolated(unsafe) var surface: ghostty_surface_t? {
         // A new surface may reuse a freed address; it starts with nothing applied.
-        didSet { if surface != oldValue { appliedScale = nil; appliedFeedback = nil; appliedFocus = nil } }
+        didSet { if surface != oldValue { appliedScale = nil; appliedSize = nil; appliedFeedback = nil; appliedFocus = nil } }
     }
 
     private nonisolated(unsafe) var displayLink: CADisplayLink?
@@ -689,16 +620,16 @@ final class GhosttyMetalView: NSView, @preconcurrency NSTextInputClient {
         retryConnection.isHidden = !(serverConnection?.canRetry ?? false)
         superview?.needsLayout = true
         if becameUsable {
+            syncChatPlace()
             restoreInputFocus()
         }
     }
 
     private func restoreInputFocus() {
-        guard focusRequested, acceptsFirstResponder,
-              !isHiddenOrHasHiddenAncestor, retainedSearchBar?.isHidden != false,
+        guard focusRequested, retainedSearchBar?.isHidden != false,
               !hasMarkedText(), let window,
-              window.firstResponder == nil || window.firstResponder === window || window.firstResponder === self else { return }
-        if window.firstResponder !== self { window.makeFirstResponder(self) }
+              window.firstResponder == nil || window.firstResponder === window || window.firstResponder === self,
+              requestFocus() else { return }
         syncSurfaceFocus()
         recordInputReadiness()
     }
@@ -724,6 +655,7 @@ final class GhosttyMetalView: NSView, @preconcurrency NSTextInputClient {
     /// Last values sent to the current surface. SwiftUI calls updateNSView on every
     /// parent render; unchanged size, scale and feedback must not reach Ghostty.
     private nonisolated(unsafe) var appliedScale: (surface: ghostty_surface_t, scale: CGFloat)?
+    private nonisolated(unsafe) var appliedSize: (surface: ghostty_surface_t, width: UInt32, height: UInt32)?
     private nonisolated(unsafe) var appliedFeedback: (surface: ghostty_surface_t, visible: Bool, reduceMotion: Bool)?
     private nonisolated(unsafe) var appliedFocus: (surface: ghostty_surface_t, focused: Bool)?
     /// Open from a key press until the next display-link draw.
@@ -842,8 +774,8 @@ final class GhosttyMetalView: NSView, @preconcurrency NSTextInputClient {
             updateSurfaceSize()
         }
         observeHoverModifiers()
-        if focusRequested, acceptsFirstResponder, retainedSearchBar?.isHidden != false, !hasMarkedText() {
-            window?.makeFirstResponder(self)
+        if focusRequested, retainedSearchBar?.isHidden != false, !hasMarkedText() {
+            requestFocus()
         }
     }
 
@@ -856,7 +788,7 @@ final class GhosttyMetalView: NSView, @preconcurrency NSTextInputClient {
         if requested && changed {
             // Attachment handles a request made before the view has a window.
             // Later polls and resizes must leave the search field's focus alone.
-            window?.makeFirstResponder(self)
+            requestFocus()
         } else if !isEnabled || changed, window?.firstResponder === self {
             window?.makeFirstResponder(nil)
         }
@@ -889,6 +821,68 @@ final class GhosttyMetalView: NSView, @preconcurrency NSTextInputClient {
         return .available(text: text, truncated: truncated)
     }
 
+    private func readViewport() -> String? {
+        guard case .available(let text, _) = try? readText(region: .screen, maxBytes: 16 * 1024) else { return nil }
+        return text
+    }
+
+    func receiveScrollbar(total: Int, offset: Int, visible: Int) {
+        scrollbar = (total, offset, visible)
+        syncChatPlace()
+    }
+
+    var selectionForFind: String? {
+        guard case let .available(text, _) = try? readText(region: .selection, maxBytes: 4096),
+              !text.isEmpty else { return nil }
+        return text
+    }
+
+    func enterTerminal(from model: SessionChatModel) {
+        pendingChatPlace = model
+        syncChatPlace()
+    }
+
+    func returnToChat(_ model: SessionChatModel) {
+        let bar = pendingChatPlace == nil ? scrollbar : nil
+        pendingChatPlace = nil
+        let atBottom = bar.map { $0.offset + $0.visible >= $0.total } ?? false
+        model.returnToChat(offset: bar?.offset, atBottom: atBottom, viewport: readViewport)
+    }
+
+    private func syncChatPlace() {
+        guard let model = pendingChatPlace, let bar = scrollbar, surface != nil, connectionAcceptsInput else { return }
+        pendingChatPlace = nil
+        let bottom = max(0, bar.total - bar.visible)
+        let entry = model.terminalReadingMatch().map { match in
+            findReadingRow(from: bar.offset, bottom: bottom, step: max(1, bar.visible / 2), match: match)
+        } ?? bar.offset
+        scrollbar?.offset = entry
+        model.enteredTerminal(offset: entry, atBottom: entry >= bottom)
+    }
+
+    private func findReadingRow(from original: Int, bottom: Int, step: Int,
+                                match: (String) -> Bool) -> Int {
+        // The text API unwraps lines and clamps exact coordinates to a viewport.
+        // Sample overlapping viewports by physical row, newest first (256 KiB max).
+        var offset = original
+        var row = bottom
+        for _ in 0..<16 {
+            guard offset == row || performBinding("scroll_to_row:\(row)") else { break }
+            offset = row
+            if let text = readViewport(), match(text) { return row }
+            guard row > 0 else { break }
+            row = max(0, row - step)
+        }
+        if offset != original {
+            // scroll_to_bottom queues IO and can undo the next search. scroll_to_row
+            // runs synchronously and clamps past the last row to the live bottom,
+            // even if output has advanced since the last scrollbar callback.
+            let restore = original >= bottom ? Int.max : original
+            performBinding("scroll_to_row:\(restore)")
+        }
+        return original
+    }
+
     /// Released by Desktop: the child's exit is our detach, not a closed pane.
     private var detaching = false
 
@@ -901,6 +895,8 @@ final class GhosttyMetalView: NSView, @preconcurrency NSTextInputClient {
     }
 
     func destroySurface() {
+        pendingChatPlace = nil
+        scrollbar = nil
         updateFocus(isFocused: false, isEnabled: false)
         serverConnection?.stop()
         serverConnection = nil
@@ -1169,6 +1165,14 @@ final class GhosttyMetalView: NSView, @preconcurrency NSTextInputClient {
 
     override var acceptsFirstResponder: Bool { inputEnabled && !childExited && !detaching }
 
+    @discardableResult
+    func requestFocus() -> Bool {
+        // AppKit can give focus to the window when the requested view refuses it.
+        guard acceptsFirstResponder, !isHiddenOrHasHiddenAncestor, let window else { return false }
+        if window.firstResponder !== self { window.makeFirstResponder(self) }
+        return window.firstResponder === self
+    }
+
     override func becomeFirstResponder() -> Bool {
         guard acceptsFirstResponder else { return false }
         let accepted = super.becomeFirstResponder()
@@ -1185,7 +1189,7 @@ final class GhosttyMetalView: NSView, @preconcurrency NSTextInputClient {
         let ids: [String]
         switch terminal {
         case .session(let id, _): ids = [id]
-        case .shell(let id, _):
+        case .shell(let id, _, _):
             guard let session = programStatus.sessionId, measuredSession?.availability == .available else { return }
             ids = [id, session]
         }
@@ -1203,7 +1207,7 @@ final class GhosttyMetalView: NSView, @preconcurrency NSTextInputClient {
         guard event.keyCode == 36 || event.keyCode == 76,
               event.modifierFlags.intersection(shortcutModifiers).isEmpty,
               let record = measuredSession, record.provider == "codex",
-              case .available(let before, _) = try? readText(region: .screen, maxBytes: 16384) else { return }
+              let before = readViewport() else { return }
         Perf.userAction(.firstWord, scenario: "send_to_response_observed", id: record.id,
                         repository: measurementRepository, liveSessions: nil, owner: measurementOwner) {
             if CGPreflightScreenCaptureAccess() {
@@ -1218,7 +1222,7 @@ final class GhosttyMetalView: NSView, @preconcurrency NSTextInputClient {
 
     private func observeResponseVisibility() {
         guard let observation = responseObservation, let record = measuredSession, let preview = record.preview,
-              case .available(let visible, _) = try? readText(region: .screen, maxBytes: 16384),
+              let visible = readViewport(),
               observation.matches(preview, visible: visible) else { return }
         responseObservation = nil
         Perf.stateObserved(.firstWord, id: record.id, owner: measurementOwner) { [weak self] in
@@ -1260,6 +1264,8 @@ final class GhosttyMetalView: NSView, @preconcurrency NSTextInputClient {
         ghostty_surface_set_content_scale(surface, scale, scale)
     }
 
+    private(set) var surfaceResizeCount = 0
+
     private func updateSurfaceSize() {
         guard let surface else { return }
         // Unmounted, the view has no window to convert through; use the scale the
@@ -1267,14 +1273,12 @@ final class GhosttyMetalView: NSView, @preconcurrency NSTextInputClient {
         let scale = window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2.0
         let backingSize = CGSize(width: bounds.width * scale, height: bounds.height * scale)
         guard backingSize.width > 0, backingSize.height > 0 else { return }
-        ghostty_surface_set_size(surface, UInt32(backingSize.width), UInt32(backingSize.height))
-    }
-
-    func sizeDidChange(_ newSize: CGSize) {
-        guard newSize.width > 0, newSize.height > 0 else { return }
-        if window != nil { pool?.lastMountedSize = newSize }
-        if frame.size != newSize { setFrameSize(newSize) }
-        updateContentScale()
+        let width = UInt32(backingSize.width), height = UInt32(backingSize.height)
+        // A resize reaches the PTY as SIGWINCH; an unchanged size must not.
+        if let applied = appliedSize, applied.surface == surface, applied.width == width, applied.height == height { return }
+        appliedSize = (surface, width, height)
+        surfaceResizeCount += 1
+        ghostty_surface_set_size(surface, width, height)
     }
 
     // MARK: - Keyboard Input
@@ -1299,6 +1303,18 @@ final class GhosttyMetalView: NSView, @preconcurrency NSTextInputClient {
         case .find:
             searchBar.open(needle: nil)
             return true
+        case .useSelectionForFind:
+            if let selectionForFind {
+                SharedFindPasteboard.shared.publish(selectionForFind)
+                searchBar.refreshFind(using: .shared)
+                return true
+            }
+            // Preserve Ghostty bindings when there is no selection.
+            if connectionAcceptsInput, event.hasGhosttyBinding(in: surface) {
+                keyDown(with: event)
+                return true
+            }
+            return false
         case nil:
             break
         }
@@ -1423,11 +1439,11 @@ final class GhosttyMetalView: NSView, @preconcurrency NSTextInputClient {
     }
 
     private func refreshLinkHover(with event: NSEvent, requireUnfocused: Bool) {
-        guard let window, window.isKeyWindow, event.window === window,
+        guard let window, event.window === window,
               (!requireUnfocused || window.firstResponder !== self),
               let surface, let content = window.contentView,
               event.modifierFlags.contains(.command) || hoveredLink != nil else { return }
-        guard window.attachedSheet == nil else { return clearLinkHover() }
+        guard window.acceptsPaneEvent(from: event.window) else { return clearLinkHover() }
         let location = window.mouseLocationOutsideOfEventStream
         let windowPoint = content.superview?.convert(location, from: nil) ?? location
         guard let hit = content.hitTest(windowPoint), hit === self || hit.isDescendant(of: self) else {
@@ -1797,9 +1813,10 @@ final class GhosttyMetalView: NSView, @preconcurrency NSTextInputClient {
         ghostty_surface_set_feedback(surface, visible, reduceMotion)
     }
 
-    func performBinding(_ action: String) {
-        guard let surface else { return }
-        action.withCString { _ = ghostty_surface_binding_action(surface, $0, UInt(action.utf8.count)) }
+    @discardableResult
+    func performBinding(_ action: String) -> Bool {
+        guard let surface else { return false }
+        return action.withCString { ghostty_surface_binding_action(surface, $0, UInt(action.utf8.count)) }
     }
 
     @objc override func selectAll(_ sender: Any?) {
@@ -1808,7 +1825,7 @@ final class GhosttyMetalView: NSView, @preconcurrency NSTextInputClient {
 
     private func focusForPointerInput() {
         onFocus()
-        window?.makeFirstResponder(self)
+        requestFocus()
     }
 
     private func pasteFromClipboard() -> Bool {
@@ -1950,11 +1967,6 @@ func terminalPasteText(from pasteboard: NSPasteboard) -> String? {
 // Stub view when GhosttyKit is not available
 @MainActor @Observable
 final class GhosttySurfacePool {
-    var lastMountedSize: CGSize?
-    init(runtime: GhosttyManager? = nil) {}
-    @discardableResult
-    func start(_ id: TerminalIdentity, workingDirectory: String, argv: [String],
-               onSurfaceCreated: @escaping () -> Void, onSurfaceFailed: @escaping (String) -> Void) -> Bool { false }
     func surfaceIncarnation(for id: TerminalIdentity) -> String? { nil }
     func readText(_ request: DesktopTextRequest, terminal: TerminalIdentity) throws -> DesktopTextResult {
         .unavailable(reason: .missingSurface)
@@ -1976,8 +1988,11 @@ final class GhosttySurfacePool {
     func ownsCopyConfirmation(_ notification: Notification, terminal: TerminalIdentity) -> Bool { false }
     func connectionReading(for id: TerminalIdentity) -> ServerConnectionReading? { nil }
     func title(for id: TerminalIdentity) -> String? { nil }
-    func scrollToBottom(_ id: TerminalIdentity) {}
-    func screen(_ id: TerminalIdentity) -> String? { nil }
+    func enterTerminal(_ id: TerminalIdentity, from model: SessionChatModel) {}
+    func returnToChat(_ id: TerminalIdentity, model: SessionChatModel) {
+        model.returnToChat(offset: nil, atBottom: false) { nil }
+    }
+    func retirement(of id: TerminalIdentity) -> Task<Void, Never>? { nil }
     @discardableResult
     func release(_ id: TerminalIdentity) -> Task<Void, Never>? { nil }
     func detachForQuit() {}
@@ -2006,7 +2021,6 @@ struct GhosttyTerminalView: View {
         env: [String: String] = [:],
         terminal: TerminalIdentity,
         surfacePool: GhosttySurfacePool? = nil,
-        startsSurface: Bool = true,
         isFocused: Bool = false,
         onSurfaceCreated: @escaping () -> Void = {},
         onSurfaceFailed: @escaping (String) -> Void = { _ in },
@@ -2032,7 +2046,7 @@ struct GhosttyTerminalView: View {
     var body: some View {
         VStack {
             Image(systemName: "terminal")
-                .serif(.title)
+                .font(Typography.lede)
                 .foregroundStyle(theme.palette.textSecondary)
             Text("Embedded terminal not available")
                 .font(Typography.lede)

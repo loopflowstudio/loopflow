@@ -69,13 +69,18 @@ def main() -> int:
             if name.startswith("LF_"):
                 del os.environ[name]
         os.environ["LOOPFLOW_NETWORK_ISOLATED"] = "1"
+        if desktop:
+            os.environ["LOOPFLOW_DESKTOP_ISOLATED"] = "1"
         os.environ["GIT_ALLOW_PROTOCOL"] = "file"
         os.environ["GIT_TERMINAL_PROMPT"] = "0"
         os.execvp(arguments[0], arguments)
     if not arguments:
         raise SystemExit("usage: test_network.py COMMAND [ARGS...]")
     installed = _installed_harnesses(arguments)
-    child = [sys.executable, str(Path(__file__).resolve()), "--isolated", *arguments]
+    child = [sys.executable, str(Path(__file__).resolve())]
+    if desktop and platform.system() == "Darwin":
+        child.append("--desktop")
+    child.extend(["--isolated", *arguments])
     if platform.system() == "Darwin":
         if desktop:
             profile = Path(__file__).with_name("desktop-headless.sb").read_text()

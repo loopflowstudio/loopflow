@@ -68,8 +68,8 @@ impl SqliteStore {
         let states = states_in(&snapshot, &json)?;
         let holds = keyed(
             &snapshot,
-            "SELECT task_id,stopping_sessions IS NOT NULL,json_extract(stopping_sessions,'$[0].session')
-             FROM task_pauses WHERE task_id IN (SELECT value FROM json_each(?1))",
+            "SELECT work_id,stopping_sessions IS NOT NULL,json_extract(stopping_sessions,'$[0].session')
+             FROM work_local WHERE paused_at IS NOT NULL AND work_id IN (SELECT value FROM json_each(?1))",
             &json,
             |row| {
                 let cleanup = PauseCleanup { worker_session: row.get(2)? };
@@ -109,8 +109,8 @@ impl SqliteStore {
             let need_graph = ids_json(inspect);
             let mut query = snapshot.prepare(
                 "SELECT task_id,json_extract(graph,'$.name'),step,run_start,
-                        CASE WHEN task_id IN (SELECT value FROM json_each(?2)) THEN graph END,breakpoint
-                 FROM task_graphs WHERE task_id IN (SELECT value FROM json_each(?1))",
+                        CASE WHEN task_id IN (SELECT value FROM json_each(?2)) THEN graph END,checkpoint
+                 FROM primary_runs WHERE task_id IN (SELECT value FROM json_each(?1))",
             )?;
             let mut rows = query.query(params![&json, need_graph])?;
             while let Some(row) = rows.next()? {
@@ -179,8 +179,8 @@ impl SqliteStore {
             )?,
             completion_pending: keyed(
                 &snapshot,
-                "SELECT task_id,COALESCE(error,'Completion requested') FROM task_completion_requests
-                 WHERE task_id IN (SELECT value FROM json_each(?1))",
+                "SELECT work_id,COALESCE(completion_error,'Completion requested') FROM work_local
+                 WHERE completion_request IS NOT NULL AND work_id IN (SELECT value FROM json_each(?1))",
                 &json,
                 |row| Ok((TaskId::from_raw(row.get::<_, String>(0)?), row.get::<_, String>(1)?)),
             )?,
@@ -239,10 +239,7 @@ pub struct GraphDetailInput<'a> {
 pub type GraphDetailReader<'a> = &'a mut dyn FnMut(GraphDetailInput<'_>) -> StoreResult<bool>;
 
 /// Read only the auto marks on the Tasks in this reading.
-pub(super) fn auto_states_in(
-    conn: &Connection,
-    ids: &str,
-) -> StoreResult<HashMap<TaskId, AutoState>> {
+fn auto_states_in(conn: &Connection, ids: &str) -> StoreResult<HashMap<TaskId, AutoState>> {
     let mut statement = conn.prepare(
         "SELECT task_id,state FROM task_auto WHERE task_id IN (SELECT value FROM json_each(?1))",
     )?;

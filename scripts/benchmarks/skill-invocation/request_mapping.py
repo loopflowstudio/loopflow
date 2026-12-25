@@ -235,7 +235,7 @@ def _probe(claude: str, model: str, lf: str, graph: bool, terminal: bool, comman
                 child.chmod(0o755)
                 env["LF_BIN"] = str(child)
                 # A newly visible collision must not replace the captured source.
-                target = ["graph", "mapping", argument]
+                target = ["flow", "run", "mapping", argument]
             result = _run(
                 [
                     lf,

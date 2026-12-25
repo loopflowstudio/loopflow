@@ -51,6 +51,12 @@ pub struct ProviderToken {
     pub credential_type: CredentialType,
 }
 
+impl ProviderToken {
+    pub fn is_usable_at(&self, now: i64) -> bool {
+        !self.access_token.trim().is_empty() && self.expires_at.is_none_or(|expiry| expiry > now)
+    }
+}
+
 #[derive(
     schemars::JsonSchema,
     Debug,

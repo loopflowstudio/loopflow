@@ -1,6 +1,6 @@
 //! Session transactions share the invocation's SQLite transaction and fences.
 
-use loopflow_model::id::AgentSessionId;
+use loopflow_model::id::{AgentSessionId, LfSessionId, WorkId};
 use std::collections::HashSet;
 use std::path::Path;
 
@@ -12,6 +12,9 @@ use loopflow_model::durable::TaskId;
 
 use super::{graph_inventory::WAITING_AT_BREAKPOINT, SqliteStore};
 use loopflow_model::id::{LfProcessId, TerminalId};
+
+pub(super) const DORMANT_SESSION: &str = "s.idle_stopped_at IS NOT NULL
+    AND s.completed_at IS NULL AND s.moved_to_machine_id IS NULL AND s.interactive=1";
 
 /// Caller observations acquired before a Session command enters storage.
 #[derive(Debug, Clone)]
@@ -28,6 +31,33 @@ pub struct SessionProcessIdentity {
     pub started_at: i64,
     /// The OS process of the lf holding the attachment; `None` when released.
     pub holder: Option<crate::process::AttachmentHolder>,
+}
+
+const SESSION_PROCESS_IDENTITY: &str =
+    "s.agent_process_id,s.agent_pid,s.agent_os_started_at,s.agent_started_at,
+     s.attached_lf_process_id IS NOT NULL,s.attached_pid,s.attached_os_started_at";
+
+fn session_process_identity(
+    row: &rusqlite::Row<'_>,
+) -> rusqlite::Result<Option<SessionProcessIdentity>> {
+    let (Some(id), Some(started_at)) = (row.get(0)?, row.get(3)?) else {
+        return Ok(None);
+    };
+    Ok(Some(SessionProcessIdentity {
+        id,
+        pid: row.get(1)?,
+        os_started_at: row.get(2)?,
+        started_at,
+        holder: row
+            .get::<_, bool>(4)?
+            .then(|| -> rusqlite::Result<_> {
+                Ok(crate::process::AttachmentHolder {
+                    pid: row.get(5)?,
+                    os_started_at: row.get(6)?,
+                })
+            })
+            .transpose()?,
+    }))
 }
 
 /// Explicit observed inputs for one pinned Session reading. SQL performs no OS acquisition.
@@ -94,10 +124,11 @@ pub(crate) fn session_projection_inputs_in(
     session: Option<&str>,
 ) -> StoreResult<SessionProjectionInputs> {
     // Reading all Sessions starts from the unended agents, never from history.
-    let (sessions, selected, graphs) = if session.is_some() {
+    let (sessions, selected, attempts, graphs) = if session.is_some() {
         (
             "agent_sessions s",
             "s.id=?1",
+            "run_attempts g",
             format!(
                 "g.lf_process_id IN (SELECT {SESSION_GRAPH} FROM agent_sessions s WHERE s.id=?1)"
             ),
@@ -106,37 +137,22 @@ pub(crate) fn session_projection_inputs_in(
         (
             "agent_sessions s INDEXED BY agent_sessions_unended_agent",
             "?1 IS NULL AND s.agent_process_id IS NOT NULL",
+            "run_attempts g INDEXED BY run_attempts_unended",
             "?1 IS NULL".to_owned(),
         )
     };
     let mut query = conn.prepare_cached(&format!(
-        "SELECT s.agent_process_id,s.agent_pid,s.agent_os_started_at,s.agent_started_at,
-         s.attached_lf_process_id IS NOT NULL,s.attached_pid,s.attached_os_started_at
+        "SELECT {SESSION_PROCESS_IDENTITY}
          FROM {sessions} WHERE {selected} AND s.agent_ended_at IS NULL
          AND s.agent_started_at IS NOT NULL
          ORDER BY s.agent_process_id"
     ))?;
     let identities = query
-        .query_map([session], |row| {
-            Ok(SessionProcessIdentity {
-                id: row.get(0)?,
-                pid: row.get(1)?,
-                os_started_at: row.get(2)?,
-                started_at: row.get(3)?,
-                holder: row
-                    .get::<_, bool>(4)?
-                    .then(|| -> rusqlite::Result<_> {
-                        Ok(crate::process::AttachmentHolder {
-                            pid: row.get(5)?,
-                            os_started_at: row.get(6)?,
-                        })
-                    })
-                    .transpose()?,
-            })
-        })?
+        .query_map([session], session_process_identity)?
+        .filter_map(Result::transpose)
         .collect::<rusqlite::Result<Vec<_>>>()?;
     let mut query = conn.prepare_cached(&format!(
-        "SELECT {} FROM graph_processes g WHERE g.ended_at IS NULL AND {graphs}
+        "SELECT {} FROM {attempts} WHERE g.ended_at IS NULL AND {graphs}
          ORDER BY g.lf_process_id",
         super::graph_inventory::run_columns("g")
     ))?;
@@ -219,13 +235,13 @@ impl std::fmt::Display for TerminalRetention {
 /// `s`'s current input. Sessions carry no Graph column of their own.
 macro_rules! session_graph {
     () => {
-        "(SELECT gs.graph_lf_process_id FROM session_events captured JOIN graph_process_steps gs ON gs.lf_process_id=captured.lf_process_id WHERE captured.seq=s.current_capture)"
+        "(SELECT gs.graph_lf_process_id FROM session_inputs captured JOIN run_steps gs ON gs.lf_process_id=captured.lf_process_id WHERE captured.seq=s.current_capture)"
     };
 }
 /// That step's node and loop counts, as its Graph process recorded them.
 macro_rules! session_step {
     ($column:literal) => {
-        concat!("(SELECT gs.", $column, " FROM session_events captured JOIN graph_process_steps gs ON gs.lf_process_id=captured.lf_process_id WHERE captured.seq=s.current_capture)")
+        concat!("(SELECT gs.", $column, " FROM session_inputs captured JOIN run_steps gs ON gs.lf_process_id=captured.lf_process_id WHERE captured.seq=s.current_capture)")
     };
 }
 pub(super) const SESSION_GRAPH: &str = session_graph!();
@@ -254,7 +270,7 @@ pub(super) fn primary_scope_sql(s: &str) -> String {
 const SESSION_SELECT: &str = concat!("SELECT s.id,c.receipt_key AS artifact_key,s.title,s.title_source,
     s.completed_at,s.created_at,s.request,s.interactive,s.repo,
     s.task_id,s.wave_id,", session_graph!(), " AS graph_lf_process_id,s.work_source,s.bound_at,
-    s.input_published,s.cwd,s.skill,s.provider,s.model,", session_step!("node"), " AS node,", session_step!("iterations"), " AS iterations,json_extract(c.payload,'$.caller_key') AS caller_artifact_key,s.current_capture,s.opened_at FROM agent_sessions s LEFT JOIN session_events c ON c.seq=s.current_capture");
+    s.input_published,s.cwd,s.skill,s.provider,s.model,", session_step!("node"), " AS node,", session_step!("iterations"), " AS iterations,json_extract(c.payload,'$.caller_key') AS caller_artifact_key,s.current_capture,s.opened_at FROM agent_sessions s LEFT JOIN session_inputs c ON c.seq=s.current_capture");
 
 fn read_session(row: &rusqlite::Row<'_>) -> rusqlite::Result<StoreResult<LfSession>> {
     Ok((|| {
@@ -339,23 +355,101 @@ fn current_agent_activity(session: &str) -> String {
 }
 
 /// Reported status wins for the current AgentProcess; otherwise use the
-/// current attachment's input/hand-back/quiet reading. Filter before pagination.
-fn available_sql(session: &str, now_param: &str) -> String {
+/// current attachment's input, hand-back, or quiet time. NULL means unavailable.
+fn availability_at_sql(session: &str) -> String {
     format!(
-        "EXISTS(SELECT 1 FROM session_activity act
-            WHERE {current}
-            AND CASE WHEN act.program_status IS NOT NULL THEN
-                EXISTS(SELECT 1 FROM json_each(act.program_status,'$.records') r
+        "(SELECT CASE WHEN act.program_status IS NOT NULL THEN
+                CASE WHEN EXISTS(SELECT 1 FROM json_each(act.program_status,'$.records') r
                     WHERE json_extract(r.value,'$.state')='blocked'
                     OR ({session}.interactive=1 AND (json_extract(r.value,'$.state')='idle'
                         OR (json_extract(r.value,'$.state')='done' AND NOT EXISTS(
                             SELECT 1 FROM json_each(act.program_status,'$.records') other
                             WHERE json_extract(other.value,'$.state')='working')))))
-            ELSE act.attachment_token={session}.attachment_token
-                AND (act.pending_input>0 OR (act.open_tools=0 AND (({session}.interactive=1 AND act.yielded=1)
-                    OR {now_param}-act.observed_at>={quiet}))) END)",
+                THEN {immediate} END
+            WHEN act.attachment_token={session}.attachment_token THEN
+                CASE WHEN act.pending_input>0 THEN {immediate}
+                     WHEN act.open_tools=0 AND {session}.interactive=1 AND act.yielded=1 THEN {immediate}
+                     WHEN act.open_tools=0 THEN act.observed_at+{quiet} END
+            END FROM session_activity act WHERE {current})",
         current = current_agent_activity(session),
+        immediate = i64::MIN,
         quiet = crate::session::AVAILABILITY_QUIET_SECONDS
+    )
+}
+
+fn available_sql(session: &str, now_param: &str) -> String {
+    format!("COALESCE({}<={now_param},0)", availability_at_sql(session))
+}
+
+/// The saved fields Machine state needs from an open Session with no recorded
+/// agent exit, or a parked interactive Session whose Work still wants it back.
+/// Reservations and Sessions with no agent still need a reading.
+#[derive(Debug)]
+pub struct MachineSession {
+    pub id: LfSessionId,
+    pub title: String,
+    pub work: Option<WorkId>,
+    pub interactive: bool,
+    pub unviewed: bool,
+    pub dormant: bool,
+    pub agent: Option<SessionProcessIdentity>,
+    pub available_at: Option<i64>,
+}
+
+impl SqliteStore {
+    pub fn machine_sessions(&self, work: Option<&WorkId>) -> StoreResult<Vec<MachineSession>> {
+        let conn = self.conn.lock().expect("store mutex poisoned");
+        let scope = if work.is_some() {
+            "AND COALESCE(s.task_id,s.wave_id)=?1"
+        } else {
+            ""
+        };
+        let mut query = conn.prepare_cached(&format!(
+            "SELECT {SESSION_PROCESS_IDENTITY},s.id AS id,s.title AS title,
+                    COALESCE(s.task_id,s.wave_id),s.interactive,{unviewed},{available_at},0
+             FROM agent_sessions s INDEXED BY machine_session_candidates
+             WHERE s.completed_at IS NULL AND s.agent_ended_at IS NULL {scope}
+             UNION ALL
+             SELECT NULL,NULL,NULL,NULL,0,NULL,NULL,s.id,s.title,
+                    COALESCE(s.task_id,s.wave_id),s.interactive,0,NULL,1
+             FROM agent_sessions s INDEXED BY agent_sessions_dormant
+             LEFT JOIN tasks t ON t.id=s.task_id
+             WHERE {DORMANT_SESSION} AND s.agent_ended_at IS NOT NULL
+               AND ({attended} OR {scope_kind} IS NOT 'task')
+               {scope}
+             ORDER BY title,id",
+            unviewed = unviewed_sql("s"),
+            available_at = availability_at_sql("s"),
+            attended = super::session_recovery::attended_task_conversation_sql("s", "t"),
+            scope_kind = primary_scope_sql("s"),
+        ))?;
+        let rows = query.query_map(rusqlite::params_from_iter(work), |row| {
+            Ok((|| {
+                let work = row
+                    .get::<_, Option<String>>(9)?
+                    .map(|work| WorkId::parse(&work))
+                    .transpose()
+                    .map_err(invalid)?;
+                Ok(MachineSession {
+                    agent: session_process_identity(row)?,
+                    id: row.get(7)?,
+                    title: row.get(8)?,
+                    work,
+                    interactive: row.get(10)?,
+                    unviewed: row.get(11)?,
+                    available_at: row.get(12)?,
+                    dormant: row.get(13)?,
+                })
+            })())
+        })?;
+        rows.map(|row| row?).collect()
+    }
+}
+
+fn unviewed_sql(session: &str) -> String {
+    format!(
+        "COALESCE((SELECT t.viewed IS NOT 1 FROM held_terminals t
+                   WHERE t.id={session}.held_terminal_id AND t.ended_at IS NULL),0)"
     )
 }
 
@@ -474,37 +568,35 @@ fn inventory_query(
 
 // Preserve the existing filters/order. Materialize only the selected metadata
 // before joining Graph/Work labels; no request or historical payload is selected.
-const SUMMARY_SELECT: &str = concat!(
-    "SELECT s.id,c.receipt_key AS artifact_key,s.title,s.title_source,
-    s.completed_at,s.interactive,s.task_id,s.wave_id,
-    ",
-    session_graph!(),
-    " AS graph_lf_process_id,s.cwd,s.skill,s.provider,s.model,",
-    session_step!("node"),
-    " AS node,",
-    session_step!("iterations"),
-    " AS iterations,s.current_capture
-    FROM agent_sessions s LEFT JOIN session_events c ON c.seq=s.current_capture"
-);
+const SUMMARY_SELECT: &str = "SELECT s.id,s.title,s.title_source,s.completed_at,s.interactive,
+    s.task_id,s.wave_id,s.cwd,s.skill,s.provider,s.model,s.current_capture,
+    s.primary_scope,s.agent_process_id,s.agent_ended_at,s.attachment_token,
+    s.attached_lf_process_id,s.attached_terminal_id,s.provider_thread,s.held_terminal_id,
+    s.agent_exit_code,s.starts_since_turn,s.last_started_at,s.start_failure,s.agent_pid,
+    s.routed_agent,s.fallback_reason,s.moved_to_machine_id,s.idle_stopped_at
+    FROM agent_sessions s";
 
 fn summary_query(page: &str, by_id: bool, now_param: &str) -> String {
     let available = available_sql("a", now_param);
-    let order = if by_id { "s.id" } else { "s.title,s.id" };
+    let order = if by_id { "a.id" } else { "a.title,a.id" };
     // A Graph is the Graph process above the step that captured the current input.
     format!("WITH page AS MATERIALIZED ({page})
-        SELECT s.id,s.artifact_key,s.title,s.title_source,s.completed_at,s.interactive,s.task_id,s.wave_id,s.graph_lf_process_id,s.cwd,s.skill,s.provider,s.model,s.node,s.iterations,s.current_capture,g.lf_process_id,g.graph,g.started_at,g.ended_at,COALESCE(gs.started_at,g.started_at),
-        (gs.seq=(SELECT MAX(later.seq) FROM graph_process_steps later WHERE later.graph_lf_process_id=gs.graph_lf_process_id)),
+        SELECT a.id,captured.receipt_key,a.title,a.title_source,a.completed_at,a.interactive,
+        a.task_id,a.wave_id,gs.graph_lf_process_id,a.cwd,a.skill,a.provider,a.model,
+        gs.node,gs.iterations,a.current_capture,g.lf_process_id,g.graph,g.started_at,g.ended_at,
+        COALESCE(gs.started_at,g.started_at),
+        (gs.seq=(SELECT MAX(later.seq) FROM run_steps later WHERE later.graph_lf_process_id=gs.graph_lf_process_id)),
         w.slug,
         COALESCE(captured.independent=1,0),
         {scope},
         {available},
         COALESCE(({task_state}) IN ('done','abandoned'),0),
-        (SELECT act.program_status FROM session_activity act WHERE act.session_id=s.id AND act.agent_process_id IS a.agent_process_id),a.agent_process_id,CASE WHEN a.attached_lf_process_id IS NOT NULL THEN a.attached_terminal_id END,
-        (SELECT act.preview FROM session_activity act WHERE act.session_id=s.id AND act.agent_process_id IS a.agent_process_id
+        (SELECT act.program_status FROM session_activity act WHERE act.session_id=a.id AND act.agent_process_id IS a.agent_process_id),a.agent_process_id,CASE WHEN a.attached_lf_process_id IS NOT NULL THEN a.attached_terminal_id END,
+        (SELECT act.preview FROM session_activity act WHERE act.session_id=a.id AND act.agent_process_id IS a.agent_process_id
          AND json_extract(act.preview,'$.provider_thread')=a.provider_thread
          AND act.attachment_token=a.attachment_token AND a.attached_lf_process_id IS NOT NULL AND a.completed_at IS NULL),
-        COALESCE((SELECT t.viewed IS NOT 1 FROM held_terminals t WHERE t.id=a.held_terminal_id AND t.ended_at IS NULL),0),
-        (SELECT pin.account_id FROM provider_session_accounts pin WHERE pin.provider=s.provider AND pin.provider_session_id=a.provider_thread),
+        {unviewed},
+        (SELECT pin.account_id FROM provider_session_accounts pin WHERE pin.provider=a.provider AND pin.provider_session_id=a.provider_thread),
         COALESCE(captured.provider_thread IS NOT NULL,0),
         EXISTS(SELECT 1 FROM held_terminals t WHERE t.id=a.held_terminal_id AND t.ended_at IS NULL),
         g.pid,g.os_started_at,g.exit_code,g.error,a.agent_ended_at IS NOT NULL,
@@ -513,17 +605,20 @@ fn summary_query(page: &str, by_id: bool, now_param: &str) -> String {
         {here},
         a.agent_pid IS NULL AND a.agent_ended_at IS NULL
          AND EXISTS(SELECT 1 FROM held_terminals t WHERE t.id=a.held_terminal_id AND t.ended_at IS NULL),
-        ({WAITING_AT_BREAKPOINT}),g.continued_by
-        FROM page s JOIN agent_sessions a ON a.id=s.id
-        LEFT JOIN session_events captured ON captured.seq=s.current_capture
-        LEFT JOIN graph_process_steps gs ON gs.lf_process_id=captured.lf_process_id
-        LEFT JOIN graph_processes g ON g.lf_process_id=gs.graph_lf_process_id
-        LEFT JOIN wave_addresses w ON w.id=s.wave_id
-        LEFT JOIN tasks t ON t.id=s.task_id
+        ({WAITING_AT_BREAKPOINT}),g.continued_by,a.routed_agent,a.fallback_reason,
+        {attended},a.idle_stopped_at
+        FROM page a
+        LEFT JOIN session_inputs captured ON captured.seq=a.current_capture
+        LEFT JOIN run_steps gs ON gs.lf_process_id=captured.lf_process_id
+        LEFT JOIN run_attempts g ON g.lf_process_id=gs.graph_lf_process_id
+        LEFT JOIN wave_addresses w ON w.id=a.wave_id
+        LEFT JOIN tasks t ON t.id=a.task_id
         ORDER BY {order}",
         scope = primary_scope_sql("a"),
+        unviewed = unviewed_sql("a"),
         task_state = super::durable::task_state_sql("t"),
-        here = super::session_recovery::task_conversation_here_sql("a", "t"))
+        here = super::session_recovery::task_checked_out_here_sql("t.id"),
+        attended = super::session_recovery::attended_task_conversation_sql("a", "t"))
 }
 
 fn read_summary(
@@ -620,6 +715,7 @@ fn read_summary(
                         .map(|exit_code| crate::session::AgentEnd { at, exit_code })
                 })
                 .transpose()?,
+            idle_stopped_at: row.get(52)?,
             starts_since_turn: row.get(42)?,
             last_started_at: row.get(43)?,
             start_failure: row.get(44)?,
@@ -634,6 +730,7 @@ fn read_summary(
             agent_process_id,
             task_terminal: row.get(26)?,
             task_checked_out_here: row.get(45)?,
+            attended_task_conversation: row.get(51)?,
             launching: row.get(46)?,
             captured: row.get(15)?,
             id: row.get(0)?,
@@ -652,6 +749,8 @@ fn read_summary(
             cwd: row.get::<_, String>(9)?.into(),
             skill: row.get(10)?,
             provider: row.get(11)?,
+            routed_agent: row.get(49)?,
+            fallback_reason: row.get(50)?,
             account: row
                 .get::<_, Option<String>>(32)?
                 .map(|id| crate::ProviderAccountId::parse(&id))
@@ -747,7 +846,7 @@ pub(super) fn claim_session_input_in(
     Ok((next, attachment))
 }
 
-pub(super) fn session_summaries_in(
+fn session_summaries_in(
     conn: &Connection,
     filter: &crate::session::SessionFilter,
     projection: &SessionProjection,
@@ -803,7 +902,7 @@ pub(super) fn admit_task_primary_in(
             choose_task_primary_in(conn, task, session.id.as_str())?;
         }
     }
-    ensure_primary_session_in(conn, &scope, session.clone(), caller_process, None)
+    ensure_primary_session_in(conn, &scope, session.clone(), caller_process)
 }
 
 fn ensure_primary_session_in(
@@ -811,7 +910,6 @@ fn ensure_primary_session_in(
     scope: &PrimaryScope,
     session: LfSession,
     caller_process: Option<&loopflow_model::id::LfProcessId>,
-    person_start_at: Option<i64>,
 ) -> StoreResult<LfSession> {
     if let Some(current) = primary_session_in(conn, scope)? {
         return Ok(current);
@@ -832,12 +930,6 @@ fn ensure_primary_session_in(
         insert_session_in(conn, &mut session, caller_process, Some("wave"))?;
     } else {
         session = reserve_session_in(conn, session, caller_process)?;
-    }
-    if let Some(at) = person_start_at {
-        conn.execute(
-            "UPDATE agent_sessions SET last_started_at=?2 WHERE id=?1",
-            params![&session.id, at],
-        )?;
     }
     let marked = match scope {
         PrimaryScope::Named(_) => return Ok(session),
@@ -1070,6 +1162,7 @@ impl SqliteStore {
         Ok(conn
             .query_row(
                 "SELECT id FROM agent_sessions WHERE attached_lf_process_id=?1
+                 UNION ALL SELECT session_id FROM session_inputs WHERE lf_process_id=?1
                  UNION ALL SELECT session_id FROM session_events WHERE lf_process_id=?1
                  UNION ALL SELECT session_id FROM history.session_history WHERE lf_process_id=?1
                  UNION ALL SELECT session_id FROM history.turns WHERE lf_process_id=?1
@@ -1091,10 +1184,10 @@ impl SqliteStore {
         // shown in it, holds its steps there.
         Ok(conn.query_row(
             &format!(
-                "SELECT EXISTS(SELECT 1 FROM graph_processes g INDEXED BY graph_processes_unended
+                "SELECT EXISTS(SELECT 1 FROM run_attempts g INDEXED BY run_attempts_unended
                          WHERE g.held_terminal_id=?1 AND g.ended_at IS NULL)
                      OR EXISTS(SELECT 1 FROM agent_sessions s
-                         JOIN graph_processes g ON g.lf_process_id={SESSION_GRAPH}
+                         JOIN run_attempts g ON g.lf_process_id={SESSION_GRAPH}
                          WHERE s.held_terminal_id=?1 AND g.ended_at IS NULL)
                      AS running_graph,
                  NOT EXISTS(SELECT 1 FROM agent_sessions s
@@ -1256,15 +1349,17 @@ impl SqliteStore {
             return Ok(canonical);
         }
         // A prefix is the range [prefix, prefix+U+10FFFF) in BINARY order, so
-        // each candidate is searched in `session_capture_key` or
-        // `session_capture_caller` rather than read from every capture.
+        // each candidate is searched in the `session_inputs` receipt key or
+        // `session_input_caller` rather than read from every input.
         let caller = "CASE WHEN json_valid(payload) THEN json_extract(payload,'$.caller_key') END";
-        let mut query = conn.prepare(&format!("
-            SELECT receipt_key AS id FROM session_events WHERE kind='captured' AND receipt_key>=?1 AND receipt_key<?2
-            UNION SELECT receipt_key FROM session_events WHERE kind='captured' AND receipt_key>=?3 AND receipt_key<?4
-            UNION SELECT {caller} FROM session_events WHERE kind='captured' AND {caller}>=?1 AND {caller}<?2
-            UNION SELECT {caller} FROM session_events WHERE kind='captured' AND {caller}>=?3 AND {caller}<?4
-            ORDER BY id LIMIT 2"))?;
+        let mut query = conn.prepare(&format!(
+            "
+            SELECT receipt_key AS id FROM session_inputs WHERE receipt_key>=?1 AND receipt_key<?2
+            UNION SELECT receipt_key FROM session_inputs WHERE receipt_key>=?3 AND receipt_key<?4
+            UNION SELECT {caller} FROM session_inputs WHERE {caller}>=?1 AND {caller}<?2
+            UNION SELECT {caller} FROM session_inputs WHERE {caller}>=?3 AND {caller}<?4
+            ORDER BY id LIMIT 2"
+        ))?;
         let run = format!("run_{selector}");
         let ids = query
             .query_map(
@@ -1287,11 +1382,8 @@ impl SqliteStore {
     /// Sessions that recorded `thread` as their provider's own conversation id.
     pub fn sessions_for_agent_session(&self, thread: &AgentSessionId) -> StoreResult<Vec<String>> {
         let conn = self.conn.lock().expect("store mutex poisoned");
-        // An input's captured row names the conversation that resumes it.
         let mut query = conn.prepare_cached(
-            "SELECT id FROM agent_sessions WHERE provider_thread=?1
-             UNION SELECT session_id FROM session_events WHERE kind='captured' AND provider_thread=?1
-             ORDER BY 1",
+            "SELECT session_id FROM session_threads WHERE provider_thread=?1 ORDER BY session_id",
         )?;
         let ids = query
             .query_map([thread], |row| row.get(0))?
@@ -1317,17 +1409,11 @@ impl SqliteStore {
             };
         };
         let subtree = crate::work::ancestry::subtree("?1");
-        let mut query =
-            conn.prepare_cached(&format!("{subtree} SELECT id,depth,parent FROM subtree"))?;
-        let mut rows = query.query([root])?;
-        let mut members = HashSet::new();
-        let mut root_repository = None;
-        while let Some(row) = rows.next()? {
-            members.insert(row.get(0)?);
-            if row.get::<_, i64>(1)? == 0 && row.get::<_, Option<String>>(2)?.is_none() {
-                root_repository = Some(repo.to_owned());
-            }
-        }
+        let root_repository = root.to_repository_id().map(|_| repo.to_owned());
+        let mut query = conn.prepare_cached(&format!("{subtree} SELECT id FROM subtree"))?;
+        let members = query
+            .query_map([root], |row| row.get(0))?
+            .collect::<rusqlite::Result<_>>()?;
         Ok(WorkHistoryScope {
             members,
             root_repository,
@@ -1399,33 +1485,40 @@ impl SqliteStore {
             // which it would get by scanning the whole index instead of the range.
             let mut query = conn.prepare(&format!("WITH members AS MATERIALIZED (SELECT value FROM json_each(?14)),
             windowed(seq) AS (
-                SELECT seq FROM session_events WHERE kind='captured' AND receipt_key=?7
-                UNION SELECT seq FROM session_events WHERE ?7 IS NULL AND task_id=?3 AND kind='captured'
+                SELECT seq FROM session_inputs WHERE receipt_key=?7
+                UNION SELECT seq FROM session_inputs WHERE ?7 IS NULL AND task_id=?3
                 UNION SELECT captured_event FROM history.session_history
                     WHERE ?7 IS NULL AND task_id=?3
                 UNION SELECT captured_event FROM history.turns WHERE ?7 IS NULL AND task_id=?3
-                UNION SELECT +seq FROM session_events WHERE ?7 IS NULL AND ?3 IS NULL AND kind='captured' AND observed_at>=?5
+                UNION SELECT +seq FROM session_inputs WHERE ?7 IS NULL AND ?3 IS NULL AND observed_at>=?5
                 UNION SELECT +o.captured_event FROM history.session_history o
                     WHERE ?7 IS NULL AND ?3 IS NULL AND ?5>0 AND o.kind IN ('manifest','terminal')
                     AND o.observed_at>=?5 AND (?6 OR o.kind='manifest')
                 UNION SELECT +captured_event FROM history.turns
                     WHERE ?7 IS NULL AND ?3 IS NULL AND ?5>0 AND ?6 AND ended_at>=?5 AND +captured_event IS NOT NULL
                 UNION SELECT +ran.seq FROM agent_sessions exited INDEXED BY agent_sessions_agent_ended
-                    CROSS JOIN session_events ran ON ran.lf_process_id=exited.agent_launcher_lf_process_id
-                    WHERE ?7 IS NULL AND ?3 IS NULL AND ?5>0 AND ?6 AND exited.agent_ended_at>=?5 AND ran.kind='captured'
+                    CROSS JOIN session_inputs ran ON ran.lf_process_id=exited.agent_launcher_lf_process_id
+                    WHERE ?7 IS NULL AND ?3 IS NULL AND ?5>0 AND ?6 AND exited.agent_ended_at>=?5
                 UNION SELECT +ran.captured_event FROM agent_sessions exited INDEXED BY agent_sessions_agent_ended
                     CROSS JOIN history.turns ran ON ran.lf_process_id=exited.agent_launcher_lf_process_id
                     WHERE ?7 IS NULL AND ?3 IS NULL AND ?5>0 AND ?6 AND exited.agent_ended_at>=?5),
-            -- Turns no input started: one that started or ended in the window,
-            -- or whose launcher's agent ended in it, though it started earlier.
+            -- Turns no input started. The usage arm uses turns_usage instead
+            -- of walking every NULL start in turns_started.
             turns(id) AS (
                 SELECT id FROM history.turns
                     WHERE ?7 IS NULL AND ?3 IS NULL AND started_at>=?5 AND +captured_event IS NULL
                 UNION SELECT id FROM history.turns
                     WHERE ?7 IS NULL AND ?3 IS NULL AND ended_at>=?5 AND +captured_event IS NULL
+                UNION SELECT +id FROM history.turns
+                    WHERE ?7 IS NULL AND ?3 IS NULL AND usage_at>=?5
+                      AND captured_event IS NULL AND +started_at IS NULL
                 UNION SELECT +ran.id FROM agent_sessions exited INDEXED BY agent_sessions_agent_ended
                     CROSS JOIN history.turns ran ON ran.lf_process_id=exited.agent_launcher_lf_process_id
                     WHERE ?7 IS NULL AND ?3 IS NULL AND ?5>0 AND ?6 AND exited.agent_ended_at>=?5 AND ran.captured_event IS NULL
+                UNION SELECT +ran.id FROM agent_sessions exited INDEXED BY agent_sessions_agent_ended
+                    CROSS JOIN history.turns ran ON ran.session_id=exited.id
+                    WHERE ?7 IS NULL AND ?3 IS NULL AND ?5>0 AND ?6 AND exited.agent_ended_at>=?5
+                      AND ran.captured_event IS NULL AND ran.lf_process_id IS NULL AND ran.ended_at IS NULL
                 UNION SELECT id FROM history.turns
                     WHERE ?7 IS NULL AND task_id=?3 AND captured_event IS NULL),
             copies AS NOT MATERIALIZED ({}),
@@ -1447,13 +1540,14 @@ impl SqliteStore {
                         CAST(CASE r.kind WHEN 'session_event' THEN json_extract(r.row,'$.seq')
                             ELSE json_extract(r.row,'$.captured_event') END AS TEXT) AS key
                     FROM copied_window w CROSS JOIN machine_records r ON r.rowid=w.record_id) k
-                CROSS JOIN machine_records cap ON cap.origin_machine_id=k.origin AND cap.kind='session_event' AND cap.key=k.key
+                CROSS JOIN machine_records cap ON cap.origin_machine_id=k.origin AND cap.kind='session_event'
+                    AND cap.key IN ('input:'||k.key,k.key)
                 WHERE json_extract(cap.row,'$.kind')='captured'
-                  AND NOT EXISTS (SELECT 1 FROM session_events l WHERE l.kind='captured' AND l.receipt_key=json_extract(cap.row,'$.receipt_key'))
-                  AND cap.origin_machine_id=(SELECT o.origin_machine_id FROM machine_records o
+                  AND NOT EXISTS (SELECT 1 FROM session_inputs l WHERE l.receipt_key=json_extract(cap.row,'$.receipt_key'))
+                  AND cap.rowid=(SELECT o.rowid FROM machine_records o
                       WHERE o.kind='session_event' AND json_extract(o.row,'$.kind')='captured'
                         AND json_extract(o.row,'$.receipt_key')=json_extract(cap.row,'$.receipt_key')
-                      ORDER BY o.origin_machine_id LIMIT 1)),
+                      ORDER BY o.origin_machine_id, (o.key GLOB 'input:*') DESC LIMIT 1)),
             -- Each copied input's turns and observations, read once.
             copied_turns AS MATERIALIZED (
                 SELECT c.record_id,SUM(json_extract(t.row,'$.ended_at') IS NULL) AS open,
@@ -1525,7 +1619,7 @@ impl SqliteStore {
                             WHERE origin.session_id=s.id AND origin.captured_event=i.seq),0)) AS latest,
                     CASE WHEN json_valid(m.payload) THEN json_extract(m.payload,'$.evidence.repo')
                          WHEN s.current_capture=i.seq AND s.bound_at IS NULL THEN s.repo END AS repository
-                FROM windowed CROSS JOIN session_events i ON i.seq=windowed.seq JOIN agent_sessions s ON s.id=i.session_id
+                FROM windowed CROSS JOIN session_inputs i ON i.seq=windowed.seq JOIN agent_sessions s ON s.id=i.session_id
                 LEFT JOIN history.turns latest_turn ON latest_turn.id=(
                     SELECT origin.id FROM history.turns origin WHERE origin.session_id=i.session_id
                     AND origin.captured_event=i.seq ORDER BY origin.id DESC LIMIT 1)
@@ -1533,17 +1627,19 @@ impl SqliteStore {
                     AND m.receipt_key=i.receipt_key||':manifest.json'
                 LEFT JOIN history.session_history terminal ON terminal.session_id=s.id
                     AND terminal.receipt_key=i.receipt_key||':terminal.json'
-                WHERE i.kind='captured'
-                    -- `eligible` keeps only these when finished inputs are excluded;
-                    -- filtering here spares the per-input subqueries on older ones.
-                    AND (?6 OR COALESCE(m.observed_at,i.observed_at)>=?5) AND
+                -- `eligible` keeps only these when finished inputs are excluded;
+                -- filtering here spares the per-input subqueries on older ones.
+                WHERE (?6 OR COALESCE(m.observed_at,i.observed_at)>=?5) AND
                     (?7 IS NOT NULL OR m.seq IS NOT NULL
-                    OR (i.receipt_key=(SELECT receipt_key FROM session_events WHERE seq=s.current_capture) AND s.input_published=1)
+                    OR (i.receipt_key=(SELECT receipt_key FROM session_inputs WHERE seq=s.current_capture) AND s.input_published=1)
                     OR EXISTS(SELECT 1 FROM history.turns origin WHERE origin.session_id=i.session_id
                         AND origin.captured_event=i.seq))
                 UNION ALL
                 SELECT NULL,NULL,t.session_id,NULL,COALESCE(t.started_at,t.usage_at,t.ended_at),t.task_id,t.wave_id,
-                    COALESCE(CASE WHEN t.lf_process_id IS NULL THEN NULL
+                    COALESCE(CASE WHEN t.lf_process_id IS NULL THEN
+                        COALESCE(t.ended_at,
+                            CASE WHEN ts.agent_started_at>COALESCE(t.started_at,t.usage_at)
+                                 THEN ts.agent_started_at ELSE ts.agent_ended_at END)
                         WHEN ts.agent_launcher_lf_process_id IS t.lf_process_id THEN ts.agent_ended_at
                         ELSE ts.agent_started_at END,t.ended_at),t.provider_thread,t.provider_turn,
                     MAX(COALESCE(t.started_at,0),COALESCE(t.usage_at,0),COALESCE(t.ended_at,0)),t.repository
@@ -1575,7 +1671,7 @@ impl SqliteStore {
                     OR EXISTS (SELECT 1 FROM history.turns origin WHERE origin.session_id=inputs.session_id
                         AND inputs.captured IS NOT NULL AND origin.captured_event=inputs.captured
                         AND origin.task_id=?3))
-                AND (?4 IS NULL OR caller_input_id=?4 OR caller_input_id IN (SELECT receipt_key FROM session_events WHERE kind='captured' AND session_id=?12))
+                AND (?4 IS NULL OR caller_input_id=?4 OR caller_input_id IN (SELECT receipt_key FROM session_inputs WHERE session_id=?12))
                 AND (started>=?5 OR (?6 AND ended>=?5))
                 UNION ALL
                 SELECT NULL,NULL,c.session_id,NULL,c.started,c.task_id,c.wave_id,
@@ -1619,7 +1715,7 @@ impl SqliteStore {
                     coalesce(s.cwd,json_extract(cs.row,'$.cwd'),''),coalesce(s.repo,json_extract(cs.row,'$.repo')),
                     coalesce(s.skill,json_extract(cs.row,'$.skill')),coalesce(s.provider,json_extract(cs.row,'$.provider')),
                     coalesce(s.model,json_extract(cs.row,'$.model')),coalesce(s.interactive,json_extract(cs.row,'$.interactive'),0),
-                    total > MAX(?8,unfinished),CASE WHEN copy.rowid IS NULL THEN COALESCE((SELECT json_extract(payload,'$.work_source') FROM session_events WHERE seq=eligible.captured),
+                    total > MAX(?8,unfinished),CASE WHEN copy.rowid IS NULL THEN COALESCE((SELECT json_extract(payload,'$.work_source') FROM session_inputs WHERE seq=eligible.captured),
                         CASE WHEN eligible.captured=s.current_capture AND s.bound_at IS NULL THEN s.work_source END)
                     WHEN copy.kind='session_event' THEN COALESCE(json_extract(json_extract(copy.row,'$.payload'),'$.work_source'),
                         CASE WHEN eligible.captured=json_extract(cs.row,'$.current_capture') AND json_extract(cs.row,'$.bound_at') IS NULL
@@ -1833,7 +1929,7 @@ impl SqliteStore {
         let conn = self.conn.lock().expect("store mutex poisoned");
         Ok(conn
             .query_row(
-                "SELECT seq FROM session_events WHERE kind='captured' AND receipt_key=?1",
+                "SELECT seq FROM session_inputs WHERE receipt_key=?1",
                 [artifact],
                 |row| row.get(0),
             )
@@ -1844,7 +1940,7 @@ impl SqliteStore {
         let conn = self.conn.lock().expect("store mutex poisoned");
         Ok(conn
             .query_row(
-                "SELECT receipt_key FROM session_events WHERE seq=?1 AND kind='captured'",
+                "SELECT receipt_key FROM session_inputs WHERE seq=?1",
                 [captured],
                 |row| row.get(0),
             )
@@ -1857,8 +1953,8 @@ impl SqliteStore {
         let conn = self.conn.lock().expect("store mutex poisoned");
         conn.execute(
             "UPDATE agent_sessions SET skill_version=?2
-             WHERE id=(SELECT session_id FROM session_events WHERE kind='captured' AND receipt_key=?1)
-               AND current_capture=(SELECT seq FROM session_events WHERE kind='captured' AND receipt_key=?1)",
+             WHERE id=(SELECT session_id FROM session_inputs WHERE receipt_key=?1)
+               AND current_capture=(SELECT seq FROM session_inputs WHERE receipt_key=?1)",
             params![artifact_key, version],
         )?;
         Ok(())
@@ -1867,7 +1963,7 @@ impl SqliteStore {
     pub fn session_for_artifact(&self, artifact_key: &str) -> StoreResult<Option<LfSession>> {
         let conn = self.conn.lock().expect("store mutex poisoned");
         conn.query_row(
-            &format!("{SESSION_SELECT} WHERE s.id=(SELECT session_id FROM session_events WHERE kind='captured' AND receipt_key=?1)"),
+            &format!("{SESSION_SELECT} WHERE s.id=(SELECT session_id FROM session_inputs WHERE receipt_key=?1)"),
             [artifact_key],
             read_session,
         )
@@ -1902,7 +1998,6 @@ impl SqliteStore {
         scope: &PrimaryScope,
         session: LfSession,
         caller_process: Option<&loopflow_model::id::LfProcessId>,
-        person_start_at: Option<i64>,
     ) -> StoreResult<LfSession> {
         // Nearly every call finds the primary it asks for; that takes no write lock.
         if let Some(current) = self.primary_session(scope)? {
@@ -1910,8 +2005,7 @@ impl SqliteStore {
         }
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        let session =
-            ensure_primary_session_in(&tx, scope, session, caller_process, person_start_at)?;
+        let session = ensure_primary_session_in(&tx, scope, session, caller_process)?;
         tx.commit()?;
         Ok(session)
     }
@@ -2020,6 +2114,12 @@ impl SqliteStore {
         replace_input_in(&tx, &mut session, caller)?;
         let session = session_in(&tx, &session.id)?.ok_or(StoreError::NotFound)?;
         if let Some(id) = creation {
+            // An explicit new thread starts with no native selection, even
+            // when it uses the same provider. The old input keeps its link.
+            tx.execute(
+                "UPDATE agent_sessions SET provider_thread=NULL WHERE id=?1",
+                [&session.id],
+            )?;
             let changed = tx.execute("UPDATE creation_receipts SET milestone='admitted',updated_at=?3 WHERE request_id=?1 AND artifact_key=?2 AND milestone='stopping'",
                 params![id,session.artifact_key,crate::rows::now_unix()])?;
             if changed != 1 {
@@ -2107,7 +2207,7 @@ impl SqliteStore {
         let id = canonical.as_str();
         let conn = self.conn.lock().expect("store mutex poisoned");
         let mut query = conn.prepare_cached(
-            "SELECT receipt_key FROM session_events WHERE kind='captured' AND session_id=?1 ORDER BY seq",
+            "SELECT receipt_key FROM session_inputs WHERE session_id=?1 ORDER BY seq",
         )?;
         let rows = query.query_map([id], |row| row.get::<_, String>(0))?;
         rows.map(|row| crate::session_record::parse_artifact_key(&row?).map_err(invalid))
@@ -2301,9 +2401,13 @@ pub(super) fn retain_history_in(
 ) -> StoreResult<Vec<crate::history::Row>> {
     let mut history = Vec::new();
     for observation in observations {
-        let captured: Option<(i64,String)> = conn.query_row(
-            "SELECT seq,session_id FROM session_events WHERE kind='captured' AND receipt_key=?1",
-            [&observation.artifact_key], |row| Ok((row.get(0)?,row.get(1)?))).optional()?;
+        let captured: Option<(i64, String)> = conn
+            .query_row(
+                "SELECT seq,session_id FROM session_inputs WHERE receipt_key=?1",
+                [&observation.artifact_key],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()?;
         let (captured, owner) = captured.ok_or(StoreError::NotFound)?;
         if owner != session.id.as_str() {
             return Err(invalid("artifact belongs to another conversation"));
@@ -2322,7 +2426,7 @@ pub(super) fn retain_history_in(
                 )?);
             }
             conn.execute(
-                "UPDATE session_events SET provider_thread=?2,provider_account=?3 WHERE seq=?1",
+                "UPDATE session_inputs SET provider_thread=?2,provider_account=?3 WHERE seq=?1",
                 params![
                     captured,
                     reference.agent_session,
@@ -2333,7 +2437,7 @@ pub(super) fn retain_history_in(
         }
         if observation.source == "manifest.json" && evidence["flow"]["kind"] == "independent" {
             conn.execute(
-                "UPDATE session_events SET independent=1 WHERE seq=?1",
+                "UPDATE session_inputs SET independent=1 WHERE seq=?1",
                 [captured],
             )?;
         }
@@ -2424,9 +2528,9 @@ pub(super) fn require_current_actor_in(
         crate::session_record::parse_artifact_key(key).map_err(invalid)?;
         let (owner, current): (String, bool) = conn
             .query_row(
-                "SELECT s.id,e.seq IS s.current_capture FROM session_events e
+                "SELECT s.id,e.seq IS s.current_capture FROM session_inputs e
                 JOIN agent_sessions s ON s.id=e.session_id
-                WHERE e.kind='captured' AND e.receipt_key=?1",
+                WHERE e.receipt_key=?1",
                 [&key],
                 |row| Ok((row.get(0)?, row.get(1)?)),
             )
@@ -2462,8 +2566,8 @@ fn capture_in(
     let key = session.input_key().map_err(invalid)?;
     let saved: Option<(i64, String, Option<String>)> = conn
         .query_row(
-            "SELECT seq,session_id,json_extract(payload,'$.caller_key') FROM session_events
-         WHERE kind='captured' AND receipt_key=?1",
+            "SELECT seq,session_id,json_extract(payload,'$.caller_key') FROM session_inputs
+         WHERE receipt_key=?1",
             [key],
             |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
         )
@@ -2491,8 +2595,8 @@ fn capture_in(
     let payload = serde_json::json!({"artifact_key":session.artifact_key,
         "caller_key":session.caller_artifact_key,"cwd":session.cwd,"skill":session.skill,
         "provider":session.provider,"model":session.model,"work_source":session.work_source});
-    conn.execute("INSERT INTO session_events(session_id,kind,receipt_key,lf_process_id,task_id,wave_id,observed_at,payload)
-        VALUES(?1,'captured',?2,?3,?4,?5,?6,?7)",
+    conn.execute("INSERT INTO session_inputs(session_id,receipt_key,lf_process_id,task_id,wave_id,observed_at,payload)
+        VALUES(?1,?2,?3,?4,?5,?6,?7)",
         params![session.id,session.artifact_key,process,session.task_id.as_ref().map(TaskId::as_str),
             wave.as_ref().map(loopflow_model::id::WaveId::as_str),observed_at,serde_json::to_string(&payload)?])?;
     Ok(conn.last_insert_rowid())
@@ -2568,7 +2672,7 @@ pub(super) fn replace_input_in(
         )?
         .into();
     if conn.query_row(
-        "SELECT EXISTS(SELECT 1 FROM session_events WHERE kind='captured' AND receipt_key=?1)",
+        "SELECT EXISTS(SELECT 1 FROM session_inputs WHERE receipt_key=?1)",
         [&session.artifact_key],
         |row| row.get::<_, bool>(0),
     )? {
@@ -2578,9 +2682,10 @@ pub(super) fn replace_input_in(
     }
     session.captured = Some(capture_in(conn, session, crate::rows::now_unix(), process)?);
     // A selected AgentSession belongs to its provider; another provider starts
-    // a fresh one. Earlier selections remain in session_events.
+    // a fresh one. Earlier selections remain in session_inputs.
     // The version belongs to the input it launched with; the next launch records its own.
     conn.execute("UPDATE agent_sessions SET current_capture=?2,input_published=?3,skill=?4,skill_version=NULL,provider=?5,model=?6,
+        routed_agent=NULL,fallback_reason=NULL,
         request=?7,provider_thread=CASE WHEN provider IS ?5 THEN provider_thread END
         WHERE id=?1",
         params![session.id,session.captured,session.input_published,
@@ -2591,8 +2696,8 @@ pub(super) fn replace_input_in(
 #[cfg(any(test, feature = "test-support"))]
 pub fn test_capture(conn: &Connection, session: &str, artifact: &str) {
     conn.execute(
-        "INSERT INTO session_events(session_id,kind,receipt_key,observed_at,payload)
-        VALUES(?1,'captured',?2,1,json_object('artifact_key',?2))",
+        "INSERT INTO session_inputs(session_id,receipt_key,observed_at,payload)
+        VALUES(?1,?2,1,json_object('artifact_key',?2))",
         params![session, artifact],
     )
     .unwrap();

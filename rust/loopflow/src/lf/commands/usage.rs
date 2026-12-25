@@ -1,4 +1,4 @@
-//! `lf history usage` — direct provider-authored usage from recorded Session inputs.
+//! `lf usage` — direct provider-authored usage from recorded Session inputs.
 
 use anyhow::Result;
 use time::OffsetDateTime;
@@ -13,7 +13,7 @@ const WORK_WIDTH: usize = 22;
 const SESSION_WIDTH: usize = 22;
 const NUM_WIDTH: usize = 12;
 
-/// A Machine whose reading of a Session `lf session usage --session` totals.
+/// A Machine whose reading of a Session `lf usage` totals.
 struct Origin {
     machine: loopflow_model::durable::MachineId,
     name: String,
@@ -23,11 +23,19 @@ struct Origin {
 
 /// Read all turns of one Session, including a rental's last collected reading.
 pub(super) fn session(id: &str, json: bool) -> Result<()> {
+    // A provider conversation ID names the Session that recorded it.
+    let recorded = loopflow_execution::runtime::block_on(async {
+        let store = super::session::open_shared_store().await?;
+        loopflow_execution::ops::session::session_by_id(&store, id).await
+    })?;
     let store = loopflow_storage::sqlite::SqliteStore::open_read_only(
         &loopflow_execution::store::database_path_from_env()?,
         loopflow_execution::store::token_key::encryption_key,
     )?;
-    let canonical = loopflow_model::id::canonical_session(id);
+    let canonical = match recorded {
+        Some(session) => session.id.to_string(),
+        None => loopflow_model::id::canonical_session(id),
+    };
     let id = canonical.as_str();
     let _snapshot = store.read_snapshot()?;
     let mut origins = Vec::new();
@@ -117,14 +125,6 @@ pub(super) fn session(id: &str, json: bool) -> Result<()> {
     Ok(())
 }
 
-pub fn task_context(issue: &str, json: bool) -> Result<()> {
-    let filter = WorkFilter {
-        task: Some(issue),
-        ..Default::default()
-    };
-    run(true, json, 0, filter, None)
-}
-
 /// Print Session input usage without inventing completeness or provider finality.
 pub(crate) fn run(
     context: bool,
@@ -200,12 +200,15 @@ fn print_report(runs: &[SessionHistory], days: u32) {
         format!("last {days} days")
     };
     if runs.is_empty() {
-        println!("No provider usage recorded ({window}).");
+        println!("No provider usage recorded (this Machine, {window}).");
         return;
     }
 
     let colors = Colors::default();
-    println!("{}SESSION USAGE ({window}){}", colors.bold, colors.reset);
+    println!(
+        "{}SESSION USAGE (this Machine, {window}){}",
+        colors.bold, colors.reset
+    );
     println!(
         "{bold}{time:<12}  {repo:<REPO_WIDTH$}  {work:<WORK_WIDTH$}  {run:<SESSION_WIDTH$}  {input:>NUM_WIDTH$}  {output:>NUM_WIDTH$}  {cache:>NUM_WIDTH$}  {cost:>9}  {finality:>9}  {gaps:>5}  INPUT{reset}",
         bold = colors.bold,

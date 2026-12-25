@@ -73,6 +73,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             ClipboardContext::Off
         },
         wave,
+        task: None,
         related_repos: Vec::new(),
     };
 

@@ -73,6 +73,7 @@ fn defer_holds_the_lifecycle_and_a_run_is_moving_whatever_its_auto_setting() {
                 sources: Vec::new(),
             },
         )],
+        ephemeral: false,
     };
     crate::store::task_work::take_up_task_graph(&store, &task, &definition).unwrap();
     let before = crate::store::task_work::task_graph(&store, &task)
@@ -174,6 +175,7 @@ fn reaching_end_without_remaining_steps_requests_completion_once() {
         &crate::task_graph::CapturedGraph {
             name: "review".into(),
             steps: Vec::new(),
+            ephemeral: false,
         },
     )
     .unwrap();
@@ -208,6 +210,7 @@ fn reaching_end_leaves_a_task_with_open_children_open() {
         &crate::task_graph::CapturedGraph {
             name: "review".into(),
             steps: Vec::new(),
+            ephemeral: false,
         },
     )
     .unwrap();
@@ -295,9 +298,7 @@ async fn task_checkout_machine_keeps_session_filters_beside_other_machines() {
         ..Default::default()
     };
     for expected in ["a-alias", "b-subdir"] {
-        let page = crate::ops::human_session::list(&store, &filter)
-            .await
-            .unwrap();
+        let page = crate::ops::session::list(&store, &filter).await.unwrap();
         assert_eq!(page.len(), 1);
         assert_eq!(page[0].id, expected);
         assert_eq!(page[0].task_ids, vec![task.clone()]);
@@ -308,9 +309,7 @@ async fn task_checkout_machine_keeps_session_filters_beside_other_machines() {
     filter.orphan = true;
     filter.after = Some(String::new());
     for expected in ["c-repo", "d-orphan"] {
-        let page = crate::ops::human_session::list(&store, &filter)
-            .await
-            .unwrap();
+        let page = crate::ops::session::list(&store, &filter).await.unwrap();
         assert_eq!(page.len(), 1);
         assert_eq!(page[0].id, expected);
         assert!(page[0].task_ids.is_empty());

@@ -12,6 +12,7 @@ pub mod definition;
 pub mod desktop;
 pub mod desktop_exits;
 pub mod diagnostic_log;
+pub mod disk;
 pub mod durable;
 pub mod engine;
 pub mod error;
@@ -60,6 +61,7 @@ pub mod terminal_title;
 pub mod trace;
 pub mod transcript;
 pub mod work;
+pub mod work_context;
 pub use loopflow_definitions::builtins;
 pub use loopflow_model::{id, program_status};
 #[cfg(unix)]

@@ -1,0 +1,11 @@
+{
+  "type": "request",
+  "id": "work-tree-1",
+  "operation": {
+    "kind": "work.ls",
+    "root": "repo_00000000000000000000000000000002",
+    "depth": 1,
+    "include_ended": false
+  },
+  "idempotency_key": null
+}

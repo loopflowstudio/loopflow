@@ -80,7 +80,7 @@ def main() -> int:
         "-i",
         "-a",
         args.agent,
-        "--wave",
+        "--work",
         "context-probe",
         ":",
         "Without tools, reply with the context marker from probe.md, one provider name "

@@ -145,7 +145,11 @@ async fn read_checkout(
             stack_on: options.stack_on.clone(),
         });
         if !present {
-            match crate::ops::workspace::validate_checkout_restoration(&task, &repo) {
+            match crate::ops::workspace::validate_checkout_restoration(
+                &repo,
+                worktree,
+                &task.branch,
+            ) {
                 Ok(()) => {}
                 Err(super::OpsError::Message(reason)) => report.impediments.push(reason),
                 Err(error) => return Err(error.into()),

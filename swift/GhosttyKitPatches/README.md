@@ -125,7 +125,7 @@ Native glyph appearance and presented-pixel timing remain demo evidence.
 
 ```sh
 uv run python scripts/desktop_performance.py terminal-feedback --output /tmp/feedback-before
-# Add --mounted --lf target/debug/lf for contained native diagnostics.
+# Add --mounted for contained native diagnostics.
 # Repeat on the candidate with --baseline /tmp/feedback-before.
 ```
 
@@ -233,14 +233,15 @@ For a local proof, temporarily replace only the GhosttyKit binary target in
 ```
 
 ```sh
-uv run python scripts/desktop_performance.py verify-fixture --mounted --lf target/debug/lf --output /tmp/ghostty-launch-proof
+swift test --package-path swift --filter "GhosttyTerminalInputTests|TerminalFeedbackTests"
+uv run python scripts/desktop_performance.py terminal-feedback --mounted --output /tmp/ghostty-launch-proof
 ```
 
-This runs the contained history/authority checks, then mounts real Ghostty
-surfaces for explicit shell commands and the production companion-shell path.
-It verifies login profile, environment, cwd, PTY input, terminal markers and
-retained identity. Restore the published URL/checksum before checkpointing.
-`--mounted` needs a native display; the default remains headless.
+This runs the headless Ghostty surface/input suite and, with `--mounted`,
+mounts a real Ghostty surface against the local framework to capture
+draw-call and resource diagnostics in `terminal-feedback.json` and
+`observations.json`. Restore the published URL/checksum before checkpointing.
+`--mounted` needs a native display; omitting it prepares the fixture headlessly.
 
 The published `GhosttyKit-a60e9e2-lf2.xcframework.zip` has SwiftPM checksum
 `c2add4ae90d1e8f3394fb19b8d6f28b76318cbb497509c7534f3f6e8a59826a9`.

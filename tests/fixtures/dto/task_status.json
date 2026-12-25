@@ -127,7 +127,7 @@
       "parent_id": "task_11111111111111111111111111111111",
       "reason": "Waiting at ship-review",
       "pr": null,
-      "next": "lf work run LOO-3",
+      "next": "lf run LOO-3",
       "runs_on": null,
       "short_name": null,
       "description": null,

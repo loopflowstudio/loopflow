@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 /// How one connection's messages travel: a Unix socket on the Machine, a
 /// WebSocket over Tailscale. A carrier moves whole messages and knows nothing
@@ -43,6 +44,7 @@ public actor ServerLink {
     private var pending: [String: CheckedContinuation<ServerAnswer, any Error>] = [:]
     private var subscriptions: [String: ServerSubscription] = [:]
     private var failure: (any Error)?
+    private var closeAction: (@Sendable () -> Void)?
     private var unansweredReads = 0
 
     /// How long the server has to welcome a connection or admit a ticket.
@@ -84,7 +86,7 @@ public actor ServerLink {
                 try await carrier.send(try line(.hello(ServerHello(
                     revision: ServerProtocol.revision, minRevision: ServerProtocol.minRevision, client: endpoint.client))))
                 guard let first = try await carrier.receive() else {
-                    throw RegistryQueryError("Loopflow server closed the connection without answering; it may speak an older protocol; update the selected installation")
+                    throw RegistryQueryError(disconnected)
                 }
                 switch try ServerMessage(line: first) {
                 case .welcome(let welcome): return welcome
@@ -108,6 +110,13 @@ public actor ServerLink {
     }
 
     public var isClosed: Bool { failure != nil }
+
+    /// Observe this control connection itself, before its subscriptions recover.
+    /// A connection that has already ended rejects the observation.
+    public func onClose(_ action: @escaping @Sendable () -> Void) throws {
+        if let failure { throw failure }
+        closeAction = action
+    }
 
     /// What a window says of a reading from this server that this build can't
     /// decode: the two are different builds, and the sentence names both.
@@ -147,12 +156,13 @@ public actor ServerLink {
         try await admitted { try await self.requestOnce(operation, requestID: nil, progress: progress) }.result
     }
 
-    /// A write under `requestID`, answered with the revisions it advanced. A
+    /// A write under `requestID`, answered with the owner's planning revision. A
     /// repeat under the same ID, on this or a later connection, gets the same
-    /// answer and runs nothing. A failed write throws a `ServerError` whose
-    /// `revisions` lists domains that advanced while it ran, including other writes.
+    /// answer and runs nothing, except that a write carrying its own identity or
+    /// precondition is sent without it and judged by its body. A failed write throws a `ServerError` whose
+    /// `revisions` names planning only if it advanced while the write ran.
     public func write(_ change: ServedWrite, requestID: String) async throws -> ServerAnswer {
-        try await request(.command(change), requestID: requestID, deadline: nil)
+        try await request(.command(change), requestID: change.idempotencyKey(requestID), deadline: nil)
     }
 
     /// Forward a pre-validated JSON operation object (e.g. from a review page's
@@ -160,7 +170,7 @@ public actor ServerLink {
     public func sendRawOperation(_ operation: JSONValue, requestID: String? = nil) async throws -> RawJSON {
         try await admitted {
             let id = UUID().uuidString
-            let message = try Self.rawOperationLine(id: id, operation: operation, requestID: requestID)
+            let message = try Self.encodeLine(RawOperationRequest(id: id, operation: operation, requestID: requestID))
             return try await self.sendRequest(id: id, message: message)
         }.result
     }
@@ -248,7 +258,7 @@ public actor ServerLink {
         let requestID: String?
 
         private enum Keys: String, CodingKey {
-            case type, id, operation, select, sender, requestID = "request_id"
+            case type, id, operation, idempotencyKey = "idempotency_key"
         }
 
         func encode(to encoder: Encoder) throws {
@@ -256,21 +266,13 @@ public actor ServerLink {
             try box.encode("request", forKey: .type)
             try box.encode(id, forKey: .id)
             try box.encode(operation, forKey: .operation)
-            try box.encodeNil(forKey: .select)
-            try box.encodeNil(forKey: .sender)
-            try box.encode(requestID, forKey: .requestID)
+            try box.encode(requestID, forKey: .idempotencyKey)
         }
-    }
-
-    private static func rawOperationLine(id: String, operation: JSONValue, requestID: String?) throws -> Data {
-        let line = try JSONEncoder().encode(RawOperationRequest(id: id, operation: operation, requestID: requestID))
-        guard line.count <= ServerProtocol.maxBulk else { throw RegistryQueryError("Server request exceeds its limit") }
-        return line
     }
 
     private func requestOnce(_ operation: ServerOperation, requestID: String?, progress: Progress? = nil) async throws -> ServerAnswer {
         let id = UUID().uuidString
-        let message = try Self.line(.request(id: id, operation: operation, select: nil, requestID: requestID))
+        let message = try Self.line(.request(id: id, operation: operation, idempotencyKey: requestID))
         progressByRequest[id] = progress
         defer { progressByRequest.removeValue(forKey: id) }
         return try await sendRequest(id: id, message: message)
@@ -316,30 +318,68 @@ public actor ServerLink {
     private func settle(_ id: String, throwing error: any Error) {
         order.discard(id)
         if let waiting = pending.removeValue(forKey: id) { waiting.resume(throwing: error); return }
-        subscriptions.removeValue(forKey: id)?.finish(throwing: error)
+        subscriptions.removeValue(forKey: id)?.finish(throwing: error, from: self)
     }
 
     // MARK: Subscriptions
 
-    /// `query`'s readings, and its events when `events`, mapped by `map`; nil
-    /// skips an update. After a reading, connection loss resumes the same stream
-    /// on the link `connect` returns. `checkpoint(n)` asks for a reading whose
+    /// `query`'s readings, mapped by `map`; nil
+    /// skips an update. Persistent watches also deliver transport unavailability
+    /// and recover before their first reading. `checkpoint(n)` asks for a reading whose
     /// `answers` is `n`; `cancel` ends it.
     public nonisolated static func subscribe<Output: Sendable>(
-        _ query: ServedRead, events: Bool = false, buffer: Int = 8,
+        _ query: ServedRead, buffer: Int = 8, retry: ServerWatchRetry = .afterBaseline,
         connect: @escaping @Sendable () async throws -> ServerLink,
         map: @escaping @Sendable (ServerSubscriptionUpdate) throws -> Output?
     ) -> ServerWatch<Output> {
         let (updates, continuation) = AsyncThrowingStream<Output, any Error>.makeStream(bufferingPolicy: .bufferingOldest(buffer))
-        let subscription = ServerSubscription(continuation, query: query, events: events, encode: map, connect: connect)
+        let subscription = ServerSubscription(continuation, query: query, retry: retry, encode: map, connect: connect)
         subscription.begin()
         return ServerWatch(updates: updates, checkpoint: subscription.checkpoint, cancel: subscription.cancel)
     }
 
-    fileprivate func register(_ subscription: ServerSubscription, query: ServedRead, resume: String?) async throws {
+    public nonisolated static func watchReadings<Value: Decodable & Sendable>(
+        _ query: ServedRead, as: Value.Type, retry: ServerWatchRetry,
+        connect: @escaping @Sendable () async throws -> ServerLink
+    ) -> ServerWatch<SubscriptionFrame<Value>> {
+        subscribe(query, retry: retry, connect: connect) { update in
+            switch update {
+            case .reading(let frame): try frame.decode(SubscriptionFrame<Value>.self)
+            case .unavailable(let reason): SubscriptionFrame(unavailable: reason)
+            }
+        }
+    }
+
+    public nonisolated static func lines(_ query: ServedRead,
+                                         connect: @escaping @Sendable () async throws -> ServerLink) -> LineSubscription {
+        // The newest link's sentence for a reading this build can't decode; nil before one connects.
+        let unreadable = Mutex<String?>(nil)
+        let reconnected = Mutex<(@Sendable () async -> Void)?>(nil)
+        let watch = ServerLink.subscribe(query, connect: {
+            if unreadable.withLock({ $0 != nil }) {
+                let notify = reconnected.withLock { $0 }
+                await notify?()
+            }
+            let link = try await connect()
+            unreadable.withLock { $0 = link.unreadable }
+            return link
+        }) { update -> Data? in
+            guard case .reading(let frame) = update else { return nil }
+            return Data(frame.bytes)
+        }
+        return LineSubscription(lines: watch.updates, checkpoint: { id in
+            guard let number = UInt64(exactly: id) else { watch.cancel(); return }
+            watch.checkpoint(number)
+        }, cancel: watch.cancel, unreadable: { unreadable.withLock { $0 } }, onReconnect: { notify in
+            reconnected.withLock { $0 = notify }
+        })
+    }
+
+    fileprivate func register(_ subscription: ServerSubscription, query: ServedRead, resume: String?, attempt: UInt64) async throws {
         if let failure { throw failure }
+        guard subscription.attach(to: self, attempt: attempt) else { throw CancellationError() }
         subscriptions[subscription.id] = subscription
-        do { try await send(Self.line(.subscribe(id: subscription.id, operation: query, select: nil, resume: resume))) } catch {
+        do { try await send(Self.line(.subscribe(id: subscription.id, operation: query, resume: resume))) } catch {
             subscriptions.removeValue(forKey: subscription.id)
             throw error
         }
@@ -347,7 +387,7 @@ public actor ServerLink {
 
     fileprivate func checkpoint(_ id: String, _ checkpoint: UInt64) async throws {
         if let failure { throw failure }
-        try await send(Self.line(.checkpoint(id: id, checkpoint: checkpoint)))
+        try await send(Self.line(.mark(id: id, mark: checkpoint)))
     }
 
     fileprivate func unsubscribe(_ id: String) async {
@@ -380,11 +420,7 @@ public actor ServerLink {
 
     private func dispatch(_ line: Data) throws {
         guard failure == nil else { return }
-        do {
-            if let message = try order.receive(line) { try deliver(message) }
-        } catch is ServerEventSequenceGap {
-            for subscription in subscriptions.values { subscription.eventGap() }
-        }
+        if let message = try order.receive(line) { try deliver(message) }
     }
 
     private func deliver(_ message: ServerMessage) throws {
@@ -395,8 +431,8 @@ public actor ServerLink {
             // a late answer to a forgotten request.
         case .progress(let id, let step):
             progressByRequest[id]?(step)
-        case .reading(let id, let checkpoint, let frame):
-            subscriptions[id]?.receive(frame, checkpoint: checkpoint)
+        case .reading(let id, let resume, let frame):
+            subscriptions[id]?.receive(frame, resume: resume, from: self)
         case .bulk(let id, let ticket, _):
             // Fetched off the reader, so other answers never wait behind it.
             Task {
@@ -410,10 +446,8 @@ public actor ServerLink {
                     try await completeBulk(id, payload: payload)
                 } catch { settle(id, throwing: error) }
             }
-        case .event(let id, _, let event):
-            subscriptions[id]?.receive(event)
         case .ended(let id):
-            subscriptions.removeValue(forKey: id)?.end()
+            subscriptions.removeValue(forKey: id)?.end(from: self)
         case .error(let id?, let code, let message, let data, let revisions):
             settle(id, throwing: answered(code, message, data, revisions))
         case .error(nil, let code, let message, let data, _):
@@ -459,15 +493,22 @@ public actor ServerLink {
     private func fail(_ error: any Error, resumable: Bool) {
         guard failure == nil else { return }
         failure = error
+        closeAction?()
+        closeAction = nil
         order = ServerMessageOrder()
         let (waiting, watching) = (pending.values, subscriptions.values)
         pending = [:]
         subscriptions = [:]
         for continuation in waiting { continuation.resume(throwing: RegistryQueryError(Self.disconnected)) }
         for subscription in watching {
-            if resumable { subscription.disconnected(from: self, error: error) } else { subscription.finish(throwing: error) }
+            if resumable { subscription.disconnected(from: self, error: error) }
+            else { subscription.finish(throwing: error, from: self) }
         }
         Task { [carrier] in await carrier.close() }
+    }
+
+    fileprivate func recycleStalledWatch() {
+        fail(RegistryQueryError(Self.unanswered), resumable: true)
     }
 
     /// `body` within `limit`; on expiry the carrier closes and the failure reads as a timeout.
@@ -487,7 +528,14 @@ public actor ServerLink {
     }
 
     static func line(_ message: ServerClientMessage) throws -> Data {
-        let line = try JSONEncoder().encode(message)
+        try encodeLine(message)
+    }
+
+    private static func encodeLine(_ message: some Encodable) throws -> Data {
+        let encoder = JSONEncoder()
+        // Escaping slashes can push even an in-limit base64 image over maxBulk.
+        encoder.outputFormatting = .withoutEscapingSlashes
+        let line = try encoder.encode(message)
         guard line.count <= ServerProtocol.maxBulk else { throw RegistryQueryError("Server request exceeds its limit") }
         return line
     }
@@ -516,21 +564,30 @@ extension RegistryQuery {
     public static func served(readDeadline: Duration?, link: @escaping @Sendable () async throws -> ServerLink) -> RegistryQuery {
         RegistryQuery(serve: { read in
             try await link().read(read, deadline: readDeadline)
-        }, write: { change in
-            String(decoding: try await link().request(.command(change)).bytes, as: UTF8.self)
         }, change: { change, requestID in
             try await link().write(change, requestID: requestID)
         }, operate: { operation in
-            try await link().request(operation, deadline: readDeadline)
-        }) { args, _ in
-            throw RegistryQueryError("`lf \(args.joined(separator: " "))` runs only on the Machine")
-        }
+            try await link().request(operation)
+        }, subscribeRead: { read in
+            ServerLink.lines(read, connect: link)
+        })
     }
 }
 
 public enum ServerSubscriptionUpdate: Sendable {
     case reading(RawJSON)
-    case event(SubscriptionEvent)
+    case unavailable(String)
+}
+
+public enum ServerWatchRetry: Sendable {
+    case afterBaseline
+    case persistent(baselineDeadline: Duration = .seconds(15))
+}
+
+/// The local server is not ready to connect, rather than refusing an operation.
+public struct ServerWatchUnavailable: LocalizedError {
+    public let errorDescription: String?
+    public init(_ message: String) { errorDescription = message }
 }
 
 /// A live subscription's updates and its two controls.
@@ -547,24 +604,28 @@ final class ServerSubscription: @unchecked Sendable {
     private let finishStream: @Sendable ((any Error)?) -> Void
     private let lock = NSLock()
     private var link: ServerLink?
+    private var registered = false
     /// The server coalesces confirmations: the newest reading answers earlier ones too.
     private var pending: UInt64?
     private var resumeToken: String?
-    private var eventBaseline = false
     private var recovery: Task<Void, Never>?
+    private var baselineTimer: Task<Void, Never>?
+    private var attempt: UInt64 = 0
+    private var retryDelay = Duration.milliseconds(100)
+    private var unavailability: String?
     private let query: ServedRead
-    private let consumesEvents: Bool
+    private let retry: ServerWatchRetry
     private let connect: @Sendable () async throws -> ServerLink
     private var stopped = false
     private let work: InteractionWork?
     private var initialReceipt = true
 
     init<Output: Sendable>(_ continuation: AsyncThrowingStream<Output, any Error>.Continuation,
-                           query: ServedRead, events: Bool,
+                           query: ServedRead, retry: ServerWatchRetry,
                            encode: @escaping @Sendable (ServerSubscriptionUpdate) throws -> Output?,
                            connect: @escaping @Sendable () async throws -> ServerLink) {
         self.query = query
-        self.consumesEvents = events
+        self.retry = retry
         self.connect = connect
         self.work = InteractionTrace.current?.work
         self.work?.servedRead()
@@ -577,65 +638,125 @@ final class ServerSubscription: @unchecked Sendable {
             }
         }
         self.finishStream = { continuation.finish(throwing: $0) }
-        continuation.onTermination = { [weak self] _ in self?.stop(nil) }
+        continuation.onTermination = { [weak self] reason in
+            guard case .cancelled = reason else { return }
+            // Cancellation can invoke this while holding a Swift task lock.
+            // A sender holding our lock may be resuming that same task.
+            Task { self?.stop(nil) }
+        }
     }
 
     /// Connect on a task `stop` cancels, so a cancelled watch never opens a link.
     func begin() {
         lock.withLock {
             guard !stopped else { return }
-            recovery = Task { [self] in
-                do { try await start() }
-                catch is CancellationError { }
-                catch { finish(throwing: error) }
+            schedule(after: .zero)
+        }
+    }
+
+    // Called under lock. Each reconnect owns one start and one first-reading
+    // timer. A late open cannot register after cancellation or a newer attempt.
+    private func schedule(after delay: Duration, recycling stale: ServerLink? = nil) {
+        attempt += 1
+        let id = attempt
+        registered = false
+        recovery = Task { [self] in
+            await stale?.recycleStalledWatch()
+            do {
+                if delay > .zero { try await Task.sleep(for: delay) }
+                try Task.checkCancellation()
+                armBaselineTimer(attempt: id)
+                try await start(attempt: id)
+            } catch {
+                if !Task.isCancelled { failed(error, attempt: id) }
             }
         }
     }
 
-    private func start() async throws {
-        try Task.checkCancellation()
+    private func armBaselineTimer(attempt id: UInt64) {
+        guard case .persistent(let deadline) = retry else { return }
+        lock.withLock {
+            guard !stopped, attempt == id else { return }
+            baselineTimer = Task { [weak self] in
+                do { try await Task.sleep(for: deadline) } catch { return }
+                self?.failed(RegistryQueryError(ServerLink.unanswered), attempt: id, expired: true)
+            }
+        }
+    }
+
+    private func start(attempt id: UInt64) async throws {
         let link = try await connect()
         try Task.checkCancellation()
-        // Events need this link's baseline. Clear it before subscribing: the
-        // baseline reading can arrive before `register` returns.
-        let (stopped, resume) = lock.withLock {
-            eventBaseline = false
-            return (self.stopped, consumesEvents ? nil : resumeToken)
-        }
-        guard !stopped else { return }
-        try await link.register(self, query: query, resume: resume)
+        let resume = lock.withLock { resumeToken }
+        try await link.register(self, query: query, resume: resume, attempt: id)
         let checkpoint: UInt64? = lock.withLock {
-            self.link = link
-            return pending
+            guard !stopped, attempt == id else { return nil }
+            registered = true
+            if let pending { return pending }
+            if case .persistent = retry, id > 1 { return 0 }
+            return nil
         }
         // A failed send ends the link; its failure resumes this watch.
-        if let checkpoint { try? await link.checkpoint(id, checkpoint) }
+        if let checkpoint { try? await link.checkpoint(self.id, checkpoint) }
+    }
+
+    fileprivate func attach(to link: ServerLink, attempt id: UInt64) -> Bool {
+        lock.withLock {
+            guard !stopped, attempt == id else { return false }
+            self.link = link
+            return true
+        }
     }
 
     /// Keep queued readings in this same stream: the resume token never outruns
     /// the baseline its consumer receives. A new stream starts without a token.
     func disconnected(from link: ServerLink, error: any Error) {
-        let resume = lock.withLock {
-            guard !stopped, self.link === link else { return true }
-            self.link = nil
-            guard resumeToken != nil else { return false }
-            recovery = Task { [self] in
-                do {
-                    try await Task.sleep(for: .milliseconds(100))
-                    try await start()
-                } catch is CancellationError { }
-                catch { finish(throwing: error) }
+        guard let id = lock.withLock({ self.link === link ? attempt : nil }) else { return }
+        failed(error, attempt: id, disconnected: true)
+    }
+
+    private func failed(_ error: any Error, attempt id: UInt64, disconnected: Bool = false, expired: Bool = false) {
+        do {
+            let retried = try lock.withLock {
+                guard !stopped, attempt == id, !expired || baselineTimer != nil else { return true }
+                let delay: Duration
+                switch retry {
+                case .afterBaseline:
+                    guard disconnected, resumeToken != nil, ServerLink.lostLink(error) else { return false }
+                    delay = .milliseconds(100)
+                case .persistent:
+                    // A shared opening can be cancelled by its last waiter
+                    // just before this watch joins it. This task itself still
+                    // checks cancellation before calling `failed`.
+                    guard ServerLink.lostLink(error) || error is ServerWatchUnavailable
+                            || error is CancellationError else { return false }
+                    let reason = error is CancellationError ? ServerLink.disconnected : error.localizedDescription
+                    if unavailability != reason {
+                        guard try deliver(.unavailable(reason)) else { return false }
+                        unavailability = reason
+                    }
+                    delay = retryDelay
+                    retryDelay = min(retryDelay * 2, .seconds(4))
+                }
+                let failedLink = link
+                link = nil
+                recovery?.cancel()
+                baselineTimer?.cancel()
+                baselineTimer = nil
+                schedule(after: delay, recycling: expired ? failedLink : nil)
+                return true
             }
-            return true
+            if !retried { stop(error, attempt: id) }
+        } catch {
+            stop(error, attempt: id)
         }
-        if !resume { finish(throwing: error) }
     }
 
     func checkpoint(_ checkpoint: UInt64) {
         let target: ServerLink? = lock.withLock {
             guard !stopped else { return nil }
             pending = checkpoint
-            return link
+            return registered ? link : nil
         }
         guard let target else { return }
         // A failed send ends the link. Its disconnect retains this unanswered
@@ -643,12 +764,12 @@ final class ServerSubscription: @unchecked Sendable {
         Task { [id] in try? await target.checkpoint(id, checkpoint) }
     }
 
-    /// From the link's reader: one complete reading, ordered before its events.
-    func receive(_ frame: RawJSON, checkpoint: String) {
+    /// From the link's reader: one complete reading.
+    func receive(_ frame: RawJSON, resume: String, from link: ServerLink) {
         do {
             let delivered = try lock.withLock {
-                guard !stopped else { return true }
-                if checkpoint != resumeToken, let work {
+                guard !stopped, self.link === link else { return true }
+                if resume != resumeToken, let work {
                     struct Receipt: Decodable { let id: String; let statements: UInt64; let rows: UInt64 }
                     if let receipt = try? frame.fields()["work"]?.decode(Receipt.self) {
                         work.sql(statements: receipt.statements, rows: receipt.rows, receipt: receipt.id)
@@ -656,53 +777,43 @@ final class ServerSubscription: @unchecked Sendable {
                     if initialReceipt { work.requestFinished(); initialReceipt = false }
                 }
                 guard try deliver(.reading(frame)) else { return false }
-                resumeToken = checkpoint
-                eventBaseline = true
+                resumeToken = resume
+                baselineTimer?.cancel()
+                baselineTimer = nil
+                retryDelay = .milliseconds(100)
+                unavailability = nil
                 if let pending, try frame.fields()["answers"]?.decode(UInt64?.self) == pending {
                     self.pending = nil
                 }
                 return true
             }
-            if !delivered { finish(throwing: RegistryQueryError("Server subscription fell behind; reconnect for current Work")) }
-        } catch { finish(throwing: error) }
-    }
-
-    func receive(_ event: SubscriptionEvent) {
-        guard consumesEvents else { return }
-        if case .unknown(let kind) = event {
-            finish(throwing: RegistryQueryError("Unknown subscription event \(kind); subscribe again for current Work"))
-            return
-        }
-        do {
-            let delivered = try lock.withLock {
-                guard !stopped, eventBaseline else { return true }
-                return try deliver(.event(event))
-            }
-            if !delivered { finish(throwing: RegistryQueryError("Server event consumer fell behind; subscribe again for current Work")) }
-        } catch { finish(throwing: error) }
-    }
-
-    func eventGap() {
-        guard consumesEvents else { return }
-        finish(throwing: RegistryQueryError("Server event sequence has a gap; subscribe again for current Work"))
+            if !delivered { finish(throwing: RegistryQueryError("Server subscription fell behind; reconnect for current Work"), from: link) }
+        } catch is DecodingError {
+            finish(throwing: RegistryQueryError(link.unreadable), from: link)
+        } catch { finish(throwing: error, from: link) }
     }
 
     /// The server ended this subscription, or the connection failed.
-    func finish(throwing error: any Error) { stop(error) }
+    func finish(throwing error: any Error, from link: ServerLink) { stop(error, from: link) }
 
     /// The server sent this subscription's last reading.
-    func end() { stop(nil) }
+    func end(from link: ServerLink) { stop(nil, from: link) }
 
     func cancel() { stop(nil) }
 
     /// The first end wins; the server hears `cancel` once and the stream ends once.
-    private func stop(_ error: (any Error)?) {
-        let (first, link): (Bool, ServerLink?) = lock.withLock {
-            defer { stopped = true; recovery?.cancel(); recovery = nil }
-            return (!stopped, self.link)
+    private func stop(_ error: (any Error)?, attempt id: UInt64? = nil, from origin: ServerLink? = nil) {
+        let cleanup: (ServerLink?, Task<Void, Never>?)? = lock.withLock {
+            guard !stopped, id == nil || id == attempt, origin == nil || origin === link else { return nil }
+            stopped = true
+            baselineTimer?.cancel()
+            baselineTimer = nil
+            defer { recovery = nil; link = nil }
+            return (link, recovery)
         }
-        guard first else { return }
-        if let link { Task { [id] in await link.unsubscribe(id) } }
+        guard let (link, recovery) = cleanup else { return }
+        recovery?.cancel()
+        if let link { Task { [subscriptionID = self.id] in await link.unsubscribe(subscriptionID) } }
         finishStream(error)
     }
 }

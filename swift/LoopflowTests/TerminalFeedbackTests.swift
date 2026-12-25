@@ -10,6 +10,72 @@ import Testing
 
 @Suite("Terminal feedback", .serialized)
 struct TerminalFeedbackTests {
+    @Test @MainActor
+    func terminalReadingSyncFindsWrappedPassagesAndKeepsTheViewportOnAMiss() async throws {
+        let manager = GhosttyManager.shared
+        manager.initialize()
+        let terminal = TerminalIdentity.shell("reading-sync-\(UUID())", workspaceId: .init(rawValue: "ws_fixture"), machineId: fixtureMachineId)
+        let pool = GhosttySurfacePool()
+        let passage = "A distinctive reading passage long enough to wrap across several terminal rows"
+        let below = "The newest terminal output"
+        let rows = (1...65).map { "Output row \($0)" }.joined(separator: "\n")
+        let script = """
+            printf '%s\\n' '\(passage)'
+            printf '%s\\n' '\(rows)'
+            printf '%s\\n' '\(below)'
+            exec /bin/cat
+            """
+        let view = pool.view(for: terminal)
+        defer { pool.release(terminal) }
+        view.workingDirectory = NSTemporaryDirectory()
+        view.command = buildGhosttyShellCommand(argv: ["/bin/sh", "-c", script], env: [:])
+        view.setFrameSize(CGSize(width: 320, height: 360))
+        view.createSurface(manager: manager)
+        // Offscreen surfaces do not get display callbacks. Draw them here so
+        // the native renderer publishes its scrollbar through the app callback.
+        let surface = try #require(view.surface)
+        ghostty_surface_set_occlusion(surface, true)
+        try await waitForTerminal(view, timeout: .seconds(5)) {
+            ghostty_surface_draw(surface)
+            return view.scrollbar.map { $0.offset > 0 } == true && terminalViewport(view).contains(below)
+        }
+        let bottom = try #require(view.scrollbar?.offset)
+
+        func chat(reading text: String) -> SessionChatModel {
+            let model = SessionChatModel()
+            let key = ChatItemKey(sourceGen: "fixture", recordLocator: "0", partOrdinal: 0)
+            let item = ChatItem(key: key, content: .message(body: .init(text)))
+            let turn = ChatTurn(key: key, conversation: .init(harness: nil, agentSessionID: "fixture"),
+                                state: .ended, items: [item])
+            model.apply(.available(ChatTranscript(source: .read, turns: [turn])))
+            model.restoreReadingPlace(key, savedAt: .now) { _ in }
+            return model
+        }
+        let missing = chat(reading: "This passage does not exist in the terminal.")
+        // Output can advance before the next scrollbar callback. A miss must
+        // restore the live bottom before another search can move the viewport.
+        let extra = "One more line\r\n"
+        ghostty_surface_process_output(surface, extra, UInt(extra.utf8.count))
+        let latest = terminalViewport(view)
+        try #require(latest.contains(below) && latest.contains("One more line"))
+        pool.enterTerminal(terminal, from: missing)
+        #expect(view.scrollbar?.offset == bottom)
+        #expect(terminalViewport(view) == latest)
+
+        let found = chat(reading: passage)
+        pool.enterTerminal(terminal, from: found)
+        try await waitForTerminal(view, timeout: .seconds(5)) {
+            ghostty_surface_draw(surface)
+            return view.scrollbar.map { $0.offset < bottom } == true && terminalViewport(view).contains(passage)
+        }
+        let detached = try #require(view.scrollbar?.offset)
+        let reading = terminalViewport(view)
+
+        pool.enterTerminal(terminal, from: missing)
+        #expect(view.scrollbar?.offset == detached)
+        #expect(terminalViewport(view) == reading)
+    }
+
     @Test("Link hover classifies the target or refusal and changes the cursor")
     @MainActor
     func hyperlinkHover() {
@@ -210,7 +276,7 @@ struct TerminalFeedbackTests {
     func copyNoticeOwnership() {
         let firstPool = GhosttySurfacePool()
         let secondPool = GhosttySurfacePool()
-        let terminal = TerminalIdentity.shell("copy-notice", machineId: fixtureMachineId)
+        let terminal = TerminalIdentity.shell("copy-notice", workspaceId: .init(rawValue: "ws_fixture"), machineId: fixtureMachineId)
         let first = firstPool.view(for: terminal)
         _ = secondPool.view(for: terminal)
         for message in ["Copied 1 line", nil] {
@@ -231,7 +297,7 @@ struct TerminalFeedbackTests {
         _ = NSApplication.shared
         let manager = GhosttyManager.shared
         manager.initialize()
-        let view = GhosttyMetalView(terminal: .shell("feedback-proof", machineId: "fixture"))
+        let view = GhosttyMetalView(terminal: .shell("feedback-proof", workspaceId: .init(rawValue: "ws_fixture"), machineId: "fixture"))
         view.workingDirectory = NSTemporaryDirectory()
         let fixture = ProcessInfo.processInfo.environment["LOOPFLOW_TERMINAL_FEEDBACK_INPUT"]
         view.command = fixture.flatMap {

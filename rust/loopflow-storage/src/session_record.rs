@@ -580,7 +580,10 @@ pub fn reduce_usage(turns: &[crate::session::Turn]) -> SessionUsage {
         input_tokens: sum(|usage| usage.input_tokens, &mut gaps),
         output_tokens: sum(|usage| usage.output_tokens, &mut gaps),
         total_input_tokens: sum(|usage| usage.total_input_tokens, &mut gaps),
-        peak_input_tokens: max(|usage| usage.peak_input_tokens, &mut gaps),
+        peak_input_tokens: max_u64(
+            turns.iter().map(crate::session::Turn::peak_context),
+            &mut gaps,
+        ),
         context_window_tokens: max(|usage| usage.context_window_tokens, &mut gaps),
         reasoning_tokens: sum(|usage| usage.reasoning_tokens, &mut gaps),
         cache_read_tokens: sum(|usage| usage.cache_read_tokens, &mut gaps),

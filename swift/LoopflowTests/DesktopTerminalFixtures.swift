@@ -1,8 +1,6 @@
-#if os(macOS) && canImport(GhosttyKit)
+#if os(macOS)
 import AppKit
-import Loopflow
 import Testing
-@testable import LoopflowMac
 
 func terminalKeyEvent(_ text: String, _ code: UInt16, _ flags: NSEvent.ModifierFlags = [],
                       type: NSEvent.EventType = .keyDown, unmodified: String? = nil,
@@ -12,6 +10,10 @@ func terminalKeyEvent(_ text: String, _ code: UInt16, _ flags: NSEvent.ModifierF
         characters: text, charactersIgnoringModifiers: unmodified ?? text,
         isARepeat: repeating, keyCode: code))
 }
+
+#if canImport(GhosttyKit)
+import Loopflow
+@testable import LoopflowMac
 
 // The Session relay keeps its status connection open while echoing terminal input.
 let echoingSessionRelay = buildGhosttyShellCommand(argv: ["/bin/sh", "-c", #"""
@@ -80,4 +82,5 @@ func withPreparedSession(provider providerScript: String,
     }
     await server.stop()
 }
+#endif
 #endif

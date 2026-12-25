@@ -2,7 +2,7 @@
 //! providers, token extraction from vendor CLI artifacts, and store-direct
 //! persistence into store provider tokens.
 //!
-//! Called in-process by `lf machine login`. Each attempt retains its completion until
+//! Called in-process by `lf machine auth login`. Each attempt retains its completion until
 //! consumed, including credential persistence failure. Stored tokens own durable
 //! credential state; they do not establish whether a new attempt succeeded.
 
@@ -3038,7 +3038,7 @@ mod tests {
         assert!(!Provider::Linear.api_key_bills_per_token());
         assert_eq!(
             Provider::Linear.api_key_configure_error(),
-            Some("Linear requires OAuth. Run 'lf machine login linear' to connect.")
+            Some("Linear requires OAuth. Run 'lf machine auth login linear' to connect.")
         );
         // Refresh is wired: Linear resolves a PM OAuth endpoint.
         assert!(pm_oauth(Provider::Linear).is_some());
@@ -3052,7 +3052,7 @@ mod tests {
                 default_brokers(None)
                     .iter()
                     .any(|broker| broker.provider() == provider),
-                "`lf machine login {provider}` needs a registered broker"
+                "`lf machine auth login {provider}` needs a registered broker"
             );
         }
     }
@@ -3453,7 +3453,7 @@ mod tests {
     fn pm_provider_configure_errors_point_to_oauth() {
         assert_eq!(
             Provider::Linear.api_key_configure_error(),
-            Some("Linear requires OAuth. Run 'lf machine login linear' to connect.")
+            Some("Linear requires OAuth. Run 'lf machine auth login linear' to connect.")
         );
         assert_eq!(Provider::Claude.api_key_configure_error(), None);
     }

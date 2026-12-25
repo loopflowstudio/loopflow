@@ -6,8 +6,10 @@ Publish the current change as a ready PR once it meets the caller's bar for publ
 
 Read the diff against its actual base, uncommitted work included, next to the
 outcome wanted and what was checked. A finished implementation step doesn't
-mean the behavior works. Fix clear gaps; if the change isn't ready, return the
-concrete blocker.
+mean the behavior works. Before the first push, fix clear gaps and small polish
+(lint, typos, missed callsites, small items the plan deferred) and delete the
+deferred entries you fixed; if the change isn't ready, return the concrete
+blocker.
 
 Run `lf sync` and resolve conflicts in place: they are routine work, never a
 question, and a published PR merges cleanly with its base. Write

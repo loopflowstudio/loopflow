@@ -19,6 +19,10 @@ pub use loopflow_storage::sqlite::task_work::{END, START};
 pub struct CapturedGraph {
     pub name: String,
     pub steps: Vec<ConcreteStep>,
+    /// Written inline for one Run rather than found by name; captures from
+    /// before ephemeral Flows existed are all named.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub ephemeral: bool,
 }
 
 /// A place in the captured steps: the top level, or inside XOR paths.
@@ -128,7 +132,57 @@ impl CapturedGraph {
         Ok(Some(Self {
             name: graph.name,
             steps,
+            ephemeral: false,
         }))
+    }
+
+    /// Compile an ephemeral Flow from inline Graph YAML.
+    pub fn compile_inline(content: &str, repo: &Path) -> Result<Self, LoadError> {
+        let graph = crate::graph::parse_inline_graph(content, repo)?;
+        if graph.items.is_empty() {
+            return Err(LoadError::InvalidGraph(
+                "an ephemeral Flow has no steps".into(),
+            ));
+        }
+        let steps = compile_graph(&graph, repo)?;
+        Ok(Self {
+            name: graph.name,
+            steps,
+            ephemeral: true,
+        })
+    }
+
+    /// Persist checkout paths, never the temporary revision view's paths.
+    pub(crate) fn rebase_sources(&mut self, root: &Path, checkout: &Path) {
+        fn rebase_skill(skill: &mut crate::graph::Skill, root: &Path, checkout: &Path) {
+            let source = skill.source.as_mut().map(|source| &mut source.path);
+            let occurrence = skill
+                .occurrence
+                .as_mut()
+                .and_then(|occurrence| occurrence.path.as_mut());
+            for path in source.into_iter().chain(occurrence) {
+                if let Ok(relative) = path.strip_prefix(root) {
+                    *path = checkout.join(relative);
+                }
+            }
+        }
+
+        fn rebase(steps: &mut [ConcreteStep], root: &Path, checkout: &Path) {
+            for step in steps {
+                match step {
+                    ConcreteStep::Skill(step) => rebase_skill(&mut step.skill, root, checkout),
+                    ConcreteStep::Xor(branch) => {
+                        rebase_skill(&mut branch.router, root, checkout);
+                        for path in branch.paths.values_mut() {
+                            rebase(&mut path.steps, root, checkout);
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+
+        rebase(&mut self.steps, root, checkout);
     }
 
     /// The first step answering to `name`; `start` is the first step.
@@ -653,7 +707,7 @@ impl TaskGraph {
                 let sentence = match pause {
                     Some(PauseStage::Stopping) => format!("Pausing at {step}."),
                     Some(PauseStage::Held) => {
-                        format!("Paused at {step}. `lf task run` continues it.")
+                        format!("Paused at {step}. `lf run` continues it.")
                     }
                     None => breakpoint_sentence(&step, stop),
                 };
@@ -697,7 +751,7 @@ impl TaskGraph {
                         format!("Paused at {step}. Auto is off.")
                     }
                     Some(PauseStage::Held) => {
-                        format!("Paused at {step}. `lf task run` continues it.")
+                        format!("Paused at {step}. `lf run` continues it.")
                     }
                     None => sentence,
                 };
@@ -736,7 +790,7 @@ impl TaskGraph {
                     format!("Pausing at {label} ({at} is {verb}).")
                 } else if !run.running {
                     if pause.is_none() {
-                        format!("Stopped {}. `lf task run` starts it again.", location())
+                        format!("Stopped {}. `lf run` starts it again.", location())
                     } else if auto == Some(AutoState::Off)
                         && place
                             .as_ref()
@@ -744,7 +798,7 @@ impl TaskGraph {
                     {
                         format!("Paused {}. Auto is off.", location())
                     } else {
-                        format!("Paused {}. `lf task run` continues it.", location())
+                        format!("Paused {}. `lf run` continues it.", location())
                     }
                 } else {
                     let running = if label == at {
@@ -834,11 +888,9 @@ pub(crate) fn cached_merges(merges: fn(&[String]) -> bool) -> impl FnMut(&[Strin
 }
 
 /// Name the committed file a teammate's graph selection needs.
-pub fn missing_graph(name: &str) -> String {
-    format!(
-        "graph {name:?} is unavailable: add .lf/graphs/{name}.yaml \
-         (a teammate's graph arrives when its commit is merged or pulled)"
-    )
+pub fn missing_graph(name: &str, repo: &Path) -> String {
+    let directory = crate::graph::flow_directory(repo);
+    format!("Flow {name:?} was not found in {directory}/ or the builtins. See `lf flow ls`.")
 }
 
 pub(crate) fn validate_graph_name(name: &str) -> Result<(), String> {
@@ -1016,7 +1068,7 @@ pub(crate) mod tests {
         let stopped = read("plan", Some(("implement", false)), None);
         assert_eq!(
             stopped.sentence,
-            "Stopped in build at implement. `lf task run` starts it again."
+            "Stopped in build at implement. `lf run` starts it again."
         );
         let merge_wait = read("land", None, None);
         assert_eq!(merge_wait.current_step, Some(4));
@@ -1141,7 +1193,7 @@ pub(crate) mod tests {
                 "implement",
                 PauseStage::Held,
                 false,
-                "Paused in build at implement. `lf task run` continues it.",
+                "Paused in build at implement. `lf run` continues it.",
                 Run,
                 "Run: build · implement",
             ),
@@ -1192,7 +1244,7 @@ pub(crate) mod tests {
                 test_merges,
             )
             .sentence,
-            "Paused at after-ship-review. `lf task run` continues it."
+            "Paused at after-ship-review. `lf run` continues it."
         );
     }
 
@@ -1226,13 +1278,13 @@ pub(crate) mod tests {
                 &land,
                 Some(AutoState::On),
                 Run,
-                "Paused in deliver at land. `lf task run` continues it.",
+                "Paused in deliver at land. `lf run` continues it.",
             ),
             (
                 &land,
                 None,
                 Run,
-                "Paused in deliver at land. `lf task run` continues it.",
+                "Paused in deliver at land. `lf run` continues it.",
             ),
             (
                 &land,
@@ -1244,7 +1296,7 @@ pub(crate) mod tests {
                 &implement,
                 Some(AutoState::Off),
                 Run,
-                "Paused in build at implement. `lf task run` continues it.",
+                "Paused in build at implement. `lf run` continues it.",
             ),
         ] {
             let reading = read(cursor, auto);
@@ -1277,7 +1329,7 @@ pub(crate) mod tests {
         assert_eq!(parked.control.label, "after-demo");
         assert_eq!(
             parked.sentence,
-            "Paused at after-demo. `lf task run` continues it."
+            "Paused at after-demo. `lf run` continues it."
         );
     }
 

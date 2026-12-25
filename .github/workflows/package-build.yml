@@ -92,7 +92,7 @@ jobs:
           package-smoke/lf --version
           package-smoke/lf --help > /dev/null
           # A fresh runner has no ~/.lf; a temporary home keeps the store disposable.
-          LF_HOME="$RUNNER_TEMP/package-smoke-home" package-smoke/lf list > /dev/null
+          LF_HOME="$RUNNER_TEMP/package-smoke-home" package-smoke/lf skill ls > /dev/null
           if [ -n "${LOOPFLOW_RELEASE_TAG}" ]; then
             expected="${LOOPFLOW_RELEASE_TAG##*/}"
             expected="${expected#v}"

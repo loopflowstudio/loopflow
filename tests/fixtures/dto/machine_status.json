@@ -1,8 +1,4 @@
 {
-  "read": {
-    "kind": "machine.status",
-    "machine": "home_11111111111111111111111111111111"
-  },
   "status": [
     {
       "state": "reachable",

@@ -3,8 +3,8 @@ public struct SessionTranscriptWindow: Sendable {
     private let earlierLimit: Int?
     private let expansionBytes: Int?
     private var tail: SessionTranscriptPage?
-    private var earlier: [SessionTranscriptPage] = []
-    private var bridge: [SessionTranscriptPage] = []
+    private var earlier: [TranscriptConversation] = []
+    private var bridge: [TranscriptConversation] = []
     private var chunks: [ChunkSlot: LoadedText] = [:]
 
     public init(earlierLimit: Int? = nil, expansionBytes: Int? = nil) {
@@ -12,13 +12,13 @@ public struct SessionTranscriptWindow: Sendable {
         self.expansionBytes = expansionBytes
     }
 
-    public var older: String? { (earlier.first ?? tail)?.window.older }
+    public var older: String? { (earlier.first ?? tail?.conversation)?.window.older }
     public var atHistoryLimit: Bool { earlierLimit.map { earlier.count >= $0 } ?? false }
 
     public func isSameSource(as page: SessionTranscriptPage) -> Bool {
-        guard let tail, tail.window.sourceGen == page.window.sourceGen else { return false }
-        switch (tail.sourceState, page.sourceState) {
-        case (.noConversation, .noConversation), (.read, .read), (.factsOnly, .factsOnly): return true
+        guard let tail, tail.conversation?.window.sourceGen == page.conversation?.window.sourceGen else { return false }
+        switch (tail.conversation?.content, page.conversation?.content) {
+        case (nil, nil), (.read, .read), (.factsOnly, .factsOnly): return true
         default: return false
         }
     }
@@ -26,22 +26,23 @@ public struct SessionTranscriptWindow: Sendable {
     /// Returns whether previously loaded history had to be dropped.
     @discardableResult
     public mutating func replaceTail(_ page: SessionTranscriptPage) -> Bool {
-        if case .unreadable = page.sourceState { return false }
+        if case .unreadable = page.conversation?.content { return false }
         let hadHistory = !earlier.isEmpty
         if let tail {
             if !isSameSource(as: page) {
                 discardHistory()
-            } else if hadHistory, tail.window.older != page.window.older {
-                let keys = Set(page.turns.lazy.flatMap(\.items).map(\.key))
-                func overlaps(_ page: SessionTranscriptPage) -> Bool {
-                    page.turns.lazy.flatMap(\.items).contains { keys.contains($0.key) }
+            } else if hadHistory, let previous = tail.conversation, let next = page.conversation,
+                      previous.window.older != next.window.older {
+                let keys = Set(next.readTurns.lazy.flatMap(\.items).map(\.key))
+                func overlaps(_ conversation: TranscriptConversation) -> Bool {
+                    conversation.readTurns.lazy.flatMap(\.items).contains { keys.contains($0.key) }
                 }
                 // Do not splice disconnected history into a new tail or keep a
                 // background archive of every replacement page.
                 if earlier.contains(where: overlaps) {
                     bridge.removeAll()
-                } else if bridge.count < 8, overlaps(tail) {
-                    bridge.append(tail)
+                } else if bridge.count < 8, overlaps(previous) {
+                    bridge.append(previous)
                 } else {
                     earlier.removeAll()
                     bridge.removeAll()
@@ -54,9 +55,10 @@ public struct SessionTranscriptWindow: Sendable {
     }
 
     public mutating func prepend(_ page: SessionTranscriptPage, before cursor: String) -> Bool {
-        guard older == cursor, page.window.older != cursor, !atHistoryLimit else { return false }
-        if case .unreadable = page.sourceState { return false }
-        earlier.insert(page, at: 0)
+        guard let conversation = page.conversation,
+              older == cursor, conversation.window.older != cursor, !atHistoryLimit else { return false }
+        if case .unreadable = conversation.content { return false }
+        earlier.insert(conversation, at: 0)
         return true
     }
 
@@ -86,7 +88,7 @@ public struct SessionTranscriptWindow: Sendable {
     }
 
     public func nextChunk(for key: ChatItemKey) -> ChunkRequest? {
-        let items = pages.reversed().lazy.flatMap(\.turns).flatMap(\.items)
+        let items = conversations.reversed().lazy.flatMap(\.readTurns).flatMap(\.items)
         guard let item = items.first(where: { $0.key == key }) else { return nil }
         // The tool row has one Load more button for both payloads.
         for field in ChunkSlot.Field.allCases {
@@ -127,15 +129,15 @@ public struct SessionTranscriptWindow: Sendable {
         let more: String?
     }
 
-    private var pages: [SessionTranscriptPage] {
-        earlier + bridge + (tail.map { [$0] } ?? [])
+    private var conversations: [TranscriptConversation] {
+        earlier + bridge + (tail?.conversation.map { [$0] } ?? [])
     }
 
     private mutating func pruneChunks() {
         guard !chunks.isEmpty else { return }
         let keys = Set(chunks.keys.map(\.item))
         var newest: [ChatItemKey: TranscriptItemContent] = [:]
-        for item in pages.lazy.flatMap(\.turns).flatMap(\.items) {
+        for item in conversations.lazy.flatMap(\.readTurns).flatMap(\.items) {
             if keys.contains(item.key) { newest[item.key] = item.content }
         }
         chunks = chunks.filter { slot, loaded in
@@ -149,16 +151,24 @@ public struct SessionTranscriptWindow: Sendable {
         let conversation: ChatConversation
         let sourceGen: String
         var state: ChatTurn.State
+        var startedAt: String?
+        var provenance: TranscriptTurnProvenance?
         var items: [ChatItem] = []
     }
 
     public var transcript: ChatTranscript? {
         guard let tail else { return nil }
-        let pages = pages
-        var source = tail.sourceState.chatSource
-        if case .factsOnly(let reason, _) = source {
-            let count = pages.reduce(0) { count, page in
-                if case .factsOnly(_, let facts) = page.sourceState { return count + facts.count }
+        guard let active = tail.conversation else {
+            return ChatTranscript(source: .noConversation, session: tail.session)
+        }
+        let conversations = conversations
+        let source: ChatSource
+        switch active.content {
+        case .read: source = .read
+        case .unreadable(let reason, _): source = .unreadable(reason: reason)
+        case .factsOnly(let reason, _):
+            let count = conversations.reduce(0) { count, conversation in
+                if case .factsOnly(_, let facts) = conversation.content { return count + facts.count }
                 return count
             }
             source = .factsOnly(reason: reason, turnCount: count)
@@ -167,27 +177,29 @@ public struct SessionTranscriptWindow: Sendable {
         var turns: [Turn] = []
         var turnIndices: [ChatItemKey: Int] = [:]
         var itemIndices: [ChatItemKey: (turn: Int, item: Int)] = [:]
-        for page in pages {
-            let conversation = ChatConversation(harness: page.harness ?? "", agentSessionID: page.agentSessionId?.rawValue ?? "")
-            for (index, fragment) in page.turns.enumerated() {
+        for wire in conversations {
+            let conversation = ChatConversation(harness: wire.harness, agentSessionID: wire.agentSessionId.rawValue)
+            for (index, fragment) in wire.readTurns.enumerated() {
                 let key = fragment.key
                 let turnIndex: Int
                 if let key, let existing = turnIndices[key] {
                     turnIndex = existing
                 } else if let overlap = fragment.items.lazy.compactMap({ itemIndices[$0.key] }).first {
                     turnIndex = overlap.turn
-                } else if index == 0, (fragment.continuation || key == nil), let last = turns.last,
-                          last.conversation == conversation, last.sourceGen == page.window.sourceGen,
+                } else if index == 0, key == nil, let last = turns.last,
+                          last.conversation == conversation, last.sourceGen == wire.window.sourceGen,
                           fragment.id == nil || last.id == nil || fragment.id == last.id {
                     turnIndex = turns.count - 1
                 } else {
                     guard !fragment.items.isEmpty else { continue }
                     turnIndex = turns.count
                     turns.append(Turn(key: key, id: fragment.id, conversation: conversation,
-                                      sourceGen: page.window.sourceGen, state: fragment.state))
+                                      sourceGen: wire.window.sourceGen, state: fragment.state))
                 }
                 if let key { turnIndices[key] = turnIndex }
                 turns[turnIndex].state = fragment.state
+                if let startedAt = fragment.startedAt { turns[turnIndex].startedAt = startedAt.rawValue }
+                if let provenance = fragment.provenance { turns[turnIndex].provenance = provenance }
                 for item in fragment.items {
                     let row = chatItem(item)
                     if let existing = itemIndices[row.key] {
@@ -199,8 +211,9 @@ public struct SessionTranscriptWindow: Sendable {
                 }
             }
         }
-        return ChatTranscript(source: source, hasOlder: older != nil, turns: turns.map {
-            ChatTurn(key: $0.key, conversation: $0.conversation, state: $0.state, items: $0.items)
+        return ChatTranscript(source: source, session: tail.session, hasOlder: older != nil, turns: turns.map {
+            ChatTurn(key: $0.key, conversation: $0.conversation, state: $0.state, items: $0.items,
+                     startedAt: $0.startedAt, provenance: $0.provenance)
         })
     }
 
@@ -216,13 +229,13 @@ public struct SessionTranscriptWindow: Sendable {
         case .request(let from, let body): .request(from: from, body: text(body, .body))
         case .message(_, let body): .message(body: text(body, .body))
         case .thought(let body): .thought(body: text(body, .body))
-        case .tool(let name, let effect, let status, let input, let output, let durationMs):
-            .tool(name: name, effect: effect, status: status,
+        case .tool(let name, let effect, let status, let subject, let input, let output, let durationMs, _):
+            .tool(name: name, effect: effect, status: status, subject: subject,
                   input: input.map { text($0, .input) }, output: output.map { text($0, .output) },
                   duration: durationMs.map { .milliseconds($0) })
         case .omittedRecord(let reason, let bytes): .omittedRecord(reason: reason, sourceBytes: bytes)
         }
-        return ChatItem(key: key, at: item.at, content: content)
+        return ChatItem(key: key, at: item.at?.rawValue, content: content)
     }
 }
 
@@ -230,8 +243,8 @@ private extension TranscriptItemContent {
     func text(_ field: SessionTranscriptWindow.ChunkSlot.Field) -> TranscriptText? {
         switch (self, field) {
         case (.request(_, let body), .body), (.message(_, let body), .body), (.thought(let body), .body): body
-        case (.tool(_, _, _, let input, _, _), .input): input
-        case (.tool(_, _, _, _, let output, _), .output): output
+        case (.tool(_, _, _, _, let input, _, _, _), .input): input
+        case (.tool(_, _, _, _, _, let output, _, _), .output): output
         default: nil
         }
     }
@@ -241,16 +254,5 @@ private extension TranscriptText {
     func matchesPreview(_ other: Self) -> Bool {
         // String equality can equate different UTF-8 byte sequences.
         totalBytes == other.totalBytes && more == other.more && text.utf8.elementsEqual(other.text.utf8)
-    }
-}
-
-private extension TranscriptSourceState {
-    var chatSource: ChatSource {
-        switch self {
-        case .noConversation: .noConversation
-        case .read: .read
-        case .factsOnly(let reason, let facts): .factsOnly(reason: reason, turnCount: facts.count)
-        case .unreadable(let reason, _): .unreadable(reason: reason)
-        }
     }
 }

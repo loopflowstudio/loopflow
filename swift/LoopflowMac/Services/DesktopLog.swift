@@ -28,7 +28,7 @@ final class DesktopLog: @unchecked Sendable {
 
     /// `logs/lf.log` in `LF_HOME`, else `~/.lf`: where this process's `lf` reads log.
     /// It writes nothing until the app calls `begin`, so tests and fixture runs stay silent.
-    static let home = DesktopLog(url: WorkCache.homeDirectory.deletingLastPathComponent()
+    static let home = DesktopLog(url: DesktopPaths.homeDirectory.deletingLastPathComponent()
         .appendingPathComponent("logs", isDirectory: true)
         .appendingPathComponent("lf.log", isDirectory: false))
 

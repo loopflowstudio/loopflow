@@ -144,15 +144,11 @@ fn another_owner_makes_a_documented_shortcut_fail() {
 
 #[test]
 fn wrapped_inline_commands_are_checked_for_ambiguity() {
-    let text = "Read `lf\nstatus` or `lf help\nstatus`.\n\n```sh\nlf land --help\n```\n";
+    let text = "Read `lf\nls` or `lf help\nls`.\n\n```sh\nlf land --help\n```\n";
     let extracted = examples(text);
     assert_eq!(
         extracted,
-        [
-            (1, "lf\nstatus"),
-            (2, "lf help\nstatus"),
-            (6, "lf land --help")
-        ]
+        [(1, "lf\nls"), (2, "lf help\nls"), (6, "lf land --help")]
     );
     for (_, example) in &extracted[..2] {
         let mut args = words(example);

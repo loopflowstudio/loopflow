@@ -73,8 +73,8 @@ impl Drop for Service {
         while let Ok(db) = rusqlite::Connection::open(self.home.join("loopflow.db")) {
             let running: i64 = db
                 .query_row(
-                    "SELECT (SELECT count(*) FROM graph_processes WHERE ended_at IS NULL)
-                        + (SELECT count(*) FROM task_graphs WHERE run_pid IS NOT NULL)",
+                    "SELECT (SELECT count(*) FROM run_attempts WHERE ended_at IS NULL)
+                        + (SELECT count(*) FROM primary_runs WHERE run_pid IS NOT NULL)",
                     [],
                     |row| row.get(0),
                 )
@@ -97,16 +97,14 @@ fn task_create_answers_and_its_conversation_starts_the_graph_across_a_server_res
     let task = CreationFixture::new();
     task.repo.push();
     let id = uuid::Uuid::new_v4().to_string();
-    let change = Change::TaskCreate {
-        directory: task.repo.path().into(),
-        request_id: id.clone(),
-        request: Some("Create from the phone".into()),
+    let change = Change::WorkCreate {
+        creation_id: id.clone(),
+        parent_id: task.repository_work(),
         title: None,
-        session: None,
+        request: Some("Create from the phone".into()),
+        flow: Some("feature".into()),
+        session_id: None,
         run: true,
-        wave: None,
-        parent: None,
-        graph: Some("feature".into()),
     };
     let operation = || Operation::Write(change.clone());
     let service = Service::start(&task);
@@ -152,13 +150,14 @@ fn task_create_answers_and_its_conversation_starts_the_graph_across_a_server_res
     let mut connection = service.connect();
     let replay = connection.request(operation()).unwrap().result;
     assert_same_creation(&saved, &replay);
-    assert_eq!(replay["row"]["task"]["id"], replay["task"]["id"]);
+    assert!(replay.get("row").is_none());
     assert!(replay["task"].get("wave_id").is_none());
     let lookup = connection
         .request(Operation::Read(
             loopflow::lf::commands::read::Read::CreationGet {
-                request_id: id.clone(),
-                task: None,
+                creation_id: id.clone(),
+                work_id: None,
+                machine: None,
             },
         ))
         .unwrap();
@@ -199,7 +198,7 @@ fn task_create_answers_and_its_conversation_starts_the_graph_across_a_server_res
     let counts: (i64, i64, i64) = db
         .query_row(
             "SELECT (SELECT count(*) FROM tasks WHERE id<>repository_id),
-        (SELECT count(*) FROM graph_processes),(SELECT count(*) FROM agent_sessions)",
+        (SELECT count(*) FROM run_attempts),(SELECT count(*) FROM agent_sessions)",
             [],
             |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
         )
@@ -229,16 +228,14 @@ fn task_create_answers_and_its_conversation_checks_out_without_the_network() {
     let id = uuid::Uuid::new_v4().to_string();
     let answer = service
         .connect()
-        .request(Operation::Write(Change::TaskCreate {
-            directory: task.repo.path().into(),
-            request_id: id.clone(),
-            request: Some("Answer before the checkout".into()),
+        .request(Operation::Write(Change::WorkCreate {
+            creation_id: id.clone(),
+            parent_id: task.repository_work(),
             title: None,
-            session: None,
+            request: Some("Answer before the checkout".into()),
+            flow: Some("feature".into()),
+            session_id: None,
             run: true,
-            wave: None,
-            parent: None,
-            graph: Some("feature".into()),
         }))
         .unwrap()
         .result;
@@ -251,17 +248,16 @@ fn task_create_answers_and_its_conversation_checks_out_without_the_network() {
         .as_array()
         .unwrap()
         .is_empty());
-    assert_eq!(answer["row"]["graph_name"], "feature");
-    assert_eq!(answer["row"]["section"], "working");
+    assert!(answer.get("row").is_none());
     let db = rusqlite::Connection::open(task.home.path().join("loopflow.db")).unwrap();
     let graphs = || -> i64 {
-        db.query_row("SELECT count(*) FROM graph_processes", [], |row| row.get(0))
+        db.query_row("SELECT count(*) FROM run_attempts", [], |row| row.get(0))
             .unwrap()
     };
     // The admission took up the Graph.
     assert!(db
         .query_row(
-            "SELECT EXISTS(SELECT 1 FROM task_graphs WHERE task_id=?1)",
+            "SELECT EXISTS(SELECT 1 FROM primary_runs WHERE task_id=?1)",
             [answer["task"]["id"].as_str().unwrap()],
             |row| row.get::<_, bool>(0),
         )
@@ -396,7 +392,7 @@ fn task_create_takes_the_ready_checkout_and_leaves_another() {
         String::from_utf8_lossy(&pruned.stderr)
     );
     assert!(ready.join(".git").is_file());
-    let listed = task.run(&["wt", "list", "--json"]);
+    let listed = task.run(&["wt", "ls", "--json"]);
     assert!(!String::from_utf8_lossy(&listed.stdout).contains(".ready"));
     // Deleting it by hand leaves Git's registration; the next Start replaces it.
     fs::remove_dir_all(&ready).unwrap();
@@ -493,7 +489,7 @@ fn a_stopped_setup_shows_on_the_task_and_a_reopened_conversation_retries_it() {
             assert!(reason.starts_with("Setup stopped"), "{text}");
             assert!(
                 reason.ends_with(&format!(
-                    "Reopen the conversation or run `lf work run {issue}` to retry."
+                    "Reopen the conversation or run `lf run {issue}` to retry."
                 )),
                 "{text}"
             );
@@ -636,6 +632,18 @@ fn task_create_runs_its_provider_in_the_held_session_resume() {
 }
 
 impl CreationFixture {
+    /// The repository's own Work, which top-level Work is filed under.
+    fn repository_work(&self) -> loopflow_model::id::WorkId {
+        let store =
+            loopflow_execution::store::open_sqlite(&self.home.path().join("loopflow.db")).unwrap();
+        let repository = loopflow_execution::repository::location::ensure_repository(
+            &store,
+            self.repo.path().canonicalize().unwrap().to_str().unwrap(),
+        )
+        .unwrap();
+        loopflow_model::id::WorkId::parse(repository.as_str()).unwrap()
+    }
+
     /// `<pid> <parent's command line>` of the conversation's provider.
     fn provider_parent(&self) -> String {
         let parents = self.home.path().join("provider-parents");
@@ -671,7 +679,7 @@ impl CreationFixture {
         );
         fixture.repo.create_file(
             ".lf/graphs/gate.yaml",
-            "- cmd: graph show absent-fixture-graph\n",
+            "- cmd: flow show absent-fixture-graph\n",
         );
         fixture.repo.stage_all();
         fixture.repo.commit("Fixture Graphs");
@@ -681,7 +689,7 @@ impl CreationFixture {
             fs::write(&path, text).unwrap();
             fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
         }
-        let output = fixture.run(&["config", "repository", "--json"]);
+        let output = fixture.run(&["repo", "--json"]);
         assert!(
             output.status.success(),
             "{}",
@@ -716,7 +724,7 @@ impl CreationFixture {
     fn start(&self, request: &str) -> String {
         let before: i64 = rusqlite::Connection::open(self.home.path().join("loopflow.db"))
             .unwrap()
-            .query_row("SELECT count(*) FROM graph_processes", [], |row| row.get(0))
+            .query_row("SELECT count(*) FROM run_attempts", [], |row| row.get(0))
             .unwrap();
         let output = self.run(&[
             "task", "create", request, "--run", "--graph", "feature", "--json",
@@ -730,7 +738,7 @@ impl CreationFixture {
         let db = rusqlite::Connection::open(self.home.path().join("loopflow.db")).unwrap();
         let deadline = Instant::now() + Duration::from_secs(30);
         while db
-            .query_row("SELECT count(*) FROM graph_processes", [], |row| {
+            .query_row("SELECT count(*) FROM run_attempts", [], |row| {
                 row.get::<_, i64>(0)
             })
             .unwrap()
@@ -795,7 +803,7 @@ impl CreationFixture {
         let db = rusqlite::Connection::open(self.home.path().join("loopflow.db")).unwrap();
         let deadline = Instant::now() + Duration::from_secs(30);
         while db
-            .query_row("SELECT count(*) FROM graph_processes", [], |row| {
+            .query_row("SELECT count(*) FROM run_attempts", [], |row| {
                 row.get::<_, i64>(0)
             })
             .unwrap()
@@ -815,7 +823,7 @@ impl CreationFixture {
         loop {
             let active: i64 = db
                 .query_row(
-                    "SELECT count(*) FROM graph_processes WHERE ended_at IS NULL",
+                    "SELECT count(*) FROM run_attempts WHERE ended_at IS NULL",
                     [],
                     |row| row.get(0),
                 )
@@ -860,7 +868,7 @@ fn task_create_request_recovers_lost_replies_without_repeating_start() {
     task.wait_for_graph_start();
     task.wait_for_graphs();
     let counts = || -> (i64, i64, i64) {
-        db.query_row("SELECT (SELECT count(*) FROM tasks WHERE id<>repository_id), (SELECT count(*) FROM graph_processes), (SELECT count(*) FROM agent_sessions)", [], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).unwrap()
+        db.query_row("SELECT (SELECT count(*) FROM tasks WHERE id<>repository_id), (SELECT count(*) FROM run_attempts), (SELECT count(*) FROM agent_sessions)", [], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?))).unwrap()
     };
     let after = counts();
     let retry = task.run(&args);
@@ -887,8 +895,9 @@ fn task_create_request_recovers_lost_replies_without_repeating_start() {
         .connect()
         .request(loopflow::server::wire::Operation::Read(
             loopflow::lf::commands::read::Read::CreationGet {
-                request_id: id,
-                task: None,
+                creation_id: id,
+                work_id: None,
+                machine: None,
             },
         ))
         .unwrap()
@@ -955,7 +964,7 @@ fn batch_creation_returns_the_original_runs_success_after_a_failed_attempt() {
         &shim,
         format!(
             r#"#!/bin/sh
-if [ "$*" = 'graph show absent-fixture-graph' ]; then
+if [ "$*" = 'flow show absent-fixture-graph' ]; then
   if [ -f "$LF_HOME/first-attempt" ]; then
     printf -- '- cmd: help task\n' > .lf/graphs/absent-fixture-graph.yaml
   else
@@ -1100,6 +1109,41 @@ fn assert_same_creation(first: &serde_json::Value, repeated: &serde_json::Value)
 }
 
 #[test]
+fn work_tree_subscription_reads_work_created_after_admission() {
+    use loopflow::lf::commands::read::Read;
+    use loopflow::server::wire::Operation;
+
+    let fixture = CreationFixture::new();
+    let service = Service::start(&fixture);
+    let mut client = service.connect();
+    let id = client
+        .subscribe(Operation::Read(Read::WorkList {
+            root: None,
+            depth: None,
+            include_ended: false,
+        }))
+        .unwrap();
+    let initial = client.reading(&id).unwrap().unwrap();
+    assert_eq!(initial["body"]["works"][0]["title"], "My Work");
+
+    let output = fixture.run(&["work", "create", "Atlas planning update", "--json"]);
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let created: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    loop {
+        let frame = client.reading(&id).unwrap().unwrap();
+        let works = frame["body"]["works"].as_array().unwrap();
+        if works.iter().any(|work| work["id"] == created["task"]["id"]) {
+            assert_ne!(frame["body"]["revisions"], initial["body"]["revisions"]);
+            break;
+        }
+    }
+}
+
+#[test]
 fn work_tree_acceptance_preserves_identity_inheritance_and_local_pins() {
     let fixture = CreationFixture::new();
     fixture.repo.push();
@@ -1116,14 +1160,9 @@ fn work_tree_acceptance_preserves_identity_inheritance_and_local_pins() {
     let platform = json(&["work", "create", "--name", "platform", "--json"]);
     assert_eq!(platform["task"]["status"], "unstarted");
     let area = json(&["work", "status", "platform", "--json"]);
-    assert_eq!(
-        json(&["wave", "status", "platform", "--json"])["task"],
-        area["task"]
-    );
-    assert_eq!(
-        json(&["wave", "show", "platform", "--json"])["task"],
-        json(&["work", "show", "platform", "--json"])["task"],
-    );
+    let saved_area = json(&["work", "show", "platform", "--json"]);
+    assert_eq!(saved_area["work"]["id"], area["task"]["id"]);
+    assert_eq!(saved_area["work"]["parent_id"], area["task"]["parent_id"]);
     assert_eq!(area["parent"]["id"], platform["task"]["parent_id"]);
     let root = json(&[
         "work",
@@ -1174,7 +1213,7 @@ fn work_tree_acceptance_preserves_identity_inheritance_and_local_pins() {
     assert_eq!(uuid.to_string(), parent_id);
     let compact = uuid.simple().to_string();
     assert_eq!(
-        json(&["work", "show", &compact[..12], "--json"])["task"]["id"],
+        json(&["work", "show", &compact[..12], "--json"])["work"]["id"],
         parent_id
     );
     let inventory = json(&["work", "list", "--work", "platform/sync", "--json"]);
@@ -1191,7 +1230,6 @@ fn work_tree_acceptance_preserves_identity_inheritance_and_local_pins() {
         assert_eq!(&filed["task"][field], value, "{field}");
     }
     assert_eq!(filed["task"]["parent_id"], sync["task"]["id"]);
-    assert_eq!(filed["task"]["area_id"], sync["task"]["id"]);
     run(&["--work", parent_id, "config", "set", "graph", "code"]);
     let child = json(&[
         "task",
@@ -1213,7 +1251,8 @@ fn work_tree_acceptance_preserves_identity_inheritance_and_local_pins() {
         "Transport stays independent of SSH"
     );
     run(&["work", "update", parent_id, "--name", "loose"]);
-    let desktop = json(&["plan", "list", "--all", "--json"]);
+    let desktop =
+        crate::support::plan_list(fixture.home.path(), fixture.repo.path(), None, None, true);
     let tasks = desktop["tasks"]["items"].as_array().unwrap();
     for id in [parent_id, child_id] {
         let row = tasks.iter().find(|row| row["task"]["id"] == id).unwrap();
@@ -1235,7 +1274,7 @@ fn work_tree_acceptance_preserves_identity_inheritance_and_local_pins() {
     )
     .unwrap();
     db.execute(
-        "INSERT INTO task_graphs(task_id,graph,step,updated_at) VALUES(?1,?2,'start',1)",
+        "INSERT INTO runs(task_id,graph,step,updated_at) VALUES(?1,?2,'start',1)",
         rusqlite::params![parent_id, r#"{"name":"feature","steps":[]}"#],
     )
     .unwrap();
@@ -1285,8 +1324,8 @@ fn work_tree_acceptance_preserves_identity_inheritance_and_local_pins() {
         "--description",
         "A saved brief",
     ]);
-    run(&["work", "pin", "work-tree"]);
-    let detail = json(&["work", "show", "work-tree", "--json"]);
+    run(&["work", "attend", "work-tree"]);
+    let detail = json(&["work", "pane", "work-tree", "--json"]);
     assert_eq!(detail["task"]["description"], "A saved brief");
     assert_eq!(detail["row"]["task"]["area_id"], sync["task"]["id"]);
     assert_eq!(detail["row"]["task"]["short_name"], "work-tree");
@@ -1297,17 +1336,18 @@ fn work_tree_acceptance_preserves_identity_inheritance_and_local_pins() {
     assert_eq!(detail["links"], detail["row"]["task"]["links"]);
     assert_eq!(detail["links"][0]["work_id"], platform["task"]["id"]);
     assert_eq!(detail["links"][0]["external_id"], "external-project");
-    let child_detail = json(&["work", "show", child_id, "--json"]);
+    let child_detail = json(&["work", "pane", child_id, "--json"]);
     assert_eq!(child_detail["row"]["task"]["parent_id"], parent_id);
     assert_eq!(child_detail["row"]["task"]["area_id"], sync["task"]["id"]);
     assert_eq!(child_detail["row"]["task"]["rank_area_id"], parent_id);
     assert_eq!(child_detail["links"], detail["links"]);
-    let desktop = json(&["plan", "list", "--all", "--json"]);
+    let desktop =
+        crate::support::plan_list(fixture.home.path(), fixture.repo.path(), None, None, true);
     let inventory = desktop["tasks"]["items"].as_array().unwrap();
     assert!(inventory
         .iter()
         .any(|row| { row["task"]["id"] == parent_id && row["section"] == "working" }));
-    run(&["work", "unpin", "work-tree"]);
+    run(&["work", "unattend", "work-tree"]);
     let inherited = json(&["memory", "list", "--work", child_id, "--json"]);
     assert_eq!(inherited["selected"], child_id);
     let entry = &inherited["entries"][0];
@@ -1367,8 +1407,8 @@ fn work_tree_acceptance_preserves_identity_inheritance_and_local_pins() {
         area_link,
         run(&[
             "open",
-            "--wave",
-            "platform/sync",
+            "--work",
+            sync["task"]["id"].as_str().unwrap(),
             "--link",
             "--format",
             "markdown"
@@ -1383,7 +1423,7 @@ fn work_tree_acceptance_preserves_identity_inheritance_and_local_pins() {
             "--format",
             "markdown"
         ]),
-        run(&["open", "--task", parent_id, "--link", "--format", "markdown"])
+        run(&["open", "--work", parent_id, "--link", "--format", "markdown"])
     );
     let local = fixture
         .command()
@@ -1413,12 +1453,12 @@ fn work_tree_acceptance_preserves_identity_inheritance_and_local_pins() {
         json(&["work", "status", child_id, "--json"])["parent"]["id"],
         parent_id
     );
-    run(&["work", "pin", "platform/sync"]);
+    run(&["work", "attend", "platform/sync"]);
     let pinned = json(&[
         "work",
         "list",
         "--named",
-        "--pinned",
+        "--attended",
         "--state",
         "unstarted",
         "--json",
@@ -1426,23 +1466,10 @@ fn work_tree_acceptance_preserves_identity_inheritance_and_local_pins() {
     assert_eq!(pinned[0]["task"]["short_name"], "sync");
     assert_eq!(pinned[0]["section"], "area");
     assert_eq!(pinned.as_array().unwrap().len(), 1);
-    run(&["work", "unpin", "platform/sync"]);
+    run(&["work", "unattend", "platform/sync"]);
     assert_eq!(
-        json(&["work", "list", "--pinned", "--json"]),
+        json(&["work", "list", "--attended", "--json"]),
         serde_json::json!([])
-    );
-    assert_eq!(run(&["wave", "list"]), run(&["work", "list", "--named"]));
-    let planning_records = |args: &[&str]| {
-        json(args)
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|row| row["task"].clone())
-            .collect::<Vec<_>>()
-    };
-    assert_eq!(
-        planning_records(&["wave", "list", "--json"]),
-        planning_records(&["work", "list", "--named", "--json"]),
     );
     assert!(!fixture.run(&["work", "list", "--tree"]).status.success());
     let failed = fixture.run(&["work", "complete", "platform"]);
@@ -1455,8 +1482,10 @@ fn work_tree_acceptance_preserves_identity_inheritance_and_local_pins() {
     );
     let retired = json(&[
         "work",
-        "retire",
+        "abandon",
         "platform/sync",
+        "--children",
+        "rehome",
         "--reason",
         "Fold into platform",
         "--json",
@@ -1495,6 +1524,21 @@ fn work_tree_acceptance_preserves_identity_inheritance_and_local_pins() {
     ]);
     assert_eq!(closed["tasks"].as_array().unwrap().len(), 1);
     assert_eq!(closed["tasks"][0]["task"]["id"], platform["task"]["id"]);
+    let legacy = json(&[
+        "work",
+        "closed-tasks",
+        platform["task"]["id"].as_str().unwrap(),
+        "--json",
+    ]);
+    let platform_row = legacy["tasks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["task"]["id"] == platform["task"]["id"])
+        .unwrap_or_else(|| panic!("closed Work missing from {legacy}"));
+    assert!(platform_row.get("selection_states").is_some());
+    assert!(closed["tasks"][0].get("selection_states").is_none());
+
     let ended = json(&["work", "create", "--name", "scratch-a", "--json"]);
     let remaining = json(&[
         "work",
@@ -1504,19 +1548,14 @@ fn work_tree_acceptance_preserves_identity_inheritance_and_local_pins() {
         "scratch-a",
         "--json",
     ]);
+    let id = remaining["task"]["id"].as_str().unwrap();
+    let refused = fixture.run(&["work", "abandon", "scratch-a"]);
+    assert!(!refused.status.success());
+    run(&["work", "abandon", id]);
     let receipt = String::from_utf8(run(&["work", "abandon", "scratch-a"])).unwrap();
     assert!(receipt.starts_with("scratch-a: canceled"), "{receipt}");
-    let id = remaining["task"]["id"].as_str().unwrap();
     let retained = json(&["work", "status", id, "--json"]);
     assert_eq!(retained["parent"]["id"], ended["task"]["id"]);
-    let tree = String::from_utf8(run(&["work", "list"])).unwrap();
-    let ended_heading = format!("{} (ended)", ended["task"]["id"].as_str().unwrap());
-    assert!(
-        tree.lines()
-            .zip(tree.lines().skip(1))
-            .any(|(a, b)| a == ended_heading && b.starts_with("  ") && b.ends_with("Under A")),
-        "{tree}"
-    );
     run(&["work", "reopen", "scratch-a"]);
     let reopened = json(&["work", "status", "scratch-a", "--json"]);
     assert_eq!(reopened["task"]["id"], ended["task"]["id"]);
@@ -1537,11 +1576,13 @@ fn work_tree_acceptance_preserves_identity_inheritance_and_local_pins() {
     let unnamed = json(&["work", "create", "To retire", "--json"]);
     let unnamed = unnamed["task"]["id"].as_str().unwrap();
     let lifted = json(&["work", "create", "To lift", "--parent", unnamed, "--json"]);
-    let receipt = String::from_utf8(run(&["work", "retire", unnamed])).unwrap();
+    let refused = fixture.run(&["work", "abandon", unnamed]);
+    assert!(!refused.status.success());
     assert!(
-        receipt.contains("moved 1 open child to repository"),
-        "{receipt}"
+        String::from_utf8_lossy(&refused.stderr).contains("open child"),
+        "{refused:?}"
     );
+    run(&["work", "abandon", unnamed, "--children", "rehome"]);
     let lifted = json(&[
         "work",
         "status",
@@ -1549,7 +1590,7 @@ fn work_tree_acceptance_preserves_identity_inheritance_and_local_pins() {
         "--json",
     ]);
     assert_eq!(lifted["task"]["parent_id"], platform["task"]["parent_id"]);
-    let unconfigured = fixture.run(&["work", "link", "work-tree", "linear:project"]);
+    let unconfigured = fixture.run(&["work", "link", "add", "work-tree", "linear:project"]);
     assert!(!unconfigured.status.success());
     assert!(String::from_utf8_lossy(&unconfigured.stderr).contains("configure Linear"));
     assert!(

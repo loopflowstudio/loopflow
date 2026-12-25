@@ -39,7 +39,7 @@ pub enum Scope<'a> {
     All,
     /// The owner just saved goes ahead of older work.
     First(&'a ActionOwner),
-    /// `lf task sync <id>`: this owner only.
+    /// `lf work link sync <id>`: this owner only.
     Only(&'a ActionOwner),
 }
 

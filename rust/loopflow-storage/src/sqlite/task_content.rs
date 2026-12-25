@@ -305,7 +305,7 @@ mod tests {
         let (_home, store, task) = crate::test_fixture::store_with_task();
         let before = store.task(&task).unwrap().unwrap();
         store.conn.lock().unwrap().execute(
-            "INSERT INTO task_graphs(task_id,graph,step,updated_at) VALUES(?1,'{\"name\":\"feature\",\"steps\":[]}','start',1)",
+            "INSERT INTO runs(task_id,graph,step,updated_at) VALUES(?1,'{\"name\":\"feature\",\"steps\":[]}','start',1)",
             [task.as_str()],
         ).unwrap();
         store

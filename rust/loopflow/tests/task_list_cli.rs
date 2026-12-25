@@ -99,10 +99,22 @@ fn open_search_and_done_pages_read_the_same_backlog() {
     tasks.insert("Search history", Some(2));
     tasks.insert("Older change", Some(12));
 
-    let plan = tasks.read(&["plan", "list", "--all", "--json"]);
-    let mut open = names(&plan["tasks"]["items"]);
-    open.sort_unstable();
-    assert_eq!(open, ["Keyboard shortcuts", "Search Sessions"]);
+    let inventory = tasks.read(&["work", "ls", "--json"]);
+    assert_eq!(names(&inventory), ["Search Sessions", "Keyboard shortcuts"]);
+    let tree = tasks.read(&["work", "ls", "--all", "--json"]);
+    for item in inventory.as_array().unwrap() {
+        let saved = tree["works"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|work| work["id"] == item["task"]["id"])
+            .unwrap();
+        for field in ["id", "title", "short_name", "parent_id"] {
+            assert_eq!(saved[field], item["task"][field], "{field}");
+        }
+        assert!(item["execution"].is_null());
+        assert_eq!(item["lifecycle"], "unstarted");
+    }
     for query in ["SEARCH", issue.as_str()] {
         assert_eq!(
             names(&tasks.read(&["task", "list", query, "--json"])),
@@ -123,6 +135,117 @@ fn open_search_and_done_pages_read_the_same_backlog() {
     assert!(rest["next"].is_null());
     let week = tasks.read(&["task", "list", "--closed", "--since", "7d", "--json"]);
     assert_eq!(names(&week["tasks"]), ["Search history"]);
+}
+
+#[test]
+fn work_ls_switches_between_inventory_and_saved_plan_without_git() {
+    let tasks = TaskList::new();
+    let issue = tasks.insert("Visible in both scopes", None);
+    let directory = tasks.repo.path().canonicalize().unwrap();
+    let named = loopflow_execution::work::wave::bootstrap::ensure_wave(
+        &tasks.store,
+        directory.to_str().unwrap(),
+        "planning",
+    )
+    .unwrap();
+    let outside = tempfile::tempdir().unwrap();
+    let read =
+        |dir: &std::path::Path, args: &[&str]| isolated_read(dir, tasks.home.path(), args, None);
+    let plain = read(outside.path(), &["work", "ls"]);
+    assert!(plain.starts_with("My Work · saved plan\n"), "{plain}");
+    let id = tasks.read(&["work", "show", &issue, "--json"])["work"]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    // Human output scans by the first six characters; `--json` keeps the full ID.
+    let short: String = id
+        .split_once('_')
+        .map_or(id.as_str(), |(_, rest)| rest)
+        .chars()
+        .take(6)
+        .collect();
+    let entry = format!("    {short} · Visible in both scopes");
+    assert!(plain.lines().any(|line| line == entry), "{plain}");
+    let area = "    planning · planning".to_owned();
+    assert!(plain.lines().any(|line| line == area), "{plain}");
+    assert_eq!(plain, read(tasks.repo.path(), &["work", "ls", "--all"]));
+    let shown = read(outside.path(), &["work", "show", &id]);
+    assert_eq!(
+        shown.lines().next().unwrap(),
+        format!("{short} · Visible in both scopes")
+    );
+    let shown = read(outside.path(), &["work", "show", named.as_str()]);
+    assert_eq!(shown.lines().next().unwrap(), "planning · planning");
+    let outside_json = read(outside.path(), &["work", "ls", "--json"]);
+    assert_eq!(
+        serde_json::from_str::<Value>(&outside_json).unwrap(),
+        tasks.read(&["work", "ls", "--all", "--json"])
+    );
+    let selected = read(
+        outside.path(),
+        &["work", "ls", "--work", &issue, "--depth", "0"],
+    );
+    assert_eq!(selected.trim(), "Visible in both scopes · saved plan");
+    let inside = read(tasks.repo.path(), &["work", "ls"]);
+    assert!(
+        inside.lines().next().unwrap().ends_with(" · open Work"),
+        "{inside}"
+    );
+    assert!(inside.contains("Visible in both scopes"), "{inside}");
+    assert_eq!(
+        tasks.read(&["work", "ls", "--depth", "0", "--json"]),
+        serde_json::json!([])
+    );
+    let invalid = isolated_lf(
+        outside.path(),
+        tasks.home.path(),
+        &["work", "ls", "--named"],
+    )
+    .wait_with_output()
+    .unwrap();
+    assert!(!invalid.status.success());
+    assert!(String::from_utf8_lossy(&invalid.stderr)
+        .contains("inventory filters require a Git checkout"));
+}
+
+#[test]
+fn a_remote_claim_does_not_pass_a_local_execution_filter() {
+    let tasks = TaskList::new();
+    let issue = tasks.insert("Remote Work", None);
+    let task = tasks.read(&["work", "ls", &issue, "--json"])[0]["task"]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let peer = loopflow_model::durable::MachineId::new();
+    let db = rusqlite::Connection::open(tasks.home.path().join("loopflow.db")).unwrap();
+    db.execute(
+        "INSERT INTO task_ownership(id,task_id,kind,person,machine_id,machine_label,at,written_here,writer_machine_id)
+         VALUES('own_claim_for_list',?1,'claim','Remote Owner',?2,'mini',1,0,?2)",
+        [task.as_str(), peer.as_str()],
+    )
+    .unwrap();
+    let rows = tasks.read(&["work", "ls", "--json"]);
+    let row = &rows[0];
+    assert_eq!(row["task"]["id"], task);
+    assert_eq!(row["runs_on"]["machine"]["id"], peer.as_str());
+    assert_eq!(row["section"], "working");
+    assert!(row["lifecycle"].is_null());
+    assert!(row["execution"].is_null());
+    let local = tasks.read(&["work", "ls", "--state", "unstarted", "--json"]);
+    assert_eq!(local, serde_json::json!([]));
+    let detail = tasks.read(&["work", "show", &task, "--json"]);
+    assert_eq!(detail.get("execution"), Some(&Value::Null));
+    assert_eq!(detail["work"]["owner"]["machine_id"], peer.as_str());
+    let report = isolated_read(
+        tasks.repo.path(),
+        tasks.home.path(),
+        &["work", "show", &task],
+        None,
+    );
+    assert!(
+        report.contains(&format!("Runs on {peer} (execution unobserved here")),
+        "{report}"
+    );
 }
 
 #[test]
@@ -155,7 +278,7 @@ fn subscription_sends_changed_rows_and_answers_a_new_query() {
     assert!(first["answers"].is_null());
     assert_eq!(names(&first["body"]), ["Search Sessions"]);
     let listed = tasks.read(&["work", "list", "--json"]);
-    assert_eq!(first["body"][0]["task"], listed[0]["task"]);
+    assert_eq!(first["body"], listed);
     assert_eq!(listed[0]["task"]["title"], "Search Sessions");
     assert!(listed[0]["task"].get("state").is_none());
     assert_eq!(

@@ -49,7 +49,7 @@ pub struct TaskExecutionSnapshot {
     /// server here starts it again at `at`, or leaves it to `command` for
     /// `reason`. `null` unless `died` says it did.
     #[serde(deserialize_with = "Option::deserialize")]
-    pub outlook: Option<crate::ops::human_session::SessionOutlook>,
+    pub outlook: Option<crate::ops::session::SessionOutlook>,
 }
 
 /// A Task run's carrier died while the run was at a step.
@@ -183,7 +183,7 @@ fn unrun_execution(identifier: &str, unrun: Option<&UnrunGraph>) -> TaskExecutio
         }) => (
             TaskExecutionState::Blocked,
             format!(
-                "{}. Reopen the conversation or run `lf work run {identifier}` to retry.",
+                "{}. Reopen the conversation or run `lf run {identifier}` to retry.",
                 error.trim_end().trim_end_matches('.')
             ),
         ),
@@ -228,7 +228,7 @@ fn open_graph_execution_from_facts(
         let graph = &run.id;
         return Some(TaskExecutionSnapshot {
             state,
-            reason: format!("Graph {graph} has live or unresolved execution in the Task's work; inspect `lf history show {graph}` before launching further work"),
+            reason: format!("Graph {graph} has live or unresolved execution in the Task's work; inspect `lf session show {graph} --history` before launching further work"),
             step: None,
             captured: None,
             died: None,
@@ -248,7 +248,7 @@ pub const STOPPED: &str = "; stopped: ";
 
 /// How a person answers the question that stopped Task `issue`'s step.
 pub fn question_advice(issue: &str) -> String {
-    format!("answer with `lf steer {issue} \"…\"`, then `lf work run {issue}`")
+    format!("answer with `lf steer {issue} \"…\"`, then `lf run {issue}`")
 }
 
 /// The limit that stopped a step and what would let it move, as one sentence.
@@ -276,7 +276,7 @@ fn apply_limit_recovery(
         (TaskExecutionState::Running, Some(retry_at)) => {
             snapshot.state = TaskExecutionState::Waiting;
             snapshot.reason = format!(
-                "{label} is waiting for {provider} capacity until {}: {}. It goes on by itself.",
+                "{label} is waiting to retry {provider} until {}: {}. It goes on by itself.",
                 crate::output::format_time(retry_at),
                 reason.trim_end_matches('.')
             );
@@ -290,15 +290,15 @@ fn apply_limit_recovery(
             snapshot.state = TaskExecutionState::Waiting;
             let after = crate::output::format_time(retry_at);
             snapshot.reason = if restarts_by_itself() {
-                format!("{label} ended while waiting for {provider} capacity; the run starts again at it by itself after {after}")
+                format!("{label} ended while waiting to retry {provider}; the run starts again at it by itself after {after}")
             } else {
-                format!("{label} ended while waiting for {provider} capacity until {after}; `lf work run {issue}` starts the run again at it")
+                format!("{label} ended while waiting to retry {provider} until {after}; `lf run {issue}` starts the run again at it")
             };
         }
         (TaskExecutionState::Blocked, None) => {
             if let Some(stop) = limit_stop(recovery) {
                 snapshot.reason =
-                    format!("{label} stopped after a provider refusal: {stop}; `lf work run {issue}` starts the run again at it");
+                    format!("{label} stopped after a provider refusal: {stop}; `lf run {issue}` starts the run again at it");
             }
         }
         _ => {}
@@ -388,10 +388,10 @@ fn stopped_execution(
         let reason = match (step == ExecutionResult::Succeeded, held) {
             (true, true) => format!("{label} finished; the Task is paused before its next step"),
             (true, false) => {
-                format!("{label} finished and the Graph stopped. `lf work run` continues from the next step.")
+                format!("{label} finished and the Graph stopped. `lf run` continues from the next step.")
             }
             (false, true) => format!("{label} is stopped while the Task is paused"),
-            (false, false) => format!("{label} was stopped. `lf work run` continues from it."),
+            (false, false) => format!("{label} was stopped. `lf run` continues from it."),
         };
         return (TaskExecutionState::Idle, reason);
     }
@@ -428,7 +428,7 @@ pub(crate) fn execution_blockers(store: &SqliteStore, work: &[OpenWork]) -> OpsR
         .into_iter()
         .map(|(work, _)| {
             format!(
-                "{} has live or unresolved execution; inspect `lf history show {}`",
+                "{} has live or unresolved execution; inspect `lf session show {} --history`",
                 work.label(),
                 work_id(work)
             )
@@ -527,7 +527,7 @@ mod tests {
     fn snapshot(state: TaskExecutionState) -> TaskExecutionSnapshot {
         TaskExecutionSnapshot {
             state,
-            reason: "implement: provider_rate_limited".into(),
+            reason: "implement: provider_usage_limit".into(),
             step: Some("implement".into()),
             captured: None,
             died: None,
@@ -554,13 +554,13 @@ mod tests {
             || true,
         );
         assert_eq!(waiting.state, TaskExecutionState::Waiting);
-        assert!(waiting.reason.contains("waiting for claude capacity until"));
+        assert!(waiting.reason.contains("waiting to retry claude until"));
 
         // A running step whose recovery names no move keeps its own reason.
         let mut running = snapshot(TaskExecutionState::Running);
         apply_limit_recovery(&mut running, &recovery(None), "LOO-1", || true);
         assert_eq!(running.state, TaskExecutionState::Running);
-        assert_eq!(running.reason, "implement: provider_rate_limited");
+        assert_eq!(running.reason, "implement: provider_usage_limit");
 
         let mut moved = snapshot(TaskExecutionState::Running);
         let codex = AgentLimitRecovery {
@@ -595,7 +595,7 @@ mod tests {
         assert_eq!(stopped.state, TaskExecutionState::Blocked);
         assert_eq!(
             stopped.reason,
-            "implement stopped after a provider refusal: codex_error: You’ve hit your usage limit. no `agents` list is set; `lf work run LOO-1` starts the run again at it"
+            "implement stopped after a provider refusal: codex_error: You’ve hit your usage limit. no `agents` list is set; `lf run LOO-1` starts the run again at it"
         );
 
         let mut ended = snapshot(TaskExecutionState::Blocked);
@@ -615,7 +615,7 @@ mod tests {
         assert!(!unassigned.reason.contains("by itself"));
         assert!(unassigned
             .reason
-            .contains("`lf work run LOO-1` starts the run again at it"));
+            .contains("`lf run LOO-1` starts the run again at it"));
     }
 
     #[test]

@@ -124,7 +124,14 @@ def test_only_mpl_sources_ship(tmp_path: Path) -> None:
 
 def test_shipped_inventory_ships_source_for_its_mpl_components() -> None:
     sourced = {c["id"].split("@")[0] for c in third_party._sourced(third_party.check(), None)}
-    assert sourced == {"z2d", "option-ext"}
+    assert sourced == {
+        "z2d",
+        "option-ext",
+        "cssparser",
+        "cssparser-macros",
+        "dtoa-short",
+        "selectors",
+    }
 
 
 def test_shipped_inputs_have_current_notices() -> None:
@@ -142,7 +149,7 @@ def test_resource_update_invalidates_inventory(tmp_path: Path) -> None:
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(root / name, target)
     shutil.copytree(root / third_party.NOTICES, tmp_path / third_party.NOTICES)
-    font = tmp_path / "swift/Loopflow/Fonts/SplineSansMono-Regular.ttf"
+    font = tmp_path / "swift/LoopflowDesign/Fonts/SplineSansMono-Regular.ttf"
     font.write_bytes(font.read_bytes() + b"changed")
     with pytest.raises(ValueError, match="inputs changed"):
         third_party.check(tmp_path)

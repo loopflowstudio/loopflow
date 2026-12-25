@@ -1,0 +1,1 @@
+{"type":"request","id":"auto-1","operation":{"kind":"work.auto","work_id":"task_00000000000040008000000000000001","auto":false,"reason":"Taking the merge back.","machine":null},"idempotency_key":"auto-6f1c"}

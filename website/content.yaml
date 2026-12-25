@@ -1,7 +1,7 @@
 # Edit copy here; main.py renders it.
 
 navigation:
-- label: For you
+- label: Work and Sessions
   href: /#mac
   optional: true
 - label: Docs
@@ -42,7 +42,7 @@ studio:
     efforts:
     - name: Loopflow
       label: The tool we build with
-      text: Loopflow is a software engineering CLI for your agents. Free and open source.
+      text: A Work tree, native terminals, and Flows for your coding agents. Free and open source.
       status: Available today
       link:
         label: Loopflow ↗
@@ -94,4 +94,4 @@ studio:
     lede: Founder of Loopflow Studio.
 # The homepage's body is home.html; this block holds only its title.
 homepage:
-  title: how you design, implement, demo, release and study software in harmony
+  title: Notion meets Rex for coding agents

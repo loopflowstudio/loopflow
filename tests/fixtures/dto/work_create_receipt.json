@@ -33,7 +33,7 @@
   "reason": "Not started",
   "position": null,
   "pr": null,
-  "next": "lf work run platform/sync",
+  "next": "lf run platform/sync",
   "runs_on": null,
   "runtime": null
 }

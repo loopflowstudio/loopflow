@@ -137,10 +137,10 @@ pub fn local_tracker(
     store: &loopflow_storage::sqlite::SqliteStore,
     repo: &Path,
 ) -> Option<TrackerKind> {
-    let tracker = queued_tracker(repo)?;
-    super::plan_hub::carries_tracker(store, &repo.to_string_lossy())
-        .ok()?
-        .then_some(tracker)
+    if !super::plan_hub::carries_tracker(store, &repo.to_string_lossy()).ok()? {
+        return None;
+    }
+    queued_tracker(repo)
 }
 
 pub(super) fn require_authority(store: &Store, repo: &Path) -> OpsResult<()> {
@@ -152,7 +152,7 @@ pub(super) fn require_authority(store: &Store, repo: &Path) -> OpsResult<()> {
 
 /// The command that explicitly makes a Work's Project.
 pub fn make_project_command(work: &str, tracker: TrackerKind) -> String {
-    format!("lf work link {work} {}:project", tracker.as_str())
+    format!("lf work link add {work} {}:project", tracker.as_str())
 }
 
 pub fn unbound_project(repo: &Path, work: &str) -> Option<String> {
@@ -210,7 +210,7 @@ pub async fn link_work_project(
         })?,
         None => {
             let id = creation_id(work.id.as_str())?;
-            let carries_issue = !work.id.is_repository()
+            let carries_issue = !work.is_repository()
                 && (work.short_name.is_none()
                     || store
                         .sqlite
@@ -409,16 +409,6 @@ impl Tracker {
         }
     }
 
-    /// Asana comments carry no caller identity, so a Loopflow comment is its
-    /// visible text as the tracker reads it back. Linear comments keep their
-    /// Loopflow ids.
-    pub(crate) fn claimed_comment(&self, body: &str) -> Option<String> {
-        match self {
-            Self::Asana(_) => Some(crate::asana::comment_markdown(&visible_text(body))),
-            _ => None,
-        }
-    }
-
     pub(crate) async fn issue_ownership(
         &self,
         id: &str,
@@ -511,22 +501,6 @@ async fn asana(store: &Store, repo: &Path, team: &str) -> OpsResult<Tracker> {
     Ok(Tracker::Asana(
         AsanaClient::new(token, team, repository).with_project_links(links),
     ))
-}
-
-/// A comment without Loopflow's hidden `<!-- loopflow-… -->` markers, which
-/// trackers without comment IDs would otherwise show.
-pub(crate) fn visible_text(body: &str) -> String {
-    let mut text = String::new();
-    let mut rest = body;
-    while let Some(start) = rest.find("<!-- loopflow-") {
-        text.push_str(&rest[..start]);
-        rest = match rest[start..].find("-->") {
-            Some(end) => &rest[start + end + 3..],
-            None => "",
-        };
-    }
-    text.push_str(rest);
-    text.trim().to_string()
 }
 
 // ---- Shared by both trackers: owners and events in store words ----
@@ -840,8 +814,35 @@ pub(crate) mod fake {
 
 #[cfg(test)]
 mod tests {
-    use super::{creation_id, visible_text};
+    use super::creation_id;
     use loopflow_model::durable::TaskId;
+
+    #[test]
+    fn a_spoke_skips_checkout_settings_during_tracker_polling() {
+        use crate::observe::thread_spawns;
+        use crate::ops::plan_hub;
+        use loopflow_model::durable::MachineId;
+
+        let _env = loopflow_test_support::env_lock().lock().unwrap();
+        let home = tempfile::tempdir().unwrap();
+        let _home =
+            crate::config::environment::EnvVarGuard::set("LF_HOME", home.path().to_str().unwrap());
+        let store =
+            crate::store::opening::open_ephemeral(&home.path().join("loopflow.db")).unwrap();
+        let repo = home.path().join("bare.git");
+        crate::git::git_stdout(home.path(), &["init", "--bare", "bare.git"]).unwrap();
+
+        // Discovering this repository requires Git when we carry its tracker.
+        let before = thread_spawns();
+        super::local_tracker(&store, &repo);
+        assert!(thread_spawns() > before);
+
+        plan_hub::set_hub(&store, Some(&MachineId::from_raw("peer"))).unwrap();
+        assert!(!plan_hub::carries_tracker(&store, &repo.to_string_lossy()).unwrap());
+        let before = thread_spawns();
+        assert_eq!(super::local_tracker(&store, &repo), None);
+        assert_eq!(thread_spawns(), before);
+    }
 
     /// Linear and Asana carry the creation ID as the issue's identity, and
     /// every Machine imports an issue as `TaskId::from_issue`: a Task created
@@ -854,17 +855,6 @@ mod tests {
                 task
             );
         }
-    }
-
-    #[test]
-    fn visible_text_hides_loopflow_markers() {
-        assert_eq!(
-            visible_text(
-                "Ship it\n\n<!-- loopflow-requester:\"Jack\" -->\n\n<!-- loopflow-steer:1 -->"
-            ),
-            "Ship it"
-        );
-        assert_eq!(visible_text("<!-- other --> kept"), "<!-- other --> kept");
     }
 
     #[test]

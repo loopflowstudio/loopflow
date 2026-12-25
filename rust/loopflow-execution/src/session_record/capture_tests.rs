@@ -1190,21 +1190,22 @@ fn recording_failure_cannot_forget_the_thread_used_by_retry() {
     crate::journal::with_runtime(home, &["lf".into(), "skill".into()], || {
         // Exercise failure in the event log and in the saved thread, including
         // a stale persisted thread after a provider-side switch.
-        for (source, failover) in ["events.jsonl:%", "provider-session:%"]
+        for (case, (source, failover)) in ["events.jsonl:%", "provider-session:%"]
             .into_iter()
             .flat_map(|source| [false, true].map(|failover| (source, failover)))
+            .enumerate()
         {
             let capture = crate::session_record::SessionRecorder::begin_at(home, spec(home))
                 .map(crate::process::LfProcessRuntime::new)?;
             capture.claim_session_attachment()?;
-            let thread = loopflow_model::id::AgentSessionId::from("observed-thread");
+            let thread = loopflow_model::id::AgentSessionId::from(format!("observed-thread-{case}"));
             let sql = rusqlite::Connection::open(crate::session_record::row_database(
                 &capture.artifact_dir(),
             )?)?;
             let (session, original) = capture.session_attachment().unwrap();
             sql.execute(
-                "UPDATE agent_sessions SET provider_thread='previous-thread' WHERE id=?1",
-                [&session],
+                "UPDATE agent_sessions SET provider_thread=?2 WHERE id=?1",
+                rusqlite::params![session, format!("previous-thread-{case}")],
             )?;
             // A resume reference is state on the input's captured row; every
             // other provider fact is history in the history file.
@@ -1214,7 +1215,7 @@ fn recording_failure_cannot_forget_the_thread_used_by_retry() {
             let (target, trigger) = if source.starts_with("provider-session") {
                 (
                     &sql,
-                    "CREATE TRIGGER reject_observation BEFORE UPDATE OF provider_thread ON session_events
+                    "CREATE TRIGGER reject_observation BEFORE UPDATE OF provider_thread ON session_inputs
                      BEGIN SELECT RAISE(FAIL, 'observation unavailable'); END;"
                         .to_owned(),
                 )
@@ -1234,7 +1235,11 @@ fn recording_failure_cannot_forget_the_thread_used_by_retry() {
             let store = crate::session_record::row_store(&capture.artifact_dir())?;
             store.record_agent_process_exit(&session, &original, false)?;
 
-            let forgotten = capture.retry_agent_process("proof".into(), None, None);
+            let route = loopflow_storage::session::TurnRoute {
+                agent: "proof".into(),
+                fallback_reason: failover.then_some("provider_unavailable"),
+            };
+            let forgotten = capture.retry_agent_process("proof".into(), None, None, &route);
             assert_eq!(
                 forgotten.unwrap_err().to_string(),
                 "AgentProcess retry must retain its thread",
@@ -1246,9 +1251,9 @@ fn recording_failure_cannot_forget_the_thread_used_by_retry() {
             );
             // Another provider starts fresh; the same one keeps its thread.
             if failover {
-                capture.retry_agent_process("other".into(), None, None)?;
+                capture.retry_agent_process("other".into(), None, None, &route)?;
             } else {
-                capture.retry_agent_process("proof".into(), None, Some(&thread))?;
+                capture.retry_agent_process("proof".into(), None, Some(&thread), &route)?;
             }
             capture.finish("completed")?;
         }
@@ -1269,7 +1274,11 @@ fn an_input_moved_to_another_provider_is_answered_by_that_provider() {
         let (session, refused) = capture.session_attachment().unwrap();
         let store = crate::session_record::row_store(&capture.artifact_dir())?;
         store.record_agent_process_exit(&session, &refused, false)?;
-        capture.retry_agent_process("other".into(), None, None)?;
+        let route = loopflow_storage::session::TurnRoute {
+            agent: "proof".into(),
+            fallback_reason: Some("provider_unavailable"),
+        };
+        capture.retry_agent_process("other".into(), None, None, &route)?;
         let thread = loopflow_model::id::AgentSessionId::from("other-thread");
         let (_, moved) = capture.session_attachment().unwrap();
         store.record_session_agent_session(&session, &moved, &thread)?;

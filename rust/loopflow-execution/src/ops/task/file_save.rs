@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use sha2::{Digest, Sha256};
 
 use super::{
-    file_context, file_snapshot, file_store, git_output, task_error, validate_task_relative_path,
+    file_snapshot, git_output, task_error, validate_task_relative_path, workspace_checkout,
     TaskFileSnapshot, TaskFileState, TaskWorkspace, MAX_FILE_BYTES,
 };
 use crate::machine::files::{open_file, parent_directory};
@@ -39,16 +39,16 @@ struct Receipt {
 }
 
 pub fn task_save(
-    issue: &str,
+    record: &loopflow_storage::sqlite::workspaces::WorkspaceRecord,
     path: &str,
     revision: &str,
     content: &str,
 ) -> OpsResult<TaskFileSave> {
-    let checkout = file_context(&file_store()?, issue)?;
+    let checkout = workspace_checkout(record)?;
     save(TaskWorkspace::from(&checkout), path, revision, content)
 }
 
-pub(super) fn recovery_directory(workspace: TaskWorkspace<'_>) -> OpsResult<PathBuf> {
+fn recovery_directory(workspace: TaskWorkspace<'_>) -> OpsResult<PathBuf> {
     let git_dir = git_output(workspace.worktree, &["rev-parse", "--absolute-git-dir"])?;
     Ok(Path::new(git_dir.trim()).join("loopflow-file-recovery"))
 }
@@ -142,18 +142,6 @@ struct SaveTarget {
     permissions: fs::Permissions,
 }
 
-pub(super) fn validate_save(
-    workspace: TaskWorkspace<'_>,
-    path: &str,
-    revision: &str,
-    content: &str,
-) -> OpsResult<String> {
-    match prepare_save(workspace, path, revision, content)? {
-        SavePreparation::Ready(target) => Ok(target.path),
-        SavePreparation::Changed(result) => Err(task_error(result.message)),
-    }
-}
-
 fn prepare_save(
     workspace: TaskWorkspace<'_>,
     path: &str,
@@ -170,7 +158,7 @@ fn prepare_save(
     if content.len() > MAX_FILE_BYTES || content.contains('\0') {
         return Err(task_error("Save requires complete UTF-8 text at most 1 MB"));
     }
-    let current = file_snapshot(workspace, &path)?;
+    let current = file_snapshot(workspace, &path, None)?;
     if current.state != TaskFileState::Text || current.revision.as_deref() != Some(revision) {
         return Ok(SavePreparation::Changed(TaskFileSave {
             file: current,
@@ -184,7 +172,7 @@ fn prepare_save(
     let permissions = original.metadata()?.permissions();
     if revision_of(original)? != revision {
         return Ok(SavePreparation::Changed(TaskFileSave {
-            file: file_snapshot(workspace, &path)?,
+            file: file_snapshot(workspace, &path, None)?,
             published: false,
             message: "File changed before Save. Draft retained.".into(),
         }));
@@ -263,7 +251,7 @@ fn save(
     recovery.sync_all().map_err(after_exchange_error)?;
     // Saving inspects only this exchange, independent of retained history size.
     let retained = inspect_recovery(&directory, &path);
-    let mut file = file_snapshot(workspace, &path).map_err(|error| {
+    let mut file = file_snapshot(workspace, &path, None).map_err(|error| {
         task_error(format!(
             "Save exchanged files but readback failed: {error}. Inspect recovery at {}",
             directory.display()
@@ -325,7 +313,7 @@ mod tests {
         let path = repo.path().join("notes.txt");
         fs::write(&path, "\u{feff}notes\r\n").unwrap();
         fs::set_permissions(&path, fs::Permissions::from_mode(0o640)).unwrap();
-        let original = file_snapshot(workspace, "notes.txt").unwrap();
+        let original = file_snapshot(workspace, "notes.txt", None).unwrap();
         let mut writer = OpenOptions::new().write(true).open(&path).unwrap();
         let saved = save(
             workspace,
@@ -385,7 +373,7 @@ mod tests {
             };
             let path = repo.path().join("notes.txt");
             fs::write(&path, "original").unwrap();
-            let original = file_snapshot(workspace, "notes.txt").unwrap();
+            let original = file_snapshot(workspace, "notes.txt", None).unwrap();
             let root = repo.path().to_owned();
             BEFORE_EXCHANGE.with(|hook| {
                 *hook.borrow_mut() = Some(Box::new(move || {

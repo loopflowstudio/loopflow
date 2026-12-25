@@ -351,8 +351,8 @@ printf '%s\n' \
   '{"type":"session_meta","payload":{"id":"'"$thread"'","cwd":"'"$PWD"'"}}' \
   '{"type":"response_item","payload":{"type":"reasoning","id":"thought","summary":[{"type":"summary_text","text":"Checking the task."}]}}' \
   > "$day/rollout-$(date -u +%Y-%m-%dT%H-%M-%S)-$thread.jsonl"
-echo '{"jsonrpc":"2.0","method":"error","params":{"threadId":"'"$thread"'","turnId":"'"$turn"'","willRetry":false,"error":{"message":"You’ve hit your usage limit. Upgrade to Pro, or try again at 9:41 PM.","codexErrorInfo":null,"additionalDetails":null}}}'
-echo '{"jsonrpc":"2.0","method":"turn/completed","params":{"threadId":"'"$thread"'","turn":{"id":"'"$turn"'","status":"failed","error":{"message":"You’ve hit your usage limit. Upgrade to Pro, or try again at 9:41 PM.","codexErrorInfo":null,"additionalDetails":null}}}}'
+echo '{"jsonrpc":"2.0","method":"error","params":{"threadId":"'"$thread"'","turnId":"'"$turn"'","willRetry":false,"error":{"message":"You’ve hit your usage limit. Upgrade to Pro, or try again at 9:41 PM.","codexErrorInfo":"usageLimitExceeded","additionalDetails":null}}}'
+echo '{"jsonrpc":"2.0","method":"turn/completed","params":{"threadId":"'"$thread"'","turn":{"id":"'"$turn"'","status":"failed","error":{"message":"You’ve hit your usage limit. Upgrade to Pro, or try again at 9:41 PM.","codexErrorInfo":"usageLimitExceeded","additionalDetails":null}}}}'
 if [ -n "$LF_TEST_CODEX_STDIO" ]; then exit 0; fi
 while read -r line; do :; done
 "#,
@@ -904,7 +904,7 @@ pub fn record_graph(home: &Path, cwd: &Path, graph: &str, label: &str, outcome: 
     // A Graph launched in a Task's checkout records that Task; fixture
     // checkouts nest no Git worktrees, so the deepest one holding `cwd` is it.
     db.execute(
-        "INSERT INTO graph_processes(lf_process_id,graph,compiled,task_id) VALUES(?1,?2,?3,
+        "INSERT INTO run_attempts(lf_process_id,graph,compiled,task_id) VALUES(?1,?2,?3,
             (SELECT work_id FROM workspaces
              WHERE ended_at IS NULL AND work_id IS NOT NULL
                AND (?4=rtrim(path,'/') OR instr(?4,rtrim(path,'/')||'/')=1)
@@ -918,7 +918,8 @@ pub fn record_graph(home: &Path, cwd: &Path, graph: &str, label: &str, outcome: 
     )
     .expect("record GraphExecution");
     db.execute(
-        "INSERT INTO graph_process_steps(graph_lf_process_id,lf_process_id,node,iterations) VALUES(?1,?2,0,'[[]]')",
+        "INSERT INTO run_steps(run_id,graph_lf_process_id,lf_process_id,node,iterations)
+         VALUES((SELECT run_id FROM run_attempts WHERE lf_process_id=?1),?1,?2,0,'[[]]')",
         rusqlite::params![graph_process.as_str(), step.as_str()],
     )
     .expect("record Graph step");
@@ -936,7 +937,7 @@ pub fn recorded_graphs(home: &Path) -> Vec<(Option<String>, Vec<serde_json::Valu
             "SELECT lf_process_id,CASE WHEN ended_at IS NULL OR exit_code IS NULL THEN NULL
                  WHEN exit_code=0 THEN 'succeeded'
                  WHEN exit_code=130 AND error IS NULL THEN 'interrupted' ELSE 'failed' END,
-                 graph,compiled FROM graph_processes ORDER BY rowid",
+                 graph,compiled FROM run_attempts ORDER BY rowid",
         )
         .expect("select Graph processes");
     let rows = graph_processes
@@ -960,7 +961,7 @@ pub fn recorded_graphs(home: &Path) -> Vec<(Option<String>, Vec<serde_json::Valu
             }
             let mut steps = db
                 .prepare(
-                    "SELECT node,iterations FROM graph_process_steps
+                    "SELECT node,iterations FROM run_steps
                      WHERE graph_lf_process_id=?1 ORDER BY seq",
                 )
                 .expect("select Graph steps");
@@ -985,7 +986,7 @@ pub fn recorded_graphs(home: &Path) -> Vec<(Option<String>, Vec<serde_json::Valu
         .collect()
 }
 
-pub mod human_session;
+pub mod session;
 
 pub mod planning_tasks;
 

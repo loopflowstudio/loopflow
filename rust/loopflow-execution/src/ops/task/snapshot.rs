@@ -1,11 +1,11 @@
 //! Read-only Task views: status snapshot, changed files, diffs and file contents.
 
 use super::{
-    block_on_task, comparison_context, completion_pending, completion_refusal, file_context,
-    file_save, file_store, repository_for_task, resolve_task_agent, task_configuration_refusal,
-    task_error, task_event_process_refusal, task_store, task_worktree_blocker, ChangedLines,
-    TaskChangedFile, TaskChangesSnapshot, TaskCommit, TaskComparison, TaskDiffSnapshot,
-    TaskFileSnapshot, TaskFileState, TaskSnapshot, TaskWorkspace,
+    block_on_task, comparison_context, completion_pending, completion_refusal, file_save,
+    repository_for_task, resolve_task_agent, task_configuration_refusal, task_error,
+    task_event_process_refusal, task_store, task_worktree_blocker, workspace_checkout,
+    ChangedLines, TaskChangedFile, TaskChangesSnapshot, TaskCommit, TaskComparison,
+    TaskDiffSnapshot, TaskFileSnapshot, TaskFileState, TaskSnapshot, TaskWorkspace,
 };
 use std::collections::BTreeMap;
 use std::path::{Component, Path, PathBuf};
@@ -99,7 +99,7 @@ pub(super) async fn snapshot_here(
                         graph.sentence.clone()
                     } else {
                         format!(
-                            "Graph {} stopped at breakpoint {step}; `lf task run {}` continues it",
+                            "Graph {} stopped at breakpoint {step}; `lf run {}` continues it",
                             graph.name, task.identifier
                         )
                     };
@@ -340,13 +340,9 @@ pub(super) fn changes_snapshot(workspace: TaskComparison<'_>) -> OpsResult<TaskC
     } else {
         (Vec::new(), false)
     };
-    let recovery = file_save::recovery_directory(workspace.checkout)?;
     Ok(TaskChangesSnapshot {
-        recovery_directory: recovery
-            .exists()
-            .then(|| recovery.to_string_lossy().into_owned()),
-        issue_identifier: workspace.checkout.issue_identifier.to_string(),
-        task_id: workspace.checkout.task_id.to_string(),
+        identifier: workspace.checkout.issue_identifier.to_string(),
+        work_id: workspace.work_id()?,
         base_commit: workspace.base_commit.to_string(),
         head_commit,
         commits,
@@ -638,7 +634,7 @@ pub(super) fn diff_snapshot(
         }
         patch.extend_from_slice(&output.stdout);
     }
-    Ok(patch_snapshot(workspace, relative, &patch))
+    patch_snapshot(workspace, relative, &patch)
 }
 
 pub fn task_workspace_context(task: &Task) -> OpsResult<String> {
@@ -698,18 +694,19 @@ const BINARY_SNIFF_BYTES: usize = 8_192;
 /// One file of a Task: the working tree, or the version at `at` (`parent`,
 /// `head` or a resolved commit SHA), which is read-only and has no recoveries.
 pub fn task_file(
-    issue: &str,
+    record: &loopflow_storage::sqlite::workspaces::WorkspaceRecord,
     path: &str,
     at: Option<&str>,
+    max_bytes: Option<usize>,
     inspect_recovery: bool,
 ) -> OpsResult<TaskFileSnapshot> {
-    if let Some(at) = at {
-        let (checkout, commit) = comparison_context(issue, at)?;
-        return committed_file_snapshot(TaskWorkspace::from(&checkout), &commit, path);
-    }
-    let checkout = file_context(&file_store()?, issue)?;
+    let checkout = workspace_checkout(record)?;
     let workspace = TaskWorkspace::from(&checkout);
-    let mut file = file_snapshot(workspace, path)?;
+    if let Some(at) = at {
+        let commit = resolve_file_base(&record.path, &record.base_commit, at)?;
+        return committed_file_snapshot(workspace, &commit, path, max_bytes);
+    }
+    let mut file = file_snapshot(workspace, path, max_bytes)?;
     if inspect_recovery {
         file.recoveries = file_save::recoveries(workspace, &file.path)?;
     }
@@ -734,6 +731,7 @@ fn missing_snapshot(workspace: TaskWorkspace<'_>, path: String) -> TaskFileSnaps
 pub(super) fn file_snapshot(
     workspace: TaskWorkspace<'_>,
     path: &str,
+    max_bytes: Option<usize>,
 ) -> OpsResult<TaskFileSnapshot> {
     let relative = validate_task_relative_path(path)?;
     let root = workspace
@@ -788,10 +786,20 @@ pub(super) fn file_snapshot(
     {
         snapshot.read_only_reason = Some("Git metadata is read-only.".into());
     }
-    let read = |limit| {
+    let read = |limit: usize| {
+        let limit = max_bytes.map_or(limit, |max| limit.min(max.saturating_add(1)));
         crate::observe::file_bytes(&absolute, limit)
             .map_err(|error| task_error(format!("cannot read Task file {relative:?}: {error}")))
     };
+    if max_bytes.is_some_and(|max| metadata.len() > max as u64) {
+        // Check the opened file's length in case it was replaced since stat.
+        let (size, _) = read(0)?;
+        if max_bytes.is_some_and(|max| size > max as u64) {
+            snapshot.size_bytes = size;
+            snapshot.state = TaskFileState::Truncated;
+            return Ok(snapshot);
+        }
+    }
     // Sniff only a short prefix for >1 MB files so oversize text never buffers 1 MB in observe::Cache.
     let (size, bytes) = if metadata.len() > MAX_FILE_BYTES as u64 {
         let (size, prefix) = read(BINARY_SNIFF_BYTES)?;
@@ -804,7 +812,7 @@ pub(super) fn file_snapshot(
         read(MAX_FILE_BYTES + 1)?
     };
     snapshot.size_bytes = size;
-    read_contents(&mut snapshot, bytes, || {
+    read_contents(&mut snapshot, bytes, max_bytes, || {
         let (full_size, full_bytes) = read(MAX_BINARY_DATA_BYTES + 1)?;
         Ok((full_size, full_bytes))
     })?;
@@ -815,6 +823,7 @@ pub(super) fn committed_file_snapshot(
     workspace: TaskWorkspace<'_>,
     commit: &str,
     path: &str,
+    max_bytes: Option<usize>,
 ) -> OpsResult<TaskFileSnapshot> {
     let relative = validate_task_relative_path(path)?;
     let mut snapshot = missing_snapshot(workspace, relative.clone());
@@ -842,6 +851,10 @@ pub(super) fn committed_file_snapshot(
     snapshot.size_bytes = size
         .parse()
         .map_err(|_| task_error(format!("Git listed no size for {relative:?}")))?;
+    if max_bytes.is_some_and(|max| snapshot.size_bytes > max as u64) {
+        snapshot.state = TaskFileState::Truncated;
+        return Ok(snapshot);
+    }
     let limit = if snapshot.size_bytes > MAX_FILE_BYTES as u64 {
         BINARY_SNIFF_BYTES
     } else {
@@ -849,7 +862,7 @@ pub(super) fn committed_file_snapshot(
     };
     let bytes = git_blob_prefix(workspace.worktree, object, limit)?;
     let committed_size = snapshot.size_bytes;
-    read_contents(&mut snapshot, bytes, || {
+    read_contents(&mut snapshot, bytes, max_bytes, || {
         Ok((
             committed_size,
             git_output_bytes(workspace.worktree, &["cat-file", "blob", object])?,
@@ -863,9 +876,12 @@ pub(super) fn committed_file_snapshot(
 fn read_contents(
     snapshot: &mut TaskFileSnapshot,
     bytes: Vec<u8>,
+    max_bytes: Option<usize>,
     whole: impl FnOnce() -> OpsResult<(u64, Vec<u8>)>,
 ) -> OpsResult<()> {
-    if bytes.contains(&0) {
+    if max_bytes.is_some_and(|max| snapshot.size_bytes > max as u64 || bytes.len() > max) {
+        snapshot.state = TaskFileState::Truncated;
+    } else if bytes.contains(&0) {
         snapshot.state = TaskFileState::Binary;
         if snapshot.size_bytes <= MAX_BINARY_DATA_BYTES as u64 {
             let bytes = if bytes.len() as u64 >= snapshot.size_bytes {
@@ -873,6 +889,10 @@ fn read_contents(
             } else {
                 let (full_size, full_bytes) = whole()?;
                 snapshot.size_bytes = full_size;
+                if max_bytes.is_some_and(|max| full_size > max as u64 || full_bytes.len() > max) {
+                    snapshot.state = TaskFileState::Truncated;
+                    return Ok(());
+                }
                 (full_size <= MAX_BINARY_DATA_BYTES as u64
                     && full_bytes.len() <= MAX_BINARY_DATA_BYTES)
                     .then_some(full_bytes)
@@ -981,23 +1001,23 @@ fn patch_snapshot(
     workspace: TaskComparison<'_>,
     path: Option<String>,
     bytes: &[u8],
-) -> TaskDiffSnapshot {
+) -> OpsResult<TaskDiffSnapshot> {
     let truncated = bytes.len() > MAX_FILE_BYTES;
     let patch = String::from_utf8_lossy(&bytes[..bytes.len().min(MAX_FILE_BYTES)]).into_owned();
     // Git's binary markers start a line; patch content is always prefixed.
     let binary = patch
         .lines()
         .any(|line| line.starts_with("Binary files ") || line == "GIT binary patch");
-    TaskDiffSnapshot {
-        issue_identifier: workspace.checkout.issue_identifier.to_string(),
-        task_id: workspace.checkout.task_id.to_string(),
+    Ok(TaskDiffSnapshot {
+        identifier: workspace.checkout.issue_identifier.to_string(),
+        work_id: workspace.work_id()?,
         base_commit: workspace.base_commit.to_string(),
         head_commit: workspace.head_commit.map(str::to_owned),
         path,
         patch,
         binary,
         truncated,
-    }
+    })
 }
 
 pub(super) fn draft_snapshot(
@@ -1051,7 +1071,7 @@ pub(super) fn draft_snapshot(
     if !output.status.success() && output.status.code() != Some(1) {
         return Err(task_error(String::from_utf8_lossy(&output.stderr)));
     }
-    Ok(patch_snapshot(workspace, Some(path), &output.stdout))
+    patch_snapshot(workspace, Some(path), &output.stdout)
 }
 
 pub(super) fn validate_task_relative_path(path: &str) -> OpsResult<String> {
@@ -1156,14 +1176,14 @@ mod tests {
 
         let is_directory_refusal = |path| {
             matches!(
-                file_snapshot(workspace, path),
+                file_snapshot(workspace, path, None),
                 Err(OpsError::Refused(Error { code: ErrorCode::Invalid, data: Some(data), .. }))
                     if data == serde_json::json!({ "reason": "directory" })
             )
         };
         assert!(is_directory_refusal("folder"));
         assert_eq!(
-            file_snapshot(workspace, "missing").unwrap().state,
+            file_snapshot(workspace, "missing", None).unwrap().state,
             TaskFileState::Missing
         );
         #[cfg(unix)]
@@ -1173,7 +1193,7 @@ mod tests {
             std::os::unix::fs::symlink(dir.path().parent().unwrap(), dir.path().join("outside"))
                 .unwrap();
             assert!(matches!(
-                file_snapshot(workspace, "outside"),
+                file_snapshot(workspace, "outside", None),
                 Err(OpsError::Message(_))
             ));
         }
@@ -1191,7 +1211,7 @@ mod tests {
 
         let large_text = dir.path().join("large.log");
         std::fs::write(&large_text, vec![b'a'; MAX_FILE_BYTES + 10_000]).unwrap();
-        let text_snap = file_snapshot(workspace, "large.log").unwrap();
+        let text_snap = file_snapshot(workspace, "large.log", None).unwrap();
         assert_eq!(text_snap.state, TaskFileState::Truncated);
         assert_eq!(text_snap.size_bytes, (MAX_FILE_BYTES + 10_000) as u64);
         assert!(text_snap.content.is_none());
@@ -1201,7 +1221,7 @@ mod tests {
         binary[16] = 0;
         let large_bin = dir.path().join("large.bin");
         std::fs::write(&large_bin, &binary).unwrap();
-        let bin_snap = file_snapshot(workspace, "large.bin").unwrap();
+        let bin_snap = file_snapshot(workspace, "large.bin", None).unwrap();
         assert_eq!(bin_snap.state, TaskFileState::Binary);
         assert_eq!(bin_snap.size_bytes, binary.len() as u64);
         assert!(bin_snap.data.is_some());

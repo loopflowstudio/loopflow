@@ -2,8 +2,9 @@
 //! inline; only a bounded reading scope retains answers and dependencies.
 use std::any::Any;
 use std::cell::RefCell;
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{HashMap, HashSet};
 use std::io::{self, Read};
+use std::os::unix::fs::{FileTypeExt, MetadataExt};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
@@ -19,10 +20,12 @@ use loopflow_harness::{
 };
 
 mod fs;
+mod models;
 
 pub use fs::FsWatchGuard as TranscriptWatchGuard;
 use fs::FsWatcher;
 pub(crate) use fs::{watch_checkout_paths, FsWatchGuard};
+pub use models::harness_catalog;
 
 use crate::ops::task::TaskFileInventory;
 use crate::process::OsProcess;
@@ -63,8 +66,14 @@ pub fn current_held_facts() -> u64 {
 }
 
 /// A subscriber woken whenever a held observation fact's revision advances.
-pub(crate) trait FactWatcher: Send + Sync {
+pub trait FactWatcher: Send + Sync {
     fn wake(&self);
+}
+
+impl FactWatcher for tokio::sync::Notify {
+    fn wake(&self) {
+        self.notify_one();
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -80,6 +89,8 @@ enum Fact {
     Process(u32),
     Deadline(i64),
     Clock,
+    /// Free bytes on the volume holding a path, known only while below the limit.
+    VolumeLowFree(PathBuf, u64),
     /// A conversation's current turn from its transcript's end.
     Turn(HarnessKind, Source),
     TranscriptTail(HarnessKind, Source),
@@ -103,6 +114,8 @@ fn restored<T>(result: Result<T, Failure>) -> io::Result<T> {
 struct FileMetadata {
     kind: std::fs::FileType,
     symlink: bool,
+    owner: u32,
+    mode: u32,
 }
 
 #[derive(Debug, Clone)]
@@ -116,6 +129,7 @@ enum Answer {
     Stamp(StatStamp),
     Bool(bool),
     Time(i64),
+    Low(Result<Option<u64>, Failure>),
     Process(Result<Option<OsProcess>, Failure>),
     Turn(Option<loopflow_harness::transcript::live::CurrentTurn>),
     TranscriptTail(Arc<TranscriptTail>),
@@ -139,6 +153,7 @@ impl PartialEq for Answer {
             (Self::Stamp(a), Self::Stamp(b)) => a == b,
             (Self::Bool(a), Self::Bool(b)) => a == b,
             (Self::Time(a), Self::Time(b)) => a == b,
+            (Self::Low(a), Self::Low(b)) => a == b,
             (Self::Process(a), Self::Process(b)) => a == b,
             (Self::Turn(a), Self::Turn(b)) => a == b,
             (Self::TranscriptTail(a), Self::TranscriptTail(b)) => a == b,
@@ -227,7 +242,7 @@ impl Fact {
     fn interval(&self) -> Duration {
         Duration::from_secs(match self {
             Self::Git(..) | Self::CheckoutFiles(..) => 3,
-            Self::Github(..) | Self::Clock => 60,
+            Self::Github(..) | Self::Clock | Self::VolumeLowFree(..) => 60,
             // Transcript watches say when to look sooner; these bound a missed event.
             Self::Turn(..) => TURN_RECONCILE.as_secs(),
             Self::TranscriptTail(_, Source::OpenCode { .. }) => 5,
@@ -271,14 +286,23 @@ impl Fact {
                 Ok((size, bytes))
             })())),
             Self::Metadata(path) => Answer::Metadata(retained((|| {
+                let metadata = std::fs::metadata(path)?;
                 Ok(FileMetadata {
-                    kind: std::fs::metadata(path)?.file_type(),
+                    kind: metadata.file_type(),
                     symlink: std::fs::symlink_metadata(path)?.file_type().is_symlink(),
+                    owner: metadata.uid(),
+                    mode: metadata.mode(),
                 })
             })())),
             Self::FileStamp(path) => Answer::Stamp(stat_stamp(path, false)),
             Self::Process(pid) => Answer::Process(retained(OsProcess::observe(*pid))),
             Self::Clock => Answer::Time(time::OffsetDateTime::now_utc().unix_timestamp()),
+            Self::VolumeLowFree(path, limit) => {
+                Answer::Low(retained(crate::disk::free_bytes(path).map(|free| {
+                    // Coarse so a draining disk does not wake readers on every write.
+                    (free < *limit).then(|| free / LOW_FREE_STEP * LOW_FREE_STEP)
+                })))
+            }
             Self::Deadline(at) => {
                 Answer::Bool(time::OffsetDateTime::now_utc().unix_timestamp() >= *at)
             }
@@ -303,6 +327,9 @@ impl Fact {
     }
 }
 
+/// Free space below its limit is reported in steps of this many bytes.
+const LOW_FREE_STEP: u64 = 100_000_000;
+
 /// How often a watched transcript is read again with no event.
 pub(crate) const TURN_RECONCILE: Duration = Duration::from_secs(30);
 /// A transcript growing steadily is read again at most this often.
@@ -311,7 +338,7 @@ pub(crate) const TRANSCRIPT_HINTED: Duration = Duration::from_millis(250);
 /// How long an unheld observation entry stays cached before eviction.
 const UNHELD_TTL: Duration = Duration::from_secs(300);
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq)]
 pub(crate) struct TranscriptTail {
     pub page: Result<RawTranscriptPage, TranscriptProblem>,
     // Stateless file cursors check their own committed tail. A held reader
@@ -533,6 +560,12 @@ pub enum Derived {
     /// The remote a repository's plan travels by, which changes only with
     /// its Git config.
     GitRemote { repo: PathBuf },
+    /// What this Machine's disk has to say, from the free space under
+    /// `lf_home` and the disk cleaner's plist and receipt under `home`.
+    DiskNotice {
+        lf_home: PathBuf,
+        home: Option<PathBuf>,
+    },
 }
 
 /// The entries and revisions read by one invocation, including bounded workers.
@@ -966,7 +999,7 @@ impl Cache {
         self.capture_inner(None, read)
     }
 
-    pub(crate) fn capture_for<T>(
+    pub fn capture_for<T>(
         self: &Arc<Self>,
         watcher: Weak<dyn FactWatcher>,
         read: impl FnOnce() -> T,
@@ -1180,16 +1213,16 @@ pub fn active() -> bool {
 
 /// Resolve a proposed file edit through the ordinary readers without publishing
 /// the draft in the serving Machine's observation cache.
-pub(crate) fn preview_files<T>(files: &BTreeMap<PathBuf, String>, read: impl FnOnce() -> T) -> T {
+pub(crate) fn preview_file<T>(path: &Path, text: &str, read: impl FnOnce() -> T) -> T {
     let cache = Cache::default();
-    let now = SystemTime::now();
-    for (path, text) in files {
-        let fact = Fact::File(absolute(path));
-        cache.entries.lock().expect("private preview cache").insert(
-            fact.clone(),
-            FactSlot::new(fact, Entry::new(Some(Answer::File(Ok(text.clone()))), now)),
-        );
-    }
+    let fact = Fact::File(absolute(path));
+    cache.entries.lock().expect("private preview cache").insert(
+        fact.clone(),
+        FactSlot::new(
+            fact,
+            Entry::new(Some(Answer::File(Ok(text.to_owned()))), SystemTime::now()),
+        ),
+    );
     Arc::new(cache).read_once(read)
 }
 
@@ -1381,8 +1414,31 @@ pub fn is_file(path: &Path) -> bool {
     metadata(path).is_ok_and(|metadata| metadata.kind.is_file())
 }
 
+pub(crate) fn is_socket(path: &Path) -> bool {
+    metadata(path).is_ok_and(|metadata| metadata.kind.is_socket() && !metadata.symlink)
+}
+
+pub(crate) fn is_private_directory(path: &Path) -> bool {
+    // SAFETY: geteuid has no preconditions.
+    let uid = unsafe { libc::geteuid() };
+    metadata(path).is_ok_and(|metadata| {
+        metadata.kind.is_dir()
+            && !metadata.symlink
+            && metadata.owner == uid
+            && metadata.mode & 0o077 == 0
+    })
+}
+
+pub(crate) fn try_file_type(path: &Path) -> io::Result<Option<std::fs::FileType>> {
+    Ok(try_metadata(path)?.map(|metadata| metadata.kind))
+}
+
+pub(crate) fn try_is_dir(path: &Path) -> io::Result<bool> {
+    Ok(try_file_type(path)?.is_some_and(|kind| kind.is_dir()))
+}
+
 pub(crate) fn try_is_file(path: &Path) -> io::Result<bool> {
-    Ok(try_metadata(path)?.is_some_and(|metadata| metadata.kind.is_file()))
+    Ok(try_file_type(path)?.is_some_and(|kind| kind.is_file()))
 }
 
 pub fn is_symlink(path: &Path) -> bool {
@@ -1538,6 +1594,16 @@ pub fn now() -> time::OffsetDateTime {
     time::OffsetDateTime::from_unix_timestamp(at).expect("observed system timestamp")
 }
 
+/// Free bytes on the volume holding `path`, or `None` while at least `limit`.
+/// Below the limit the figure is rounded down to 100 MB, so a healthy volume
+/// never changes the answer.
+pub(crate) fn volume_low_free(path: &Path, limit: u64) -> io::Result<Option<u64>> {
+    let Answer::Low(answer) = read(Fact::VolumeLowFree(absolute(path), limit)) else {
+        unreachable!("volume returns low free space")
+    };
+    restored(answer)
+}
+
 /// Register the next change of a time-dependent result without ticking the read.
 pub fn deadline(at: i64) -> bool {
     let Answer::Bool(answer) = read(Fact::Deadline(at)) else {
@@ -1572,6 +1638,17 @@ mod tests {
         // A new server starts with no retained observations.
         let replacement = Arc::new(Cache::default());
         assert_eq!(replacement.capture(status).0, second);
+    }
+
+    #[test]
+    fn a_healthy_volume_never_moves_the_revision() {
+        let dir = tempfile::tempdir().unwrap();
+        let cache = Arc::new(Cache::default());
+        let low = || super::volume_low_free(dir.path(), 0).unwrap();
+        let (first, dependencies) = cache.capture(low);
+        assert_eq!(first, None);
+        cache.refresh_all();
+        assert!(!dependencies.changed());
     }
 
     #[test]
@@ -1915,18 +1992,14 @@ mod tests {
 
     fn session_projection_fixture(
         pid: u32,
-    ) -> (
-        tempfile::TempDir,
-        loopflow_storage::sqlite::SqliteStore,
-        loopflow_model::durable::RepositoryId,
-    ) {
+    ) -> (tempfile::TempDir, loopflow_storage::sqlite::SqliteStore) {
         let home = tempfile::tempdir().unwrap();
         let store = crate::store::opening::open_ephemeral(&home.path().join("db")).unwrap();
         store
             .conn
             .lock()
             .unwrap()
-            .execute_batch(include_str!("../tests/fixtures/saved_selection_work.sql"))
+            .execute_batch(include_str!("../tests/fixtures/task_activity.sql"))
             .unwrap();
         store.test_session("session", &crate::session_record::new_artifact_key());
         store.conn.lock().unwrap().execute("UPDATE agent_sessions SET repo='/repo',task_id='task_22222222222222222222222222222222',wave_id='11111111-1111-1111-1111-111111111111' WHERE id='session'", []).unwrap();
@@ -1960,35 +2033,41 @@ mod tests {
                 },
             )
             .unwrap();
-        let repo =
-            loopflow_model::durable::RepositoryId::parse("repo_11111111111111111111111111111111")
-                .unwrap();
-        (home, store, repo)
+        (home, store)
+    }
+
+    fn task_available(store: &loopflow_storage::sqlite::SqliteStore) -> bool {
+        let task =
+            loopflow_model::durable::TaskId::from_raw("task_22222222222222222222222222222222");
+        crate::store::selections::task_activity(store, "/repo")
+            .unwrap()
+            .get(&task)
+            .is_some_and(|states| {
+                states.contains(&loopflow_storage::work::selection::SelectionState::Available)
+            })
     }
 
     #[test]
-    fn quiet_deadline_repages_sessions_and_task_selections_without_a_write() {
+    fn quiet_deadline_repages_sessions_and_task_activity_without_a_write() {
         use crate::session::SessionFilter;
-        use loopflow_storage::work::selection::Selection;
-        let (_home, store, repo) = session_projection_fixture(std::process::id());
+        let (_home, store) = session_projection_fixture(std::process::id());
         let now = time::OffsetDateTime::now_utc().unix_timestamp();
         let filter = SessionFilter {
             available: true,
             limit: 1,
             ..Default::default()
         };
-        let selection = Selection::parse("state:available", None).unwrap();
         let cache = Arc::new(Cache::default());
         let revision = store.revisions().unwrap();
         let read = || {
             (
                 crate::store::session_projection::session_summaries(&store, &filter, now).unwrap(),
-                crate::store::selections::resolve_selection(&store, &repo, &selection).unwrap(),
+                task_available(&store),
             )
         };
         let (before, dependencies) = cache.capture(read);
         assert!(before.0.is_empty());
-        assert!(before.1.members.is_empty());
+        assert!(!before.1);
         // Advance the observed deadline deterministically, without advancing SQL.
         let mut advanced = false;
         for (fact, slot) in cache.entries.lock().unwrap().iter() {
@@ -2003,17 +2082,13 @@ mod tests {
         assert!(dependencies.changed());
         let (after, _) = cache.capture(read);
         assert_eq!(after.0[0].id.as_str(), "session");
-        assert_eq!(
-            after.1.members[0].work.id,
-            "task_22222222222222222222222222222222"
-        );
+        assert!(after.1);
         assert_eq!(store.revisions().unwrap(), revision);
     }
 
     #[test]
-    fn process_death_invalidates_session_pages_and_task_selections_without_a_write() {
+    fn process_death_invalidates_session_pages_and_task_activity_without_a_write() {
         use crate::session::SessionFilter;
-        use loopflow_storage::work::selection::Selection;
         struct Child(std::process::Child);
         impl Drop for Child {
             fn drop(&mut self) {
@@ -2027,7 +2102,7 @@ mod tests {
                 .spawn()
                 .unwrap(),
         );
-        let (_home, store, repo) = session_projection_fixture(child.0.id());
+        let (_home, store) = session_projection_fixture(child.0.id());
         store
             .conn
             .lock()
@@ -2039,26 +2114,24 @@ mod tests {
             limit: 1,
             ..Default::default()
         };
-        let selection = Selection::parse("state:available", None).unwrap();
         let cache = Arc::new(Cache::default());
         let revision = store.revisions().unwrap();
         let read = || {
             (
                 crate::store::session_projection::session_summaries(&store, &filter, 500).unwrap(),
-                crate::store::selections::resolve_selection(&store, &repo, &selection).unwrap(),
+                task_available(&store),
             )
         };
         let (before, dependencies) = cache.capture(read);
         assert_eq!(before.0.len(), 1);
-        assert_eq!(before.1.members.len(), 1);
+        assert!(before.1);
         child.0.kill().unwrap();
         child.0.wait().unwrap();
         cache.refresh_all();
         assert!(dependencies.changed());
         let (after, _) = cache.capture(read);
         assert!(after.0.is_empty());
-        assert!(after.1.members.is_empty());
-        assert!(after.1.unavailable.is_empty(), "proven death is known");
+        assert!(!after.1);
         assert_eq!(store.revisions().unwrap(), revision);
     }
 

@@ -1,4 +1,3 @@
-use crate::lf::commands::context::preview::PromptPreview;
 use crate::lf::Cli;
 use anyhow::{anyhow, Result};
 use loopflow_execution::agent::run_agent;
@@ -22,6 +21,94 @@ use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 use tracing::{debug, info, instrument, trace};
+
+/// Build input for a standalone launch without Work settings
+/// or context capture. Skill bodies travel as text, so no capture is needed to
+/// install a provider-native skill.
+pub fn outside_git(cwd: &Path, name: Option<&str>, message: Option<&str>, cli: &Cli) -> Result<()> {
+    use loopflow_execution::prompt;
+
+    let mut message = message.map(str::to_owned);
+    let skill = match (name, &cli.skill_input) {
+        (Some(name), Some(path)) => {
+            let invocation = loopflow_execution::skills::invocation::SkillInvocation::read(
+                path,
+                cwd,
+                message.as_deref(),
+            )?;
+            anyhow::ensure!(
+                invocation.skill.name == name,
+                "captured skill does not match {name}"
+            );
+            message = Some(invocation.arguments);
+            Some(invocation.skill)
+        }
+        (Some(name), None) => Some(loopflow_execution::graph::load_skill(name, cwd)?),
+        (None, _) => None,
+    };
+    let mode = loopflow_execution::transport::LaunchInput {
+        batch: cli.batch,
+        interactive: cli.interactive,
+        has_prompt: skill.is_some() || message.is_some(),
+    }
+    .mode();
+    let settings = loopflow_execution::config::resolved_standalone(cwd, skill.as_ref())?;
+    let config = &settings.config;
+    let docs = config
+        .context
+        .docs
+        .iter()
+        .cloned()
+        .chain(
+            skill
+                .iter()
+                .flat_map(|skill| skill.docs.iter().flatten().cloned()),
+        )
+        .collect::<Vec<_>>();
+    let mut docs = prompt::gather_explicit_documents(cwd, &docs, &[])?;
+    prompt::exclude_documents(cwd, &config.context.exclude, [&mut docs])?;
+    let components = PromptComponents {
+        message,
+        skill,
+        docs,
+        clipboard: if config.context.paste {
+            if cli.clipboard {
+                Some(loopflow_execution::platform::clipboard::read()?)
+            } else {
+                loopflow_execution::platform::clipboard::read().ok()
+            }
+        } else {
+            None
+        },
+        ..Default::default()
+    };
+    let who = match mode {
+        Mode::Interactive => "Someone is in this conversation. Ask here if you need a decision.",
+        Mode::Headless => "Nobody is here to reply. Make safe, reversible choices. If required input is missing, say what is missing and stop.",
+    };
+    let system = [
+        loopflow_definitions::builtins::LOOPFLOW_OUTSIDE_GIT
+            .trim_end()
+            .to_owned(),
+        format!("The working directory is {cwd:?}. Use it as the starting directory for commands."),
+        prompt::render_user_context(config.user.name.as_deref()),
+        who.into(),
+    ];
+    let (agent, _) = config.resolve_agents()?;
+    let mut launch = AgentConfig::new(agent);
+    launch.cwd = Some(cwd.to_owned());
+    launch.system_prompt = system
+        .into_iter()
+        .filter(|section| !section.is_empty())
+        .collect::<Vec<_>>()
+        .join("\n\n");
+    launch.task_prompt = prompt::format_first_turn(&components);
+    launch.chrome = config.chrome;
+    launch.codex_service_tier = config.codex.service_tier;
+    launch.output_schema = cli.output_schema.clone();
+    launch.yolo = config.yolo;
+    loopflow_execution::harness::standalone::run(&launch, mode)
+}
 
 /// Unified entry point for running skills, inline prompts, or interactive chat.
 ///
@@ -71,51 +158,6 @@ pub fn run(
     run_prompt(built, cli, kind, launch_lock)
 }
 
-pub(crate) fn preview_prompt(
-    cwd: &Path,
-    skill: Option<&str>,
-    message: Option<&str>,
-    cli: &Cli,
-    binding: Option<&loopflow_execution::ops::WorkBinding>,
-    captured: bool,
-) -> Result<PromptPreview> {
-    anyhow::ensure!(
-        operator_scope(skill, cli, cwd, binding)?.is_none(),
-        "context unavailable before the operator's scope checkout is prepared; preview from its existing checkout"
-    );
-    let mode = loopflow_execution::transport::LaunchInput {
-        batch: cli.batch,
-        interactive: cli.interactive,
-        has_prompt: skill.is_some() || message.is_some(),
-    }
-    .mode();
-    let built = match binding {
-        Some(binding) => build_bound_prompt(mode, skill, message, cli, binding)?,
-        None => build_prompt_at(mode, skill, message, cli, cwd.to_path_buf(), None, captured)?,
-    };
-    Ok(PromptPreview {
-        checkout: built.repo_root,
-        system_prompt: loopflow_execution::agent::system_prompt_with_structured_replies(
-            &built.agent_config,
-        ),
-        task_prompt: built.agent_config.task_prompt,
-        skill_invocation: built.agent_config.skill_invocation,
-        references: built
-            .components
-            .docs
-            .iter()
-            .chain(&built.components.summaries)
-            .filter(|doc| doc.source != loopflow_execution::prompt::DocumentSource::Docs)
-            .map(
-                |doc| crate::lf::commands::context::preview::ContextReference {
-                    path: doc.path.clone(),
-                    content: doc.content.clone(),
-                },
-            )
-            .collect(),
-    })
-}
-
 /// Whether this process is the Graph that ran `session` as its step: a Graph
 /// corrects its own step's answer in that step's worker, and nobody else
 /// continues a worker.
@@ -145,7 +187,7 @@ pub fn resume(
         && session.provider.as_deref() != Some(resolved.agent.harness.as_str())
     {
         let request =
-            loopflow_execution::ops::human_session::conversation_log::continuation(store, session)?;
+            loopflow_execution::ops::session::conversation_log::continuation(store, session)?;
         format!("{request}\n\n{message}")
     } else {
         message.to_owned()
@@ -213,8 +255,7 @@ pub fn run_bound(
     let binding = if let Some(scope) = operator_scope(skill, cli, &binding.cwd, Some(binding))? {
         scoped = binding.clone();
         scoped.cwd =
-            loopflow_execution::ops::human_session::ensure_scope_worktree(&binding.cwd, &scope)?
-                .path;
+            loopflow_execution::ops::session::ensure_scope_worktree(&binding.cwd, &scope)?.path;
         &scoped
     } else {
         binding
@@ -329,7 +370,7 @@ fn build_prompt(
     let start = Instant::now();
     let repo_root = match operator_scope(skill, cli, repo_root, None)? {
         Some(scope) => {
-            loopflow_execution::ops::human_session::ensure_scope_worktree(repo_root, &scope)?.path
+            loopflow_execution::ops::session::ensure_scope_worktree(repo_root, &scope)?.path
         }
         None => repo_root.to_path_buf(),
     };
@@ -356,7 +397,7 @@ fn operator_scope(
     use loopflow_execution::session::PrimaryScope;
     use loopflow_model::durable::WorkRef;
 
-    if cli.cwd.is_some() || cli.task.is_some() || cli.wt.is_some() {
+    if cli.cwd.is_some() || cli.task.is_some() || cli.ws.is_some() {
         return Ok(None);
     }
     let skill = resolve_skill(skill, cli, cwd)?;
@@ -408,7 +449,7 @@ fn build_bound_prompt_at(
         )),
         cli.skill_input.is_some(),
     )?;
-    if message != arguments && !cli.context {
+    if message != arguments {
         let path = loopflow_execution::prompt::write_prompt_log(
             repo_root,
             message,
@@ -418,16 +459,6 @@ fn build_bound_prompt_at(
         if let Some(context) = &mut built.agent_config.conversation_context {
             context.references.push(path);
         }
-    }
-    if message != arguments && cli.context {
-        built
-            .components
-            .summaries
-            .push(loopflow_execution::prompt::Document {
-                path: "work-direction (saved at launch)".into(),
-                content: message.into(),
-                source: loopflow_execution::prompt::DocumentSource::Summary,
-            });
     }
     Ok(built)
 }
@@ -442,15 +473,12 @@ fn prepare_task_input(
 > {
     let Some(id) = &cli.task else { return Ok(None) };
     loopflow_execution::runtime::block_on(async {
-        let store = std::sync::Arc::new(if cli.context {
-            loopflow_execution::store::read_existing_registry()?
-                .ok_or_else(|| anyhow!("Task input unavailable: no local registry"))?
-        } else {
+        let store = std::sync::Arc::new(
             loopflow_execution::store::open_store(
                 &loopflow_execution::store::storage_config_from_env()?,
             )
-            .await?
-        });
+            .await?,
+        );
         // The launch reads local state; each turn end's planning refresh
         // syncs this Task with its tracker.
         let task = store
@@ -530,10 +558,13 @@ fn build_prompt_at(
         match loopflow_definitions::name::portable_name(&skill.name).as_str() {
             "task-session" => anyhow::ensure!(
                 task_input.is_some(),
-                "Select a Task with `lf resume --task ISSUE`"
+                "Select a Task with `lf session resume --work ISSUE`"
             ),
             "wave-session" => {
-                anyhow::ensure!(wave.is_some(), "Select a Wave with `lf resume --wave NAME`")
+                anyhow::ensure!(
+                    wave.is_some(),
+                    "Select a Wave with `lf session resume --work NAME`"
+                )
             }
             _ => {}
         }
@@ -549,12 +580,7 @@ fn build_prompt_at(
                 source.dialect != loopflow_execution::skills::catalog::SkillDialect::Loopflow
             })
         });
-    let prepare = if cli.context {
-        loopflow_execution::prompt::process::preview_process_prompt
-    } else {
-        prepare_process_prompt
-    };
-    let prepared = prepare(
+    let prepared = prepare_process_prompt(
         &config,
         ProcessPromptInput {
             repo_root: repo_root.clone(),
@@ -563,6 +589,9 @@ fn build_prompt_at(
             mode,
             docs: Vec::new(),
             wave,
+            task: task_input
+                .as_ref()
+                .map(|(_, seed)| seed.task.id.to_string()),
             message: message.map(|value| value.to_string()),
             skill_arguments: arguments.to_string(),
             no_loopflow: standalone_native,
@@ -593,7 +622,7 @@ fn build_prompt_at(
         task_input: task_input
             .map(|(store, seed)| loopflow_execution::ops::task_input::TaskInput::new(store, seed)),
         stream: !is_interactive,
-        wait_for_capacity: !is_interactive && loopflow_execution::ops::graph_process::in_graph(),
+        waits_out_refusals: !is_interactive && loopflow_execution::ops::graph_process::in_graph(),
         ..Default::default()
     };
     let mut agent_config = prepared.config;
@@ -639,11 +668,12 @@ fn build_prompt_at(
 pub(crate) fn prepare_held_first_turn(
     store: &loopflow_execution::store::SharedStore,
     session: &loopflow_execution::session::LfSession,
+    opening: Option<&str>,
 ) -> Result<(AgentConfig, String)> {
-    use loopflow_execution::ops::human_session;
+    use loopflow_execution::ops::session;
 
     let (work, named_work) =
-        loopflow_execution::runtime::block_on(human_session::launch_work(store, session))?;
+        loopflow_execution::runtime::block_on(session::launch_work(store, session))?;
     let config = loopflow_execution::agent::resolve_session_config(
         session,
         serde_yaml_ng::Value::Null,
@@ -656,7 +686,7 @@ pub(crate) fn prepare_held_first_turn(
         cwd: Some(session.cwd.clone()),
         ..Cli::default()
     };
-    let message = human_session::first_turn(session.request.as_deref());
+    let message = opening.unwrap_or_else(|| session::first_turn(session.request.as_deref()));
     let skill = session.skill.as_deref();
     let mut built = match work.as_ref() {
         Some(binding) => {
@@ -808,7 +838,7 @@ fn run_headless_prompt(
     process.runtime = Some(runtime.clone());
 
     // Set up directive relay so agent skills can issue shell directives
-    // (e.g. `cd` after `lf wt switch`).
+    // (e.g. `cd` after `lf worktree create`).
     let directive_file = std::env::var("LOOPFLOW_DIRECTIVE_FILE").ok();
     let mut agent_config = built.agent_config.clone();
     let relay_path = directive_file.as_ref().and_then(|_| {
@@ -986,7 +1016,7 @@ mod tests {
     use std::os::unix::fs::PermissionsExt;
 
     #[test]
-    fn context_choices_override_config_and_omission_inherits() {
+    fn prompt_diff_and_chrome_inherit_config() {
         let _lock = loopflow_execution::journal::test_env_lock();
         let _restore = EnvGuard::clear(&["LF_HOME"]);
         let home = tempfile::tempdir().unwrap();
@@ -999,59 +1029,36 @@ mod tests {
         for configured in [false, true] {
             repo.create_file(
                 ".lf/config.yaml",
-                &format!(
-                "diff: {configured}\ndiff_files: {configured}\nchrome: {configured}\npaste: false\n"
-            ),
+                &format!("diff: {configured}\ndiff_files: {configured}\nchrome: {configured}\npaste: false\n"),
             );
-            for (choice, files, patch) in [
-                (None, configured, configured),
-                (Some("files"), true, false),
-                (Some("patch"), false, true),
-                (Some("both"), true, true),
-                (Some("none"), false, false),
-            ] {
-                let mut args = vec!["lf", "--batch", "-a", "claude"];
-                if let Some(choice) = choice {
-                    args.extend(["--diff", choice]);
-                }
-                for browser in [None, Some("on"), Some("off")] {
-                    let mut args = args.clone();
-                    if let Some(browser) = browser {
-                        args.extend(["--chrome", browser]);
-                    }
-                    let cli = Cli::parse_from(args);
-                    let built = build_bound_prompt_at(
-                        Mode::Headless,
-                        None,
-                        "inspect changes",
-                        "",
-                        &cli,
-                        repo.path(),
-                    )
-                    .unwrap();
-                    assert_eq!(
-                        built
-                            .components
-                            .diff_files
-                            .iter()
-                            .any(|file| file.content.contains("changed file body")),
-                        files
-                    );
-                    assert_eq!(
-                        built
-                            .components
-                            .change
-                            .as_ref()
-                            .and_then(|change| change.patch.as_deref())
-                            .is_some_and(|patch| patch.contains("+changed file body")),
-                        patch
-                    );
-                    assert_eq!(
-                        built.agent_config.chrome,
-                        Some(browser.map_or(configured, |value| value == "on"))
-                    );
-                }
-            }
+            let cli = Cli::parse_from(["lf", "--batch", "-a", "claude"]);
+            let built = build_bound_prompt_at(
+                Mode::Headless,
+                None,
+                "inspect changes",
+                "",
+                &cli,
+                repo.path(),
+            )
+            .unwrap();
+            assert_eq!(
+                built
+                    .components
+                    .diff_files
+                    .iter()
+                    .any(|file| file.content.contains("changed file body")),
+                configured
+            );
+            assert_eq!(
+                built
+                    .components
+                    .change
+                    .as_ref()
+                    .and_then(|change| change.patch.as_deref())
+                    .is_some_and(|patch| patch.contains("+changed file body")),
+                configured
+            );
+            assert_eq!(built.agent_config.chrome, Some(configured));
         }
     }
 
@@ -1171,18 +1178,19 @@ from pathlib import Path
 if '--version' in sys.argv:
     print('fixture')
     sys.exit(0)
+thread = 'fixture-' + Path(os.environ['LF_TEST_RUN_EVIDENCE']).name
 for line in sys.stdin:
     message = json.loads(line)
-    message['session_id'] = 'fixture-thread'
+    message['session_id'] = thread
     print(json.dumps(message), flush=True)
-    print(json.dumps({'type': 'system', 'subtype': 'init', 'session_id': 'fixture-thread'}), flush=True)
+    print(json.dumps({'type': 'system', 'subtype': 'init', 'session_id': thread}), flush=True)
     with open(os.environ['LF_TEST_RUN_EVIDENCE'], 'a') as evidence:
         evidence.write('|'.join(os.environ.get(key, 'unset') for key in ['LF_CAPTURE_KEY', 'LF_RUN_DIR', 'LF_TRACE_ID', 'LF_PROCESS_ID']) + '\n')
     attempt = os.environ.get('LF_TEST_ATTEMPT_FILE')
     failed = attempt is not None and not Path(attempt).exists()
     if failed:
         Path(attempt).touch()
-    print(json.dumps({'type': 'result', 'uuid': 'fixture-result', 'session_id': 'fixture-thread', 'subtype': 'error_during_execution' if failed else 'success', 'is_error': failed, 'result': 'service unavailable' if failed else 'done', 'usage': {'input_tokens': 7, 'output_tokens': 3}}), flush=True)
+    print(json.dumps({'type': 'result', 'uuid': 'fixture-result', 'session_id': thread, 'subtype': 'error_during_execution' if failed else 'success', 'is_error': failed, 'result': 'service unavailable' if failed else 'done', 'usage': {'input_tokens': 7, 'output_tokens': 3}}), flush=True)
 "#,
         )
         .unwrap();
@@ -1736,7 +1744,8 @@ for line in sys.stdin:
             "release",
         )
         .unwrap();
-        let cli = Cli::parse_from(["lf", "-i", "-a", "claude", "--wave", "release", "design"]);
+        let mut cli = Cli::parse_from(["lf", "-i", "-a", "claude", "--work", "release", "design"]);
+        super::super::work_route::resolve_navigation(&mut cli, repo.path()).unwrap();
         let built = build_prompt_at(
             Mode::Interactive,
             Some("design"),

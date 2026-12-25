@@ -16,7 +16,7 @@
 
 ## Invariants
 
-- Planning mutations (delete, complete, refile, tracker sync) never terminate local execution, delete checkouts, or move a Task's Graph position; started Tasks keep their identity, worktree, and PR across replanning.
+- Planning mutations never signal processes, delete checkouts, or move a Task's Graph cursor. Finishing Work ends its standing Run without changing that cursor or the execution history.
 - An explicit Project request creates the tracker Project synchronously. Wave bootstrap, refresh, and issue delivery use existing links.
 - On lost tracker replies, record uncertainty rather than matching by title; rate-limit cooldowns pause the Home's Linear queue cleanly.
 - Store code never imports tracker types; all planning field writes go through `sqlite/planning_write.rs`.
@@ -50,13 +50,23 @@ Ordinary store opens and diagnostic carrier reads stay permissive. Rebinding a
 checkout to another repository ID resets that path's hub carrier cursor. An
 import in flight for the previous ID cannot commit its cursor after that reset.
 
-[Hub protocol 2](../../rust/loopflow-model/src/plan.rs) exchanges `Work`,
-`WorkLink`, `WorkMemory`, and `Comment` records with a `kind`, `id`, and typed
-`fields`. Ingress validates every record before applying the page. A mismatched
-ID or field kind, an empty field list, or a repeated field rejects the page
-with the offending kind and ID. Stateful conflicts such as a cycle or a name
-collision produce a per-record `not_taken` receipt. Comments accept UUIDs
-and decimal Asana story IDs.
+If the hub can't read tracker settings or determine which Machine handles the
+tracker, `plan.apply` returns `unavailable`. The spoke retries the whole page
+with the same sequence. Repositories without a tracker still sync. Personal
+uploads skip the lookup.
+
+When the hub handles the tracker, it commits a linked Task's new title, tracker
+action, and receipt together. Replay returns the receipt without queuing another
+action. Tracker confirmation comes later.
+
+The [Hub protocol](../../rust/loopflow-model/src/plan.rs) carries `Work`,
+`WorkLink`, `WorkSetting`, `WorkMemory`, and `Comment` records. The Personal
+channel also carries `UsageDailyRollup`. Each record has a `kind`, an `id`,
+and typed `fields`. Ingress validates every record before applying the page.
+A mismatched ID or field kind, an empty field list, or a repeated field
+rejects the page with the offending kind and ID. Stateful conflicts such as
+a cycle or a name collision produce a per-record `not_taken` receipt. Comments
+accept UUIDs and decimal Asana story IDs.
 Parent and memory owner fields carry Work IDs, including the root ID for
 repository memory. WorkLink carries the external binding. Moving a link
 keeps its ID, while relinking records the old link's removal and creates a new
@@ -85,9 +95,9 @@ effective links. The link's owning Work and tracker identify the reorder
 group. When there is no Project link, the nearest named Work or repository
 root supplies that group.
 
-Each Desktop `wave.sync` tick reads the Linear Team delta and drains pending
-saves. A linked Wave scans its full Project inventory on first refresh and when
-the saved inventory is an hour old. The Desktop Wave refresh can force the scan. Inventory
+A Wave sync reads the Linear Team delta and drains pending
+saves. A linked Wave scans its full Project inventory on first sync and when
+the saved inventory is an hour old. Inventory
 pages hold up to 250 issues and pick up manual reorders. The delta carries edits,
 comments, completions, and moves. A tracker event or an exact read confirms removal.
 

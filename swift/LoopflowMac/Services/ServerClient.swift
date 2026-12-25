@@ -2,7 +2,6 @@
 import Darwin
 import Foundation
 import Loopflow
-import Synchronization
 
 /// Shared Work operations use the server over one connection per location;
 /// service errors remain visible.
@@ -15,6 +14,25 @@ enum ServerClient {
         return try await link.read(query, deadline: deadline)
     }
 
+    /// The Machine behind a location, as a welcome names it. A server welcomes
+    /// before it has read its identity, and a welcome never changes, so an
+    /// unnamed one is followed by fresh hellos until one names the Machine.
+    static func machineID(location: ServerLocation) async throws -> String {
+        var welcome = try await links.link(for: location).welcome
+        // Wall time: a continuous Mac sleep must count against the deadline.
+        let deadline = Date.now.addingTimeInterval(10)
+        while true {
+            if case .string(let id) = welcome.machine["id"], !id.isEmpty { return id }
+            guard Date.now < deadline else {
+                throw RegistryQueryError("This Machine's registry is unavailable.")
+            }
+            try await Task.sleep(for: .milliseconds(100))
+            let link = try await ServerLink.open(.unix(path: location.path()))
+            welcome = link.welcome
+            await link.close()
+        }
+    }
+
     /// What the write returned, as JSON: what `lf <write> --json` prints.
     static func write(_ change: ServedWrite, location: ServerLocation = .shared) async throws -> String {
         String(decoding: try await request(.command(change), location: location).bytes, as: UTF8.self)
@@ -25,11 +43,6 @@ enum ServerClient {
         try Task.checkCancellation()
         let link = try await links.link(for: location)
         return try await link.write(change, requestID: requestID)
-    }
-
-    static func submittedCreation(_ payload: Data) async throws -> String {
-        let value = try JSONDecoder().decode(JSONValue.self, from: payload)
-        return String(decoding: try await request(.submittedCreation(value), location: .shared).bytes, as: UTF8.self)
     }
 
     static func configuration(_ operation: ConfigOperation, location: ServerLocation = .shared) async throws -> RawJSON {
@@ -59,26 +72,13 @@ enum ServerClient {
     /// A subscription on the location's connection; `checkpoint` confirms a reading,
     /// `cancel` ends it. After a reading, connection loss resumes the same stream.
     static func subscribe(_ query: ServedRead, location: ServerLocation = .shared) -> LineSubscription {
-        // The newest link's sentence for a reading this build can't decode; nil before one connects.
-        let unreadable = Mutex<String?>(nil)
-        let watch = ServerLink.subscribe(query, connect: {
-            let link = try await links.link(for: location)
-            unreadable.withLock { $0 = link.unreadable }
-            return link
-        }) { update -> Data? in
-            guard case .reading(let frame) = update else { return nil }
-            return Data(frame.bytes)
-        }
-        return LineSubscription(lines: watch.updates, checkpoint: { id in
-            guard let number = UInt64(exactly: id) else { watch.cancel(); return }
-            watch.checkpoint(number)
-        }, cancel: watch.cancel, unreadable: { unreadable.withLock { $0 } })
+        ServerLink.lines(query) { try await links.link(for: location) }
     }
 
-    /// Readings and occurrences share one stream so the consumer applies its
-    /// baseline before events. Reconnect replaces state without replaying events.
-    static func subscribeEvents(_ query: ServedRead, location: ServerLocation = .shared) -> ServerWatch<ServerSubscriptionUpdate> {
-        ServerLink.subscribe(query, events: true, connect: { try await links.link(for: location) }) { $0 }
+    static func watchReadings<Value: Decodable & Sendable>(
+        _ query: ServedRead, as type: Value.Type, location: ServerLocation, retry: ServerWatchRetry
+    ) -> ServerWatch<SubscriptionFrame<Value>> {
+        ServerLink.watchReadings(query, as: type, retry: retry) { try await links.link(for: location) }
     }
 
     private static let links = ServerLinks()
@@ -113,7 +113,7 @@ private actor ServerLinks {
         }
         let attempt = failures[key] ?? 0
         let opening = Task {
-            if attempt > 0 { try await Task.sleep(for: .milliseconds(min(100 << (attempt - 1), 3200))) }
+            if attempt > 0 { try await Task.sleep(for: .milliseconds(100 << min(attempt - 1, 5))) }
             let path = try await location.path()
             try Task.checkCancellation()
             let link = try await ServerLink.open(.unix(path: path))
@@ -183,25 +183,43 @@ actor ServerLocation {
         let previousSetupError = setupError
         let task = Task {
             do {
-                let result = try await query(prepare ? ["install", "server"] : ["server", "status"])
+                let result: String
+                do {
+                    result = try await query(prepare ? ["install", "server"] : ["server", "status"])
+                } catch where !(error is CancellationError) {
+                    // Discovery can recover after setup failed. Malformed
+                    // status JSON below remains a terminal client error.
+                    throw ServerWatchUnavailable(error.localizedDescription)
+                }
                 struct Status: Decodable {
                     let socket: String
                     let ready: Bool
                     let error: String?
+                    let revision: Int?
+                    let listening: Bool?
                 }
                 let status = try JSONDecoder().decode(Status.self, from: Data(result.utf8))
                 guard status.ready else {
+                    // A server that answered the readiness probe can tell
+                    // this client its actual protocol range during hello.
+                    if status.revision != nil { return status.socket }
+                    if status.listening == true, let message = status.error,
+                       message.contains("it may speak an older protocol") {
+                        throw RegistryQueryError(message)
+                    }
                     if !startsServer {
                         let guidance = "Loopflow's server isn't running. Open Loopflow, or run `lf install server`."
-                        throw RegistryQueryError([guidance, status.error].compactMap { $0 }.joined(separator: " "))
+                        throw ServerWatchUnavailable([guidance, status.error].compactMap { $0 }.joined(separator: " "))
                     }
-                    throw RegistryQueryError(status.error ?? "Loopflow server unavailable")
+                    throw ServerWatchUnavailable(status.error ?? "Loopflow server unavailable")
                 }
                 return status.socket
             } catch {
                 // Every concurrent waiter gets the same actionable diagnosis.
                 if let previousSetupError {
-                    throw RegistryQueryError("Initial setup failed: \(previousSetupError). Current server: \(error.localizedDescription)")
+                    let message = "Initial setup failed: \(previousSetupError). Current server: \(error.localizedDescription)"
+                    if error is ServerWatchUnavailable { throw ServerWatchUnavailable(message) }
+                    throw RegistryQueryError(message)
                 }
                 throw error
             }
@@ -278,7 +296,7 @@ final class UnixSocketCarrier: ServerCarrier, @unchecked Sendable {
             while offset < buffer.count {
                 let sent = Darwin.write(fd, buffer.baseAddress!.advanced(by: offset), buffer.count - offset)
                 if sent < 0 && errno == EINTR { continue }
-                guard sent > 0 else { throw RegistryQueryError("Server send failed; delivery is unknown") }
+                guard sent > 0 else { throw RegistryQueryError(ServerLink.disconnected) }
                 offset += sent
             }
         }
@@ -299,9 +317,17 @@ final class UnixSocketCarrier: ServerCarrier, @unchecked Sendable {
                 Darwin.connect(fd, $0, socklen_t(MemoryLayout<sockaddr_un>.size))
             }
         }
+        if connected != 0 {
+            let failure = errno
+            Darwin.close(fd)
+            if failure == ENOENT || failure == ECONNREFUSED {
+                throw ServerWatchUnavailable("Loopflow server socket is unavailable")
+            }
+            throw RegistryQueryError("Cannot connect to Loopflow server: \(String(cString: strerror(failure)))")
+        }
         var uid: uid_t = 0
         var gid: gid_t = 0
-        guard connected == 0, getpeereid(fd, &uid, &gid) == 0, uid == geteuid() else {
+        guard getpeereid(fd, &uid, &gid) == 0, uid == geteuid() else {
             Darwin.close(fd)
             throw RegistryQueryError("Loopflow server unavailable or owned by another account")
         }
@@ -342,7 +368,7 @@ private struct LineReader {
             scanned = buffer.count
             guard buffer.count <= limit else { throw RegistryQueryError("Server message exceeds \(limit >> 20) MiB") }
             if ended {
-                guard buffer.isEmpty else { throw RegistryQueryError("Server disconnected mid-message; refresh state before retrying a command") }
+                guard buffer.isEmpty else { throw RegistryQueryError(ServerLink.disconnected) }
                 return nil
             }
             var chunk = [UInt8](repeating: 0, count: 65536)

@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 use super::wire::{self, Decoder, Event, Incoming, Outgoing, Reply, Request, Tag};
 use super::{attach_with_terminal, registry, terminal_pair, ViewerTerminal};
 use loopflow_model::id::TerminalId;
-use loopflow_terminal::ghostty_vt::{Terminal, REVISION};
+use loopflow_terminal::Terminal;
 
 const SESSION: &str = "session_5e55105e000040008000000000000001";
 const MODES: &[u8] = b"\x1b[?2004h\x1b[?1h\x1b[>5u";
@@ -27,15 +27,17 @@ fn snapshot_preview_fixture() {
     std::env::set_var("LF_HOME", std::env::var_os("LOOPFLOW_VIEWER_HOME").unwrap());
     ctrlc::set_handler(|| crate::agent::exit_on_interrupt()).unwrap();
     let home = crate::store::lf_home_dir();
-    let mut saved = Terminal::new(80, 24).unwrap();
-    saved.write(b"\x1b[?1049h");
-    saved.write(MODES);
-    saved.write(b"\x1b]4;1;rgb:12/34/56\x1b\\\x1b]10;rgb:ab/cd/ef\x1b\\\x1b[31msaved preview");
+    let mut saved = super::output::Output::new();
+    saved.terminal.write(b"\x1b[?1049h", false);
+    saved.terminal.write(MODES, false);
+    saved.terminal.write(
+        b"\x1b]4;1;rgb:12/34/56\x1b\\\x1b]10;rgb:ab/cd/ef\x1b\\\x1b[31msaved preview",
+        false,
+    );
     let screens = home.join("screens");
     std::fs::create_dir_all(&screens).unwrap();
-    let mut bytes = format!("lf-terminal-snapshot/1 ghostty={REVISION}\n").into_bytes();
-    bytes.extend(saved.encode().unwrap());
-    std::fs::write(screens.join(format!("{SESSION}.ghostsnp")), bytes).unwrap();
+    let bytes = super::snapshot::encode(&saved);
+    std::fs::write(screens.join(format!("{SESSION}.screen")), bytes).unwrap();
 
     if matches!(case.as_str(), "resume" | "provider_failure") {
         resume_fixture(&case);
@@ -103,11 +105,11 @@ fn snapshot_preview_fixture() {
             // Give the relay a readable cooked line before acknowledging attach.
             std::thread::sleep(Duration::from_millis(250));
         }
-        let mut live = Terminal::new(80, 24).unwrap();
+        let mut live = Terminal::new(24);
         if case == "modes" {
-            live.write(MODES);
+            live.write(MODES, false);
         }
-        let bytes = super::terminal::repaint(&live).unwrap();
+        let bytes = live.snapshot(&[]);
         let reply = Outgoing {
             answers: 1,
             seq: 0,
@@ -280,8 +282,8 @@ printf '%s\n' "$*" >> "$HOME/launches"
     )
     .unwrap();
     std::fs::rename(
-        home.join(format!("screens/{SESSION}.ghostsnp")),
-        home.join(format!("screens/{session}.ghostsnp")),
+        home.join(format!("screens/{SESSION}.screen")),
+        home.join(format!("screens/{session}.screen")),
     )
     .unwrap();
     if !succeeds {
@@ -338,9 +340,7 @@ read -r answer < /dev/tty
 }
 
 fn mode_replies(terminal: &mut Terminal) -> Vec<u8> {
-    terminal.take_replies();
-    terminal.write(b"\x1b[?2004$p\x1b[?1$p\x1b[?u");
-    terminal.take_replies()
+    terminal.write(b"\x1b[?2004$p\x1b[?1$p\x1b[?u", true)
 }
 
 struct ViewerProcess(std::process::Child);
@@ -382,10 +382,7 @@ fn preview_case(case: &str) -> (tempfile::TempDir, Vec<u8>) {
             .spawn()
             .unwrap(),
     );
-    let mut display = Terminal::new(80, 24).unwrap();
-    let theme = [0x87, 0x65, 0x43];
-    display.set_theme(theme);
-    display.write(b"shell prompt> ");
+    let mut display = Terminal::new(24);
     let deadline = Instant::now() + Duration::from_secs(30);
     let mut output = Vec::new();
     let mut cancelled = false;
@@ -410,7 +407,7 @@ fn preview_case(case: &str) -> (tempfile::TempDir, Vec<u8>) {
             // Exercise cancellation with a preview split across PTY reads.
             let chunk = if case == "cancel" { 1 } else { bytes.len() };
             let n = master.read(&mut bytes[..chunk]).unwrap();
-            display.write(&bytes[..n]);
+            display.write(&bytes[..n], false);
             output.extend_from_slice(&bytes[..n]);
         }
         if case == "startup_input" && !typed && home.path().join("pending").exists() {
@@ -426,16 +423,18 @@ fn preview_case(case: &str) -> (tempfile::TempDir, Vec<u8>) {
                 .any(|w| w == b"\x1b]777;preview-ready\x07")
         {
             assert!(display.alternate_screen());
-            assert!(display.text().unwrap().contains("saved preview"));
-            assert_eq!(display.foreground(0, 0), [0x12, 0x34, 0x56]);
             // SIGTERM exercises the registered cleanup; Rust Drop does not run.
             // SAFETY: this is the live child created by this fixture.
             unsafe { libc::kill(child.0.id() as i32, libc::SIGTERM) };
             cancelled = true;
         }
-        // Repaint preserves the provider's screen, not a one-shot OSC marker.
-        // Release the marker only after the viewer has received the live text.
-        if resumes && !live_attached && display.text().unwrap().contains("live primary") {
+        // Release the marker after the viewer receives the live text.
+        if resumes
+            && !live_attached
+            && output
+                .windows(b"live primary".len())
+                .any(|w| w == b"live primary")
+        {
             master.write_all(b"live attached\n").unwrap();
             live_attached = true;
         }
@@ -445,21 +444,11 @@ fn preview_case(case: &str) -> (tempfile::TempDir, Vec<u8>) {
                 .any(|w| w == b"live-ready")
         {
             assert!(!display.alternate_screen());
-            if resumes {
-                assert!(display.text().unwrap().contains("live primary"));
-                assert!(!display.text().unwrap().contains("saved preview"));
-            } else {
-                assert!(display.text().unwrap().trim().is_empty());
-                assert_eq!(display.cursor(), (0, 0));
-            }
-            let mut expected = Terminal::new(80, 24).unwrap();
+            let mut expected = Terminal::new(24);
             if case == "modes" {
-                expected.write(MODES);
+                expected.write(MODES, false);
             }
             assert_eq!(mode_replies(&mut display), mode_replies(&mut expected));
-            display.write(b"\x1b[H\x1b[31mX\x1b[0mY");
-            assert_eq!(display.foreground(0, 0), theme);
-            assert_eq!(display.foreground(1, 0), theme);
             master
                 .write_all(if case == "paste_detach" {
                     &PASTE[..7]
@@ -498,7 +487,7 @@ fn preview_case(case: &str) -> (tempfile::TempDir, Vec<u8>) {
                 if n == 0 {
                     break;
                 }
-                display.write(&bytes[..n]);
+                display.write(&bytes[..n], false);
                 output.extend_from_slice(&bytes[..n]);
             }
             break status;
@@ -519,11 +508,8 @@ fn preview_case(case: &str) -> (tempfile::TempDir, Vec<u8>) {
         String::from_utf8_lossy(&output)
     );
     assert!(!display.alternate_screen());
-    let mut fresh = Terminal::new(80, 24).unwrap();
+    let mut fresh = Terminal::new(24);
     assert_eq!(mode_replies(&mut display), mode_replies(&mut fresh));
-    display.write(b"\x1b[H\x1b[31mX\x1b[0mY");
-    assert_eq!(display.foreground(0, 0), theme);
-    assert_eq!(display.foreground(1, 0), theme);
     // SAFETY: tcgetattr writes a termios for this live PTY.
     let attrs = unsafe {
         let mut attrs = std::mem::zeroed::<libc::termios>();

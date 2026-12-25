@@ -311,23 +311,31 @@ fn admit_ci_fix(landing: &PrLanding, incident: &CiIncident, checks: &[CiCheck]) 
         }
         drop(lock);
         let context = crate::os_process::execution_context().map_err(repair_error)?;
-        let mut argv = vec![
-            context.lf_bin.to_string_lossy().to_string(),
-            "--batch".into(),
-            "--output-schema".into(),
-            repair_conclusion_schema().to_string(),
-            "skill".into(),
-            "ci-fix".into(),
-            ci_fix_message(
-                landing,
-                incident,
-                checks,
-                &earlier_attempts(&store, &incident.identity)?,
-            ),
-        ];
+        let mut command = vec!["--batch".into()];
         if let Some(task) = &landing.task_id {
-            argv.splice(1..1, ["--task".to_owned(), task.to_string()]);
+            command.extend(["--work".into(), task.to_string()]);
         }
+        let message = ci_fix_message(
+            landing,
+            incident,
+            checks,
+            &earlier_attempts(&store, &incident.identity)?,
+        );
+        command.extend(
+            crate::engine::graph::run_argv(
+                crate::definition::DefinitionKind::Skill,
+                "ci-fix",
+                Some(&message),
+            )
+            .into_iter()
+            .map(str::to_owned),
+        );
+        let mut argv = vec![context.lf_bin.to_string_lossy().into_owned()];
+        argv.extend(crate::graph::step_command(
+            None,
+            Some(&repair_conclusion_schema()),
+            command,
+        ));
         let environment = [
             (crate::ops::WORK_DECLARATION_ENV, ""),
             ("LF_USER_NAME", ""),

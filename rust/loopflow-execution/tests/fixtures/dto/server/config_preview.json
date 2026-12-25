@@ -1,0 +1,1 @@
+{"type":"request","id":"config_preview","operation":{"change":{"kind":"set","value":"value"},"destination":{"kind":"personal_global"},"expected":[],"key":"key","kind":"config.preview"},"idempotency_key":null}

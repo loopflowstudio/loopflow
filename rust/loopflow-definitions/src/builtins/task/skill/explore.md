@@ -15,7 +15,7 @@ Read the Task, scratch notes, prior direction, and enough of the codebase to mak
 
 ## Show it & Follow Their Lead
 
-Write `.lf/scratch/explore.page.html` (`lf help page`), compile with `lf page build ".lf/scratch/explore.page.html"`, and open it in conversation with `lf page open ".lf/scratch/explore.html"`. Lead with the decision needed and show tangible panels (UI mockups, CLI transcripts, data models, or avoided failures) with `data-choice` / `data-question` controls and numbered questions. Rebuild the same file across rounds.
+Write `.lf/scratch/explore.page.html` (`lf help page`), compile with `lf page build ".lf/scratch/explore.page.html"`, and open it in conversation with `lf page show ".lf/scratch/explore.html"`. Lead with the decision needed and show tangible panels (UI mockups, CLI transcripts, data models, or avoided failures) with `data-choice` / `data-question` controls and numbered questions. Rebuild the same file across rounds.
 
 - Treat the first page as an opening move, not a ballot; support hybrid rounds (`A + B`, `keep X, vary Y`) without steering toward premature closure.
 - Once `"build this"` lands, record the chosen direction, trade-offs, and page link in the Markdown design (leave open threads open; skip casual nods).

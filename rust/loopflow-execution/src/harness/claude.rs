@@ -169,6 +169,7 @@ impl Driver {
         self.shutdown_requested.store(false, Ordering::SeqCst);
 
         let owner = self.owner.clone();
+        owner.record_agent(config)?;
         let mut child = super::agent_process::spawn(cmd, None, &owner, self.kind)?;
         let stdin = child
             .stdin
@@ -192,7 +193,8 @@ impl Driver {
         self.spawn_reader(
             stdout,
             stderr,
-            FactWriter::new(store, session, Some(attachment), self.requests.clone()),
+            FactWriter::new(store, session, Some(attachment), self.requests.clone())
+                .with_route(&self.config),
         );
         self.stdin = Some(stdin);
         self.child = Some(child);
@@ -283,7 +285,7 @@ impl Driver {
                             if turn_in_progress.load(Ordering::SeqCst) =>
                         {
                             let _ = events.send(ConversationEvent::Error {
-                                code: "provider_rate_limited".to_string(),
+                                code: "provider_usage_limit".to_string(),
                                 message: reason,
                                 evidence: None,
                             });

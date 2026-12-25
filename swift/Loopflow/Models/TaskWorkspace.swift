@@ -15,59 +15,15 @@ public struct TaskFileEntry: Decodable, Sendable, Hashable, Identifiable {
     }
 }
 
-public struct TaskSymbol: Decodable, Hashable, Sendable {
-    public let name: String
-    public let kind: String
-    public let path: String
-    public let line: Int
-    public let container: String?
-
-    public init(from decoder: Decoder) throws {
-        let values = try decoder.container(keyedBy: CodingKeys.self)
-        name = try values.decode(String.self, forKey: .name)
-        kind = try values.decode(String.self, forKey: .kind)
-        path = try values.decode(String.self, forKey: .path)
-        line = try values.decode(Int.self, forKey: .line)
-        container = try values.decode(String?.self, forKey: .container)
-    }
-
-    public init(name: String, kind: String, path: String, line: Int, container: String?) {
-        self.name = name
-        self.kind = kind
-        self.path = path
-        self.line = line
-        self.container = container
-    }
-
-    private enum CodingKeys: CodingKey { case name, kind, path, line, container }
-}
-
-public struct TaskSymbols: Decodable, Sendable {
-    public let hits: [TaskSymbol]
-    public let truncated: Bool
-}
-
-public struct TaskGrepHit: Decodable, Hashable, Sendable {
-    public let path: String
-    public let line: Int
-    public let start: Int
-    public let end: Int
-    public let revision: String
-    public let excerptStart: Int
-    public let excerpt: String
-
-    private enum CodingKeys: String, CodingKey {
-        case path, line, start, end, revision, excerpt
-        case excerptStart = "excerpt_start"
-    }
-}
-
-public struct TaskGrepResults: Decodable, Sendable {
-    public let hits: [TaskGrepHit]
-    public let truncated: Bool
-}
-
 public struct TaskFileInventory: Decodable, Sendable {
+    public static func compiledPages(_ paths: [String]) -> [String] {
+        var seen: Set<String> = []
+        return paths.filter {
+            $0.hasSuffix(".html") && !$0.hasSuffix(".page.html") && !$0.hasPrefix("/")
+                && !$0.split(separator: "/").contains("..") && seen.insert($0).inserted
+        }
+    }
+
     public let paths: [String]
     public let scratch: [String]
     public let latestScratchPage: String?
@@ -105,7 +61,7 @@ public struct TaskDirectory: Decodable, Sendable, Hashable {
 }
 
 /// One path changed from a Task's immutable base commit.
-public struct TaskChangedFile: Decodable, Sendable, Identifiable, Hashable {
+public struct TaskChangedFile: Codable, Sendable, Identifiable, Hashable {
     public var id: String { path }
 
     public let path: String
@@ -117,7 +73,7 @@ public struct TaskChangedFile: Decodable, Sendable, Identifiable, Hashable {
     /// Runs of changed lines in the file's patch: the Diff's stops, known
     /// before its lines are read.
     public let changes: Int
-    public struct ChangedLines: Decodable, Hashable, Sendable {
+    public struct ChangedLines: Codable, Hashable, Sendable {
         public let added: Int
         public let removed: Int
     }
@@ -135,6 +91,18 @@ public struct TaskChangedFile: Decodable, Sendable, Identifiable, Hashable {
         lines = try values.decode(ChangedLines?.self, forKey: .lines)
     }
 
+    public func encode(to encoder: Encoder) throws {
+        var values = encoder.container(keyedBy: CodingKeys.self)
+        try values.encode(path, forKey: .path)
+        try values.encode(oldPath, forKey: .oldPath)
+        try values.encode(committed, forKey: .committed)
+        try values.encode(staged, forKey: .staged)
+        try values.encode(unstaged, forKey: .unstaged)
+        try values.encode(untracked, forKey: .untracked)
+        try values.encode(changes, forKey: .changes)
+        try values.encode(lines, forKey: .lines)
+    }
+
     enum CodingKeys: String, CodingKey {
         case path, committed, staged, unstaged, untracked, changes, lines
         case oldPath = "old_path"
@@ -143,17 +111,16 @@ public struct TaskChangedFile: Decodable, Sendable, Identifiable, Hashable {
 
 /// One commit in a Task's comparison. A Graph step's commits share the
 /// subject prefix `lf <step>:`.
-public struct TaskCommit: Decodable, Sendable, Hashable {
+public struct TaskCommit: Codable, Sendable, Hashable {
     public let sha: String
     /// The first parent: a step starting here compares against it.
     public let parent: String
     public let subject: String
 }
 
-public struct TaskChangesSnapshot: Decodable, Sendable, Hashable {
-    public let recoveryDirectory: String?
-    public let issueIdentifier: String
-    public let taskId: String
+public struct TaskChangesSnapshot: Codable, Sendable, Hashable {
+    public let identifier: String
+    public let workId: WorkId
     public let baseCommit: String
     public let headCommit: String
     /// Head's first-parent line since base, oldest first, without merges.
@@ -163,32 +130,53 @@ public struct TaskChangesSnapshot: Decodable, Sendable, Hashable {
     public let scratchTruncated: Bool
 
     enum CodingKeys: String, CodingKey {
-        case recoveryDirectory = "recovery_directory"
-        case commits, files, scratch
+        case identifier, commits, files, scratch
         case scratchTruncated = "scratch_truncated"
-        case issueIdentifier = "issue_identifier"
-        case taskId = "task_id"
+        case workId = "work_id"
         case baseCommit = "base_commit"
         case headCommit = "head_commit"
     }
 }
 
-public struct TaskDiffSnapshot: Decodable, Sendable, Hashable {
+public struct TaskDiffSnapshot: Codable, Sendable, Hashable {
     public let baseCommit: String
     public let headCommit: String?
-    public let issueIdentifier: String
-    public let taskId: String
+    public let identifier: String
+    public let workId: WorkId
     public let path: String?
     public let patch: String
     public let binary: Bool
     public let truncated: Bool
 
+    public init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        baseCommit = try values.decode(String.self, forKey: .baseCommit)
+        headCommit = try values.decode(String?.self, forKey: .headCommit)
+        identifier = try values.decode(String.self, forKey: .identifier)
+        workId = try values.decode(WorkId.self, forKey: .workId)
+        path = try values.decode(String?.self, forKey: .path)
+        patch = try values.decode(String.self, forKey: .patch)
+        binary = try values.decode(Bool.self, forKey: .binary)
+        truncated = try values.decode(Bool.self, forKey: .truncated)
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var values = encoder.container(keyedBy: CodingKeys.self)
+        try values.encode(baseCommit, forKey: .baseCommit)
+        try values.encode(headCommit, forKey: .headCommit)
+        try values.encode(identifier, forKey: .identifier)
+        try values.encode(workId, forKey: .workId)
+        try values.encode(path, forKey: .path)
+        try values.encode(patch, forKey: .patch)
+        try values.encode(binary, forKey: .binary)
+        try values.encode(truncated, forKey: .truncated)
+    }
+
     enum CodingKeys: String, CodingKey {
-        case path, patch, binary, truncated
+        case identifier, path, patch, binary, truncated
         case baseCommit = "base_commit"
         case headCommit = "head_commit"
-        case issueIdentifier = "issue_identifier"
-        case taskId = "task_id"
+        case workId = "work_id"
     }
 }
 
@@ -229,12 +217,6 @@ public struct TaskFileRecovery: Decodable, Sendable, Hashable, Identifiable {
     public var id: String { directory }
     public let directory: String
     public let changed: Bool
-    public let message: String
-}
-
-public struct TaskFileSave: Decodable, Sendable {
-    public let file: TaskFileSnapshot
-    public let published: Bool
     public let message: String
 }
 
@@ -280,7 +262,7 @@ public struct TaskScratchFile: Decodable, Sendable, Equatable {
     }
 }
 
-/// One `task.files.watch` reading: the Machine running the Task, its checkout
+/// One `workspace.files.watch` reading: the Machine running the Task, its checkout
 /// there, an opaque revision for working-tree/Git changes, and stamped
 /// scratch files tracked independently of the diff.
 public struct TaskFilesRevision: Decodable, Sendable, Equatable {

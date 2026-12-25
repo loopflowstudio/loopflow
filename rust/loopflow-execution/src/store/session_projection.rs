@@ -6,13 +6,27 @@ use crate::process::os_process::session_agent_evidence;
 use crate::process::RecordedProcess;
 use crate::store::ProcessIdentityEvidence;
 use crate::store::StoreResult;
-use loopflow_storage::sqlite::sessions::{SessionProjection, SessionProjectionInputs};
+use loopflow_storage::sqlite::sessions::{
+    SessionProcessIdentity, SessionProjection, SessionProjectionInputs,
+};
 use loopflow_storage::sqlite::SqliteStore;
 
 #[derive(Debug)]
 pub struct Reading {
     pub inputs: SessionProjectionInputs,
     pub values: SessionProjection,
+}
+
+pub(crate) fn agent_evidence(identity: &SessionProcessIdentity) -> ProcessIdentityEvidence {
+    session_agent_evidence(
+        RecordedProcess {
+            ended: false,
+            pid: identity.pid,
+            os_started_at: identity.os_started_at,
+            started_at: Some(identity.started_at),
+        },
+        identity.holder.as_ref(),
+    )
 }
 
 impl Reading {
@@ -22,15 +36,7 @@ impl Reading {
         let mut holders = HashMap::new();
         let mut live = Vec::new();
         for identity in &inputs.identities {
-            let observed = session_agent_evidence(
-                RecordedProcess {
-                    ended: false,
-                    pid: identity.pid,
-                    os_started_at: identity.os_started_at,
-                    started_at: Some(identity.started_at),
-                },
-                identity.holder.as_ref(),
-            );
+            let observed = agent_evidence(identity);
             // Summary IDs canonicalize UUID case; SQL still matches saved bytes.
             evidence.insert(identity.id.to_ascii_lowercase(), observed);
             holders.insert(

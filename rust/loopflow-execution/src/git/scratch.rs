@@ -13,7 +13,7 @@ use anyhow::{ensure, Context};
 
 use crate::error::GitError;
 use crate::git::{run_git, successful_output};
-use crate::machine::files::{regular_files, relative_path, write_file, MovedFile};
+use crate::machine::files::{create_file, regular_files, relative_path, write_file, MovedFile};
 
 pub(crate) use backup::{back_up, reference, restore_if_empty, Retirement};
 
@@ -41,6 +41,15 @@ pub fn ensure(checkout: &Path) -> io::Result<PathBuf> {
     exclude(checkout)?;
     fs::create_dir_all(&directory)?;
     Ok(directory)
+}
+
+/// Publish a new scratch file and return its path relative to the checkout.
+pub(crate) fn save_new(checkout: &Path, path: &Path, bytes: &[u8]) -> anyhow::Result<PathBuf> {
+    let path = Path::new(DIRECTORY).join(relative_path(path)?);
+    checked_path(checkout)?;
+    exclude(checkout)?;
+    create_file(checkout, &path, bytes)?;
+    Ok(path)
 }
 
 pub(crate) fn paths(checkout: &Path) -> io::Result<(Vec<String>, bool)> {

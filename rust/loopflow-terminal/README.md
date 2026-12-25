@@ -1,17 +1,21 @@
-# Terminal state
+# Held terminal replay
 
-```bash
-cargo test -p loopflow-terminal --lib
-```
+The viewer renders the PTY stream. On the server, `Terminal` keeps up to 2 MiB
+of raw output. One scanner tracks current modes and OSC metadata. A second
+scans evicted bytes so replay can begin at a complete character or control
+sequence with the modes active at that position. After a holder gap those
+starting modes are unknown and the server asks the program to redraw.
 
-Ghostty parses output, snapshots terminal state and paints a reconnecting viewer.
-This crate owns the safe FFI handle, repaint rules, native archive pin and patches.
-Its build script verifies and links the archive for the selected target; ordinary
-builds need no Zig. See [archive builds](ghostty-vt-patches/README.md) for updating
-it or using `LOOPFLOW_GHOSTTY_VT_DIR` offline.
+A fresh viewer receives filtered history, current directory, title and Program
+Status, then any unfinished sequence that live output will complete. The filter
+drops queries, clipboard writes, bells and notifications from completed history.
+An exit preview uses the same filter and fits its complete sequences, mode
+header and state into 256 KiB.
 
-Session ownership, sockets, input control, screen-file persistence and native exit
-settlement remain application responsibilities. They consume this crate directly.
-The headless tests exercise snapshots, queries, keyboard modes, colors, links,
-scrollback and redraw after attachment; application transport fixtures check the
-lifecycle around that state.
+The server answers terminal queries while the sizing viewer is absent or still
+catching up. Its cursor-position reply estimates the row from line feeds and
+uses column one. OSC 7577 is retained as a resume hint.
+
+Run `cargo test -p loopflow-terminal --lib` for scanner and replay tests.
+The [transport](../loopflow-execution/src/transport/README.md) owns viewer
+connections, redraws and exit preview files.

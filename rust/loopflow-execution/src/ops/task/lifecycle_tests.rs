@@ -60,26 +60,10 @@ fn read(binary: &Path, repo: &Path, home: &Path, args: &[&str]) -> Value {
     serde_json::from_slice(&output.stdout).unwrap()
 }
 
-fn task_row(roadmap: &Value) -> Value {
-    roadmap["tasks"]["items"]
-        .as_array()
-        .unwrap_or_else(|| panic!("Task plan unavailable: {roadmap}"))
-        .iter()
-        .find(|task| task["task"]["identifier"] == "FIX-1")
-        .unwrap_or_else(|| panic!("source Task missing: {roadmap}"))
-        .clone()
-}
-
 fn capture(binary: &Path, repo: &Path, home: &Path) -> Value {
-    let status = read(binary, repo, home, &["desktop", "task", "FIX-1", "--json"]);
-    // A completed Task has left the open plan; the exact lookup still finds it.
-    let roadmap = read(
-        binary,
-        repo,
-        home,
-        &["desktop", "plan", "--task", "FIX-1", "--json"],
-    );
-    let row = task_row(&roadmap);
+    let status = read(binary, repo, home, &["work", "pane", "FIX-1", "--json"]);
+    let row = &status["row"];
+    assert_eq!(row["task"]["identifier"], "FIX-1");
     let overview = &status["overview"];
     assert_eq!(overview["graph"], status["execution"]["work"]["graph"]);
     assert_eq!(
@@ -110,7 +94,7 @@ fn contract(population: &Value) -> Value {
 }
 
 #[test]
-fn ordinary_task_comments_and_completion_preserve_live_graph_and_arrival() {
+fn ordinary_task_comments_and_completion_let_the_carrier_finish() {
     let _lock = crate::journal::test_env_lock();
     let path = std::env::var_os("PATH").unwrap();
     let mut keys: Vec<_> = std::env::vars_os()
@@ -206,17 +190,17 @@ fi
         crate::ops::task::task_complete(repo.path(), "FIX-1", None, None).unwrap();
         let completed = capture(&binary, repo.path(), home.path());
         assert_eq!(completed["status"]["execution"]["status"], "done");
-        assert_eq!(completed["status"]["execution"]["work"]["graph"], merged["status"]["execution"]["work"]["graph"]);
+        assert!(completed["status"]["execution"]["work"]["graph"].is_null());
         assert!(graph.child.try_wait().unwrap().is_none());
         assert!(repo.path().exists());
         fs::write(home.path().join("release"), "").unwrap();
         assert!(graph.child.wait().unwrap().success(), "{}", fs::read_to_string(&log_path).unwrap());
         let arrived = capture(&binary, repo.path(), home.path());
-        assert_eq!(arrived["status"]["execution"]["work"]["graph"]["position"], json!({"kind":"at", "step":"end"}));
+        assert!(arrived["status"]["execution"]["work"]["graph"].is_null());
         let db = rusqlite::Connection::open(home.path().join("loopflow.db")).unwrap();
         let completions: i64 = db.query_row("SELECT count(*) FROM task_events WHERE json_extract(kind_json,'$.kind')='completed'", [], |row| row.get(0)).unwrap();
         assert_eq!(completions, 1);
-        let graphs: i64 = db.query_row("SELECT count(*) FROM graph_processes WHERE ended_at IS NOT NULL AND exit_code=0", [], |row| row.get(0)).unwrap();
+        let graphs: i64 = db.query_row("SELECT count(*) FROM run_attempts WHERE ended_at IS NOT NULL AND exit_code=0", [], |row| row.get(0)).unwrap();
         assert_eq!(graphs, 1);
         assert!(child.worktree.is_none());
         assert!(child.tracker_id.is_none());

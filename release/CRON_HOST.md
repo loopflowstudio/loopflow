@@ -15,12 +15,11 @@ crontab -l | grep loopflow:infrastructure            # Linux
 ```
 
 With no Wave Machine default, the Wave runs where it is read, so any Machine
-may bootstrap it. To pin it elsewhere, set your Machine for the Wave (a personal
-value in this Machine's local store) and bootstrap from that Machine:
+may bootstrap it. To pin it elsewhere, set the Wave's Machine and bootstrap from
+that Machine:
 
 ```bash
-lf set machine mini --wave infrastructure
-lf plan list infrastructure --json | jq -r '.waves[0].wave.machine.id'   # must equal `lf machine id`
+lf --work infrastructure config set machine.tasks mini
 ```
 
 `bootstrap-cron-host.sh` fails before changing any schedule when the Wave is

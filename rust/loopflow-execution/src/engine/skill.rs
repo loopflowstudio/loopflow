@@ -3,8 +3,9 @@
 use std::path::Path;
 
 use super::{graph, launch, Result};
+use crate::definition::DefinitionKind;
 
-/// `skill.run`: start `lf -b [--agent <agent>] skill <name> [message]`
+/// `skill.run`: start `lf -b [--agent <agent>] skill run <name> [message]`
 /// detached and return the Process carrying it. The terminal form keeps its
 /// conversation; the served run is headless.
 pub fn run(
@@ -13,7 +14,10 @@ pub fn run(
     message: Option<&str>,
     agent: Option<&str>,
 ) -> Result<launch::Launched> {
-    launch::start(directory, &graph::spell("skill", name, message, agent))
+    launch::start(
+        directory,
+        &graph::spell(DefinitionKind::Skill, name, message, agent),
+    )
 }
 
 /// `lf <skill>` in this process: report the Process to the launcher that

@@ -29,8 +29,8 @@ static CREATION: Mutex<Option<String>> = Mutex::new(None);
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Launched {
-    /// The operation that `lf` carries: `checkout.sync`, `pr.land`,
-    /// `graph.run`, `skill.run`.
+    /// The operation that `lf` carries: `workspace.sync`, `pr.land`,
+    /// `flow.run`, `skill.run`.
     pub operation: String,
     #[serde(rename = "lf_process_id")]
     pub process: LfProcessId,
@@ -263,13 +263,13 @@ mod tests {
         .into_iter();
         let error = wait::<String>(
             &path,
-            &["work".into(), "run".into(), "LOO-804".into()],
+            &["run".into(), "LOO-804".into()],
             || ProcessIdentityEvidence::Unknown,
             || times.next().expect("unknown liveness must stop waiting"),
         )
         .unwrap_err();
         assert_eq!(error.code, ErrorCode::OutcomeUnknown);
-        assert!(error.message.contains("lf work run LOO-804"));
+        assert!(error.message.contains("lf run LOO-804"));
         assert!(error.message.contains("liveness could not be determined"));
         assert!(error
             .message

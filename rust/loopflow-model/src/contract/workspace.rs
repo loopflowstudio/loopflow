@@ -1,8 +1,8 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+use super::UnixSeconds;
 use crate::delivery::{PrLandingState, PrPhase};
-use crate::durable::RepositoryId;
 use crate::id::{LandingId, PullRequestId, RunId, WorkId, WorkspaceId};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -19,7 +19,7 @@ pub struct Workspace {
     pub id: WorkspaceId,
     #[serde(deserialize_with = "Option::deserialize")]
     pub work_id: Option<WorkId>,
-    pub repository_id: RepositoryId,
+    pub repository: WorkId,
     pub path: String,
     pub branch: String,
     pub base_commit: String,
@@ -36,7 +36,7 @@ pub struct Workspace {
     #[serde(deserialize_with = "Option::deserialize")]
     pub primary_run_id: Option<RunId>,
     #[serde(deserialize_with = "Option::deserialize")]
-    pub ended_at: Option<i64>,
+    pub ended_at: Option<UnixSeconds>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

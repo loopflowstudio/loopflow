@@ -16,6 +16,24 @@ use crate::error::LoadError;
 use crate::skills::catalog::{SkillCatalog, SkillOrigin};
 use loopflow_definitions::name::resolve_name;
 
+/// Wrap a launch in the private CLI grammar for captured input and structured output.
+pub fn step_command(
+    skill_input: Option<&Path>,
+    output_schema: Option<&serde_json::Value>,
+    command: impl IntoIterator<Item = String>,
+) -> Vec<String> {
+    let mut argv = vec!["__step".to_owned()];
+    if let Some(path) = skill_input {
+        argv.extend(["--skill-input".into(), path.to_string_lossy().into_owned()]);
+    }
+    if let Some(schema) = output_schema {
+        argv.extend(["--output-schema".into(), schema.to_string()]);
+    }
+    argv.push("--".into());
+    argv.extend(command);
+    argv
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct Skill {
     pub name: String,
@@ -153,29 +171,38 @@ impl Command {
                 .first()
                 .is_some_and(|name| matches!(name.as_str(), "show" | "usage" | "activity"))
         {
-            self.command = "history".into();
-            if self.args.first().is_some_and(|name| name == "activity") {
-                self.args.remove(0);
+            if self.args.first().is_some_and(|name| name == "usage") {
+                self.command = self.args.remove(0);
+            } else {
+                self.command = "history".into();
+                if self.args.first().is_some_and(|name| name == "activity") {
+                    self.args.remove(0);
+                }
             }
         } else if self.command == "activity" {
             self.command = "history".into();
         }
+        // Finished history lives on `lf session`: the feed is `ls --finished`.
+        if matches!(self.command.as_str(), "history" | "activity") {
+            let named = self.args.first().is_some_and(|name| {
+                matches!(name.as_str(), "show" | "search" | "replay" | "export")
+            });
+            if !named {
+                self.args
+                    .splice(0..0, ["ls".to_owned(), "--finished".to_owned()]);
+            }
+            self.command = "session".into();
+        }
         let owner = match self.command.as_str() {
             "doctor" => Some("machine"),
             "install" => Some("self"),
-            "usage" => Some("session"),
-            "replay" => Some("history"),
+            "replay" => Some("session"),
             "ci" | "tokens" => Some("repo"),
             _ => None,
         };
         if let Some(owner) = owner {
             self.args.insert(0, self.command);
             self.command = owner.into();
-        }
-        // History reads Sessions, so `lf history` is `lf session history`.
-        if self.command == "history" {
-            self.args.insert(0, self.command);
-            self.command = "session".into();
         }
         self
     }
@@ -401,16 +428,35 @@ pub fn load_graph(name: &str, repo: &Path) -> Result<GraphDefinition, LoadError>
     resolve_definition(repo, name, None).map(Target::into_graph)
 }
 
-/// Copy a builtin Graph only when the repository has no local definition.
+pub(crate) const FLOW_DIRECTORY: &str = ".lf/flows";
+// Step 6 (LOO-1279) removes this together with the legacy YAML spellings.
+pub(crate) const LEGACY_FLOW_DIRECTORY: &str = ".lf/graphs";
+
+/// Released lf only reads the old directory. Until it moves, both versions
+/// must resolve exactly the same repository definitions.
+pub fn flow_directory(repo: &Path) -> &'static str {
+    if crate::observe::is_dir(&repo.join(LEGACY_FLOW_DIRECTORY)) {
+        LEGACY_FLOW_DIRECTORY
+    } else {
+        FLOW_DIRECTORY
+    }
+}
+
+/// Copy a builtin Flow only when the repository has no local definition.
 pub fn customize(name: &str, repo: &Path) -> Result<PathBuf, LoadError> {
-    if let Some(path) = find_graph_source_path(name, repo)? {
+    if flow_directory(repo) == LEGACY_FLOW_DIRECTORY {
+        return Err(LoadError::InvalidGraph(
+            "before customizing a Flow, run `git mv .lf/graphs .lf/flows`".into(),
+        ));
+    }
+    if let Some((_, path)) = select_graph_source(name, graph_sources_in(repo)?)? {
         return Ok(path);
     }
     let name = loopflow_definitions::builtins::resolve_builtin_graph(name)
         .ok_or_else(|| LoadError::GraphNotFound(name.to_string()))?;
     let content = loopflow_definitions::builtins::get_builtin_graph(name)
         .ok_or_else(|| LoadError::GraphNotFound(name.to_string()))?;
-    let path = repo.join(format!(".lf/graphs/{name}.yaml"));
+    let path = repo.join(FLOW_DIRECTORY).join(format!("{name}.yaml"));
     std::fs::create_dir_all(path.parent().expect("definition has a parent"))?;
     std::fs::write(&path, content)?;
     Ok(path)
@@ -429,6 +475,15 @@ pub fn available_graph_names(repo: &Path) -> Result<Vec<String>, LoadError> {
 
 pub(crate) fn repo_graph_names(repo: &Path) -> Result<Vec<String>, LoadError> {
     Ok(graph_sources_in(repo)?.into_keys().collect())
+}
+
+/// The name an ephemeral Flow's Run shows; it is never looked up.
+pub const EPHEMERAL_FLOW: &str = "ephemeral";
+
+/// Parse Graph YAML written inline, resolving its skills in `repo`.
+pub fn parse_inline_graph(content: &str, repo: &Path) -> Result<GraphDefinition, LoadError> {
+    let catalog = SkillCatalog::discover(Some(repo))?;
+    DefinitionLoader::new(Some(repo), &catalog).parse_inline_graph(content)
 }
 
 /// Load an authored graph without adapting a skill into a graph.
@@ -534,7 +589,27 @@ impl<'a> DefinitionLoader<'a> {
                 )
             }
         };
-        let value: Value = serde_yaml_ng::from_str(&content)
+        self.parse_graph(name, &content, source, source_path)
+    }
+
+    /// An ephemeral Flow: Graph YAML written inline rather than found by name.
+    pub fn parse_inline_graph(&mut self, content: &str) -> Result<GraphDefinition, LoadError> {
+        self.parse_graph(
+            EPHEMERAL_FLOW.to_owned(),
+            content,
+            crate::config::ConfigSource::CommandLine,
+            None,
+        )
+    }
+
+    fn parse_graph(
+        &mut self,
+        name: String,
+        content: &str,
+        source: crate::config::ConfigSource,
+        source_path: Option<PathBuf>,
+    ) -> Result<GraphDefinition, LoadError> {
+        let value: Value = serde_yaml_ng::from_str(content)
             .map_err(|err| LoadError::InvalidGraph(err.to_string()))?;
         let description = graph_description(&value)
             .map_err(|error| LoadError::InvalidGraph(format!("{name}: {error}")))?;
@@ -756,7 +831,7 @@ pub fn load_skill(name: &str, repo: &Path) -> Result<Skill, LoadError> {
 }
 
 pub(crate) fn graph_sources_in(repo: &Path) -> Result<BTreeMap<String, PathBuf>, LoadError> {
-    let root = repo.join(".lf/graphs");
+    let root = repo.join(flow_directory(repo));
     let mut sources = BTreeMap::<String, PathBuf>::new();
     if !crate::observe::is_dir(&root) {
         return Ok(sources);
@@ -771,7 +846,7 @@ pub(crate) fn graph_sources_in(repo: &Path) -> Result<BTreeMap<String, PathBuf>,
         if !crate::observe::is_file(path)
             || !path
                 .extension()
-                .is_some_and(|ext| ext == "yaml" || ext == "yml" || ext == "json")
+                .is_some_and(|ext| ext == "yaml" || ext == "yml")
         {
             continue;
         }
@@ -871,7 +946,13 @@ pub fn find_graph_source_path(name: &str, repo: &Path) -> Result<Option<PathBuf>
 }
 
 fn resolve_graph_source(name: &str, repo: &Path) -> Result<Option<(String, PathBuf)>, LoadError> {
-    let mut sources = graph_sources(repo)?;
+    select_graph_source(name, graph_sources(repo)?)
+}
+
+fn select_graph_source(
+    name: &str,
+    mut sources: BTreeMap<String, PathBuf>,
+) -> Result<Option<(String, PathBuf)>, LoadError> {
     let names = sources
         .keys()
         .map(String::as_str)
@@ -934,7 +1015,7 @@ fn parse_graph_items(
 
 fn parse_graph_item(value: &Value, loader: &mut DefinitionLoader<'_>) -> Result<Step, LoadError> {
     match value {
-        Value::String(name) if name == "breakpoint" => Ok(Step::new(Target::Breakpoint(None))),
+        Value::String(name) if is_stop(name) => Ok(Step::new(Target::Breakpoint(None))),
         Value::String(name) => Ok(Step::new(loader.resolve(name, None)?)),
         Value::Mapping(map) => parse_graph_mapping(map, loader),
         _ => Err(LoadError::InvalidGraph(
@@ -947,8 +1028,8 @@ fn parse_graph_mapping(
     map: &serde_yaml_ng::Mapping,
     loader: &mut DefinitionLoader<'_>,
 ) -> Result<Step, LoadError> {
-    if map.contains_key(key("breakpoint")) {
-        return parse_breakpoint(map);
+    if let Some(stop) = stop_key(map) {
+        return parse_breakpoint(map, stop);
     }
     if let Some(body) = map.get(key("loop")) {
         loop_block(map, body)?;
@@ -973,7 +1054,7 @@ fn parse_graph_mapping(
     }
     if map.contains_key(key("human")) {
         return Err(LoadError::InvalidGraph(
-            "`human:` is retired; put `- breakpoint` after the step".to_string(),
+            "`human:` is retired; put `- checkpoint` after the step".to_string(),
         ));
     }
     if map.contains_key(key("id")) {
@@ -981,8 +1062,13 @@ fn parse_graph_mapping(
             "occurrence metadata are valid only on skill nodes".to_string(),
         ));
     }
-    if let Some(graph_value) = map.get(key("graph")) {
-        return parse_named_target(graph_value, loader);
+    if let Some(name) = flow_reference(map)? {
+        if map.len() != 1 {
+            return Err(LoadError::InvalidGraph(
+                "a flow reference must be the only key in its step".into(),
+            ));
+        }
+        return Ok(Step::new(loader.resolve(name, None)?));
     }
     if let Some(command_value) = map.get(key("cmd")) {
         return parse_command_value(command_value);
@@ -991,23 +1077,33 @@ fn parse_graph_mapping(
         return parse_xor_value(xor_value, loader);
     }
     Err(LoadError::InvalidGraph(
-        "graph item mapping must include step, breakpoint, loop, cmd, graph, xor, or interactive"
+        "flow item mapping must include step, checkpoint, loop, cmd, flow, xor, or interactive"
             .to_string(),
     ))
 }
 
-fn parse_breakpoint(map: &serde_yaml_ng::Mapping) -> Result<Step, LoadError> {
-    let name = map
-        .get(key("breakpoint"))
-        .and_then(Value::as_str)
-        .map(str::trim);
+/// `checkpoint` and its older spelling `breakpoint` both stop a Run for a reply.
+const STOP_KEYWORDS: [&str; 2] = ["checkpoint", "breakpoint"];
+
+fn is_stop(name: &str) -> bool {
+    STOP_KEYWORDS.contains(&name)
+}
+
+fn stop_key(map: &serde_yaml_ng::Mapping) -> Option<&'static str> {
+    STOP_KEYWORDS
+        .into_iter()
+        .find(|stop| map.contains_key(key(stop)))
+}
+
+fn parse_breakpoint(map: &serde_yaml_ng::Mapping, stop: &str) -> Result<Step, LoadError> {
+    let name = map.get(key(stop)).and_then(Value::as_str).map(str::trim);
     match name {
         Some(name) if !name.is_empty() && map.len() == 1 => {
             Ok(Step::new(Target::Breakpoint(Some(name.into()))))
         }
-        _ => Err(LoadError::InvalidGraph(
-            "write `breakpoint` or `breakpoint: <name>`".into(),
-        )),
+        _ => Err(LoadError::InvalidGraph(format!(
+            "write `{stop}` or `{stop}: <name>`"
+        ))),
     }
 }
 
@@ -1071,7 +1167,7 @@ fn parse_skill_value(value: &Value, interactive: bool) -> Result<Step, LoadError
             }
             if map.contains_key(key("interactive")) {
                 return Err(LoadError::InvalidGraph(
-                    "put `- breakpoint` after the step to review its result".to_string(),
+                    "put `- checkpoint` after the step to review its result".to_string(),
                 ));
             }
             let mut step: SkillMapping =
@@ -1125,16 +1221,16 @@ fn parse_xor_def(
             LoadError::InvalidGraph(format!("xor path '{key_str}' must be mapping"))
         })?;
 
-        let graph = parse_optional_string(path_map, "graph");
+        let flow = flow_reference(path_map)?;
         let skill = parse_optional_string(path_map, "skill");
         let skills = parse_xor_path_skills(path_map, key_str)?;
 
-        let target_count = usize::from(graph.is_some())
+        let target_count = usize::from(flow.is_some())
             + usize::from(skill.is_some())
             + usize::from(!skills.is_empty());
         if target_count > 1 {
             return Err(LoadError::InvalidGraph(format!(
-                "xor path '{key_str}' cannot have more than one of graph, skill, or steps"
+                "xor path '{key_str}' cannot have more than one of flow, skill, or steps"
             )));
         }
 
@@ -1142,8 +1238,8 @@ fn parse_xor_def(
             LoadError::InvalidGraph(format!("xor path '{key_str}' must have description"))
         })?;
 
-        let steps = if let Some(name) = graph {
-            vec![Step::new(loader.resolve(&name, None)?)]
+        let steps = if let Some(name) = flow {
+            vec![Step::new(loader.resolve(name, None)?)]
         } else if let Some(name) = skill {
             vec![Step::new(Target::Skill(Skill::named(&name)))]
         } else {
@@ -1217,12 +1313,12 @@ fn parse_path_steps(value: &Value, path_name: &str) -> Result<Vec<Step>, LoadErr
     items
         .iter()
         .map(|item| match item {
-            Value::String(name) if name == "breakpoint" => Ok(Step::new(Target::Breakpoint(None))),
+            Value::String(name) if is_stop(name) => Ok(Step::new(Target::Breakpoint(None))),
             Value::String(_) => parse_skill_value(item, false),
-            Value::Mapping(skill_map) if skill_map.contains_key(key("breakpoint")) => {
-                parse_breakpoint(skill_map)
-            }
             Value::Mapping(skill_map) => {
+                if let Some(stop) = stop_key(skill_map) {
+                    return parse_breakpoint(skill_map, stop);
+                }
                 if let Some(body) = skill_map.get(key("loop")) {
                     loop_block(skill_map, body)?;
                     return Ok(Step::new(Target::Loop(parse_path_steps(body, path_name)?)));
@@ -1242,11 +1338,17 @@ fn parse_path_steps(value: &Value, path_name: &str) -> Result<Vec<Step>, LoadErr
         .collect()
 }
 
-fn parse_named_target(value: &Value, loader: &mut DefinitionLoader<'_>) -> Result<Step, LoadError> {
-    let name = value
-        .as_str()
-        .ok_or_else(|| LoadError::InvalidGraph("graph ref must be string".to_string()))?;
-    Ok(Step::new(loader.resolve(name, None)?))
+fn flow_reference(map: &serde_yaml_ng::Mapping) -> Result<Option<&str>, LoadError> {
+    match (map.get(key("flow")), map.get(key("graph"))) {
+        (None, None) => Ok(None),
+        (Some(value), None) | (None, Some(value)) => value
+            .as_str()
+            .map(Some)
+            .ok_or_else(|| LoadError::InvalidGraph("flow reference must be a string".into())),
+        (Some(_), Some(_)) => Err(LoadError::InvalidGraph(
+            "write one flow reference, not both `flow:` and `graph:`".into(),
+        )),
+    }
 }
 
 fn parse_optional_string(map: &serde_yaml_ng::Mapping, field: &str) -> Option<String> {
@@ -1491,7 +1593,7 @@ mod tests {
     #[test]
     fn portable_graph_names_coexist_and_alias_cycles_fail() {
         let repo = TempDir::new().unwrap();
-        let graphs = repo.path().join(".lf/graphs/team");
+        let graphs = repo.path().join(".lf/flows/team");
         fs::create_dir_all(&graphs).unwrap();
         fs::write(graphs.join("ship.yaml"), "- implement\n").unwrap();
         for name in ["team/ship", "team-ship"] {
@@ -1509,7 +1611,7 @@ mod tests {
             .unwrap_err()
             .to_string()
             .contains("cycle detected"));
-        fs::write(repo.path().join(".lf/graphs/team-ship.yml"), "- qa\n").unwrap();
+        fs::write(repo.path().join(".lf/flows/team-ship.yml"), "- qa\n").unwrap();
         let graph = super::load_authored_graph("team/ship", repo.path()).unwrap();
         assert_eq!(graph.name, "team/ship");
         let steps = compile_graph(&graph, repo.path()).unwrap();
@@ -1522,14 +1624,14 @@ mod tests {
         );
         assert_eq!(
             super::customize("team-ship", repo.path()).unwrap(),
-            repo.path().join(".lf/graphs/team-ship.yml")
+            repo.path().join(".lf/flows/team-ship.yml")
         );
     }
 
     #[test]
     fn portable_repository_graph_only_overrides_identical_builtin_name() {
         let repo = TempDir::new().unwrap();
-        let path = repo.path().join(".lf/graphs/task/design.yaml");
+        let path = repo.path().join(".lf/flows/task/design.yaml");
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(&path, "- cmd: sync\n").unwrap();
         assert_eq!(
@@ -1548,7 +1650,7 @@ mod tests {
             super::find_graph_source_path("task-design", repo.path()).unwrap(),
             None
         );
-        let dashed = repo.path().join(".lf/graphs/task-design.yaml");
+        let dashed = repo.path().join(".lf/flows/task-design.yaml");
         fs::write(&dashed, "- cmd: sync\n").unwrap();
         assert_eq!(
             super::customize("task-design", repo.path()).unwrap(),
@@ -1660,7 +1762,7 @@ mod tests {
         assert!(error.to_string().contains("retired"), "{error}");
         fs::write(graphs.join("item.yaml"), "- human: explore\n").unwrap();
         let error = load_graph("item", tmp.path()).unwrap_err();
-        assert!(error.to_string().contains("- breakpoint"), "{error}");
+        assert!(error.to_string().contains("- checkpoint"), "{error}");
     }
 
     #[test]
@@ -1799,6 +1901,24 @@ mod tests {
     }
 
     #[test]
+    fn checkpoint_stops_like_breakpoint() {
+        let tmp = TempDir::new().unwrap();
+        let graphs = tmp.path().join(".lf/graphs");
+        fs::create_dir_all(&graphs).unwrap();
+        fs::write(
+            graphs.join("review.yaml"),
+            "- explore\n- checkpoint: review\n- explore\n- checkpoint\n",
+        )
+        .unwrap();
+        let graph = load_graph("review", tmp.path()).unwrap();
+        let steps = compile_graph(&graph, tmp.path()).unwrap();
+        assert_eq!(
+            crate::task_graph::WorkflowOutline::of(&steps).breakpoints,
+            ["review", "after-explore"]
+        );
+    }
+
+    #[test]
     fn unnamed_breakpoints_leave_later_authored_names_available() {
         let tmp = TempDir::new().unwrap();
         let graphs = tmp.path().join(".lf/graphs");
@@ -1866,6 +1986,7 @@ mod tests {
         let captured = crate::task_graph::CapturedGraph {
             name: "duplicate".into(),
             steps,
+            ephemeral: false,
         };
         assert_eq!(
             captured
@@ -2180,7 +2301,7 @@ Design the feature.
         let value: Value = serde_yaml_ng::from_str(yaml).unwrap();
         let error = parse_graph_items(&value).expect_err("and steps are retired");
         assert!(error.to_string().contains(
-            "graph item mapping must include step, breakpoint, loop, cmd, graph, xor, or interactive"
+            "flow item mapping must include step, checkpoint, loop, cmd, flow, xor, or interactive"
         ));
     }
 
@@ -2196,7 +2317,7 @@ Design the feature.
         let value: Value = serde_yaml_ng::from_str(yaml).unwrap();
         let error = parse_graph_items(&value).expect_err("or steps are not supported");
         assert!(error.to_string().contains(
-            "graph item mapping must include step, breakpoint, loop, cmd, graph, xor, or interactive"
+            "flow item mapping must include step, checkpoint, loop, cmd, flow, xor, or interactive"
         ));
     }
 
@@ -2410,7 +2531,7 @@ Design the feature.
 "#;
         let value: Value = serde_yaml_ng::from_str(yaml).unwrap();
         let err = parse_graph_items(&value).unwrap_err().to_string();
-        assert!(err.contains("graph, skill, or steps"));
+        assert!(err.contains("flow, skill, or steps"));
     }
 
     #[test]

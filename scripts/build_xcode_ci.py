@@ -17,7 +17,7 @@ XCODE_ARGS = [
     "-project",
     "LoopflowSwift.xcodeproj",
     "-scheme",
-    "LoopflowMac",
+    "LoopflowUICheck",
     "-destination",
     "platform=macOS",
     "-derivedDataPath",

@@ -3,7 +3,7 @@
     {
       "scope": {
         "kind": "repository",
-        "repository_id": "repo_00000000000000000000000000000002"
+        "work_id": "repo_00000000000000000000000000000002"
       },
       "pending_unsent": 4,
       "in_flight_sequence": 12,

@@ -1,3 +1,4 @@
+import LoopflowDesign
 import Loopflow
 import SwiftUI
 
@@ -6,7 +7,7 @@ struct SettingsTargetPicker: View {
     let checkout: String
     private struct Entry: Decodable { let name: String; let kind: String }
 
-    // config.settings includes every effective setting per step. Only decode the menu choice.
+    // config.show includes every effective setting per step. Only decode the menu choice.
     struct Step: Decodable {
         let choice: (title: String, target: ConfigurationTarget)?
 
@@ -35,19 +36,19 @@ struct SettingsTargetPicker: View {
 
     var body: some View {
         DisclosureGroup("Skill or Graph step", isExpanded: $expanded) {
-            Menu("Inspect Skill") {
+            DropdownMenu("Inspect Skill") {
                 ForEach(entries.filter { $0.kind == "skill" }, id: \.name) { entry in
                     Button(entry.name) { model.work.target = .skill(entry.name) }
                 }
             }
-            Picker("Graph", selection: $graph) {
+            SettingsPicker(title: "Graph", value: graph ?? "Choose Graph", selection: $graph) {
                 Text("Choose Graph").tag(String?.none)
                 ForEach(entries.filter { $0.kind == "graph" }, id: \.name) { entry in
                     Text(entry.name).tag(Optional(entry.name))
                 }
             }
             if graph != nil {
-                Menu("Inspect Graph step") {
+                DropdownMenu("Inspect Graph step") {
                     ForEach(Array(steps.enumerated()), id: \.offset) { _, inspection in
                         if let choice = inspection.choice {
                             Button(choice.title) { model.work.target = choice.target }
@@ -55,12 +56,12 @@ struct SettingsTargetPicker: View {
                     }
                 }
             }
-            if let error { Text(error) }
+            if let error { InlineCallout("Launch targets unavailable", machine: error) }
         }
         .task(id: expanded ? checkout : nil) {
             guard expanded else { return }
             do {
-                let entries = try await ServerClient.read(.skillList(directory: checkout, path: []), location: model.location).decode([Entry].self)
+                let entries = try await ServerClient.read(.skillLs(directory: checkout, path: []), location: model.location).decode([Entry].self)
                 if Task.isCancelled { return }
                 self.entries = entries
                 error = nil
@@ -70,8 +71,8 @@ struct SettingsTargetPicker: View {
             steps = []
             guard let graph else { return }
             do {
-                let value = try await ServerClient.read(.configSettings(directory: checkout, wave: model.work.wave, skill: nil,
-                    graph: graph, step: nil), location: model.location).decode([Step].self)
+                let value = try await ServerClient.read(.configShow(directory: checkout, skill: nil,
+                    flow: graph, step: nil), location: model.location).decode([Step].self)
                 if !Task.isCancelled { steps = value; error = nil }
             } catch { if !Task.isCancelled { self.error = error.localizedDescription } }
         }

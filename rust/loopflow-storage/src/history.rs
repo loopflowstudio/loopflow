@@ -3,28 +3,34 @@
 //! row per provider turn (`turns`, kept). It has its own write lock, WAL and
 //! revision row. A write never takes the store's write lock, and one that
 //! fails is a [`RecordingGap`] in `logs/lf.log`, never a failed turn. Nothing
-//! the product acts on lives here: deleting the file loses history and usage,
-//! not state.
+//! the product acts on lives here. Deleting the file loses raw history and
+//! starts a new generation. Previously saved usage buckets survive.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, LazyLock, Mutex};
 use std::time::Duration;
 
-use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior};
+use rusqlite::{Connection, OpenFlags, OptionalExtension, Transaction, TransactionBehavior};
 
+use crate::pool::{ValidatedStamp, Validation};
 use crate::{RecordingGap, StoreResult};
 
 const FILE: &str = "history.db";
 /// The schema store connections attach the file as.
 const ALIAS: &str = "history";
-const VERSION: i64 = 4;
+const VERSION: i64 = 7;
 
 /// The file's schema. A new version creates what it lacks without rewriting
 /// recorded rows. `{p}` names the schema the objects go in: empty
 /// for the file itself, `history.` for the empty stand-in a store attaches
 /// when it cannot reach the file.
 const SCHEMA: &str = "
+CREATE TABLE IF NOT EXISTS {p}history_meta (
+    singleton INTEGER PRIMARY KEY CHECK(singleton = 1),
+    generation TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS {p}session_history (
     seq INTEGER PRIMARY KEY,
     session_id TEXT NOT NULL,
@@ -104,12 +110,16 @@ CREATE TABLE IF NOT EXISTS {p}turns (
     compactions INTEGER,
     compaction_tokens INTEGER,
     final_message TEXT,
+    routed_agent TEXT,
+    fallback_reason TEXT,
     UNIQUE(session_id, provider_thread, provider_turn)
 );
 CREATE INDEX IF NOT EXISTS {p}turns_input ON turns(captured_event)
     WHERE captured_event IS NOT NULL;
 CREATE INDEX IF NOT EXISTS {p}turns_started ON turns(started_at);
 CREATE INDEX IF NOT EXISTS {p}turns_ended ON turns(ended_at) WHERE ended_at IS NOT NULL;
+CREATE INDEX IF NOT EXISTS {p}turns_usage ON turns(usage_at)
+    WHERE captured_event IS NULL AND +started_at IS NULL;
 CREATE INDEX IF NOT EXISTS {p}turns_process ON turns(lf_process_id, session_id)
     WHERE lf_process_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS {p}turns_task ON turns(task_id) WHERE task_id IS NOT NULL;
@@ -244,15 +254,77 @@ const BUSY: Duration = Duration::from_secs(2);
 #[cfg(test)]
 const BUSY: Duration = Duration::from_millis(50);
 
-/// The writer of `history.db`, shared by every store this process opens
-/// beside it: opened at its first write, and reopened after a failure. `store`
-/// is the store beside which the file lives; a store without a file keeps
-/// none. Sharing it means a held lock costs the process one wait, however many
-/// times it opens the store.
+/// Lazy readers and writer shared by every store beside the same `history.db`.
+/// Sharing the writer limits a held lock to one wait across store opens.
 #[derive(Debug)]
 pub struct HistoryFile {
     store: Option<PathBuf>,
-    state: Mutex<WriterState>,
+    writer: Mutex<WriterState>,
+    /// A rollup scans all turns. Keep its lock out of Session and Work reads.
+    pub(crate) rollups: Mutex<RollupState>,
+    pub(crate) usage_reader: Mutex<Option<HistoryReader>>,
+}
+
+#[derive(Debug, Default)]
+pub(crate) struct RollupState {
+    pub(crate) published: Option<FileStamp>,
+    pub(crate) reader: Option<HistoryReader>,
+}
+
+#[derive(Debug)]
+pub(crate) struct HistoryReader {
+    history_id: Option<(u64, u64)>,
+    conn: Connection,
+    validated: Option<ValidatedStamp>,
+}
+
+/// Reopen when the attached history file appears, disappears or changes inode.
+pub(crate) fn reader<'a>(
+    slot: &'a mut Option<HistoryReader>,
+    path: &Path,
+) -> StoreResult<&'a mut Connection> {
+    use std::os::unix::fs::MetadataExt;
+    let history_id = std::fs::metadata(history_path(path))
+        .ok()
+        .map(|meta| (meta.dev(), meta.ino()));
+    if slot
+        .as_ref()
+        .is_none_or(|held| held.history_id != history_id)
+    {
+        let conn = crate::sqlite::read_connection(path)?;
+        // Read-only file flags still allow writes to the temporary schema.
+        conn.pragma_update(None, "query_only", true)?;
+        *slot = Some(HistoryReader {
+            history_id,
+            conn,
+            validated: None,
+        });
+    }
+    let reader = slot.as_mut().expect("history reader just opened");
+    crate::sqlite::validate_read_connection(
+        &reader.conn,
+        &mut reader.validated,
+        Validation::ReaderFloor,
+        crate::migration_runner::check_reader_floor,
+    )?;
+    Ok(&mut reader.conn)
+}
+
+/// Modification time and length of `history.db` and its WAL: any writer, in
+/// any process, moves one of them.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct FileStamp([Option<(std::time::SystemTime, u64)>; 2]);
+
+impl FileStamp {
+    pub(crate) fn read(store: &Path) -> Self {
+        let history = history_path(store);
+        let wal = history.with_extension("db-wal");
+        let read = |path: &Path| {
+            let meta = std::fs::metadata(path).ok()?;
+            Some((meta.modified().ok()?, meta.len()))
+        };
+        Self([read(&history), read(&wal)])
+    }
 }
 
 #[derive(Debug, Default)]
@@ -262,33 +334,31 @@ struct WriterState {
 }
 
 impl HistoryFile {
-    /// This process's writer of the history beside the store at `store`, or a
-    /// writer of none for a store without a file.
+    /// Share connections across store opens and aliases of the same directory.
     pub(crate) fn beside(store: Option<&Path>) -> Arc<Self> {
-        static WRITERS: OnceLock<Mutex<HashMap<PathBuf, Arc<HistoryFile>>>> = OnceLock::new();
-        let writer = |store: Option<&Path>| {
+        static FILES: LazyLock<Mutex<HashMap<PathBuf, Arc<HistoryFile>>>> =
+            LazyLock::new(Mutex::default);
+        let new = || {
             Arc::new(Self {
                 store: store.map(Path::to_path_buf),
-                state: Mutex::default(),
+                writer: Mutex::default(),
+                rollups: Mutex::default(),
+                usage_reader: Mutex::default(),
             })
         };
         let Some(store) = store else {
-            return writer(None);
+            return new();
         };
-        let mut writers = WRITERS
-            .get_or_init(Mutex::default)
-            .lock()
-            .expect("history writers mutex poisoned");
-        // One file reached through two spellings (`/tmp` and `/private/tmp`)
-        // still has one writer.
         let path = history_path(store);
         let key = path
             .parent()
             .and_then(|dir| dir.canonicalize().ok())
-            .map_or_else(|| path.clone(), |dir| dir.join(FILE));
-        writers
+            .map_or(path, |dir| dir.join(FILE));
+        FILES
+            .lock()
+            .expect("history files mutex poisoned")
             .entry(key)
-            .or_insert_with(|| writer(Some(store)))
+            .or_insert_with(new)
             .clone()
     }
 
@@ -301,7 +371,7 @@ impl HistoryFile {
         what: &str,
         write: impl FnOnce(&Transaction<'_>) -> StoreResult<T>,
     ) -> Option<T> {
-        let mut state = self.state.lock().expect("history mutex poisoned");
+        let mut state = self.writer.lock().expect("history mutex poisoned");
         let Some(store) = &self.store else {
             tracing::debug!("history write missed: {what}");
             state
@@ -332,7 +402,7 @@ impl HistoryFile {
 
     #[cfg(test)]
     pub(crate) fn gap(&self) -> Option<String> {
-        self.state
+        self.writer
             .lock()
             .unwrap()
             .gap
@@ -385,6 +455,27 @@ pub(crate) fn attach_existing(conn: &Connection, store: &Path) -> StoreResult<()
     Ok(())
 }
 
+/// The generation of the attached file, absent on pre-v6 history.
+pub(crate) fn generation(conn: &Connection) -> StoreResult<Option<String>> {
+    let version: i64 = conn.query_row("PRAGMA history.user_version", [], |row| row.get(0))?;
+    if version < 6 {
+        return Ok(None);
+    }
+    Ok(Some(conn.query_row(
+        "SELECT generation FROM history.history_meta WHERE singleton=1",
+        [],
+        |row| row.get(0),
+    )?))
+}
+
+/// Rollup refresh can be the first read after an upgrade. Give an existing
+/// history file an identity without creating a file or waiting for a writer.
+pub(crate) fn upgrade_existing(store: &Path) -> StoreResult<()> {
+    let conn = Connection::open_with_flags(history_path(store), OpenFlags::SQLITE_OPEN_READ_WRITE)?;
+    conn.busy_timeout(Duration::ZERO)?;
+    upgrade(&conn)
+}
+
 /// An empty in-memory history, for a store without a file beside which to
 /// keep it.
 pub(crate) fn attach_empty(conn: &Connection) {
@@ -421,16 +512,42 @@ pub(crate) fn open_writer(store: &Path) -> StoreResult<Connection> {
         )));
     }
     conn.pragma_update(None, "synchronous", "NORMAL")?;
-    let version: i64 = conn.pragma_query_value(None, "user_version", |row| row.get(0))?;
-    if version < VERSION {
-        conn.execute_batch(&format!(
-            "BEGIN IMMEDIATE; {} DROP INDEX IF EXISTS turns_work_cost;
-             PRAGMA user_version = {VERSION}; COMMIT;",
-            schema("")
-        ))?;
-    }
+    upgrade(&conn)?;
     conn.execute("ATTACH ?1 AS store", [read_only_uri(store)])?;
     Ok(conn)
+}
+
+fn upgrade(conn: &Connection) -> StoreResult<()> {
+    let version = |conn: &Connection| {
+        conn.pragma_query_value(None, "user_version", |row| row.get::<_, i64>(0))
+    };
+    if version(conn)? < VERSION {
+        let tx = Transaction::new_unchecked(conn, TransactionBehavior::Immediate)?;
+        let previous = version(&tx)?;
+        if previous < VERSION {
+            tx.execute_batch(&schema(""))?;
+            if previous < 5 {
+                let columns: Vec<String> = tx
+                    .prepare("SELECT name FROM pragma_table_info('turns')")?
+                    .query_map([], |row| row.get(0))?
+                    .collect::<rusqlite::Result<_>>()?;
+                for column in ["routed_agent", "fallback_reason"] {
+                    if !columns.iter().any(|name| name == column) {
+                        tx.execute_batch(&format!("ALTER TABLE turns ADD COLUMN {column} TEXT"))?;
+                    }
+                }
+                tx.execute_batch("DROP INDEX IF EXISTS turns_work_cost")?;
+            }
+            tx.execute(
+                "INSERT OR IGNORE INTO history_meta(singleton,generation)
+                 VALUES(1,'hist_' || lower(hex(randomblob(16))))",
+                [],
+            )?;
+            tx.pragma_update(None, "user_version", VERSION)?;
+        }
+        tx.commit()?;
+    }
+    Ok(())
 }
 
 /// A `file:` URI opening `path` read-only.

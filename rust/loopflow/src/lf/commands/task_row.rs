@@ -185,7 +185,7 @@ pub fn auto_phrase(auto: &loopflow_storage::sqlite::Auto) -> String {
     format!(" · auto: {state}{by}, {at}")
 }
 
-/// One of the Task's Graph runs; `lf graph show <id>` draws it.
+/// One of the Task's Graph runs.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TaskGraphRow {
     /// The Graph run.
@@ -215,7 +215,7 @@ impl TaskGraphRow {
     }
 }
 
-/// The Task's comment thread, as `lf steer` and `lf task report` keep it, without restating
+/// The Task's comment thread, as `lf steer` keeps it, without restating
 /// the Task's identifier.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TaskThread {
@@ -287,7 +287,7 @@ fn next_command(id: &str, task: &RoadmapTask) -> Option<String> {
             .conducting
             .is_none()
             .then(|| format!("lf work complete {id}")),
-        _ if task.run_control.unavailable.is_none() => Some(format!("lf work run {id}")),
+        _ if task.run_control.unavailable.is_none() => Some(format!("lf run {id}")),
         _ => None,
     }
 }

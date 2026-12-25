@@ -7,11 +7,9 @@ final class ScreenshotPipelineTests: XCTestCase {
         let outputName = environment["LOOPFLOW_UI_TEST_NAME"] ?? "loopflow-uitest"
         let delay = Double(environment["LOOPFLOW_UI_TEST_DELAY"] ?? "1.5") ?? 1.5
 
-        var launch = WaveSurfaceLaunch()
-        launch.mode = environment["LOOPFLOW_UI_TEST_MODE"] ?? "mock-waves"
-        launch.detailState = environment["LOOPFLOW_UI_TEST_DETAIL_STATE"]
-        launch.selectBranch = environment["LOOPFLOW_UI_TEST_SELECT_BRANCH"]
-        launch.width = environment["LOOPFLOW_UI_TEST_WIDTH"].flatMap(Double.init)
+        let launch = UITestLaunch(
+            mode: environment["LOOPFLOW_UI_TEST_MODE"] ?? "empty-workspaces",
+            width: environment["LOOPFLOW_UI_TEST_WIDTH"].flatMap(Double.init))
 
         let app = launch.makeApp()
         app.launch()

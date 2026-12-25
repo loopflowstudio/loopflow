@@ -2,10 +2,13 @@
 use std::path::{Path, PathBuf};
 
 use loopflow_execution::config::files::Destination;
-use loopflow_execution::engine::config::{scope, ScopeTarget};
+use loopflow_execution::config::{keys, settings};
+use loopflow_execution::engine::config::{
+    scope, work_label, Declaration, ScopeTarget, SettingEdit,
+};
 use loopflow_execution::read_stream::{self, Subscription, Transport, Watch};
 
-/// Which file a setting is declared in; `lf --wave <name>` selects a Wave's.
+/// Which file a setting is declared in; `lf --work <name>` selects a Wave's.
 #[derive(clap::Args, Debug, Clone, Copy)]
 pub struct DestinationArgs {
     /// Every repository
@@ -25,103 +28,57 @@ impl DestinationArgs {
     }
 }
 
-pub(super) fn print_saved(
-    saved: &loopflow_execution::engine::config::Declaration,
+pub(super) fn print_declaration(
+    declaration: &Declaration,
+    repo: &Path,
     key: &str,
-    value: Option<&str>,
+    edit: SettingEdit<'_>,
     json: bool,
 ) -> anyhow::Result<()> {
-    // The comma spelling still saves until LOO-875 removes it.
-    if let Some(warning) = value
-        .filter(|_| key.rsplit('.').next() == Some("default_agent"))
-        .and_then(loopflow_execution::config::settings::old_default_agent_warning)
-    {
-        eprintln!("warning: {}: {warning}", saved.path.display());
-    }
-    if json {
-        println!("{}", serde_json::to_string_pretty(&saved)?);
-    } else {
-        println!(
-            "{}: {key} {}",
-            saved.path.display(),
-            if value.is_some() { "saved" } else { "unset" },
-        );
-    }
-    Ok(())
-}
-
-pub(super) fn print_declared(
-    declared: &loopflow_execution::engine::config::Declaration,
-    key: &str,
-    json: bool,
-) -> anyhow::Result<()> {
-    if json {
-        println!("{}", serde_json::to_string_pretty(&declared)?);
-    } else if declared.value.is_null() {
-        println!("{}: no {key}", declared.path.display());
-    } else {
-        print!("{}", serde_yaml_ng::to_string(&declared.value)?);
-    }
-    Ok(())
-}
-
-#[derive(clap::Args, Debug)]
-pub struct ScopeArgs {
-    /// Read only your global preferences, outside any checkout
-    #[arg(long)]
-    global: bool,
-    /// Resolve the settings a launch of this Skill gets
-    #[arg(long, conflicts_with = "graph")]
-    skill: Option<String>,
-    /// Resolve the settings this Graph's --step gets
-    #[arg(long, requires = "step")]
-    graph: Option<String>,
-    /// The Graph step to resolve
-    #[arg(long, requires = "graph")]
-    step: Option<String>,
-    /// Print JSON (the only format; required by --subscribe)
-    #[arg(long)]
-    json: bool,
-    /// Print a reading whenever a settings file changes, until stdin closes
-    #[arg(short = 's', long, requires = "json")]
-    subscribe: bool,
-    #[command(flatten)]
-    selection: crate::lf::Selection,
-}
-
-impl ScopeArgs {
-    pub fn run(
-        &self,
-        wave: Option<&str>,
-        work: Option<&str>,
-        checkout: impl FnOnce() -> anyhow::Result<PathBuf>,
-    ) -> anyhow::Result<()> {
-        let directory = (!self.global).then(checkout).transpose()?;
-        let target = ScopeTarget::from_options(
-            self.skill.as_deref(),
-            self.graph.as_deref(),
-            self.step.as_deref(),
-        )?;
-        read_stream::select_output(
-            (!self.selection.select.is_empty()).then(|| self.selection.select.clone()),
-        );
-        if self.subscribe {
-            return subscribe_scope(
-                directory,
-                wave.map(str::to_owned),
-                work.map(str::to_owned),
-                target,
-                Transport::Stdio,
+    let target = || {
+        if settings::is_work_locator(&declaration.path) {
+            settings::locator_work(&declaration.path).map_or_else(
+                || {
+                    repo.file_name()
+                        .unwrap_or(repo.as_os_str())
+                        .to_string_lossy()
+                        .into_owned()
+                },
+                |id| work_label(&id),
             )
-            .map(drop);
+        } else {
+            declaration.path.display().to_string()
         }
-        let reading = scope(directory.as_deref(), wave, work, &target)?;
-        println!(
-            "{}",
-            serde_json::to_string_pretty(&read_stream::selected_answer(&reading)?)?
-        );
-        Ok(())
+    };
+    // The comma spelling still saves until LOO-875 removes it.
+    let warning = match edit {
+        SettingEdit::Set(value) if key.rsplit('.').next() == Some("default_agent") => {
+            settings::old_default_agent_warning(value)
+        }
+        _ => None,
+    };
+    if let Some(warning) = warning {
+        eprintln!("warning: {}: {warning}", target());
     }
+    if json {
+        println!("{}", serde_json::to_string_pretty(declaration)?);
+    } else if matches!(edit, SettingEdit::Get) && !declaration.value.is_null() {
+        print!("{}", serde_yaml_ng::to_string(&declaration.value)?);
+    } else {
+        let parts: Vec<_> = key.split('.').collect();
+        let key = if keys::tracker_path(&parts).is_some() {
+            declaration.key.clone()
+        } else {
+            keys::typed(&parts).join(".")
+        };
+        let target = target();
+        match edit {
+            SettingEdit::Get => println!("{target}: no {key}"),
+            SettingEdit::Set(_) => println!("{target}: {key} saved"),
+            SettingEdit::Unset => println!("{target}: {key} unset"),
+        }
+    }
+    Ok(())
 }
 
 pub(super) fn subscribe_scope(

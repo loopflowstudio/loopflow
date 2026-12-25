@@ -1,0 +1,1 @@
+{"type":"request","id":"machine_ls","operation":{"kind":"machine.ls"},"idempotency_key":null}

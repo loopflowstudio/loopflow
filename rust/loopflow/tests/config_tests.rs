@@ -18,10 +18,13 @@ fn write_config(dir: &Path, content: &str) {
 
 #[test]
 fn git_config_stays_byte_unchanged_across_mutating_cli() {
+    use loopflow_execution::machine::{client::Connection, socket_path_at};
+    use serde_json::json;
+
     let repo = TestRepo::new();
     repo.create_file(
         ".lf/config.yaml",
-        "# This spelling belongs to Git.\nagent: claude\n",
+        "# This spelling belongs to Git.\nagent: claude\ncontext:\n  diff: false\n",
     );
     repo.stage_all();
     repo.commit("Config fixture");
@@ -62,6 +65,7 @@ fn git_config_stays_byte_unchanged_across_mutating_cli() {
         guarded(args);
     }
 
+    let refused = ".lf/config.yaml is read-only to lf; edit the file in Git";
     for args in [
         &[
             "config",
@@ -81,9 +85,38 @@ fn git_config_stays_byte_unchanged_across_mutating_cli() {
                 .output()
                 .unwrap();
             assert!(!output.status.success());
-            assert!(String::from_utf8_lossy(&output.stderr).contains("read-only"));
+            assert!(String::from_utf8_lossy(&output.stderr).contains(refused));
         });
     }
+
+    let mut client = Connection::open_at(&socket_path_at(home.path()).unwrap()).unwrap();
+    let mut request =
+        |operation| assert_git_config_unchanged(repo.path(), || client.request(operation));
+    let shared = json!({"kind": "shared_repo", "repo": repo.path()});
+    let personal = json!({"kind": "personal_repo", "repo": repo.path()});
+    let key = "context.diff";
+    let expected = json!([{"path": ["context", "diff"], "value": false}]);
+    let change = json!({"kind": "set", "value": "true"});
+    let applied = request(json!({
+        "kind": "config.edit", "destination": personal, "key": key,
+        "expected": [], "change": change,
+    }))
+    .unwrap();
+    assert_eq!(applied.result["after"][0]["value"], true);
+    let local = repo.path().join(".lf/config.local.yaml");
+    let before = fs::read(&local).unwrap();
+    for operation in [
+        json!({"kind": "config.edit", "destination": shared, "key": key, "expected": expected, "change": change}),
+        json!({"kind": "config.preview", "destination": shared, "key": key, "expected": expected, "change": change}),
+        json!({"kind": "config.set", "destination": shared, "key": key, "value": "true"}),
+        json!({"kind": "config.unset", "destination": shared, "key": key}),
+        json!({"kind": "config.promote", "destination": personal, "key": key, "work_id": null, "action": {"kind": "preview"}}),
+        json!({"kind": "config.promote", "destination": shared, "key": key, "work_id": null, "action": {"kind": "preview"}}),
+    ] {
+        let error = request(operation.clone()).unwrap_err();
+        assert!(error.to_string().contains(refused), "{operation}: {error}");
+    }
+    assert_eq!(fs::read(local).unwrap(), before);
 }
 
 // =============================================================================
@@ -138,7 +171,7 @@ fn load_config_or_default_returns_defaults() {
 
     assert!(config.agent.is_none());
     assert!(config.yolo);
-    assert_eq!(config.chrome, None);
+    assert_eq!(config.chrome, Some(true));
 }
 
 // =============================================================================
@@ -282,6 +315,46 @@ fn config_land_defaults_to_gh() {
 }
 
 #[test]
+fn memory_mutation_prefixes_stay_in_the_current_repository() {
+    use crate::isolated_lf::{isolated_lf, isolated_read};
+    use serde_json::Value;
+
+    let first = TestRepo::new();
+    let second = TestRepo::new();
+    let home = tempfile::tempdir_in("/tmp").unwrap();
+    let _server = MachineServer::start(env!("CARGO_BIN_EXE_lf"), home.path());
+    let run = |repo: &TestRepo, args: &[&str]| isolated_read(repo.path(), home.path(), args, None);
+
+    run(&first, &["work", "create", "--name", "first"]);
+    run(&second, &["work", "create", "--name", "second"]);
+    let saved: Value = serde_json::from_str(&run(
+        &second,
+        &["memory", "add", "--work", "second", "Keep this.", "--json"],
+    ))
+    .unwrap();
+    let prefix = &saved["id"].as_str().unwrap()[..16];
+    let foreign = isolated_lf(first.path(), home.path(), &["memory", "retire", prefix])
+        .wait_with_output()
+        .unwrap();
+    assert!(!foreign.status.success());
+    assert!(String::from_utf8_lossy(&foreign.stderr)
+        .contains(&format!("No memory entry {prefix} in this repository")));
+    let show = || -> Value {
+        serde_json::from_str(&run(&second, &["memory", "show", prefix, "--json"])).unwrap()
+    };
+    assert!(show()["retired_at"].is_null());
+
+    run(&second, &["memory", "edit", prefix, "Keep the revision."]);
+    run(&second, &["memory", "promote", prefix, "--repository"]);
+    let promoted = show();
+    assert_eq!(promoted["id"], saved["id"]);
+    assert_eq!(promoted["body"], "Keep the revision.");
+    assert_ne!(promoted["owner_name"], "second");
+    run(&second, &["memory", "retire", prefix]);
+    assert!(show()["retired_at"].is_number());
+}
+
+#[test]
 fn work_step2_single_writer_acceptance() {
     use crate::isolated_lf::{isolated_lf, isolated_read};
     use loopflow::lf::commands::read::Read;
@@ -289,7 +362,7 @@ fn work_step2_single_writer_acceptance() {
     use loopflow_execution::config::files::Destination;
     use loopflow_execution::{ops::work, repository::location, store::opening::open_ephemeral};
     use loopflow_model::contract::{ConfigExplain, ConfigLayerSource, ConfigValue};
-    use loopflow_model::contract::{Remote, SpendCompleteness, SyncStatus, WorkDetail, WorkList};
+    use loopflow_model::contract::{SyncStatus, WorkDetail, WorkList};
     use loopflow_model::id::WorkId;
     use loopflow_model::plan::{PlanField, SyncScope};
     use loopflow_storage::sqlite::{plan_carriers::PERSONAL_CHANNEL, SqliteStore};
@@ -331,7 +404,6 @@ fn work_step2_single_writer_acceptance() {
     assert_eq!(root.to_string(), "6a270ff8-8482-5c54-9ba6-23d2786d9769");
     let org = work::create(
         &store,
-        personal,
         &[
             PlanField::Parent(Some(root.clone())),
             PlanField::ShortName(Some("studio".into())),
@@ -340,32 +412,29 @@ fn work_step2_single_writer_acceptance() {
     )
     .unwrap()
     .id;
+    assert!(matches!(
+        work::update(&store, &org, &[], None, Some(0)),
+        Err(StoreError::InvalidData(reason)) if reason == "only repository Work has a board rank"
+    ));
     work::update(
         &store,
-        repo_str,
         &repo_work,
         &[PlanField::Parent(Some(org.clone()))],
         None,
         None,
     )
     .unwrap();
-    let set =
-        |store: &SqliteStore, channel: &str, id: &WorkId, key: &str, value: serde_json::Value| {
-            work::edit_settings(store, channel, id, None, |values| {
-                values.insert(key.into(), value);
-                Ok(())
-            })
-            .unwrap();
-        };
-    set(&store, personal, &org, "agent", "pi".into());
-    let memory = work::add_memory(
-        &store,
-        personal,
-        &org,
-        "Keep shared planning here.",
-        "fixture",
-    )
-    .unwrap();
+    let set = |id: &WorkId, key: &str, value: serde_json::Value| {
+        work::edit_settings(&store, id, None, |values| {
+            values.insert(key.into(), value);
+            Ok(())
+        })
+        .unwrap();
+    };
+    set(&org, "agent", "pi".into());
+    let memory = work::add_memory(&store, &org, "Keep shared planning here.", "fixture").unwrap();
+    let edited = "Keep shared planning with the Org Area.";
+    run(&["memory", "edit", &memory.as_str()[..16], edited]);
     run(&["config", "set", "--global", "default_agent", "codex"]);
 
     let machines = tempfile::tempdir().unwrap();
@@ -428,52 +497,89 @@ fn work_step2_single_writer_acceptance() {
     sync(&store, personal, personal);
     sync(&store, repo_str, hub_channel);
 
-    let tree: WorkList = serde_json::from_str(&run(&["work", "tree", "--json"])).unwrap();
+    let tree: WorkList = serde_json::from_str(&run(&["work", "ls", "--all", "--json"])).unwrap();
     assert_eq!(tree.works[0].id, root);
     assert_eq!(tree.works[0].title, "My Work");
     let saved_repo = tree.works.iter().find(|node| node.id == repo_work).unwrap();
     assert_eq!(saved_repo.parent_id.as_ref(), Some(&org));
-    assert_eq!(saved_repo.remote_url.as_deref(), Some(upstream));
-    assert_eq!(tree.works, hub.planning_tree().unwrap().works);
     assert_eq!(
-        hub.show_memory(personal, memory.as_str()).unwrap().owner,
-        org
+        saved_repo
+            .repository
+            .as_ref()
+            .unwrap()
+            .remote_url
+            .as_deref(),
+        Some(upstream)
     );
+    assert_eq!(
+        tree.works,
+        hub.planning_tree(None, None, false).unwrap().works
+    );
+    let note = hub.show_memory(personal, memory.as_str()).unwrap();
+    assert_eq!(note.owner, org);
+    assert_eq!(note.body, edited);
 
-    run(&["config", "set", "--global", key, "codex:global"]);
+    assert_eq!(
+        run(&[
+            "config",
+            "set",
+            "--global",
+            "skill.implement.agent",
+            "codex:global"
+        ])
+        .trim(),
+        "My Work: skills.implement.agent saved"
+    );
     run(&["config", "set", "--work", "feature", "agent", "codex"]);
     run(&["config", "set", "--work", "feature", "yolo", "true"]);
-    run(&["config", "unset", "--work", "feature", "yolo"]);
+    assert_eq!(
+        run(&["config", "unset", "--work", "feature", "yolo"]).trim(),
+        "feature: yolo unset"
+    );
     let mini = |args: &[&str]| isolated_read(hub_repo.path(), &hub_home, args, None);
     mini(&["config", "set", "--work", "feature", "context.diff", "true"]);
     mini(&["config", "set", "--global", "skills.review.agent", "claude"]);
     sync(&store, personal, personal);
     sync(&store, repo_str, hub_channel);
     let settings = |machine: &SqliteStore, channel: &str, owner: &WorkId| {
-        loopflow_storage::sqlite::work_detail::work_detail(
-            &machine.path().unwrap(),
-            channel,
-            owner.as_str(),
-        )
-        .unwrap()
-        .unwrap()
-        .settings
-        .into_iter()
-        .filter(|setting| setting.work_id == *owner)
-        .map(|setting| (setting.key, setting.value))
-        .collect::<std::collections::BTreeMap<_, _>>()
+        SqliteStore::open_work_reader(&machine.path().unwrap(), || unreachable!())
+            .unwrap()
+            .unwrap()
+            .work_detail(Some(channel), None, owner.as_str())
+            .unwrap()
+            .unwrap()
+            .settings
+            .into_iter()
+            .filter(|setting| setting.work_id == *owner)
+            .map(|setting| (setting.key, setting.value))
+            .collect::<std::collections::BTreeMap<_, _>>()
     };
     for (machine, channel) in [(&store, repo_str), (&hub, hub_channel)] {
         let global = settings(machine, channel, &root);
         assert_eq!(
             global["skills.implement.agent"],
-            Some("codex:global".into())
+            ConfigValue::Set {
+                value: "codex:global".into()
+            }
         );
-        assert_eq!(global["skills.review.agent"], Some("claude".into()));
+        assert_eq!(
+            global["skills.review.agent"],
+            ConfigValue::Set {
+                value: "claude".into()
+            }
+        );
         let local = settings(machine, channel, &work_id);
-        assert_eq!(local["agent"], Some("codex".into()));
-        assert_eq!(local["yolo"], None);
-        assert_eq!(local["context.diff"], Some(true.into()));
+        assert_eq!(
+            local["agent"],
+            ConfigValue::Set {
+                value: "codex".into()
+            }
+        );
+        assert_eq!(local["yolo"], ConfigValue::Cleared);
+        assert_eq!(
+            local["context.diff"],
+            ConfigValue::Set { value: true.into() }
+        );
         let checkout = if channel == repo_str {
             repo.path()
         } else {
@@ -506,7 +612,7 @@ fn work_step2_single_writer_acceptance() {
         .iter()
         .all(|channel| channel.pending_unsent == 0 && channel.in_flight_sequence.is_none()));
 
-    set(&store, repo_str, &work_id, "agent", "claude".into());
+    set(&work_id, "agent", "claude".into());
     let lost = stage(&store, repo_str).unwrap();
     assert!(hub
         .receive_plan_upload(hub_channel, &lost, &names, None)
@@ -525,7 +631,7 @@ fn work_step2_single_writer_acceptance() {
     store
         .record_carrier_exchange(repo_str, &lost.scope, peer, Err("reply dropped"))
         .unwrap();
-    set(&store, repo_str, &work_id, "agent", "pi".into());
+    set(&work_id, "agent", "pi".into());
     let during = &status().channels[1];
     assert_eq!(during.pending_unsent, 1);
     assert_eq!(during.in_flight_sequence, Some(lost.sender_seq as u64));
@@ -543,11 +649,11 @@ fn work_step2_single_writer_acceptance() {
     sync(&store, repo_str, hub_channel);
     assert_eq!(
         settings(&hub, hub_channel, &work_id)["agent"],
-        Some("pi".into())
+        ConfigValue::Set { value: "pi".into() }
     );
     assert_eq!(
         settings(&store, repo_str, &work_id)["agent"],
-        Some("pi".into())
+        ConfigValue::Set { value: "pi".into() }
     );
     store
         .record_carrier_exchange(repo_str, &lost.scope, peer, Ok(None))
@@ -584,41 +690,61 @@ fn work_step2_single_writer_acceptance() {
     sync(&store, personal, personal);
     let day = time::Date::from_calendar_date(2026, time::Month::December, 5).unwrap();
     let next_day = day.next_day().unwrap();
-    let rank = store.top_task_spend(day, next_day).unwrap();
-    assert_eq!(rank[0].work_id.as_str(), measured_id);
-    assert_eq!(rank[0].spend.completeness, SpendCompleteness::Partial);
-    assert_eq!(rank[0].spend.totals.cost_usd, Some(3.0));
-    assert_eq!(rank[0].spend.totals.input_tokens, 30);
-    assert_eq!(
-        store
-            .average_task_spend(day, next_day)
-            .unwrap()
-            .average_cost_usd,
-        Some(3.0)
-    );
-    let matrix = store.skill_agent_spend(day, next_day).unwrap();
-    assert_eq!(matrix.len(), 2);
+    let measured_work_id = WorkId::parse(measured_id).unwrap();
+    let report = work::usage_report(Some(&measured_work_id), day, next_day).unwrap();
+    assert_eq!(report.top_works[0].work_id, measured_work_id);
+    assert_eq!(report.total_cost_usd, Some(3.0));
+    assert_eq!(report.average_work_cost_usd, Some(3.0));
+    assert_eq!(report.skills[0].usage.input_tokens, Some(30));
+    assert_eq!(report.skills[0].usage.output_tokens, Some(9));
+    assert_eq!(report.skills[0].fallbacks, None);
     let detail: WorkDetail =
         serde_json::from_str(&run(&["work", "get", root.as_str(), "--json"])).unwrap();
     assert_eq!(detail.spend.machines.len(), 3);
-    assert!(detail.spend.machines.iter().any(|row| matches!(
-        row, Remote::Cached { value, .. }
-            if value.machine_id == rental_machine && value.cost_usd == Some(2.0)
-    )));
+    assert!(detail
+        .spend
+        .machines
+        .iter()
+        .any(|value| value.synced_at.is_some()
+            && value.machine_id == rental_machine
+            && value.usage.cost_usd == Some(2.0)));
 
     run(&["config", "unset", "--work", "feature", "agent"]);
+    assert_eq!(
+        run(&["config", "get", "--work", "feature", "agent"]).trim(),
+        "feature: no agent"
+    );
+    let human = run(&["config", "explain", "--work", "feature", key]);
+    let repo_name = repo_path.file_name().unwrap().to_str().unwrap();
+    for label in ["feature", repo_name, "studio", "My Work"] {
+        assert!(human.contains(&format!("\n  {label}  ")), "{human}");
+    }
+    for id in [&work_id, &repo_work, &org, &root] {
+        assert!(!human.contains(id.as_str()), "{human}");
+    }
     let arguments = ["config", "explain", "--work", "feature", key, "--json"];
     let cli: ConfigExplain = serde_json::from_str(&run(&arguments)).unwrap();
     let mut connection = loopflow_execution::machine::client::Connection::open().unwrap();
     for (read, expected) in [
         (
-            Read::WorkList,
+            Read::UsageReport {
+                work_id: Some(measured_work_id),
+                from: day.to_string(),
+                before: next_day.to_string(),
+            },
+            serde_json::to_value(&report).unwrap(),
+        ),
+        (
+            Read::WorkList {
+                root: None,
+                depth: None,
+                include_ended: false,
+            },
             serde_json::to_value(
-                serde_json::from_str::<WorkList>(&run(&["work", "tree", "--json"])).unwrap(),
+                serde_json::from_str::<WorkList>(&run(&["work", "ls", "--all", "--json"])).unwrap(),
             )
             .unwrap(),
         ),
-        (Read::SyncStatus, serde_json::to_value(status()).unwrap()),
     ] {
         assert_eq!(
             connection.request(Operation::Read(read)).unwrap().result,
@@ -649,11 +775,12 @@ fn work_step2_single_writer_acceptance() {
                 work_id: work_id.clone()
             },
             ConfigLayerSource::WorkSetting { work_id: repo_work },
-            ConfigLayerSource::RepoGitConfig { repository_id },
-            ConfigLayerSource::WorkSetting { work_id: org },
-            ConfigLayerSource::PersonalGlobal {
-                work_id: WorkId::personal_root()
+            ConfigLayerSource::RepoFile {
+                work_id: WorkId::parse(repository_id.as_str())
+                    .expect("repository plans have Work IDs")
             },
+            ConfigLayerSource::WorkSetting { work_id: org },
+            ConfigLayerSource::PersonalRoot,
             ConfigLayerSource::Builtin,
         ]
     );
@@ -673,7 +800,7 @@ fn work_step2_single_writer_acceptance() {
     assert_eq!(launch.config.agent().unwrap(), "claude:repo");
     assert_eq!(
         serde_json::from_str::<ConfigExplain>(&run(&[
-            &["--setting", "agent=codex:invoke"],
+            &["--agent", "codex:invoke"],
             &arguments[..]
         ]
         .concat()))
@@ -701,5 +828,488 @@ fn work_step2_single_writer_acceptance() {
             fs::read_to_string(repo.path().join(".lf/config.yaml")).unwrap(),
             malformed
         );
+    }
+}
+
+#[test]
+fn config_matrix_joins_scoped_rollups_and_edits_the_same_route_in_a_terminal() {
+    use crate::isolated_lf::isolated_read;
+    use std::io::{Read, Write};
+    use std::os::fd::AsRawFd;
+    use std::os::unix::process::CommandExt;
+    use std::process::Command;
+
+    let repo = TestRepo::new();
+    let home = tempfile::tempdir_in("/tmp").unwrap();
+    let lf = env!("CARGO_BIN_EXE_lf");
+    let read = |args: &[&str]| isolated_read(repo.path(), home.path(), args, None);
+    let json = |args: &[&str]| serde_json::from_str::<serde_json::Value>(&read(args)).unwrap();
+    repo.create_file(
+        ".lf/config.yaml",
+        "# Committed fallback route\nagent: codex\n",
+    );
+    repo.create_file(".lf/skills/aaa-matrix/SKILL.md", "A routing fixture.\n");
+    repo.stage_all();
+    repo.commit("Matrix fixture");
+
+    let server = MachineServer::start(lf, home.path());
+    let task = json(&["work", "create", "Tune routing", "--json"]);
+    let id = task["task"]["id"].as_str().unwrap();
+    drop(server);
+
+    let db = rusqlite::Connection::open(home.path().join("loopflow.db")).unwrap();
+    let today = time::OffsetDateTime::now_utc().date();
+    for (day, work, skill, cost, routed, fallbacks) in [
+        (today, id, "aaa-matrix", Some(2.50), 2, 1),
+        (
+            today - time::Duration::days(10),
+            id,
+            "retired-skill",
+            None,
+            0,
+            0,
+        ),
+        (today, "", "unrelated", Some(40.0), 2, 0),
+    ] {
+        db.execute(
+            "INSERT INTO usage_daily_rollups (machine_id,day,work_id,skill,agent,
+             turn_count,priced_turns,metered_turns,input_tokens,cached_input_tokens,
+             cache_write_tokens,output_tokens,reasoning_tokens,cost_usd,updated_at,
+             routed_turns,fallback_turns)
+             VALUES('fixture',?1,?2,?3,'claude',2,CASE WHEN ?4 IS NULL THEN 0 ELSE 2 END,
+             2,10,5,0,2,0,?4,1,?5,?6)",
+            rusqlite::params![day.to_string(), work, skill, cost, routed, fallbacks],
+        )
+        .unwrap();
+    }
+    let history = home.path().join("history.db");
+    if history.exists() {
+        fs::remove_file(&history).unwrap();
+    }
+    fs::create_dir(&history).unwrap();
+
+    let scoped = json(&["config", "--work", id, "--json"]);
+    assert_eq!(scoped["scope"], format!("Work ({id})"));
+    assert_eq!(scoped["usage"]["top_works"][0]["work_id"], id);
+    let mut wire = scoped.clone();
+    wire["routes"]
+        .as_object_mut()
+        .unwrap()
+        .retain(|skill, _| skill == "aaa-matrix");
+    wire["scope"] = "Work (00000000-0000-4000-8000-000000000004)".into();
+    wire["usage"]["top_works"][0]["work_id"] = "00000000-0000-4000-8000-000000000004".into();
+    let expected: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../tests/fixtures/dto/config_matrix.json"
+    ))
+    .unwrap();
+    assert_eq!(wire, expected);
+    assert_eq!(json(&["config", "--json"])["usage"], scoped["usage"]);
+    assert_eq!(
+        json(&["config", "--global", "--json"])["usage"]["total_cost_usd"],
+        42.50
+    );
+    assert_eq!(
+        json(&["config", "--window", "7d", "--json"])["usage"]["skills"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    let table = read(&["config", "--work", id]);
+    assert!(table.contains("retired-skill") && table.contains("Not in catalog"));
+    assert!(table.contains("Fallbacks") && table.contains("Avg/Work: $2.50"));
+    assert!(!table.contains("\x1b"));
+    assert_eq!(
+        json(&["config", "show", "--skill", "aaa-matrix", "--json"]),
+        json(&["config", "settings", "--skill", "aaa-matrix", "--json"]),
+    );
+    let explained = json(&["config", "explain", "agent", "--json"]);
+    assert!(!explained["layers"].as_array().unwrap().is_empty());
+
+    assert_git_config_unchanged(repo.path(), || {
+        let mut command = Command::new(lf);
+        command
+            .env_clear()
+            .env("HOME", home.path())
+            .env("LF_HOME", home.path())
+            .env("PATH", "/usr/bin:/bin")
+            .current_dir(repo.path())
+            .args(["config", "--work", id]);
+        // SAFETY: The callback only uses ioctl on the child's PTY stdin with
+        // a valid stack-allocated winsize and returns the OS error on failure.
+        unsafe {
+            command.pre_exec(|| {
+                let size = libc::winsize {
+                    ws_col: 80,
+                    ws_row: 24,
+                    ws_xpixel: 0,
+                    ws_ypixel: 0,
+                };
+                if libc::ioctl(0, libc::TIOCSWINSZ, &size) < 0 {
+                    return Err(std::io::Error::last_os_error());
+                }
+                Ok(())
+            });
+        }
+        let (mut pty, mut child) = support::spawn_in_terminal(&mut command);
+        let mut shown = Vec::new();
+        let mut beside = |input: &str, expected: &str| {
+            pty.write_all(input.as_bytes()).unwrap();
+            shown.clear();
+            let start = std::time::Instant::now();
+            while !String::from_utf8_lossy(&shown).contains(expected) {
+                let remaining = 5_000i32.saturating_sub(start.elapsed().as_millis() as i32);
+                let mut poll = libc::pollfd {
+                    fd: pty.as_raw_fd(),
+                    events: libc::POLLIN,
+                    revents: 0,
+                };
+                // SAFETY: poll points to one initialized pollfd, and pty owns its fd.
+                let ready = unsafe { libc::poll(&mut poll, 1, remaining) };
+                assert!(
+                    ready > 0,
+                    "waiting for {expected:?}, saw {}",
+                    String::from_utf8_lossy(&shown)
+                );
+                let mut buffer = [0; 4096];
+                let n = pty.read(&mut buffer).unwrap_or_else(|error| {
+                    panic!(
+                        "waiting for {expected:?}: {error}; saw {}",
+                        String::from_utf8_lossy(&shown)
+                    )
+                });
+                assert_ne!(n, 0, "terminal closed waiting for {expected:?}");
+                shown.extend_from_slice(&buffer[..n]);
+            }
+        };
+        beside("", "Fallbacks");
+        beside("\x1b[B", "> aaa-matrix");
+        beside("\r", "Set agent for aaa-matrix");
+        beside("claude:opus\r", "Saved agent override");
+        let key = "skill.aaa-matrix.agent";
+        let explanation = || json(&["config", "explain", "--work", id, key, "--json"]);
+        assert_eq!(explanation()["value"], "claude:opus");
+        beside("x", "agent = claude:opus");
+        beside("\r", "> aaa-matrix");
+        beside("u", "Cleared agent override");
+        let cleared = explanation();
+        assert_eq!(cleared["value"], "codex");
+        assert_eq!(cleared["layers"][1]["value"]["kind"], "cleared");
+        beside("t", "Top Work by spend");
+        beside("\rw", "Window: all");
+        beside("s", "blank for repository");
+        beside("*\r", "Scope: My Work");
+        beside("q", "\x1b[?1049l");
+        assert!(child.wait().unwrap().success());
+    });
+    assert!(history.is_dir());
+}
+
+#[test]
+fn config_matrix_outside_git_reads_my_work_without_creating_a_store() {
+    let directory = TempDir::new().unwrap();
+    let home = TempDir::new().unwrap();
+    let output = crate::isolated_lf::isolated_read(
+        directory.path(),
+        home.path(),
+        &["config", "--json"],
+        None,
+    );
+    let matrix: serde_json::Value = serde_json::from_str(&output).unwrap();
+    assert_eq!(matrix["scope"], "My Work");
+    assert!(matrix["routes"]["implement"].is_object());
+    assert!(matrix["usage"]["total_cost_usd"].is_null());
+    assert!(!home.path().join("loopflow.db").exists());
+    assert!(directory.path().read_dir().unwrap().next().is_none());
+}
+
+#[test]
+fn config_explains_the_selected_work_even_outside_its_repository() {
+    use crate::isolated_lf::{isolated_lf, isolated_read};
+    use loopflow_execution::{ops::work, store::opening::open_ephemeral};
+    use loopflow_model::contract::{
+        ConfigExplain, ConfigLayer, ConfigLayerSource, ConfigValue, WorkDetail,
+    };
+    use loopflow_model::id::WorkId;
+    use loopflow_model::plan::PlanField;
+
+    let home = tempfile::tempdir_in("/tmp").unwrap();
+    let first = TestRepo::new();
+    let second = TestRepo::new();
+    let outside = tempfile::tempdir_in("/tmp").unwrap();
+    let store = open_ephemeral(&home.path().join("loopflow.db")).unwrap();
+    let _server = MachineServer::start(env!("CARGO_BIN_EXE_lf"), home.path());
+    let run = |directory: &Path, args: &[&str]| isolated_read(directory, home.path(), args, None);
+    let name = first.path().file_name().unwrap().to_str().unwrap();
+    assert_eq!(
+        run(first.path(), &["config", "get", "agent"]).trim(),
+        format!("{name}: no agent")
+    );
+    let org = work::create(
+        &store,
+        &[
+            PlanField::Parent(Some(WorkId::personal_root())),
+            PlanField::ShortName(Some("studio".into())),
+            PlanField::Title(Some("Studio planning".into())),
+            PlanField::Description(Some("Decide what ships next.".into())),
+        ],
+    )
+    .unwrap()
+    .id;
+
+    assert_eq!(
+        run(
+            outside.path(),
+            &["config", "set", "--work", "studio", "agent", "pi"]
+        )
+        .trim(),
+        "studio: agent saved"
+    );
+    let detail: WorkDetail =
+        serde_json::from_str(&run(outside.path(), &["work", "show", "studio", "--json"])).unwrap();
+    assert_eq!(detail.work.id, org);
+    assert_eq!(
+        run(outside.path(), &["work", "show", "studio"]).trim(),
+        "Studio planning\nDecide what ships next."
+    );
+    let explained = run(
+        outside.path(),
+        &["config", "explain", "--work", "STUDIO", "agent"],
+    );
+    assert!(explained.contains("\n  studio  pi\n"), "{explained}");
+    assert!(!explained.contains(".lf/config.yaml"), "{explained}");
+    assert_eq!(
+        run(
+            outside.path(),
+            &["config", "set", "--work", "my WORK", "agent", "codex"]
+        )
+        .trim(),
+        "My Work: agent saved"
+    );
+    assert_eq!(
+        run(
+            outside.path(),
+            &["config", "get", "--work", "My Work", "agent"]
+        )
+        .trim(),
+        "codex"
+    );
+
+    first.create_file(".lf/config.yaml", "agent: opencode\n");
+    second.create_file(
+        ".lf/config.yaml",
+        "skills: {foreign: {agent: claude:foreign}}\n",
+    );
+    second.create_file(".lf/skills/foreign.md", "Explain the foreign checkout.\n");
+    let area = |repo: &TestRepo| -> String {
+        let created: serde_json::Value = serde_json::from_str(&run(
+            repo.path(),
+            &["work", "create", "--name", "feature", "--json"],
+        ))
+        .unwrap();
+        created["task"]["id"].as_str().unwrap().into()
+    };
+    area(&first);
+    let foreign = area(&second);
+    let second_path = second.path().canonicalize().unwrap();
+    let repository = store
+        .repository_id(second_path.to_str().unwrap())
+        .unwrap()
+        .unwrap();
+    work::update(
+        &store,
+        &WorkId::parse(repository.as_str()).unwrap(),
+        &[PlanField::Parent(Some(org.clone()))],
+        None,
+        None,
+    )
+    .unwrap();
+    work::add_memory(
+        &store,
+        &WorkId::parse(&foreign).unwrap(),
+        "Foreign Work note.",
+        "fixture",
+    )
+    .unwrap();
+
+    let local = run(
+        first.path(),
+        &["config", "explain", "--work", "feature", "agent"],
+    );
+    assert!(local.starts_with("agent = opencode\n"), "{local}");
+    for cwd in [outside.path(), first.path()] {
+        let explained: ConfigExplain = serde_json::from_str(&run(
+            cwd,
+            &[
+                "config",
+                "explain",
+                "--work",
+                &foreign,
+                "skill.foreign.agent",
+                "--json",
+            ],
+        ))
+        .unwrap();
+        assert_eq!(explained.value, Some("claude:foreign".into()));
+        assert!(explained.layers.iter().any(|layer| layer.source
+            == ConfigLayerSource::RepoFile {
+                work_id: WorkId::parse(repository.as_str()).unwrap()
+            }));
+    }
+    assert_eq!(
+        run(
+            first.path(),
+            &[
+                "config",
+                "set",
+                "--work",
+                &foreign,
+                "skill.implement.agent",
+                "codex"
+            ]
+        )
+        .trim(),
+        "feature: skills.implement.agent saved"
+    );
+    let detail: WorkDetail =
+        serde_json::from_str(&run(first.path(), &["work", "show", &foreign, "--json"])).unwrap();
+    assert_eq!(detail.memory[0].body, "Foreign Work note.");
+
+    fs::write(
+        home.path().join("config.yaml"),
+        "machines:\n  devbox:\n    id: home_example\n",
+    )
+    .unwrap();
+    run(
+        first.path(),
+        &[
+            "config",
+            "set",
+            "--work",
+            &foreign,
+            "machine.tasks",
+            "devbox",
+        ],
+    );
+    let placement: serde_json::Value = serde_json::from_str(&run(
+        outside.path(),
+        &[
+            "config",
+            "explain",
+            "--work",
+            &foreign,
+            "machine.tasks",
+            "--json",
+        ],
+    ))
+    .unwrap();
+    assert_eq!(placement["value"], "home_example");
+    assert!(placement["layers"]
+        .as_array()
+        .unwrap()
+        .contains(&serde_json::json!({
+            "source": {"kind": "work_setting", "work_id": foreign},
+            "value": {"kind": "set", "value": "devbox"},
+        })));
+
+    let local = run(
+        outside.path(),
+        &[
+            "config", "set", "--local", "--work", &foreign, "chrome", "false",
+        ],
+    );
+    assert_eq!(
+        local.trim(),
+        format!(
+            "{}: chrome saved",
+            second_path.join(".lf/config.local.yaml").display()
+        )
+    );
+    let local: ConfigExplain = serde_json::from_str(&run(
+        outside.path(),
+        &["config", "explain", "--work", &foreign, "chrome", "--json"],
+    ))
+    .unwrap();
+    assert_eq!(local.value, Some(false.into()));
+    assert!(local.layers.contains(&ConfigLayer {
+        source: ConfigLayerSource::LocalWorkSetting {
+            work_id: foreign.parse().unwrap()
+        },
+        value: ConfigValue::Set {
+            value: false.into()
+        },
+    }));
+
+    let name = second_path.file_name().unwrap().to_str().unwrap();
+    drop(second);
+    let result = isolated_lf(
+        outside.path(),
+        home.path(),
+        &["config", "explain", "--work", &foreign, "agent"],
+    )
+    .wait_with_output()
+    .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let human = String::from_utf8(result.stdout).unwrap();
+    assert!(human.starts_with("agent = pi\n"), "{human}");
+    assert!(!human.contains(".lf/config.yaml"), "{human}");
+    let warning = format!("repository {name} has no checkout on this Machine");
+    assert_eq!(
+        String::from_utf8_lossy(&result.stderr)
+            .matches(&warning)
+            .count(),
+        1
+    );
+
+    let missing = isolated_lf(
+        outside.path(),
+        home.path(),
+        &["config", "explain", "--work", "unknown-work", "agent"],
+    )
+    .wait_with_output()
+    .unwrap();
+    assert!(!missing.status.success());
+    assert!(String::from_utf8_lossy(&missing.stderr)
+        .contains("Work \"unknown-work\" is not registered"));
+}
+
+/// The portfolio is a Machine setting: `lf config` is its only CLI.
+#[test]
+fn portfolio_and_repo_root_round_trip_through_config() {
+    let home = tempfile::tempdir().unwrap();
+    let run = |args: &[&str]| {
+        let output = std::process::Command::new(env!("CARGO_BIN_EXE_lf"))
+            .env_clear()
+            .env("HOME", home.path())
+            .env("LF_HOME", home.path())
+            .env("PATH", "/usr/bin:/bin")
+            .current_dir(home.path())
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{args:?}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        String::from_utf8(output.stdout).unwrap()
+    };
+    for (key, value) in [
+        (
+            "portfolio",
+            "{mode: manual, paths: [/private/portfolio-repo]}",
+        ),
+        ("repo_root", "/private/portfolio-root"),
+    ] {
+        run(&["config", "set", key, value, "--global"]);
+        let read = run(&["config", "get", key, "--global", "--json"]);
+        assert!(read.contains("/private/portfolio-"), "{read}");
+        run(&["config", "unset", key, "--global"]);
+        let read = run(&["config", "get", key, "--global", "--json"]);
+        assert!(!read.contains("/private/portfolio-"), "{read}");
     }
 }

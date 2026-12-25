@@ -6,40 +6,30 @@ use loopflow_execution::config::catalog::{definition, Category};
 use loopflow_execution::output::{column_width, truncate, Colors};
 
 use super::setting::{self, DestinationArgs};
-use crate::lf::ConfigCommand;
+use crate::lf::{Cli, ConfigCommand};
 use loopflow_execution::engine::config::{self, SettingEdit};
+
+mod matrix;
+pub use matrix::{matrix, MatrixOptions};
 
 pub fn declaration(
     command: &ConfigCommand,
     repo: &Path,
     wave: Option<&str>,
     work: Option<&str>,
+    json: bool,
 ) -> anyhow::Result<()> {
-    let (key, options, edit, json): (&str, DestinationArgs, Option<SettingEdit<'_>>, bool) =
-        match command {
-            ConfigCommand::Get {
-                key,
-                destination,
-                json,
-            } => (key, *destination, Some(SettingEdit::Get), *json),
-            ConfigCommand::Set {
-                key,
-                value,
-                destination,
-                json,
-            } => (key, *destination, Some(SettingEdit::Set(value)), *json),
-            ConfigCommand::Unset {
-                key,
-                destination,
-                json,
-            } => (key, *destination, Some(SettingEdit::Unset), *json),
-            ConfigCommand::Explain {
-                key,
-                destination,
-                json,
-            } => (key, *destination, None, *json),
-            _ => unreachable!("config declaration command"),
-        };
+    let (key, options, edit): (&str, DestinationArgs, Option<SettingEdit<'_>>) = match command {
+        ConfigCommand::Get { key, destination } => (key, *destination, Some(SettingEdit::Get)),
+        ConfigCommand::Set {
+            key,
+            value,
+            destination,
+        } => (key, *destination, Some(SettingEdit::Set(value))),
+        ConfigCommand::Unset { key, destination } => (key, *destination, Some(SettingEdit::Unset)),
+        ConfigCommand::Explain { key, destination } => (key, *destination, None),
+        _ => unreachable!("config declaration command"),
+    };
     let address = work.or(wave);
     anyhow::ensure!(
         address.is_none_or(|address| !address.trim().is_empty()),
@@ -50,17 +40,20 @@ pub fn declaration(
         "--global and --shared select files at repository or global scope"
     );
     use loopflow_execution::config::files::Destination;
-    let in_repo = loopflow_execution::repo::discover_repo_root(repo)?.is_some();
     let global = options.global;
     let Some(edit) = edit else {
+        if let Some(address) = work {
+            let (explained, missing_checkout) = config::explain_work(repo, address, key)?;
+            if let Some(id) = missing_checkout.filter(|_| !json) {
+                eprintln!(
+                    "repository {} has no checkout on this Machine",
+                    config::work_label(&id)
+                );
+            }
+            return print_explanation(&explained, json);
+        }
         let destination = if global {
             Destination::PersonalGlobal {}
-        } else if let Some(address) = work {
-            let id = config::select_work(repo, address)?;
-            Destination::PersonalWave {
-                repository: repo.to_owned(),
-                wave: id.to_string(),
-            }
         } else if let Some(wave) = wave {
             Destination::PersonalWave {
                 repository: repo.to_owned(),
@@ -74,7 +67,11 @@ pub fn declaration(
         let explained = config::explain(&destination, key)?;
         return print_explanation(&explained, json);
     };
-    let saved = if global || options.shared || (address.is_none() && (options.local || !in_repo)) {
+    let saved = if global
+        || options.shared
+        || (address.is_none()
+            && (options.local || loopflow_execution::repo::discover_repo_root(repo)?.is_none()))
+    {
         let destination = if global {
             Destination::PersonalGlobal {}
         } else {
@@ -82,42 +79,43 @@ pub fn declaration(
         };
         config::destination_declaration(&destination, key, edit)?
     } else {
-        if let (Some(address), SettingEdit::Set(_) | SettingEdit::Unset) = (address, edit) {
-            config::import_work_settings(repo, address)?;
-        }
         config::work_declaration(repo, address, options.local, key, edit)?
     };
-    match edit {
-        SettingEdit::Get => setting::print_declared(&saved, key, json),
-        SettingEdit::Set(value) => setting::print_saved(&saved, key, Some(value), json),
-        SettingEdit::Unset => setting::print_saved(&saved, key, None, json),
-    }
+    setting::print_declaration(&saved, repo, key, edit, json)
 }
 
 fn print_explanation(
     explained: &loopflow_model::contract::ConfigExplain,
     json: bool,
 ) -> anyhow::Result<()> {
-    use loopflow_model::contract::{ConfigLayerSource, ConfigValue};
     if json {
         println!("{}", serde_json::to_string_pretty(explained)?);
-        return Ok(());
+    } else {
+        print!("{}", render_explanation(explained));
     }
+    Ok(())
+}
+
+fn render_explanation(explained: &loopflow_model::contract::ConfigExplain) -> String {
+    use loopflow_model::contract::{ConfigLayerSource, ConfigValue};
     let effective = explained
         .value
         .as_ref()
         .map_or_else(|| "unset".into(), display_value);
-    println!("{} = {effective}", explained.key);
+    let mut out = format!("{} = {effective}\n", explained.key);
     let host_local = definition(&explained.key).is_some_and(|definition| {
         definition.portability == loopflow_execution::config::catalog::Portability::HostLocal
     });
     for layer in &explained.layers {
         let source = match &layer.source {
             ConfigLayerSource::Invocation => "Invocation".into(),
-            ConfigLayerSource::WorkSetting { work_id } => format!("Work {work_id}"),
-            ConfigLayerSource::RepoGitConfig { .. } => ".lf/config.yaml".into(),
-            ConfigLayerSource::PersonalGlobal { .. } if host_local => "~/.lf/config.yaml".into(),
-            ConfigLayerSource::PersonalGlobal { .. } => "My Work".into(),
+            ConfigLayerSource::WorkSetting { work_id } => config::work_label(work_id),
+            ConfigLayerSource::LocalWorkSetting { work_id } => {
+                format!("{} (local)", config::work_label(work_id))
+            }
+            ConfigLayerSource::RepoFile { .. } => ".lf/config.yaml".into(),
+            ConfigLayerSource::PersonalRoot if host_local => "~/.lf/config.yaml".into(),
+            ConfigLayerSource::PersonalRoot => "My Work".into(),
             ConfigLayerSource::Builtin => "Built-in".into(),
             _ => continue,
         };
@@ -127,9 +125,9 @@ fn print_explanation(
             ConfigValue::Set { value } => display_value(value),
             _ => continue,
         };
-        println!("  {source}  {value}");
+        out.push_str(&format!("  {source}  {value}\n"));
     }
-    Ok(())
+    out
 }
 
 #[derive(Debug, clap::Args)]
@@ -140,17 +138,6 @@ pub struct ShowOptions {
     /// Show every candidate, its source, and how it applies
     #[arg(long)]
     pub explain: bool,
-    /// Emit complete structured output, including defaults and candidates
-    #[arg(long, conflicts_with_all = ["all", "explain"])]
-    pub json: bool,
-}
-
-pub fn retained(replace: bool, keep: bool) -> anyhow::Result<()> {
-    println!(
-        "{}",
-        serde_json::to_string_pretty(&loopflow_execution::config::remote::inspect(replace, keep)?)?
-    );
-    Ok(())
 }
 
 pub fn print_user(json: bool) -> anyhow::Result<()> {
@@ -165,19 +152,20 @@ pub fn print_user(json: bool) -> anyhow::Result<()> {
 
 pub fn show(
     repo: &std::path::Path,
-    wave: Option<&str>,
-    work: Option<&str>,
+    cli: &Cli,
     skill: Option<&str>,
     graph: Option<&str>,
     step: Option<&str>,
     options: &ShowOptions,
 ) -> anyhow::Result<()> {
-    let work = work
-        .map(|address| config::select_work(repo, address))
+    let work = cli
+        .work
+        .as_deref()
+        .map(|address| config::select_checkout_work(repo, address))
         .transpose()?;
-    let wave = work.as_ref().map(|id| id.as_str()).or(wave);
+    let wave = work.as_ref().map(|id| id.as_str()).or(cli.wave.as_deref());
     let output = loopflow_execution::engine::config::inspect(repo, wave, skill, graph, step)?;
-    if options.json {
+    if cli.json {
         println!("{}", serde_json::to_string_pretty(&output)?);
     } else {
         let output: Vec<Value> = output

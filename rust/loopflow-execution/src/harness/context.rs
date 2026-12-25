@@ -540,15 +540,17 @@ await new Promise((resolve) => server.listen(SOCKET, resolve));
     /// What the Machine server does at a work session's socket: one line
     /// naming the conversation and the message, then whatever comes back.
     const WAKE: &str = r#"import { connect as connectWake } from 'node:net';
-const wake = (path, thread, text) => new Promise((resolve, reject) => {
+const send = (path, request) => new Promise((resolve, reject) => {
   const socket = connectWake(path);
   let answer = '';
   socket.setEncoding('utf8');
   socket.on('data', (chunk) => { answer += chunk; });
   socket.on('close', () => resolve(answer));
   socket.on('error', reject);
-  socket.end(JSON.stringify({ thread, text }) + '\n');
+  socket.end(JSON.stringify(request) + '\n');
 });
+const wake = (path, thread, text) => send(path, { thread, text });
+const selectModel = (thread, model) => send(process.env.TEST_MODEL_SOCKET, { thread, model });
 "#;
 
     struct Probe {
@@ -580,8 +582,15 @@ const wake = (path, thread, text) => new Promise((resolve, reject) => {
             .env_remove(crate::steer::STEER_SESSION_ENV)
             .env_remove(crate::steer::STEER_TASK_ENV)
             .env(crate::steer::STEER_SEEN_ENV, directory.join("seen"));
-        let capability =
-            r#"{"session":"session","agent_process_id":"process","capability":"capability"}"#;
+        let process = loopflow_model::id::AgentProcessId::new();
+        let capability = serde_json::json!({
+            "session": "session", "agent_process_id": process, "capability": "capability"
+        })
+        .to_string();
+        node.env(
+            "TEST_MODEL_SOCKET",
+            socket.with_file_name(format!("model-{process}.sock")),
+        );
         if turns {
             node.env(crate::steer::PROVIDER_CONTEXT_ENV, capability);
         } else {
@@ -673,6 +682,15 @@ for (const compact of [false, false, true]) {{
   const request = {{ sessionID: 'native', system: [] }};
   await hooks.context(request);
   texts.push(request.system.map((part) => part.text));
+}}
+if ({wakes}) {{
+  assert.match(await selectModel('another', 'opencode/other'), /^error:/);
+  assert.equal(await selectModel('native', 'opencode/other'), 'switched\n');
+  await hooks.prompt({{ sessionID: 'native' }});
+  assert.equal(switched.length, 2);
+  assert.deepEqual(switched[1], {{ sessionID: 'native',
+    model: {{ providerID: 'opencode', id: 'other' }} }});
+  assert.equal(woken.length, 1);
 }}
 // The first request finds the launch has never checked for steers; the
 // second finds nothing newer and still carries the steer it heard.
@@ -814,6 +832,7 @@ import {{ readFileSync }} from 'node:fs';
 import extension from {extension};
 const handlers = {{}};
 const steers = [];
+const switched = [];
 const fire = async (name, event) => {{
   let result;
   for (const handler of handlers[name] ?? []) result = await handler(event, ctx);
@@ -824,8 +843,14 @@ const pi = {{
   getSettings: () => ({{}}), getAllTools: () => [], getActiveTools: () => [],
   registerEntryRenderer: () => {{}},
   sendMessage: (message, options) => {{ steers.push([message.content, options]); }},
+  setModel: async (model) => {{
+    if (model.id === 'no-auth') return false;
+    switched.push(model);
+    return true;
+  }},
 }};
 const ctx = {{ cwd: '/', sessionManager: {{ getSessionFile: () => '/pi/session.jsonl' }},
+  modelRegistry: {{ find: (provider, id) => id !== 'missing' ? {{ provider, id }} : undefined }},
   abort() {{}}, shutdown() {{}} }};
 extension(pi);
 await fire('session_start', {{ type: 'session_start' }});
@@ -836,6 +861,13 @@ await fire('before_agent_start', {{}});
 const request = await fire('context_with_system', {{ messages: [{{ role: 'system', sections: {{}} }}] }});
 assert.equal(request.messages[0].sections.loopflow, 'BLOCK');
 await fire('agent_start', {{ type: 'agent_start' }});
+if ({wakes}) {{
+  const thread = '/pi/session.jsonl';
+  assert.match(await selectModel(thread, 'openai/missing'), /^error:Pi has no model/);
+  assert.match(await selectModel(thread, 'openai/no-auth'), /^error:Pi cannot authenticate/);
+  assert.equal(await selectModel(thread, 'openai/other/model'), 'switched\n');
+  assert.deepEqual(switched, [{{ provider: 'openai', id: 'other/model' }}]);
+}}
 for (const tool of ['one', 'two']) {{
   await fire('tool_execution_start', {{ type: 'tool_execution_start', toolCallId: tool }});
   await fire('tool_execution_end', {{ type: 'tool_execution_end', toolCallId: tool }});

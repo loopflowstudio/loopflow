@@ -1,0 +1,53 @@
+{
+  "scope": "Work (00000000-0000-4000-8000-000000000004)",
+  "window": "30d",
+  "routes": {
+    "aaa-matrix": {
+      "agent": "codex",
+      "source": "Shared project"
+    }
+  },
+  "usage": {
+    "skills": [
+      {
+        "skill": "aaa-matrix",
+        "turns": 2,
+        "fallbacks": 1,
+        "cost_share": 1.0,
+        "usage": {
+          "input_tokens": 15,
+          "cached_input_tokens": 5,
+          "output_tokens": 2,
+          "cost_usd": 2.5
+        }
+      },
+      {
+        "skill": "retired-skill",
+        "turns": 2,
+        "fallbacks": null,
+        "cost_share": null,
+        "usage": {
+          "input_tokens": 15,
+          "cached_input_tokens": 5,
+          "output_tokens": 2,
+          "cost_usd": null
+        }
+      }
+    ],
+    "total_cost_usd": 2.5,
+    "top_works": [
+      {
+        "work_id": "00000000-0000-4000-8000-000000000004",
+        "usage": {
+          "input_tokens": 30,
+          "cached_input_tokens": 10,
+          "output_tokens": 4,
+          "cost_usd": 2.5
+        }
+      }
+    ],
+    "average_work_cost_usd": 2.5,
+    "priced_work_count": 1,
+    "work_count": 1
+  }
+}

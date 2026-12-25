@@ -1,7 +1,7 @@
 [
   {
-    "request_id": "complete",
-    "kind": "task.create",
+    "creation_id": "complete",
+    "kind": "work.create",
     "milestone": "admitted",
     "disposition": "complete",
     "explanation": "Task created",
@@ -19,8 +19,8 @@
     "updated_at": 2
   },
   {
-    "request_id": "continue",
-    "kind": "task.create",
+    "creation_id": "continue",
+    "kind": "work.create",
     "milestone": "filed",
     "disposition": "continue",
     "explanation": "Task created; start pending",
@@ -34,8 +34,8 @@
     "updated_at": 2
   },
   {
-    "request_id": "unknown",
-    "kind": "task.create",
+    "creation_id": "unknown",
+    "kind": "work.create",
     "milestone": "run_requested",
     "disposition": "inspect",
     "explanation": "Task created; start unconfirmed",
@@ -49,7 +49,7 @@
     "updated_at": 2
   },
   {
-    "request_id": "stopping",
+    "creation_id": "stopping",
     "kind": "session.new",
     "milestone": "stopping",
     "disposition": "inspect",
@@ -64,8 +64,8 @@
     "updated_at": 2
   },
   {
-    "request_id": "removed",
-    "kind": "task.create",
+    "creation_id": "removed",
+    "kind": "work.create",
     "milestone": "admitted",
     "disposition": "inspect",
     "explanation": "The created Task was removed",
@@ -79,7 +79,7 @@
     "updated_at": 2
   },
   {
-    "request_id": "superseded",
+    "creation_id": "superseded",
     "kind": "session.new",
     "milestone": "admitted",
     "disposition": "inspect",

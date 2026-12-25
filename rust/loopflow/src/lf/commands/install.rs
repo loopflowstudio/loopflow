@@ -47,7 +47,11 @@ mod remote;
 pub use published::{parse_release_pin, parse_revision_pin, Selection, Stream};
 pub(super) use remote::{bootstrap_rental, run_remote, RemoteInstall};
 
-pub fn run(selection: Option<Selection<'_>>, command: Option<&InstallCommand>) -> Result<()> {
+pub fn run(
+    selection: Option<Selection<'_>>,
+    command: Option<&InstallCommand>,
+    json: bool,
+) -> Result<()> {
     let private_bin = select_private_bin()?;
     let Some(command) = command else {
         return published::install(selection, private_bin.as_deref());
@@ -56,7 +60,7 @@ pub fn run(selection: Option<Selection<'_>>, command: Option<&InstallCommand>) -
     match command {
         // Server bootstrap supports private Homes. Preflight observes the main store.
         InstallCommand::Server { profile_stdin } => ensure_server(*profile_stdin),
-        InstallCommand::Preflight { json } => preflight(*json),
+        InstallCommand::Preflight {} => preflight(json),
         InstallCommand::Promote {
             cli_target,
             app_source,
@@ -342,9 +346,7 @@ pub fn decide(
                 failures.len()
             ));
         }
-        ExecutableCompatibility::Unreadable { reason } => reasons.push(format!(
-            "persisted lifecycle compatibility is unreadable, so promotion fails closed: {reason}"
-        )),
+        ExecutableCompatibility::Unreadable { reason } => reasons.push(reason.clone()),
     }
 
     if !reasons.is_empty() {
@@ -519,7 +521,7 @@ fn _read_executable_compatibility(
     };
     if let Err(error) = migrations::apply_sqlite_preview(&connection) {
         return ExecutableCompatibility::Unreadable {
-            reason: format!("apply candidate migrations to validation store: {error}"),
+            reason: format!("Migration preview failed: {error}"),
         };
     }
     _executable_compatibility(&connection)
@@ -657,9 +659,9 @@ fn render_human(preview: &PromotionPreview) {
                 println!("    - ... and {} more", failures.len() - 10);
             }
         }
-        ExecutableCompatibility::Unreadable { reason } => {
-            println!("  lifecycles     UNREADABLE: {reason}")
-        }
+        // Migration refusals can stop validation before we read any lifecycles.
+        // The verdict below already includes the full recovery instructions.
+        ExecutableCompatibility::Unreadable { .. } => {}
     }
     match &preview.verdict {
         Verdict::Promote => println!("  VERDICT: promote (no migration to apply)"),
@@ -706,6 +708,35 @@ mod compatibility_tests {
 
     fn executable() -> ExecutableCompatibility {
         ExecutableCompatibility::Compatible { references: 0 }
+    }
+
+    #[test]
+    fn preview_reports_the_outstanding_upload_as_a_migration_refusal() {
+        use crate::work_shadow::{seed, ROOT};
+
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("loopflow.db");
+        let conn = seed(&path, false);
+        conn.execute(
+            "INSERT INTO plan_outgoing(repository_id,hub_id,seq,page) VALUES(?1,'original',2,'{}')",
+            [ROOT],
+        )
+        .unwrap();
+        drop(conn);
+
+        let preview = build_preview(&path);
+        super::render_human(&preview);
+        let Verdict::Reject { reasons } = preview.verdict else {
+            panic!("preview accepted an outstanding upload");
+        };
+        assert!(
+            reasons.iter().any(|reason| {
+                reason.starts_with("Migration preview failed")
+                    && reason.contains(&format!("repository {ROOT}, hub original, sequence 2"))
+                    && reason.contains("lf task sync")
+            }),
+            "{reasons:?}"
+        );
     }
 
     #[test]
@@ -3246,7 +3277,7 @@ fn verify_promoted_server(
     );
     connection.set_read_timeout(Some(HANDSHAKE))?;
     connection.query(crate::server::wire::Operation::Read(
-        super::read::Read::MachineSelf,
+        super::read::Read::ConfigCatalog {},
     ))?;
     Ok(())
 }

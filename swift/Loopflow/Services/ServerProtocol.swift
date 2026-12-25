@@ -4,10 +4,23 @@ import Foundation
 /// and requests multiplexed by id. Mirrors `rust/loopflow-execution/src/machine/wire.rs`;
 /// carriers add no Work authority.
 public enum ServerProtocol {
-    public static let revision = 18
-    /// Transcript and Session steer operations require a nullable Task, and
-    /// transcript tool items carry `effect` and `duration_ms`.
-    public static let minRevision = 18
+    /// Reports file editability and limits moves to personal settings.
+    public static let revision = 36
+    public static let minRevision = 36
+    static func compatibleRevision(_ revision: Int, minimum: Int) throws -> Int {
+        let selected = min(Self.revision, revision)
+        guard selected >= minRevision, selected >= minimum else {
+            throw incompatible(revision, minimum: minimum)
+        }
+        return selected
+    }
+
+    static func incompatible(_ revision: Int, minimum: Int) -> ServerError {
+        ServerError(code: "incompatible",
+                    message: "Server speaks protocol revisions \(minimum)–\(revision). Update the selected Loopflow installation.",
+                    data: .null)
+    }
+
     /// The largest control-connection message; larger ones travel by ticket.
     public static let maxMessage = 1024 * 1024
     /// The largest message a ticketed connection carries.
@@ -46,8 +59,8 @@ public struct ServerHello: Encodable, Sendable {
     private enum CodingKeys: String, CodingKey { case revision, client, minRevision = "min_revision" }
 }
 
-/// Each store domain's revision, by name: what a write advanced, or what a
-/// reading was read at. Mirrors Rust's `Revisions`.
+/// A reading's snapshot or the planning revision a write asks it to reach.
+/// Mirrors Rust's `Revisions`.
 public struct Revisions: Codable, Equatable, Sendable {
     public var domains: [String: Int64]
 
@@ -62,14 +75,13 @@ public struct Revisions: Codable, Equatable, Sendable {
         try box.encode(domains)
     }
 
-    /// Whether a reading at `self` shows a write that advanced `answer`: it is
-    /// at or past every domain the write moved.
+    /// A reading must reach every domain named in the answer.
     public func covers(_ answer: Revisions) -> Bool {
         answer.domains.allSatisfy { domain, revision in (domains[domain] ?? 0) >= revision }
     }
 }
 
-/// What a write answered: its result and the revisions it advanced.
+/// A request's result and the revision a Work reading must reach.
 public struct ServerAnswer: Sendable {
     public let result: RawJSON
     /// Nil for reads and server operations.
@@ -94,7 +106,7 @@ public struct ServerError: LocalizedError, Sendable, Equatable {
     public let code: ServerErrorCode?
     public let message: String
     public let data: JSONValue
-    /// Domains that advanced while the write ran, including concurrent writes.
+    /// The planning revision if it advanced while the failed write ran.
     /// Nil when the Machine observed no advance.
     public let revisions: Revisions?
 
@@ -120,6 +132,10 @@ extension ServerError {
         guard code == .notFound, case .object(let fields) = data else { return false }
         return fields["reason"] == .string("not_started")
     }
+
+    public var ticketExpired: Bool {
+        code == .conflict && data["reason"] == .string("ticket_expired")
+    }
 }
 
 /// One message from the client.
@@ -127,15 +143,14 @@ public enum ServerClientMessage: Encodable, Sendable {
     case hello(ServerHello)
     /// A pre-hello readiness probe; the server answers `status` and closes.
     case status
-    /// `select` keeps only those dotted paths of a read's answer; nil keeps it whole.
-    /// `requestID` names a write across connections: a repeat gets its first answer.
-    case request(id: String, operation: ServerOperation, select: [String]?, requestID: String?)
+    /// `idempotencyKey` names a remembered write across connections: a repeat gets its
+    /// first answer. The server refuses one on a read or a self-identifying write.
+    case request(id: String, operation: ServerOperation, idempotencyKey: String?)
     /// A read with a subscription: a null `response`, then readings until cancelled.
-    /// `select` is as for a request; a change outside it sends no reading.
-    case subscribe(id: String, operation: ServedRead, select: [String]?, resume: String?)
+    case subscribe(id: String, operation: ServedRead, resume: String?)
     /// Ask the live subscription `id` for a reading now; the next reading's
-    /// `answers` carries `checkpoint`, changed or not.
-    case checkpoint(id: String, checkpoint: UInt64)
+    /// `answers` carries `mark`, changed or not.
+    case mark(id: String, mark: UInt64)
     /// Forget a request's answer, or end a subscription.
     case cancel(id: String)
     /// A bridge's first and only message: the ticket `session.attach` issued.
@@ -143,8 +158,8 @@ public enum ServerClientMessage: Encodable, Sendable {
     case attach(ticket: String)
 
     private enum Keys: String, CodingKey {
-        case type, id, operation, select, resume, sender, checkpoint, ticket, revision, client
-        case minRevision = "min_revision", requestID = "request_id"
+        case type, id, operation, resume, mark, ticket, revision, client
+        case minRevision = "min_revision", idempotencyKey = "idempotency_key"
     }
     public func encode(to encoder: Encoder) throws {
         var box = encoder.container(keyedBy: Keys.self)
@@ -155,25 +170,20 @@ public enum ServerClientMessage: Encodable, Sendable {
             try box.encode(hello.minRevision, forKey: .minRevision)
             try box.encode(hello.client, forKey: .client)
         case .status: try box.encode("status", forKey: .type)
-        case .request(let id, let operation, let select, let requestID):
+        case .request(let id, let operation, let idempotencyKey):
             try box.encode("request", forKey: .type)
             try box.encode(id, forKey: .id)
             try box.encode(operation, forKey: .operation)
-            try box.encode(select, forKey: .select)
-            // Another Machine's `lf` names what it runs with; a client here never does.
-            try box.encodeNil(forKey: .sender)
-            try box.encode(requestID, forKey: .requestID)
-        case .subscribe(let id, let operation, let select, let resume):
+            try box.encode(idempotencyKey, forKey: .idempotencyKey)
+        case .subscribe(let id, let operation, let resume):
             try box.encode("subscribe", forKey: .type)
             try box.encode(id, forKey: .id)
             try box.encode(operation, forKey: .operation)
-            try box.encode(select, forKey: .select)
             try box.encode(resume, forKey: .resume)
-            try box.encodeNil(forKey: .sender)
-        case .checkpoint(let id, let checkpoint):
-            try box.encode("checkpoint", forKey: .type)
+        case .mark(let id, let mark):
+            try box.encode("mark", forKey: .type)
             try box.encode(id, forKey: .id)
-            try box.encode(checkpoint, forKey: .checkpoint)
+            try box.encode(mark, forKey: .mark)
         case .cancel(let id):
             try box.encode("cancel", forKey: .type)
             try box.encode(id, forKey: .id)
@@ -212,31 +222,40 @@ public enum ServerOperation: Encodable, Sendable {
     case measuredWrite(ServedWrite)
     case measuredSubmission(JSONValue)
     case command(ServedWrite)
-    case steerDelivery(steer: String, task: String?)
     case config(ConfigOperation)
     /// The unchanged payload of a submitted creation; never arbitrary command replay.
     case submittedCreation(JSONValue)
+    case sessionDraftSet(session: String, task: String?, seat: ContinuitySeat, text: String, machine: String? = nil)
+    case sessionDraftClaim(session: String, task: String?, seat: ContinuitySeat, machine: String? = nil)
+    case sessionReadingHandoff(session: String, task: String?, seat: ContinuitySeat, lastReadKey: TranscriptItemKey,
+                               machine: String? = nil, draft: String? = nil, expectedDraftRevision: String? = nil)
+    /// Continue a Session on `agent`; `creationID` names the request once.
+    case sessionRestart(session: String, work: String?, machine: String?, agent: String?, confirmRestart: Bool,
+                        creationID: String)
+    case sessionImageSave(session: String, task: String?, machine: String?, name: String, contentBase64: String)
     /// A ticket for the Session's held terminal, answered `{ticket, terminal_id,
     /// expires_in_ms}`. Naming the Task attaches wherever it runs.
-    case sessionAttach(session: String, task: String?)
+    case sessionAttach(session: String, task: String?, machine: String? = nil)
+    case steerPreview(target: SteerTarget, machine: String? = nil)
     case requestUpload(bytes: Int)
     /// Open an existing Session in its Machine's environment, answered
     /// `{terminal_id}`. Repeating `request` starts nothing. Naming the Task
     /// opens it wherever it runs.
-    case sessionOpen(session: String, request: String, rows: Int, cols: Int, task: String?)
-    /// Start a Task shell named `shellID` in the checkout of the Machine that runs
-    /// the Task, answered `{terminal_id}`; repeating `shellID` starts nothing.
-    /// A Task with no checkout is `not_found {reason: "not_started"}`.
-    case taskShellStart(issue: String, shellID: String, rows: Int, cols: Int)
-    /// A ticket for a Task shell's running terminal, like `sessionAttach`; an
-    /// ended or unknown shell is `not_found`.
-    case taskShellAttach(issue: String, shellID: String)
+    case sessionOpen(session: String, request: String, rows: Int, cols: Int, task: String?, machine: String? = nil)
+    /// Start a shell named `shellID` in a Workspace, answered `{terminal_id}`;
+    /// repeating `shellID` starts nothing.
+    case workspaceShellStart(WorkspaceId, machine: String?, shellID: String, rows: Int, cols: Int)
+    /// A ticket for a Workspace shell's running terminal, like `sessionAttach`;
+    /// an ended or unknown shell is `not_found`.
+    case workspaceShellAttach(WorkspaceId, machine: String?, shellID: String)
+    case workspaceShellClose(WorkspaceId, machine: String?, shellID: String)
 
     private enum Keys: String, CodingKey {
-        case kind, bytes, session, request, rows, cols, task, machine, settings, terminalID = "terminal_id"
-        case issue, shellID = "shell_id", bootstrap, command
+        case kind, bytes, request, rows, cols, machine, settings, terminalID = "terminal_id"
+        case sessionID = "session_id", workID = "work_id"
+        case shellID = "shell_id", workspaceID = "workspace_id", bootstrap, command
         case placement
-        case query, change, steer
+        case query, change
     }
     public func encode(to encoder: Encoder) throws {
         switch self {
@@ -254,50 +273,80 @@ public enum ServerOperation: Encodable, Sendable {
             try box.encode("performance.write", forKey: .kind)
             try box.encode(payload, forKey: .change)
         case .command(let change): try change.encode(to: encoder)
-        case .steerDelivery(let steer, let task):
-            var box = encoder.container(keyedBy: Keys.self)
-            try box.encode("steer.delivery", forKey: .kind)
-            try box.encode(steer, forKey: .steer)
-            try box.encode(task, forKey: .task)
         case .requestUpload(let bytes):
             var box = encoder.container(keyedBy: Keys.self)
             try box.encode("request.upload", forKey: .kind)
             try box.encode(bytes, forKey: .bytes)
         case .submittedCreation(let payload): try payload.encode(to: encoder)
         case .config(let operation): try operation.encode(to: encoder)
-        case .sessionAttach(let session, let task):
+        case .sessionDraftSet(let session, let task, let seat, let text, let machine):
+            try TaggedFields("session.draft.set", ["session_id": session, "work_id": task, "machine": machine, "seat": seat, "text": text])
+                .encode(to: encoder, tag: "kind")
+        case .sessionDraftClaim(let session, let task, let seat, let machine):
+            try TaggedFields("session.draft.claim", ["session_id": session, "work_id": task, "machine": machine, "seat": seat])
+                .encode(to: encoder, tag: "kind")
+        case .sessionReadingHandoff(let session, let task, let seat, let lastReadKey, let machine, let draft, let expectedRevision):
+            try TaggedFields("session.reading.handoff", ["session_id": session, "work_id": task, "machine": machine, "seat": seat,
+                                                        "last_read_key": lastReadKey, "draft": draft, "expected_draft_revision": expectedRevision])
+                .encode(to: encoder, tag: "kind")
+        case .sessionRestart(let session, let work, let machine, let agent, let confirmRestart, let creationID):
+            try TaggedFields("session.restart", [
+                "session_id": session, "work_id": work, "machine": machine, "agent": agent,
+                "fresh_thread": false, "confirm_restart": confirmRestart, "creation_id": creationID,
+            ]).encode(to: encoder, tag: "kind")
+        case .sessionImageSave(let session, let task, let machine, let name, let contentBase64):
+            try TaggedFields("session.image.save", [
+                "session_id": session, "work_id": task, "machine": machine, "name": name, "content_base64": contentBase64,
+            ]).encode(to: encoder, tag: "kind")
+        case .steerPreview(let target, let machine):
+            try TaggedFields("steer.preview", ["target": target, "machine": machine]).encode(to: encoder, tag: "kind")
+        case .sessionAttach(let session, let task, let machine):
             var box = encoder.container(keyedBy: Keys.self)
             try box.encode("session.attach", forKey: .kind)
-            try box.encode(session, forKey: .session)
+            try box.encode(session, forKey: .sessionID)
             // Any of the Session's held terminals; naming one pins it.
             try box.encodeNil(forKey: .terminalID)
-            try box.encode(task, forKey: .task)
-            try box.encodeNil(forKey: .machine)
-        case .sessionOpen(let session, let request, let rows, let cols, let task):
+            try box.encode(task, forKey: .workID)
+            try box.encode(machine, forKey: .machine)
+        case .sessionOpen(let session, let request, let rows, let cols, let task, let machine):
             var box = encoder.container(keyedBy: Keys.self)
             try box.encode("session.open", forKey: .kind)
-            try box.encode(session, forKey: .session)
+            try box.encode(session, forKey: .sessionID)
             try box.encode(request, forKey: .request)
             try box.encode(rows, forKey: .rows)
             try box.encode(cols, forKey: .cols)
-            try box.encode(task, forKey: .task)
-            try box.encodeNil(forKey: .machine)
+            try box.encode(task, forKey: .workID)
+            try box.encode(machine, forKey: .machine)
             try box.encodeNil(forKey: .settings)
             try box.encodeNil(forKey: .placement)
-        case .taskShellStart(let issue, let shellID, let rows, let cols):
+        case .workspaceShellStart(let workspace, let machine, let shellID, let rows, let cols):
             var box = encoder.container(keyedBy: Keys.self)
-            try box.encode("task.shell.start", forKey: .kind)
-            try box.encode(issue, forKey: .issue)
+            try box.encode("workspace.shell.start", forKey: .kind)
+            try box.encode(workspace, forKey: .workspaceID)
+            try box.encode(machine, forKey: .machine)
             try box.encode(shellID, forKey: .shellID)
             try box.encode(rows, forKey: .rows)
             try box.encode(cols, forKey: .cols)
             // A login shell with no Ghostty startup: the phone draws it itself.
             try box.encodeNil(forKey: .bootstrap)
             try box.encode([String](), forKey: .command)
-        case .taskShellAttach(let issue, let shellID):
+        case .workspaceShellClose(let workspace, let machine, let shellID):
             var box = encoder.container(keyedBy: Keys.self)
-            try box.encode("task.shell.attach", forKey: .kind)
-            try box.encode(issue, forKey: .issue)
+            try box.encode("workspace.shell.close", forKey: .kind)
+            try box.encode(workspace, forKey: .workspaceID)
+            try box.encode(machine, forKey: .machine)
+            try box.encode(shellID, forKey: .shellID)
+        case .workspaceShellAttach(let workspace, let machine, let shellID):
+            var box = encoder.container(keyedBy: Keys.self)
+            try box.encode("workspace.shell.attach", forKey: .kind)
+            try box.encode(workspace, forKey: .workspaceID)
+            try box.encode(machine, forKey: .machine)
+            try box.encode(shellID, forKey: .shellID)
+        case .workspaceShellClose(let workspace, let machine, let shellID):
+            var box = encoder.container(keyedBy: Keys.self)
+            try box.encode("workspace.shell.close", forKey: .kind)
+            try box.encode(workspace, forKey: .workspaceID)
+            try box.encode(machine, forKey: .machine)
             try box.encode(shellID, forKey: .shellID)
         }
     }
@@ -312,7 +361,7 @@ public enum ConfigOperation: Encodable, Sendable {
     case configSet(destination: JSONValue, key: String, value: String)
     case configPreview(destination: JSONValue, key: String, expected: [ConfigurationEntry], change: ConfigurationChange)
     case configEdit(destination: JSONValue, key: String, expected: [ConfigurationEntry], change: ConfigurationChange)
-    case configPromote(destination: JSONValue, key: String, wave: String?, action: MoveAction)
+    case configPromote(destination: JSONValue, key: String, work: WorkId?, action: MoveAction)
     case configUnset(destination: JSONValue, key: String)
     /// The serving Machine's `theme:`: set to `value` (YAML), or read when nil.
     case configTheme(value: String?)
@@ -330,8 +379,8 @@ public enum ConfigOperation: Encodable, Sendable {
             TaggedFields("config.preview", ["destination": destination, "key": key, "expected": expected, "change": change])
         case .configEdit(let destination, let key, let expected, let change):
             TaggedFields("config.edit", ["destination": destination, "key": key, "expected": expected, "change": change])
-        case .configPromote(let destination, let key, let wave, let action):
-            TaggedFields("config.promote", ["destination": destination, "key": key, "wave": wave, "action": action])
+        case .configPromote(let destination, let key, let work, let action):
+            TaggedFields("config.promote", ["destination": destination, "key": key, "work_id": work, "action": action])
         case .configUnset(let destination, let key):
             TaggedFields("config.unset", ["destination": destination, "key": key])
         case .configTheme(let value):
@@ -354,50 +403,6 @@ public struct ConfigurationFileValue: Decodable, Sendable {
     }
 }
 
-/// An occurrence beside a complete reading. Unknown kinds stay subscription-local.
-public enum SubscriptionEvent: Decodable, Sendable {
-    case taskShipped(taskID: String, prID: String, number: UInt32, url: String, mergeCommit: String)
-    case taskSteer(taskID: String, steer: DeliveredSteer, comment: TaskComment?)
-    case graphStepFinished(taskID: String, graphProcessID: String, step: GraphStepProcess)
-    case unknown(kind: String)
-
-    private enum Keys: String, CodingKey {
-        case kind, number, url, steer, step, comment
-        case taskID = "task_id", prID = "pr_id", mergeCommit = "merge_commit", graphProcessID = "graph_process_id"
-    }
-
-    public init(from decoder: Decoder) throws {
-        let box = try decoder.container(keyedBy: Keys.self)
-        let kind = try box.decode(String.self, forKey: .kind)
-        switch kind {
-        case "task.shipped":
-            self = .taskShipped(taskID: try box.decode(String.self, forKey: .taskID),
-                                prID: try box.decode(String.self, forKey: .prID),
-                                number: try box.decode(UInt32.self, forKey: .number),
-                                url: try box.decode(String.self, forKey: .url),
-                                mergeCommit: try box.decode(String.self, forKey: .mergeCommit))
-        case "task.steer":
-            self = .taskSteer(taskID: try box.decode(String.self, forKey: .taskID),
-                              steer: try box.decode(DeliveredSteer.self, forKey: .steer),
-                              comment: try box.decode(TaskComment?.self, forKey: .comment))
-        case "graph.step_finished":
-            self = .graphStepFinished(taskID: try box.decode(String.self, forKey: .taskID),
-                                      graphProcessID: try box.decode(String.self, forKey: .graphProcessID),
-                                      step: try box.decode(GraphStepProcess.self, forKey: .step))
-        default: self = .unknown(kind: kind)
-        }
-    }
-}
-
-public struct DeliveredSteer: Decodable, Sendable {
-    public let id: String
-    public let sequence: Int64
-    public let source: String
-    public let revision: String
-    public let author: WorkAuthor
-    public let text: String
-}
-
 /// One message from the server. Answers keep their bytes: the caller who asked
 /// knows their type and decodes them once.
 public enum ServerMessage: Sendable {
@@ -405,18 +410,17 @@ public enum ServerMessage: Sendable {
     case status(ServerStatus)
     /// What the request returned: a read's or write's value, or the ticket for
     /// `session.attach`; null once a subscription is confirmed. `revisions` is
-    /// what a write advanced; nil for reads and server operations.
+    /// the owner's planning revision for writes and nil for reads and server operations.
     case response(id: String, traceID: String, result: RawJSON, revisions: Revisions?)
     case progress(id: String, step: String)
     /// The answer to `attach`: the connection now speaks the viewer protocol
     /// with this held terminal.
     case bridged(terminalID: String)
-    case reading(id: String, checkpoint: String, frame: RawJSON)
+    case reading(id: String, resume: String, frame: RawJSON)
     /// The answer for `id` is `bytes` long; a ticketed connection delivers it.
     case bulk(id: String, ticket: String, bytes: Int)
     /// A ticketed connection's answer; what follows is what the ticket names.
     case admitted
-    case event(id: String, seq: UInt64, event: SubscriptionEvent)
     /// The subscription's last reading was its answer (`task.wait` reached
     /// its state); nothing follows for `id`.
     case ended(id: String)
@@ -440,20 +444,26 @@ public enum ServerMessage: Sendable {
             return text
         }
         switch try text("type") {
-        case "welcome": self = .welcome(try JSONDecoder().decode(ServerWelcome.self, from: line))
-        case "status": self = .status(try JSONDecoder().decode(ServerStatus.self, from: line))
+        case "welcome":
+            let welcome = try JSONDecoder().decode(ServerWelcome.self, from: line)
+            guard try ServerProtocol.compatibleRevision(welcome.serverRevision, minimum: welcome.minRevision)
+                == welcome.revision else {
+                throw ServerProtocol.incompatible(welcome.serverRevision, minimum: welcome.minRevision)
+            }
+            self = .welcome(welcome)
+        case "status":
+            let status = try JSONDecoder().decode(ServerStatus.self, from: line)
+            _ = try ServerProtocol.compatibleRevision(status.revision, minimum: status.minRevision)
+            self = .status(status)
         case "response":
             self = .response(id: try text("id"), traceID: try text("trace_id"), result: try field("result"),
                              revisions: try field("revisions").decode(Revisions?.self))
         case "progress":
             self = .progress(id: try text("id"), step: try text("step"))
         case "bridged": self = .bridged(terminalID: try text("terminal_id"))
-        case "reading": self = .reading(id: try text("id"), checkpoint: try text("checkpoint"), frame: try field("frame"))
+        case "reading": self = .reading(id: try text("id"), resume: try text("resume"), frame: try field("frame"))
         case "bulk": self = .bulk(id: try text("id"), ticket: try text("ticket"), bytes: try field("bytes").decode(Int.self))
         case "admitted": self = .admitted
-        case "event":
-            self = .event(id: try text("id"), seq: try field("seq").decode(UInt64.self),
-                          event: try field("event").decode(SubscriptionEvent.self))
         case "ended": self = .ended(id: try text("id"))
         case "error":
             self = .error(id: try fields["id"].flatMap { $0.isNull ? nil : try text("id") }, code: try text("code"),

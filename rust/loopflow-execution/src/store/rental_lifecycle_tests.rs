@@ -1,6 +1,6 @@
 //! Rental declarations, observed hand-back and stale-command recovery.
 use loopflow_model::durable::{MachineId, OwnershipKind, TaskId};
-use loopflow_storage::rental::{Hardware, OnDemand, Ownership, Provider, RentalState, Usd};
+use loopflow_storage::rental::{Hardware, OnDemand, OwnershipUpdate, Provider, RentalState, Usd};
 use loopflow_storage::sqlite::SqliteStore;
 use loopflow_storage::work::task::{LinearWritebackState, Observation, Task};
 use time::OffsetDateTime;
@@ -131,12 +131,21 @@ fn a_rental_moves_from_confirmed_to_running_to_ended() {
     );
     // A rented machine is never pooled.
     crate::store::rentals::add_pool(&store, "lab").unwrap();
-    let pooled = Ownership {
+    let pooled = OwnershipUpdate {
         pool: Some("lab".into()),
-        cost_usd: Usd::ZERO,
-        expires_at: None,
+        ..Default::default()
     };
     assert!(crate::store::rentals::set_machine_ownership(&store, &machine, &pooled).is_err());
+    let resize = OwnershipUpdate {
+        slots: Some(2),
+        ..Default::default()
+    };
+    assert!(
+        crate::store::rentals::set_machine_ownership(&store, &machine, &resize)
+            .unwrap_err()
+            .to_string()
+            .contains("rented machine")
+    );
 
     assert!(crate::store::rentals::remove_ondemand(&store, "code").is_err());
     store.set_rental_cost(&rental.id, usd("0.25")).unwrap();
@@ -156,10 +165,11 @@ fn an_owned_machine_joins_a_pool_with_its_cost_and_leaves_when_the_pool_goes() {
     let (_dir, store) = store();
     let mini = MachineId::new();
     crate::store::machines::add_machine(&store, &mini, "jack@mini", "mini").unwrap();
-    let ownership = Ownership {
+    let ownership = OwnershipUpdate {
         pool: Some("lab".into()),
-        cost_usd: usd("599"),
+        cost_usd: Some(usd("599")),
         expires_at: Some(OffsetDateTime::from_unix_timestamp(1_900_000_000).unwrap()),
+        slots: None,
     };
     assert!(crate::store::rentals::set_machine_ownership(&store, &mini, &ownership).is_err());
     crate::store::rentals::add_pool(&store, "lab").unwrap();
@@ -167,7 +177,10 @@ fn an_owned_machine_joins_a_pool_with_its_cost_and_leaves_when_the_pool_goes() {
 
     let machines = crate::store::machines::pool_machines(&store, "lab").unwrap();
     assert_eq!(machines.len(), 1);
-    assert_eq!(machines[0].ownership, ownership);
+    assert_eq!(machines[0].ownership.pool, ownership.pool);
+    assert_eq!(Some(machines[0].ownership.cost_usd), ownership.cost_usd);
+    assert_eq!(machines[0].ownership.expires_at, ownership.expires_at);
+    assert_eq!(machines[0].ownership.slots, 1);
     assert!(machines[0].tasks.is_empty());
 
     crate::store::rentals::remove_pool(&store, "lab").unwrap();

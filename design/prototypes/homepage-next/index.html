@@ -1847,7 +1847,7 @@ body:has(.home-page), html:has(.home-page) { overflow-x: visible; }
   <h2>What you can do with it.</h2>
   <ul class="feats">
     <li><h3>Run Tasks in parallel</h3><p>Each Task gets its own worktree, branch and pull request, so a dozen can run at once without writing over each other.</p><code>lf task create &quot;fix the flaky retry test&quot; --run</code></li>
-    <li><h3>Steer a running Task</h3><p>Leave a comment. It reaches the next step, in the Task’s own context.</p><code>lf comment ETU-14 &quot;keep the retry budget at 3&quot;</code></li>
+    <li><h3>Steer a running Task</h3><p>Leave a comment. It reaches the next step, in the Task’s own context.</p><code>lf steer ETU-14 &quot;keep the retry budget at 3&quot;</code></li>
     <li><h3>Get pinged when it needs you</h3><p>Loopflow for Mac and your phone tell you the moment a Task reaches a step that’s yours.</p><code>lf task status</code></li>
     <li><h3>Pick up any conversation</h3><p>Close the window and come back next week, from any terminal.</p><code>lf resume --task ETU-14</code></li>
     <li><h3>Review and land</h3><p>Each Task ends in a pull request. It merges when checks pass, fixing them first if they fail.</p><code>lf land</code></li>

@@ -1,3 +1,4 @@
+import LoopflowDesign
 import Foundation
 import OSLog
 import SwiftUI
@@ -7,6 +8,10 @@ import SwiftUI
 /// table row, rule); inline emphasis, code and links stay attributes. Authored
 /// line breaks inside a paragraph are kept. Unparseable source shows verbatim.
 public struct MarkdownBlocks: View, Equatable {
+    public enum Style: Sendable {
+        case body, secondary
+    }
+
     public struct Block: Equatable, Sendable {
         public enum Kind: Equatable, Sendable {
             case heading(Int), paragraph, quote, code, rule, row(header: Bool)
@@ -37,13 +42,17 @@ public struct MarkdownBlocks: View, Equatable {
     public let source: String
     let highlight: Highlight?
     let referencePrefixes: Set<String>?
+    let style: Style
     @Environment(\.palette) private var palette
 
     /// An empty prefix set enables file and PR references, but not tracker IDs.
-    public init(source: String, highlight: Highlight? = nil, referencePrefixes: Set<String>? = nil) {
+    public init(
+        source: String, highlight: Highlight? = nil, referencePrefixes: Set<String>? = nil, style: Style = .body
+    ) {
         self.source = source
         self.highlight = highlight
         self.referencePrefixes = referencePrefixes
+        self.style = style
     }
 
     /// Each block's scroll id, for an outline to jump to.
@@ -60,7 +69,8 @@ public struct MarkdownBlocks: View, Equatable {
         let blocks = Self.blocks(source, referencePrefixes: referencePrefixes)
         VStack(alignment: .leading, spacing: Spacing.sm) {
             ForEach(Array(blocks.enumerated()), id: \.offset) { index, block in
-                Row(block: block.highlighted(highlight, index: index, color: palette.keyboardFocus.opacity(0.45)))
+                Row(block: block.highlighted(highlight, index: index, color: palette.keyboardFocus.opacity(0.45)),
+                    style: style)
                     .id(Self.anchor(index))
             }
         }
@@ -72,10 +82,14 @@ public struct MarkdownBlocks: View, Equatable {
     /// One block as it reads: its list marker, then its text in the block's style.
     public struct Row: View {
         let block: Block
+        let style: Style
         @Environment(\.palette) private var palette
-        @Environment(\.copyText) private var copyText
+        @Environment(\.typographyScale) private var scale
 
-        public init(block: Block) { self.block = block }
+        public init(block: Block, style: Style = .body) {
+            self.block = block
+            self.style = style
+        }
 
         public var body: some View {
             HStack(alignment: .firstTextBaseline, spacing: Spacing.xs) {
@@ -86,53 +100,64 @@ public struct MarkdownBlocks: View, Equatable {
                 }
                 content
             }
-            .font(Typography.text)
+            .font(style == .secondary ? Typography.meta : scale.content)
+            .foregroundStyle(style == .secondary ? palette.textSecondary : palette.text)
             .lineSpacing(block.kind == .code ? 0 : MarkdownBlocks.lineSpacing)
             .padding(.leading, MarkdownBlocks.indent(block))
+        }
+
+        private func heading(_ level: Int) -> Font {
+            if style == .secondary { return Typography.meta }
+            #if os(macOS)
+            return level <= 2 ? scale.heading : scale.paneTitle
+            #else
+            return level <= 2 ? Typography.lede : Typography.textStrong
+            #endif
         }
 
         @ViewBuilder
         private var content: some View {
             switch block.kind {
             case .heading(let level):
-                Text(block.text)
-                    .font(level <= 2 ? Typography.lede : Typography.textStrong)
+                Text(styled(block.text))
+                    .font(heading(level))
                     .padding(.top, Spacing.xs)
             case .paragraph:
-                Text(block.text)
+                Text(styled(block.text))
             case .quote:
-                Text(block.text)
+                Text(styled(block.text))
                     .foregroundStyle(palette.textSecondary)
                     .padding(.leading, Spacing.sm)
-                    .overlay(alignment: .leading) { Rectangle().fill(palette.border).frame(width: Spacing.xxs) }
             case .code:
-                VStack(alignment: .leading, spacing: Spacing.xs) {
-                    if let copyText {
-                        HStack(spacing: Spacing.sm) {
-                            if let language = block.language {
-                                Text(language).font(Typography.meta).foregroundStyle(palette.textSecondary)
-                            }
-                            Spacer(minLength: 0)
-                            Button("Copy code") { copyText(String(block.text.characters)) }
-                                .buttonStyle(LoopflowButtonStyle())
-                        }
-                    }
-                    Text(block.text).font(Typography.mono)
-                }
-                .padding(Spacing.sm)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(palette.surfaceMuted)
-                .clipShape(RoundedRectangle(cornerRadius: CornerRadius.control))
+                MarkdownCodeWell(text: block.text, style: style)
             case .rule:
                 Divider()
             case .row(let header):
                 HStack(alignment: .top, spacing: Spacing.sm) {
                     ForEach(Array(block.cells.enumerated()), id: \.offset) { _, cell in
-                        Text(cell).frame(maxWidth: .infinity, alignment: .leading)
+                        Text(styled(cell)).frame(maxWidth: .infinity, alignment: .leading)
                     }
                 }
                 .fontWeight(header ? .semibold : .regular)
             }
+        }
+
+        private func styled(_ text: AttributedString) -> AttributedString {
+            var result = text
+            for run in text.runs {
+                if run.inlinePresentationIntent?.contains(.code) == true {
+                    if run.backgroundColor == nil { result[run.range].backgroundColor = palette.codeWell }
+                    result[run.range].foregroundColor = palette.text
+                    #if os(macOS)
+                    result[run.range].font = scale.code
+                    #endif
+                }
+                if run.link != nil {
+                    result[run.range].foregroundColor = palette.linkInk
+                    result[run.range].underlineStyle = .single
+                }
+            }
+            return result
         }
     }
 
@@ -197,7 +222,8 @@ public struct MarkdownBlocks: View, Equatable {
     /// Same source, same blocks: `.equatable()` callers skip the parse when a
     /// parent re-renders for unrelated state.
     public nonisolated static func == (lhs: MarkdownBlocks, rhs: MarkdownBlocks) -> Bool {
-        lhs.source == rhs.source && lhs.highlight == rhs.highlight && lhs.referencePrefixes == rhs.referencePrefixes
+        lhs.source == rhs.source && lhs.highlight == rhs.highlight
+            && lhs.referencePrefixes == rhs.referencePrefixes && lhs.style == rhs.style
     }
 
     private nonisolated static func kind(_ leaf: PresentationIntent.Kind, in components: [PresentationIntent.IntentType]) -> Block.Kind {
@@ -208,6 +234,58 @@ public struct MarkdownBlocks: View, Equatable {
         case .tableCell: return .row(header: components.contains { $0.kind == .tableHeaderRow })
         default: return components.contains { $0.kind == .blockQuote } ? .quote : .paragraph
         }
+    }
+}
+
+private struct MarkdownCodeWell: View {
+    let text: AttributedString
+    let style: MarkdownBlocks.Style
+    @Environment(\.palette) private var palette
+    @Environment(\.copyText) private var copyText
+    @State private var hovered = false
+    @FocusState private var focused: Bool
+
+    private var codeText: some View {
+        #if os(macOS)
+        Text(text).codeFont()
+        #else
+        Text(text).font(style == .secondary ? Typography.meta.monospaced() : Typography.mono)
+        #endif
+    }
+
+    var body: some View {
+        codeText
+            .padding(.vertical, Spacing.sm)
+            .padding(.trailing, copyText == nil ? Spacing.sm : HitTarget.control)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background {
+                RoundedRectangle(cornerRadius: CornerRadius.row)
+                    .fill(palette.codeWell)
+                    .padding(.leading, -Spacing.xs)
+            }
+            .overlay(alignment: .topTrailing) {
+                if let copyText {
+                    Button { copyText(String(text.characters)) } label: {
+                        Label("Copy code", systemImage: "doc.on.doc")
+                            .labelStyle(.iconOnly)
+                            .font(Typography.meta)
+                            .foregroundStyle(palette.textSecondary)
+                            .frame(width: HitTarget.control, height: HitTarget.control)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .focused($focused)
+                    .keyboardFocusRing(focused, cornerRadius: CornerRadius.control)
+                    .help("Copy code")
+                    #if os(macOS)
+                    .opacity(hovered || focused ? 1 : 0)
+                    #else
+                    .opacity(1)
+                    #endif
+                }
+            }
+            .contentShape(Rectangle())
+            .onHover { hovered = $0 }
     }
 }
 

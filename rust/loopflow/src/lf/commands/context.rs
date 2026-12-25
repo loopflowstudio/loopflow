@@ -1,7 +1,6 @@
 //! Inspect Wave memory size targets without restricting launch input.
 
-pub mod preview;
-pub use loopflow_execution::ops::human_session::{
+pub use loopflow_execution::ops::session::{
     SessionResumeAction, SessionResumeExplanation, SessionResumeIntent,
 };
 
@@ -15,11 +14,12 @@ use serde::Serialize;
 use loopflow_execution::prompt::context_budget::{
     measure_context, ContextBudgetReport, ContextBudgets,
 };
-use loopflow_execution::prompt::{gather_documents, GatherSpec};
+use loopflow_execution::prompt::{gather_documents_with_walk, GatherSpec};
 use loopflow_execution::store::RecordingGap;
+use loopflow_execution::work_context::WorkContextWalk;
 
-#[derive(Debug, Serialize)]
-struct ContextReport {
+#[derive(Debug, Serialize, schemars::JsonSchema)]
+pub struct ContextReport {
     checkout: std::path::PathBuf,
     wave: Option<String>,
     task: Option<String>,
@@ -27,66 +27,75 @@ struct ContextReport {
     memory: Vec<MemoryContext>,
 }
 
-#[derive(Debug, Serialize)]
-struct MemoryContext {
+#[derive(Debug, Serialize, schemars::JsonSchema)]
+pub struct MemoryContext {
     id: String,
     text: String,
 }
 
-pub fn run(json: bool, wave: Option<&str>, task: Option<&str>) -> Result<()> {
-    let mut repo =
-        loopflow_execution::repo::require_repo_root(&std::env::current_dir()?, "lf context")?;
-    let binding = loopflow_execution::runtime::block_on(async {
-        let Some(store) = loopflow_execution::store::open_existing_store().await? else {
-            anyhow::ensure!(task.is_none(), "Task usage unavailable: no local registry");
-            return Ok::<_, anyhow::Error>(None);
-        };
-        let store = std::sync::Arc::new(store);
-        if let Some(task) = task {
-            Ok(Some(
-                loopflow_execution::ops::resolve_work_binding(
-                    &store,
-                    &repo,
-                    &format!("task:{task}"),
-                )
-                .await?,
-            ))
-        } else if wave.is_none() {
-            Ok(loopflow_execution::ops::resolve_execution_binding(&store, &repo).await?)
-        } else {
-            Ok(None)
-        }
-    })?;
-    if let Some(binding) = &binding {
-        repo = binding.cwd.clone();
+pub fn run(json: bool, work: Option<&str>) -> Result<()> {
+    let report = report(&std::env::current_dir()?, work)?;
+    if json {
+        println!("{}", serde_json::to_string_pretty(&report)?);
+    } else {
+        println!(
+            "Checkout: {}\nWave: {}\nTask: {}\n{}",
+            report.checkout.display(),
+            report.wave.as_deref().unwrap_or("none"),
+            report.task.as_deref().unwrap_or("none"),
+            report.context.render()
+        );
     }
-    let wave = wave
-        .map(|wave| {
-            loopflow_execution::work::wave::context::resolve_managed_wave_sync(
-                Some(&repo),
-                Some(wave),
-            )
-            .map(|wave| wave.slug().to_string())
+    Ok(())
+}
+
+/// `memory.budget`: the size targets and use of the Work selected in `directory`.
+pub fn report(directory: &std::path::Path, work: Option<&str>) -> Result<ContextReport> {
+    let invoking = loopflow_execution::repo::require_repo_root(directory, "lf memory budget")?;
+    let home = loopflow_execution::store::lf_home_dir();
+    let walk = if let Some(work) = work {
+        let walk = WorkContextWalk::load(Some(&invoking), &[work], &home)?;
+        anyhow::ensure!(
+            walk.matched_work().is_some(),
+            "unknown Work {work:?} in this repository"
+        );
+        walk
+    } else {
+        let declared = if loopflow_execution::journal::request::active() {
+            None
+        } else {
+            std::env::var(loopflow_execution::ops::WORK_DECLARATION_ENV).ok()
+        };
+        let declared = declared
+            .as_deref()
+            .map(loopflow_execution::ops::WorkSelection::parse)
+            .transpose()?;
+        let ambient = loopflow_execution::work::wave::context::ambient_wave_id();
+        let selector = declared
+            .and_then(|selection| selection.task.or(selection.wave))
+            .or_else(|| ambient.as_ref().map(|id| id.as_str()));
+        WorkContextWalk::for_checkout(&invoking, selector.as_slice(), &home)?
+    };
+    let repo = walk.workspace_root().unwrap_or(&invoking).to_path_buf();
+    let wave = walk.repo_relative_wave_path().map(str::to_owned);
+    let task = walk
+        .settings_lineage()
+        .next_back()
+        .filter(|work| {
+            !work.is_repository()
+                && work.short_name.is_none()
+                && work.id != loopflow_model::id::WorkId::personal_root()
         })
-        .transpose()?
-        .or_else(|| {
-            binding
-                .as_ref()
-                .and_then(|binding| binding.wave_name.clone())
-        })
-        .or_else(loopflow_execution::work::wave::context::resolve_ambient_wave_name);
-    let task = binding.as_ref().and_then(|binding| match &binding.work {
-        loopflow_model::durable::WorkRef::Task(id) => Some(id.to_string()),
-        _ => None,
-    });
-    let budgets = ContextBudgets::load(&repo, wave.as_deref())?;
+        .map(|work| work.id.to_string());
+    let budgets = ContextBudgets::load(&repo, &walk, &home)?;
     // Size targets concern authored memory, not a prospective launch.
-    let docs = gather_documents(&GatherSpec {
-        repo_root: repo.clone(),
-        wave: wave.clone(),
-        task: task.clone(),
-        ..Default::default()
-    })?;
+    let docs = gather_documents_with_walk(
+        &GatherSpec {
+            repo_root: repo.clone(),
+            ..Default::default()
+        },
+        &walk,
+    )?;
     let report = ContextReport {
         checkout: repo,
         wave,
@@ -101,18 +110,7 @@ pub fn run(json: bool, wave: Option<&str>, task: Option<&str>) -> Result<()> {
             })
             .collect(),
     };
-    if json {
-        println!("{}", serde_json::to_string_pretty(&report)?);
-    } else {
-        println!(
-            "Checkout: {}\nWave: {}\nTask: {}\n{}",
-            report.checkout.display(),
-            report.wave.as_deref().unwrap_or("none"),
-            report.task.as_deref().unwrap_or("none"),
-            report.context.render()
-        );
-    }
-    Ok(())
+    Ok(report)
 }
 
 /// Explain stored identity without creating a repository plan or preparing Work.
@@ -196,7 +194,7 @@ fn read_registry() -> Result<loopflow_execution::store::SharedStore> {
 
 /// Explain resume without admitting a provider conversation or acquiring its client.
 pub fn explain_session_resume(
-    target: loopflow_execution::ops::human_session::SessionTarget<'_>,
+    target: loopflow_execution::ops::session::SessionTarget<'_>,
     fork: bool,
     prepare_only: bool,
 ) -> Result<SessionResumeExplanation> {
@@ -204,7 +202,7 @@ pub fn explain_session_resume(
     Ok(loopflow_execution::runtime::block_on(async {
         match read_registry() {
             Ok(store) => {
-                loopflow_execution::ops::human_session::explain_resume(
+                loopflow_execution::ops::session::explain_resume(
                     &store,
                     &cwd,
                     target,
@@ -420,26 +418,36 @@ fn read_news(
     if unrecorded && matches!(boundary, NativeBoundary::Select { .. }) {
         store.with_provider_context(adapter, thread, boundary, || Ok(()))?;
     }
-    let opening = prompt
-        .then(|| std::env::var(loopflow_execution::steer::LAUNCH_STEERS_ENV).ok())
-        .flatten();
+    // The prompt hook or the extension's first in-turn read confirms the
+    // provider took its launch input. A SessionStart alone cannot do so.
+    let opening = (prompt
+        || matches!(
+            event,
+            "UserPromptSubmit" | "PiSteer" | "OpenCodeMessagesTransform"
+        ))
+    .then(|| std::env::var(loopflow_execution::steer::LAUNCH_STEERS_ENV).ok())
+    .flatten();
     let started =
         opening.is_none() && matches!(boundary, NativeBoundary::Select { source: "startup" });
+    let task_start = started
+        && matches!(
+            store.primary_scope(&adapter.session)?,
+            Some(loopflow_storage::session::PrimaryScope::Task(_))
+        );
     if let Err(error) = loopflow_execution::harness::task_updates::write(&store, &adapter.session)
-        .and_then(|()| match started {
+        .and_then(|()| match started && !task_start {
             true => store.baseline_task_updates(&adapter.session),
             false => Ok(()),
         })
     {
         tracing::warn!(session = adapter.session, %error, "Task updates unwritten at this boundary");
     }
-    // A start the server recorded on a conversation it can wake leaves the
-    // waiting steers to that wake, which runs them as a turn. A start that is
-    // already the opening prompt (`prompt == true`, e.g. Antigravity's
-    // PreInvocation), or one with no wake reach reads them here; the next boundary
-    // claims what the wake could not deliver.
+    // A Task opening with a fresh prompt can take its saved steers here.
+    // A resume without an opening prompt leaves them to the idle wake, or
+    // to the next boundary if the server cannot reach it.
     if !unrecorded
         && !prompt
+        && !task_start
         && matches!(boundary, NativeBoundary::Select { .. })
         && loopflow_execution::steer::is_idle_reachable(&store, adapter)?
     {
@@ -449,7 +457,10 @@ fn read_news(
         let ids: Vec<loopflow_model::id::SteerId> = serde_json::from_str(&ids)?;
         store.with_provider_context(adapter, thread, boundary, || {
             store.deliver_session_steers(&adapter.session, &ids)?;
-            store.record_woken(adapter)
+            if prompt {
+                store.record_woken(adapter)?;
+            }
+            Ok(())
         })?;
     }
     let steers =
@@ -800,7 +811,12 @@ mod tests {
             .unwrap();
         assert!(store.record_first_boundary(&adapter).unwrap());
         store
-            .save_session_steer("session", "Fixture author", "WAITING")
+            .save_session_steer(
+                "session",
+                "Fixture author",
+                "WAITING",
+                loopflow_storage::steer::SteerDeliveryMode::Immediate,
+            )
             .unwrap();
         let delivery = ContextDelivery {
             identity: None,
@@ -818,7 +834,12 @@ mod tests {
         let opening_prompt = read_news(&delivery, &adapter, "native", &start, false, true).unwrap();
         assert!(opening_prompt.steers.unwrap().1.text.contains("WAITING"));
         store
-            .save_session_steer("session", "Fixture author", "FOR_CHAT")
+            .save_session_steer(
+                "session",
+                "Fixture author",
+                "FOR_CHAT",
+                loopflow_storage::steer::SteerDeliveryMode::Immediate,
+            )
             .unwrap();
         let chat = read_news(&delivery, &adapter, "native", &start, true, false).unwrap();
         assert!(chat.steers.unwrap().1.text.contains("FOR_CHAT"));
@@ -849,7 +870,12 @@ mod tests {
             .unwrap();
         let adapter = store.reserve_steer_adapter(session, &claim).unwrap();
         let steer = store
-            .save_session_steer(session, "Fixture", "Open with this")
+            .save_session_steer(
+                session,
+                "Fixture",
+                "Open with this",
+                loopflow_storage::steer::SteerDeliveryMode::Immediate,
+            )
             .unwrap();
         let (_, _, claimed_at) = store.claim_launch_steers(&adapter, false).unwrap();
         let ids = [steer.id];

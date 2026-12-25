@@ -117,8 +117,13 @@ fn membership_moves_preserve_work_and_capture_owners() {
     assert!(final_input.wave_id.is_none());
     assert!(child_wave().is_none());
     let conn = store.conn.lock().unwrap();
-    let owners = conn.prepare("SELECT wave_id FROM session_events WHERE session_id='conversation' AND kind='captured' ORDER BY seq").unwrap()
-        .query_map([], |row| row.get::<_, Option<String>>(0)).unwrap().collect::<Result<Vec<_>, _>>().unwrap();
+    let owners = conn
+        .prepare("SELECT wave_id FROM session_inputs WHERE session_id='conversation' ORDER BY seq")
+        .unwrap()
+        .query_map([], |row| row.get::<_, Option<String>>(0))
+        .unwrap()
+        .collect::<Result<Vec<_>, _>>()
+        .unwrap();
     assert_eq!(
         owners,
         vec![None, None, Some(product.wave_id.to_string()), None]

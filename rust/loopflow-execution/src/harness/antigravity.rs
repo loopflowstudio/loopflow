@@ -296,6 +296,7 @@ impl StreamDriver for Driver {
         )?;
         let owner = self.owner.clone();
         let (command, stderr) = self.command(thread.as_ref())?;
+        owner.record_agent(&self.config)?;
         let mut child = super::agent_process::spawn(command, None, &owner, self.kind)?;
         let stopped = self.run.began(child.id());
         let stdin = child.stdin.take().expect("Antigravity stdin was piped");
@@ -303,7 +304,7 @@ impl StreamDriver for Driver {
 
         {
             let mut state = self.state.lock().expect("Antigravity state lock poisoned");
-            state.writer = Some(super::common::writer(&owner));
+            state.writer = Some(super::common::writer(&owner, &self.config));
             state.turn = Some(Turn::new(thread));
         }
         self.run.reader = Some(self.spawn_reader(child, stdout, stderr, stopped));
@@ -545,16 +546,21 @@ impl super::Launcher for loopflow_harness::Antigravity {
             }
             _ => None,
         };
-        let opening = context.steers.as_ref().or(claimed.as_ref());
         // Only the IDs need to reach the hook. The text is the opening prompt.
-        if let Some(opening) = opening {
+        if let Some(opening) = &claimed {
             client.launch.env(
                 crate::steer::LAUNCH_STEERS_ENV,
                 serde_json::to_string(&opening.steers)?,
             );
         }
-        let input = opening.map(|steers| steers.text.clone()).or(input);
-        if let Some(input) = input.filter(|input| !input.is_empty()) {
+        let input = input.filter(|input| !input.is_empty()).or_else(|| {
+            context
+                .steers
+                .as_ref()
+                .or(claimed.as_ref())
+                .map(|steers| steers.text.clone())
+        });
+        if let Some(input) = input {
             crate::agent::validate_terminal_turn(&input)?;
             args.extend(["-i".into(), input]);
         } else if launch.kind.reports_turns() {
@@ -925,15 +931,19 @@ mod tests {
         )
         .unwrap();
         let worktree = root.path().join("kata.agent-1");
-        crate::git::worktree_add(
+        crate::git::git_stdout(
             &repo,
-            &worktree,
-            "agent-1",
-            crate::git::WorktreeBranch::New {
-                start_point: "HEAD",
-            },
+            &[
+                "worktree",
+                "add",
+                "-b",
+                "agent-1",
+                worktree.to_str().unwrap(),
+                "HEAD",
+            ],
         )
         .unwrap();
+        crate::git::mark_lf_created(&worktree);
         let args = |cwd: &std::path::Path| {
             let config = AgentConfig {
                 agent: crate::config::Agent::parse("agy").unwrap(),
@@ -961,15 +971,19 @@ mod tests {
         // A worktree that sorts after the repository would hand `agy` the
         // Git directory as the folder its commands run in.
         let later = root.path().join("z-agent-2");
-        crate::git::worktree_add(
+        crate::git::git_stdout(
             &repo,
-            &later,
-            "agent-2",
-            crate::git::WorktreeBranch::New {
-                start_point: "HEAD",
-            },
+            &[
+                "worktree",
+                "add",
+                "-b",
+                "agent-2",
+                later.to_str().unwrap(),
+                "HEAD",
+            ],
         )
         .unwrap();
+        crate::git::mark_lf_created(&later);
         assert!(!args(&later).contains(&"--add-dir".to_string()));
     }
 

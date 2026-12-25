@@ -1,52 +1,44 @@
+import LoopflowDesign
 import Loopflow
 import LoopflowMobile
-import Observation
 import SwiftUI
 
 /// Chat uses the paired Machine's control connection. The raw terminal is
 /// created by the workspace only after the phone confirms a grid takeover.
 struct SessionChatContainerView: View {
-    let client: RemoteMobileClient
-    let task: MobileTask
     let notices: NoticeCenter
     let stream: SessionTranscriptStream
+    let session: TranscriptSession?
+    let machine: String?
     let checkout: String?
-    let directory: String?
+    let directory: () -> String?
     let pullRequest: URL?
-    let requestTerminal: () -> Void
+    let link: PendingChanges.Link
+    let openFile: (String) -> Void
+    var openDeepLink: ((URL) -> Void)?
+    var reviewComments: ReviewComments?
+    var readPage: ((String, UInt64) async throws -> TaskFileSnapshot)?
+    var openPage: ((String) -> Void)?
+    var readPatch: ((String, String) async throws -> TaskDiffSnapshot)?
+    var readyCheckpoint: WaitingStop?
+    var checkpoint: (submit: CheckpointReply.Submit, read: CheckpointReply.Read)?
 
     @Environment(\.palette) private var palette
     @Environment(\.openURL) private var openURL
-    @State private var fileReference = SessionFileReference()
 
     var body: some View {
         VStack(spacing: 0) {
-            Button("Use terminal here", action: requestTerminal)
-                .buttonStyle(LoopflowButtonStyle())
-                .frame(maxWidth: .infinity, alignment: .trailing)
-                .padding(.horizontal, Spacing.md)
-            Divider()
-            chat
-        }
-        .navigationDestination(isPresented: Binding(
-            get: { fileReference.path != nil }, set: { if !$0 { fileReference.dismiss() } }
-        )) {
-            if let path = fileReference.path {
-                SessionFileReferenceView(client: client, task: task, reference: fileReference, path: path)
-            }
-        }
-    }
-
-    private var chat: some View {
-        VStack(spacing: 0) {
             if stream.sessionMissing {
-                StateView("Session not found", sentence: "The Task’s Machine couldn’t find this conversation.") {
-                    Button("Retry", action: stream.retry).buttonStyle(LoopflowButtonStyle())
+                StateView("Session not found", sentence: "The Work’s Machine couldn’t find this conversation.") {
+                    if link == .connected {
+                        Button("Retry", action: stream.retry).buttonStyle(LoopflowButtonStyle())
+                    }
                 }
             } else {
                 if let warning = stream.draftWarning { message(warning, ink: palette.warning) }
                 if let notice = stream.notice { message(notice, ink: palette.textSecondary) }
-                SessionChatView(model: stream.model, actions: actions, referencePrefixes: [])
+                SessionChatView(model: stream.model, actions: actions, session: session, link: link,
+                                showsComposer: stream.showsComposer, readyCheckpoint: readyCheckpoint)
             }
         }
         .onChange(of: stream.model.draft) { _, _ in stream.persistDraft() }
@@ -54,13 +46,19 @@ struct SessionChatContainerView: View {
     }
 
     private var actions: SessionChatActions {
-        SessionChatActions(steer: { body, requestID in
-            try await stream.steer(body: body, requestID: requestID, directory: directory)
+        SessionChatActions(steer: { [weak stream] body, requestID, delivery in
+            guard let stream else { throw SessionChatModel.SteerRejected("The Session closed.") }
+            return try await stream.steer(body: body, requestID: requestID, delivery: delivery)
         }, loadEarlier: {
             Task { await stream.loadEarlier() }
         }, loadMore: { key in
             Task { await stream.loadMore(key) }
-        }, retry: stream.retry, openTerminal: requestTerminal, openReference: openReference)
+        }, retry: stream.retry, openReference: openReference, openDeepLink: openDeepLink,
+            reviewComments: reviewComments, readPage: readPage, openPage: openPage,
+            readTurnDiffs: stream.loadTurnDiffs, readPatch: readPatch, attachImage: stream.saveImage, modelSwitcher: machine.map { machine in
+            (machine, { refresh in try await stream.loadHarnessCatalog(machine: machine, refresh: refresh) }, stream.switchAgent)
+        }, mobileCheckpoint: checkpoint,
+            forkTurn: { try await stream.forkTurn(afterOID: $0) })
     }
 
     private func message(_ text: String, ink: Color) -> some View {
@@ -77,10 +75,10 @@ struct SessionChatContainerView: View {
         switch reference {
         case .file(let path, _):
             guard let relative = Self.relativePath(path, checkout: checkout) else {
-                notices.post(Notice("This file reference is outside the Task’s checkout.", key: "session-reference"))
+                notices.post(Notice("This file reference is outside the Workspace.", key: "session-reference"))
                 return
             }
-            fileReference.open(relative)
+            openFile(relative)
         case .pullRequest(let number):
             guard let url = Self.pullRequestURL(number, from: pullRequest) else {
                 notices.post(Notice("GitHub repository unknown for PR #\(number).", key: "session-reference"))
@@ -117,54 +115,34 @@ struct SessionChatContainerView: View {
     }
 }
 
-/// One pending or open file reference. A new link starts a fresh lookup.
-@Observable @MainActor
-final class SessionFileReference {
-    private(set) var path: String?
-    private(set) var changed = Loaded<Bool>.loading
-
-    func open(_ path: String) {
-        self.path = path
-        changed = .loading
-    }
-
-    func dismiss() { path = nil }
-
-    func load(_ path: String, client: RemoteMobileClient, task: MobileTask) async {
-        let result: Loaded<Bool>
-        do {
-            let changes = try await client.query.taskChanges(issue: task.id)
-            result = .value(changes.files.contains { $0.path == path })
-        } catch {
-            result = .failed(machineConnectionMessage(error))
-        }
-        if self.path == path, !Task.isCancelled { changed = result }
-    }
-}
-
 /// Resolve against the Task's current changed files only when a link is tapped.
 struct SessionFileReferenceView: View {
     let client: RemoteMobileClient
     let task: MobileTask
-    let reference: SessionFileReference
+    let sheet: MobileSheetStack
     let path: String
+    @State private var failure: String?
 
     var body: some View {
         Group {
-            switch reference.changed {
-            case .loading: ProgressView()
-            case .failed(let reason):
-                StateView("Couldn’t open the file reference", sentence: reason) {
+            if let failure {
+                StateView("Couldn’t open the file reference", sentence: failure) {
                     Button("Try again") { Task { await load() } }.buttonStyle(LoopflowButtonStyle(.accent))
                 }
-            case .value(true): TaskDiffView(client: client, task: task, path: path)
-            case .value(false): TaskFileView(client: client, task: task, path: path)
+            } else {
+                ProgressView()
             }
         }
         .task(id: path) { await load() }
     }
 
-    func load() async {
-        await reference.load(path, client: client, task: task)
+    private func load() async {
+        failure = nil
+        do {
+            let changes = try await client.query.workChanges(work: WorkId(task.id))
+            if !Task.isCancelled { sheet.resolveFileReference(path, changed: changes.files.contains { $0.path == path }) }
+        } catch {
+            if !Task.isCancelled { failure = machineConnectionMessage(error) }
+        }
     }
 }

@@ -332,8 +332,8 @@ mod tests {
             )
             .unwrap();
             conn.execute(
-                "UPDATE session_events SET provider_thread=?2
-                 WHERE kind='captured' AND session_id=?1",
+                "UPDATE session_inputs SET provider_thread=?2
+                 WHERE session_id=?1",
                 rusqlite::params![session.id, thread],
             )
             .unwrap();
@@ -354,7 +354,7 @@ mod tests {
             .lock()
             .unwrap()
             .query_row(
-                "SELECT observed_at FROM session_events WHERE kind='captured' AND session_id=?1",
+                "SELECT observed_at FROM session_inputs WHERE session_id=?1",
                 [&session.id],
                 |row| row.get(0),
             )

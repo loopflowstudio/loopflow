@@ -9,35 +9,35 @@ A crash, a reboot or a closed terminal loses less than it looks like.
 
 | Survives | Where it lives | Resume with |
 |---|---|---|
-| Conversations (interactive & headless) | `~/.lf/loopflow.db`, `~/.lf/history.db`, and native provider transcripts | `lf resume --work <ID>` or `lf resume <SESSION>` |
-| Task worktree, branch, PR, and thread | Under `~/.lf/workspaces/` (or `workspaces_dir`, and existing paths) and on GitHub/tracker | `lf work run <ID>` |
-| Task work sessions and runs | The server restarts conversations after crashes. Interrupted or paused runs stay stopped. | `lf work status <ID>` |
-| Stopped Graph runs | Recorded as history with per-step exit codes | `lf work runs <ID>` · `lf graph show <RUN_ID>` |
-| Uncommitted files | In the worktree (`lf wt prune` saves unpushed work to `refs/lf/pruned/…` first) | `lf wt list` |
-| Working notes (`.lf/scratch/`) | In the worktree and, with backup enabled, in `refs/lf/scratch/<branch>` on `origin` after an `lf` branch push | `lf work checkout <ID>` or `lf wt create <name>` |
+| Conversations (interactive & headless) | `~/.lf/loopflow.db`, `~/.lf/history.db`, and native provider transcripts | `lf resume <ID>` or `lf resume <SESSION>` |
+| Task worktree, branch, PR, and thread | Under `~/.lf/workspaces/` (or `workspaces_dir`, and existing paths) and on GitHub/tracker | `lf run <ID>` |
+| Task work sessions and runs | The server restarts conversations of attended manual Tasks after crashes. Interrupted or paused runs stay stopped. | `lf work show <ID>` |
+| Stopped Runs | Recorded as history with per-step outcomes, exit codes, and errors | `lf run ls --work <ID>` · `lf run show <RUN_ID>` |
+| Uncommitted files | In the worktree (`lf worktree prune` saves unpushed work to `refs/lf/pruned/…` first) | `lf worktree ls` |
+| Working notes (`.lf/scratch/`) | In the worktree and, with backup enabled, in `refs/lf/scratch/<branch>` on `origin` after an `lf` branch push | `lf worktree create --work <ID>` or `lf worktree create <name>` |
 
 ## 2. Diagnose what happened
 
 ```bash
-lf doctor                                    # installation, store, lock contention, PTYs, stray processes
-lf server diagnostics --json                 # server threads, SQLite opens, spawns, and held facts
-lf work status <ID>                          # Graph step, conversation state, and reason
-lf graph show <RUN_ID>                       # per-step status and exit codes
-lf session history show <SESSION_ID> --final # agent's final output
-lf session list                              # live conversations
-lf graph list --runs --state current         # live Graph runs
+lf doctor                                    # installation, store, lock contention, PTYs, provider retention, stray processes, disk
+lf server status --diagnostics --json        # server threads, SQLite opens, spawns, and held facts
+lf work show <ID>                            # saved plan and local execution (with active run_id)
+lf run show <RUN_ID>                         # per-step outcomes, session_id, exit_code, and error
+lf session show <SESSION_ID> --final         # agent's final output
+lf session ls                                # live conversations
+lf machine state --json                      # primary Runs and Workspaces across registered Machines
 ```
 
 ## 3. Common fixes
 
 | Symptom | Command |
 |---|---|
-| Task is waiting for your input | `lf resume --work <ID>` |
+| Task is waiting for your input | `lf resume <ID>` |
 | Run is heading the wrong way | `lf steer <ID> "address the latest feedback"` |
-| Need to stop it right now | `lf work interrupt <ID>` |
-| Need to hold the Graph and keep talking to the Task | `lf work pause <ID>` (`lf work run <ID>` to resume) |
-| Stopped at a failed step, ready to retry | `lf work run <ID>` |
-| Need to redo an earlier step | `lf work run <ID> --from <step>` |
+| Need to stop it right now | `lf run pause <RUN_ID> --stop` |
+| Need to hold the Flow and keep talking to the Task | `lf run pause <RUN_ID>` (`lf run <ID>` to resume) |
+| Stopped at a failed step, ready to retry | `lf run <ID>` |
+| Need to redo an earlier step | `lf run <ID> --from <step>` |
 
 ## A Task stopped advancing
 
@@ -45,21 +45,21 @@ lf graph list --runs --state current         # live Graph runs
 exited.
 
 ```bash
-lf work status <ID> --json
-lf session usage --days 0 --work <ID> --json   # every Session input the Task ever made
-lf session list --work <ID>
+lf work show <ID>
+lf usage <ID> --days 0 --json                  # every local Session input the Task ever made
+lf session ls --work <ID>
 ```
 
-Dirty files under a live Graph are ongoing progress. An idle Task Graph does not
+Dirty files under a live Flow are ongoing progress. An idle Task Run does not
 prove helper Sessions are idle, and a finished launcher does not prove its
 interactive Session closed: check Sessions separately.
 
-`lf work interrupt <ID>` stops a running Graph. An agent step and jobs in its
-worker’s OS session exit. A command already in progress finishes, then the run
-exits 130. If nothing is running, interrupt reports that.
+`lf run pause <RUN_ID> --stop` stops a running Flow. An agent step and jobs in
+its worker’s OS session exit. A command already in progress finishes, then the
+run exits 130. If nothing is running, stop reports that.
 
-`lf work pause <ID>` holds off new Graph runs and worker recovery until you
-the next explicit run. The conversation stays available. If status still reads `Pausing`
+`lf run pause <RUN_ID>` holds off new Runs and worker recovery until the next
+explicit run. The conversation stays available. If status still reads `Pausing`
 after an interrupted cleanup, repeat the pause command. See
 [Pause a Task](work.md#pause-a-task).
 
@@ -68,13 +68,14 @@ names the exact path and branch to restore before launching.
 
 ## The Task is idle, but waiting on something
 
-Task state says what the Task is doing (`idle`, `active`, `moving`, `paused`,
-…); whether anyone owns it is separate (`lf work claim`, `lf work unassign`). What it is waiting on (a child Task, review, CI, merge) is its
-`reason`; Desktop's condition, with the evidence behind it, is in `lf work show`:
+Read the Run's state separately from Work ownership (`lf work claim`,
+`lf work unassign`). Start by finding the primary Run and Workspace on this
+Machine. The Work brief and comments are still available when nothing is live.
 
 ```bash
-lf work status <ID> --json
-lf work show <ID> --json
+lf work show WORK
+lf machine state --json
+lf run show RUN_ID --json
 ```
 
 Resolve the named fact: open the conversation, inspect the child, repair CI,
@@ -86,9 +87,16 @@ merge. There is no run slot or PR-limit counter to clear.
 lf doctor --json
 ```
 
-Doctor checks installation selection, store compatibility and stray processes
-separately. It reads storage without initializing it or applying migrations, so
-an incompatible store still reports which Sessions and runs it can read.
+Doctor checks installation selection, store compatibility, stray processes, and
+disk health separately. It reads storage without initializing it or applying
+migrations, so an incompatible store still reports which Sessions and runs it
+can read. The `disk` check still runs when the store cannot open and warns
+without failing the command.
+
+If `lf doctor` reports that the store requires a newer reader, keep
+`loopflow.db` and run `lf install` to get a compatible build. The `store`
+check names the required migration and, when recorded, the build that last
+migrated the database.
 
 Binary freshness compares against locally cached `origin/main`, without
 fetching. That reference may be stale, and merged source may be newer than the
@@ -126,7 +134,7 @@ lf server status
 ```
 
 Task/Wave launches and Desktop shells require the local server (plain `lf`,
-`lf <skill>`, and `lf graph` do not). For a remote Machine, run
+`lf <skill>`, and standalone Flows via `lf flow run` do not). For a remote Machine, run
 `lf --machine <machine> install server`.
 
 If `lf install` reports that Loopflow was updated but its server is
@@ -136,26 +144,58 @@ interrupted update, run `lf install` to finish recovery.
 
 ## Rate limits and usage refusals
 
-Headless runs retry transient capacity errors 4 times (up to 30 s backoff) in
-the same conversation. Classified usage-limit or model-unavailable errors move
-through your `agents` list; once exhausted, Graph steps wait 5, 15, 30, then
-60 minutes before stopping.
+Headless Claude and Codex runs retry transient failures on the same agent
+after 2, 5, 15, and 30 seconds, then move to the next configured agent. Pi,
+OpenCode, and Antigravity handle their own upstream retries. If the last agent
+exhausts its transient retries, the step stops.
 
-| Reason prefix in `lf work status` | Meaning | Graph step behavior |
+In a Flow step, a usage limit or revoked login on any harness waits 1 minute,
+then 5 minutes, retrying the same agent in a fresh process with the Machine's
+current login (once per provider) before moving on.
+
+Loopflow classifies a Codex failure as a usage limit when Codex reports an
+explicit usage or spend error, or when the turn fails without a typed cause
+and an observed usage window is at 100%. A usage-window update alone leaves
+the turn running.
+
+For each retry, fallback, wait, or stop, `~/.lf/logs/lf.log` records the
+classification and the provider's sanitized error. Waits and fallbacks also
+print the evidence in the step log.
+
+```text
+codex: provider_usage_limit: You’ve hit your usage limit. Try again at Dec 12th, 2026 5:29 AM.
+Waiting until 8:14 AM before trying again
+codex:gpt-6.2-astra: provider usage limit after 2 retries (provider_usage_limit: You’ve hit your usage limit. Try again at Dec 12th, 2026 5:29 AM.); continuing on claude:fable
+codex:gpt-6.2-astra: provider transport after 4 retries (provider_transport: stream disconnected before completion); continuing on claude:fable
+```
+
+`lf machine auth ls` shows recorded refusals. Moves after
+transient retries appear in the Run log and `~/.lf/logs/lf.log` without marking the Machine refused.
+
+| Error prefix | Meaning | Flow step behavior |
 |---|---|---|
-| `provider_rate_limited:` | Account usage limit reached | Moves to next `agents` entry; waits if all spent |
+| `provider_usage_limit:` | Account usage or spend limit reached (replaces `provider_rate_limited:`, which may still appear in earlier records) | Waits 1, then 5 minutes and retries the same agent in a fresh process (once per provider), then moves to the next agent; if all entries are spent, waits 5, 15, 30, and 60 minutes retrying from the first entry |
 | `provider_model_unavailable:` | Model unsupported or misspelled | Moves to next `agents` entry |
-| `provider_credential_invalidated:` | Login revoked or unrefreshable | Skips provider's models; tries next provider |
-| `provider_capacity:` | Provider overloaded | Retries same conversation |
-| `codex_error:`, `opencode_error:`, `agy_error:` | Nothing about the cause | Goes by the message: OpenCode's "Insufficient balance" or Antigravity's "exhausted your quota" moves to the next entry; an unrecognized one stops the step |
+| `provider_credential_invalidated:` | Login revoked or unrefreshable | Waits 1, then 5 minutes and retries the same agent in a fresh process (once per provider), then skips to the next provider (or stops with sign-in advice); a provider already signed out before launch skips immediately without waiting |
+| `provider_rate_limit:` | Transient request rate limit (e.g. HTTP 429) | Retries, then moves on |
+| `provider_capacity:` | Provider overloaded or capacity unavailable | Retries, then moves on |
+| `provider_unavailable:` | Temporary server error (5xx) | Retries, then moves on |
+| `provider_transport:`, `codex_disconnected:` | Connection dropped. Codex socket, initialize, and thread start or resume timeouts also count as transport failures and show their own diagnostic. | Retries, then moves on |
+| `codex_typed_error:` | Codex named a cause that does not route to another attempt (for example a bad request or HTTP 401) | Stops with Codex's error |
+| `codex_error:`, `opencode_error:`, `agy_error:` | Untyped provider error | Codex prose can identify a disconnect or another known failure, but never a usage limit. OpenCode's "Insufficient balance" or Antigravity's "exhausted your quota" counts as a usage limit (waits 1, then 5 minutes before moving on); an unrecognized error stops the step |
+
+An explicit Codex startup rejection stops with the error from the rejected
+request.
 
 ```bash
 lf set --global agents claude,codex
-lf config settings --skill qa --explain
+lf config show --skill qa --explain
 ```
 
-Sign in again natively on the execution Machine if credentials expired, then
-continue with `lf work run <ID>`. See [Native authentication](subscriptions.md).
+If credentials expired or an account hit its limit, signing in again or
+switching the native login on the execution Machine picks up automatically on
+the next retry while a step is waiting; if the step has already stopped,
+continue with `lf run <ID>`. See [Native authentication](subscriptions.md).
 
 ## Agent not found
 
@@ -179,7 +219,7 @@ conversation, or launch with `--yolo`:
 lf -a agy --yolo implement
 ```
 
-Headless steps (`lf work run`, `lf -b`) are not sandboxed.
+Headless steps (`lf run`, `lf -b`) are not sandboxed.
 
 ## Claude refuses to skip permissions
 
@@ -189,7 +229,7 @@ managed settings. lf asks Claude to skip prompts by default, and Claude refuses
 as root or under a managed `disableBypassPermissionsMode`.
 
 ```bash
-lf --setting yolo=false            # this conversation keeps Claude's prompts
+LF_SETTINGS='{yolo: false}' lf     # this conversation keeps Claude's prompts
 lf set --global yolo false         # every conversation you attend
 ```
 
@@ -213,22 +253,23 @@ run `lf resume`.
 ## Setup failed or unconfirmed Task creation
 
 - **Setup failed in a new Task's conversation** (`Setup stopped: checkout failed`):
-  fix the reported Git/worktree error and run `lf resume --work <ID>` to retry
+  fix the reported Git/worktree error and run `lf resume <ID>` to retry
   setup.
 - **Lost reply on creation / `outcome_unknown`:** inspect before retrying so
   you don't duplicate work:
 
 ```bash
 lf server receipt REQUEST_ID --json
-lf work status <ID> --json
-lf work runs <ID>
+lf work show <ID> --json
+lf run ls --work <ID>
 ```
 
 ## Context too large
 
 ```bash
-lf --context qa --docs src/small/            # preview input without launching
-lf session usage --context --work <ID>       # breakdown by source against budgets
+lf --explain qa --docs src/small/            # preview resolved scope and settings without launching
+lf memory budget                             # memory and scratch budgets
+lf usage <ID> --context                      # breakdown by source against budgets
 ```
 
 Narrow `--docs` or `context.docs` in `.lf/config.yaml`, retire stale memory
@@ -236,17 +277,42 @@ entries with `lf memory retire <id>`, or trim the scratch directory.
 
 ## Disk filling up, stale worktrees, and branches
 
-```bash
-lf wt prune --dry-run                        # preview finished worktree cleanup
-lf wt prune                                  # remove finished worktrees and branches
-lf wt prune --branches --dry-run             # preview merged branch cleanup
-lf machine prune                             # prune expired history (>90 days) and compact DBs
+```text
+$ lf machine doctor
+...
+warn  disk          Disk is low: 1.7 GB free; disk cleaner removed nothing against a 66.8 GB shortfall.
+
+$ lf machine state
+mini
+  Disk is low: 1.7 GB free; disk cleaner removed nothing against a 66.8 GB shortfall.
+  LOO-14: Checked out at /Users/you/.lf/workspaces/app-30115cfb/loo-14.
 ```
 
-`lf wt prune` never removes unfinished Tasks, active processes, or open PRs,
+`lf machine doctor` (`lf doctor`), `lf machine state`, `lf ready`, and
+Loopflow Desktop report a `disk` notice whenever free space on the volume
+holding `LF_HOME` drops below 50 GB (`50,000,000,000` bytes). On a Machine with
+the opt-in hourly cleaner
+(`~/Library/LaunchAgents/com.loopflow.disk-cleanup.plist`) installed, they also
+warn when its last real run (`~/Library/Logs/loopflow-disk-cleanup.json`)
+removed nothing against a positive shortfall or no run has finished in 4 hours.
+Where the cleaner is not installed, only free space is checked; Docker being off
+is never a warning. A missing, unreadable, older-format, or fresh `--dry-run`
+receipt surfaces as an `unknown` notice rather than healthy or an error
+(`lf doctor` warns and exits `0`).
+
+```bash
+lf worktree prune --dry-run                  # preview finished worktree cleanup (`lf wt prune`)
+lf worktree prune                            # remove finished worktrees and branches
+lf worktree prune --branches --dry-run       # preview merged branch cleanup
+lf machine doctor --prune                    # prune expired history (>90 days) and compact DBs
+```
+
+`lf worktree prune` never removes unfinished Tasks, active processes, or open PRs,
 and saves unpushed commits under `refs/lf/pruned/<branch>/<commit>` first.
 `scripts/disk-cleanup.sh` also reclaims idle build caches (`target`,
-`node_modules`, `.venv`, `DerivedData`) not held by any running process.
+`node_modules`, `.venv`, `DerivedData`) not held by any running process; when a
+cleaner warning fires, inspect `~/Library/Logs/loopflow-disk-cleanup.json` or
+run `scripts/disk-cleanup.sh` directly.
 
 The server's hourly maintenance rotates `~/.lf/logs/lf.log` at 32 MB (keeping 4
 files) and removes finished `terminal-*.log` and `graph-*.log` files untouched
@@ -254,19 +320,24 @@ for 30 days, completed `context-deliveries/*.json` files after 7 days, old
 `loopflow.db.backup-*` snapshots once the next schema has been in use for 7
 days, and lock files whose owners have ended.
 
+**Do not rely on the automatic clone for cutover rollback.** `lf install`
+can delete it on settlement when no older build is running. It omits
+`history.db` and install state. For an independent rollback point that
+survives until verification, see `docs/dev/cutover-rollback.md`.
+
 ## Processes (`lf holder run`, strays, and `ps`)
 
 ```bash
 ps -axo pid,etime,command | grep -E '[ /]lf( |$)'
 lf machine doctor --json                     # lists stray agent processes by PID
-lf server diagnostics --json                 # server threads, SQLite opens, spawns, and held facts
+lf server status --diagnostics --json        # server threads, SQLite opens, spawns, and held facts
 ```
 
 Expect one `lf server run` for `~/.lf`, one `lf holder run` per build with open
 work sessions (each launches its provider—`claude`, `codex`, `opencode`, `pi`,
 or `agy`—directly with no nested `lf` inside the terminal, and exits a minute
 after its last conversation ends), one `lf` per attached terminal view, and
-one `lf` per active Graph or headless run. Servers started for a custom `LF_HOME`
+one `lf` per active Flow or headless run. Servers started for a custom `LF_HOME`
 exit after 10 minutes idle or when that directory is removed, taking their
 holders with them. Stop leftovers individually by PID, never `pkill lf`, which
 kills live work in other checkouts.

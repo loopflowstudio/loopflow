@@ -37,7 +37,9 @@ fn render_index(json: bool) -> Result<String> {
     for doc in docs {
         output.push_str(&format!("  {:<20} {}\n", doc.slug, doc.title));
     }
-    output.push_str("\nRun `lf docs <topic>` to read a page, or `lf help --all` for commands.\n");
+    output.push_str(
+        "\nRead a guide with `lf help <topic> --docs`. Use `lf help --all` for commands.\n",
+    );
     Ok(output)
 }
 

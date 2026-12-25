@@ -12,9 +12,8 @@ uv run python scripts/benchmarks/desktop-performance/record_live.py record --sec
 uv run python scripts/benchmarks/desktop-performance/record_live.py record --seconds 60 --process "Loopflow Dev"
 uv run python scripts/benchmarks/desktop-performance/record_live.py summarize /tmp/loopflow-live-recording
 
-# Compare native workspace journeys on the same host and build mode.
-uv run python scripts/desktop_performance.py run --output /tmp/desktop-baseline
-uv run python scripts/desktop_performance.py run --output /tmp/desktop-after --baseline /tmp/desktop-baseline
+# Measure a snapshot locally and at 50 ms RTT. Omit --native on a headless host.
+uv run python scripts/benchmarks/desktop_latency.py --db /tmp/task-snapshot/loopflow.db --runs 5 --rtt-ms 50 --native
 ```
 
 Keep recordings, snapshots and reports outside the checkout. Snapshots contain
@@ -179,93 +178,178 @@ Navigation signposts end after the view observes a change; they do not prove
 completed layout or on-screen presentation. CPU samples cover the app process,
 not its children.
 
-## Isolated startup and workspace checks
+## Desktop real-DB latency benchmark
+
+On macOS, pass `--native` on a display host to measure the mounted
+`WorkWindowView`. Omit it for a headless server baseline. The report then
+marks native responsiveness as unmeasured.
 
 ```sh
-uv run python scripts/benchmarks/desktop-performance/launch.py run --work /tmp/desktop-launch --output /tmp/desktop-launch/run
-uv run python scripts/benchmarks/desktop-performance/startup.py capture --repo /path/to/repo --output /tmp/startup-capture
-uv run python scripts/benchmarks/desktop-performance/startup.py run --capture /tmp/startup-capture --output /tmp/startup-run
+LOOPFLOW_TEST_LF=$PWD/target/release/lf \
+uv run python scripts/benchmarks/desktop_latency.py \
+  --db /tmp/task-snapshot/loopflow.db --runs 5 --rtt-ms 50 --native \
+  --report /tmp/desktop-measure.html
+```
 
+SQLite's online backup API reads the source store and sibling `history.db`
+when present. The selected `lf` (`LOOPFLOW_TEST_LF`, then `target/release/lf`
+or `target/debug/lf`) migrates and serves only the disposable copy. A sandbox
+restricts writes and socket connections. With `--native`, the driver checks
+wire compatibility against `tests/fixtures/dto/server_schema.json`, builds
+the release Swift tests and runs `DesktopLatencyMeasurement` under
+`scripts/desktop-performance.sb`. The helper never captures the screen.
+
+The report omits titles, prompts, credentials and raw database rows.
+Stdout and HTML identify the checkout HEAD, `lf --version`, binary SHA-256,
+wire revision, macOS and Swift versions, UTC time, trial count and RTT.
+The command uses `$DB`, `$PEER_DB` and `$REPORT` in place of private paths.
+Each measured row names its source, either the copied store or a synthetic
+fixture. The driver adds a disposable Work for navigation and attendance.
+
+- **UI echo** times optimistic state changes for Attend, Unattend, Steer
+  and Checkpoint answers.
+- **Drawn frames** includes AppKit layout and drawing. Cached tree timing
+  starts at cache decode in a running process.
+- **Server & SQLite phases** reports first readings, requests and waits
+  for `BEGIN IMMEDIATE`. Each phase has separate rows for CPU, peak threads,
+  spawns and store opens. Quiet covers a fallback read period. During writes,
+  six connections update Session rows at 4 Hz each.
+- **Receipts & counts** reports Steer and Checkpoint replies and redundant
+  PTY resizes.
+- **Unavailable observations** explains gaps such as presentation times
+  and dropped frames.
+
+Compare runs with matching builds, store populations and RTT settings.
+A missing budgeted server phase or fewer than `--runs` samples for any
+required native metric on a route fails the run by name. The report still
+records the available samples and error counts.
+
+| Flag | Default | Purpose |
+|---|---|---|
+| `--db <path>` | required | SQLite snapshot copied read-only into a disposable `LF_HOME` |
+| `--peer-db <path>` | none | Optional second store copied and launched as an isolated peer Machine in the same fleet |
+| `--rtt-ms <ms>` | `0` | Simulated round-trip delay added by an in-process local Unix-socket byte relay (loopback only, no network listener) |
+| `--runs <n>` | `5` | Measured iterations per metric per route (use at least `5` for alternating comparisons) |
+| `--min-works <n>` | none | Pads smaller copied stores up to `<n>` synthetic active Works inside the disposable copy |
+| `--native` | off | Build and run the sandboxed `WorkWindowView` native measurement (`DesktopLatencyMeasurement`) on a display host |
+| `--report <path>` | `.lf/scratch/measure.html` | Comparison HTML file to write or append |
+
+The `desktop_server` and `desktop_native` sections of
+`scripts/performance-budgets.json` set the `#2164` release ceilings.
+Timing verdicts compare p95 with those ceilings and the original `fb32aa`
+targets, using `server_idle` for CPU targets. A target miss alone leaves
+the exit code unchanged. Ceiling violations, errors, redundant resizes
+and steady-state lock warnings fail the run. Attend and Unattend retain
+the `open_echo_*` and `close_echo_*` budget keys.
+
+The sidebar test switches between two attended Works with six local PTYs
+streaming in a second window. Each PTY must advance across the switch.
+The Session test presses Chat and TUI in the mounted pane header, once with
+a waiting transcript and once with 80 items. It measures a synthetic local
+Session independent of the server route. Switching to Chat releases the
+terminal viewer and returning to TUI mounts a fresh surface at the same
+frame geometry.
+`toggle_pty_resizes` requires an initial size on each new surface and sums
+the extra calls (`surfaceResizeCount - 1`) across both returns to TUI.
+Wire 28 retained the surface, so its `toggle_pty_resizes` and
+`chat_to_tui_draw` results are not comparable. The report marks resize
+delivery to a real attached Session as unavailable.
+
+| Workload | Release budget | Structural guard |
+|---|---|---|
+| Cached tree decode → first draw | `desktop_native` ceiling | 0 transport calls before first paint |
+| Sidebar jump / Work switch (6 streaming PTYs) | `desktop_native` ceiling | 1 `machines.state` subscription total |
+| Optimistic write echo (Attend / Unattend `⌘W`, Steer, Checkpoint) | `< 16 ms` p95 UI echo (`open_echo_action` / `close_echo_action` ceilings; target column for all four) | Local and `--rtt-ms` server ack tracked separately |
+| All Work Outliner scroll, filter & `⌘K` palette query | `desktop_native` ceiling (`outliner_scroll_draw`, `outliner_filter_draw`; target column for `palette_query_draw`) | 0 `lf` spawns across core clicks |
+| Session `TUI ↔ Chat` header toggle | `desktop_native` ceiling | 0 redundant PTY resize calls at steady geometry; Chat holds no terminal viewer |
+| Background `lf` server CPU & concurrent writers | `desktop_server` ceilings (`server_idle` stays `<= 1%` / `<= 5%`) | 0 steady-state `slow_write_warnings`, 0 lock timeouts under 6 writers |
+
+Lock holds logged before the server is ready (a one-time migration of a
+pre-migration copy) are reported as `startup_slow_write_warnings` and do not
+fail the run.
+
+### Structural CI invariants
+
+These deterministic, headless tests enforce the same hot-path invariants in CI
+without wall-clock thresholds:
+
+```sh
+env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') cargo test -p loopflow-storage --lib query_plans:: < /dev/null
+env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') cargo test -p loopflow-execution --lib read_stream:: < /dev/null
+swift test --package-path swift --filter "WorkStoreTests|LiveWorkTransportTests|WorkDesktopTests|SessionChatViewTests|sixWorkPanesUseOneFleetSubscription|chatToggleDoesNotResizeSurface"
+```
+
+- `query_plans::`: 0 growing SQLite scans and 0 empty writes across
+  `planning_tree`, `work_detail`, Machine Session candidates, `machine_facts`,
+  `set_work_attended`, `checkpoint_reply` and `save_session_steer` (unanalyzed and
+  with measured `sqlite_stat1`).
+- `read_stream::`: 0 redundant `machine.state` or `machines.state` frames
+  emitted when only `observed_at` advances.
+- Swift Work and Session suites: 0 transport calls before first cached paint,
+  1 `machines.state` subscription with 6 mounted Session panes, 1 `run.show`
+  across remounts at the same live Run position on a Machine, 0 `lf` subprocess
+  spawns across core Work clicks, Chat leaves the terminal unattached, and 0
+  redundant size calls on a retained terminal at steady geometry.
+
+On a display host, `GhosttyTerminalMountTests.retainedTerminalRemount`
+checks that a fractional split sends one initial size, none on remount and
+one on a real resize. The native benchmark checks fresh surfaces on both
+returns from Chat.
+
+## Isolated startup, snapshots and terminal feedback
+
+```sh
+# Isolated app bundle startup against copied state (writes run metadata + timings).
+uv run python scripts/benchmarks/desktop-performance/launch.py run --work /tmp/desktop-launch --output /tmp/desktop-launch/run
+
+# Consistent read-only SQLite backup (prints /tmp/task-snapshot/snapshot.json).
 uv run python scripts/desktop_performance.py snapshot --database /path/to/Home/loopflow.db --output /tmp/task-snapshot
-uv run python scripts/desktop_performance.py run --snapshot /tmp/task-snapshot --lf /path/to/lf --repo /path/to/repo --issue TASK-ID --samples 21 --output /tmp/task-before
-uv run python scripts/desktop_performance.py report /tmp/task-before
+
+# Ghostty terminal-feedback fixture and optional mounted native diagnostics
+# (prints /tmp/feedback-before/terminal-feedback.json).
+uv run python scripts/desktop_performance.py terminal-feedback --output /tmp/feedback-before
+uv run python scripts/desktop_performance.py terminal-feedback --mounted --output /tmp/feedback-after --baseline /tmp/feedback-before
+
+# Summarize LF_PERF_OUTPUT CLI receipts (prints JSON totals; launches nothing).
+uv run python scripts/desktop_performance.py volume /path/to/perf-receipts
 ```
 
 `launch.py` builds an isolated app bundle and measures uncached, saved and failed
-startup reads against copied state. `--built` reuses its bundle; `--home` selects
-a prior private fixture. Native launches need a display host. `startup.py`
-replays captured reader responses without a display and makes no rendering claim.
+startup reads against copied state. `--built` reuses its bundle. `--home` selects
+a prior private fixture. Native launches need a display host.
 
-The ordinary run uses DTO fixtures and `/bin/cat`. Snapshot runs and
-`verify-fixture` use the supplied `lf` to create a Task and a resumable Session
-in a private `LF_HOME`. A stand-in `claude` echoes input without an account or
-network access.
-
-Workspace journeys use mounted controls, bitmap capture and text recognition.
-They cover hierarchy interactions, retained panes, Task details and file editing.
-Session return also checks focus, draft submission and PTY replies. Capture/OCR
-adds observer overhead; these endpoints are not compositor-paint measurements.
-Use `--samples 1` for a short behavioral check and `--soak-seconds 3600` for the
-longer recorder. Reports retain failed and interrupted attempts and distinguish
-planned observations that never started. Source drift or mismatched populations
-invalidates comparison. `report` reconstructs results after interruption.
-
-Snapshots are copied before each run. Copied production records permit local
-reads only; provider connection and execution are refused. If only indexes
-differ from the candidate schema, prepare a separate fixture:
-
-```sh
-uv run python scripts/desktop_performance.py prepare-snapshot --snapshot /tmp/task-snapshot --schema-database /tmp/candidate/loopflow.db --output /tmp/task-compatible
-```
-
-Preparation verifies typed row equivalence and exact candidate schema. It does
-not convert tables/history or migrate the installed store. Use the same prepared
-fixture on both sides of a comparison. Build and disk capacity are prerequisites
-for the native test runners, not performance results.
+`snapshot` uses SQLite's online backup API to copy a store into a `0700`
+directory alongside `snapshot.json` (capture timestamp, SHA-256, and per-table
+row counts) for read-only inspection or benchmark inputs. `terminal-feedback`
+prepares a paired ANSI renderer fixture without a provider account and, with
+`--mounted`, runs `TerminalFeedbackTests` in release mode and records draw-call
+and resource diagnostics. `volume` validates and sums `lf-*.jsonl` receipts
+written under `LF_PERF_OUTPUT`, exiting nonzero if any receipt is partial or
+malformed.
 
 For focused input profiling, see [agent-input.md](agent-input.md).
 
 ## Compare each reactivity change
 
 Collect the baseline on the parent revision and the candidate on the same quiet
-host. Use identical measurement sources, fixture populations, provider stubs,
-build mode, sampling and recorder settings. Archive the full directories outside
-the checkout. Different application/CLI source builds are expected; changing the
-measurement contract requires collecting both sides again.
+host. Use identical measurement sources, fixture populations, build modes and
+RTT settings, and archive the output directories outside the checkout.
 
 ```sh
-uv run python scripts/desktop_performance.py run --optimized --samples 21 --output /tmp/reactivity-parent
-# Check out and build the candidate, retaining the same harness and fixtures.
-uv run python scripts/desktop_performance.py run --optimized --samples 21 --output /tmp/reactivity-candidate --baseline /tmp/reactivity-parent
-uv run python scripts/desktop_performance.py report /tmp/reactivity-candidate --baseline /tmp/reactivity-parent
-```
-
-Review every scenario's failures and P50/P95 deltas in `report.md`, with raw
-attempts in `attempts.jsonl` and build/host identity in `run.json`. Positive
-deltas are slower. A complete report establishes that these journeys ran, not
-that the whole app is faster. No automatic regression budget is scored. An
-unavailable comparison, failed observation or missing P95 is an open measurement,
-never a passing performance gate. Preserve `preflight/preflight.json` for rejected
-runs too. A post-build preflight qualifies only the period before the trial;
-thermal state, swap and unrelated whole-trial load still require review.
-
-The committed-write fixture changes normalized `tasks` rows and uses the normal
-revision triggers. Its `home-copy-v3-task-rows` contract replaces the obsolete
-planning-JSON fixture; old fixture results cannot be compared with this one.
-
-## Reactivity measurement coverage
-
-```sh
-# Run on the measured host before collecting a comparison. Retains a rejection;
-# never stops unrelated work or requests native permissions.
+# Qualify the host before a trial (writes preflight.json; exits nonzero if busy or headless).
 uv run python scripts/desktop_performance.py preflight --output /tmp/lf-preflight
 
-# Headless supporting measurement; includes 10,000 synthetic Tasks and Sessions.
-# Record host preflight and build mode beside this output.
-swift build --package-path swift --build-tests --jobs 4
-uv run python scripts/test_network.py --desktop env LF_WORKSPACE_PERF_OUTPUT=/tmp/lf-projection.json swift test --skip-build --disable-sandbox --package-path swift --filter WorkspacePerformanceTests
-
+# Run parent and candidate against the same copied store and RTT setting
+# (omit --native for a headless server-only comparison).
+uv run python scripts/benchmarks/desktop_latency.py --db /tmp/task-snapshot/loopflow.db --runs 5 --rtt-ms 50 --native --report /tmp/desktop-measure.html
 ```
+
+Keep `preflight.json` even when the host is busy. A successful preflight
+covers the minute before the trial. Monitor thermal state, swap and unrelated
+load throughout each trial. For Ghostty changes, compare paired
+`terminal-feedback` fixtures with `--baseline`.
+
+## Reactivity measurement coverage
 
 The minimum inventory follows [ADEMark's methodology](https://github.com/zqkra/ademark/blob/main/METHODOLOGY.md)
 and [test procedures](https://github.com/zqkra/ademark/blob/main/TESTS.md), retrieved
@@ -288,26 +372,26 @@ five-stream fixture. Prefer a quiet mini that can run the app's deployment targe
 |---|---|---|---|
 | A1/A2 | Cold start/relaunch → visible accepted typing | Empty/saved owned workspace; Desktop, mobile launch/background return | `startup.py`, launch timings, input recorder; phone visible-input driver pending |
 | A3/LF1 | New Task/thread → state, visible submitted text, input ready separately | Owned disposable request; both | Input recorder; automated new-Task surface driver pending on both hosts |
-| A4 | Submit → first visible word | Fixed replay bytes and cadence; both | Owned provider stub exists; replay-to-first-word driver pending |
+| A4 | Submit → first visible word | Fixed replay bytes and cadence; both | Replay-to-first-word driver pending |
 | A5/A6 | Five idle threads: footprint, foreground/background CPU and power | Owned five-thread fixture; both | `record_live.py` process/CPU; coalition footprint/power and phone attribution pending |
 | A7/A8 | Five streams: memory and key → visible echo P50/P95 | Fixed simultaneous replay streams; both | Native PTY echo/input recorder; five-stream fixture and hitch driver pending |
 | A9/A10 | Quit +60 s processes/memory; five → twenty-thread cost | Same owned process tree; Desktop/mobile lifecycle policy | Process ancestry recorder; exit/scale sampling pending |
-| A11/A12 | Open/scroll/switch 2,000 messages; memory slope | Pinned synthetic transcript, 30-minute soak; both | Native scroll/soak recorder; 2,000-message fixture pending |
+| A11/A12 | Open/scroll/switch 2,000 messages; memory slope | Pinned synthetic transcript, 30-minute soak; both | Native scroll driver and 2,000-message fixture pending |
 | B1–B4 | Hello, request anatomy, fixed code question, repo-rule canary | Same model/config as bare CLI control; Desktop/helper/mobile | Usage/context fixtures; side-call token capture/redacted categorization pending |
 | C1 | Orchestrated build → correctness, elapsed time, tokens | Pinned four-work-item repository; helper/Desktop | Graph fixtures; scored benchmark workload pending |
 | C2–C6 | Follow-up delivery, composer lock, killed agent, network loss, restart | Owned replay processes and fault points; both | Transport/creation/recovery tests; native fault journeys pending |
 | LF2 | Complete/reopen/move/claim → state, membership/count pixels, committed reconciliation | 10k Tasks, held/reordered responses; both | Domain receipts and model tests; native driver pending |
 | LF3 | Cached/recent A→B→A → highlight, retained content, validated input | Retained/cold/evicted workspace; both | Native `session_return`, input recorder, navigation signposts; phone retention and per-gesture correlation pending |
-| LF4 | Wave disclosure → local route/arrow, visible children | Warm/cold/held child reads; Desktop, phone picker | Hierarchy native journeys; actual disclosure/pixel correlation pending |
+| LF4 | Wave disclosure → local route/arrow, visible children | Warm/cold/held child reads; Desktop, phone picker | Disclosure driver and pixel correlation pending |
 | LF5 | File/layout save, review/delivery → local feedback and confirmed result | Base-revision conflict, held writer; both where supported | `file_edit_refresh`, layout/PR fixtures; generalized operation projection pending |
 | LF6 | Multi-window consistency; remote background/reconnect | Two windows/devices, epoch reset and lost reply; both | Transport fixtures; multi-window native journey pending |
 
 Numeric experience budgets await a week of event-to-presented-frame live data.
-The quiet-host comparison workflow below remains available but parked: it has
-not produced a qualified baseline. Interleaved parent/candidate runs on the same
-loaded host will use the app journal, retaining each run’s conditions. Correctness gates require local
+The quiet-host comparison has yet to produce a qualified baseline.
+Interleaved parent/candidate runs on the same loaded host use the app journal
+to retain each run’s conditions. Correctness gates require local
 selection/disclosure before held I/O, exact-identity attachment, no duplicate send,
-and operation-local rollback. Headless projection time is not gesture or paint time.
+and operation-local rollback.
 
 `LF_PERF_OUTPUT` adds aggregate SQLite profile milliseconds and the number of
 profile callbacks, without SQL text or values. Zero elapsed milliseconds can be
@@ -319,3 +403,169 @@ not diagnose a lock bottleneck. Git Trace2 and provider milestones remain separa
 Separate repository discovery, Rust mutex waits, planning and provider calls from
 SQLite profile time when collecting backend traces. A microbenchmark cannot
 establish the latency of the native interaction.
+
+### Wire-28 release baseline (775 Works, 5 trials, 50 ms RTT)
+
+`desktop_native` draw ceilings are release baselines with headroom, not the
+original 16 ms goals: the SwiftUI mount and page-jump draws measure 0.1–1 s
+on this store. Only `open_echo_action` and `close_echo_action` keep the 16 ms
+ceiling. The `desktop_server` quiet phase includes about 30 git observations
+from live Workspaces (31 spawns in 35 s), so its spawn ceiling is 45.
+
+### Protocol-35 release baseline
+
+**Both runs exited 1.** The laptop copy failed `db_writes: spawns 1 > 0`.
+The mini copy failed `quiet: store_opens 4 > 2`, counting physical SQLite
+connections. All 22 native metrics had the requested
+samples on each route, with zero errors and no native ceiling violations.
+The original frame targets remain unmet.
+
+Laptop and mini name the **source stores**. Both Step 5E snapshots ran
+separately on the same host, each with one reachable disposable Machine.
+The driver added one Work to each copy for navigation and attendance.
+
+| Copy | Report time (2026-12-14 UTC) | Active Works | Cached Works | Trials per route |
+|---|---|---:|---:|---:|
+| Mini | 22:39:30 | 905 | 906 | 1 |
+| Laptop | 22:42:15 | 857 | 858 | 5 |
+
+- Checkout `7caf7534899cca8bf2222f18a3ad2e41cee2d496`, Swift release,
+  macOS 26.7.4, Apple Swift 6.2.3 (`swiftlang-6.2.3.3.21 clang-1700.6.3.2`).
+- Release `lf 0.16.1+7caf75348 (build 7caf75348 on v0.16.1)`, observed wire 35,
+  executable SHA-256 `8ebe9c1ed8255396181169434dd984aacbe5d3ef407dd2aff3859f61ea56498e`.
+
+Use a separate report for each snapshot.
+
+```sh
+export LOOPFLOW_TEST_LF="$PWD/target/release/lf"
+uv run python scripts/benchmarks/desktop_latency.py --db "$MINI_DB" --runs 1 --rtt-ms 50 --min-works 0 --native --report "$MINI_REPORT"
+uv run python scripts/benchmarks/desktop_latency.py --db "$LAPTOP_DB" --runs 5 --rtt-ms 50 --min-works 0 --native --report "$LAPTOP_REPORT"
+```
+
+Times below are milliseconds. Laptop cells show **median / maximum** across
+five trials. The runner uses the maximum for p95 at this sample count.
+Mini cells show a single observation per route. Neither run estimates a
+stable tail latency. A dash means no #2164 ceiling applies.
+
+#### Synchronous UI echo
+
+All four actions met the original 16 ms target on both routes. Only Attend
+and Unattend have #2164 action ceilings.
+
+| Metric | Source | #2164 | Target | Laptop local | Laptop 50 ms | Mini local | Mini 50 ms |
+|---|---|---:|---:|---:|---:|---:|---:|
+| `open_echo_action` | Copied store | <16 | <16 | 0.25 / 0.93 | 0.24 / 0.90 | 0.32 | 0.24 |
+| `close_echo_action` | Copied store | <16 | <16 | 0.10 / 0.48 | 0.12 / 0.14 | 0.10 | 0.19 |
+| `steer_echo_action` | Synthetic Session | — | <16 | 0.04 / 0.05 | 0.08 / 0.09 | 0.04 | 0.04 |
+| `checkpoint_echo_action` | Synthetic checkpoint | — | <16 | 0.06 / 0.12 | 0.06 / 0.24 | 0.06 | 0.05 |
+
+#### AppKit drawn frames
+
+A ✓ marks a target hit. Every other timing missed its original target.
+On the laptop copy, **14 of 15 missed locally and 15 of 15 at 50 ms RTT**.
+Steer drew in 7.02 ms locally at worst and 16.77 ms on the delayed route.
+The mini probe missed 12 of 15 locally and 11 of 15 on the delayed route.
+
+| Metric | Source | #2164 | Target | Laptop local | Laptop 50 ms | Mini local | Mini 50 ms |
+|---|---|---:|---:|---:|---:|---:|---:|
+| `cached_tree_draw` | Copied store | <2500 | <100 | 430.43 / 490.69 | 553.24 / 585.88 | 630.74 | 565.11 |
+| `work_page_switch_draw` | Copied store | <1500 | <16 | 31.64 / 66.70 | 81.37 / 117.89 | 36.35 | 121.17 |
+| `outliner_return_draw` | Copied store | — | <16 | 131.26 / 173.91 | 121.54 / 177.57 | 247.43 | 82.11 |
+| `open_echo_draw` | Copied store | <700 | <16 | 85.53 / 100.86 | 98.89 / 148.33 | 74.37 | 50.38 |
+| `close_echo_draw` | Copied store | <1500 | <16 | 172.59 / 196.35 | 174.77 / 215.07 | 166.76 | 138.64 |
+| `outliner_scroll_draw` | Copied store | <900 | <16.7 | 21.88 / 151.94 | 68.01 / 89.80 | 16.09 ✓ | 15.33 ✓ |
+| `outliner_filter_draw` | Copied store | <550 | <16.7 | 169.19 / 220.71 | 155.83 / 205.12 | 219.22 | 137.89 |
+| `palette_query_draw` | Copied store | — | <16.7 | 16.16 / 22.96 | 8.57 / 35.86 | 9.53 ✓ | 13.02 ✓ |
+| `streaming_work_switch_draw` | 6 synthetic PTYs | <1500 | <16 | 148.42 / 176.99 | 160.43 / 165.66 | 143.78 | 65.07 |
+| `steer_echo_draw` | Synthetic Session | <1400 | <16 | 5.19 / 7.02 ✓ | 10.93 / 16.77 | 5.40 ✓ | 8.45 ✓ |
+| `checkpoint_echo_draw` | Synthetic checkpoint | <700 | <16 | 16.93 / 27.79 | 22.92 / 116.24 | 55.88 | 11.71 ✓ |
+| `chat_to_tui_draw` | Synthetic PTY + Chat | <450 | <16 | 38.95 / 96.64 | 56.17 / 114.79 | 49.31 | 39.17 |
+| `tui_to_chat_draw` | Synthetic PTY + Chat | <300 | <16 | 54.88 / 94.57 | 21.04 / 58.88 | 85.93 | 32.20 |
+| `loaded_chat_to_tui_draw` | Synthetic PTY + Chat | — | <16 | 137.57 / 152.10 | 94.00 / 156.05 | 100.91 | 87.66 |
+| `loaded_tui_to_chat_draw` | Synthetic PTY + Chat | — | <16 | 221.45 / 284.26 | 265.23 / 405.36 | 292.33 | 408.99 |
+
+On the laptop copy's local route, Unattend took at most 0.48 ms to change
+state and 196.35 ms through draw.
+Returning to All Work without a write still took up to 173.91 ms. Cache
+decode, store creation and first mount together took up to 585.88 ms
+before any transport call. These timings isolate local work but cannot
+divide that cost between decoding, layout and drawing.
+
+Switching into an 80-item Chat took 221.45 ms at the local median versus
+54.88 ms for waiting Chat. Both use an in-memory transcript and a local
+PTY, so route differences here cannot establish an RTT effect. Returning
+to TUI includes creating a new surface. Wire 28 retained that surface.
+
+#### Receipts and server requests
+
+Steer and checkpoint measure submission through saved and accepted replies.
+The resize row counts redundant size calls after mount (target 0). The last
+four rows are separate server requests under six synthetic Session writers
+at 4 Hz each. Their times cannot be subtracted from the native draws.
+
+| Metric | Source | Laptop local | Laptop 50 ms | Mini local | Mini 50 ms |
+|---|---|---:|---:|---:|---:|
+| `steer_ack` | Synthetic Session | 24.29 / 51.61 | 93.08 / 122.16 | 26.51 | 132.47 |
+| `checkpoint_ack` | Synthetic checkpoint | 327.64 / 376.28 | 399.03 / 430.69 | 339.12 | 379.02 |
+| `toggle_pty_resizes` | Synthetic PTY + Chat | 0.00 / 0.00 | 0.00 / 0.00 | 0.00 | 0.00 |
+| `open_ack` | 6 synthetic writers | 3.82 / 4.22 | 57.75 / 59.57 | 11.04 | 54.64 |
+| `close_ack` | 6 synthetic writers | 2.63 / 6.31 | 53.97 / 62.77 | 6.77 | 58.56 |
+| `work_detail` | 6 synthetic writers | 13.71 / 43.93 | 70.16 / 84.39 | 11.62 | 64.43 |
+| `machine_state` | 6 synthetic writers | 32.09 / 53.58 | 82.91 / 129.77 | 18.83 | 59.72 |
+
+#### Server and SQLite phases
+
+The quiet phase kept the Work and fleet feeds open. The write phase added the six
+synthetic writers. Both copies missed the original CPU targets (≤1% quiet,
+≤5% writing) while staying under the #2164 CPU ceilings (≤12%, ≤35%).
+Peak thread counts stayed below 28. Bold counts exceeded #2164. Each phase
+has one observation per run.
+
+| Copy | Phase | Seconds | CPU | Peak threads | Spawns / limit | Opens / limit | Subscription frames |
+|---|---|---:|---:|---:|---:|---:|---:|
+| Laptop | Quiet | 35.1 | 5.16% | 19 | 2 / 45 | 1 / 2 | 2 |
+| Laptop | Writes | 10.1 | 15.91% | 16 | **1 / 0** | 0 / 2 | 19 |
+| Mini | Quiet | 35.1 | 2.62% | 19 | 0 / 45 | **4 / 2** | 4 |
+| Mini | Writes | 10.1 | 7.15% | 17 | 0 / 0 | 0 / 2 | 47 |
+
+| First reading on copied store | Laptop ms | Laptop statements / rows | Mini ms | Mini statements / rows |
+|---|---:|---:|---:|---:|
+| Machine state | 225.03 | 44 / 2413 | 10.48 | 28 / 112 |
+| Work tree | 41.83 | 17 / 1477 | 20.94 | 17 / 1885 |
+| Fleet | 85.22 | Unavailable | 13.16 | Unavailable |
+
+Synthetic writers waited 0.02 / 10.63 / 84.65 ms for `BEGIN IMMEDIATE`
+(laptop, 234 samples, median / p95 / maximum) and 0.03 / 5.08 / 255.79 ms
+(mini, 208 samples). Neither run recorded a lock timeout or a slow-write
+warning at startup or in steady state.
+
+#### Server diagnosis
+
+All four original laptop server-only repeats recorded one spawn during
+writes. The counter includes attempted subprocess launches such as Git.
+The release receipts have no call stacks.
+
+On fresh disposable copies, the same release executable and a debug build
+with temporary counter traces both reproduced the laptop spawn. Both
+diagnostics also denied file reads under `/Users`. These checks used only
+the server phases, with no native window. The instrumented build reported
+`lf 0.16.1+cf9c795d1.dirty`.
+
+- **Laptop.** During writes, settings resolution (`config::file_layers`)
+  loaded a `WorkContextWalk`. Repository discovery reached an existing
+  directory with no recognized worktree and fell back to
+  `git worktree list --porcelain -z` in `main_repo_root`. The same call chain
+  ran during quiet. The trace identifies the Git call, but cannot tie it
+  to a specific poller or to the synthetic writes. Any fix needs to
+  preserve discovery of bare repositories and separate Git directories.
+- **Mini.** Both checks counted one quiet-phase open. In the trace,
+  `refresh_local_usage_rollups` opened a read-only SQLite snapshot via
+  `open_unmigrated`. The four-open failure did not recur. Its original
+  call sites remain unknown.
+
+#### Unavailable observations
+
+Screen capture was disabled for both stores. The forced AppKit draws give
+no presentation timestamps, frame cadence or dropped-frame counts. Cache
+timing starts inside a running process, so launch-to-first-tree is unknown.
+The synthetic PTY does not establish resize delivery to a real Session.

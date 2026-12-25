@@ -65,6 +65,7 @@ const INITIAL_PLANNING_EPOCH: u32 = 1;
 const PLANNING_EPOCH_MIGRATIONS: &[(&str, u32)] = &[
     ("unify_work_tree", 2),
     ("personal_root_key_settings_usage_rollups", 3),
+    ("usage_routing", 4),
 ];
 
 pub fn catalog_planning_epoch() -> u32 {
@@ -103,7 +104,7 @@ pub(crate) fn migration_sqls() -> impl Iterator<Item = &'static str> {
 /// `-- draft: <name>` section carries it.
 #[doc(hidden)]
 pub fn migration_sql_for_test(name: &str) -> String {
-    migration_named(name)
+    migration_named(MIGRATIONS, name)
         .expect("migration is in the catalog")
         .sql
         .to_string()
@@ -120,7 +121,7 @@ pub fn unmerged_migrations() -> Vec<&'static str> {
 
 /// Whether the store includes this change, including a draft folded into a release.
 pub(crate) fn migration_is_applied(conn: &rusqlite::Connection, name: &str) -> StoreResult<bool> {
-    let Some(migration) = migration_named(name) else {
+    let Some(migration) = migration_named(MIGRATIONS, name) else {
         return Ok(false);
     };
     Ok(conn.query_row(
@@ -130,16 +131,17 @@ pub(crate) fn migration_is_applied(conn: &rusqlite::Connection, name: &str) -> S
     )?)
 }
 
-fn migration_named(name: &str) -> Option<&'static Migration> {
-    MIGRATIONS
-        .iter()
-        .find(|migration| migration.version == name)
-        .or_else(|| {
-            let marker = format!("-- draft: {name}");
-            MIGRATIONS
-                .iter()
-                .find(|migration| migration.sql.lines().any(|line| line == marker))
-        })
+fn migration_by_version<'a>(set: &'a [Migration], version: &str) -> Option<&'a Migration> {
+    set.iter().find(|migration| migration.version == version)
+}
+
+/// An expand step can also be a draft folded into a released batch.
+fn migration_named<'a>(set: &'a [Migration], name: &str) -> Option<&'a Migration> {
+    migration_by_version(set, name).or_else(|| {
+        let marker = format!("-- draft: {name}");
+        set.iter()
+            .find(|migration| migration.sql.lines().any(|line| line == marker))
+    })
 }
 
 #[cfg(any(test, feature = "test-support"))]
@@ -305,13 +307,12 @@ pub fn old_reader_recognizes(conn: &rusqlite::Connection) -> bool {
     applied_versions(conn).is_ok_and(|applied| applied.into_iter().eq(prior))
 }
 
-/// Validate the schema this binary already understands without advancing it.
-/// Every ordinary open of the Machine's shared store runs this: any build may
-/// reuse a store it can read, but only the install switch advances it.
+/// Validate the applied schema and report the first pending migration in the
+/// same snapshot. Only the install switch may advance the shared store.
 pub fn validate_sqlite_schema(
     build: &MigrationBuild,
     conn: &rusqlite::Connection,
-) -> StoreResult<()> {
+) -> StoreResult<Option<&'static Migration>> {
     _read_snapshot(conn, |conn| {
         validate_set(MIGRATIONS).map_err(StoreError::InvalidData)?;
         if !has_ledger(conn)? {
@@ -321,17 +322,22 @@ pub fn validate_sqlite_schema(
             ));
         }
         let applied = applied_versions(conn)?;
-        pending_migrations(build, conn, &applied, MIGRATIONS)?;
+        let pending = pending_migrations(build, conn, &applied, MIGRATIONS)?;
         validate_applied_checksums(conn, MIGRATIONS)?;
-        validate_applied_schema(build, conn, MIGRATIONS, &applied)
+        validate_applied_schema(build, conn, MIGRATIONS, &applied)?;
+        Ok(pending.first())
     })
 }
 
 /// Diagnose the release database in full: its schema and every stored foreign key.
-pub fn validate_sqlite(build: &MigrationBuild, conn: &rusqlite::Connection) -> StoreResult<()> {
+pub fn validate_sqlite(
+    build: &MigrationBuild,
+    conn: &rusqlite::Connection,
+) -> StoreResult<Option<&'static Migration>> {
     _read_snapshot(conn, |conn| {
-        validate_sqlite_schema(build, conn)?;
-        validate_foreign_keys(conn)
+        let pending = validate_sqlite_schema(build, conn)?;
+        validate_foreign_keys(conn)?;
+        Ok(pending)
     })
 }
 
@@ -399,12 +405,6 @@ fn _migration_transaction(
 }
 
 pub(crate) fn validate_persisted_json(conn: &rusqlite::Connection) -> StoreResult<()> {
-    // Dashboard intent is introduced by the current draft; older prefixes omit it.
-    let has_dashboards: bool = conn.query_row(
-        "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='dashboards')",
-        [],
-        |row| row.get(0),
-    )?;
     // Released stores still carry this field until delivery receipts take ownership.
     let mut failures = if conn.query_row(
         "SELECT EXISTS(SELECT 1 FROM pragma_table_info('tasks') WHERE name='pm_writeback_json')",
@@ -420,26 +420,6 @@ pub(crate) fn validate_persisted_json(conn: &rusqlite::Connection) -> StoreResul
     } else {
         Vec::new()
     };
-    if has_dashboards {
-        failures.extend(validate_json_column::<crate::work::selection::Selection>(
-            conn,
-            "dashboard_arrangements",
-            "dashboard_id",
-            "selection_json",
-        )?);
-        failures.extend(validate_json_column::<crate::work::selection::Arrangement>(
-            conn,
-            "dashboard_arrangements",
-            "dashboard_id",
-            "arrangement_json",
-        )?);
-        failures.extend(validate_json_column::<crate::work::selection::SlotLayout>(
-            conn,
-            "dashboards",
-            "id",
-            "slots_json",
-        )?);
-    }
     // A historical migration prefix has not moved delivery into pull_requests yet.
     let pr_table = if conn.query_row(
         "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='pull_requests')",
@@ -535,31 +515,16 @@ pub fn apply_sqlite_with_backup(
 ) -> StoreResult<()> {
     conn.busy_timeout(SQLITE_WRITE_BUSY_TIMEOUT)?;
     let lock = migration_lock(path)?;
+    let pending = requires_migration_sqlite(build, conn)?;
     conn.execute_batch("PRAGMA journal_mode = WAL;")?;
-    let result = match requires_migration_sqlite(build, conn) {
-        Ok(false) => Ok(()),
-        Ok(true) => {
-            let migrated = apply_sqlite_transaction(
-                build,
-                conn,
-                MigrationPurpose::Upgrade,
-                observers,
-                |conn| backup_before_migration(build, conn, path).map(|_| ()),
-            );
-            if migrated.is_ok() {
-                prune_migration_backups(path, 1);
-            }
-            migrated
-        }
-        Err(error) => Err(error),
-    };
-    let unlock = lock
-        .unlock()
-        .map_err(|error| StoreError::InvalidData(format!("release migration lock: {error}")));
-    match result {
-        Err(error) => Err(error),
-        Ok(()) => unlock,
+    if pending {
+        apply_sqlite_transaction(build, conn, MigrationPurpose::Upgrade, observers, |conn| {
+            backup_before_migration(build, conn, path).map(|_| ())
+        })?;
+        prune_migration_backups(path, 1);
     }
+    lock.unlock()
+        .map_err(|error| StoreError::InvalidData(format!("release migration lock: {error}")))
 }
 
 fn backup_before_migration(
@@ -603,11 +568,7 @@ fn backup_before_migration(
     let temporary_path = path.with_file_name(unique);
     // An APFS clone shares blocks, so the backup costs nothing at any size.
     // Folding its WAL in keeps the published generation one file.
-    let sealed = super::copy::snapshot(path, &temporary_path).and_then(|()| {
-        let backup = rusqlite::Connection::open(&temporary_path)?;
-        backup.query_row("PRAGMA journal_mode = DELETE", [], |_| Ok(()))?;
-        Ok(())
-    });
+    let sealed = super::copy::sealed_snapshot(path, &temporary_path);
     if let Err(error) = sealed {
         remove_with_sidecars(&temporary_path);
         return Err(error);
@@ -825,7 +786,8 @@ fn apply_set_with_purpose(
     {
         let parent_history = migration_prefix_fingerprint(&set[..applied.len() + offset]);
         migration_preflight(conn, migration, guards, purpose, observers)?;
-        let sql = if migration_contains(migration, "unify_work_tree") {
+        let unifies_work = migration_contains(migration, "unify_work_tree");
+        let sql = if unifies_work {
             // A released batch can carry other cuts before unification.
             let (before, unify) = migration
                 .sql
@@ -837,6 +799,11 @@ fn apply_set_with_purpose(
         } else {
             migration.sql
         };
+        let splits_settings =
+            migration_contains(migration, "personal_root_key_settings_usage_rollups");
+        if unifies_work || splits_settings {
+            check_pending_plan_sync(conn, splits_settings)?;
+        }
         conn.execute_batch(sql)?;
         convert_released_data(conn, migration.sql)?;
         backfill_known_checksums(conn, set)?;
@@ -909,6 +876,50 @@ fn convert_project_content(conn: &rusqlite::Connection) -> StoreResult<()> {
         )?;
     }
     Ok(())
+}
+
+// Both migrations erase the retry page. Resending under a new sequence can
+// overwrite a newer Hub edit. Even after acknowledgement, a pending v2
+// settings map can omit keys that only the original Hub knows to delete.
+fn check_pending_plan_sync(conn: &rusqlite::Connection, splits_settings: bool) -> StoreResult<()> {
+    let blockers = conn
+        .prepare(
+            "SELECT repository_id,hub_id,seq FROM plan_outgoing
+             WHERE page IS NOT NULL
+             UNION ALL
+             SELECT COALESCE(r.id,'(no selected plan)'),c.peer,NULL FROM plan_carriers c
+             LEFT JOIN repository_plans r ON r.repo=c.repo AND r.selected=1
+             WHERE ?1 AND c.carrier='hub' AND EXISTS (
+                 SELECT 1 FROM plan_unsent u
+                 WHERE u.repo=c.repo AND u.owner_table='tasks' AND u.field='settings'
+             )
+             ORDER BY repository_id",
+        )?
+        .query_map([splits_settings], |row| {
+            let repository: String = row.get(0)?;
+            let hub: String = row.get(1)?;
+            let detail = match row.get::<_, Option<i64>>(2)? {
+                Some(seq) => format!("sequence {seq} (unacknowledged upload)"),
+                None => "unsent settings (upgrading could restore removed keys)".into(),
+            };
+            Ok(format!("  repository {repository}, hub {hub}, {detail}"))
+        })?
+        .collect::<Result<Vec<_>, _>>()?;
+    if blockers.is_empty() {
+        return Ok(());
+    }
+    Err(StoreError::InvalidData(format!(
+        "Finish plan sync before upgrading. The store is unchanged.\n{}\n\
+         Pause edits. If either side already upgraded, a page is unreadable or you cannot verify \
+         the pairing or finish syncing, stop and preserve both stores and backups. Do not clear \
+         the queue, switch hubs or downgrade.\n\
+         On compatible old builds, verify each spoke's original repository (`lf repo`) and remote \
+         hub (`lf repo tracker --json`, hub.machine_id). A local hub can report zero without syncing.\n\
+         Run `lf task sync` (v0.16.1) or `lf work sync` (v2) without an issue ID. Resolve errors \
+         and `not taken` refusals. Repeat until `nothing unsent` and confirm with `lf repo tracker`. \
+         Let the original hub sync rentals. Upgrade together once all senders finish.",
+        blockers.join("\n")
+    )))
 }
 
 fn migration_preflight(
@@ -1005,7 +1016,7 @@ fn migration_prefix_fingerprint(prefix: &[Migration]) -> String {
     let mut digest = Sha256::new();
     digest.update((prefix.len() as u64).to_be_bytes());
     for migration in prefix {
-        hash_text(&mut digest, &migration.version());
+        hash_text(&mut digest, migration.version);
         hash_text(&mut digest, &migration_checksum(migration));
     }
     hex::encode(digest.finalize())
@@ -1037,7 +1048,7 @@ fn backfill_known_checksums(conn: &rusqlite::Connection, set: &[Migration]) -> S
         .query_map([], |row| row.get::<_, String>(0))?
         .collect::<Result<Vec<_>, _>>()?;
     for version in missing {
-        if let Some(migration) = set.iter().find(|migration| migration.version() == version) {
+        if let Some(migration) = migration_by_version(set, &version) {
             conn.execute(
                 "UPDATE schema_migrations SET checksum = ?1
                  WHERE version = ?2 AND checksum IS NULL",
@@ -1061,7 +1072,7 @@ fn insert_applied_migration(
                 source_identity, source_revision, package_version
              ) VALUES (?1, unixepoch(), ?2, ?3, ?4, ?5, ?6, ?7)",
             (
-                migration.version(),
+                migration.version,
                 migration_checksum(migration),
                 parent_history,
                 build.provenance,
@@ -1073,36 +1084,68 @@ fn insert_applied_migration(
     } else {
         conn.execute(
             "INSERT INTO schema_migrations (version, applied_at) VALUES (?1, unixepoch())",
-            [migration.version()],
+            [migration.version],
         )?;
     }
-    carry_reader_floor(conn, migration)
-}
-
-/// Builds released before the floor's deletion read `reader_floor` on every row past
-/// their own head, and a row with none names itself, so one NULL there refuses them.
-/// This build reads it for nothing: the new row repeats the ledger's newest floor so
-/// those builds stay admitted past additive migrations. Task f5981e removes this 30
-/// days after that release.
-fn carry_reader_floor(conn: &rusqlite::Connection, migration: &Migration) -> StoreResult<()> {
-    if ledger_has_reader_floor(conn)? {
+    // Additive rows default to NULL. All marked migrations follow the column addition.
+    if let Some(floor) = super::migration_catalog::reader_floor(migration.version, migration.sql) {
         conn.execute(
-            "UPDATE schema_migrations SET reader_floor = (
-                SELECT reader_floor FROM schema_migrations
-                WHERE reader_floor IS NOT NULL ORDER BY applied_at DESC, rowid DESC LIMIT 1
-             ) WHERE version = ?1",
-            [migration.version()],
+            "UPDATE schema_migrations SET reader_floor = ?1 WHERE version = ?2",
+            (floor, migration.version),
         )?;
     }
     Ok(())
 }
 
-fn ledger_has_reader_floor(conn: &rusqlite::Connection) -> StoreResult<bool> {
-    Ok(conn.query_row(
+/// Lightweight readers may open pre-ledger databases. Check only constraints
+/// imposed by unknown migrations: known rows can contain legacy release numbers.
+pub(crate) fn check_reader_floor(conn: &rusqlite::Connection) -> StoreResult<()> {
+    _read_snapshot(conn, |conn| {
+        refuse_unmet_reader_floor(None, conn, MIGRATIONS)
+    })
+}
+
+fn refuse_unmet_reader_floor(
+    build: Option<&MigrationBuild>,
+    conn: &rusqlite::Connection,
+    set: &[Migration],
+) -> StoreResult<()> {
+    let has_floor: bool = conn.query_row(
         "SELECT EXISTS(SELECT 1 FROM pragma_table_info('schema_migrations') WHERE name='reader_floor')",
         [],
         |row| row.get(0),
-    )?)
+    )?;
+    if !has_floor {
+        return Ok(());
+    }
+    let mut stmt = conn.prepare(
+        "SELECT version, reader_floor FROM schema_migrations WHERE reader_floor IS NOT NULL",
+    )?;
+    let mut rows = stmt.query([])?;
+    while let Some(row) = rows.next()? {
+        let version: String = row.get(0)?;
+        if migration_by_version(set, &version).is_some() {
+            continue;
+        }
+        let floor: String = row.get(1)?;
+        if floor != version && migration_named(set, &floor).is_some() {
+            continue;
+        }
+        let head = ledger_head(conn)?;
+        let migrated = last_migrated_by(conn)
+            .map(|by| format!(", last migrated by lf {by}"))
+            .unwrap_or_default();
+        let current = build
+            .map(|b| format!("lf {}", b.version))
+            .unwrap_or_else(|| "This build".to_owned());
+        let latest = set.last().map_or("none", |m| m.version);
+        return Err(StoreError::InvalidData(format!(
+            "this Loopflow database requires a build that knows migration `{floor}` \
+             (imposed by `{version}`, store head `{head}`{migrated}). \
+             {current} knows through `{latest}`. Keep loopflow.db and run `lf install`."
+        )));
+    }
+    Ok(())
 }
 
 fn validate_applied_checksums(conn: &rusqlite::Connection, set: &[Migration]) -> StoreResult<()> {
@@ -1118,7 +1161,7 @@ fn validate_applied_checksums(conn: &rusqlite::Connection, set: &[Migration]) ->
     })?;
     for row in rows {
         let (version, checksum) = row?;
-        let Some(migration) = set.iter().find(|migration| migration.version() == version) else {
+        let Some(migration) = migration_by_version(set, &version) else {
             // Callers check history first; only a newer build's tail reaches here.
             continue;
         };
@@ -1323,8 +1366,8 @@ fn validate_divergent_schema(
 
 /// The migrations still to run, given what the database has already applied.
 ///
-/// A history that starts with all of `set` owes nothing, however long its tail:
-/// a newer lf extended it. Otherwise the applied versions must be exactly the
+/// A history extending `set` owes nothing if this build meets every reader
+/// floor in the tail. Otherwise the applied versions must be exactly the
 /// leading run of `set`: a database that skipped a migration, or that carries one
 /// this binary does not know, cannot be brought forward by running the tail.
 ///
@@ -1337,29 +1380,32 @@ fn pending_migrations<'a>(
     applied: &[String],
     set: &'a [Migration],
 ) -> StoreResult<&'a [Migration]> {
-    let known: Vec<String> = set.iter().map(Migration::version).collect();
-    if applied.starts_with(&known) {
-        return Ok(&[]);
+    if applied
+        .iter()
+        .zip(set)
+        .all(|(version, migration)| version == migration.version)
+    {
+        if applied.len() > set.len() {
+            refuse_unmet_reader_floor(Some(build), conn, set)?;
+            return Ok(&[]);
+        }
+        return Ok(&set[applied.len()..]);
     }
-    if let Some(version) = applied.iter().find(|version| !known.contains(version)) {
-        return if MigrationId::parse_version(version).is_some()
-            || super::migration_catalog::is_slug(version)
-        {
-            Err(StoreError::InvalidData(format!(
-                "database migration {version} is unknown to lf {} (latest known {}); a newer lf migrated this store; run `lf install`",
-                build.version,
-                set.last()
-                    .map(Migration::version)
-                    .unwrap_or_else(|| "none".to_string())
-            )))
-        } else {
-            Err(incompatible(build, conn))
-        };
-    }
-    if !known.starts_with(applied) {
+    let Some(version) = applied
+        .iter()
+        .find(|v| migration_by_version(set, v).is_none())
+    else {
+        return Err(incompatible(build, conn));
+    };
+    if MigrationId::parse_version(version).is_none() && !super::migration_catalog::is_slug(version)
+    {
         return Err(incompatible(build, conn));
     }
-    Ok(&set[applied.len()..])
+    Err(StoreError::InvalidData(format!(
+        "database migration {version} is unknown to lf {} (latest known {}); a newer lf migrated this store; run `lf install`",
+        build.version,
+        set.last().map_or("none", |m| m.version)
+    )))
 }
 
 /// Migrations an installed candidate would apply. Ordinary readers can use a
@@ -1420,10 +1466,7 @@ fn applied_versions(conn: &rusqlite::Connection) -> StoreResult<Vec<String>> {
 /// a programmer error caught by the tests, never a condition a user can create.
 pub fn validate_set(set: &[Migration]) -> Result<(), String> {
     for (index, migration) in set.iter().enumerate() {
-        if set[..index]
-            .iter()
-            .any(|earlier| earlier.version == migration.version)
-        {
+        if migration_by_version(&set[..index], migration.version).is_some() {
             return Err(format!("migration {} appears twice", migration.version));
         }
     }
@@ -1433,21 +1476,30 @@ pub fn validate_set(set: &[Migration]) -> Result<(), String> {
 /// A database matches only if its complete product schema matches the schema the
 /// migration chain builds. Names alone miss type, constraint, index, trigger,
 /// and foreign-key drift.
+fn matches_schema(conn: &rusqlite::Connection, set: &[Migration]) -> StoreResult<bool> {
+    let expected = expected_schema(set.iter().map(|migration| migration.sql))?;
+    Ok(*product_schema(conn)? == *expected)
+}
+
+/// Offline data repairs must know every table and trigger in the store.
+pub(crate) fn current_schema(conn: &rusqlite::Connection) -> StoreResult<bool> {
+    matches_schema(conn, MIGRATIONS)
+}
+
 fn validate_schema(
     build: &MigrationBuild,
     conn: &rusqlite::Connection,
     set: &[Migration],
 ) -> StoreResult<()> {
-    let expected = expected_schema(set.iter().map(|migration| migration.sql))?;
-    if *product_schema(conn)? != *expected {
+    if !matches_schema(conn, set)? {
         return Err(incompatible(build, conn));
     }
     Ok(())
 }
 
 /// Validate what this build's catalog says the applied history built. A store a
-/// newer build extended has no schema this catalog can name: SQLite reports
-/// anything this build reads that is gone, at the statement that reads it.
+/// newer build extended has no schema this catalog can name. For that case
+/// pending_migrations already checked the unknown tail's reader floors.
 fn validate_applied_schema(
     build: &MigrationBuild,
     conn: &rusqlite::Connection,
@@ -1525,29 +1577,19 @@ pub fn latest_known_version() -> String {
         .unwrap_or_else(|| "none".to_string())
 }
 
-/// The next migration this binary knows that the store has not applied, or
-/// `None` when the store has reached this binary's frontier.
-///
-/// Call only after [`validate_sqlite_schema`] has confirmed the applied history is a
-/// clean recognized prefix; then `pending_migrations` cannot error and this is a
-/// pure "is the store behind me?" question. An ordinary open of the shared store
-/// refuses when this is `Some`: the running binary's code may query columns that
-/// pending migration adds, so reusing the older schema would only fail later.
-pub fn pending_shared_migration(
-    build: &MigrationBuild,
-    conn: &rusqlite::Connection,
-) -> StoreResult<Option<String>> {
-    let applied = applied_versions(conn)?;
-    Ok(pending_migrations(build, conn, &applied, MIGRATIONS)?
-        .first()
-        .map(Migration::version))
-}
-
 pub fn latest_applied_version_sqlite(conn: &rusqlite::Connection) -> StoreResult<Option<String>> {
     if !has_ledger(conn)? {
         return Ok(None);
     }
-    Ok(applied_versions(conn)?.last().cloned())
+    Ok(ledger_head(conn).optional()?)
+}
+
+fn ledger_head(conn: &rusqlite::Connection) -> rusqlite::Result<String> {
+    conn.query_row(
+        "SELECT version FROM schema_migrations ORDER BY applied_at DESC, rowid DESC LIMIT 1",
+        [],
+        |row| row.get(0),
+    )
 }
 
 /// Whether this database still owes migration work.
@@ -1780,17 +1822,18 @@ mod tests {
         assert_eq!(store_planning_epoch(&conn).unwrap(), Some(1));
 
         let conn = open();
-        let boundary = "personal_root_key_settings_usage_rollups";
+        let boundary = "usage_routing";
         apply_before_migration(&observers(), &build(), &conn, boundary);
-        // If both boundaries ship in one batch, its ledger row marks both.
-        let before = if section("unify_work_tree").index < section(boundary).index {
-            2
-        } else {
-            1
-        };
+        // If boundaries ship in one batch, its ledger row marks all of them.
+        let before = super::PLANNING_EPOCH_MIGRATIONS
+            .iter()
+            .filter(|(name, _)| section(name).index < section(boundary).index)
+            .map(|(_, epoch)| *epoch)
+            .max()
+            .unwrap_or(super::INITIAL_PLANNING_EPOCH);
         assert_eq!(store_planning_epoch(&conn).unwrap(), Some(before));
         upgrade_from_migration(&observers(), &build(), &conn, boundary);
-        assert_eq!(store_planning_epoch(&conn).unwrap(), Some(3));
+        assert_eq!(store_planning_epoch(&conn).unwrap(), Some(4));
         apply_newer_migration(
             &observers(),
             &build(),
@@ -1798,7 +1841,232 @@ mod tests {
             "CREATE TABLE unrelated (id INTEGER);",
         )
         .unwrap();
-        assert_eq!(store_planning_epoch(&conn).unwrap(), Some(3));
+        assert_eq!(store_planning_epoch(&conn).unwrap(), Some(4));
+    }
+
+    #[test]
+    fn work_local_backfills_overlapping_and_independent_machine_facts() {
+        let conn = open();
+        let slug = "single_writer_run_session_steer_move";
+        apply_before_migration(&observers(), &build(), &conn, slug);
+        conn.execute_batch(r#"
+            INSERT INTO repository_plans(id,repo,selected) VALUES('repo_11111111111111111111111111111111','/repo',1);
+            INSERT INTO tasks(id,repository_id,issue_identifier,created_at) VALUES
+                ('task_11111111111111111111111111111111','repo_11111111111111111111111111111111','PROOF-1',1),
+                ('task_22222222222222222222222222222222','repo_11111111111111111111111111111111','PROOF-2',1),
+                ('task_33333333333333333333333333333333','repo_11111111111111111111111111111111','PROOF-3',1);
+            INSERT INTO work_pins(work_id,pinned_at) VALUES
+                ('task_11111111111111111111111111111111',10);
+            INSERT INTO task_pauses(task_id,paused_at,paused_by,stopping_sessions) VALUES
+                ('task_11111111111111111111111111111111',20,'{"kind":"person","name":"Ada"}','[{"session":123,"members":[[123,456]]}]');
+            INSERT INTO task_completion_requests(task_id,request,error) VALUES
+                ('task_11111111111111111111111111111111',30,'Merge required'),
+                ('task_22222222222222222222222222222222',31,NULL);
+        "#).unwrap();
+        upgrade_from_migration(&observers(), &build(), &conn, slug);
+
+        let facts: Vec<serde_json::Value> = conn
+            .prepare("SELECT json_array(open_at,paused_at,json_extract(paused_by,'$.name'),
+                       json_extract(stopping_sessions,'$[0].session'),completion_request,completion_error)
+                      FROM work_local ORDER BY work_id")
+            .unwrap()
+            .query_map([], |row| row.get::<_, String>(0))
+            .unwrap()
+            .map(|row| serde_json::from_str(&row.unwrap()).unwrap())
+            .collect();
+        assert_eq!(
+            facts,
+            [
+                serde_json::json!([10, 20, "Ada", 123, 30, "Merge required"]),
+                serde_json::json!([null, null, null, null, 31, null]),
+            ],
+        );
+    }
+
+    #[test]
+    fn work_moves_name_each_move_and_carry_its_id_in_the_sent_packet() {
+        let conn = open();
+        let slug = "single_writer_run_session_steer_move";
+        apply_before_migration(&observers(), &build(), &conn, slug);
+        conn.execute_batch(r#"
+            INSERT INTO repository_plans(id,repo,selected) VALUES('repo_11111111111111111111111111111111','/repo',1);
+            INSERT INTO tasks(id,repository_id,issue_identifier,created_at) VALUES
+                ('task_11111111111111111111111111111111','repo_11111111111111111111111111111111','PROOF-1',1);
+            INSERT INTO task_moves(task_id,from_machine_id,to_machine_id,state,at,claim_id,payload) VALUES
+                ('task_11111111111111111111111111111111','home_a','home_b','arrived',5,NULL,NULL),
+                ('task_11111111111111111111111111111111','home_b','home_c','sent',9,'own_1','{"task":{"task_id":"t"}}');
+        "#).unwrap();
+        upgrade_from_migration(&observers(), &build(), &conn, slug);
+
+        let rows: Vec<(String, String, Option<String>, Option<String>)> = conn
+            .prepare(
+                "SELECT move_id,state,packet_json,arrival_receipt_json FROM work_moves ORDER BY id",
+            )
+            .unwrap()
+            .query_map([], |row| {
+                Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+            })
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        let [(arrived, _, None, Some(receipt)), (sent, state, Some(packet), None)] = &rows[..]
+        else {
+            panic!("{rows:?}");
+        };
+        assert_eq!(state, "sent");
+        assert_ne!(arrived, sent);
+        loopflow_model::durable::MoveId::parse(sent).unwrap();
+        let receipt: serde_json::Value = serde_json::from_str(receipt).unwrap();
+        assert_eq!(receipt["move_id"], arrived.as_str());
+        assert_eq!(receipt["to_machine_id"], "home_b");
+        let packet: serde_json::Value = serde_json::from_str(packet).unwrap();
+        assert_eq!(packet["task"]["move_id"], sent.as_str());
+    }
+
+    #[test]
+    fn session_threads_backfill_to_latest_active_owner_and_keep_recording_inputs() {
+        let conn = open();
+        let slug = "single_writer_run_session_steer_move";
+        apply_before_migration(&observers(), &build(), &conn, slug);
+        conn.execute_batch(
+            "INSERT INTO agent_sessions(id,title,title_source,input_published,cwd,created_at,provider,provider_thread,completed_at) VALUES
+                ('early','t','generated',0,'/',10,'claude','shared',NULL),
+                ('late','t','generated',0,'/',20,'claude','shared',NULL),
+                ('closed','t','generated',0,'/',30,'claude','shared',40),
+                ('solo','t','generated',0,'/',30,'codex','own',NULL);
+             INSERT INTO session_events(session_id,kind,receipt_key,provider_thread,observed_at,payload)
+             VALUES('early','captured','pre-upgrade','input-only',10,'{\"provider\":\"pi\"}');",
+        ).unwrap();
+        upgrade_from_migration(&observers(), &build(), &conn, slug);
+        let owner = |provider: &str, thread: &str| -> String {
+            conn.query_row(
+                "SELECT session_id FROM session_threads WHERE provider=?1 AND provider_thread=?2",
+                [provider, thread],
+                |row| row.get(0),
+            )
+            .unwrap()
+        };
+        assert_eq!(owner("claude", "shared"), "late");
+        assert_eq!(owner("codex", "own"), "solo");
+        assert_eq!(owner("pi", "input-only"), "early");
+        assert!(conn
+            .execute(
+                "UPDATE agent_sessions SET provider='codex',provider_thread='own' WHERE id='early'",
+                [],
+            )
+            .unwrap_err()
+            .to_string()
+            .contains("another Session"));
+        conn.execute_batch(
+            "INSERT INTO session_inputs(session_id,receipt_key,provider_thread,observed_at,payload)
+             VALUES('early','follows','first',50,'{}');
+             UPDATE session_inputs SET provider_thread='next' WHERE receipt_key='follows';
+             UPDATE session_inputs SET provider_thread='shared' WHERE receipt_key='follows';
+             UPDATE agent_sessions SET provider_thread='shared' WHERE id='solo';",
+        )
+        .unwrap();
+        assert_eq!(owner("claude", "first"), "early");
+        assert_eq!(owner("claude", "next"), "early");
+        assert_eq!(
+            owner("claude", "shared"),
+            "late",
+            "a recording never takes ownership"
+        );
+        assert_eq!(
+            owner("codex", "shared"),
+            "solo",
+            "ownership includes the provider"
+        );
+    }
+
+    #[test]
+    fn session_inputs_take_the_captures_and_keep_every_reference_to_them() {
+        let conn = open();
+        let slug = "single_writer_run_session_steer_move";
+        apply_before_migration(&observers(), &build(), &conn, slug);
+        conn.execute_batch(
+            r#"INSERT INTO agent_sessions(id,title,title_source,input_published,cwd,created_at) VALUES
+                ('session','t','generated',1,'/',1);
+            INSERT INTO session_events(seq,session_id,kind,receipt_key,observed_at,payload,provider_thread,turn_status) VALUES
+                (7,'session','captured','input-1',1,'{"artifact_key":"input-1"}','thread-1','completed');
+            INSERT INTO session_events(seq,session_id,kind,receipt_key,observed_at,payload,captured_event,provider_thread,provider_turn) VALUES
+                (8,'session','started','',2,'{}',7,'thread-1','turn-1'),
+                (9,'session','observed','input-1:manifest.json',3,'{}',7,NULL,NULL);
+            UPDATE agent_sessions SET current_capture=7 WHERE id='session';
+            INSERT INTO machines(id,created_at,observed_at) VALUES('peer',1,1);
+            INSERT INTO machine_records(origin_machine_id,kind,key,row,observed_at) VALUES
+                ('peer','session_event','7','{"kind":"captured","session_id":"remote","receipt_key":"remote-input"}',1),
+                ('peer','session_event','8','{"kind":"started","session_id":"remote"}',1);"#,
+        )
+        .unwrap();
+        upgrade_from_migration(&observers(), &build(), &conn, slug);
+
+        let input: (i64, String, Option<String>, Option<String>) = conn
+            .query_row(
+                "SELECT seq,receipt_key,provider_thread,turn_status FROM session_inputs",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+            )
+            .unwrap();
+        assert_eq!(
+            input,
+            (
+                7,
+                "input-1".into(),
+                Some("thread-1".into()),
+                Some("completed".into())
+            )
+        );
+        let events: Vec<(i64, String, Option<i64>)> = conn
+            .prepare("SELECT seq,kind,captured_event FROM session_events ORDER BY seq")
+            .unwrap()
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert_eq!(
+            events,
+            [
+                (8, "started".into(), Some(7)),
+                (9, "observed".into(), Some(7))
+            ]
+        );
+        let current: String = conn
+            .query_row(
+                "SELECT i.receipt_key FROM agent_sessions s JOIN session_inputs i ON i.seq=s.current_capture",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(current, "input-1");
+        assert!(conn
+            .prepare("PRAGMA foreign_key_check")
+            .unwrap()
+            .query([])
+            .unwrap()
+            .next()
+            .unwrap()
+            .is_none());
+        let copies: Vec<String> = conn
+            .prepare("SELECT key FROM machine_records ORDER BY key")
+            .unwrap()
+            .query_map([], |row| row.get(0))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert_eq!(copies, ["8", "input:7"]);
+        // Nothing records an input as an event any more, and an input never changes.
+        assert!(conn
+            .execute(
+                "INSERT INTO session_events(session_id,kind,receipt_key,observed_at,payload) VALUES('session','captured','input-2',4,'{}')",
+                [],
+            )
+            .is_err());
+        assert!(conn
+            .execute("UPDATE session_inputs SET payload='{}' WHERE seq=7", [])
+            .unwrap_err()
+            .to_string()
+            .contains("immutable"));
     }
 
     #[test]
@@ -2051,7 +2319,7 @@ mod tests {
     }
 
     #[test]
-    fn work_settings_cutover_requeues_frozen_intent_and_preserves_machine_local_values() {
+    fn work_settings_cutover_queues_shared_keys_and_keeps_machine_local_values() {
         use loopflow_model::plan::PlanField;
         use serde_json::json;
 
@@ -2074,17 +2342,12 @@ mod tests {
                 VALUES('/repo','hub','hub',99,1);
              INSERT INTO plan_received(repository_id,sender_machine,seq,not_taken) VALUES
                 ('repo_11111111111111111111111111111111','spoke',7,
-                 '[{"kind":"work","id":"repo_11111111111111111111111111111111","reason":"old settings refusal"}]');"#,
-        )
-        .unwrap();
-        let frozen = json!({
-            "records": [{"kind":"work","id":repo,"fields":[
-                {"field":"settings","value":{"yolo":true,"skills":{"implement":{"agent":"codex"}}}}
-            ]}],"next":null
-        });
-        conn.execute(
-            "INSERT INTO plan_outgoing(repository_id,hub_id,seq,page) VALUES(?1,'hub',7,?2)",
-            rusqlite::params![repo, frozen.to_string()],
+                 '[{"kind":"work","id":"repo_11111111111111111111111111111111","reason":"old settings refusal"}]');
+             INSERT INTO plan_outgoing(repository_id,hub_id,seq)
+                VALUES('repo_11111111111111111111111111111111','hub',7);
+             -- A whole record can still bootstrap. Explicit settings edits must sync first.
+             INSERT INTO plan_unsent(repo,owner_table,owner_id,field)
+                VALUES('/repo','tasks','repo_11111111111111111111111111111111','');"#,
         )
         .unwrap();
         upgrade_from_migration(&observers(), &build(), &conn, slug);
@@ -2111,23 +2374,13 @@ mod tests {
             store.plan_carrier("/repo").unwrap().unwrap().seen_seq,
             Some(99)
         );
+        let scope = store.plan_scope("/repo").unwrap().unwrap();
         let page = store
-            .plan_records_since(
-                "/repo",
-                &store.plan_scope("/repo").unwrap().unwrap(),
-                101,
-                usize::MAX,
-            )
+            .plan_records_since("/repo", &scope, 101, usize::MAX)
             .unwrap();
-        assert_eq!(page.records.len(), 4);
+        assert_eq!(page.records.len(), 3);
         let (next, _) = store
-            .stage_plan_upload(
-                "/repo",
-                &store.plan_scope("/repo").unwrap().unwrap(),
-                "hub",
-                None,
-                usize::MAX,
-            )
+            .stage_plan_upload("/repo", &scope, "hub", None, usize::MAX)
             .unwrap()
             .unwrap();
         assert_eq!(next.sender_seq, 8);
@@ -2150,7 +2403,7 @@ mod tests {
         };
         assert_eq!(value("skills.implement.agent"), Some(json!("pi")));
         assert_eq!(value("context.docs"), Some(json!(["a.md", "b.md"])));
-        assert_eq!(value("yolo"), None);
+        assert_eq!(value("context.diff"), Some(json!(true)));
     }
 
     #[test]
@@ -2247,17 +2500,6 @@ mod tests {
             [&wave],
         )
         .unwrap();
-        conn.execute(
-            "INSERT INTO task_events(id,task_id,kind_json,created_at)
-             VALUES(42,?1,'{\"kind\":\"completion_requested\",\"reason\":null}',9)",
-            [task.as_str()],
-        )
-        .unwrap();
-        conn.execute(
-            "UPDATE tasks SET completion_request=42,completion_error='Pending in a released lf' WHERE id=?1",
-            [task.as_str()],
-        )
-        .unwrap();
 
         conn.execute(
             "INSERT INTO work_memories(id,repo,owner_kind,owner_id,body,source,created_at,updated_at)
@@ -2275,23 +2517,16 @@ mod tests {
 
         let store = SqliteStore::from_fixture_connection(conn, crate::test_fixture::key);
         assert!(store.task_ids_in_wave(&wave).unwrap().contains(&task));
-        let notes = store
-            .context_memory("/repo", &WorkId::parse(task.as_str()).unwrap())
+        let walk = store
+            .work_context_walk(Some("/repo"), &[task.as_str()], None)
             .unwrap();
         let wave_work = WorkId::parse(wave.as_str()).unwrap();
         for body in ["Saved by a released lf", "Saved to a released Project"] {
-            assert!(notes
+            assert!(walk
+                .memories
                 .iter()
                 .any(|note| note.body == body && note.owner == wave_work));
         }
-        let saved = store.task(&task).unwrap().unwrap();
-        assert_eq!(
-            store.task_completion_pending(&task).unwrap(),
-            Some((42, "Pending in a released lf".into()))
-        );
-        store.complete_task(&saved, 42).unwrap();
-        assert!(store.task_completed_since(&task, 9).unwrap());
-        assert_eq!(store.task_completion_pending(&task).unwrap(), None);
     }
 
     #[test]
@@ -2513,8 +2748,8 @@ mod tests {
               ('/repo','projects','proj_aaaaaaaaaaaa4aaa8aaaaaaaaaaaaaaa','project_name'),
               ('/repo','tasks','task_11111111111111111111111111111111','task_branch');
              INSERT INTO plan_carriers(repo,carrier,peer,seen_seq) VALUES('/repo','hub','hub',12);
-             INSERT INTO plan_outgoing(repository_id,hub_id,seq,page) VALUES
-              ('repo_11111111111111111111111111111111','hub',7,'{\"records\":[],\"next\":null}');",
+             INSERT INTO plan_outgoing(repository_id,hub_id,seq) VALUES
+              ('repo_11111111111111111111111111111111','hub',7);",
         );
         use loopflow_model::plan::{PlanField, PlanRecordKind};
         let store =
@@ -2867,7 +3102,7 @@ mod tests {
         .unwrap();
         conn.execute("UPDATE agent_sessions SET task_id='task_promotion',bound_at=2,work_source='bound' WHERE id='primary'", []).unwrap();
         let history: (String, String) = conn.query_row(
-            "SELECT s.cwd,e.wave_id FROM agent_sessions s JOIN session_events e ON e.session_id=s.id WHERE s.id='primary' AND e.kind='captured'",
+            "SELECT s.cwd,e.wave_id FROM agent_sessions s JOIN session_inputs e ON e.session_id=s.id WHERE s.id='primary'",
             [], |row| Ok((row.get(0)?, row.get(1)?)),
         ).unwrap();
         assert_eq!(history, ("/repo/wave".into(), "wave-promotion".into()));
@@ -2915,7 +3150,7 @@ mod tests {
     }
 
     #[test]
-    fn run_owners_carry_their_process_lifecycle_after_upgrade() {
+    fn run_steps_settle_from_a_released_runners_process_end() {
         let conn = open();
         apply_before_migration(&observers(), &build(), &conn, "process_rows_on_owners");
         conn.execute_batch(include_str!(concat!(
@@ -2924,6 +3159,39 @@ mod tests {
         )))
         .unwrap();
         apply_pending_migrations(&observers(), &build(), &conn);
+        let step = || -> (Option<i64>, Option<i64>, Option<i64>, Option<String>) {
+            conn.query_row(
+                "SELECT ended_at,pid,exit_code,error FROM run_steps WHERE lf_process_id='step-live'",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+            )
+            .unwrap()
+        };
+        assert_eq!(step(), (None, Some(4002), None, None));
+        conn.execute(
+            "UPDATE processes SET completed_at=60,outcome='failed',exit_code=1,error='boom' WHERE id='step-live'",
+            [],
+        )
+        .unwrap();
+        assert_eq!(step(), (Some(60), None, Some(1), Some("boom".into())));
+    }
+
+    #[test]
+    fn run_owners_carry_their_process_lifecycle_after_upgrade() {
+        let conn = open();
+        apply_before_migration(&observers(), &build(), &conn, "process_rows_on_owners");
+        conn.execute_batch(include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/migrations/process_rows_on_owners_released.sql"
+        )))
+        .unwrap();
+        // These bridges served released runners until runs took the Run rows;
+        // run_steps_settle_from_a_released_runners_process_end covers after.
+        super::_migration_transaction(&conn, |conn, guards| {
+            let prefix = prefix_before("single_writer_run_session_steer_move");
+            apply_set(&observers(), &build(), conn, prefix, guards)
+        })
+        .unwrap();
 
         type Run = (
             String,
@@ -3225,30 +3493,6 @@ mod tests {
         assert_eq!(agent("session-live"), (Some(120), None, Some(140), Some(1)));
         assert_eq!(agent("session-done"), (Some(150), None, None, None));
         validate_foreign_keys(&conn).unwrap();
-    }
-
-    #[test]
-    fn a_newer_tail_changes_nothing_this_build_validates() {
-        for sql in [
-            "CREATE TABLE newer_table (id TEXT);",
-            "DROP INDEX idx_tasks_project;",
-            "ALTER TABLE waves DROP COLUMN promoted_at;",
-        ] {
-            let conn = open();
-            apply_set(&observers(), &build(), &conn, MIGRATIONS, &mut Vec::new()).unwrap();
-            let newer = apply_newer_migration(&observers(), &build(), &conn, sql).unwrap();
-
-            validate_sqlite_schema(&build(), &conn).unwrap();
-            assert_eq!(
-                latest_version_sqlite(&build(), &conn).unwrap(),
-                newer,
-                "{sql}"
-            );
-            assert!(
-                !requires_migration_sqlite(&build(), &conn).unwrap(),
-                "{sql}"
-            );
-        }
     }
 
     #[test]
@@ -4373,6 +4617,46 @@ mod tests {
     }
 
     #[test]
+    fn work_create_receipt_kind_preserves_retry_identity_and_recovery() {
+        use crate::sqlite::creation::{CreationIdentity, RecoveryDisposition, WORK_CREATE_KIND};
+        let conn = open();
+        apply_before_migration(&observers(), &build(), &conn, "work_create_receipt_kind");
+        conn.execute_batch(
+            r#"INSERT INTO creation_receipts
+               (request_id,kind,fingerprint,run,task_id,milestone,result,created_at,updated_at)
+               VALUES ('retry','task.create','original',0,'removed','filed',
+                       '{"task":{"linear_id":"issue"}}',1,2),
+                      ('other','session.new','other',0,NULL,'stopping',NULL,1,2)"#,
+        )
+        .unwrap();
+        apply_draft(&conn, "work_create_receipt_kind");
+        let store =
+            crate::sqlite::SqliteStore::from_fixture_connection(conn, crate::test_fixture::key);
+        let receipt = store.creation_receipt("retry").unwrap().unwrap();
+        assert_eq!(receipt.kind, "work.create");
+        assert_eq!(receipt.result.unwrap()["task"]["tracker_id"], "issue");
+        assert_eq!(receipt.disposition, RecoveryDisposition::Inspect);
+        assert_eq!(receipt.explanation, "The created Task was removed");
+        assert_eq!(
+            store.creation_receipt("other").unwrap().unwrap().kind,
+            "session.new"
+        );
+
+        let mut retry = CreationIdentity {
+            request_id: "retry".into(),
+            kind: WORK_CREATE_KIND,
+            fingerprint: "original".into(),
+            run: false,
+        };
+        store.check_creation(&retry).unwrap();
+        retry.fingerprint = "different".into();
+        assert!(matches!(
+            store.check_creation(&retry),
+            Err(crate::StoreError::Stale(_))
+        ));
+    }
+
+    #[test]
     fn conversation_admission_preserves_started_history_and_starts_only_on_input() {
         let conn = rusqlite::Connection::open_in_memory().unwrap();
         apply_before_migration(&observers(), &build(), &conn, "session_admission");
@@ -4650,61 +4934,120 @@ mod tests {
         assert_eq!(revision("usage"), usage_revision + 1);
     }
 
-    fn reader_floors(conn: &rusqlite::Connection) -> Vec<Option<String>> {
-        conn.prepare("SELECT reader_floor FROM schema_migrations ORDER BY applied_at, rowid")
-            .unwrap()
-            .query_map([], |row| row.get(0))
-            .unwrap()
-            .collect::<Result<_, _>>()
-            .unwrap()
+    fn current_store() -> (tempfile::TempDir, rusqlite::Connection) {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("loopflow.db");
+        crate::test_database::copy(&path).unwrap();
+        (dir, rusqlite::Connection::open(path).unwrap())
     }
 
-    /// Released builds check every row past their own head, and a row with no floor
-    /// names itself, so one NULL in that tail refuses them.
+    fn recorded_floor(conn: &rusqlite::Connection, version: &str) -> Option<String> {
+        conn.query_row(
+            "SELECT reader_floor FROM schema_migrations WHERE version = ?1",
+            [version],
+            |row| row.get(0),
+        )
+        .unwrap()
+    }
+
     #[test]
-    fn every_new_migration_repeats_the_ledgers_newest_reader_floor() {
-        let conn = open();
-        apply_pending_migrations(&observers(), &build(), &conn);
-        conn.execute_batch(
-            "UPDATE schema_migrations SET reader_floor='older_floor' WHERE rowid=1;
-             UPDATE schema_migrations SET reader_floor='recorded_floor' WHERE rowid=2;",
+    fn additive_tail_does_not_inherit_a_legacy_release_floor() {
+        let (_dir, conn) = current_store();
+        conn.execute("UPDATE schema_migrations SET reader_floor='0.15.0'", [])
+            .unwrap();
+        let newer = apply_newer_migration(
+            &observers(),
+            &build(),
+            &conn,
+            "-- leaving: waves.promoted_at LOO-123
+             ALTER TABLE waves ADD COLUMN colour TEXT;
+             CREATE TABLE newer_table (id TEXT);
+             CREATE INDEX newer_index ON waves(name);",
         )
         .unwrap();
-        let colour = Migration {
+
+        assert_eq!(recorded_floor(&conn, &newer), None);
+        assert_eq!(latest_version_sqlite(&build(), &conn).unwrap(), newer);
+        assert!(!requires_migration_sqlite(&build(), &conn).unwrap());
+        validate_sqlite(&build(), &conn).unwrap();
+        super::check_reader_floor(&conn).unwrap();
+    }
+
+    #[test]
+    fn step6_contract_requires_the_catalog_that_retired_the_tables() {
+        let (_dir, conn) = current_store();
+        let build = build();
+        let expand = "retire_step6_remnants";
+        let older = &MIGRATIONS[..section(expand).index];
+        let contract = apply_newer_migration(
+            &observers(),
+            &build,
+            &conn,
+            crate::test_fixture::STEP6_CONTRACT,
+        )
+        .unwrap();
+
+        assert_eq!(recorded_floor(&conn, &contract).as_deref(), Some(expand));
+        let message = apply_set(&observers(), &build, &conn, older, &mut Vec::new())
+            .unwrap_err()
+            .to_string();
+        for expected in [
+            expand,
+            &contract,
+            "lf install",
+            older.last().unwrap().version,
+        ] {
+            assert!(message.contains(expected), "{message}");
+        }
+        validate_sqlite(&build, &conn).unwrap();
+        super::check_reader_floor(&conn).unwrap();
+        assert!(!requires_migration_sqlite(&build, &conn).unwrap());
+    }
+
+    #[test]
+    fn a_breaking_rewrite_still_refuses_after_an_additive_migration() {
+        let (_dir, conn) = current_store();
+        let build = build();
+        let rewrite = Migration {
+            version: "rewrite_receipts",
+            sql: crate::test_fixture::BREAKING_REWRITE,
+            merged: true,
+        };
+        let additive = Migration {
             version: "add_colour",
             sql: "ALTER TABLE waves ADD COLUMN colour TEXT;",
             merged: true,
         };
-        let shade = Migration {
-            version: "add_shade",
-            sql: "ALTER TABLE waves ADD COLUMN shade TEXT;",
-            merged: true,
-        };
-        let set: Vec<Migration> = MIGRATIONS.iter().copied().chain([colour, shade]).collect();
-
-        apply_set(&observers(), &build(), &conn, &set, &mut Vec::new()).unwrap();
-
-        let recorded = Some("recorded_floor".to_string());
+        let set: Vec<_> = MIGRATIONS
+            .iter()
+            .copied()
+            .chain([rewrite, additive])
+            .collect();
+        apply_set(&observers(), &build, &conn, &set, &mut Vec::new()).unwrap();
         assert_eq!(
-            reader_floors(&conn)[MIGRATIONS.len()..],
-            [recorded.clone(), recorded]
+            recorded_floor(&conn, rewrite.version),
+            Some(rewrite.version())
         );
-    }
-
-    #[test]
-    fn a_ledger_with_no_recorded_floor_stays_without_one() {
-        let conn = open();
-        apply_pending_migrations(&observers(), &build(), &conn);
-
-        apply_newer_migration(
-            &observers(),
-            &build(),
-            &conn,
-            "ALTER TABLE waves ADD COLUMN colour TEXT;",
-        )
-        .unwrap();
-
-        assert!(reader_floors(&conn).iter().all(Option::is_none));
+        assert_eq!(recorded_floor(&conn, additive.version), None);
+        for err in [
+            validate_sqlite_schema(&build, &conn).unwrap_err(),
+            validate_sqlite(&build, &conn).unwrap_err(),
+            latest_version_sqlite(&build, &conn).unwrap_err(),
+            requires_migration_sqlite(&build, &conn).unwrap_err(),
+            super::pending_install_migrations(&build, &conn).unwrap_err(),
+            apply_sqlite(&conn).unwrap_err(),
+        ] {
+            let message = err.to_string();
+            for expected in [
+                rewrite.version,
+                additive.version,
+                "last migrated by lf storage-fixture",
+                "Keep loopflow.db",
+                "lf install",
+            ] {
+                assert!(message.contains(expected), "{message}");
+            }
+        }
     }
 
     #[test]
@@ -4797,7 +5140,7 @@ mod tests {
             .unwrap();
         assert_eq!(retry, (None, 0));
         conn.execute(
-            "UPDATE tasks SET planning_completed=0 WHERE id='task_workspace'",
+            "UPDATE tasks SET planning_state='started' WHERE id='task_workspace'",
             [],
         )
         .unwrap();
@@ -5932,12 +6275,9 @@ mod tests {
         // full (candidate) set the ordinary runtime trusts and must leave the
         // frontier untouched — no unpublished migration becomes durable — while
         // reporting the exact pending head the store open refuses on.
-        validate_sqlite(&build(), &conn).unwrap();
         assert_eq!(
-            super::pending_shared_migration(&build(), &conn)
-                .unwrap()
-                .as_deref(),
-            Some(latest_known_version().as_str()),
+            validate_sqlite(&build(), &conn).unwrap(),
+            MIGRATIONS.last(),
             "the pending head the ordinary shared open refuses on"
         );
         assert_eq!(
@@ -9120,3 +9460,7 @@ mod tests {
 #[cfg(test)]
 #[path = "canonical_ids_tests.rs"]
 mod canonical_ids_tests;
+
+#[cfg(test)]
+#[path = "frozen_upload_upgrade.rs"]
+mod frozen_upload_upgrade;

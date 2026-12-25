@@ -1,4 +1,4 @@
-//! Service sign-in on this Machine for `lf machine login`. Claude and Codex
+//! Service sign-in on this Machine for `lf machine auth login`. Claude and Codex
 //! logins belong to their native clients.
 use crate::config::placement::Approver;
 use crate::machine::login::{send, Page, Sent};
@@ -113,7 +113,7 @@ async fn configure(provider: Provider) -> Result<()> {
         .filter(|value| !value.is_empty())
         .ok_or_else(|| {
             anyhow!(
-                "{env_name} is not set. Export it, then run `lf machine login {} --api-key`.",
+                "{env_name} is not set. Export it, then run `lf machine auth login {} --api-key`.",
                 provider.as_str()
             )
         })?;

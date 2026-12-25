@@ -1,6 +1,7 @@
 // Manager for the embedded Ghostty terminal.
 // Wraps the libghostty C API for terminal embedding in Loopflow.
 
+import LoopflowDesign
 import Foundation
 import Loopflow
 import SwiftUI
@@ -27,11 +28,11 @@ extension Notification.Name {
 
 enum TerminalIdentity: Hashable, Sendable {
     case session(String, machineId: String)
-    case shell(String, machineId: String)
+    case shell(String, workspaceId: WorkspaceId, machineId: String)
 
     var machineId: String {
         switch self {
-        case .session(_, let machineId), .shell(_, let machineId): machineId
+        case .session(_, let machineId), .shell(_, _, let machineId): machineId
         }
     }
 }
@@ -89,6 +90,20 @@ func desktopShellBootstrap() throws -> String {
     return String(decoding: data, as: UTF8.self)
 }
 
+extension Bundle {
+    static var loopflowMacResources: Bundle {
+        #if SWIFT_PACKAGE
+        if let resources = Bundle.main.resourceURL,
+           let packaged = Bundle(url: resources.appendingPathComponent("LoopflowSwift_LoopflowMac.bundle", isDirectory: true)) {
+            return packaged
+        }
+        return .module
+        #else
+        return .main
+        #endif
+    }
+}
+
 #if GHOSTTY_ENABLED
 import GhosttyKit
 import CoreVideo
@@ -141,7 +156,6 @@ final class GhosttyManager: ObservableObject {
     keybind = super+end=scroll_to_bottom
     keybind = super+page_up=scroll_page_up
     keybind = super+page_down=scroll_page_down
-    keybind = performable:super+j=scroll_to_selection
     keybind = super+==increase_font_size:1
     keybind = super++=increase_font_size:1
     keybind = super+-=decrease_font_size:1
@@ -202,6 +216,7 @@ final class GhosttyManager: ObservableObject {
     image-storage-limit = 67108864
     keybind = super+arrow_up=jump_to_prompt:-1
     keybind = super+arrow_down=jump_to_prompt:1
+    keybind = super+j=unbind
     keybind = super+q=unbind
     keybind = super+,=unbind
     keybind = super+comma=unbind
@@ -297,6 +312,12 @@ final class GhosttyManager: ObservableObject {
                 let request = action.action.mouse_over_link
                 let target = copyLinkTarget(request.url, count: request.len)
                 MainActor.assumeIsolated { view.showLinkTarget(target) }
+                return true
+            case GHOSTTY_ACTION_SCROLLBAR:
+                let bar = action.action.scrollbar
+                MainActor.assumeIsolated {
+                    view.receiveScrollbar(total: Int(bar.total), offset: Int(bar.offset), visible: Int(bar.len))
+                }
                 return true
             case GHOSTTY_ACTION_START_SEARCH:
                 let needle = action.action.start_search.needle.map { String(cString: $0) }

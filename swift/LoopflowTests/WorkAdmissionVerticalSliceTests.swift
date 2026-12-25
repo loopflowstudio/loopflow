@@ -17,8 +17,8 @@ struct WorkAdmissionVerticalSliceTests {
         let task = try #require(created["task"] as? [String: Any])
         let work = try #require(task["id"] as? String)
         let directory = fixture.repo.path
-        let request = RunAdmitRequest(directory: directory, requestId: "req-1", work: work,
-                                      graph: "proof", from: "review", agent: nil, approve: false)
+        let request = RunAdmitRequest(creationId: "req-1", workId: work,
+                                      flow: .named(name: "proof"), from: "review", agent: nil, approve: false)
         func sql(_ query: String) async throws -> String {
             try await fixture.run(["-readonly", fixture.root.appending(path: "loopflow.db").path, query],
                                   executable: "/usr/bin/sqlite3").trimmingCharacters(in: .newlines)
@@ -32,7 +32,8 @@ struct WorkAdmissionVerticalSliceTests {
         let priorWorkspace = try await sql("SELECT id FROM workspaces WHERE work_id='\(work)' AND ended_at IS NULL")
         let priorWorktrees = try await worktreeList()
         #expect(priorWorkspace.isEmpty == !existingWorkspace)
-        #expect(try await sql("SELECT count(*) FROM task_graphs WHERE task_id='\(work)'") == "0")
+        let primaryRuns = "SELECT run_id FROM runs WHERE task_id='\(work)' AND is_primary=1"
+        #expect(try await sql(primaryRuns).isEmpty)
 
         let server = LocalServerFixture(fixture.lf)
         do {
@@ -63,7 +64,7 @@ struct WorkAdmissionVerticalSliceTests {
             let cli = try await fixture.run(["work", "admit", work, "proof", "--from", "review",
                                              "--request-id", "req-1", "--json"])
             #expect(try RegistryQuery.decode(RunAdmitResult.self, from: cli) == recovered)
-            #expect(recovered.requestId == request.requestId)
+            #expect(recovered.creationId == request.creationId)
             #expect(recovered.workId.rawValue == work)
             #expect("\(recovered.workspace.id.rawValue)|\(recovered.runId.rawValue)" == committed)
             #expect(recovered.workspace.primaryRunId == recovered.runId)
@@ -75,25 +76,25 @@ struct WorkAdmissionVerticalSliceTests {
             #expect(worktrees.contains("worktree \(recovered.workspace.path)\n"))
 
             for (id, from) in [("req-1", nil), ("fresh-request", "review")] as [(String, String?)] {
-                let conflicting = RunAdmitRequest(directory: directory, requestId: id, work: work,
-                                                  graph: "proof", from: from, agent: nil, approve: false)
+                let conflicting = RunAdmitRequest(creationId: id, workId: work,
+                                                  flow: .named(name: "proof"), from: from, agent: nil, approve: false)
                 do {
                     _ = try await desktop.admitRun(conflicting)
                     Issue.record("\(id) should have conflicted")
                 } catch let error as ServerError {
                     #expect(error.code == .conflict)
-                    if id != request.requestId {
+                    if id != request.creationId {
                         #expect(error.message.contains(recovered.runId.rawValue))
-                        #expect(error.message.contains("lf work run"))
+                        #expect(error.message.contains("lf run"))
                     }
                 }
             }
             #expect(try await desktop.admitRun(request) == recovered)
             #expect(try await sql("SELECT count(*) FROM workspaces WHERE work_id='\(work)'") == "1")
-            #expect(try await sql("SELECT count(*) FROM task_graphs WHERE task_id='\(work)'") == "1")
+            #expect(try await sql(primaryRuns) == recovered.runId.rawValue)
             #expect(try await worktreeList() == worktrees)
 
-            let detail = try await desktop.workDetail(directory: directory, work: work)
+            let detail = try await desktop.workDetail(work)
             let cliDetail = try await fixture.run(["work", "get", work, "--json"])
             #expect(try RegistryQuery.decode(WorkDetail.self, from: cliDetail) == detail)
             #expect(detail.lineage.last == detail.work)

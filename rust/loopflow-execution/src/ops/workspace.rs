@@ -4,12 +4,16 @@ use std::path::{Path, PathBuf};
 
 use loopflow_model::durable::{RepositoryId, TaskId};
 use loopflow_model::id::WorkspaceId;
-use loopflow_storage::sqlite::{workspaces::WorkspaceRecord, SqliteStore};
+use loopflow_storage::sqlite::{
+    workspaces::{WorkspaceRecord, WorkspaceSyncParent},
+    SqliteStore,
+};
 use sha2::{Digest, Sha256};
 
 use crate::git::worktree_name::WorktreeName;
 use crate::git::worktrees::{
-    plan_branch_placement, PlacementPlan, PlacementStrategy, Worktree, WorktreeSegment,
+    branch_exists, checkout_path_exists, materialize_workspace, plan_branch_placement,
+    CheckoutPurpose, PlacementPlan, PlacementStrategy, Worktree, WorktreeBranch, WorktreeSegment,
 };
 use crate::git::{fetch, merge_base, ref_exists, rev_parse};
 use crate::naming::git_user;
@@ -26,19 +30,66 @@ use loopflow_storage::work::task::{
     GithubPr, PrMergeMode, PrPresentation, PrPublication, Task, TaskEventKind, TaskPr, TaskPrId,
 };
 
-use loopflow_model::contract::{CiIncident, Landing, PullRequest, Workspace};
+use loopflow_model::contract::{
+    CiIncident, Landing, PullRequest, UnixSeconds, Workspace, WorkspaceList,
+};
 use loopflow_model::id::WorkId;
-use loopflow_storage::sqlite::run_admission::AdmittedWorkspace;
+use loopflow_storage::sqlite::machine_state::WorkspaceFacts;
 
-pub(super) fn project(saved: AdmittedWorkspace) -> anyhow::Result<Workspace> {
-    let AdmittedWorkspace {
-        ids,
+/// A live Workspace on this Machine: the checkout its ID names.
+pub fn live(id: &WorkspaceId) -> anyhow::Result<WorkspaceRecord> {
+    let path = crate::store::database_path_from_env()?;
+    let record = if path.try_exists()? {
+        crate::store::opening::open_read_only_validated(&path)?.live_workspace(id)?
+    } else {
+        None
+    };
+    record.ok_or_else(|| {
+        crate::engine::Error::new(
+            crate::engine::ErrorCode::NotFound,
+            format!("Workspace {id} was not found"),
+        )
+        .with(serde_json::json!({ "workspace_id": id }))
+        .into()
+    })
+}
+
+/// File snapshots, saves and invalidations carry a required Work ID.
+pub(super) fn file_owner(workspace: &WorkspaceRecord) -> OpsResult<&TaskId> {
+    workspace.work_id.as_ref().ok_or_else(|| {
+        crate::engine::Error::new(
+            crate::engine::ErrorCode::Invalid,
+            "Opening files, saving and live updates require a Workspace bound to Work.",
+        )
+        .with(serde_json::json!({ "workspace_id": workspace.id }))
+        .into()
+    })
+}
+
+/// All live managed Workspaces on this Machine. No Git or GitHub reads.
+pub fn list() -> anyhow::Result<WorkspaceList> {
+    let path = crate::store::database_path_from_env()?;
+    let workspaces = if path.try_exists()? {
+        crate::store::opening::open_read_only_validated(&path)?
+            .live_workspace_facts()?
+            .into_iter()
+            .map(project)
+            .collect::<anyhow::Result<_>>()?
+    } else {
+        Vec::new()
+    };
+    Ok(WorkspaceList { workspaces })
+}
+
+/// A Workspace as the wire shows it.
+pub(super) fn project(facts: WorkspaceFacts) -> anyhow::Result<Workspace> {
+    let WorkspaceFacts {
         workspace,
         pr,
         landing,
         incident,
-        ..
-    } = saved;
+        primary_run_id,
+    } = facts;
     let pull_request = pr.map(|pr| PullRequest {
         id: pr.id.clone(),
         phase: pr.phase(),
@@ -65,12 +116,12 @@ pub(super) fn project(saved: AdmittedWorkspace) -> anyhow::Result<Workspace> {
         },
     );
     Ok(Workspace {
-        id: ids.workspace_id,
+        id: workspace.id,
         work_id: workspace
             .work_id
             .map(|work| WorkId::parse(work.as_str()))
             .transpose()?,
-        repository_id: workspace.repo_id,
+        repository: WorkId::parse(workspace.repo_id.as_str())?,
         path: workspace.path.to_string_lossy().into_owned(),
         branch: workspace.branch,
         base_commit: workspace.base_commit,
@@ -82,8 +133,8 @@ pub(super) fn project(saved: AdmittedWorkspace) -> anyhow::Result<Workspace> {
         pull_request,
         landing,
         ci_incident,
-        primary_run_id: Some(ids.run_id),
-        ended_at: None,
+        primary_run_id,
+        ended_at: workspace.ended_at.map(UnixSeconds),
     })
 }
 
@@ -108,14 +159,234 @@ pub(super) async fn prepare_new_checkout(
 
 const CHECKOUT_LEASE_WAIT: std::time::Duration = std::time::Duration::from_secs(10);
 
+pub(super) enum CheckoutSource<'a> {
+    Recorded,
+    Prepared(&'a str),
+    Recovery(&'a str),
+}
+
+impl<'a> CheckoutSource<'a> {
+    pub(super) fn prepared(commit: Option<&'a str>) -> Self {
+        commit.map_or(Self::Recorded, Self::Prepared)
+    }
+}
+
+fn branch_tip(repo: &Path, branch: &str) -> OpsResult<Option<String>> {
+    let local = crate::git::ref_tip(repo, &format!("refs/heads/{branch}"))?;
+    match local {
+        Some(_) => Ok(local),
+        None => Ok(crate::git::ref_tip(
+            repo,
+            &format!("refs/remotes/origin/{branch}"),
+        )?),
+    }
+}
+
+async fn recorded_checkout_commit(
+    store: &SharedStore,
+    repo: &Path,
+    task: &TaskId,
+    branch: &str,
+    base: &str,
+    fetch_from_origin: bool,
+) -> OpsResult<String> {
+    if let Some(commit) = branch_tip(repo, branch)? {
+        return Ok(commit);
+    }
+    if fetch_from_origin
+        && store
+            .active_task_pr(task)
+            .await
+            .map_err(task_error)?
+            .is_some_and(|pr| pr.github().is_some())
+    {
+        fetch(repo, "origin", branch)?;
+        if let Some(commit) = branch_tip(repo, branch)? {
+            return Ok(commit);
+        }
+    }
+    if store.sqlite.task_checkout_ready(task).map_err(task_error)? {
+        return Err(task_error(format!(
+            "Task branch {branch} is missing locally and remotely; its committed work cannot be recovered from the base alone; use --recover-from COMMIT only after locating its retained history"
+        )));
+    }
+    Ok(base.to_owned())
+}
+
+/// A missing checkout takes up definitions from the commit restoration will use.
+pub(super) async fn checkout_commit(
+    store: &SharedStore,
+    repo: &Path,
+    task: &Task,
+    placement: Option<&TaskPlacement>,
+    fetch_from_origin: bool,
+) -> OpsResult<Option<String>> {
+    if let Some(placement) = placement {
+        return Ok((!placement.plan.worktree_path.join(".git").try_exists()?)
+            .then(|| placement.checkout_rev.clone()));
+    }
+    let worktree = task.worktree()?;
+    if worktree.join(".git").try_exists()? {
+        return Ok(None);
+    }
+    validate_checkout_restoration(repo, worktree, &task.branch)?;
+    Ok(Some(
+        recorded_checkout_commit(
+            store,
+            repo,
+            &task.id,
+            &task.branch,
+            &task.base_commit,
+            fetch_from_origin,
+        )
+        .await?,
+    ))
+}
+
+pub(super) async fn stage_moved_task_checkout(
+    store: &SharedStore,
+    main: &Path,
+    task: &Task,
+    source: &remote::TaskSource,
+) -> OpsResult<(PathBuf, Option<(String, TaskPr)>)> {
+    let repo = crate::git::worktrees::main_repo_root(&repository_for_task(store, task)?)?;
+    let (worktree, branch, base_commit, checkout_rev, placement) = if task.worktree.is_none() {
+        let prepared = prepare_new_checkout(
+            store,
+            main,
+            task,
+            &TaskProcessOptions::default(),
+            Some(source),
+        )
+        .await?;
+        let pr = prepared.pr(&task.id);
+        (
+            prepared.plan.worktree_path,
+            prepared.plan.branch,
+            prepared.plan.base_ref,
+            prepared.checkout_rev,
+            Some((prepared.workspace_slug, pr)),
+        )
+    } else {
+        let workspace = store
+            .sqlite
+            .live_task_workspace(&task.id, &task.repository_id)
+            .map_err(task_error)?
+            .ok_or_else(|| {
+                task_error(format!(
+                    "Task {} has no checkout; place it with `lf checkout {}`",
+                    task.id, task.id
+                ))
+            })?;
+        let checkout_rev = recorded_checkout_commit(
+            store,
+            &repo,
+            &task.id,
+            &workspace.branch,
+            &workspace.base_commit,
+            true,
+        )
+        .await?;
+        (
+            workspace.path,
+            workspace.branch,
+            workspace.base_commit,
+            checkout_rev,
+            None,
+        )
+    };
+    stage_worktree_on_disk(
+        &store.sqlite,
+        &repo,
+        &task.repository_id,
+        &worktree,
+        &branch,
+        &base_commit,
+        &checkout_rev,
+    )?;
+    source.require_checkout_at(&worktree)?;
+    Ok((worktree, placement))
+}
+
+fn stage_worktree_on_disk(
+    store: &SqliteStore,
+    repo: &Path,
+    repository_id: &RepositoryId,
+    worktree: &Path,
+    branch: &str,
+    base_commit: &str,
+    checkout_rev: &str,
+) -> OpsResult<()> {
+    require_selected(store, repo, repository_id)?;
+    let _lease = crate::git::acquire_worktree_lease_wait(
+        repo,
+        worktree,
+        "Task checkout",
+        CHECKOUT_LEASE_WAIT,
+    )?;
+    if worktree.join(".git").try_exists()? {
+        if crate::git::current_branch(worktree)?.as_deref() != Some(branch)
+            || crate::git::worktrees::main_repo_root(worktree)?.canonicalize()?
+                != repo.canonicalize()?
+        {
+            return Err(task_error(format!(
+                "{} no longer holds Task branch {branch}; its contents were preserved",
+                worktree.display()
+            )));
+        }
+        crate::git::scratch::ensure(worktree)?;
+        return Ok(());
+    }
+    validate_checkout_restoration(repo, worktree, branch)?;
+    let local = crate::git::ref_tip(repo, &format!("refs/heads/{branch}"))?;
+    let mode = if local.is_none() {
+        WorktreeBranch::New {
+            start_point: checkout_rev,
+        }
+    } else {
+        WorktreeBranch::Existing
+    };
+    let staged = WorkspaceRecord {
+        id: WorkspaceId::new(),
+        work_id: None,
+        repo_id: repository_id.clone(),
+        path: worktree.to_path_buf(),
+        branch: branch.to_owned(),
+        base_commit: base_commit.to_owned(),
+        stack_parent_work_id: None,
+        stack_parent_branch: None,
+        ended_at: None,
+    };
+    materialize_workspace(
+        repo,
+        &staged,
+        mode,
+        CheckoutPurpose::Restore {
+            fetch_from_origin: false,
+        },
+    )?;
+    Ok(())
+}
+
 pub(super) async fn restore_task_checkout(
     store: &SharedStore,
     task: &Task,
-    recover_from: Option<&str>,
+    source: CheckoutSource<'_>,
     fetch_from_origin: bool,
 ) -> OpsResult<()> {
     let repo = crate::git::worktrees::main_repo_root(&repository_for_task(store, task)?)?;
-    let worktree = task.worktree()?;
+    let workspace = store
+        .sqlite
+        .live_task_workspace(&task.id, &task.repository_id)
+        .map_err(task_error)?
+        .ok_or_else(|| {
+            task_error(format!(
+                "Task {} has no checkout; place it with `lf checkout {}`",
+                task.id, task.id
+            ))
+        })?;
+    let worktree = &workspace.path;
+    let branch = &workspace.branch;
     require_selected(&store.sqlite, &repo, &task.repository_id)?;
     // Two starts of one Task at the same moment both restore its checkout;
     // the second waits out the first's short hold instead of failing.
@@ -125,8 +396,8 @@ pub(super) async fn restore_task_checkout(
         "Task checkout",
         CHECKOUT_LEASE_WAIT,
     )?;
-    let recovered = recover_from
-        .map(|commit| {
+    let recovered = match source {
+        CheckoutSource::Recovery(commit) => {
             let output = git_output_bytes(
                 &repo,
                 &[
@@ -137,9 +408,7 @@ pub(super) async fn restore_task_checkout(
                 ],
             )?;
             let commit = String::from_utf8_lossy(&output).trim().to_string();
-            if crate::git::worktrees::branch_exists(&repo, &task.branch)?
-                && rev_parse(&repo, &task.branch)? != commit
-            {
+            if branch_exists(&repo, branch)? && rev_parse(&repo, branch)? != commit {
                 return Err(task_error(
                     "Recovery never replaces an existing Task branch",
                 ));
@@ -149,115 +418,78 @@ pub(super) async fn restore_task_checkout(
                     "Recovery never replaces an existing Task checkout",
                 ));
             }
-            Ok(commit)
-        })
-        .transpose()?;
+            Some(commit)
+        }
+        _ => None,
+    };
     if worktree.join(".git").try_exists()? {
-        if crate::git::current_branch(worktree)?.as_deref() != Some(&task.branch)
+        if crate::git::current_branch(worktree)?.as_deref() != Some(branch)
             || crate::git::worktrees::main_repo_root(worktree)? != repo
         {
             return Err(task_error(format!(
-                "{} no longer holds Task branch {}; its contents were preserved",
-                worktree.display(),
-                task.branch
+                "{} no longer holds Task branch {branch}; its contents were preserved",
+                worktree.display()
             )));
         }
-        return finish_task_checkout(store, task).await;
+        crate::git::scratch::ensure(worktree)?;
+        return finish_task_checkout(store, &task.id, &workspace).await;
     }
-    validate_checkout_restoration(task, &repo)?;
-    if let Some(parent) = worktree.parent() {
-        std::fs::create_dir_all(parent)?;
-    }
-    let path = worktree.to_string_lossy();
-    // --force replaces only the stale registration at this absent exact path.
-    // A different registered path was rejected above; no branch is reset.
-    if !crate::git::worktrees::branch_exists(&repo, &task.branch)? {
-        let remote = format!("refs/remotes/origin/{}", task.branch);
-        if fetch_from_origin
-            && recovered.is_none()
-            && !ref_exists(&repo, &remote)?
-            && store
-                .active_task_pr(&task.id)
-                .await
-                .map_err(task_error)?
-                .is_some_and(|pr| pr.github().is_some())
-        {
-            fetch(&repo, "origin", &task.branch)?;
+    validate_checkout_restoration(&repo, worktree, branch)?;
+    let local = crate::git::ref_tip(&repo, &format!("refs/heads/{branch}"))?;
+    let base = match (source, recovered, local.as_deref()) {
+        (CheckoutSource::Prepared(expected), _, Some(actual)) if expected != actual => {
+            return Err(task_error(format!(
+                "Task branch {branch} changed before checkout; retry without resetting the branch"
+            )));
         }
-        let base = if let Some(commit) = recovered {
-            commit
-        } else if ref_exists(&repo, &remote)? {
-            remote
-        } else {
-            if store
-                .sqlite
-                .task_checkout_ready(&task.id)
-                .map_err(task_error)?
-            {
-                return Err(task_error(format!("Task branch {} is missing locally and remotely; its committed work cannot be recovered from the base alone; use --recover-from COMMIT only after locating its retained history", task.branch)));
-            }
-            task.base_commit.clone()
-        };
-        let take_ready = ready_path(&store.sqlite, &repo, &task.repository_id).is_ok_and(|ready| {
-            worktree.parent() == ready.parent()
-                && crate::git::worktrees::take_ready_checkout(
-                    &repo,
-                    &ready,
-                    worktree,
-                    &task.branch,
-                    &base,
-                )
-        });
-        if !take_ready {
-            git_output_bytes(
+        (CheckoutSource::Prepared(commit), _, _) => commit.to_owned(),
+        (_, Some(commit), _) => commit,
+        (_, _, Some(commit)) => commit.to_owned(),
+        _ => {
+            recorded_checkout_commit(
+                store,
                 &repo,
-                &[
-                    "worktree",
-                    "add",
-                    "--force",
-                    "--no-track",
-                    "-b",
-                    &task.branch,
-                    &path,
-                    &base,
-                ],
-            )?;
+                &task.id,
+                branch,
+                &workspace.base_commit,
+                fetch_from_origin,
+            )
+            .await?
         }
+    };
+    let mode = if local.is_none() {
+        WorktreeBranch::New { start_point: &base }
     } else {
-        git_output_bytes(&repo, &["worktree", "add", "--force", &path, &task.branch])?;
-    }
-    crate::git::mark_lf_created(worktree);
-    crate::git::scratch::restore_if_empty(worktree, fetch_from_origin);
-    finish_task_checkout(store, task).await
+        WorktreeBranch::Existing
+    };
+    materialize_workspace(
+        &repo,
+        &workspace,
+        mode,
+        CheckoutPurpose::Restore { fetch_from_origin },
+    )?;
+    finish_task_checkout(store, &task.id, &workspace).await
 }
 
-fn checkout_path_exists(path: &Path) -> std::io::Result<bool> {
-    match path.symlink_metadata() {
-        Ok(_) => Ok(true),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
-        Err(error) => Err(error),
-    }
-}
-
-pub(super) fn validate_checkout_restoration(task: &Task, repo: &Path) -> OpsResult<()> {
-    let worktree = task.worktree()?;
+pub(super) fn validate_checkout_restoration(
+    repo: &Path,
+    worktree: &Path,
+    branch: &str,
+) -> OpsResult<()> {
     if checkout_path_exists(worktree)? {
         return Err(task_error(format!(
             "Task checkout path {} is occupied; its contents were preserved",
             worktree.display()
         )));
     }
-    let checkouts = crate::git::worktrees::list_worktrees(repo)?;
     let destination = crate::store::canonicalize_with_missing_tail(worktree)?;
-    for other in checkouts
-        .iter()
-        .filter(|entry| entry.branch.as_deref() == Some(&task.branch))
-    {
-        if crate::store::canonicalize_with_missing_tail(&other.path)? != destination {
+    for (path, at) in crate::git::worktrees::list_porcelain(repo)? {
+        if at.as_deref() == Some(branch)
+            && crate::store::canonicalize_with_missing_tail(&path)? != destination
+        {
             return Err(task_error(format!(
-                "Task branch {} is registered at {}; preserve that checkout before restoring {}",
-                task.branch,
-                other.path.display(),
+                "Task branch {branch} is registered at {}; preserve that checkout before restoring {}",
+                path.display(),
                 worktree.display()
             )));
         }
@@ -265,19 +497,18 @@ pub(super) fn validate_checkout_restoration(task: &Task, repo: &Path) -> OpsResu
     Ok(())
 }
 
-async fn finish_task_checkout(store: &SharedStore, task: &Task) -> OpsResult<()> {
-    crate::git::scratch::ensure(task.worktree()?)?;
-    if !store
-        .sqlite
-        .task_checkout_ready(&task.id)
-        .map_err(task_error)?
-    {
+async fn finish_task_checkout(
+    store: &SharedStore,
+    task: &TaskId,
+    workspace: &WorkspaceRecord,
+) -> OpsResult<()> {
+    if !store.sqlite.task_checkout_ready(task).map_err(task_error)? {
         store
             .append_task_event(
-                &task.id,
+                task,
                 &TaskEventKind::CheckoutReady {
-                    branch: task.branch.clone(),
-                    base_commit: task.base_commit.clone(),
+                    branch: workspace.branch.clone(),
+                    base_commit: workspace.base_commit.clone(),
                 },
             )
             .await
@@ -289,6 +520,7 @@ async fn finish_task_checkout(store: &SharedStore, task: &Task) -> OpsResult<()>
 #[derive(Debug)]
 pub(super) struct TaskPlacement {
     pub(super) plan: PlacementPlan,
+    pub(super) checkout_rev: String,
     pub(super) workspace_slug: String,
     pub(super) stack_parent: Option<TaskPr>,
     pub(super) github: Option<GithubPr>,
@@ -375,7 +607,7 @@ pub(super) fn plan_task_placement(
         segment,
         Some(&branch),
     )?;
-    check_reservation(store, &task.repository_id, &plan, Some(&task.id))?;
+    check_reservation(store, &task.repository_id, &plan, Some(&task.id))?.require_free()?;
     if recorded_branch.is_none() && plan.strategy != PlacementStrategy::Create {
         return Err(task_error(format!(
             "branch {} already exists; choose another workspace name with --name",
@@ -420,14 +652,26 @@ pub(super) async fn prepare_task_placement(
         None => None,
     };
     let observe_pr = recorded_branch.is_some() || plan.strategy != PlacementStrategy::Create;
-    prepare_placement(
+    let mut placement = prepare_placement(
         main_repo,
         plan,
         workspace_slug,
         stack_parent,
         observe_pr,
         !options.from_last_fetch,
-    )
+    )?;
+    if let Some(commit) = &options.start_at {
+        if placement.plan.strategy != PlacementStrategy::Create {
+            return Err(task_error(format!(
+                "branch {} already exists; it cannot start at {commit}",
+                placement.plan.branch
+            )));
+        }
+        // The integration base stays where the stack puts it; only the checkout moves.
+        placement.checkout_rev = rev_parse(main_repo, &format!("{commit}^{{commit}}"))
+            .map_err(|error| task_error(format!("failed to resolve {commit}: {error}")))?;
+    }
+    Ok(placement)
 }
 
 pub(super) fn prepare_placement(
@@ -467,19 +711,20 @@ pub(super) fn prepare_placement(
             })
         })
         .transpose()?;
-    if plan.strategy != PlacementStrategy::Create {
-        let branch_ref = if ref_exists(main_repo, &format!("refs/heads/{}", plan.branch))? {
-            format!("refs/heads/{}", plan.branch)
-        } else {
-            format!("refs/remotes/origin/{}", plan.branch)
-        };
-        base_commit = merge_base(main_repo, &base_commit, &branch_ref).map_err(task_error)?;
-    }
+    let checkout_rev = if plan.strategy == PlacementStrategy::Create {
+        base_commit.clone()
+    } else {
+        let commit = branch_tip(main_repo, &plan.branch)?
+            .ok_or_else(|| task_error(format!("Task branch {} is missing", plan.branch)))?;
+        base_commit = merge_base(main_repo, &base_commit, &commit).map_err(task_error)?;
+        commit
+    };
     // Provider creation can yield while another fetch advances the branch.
-    // Place the checkout on the same commit recorded by its placement.
+    // Keep the integration base distinct from the commit the checkout will hold.
     plan.base_ref = base_commit;
     Ok(TaskPlacement {
         plan,
+        checkout_rev,
         workspace_slug,
         stack_parent,
         github,
@@ -503,7 +748,7 @@ fn register_checkout(store: &SqliteStore, main: &Path) -> OpsResult<RepositoryId
     crate::repository::location::ensure_repository(store, &main.to_string_lossy()).map_err(
         |error| {
             task_error(format!(
-                "{error}; see `lf repo path` and `lf wt create <name>`"
+                "{error}; see `lf repo path` and `lf worktree create <name>`"
             ))
         },
     )
@@ -536,7 +781,7 @@ fn reject_second_clone(
                 || checkout_origin(&other).as_ref() == Some(&origin))
         {
             return Err(task_error(format!(
-                "{} is a second clone; use the selected checkout at {}. Run `lf repo path` and `lf wt create <name>` there.",
+                "{} is a second clone; use the selected checkout at {}. Run `lf repo path` and `lf worktree create <name>` there.",
                 main.display(),
                 other.display(),
             )));
@@ -653,12 +898,27 @@ fn managed_plan(
     Ok(plan)
 }
 
+// Only an implicit launch may choose another name. Lookup failures remain errors.
+enum Slot {
+    Free(Option<WorkspaceRecord>),
+    Blocked(String),
+}
+
+impl Slot {
+    fn require_free(self) -> OpsResult<Option<WorkspaceRecord>> {
+        match self {
+            Self::Free(saved) => Ok(saved),
+            Self::Blocked(reason) => Err(task_error(reason)),
+        }
+    }
+}
+
 fn check_reservation(
     store: &SqliteStore,
     repo: &RepositoryId,
     plan: &PlacementPlan,
     task: Option<&TaskId>,
-) -> OpsResult<Option<WorkspaceRecord>> {
+) -> OpsResult<Slot> {
     let path = &plan.worktree_path;
     let existing = store.workspace_at(path).map_err(task_error)?;
     if let Some(saved) = &existing {
@@ -669,7 +929,7 @@ fn check_reservation(
                 .as_ref()
                 .is_some_and(|owner| Some(owner) != task)
         {
-            return Err(task_error(format!(
+            return Ok(Slot::Blocked(format!(
                 "Workspace path {} is already reserved for branch {}",
                 path.display(),
                 saved.branch
@@ -681,14 +941,14 @@ fn check_reservation(
         .map_err(task_error)?
     {
         if saved.path != *path && saved.work_id.is_some() {
-            return Err(task_error(format!(
+            return Ok(Slot::Blocked(format!(
                 "Workspace branch {} is already reserved at {}",
                 plan.branch,
                 saved.path.display()
             )));
         }
     }
-    Ok(existing)
+    Ok(Slot::Free(existing))
 }
 
 pub(crate) fn place(
@@ -845,40 +1105,35 @@ pub fn move_default_agent_to_worktree(repo: &Path) -> OpsResult<Option<Worktree>
     let base = agent_base_ref(&main)?;
     let carries_state =
         !crate::git::is_clean(&main)? || crate::git::has_commits_beyond(&main, &default, &base)?;
-    let head = rev_parse(&main, "HEAD")?;
-    let home = store.home_dir().map_err(task_error)?;
-    let mut segment = WorktreeSegment::parse("agent").map_err(task_error)?;
-    let stable = managed_plan(&home, &main, Some(&id), segment.clone(), None)?;
-    if (carries_state && stable.strategy != PlacementStrategy::Create)
-        || (stable.strategy != PlacementStrategy::UseExistingWorktree
-            && checkout_path_exists(&stable.worktree_path)?)
-    {
-        segment = unique_agent_segment(&home, &main, &id)?;
-    }
-    let plan = place_unowned(
-        &store,
-        &main,
-        &id,
-        segment,
-        PlacementSource::Default {
-            reset_to: &base,
-            carry_head: carries_state.then_some(head.as_str()),
-        },
-        &super::NullProgress,
-    )?;
+    let head = carries_state
+        .then(|| rev_parse(&main, "HEAD"))
+        .transpose()?;
+    let source = PlacementSource::Default {
+        reset_to: &base,
+        carry_head: head.as_deref(),
+    };
+    let segment = WorktreeSegment::parse("agent").map_err(task_error)?;
+    let plan = place_unowned(&store, &main, &id, segment, source, &super::NullProgress)?;
     Ok(Some(plan.into()))
 }
 
-fn unique_agent_segment(home: &Path, main: &Path, id: &RepositoryId) -> OpsResult<WorktreeSegment> {
+fn unique_agent_plan(
+    store: &SqliteStore,
+    home: &Path,
+    main: &Path,
+    id: &RepositoryId,
+    source: PlacementSource<'_>,
+) -> OpsResult<(WorktreeSegment, PlacementPlan)> {
     for _ in 0..100 {
         let nonce = uuid::Uuid::new_v4();
         let segment =
             WorktreeSegment::parse(&format!("agent-{}", &nonce.simple().to_string()[..8]))
                 .map_err(task_error)?;
         let plan = managed_plan(home, main, Some(id), segment.clone(), None)?;
-        if plan.strategy == PlacementStrategy::Create && !checkout_path_exists(&plan.worktree_path)?
+        if plan.strategy == PlacementStrategy::Create
+            && matches!(slot(store, id, main, &plan, source)?, Slot::Free(_))
         {
-            return Ok(segment);
+            return Ok((segment, plan));
         }
     }
     Err(task_error(
@@ -915,45 +1170,89 @@ pub(crate) fn place_moved(
     Ok(plan.worktree_path)
 }
 
+fn slot(
+    store: &SqliteStore,
+    id: &RepositoryId,
+    main: &Path,
+    plan: &PlacementPlan,
+    source: PlacementSource<'_>,
+) -> OpsResult<Slot> {
+    let reservation = check_reservation(store, id, plan, None)?;
+    if matches!(reservation, Slot::Blocked(_)) {
+        return Ok(reservation);
+    }
+    let path = &plan.worktree_path;
+    if plan.strategy == PlacementStrategy::UseExistingWorktree {
+        let is_moved_primary = path == main && matches!(source, PlacementSource::Moved { .. });
+        if (!is_moved_primary && !path.join(".git").is_file())
+            || crate::git::worktrees::main_repo_root(path)?.canonicalize()? != main
+            || crate::git::current_branch(path)?.as_deref() != Some(&plan.branch)
+        {
+            return Ok(Slot::Blocked(format!(
+                "Git still registers branch {} at {}; restore the checkout or run `git worktree prune`",
+                plan.branch, path.display()
+            )));
+        }
+    } else if checkout_path_exists(path)? {
+        return Ok(Slot::Blocked(format!(
+            "worktree path already exists: {}",
+            path.display()
+        )));
+    }
+
+    if matches!(
+        source,
+        PlacementSource::Default {
+            carry_head: Some(_),
+            ..
+        }
+    ) && plan.strategy != PlacementStrategy::Create
+    {
+        return Ok(Slot::Blocked(
+            "default conversation checkout changed before it could take local work; retry".into(),
+        ));
+    }
+    Ok(reservation)
+}
+
 fn place_unowned(
     store: &SqliteStore,
     main: &Path,
     id: &RepositoryId,
-    segment: WorktreeSegment,
+    mut segment: WorktreeSegment,
     source: PlacementSource<'_>,
     progress: &impl super::Progress,
 ) -> OpsResult<PlacementPlan> {
     use crate::git::worktrees::{
-        agent_base_ref, apply_placement_plan, list_porcelain, main_repo_root, mark_persistent,
-        record_stacked_base,
+        agent_base_ref, list_porcelain, mark_persistent, record_stacked_base,
+        schedule_upstream_sync,
     };
     let home = store.home_dir().map_err(task_error)?;
-    let branch = match source {
-        PlacementSource::Moved { branch, .. } => Some(branch),
-        _ => None,
-    };
-    let plan_for = || managed_plan(&home, main, Some(id), segment.clone(), branch);
-    let persistent = matches!(
-        source,
+    let (branch, persistent, stacked_on) = match source {
         PlacementSource::Worktree {
-            persistent: true,
-            ..
-        }
-    );
-    let stacked_on = match source {
-        PlacementSource::Worktree { stacked_on, .. } => stacked_on,
-        _ => None,
+            persistent,
+            stacked_on,
+        } => (None, persistent, stacked_on),
+        PlacementSource::Moved { branch, .. } => (Some(branch), false, None),
+        PlacementSource::Default { .. } => (None, false, None),
     };
+    let plan_for =
+        |segment: &WorktreeSegment| managed_plan(&home, main, Some(id), segment.clone(), branch);
 
     let (_lease, mut plan) = loop {
-        let initial = plan_for()?;
+        let mut initial = plan_for(&segment)?;
+        if matches!(source, PlacementSource::Default { .. })
+            && matches!(slot(store, id, main, &initial, source)?, Slot::Blocked(_))
+        {
+            (segment, initial) = unique_agent_plan(store, &home, main, id, source)?;
+        }
         let lease = crate::git::acquire_worktree_lease_wait(
             main,
             &initial.worktree_path,
             "Workspace placement",
             CHECKOUT_LEASE_WAIT,
         )?;
-        let plan = plan_for()?;
+        let plan = plan_for(&segment)?;
         if plan.worktree_path != initial.worktree_path {
             return Err(task_error(
                 "Workspace placement changed while acquiring its lease; retry",
@@ -964,7 +1263,7 @@ fn place_unowned(
             && !checkout_path_exists(&plan.worktree_path)?
         {
             // A vanished Session checkout can be rebuilt without deleting its branch.
-            let saved = check_reservation(store, id, &plan, None)?;
+            let saved = check_reservation(store, id, &plan, None)?.require_free()?;
             crate::git::worktree_remove_owned(main, &plan.worktree_path, true, &lease)?;
             if let Some(saved) = saved {
                 store.end_unowned_workspace(&saved.id).map_err(task_error)?;
@@ -984,24 +1283,7 @@ fn place_unowned(
             store.end_unowned_workspace(&saved.id).map_err(task_error)?;
         }
     }
-    check_reservation(store, id, &plan, None)?;
-    if plan.strategy == PlacementStrategy::UseExistingWorktree {
-        let is_moved_primary = path == main && matches!(source, PlacementSource::Moved { .. });
-        if (!is_moved_primary && !path.join(".git").is_file())
-            || main_repo_root(&path)?.canonicalize()? != main
-            || crate::git::current_branch(&path)?.as_deref() != Some(&plan.branch)
-        {
-            return Err(task_error(format!(
-                "Git still registers branch {} at {}; restore the checkout or run `git worktree prune`",
-                plan.branch, path.display()
-            )));
-        }
-    } else if checkout_path_exists(&path)? {
-        return Err(task_error(format!(
-            "worktree path already exists: {}",
-            path.display()
-        )));
-    }
+    slot(store, id, main, &plan, source)?.require_free()?;
 
     match source {
         PlacementSource::Worktree { .. }
@@ -1009,7 +1291,7 @@ fn place_unowned(
         {
             if !persistent || stacked_on.is_some() {
                 super::checkout::refresh_main(main, progress)?;
-                plan = plan_for()?;
+                plan = plan_for(&segment)?;
                 if plan.worktree_path != path {
                     return Err(task_error(
                         "Workspace placement changed during refresh; retry",
@@ -1022,15 +1304,8 @@ fn place_unowned(
         PlacementSource::Default {
             reset_to,
             carry_head,
-        } => {
-            if carry_head.is_some() && plan.strategy != PlacementStrategy::Create {
-                return Err(task_error(
-                    "default conversation checkout changed before it could take local work; retry",
-                ));
-            }
-            if plan.strategy == PlacementStrategy::Create {
-                plan.base_ref = carry_head.unwrap_or(reset_to).to_owned();
-            }
+        } if plan.strategy == PlacementStrategy::Create => {
+            plan.base_ref = carry_head.unwrap_or(reset_to).to_owned();
         }
         PlacementSource::Moved { branch, .. } if plan.strategy == PlacementStrategy::Create => {
             return Err(task_error(format!(
@@ -1044,34 +1319,57 @@ fn place_unowned(
     }
     let stacked_on = stacked_on.filter(|_| plan.strategy == PlacementStrategy::Create);
     // A moved Session on the primary branch can reuse the primary checkout.
-    if check_reservation(store, id, &plan, None)?.is_none() && path != main {
-        let base = placement_base(main, &plan)?;
-        let parent = if plan.strategy == PlacementStrategy::UseExistingWorktree {
-            crate::git::worktrees::stacked_base(&path)?
-        } else {
-            stacked_on.map(str::to_owned)
-        };
-        store
-            .reserve_workspace(
-                id,
-                &path,
-                &plan.branch,
-                &base,
-                segment.as_str(),
-                parent.as_deref(),
+    let workspace = match check_reservation(store, id, &plan, None)?.require_free()? {
+        None if path != main => {
+            let base = placement_base(main, &plan)?;
+            let parent = if plan.strategy == PlacementStrategy::UseExistingWorktree {
+                crate::git::worktrees::stacked_base(&path)?
+            } else {
+                stacked_on.map(str::to_owned)
+            };
+            Some(
+                store
+                    .reserve_workspace(
+                        id,
+                        &path,
+                        &plan.branch,
+                        &base,
+                        segment.as_str(),
+                        parent.as_deref(),
+                    )
+                    .map_err(task_error)?,
             )
-            .map_err(task_error)?;
-    }
+        }
+        saved => saved,
+    };
     let publish =
         matches!(source, PlacementSource::Worktree { .. }) && (!persistent || stacked_on.is_some());
     let stashed = matches!(source, PlacementSource::Default { .. })
         && crate::git::stash_including_untracked(main)?;
-    let applied = apply_placement_plan(main, &plan, publish).and_then(|()| {
+    let applied = (|| -> Result<(), crate::error::GitError> {
+        if let Some(workspace) = workspace {
+            let mode = match plan.strategy {
+                PlacementStrategy::UseExistingWorktree => None,
+                PlacementStrategy::Create => Some(WorktreeBranch::New {
+                    start_point: &workspace.base_commit,
+                }),
+                PlacementStrategy::CheckoutExisting if branch_exists(main, &workspace.branch)? => {
+                    Some(WorktreeBranch::Existing)
+                }
+                PlacementStrategy::CheckoutExisting => Some(WorktreeBranch::TrackOrigin),
+            };
+            if let Some(mode) = mode {
+                materialize_workspace(main, &workspace, mode, CheckoutPurpose::Placement)?;
+                if plan.strategy == PlacementStrategy::Create && publish {
+                    schedule_upstream_sync(workspace.path, workspace.branch);
+                }
+            }
+        }
         if let PlacementSource::Default { reset_to, .. } = source {
             crate::git::git_stdout(main, &["reset", "--hard", reset_to])?;
         }
         Ok(())
-    });
+    })();
     if let Err(error) = applied {
         if stashed {
             crate::git::stash_pop(main).map_err(|restore| task_error(format!(
@@ -1201,12 +1499,12 @@ fn admit_linked_checkout(
 
 /// The checkout and Task authority selected at a delivery boundary.
 #[derive(Debug, Clone)]
-pub(super) struct Delivery {
+pub(super) struct WorkspaceDelivery {
     checkout: Option<(WorkspaceRecord, SqliteStore)>,
     pub(super) task: ManagedTask,
 }
 
-impl Delivery {
+impl WorkspaceDelivery {
     #[cfg(test)]
     pub(super) fn unmanaged_fixture() -> Self {
         Self {
@@ -1233,14 +1531,19 @@ impl Delivery {
             .map(|branch| admit_linked_checkout(path, branch, write))
             .transpose()?
             .flatten();
-        if let ManagedTask::Managed { task, .. } = &task {
-            if write
-                && checkout.as_ref().and_then(|(row, _)| row.work_id.as_ref()) != Some(&task.id)
-            {
-                return Err(task_error(format!(
-                    "Task {} does not own this Workspace; deliver from its checkout",
-                    task.identifier
-                )));
+        if write {
+            let owner = checkout.as_ref().and_then(|(row, _)| row.work_id.as_ref());
+            match &task {
+                ManagedTask::Managed { task, .. } if owner != Some(&task.id) => {
+                    return Err(task_error(format!(
+                        "Task {} does not own this Workspace; deliver from its checkout",
+                        task.identifier
+                    )));
+                }
+                ManagedTask::Unmanaged if owner.is_some() => {
+                    return Err(task_error("Workspace owner changed during delivery; retry"));
+                }
+                _ => {}
             }
         }
         Ok(Self { checkout, task })
@@ -1250,12 +1553,7 @@ impl Delivery {
         self.checkout.as_ref().map(|(record, _)| record)
     }
 
-    fn unowned(&self) -> Option<(&WorkspaceRecord, &SqliteStore)> {
-        let (record, store) = self.checkout.as_ref()?;
-        record.work_id.is_none().then_some((record, store))
-    }
-
-    pub(super) fn require_live(&self) -> OpsResult<()> {
+    pub(super) fn live_checkout(&self) -> OpsResult<Option<&(WorkspaceRecord, SqliteStore)>> {
         if let Some((workspace, store)) = self.checkout.as_ref() {
             let current = store.live_workspace(&workspace.id).map_err(task_error)?;
             if !current.is_some_and(|row| {
@@ -1269,7 +1567,7 @@ impl Delivery {
                 )));
             }
         }
-        Ok(())
+        Ok(self.checkout.as_ref())
     }
 
     pub(super) fn reserve_pr(
@@ -1279,96 +1577,135 @@ impl Delivery {
         title: &str,
         body: &str,
     ) -> OpsResult<()> {
-        if let Some((workspace, store)) = self.unowned() {
-            if let Some(number) = store.unowned_pr_number(&workspace.id).map_err(task_error)? {
-                if Some(u64::from(number)) != open_number {
-                    // The open-list miss alone does not prove settlement. Do
-                    // not release this reservation on a quota or network error.
-                    use super::pr::{observe_pr_by_number, PrObservation, PrReadFreshness};
-                    let old = observe_pr_by_number(
-                        repo,
-                        number,
-                        &workspace.branch,
-                        PrReadFreshness::Fresh,
-                    );
-                    let merge = match old {
-                        PrObservation::Fresh(pr) if pr.state.eq_ignore_ascii_case("merged") => {
-                            Some(pr.merge_commit.ok_or_else(|| {
-                                task_error(format!(
-                                    "GitHub omitted merge evidence for PR #{number}"
-                                ))
-                            })?)
-                        }
-                        PrObservation::Fresh(pr) if pr.state.eq_ignore_ascii_case("closed") => None,
-                        PrObservation::Degraded { reason } => return Err(task_error(reason)),
-                        _ => {
-                            return Err(task_error(format!(
-                                "Could not confirm settlement for Workspace PR #{number}"
-                            )))
-                        }
-                    };
-                    store
-                        .settle_unowned_pr(&workspace.id, number, merge.as_deref())
-                        .map_err(task_error)?;
-                }
-            }
-            store.reserve_unowned_pr(&workspace.id).map_err(task_error)
-        } else if matches!(self.task, ManagedTask::Managed { .. }) {
-            self.require_live()?;
-            delivery::request_task_pr_publication_for(repo, title, body, &self.task).map(|_| ())
-        } else {
-            Ok(())
+        let Some((workspace, store)) = self.live_checkout()? else {
+            return Ok(());
+        };
+        if crate::git::current_branch(repo)?.as_deref() != Some(&workspace.branch) {
+            return Err(task_error(format!(
+                "Workspace expects branch {:?}, but the checkout is on another branch",
+                workspace.branch
+            )));
         }
+        if matches!(self.task, ManagedTask::Managed { .. }) {
+            delivery::validate_task_pr_copy(&self.task, title, body)?;
+        } else if let Some(number) = store
+            .workspace_pr(&workspace.id)
+            .map_err(task_error)?
+            .filter(|pr| !pr.settled)
+            .and_then(|pr| pr.github)
+            .map(|pr| pr.number)
+            .filter(|number| Some(u64::from(*number)) != open_number)
+        {
+            // The open-list miss alone does not prove settlement. Do
+            // not release this reservation on a quota or network error.
+            use super::pr::{observe_pr_by_number, PrObservation, PrReadFreshness};
+            let old = observe_pr_by_number(repo, number, &workspace.branch, PrReadFreshness::Fresh);
+            let merge = match old {
+                PrObservation::Fresh(pr) if pr.state.eq_ignore_ascii_case("merged") => {
+                    Some(pr.merge_commit.ok_or_else(|| {
+                        task_error(format!("GitHub omitted merge evidence for PR #{number}"))
+                    })?)
+                }
+                PrObservation::Fresh(pr) if pr.state.eq_ignore_ascii_case("closed") => None,
+                PrObservation::Degraded { reason } => return Err(task_error(reason)),
+                _ => {
+                    return Err(task_error(format!(
+                        "Could not confirm settlement for Workspace PR #{number}"
+                    )))
+                }
+            };
+            store
+                .settle_unowned_pr(&workspace.id, number, merge.as_deref())
+                .map_err(task_error)?;
+        }
+        store
+            .reserve_workspace_pr(&workspace.id, time::OffsetDateTime::now_utc())
+            .map_err(task_error)
     }
 
     pub(super) fn attach_pr(&self, repo: &Path, pr: Option<&super::PrInfo>) -> OpsResult<()> {
-        if let Some((workspace, store)) = self.unowned() {
-            let pr =
-                pr.ok_or_else(|| task_error("GitHub did not report the Workspace's pull request"))?;
-            if pr.branch != workspace.branch {
-                return Err(task_error(
-                    "GitHub reported a different branch for the Workspace PR",
-                ));
-            }
-            store
-                .attach_unowned_pr(
-                    &workspace.id,
-                    &GithubPr {
-                        number: u32::try_from(pr.number).map_err(task_error)?,
-                        url: pr.url.clone(),
-                        head_sha: pr.head_sha.clone(),
-                    },
-                )
-                .map_err(task_error)
-        } else {
-            self.require_live()?;
-            delivery::attach_task_github_pr_for(repo, pr, &self.task).map(|_| ())
+        let Some((workspace, store)) = self.live_checkout()? else {
+            return Ok(());
+        };
+        let pr =
+            pr.ok_or_else(|| task_error("GitHub did not report the Workspace's pull request"))?;
+        if pr.branch != workspace.branch {
+            return Err(task_error(
+                "GitHub reported a different branch for the Workspace PR",
+            ));
         }
+        let github = GithubPr {
+            number: u32::try_from(pr.number).map_err(|_| {
+                task_error(format!(
+                    "pull request #{} exceeds supported range",
+                    pr.number
+                ))
+            })?,
+            url: pr.url.clone(),
+            head_sha: pr.head_sha.clone(),
+        };
+        let current = store.workspace_pr(&workspace.id).map_err(task_error)?;
+        if current.as_ref().is_some_and(|current| {
+            current.settled
+                || current
+                    .github
+                    .as_ref()
+                    .is_some_and(|known| known.number != github.number || known.url != github.url)
+        }) {
+            return Err(task_error(
+                "Workspace already owns a different or settled pull request",
+            ));
+        }
+        let clear_merge = delivery::invalidate_stale_merge_request(
+            repo,
+            current.as_ref().and_then(|pr| pr.merge.as_ref()),
+            pr,
+        )?;
+        let attached = store
+            .attach_workspace_pr(
+                &workspace.id,
+                &github,
+                clear_merge,
+                time::OffsetDateTime::now_utc(),
+            )
+            .map_err(task_error)?;
+        if let ManagedTask::Managed { store, task } = &self.task {
+            delivery::after_workspace_pr_attach(repo, store, &task.id, attached, github)?;
+        }
+        Ok(())
     }
 
     pub(super) fn record_copy(&self, repo: &Path, title: &str, body: &str) -> OpsResult<()> {
-        if let Some((workspace, store)) = self.unowned() {
+        if let Some((workspace, store)) = self.live_checkout()? {
             store
-                .record_unowned_pr_copy(
+                .record_workspace_pr_copy(
                     &workspace.id,
                     &PrPresentation {
                         title: title.into(),
                         body: body.into(),
                         head_sha: rev_parse(repo, "HEAD")?,
                     },
+                    time::OffsetDateTime::now_utc(),
                 )
-                .map_err(task_error)
-        } else {
-            self.require_live()?;
-            delivery::record_task_pr_presentation_for(repo, title, body, &self.task)
+                .map_err(task_error)?;
         }
+        Ok(())
     }
 
-    pub(super) fn record_unowned_base(&self, base: &str, clear_stack: bool) -> OpsResult<()> {
-        if let Some((workspace, store)) = self.unowned() {
-            store
-                .record_unowned_sync(&workspace.id, base, clear_stack)
-                .map_err(task_error)?;
+    pub(super) fn record_base(&self, base: &str, clear_stack: bool) -> OpsResult<()> {
+        if let Some((workspace, store)) = self.checkout.as_ref() {
+            // A Task's comparison fork is resolved from its PR range.
+            if workspace.work_id.is_none() {
+                self.live_checkout()?;
+                let parent = if clear_stack {
+                    WorkspaceSyncParent::Clear
+                } else {
+                    WorkspaceSyncParent::Keep
+                };
+                store
+                    .sync_workspace(&workspace.id, base, parent, time::OffsetDateTime::now_utc())
+                    .map_err(task_error)?;
+            }
         }
         Ok(())
     }
@@ -1379,7 +1716,7 @@ pub(crate) fn sync(
     input: &crate::engine::checkout::SyncInput<'_>,
     progress: &impl super::Progress,
 ) -> anyhow::Result<crate::engine::checkout::Sync> {
-    let delivery = Delivery::resolve(repo, !input.preview)?;
+    let delivery = WorkspaceDelivery::resolve(repo, !input.preview)?;
     super::sync_execution::run_sync_in(repo, input, &delivery, progress)
 }
 
@@ -1388,7 +1725,7 @@ pub fn publish(
     options: &super::PrOptions,
     progress: &impl super::Progress,
 ) -> OpsResult<super::Published> {
-    let delivery = Delivery::for_publication(repo)?;
+    let delivery = WorkspaceDelivery::for_publication(repo)?;
     super::pr::reject_control_plane_pr(repo)?;
     super::pr::publish(repo, options, &delivery, progress)
 }
@@ -1399,7 +1736,7 @@ pub fn land(
     options: &super::land::LandOptions,
     progress: &impl super::Progress,
 ) -> OpsResult<super::land::ArmedPr> {
-    let delivery = Delivery::for_publication(repo)?;
+    let delivery = WorkspaceDelivery::for_publication(repo)?;
     let repair_of = super::pr_landing::calling_repair()?;
     super::sync_execution::with_sync_retry(repo, "land", progress, |integration| {
         let (pr, _mutation) = super::land::prepare_pr(
@@ -1411,10 +1748,10 @@ pub fn land(
             repair_of.as_ref(),
             progress,
         )?;
-        delivery.require_live()?;
+        let checkout = delivery.live_checkout()?;
         let landing = super::pr_landing::record_armed_pr(
             repo,
-            delivery.workspace(),
+            checkout.map(|(workspace, _)| workspace),
             &pr,
             repair_of.as_ref(),
         )?;
@@ -1430,7 +1767,7 @@ pub fn submit(
     options: &super::land::LandOptions,
     progress: &impl super::Progress,
 ) -> OpsResult<super::PrInfo> {
-    let delivery = Delivery::for_publication(repo)?;
+    let delivery = WorkspaceDelivery::for_publication(repo)?;
     super::sync_execution::with_sync_retry(repo, "submit", progress, |integration| {
         super::land::prepare_pr(
             repo,
@@ -1507,3 +1844,6 @@ pub fn prune(
     )?;
     Ok(report)
 }
+
+#[cfg(test)]
+mod tests;

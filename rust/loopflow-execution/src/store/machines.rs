@@ -156,19 +156,16 @@ pub fn pool_machines(
     store: &SqliteStore,
     name: &str,
 ) -> StoreResult<Vec<loopflow_storage::rental::PoolMachine>> {
-    let saved = store.saved_pool_machines(name)?;
     let config = config(store)?;
-    saved
-        .into_iter()
-        .map(|(machine, ownership, tasks)| {
-            let id = machine.id.clone();
-            Ok(loopflow_storage::rental::PoolMachine {
-                machine: present(Some(machine), &id, &config)?.ok_or(StoreError::NotFound)?,
-                ownership,
-                tasks,
-            })
-        })
-        .collect()
+    store.pool_machines_prepared(name, |saved| present_saved(saved, &config))
+}
+
+pub(super) fn present_saved(
+    saved: SavedMachine,
+    config: &crate::config::Config,
+) -> StoreResult<Machine> {
+    let id = saved.id.clone();
+    present(Some(saved), &id, config)?.ok_or(StoreError::NotFound)
 }
 
 pub fn origin_labels(store: &SqliteStore) -> StoreResult<HashMap<MachineId, String>> {

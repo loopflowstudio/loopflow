@@ -76,6 +76,10 @@ impl TaskCommentAuthor {
 /// The marker naming the Session that wrote a steer, so providers round-trip it.
 pub const SESSION_MARKER: &str = "<!-- loopflow-session:";
 
+/// Marks a steer comment that waits for its reader's turn to end, so every
+/// Machine derives the same delivery from the shared thread.
+pub const AFTER_TURN_MARKER: &str = "<!-- loopflow-after-turn -->";
+
 /// The Session a steer's body names as its author.
 fn comment_session(body: &str) -> Option<String> {
     body.split_once(SESSION_MARKER)

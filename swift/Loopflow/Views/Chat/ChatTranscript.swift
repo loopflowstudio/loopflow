@@ -3,21 +3,30 @@ import Foundation
 /// The host assembles pages and owns their cursors. Chat renders this window in order.
 public struct ChatTranscript: Equatable, Sendable {
     public let source: ChatSource
+    public let session: TranscriptSession?
     public let hasOlder: Bool
     public let turns: [ChatTurn]
 
-    public init(source: ChatSource, hasOlder: Bool = false, turns: [ChatTurn] = []) {
+    public init(source: ChatSource, session: TranscriptSession? = nil, hasOlder: Bool = false, turns: [ChatTurn] = []) {
         self.source = source
+        self.session = session
         self.hasOlder = hasOlder
         self.turns = turns
     }
 
-    var emptyTitle: String? {
-        switch source {
-        case .noConversation: "No conversation yet"
-        case .read where turns.isEmpty: "No messages yet"
-        default: nil
+    /// The bounded suffix after an exact key, or nil when the window doesn't
+    /// contain that key. An empty suffix is evidence that nothing was appended.
+    func turns(after key: ChatItemKey) -> [(state: ChatTurn.State, items: ArraySlice<ChatItem>)]? {
+        var suffix: [(ChatTurn.State, ArraySlice<ChatItem>)] = []
+        for turn in turns.reversed() {
+            if let index = turn.items.lastIndex(where: { $0.key == key }) {
+                let remaining = turn.items[(index + 1)...]
+                if !remaining.isEmpty { suffix.append((turn.state, remaining)) }
+                return suffix.reversed()
+            }
+            suffix.append((turn.state, turn.items[...]))
         }
+        return nil
     }
 }
 
@@ -28,6 +37,13 @@ public enum ChatSource: Equatable, Sendable {
     case unreadable(reason: String)
 }
 
+extension ChatItem {
+    var isAgentMessage: Bool {
+        if case .message = content { return true }
+        return false
+    }
+}
+
 public struct ChatTurn: Equatable, Sendable {
     public typealias State = TranscriptTurnState
 
@@ -36,20 +52,25 @@ public struct ChatTurn: Equatable, Sendable {
     public let conversation: ChatConversation
     public let state: State
     public let items: [ChatItem]
+    public let startedAt: String?
+    public let provenance: TranscriptTurnProvenance?
 
-    public init(key: ChatItemKey?, conversation: ChatConversation, state: State, items: [ChatItem]) {
+    public init(key: ChatItemKey?, conversation: ChatConversation, state: State, items: [ChatItem],
+                startedAt: String? = nil, provenance: TranscriptTurnProvenance? = nil) {
         self.key = key
         self.conversation = conversation
         self.state = state
         self.items = items
+        self.startedAt = startedAt
+        self.provenance = provenance
     }
 }
 
 public struct ChatConversation: Hashable, Sendable {
-    public let harness: String
+    public let harness: String?
     public let agentSessionID: String
 
-    public init(harness: String, agentSessionID: String) {
+    public init(harness: String?, agentSessionID: String) {
         self.harness = harness
         self.agentSessionID = agentSessionID
     }
@@ -64,7 +85,8 @@ public struct ChatItem: Equatable, Sendable, Identifiable {
         case request(from: RequestSource, body: ChatText)
         case message(body: ChatText)
         case thought(body: ChatText)
-        case tool(name: String, effect: ToolEffect, status: ToolStatus, input: ChatText?, output: ChatText?, duration: Duration?)
+        case tool(name: String, effect: ToolEffect, status: ToolStatus, subject: TranscriptToolSubject? = nil,
+                  input: ChatText?, output: ChatText?, duration: Duration?)
         case omittedRecord(reason: String, sourceBytes: UInt64)
     }
 
@@ -101,8 +123,22 @@ public struct ChatText: Equatable, Sendable {
     }
 }
 
-public enum ChatDensity: String, CaseIterable, Sendable {
-    case all = "All"
-    case compact = "Compact"
-    case zen = "Zen"
+public enum ChatActivity: String, CaseIterable, Sendable {
+    case grouped = "Grouped"
+    case full = "Full"
+    case essential = "Essential"
+}
+
+public extension UserDefaults {
+    static let chatActivityKey = "chatActivity"
+
+    func cycleChatActivity() {
+        let current = string(forKey: Self.chatActivityKey).flatMap(ChatActivity.init(rawValue:)) ?? .grouped
+        let next: ChatActivity = switch current {
+        case .grouped: .full
+        case .full: .essential
+        case .essential: .grouped
+        }
+        set(next.rawValue, forKey: Self.chatActivityKey)
+    }
 }

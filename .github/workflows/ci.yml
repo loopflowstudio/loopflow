@@ -240,7 +240,7 @@ jobs:
         run: |
           test -x "$PWD/target/debug/lf"
           export LOOPFLOW_TEST_LF="$PWD/target/debug/lf"
-          /usr/bin/time -v uv run --no-sync python scripts/test_network.py uv run --no-sync pytest python/tests/test_checkout_refresh.py > "$RUNNER_TEMP/checkout-refresh.log" 2>&1 &
+          /usr/bin/time -v uv run --no-sync python scripts/test_network.py uv run --no-sync pytest python/tests/test_checkout_refresh.py python/tests/test_disk_cleanup_placement.py > "$RUNNER_TEMP/checkout-refresh.log" 2>&1 &
           checkout_pid=$!
           status=0
           /usr/bin/time -v cargo --config "target.\"cfg(all())\".runner = [\"uv\", \"run\", \"--no-sync\", \"python\", \"$PWD/scripts/test_network.py\"]" nextest run \

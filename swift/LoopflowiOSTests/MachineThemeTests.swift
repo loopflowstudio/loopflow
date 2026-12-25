@@ -1,6 +1,10 @@
+import CoreText
 import Foundation
 import Loopflow
+import SwiftUI
+import UIKit
 import XCTest
+@testable import LoopflowDesign
 @testable import LoopflowiOS
 
 @MainActor
@@ -11,9 +15,31 @@ final class MachineThemeTests: XCTestCase {
         UserDefaults.standard.removeObject(forKey: "theme-\(machineID)")
     }
 
-    func testEveryBuiltinThemeDecodesOnThePhone() {
+    func testDesignFrameworkOwnsThePhoneThemesAndFonts() throws {
+        let bundle = Bundle.loopflowDesignResources
+        XCTAssertEqual(bundle.bundleURL.lastPathComponent, "LoopflowDesign.framework")
+        let fonts = bundle.urls(forResourcesWithExtension: "ttf", subdirectory: "Fonts") ?? []
+        let catalogue = try XCTUnwrap(bundle.url(forResource: "Catalogue", withExtension: nil, subdirectory: "Themes"))
+        XCTAssertEqual(fonts.count, 9)
+        XCTAssertEqual(try ThemeFile.directory(catalogue).count, 24)
         XCTAssertEqual(ThemeDefinition.builtins.count, 24)
         XCTAssertEqual(ThemeDefinition.builtins.filter(\.isDark).count, 12)
+
+        LoopflowDesign.bootstrapLoopflowApp()
+        let atkinson = CTFontCreateWithName(Typography.sansFace as CFString, Typography.iPhoneTextSize, nil)
+        XCTAssertEqual(CTFontCopyPostScriptName(atkinson) as String, Typography.sansFace)
+        let fontURL = try XCTUnwrap(CTFontCopyAttribute(atkinson, kCTFontURLAttribute) as? URL)
+        XCTAssertTrue(fonts.map(\.standardizedFileURL).contains(fontURL.standardizedFileURL))
+    }
+
+    func testCountTypographyUsesEqualDigitWidths() {
+        func width(_ digits: String, tabular: Bool) -> CGFloat {
+            let font = tabular ? Typography.meta.monospacedDigit() : Typography.meta
+            let label = Text(verbatim: digits).font(font).fixedSize().dynamicTypeSize(.large)
+            return UIHostingController(rootView: label).sizeThatFits(in: CGSize(width: 320, height: 100)).width
+        }
+        XCTAssertLessThan(width("11111111", tabular: false), width("88888888", tabular: false))
+        XCTAssertEqual(width("11111111", tabular: true), width("88888888", tabular: true), accuracy: 0.5)
     }
 
     func testTheMachinesPairDrawsEachSideAndIsRememberedForTheNextLaunch() throws {

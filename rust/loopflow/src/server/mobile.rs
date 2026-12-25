@@ -17,7 +17,7 @@ pub use loopflow_execution::machine::mobile::{Configuration, Status, TailscaleId
 
 pub fn status() -> Result<Status> {
     match Connection::open().and_then(|mut connection| {
-        connection.request(Operation::Server(ServerOperation::MobileStatus))
+        connection.request(Operation::Server(ServerOperation::MobileStatus {}))
     }) {
         Ok(answer) => serde_json::from_value(answer.result)
             .context("Update the Loopflow server to read mobile readiness"),

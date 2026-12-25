@@ -1,0 +1,16 @@
+description: Build and deliver Mobile UI changes with Visual Intent and rendered screenshot checks.
+steps:
+- step: {name: design, docs: [DESIGN.md]}
+- flow: plan
+- loop:
+    - loop:
+        - loop:
+            - cmd: sync
+            - implement
+        - compress
+        - step: {name: qa, id: mobile-qa, docs: [DESIGN.md, .lf/qa/mobile.md, .lf/qa/iphone-simulator.md]}
+        - concept-review
+    - review-and-publish
+    - step: {name: ship-review, docs: [DESIGN.md]}
+    - checkpoint
+- flow: deliver

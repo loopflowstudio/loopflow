@@ -59,6 +59,10 @@ public struct SavedReadings: Sendable {
         try? Data(contentsOf: url(subscription))
     }
 
+    public func savedAt(_ subscription: String) -> Date? {
+        try? url(subscription).resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
+    }
+
     public func save(_ wire: Data, _ subscription: String) {
         let url = url(subscription)
         Task.detached(priority: .utility) {

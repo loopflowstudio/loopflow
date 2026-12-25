@@ -1,122 +1,14 @@
 import Foundation
 
-/// Rust owns checkout association; membership grants no execution authority.
-public struct TaskWork: Codable, Sendable, Equatable {
-    public let sessions: [TaskSession]
-    public let graphProcesses: [GraphProcessInventoryEntry]
-    /// The graph the Task took up; `nil` until its first `lf task run`.
-    public let graph: TaskGraph?
-
-    enum CodingKeys: String, CodingKey {
-        case sessions, graph
-        case graphProcesses = "graph_processes"
-    }
-}
-
-/// `lf task status`'s recorded execution: the Task's work, who started its
-/// latest Graph, and its auto setting.
-public struct TaskExecution: Decodable, Sendable, Equatable {
-    public let work: TaskWork
-    public let startedBy: Starter?
-    /// On: the run continues through breakpoints. Off: it waits at its
-    /// landing step until `lf task auto on`. `nil` when nobody set it.
-    public let auto: Auto?
-    /// The Task this one is stacked on; `nil` when it builds on the default branch.
-    public let stackParent: TaskStackParent?
-
-    enum CodingKeys: String, CodingKey {
-        case work
-        case startedBy = "started_by", auto
-        case stackParent = "stack_parent"
-    }
-
-    public init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        work = try container.decode(TaskWork.self, forKey: .work)
-        startedBy = try container.decode(Starter?.self, forKey: .startedBy)
-        auto = try container.decode(Auto?.self, forKey: .auto)
-        stackParent = try container.decode(TaskStackParent?.self, forKey: .stackParent)
-    }
-}
-
-/// The open Task a stacked Task builds on, named by Task rather than PR row.
-public struct TaskStackParent: Decodable, Sendable, Hashable {
-    public let identifier: String
-    public let branch: String
-    /// `nil` until the parent opens its PR.
-    public let prNumber: UInt64?
-
-    enum CodingKeys: String, CodingKey {
-        case identifier, branch
-        case prNumber = "pr_number"
-    }
-
-    public init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        identifier = try container.decode(String.self, forKey: .identifier)
-        branch = try container.decode(String.self, forKey: .branch)
-        prNumber = try container.decode(UInt64?.self, forKey: .prNumber)
-    }
-}
-
-/// Who started a Process, derived by Rust from its ancestry: the first Session
-/// an agent ran it from, else the person at the root of its chain.
-public enum Starter: Decodable, Sendable, Hashable {
-    /// `nil` when no participant is configured or the chain is missing rows.
-    case person(name: String?)
-    case session(id: String, name: String?, requester: String?)
-    /// A configured default set it (`auto: on`): "wave", "repository" or "personal".
-    case config(layer: String)
-
-    private enum CodingKeys: String, CodingKey { case kind, name, id, requester, layer }
-
-    public init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        switch try container.decode(String.self, forKey: .kind) {
-        case "person": self = .person(name: try container.decode(String?.self, forKey: .name))
-        case "session":
-            self = .session(
-                id: try container.decode(String.self, forKey: .id),
-                name: try container.decode(String?.self, forKey: .name),
-                requester: try container.decode(String?.self, forKey: .requester)
-            )
-        case "config": self = .config(layer: try container.decode(String.self, forKey: .layer))
-        case let kind:
-            throw DecodingError.dataCorruptedError(
-                forKey: .kind, in: container, debugDescription: "unknown starter '\(kind)'"
-            )
-        }
-    }
-
-    /// Reads as `lf task status` prints it.
-    public var label: String {
-        switch self {
-        case .person(let name): name ?? "attribution unresolved"
-        case .session(let id, let name, let requester):
-            (name.map { "Session \"\($0)\"" } ?? "Session \(id)") + (requester.map { " for \($0)" } ?? "")
-        case .config(let layer): "\(layer) config"
-        }
-    }
-}
-
-/// The Task's auto setting: on or off, when, and who set it.
-public struct Auto: Decodable, Sendable, Hashable {
-    public enum State: String, Decodable, Sendable, Hashable { case on, off }
-
-    public let state: State
-    public let at: Int64
-    public let by: Starter
-}
-
-/// Workspace facts without the Task's full history.
-public struct TaskOverview: Codable, Sendable, Equatable {
-    public let sessions: [TaskSession]
-    public let graphProcesses: [GraphProcessInventoryEntry]
-    public let graph: TaskGraph?
-
-    enum CodingKeys: String, CodingKey {
-        case sessions, graph
-        case graphProcesses = "graph_processes"
+extension Collection where Element == TaskSession {
+    /// Task inventory is in creation order. Show newest active Sessions first,
+    /// then ended Sessions by their recorded completion.
+    public func headlessSessions(forMenu: Bool = false) -> [TaskSession] {
+        let headless = reversed().filter { !$0.interactive }
+        let active = headless.filter { $0.completedAt == nil }
+        let ended = headless.compactMap { session in session.completedAt.map { (session, $0) } }
+            .sorted { $0.1 > $1.1 }
+        return active + ended.prefix(forMenu ? 5 : ended.count).map(\.0)
     }
 }
 
@@ -228,15 +120,6 @@ public struct TaskGraph: Codable, Sendable, Equatable {
         case name, control, breakpoints, position, steps, sentence
         case currentStep = "current_step"
     }
-
-    /// The breakpoint where a person takes part now (or a legacy capture's stop).
-    public var waitingStep: String? {
-        switch position {
-        case .breakpoint(let step, _, _): return step
-        case .at(let step): return breakpoints.first { $0 == step }
-        case .run: return nil
-        }
-    }
 }
 
 extension TaskGraph {
@@ -254,13 +137,18 @@ extension TaskGraph {
     }
 }
 
-public struct TaskSession: Codable, Sendable, Equatable, Identifiable {
+public struct TaskSession: Codable, Sendable, Hashable, Identifiable {
     public let id: String
     public let title: String
     public let interactive: Bool
     /// Graph process of the Graph whose step opened the current input.
     public let graphLfProcessId: String?
     public let completedAt: Int64?
+
+    public var transcriptSession: TranscriptSession {
+        TranscriptSession(interactive: interactive, title: title, skill: nil, endedAt: completedAt.map(UnixSeconds.init(rawValue:)),
+            harness: nil, model: nil, modelSwitch: nil)
+    }
 
     enum CodingKeys: String, CodingKey {
         case id, title, interactive
@@ -269,60 +157,13 @@ public struct TaskSession: Codable, Sendable, Equatable, Identifiable {
     }
 }
 
-/// One Graph as its Graph process records it; `id` is that Process.
-public struct GraphProcessInventoryEntry: Codable, Sendable, Hashable, Identifiable {
-    public let id: String
-    public let name: String
-    public let state: GraphProcessSummaryState
-    public let continuedBy: String?
-    public let taskId: String?
-    public let waveId: String?
-    public let updatedAt: Int64
-    public let repo: String?
-    public let endedAt: Int64?
-
-    enum CodingKeys: String, CodingKey {
-        case id, name, state, repo
-        case continuedBy = "continued_by"
-        case taskId = "task_id"
-        case waveId = "wave_id"
-        case updatedAt = "updated_at"
-        case endedAt = "ended_at"
-    }
-
-    public init(from decoder: Decoder) throws {
-        let values = try decoder.container(keyedBy: CodingKeys.self)
-        id = try values.decode(String.self, forKey: .id)
-        name = try values.decode(String.self, forKey: .name)
-        state = try values.decode(GraphProcessSummaryState.self, forKey: .state)
-        continuedBy = try values.decode(String?.self, forKey: .continuedBy)
-        taskId = try values.decode(String?.self, forKey: .taskId)
-        waveId = try values.decode(String?.self, forKey: .waveId)
-        updatedAt = try values.decode(Int64.self, forKey: .updatedAt)
-        repo = try values.decode(String?.self, forKey: .repo)
-        endedAt = try values.decode(Int64?.self, forKey: .endedAt)
-    }
-
-    public func encode(to encoder: Encoder) throws {
-        var values = encoder.container(keyedBy: CodingKeys.self)
-        try values.encode(id, forKey: .id)
-        try values.encode(name, forKey: .name)
-        try values.encode(state, forKey: .state)
-        try values.encode(continuedBy, forKey: .continuedBy)
-        try values.encode(taskId, forKey: .taskId)
-        try values.encode(waveId, forKey: .waveId)
-        try values.encode(updatedAt, forKey: .updatedAt)
-        try values.encode(repo, forKey: .repo)
-        try values.encode(endedAt, forKey: .endedAt)
-    }
-}
-
-/// `current` says nothing about a live process; `stopped` exited before the last step.
-public enum GraphProcessSummaryState: String, Codable, Sendable, Equatable {
-    case current, completed, breakpoint, stopped
-}
-
 extension TaskSession {
+    /// An unfinished Session as `session.ls` lists it.
+    public init(_ record: SessionRecord) {
+        self.init(id: record.id, title: record.title, interactive: record.interactive,
+                  graphLfProcessId: nil, completedAt: nil)
+    }
+
     public init(from decoder: Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         id = StructuredIdentity.session(try values.decode(String.self, forKey: .id))

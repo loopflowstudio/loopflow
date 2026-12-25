@@ -1507,7 +1507,7 @@
     "runs_on": null,
     "actions": {
       "recommended": "run",
-      "reason": "run the next work with `lf task run`; inspect earlier Graphs and independent Sessions first"
+      "reason": "run the next work with `lf run`; inspect earlier Graphs and independent Sessions first"
     },
     "condition": {
       "state": "waiting",

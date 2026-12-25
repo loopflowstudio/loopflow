@@ -24,6 +24,7 @@ WIRE_DTO_FILES = (
     Path("rust/loopflow-execution/src/machine/wire.rs"),
     Path("rust/loopflow-execution/src/transport/wire.rs"),
     Path("rust/loopflow-execution/src/terminal_holder/wire.rs"),
+    Path("rust/loopflow-storage/src/rental.rs"),
 )
 WIRE_DTO_DIRS = (
     Path("rust/loopflow-model/src/contract"),
@@ -239,6 +240,7 @@ def _check_swift_rules(root: Path) -> list[str]:
             rel.startswith(prefix)
             for prefix in (
                 "swift/Loopflow/",
+                "swift/LoopflowDesign/",
                 "swift/LoopflowMac/",
                 "swift/LoopflowMobile/",
                 "swift/LoopflowiOS/",

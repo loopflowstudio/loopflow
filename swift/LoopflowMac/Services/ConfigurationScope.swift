@@ -2,22 +2,17 @@ import Foundation
 import Loopflow
 
 // Rust derives paths and applicability from the destination.
-enum ConfigurationDestination: String, Identifiable {
+enum ConfigurationDestination: String {
     case personalGlobal = "personal_global"
     case personalRepository = "personal_repo"
     case sharedRepository = "shared_repo"
     case personalWave = "personal_wave"
-    case sharedWave = "shared_wave"
-
-    var id: String { rawValue }
-    var isWave: Bool { self == .personalWave || self == .sharedWave }
     var title: String {
         switch self {
         case .personalGlobal: "My global preferences"
         case .personalRepository: "My repository settings"
         case .sharedRepository: "Shared repository settings"
         case .personalWave: "My Wave preferences"
-        case .sharedWave: "Shared Wave preferences"
         }
     }
 }
@@ -152,18 +147,13 @@ struct ConfigurationScope: Codable {
 
     struct File: Codable, Identifiable {
         let destination: JSONValue
+        let editable: Bool
         let path: String
-        let readPath: String
         let slots: [String: Slot]
         var id: JSONValue { destination }
 
-        private enum CodingKeys: String, CodingKey {
-            case destination, path, slots
-            case readPath = "read_path"
-        }
-
         func declaration(_ key: String) -> SettingDeclaration? {
-            guard let slot = slots[key] else { return nil }
+            guard editable, let slot = slots[key] else { return nil }
             return SettingDeclaration(catalogKey: key, destination: destination, path: path, owner: owner, slot: slot)
         }
 
@@ -172,8 +162,8 @@ struct ConfigurationScope: Codable {
         }
 
         func prepareForOpening() throws -> URL {
-            let url = URL(fileURLWithPath: readPath)
-            if !FileManager.default.fileExists(atPath: readPath) {
+            let url = URL(fileURLWithPath: path)
+            if !FileManager.default.fileExists(atPath: path) {
                 // The scoped writer also installs the Git exclusion for a private checkout file.
                 guard owner == .personalGlobal else {
                     throw RegistryQueryError("Save a setting here to create \(path).")
@@ -195,7 +185,12 @@ struct ConfigurationScope: Codable {
         let key: String
         let declared: Authored
         let entries: [ConfigurationEntry]
-        let promotion: JSONValue
+        let canPromote: Bool
+
+        private enum CodingKeys: String, CodingKey {
+            case key, declared, entries
+            case canPromote = "can_promote"
+        }
     }
 
     enum Authored: Codable, Hashable {
@@ -252,7 +247,7 @@ struct ConfigurationScope: Codable {
         if path == "builtin" { return "Default" }
         return files.first { file in
             if file.owner == .personalWave { return path.hasPrefix(file.path + "#waves.") }
-            return file.readPath == path
+            return file.path == path
         }?.owner?.title ?? path
     }
 }

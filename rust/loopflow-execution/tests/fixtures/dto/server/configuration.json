@@ -9,7 +9,5 @@
     "key": "theme",
     "value": "Hearth"
   },
-  "select": null,
-  "sender": null,
-  "request_id": null
+  "idempotency_key": null
 }

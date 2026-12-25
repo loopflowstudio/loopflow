@@ -10,7 +10,9 @@ use sha2::{Digest, Sha256};
 
 use super::{Error, ErrorCode};
 use crate::store::{open_store, storage_config_from_env};
-use loopflow_storage::sqlite::creation::{CreationIdentity, CreationReceipt, RecoveryDisposition};
+use loopflow_storage::sqlite::creation::{
+    CreationIdentity, CreationReceipt, RecoveryDisposition, WORK_CREATE_KIND,
+};
 
 pub use loopflow_storage::sqlite::creation::TaskCreateReceipt;
 
@@ -59,7 +61,17 @@ pub fn identity(
 }
 
 pub fn lock(id: &str) -> Result<File> {
-    let root = crate::store::lf_home_dir().join("creation-locks");
+    lock_in("creation-locks", id)
+}
+
+/// Serialize gateway routing separately from the owner's (possibly local)
+/// detached admission carrier.
+pub fn dispatch_lock(id: &str) -> Result<File> {
+    lock_in("creation-dispatch-locks", id)
+}
+
+fn lock_in(directory: &str, id: &str) -> Result<File> {
+    let root = crate::store::lf_home_dir().join(directory);
     std::fs::create_dir_all(&root)?;
     let path = root.join(hex::encode(Sha256::digest(id.as_bytes())));
     Ok(loopflow_storage::lock_file::lock_exclusive_verified(&path)?)
@@ -90,12 +102,11 @@ pub fn step<T>(name: &'static str, run: impl FnOnce() -> T) -> T {
 
 /// A created Task's receipt and, for a conversation-admitting `run`, its
 /// primary conversation's record read when answering, and the planning
-/// exchange its caller runs after answering. The application adds the Task's
-/// row to make `task.create`'s answer.
+/// exchange its caller runs after answering.
 #[derive(Debug)]
 pub struct Created {
     pub receipt: TaskCreateReceipt,
-    pub session: Option<crate::ops::human_session::SessionRecord>,
+    pub session: Option<crate::ops::session::SessionRecord>,
     pub after: Option<After>,
 }
 
@@ -105,7 +116,7 @@ fn answered(store: &crate::store::SharedStore, receipt: TaskCreateReceipt) -> Re
             .session_id
             .as_ref()
             .map(|id| {
-                crate::runtime::block_on(crate::ops::human_session::primary::admitted_record(
+                crate::runtime::block_on(crate::ops::session::primary::admitted_record(
                     store,
                     id.as_str(),
                 ))
@@ -143,7 +154,7 @@ pub fn create(id: &str, mut input: TaskCreation) -> Result<Created> {
     input.directory = step("resolve_repository", || {
         crate::repo::require_repo_root(&input.directory, "task create")
     })?;
-    let identity = identity("task.create", id, &input, input.run)?;
+    let identity = identity(WORK_CREATE_KIND, id, &input, input.run)?;
     let _lock = step("creation_lock", || lock(id))?;
     let store = step("open_store", || -> Result<_> {
         Ok(Arc::new(crate::runtime::block_on(open_store(
@@ -153,7 +164,8 @@ pub fn create(id: &str, mut input: TaskCreation) -> Result<Created> {
     step("check_receipt", || store.sqlite.check_creation(&identity)).map_err(
         |error| match error {
             crate::store::StoreError::Stale(message) => anyhow::Error::from(
-                Error::new(ErrorCode::Conflict, message).with(serde_json::json!({"request_id":id})),
+                Error::new(ErrorCode::Conflict, message)
+                    .with(serde_json::json!({"creation_id":id})),
             ),
             other => other.into(),
         },
@@ -268,7 +280,7 @@ fn start_conversation(
         .context("admitted conversation is missing")?;
     // A conversation that does not start here starts, and sets up, when opened.
     step("hold_conversation", || {
-        match crate::runtime::block_on(crate::ops::human_session::primary::hold_task_conversation(
+        match crate::runtime::block_on(crate::ops::session::primary::hold_task_conversation(
             store,
             &session,
             input.agent.as_deref(),
@@ -296,5 +308,5 @@ fn start_conversation(
 
 pub fn unknown(receipt: &CreationReceipt) -> Error {
     Error::new(ErrorCode::OutcomeUnknown, &receipt.explanation)
-        .with(serde_json::json!({"request_id":receipt.request_id,"milestone":receipt.milestone,"task_id":receipt.task_id,"session_id":receipt.session_id}))
+        .with(serde_json::json!({"creation_id":receipt.creation_id,"milestone":receipt.milestone,"task_id":receipt.task_id,"session_id":receipt.session_id}))
 }

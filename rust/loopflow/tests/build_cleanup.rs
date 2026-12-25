@@ -5,7 +5,6 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, SystemTime};
 
-use loopflow_execution::git::{worktree_add, WorktreeBranch};
 use loopflow_test_support::{lf_binary, TestRepo};
 use rusqlite::{params, Connection};
 use serde_json::Value;
@@ -34,13 +33,16 @@ impl Fixture {
         repo.commit("ignore generated output");
         let directory = tempfile::tempdir().unwrap();
         let checkout = directory.path().canonicalize().unwrap().join("completed");
-        worktree_add(
+        loopflow_execution::git::git_stdout(
             repo.path(),
-            &checkout,
-            "finished",
-            WorktreeBranch::New {
-                start_point: "HEAD",
-            },
+            &[
+                "worktree",
+                "add",
+                "-b",
+                "finished",
+                checkout.to_str().unwrap(),
+                "HEAD",
+            ],
         )
         .unwrap();
         let home = tempfile::tempdir().unwrap();
@@ -494,7 +496,7 @@ fn build_cleanup_retains_unfinished_association_and_unknown_execution() {
     // reused pid.
     let run = loopflow_model::id::LfProcessId::new();
     conn.execute(
-        "INSERT INTO graph_processes(lf_process_id,graph,compiled,task_id,started_at,pid,cwd)
+        "INSERT INTO run_attempts(lf_process_id,graph,compiled,task_id,started_at,pid,cwd)
          VALUES(?1,'proof','{}',?2,?3,1,?4)",
         params![
             run,
@@ -514,7 +516,7 @@ fn build_cleanup_retains_unfinished_association_and_unknown_execution() {
     );
     assert!(fixture.checkout.join("target").exists());
     conn.execute(
-        "UPDATE graph_processes SET ended_at=2,exit_code=0,pid=NULL WHERE lf_process_id=?1",
+        "UPDATE run_attempts SET ended_at=2,exit_code=0,pid=NULL WHERE lf_process_id=?1",
         [run],
     )
     .unwrap();

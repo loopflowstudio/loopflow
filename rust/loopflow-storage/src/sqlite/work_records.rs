@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, HashMap};
 
 use loopflow_model::durable::{RepositoryId, TaskId};
-use loopflow_model::id::{WaveId, WorkId, WorkSelector};
+use loopflow_model::id::{WaveId, WorkId};
 use loopflow_model::plan::{LinkBinding, PlanField, WorkValue};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::Value;
@@ -16,6 +16,7 @@ use crate::{StoreError, StoreResult};
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WorkSettings {
     pub id: WorkId,
+    pub repository_id: Option<RepositoryId>,
     pub short_name: Option<String>,
     pub values: BTreeMap<String, Value>,
     pub cleared: Vec<String>,
@@ -23,9 +24,16 @@ pub struct WorkSettings {
     pub legacy_imported: bool,
 }
 
+impl WorkSettings {
+    pub fn is_repository(&self) -> bool {
+        self.repository_id.is_some()
+    }
+}
+
 #[derive(Debug)]
 pub struct LocalWorkSetting {
     pub owner: WorkId,
+    pub repository_id: Option<RepositoryId>,
     pub key: String,
     pub value_json: String,
 }
@@ -77,7 +85,8 @@ pub(super) fn import_wave(
     if let Some(initiative) = &legacy.initiative {
         let exists = conn.prepare_cached(
             "SELECT 1 FROM work_links WHERE work_id=?1
-             AND domain='tracker' AND provider='linear' AND external_kind='initiative'
+             AND domain='tracker' AND (unlinked_at IS NULL OR
+                 (provider='linear' AND external_kind='initiative'))
              UNION ALL
              SELECT 1 FROM work_links WHERE repo_id=(SELECT repository_id FROM tasks WHERE id=?1)
                AND domain='tracker' AND provider='linear' AND external_id=?2 AND unlinked_at IS NULL",
@@ -103,25 +112,6 @@ pub(super) fn import_wave(
         }
     }
     Ok(())
-}
-
-#[derive(Debug)]
-pub struct WorkBrief {
-    pub id: WorkId,
-    pub path: String,
-    pub description: Option<String>,
-    pub legacy_imported: bool,
-}
-
-fn named_lineage() -> String {
-    format!(
-        "{}, named_lineage AS (
-        SELECT l.id,l.depth,l.repository,t.short_name,t.issue_description,
-               group_concat(t.short_name,'/') OVER (ORDER BY l.depth DESC) AS path
-        FROM lineage l CROSS JOIN tasks t ON t.id=l.id
-    )",
-        crate::work::ancestry::lineage("?1")
-    )
 }
 
 const LEGACY_IMPORTED: &str = "EXISTS(SELECT 1 FROM legacy_wave_imports i WHERE i.work_id=l.id)
@@ -278,13 +268,13 @@ pub(super) fn apply_setting(
     Ok(())
 }
 
-fn settings_schema_present(conn: &Connection) -> StoreResult<bool> {
+pub(super) fn settings_schema_present(conn: &Connection) -> StoreResult<bool> {
     Ok(conn
         .prepare_cached("SELECT 1 FROM sqlite_schema WHERE name='local_work_settings'")?
         .exists([])?)
 }
 
-fn settings_lineages(
+pub(super) fn settings_lineages(
     conn: &Connection,
     requests: &[&TaskId],
 ) -> StoreResult<HashMap<TaskId, Vec<WorkSettings>>> {
@@ -297,16 +287,17 @@ fn settings_lineages(
             FROM lineage l CROSS JOIN tasks t ON t.id=l.parent WHERE l.depth<64
          ), named_lineage AS (
             SELECT l.root,l.id,l.depth,l.repository,t.short_name,
+                   CASE WHEN l.id=l.repository THEN l.repository END AS repository_work,
                    group_concat(CASE WHEN l.repository IS NOT NULL THEN t.short_name END,'/')
                        OVER (PARTITION BY l.root ORDER BY l.depth DESC) AS path
             FROM lineage l CROSS JOIN tasks t ON t.id=l.id
          )
          SELECT l.root,l.id,l.short_name,s.key,s.value_json,s.cleared_at,{LEGACY_IMPORTED},
-                l.depth,0 AS machine_local
+                l.depth,0 AS machine_local,l.repository_work
          FROM named_lineage l LEFT JOIN work_settings s ON s.work_id=l.id
          UNION ALL
          SELECT l.root,l.id,l.short_name,s.key,s.value_json,NULL,{LEGACY_IMPORTED},
-                l.depth,1
+                l.depth,1,l.repository_work
          FROM named_lineage l CROSS JOIN local_work_settings s ON s.work_id=l.id
          ORDER BY 1,8 DESC,9,4"
     ))?;
@@ -325,6 +316,7 @@ fn settings_lineages(
                 cleared: Vec::new(),
                 local: BTreeMap::new(),
                 legacy_imported: row.get(6)?,
+                repository_id: row.get::<_, Option<String>>(9)?.map(RepositoryId::from_raw),
             });
         }
         if let Some(key) = row.get::<_, Option<String>>(3)? {
@@ -348,46 +340,6 @@ fn settings_lineages(
 }
 
 impl SqliteStore {
-    /// Stored declarations from My Work to the selected Work, in one snapshot.
-    pub fn work_settings_lineage(
-        &self,
-        repo: &str,
-        address: Option<&str>,
-    ) -> StoreResult<Vec<WorkSettings>> {
-        use crate::work::ancestry::select_in;
-        let mut conn = self.conn.lock().expect("store mutex poisoned");
-        let tx = conn.savepoint()?;
-        // Read-only config also runs before the Machine has upgraded its store.
-        if !settings_schema_present(&tx)? {
-            return Ok(Vec::new());
-        }
-        let Some(root) = super::repositories::repository_id_in(&tx, repo)? else {
-            return Ok(Vec::new());
-        };
-        let id = match address {
-            Some(address) => match select_in(&tx, &root, &WorkSelector::parse(address))? {
-                Some(id) => id,
-                None => return Ok(Vec::new()),
-            },
-            None => WorkId::parse(root.as_str()).map_err(invalid)?,
-        };
-        let id = TaskId::from_raw(id.to_string());
-        Ok(settings_lineages(&tx, &[&id])?
-            .remove(&id)
-            .unwrap_or_default())
-    }
-
-    pub fn personal_settings(&self) -> StoreResult<Option<WorkSettings>> {
-        let conn = self.conn.lock().expect("store mutex poisoned");
-        if !settings_schema_present(&conn)? {
-            return Ok(None);
-        }
-        let root = TaskId::from_raw(WorkId::personal_root().to_string());
-        Ok(settings_lineages(&conn, &[&root])?
-            .remove(&root)
-            .and_then(|mut chain| chain.pop()))
-    }
-
     /// Resolve settings for already identified Work in one planning read.
     pub fn work_settings_for(
         &self,
@@ -404,7 +356,8 @@ impl SqliteStore {
     ) -> StoreResult<Vec<LocalWorkSetting>> {
         let conn = self.conn.lock().expect("store mutex poisoned");
         let mut query = conn.prepare_cached(
-            "SELECT s.work_id,s.key,s.value_json FROM local_work_settings s
+            "SELECT s.work_id,s.key,s.value_json,CASE WHEN t.id=t.repository_id THEN t.repository_id END
+             FROM local_work_settings s
              CROSS JOIN tasks t ON t.id=s.work_id WHERE t.repository_id=?1 ORDER BY s.work_id,s.key"
         )?;
         let mut rows = query.query([repo.as_str()])?;
@@ -414,6 +367,7 @@ impl SqliteStore {
                 owner: row.get(0)?,
                 key: row.get(1)?,
                 value_json: row.get(2)?,
+                repository_id: row.get::<_, Option<String>>(3)?.map(RepositoryId::from_raw),
             });
         }
         Ok(pending)
@@ -450,52 +404,16 @@ impl SqliteStore {
             .unwrap_or_default())
     }
 
-    /// The saved briefs of a named Work and its named ancestors, root first.
-    pub fn work_briefs(&self, repo: &str, address: &str) -> StoreResult<Vec<WorkBrief>> {
-        use crate::work::ancestry::select_in;
-        let mut conn = self.conn.lock().expect("store mutex poisoned");
-        let tx = conn.savepoint()?;
-        if !tx
-            .prepare_cached("SELECT 1 FROM sqlite_schema WHERE name='legacy_wave_imports'")?
-            .exists([])?
-        {
-            return Ok(Vec::new());
-        }
-        let Some(root) = super::repositories::repository_id_in(&tx, repo)? else {
-            return Ok(Vec::new());
-        };
-        let Some(id) = select_in(&tx, &root, &WorkSelector::parse(address))? else {
-            return Ok(Vec::new());
-        };
-        let mut query = tx.prepare_cached(&format!(
-            "{} SELECT l.id,l.path,NULLIF(l.issue_description,''),{LEGACY_IMPORTED}
-             FROM named_lineage l WHERE l.short_name IS NOT NULL ORDER BY l.depth DESC",
-            named_lineage(),
-        ))?;
-        let briefs = query
-            .query_map([id], |row| {
-                Ok(WorkBrief {
-                    id: row.get(0)?,
-                    path: row.get(1)?,
-                    description: row.get(2)?,
-                    legacy_imported: row.get(3)?,
-                })
-            })?
-            .collect::<rusqlite::Result<_>>()?;
-        Ok(briefs)
-    }
-
     /// Apply a document edit as leaf changes in the same transaction as the Hub queue.
     pub fn edit_work_settings<T>(
         &self,
-        repo: &str,
         work: &WorkId,
         clear: Option<&str>,
         edit: impl FnOnce(&mut BTreeMap<String, Value>) -> StoreResult<T>,
     ) -> StoreResult<T> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-        if super::plan_carriers::owner_repo(&tx, "tasks", work.as_str())?.as_deref() != Some(repo) {
+        if super::plan_carriers::owner_repo(&tx, "tasks", work.as_str())?.is_none() {
             return Err(StoreError::NotFound);
         }
         let before = settings_in(&tx, work.as_str())?;
@@ -765,36 +683,46 @@ fn set_columns(
 
 pub(super) fn save_work(
     conn: &Connection,
-    repo: &str,
     id: &WorkId,
     fields: &[PlanField],
     tracker: Option<crate::planning_sync::TrackerKind>,
 ) -> StoreResult<()> {
-    let before = match read(conn, "tasks", id.as_str()) {
-        Ok(fields) => fields,
-        Err(StoreError::NotFound) => Vec::new(),
-        Err(error) => return Err(error),
+    use super::plan_carriers::{owner_repo, PERSONAL_CHANNEL};
+
+    let repo = match owner_repo(conn, "tasks", id.as_str())? {
+        Some(repo) => repo,
+        None => {
+            let parent = field!(fields, Parent)
+                .ok_or_else(|| invalid("missing Work parent"))?
+                .as_ref()
+                .ok_or_else(|| invalid("only My Work has no parent"))?;
+            owner_repo(conn, "tasks", parent.as_str())?.ok_or_else(|| {
+                StoreError::InvalidAuthority("parent Work is not known to this Machine".into())
+            })?
+        }
     };
-    let created = apply_work(conn, repo, id.as_str(), fields, WriteOrigin::Local)?;
-    if repo != super::plan_carriers::PERSONAL_CHANNEL {
-        queue_work_changes(conn, id.as_str(), fields, &before, created, tracker)?;
+    let previous = apply_work(conn, &repo, id.as_str(), fields, WriteOrigin::Local)?;
+    if let Some(before) = previous.filter(|_| repo != PERSONAL_CHANNEL) {
+        queue_work_changes(conn, id.as_str(), fields, &before, tracker)?;
     }
     Ok(())
 }
 
+/// Returns the previous fields of existing Work, or None on creation.
 pub(super) fn apply_work(
     conn: &Connection,
     repo: &str,
     id: &str,
     fields: &[PlanField],
     origin: WriteOrigin,
-) -> StoreResult<bool> {
+) -> StoreResult<Option<Vec<PlanField>>> {
     use PlanField::*;
-    let before = match read(conn, "tasks", id) {
-        Ok(fields) => fields,
-        Err(StoreError::NotFound) => Vec::new(),
+    let previous = match read(conn, "tasks", id) {
+        Ok(fields) => Some(fields),
+        Err(StoreError::NotFound) => None,
         Err(error) => return Err(error),
     };
+    let before = previous.as_deref().unwrap_or_default();
     use super::plan_carriers::PERSONAL_CHANNEL;
     let repository = if repo == PERSONAL_CHANNEL {
         None
@@ -802,16 +730,19 @@ pub(super) fn apply_work(
         Some(super::repositories::repository_id_in(conn, repo)?.ok_or(StoreError::NotFound)?)
     };
     let repository_id = repository.as_ref().map(|id| id.as_str());
-    let created = before.is_empty();
-    if !created
-        && !conn
-            .prepare_cached("SELECT 1 FROM tasks WHERE id=?1 AND repository_id IS ?2")?
-            .exists(params![id, repository_id])?
-    {
-        return Err(StoreError::InvalidAuthority(
-            "Work belongs to another channel".into(),
-        ));
-    }
+    let created = previous.is_none();
+    // Registration has already created any Repository Work. The selected
+    // identity authorizes this write, while the row determines its role.
+    let repo_root = if created {
+        false
+    } else {
+        conn.prepare_cached(
+            "SELECT id IS repository_id FROM tasks WHERE id=?1 AND repository_id IS ?2",
+        )?
+        .query_row(params![id, repository_id], |row| row.get::<_, bool>(0))
+        .optional()?
+        .ok_or_else(|| StoreError::InvalidAuthority("Work belongs to another channel".into()))?
+    };
     let parent = field!(fields, Parent)
         .or_else(|| field!(before, Parent))
         .ok_or_else(|| invalid("missing Work parent"))?;
@@ -819,8 +750,7 @@ pub(super) fn apply_work(
     if (id == personal_root.as_str()) != parent.is_none() {
         return Err(invalid("only My Work has no parent"));
     }
-    let repo_root = Some(id) == repository_id;
-    if !repo_root && id.starts_with("repo_") {
+    if !repo_root && RepositoryId::parse(id).is_ok() {
         return Err(invalid("a repository root belongs to its own channel"));
     }
     if !repo_root && field!(fields, RemoteUrl).is_some_and(Option::is_some) {
@@ -944,11 +874,13 @@ pub(super) fn apply_work(
     }
     if created || !changed.is_empty() {
         super::plan_carriers::record_change(conn, "tasks", id, &changed, origin, created)?;
-        if let (Some(_), WriteOrigin::Spoke(Some(tracker))) = (&repository, origin) {
-            queue_work_changes(conn, id, fields, &before, created, Some(tracker))?;
+        if let (Some(_), Some(before), WriteOrigin::Spoke(Some(tracker))) =
+            (&repository, &previous, origin)
+        {
+            queue_work_changes(conn, id, fields, before, Some(tracker))?;
         }
     }
-    Ok(created)
+    Ok(previous)
 }
 
 // The Task/Project readers and tracker adapters still use these columns
@@ -998,12 +930,8 @@ fn queue_work_changes(
     id: &str,
     fields: &[PlanField],
     before: &[PlanField],
-    created: bool,
     tracker: Option<crate::planning_sync::TrackerKind>,
 ) -> StoreResult<()> {
-    if created {
-        return Ok(());
-    }
     let project = project_handle("?1");
     let project: Option<String> = conn
         .prepare_cached(&format!("SELECT {project}"))?
@@ -1100,6 +1028,18 @@ pub(super) fn apply_link(
     fields: &[PlanField],
     origin: WriteOrigin,
 ) -> StoreResult<()> {
+    let repository =
+        super::repositories::repository_id_in(conn, repo)?.ok_or(StoreError::NotFound)?;
+    apply_link_in(conn, (repo, repository.as_str()), id, fields, origin)
+}
+
+pub(super) fn apply_link_in(
+    conn: &Connection,
+    (repo, repository): (&str, &str),
+    id: &str,
+    fields: &[PlanField],
+    origin: WriteOrigin,
+) -> StoreResult<()> {
     use PlanField::*;
     let before = match read(conn, "work_links", id) {
         Ok(fields) => fields,
@@ -1118,22 +1058,20 @@ pub(super) fn apply_link(
         ));
     }
     let created = before.is_empty();
-    let repository =
-        super::repositories::repository_id_in(conn, repo)?.ok_or(StoreError::NotFound)?;
     let removed = field!(fields, UnlinkedAt)
         .or_else(|| field!(before, UnlinkedAt))
         .copied()
         .flatten();
+    let mut displaced_any = false;
     if removed.is_none() {
         let mut query = conn.prepare_cached(
             "UPDATE work_links SET unlinked_at=unixepoch(),updated_at=unixepoch()
-             WHERE id<>?6 AND id IN (
-                SELECT id FROM work_links WHERE work_id=?1 AND domain='tracker' AND domain=?2
-                AND provider=?3 AND external_kind=?4 AND unlinked_at IS NULL
+             WHERE id<>?5 AND id IN (
+                SELECT id FROM work_links WHERE work_id=?1 AND domain=?2 AND unlinked_at IS NULL
                 UNION
-                SELECT id FROM work_links WHERE repo_id=?7 AND domain=?2 AND provider=?3
-                AND external_id=?5 AND unlinked_at IS NULL
-             ) RETURNING id,work_id,external_kind,external_id",
+                SELECT id FROM work_links WHERE repo_id=?6 AND domain=?2 AND provider=?3
+                AND external_id=?4 AND unlinked_at IS NULL
+             ) RETURNING id,work_id,provider,external_kind,external_id",
         )?;
         let displaced = query
             .query_map(
@@ -1141,10 +1079,9 @@ pub(super) fn apply_link(
                     owner,
                     binding.domain,
                     binding.provider,
-                    binding.external_kind,
                     binding.external_id,
                     id,
-                    repository.as_str()
+                    repository
                 ],
                 |row| {
                     Ok((
@@ -1152,11 +1089,13 @@ pub(super) fn apply_link(
                         row.get::<_, String>(1)?,
                         row.get::<_, String>(2)?,
                         row.get::<_, String>(3)?,
+                        row.get::<_, String>(4)?,
                     ))
                 },
             )?
             .collect::<rusqlite::Result<Vec<_>>>()?;
-        for (previous, previous_owner, kind, external) in displaced {
+        displaced_any = !displaced.is_empty();
+        for (previous, previous_owner, provider, kind, external) in displaced {
             if origin == WriteOrigin::Hub {
                 super::plan_carriers::discard(conn, repo, "work_links", &previous)?;
             } else {
@@ -1169,13 +1108,16 @@ pub(super) fn apply_link(
                     false,
                 )?;
             }
-            if previous_owner != owner.as_str() {
+            if previous_owner != owner.as_str()
+                || (provider.as_str(), kind.as_str())
+                    != (binding.provider.as_str(), binding.external_kind.as_str())
+            {
                 project_link(
                     conn,
                     &previous_owner,
                     &LinkBinding {
                         domain: binding.domain.clone(),
-                        provider: binding.provider.clone(),
+                        provider,
                         external_kind: kind,
                         external_id: external,
                     },
@@ -1192,7 +1134,7 @@ pub(super) fn apply_link(
         )?
         .execute(params![
             id,
-            repository.as_str(),
+            repository,
             owner,
             binding.domain,
             binding.provider,
@@ -1216,6 +1158,8 @@ pub(super) fn apply_link(
         if let Some(old_owner) = field!(before, LinkOwner).filter(|old| *old != owner) {
             project_link(conn, old_owner.as_str(), binding, origin)?;
         }
+    }
+    if created || !changed.is_empty() || displaced_any {
         let tracker_origin = if created { WriteOrigin::Hub } else { origin };
         project_link(conn, owner.as_str(), binding, tracker_origin)?;
     }
@@ -1494,51 +1438,51 @@ pub(super) fn save_issue_link(conn: &Connection, id: &str, origin: WriteOrigin) 
     for id in retired {
         record_change(conn, "work_links", &id, &["unlinked_at"], origin, false)?;
     }
-    let link = conn.prepare_cached(
+    let binding = conn.prepare_cached(
         "WITH binding AS MATERIALIZED (
-             SELECT w.id,w.repository_id,w.external_issue_id,w.issue_identifier,w.planning_url,w.planning_team_id,
-                    COALESCE(o.tracker,holding.provider,'linear') AS provider
+             SELECT w.id,w.repository_id,r.repo,w.external_issue_id,w.issue_identifier,
+                    w.planning_url,w.planning_team_id,
+                    COALESCE(o.tracker,(
+                        SELECT l.provider FROM work_links l WHERE l.work_id=w.id AND l.domain='tracker'
+                        AND l.external_kind IN ('issue','task') AND l.unlinked_at IS NULL
+                        AND l.external_id=w.external_issue_id ORDER BY l.created_at DESC,l.id DESC LIMIT 1
+                    ),'linear') AS provider
              FROM tasks w JOIN repository_plans r ON r.id=w.repository_id
-             LEFT JOIN work_links holding ON holding.work_id=w.id AND holding.domain='tracker'
-               AND holding.external_kind IN ('issue','task') AND holding.unlinked_at IS NULL
              LEFT JOIN tracker_items o ON (o.repo,o.tracker,o.id)=(r.repo,(
                  SELECT tracker FROM tracker_items WHERE repo=r.repo AND id=w.external_issue_id
                  AND tracker IN ('linear','asana') ORDER BY observed_at DESC,tracker LIMIT 1
              ),w.external_issue_id)
              WHERE w.id=?1 AND w.external_issue_id IS NOT NULL
          )
-         INSERT INTO work_links(id,repo_id,work_id,domain,provider,external_kind,external_id,external_identifier,
-                                external_url,external_scope_id,created_at,updated_at)
          SELECT COALESCE(l.id,CASE WHEN first.id IS NULL THEN 'link_' || b.id ELSE ?2 END),
-                b.repository_id,b.id,'tracker',b.provider,CASE b.provider WHEN 'asana' THEN 'task' ELSE 'issue' END,
-                b.external_issue_id,b.issue_identifier,b.planning_url,b.planning_team_id,unixepoch(),unixepoch()
+                b.repo,b.repository_id,b.id,b.provider,CASE b.provider WHEN 'asana' THEN 'task' ELSE 'issue' END,
+                b.external_issue_id,b.issue_identifier,b.planning_url,b.planning_team_id
          FROM binding b
-         LEFT JOIN work_links l ON l.work_id=b.id AND l.domain='tracker'
-            AND l.external_kind IN ('issue','task') AND l.unlinked_at IS NULL
-         LEFT JOIN work_links first ON first.id='link_' || b.id
-         WHERE true
-         ON CONFLICT(id) DO UPDATE SET
-           external_identifier=excluded.external_identifier,external_url=excluded.external_url,
-           external_scope_id=excluded.external_scope_id,updated_at=excluded.updated_at
-         WHERE (external_identifier,external_url,external_scope_id) IS NOT
-               (excluded.external_identifier,excluded.external_url,excluded.external_scope_id)
-         RETURNING id",
-    )?.query_row(params![id,format!("link_{}",uuid::Uuid::new_v4())], |row| row.get::<_, String>(0)).optional()?;
-    if let Some(id) = link {
-        record_change(
-            conn,
-            "work_links",
-            &id,
-            &[
-                "binding",
-                "work_id",
-                "external_identifier",
-                "external_url",
-                "external_scope_id",
+         LEFT JOIN work_links l ON l.repo_id=b.repository_id AND l.work_id=b.id AND l.domain='tracker'
+            AND l.provider=b.provider AND l.external_id=b.external_issue_id AND l.unlinked_at IS NULL
+            AND l.external_kind=CASE b.provider WHEN 'asana' THEN 'task' ELSE 'issue' END
+         LEFT JOIN work_links first ON first.id='link_' || b.id",
+    )?.query_row(params![id,format!("link_{}",uuid::Uuid::new_v4())], |row| {
+        Ok((
+            row.get::<_, String>(0)?,
+            row.get::<_, String>(1)?,
+            row.get::<_, String>(2)?,
+            [
+                PlanField::LinkOwner(row.get(3)?),
+                PlanField::Binding(LinkBinding {
+                    domain: "tracker".into(),
+                    provider: row.get(4)?,
+                    external_kind: row.get(5)?,
+                    external_id: row.get(6)?,
+                }),
+                PlanField::ExternalIdentifier(row.get(7)?),
+                PlanField::ExternalUrl(row.get(8)?),
+                PlanField::ExternalScope(row.get(9)?),
             ],
-            origin,
-            false,
-        )?;
+        ))
+    }).optional()?;
+    if let Some((id, repo, repository, fields)) = binding {
+        apply_link_in(conn, (&repo, &repository), &id, &fields, origin)?;
     }
     Ok(())
 }

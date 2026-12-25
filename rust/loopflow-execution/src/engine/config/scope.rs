@@ -1,4 +1,4 @@
-//! Effective settings for selected work alongside the declarations that can be edited.
+//! Effective settings for selected work and the declarations that supply them.
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -7,13 +7,13 @@ use anyhow::{Context, Result};
 use serde::Serialize;
 use serde_yaml_ng::Value;
 
-use super::{catalog, graph_steps, promotion, target_options};
+use super::{catalog, graph_steps, promotion};
 use crate::config::catalog::Applicability;
 use crate::config::files::{edit, Destination};
 use crate::config::settings::{EffectiveSetting, ResolvedSettings};
 use crate::graph::Skill;
 
-/// One resolver reading for the selected work and each editable declaration.
+/// One resolver reading for the selected work and its contributing files.
 #[derive(Debug, Serialize, serde::Deserialize, schemars::JsonSchema)]
 pub struct Scope {
     pub settings: BTreeMap<String, EffectiveSetting>,
@@ -23,10 +23,8 @@ pub struct Scope {
 #[derive(Debug, Serialize, serde::Deserialize, schemars::JsonSchema)]
 pub struct ScopeFile {
     pub destination: Destination,
-    /// Destination for checked edits.
+    pub editable: bool,
     pub path: PathBuf,
-    /// Document supplying these slots, or the destination when no document exists.
-    pub read_path: PathBuf,
     /// Includes absent slots. Omitted keys do not apply at this destination.
     pub slots: BTreeMap<String, Slot>,
 }
@@ -36,7 +34,7 @@ pub struct Slot {
     pub key: String,
     pub declared: Authored,
     pub entries: Vec<edit::Entry>,
-    pub promotion: promotion::Availability,
+    pub can_promote: bool,
 }
 
 #[derive(Debug, Serialize, serde::Deserialize, schemars::JsonSchema)]
@@ -55,23 +53,24 @@ pub enum ScopeTarget {
 }
 
 impl ScopeTarget {
-    pub fn from_options(
-        skill: Option<&str>,
-        graph: Option<&str>,
-        step: Option<&str>,
-    ) -> Result<Self> {
-        Ok(match (skill, graph, step) {
-            (None, None, None) => Self::General,
-            (Some(name), None, None) => Self::Skill { name: name.into() },
-            (None, Some(graph), Some(step)) => Self::Step {
-                graph: graph.into(),
-                step: step.into(),
+    pub(super) fn from_key(key: &str) -> Result<(String, Self)> {
+        let typed = crate::config::keys::typed_key(key);
+        let parts: Vec<_> = typed.split('.').collect();
+        let preference = crate::config::settings::preference_parts(&parts)?;
+        let target = match &parts[..parts.len() - preference.len()] {
+            ["skills", name] => Self::Skill {
+                name: (*name).into(),
             },
-            _ => anyhow::bail!("select a Skill or a Graph and step"),
-        })
+            ["graphs", graph, "steps", step] => Self::Step {
+                graph: (*graph).into(),
+                step: (*step).into(),
+            },
+            _ => Self::General,
+        };
+        Ok((preference.join("."), target))
     }
 
-    fn skill(&self, repo: Option<&Path>) -> Result<Option<Skill>> {
+    pub(super) fn skill(&self, repo: Option<&Path>) -> Result<Option<Skill>> {
         let checkout = || repo.context("select a checkout for the target");
         match self {
             Self::General => Ok(None),
@@ -125,7 +124,7 @@ pub fn scope(
             .transpose()?;
         let work = work
             .map(|work| {
-                super::select_work(
+                super::select_checkout_work(
                     repository
                         .as_deref()
                         .context("select a checkout for Work")?,
@@ -160,19 +159,26 @@ pub fn scope(
                 }),
         };
         let mut documents = BTreeMap::new();
-        let mut files = Vec::new();
-        let local = work_id.filter(|id| !id.starts_with("repo_")).or(wave);
+        let mut files: Vec<ScopeFile> = Vec::new();
+        let local = work
+            .as_ref()
+            .filter(|id| id.to_repository_id().is_none())
+            .map(|id| id.as_str())
+            .or(wave);
         for destination in destinations(repository.as_deref(), local)? {
             let address = destination.resolve()?;
-            let (read_path, raw, normalized) = match documents.entry(address.path.clone()) {
+            let (raw, normalized) = match documents.entry(address.path.clone()) {
                 std::collections::btree_map::Entry::Occupied(entry) => entry.into_mut(),
                 std::collections::btree_map::Entry::Vacant(entry) => {
                     let document = edit::Document::read(&address)?;
                     let mut normalized = document.value.clone();
                     crate::config::normalize_preferences(&mut normalized);
-                    entry.insert((document.original.path, document.value, normalized))
+                    entry.insert((document.value, normalized))
                 }
             };
+            // Destinations are read broadest first, so a Wave sees its repository slots.
+            let receiving = promotion::broader(&destination)
+                .and_then(|target| files.iter().find(|file| file.destination == target));
             let mut slots = BTreeMap::new();
             for definition in &definitions {
                 // Personal preferences keep their global address even when inspecting a Skill.
@@ -196,24 +202,27 @@ pub fn scope(
                     },
                     None => Authored::Absent,
                 };
+                let can_promote = matches!(declared, Authored::Present { .. })
+                    && receiving
+                        .and_then(|file| file.slots.get(&key))
+                        .is_some_and(|slot| matches!(slot.declared, Authored::Absent));
                 slots.insert(
                     key,
                     Slot {
                         key: edit_key,
                         declared,
                         entries,
-                        promotion: promotion::Availability::None,
+                        can_promote,
                     },
                 );
             }
             files.push(ScopeFile {
+                editable: !destination.is_shared(),
                 destination,
                 path: address.path,
-                read_path: read_path.clone(),
                 slots,
             });
         }
-        promotion::offer_moves(&mut files)?;
         Ok(Scope { settings, files })
     })
 }
@@ -281,11 +290,7 @@ pub(super) fn projected_setting(
     wave: Option<&str>,
     key: &str,
 ) -> Result<EffectiveSetting> {
-    let typed = crate::config::keys::typed_key(key);
-    let parts = typed.split('.').collect::<Vec<_>>();
-    let preference = crate::config::settings::preference_parts(&parts)?;
-    let (skill, graph, step) = target_options(&parts[..parts.len() - preference.len()]);
-    let target = ScopeTarget::from_options(skill, graph, step)?;
+    let (preference, target) = ScopeTarget::from_key(key)?;
     let skill = target.skill(Some(repository))?;
-    EffectiveSettings::read(Some(repository), wave, skill.as_ref())?.setting(&preference.join("."))
+    EffectiveSettings::read(Some(repository), wave, skill.as_ref())?.setting(&preference)
 }

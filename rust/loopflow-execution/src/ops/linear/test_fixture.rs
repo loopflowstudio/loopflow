@@ -8,6 +8,8 @@ use super::LinearTestContext;
 use crate::store::{open_ephemeral_store, CredentialType, ProviderToken, StorageConfig, Store};
 use crate::work::wave::Wave;
 use loopflow_model::id::WaveId;
+#[cfg(test)]
+use loopflow_storage::work::task::Task;
 
 #[derive(Debug)]
 pub struct Fixture {
@@ -215,7 +217,7 @@ pub(crate) async fn refresh_task_input(
         return Err(crate::ops::OpsError::Message(
             read.refresh_error.unwrap_or_else(|| {
                 format!(
-                    "Task {selector:?} planning is {:?}; run `lf task sync {selector}`",
+                    "Task {selector:?} planning is {:?}; run `lf work link sync {selector}`",
                     read.issue_state.state
                 )
             }),
@@ -229,4 +231,75 @@ pub(crate) async fn refresh_task_input(
         &scope.to_string(),
         selector,
     ))
+}
+
+#[cfg(test)]
+impl Fixture {
+    /// Exercise identical provider bodies without the high-level writer's unique marker.
+    pub(super) fn save_retry(&self, task: &Task) -> String {
+        use loopflow_model::comment::{TaskComment, TaskCommentAuthor};
+
+        let id = uuid::Uuid::new_v4().to_string();
+        self.store
+            .sqlite
+            .append_task_comment(
+                &task.id,
+                &TaskComment {
+                    id: id.clone(),
+                    body: "retry".into(),
+                    author: TaskCommentAuthor::Person {
+                        name: Some("Sam".into()),
+                    },
+                    created_at: Some("2026-10-01T00:00:00Z".into()),
+                },
+            )
+            .unwrap();
+        id
+    }
+
+    pub(super) fn comment_actions(
+        &self,
+        task: &Task,
+    ) -> Vec<loopflow_storage::sqlite::tracker_actions::TrackerAction> {
+        use loopflow_storage::sqlite::tracker_actions::{ActionKind, ActionOwner};
+
+        self.store
+            .sqlite
+            .tracker_actions_for(&ActionOwner::Task(task.id.clone()))
+            .unwrap()
+            .into_iter()
+            .filter(|action| action.kind == ActionKind::Comment)
+            .collect()
+    }
+
+    pub(super) fn assert_thread(&self, task: &Task, ids: &[&str], pending: &[&str]) {
+        let thread = self.store.task_comments(&task.id).unwrap();
+        let mut saved = thread
+            .comments
+            .iter()
+            .map(|c| c.id.as_str())
+            .collect::<Vec<_>>();
+        let mut expected = ids.to_vec();
+        saved.sort();
+        expected.sort();
+        assert_eq!(saved, expected);
+        assert_eq!(thread.pending_sync, pending);
+        let mut sources = self
+            .store
+            .sqlite
+            .task_steers(&task.id)
+            .unwrap()
+            .into_iter()
+            .map(|steer| steer.source)
+            .filter(|source| source.starts_with("comment:"))
+            .collect::<Vec<_>>();
+        sources.sort();
+        assert_eq!(
+            sources,
+            expected
+                .iter()
+                .map(|id| format!("comment:{id}"))
+                .collect::<Vec<_>>()
+        );
+    }
 }

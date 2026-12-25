@@ -1,6 +1,6 @@
 //! File locations for domain operations that name a retained repository or Wave.
 use anyhow::Result;
-use loopflow_model::durable::DefaultScope;
+use loopflow_model::durable::{DefaultScope, MachineId};
 use serde::{Deserialize, Serialize};
 use serde_yaml_ng::Value;
 use std::path::{Path, PathBuf};
@@ -16,6 +16,8 @@ pub struct Placement {
     pub capacity: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub jobs: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub public: Option<String>,
 }
 
 #[derive(schemars::JsonSchema, Debug, Clone, Deserialize)]
@@ -27,6 +29,7 @@ enum PlacementInput {
         session: Option<String>,
         capacity: Option<String>,
         jobs: Option<usize>,
+        public: Option<String>,
     },
 }
 impl From<PlacementInput> for Placement {
@@ -37,17 +40,20 @@ impl From<PlacementInput> for Placement {
                 session: Some(id),
                 capacity: None,
                 jobs: None,
+                public: None,
             },
             PlacementInput::Fields {
                 tasks,
                 session,
                 capacity,
                 jobs,
+                public,
             } => Self {
                 tasks,
                 session,
                 capacity,
                 jobs,
+                public,
             },
         }
     }
@@ -64,7 +70,15 @@ pub(crate) fn expand_shorthand(value: &mut Value) -> Result<()> {
 #[derive(schemars::JsonSchema, Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct MachineDeclaration {
-    pub id: loopflow_model::durable::MachineId,
+    pub id: MachineId,
+}
+
+pub(crate) fn machine_id(home: &Path, reference: &str) -> Result<MachineId> {
+    Ok(global_settings_at(home)?
+        .machines
+        .get(reference)
+        .map(|declaration| declaration.id.clone())
+        .unwrap_or_else(|| MachineId::from_raw(reference)))
 }
 
 pub(crate) fn location_at(
@@ -108,6 +122,22 @@ pub(crate) fn write_global(home: &Path, key: &[&str], value: Option<Value>) -> R
         value,
         super::keys::Root::General,
     )
+}
+
+/// Appends a Machine's durable ID to the personal `forward.agent` list; true when it was added.
+pub fn forward_agent_to(home: &Path, machine: &MachineId) -> Result<bool> {
+    let mut entries: Vec<Value> = read_at(home, None)?
+        .get("forward")
+        .and_then(|forward| forward.get("agent"))
+        .and_then(Value::as_sequence)
+        .cloned()
+        .unwrap_or_default();
+    let id = Value::from(machine.as_str());
+    if entries.contains(&id) {
+        return Ok(false);
+    }
+    entries.push(id);
+    write_global(home, &["forward", "agent"], Some(Value::Sequence(entries)))
 }
 
 /// Personal Global preferences at this Machine, without checkout overrides.
@@ -192,7 +222,7 @@ impl Default for OnDemandDeclaration {
     }
 }
 
-/// Where `lf machine login` sends one provider's approval page; with none set,
+/// Where `lf machine auth login` sends one provider's approval page; with none set,
 /// the default browser.
 #[derive(schemars::JsonSchema, Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(untagged, deny_unknown_fields)]

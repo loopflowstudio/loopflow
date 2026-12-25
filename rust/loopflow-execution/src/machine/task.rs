@@ -1,22 +1,15 @@
 //! Task routing and what a command or operation sent over SSH carries.
 use crate::durable::TaskExecutionRoute;
 use crate::ops::task::remote::TaskSource;
-use crate::store::ownership::{task_execution_route, task_pause_route, TaskRoute};
-use anyhow::Result;
+use crate::store::ownership::{task_execution_route, TaskRoute};
+use anyhow::{Context, Result};
 use loopflow_model::durable::TaskId;
 use loopflow_storage::sqlite::SqliteStore;
 use std::path::Path;
 
-pub fn resident_args(
-    args: &[String],
-    task: Option<&String>,
-    path_selected: bool,
-    routed: bool,
-    task_id: Option<&TaskId>,
-) -> Vec<String> {
+pub fn resident_args(args: &[String], work: Option<&str>, task_id: Option<&TaskId>) -> Vec<String> {
     // Automatic Work routing carries the resolved plan, not a path on this Machine.
-    let task_flag = task.map(|task| format!("--task={task}"));
-    let mut remove_repo = routed && path_selected;
+    let work_flag = work.map(|work| format!("--work={work}"));
     let mut result = Vec::new();
     let mut iter = args.iter();
     while let Some(arg) = iter.next() {
@@ -25,18 +18,14 @@ pub fn resident_args(
             result.extend(iter.cloned());
             break;
         }
-        if remove_repo && arg == "--repo" {
-            iter.next();
-            remove_repo = false;
-        } else if remove_repo && arg.starts_with("--repo=") {
-            remove_repo = false;
-        } else if let Some(task_id) = task_id.filter(|_| {
-            (arg == "--task" && iter.as_slice().first() == task) || task_flag.as_ref() == Some(arg)
+        if let Some(task_id) = task_id.filter(|_| {
+            (arg == "--work" && iter.as_slice().first().map(String::as_str) == work)
+                || work_flag.as_ref() == Some(arg)
         }) {
-            if arg == "--task" {
+            if arg == "--work" {
                 iter.next();
             }
-            result.push(format!("--task={task_id}"));
+            result.push(format!("--work={task_id}"));
         } else {
             result.push(arg.clone());
         }
@@ -82,6 +71,28 @@ impl crate::machine::wire::Selection {
         })
     }
 
+    /// Credit a checkpoint reply to this Machine without capturing launch settings.
+    pub fn origin_only() -> Result<Self> {
+        let store = read_registry()?.context("Machine registry is absent")?;
+        let origin = store.saved_local_machine()?;
+        Ok(Self {
+            profile: crate::config::remote::Profile {
+                origin: origin.id.to_string(),
+                revision: 0,
+                repository: None,
+                global_path: Default::default(),
+                global: Default::default(),
+                repository_path: None,
+                repository_values: Default::default(),
+                definitions: Vec::new(),
+            },
+            participant: None,
+            agent: None,
+            settings: None,
+            source: None,
+        })
+    }
+
     /// The environment a launch it starts here runs with, `secrets` included.
     pub fn environment(
         &self,
@@ -122,13 +133,6 @@ pub fn remote_task(selector: &str, directory: Option<&Path>) -> Result<Option<Ta
     remote_task_via(selector, directory, task_execution_route)
 }
 
-pub fn remote_pause(
-    selector: &str,
-    directory: Option<&Path>,
-) -> Result<Option<TaskExecutionRoute>> {
-    remote_task_via(selector, directory, task_pause_route)
-}
-
 fn remote_task_via(
     selector: &str,
     directory: Option<&Path>,
@@ -146,6 +150,18 @@ fn remote_task_in(
     directory: Option<&Path>,
     resolve: TaskRoute,
 ) -> Result<Option<TaskExecutionRoute>> {
+    let Some(task) = addressed_task(store, selector, directory)? else {
+        return Ok(None);
+    };
+    let route = resolve(store, &task)?;
+    Ok((route.machine_id != crate::store::machines::local_machine(store)?.id).then_some(route))
+}
+
+pub fn addressed_task(
+    store: &SqliteStore,
+    selector: &str,
+    directory: Option<&Path>,
+) -> Result<Option<TaskId>> {
     // Short IDs and tracker labels can name different Tasks in different
     // repositories. A client outside a repository can still address a Task.
     let scoped = match directory {
@@ -154,15 +170,10 @@ fn remote_task_in(
         }
         None => None,
     };
-    let task = match scoped {
-        Some(task) => task,
-        None => match resolve_task_id(store, selector, None)? {
-            Some(task) => task,
-            None => return Ok(None),
-        },
-    };
-    let route = resolve(store, &task)?;
-    Ok((route.machine_id != crate::store::machines::local_machine(store)?.id).then_some(route))
+    match scoped {
+        Some(task) => Ok(Some(task)),
+        None => resolve_task_id(store, selector, None),
+    }
 }
 
 /// The Task's route to `machine`, wherever the Task runs now; `None` when
@@ -170,6 +181,7 @@ fn remote_task_in(
 /// Machine that started it.
 pub fn task_on(
     selector: &str,
+    directory: Option<&Path>,
     machine: &loopflow_model::durable::MachineId,
 ) -> Result<Option<TaskExecutionRoute>> {
     let Some(store) = read_registry()? else {
@@ -178,7 +190,7 @@ pub fn task_on(
     if *machine == crate::store::machines::local_machine(&store)?.id {
         return Ok(None);
     }
-    let Some(task) = resolve_task_id(&store, selector, None)? else {
+    let Some(task) = addressed_task(&store, selector, directory)? else {
         return Ok(None);
     };
     let mut route = crate::store::ownership::task_execution_route(&store, &task)?;
@@ -210,9 +222,9 @@ pub fn move_awaiting_arrival(store: &SqliteStore, task: &TaskId) -> Result<bool>
     };
     let sent = matches!(
         moving.stage,
-        loopflow_storage::sqlite::task_moves::MoveStage::Sent { .. }
+        loopflow_storage::sqlite::work_moves::MoveStage::Sent { .. }
     );
-    Ok(!sent || !crate::ops::session_move::arrived_on(task, &moving.to_machine_id)?)
+    Ok(!sent || !crate::ops::work_move::arrived_on(task, &moving)?)
 }
 
 pub fn resolve_task_id(

@@ -1,24 +1,66 @@
+import LoopflowDesign
 import Loopflow
 import SwiftUI
 
-/// Open the same editor from the repository workspace and the Portfolio's Wave detail.
+/// Memory for one Work Page: its own notes and those it inherits.
 struct WorkMemoryButton: View {
-    let directory: String
-    let target: MemoryTarget
-    let name: String
+    let work: Work
+    /// The repository at the root of the Work's lineage.
+    let repository: WorkId
     let query: RegistryQuery
+    var closed: () -> Void = {}
 
     @State private var isPresented = false
 
     var body: some View {
-        Button("Memory", systemImage: "note.text") { isPresented = true }
-            .help("Memory for \(name)")
+        Button { isPresented = true } label: {
+            Image(systemName: "note.text")
+                .font(Typography.meta)
+                .frame(width: HitTarget.minimum)
+        }
+            .buttonStyle(LoopflowButtonStyle(.quiet))
+            .fixedSize()
+            .accessibilityLabel("Memory")
+            .help("Memory for \(work.title)")
             .accessibilityIdentifier("work-memory")
             .background {
-                Color.clear.sheet(isPresented: $isPresented) {
-                    WorkMemoryView(directory: directory, target: target, name: name, query: query)
+                Color.clear.sheet(isPresented: $isPresented, onDismiss: closed) {
+                    WorkMemorySheet(work: work, repository: repository, query: query)
                 }
             }
+    }
+}
+
+/// Memory is read in a checkout, so the sheet finds the repository's first.
+private struct WorkMemorySheet: View {
+    let work: Work
+    let repository: WorkId
+    let query: RegistryQuery
+
+    @Environment(\.dismiss) private var dismiss
+    @State private var directory: String?
+    @State private var failure: String?
+
+    var body: some View {
+        if let directory {
+            WorkMemoryView(directory: directory, target: work.isRepository ? .repository : .task(work.id.rawValue),
+                           name: work.title, query: query)
+        } else {
+            VStack(spacing: Spacing.md) {
+                if let failure {
+                    InlineCallout("Memory did not load.", machine: failure) { Button("Done") { dismiss() } }
+                } else {
+                    MemoryLoading()
+                }
+            }
+            .padding(Spacing.xl)
+            .frame(width: 550, height: 460)
+            .task {
+                do { directory = try await query.repositoryPath(repository.rawValue) } catch {
+                    failure = error.localizedDescription
+                }
+            }
+        }
     }
 }
 
@@ -77,17 +119,15 @@ struct WorkMemoryView: View {
                     .keyboardShortcut(.cancelAction)
             }
             if let failure = reading.failure {
-                FailureLine("Memory did not load.", machine: failure) {
+                InlineCallout("Memory did not load.", machine: failure) {
                     Button("Retry") { observation = UUID() }
                 }
             }
             if let value = reading.value {
                 deliveryStatus(value)
                 if let editing = Binding($draft) { editor(editing, reading: value) }
-                SearchBox {
-                    TextField("Search notes", text: $filter).textFieldStyle(.plain)
-                        .accessibilityIdentifier("work-memory-search")
-                }
+                InputField("Search notes", text: $filter, leadingIcon: "magnifyingglass")
+                    .accessibilityIdentifier("work-memory-search")
                 ScrollView {
                     notes(value)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -140,7 +180,7 @@ struct WorkMemoryView: View {
     private func deliveryStatus(_ value: WorkMemoryReading) -> some View {
         VStack(alignment: .leading, spacing: Spacing.xs) {
             if let error = value.planError {
-                FailureLine("Memory delivery status did not load.", machine: error)
+                InlineCallout("Memory delivery status did not load.", machine: error)
             }
             if let hub = value.hub, hub.unsent > 0 || hub.error != nil || hub.notTaken != nil {
                 Text(hub.line)
@@ -196,7 +236,7 @@ struct WorkMemoryView: View {
         }
         if entries.isEmpty {
             let empty = value.selected == nil ? "No notes in this repository." : "No notes on this Work or its ancestors."
-            Text(text.isEmpty ? empty : "No matching notes.").emptyLine()
+            Text(text.isEmpty ? empty : "No matching notes.").font(Typography.text).foregroundStyle(palette.textSecondary)
         }
         LazyVStack(alignment: .leading, spacing: Spacing.md) {
             ForEach(entries) { entry in

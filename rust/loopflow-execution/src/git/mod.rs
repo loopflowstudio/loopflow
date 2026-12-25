@@ -1,5 +1,7 @@
 pub mod build_cleanup;
+pub(crate) mod read;
 pub mod scratch;
+pub mod turn_snapshots;
 pub mod worktree_name;
 pub mod worktrees;
 
@@ -43,12 +45,21 @@ pub(crate) struct WorktreeLease {
 /// it. Listings ask this of every checkout; reading two files is far cheaper
 /// than starting `git`. Layouts this does not recognize are left to Git.
 #[derive(Debug)]
-pub(crate) struct GitLayout {
+struct GitLayout {
+    root: PathBuf,
     git_dir: PathBuf,
-    pub(crate) common_dir: PathBuf,
+    common_dir: PathBuf,
 }
 
-pub(crate) fn read_layout(repo: &Path) -> Option<GitLayout> {
+#[derive(Debug)]
+enum Located {
+    Found(GitLayout),
+    NotARepository,
+    AskGit,
+}
+
+fn locate(repo: &Path) -> io::Result<Located> {
+    let repo = repo.canonicalize()?;
     // The environment can point Git elsewhere; then only Git knows.
     if [
         "GIT_DIR",
@@ -59,47 +70,70 @@ pub(crate) fn read_layout(repo: &Path) -> Option<GitLayout> {
     .iter()
     .any(|name| std::env::var_os(name).is_some())
     {
-        return None;
+        return Ok(Located::AskGit);
     }
-    let repo = repo.canonicalize().ok()?;
-    let mut found = None;
-    for dir in repo.ancestors() {
-        // Git asks whether a directory is itself a repository before looking
-        // for `.git` in it, as a bare repository is.
-        if dir.join("HEAD").is_file() && dir.join("objects").is_dir() {
-            return None;
+
+    // A missing checkout fails above. Unreadable metadata in an existing
+    // checkout needs Git's interpretation.
+    Ok(locate_on_disk(&repo).unwrap_or(Located::AskGit))
+}
+
+fn locate_on_disk(repo: &Path) -> io::Result<Located> {
+    use crate::observe::{read_to_string, try_exists, try_file_type, try_is_dir, try_is_file};
+
+    for root in repo.ancestors() {
+        // Inside Git metadata (including a bare repository), Git chooses
+        // among registered working checkouts.
+        if try_is_file(&root.join("HEAD"))? && try_is_dir(&root.join("objects"))? {
+            return Ok(Located::AskGit);
         }
-        let dot = dir.join(".git");
-        if dot.symlink_metadata().is_ok() {
-            found = Some((dir, dot));
-            break;
+        let dot = root.join(".git");
+        let Some(marker) = try_file_type(&dot)? else {
+            continue;
+        };
+        let git_dir = if marker.is_dir() {
+            dot
+        } else if marker.is_file() {
+            let link = read_to_string(&dot)?;
+            let Some(target) = link.strip_prefix("gitdir: ") else {
+                return Ok(Located::NotARepository);
+            };
+            root.join(target.trim_end_matches(['\r', '\n']))
+        } else {
+            continue;
+        };
+        let common_dir = match read_to_string(&git_dir.join("commondir")) {
+            Ok(relative) => git_dir.join(relative.trim_end_matches(['\r', '\n'])),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => git_dir.clone(),
+            Err(error) => return Err(error),
+        };
+        if !try_is_file(&git_dir.join("HEAD"))?
+            || !try_is_dir(&common_dir.join("objects"))?
+            || !try_is_dir(&common_dir.join("refs"))?
+        {
+            // Git walks past an incomplete directory, but a gitfile
+            // explicitly selects its target even when that target is gone.
+            if marker.is_dir() {
+                continue;
+            }
+            return Ok(Located::NotARepository);
         }
+        if try_exists(&common_dir.join("reftable"))? {
+            return Ok(Located::AskGit);
+        }
+        let canonical = git_dir.canonicalize()?;
+        let common_dir = if common_dir == git_dir {
+            canonical.clone()
+        } else {
+            common_dir.canonicalize()?
+        };
+        return Ok(Located::Found(GitLayout {
+            root: root.to_owned(),
+            git_dir: canonical,
+            common_dir,
+        }));
     }
-    let (top, dot) = found?;
-    let git_dir = if dot.is_dir() {
-        dot
-    } else {
-        let link = crate::observe::read_to_string(&dot).ok()?;
-        top.join(link.strip_prefix("gitdir: ")?.trim_end())
-    };
-    let common_dir = match crate::observe::read_to_string(&git_dir.join("commondir")) {
-        Ok(relative) => git_dir.join(relative.trim_end()),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => git_dir.clone(),
-        Err(_) => return None,
-    };
-    let (git_dir, common_dir) = (
-        git_dir.canonicalize().ok()?,
-        common_dir.canonicalize().ok()?,
-    );
-    // Git's own test for a repository; reftable refs are not read here.
-    (git_dir.join("HEAD").is_file()
-        && common_dir.join("objects").is_dir()
-        && common_dir.join("refs").is_dir()
-        && !common_dir.join("reftable").exists())
-    .then_some(GitLayout {
-        git_dir,
-        common_dir,
-    })
+    Ok(Located::NotARepository)
 }
 
 impl GitLayout {
@@ -468,7 +502,7 @@ pub fn get_default_branch(repo: &Path) -> Result<String, GitError> {
 }
 
 /// The default branch's Git upstream, or the local branch when none is configured.
-pub(crate) fn integration_base(repo: &Path) -> Result<String, GitError> {
+pub fn integration_base(repo: &Path) -> Result<String, GitError> {
     default_branch_upstream(repo, &get_default_branch(repo)?)
 }
 
@@ -653,7 +687,7 @@ pub(crate) fn snapshot_source_changes(path: &Path) -> Result<String, GitError> {
     add.extend(NON_SOURCE_PATHSPECS);
     git_stdout_inheriting(path, &add, &with_index)?;
     let tree = git_stdout_inheriting(path, &["write-tree"], &with_index)?;
-    let message = format!("lf wt prune: source changes in {}", path.display());
+    let message = format!("lf worktree prune: source changes in {}", path.display());
     commit_tree(path, tree.trim(), Some("HEAD"), &message)
 }
 
@@ -952,77 +986,6 @@ pub(crate) fn worktree_remove_owned(
     Ok(())
 }
 
-/// How to set up the branch when creating a worktree.
-#[derive(Debug)]
-pub enum WorktreeBranch<'a> {
-    /// `git worktree add --no-track -b <branch> <path> <start_point>`
-    New { start_point: &'a str },
-    /// `git worktree add --track -b <branch> <path> <remote>`
-    Track { remote: &'a str },
-    /// `git worktree add <path> <branch>`
-    Existing,
-}
-
-/// Create a worktree for a branch.
-pub fn worktree_add(
-    repo: &Path,
-    path: &Path,
-    branch: &str,
-    mode: WorktreeBranch<'_>,
-) -> Result<(), GitError> {
-    let path_str = path.to_string_lossy();
-    let existing_branch = !matches!(mode, WorktreeBranch::New { .. });
-    let args: Vec<&str> = match mode {
-        WorktreeBranch::New { start_point } => {
-            vec![
-                "worktree",
-                "add",
-                "--no-track",
-                "-b",
-                branch,
-                path_str.as_ref(),
-                start_point,
-            ]
-        }
-        WorktreeBranch::Track { remote } => {
-            vec![
-                "worktree",
-                "add",
-                "--track",
-                "-b",
-                branch,
-                path_str.as_ref(),
-                remote,
-            ]
-        }
-        WorktreeBranch::Existing => {
-            vec!["worktree", "add", path_str.as_ref(), branch]
-        }
-    };
-    let output = git_command(repo, &args).output()?;
-    if !output.status.success() {
-        return Err(GitError::CommandFailed {
-            command: format!("git {}", args.join(" ")),
-            stderr: format!(
-                "{}{}{}",
-                if path.join(".git").exists() {
-                    format!("Checkout retained at {}; Git checkout/setup failed. Repair the reported failure before continuing.\n", path.display())
-                } else {
-                    String::new()
-                },
-                String::from_utf8_lossy(&output.stdout),
-                String::from_utf8_lossy(&output.stderr),
-            ),
-        });
-    }
-    mark_lf_created(path);
-    scratch::ensure(path)?;
-    if existing_branch {
-        scratch::restore_if_empty(path, true);
-    }
-    Ok(())
-}
-
 /// Admin-dir file recording that lf created a worktree. Git removes it with
 /// the worktree; the working tree never sees it.
 const LF_CREATED_MARKER: &str = "loopflow-created";
@@ -1075,8 +1038,10 @@ pub fn show_file(repo: &Path, rev: &str, path: &str) -> Result<Option<String>, G
 /// Get the SHA for a ref (branch, tag, HEAD, etc.).
 pub fn rev_parse(repo: &Path, refspec: &str) -> Result<String, GitError> {
     if refspec == "HEAD" {
-        if let Some(sha) = read_layout(repo).and_then(|layout| layout.head()) {
-            return Ok(sha);
+        if let Ok(Located::Found(layout)) = locate(repo) {
+            if let Some(sha) = layout.head() {
+                return Ok(sha);
+            }
         }
     }
     let sha = git_stdout(repo, &["rev-parse", refspec])?
@@ -1433,74 +1398,37 @@ mod tests {
 
     #[test]
     fn layout_read_from_disk_agrees_with_git() {
-        let dir = tempfile::tempdir().expect("create temp dir");
-        let main = dir.path().join("main");
-        let git = |cwd: &Path, args: &[&str]| {
-            let output = Command::new("git")
-                .current_dir(cwd)
-                .args(args)
-                .output()
-                .unwrap();
-            assert!(output.status.success(), "{args:?}: {output:?}");
-            String::from_utf8(output.stdout).unwrap().trim().to_string()
-        };
-        fs::create_dir(&main).unwrap();
-        git(&main, &["init", "-q", "-b", "main"]);
-        git(
-            &main,
-            &[
-                "-c",
-                "user.name=t",
-                "-c",
-                "user.email=t@t",
-                "commit",
-                "-q",
-                "--allow-empty",
-                "-m",
-                "one",
-            ],
-        );
-        git(&main, &["worktree", "add", "-q", "-b", "side", "../side"]);
-        let side = dir.path().join("side");
+        let repo = init_repo();
+        let main = repo.path();
+        commit_file(main, "a", "one");
+        let side = main.join("side");
+        git_stdout(main, &["worktree", "add", "-b", "side", "side"]).unwrap();
         fs::create_dir_all(side.join("deep/er")).unwrap();
         let agree = |checkout: &Path| {
-            let layout = read_layout(checkout).expect("layout is read from disk");
+            let common = git_stdout(
+                checkout,
+                &["rev-parse", "--path-format=absolute", "--git-common-dir"],
+            )
+            .unwrap();
+            let head = git_stdout(checkout, &["rev-parse", "HEAD"]).unwrap();
+            let before = crate::observe::thread_spawns();
             assert_eq!(
-                layout.common_dir,
-                PathBuf::from(git(
-                    checkout,
-                    &["rev-parse", "--path-format=absolute", "--git-common-dir"]
-                ))
+                worktrees::git_common_dir(checkout).unwrap(),
+                Path::new(common.trim())
             );
-            assert_eq!(layout.head(), Some(git(checkout, &["rev-parse", "HEAD"])));
+            assert_eq!(rev_parse(checkout, "HEAD").unwrap(), head.trim());
+            assert_eq!(crate::observe::thread_spawns(), before);
         };
-        agree(&main);
+        agree(main);
         agree(&side.join("deep/er"));
-        // Branches packed away and a detached HEAD are both read.
-        git(
-            &side,
-            &[
-                "-c",
-                "user.name=t",
-                "-c",
-                "user.email=t@t",
-                "commit",
-                "-q",
-                "--allow-empty",
-                "-m",
-                "two",
-            ],
-        );
-        git(&main, &["pack-refs", "--all"]);
+        commit_file(&side, "a", "two");
+        git_stdout(main, &["pack-refs", "--all"]).unwrap();
         agree(&side);
-        git(&main, &["checkout", "-q", "--detach"]);
-        agree(&main);
-        // A bare repository is its own Git directory; Git answers for it.
-        git(dir.path(), &["clone", "-q", "--bare", "main", "bare.git"]);
-        assert!(read_layout(&dir.path().join("bare.git")).is_none());
+        git_stdout(main, &["checkout", "--detach"]).unwrap();
+        agree(main);
     }
 
-    fn init_repo() -> TempDir {
+    pub(super) fn init_repo() -> TempDir {
         let dir = tempfile::tempdir().expect("create temp dir");
         git_stdout(dir.path(), &["init", "-b", "main"]).expect("git init");
         git_stdout(
@@ -1855,19 +1783,34 @@ mod tests {
     }
 
     #[test]
-    fn git_worktree_add_creates_branch() {
+    fn materialize_workspace_creates_a_branch_without_tracking_its_base() {
         let repo = init_repo();
         commit_file(repo.path(), "README.md", "hello");
 
         let parent = tempfile::tempdir().unwrap();
         let wt_path = parent.path().join("checkout with a trailing space ");
-        worktree_add(
+        git_stdout(repo.path(), &["config", "branch.autoSetupMerge", "always"]).unwrap();
+        let store = crate::store::opening::open_ephemeral(&parent.path().join("db")).unwrap();
+        let repo_id =
+            crate::repository::location::ensure_repository(&store, repo.path().to_str().unwrap())
+                .unwrap();
+        let workspace = store
+            .reserve_workspace(
+                &repo_id,
+                &wt_path,
+                "new-feature",
+                "main",
+                "new-feature",
+                None,
+            )
+            .unwrap();
+        worktrees::materialize_workspace(
             repo.path(),
-            &wt_path,
-            "new-feature",
-            WorktreeBranch::New {
-                start_point: "HEAD",
+            &workspace,
+            worktrees::WorktreeBranch::New {
+                start_point: "main",
             },
+            worktrees::CheckoutPurpose::Placement,
         )
         .expect("worktree add");
 
@@ -1879,6 +1822,19 @@ mod tests {
         // Verify branch was created
         let branch = current_branch(&wt_path).expect("get branch");
         assert_eq!(branch, Some("new-feature".to_string()));
+        assert_eq!(
+            git_stdout(
+                &wt_path,
+                &[
+                    "for-each-ref",
+                    "--format=%(upstream)",
+                    "refs/heads/new-feature"
+                ],
+            )
+            .unwrap()
+            .trim(),
+            ""
+        );
 
         assert_eq!(
             lf_created_worktree(&wt_path),

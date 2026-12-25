@@ -14,38 +14,50 @@ use crate::engine::{Error, ErrorCode};
 use crate::ops::planning_sync::{refresh_wave, WaveInventory};
 use crate::ops::NullProgress;
 use crate::ops::{run, task, wave_lifecycle};
-use loopflow_model::contract::{RunAdmitRequest, RunState};
-use loopflow_model::durable::WorkStatus;
+use loopflow_model::contract::{FlowSelector, RunAdmitRequest, RunState};
+use loopflow_model::durable::{TaskId, WorkStatus};
+use loopflow_model::id::WorkId;
 use loopflow_storage::work::task::{
     LinearWritebackState, Observation, PrPhase, Task, TaskPr, TaskPrId,
 };
 
 use crate::test_support::planning_tasks::*;
 
-fn unknown_work_admission(repo: &Path, provider: &mut PlanningState) -> RunAdmitRequest {
+/// A Task the tracker holds and this Machine has not saved.
+fn add_unsaved_issue(provider: &mut PlanningState) -> &'static str {
     let mut issue = provider.issues[0].clone();
     issue["id"] = json!("issue-2");
     issue["identifier"] = json!("FIX-2");
     provider.issues.push(issue);
+    "FIX-2"
+}
+
+fn proof_admission(work_id: WorkId) -> RunAdmitRequest {
     RunAdmitRequest {
-        directory: repo.to_owned(),
-        request_id: "import-run".into(),
-        work: "FIX-2".into(),
-        graph: Some("proof".into()),
+        creation_id: "import-run".into(),
+        work_id,
+        machine: None,
+        flow: Some(FlowSelector::Named {
+            name: "proof".into(),
+        }),
         from: None,
         agent: None,
         approve: false,
     }
 }
 
+fn unsaved_work() -> WorkId {
+    WorkId::parse(TaskId::new().as_str()).unwrap()
+}
+
 #[test]
 fn run_admission_imports_unknown_work_through_the_task_entry() {
     with_planning_task(|runtime, fixture, repo, _, state| {
-        let request = unknown_work_admission(repo, &mut runtime.block_on(state.lock()));
+        let selector = add_unsaved_issue(&mut runtime.block_on(state.lock()));
         assert!(fixture
             .store
             .sqlite
-            .task_by_issue(&request.work)
+            .task_by_issue(selector)
             .unwrap()
             .is_none());
 
@@ -70,6 +82,8 @@ fn run_admission_imports_unknown_work_through_the_task_entry() {
         git(&["branch", "-M", "main"]);
         git(&["push", "--set-upstream", "origin", "main"]);
 
+        let request = proof_admission(task::admission_work(repo, selector).unwrap());
+
         // Even a Graph beginning at a breakpoint needs a carrier to record the
         // arrival. Drive the admission under the same Process scope as the CLI.
         let admit = || {
@@ -88,7 +102,7 @@ fn run_admission_imports_unknown_work_through_the_task_entry() {
         let saved = fixture
             .store
             .sqlite
-            .task_by_issue(&request.work)
+            .task_by_issue(selector)
             .unwrap()
             .unwrap();
         assert_eq!(imported.work_id.as_str(), saved.id.as_str());
@@ -99,7 +113,7 @@ fn run_admission_imports_unknown_work_through_the_task_entry() {
         let retry = admit();
         assert_eq!(retry, imported);
         let changed = RunAdmitRequest {
-            work: "not-retained".into(),
+            work_id: unsaved_work(),
             ..request
         };
         let error = task::admit_task_run(&changed, |_| false).unwrap_err();
@@ -113,11 +127,11 @@ fn run_admission_imports_unknown_work_through_the_task_entry() {
 
 #[test]
 fn run_admission_without_the_task_entry_does_not_fetch_work() {
-    with_planning_task(|runtime, fixture, repo, _, state| {
-        let request = unknown_work_admission(repo, &mut runtime.block_on(state.lock()));
+    with_planning_task(|runtime, fixture, _, _, state| {
+        let request = proof_admission(unsaved_work());
         let calls = runtime.block_on(state.lock()).requests;
         let error = runtime
-            .block_on(run::admit(&fixture.store, repo, &request, |_| false))
+            .block_on(run::admit(&fixture.store, &request, |_| false))
             .unwrap_err();
         assert_eq!(
             error.downcast_ref::<Error>().unwrap().code,
@@ -127,13 +141,7 @@ fn run_admission_without_the_task_entry_does_not_fetch_work() {
         assert!(fixture
             .store
             .sqlite
-            .task_by_issue(&request.work)
-            .unwrap()
-            .is_none());
-        assert!(fixture
-            .store
-            .sqlite
-            .creation_receipt(&request.request_id)
+            .creation_receipt(&request.creation_id)
             .unwrap()
             .is_none());
     });
@@ -351,7 +359,7 @@ fn connect_naming_a_missing_project_adds_no_wave() {
 
 #[test]
 fn connect_can_claim_another_waves_project_only_after_removal() {
-    with_planning_task(|runtime, fixture, repo, _, state| {
+    with_planning_task(|runtime, fixture, repo, task, state| {
         super::test_fixture::commit_planning_repo(repo);
         let head = || crate::git::git_stdout(repo, &["rev-parse", "HEAD"]).unwrap();
         let before = head();
@@ -380,7 +388,15 @@ fn connect_can_claim_another_waves_project_only_after_removal() {
         assert_eq!(head(), before);
 
         let mut issue = runtime.block_on(state.lock()).issues[0].clone();
-        wave_lifecycle::remove(repo, "product", false).unwrap();
+        // Work abandonment does not yet retire the linked Project.
+        fixture
+            .store
+            .sqlite
+            .retire_waves(
+                std::slice::from_ref(task.wave_id.as_ref().unwrap()),
+                "Archived",
+            )
+            .unwrap();
         issue["id"] = json!("issue-99");
         issue["identifier"] = json!("FIX-99");
         {
@@ -447,10 +463,16 @@ fn connecting_after_an_offline_rename_keeps_the_linear_projects_name() {
         runtime.block_on(async {
             fixture.store.delete_provider_token("linear").await.unwrap();
             // Offline, the Wave is added without its Linear Project.
-            wave_lifecycle::add(repo, "sales", None).await.unwrap();
-            wave_lifecycle::rename(repo, "sales", Some("payments"), None)
-                .await
-                .unwrap();
+            let sales = wave_lifecycle::add(repo, "sales", None).await.unwrap();
+            crate::work::wave::relocate::relocate_wave(
+                &fixture.store,
+                &sales.id,
+                repo,
+                None,
+                Some("payments"),
+            )
+            .await
+            .unwrap();
             fixture.seed(now() + 3600).await;
             let mut provider = state.lock().await;
             provider.export_mode = true;
@@ -522,7 +544,7 @@ fn a_lost_reply_distinguishes_retired_and_unlinked_projects_from_no_project() {
 
 #[test]
 fn wave_creation_requires_an_explicit_linear_project_request() {
-    with_planning_task(|runtime, fixture, repo, _, state| {
+    with_planning_task(|runtime, fixture, repo, task, state| {
         super::test_fixture::commit_planning_repo(repo);
         runtime.block_on(async {
             state.lock().await.export_mode = true;
@@ -561,9 +583,24 @@ fn wave_creation_requires_an_explicit_linear_project_request() {
                 .unwrap()
                 .is_empty());
 
-            wave_lifecycle::rename(repo, "product", Some("payments"), None)
-                .await
-                .unwrap();
+            // Only relocation queues a Project rename today. Work name edits do not.
+            let product = task.wave_id.as_ref().unwrap();
+            crate::work::wave::relocate::relocate_wave(
+                &fixture.store,
+                product,
+                repo,
+                None,
+                Some("payments"),
+            )
+            .await
+            .unwrap();
+            let project = fixture.store.sqlite.wave_project(product).unwrap();
+            crate::ops::planning_sync::sync_after_save(
+                &fixture.store,
+                &repo.to_string_lossy(),
+                Some(&loopflow_storage::sqlite::tracker_actions::ActionOwner::Project(project)),
+            )
+            .await;
             let provider = state.lock().await;
             let renamed = provider.project_fields.as_ref().unwrap();
             assert_eq!(renamed["id"], "project-1");
@@ -751,7 +788,7 @@ fn assert_native_runner_is_quiet_until_its_turn_ends(agent: &str, task_bound: bo
 #[test]
 fn task_abandon_composes_cancellation_pr_and_git_from_anywhere() {
     let _lock = crate::journal::test_env_lock();
-    for selector in [Some("FIX-1"), Some("cancel-me"), None] {
+    for selector in ["FIX-1", "cancel-me"] {
         let _restore = PlanningEnvironment::isolate();
         let runtime = tokio::runtime::Runtime::new().unwrap();
         let fixture = runtime.block_on(Fixture::new());
@@ -901,12 +938,12 @@ esac
                 crate::ops::task::task_repository(&checkout, None).unwrap(),
                 checkout.canonicalize().unwrap()
             );
-            let caller = match selector {
-                None => &checkout,
-                Some("FIX-1") => fixture.directory.path(),
-                Some(_) => &repo,
+            let caller = if selector == "FIX-1" {
+                fixture.directory.path()
+            } else {
+                &repo
             };
-            if selector == Some("cancel-me") {
+            if selector == "cancel-me" {
                 let progress = LifecycleMessages::default();
                 crate::ops::wt::delete_worktree(&repo, "cancel-me", true, &progress).unwrap();
                 assert!(progress
@@ -937,7 +974,7 @@ esac
                 // Cleanup failure cannot undo cancellation; retry retains the PR and checkout.
                 std::fs::write(repo.join(".git/fail-close"), "").unwrap();
                 assert_eq!(
-                    crate::ops::task::task_abandon(caller, selector, false).unwrap(),
+                    crate::ops::task::task_abandon(caller, selector, false, None, None).unwrap(),
                     "FIX-1"
                 );
                 assert_eq!(
@@ -971,7 +1008,7 @@ esac
                 std::fs::remove_file(repo.join(".git/fail-close")).unwrap();
             }
             assert_eq!(
-                crate::ops::task::task_abandon(caller, selector, false).unwrap(),
+                crate::ops::task::task_abandon(caller, selector, false, None, None).unwrap(),
                 "FIX-1"
             );
             assert!(!checkout.exists());
@@ -999,7 +1036,7 @@ esac
                 PrPhase::Abandoned
             );
             // Retry survives deletion of the checkout and refs.
-            crate::ops::task::task_abandon(&repo, Some("cancel-me"), false).unwrap();
+            crate::ops::task::task_abandon(&repo, "cancel-me", false, None, None).unwrap();
         });
         server.abort();
         std::env::set_var("PATH", path);
@@ -1423,6 +1460,7 @@ async fn steer_from_sibling(selector: &str, text: &str) {
                 &store,
                 &task,
                 text,
+                loopflow_storage::steer::SteerDeliveryMode::AfterTurn,
                 None,
                 Some((owner, "owner is not registered here".into())),
                 |_, _| unreachable!("the remote Machine has the readers"),
@@ -1497,6 +1535,11 @@ fn owned_tracker_checks_deliver_a_late_comment_to_worker_and_primary_once() {
                 [task.id.as_str()],
             )
             .unwrap();
+            conn.execute(
+                "INSERT INTO work_local(work_id,open_at) VALUES(?1,unixepoch())",
+                [task.id.as_str()],
+            )
+            .unwrap();
             db.read_steer_wakes().unwrap();
             let marker = loopflow_storage::steer_markers::task_marker(
                 fixture.directory.path(),
@@ -1523,7 +1566,7 @@ fn owned_tracker_checks_deliver_a_late_comment_to_worker_and_primary_once() {
             );
             assert_eq!(state.lock().await.sent("TeamChanges"), 1);
             assert!(marker.is_file());
-            let news = claim(db, repo, &worker, "native", NativeBoundary::Turn)
+            let news = claim(db, repo, &worker, "native-worker", NativeBoundary::Turn)
                 .unwrap()
                 .unwrap();
             assert!(
@@ -1544,9 +1587,11 @@ fn owned_tracker_checks_deliver_a_late_comment_to_worker_and_primary_once() {
             previous_check();
             check_owned_work(store, Some(&task.id)).await.unwrap();
             assert_eq!(state.lock().await.sent("TeamChanges"), 2);
-            assert!(claim(db, repo, &worker, "native", NativeBoundary::Turn)
-                .unwrap()
-                .is_none());
+            assert!(
+                claim(db, repo, &worker, "native-worker", NativeBoundary::Turn)
+                    .unwrap()
+                    .is_none()
+            );
             assert!(crate::steer::sessions_to_start(db).unwrap().is_empty());
         });
     });
@@ -1729,7 +1774,6 @@ fn a_work_project_recovers_its_create_and_admits_a_direct_issue_without_a_projec
             let id = WorkId::new();
             let work = sqlite
                 .save_work(
-                    path,
                     &id,
                     &[
                         PlanField::Parent(Some(root.as_str().parse().unwrap())),
@@ -1779,6 +1823,11 @@ fn a_work_project_recovers_its_create_and_admits_a_direct_issue_without_a_projec
             let issue_work = sqlite.work_at(path, issue.id.as_str()).unwrap().unwrap();
             assert_eq!(issue_work.parent_id.as_ref(), Some(&id));
             assert!(issue.project_id.is_none());
+            assert!(sqlite
+                .work_links(&issue_work.id)
+                .unwrap()
+                .iter()
+                .any(|link| link.kind == "issue" && link.work_id == issue_work.id));
             crate::ops::tracker::unlink_work_project(&fixture.store, repo, &id, Linear)
                 .await
                 .unwrap();
@@ -1788,7 +1837,7 @@ fn a_work_project_recovers_its_create_and_admits_a_direct_issue_without_a_projec
                 .await
                 .unwrap();
             let links = sqlite.work_links(&issue_work.id).unwrap();
-            assert!(links
+            assert!(!links
                 .iter()
                 .any(|link| link.kind == "issue" && link.work_id == issue_work.id));
             assert!(links

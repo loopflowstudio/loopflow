@@ -7,9 +7,6 @@ mod support;
 #[path = "support/tailscale.rs"]
 mod tailscale;
 
-// Decode a terminal's persisted screen with the same pinned Ghostty library.
-use loopflow_terminal::ghostty_vt;
-
 use std::io::{BufRead, BufReader, Read, Write};
 use std::os::fd::{AsRawFd, FromRawFd};
 use std::os::unix::fs::PermissionsExt;
@@ -20,7 +17,8 @@ use std::process::{Child, Command, Output, Stdio};
 use std::time::{Duration, Instant};
 
 use loopflow::server::wire::{ServerMessage, ServerOperation};
-use loopflow_model::id::LfSessionId;
+use loopflow_execution::machine::{client, wire::SessionAttached};
+use loopflow_model::id::{LfSessionId, WorkspaceId};
 use loopflow_test_support::{MachineServer, TestRepo};
 use rusqlite::OptionalExtension;
 use serde_json::{json, Value};
@@ -262,7 +260,6 @@ read -r answer < /dev/tty
     }
     /// Run fixture code in a held Task shell.
     fn start_held(&self, argv: &[&str]) -> String {
-        use loopflow::server::wire::{Operation, ServerOperation};
         const TASK: &str = "task_5e55105e000040008000000000000077";
         if !self
             .sql()
@@ -276,27 +273,25 @@ read -r answer < /dev/tty
             self.shell_task(TASK);
         }
         let script = format!("exec {}", shlex::try_join(argv.iter().copied()).unwrap());
-        let started =
-            loopflow_execution::machine::client::Connection::open_at(&self.endpoint("machine"))
-                .unwrap()
-                .request(Operation::Server(ServerOperation::TaskShellStart {
-                    issue: TASK.to_owned(),
-                    shell_id: uuid::Uuid::new_v4().to_string(),
-                    rows: 24,
-                    cols: 80,
-                    bootstrap: Some(json!({"script": script, "files": {}}).to_string()),
-                    command: vec![],
-                }))
-                .unwrap();
-        started.result["terminal_id"].as_str().unwrap().to_owned()
+        self.shell(TASK, &uuid::Uuid::new_v4().to_string()).start(
+            Some(json!({"script": script, "files": {}}).to_string()),
+            &[],
+        )
     }
 
     /// A view of a held terminal attached with `request`.
     #[track_caller]
     fn held_attach(&self, terminal: &str, request: Value) -> Viewer {
-        let (socket, answer) = self.held_entrance(terminal);
-        assert_eq!(answer, "hosted", "{terminal} is not hosted");
-        Viewer::new(socket).attach(request)
+        let deadline = Instant::now() + Duration::from_secs(15);
+        loop {
+            let (socket, answer) = self.held_entrance(terminal);
+            if answer == "hosted" {
+                return Viewer::new(socket).attach(request);
+            }
+            assert_eq!(answer, "waiting", "{terminal} is not hosted");
+            assert!(Instant::now() < deadline, "{terminal} is still recovering");
+            std::thread::sleep(Duration::from_millis(50));
+        }
     }
     /// Whether a holder still runs `terminal`, as recorded.
     fn held_running(&self, terminal: &str) -> bool {
@@ -644,7 +639,7 @@ printf '%s' "$answer" > "$HOME/answer"
 /// The Session a `waiting_provider` launch line belongs to.
 fn session_of(sql: &rusqlite::Connection, line: &str) -> String {
     sql.query_row(
-        "SELECT session_id FROM session_events WHERE kind='captured' AND receipt_key=?1",
+        "SELECT session_id FROM session_inputs WHERE receipt_key=?1",
         [line.split(':').nth(1).unwrap()],
         |r| r.get(0),
     )
@@ -792,175 +787,6 @@ read -r answer < /dev/tty
         );
         std::thread::sleep(Duration::from_millis(20));
     }
-}
-
-#[test]
-fn held_desktop_view_routes_commands_to_its_pane_and_bundle() {
-    let fixture = Fixture::new();
-    let _service = ServerProof::start(&fixture, false);
-    let path = fixture.waiting_provider();
-    let bundle = "com.loopflow.mac.dev";
-    let placement = r#"desktop:{"bundle":"com.loopflow.mac.dev","pane":"desktop-shell"}"#;
-    // The repository's conversation is managed, so a terminal viewing it holds it.
-    let mut command = fixture.command(&["-a", "claude", "resume"]);
-    command.env("PATH", &path).env("LF_DESKTOP", bundle);
-    let terminal = Terminal::spawn_with_placement(command, Some(true));
-    let launch = fixture.launches(1).pop().unwrap();
-    let session = session_of(&fixture.sql(), &launch);
-    let held = fixture.terminal_of(&session);
-    let provider: libc::pid_t = launch.split(':').next().unwrap().parse().unwrap();
-    let provider_guard = KillOnDrop(provider);
-    fixture.wait_for_placement(&session, placement);
-    terminal.stop();
-
-    let store =
-        loopflow_execution::store::open_sqlite(&fixture.home.path().join("loopflow.db")).unwrap();
-    let fence = store
-        .try_lock_session_attachment(&session)
-        .unwrap()
-        .unwrap();
-    let db = fixture.sql();
-    db.execute(
-        "UPDATE agent_sessions SET attached_terminal_id=?2 WHERE id=?1",
-        rusqlite::params![session, held],
-    )
-    .unwrap();
-    let mut command = fixture.command(&["resume", &session]);
-    command.env("PATH", &path).env("LF_DESKTOP", bundle);
-    let mut desktop = Terminal::spawn_with_placement(command, Some(true));
-    // A viewer can report readiness while another operation holds the Session fence.
-    desktop.wait_text("\x1b]2;loopflow:input-ready\x07");
-    fixture.wait_for_placement(&session, &held);
-    drop(fence);
-    fixture.wait_for_placement(&session, placement);
-
-    let (agent, origin): (String, String) = db
-        .query_row(
-            "SELECT agent_process_id, attached_lf_process_id FROM agent_sessions WHERE id=?1",
-            [&session],
-            |row| Ok((row.get(0)?, row.get(1)?)),
-        )
-        .unwrap();
-    let caller = json!({
-        "session_id": session,
-        "agent_process_id": agent,
-        "origin_exec_id": origin,
-    })
-    .to_string();
-    let page = fixture.repo.path().join("review.html");
-    std::fs::write(&page, "<p>Review</p>").unwrap();
-    #[cfg(target_os = "macos")]
-    {
-        let socket_dir = fixture.home.path().join("run/desktop");
-        std::fs::create_dir_all(&socket_dir).unwrap();
-        let listener = UnixListener::bind(socket_dir.join(format!("{bundle}.sock"))).unwrap();
-        listener.set_nonblocking(true).unwrap();
-        let mut inspection: Value = serde_json::from_str(include_str!(
-            "../../../tests/fixtures/dto/desktop_inspection.json"
-        ))
-        .unwrap();
-        let panes = &mut inspection["windows"][0]["workspaces"][0]["layout"]["children"];
-        panes[0]["subject"] = session.clone().into();
-        panes[0]["surface"] = "desktop-shell".into();
-        panes[1]["content"] = "browser".into();
-        let receipt: Value = serde_json::from_str(include_str!(
-            "../../../tests/fixtures/dto/desktop_action.json"
-        ))
-        .unwrap();
-        inspection["windows"][0]["actions"] = receipt["actions"].clone();
-        let focus = fixture.command(&["open", "--session", &session, "--focus", "--json"]);
-        let focus = desktop_action(&listener, focus, &inspection, &receipt["receipt"]);
-        assert_eq!(focus["action"], "focus");
-        assert_eq!(focus["pane"]["pane"], "session-pane");
-
-        let mut files = fixture.command(&["page", "open", page.to_str().unwrap()]);
-        files.env("LF_AGENT_CALLER", &caller);
-        let files = desktop_action(&listener, files, &inspection, &receipt["receipt"]);
-        assert_eq!(files["action"], "files");
-        assert_eq!(files["pane"]["pane"], "files-pane");
-        assert_eq!(files["args"]["path"], page.to_str().unwrap());
-    }
-    desktop.stop();
-
-    let mut command = fixture.command(&["resume", &session]);
-    command
-        .env("PATH", path)
-        .env("TMUX", "/tmp/lf-fixture-tmux,1,0")
-        .env("TMUX_PANE", "%1");
-    let tmux = Terminal::spawn(command);
-    fixture.wait_for_placement(
-        &session,
-        r#"tmux:{"socket":"/tmp/lf-fixture-tmux","pane":"%1"}"#,
-    );
-    let browser = fixture.named_provider(
-        if cfg!(target_os = "macos") {
-            "open"
-        } else {
-            "xdg-open"
-        },
-        "#!/bin/sh\nprintf '%s' \"$1\" > \"$HOME/browser-url\"\n",
-    );
-    let output = fixture
-        .command(&["page", "open", page.to_str().unwrap()])
-        .env("PATH", browser)
-        .env("LF_AGENT_CALLER", &caller)
-        .env("LF_DESKTOP", bundle)
-        .output()
-        .unwrap();
-    assert!(output.status.success(), "{output:?}");
-    assert_eq!(
-        String::from_utf8_lossy(&output.stdout).trim(),
-        fixture.wait_file("browser-url")
-    );
-    tmux.stop();
-    drop(provider_guard);
-    fixture.held_ends(&held);
-}
-
-/// Answer one CLI invocation on the fixture's Desktop socket and return the requested action.
-#[cfg(target_os = "macos")]
-fn desktop_action(
-    listener: &UnixListener,
-    command: Command,
-    inspection: &Value,
-    receipt: &Value,
-) -> Value {
-    let mut child = Terminal::stream(command);
-    let deadline = Instant::now() + Duration::from_secs(10);
-    let mut stream = loop {
-        match listener.accept() {
-            Ok((stream, _)) => break stream,
-            Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
-                child.assert_viewing("Desktop action");
-                assert!(
-                    Instant::now() < deadline,
-                    "CLI never reached the Dev socket"
-                );
-                std::thread::sleep(Duration::from_millis(20));
-            }
-            Err(error) => panic!("{error}"),
-        }
-    };
-    stream.set_nonblocking(false).unwrap();
-    stream
-        .set_read_timeout(Some(Duration::from_secs(10)))
-        .unwrap();
-    let mut requests = BufReader::new(stream.try_clone().unwrap()).lines();
-    let mut reply = |method: &str, result: &Value| {
-        let line = requests.next().expect("missing Desktop request").unwrap();
-        let mut request: Value = serde_json::from_str(&line).unwrap();
-        assert_eq!(request["method"], method);
-        writeln!(stream, "{}", json!({"id": request["id"], "result": result})).unwrap();
-        request["params"].take()
-    };
-    reply("inspect", inspection);
-    let action = reply("perform", receipt);
-    assert!(
-        child.wait_exit().success(),
-        "{}",
-        String::from_utf8_lossy(&child.screen.lock().unwrap())
-    );
-    action
 }
 
 #[test]
@@ -1198,8 +1024,8 @@ fn prepared_thread_json(command: &str, fork: bool, source_provider: &str) {
     let native = uuid::Uuid::new_v4().to_string();
     // The input resumes the native conversation its captured row names.
     sql.execute(
-        "INSERT INTO session_events(session_id,provider_thread,kind,receipt_key,observed_at,payload)
-         VALUES(?1,?3,'captured',?2,1,json_object('artifact_key',?2))",
+        "INSERT INTO session_inputs(session_id,provider_thread,receipt_key,observed_at,payload)
+         VALUES(?1,?3,?2,1,json_object('artifact_key',?2))",
         [source_id, &input, &native],
     )
     .unwrap();
@@ -1254,7 +1080,7 @@ fn prepared_thread_json(command: &str, fork: bool, source_provider: &str) {
     assert_eq!(returned["provider"], "claude");
     let (next_input, request): (String, String) = sql
         .query_row(
-            "SELECT c.receipt_key,s.request FROM agent_sessions s JOIN session_events c ON c.seq=s.current_capture WHERE s.id=?1",
+            "SELECT c.receipt_key,s.request FROM agent_sessions s JOIN session_inputs c ON c.seq=s.current_capture WHERE s.id=?1",
             [id],
             |r| Ok((r.get(0)?, r.get(1)?)),
         )
@@ -1267,17 +1093,13 @@ fn prepared_thread_json(command: &str, fork: bool, source_provider: &str) {
         .unwrap();
     assert_eq!(sessions, if fork { 2 } else { 1 });
     let captures: i64 = sql
-        .query_row(
-            "SELECT count(*) FROM session_events WHERE kind='captured'",
-            [],
-            |r| r.get(0),
-        )
+        .query_row("SELECT count(*) FROM session_inputs", [], |r| r.get(0))
         .unwrap();
     assert_eq!(captures, 2, "thread preparation was replayed");
     if fork {
         let retained: String = sql
             .query_row(
-                "SELECT c.receipt_key FROM agent_sessions s JOIN session_events c ON c.seq=s.current_capture WHERE s.id=?1",
+                "SELECT c.receipt_key FROM agent_sessions s JOIN session_inputs c ON c.seq=s.current_capture WHERE s.id=?1",
                 [source_id],
                 |r| r.get(0),
             )
@@ -1293,7 +1115,7 @@ fn resume_fork_json_launches_once_and_returns_the_new_session() {
 
 #[test]
 fn session_new_json_launches_once_and_keeps_the_session() {
-    prepared_thread_json("new", false, "claude");
+    prepared_thread_json("restart", false, "claude");
 }
 
 #[test]
@@ -1454,17 +1276,17 @@ impl Drop for Terminal {
 
 #[test]
 fn headless_graph_settles_its_original_step() {
-    headless_run(&["graph", "proof"], false);
+    headless_run(&["flow", "run", "proof"], false);
 }
 
 #[test]
 fn resume_refuses_a_graph_step_and_leaves_it_running() {
-    headless_run(&["graph", "proof"], true);
+    headless_run(&["flow", "run", "proof"], true);
 }
 
 #[test]
 fn a_headless_run_settles_its_step() {
-    headless_run(&["skill", "probe", "--message", "go"], false);
+    headless_run(&["skill", "run", "probe", "go"], false);
 }
 
 fn headless_run(command: &[&str], resume: bool) {
@@ -1504,13 +1326,19 @@ fn headless_run(command: &[&str], resume: bool) {
         .unwrap();
     let launched = fixture.wait_file("launched");
     let sql = rusqlite::Connection::open(fixture.home.path().join("loopflow.db")).unwrap();
-    let (session, step): (String,String) = sql.query_row("SELECT session_id,lf_process_id FROM session_events WHERE kind='captured' AND receipt_key=?1", [launched.trim()], |r| Ok((r.get(0)?,r.get(1)?))).unwrap();
+    let (session, step): (String, String) = sql
+        .query_row(
+            "SELECT session_id,lf_process_id FROM session_inputs WHERE receipt_key=?1",
+            [launched.trim()],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap();
     // A Graph step or run settles on its own row with its exit; a bare run
     // ends with its agent, whose exit lf may not see.
     let graph_row = |id: &str| -> bool {
         sql.query_row(
-            "SELECT EXISTS(SELECT 1 FROM graph_process_steps WHERE lf_process_id=?1)
-                 OR EXISTS(SELECT 1 FROM graph_processes WHERE lf_process_id=?1)",
+            "SELECT EXISTS(SELECT 1 FROM run_steps WHERE lf_process_id=?1)
+                 OR EXISTS(SELECT 1 FROM run_attempts WHERE lf_process_id=?1)",
             [id],
             |r| r.get(0),
         )
@@ -1520,8 +1348,8 @@ fn headless_run(command: &[&str], resume: bool) {
         let (ended, exit): (bool, Option<i64>) = sql
             .query_row(
                 "SELECT ended_at IS NOT NULL,exit_code FROM (
-                     SELECT ended_at,exit_code FROM graph_process_steps WHERE lf_process_id=?1
-                     UNION ALL SELECT ended_at,exit_code FROM graph_processes WHERE lf_process_id=?1
+                     SELECT ended_at,exit_code FROM run_steps WHERE lf_process_id=?1
+                     UNION ALL SELECT ended_at,exit_code FROM run_attempts WHERE lf_process_id=?1
                      UNION ALL SELECT agent_ended_at,agent_exit_code FROM agent_sessions
                          WHERE agent_launcher_lf_process_id=?1)
                  LIMIT 1",
@@ -1564,7 +1392,7 @@ fn headless_run(command: &[&str], resume: bool) {
     settles(&step, "step");
     let graph: Option<String> = sql
         .query_row(
-            "SELECT graph_lf_process_id FROM graph_process_steps WHERE lf_process_id=?1",
+            "SELECT graph_lf_process_id FROM run_steps WHERE lf_process_id=?1",
             [&step],
             |r| r.get(0),
         )
@@ -1575,7 +1403,7 @@ fn headless_run(command: &[&str], resume: bool) {
     }
     let captures: i64 = sql
         .query_row(
-            "SELECT count(*) FROM session_events WHERE session_id=?1 AND kind='captured'",
+            "SELECT count(*) FROM session_inputs WHERE session_id=?1",
             [&session],
             |r| r.get(0),
         )
@@ -1721,7 +1549,7 @@ printf '%s\n' "$answer" >> "$HOME/answers"
     };
     let mut observer = attach();
     let next = fixture
-        .command(&["session", "new", &session, "--prepare", "--json"])
+        .command(&["session", "restart", &session, "--prepare", "--json"])
         .env("PATH", &path)
         .env("CLAUDE_CONFIG_DIR", fixture.home.path().join("claude"))
         .output()
@@ -1763,7 +1591,7 @@ fn viewer_stream_close_passes_reason_unchanged() {
     let _server = fixture.machine_server();
     let held = fixture.start_held(&["/bin/sh", "-c", "read -r line; printf 'last\\033]'; exit 7"]);
     let mut child = fixture
-        .command(&["session", "attach", "--terminal", &held])
+        .command(&["session", "resume", "--terminal", &held])
         .env("LF_VIEWER_STREAM", "1")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -1796,6 +1624,16 @@ fn viewer_stream_close_passes_reason_unchanged() {
 
 #[test]
 fn decoded_relay_close_disables_input_and_keeps_the_exit_code() {
+    decoded_relay_close_via("resume");
+}
+
+/// A released build's view execs the installed lf with the older relay verb.
+#[test]
+fn relay_marker_is_accepted_after_session_attach() {
+    decoded_relay_close_via("attach");
+}
+
+fn decoded_relay_close_via(verb: &str) {
     let fixture = Fixture::new();
     let _server = fixture.machine_server();
     let path = fixture.provider(
@@ -1815,14 +1653,8 @@ exit 7
     let held = fixture.terminal_of(&session);
     first.stop();
     let status = ConnectionStatus::new(fixture.home.path().join("connection.sock"));
-    let mut command = fixture.command(&[
-        "session",
-        "attach",
-        "--terminal",
-        &held,
-        "--session",
-        &session,
-    ]);
+    let mut command =
+        fixture.command(&["session", verb, "--terminal", &held, "--session", &session]);
     command
         .env("PATH", &path)
         .env("LF_SERVER", "1")
@@ -1843,31 +1675,110 @@ exit 7
 }
 
 #[test]
-fn first_snapshot_uses_the_new_viewers_dimensions() {
+fn fresh_attach_replays_history_and_resizes_the_pty() {
     let fixture = Fixture::new();
     let _server = fixture.machine_server();
     let held = fixture.start_held(&[
-        "/bin/sh", "-c",
-        "i=1; while [ $i -le 20 ]; do printf 'line %s: abcdefghijklmnopqrstuvwxyz0123456789\\r\\n' \"$i\"; i=$((i+1)); done; printf 'ready> '; read -r answer",
+        "/bin/sh",
+        "-c",
+        "printf 'ready> '; read -r answer; stty size",
     ]);
     let mut first = fixture.held_viewer(&held);
-    let mut expected = ghostty_vt::Terminal::new(80, 24).unwrap();
-    for item in until_out(&mut first, "ready> ") {
-        if let Item::Snapshot(bytes) | Item::Out(bytes) = item {
-            expected.write(&bytes);
-        }
-    }
-    expected.resize(40, 12).unwrap();
+    until_out(&mut first, "ready> ");
     let mut second = fixture.held_attach(&held, json!({"kind":"attach", "rows":12, "cols":40}));
     let Some(Item::Snapshot(snapshot)) = second.next() else {
-        panic!("fresh viewer must start with its screen");
+        panic!("fresh viewer must start with terminal history");
     };
-    let mut display = ghostty_vt::Terminal::new(40, 12).unwrap();
-    display.write(&snapshot);
-    assert_eq!(display.text().unwrap(), expected.text().unwrap());
-    assert_eq!(display.cursor(), expected.cursor());
+    assert!(snapshot.windows(7).any(|bytes| bytes == b"ready> "));
     second.input("done\n");
+    until_out(&mut second, "12 40");
     second.finish();
+}
+
+#[test]
+fn wrapped_alt_screen_redraws_and_leaves_a_bounded_preview() {
+    let fixture = Fixture::new();
+    let _server = fixture.machine_server();
+    let held = fixture.start_held(&[
+        "/bin/sh",
+        "-c",
+        r#"stty raw -echo
+trap 'printf "\r\nredraw:%s\r\n" "$(stty size)"' WINCH
+printf '\033[?1049h\033[?2004h\033[?1000h\033[?1006h\033[>1u'
+for batch in 1 2 3 4 5 6 7; do
+    awk 'BEGIN { for (i = 0; i < 10000; i++) printf "\033[H%064d", i }'
+    printf '\033[6n'
+    dd bs=1 count=6 of=/dev/null 2>/dev/null
+done
+printf 'frames-complete\033[6n'
+dd ibs=1 obs=6 count=6 of="$HOME/frames-answered" 2>/dev/null
+while [ ! -e "$HOME/stop-wrap" ]; do sleep 0.02; done
+printf 'preview-end\033[6n\033]52;c;aGlzdG9yeQ==\007'
+"#,
+    ]);
+    assert_eq!(fixture.wait_file("frames-answered"), "\x1b[1;1R");
+    let dir = fixture.home.path().join("screens");
+    std::fs::create_dir_all(&dir).unwrap();
+    let legacy = dir.join(format!("{held}.ghostsnp"));
+    std::fs::write(&legacy, b"legacy preview").unwrap();
+
+    let mut same = fixture.held_viewer(&held);
+    let initial = same.until_event("owner");
+    assert!(matches!(initial.first(), Some(Item::Snapshot(_))));
+    let snapshot = initial
+        .iter()
+        .filter_map(|item| match item {
+            Item::Snapshot(bytes) => Some(bytes.as_slice()),
+            _ => None,
+        })
+        .flatten()
+        .copied()
+        .collect();
+    let snapshot = String::from_utf8(snapshot).unwrap();
+    assert!(snapshot.len() <= 2_100_000);
+    assert!(snapshot.contains("frames-complete"));
+    assert!(!snapshot.contains("\x1b[6n"));
+    for mode in [
+        "\x1b[?1049h",
+        "\x1b[?2004h",
+        "\x1b[?1000h",
+        "\x1b[?1006h",
+        "\x1b[>1u",
+    ] {
+        assert!(snapshot.contains(mode), "missing replayed mode {mode:?}");
+    }
+    let redraw = until(&mut same, |items| {
+        let stream = out(items);
+        String::from_utf8_lossy(&stream)
+            .split_once("redraw:24 79")
+            .is_some_and(|(_, later)| later.contains("redraw:24 80"))
+    });
+    let sizes = events(&initial, "resize");
+    assert_eq!(sizes.len(), 1);
+    assert_eq!(sizes[0]["rows"], 24);
+    assert_eq!(sizes[0]["cols"], 80);
+    assert!(events(&redraw, "resize").is_empty());
+
+    let mut changed = fixture.held_attach(&held, json!({"kind":"attach","rows":30,"cols":100}));
+    let redraw = until(&mut changed, |items| {
+        !events(items, "owner").is_empty()
+            && String::from_utf8_lossy(&out(items)).contains("redraw:30 100")
+    });
+    assert!(matches!(redraw.first(), Some(Item::Snapshot(_))));
+    let sizes = events(&redraw, "resize");
+    assert_eq!(sizes.len(), 1);
+    assert_eq!(sizes[0]["rows"], 30);
+    assert_eq!(sizes[0]["cols"], 100);
+    std::fs::write(fixture.home.path().join("stop-wrap"), "").unwrap();
+    changed.finish();
+    fixture.held_ends(&held);
+    let preview = fixture.wait_file(&format!("screens/{held}.screen"));
+    let body = preview.strip_prefix("lf-terminal-screen/1\n").unwrap();
+    assert!(body.len() <= 256 * 1024);
+    assert!(body.contains("\x1b[?1049h"));
+    assert!(body.contains("preview-end"));
+    assert!(!body.contains("\x1b[6n") && !body.contains("\x1b]52"));
+    assert!(!legacy.exists());
 }
 
 #[test]
@@ -2094,32 +2005,9 @@ fn completed_task_cleanup_ends_its_held_shell_and_settles_jobs() {
     let _server = fixture.machine_server();
     let task = "task_5e55105e000040008000000000000007";
     fixture.shell_task(task);
-    let mut launch = fixture
-        .command(&[
-            "desktop",
-            "shell",
-            task,
-            "--id",
-            "cleanup-shell",
-            "--create",
-            "--",
-            "/bin/sh",
-            "-c",
-            "printf ready > \"$HOME/ready\"",
-        ])
-        .env("SHELL", "/bin/bash")
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .unwrap();
-    fixture.wait_file("ready");
-    let owner = fixture.wait_shell_terminal("cleanup-shell");
-    // The launch's view attaches after the shell starts; close it and view
-    // through this one.
-    fixture.wait_held_viewed(&owner);
-    launch.kill().unwrap();
-    launch.wait().unwrap();
-    let mut viewer = fixture.held_viewer(&owner);
+    let shell = fixture.shell(task, "cleanup-shell");
+    let owner = shell.start(None, &[]);
+    let mut viewer = shell.attach(&owner);
     viewer.input("sleep 60 & printf '%s\\n' $! > \"$HOME/job\"\r");
     let job = fixture.wait_file("job").trim().parse::<u32>().unwrap();
     fixture.sql().execute("UPDATE tasks SET issue_title='Completed shell',issue_description='',updated_at=1,planning_state='completed',planning_completed_at='2000-01-01T00:00:00Z' WHERE id=?1", [task]).unwrap();
@@ -2140,7 +2028,10 @@ fn completed_task_cleanup_ends_its_held_shell_and_settles_jobs() {
         )
         .unwrap();
     // The shell's own viewer holds neither its Task nor ordinary shell jobs.
-    let cleanup = fixture.command(&["task", "retire", task]).output().unwrap();
+    let cleanup = fixture
+        .command(&["machine", "cleanup", task])
+        .output()
+        .unwrap();
     assert!(!cleanup.status.success(), "a PR-less checkout must remain");
     assert!(
         String::from_utf8_lossy(&cleanup.stderr).contains("Retained PR-less checkout"),
@@ -2178,47 +2069,40 @@ impl Fixture {
         assert!(output.status.success(), "{output:?}");
         let store =
             loopflow_execution::store::open_sqlite(&self.home.path().join("loopflow.db")).unwrap();
-        let repo = loopflow_execution::repository::location::ensure_repository(
-            &store,
-            self.repo.path().to_str().unwrap(),
-        )
-        .unwrap();
+        let directory = self.repo.path().canonicalize().unwrap();
+        let directory = directory.to_str().unwrap();
+        let repo =
+            loopflow_execution::repository::location::ensure_repository(&store, directory).unwrap();
         let machine = loopflow_execution::store::machines::local_machine(&store)
             .unwrap()
             .id;
         self.sql()
             .execute(
-                "INSERT INTO tasks(id,repository_id,issue_identifier,created_at)
-             VALUES(?1,?2,'SHELL-1',1)",
+                "INSERT INTO tasks(id,repository_id,issue_identifier,issue_title,issue_description,created_at,updated_at)
+             VALUES(?1,?2,'SHELL-1','Shell task','',1,1)",
                 rusqlite::params![task, repo.as_str()],
             )
             .unwrap();
         self.sql()
             .execute(
                 "INSERT INTO workspaces(work_id,path,branch,repo_id) VALUES(?1,?2,'task',(SELECT repository_id FROM tasks WHERE id=?1))",
-                rusqlite::params![task, self.repo.path().to_str().unwrap()],
+                rusqlite::params![task, directory],
             )
             .unwrap();
         machine
     }
 
-    fn wait_shell_terminal(&self, id: &str) -> String {
-        // The shell can write its ready file before the launcher binds its terminal.
-        let deadline = Instant::now() + Duration::from_secs(30);
-        loop {
-            let terminal: Option<String> = self
-                .sql()
-                .query_row(
-                    "SELECT terminal_id FROM desktop_shells WHERE id=?1",
-                    [id],
-                    |r| r.get(0),
-                )
-                .unwrap();
-            if let Some(terminal) = terminal {
-                return terminal;
-            }
-            assert!(Instant::now() < deadline, "{id} terminal was never bound");
-            std::thread::sleep(Duration::from_millis(20));
+    fn shell(&self, task: &str, id: &str) -> Shell {
+        let workspace: String = self
+            .sql()
+            .query_row("SELECT id FROM workspaces WHERE work_id=?1", [task], |r| {
+                r.get(0)
+            })
+            .unwrap();
+        Shell {
+            socket: self.endpoint("machine"),
+            workspace: WorkspaceId::parse(&workspace).unwrap(),
+            id: id.to_owned(),
         }
     }
 
@@ -2238,11 +2122,58 @@ impl Fixture {
             std::thread::sleep(Duration::from_millis(50));
         }
     }
+}
 
-    fn shell_count(&self) -> u32 {
-        self.sql()
-            .query_row("SELECT count(*) FROM desktop_shells", [], |r| r.get(0))
+struct Shell {
+    socket: PathBuf,
+    workspace: WorkspaceId,
+    id: String,
+}
+
+impl Shell {
+    fn start(&self, bootstrap: Option<String>, command: &[&str]) -> String {
+        let started = client::Connection::open_at(&self.socket)
             .unwrap()
+            .request(ServerOperation::WorkspaceShellStart {
+                workspace_id: self.workspace.clone(),
+                machine: None,
+                shell_id: self.id.clone(),
+                rows: 24,
+                cols: 80,
+                bootstrap,
+                command: command.iter().map(|arg| arg.to_string()).collect(),
+            })
+            .unwrap();
+        started.result["terminal_id"].as_str().unwrap().to_owned()
+    }
+
+    fn ticket(&self) -> anyhow::Result<SessionAttached> {
+        let answer = client::Connection::open_at(&self.socket)?.query(
+            ServerOperation::WorkspaceShellAttach {
+                workspace_id: self.workspace.clone(),
+                machine: None,
+                shell_id: self.id.clone(),
+            },
+        )?;
+        Ok(serde_json::from_value(answer.result)?)
+    }
+
+    fn attach(&self, terminal: &str) -> Viewer {
+        let ticket = self.ticket().unwrap();
+        assert_eq!(ticket.terminal_id.as_str(), terminal);
+        let socket = client::redeem_terminal(&self.socket, ticket).unwrap();
+        Viewer::new(socket).attach(json!({"kind":"attach","rows":24,"cols":80}))
+    }
+
+    fn close(&self) {
+        client::Connection::open_at(&self.socket)
+            .unwrap()
+            .request(ServerOperation::WorkspaceShellClose {
+                workspace_id: self.workspace.clone(),
+                machine: None,
+                shell_id: self.id.clone(),
+            })
+            .unwrap();
     }
 }
 
@@ -2287,6 +2218,69 @@ fn desktop_shell_bootstrap() -> String {
 }
 
 #[test]
+fn desktop_shell_reopens_an_unbound_workspace_from_outside_the_repo() {
+    let fixture = Fixture::new();
+    let _server = fixture.machine_server();
+    let task = "task_5e55105e000040008000000000000009";
+    let machine = fixture.shell_task(task);
+    let shell = fixture.shell(task, "unbound");
+    fixture
+        .sql()
+        .execute(
+            "UPDATE workspaces SET work_id=NULL WHERE id=?1",
+            [shell.workspace.as_str()],
+        )
+        .unwrap();
+    let launch = || {
+        let mut cmd = fixture.command(&[
+            "server",
+            "shell",
+            "--workspace",
+            shell.workspace.as_str(),
+            "--machine",
+            machine.as_str(),
+            "--id",
+            &shell.id,
+        ]);
+        cmd.current_dir(fixture.home.path());
+        cmd
+    };
+    let bootstrap = json!({"script": "exec /bin/sh -i", "files": {}});
+    let mut start = launch();
+    start.args(["--bootstrap", &bootstrap.to_string()]);
+    let mut first = Terminal::spawn(start);
+    // The startup script can run before the server records the terminal.
+    // Only an attached viewer can send this command to the shell.
+    first
+        .child
+        .stdin
+        .as_mut()
+        .unwrap()
+        .write_all(b"pwd -P > \"$HOME/checkout\"; echo $$ > \"$HOME/first-pid\"\r")
+        .unwrap();
+    let pid = fixture.wait_file("first-pid");
+    assert_eq!(
+        Path::new(fixture.wait_file("checkout").trim()),
+        fixture.repo.path().canonicalize().unwrap()
+    );
+    let owner = shell.ticket().unwrap().terminal_id;
+    first.stop();
+
+    let mut second = Terminal::spawn(launch());
+    second
+        .child
+        .stdin
+        .as_mut()
+        .unwrap()
+        .write_all(b"echo $$ > \"$HOME/second-pid\"\r")
+        .unwrap();
+    assert_eq!(fixture.wait_file("second-pid"), pid);
+    shell.close();
+    second.wait_exit();
+    fixture.shell_settles(owner.as_str());
+}
+
+#[test]
 fn desktop_shell_reconnects_without_replay_and_close_settles_its_jobs() {
     shell_reconnects_and_settles(false);
     shell_reconnects_and_settles(true);
@@ -2297,36 +2291,20 @@ fn shell_reconnects_and_settles(integrated: bool) {
     let _server = fixture.machine_server();
     let task = "task_5e55105e000040008000000000000005";
     fixture.shell_task(task);
-    let base = ["desktop", "shell", task, "--id", "desktop-shell"];
-    let mut command = fixture.command(&base);
-    command.arg("--create");
-    if integrated {
-        command.args(["--bootstrap", &desktop_shell_bootstrap()]);
-    }
-    let mut launch = command
-        .args([
-            "--",
-            "/bin/sh",
-            "-c",
-            "printf '%s\\n' \"$1\" >> \"$HOME/launches\"",
-            "initial",
-            "$(literal); spaced argument",
-        ])
-        .env_remove("GHOSTTY_RESOURCES_DIR")
-        .env("SHELL", "/bin/bash")
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .unwrap();
+    let shell = fixture.shell(task, "desktop-shell");
+    let command = [
+        "/bin/sh",
+        "-c",
+        "printf '%s\\n' \"$1\" >> \"$HOME/launches\"",
+        "initial",
+        "$(literal); spaced argument",
+    ];
+    let owner = shell.start(integrated.then(desktop_shell_bootstrap), &command);
     assert_eq!(
         fixture.wait_file("launches").trim(),
         "$(literal); spaced argument"
     );
-    let owner = fixture.wait_shell_terminal("desktop-shell");
-    fixture.wait_held_viewed(&owner);
-    launch.kill().unwrap();
-    launch.wait().unwrap();
-    let mut viewer = fixture.held_viewer(&owner);
+    let mut viewer = shell.attach(&owner);
     viewer.input("export RETAINED=still-here; sleep 30 & printf 'job:%s\\n' $! > \"$HOME/job\"; printf 'state-ready\\n'\r");
     until_out(&mut viewer, "state-ready");
     viewer.input(
@@ -2338,7 +2316,10 @@ fn shell_reconnects_and_settles(integrated: bool) {
         fixture.wait_file("lf-path").trim(),
         env!("CARGO_BIN_EXE_lf")
     );
-    assert_eq!(fixture.wait_file("terminal-id").trim(), "desktop-shell");
+    assert!(fixture
+        .wait_file("terminal-id")
+        .trim()
+        .ends_with(".desktop-shell"));
     if integrated {
         assert!(integration.contains("shell-resources"), "{integration}");
     } else {
@@ -2356,27 +2337,12 @@ fn shell_reconnects_and_settles(integrated: bool) {
     // Nobody viewing it ends nothing.
     std::thread::sleep(Duration::from_secs(4));
     assert!(fixture.held_running(&owner));
-    let mut retry = fixture
-        .command(&base)
-        .arg("--create")
-        .env("SHELL", "/bin/bash")
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .spawn()
-        .unwrap();
-    fixture.wait_held_viewed(&owner);
-    retry.kill().unwrap();
-    retry.wait().unwrap();
-    let mut returning = fixture.held_viewer(&owner);
+    assert_eq!(shell.start(None, &command), owner);
+    let mut returning = shell.attach(&owner);
     returning.input("printf 'value:%s\\n' \"$RETAINED\"\r");
     until_out(&mut returning, "value:still-here");
     assert_eq!(fixture.wait_file("launches").lines().count(), 1);
-    let close = fixture.command(&base).arg("--close").output().unwrap();
-    assert!(
-        close.status.success(),
-        "{}",
-        String::from_utf8_lossy(&close.stderr)
-    );
+    shell.close();
     assert_eq!(returning.until_close(), json!({"reason":"retired"}));
     fixture.held_ends(&owner);
     fixture.shell_settles(&owner);
@@ -2404,19 +2370,19 @@ fn shell_reconnects_and_settles(integrated: bool) {
                 .trim()
                 .starts_with('Z')
     );
-    // History remains readable after retirement removed the recorded directory.
-    let checkout = fixture.repo.path().to_path_buf();
+    // After retirement, retries still name the original terminal and never replay argv.
+    let checkout = fixture.repo.path();
     let retired = checkout.with_extension("retired");
-    std::fs::rename(&checkout, &retired).unwrap();
-    let ended = fixture
-        .command(&base)
-        .current_dir(fixture.home.path())
-        .arg("--create")
-        .output()
+    std::fs::rename(checkout, &retired).unwrap();
+    let original = shell.start(None, &command);
+    let ended = shell.ticket().unwrap_err();
+    std::fs::rename(&retired, checkout).unwrap();
+    assert_eq!(original, owner);
+    let error = ended
+        .downcast_ref::<loopflow_execution::engine::Error>()
         .unwrap();
-    std::fs::rename(&retired, &checkout).unwrap();
-    assert!(!ended.status.success());
-    assert!(String::from_utf8_lossy(&ended.stderr).contains("Shell ended"));
+    assert_eq!(error.code, loopflow_execution::engine::ErrorCode::NotFound);
+    assert_eq!(error.data.as_ref().unwrap()["terminal_id"], owner);
     assert_eq!(fixture.wait_file("launches").lines().count(), 1);
 }
 
@@ -2428,30 +2394,10 @@ fn desktop_shell_repeated_lifecycles_leave_no_jobs() {
     fixture.shell_task(task);
     for cycle in 0..3 {
         let id = format!("cycle-{cycle}");
-        let base = ["desktop", "shell", task, "--id", &id];
-        let ready = fixture.home.path().join("cycle-ready");
-        let _ = std::fs::remove_file(&ready);
+        let shell = fixture.shell(task, &id);
         let _ = std::fs::remove_file(fixture.home.path().join("shell-pid"));
-        let mut launch = fixture
-            .command(&base)
-            .args([
-                "--create",
-                "--",
-                "/bin/sh",
-                "-c",
-                "printf ready > \"$HOME/cycle-ready\"",
-            ])
-            .env("SHELL", "/bin/bash")
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-            .unwrap();
-        fixture.wait_file("cycle-ready");
-        let owner = fixture.wait_shell_terminal(&id);
-        fixture.wait_held_viewed(&owner);
-        launch.kill().unwrap();
-        launch.wait().unwrap();
-        let mut viewer = fixture.held_viewer(&owner);
+        let owner = shell.start(None, &[]);
+        let mut viewer = shell.attach(&owner);
         viewer
             .input("sleep 30 & printf '%s\\n' $$ > \"$HOME/shell-pid\"; printf 'cycle-ready\\n'\r");
         until_out(&mut viewer, "cycle-ready");
@@ -2461,13 +2407,7 @@ fn desktop_shell_repeated_lifecycles_leave_no_jobs() {
             .parse::<u32>()
             .unwrap();
         drop(viewer);
-        assert!(fixture
-            .command(&base)
-            .arg("--close")
-            .output()
-            .unwrap()
-            .status
-            .success());
+        shell.close();
         fixture.held_ends(&owner);
         fixture.shell_settles(&owner);
         let inventory = Command::new("ps")
@@ -2489,7 +2429,7 @@ fn desktop_shell_repeated_lifecycles_leave_no_jobs() {
         let settled: bool = fixture
             .sql()
             .query_row(
-                "SELECT jobs_settled FROM desktop_shells WHERE id=?1",
+                "SELECT jobs_settled FROM desktop_shells WHERE substr(id,instr(id,'.')+1)=?1",
                 [&id],
                 |r| r.get(0),
             )
@@ -2718,7 +2658,7 @@ impl<'a> ServerProof<'a> {
     }
 
     fn mobile_status(&self) -> Value {
-        self.request(json!({"kind":"mobile.status"}))
+        self.request(json!({"kind":"server.mobile.status"}))
     }
 
     fn wait_for_mobile(&self, description: &str, reached: impl Fn(&Value) -> bool) -> Value {
@@ -2737,97 +2677,10 @@ impl<'a> ServerProof<'a> {
     }
 
     fn configure_remote(&self, configuration: Value) -> Value {
-        self.request(json!({"kind":"mobile.configure","configuration":configuration}))
+        self.request(json!({"kind":"server.mobile.configure","configuration":configuration}))
             ["configuration"]
             .clone()
     }
-}
-
-#[test]
-fn server_task_watch_replaces_readings_across_repositories() {
-    let fixture = Fixture::new();
-    let portfolio = |args: &[&str]| {
-        let output = fixture
-            .command(&[&["desktop", "portfolio"], args].concat())
-            .output()
-            .unwrap();
-        assert!(
-            output.status.success(),
-            "{}",
-            String::from_utf8_lossy(&output.stderr)
-        );
-    };
-    portfolio(&["manual"]);
-    portfolio(&["add", fixture.repo.path().to_str().unwrap()]);
-    let task = support::register_task_without_pr(
-        fixture.home.path(),
-        &fixture.repo.path().canonicalize().unwrap(),
-        "mobile-watch",
-        &fixture.repo.head_sha(),
-    );
-    let service = ServerProof::start(&fixture, false);
-    let query = json!({"kind":"view.select","expression":"kind:task state:open"});
-    let mut watch = service.connect();
-    let tasks = watch
-        .subscribe(
-            serde_json::from_value::<loopflow::lf::commands::read::Read>(query.clone()).unwrap(),
-            None,
-        )
-        .unwrap();
-    let first = watch.reading(&tasks).unwrap().expect("a reading");
-    let contents = |frame: &Value| -> Vec<Value> {
-        frame["body"]
-            .as_array()
-            .unwrap_or_else(|| panic!("Expected a complete Task reading: {frame}"))
-            .iter()
-            .flat_map(|plan| plan["contents"].as_array().unwrap().clone())
-            .collect()
-    };
-    assert_eq!(contents(&first).len(), 1);
-    fixture
-        .sql()
-        .execute(
-            "UPDATE tasks SET issue_title='Renamed on Desktop' WHERE id=?1",
-            [task.task.id.as_str()],
-        )
-        .unwrap();
-    let updated = watch.reading(&tasks).unwrap().expect("a reading");
-    assert_eq!(contents(&updated)[0]["title"], "Renamed on Desktop");
-
-    // A Task outside the portfolio is absent, as from Desktop's sidebar.
-    let second = TestRepo::new();
-    support::register_task_without_pr(
-        fixture.home.path(),
-        &second.path().canonicalize().unwrap(),
-        "other-repository",
-        &second.head_sha(),
-    );
-    watch.checkpoint(&tasks, 11).unwrap();
-    loop {
-        let reading = watch.reading(&tasks).unwrap().expect("a reading");
-        if reading["answers"] == 11 {
-            assert_eq!(contents(&reading).len(), 1);
-            break;
-        }
-    }
-    portfolio(&["add", second.path().to_str().unwrap()]);
-    loop {
-        if contents(&watch.reading(&tasks).unwrap().expect("a reading")).len() == 2 {
-            break;
-        }
-    }
-    watch.checkpoint(&tasks, 12).unwrap();
-    loop {
-        let reading = watch.reading(&tasks).unwrap().expect("a reading");
-        if reading["answers"] == 12 {
-            assert_eq!(contents(&reading).len(), 2);
-            break;
-        }
-    }
-    drop(watch);
-    // The one-shot read shares the subscription's query and projection.
-    let plans = service.request(query);
-    assert_eq!(plans.as_array().unwrap().len(), 2);
 }
 
 impl Drop for ServerProof<'_> {
@@ -3095,12 +2948,11 @@ fn server_mobile_changes_preserve_local_connections_and_saved_disable() {
     );
     let mut service = ServerProof::start(&fixture, false);
     let instance = service.ready();
-    let roadmap = json!({"kind":"plan.list","directory":"/","wave":null,"task":null,"all":true});
+    let roadmap = json!({"kind":"work.ls","root":null,"depth":null,"include_ended":true});
     let mut watch = service.connect();
     let watched = watch
         .subscribe(
             serde_json::from_value::<loopflow::lf::commands::read::Read>(roadmap.clone()).unwrap(),
-            None,
         )
         .unwrap();
     let initial = watch.reading(&watched).unwrap().expect("a reading");
@@ -3114,7 +2966,7 @@ fn server_mobile_changes_preserve_local_connections_and_saved_disable() {
     abandoned
         .send(
             serde_json::from_value::<loopflow::server::wire::Operation>(
-                json!({"kind":"mobile.configure","configuration":proposed}),
+                json!({"kind":"server.mobile.configure","configuration":proposed}),
             )
             .unwrap(),
         )
@@ -3151,7 +3003,7 @@ fn server_mobile_changes_preserve_local_connections_and_saved_disable() {
         assert!(welcome["machine"]["id"].is_string(), "{welcome}");
         reader
             .send(Message::Text(
-                json!({"type":"subscribe","id":"remote-watch","operation":roadmap,"sender":null})
+                json!({"type":"subscribe","id":"remote-watch","operation":roadmap})
                     .to_string()
                     .into(),
             ))
@@ -3359,9 +3211,11 @@ fn server_mobile_setup_repairs_obsolete_settings_and_occupied_ports() {
         serde_yaml_ng::from_str(&std::fs::read_to_string(&saved).unwrap()).unwrap();
     assert_eq!(persisted, first);
     assert_eq!(std::fs::read_to_string(&preferences).unwrap(), unrelated);
-    let machine = service.request(json!({"kind":"machine.self"}));
-    assert!(machine["id"].is_string(), "{machine}");
-    assert_eq!(service.connect().welcome().machine.as_ref(), Some(&machine));
+    let machine = service.connect().welcome().machine.clone();
+    assert!(
+        machine.as_ref().is_some_and(|m| m["id"].is_string()),
+        "{machine:?}"
+    );
 
     let port = reqwest::Url::parse(first["endpoint"].as_str().unwrap())
         .unwrap()
@@ -3452,7 +3306,7 @@ fn server_startup_cancels_its_pending_installer_when_pane_closes() {
     let terminal = uuid::Uuid::new_v4().to_string();
     let mut command = fixture.command(&[
         "session",
-        "attach",
+        "resume",
         "--terminal",
         &terminal,
         "--session",
@@ -3951,14 +3805,71 @@ read -r answer < /dev/tty
 
 fn held_session_open(session: &LfSessionId, request: &str) -> ServerOperation {
     ServerOperation::SessionOpen {
-        session: session.clone(),
+        session_id: session.clone(),
         request: request.to_owned(),
         rows: 40,
         cols: 60,
-        task: None,
+        work_id: None,
         machine: None,
         settings: None,
         placement: None,
+    }
+}
+
+#[test]
+fn held_harnesses_hand_detached_queries_over_to_the_viewer() {
+    use loopflow_harness::HarnessKind;
+
+    for harness in HarnessKind::ALL {
+        let fixture = Fixture::new();
+        let name = harness.as_str();
+        fixture.named_provider(
+            name,
+            concat!(
+                "#!/bin/sh\n",
+                "case \" $* \" in *' app-server '*) exec python3 '",
+                env!("CARGO_MANIFEST_DIR"),
+                "/../loopflow-execution/tests/support/native_codex.py' \"$@\";; esac\n",
+                r#"
+if [ "$1" = --version ]; then echo '2.1.302'; exit; fi
+stty raw -echo < /dev/tty || exit 1
+printf '\033[2Jone\r\ntwo\r\n\033[6n'
+dd ibs=1 obs=6 count=6 of="$HOME/detached-answer" < /dev/tty 2>/dev/null
+while [ ! -e "$HOME/start-live-query" ]; do sleep 0.02; done
+printf 'live-query\033[6n'
+dd ibs=1 obs=7 count=7 of="$HOME/live-answer" < /dev/tty 2>/dev/null
+"#,
+            ),
+        );
+        let _server = fixture.machine_server();
+        let prepared = fixture
+            .command(&["-a", name, "resume", "--prepare", "--json"])
+            .output()
+            .unwrap();
+        assert!(prepared.status.success(), "{name}: {prepared:?}");
+        let prepared: Value = serde_json::from_slice(&prepared.stdout).unwrap();
+        let session = prepared["id"].as_str().unwrap().into();
+        let started =
+            loopflow_execution::machine::client::Connection::open_at(&fixture.endpoint("machine"))
+                .unwrap()
+                .request(held_session_open(&session, "detached-query"))
+                .unwrap_or_else(|error| panic!("{name} did not start: {error:#}"));
+        let terminal = started.result["terminal_id"].as_str().unwrap();
+        assert_eq!(fixture.wait_file("detached-answer"), "\x1b[3;1R", "{name}");
+
+        let mut view = fixture.held_viewer(terminal);
+        let Some(Item::Snapshot(snapshot)) = view.next() else {
+            panic!("{name} must start with replay");
+        };
+        let replay = String::from_utf8_lossy(&snapshot);
+        assert!(replay.contains("one\r\ntwo"), "{name}: {replay:?}");
+        assert!(!replay.contains("\x1b[6n"), "{name}: {replay:?}");
+        std::fs::write(fixture.home.path().join("start-live-query"), "").unwrap();
+        until_out(&mut view, "live-query\x1b[6n");
+        view.input("\x1b[9;27R");
+        assert_eq!(fixture.wait_file("live-answer"), "\x1b[9;27R", "{name}");
+        view.finish();
+        fixture.held_ends(terminal);
     }
 }
 
@@ -4049,7 +3960,7 @@ fn session_open_starts_one_held_terminal() {
             .connect()
             .request_reporting(
                 held_session_open(session, "phone-open"),
-                None,
+                loopflow_execution::machine::client::PeerScope::Resident,
                 None,
                 loopflow_execution::engine::ErrorCode::OutcomeUnknown,
                 None,
@@ -4174,7 +4085,7 @@ fn session_open_failure_answers_once_and_leaves_no_live_terminal() {
     };
     assert_eq!(of, id);
     assert!(message.contains("File exists"), "{message}");
-    let next = client.send(ServerOperation::ServerDiagnostics).unwrap();
+    let next = client.send(ServerOperation::ServerDiagnostics {}).unwrap();
     let reply = client.receive().unwrap().unwrap();
     assert!(
         matches!(&reply, ServerMessage::Response { id, .. } if id == &next),
@@ -4196,6 +4107,15 @@ fn session_open_failure_answers_once_and_leaves_no_live_terminal() {
 
 #[test]
 fn antigravity_steer_restarts_the_provider_in_the_same_terminal() {
+    antigravity_steer_restarts(false);
+}
+
+#[test]
+fn antigravity_steer_rolls_over_a_cold_thread_in_the_same_terminal() {
+    antigravity_steer_restarts(true);
+}
+
+fn antigravity_steer_restarts(cold: bool) {
     let fixture = Fixture::new();
     let path = fixture.named_provider(
         "agy",
@@ -4216,6 +4136,10 @@ exec python3 "$HOME/bin/agy_fixture.py" "$@"
     )
     .unwrap();
     std::fs::write(fixture.home.path().join("tui-hold"), "").unwrap();
+    let first_turn = fixture.home.path().join("tui-new");
+    if cold {
+        std::fs::write(&first_turn, "Earlier request in the old thread").unwrap();
+    }
     let _service =
         MachineServer::start_with_path(env!("CARGO_BIN_EXE_lf"), fixture.home.path(), &path);
     let mut command = fixture.command(&["-a", "agy", "resume"]);
@@ -4226,6 +4150,33 @@ exec python3 "$HOME/bin/agy_fixture.py" "$@"
     let terminal = fixture.terminal_of(&session);
     let old_pid: libc::pid_t = fixture.wait_file("tui-ready").parse().unwrap();
     let (holder, _) = command_line(old_pid);
+    let thread = || {
+        fixture
+            .sql()
+            .query_row(
+                "SELECT provider_thread FROM agent_sessions WHERE id=?1",
+                [&session],
+                |row| row.get::<_, Option<String>>(0),
+            )
+            .unwrap()
+    };
+    let old_thread = thread();
+    if cold {
+        std::fs::remove_file(first_turn).unwrap();
+        assert!(old_thread.is_some());
+        let history = rusqlite::Connection::open(fixture.home.path().join("history.db")).unwrap();
+        assert_eq!(
+            history
+                .execute(
+                    "UPDATE turns SET started_at=unixepoch()-4201,ended_at=unixepoch()-4200,
+                usage_at=unixepoch()-4200,peak_input_tokens=210000
+             WHERE session_id=?1 AND provider_thread=?2",
+                    rusqlite::params![session, old_thread],
+                )
+                .unwrap(),
+            1
+        );
+    }
     let steer = fixture
         .command(&["steer", &session, "use the other table"])
         .output()
@@ -4237,6 +4188,18 @@ exec python3 "$HOME/bin/agy_fixture.py" "$@"
     let arguments = fixture.wait_file("wake-argv");
     assert!(arguments.lines().any(|arg| arg == "-i"));
     assert!(arguments.contains("use the other table"));
+    if cold {
+        assert!(arguments.contains("210000 tokens"), "{arguments}");
+        assert!(arguments.contains("conversation.md"), "{arguments}");
+        assert!(
+            arguments.contains("Earlier request in the old thread"),
+            "{arguments}"
+        );
+        assert!(
+            !arguments.lines().any(|arg| arg == "--conversation"),
+            "{arguments}"
+        );
+    }
     let new_pid: libc::pid_t = second.split(':').next().unwrap().parse().unwrap();
     assert_ne!(old_pid, new_pid);
     assert!(!alive(old_pid));
@@ -4251,6 +4214,9 @@ exec python3 "$HOME/bin/agy_fixture.py" "$@"
         .unwrap();
     assert!(view.wait_exit().success());
     fixture.held_ends(&terminal);
+    if cold {
+        assert_ne!(thread(), old_thread);
+    }
     let sql = fixture.sql();
     let (released, delivered): (bool, bool) = sql
         .query_row(
@@ -4262,6 +4228,587 @@ exec python3 "$HOME/bin/agy_fixture.py" "$@"
         )
         .unwrap();
     assert!(released && delivered);
+}
+
+fn open_held_codex(fixture: &Fixture, args: &[&str]) -> (MachineServer, Terminal) {
+    let script = concat!(
+        "#!/bin/sh\nexec python3 '",
+        env!("CARGO_MANIFEST_DIR"),
+        "/../loopflow-execution/tests/support/native_codex.py' \"$@\"\n",
+    );
+    let path = fixture.named_provider("codex", script);
+    let home = fixture.home.path();
+    std::fs::write(home.join("idle-terminal"), "").unwrap();
+    let server = MachineServer::start_with_path(env!("CARGO_BIN_EXE_lf"), home, &path);
+    let mut command = fixture.command(args);
+    command.env("PATH", path);
+    (server, Terminal::spawn_with_placement(command, Some(true)))
+}
+
+#[test]
+fn idle_shutdown_stops_both_codex_processes_only_after_the_viewer_leaves() {
+    let fixture = Fixture::new();
+    let home = fixture.home.path();
+    std::fs::write(
+        home.join("config.yaml"),
+        "session: {idle_shutdown_seconds: 2}\n",
+    )
+    .unwrap();
+    let (_server, view) = open_held_codex(&fixture, &["-a", "codex", "resume"]);
+    let client: libc::pid_t = fixture.wait_file("idling").parse().unwrap();
+    let input = fixture.wait_file("launched");
+    let sql = fixture.sql();
+    let session = session_of(&sql, &format!("0:{}:", input.trim()));
+    let terminal = fixture.terminal_of(&session);
+    fixture.wait_held_viewed(&terminal);
+    let (agent, provider): (String, libc::pid_t) = sql
+        .query_row(
+            "SELECT agent_process_id,agent_pid FROM agent_sessions WHERE id=?1",
+            [&session],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .unwrap();
+    assert_ne!(client, provider);
+    sql.execute(
+        "INSERT INTO session_activity(session_id,attachment_token,observed_at,open_tools,pending_input,yielded,agent_process_id)
+         SELECT id,attachment_token,unixepoch()-3600,0,0,1,agent_process_id FROM agent_sessions WHERE id=?1
+         ON CONFLICT(session_id) DO UPDATE SET observed_at=excluded.observed_at,yielded=1",
+        [&session],
+    ).unwrap();
+    std::thread::sleep(Duration::from_millis(1200)); // cross one sweep with a live TUI viewer
+    assert!(fixture.held_running(&terminal));
+    assert!(alive(client) && alive(provider));
+
+    drop(view);
+    fixture.held_ends(&terminal);
+    assert!(!alive(client) && !alive(provider));
+    let dormant: bool = sql
+        .query_row(
+            "SELECT idle_stopped_at=agent_ended_at AND agent_exit_code IS NULL
+            AND completed_at IS NULL AND attached_lf_process_id IS NULL
+            AND agent_process_id=?2 FROM agent_sessions WHERE id=?1",
+            rusqlite::params![session, agent],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert!(dormant);
+    let card = fixture
+        .command(&["session", "show", &session, "--json"])
+        .output()
+        .unwrap();
+    assert!(card.status.success(), "{card:?}");
+    let card: Value = serde_json::from_slice(&card.stdout).unwrap();
+    assert_eq!(card["session"]["state"], "closed", "{card}");
+    assert!(card["session"]["outlook"].is_null(), "{card}");
+}
+
+fn seed_cold_codex_thread(fixture: &Fixture, session: &str, old_thread: &str) {
+    let home = fixture.home.path();
+    let input_thread: Option<String> = fixture.sql().query_row(
+        "SELECT c.provider_thread FROM session_inputs c JOIN agent_sessions s ON s.current_capture=c.seq WHERE s.id=?1",
+        [session], |row| row.get(0),
+    ).unwrap();
+    assert_eq!(input_thread.as_deref(), Some(old_thread));
+    let rollout = home.join(format!(
+        ".codex/sessions/2026/01/01/rollout-{old_thread}.jsonl"
+    ));
+    writeln!(
+        std::fs::OpenOptions::new()
+            .append(true)
+            .open(rollout)
+            .unwrap(),
+        "{}",
+        json!({"type":"response_item","payload":{"type":"message","role":"user","content":[
+            {"type":"input_text","text":"Earlier request in the old thread"}
+        ]}})
+    )
+    .unwrap();
+    let history = rusqlite::Connection::open(home.join("history.db")).unwrap();
+    assert_eq!(
+        history
+            .execute(
+                "INSERT INTO turns(session_id,provider_thread,provider_turn,started_at,ended_at,
+                    usage_at,usage_final,usage_partial,peak_input_tokens,status)
+                 VALUES(?1,?2,'turn-0',unixepoch()-4201,unixepoch()-4200,
+                    unixepoch()-4200,1,0,210000,'completed')
+                 ON CONFLICT(session_id,provider_thread,provider_turn) DO UPDATE SET
+                    started_at=excluded.started_at,ended_at=excluded.ended_at,
+                    usage_at=excluded.usage_at,usage_final=1,usage_partial=0,
+                    peak_input_tokens=excluded.peak_input_tokens,status=excluded.status",
+                rusqlite::params![session, old_thread],
+            )
+            .unwrap(),
+        1
+    );
+}
+
+#[test]
+fn idle_shutdown_wakes_cold_codex_in_one_opening_turn() {
+    use loopflow_model::durable::TaskId;
+    use loopflow_model::id::WorkId;
+
+    for trigger in [
+        "checkpoint",
+        "conductor notice",
+        "Chat",
+        "TUI",
+        "non-dormant Chat",
+    ] {
+        let fixture = Fixture::new();
+        let home = fixture.home.path();
+        let mut argv = vec!["-a", "codex"];
+        let work = matches!(trigger, "checkpoint" | "conductor notice").then(|| {
+            support::register_task_without_pr(
+                home,
+                &fixture.repo.path().canonicalize().unwrap(),
+                "main",
+                &fixture.repo.head_sha(),
+            )
+        });
+        if trigger == "conductor notice" {
+            argv.extend(["--work", "task-pr-tests"]);
+        }
+        argv.push("resume");
+        if trigger == "checkpoint" {
+            argv.extend(["--task", "INF-123"]);
+        }
+        std::fs::write(
+            home.join("config.yaml"),
+            "session: {idle_shutdown_seconds: 2}\n",
+        )
+        .unwrap();
+        let (_server, view) = open_held_codex(&fixture, &argv);
+        let old_client = fixture.wait_file("idling").parse().unwrap();
+        let sql = fixture.sql();
+        let input = fixture.wait_file("launched");
+        let session = session_of(&sql, &format!("0:{}:", input.trim()));
+        let terminal = fixture.terminal_of(&session);
+        if trigger == "checkpoint" {
+            let work = work.as_ref().unwrap();
+            work.store
+                .sqlite
+                .set_work_attended(&WorkId::parse(work.task.id.as_str()).unwrap(), true, None)
+                .unwrap();
+        }
+        let thread = || {
+            sql.query_row(
+                "SELECT provider_thread FROM agent_sessions WHERE id=?1",
+                [&session],
+                |row| row.get::<_, String>(0),
+            )
+            .unwrap()
+        };
+        let old_thread = thread();
+        seed_cold_codex_thread(&fixture, &session, &old_thread);
+        sql.execute(
+            "UPDATE session_activity SET yielded=1,open_tools=0,pending_input=0 WHERE session_id=?1",
+            [&session],
+        ).unwrap();
+        fixture.wait_held_viewed(&terminal);
+        drop(view);
+        fixture.held_ends(&terminal);
+        assert!(!alive(old_client), "{trigger}");
+        let dormant = || {
+            sql.query_row(
+                "SELECT idle_stopped_at IS NOT NULL AND completed_at IS NULL FROM agent_sessions WHERE id=?1",
+                [&session],
+                |row| row.get::<_, bool>(0),
+            ).unwrap()
+        };
+        assert!(dormant(), "{trigger}");
+        if trigger == "non-dormant Chat" {
+            // Keep the same stopped thread, but give it the exit record of a
+            // person who quit instead of a stop marked by the idle sweep.
+            sql.execute(
+                "UPDATE agent_sessions SET idle_stopped_at=NULL,agent_exit_code=0 WHERE id=?1",
+                [&session],
+            )
+            .unwrap();
+            assert!(!dormant());
+        }
+        std::fs::remove_file(home.join("native-turns.json")).unwrap();
+        std::fs::write(home.join("wait-approval"), "").unwrap();
+        let mut connection =
+            loopflow_execution::machine::client::Connection::open_at(&fixture.endpoint("machine"))
+                .unwrap();
+        connection
+            .set_read_timeout(Some(Duration::from_secs(15)))
+            .unwrap();
+        let expected = match trigger {
+            "checkpoint" | "conductor notice" => {
+                let work = work.as_ref().unwrap();
+                let owner: String = sql
+                    .query_row(
+                        "SELECT coalesce(task_id,wave_id) FROM agent_sessions WHERE id=?1",
+                        [&session],
+                        |row| row.get(0),
+                    )
+                    .unwrap();
+                let child = TaskId::new();
+                sql.execute(
+                    "INSERT INTO tasks(id,repository_id,parent_task_id,issue_identifier,issue_title,created_at,updated_at)
+                     SELECT ?1,repository_id,id,'INF-124','Child Work',unixepoch(),unixepoch() FROM tasks WHERE id=?2",
+                    rusqlite::params![child.as_str(), owner],
+                ).unwrap();
+                if trigger == "checkpoint" {
+                    let before = work
+                        .store
+                        .sqlite
+                        .task_update_reading(&work.task.id)
+                        .unwrap();
+                    work.store
+                        .sqlite
+                        .save_task_update(
+                            &work.task.id,
+                            before.as_deref(),
+                            before.as_deref().unwrap_or("{}"),
+                            &[("update:-:dormant-proof".into(), "Passive progress".into())],
+                        )
+                        .unwrap();
+                    let deadline = Instant::now() + Duration::from_secs(10);
+                    while !sql
+                        .query_row(
+                            "SELECT (SELECT seq FROM steer_wake_reading WHERE id=1)>=seq
+                         FROM steers WHERE source='update:-:dormant-proof'",
+                            [],
+                            |row| row.get::<_, bool>(0),
+                        )
+                        .unwrap()
+                    {
+                        assert!(
+                            Instant::now() < deadline,
+                            "watcher did not read the passive update"
+                        );
+                        std::thread::sleep(Duration::from_millis(20));
+                    }
+                    assert!(dormant(), "passive progress cannot wake a Session");
+                    sql.execute_batch(&format!(
+                        "BEGIN;
+                         INSERT INTO runs(run_id,task_id,graph,step,updated_at)
+                          VALUES('run_checkpoint','{child}','{{\"name\":\"feature\",\"steps\":[]}}','review',unixepoch());
+                         INSERT INTO run_steps(id,run_id,started_at,stop_kind,stop_generation,stop_payload)
+                          VALUES('step_00000000000000000000000000000001','run_checkpoint',unixepoch(),'checkpoint',1,'{{}}');
+                         COMMIT;"
+                    )).unwrap();
+                    let checkpoints = work.store.sqlite.waiting_checkpoints().unwrap();
+                    assert!(
+                        matches!(
+                            &checkpoints[0].addressee,
+                            loopflow_model::contract::CheckpointParty::Session { session_id }
+                                if session_id.as_str() == session
+                        ),
+                        "{checkpoints:?}"
+                    );
+                    Some("and is closed, so it is yours to answer")
+                } else {
+                    sql.execute(
+                        "UPDATE tasks SET planning_state='completed' WHERE id=?1",
+                        [child.as_str()],
+                    )
+                    .unwrap();
+                    Some("which this conversation conducts, was completed")
+                }
+            }
+            "Chat" | "non-dormant Chat" => {
+                let operation = serde_json::from_value::<loopflow::server::wire::Operation>(
+                    json!({"kind":"steer.send","target":{"kind":"session","session_id":session},
+                        "body":"Use the other table","delivery":"immediate","work_id":null,"machine":null}),
+                ).unwrap();
+                connection.request(operation).unwrap();
+                Some("Use the other table")
+            }
+            "TUI" => {
+                connection
+                    .request(held_session_open(&session.as_str().into(), "cold-open"))
+                    .unwrap();
+                None
+            }
+            _ => unreachable!(),
+        };
+        let turns: Value = serde_json::from_str(&fixture.wait_file("native-turns.json")).unwrap();
+        assert_eq!(turns.as_array().unwrap().len(), 1, "{trigger}: {turns}");
+        let text = turns[0]["items"][0]["content"][0]["text"].as_str().unwrap();
+        for excerpt in ["210000 tokens", "Earlier request in the old thread"] {
+            assert!(text.contains(excerpt), "{trigger}: {text}");
+        }
+        if let Some(expected) = expected {
+            assert_eq!(text.matches(expected).count(), 1, "{trigger}: {text}");
+        } else {
+            assert!(!text.contains("<lf:steers>"), "{trigger}: {text}");
+        }
+        if trigger == "checkpoint" {
+            assert_eq!(text.matches("Passive progress").count(), 1, "{text}");
+        }
+        assert_ne!(thread(), old_thread, "{trigger}");
+        assert_ne!(fixture.terminal_of(&session), terminal, "{trigger}");
+        assert!(!dormant(), "{trigger}");
+    }
+}
+
+#[test]
+fn held_codex_rolls_over_the_cold_thread_and_keeps_the_terminal() {
+    let fixture = Fixture::new();
+    let home = fixture.home.path();
+    std::fs::write(home.join("wait-approval"), "").unwrap();
+    let (_server, mut view) = open_held_codex(&fixture, &["-a", "codex", "resume"]);
+    let old_client: libc::pid_t = fixture.wait_file("idling").parse().unwrap();
+    let input = fixture.wait_file("launched");
+    let session = session_of(&fixture.sql(), &format!("0:{}:", input.trim()));
+    let terminal = fixture.terminal_of(&session);
+    let identities = || {
+        fixture
+            .sql()
+            .query_row(
+                "SELECT attached_pid,agent_pid,provider_thread FROM agent_sessions WHERE id=?1",
+                [&session],
+                |row| {
+                    Ok((
+                        row.get::<_, libc::pid_t>(0)?,
+                        row.get::<_, libc::pid_t>(1)?,
+                        row.get::<_, String>(2)?,
+                    ))
+                },
+            )
+            .unwrap()
+    };
+    let (_, old_server, old_thread) = identities();
+    assert_ne!(old_client, old_server);
+    seed_cold_codex_thread(&fixture, &session, &old_thread);
+    assert_eq!(
+        fixture
+            .sql()
+            .execute(
+                "UPDATE session_activity SET yielded=1,open_tools=0 WHERE session_id=?1",
+                [&session],
+            )
+            .unwrap(),
+        1
+    );
+
+    let steer = fixture
+        .command(&["steer", &session, "use the other table"])
+        .output()
+        .unwrap();
+    assert!(steer.status.success(), "{steer:?}");
+    view.wait_text("permission pending");
+    let (client, app_server, thread) = identities();
+    assert_ne!(client, old_client);
+    assert_ne!(app_server, old_server);
+    assert_ne!(thread, old_thread);
+    assert_eq!(fixture.terminal_of(&session), terminal);
+    let turns: Value = serde_json::from_str(&fixture.wait_file("native-turns.json")).unwrap();
+    let text = turns[0]["items"][0]["content"][0]["text"].as_str().unwrap();
+    for excerpt in [
+        "210000 tokens",
+        "conversation.md",
+        "Earlier request in the old thread",
+        "use the other table",
+    ] {
+        assert!(text.contains(excerpt), "{text}");
+    }
+    let delivered: bool = fixture.sql().query_row(
+        "SELECT EXISTS(SELECT 1 FROM steer_delivered WHERE session_id=?1 AND delivered_at IS NOT NULL)",
+        [&session],
+        |row| row.get(0),
+    ).unwrap();
+    assert!(delivered);
+    view.keyboard
+        .as_mut()
+        .unwrap()
+        .write_all(b"decline\n")
+        .unwrap();
+    assert!(view.wait_exit().success());
+    fixture.held_ends(&terminal);
+}
+
+#[test]
+fn held_inbox_providers_roll_over_cold_threads_and_keep_drafts() {
+    use loopflow_harness::HarnessKind::{Claude, OpenCode, Pi};
+    for (harness, draft) in [
+        (Claude, false),
+        (Claude, true),
+        (OpenCode, false),
+        (Pi, false),
+    ] {
+        let fixture = Fixture::new();
+        let home = fixture.home.path();
+        let name = harness.as_str();
+        let path = fixture.named_provider(
+            name,
+            "#!/bin/sh\nexec python3 \"$LF_HOME/held_rollover.py\" \"$0\" \"$@\"\n",
+        );
+        std::fs::write(
+            home.join("held_rollover.py"),
+            include_str!("support/held_rollover.py"),
+        )
+        .unwrap();
+        let _server = MachineServer::start_with_path(env!("CARGO_BIN_EXE_lf"), home, &path);
+        let mut command = fixture.command(&["-a", name, "resume"]);
+        command.env("PATH", &path);
+        let mut view = Terminal::spawn_with_placement(command, Some(true));
+        view.wait_text("original client ready");
+        let first = fixture.launches(1).pop().unwrap();
+        let session = session_of(&fixture.sql(), &first);
+        let terminal = fixture.terminal_of(&session);
+        let pid = first.split(':').next().unwrap();
+
+        let previous = "Earlier request in the old thread";
+        let old = match harness {
+            Claude => {
+                let thread = uuid::Uuid::new_v4().to_string();
+                let projects = loopflow_harness::transcript::live::claude_project(
+                    &home.join(".claude"),
+                    fixture.repo.path(),
+                );
+                std::fs::create_dir_all(&projects).unwrap();
+                std::fs::write(
+                    projects.join(format!("{thread}.jsonl")),
+                    json!({"type":"user","userType":"external","message":{"content":previous}})
+                        .to_string(),
+                )
+                .unwrap();
+                thread
+            }
+            Pi => {
+                let source = home.join("old-pi.jsonl");
+                std::fs::write(&source, json!({"type":"message","id":"request","message":{"role":"user","content":previous}}).to_string()).unwrap();
+                source.to_str().unwrap().to_owned()
+            }
+            OpenCode => {
+                let data = home.join(".local/share/opencode");
+                std::fs::create_dir_all(&data).unwrap();
+                let db = rusqlite::Connection::open(data.join("opencode.db")).unwrap();
+                db.execute_batch("CREATE TABLE session_message(id,session_id,type,seq,data)")
+                    .unwrap();
+                db.execute(
+                    "INSERT INTO session_message VALUES('request','ses_old','user',1,?1)",
+                    [json!({"text":previous}).to_string()],
+                )
+                .unwrap();
+                "ses_old".to_owned()
+            }
+            _ => unreachable!(),
+        };
+        let endpoint = home.join("old-endpoint");
+        let key = home.join(format!("{pid}.key"));
+        let listener = draft.then(|| {
+            let listener = UnixListener::bind(&endpoint).unwrap();
+            listener.set_nonblocking(true).unwrap();
+            std::fs::write(&key, "fixture-peer-key").unwrap();
+            std::fs::write(
+                home.join(format!("{pid}.json")),
+                json!({"sessionId":old,"messagingSocketPath":endpoint}).to_string(),
+            )
+            .unwrap();
+            view.keyboard
+                .as_mut()
+                .unwrap()
+                .write_all(b"unsent draft")
+                .unwrap();
+            view.wait_text("unsent draft");
+            listener
+        });
+        let sql = fixture.sql();
+        sql.execute(
+            "UPDATE agent_sessions SET provider_thread=?2,skill='default',agent_socket=?3,agent_inbox=?4 WHERE id=?1",
+            rusqlite::params![session, old, endpoint.to_str(), key.to_str()],
+        ).unwrap();
+        sql.execute(
+            "UPDATE session_inputs SET provider_thread=?2 WHERE seq=(SELECT current_capture FROM agent_sessions WHERE id=?1)",
+            rusqlite::params![session, old],
+        ).unwrap();
+        sql.execute(
+            "INSERT INTO session_activity(session_id,attachment_token,observed_at,open_tools,pending_input,yielded,agent_process_id)
+             SELECT id,attachment_token,unixepoch(),0,0,1,agent_process_id FROM agent_sessions WHERE id=?1
+             ON CONFLICT(session_id) DO UPDATE SET yielded=1",
+            [&session],
+        ).unwrap();
+        rusqlite::Connection::open(home.join("history.db"))
+            .unwrap()
+            .execute(
+                "INSERT INTO turns(session_id,provider_thread,provider_turn,started_at,ended_at,
+                usage_at,usage_final,usage_partial,peak_input_tokens)
+             VALUES(?1,?2,'turn',unixepoch()-4201,unixepoch()-4200,unixepoch()-4200,1,0,210000)",
+                rusqlite::params![session, old],
+            )
+            .unwrap();
+
+        let steer = fixture
+            .command(&["steer", &session, "use the other table"])
+            .output()
+            .unwrap();
+        assert!(steer.status.success(), "{name}: {steer:?}");
+        if let Some(listener) = listener {
+            let deadline = Instant::now() + Duration::from_secs(10);
+            let mut peer = loop {
+                match listener.accept() {
+                    Ok((peer, _)) => break peer,
+                    Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                        assert!(
+                            Instant::now() < deadline,
+                            "the drafted client did not get its steer"
+                        );
+                        std::thread::sleep(Duration::from_millis(20));
+                    }
+                    Err(error) => panic!("{error}"),
+                }
+            };
+            // The sender writes and closes without waiting for an ack. macOS
+            // can reject SO_RCVTIMEO once that peer has already disconnected.
+            peer.set_nonblocking(true).unwrap();
+            let mut message = Vec::new();
+            loop {
+                match peer.read_to_end(&mut message) {
+                    Ok(_) => break,
+                    Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                        assert!(Instant::now() < deadline, "inbox message did not finish");
+                        std::thread::sleep(Duration::from_millis(20));
+                    }
+                    Err(error) => panic!("{error}"),
+                }
+            }
+            let message = String::from_utf8(message).unwrap();
+            assert!(message.contains("use the other table"), "{message}");
+            assert_eq!(fixture.launches(1), [first]);
+            assert_eq!(fixture.terminal_of(&session), terminal);
+            view.keyboard
+                .as_mut()
+                .unwrap()
+                .write_all(b"\x15/exit\n")
+                .unwrap();
+            assert!(view.wait_exit().success());
+            fixture.held_ends(&terminal);
+            continue;
+        }
+        view.wait_text("accepted rollover");
+        let second = fixture.launches(2).pop().unwrap();
+        assert_ne!(first, second);
+        assert_eq!(session_of(&sql, &second), session);
+        assert_eq!(fixture.terminal_of(&session), terminal);
+        let text = fixture.wait_file("opening-input");
+        for excerpt in [
+            "210000 tokens",
+            "conversation.md",
+            previous,
+            "use the other table",
+        ] {
+            assert!(text.contains(excerpt), "{name}: {text}");
+        }
+        let (new_thread, skill, delivered): (String, String, bool) = sql.query_row(
+            "SELECT provider_thread,skill,EXISTS(SELECT 1 FROM steer_delivered WHERE session_id=?1 AND delivered_at IS NOT NULL)
+             FROM agent_sessions WHERE id=?1", [&session], |row| Ok((row.get(0)?,row.get(1)?,row.get(2)?)),
+        ).unwrap();
+        assert_ne!(new_thread, old, "{name}");
+        assert_eq!(skill, "default", "{name}");
+        assert!(delivered, "{name}");
+        view.keyboard
+            .as_mut()
+            .unwrap()
+            .write_all(b"/exit\n")
+            .unwrap();
+        assert!(view.wait_exit().success());
+        fixture.held_ends(&terminal);
+    }
 }
 
 #[test]
@@ -4339,7 +4886,9 @@ fn epoch_fence_retires_the_server_even_without_its_listener_path() {
     let fixture = Fixture::new();
     let mut service = ServerProof::start(&fixture, false);
     let mut client = service.connect();
-    client.request(Operation::Read(Read::MachineSelf)).unwrap();
+    client
+        .request(Operation::Read(Read::ConfigCatalog {}))
+        .unwrap();
     std::fs::remove_file(fixture.endpoint("machine")).unwrap();
     let mut fence = EpochFence::lock(fixture.home.path()).unwrap();
     assert!(fence.was_running().unwrap());
@@ -4351,7 +4900,9 @@ fn epoch_fence_retires_the_server_even_without_its_listener_path() {
         .try_wait()
         .unwrap()
         .is_some());
-    assert!(client.request(Operation::Read(Read::MachineSelf)).is_err());
+    assert!(client
+        .request(Operation::Read(Read::ConfigCatalog {}))
+        .is_err());
     assert!(!fixture.endpoint("machine").exists());
     let competing = service.command(&["server", "run"]).output().unwrap();
     assert!(!competing.status.success(), "{competing:?}");
@@ -4566,18 +5117,16 @@ fn sigterm_drains_personal_plan_apply_without_accepting_another() {
             sender_seq: seq,
             records: vec![],
         })),
-        select: None,
-        sender: None,
-        request_id: None,
+        idempotency_key: None,
     };
     let sql = fixture.sql();
     sql.execute_batch("BEGIN IMMEDIATE").unwrap();
     send(&mut connection, &upload(1));
     send(
         &mut connection,
-        &ClientMessage::Checkpoint {
+        &ClientMessage::Mark {
             id: "after-upload".into(),
-            checkpoint: 1,
+            mark: 1,
         },
     );
     assert!(
@@ -4633,7 +5182,7 @@ fn a_held_view_meeting_another_build_reopens_as_the_installed_lf() {
     );
     let terminal = fixture.start_held(&["/bin/sh", "-c", &script]);
     let mut view =
-        Terminal::spawn(service.command(&["session", "attach", "--terminal", &terminal]));
+        Terminal::spawn(service.command(&["session", "resume", "--terminal", &terminal]));
     view.wait_text("tick:3");
     let agent: libc::pid_t = std::fs::read_to_string(home.join("agent.pid"))
         .unwrap()
@@ -4748,7 +5297,7 @@ fn a_held_view_waits_for_a_holder_stopped_at_server_startup() {
         assert_eq!(unsafe { libc::kill(holder, signal) }, 0);
     };
     let mut view =
-        Terminal::spawn(service.command(&["session", "attach", "--terminal", &terminal]));
+        Terminal::spawn(service.command(&["session", "resume", "--terminal", &terminal]));
     view.wait_text("tick:3");
     let ticks = |screen: &[u8]| -> Vec<u32> {
         String::from_utf8_lossy(screen)
@@ -4850,9 +5399,9 @@ fn session_attach_waits_for_a_holder_stopped_at_server_startup() {
         service
             .connect()
             .request(Operation::Server(ServerOperation::SessionAttach {
-                session: session.clone(),
+                session_id: session.clone(),
                 terminal_id: terminal_id.map(|id| serde_json::from_value(json!(id)).unwrap()),
-                task: None,
+                work_id: None,
                 machine: None,
             }))
     };
@@ -5008,12 +5557,18 @@ fn task_cleanup_ends_an_abandoned_tasks_held_terminal() {
     let session = service.prepare_held_session(Some(task));
     let terminal = service.start_held_session(&session);
     // Open, the conversation stays however long nobody views it.
-    let _ = fixture.command(&["task", "retire", task]).output().unwrap();
+    let _ = fixture
+        .command(&["machine", "cleanup", task])
+        .output()
+        .unwrap();
     fixture.assert_held_hosted(&terminal);
     fixture
         .sql()
         .execute("UPDATE tasks SET abandoned_at=1 WHERE id=?1", [task])
         .unwrap();
-    let _ = fixture.command(&["task", "retire", task]).output().unwrap();
+    let _ = fixture
+        .command(&["machine", "cleanup", task])
+        .output()
+        .unwrap();
     fixture.held_ends(&terminal);
 }

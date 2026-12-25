@@ -18,28 +18,46 @@ Machine placement, Task execution state, and compiled Graph views.
 `contract::` defines target client DTOs under a 4-suffix grammar: bare nouns
 (`Work`, `Workspace`, `Run`, `RunStep`, `Session`, `Steer`, `PullRequest`,
 `Landing`, `CiIncident`, `Viewers`, `Usage`, `Checkpoint`, `MemoryNote`,
-`Setting`, `Comment`, `WorkSpend`), `*Status` (`RunStatus`, `SessionStatus`,
-`SyncStatus`), `*List`/`*Detail` (`WorkList`, `WorkDetail`, `WorkspaceList`,
-`ReadyList`), and `*Request`/`*Result` (`RunAdmitRequest`, `RunAdmitResult`,
-`CheckpointReplyRequest`, `CheckpointReplyResult`).
+`Setting`, `Comment`, `WorkSpend`, `MachineSpend`, `WorkExecution`,
+`WorkAttendance`, `ProviderLimit`, `DiskNotice`), `*Status` (`RunStatus`, `SessionStatus`, `SyncStatus`,
+`WorkExecutionStatus`), `*List`/`*Detail` (`WorkList`, `WorkDetail`,
+`WorkspaceList`), and `*Request`/`*Result` (`RunAdmitRequest`,
+`RunAdmitResult`, `CheckpointReplyRequest`, `CheckpointReplyResult`).
 
-A Machine reports its `MachineState` (`WorkState` per Work) and flow-driven
-`ReadyList` (`Checkpoint`, `LandingBlocked`, `QuotaLimit`). Readers wrap
-per-Machine data in `Remote<T>` to distinguish a live answer, a cached value
-with a timestamp, and an unreachable Machine with no payload:
+Target wire types identify repositories by their `WorkId`. `Work` has one
+nullable field per modality (`repository`, `tracker`, `doc`, `chat`) and carries
+`ended`, `rank`, and `owner`. A `WorkOwner` can include a `machine_id`. Machine
+labels come from `MachineReading.label`. `WorkSpend` holds a flat
+`machines: Vec<MachineSpend>` with `completeness` and `synced_at`.
+
+A Machine reports its `MachineState` (`observed_at`, `read_at: Revisions`
+holding the `planning` revision that snapshot saw, `works: Vec<WorkExecution>`,
+`unbound_workspaces`, `unbound_sessions`, `provider_limits: Vec<ProviderLimit>`
+for active rate-limit waits in force on that Machine, and required-nullable
+`disk: Option<DiskNotice>` carrying `{ condition: DiskCondition, sentence }`
+with `warning` or `unknown` when disk space is low or the opt-in cleaner needs
+attention, or `null` when healthy). Each `WorkExecution`
+carries `attended` and one canonical Rust-derived `status: WorkExecutionStatus`
+(`waiting`, `working`, `stopped`, `idle`) and a separate `failed` bit. `waiting`
+covers unanswered checkpoints addressed to a person and blocked PR landings
+on the Work's live Workspaces. `WorkAttendance` wraps `{ machine_id, execution }`
+for `work.attend` responses so clients can fence optimistic updates against the
+owning Machine's `Response.revisions` and next `MachineState.read_at`. All-Machines reads wrap per-Machine payloads in
+`MachineReading<T>` (`machine`, `label`,
+`reading`) to distinguish a live answer, a cached value with a timestamp, and
+an unreachable Machine with no payload:
 
 ```json
-{"kind": "live", "value": {"machine_id": "home_…", "completeness": "complete", "input_tokens": 120, "output_tokens": 45, "cost_usd": 0.025}}
-{"kind": "unreachable", "machine": {"id": "home_…", "label": "Field kit"}, "last_seen_at": null, "reason": "Machine did not answer"}
+{"machine": "home_…", "label": "Laptop", "reading": {"kind": "live", "value": {"observed_at": 1796507000, "read_at": {"planning": 12}, "works": [], "unbound_workspaces": [], "unbound_sessions": [], "provider_limits": [], "disk": null}}}
+{"machine": "home_…", "label": "Field kit", "reading": {"kind": "unreachable", "last_seen_at": null, "reason": "Machine did not answer"}}
 ```
 
-`work.get` and `run.admit` are the first producers, serving `Work`,
-`WorkDetail` (including root→leaf `lineage`), `MemoryNote`, `Setting`,
-`Comment`, `WorkSpend`, `MachineSpend`, `SpendCompleteness`, `Remote`,
-`Workspace`, `PullRequest`, `Landing`, `CiIncident`, `RunState`,
-`RunAdmitRequest`, and `RunAdmitResult`. Types that depend on step or stop
-identity (`Run`, `RunStatus`, `Checkpoint`, `WorkState`, `MachineState`,
-`ReadyList`) stay in `UNPRODUCED_CONTRACTS` until their producers land.
+`work.ls`, `work.show`, `work.attend`, `machine.state`, `machines.state`, and
+`run.admit` produce these target shapes (`Work`, `WorkList`, `WorkDetail`,
+`WorkExecution`, `WorkAttendance`, `MachineState`, `MachineReading<T>`, `ProviderLimit`,
+`DiskNotice`, `DiskCondition`, `WorkSpend`, `MachineSpend`, `Workspace`, `RunAdmitRequest`, `RunAdmitResult`).
+Types that are not yet produced stay in `UNPRODUCED_CONTRACTS` until their
+producers land.
 
 Remove a type from `UNPRODUCED_CONTRACTS` when production Rust first
 references it. Once a producer serves it, later edits are wire changes.

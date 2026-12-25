@@ -12,9 +12,21 @@ pub static SQL_PROFILES: AtomicU64 = AtomicU64::new(0);
 static REQUEST_TRACING: AtomicBool = AtomicBool::new(false);
 static OPENED_CONNECTIONS: AtomicU64 = AtomicU64::new(0);
 
+#[cfg(test)]
+thread_local! {
+    static THREAD_OPENS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
 /// Record a physical SQLite `Connection::open*` call for process diagnostics.
 pub fn record_connection_open() {
     OPENED_CONNECTIONS.fetch_add(1, Ordering::Relaxed);
+    #[cfg(test)]
+    THREAD_OPENS.set(THREAD_OPENS.get() + 1);
+}
+
+#[cfg(test)]
+pub(crate) fn thread_opens() -> u64 {
+    THREAD_OPENS.get()
 }
 
 /// Cumulative physical SQLite connections opened by this process.
@@ -41,14 +53,6 @@ pub(crate) fn rearm_sqlite(connection: &rusqlite::Connection) {
 }
 
 fn attach_trace(connection: &rusqlite::Connection, count_open: bool) {
-    #[cfg(any(test, feature = "test-support"))]
-    if subscription::observe(connection, count_open) {
-        assert!(
-            !ENABLED.load(Ordering::Relaxed),
-            "measurement tracers must not overlap"
-        );
-        return;
-    }
     if !ENABLED.load(Ordering::Relaxed) && !REQUEST_TRACING.load(Ordering::Relaxed) {
         return;
     }
@@ -61,9 +65,6 @@ fn attach_trace(connection: &rusqlite::Connection, count_open: bool) {
     }
     connection.trace_v2(events, Some(count_sqlite));
 }
-
-#[cfg(any(test, feature = "test-support"))]
-mod subscription;
 
 fn count_sqlite(event: TraceEvent<'_>) {
     SCOPED.with(|slot| {
@@ -99,11 +100,6 @@ fn count_sqlite(event: TraceEvent<'_>) {
         _ => {}
     }
 }
-
-#[cfg(any(test, feature = "test-support"))]
-pub static SUBSCRIPTION_ENABLED: AtomicBool = AtomicBool::new(false);
-#[cfg(any(test, feature = "test-support"))]
-pub use subscription::snapshot as subscription_snapshot;
 
 #[cfg(any(test, feature = "test-support"))]
 /// Synchronous reads on the calling thread. CLI receipts cover worker-thread APIs.

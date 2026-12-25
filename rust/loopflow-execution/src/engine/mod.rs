@@ -21,7 +21,6 @@ pub mod session;
 pub mod skill;
 pub mod steer;
 pub mod task;
-pub mod wave;
 
 use serde::{Deserialize, Serialize};
 
@@ -134,7 +133,6 @@ impl Error {
     /// A write that failed for another reason may have taken partial effect.
     pub fn written(error: &anyhow::Error) -> Self {
         use crate::store::StoreError;
-        use loopflow_storage::work::selection::SelectionError;
         if let Some(named) = Self::named(error) {
             return named.clone();
         }
@@ -152,7 +150,7 @@ impl Error {
                     _ => None,
                 };
             }
-            if cause.is::<SelectionError>() || cause.is::<serde_json::Error>() {
+            if cause.is::<serde_json::Error>() {
                 return Some(ErrorCode::Invalid);
             }
             None

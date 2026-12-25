@@ -3,11 +3,11 @@
 #[derive(Debug, thiserror::Error)]
 pub enum StoreError {
     #[error(transparent)]
-    Selection(#[from] crate::work::selection::SelectionError),
-    #[error(transparent)]
     Planning(#[from] crate::planning::LinearBindingError),
     #[error(transparent)]
     TaskData(#[from] crate::work::task::TaskDataError),
+    #[error(transparent)]
+    Pool(#[from] crate::rental::PoolRefusal),
     #[error("sqlite error: {0}")]
     Sqlite(#[from] rusqlite::Error),
     #[error("serialization error: {0}")]
@@ -19,6 +19,8 @@ pub enum StoreError {
     Stale(String),
     #[error("invalid data: {0}")]
     InvalidData(String),
+    #[error("stored credential is unreadable: {0}")]
+    ProviderTokenRead(#[source] crate::token_crypto::TokenCryptoError),
     #[error("this store's plan is at protocol v{store}; this lf speaks v{build}; {}",
         if store > build { "upgrade this Machine" } else { "migrate this store" }
     )]

@@ -211,13 +211,11 @@ pub(super) fn supersede_work_in(
     for sql in [
         "UPDATE legacy_wave_imports SET work_id=?2 WHERE work_id=?1",
         "DELETE FROM work_settings WHERE work_id=?1 AND ?1<>?2",
-        "INSERT OR IGNORE INTO work_pins(work_id,pinned_at)
-         SELECT ?2,pinned_at FROM work_pins WHERE work_id=?1",
-        "DELETE FROM work_pins WHERE work_id=?1 AND ?1<>?2",
     ] {
         conn.prepare_cached(sql)?
             .execute(params![previous, winner])?;
     }
+    super::work_local::transfer_open_in(conn, previous, winner)?;
     let mut movement = conn.prepare_cached(
         "UPDATE work_links AS previous SET work_id=?2,
              unlinked_at=COALESCE(previous.unlinked_at,CASE WHEN previous.domain='tracker' AND EXISTS(
@@ -430,20 +428,6 @@ impl SqliteStore {
         )
         .optional()?
         .transpose()
-    }
-
-    /// Wave conversations (not Task Sessions) recorded for these Waves.
-    pub fn wave_session_count(&self, waves: &[WaveId]) -> StoreResult<usize> {
-        let conn = self.conn.lock().expect("store mutex poisoned");
-        let mut count = 0usize;
-        for wave in waves {
-            count += conn.query_row(
-                "SELECT COUNT(*) FROM agent_sessions WHERE wave_id=?1 AND task_id IS NULL",
-                [wave],
-                |row| row.get::<_, i64>(0),
-            )? as usize;
-        }
-        Ok(count)
     }
 }
 

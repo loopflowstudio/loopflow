@@ -11,3 +11,8 @@ described rather than edge cases of draft vocabulary.
 config files before laying out controls: show the choice a person is making and
 its active value, not raw `config.yaml` keys, precedence slots, or "Inherited"
 placeholders.
+
+For changes to `swift/` UI, run on the `desktop` or `mobile` flow (never plain
+`code`), compose strictly from the closed control set in `swift/Loopflow/Design/`
+(documented in `DESIGN.md`), and record the four Visual Intent choices under
+`## Visual Intent` in `.lf/scratch/plan.md`.

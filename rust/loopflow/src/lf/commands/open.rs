@@ -85,6 +85,7 @@ pub struct WorkLink {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct WorkLinkTarget {
     pub kind: WorkWorkspaceKind,
     #[serde(rename = "repo_path")]
@@ -99,6 +100,10 @@ pub struct WorkLinkTarget {
     pub session: Option<String>,
     /// The execution owner when it is another Machine.
     pub execution_machine: Option<String>,
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub path: Option<String>,
+    #[serde(deserialize_with = "Option::deserialize")]
+    pub line: Option<u32>,
 }
 
 /// The selected host, or no host when focusing a recorded view.
@@ -223,6 +228,9 @@ impl Resolved {
     }
 
     fn fallback_argv(&self) -> Vec<String> {
+        if self.url.file.is_some() {
+            return vec!["lf".into(), "open".into(), self.url.to_string()];
+        }
         if let (Some(machine), Some(session)) = (&self.url.machine, &self.session) {
             return vec![
                 "lf".into(),
@@ -241,7 +249,7 @@ impl Resolved {
             let mut argv = vec![
                 "lf".into(),
                 "open".into(),
-                "--task".into(),
+                "--work".into(),
                 task.id.to_string(),
             ];
             if let Some(session) = &self.url.session {
@@ -304,6 +312,8 @@ impl Resolved {
                 wave: self.wave.clone(),
                 session: self.session.clone(),
                 execution_machine: self.execution_machine.clone(),
+                path: self.url.file.as_ref().map(|file| file.path.clone()),
+                line: self.url.file.as_ref().and_then(|file| file.line),
             },
             conversation,
             conversation_reason,
@@ -338,12 +348,12 @@ impl Resolved {
     }
 }
 
-/// Root selectors as opening context, validated against an explicit --repo.
+/// Root selectors as opening context, validated against an explicitly selected repository.
 pub(crate) fn selected_context(
     cli: &crate::lf::Cli,
     session: Option<&str>,
 ) -> Result<ContextExplanation> {
-    let directory = std::env::current_dir()?;
+    let directory = super::work_route::selected_directory(cli)?;
     let named = if matches!(&cli.command, Some(crate::lf::Commands::Open(args)) if !args.opens_workspace())
         && cli.task.is_none()
         && cli.wave.is_none()
@@ -363,7 +373,7 @@ pub(crate) fn selected_context(
     if cli.selects_repository() {
         if let ContextFact::Bound { value, .. } = &resolution.repository_path {
             anyhow::ensure!(
-                loopflow_execution::repository::current()?.as_ref()
+                loopflow_execution::repository::containing(&directory)?.as_ref()
                     == Some(&loopflow_execution::repository::discover(Path::new(value))?),
                 "Work does not belong to the selected repository. Nothing was opened."
             );
@@ -377,7 +387,7 @@ pub(crate) fn selected_context(
 }
 
 fn checkout_named_work(directory: &Path) -> Result<Option<String>> {
-    use loopflow_execution::ops::human_session::{connection_scope, SessionTarget};
+    use loopflow_execution::ops::session::{connection_scope, SessionTarget};
     let Some(store) = loopflow_execution::store::read_existing_registry()? else {
         return Ok(None);
     };
@@ -409,7 +419,7 @@ fn work_context(
         && loopflow_execution::store::read_existing_registry()?.is_none()
     {
         let repo = loopflow_execution::repository::containing(directory)?
-            .context("select a Git repository with --repo before opening it")?;
+            .context("select a Git repository with --cwd before opening it")?;
         let mut resolution = ContextExplanation::empty();
         resolution.repository_path = ContextFact::bound(repo, "local_locator");
         return Ok(resolution);
@@ -476,7 +486,7 @@ fn describe(
         bail!("Task resolution unavailable: {reason}. Nothing was opened.");
     }
     let ContextFact::Bound { value: repo, .. } = &context.repository_path else {
-        bail!("Repository location is unavailable; select a local repository with --repo. Nothing was opened.");
+        bail!("Repository location is unavailable; select a local checkout with --cwd. Nothing was opened.");
     };
     let repository_path = PathBuf::from(repo);
     let task = match &context.task {
@@ -741,21 +751,21 @@ fn available(cli: &crate::lf::Cli) -> Result<(Vec<Resolved>, Vec<String>)> {
         .or(cli.wave.as_deref())
         .map(loopflow_model::id::WorkId::parse)
         .transpose()?;
-    let records =
-        loopflow_execution::runtime::block_on(loopflow_execution::ops::human_session::list(
-            &store,
-            &loopflow_execution::session::SessionFilter {
-                work,
-                repo: if scoped {
-                    loopflow_execution::repository::current()?.map(|repo| repo.to_string())
-                } else {
-                    None
-                },
-                available: true,
-                limit: 0,
-                ..Default::default()
+    let records = loopflow_execution::runtime::block_on(loopflow_execution::ops::session::list(
+        &store,
+        &loopflow_execution::session::SessionFilter {
+            work,
+            repo: if scoped {
+                let directory = super::work_route::selected_directory(cli)?;
+                loopflow_execution::repository::containing(&directory)?.map(|repo| repo.to_string())
+            } else {
+                None
             },
-        ))?;
+            available: true,
+            limit: 0,
+            ..Default::default()
+        },
+    ))?;
     let caller = loopflow_execution::journal::agent_caller().map(|caller| caller.session_id);
     let mut targets: Vec<Resolved> = Vec::new();
     let mut unknown = Vec::new();
@@ -780,7 +790,7 @@ fn available(cli: &crate::lf::Cli) -> Result<(Vec<Resolved>, Vec<String>)> {
 
 fn available_target(
     store: &Store,
-    record: &loopflow_execution::ops::human_session::SessionRecord,
+    record: &loopflow_execution::ops::session::SessionRecord,
 ) -> Result<Resolved> {
     let session = store
         .sqlite
@@ -876,17 +886,6 @@ use loopflow_execution::terminal_host::{
     desktop_environment, in_cmux, in_herdr, in_rex, in_tmux, run_host, DesktopLocation,
     HOST_TIMEOUT,
 };
-
-/// The Desktop a caller runs in, else the installed app.
-pub(crate) fn desktop_bundle() -> String {
-    named_bundle(desktop_context().0.as_deref()).to_owned()
-}
-
-pub(super) fn named_bundle(desktop: Option<&str>) -> &str {
-    desktop
-        .filter(|value| !value.is_empty())
-        .unwrap_or(DESKTOP_BUNDLE)
-}
 
 /// The Desktop bundle and pane addressed by this invocation.
 pub(super) fn desktop_context() -> (Option<String>, Option<String>) {
@@ -1025,65 +1024,22 @@ impl Opening {
 struct ConversationView {
     reason: String,
     placement: Option<String>,
-    attachment: super::desktop::DesktopOpeningStatus,
-    /// Desktop shows it, even before its pane exists.
+    status: OpenStatus,
+    /// Recorded in a Loopflow Desktop pane.
     in_desktop: bool,
-}
-
-impl ConversationView {
-    fn retains_attachment(&self) -> bool {
-        self.attachment != super::desktop::DesktopOpeningStatus::Failed
-    }
-
-    fn status(&self) -> OpenStatus {
-        if self.attachment == super::desktop::DesktopOpeningStatus::Opening {
-            OpenStatus::Opening
-        } else {
-            OpenStatus::Usable
-        }
-    }
 }
 
 /// Location and attachment come from the existing view and transport owners.
 fn conversation_view(target: &Resolved) -> Result<Option<ConversationView>> {
-    use super::desktop::DesktopOpeningStatus;
     let Some(id) = target.conversation() else {
         return Ok(None);
     };
-    let desktop = super::desktop::conversation_view(id)?
-        .map(|(view, attachment)| -> Result<_> {
-            let Some(view) = view else {
-                return Ok(ConversationView {
-                    reason: "Still opening in Desktop; no conversation pane exists yet".into(),
-                    placement: None,
-                    attachment,
-                    in_desktop: true,
-                });
-            };
-            let description = match attachment {
-                DesktopOpeningStatus::Opening => "Still opening",
-                DesktopOpeningStatus::Usable => "Already open",
-                DesktopOpeningStatus::Failed => "Attachment failed or ended; view retained",
-            };
-            Ok(ConversationView {
-                reason: format!("{description} in Desktop (window {}, pane {}); reveal it with `lf open --session {id} --focus`", view.window, view.pane),
-                placement: Some(format!("desktop:{}", serde_json::to_string(&view)?)),
-                attachment,
-                in_desktop: true,
-            })
-        }).transpose()?;
-    if desktop
-        .as_ref()
-        .is_some_and(ConversationView::retains_attachment)
-    {
-        return Ok(desktop);
-    }
     let Some(store) = loopflow_execution::store::read_existing_registry()? else {
-        return Ok(desktop);
+        return Ok(None);
     };
     let now = time::OffsetDateTime::now_utc().unix_timestamp();
     let Some(summary) = session_projection::session_summary(&store.sqlite, id, now)? else {
-        return Ok(desktop);
+        return Ok(None);
     };
     // The terminal's stored viewer flag can lag the attachment handshake.
     // Ask the live terminal before using that flag to decide whether to attach.
@@ -1100,37 +1056,50 @@ fn conversation_view(target: &Resolved) -> Result<Option<ConversationView>> {
         )
     };
     if !viewed {
-        return Ok(desktop);
+        return Ok(None);
     }
     let description = if ready {
         "Already open"
     } else {
         "Still opening"
     };
+    let in_desktop = summary
+        .terminal_id
+        .as_deref()
+        .and_then(placement_host)
+        .is_some_and(|(host, _)| host == OpenHost::Desktop);
     Ok(Some(ConversationView {
         reason: format!(
             "{description} at {}; reveal it with `lf open --session {id} --focus`",
             summary.terminal_id.as_deref().unwrap_or("another client")
         ),
         placement: summary.terminal_id,
-        attachment: if ready {
-            DesktopOpeningStatus::Usable
+        status: if ready {
+            OpenStatus::Usable
         } else {
-            DesktopOpeningStatus::Opening
+            OpenStatus::Opening
         },
-        in_desktop: false,
+        in_desktop,
     }))
 }
 
 fn focus_destination(host: OpenHost, destination: &str) -> Result<()> {
     match host {
         OpenHost::Tmux => tmux::focus(destination),
-        OpenHost::Desktop => super::desktop::focus_conversation(destination),
+        OpenHost::Desktop => focus_desktop(destination),
         OpenHost::Rex => rex::focus_view(destination),
         OpenHost::Herdr => herdr::Herdr::focus_view(destination),
         OpenHost::Cmux => cmux::Cmux::focus_view(destination),
         _ => bail!("This view cannot be focused"),
     }
+}
+
+/// Bring forward the Desktop that holds the recorded pane.
+fn focus_desktop(destination: &str) -> Result<()> {
+    let location = serde_json::from_str::<DesktopLocation>(destination)?;
+    let mut command = Command::new("open");
+    command.args(["-b", &location.bundle]);
+    run_host(command, "Launch Services").map(drop)
 }
 
 /// Send one conversation or arrangement address without changing hosts.
@@ -1155,7 +1124,8 @@ fn open_desktop(url: &str, focus: bool) -> Result<()> {
 
 #[derive(Debug, Clone, clap::Args)]
 pub struct OpenSelection {
-    /// Work address, such as loopflow://loopflow/task/LOO-507
+    /// Work, Session ID, or Work link such as loopflow://loopflow/task/LOO-507
+    #[arg(value_name = "TARGET")]
     pub url: Option<String>,
     /// Destination host; auto uses the calling terminal, never a fallback host
     #[arg(long, value_enum, default_value = "auto")]
@@ -1163,7 +1133,7 @@ pub struct OpenSelection {
     /// Open this exact Session rather than its scope's primary
     #[arg(long)]
     pub session: Option<String>,
-    /// Machine holding an exact Session with no local Task
+    /// Machine holding an exact Session with no local Work
     #[arg(long, id = "open_machine", value_name = "MACHINE")]
     pub machine: Option<String>,
     /// Print a link without opening or preparing anything
@@ -1171,8 +1141,6 @@ pub struct OpenSelection {
     pub link: bool,
     #[arg(long, value_enum, requires = "link")]
     pub format: Option<LinkFormat>,
-    #[arg(long)]
-    pub json: bool,
     /// Rex Unix socket endpoint
     #[arg(long)]
     pub server: Option<String>,
@@ -1302,11 +1270,13 @@ fn url_target(
     let url = WorkUrl::parse(text)?;
     let session = session.or_else(|| url.session.clone());
     if let Some(machine) = &url.machine {
-        return machine_session(
+        let mut resolved = machine_session(
             machine.as_str(),
             session.context("Machine link requires a Session")?,
             directory,
-        );
+        )?;
+        resolved.url.file = url.file;
+        return Ok(resolved);
     }
     let repository = repository_for(store, &url, directory)?;
     let (task, wave) = match &url.target {
@@ -1316,11 +1286,42 @@ fn url_target(
     };
     let mut context = work_context(&repository, task, wave, session.as_deref())?;
     // An explicit repository address does not inherit the checkout's Task.
-    if matches!(url.target, WorkTarget::Repository) && session.is_none() {
+    let plain_repository = matches!(url.target, WorkTarget::Repository) && session.is_none();
+    if plain_repository {
         context.task = ContextFact::Unbound;
         context.wave = ContextFact::Unbound;
     }
-    describe(store, &context, session, None)
+    let mut resolved = describe(store, &context, session, None)?;
+    if let Some(file) = &url.file {
+        if let Some(reason) = &resolved.execution_unavailable {
+            bail!("Task execution location unavailable: {reason}");
+        }
+        if resolved.execution_machine.is_none() {
+            let checkout = match &context.checkout {
+                ContextFact::Bound { value, .. } if !plain_repository => Path::new(value),
+                _ if resolved.task.is_none() => &resolved.repository_path,
+                _ => bail!("{} has no checkout for {}", resolved.label, file.path),
+            };
+            check_link_file(checkout, &file.path)?;
+        }
+    }
+    resolved.url.file = url.file;
+    Ok(resolved)
+}
+
+fn check_link_file(checkout: &Path, path: &str) -> Result<()> {
+    let root = checkout
+        .canonicalize()
+        .context("The Workspace checkout is unavailable")?;
+    let file = root
+        .join(path)
+        .canonicalize()
+        .with_context(|| format!("File {path:?} is unavailable in this Workspace"))?;
+    anyhow::ensure!(
+        file.starts_with(&root) && loopflow_execution::observe::is_file(&file),
+        "{path:?} does not resolve to a file inside this Workspace"
+    );
+    Ok(())
 }
 
 /// What `lf --cwd <directory> open <url> --link --json` prints.
@@ -1335,19 +1336,18 @@ pub fn url_links(directory: &Path, url: &str) -> Result<Vec<WorkLink>> {
     Ok(vec![target.link(presentation)])
 }
 
-pub fn explain(cli: &crate::lf::Cli, args: &OpenArgs, json: bool) -> Result<()> {
+pub fn explain(cli: &crate::lf::Cli, args: &OpenArgs) -> Result<()> {
     if args.opens_workspace() {
-        let mut selection = args.selection.clone();
-        selection.json = json;
+        let selection = &args.selection;
         return print_links(
             cli,
             workspace_targets(cli, args)?,
-            &selection,
+            selection,
             route(selection.host),
         );
     }
     let link = target(cli, &args.selection)?.link(conversation::presentation(args)?);
-    if json {
+    if cli.json {
         println!(
             "{}",
             serde_json::to_string_pretty(&serde_json::json!({"links": [link], "unknown": []}))?
@@ -1378,7 +1378,7 @@ pub fn run(cli: &crate::lf::Cli, args: &OpenArgs) -> Result<()> {
             receipts: vec![receipt],
             unknown: Vec::new(),
         },
-        args.selection.json || cli.json,
+        cli.json,
     )
 }
 
@@ -1426,7 +1426,7 @@ pub(crate) fn run_workspace(cli: &crate::lf::Cli, args: &OpenArgs) -> Result<()>
                 receipts: vec![receipt],
                 unknown: Vec::new(),
             },
-            args.selection.json || cli.json,
+            cli.json,
         );
     }
     anyhow::ensure!(
@@ -1444,7 +1444,7 @@ pub(crate) fn run_workspace(cli: &crate::lf::Cli, args: &OpenArgs) -> Result<()>
 /// Every available conversation, each opened as one conversation.
 fn open_available(cli: &crate::lf::Cli, args: &OpenArgs) -> Result<()> {
     let (targets, unknown) = available(cli)?;
-    let json = args.selection.json || cli.json;
+    let json = cli.json;
     if targets.is_empty() && !json {
         println!("No available conversations.");
     }
@@ -1515,7 +1515,7 @@ fn print_links(
         .iter()
         .map(|target| target.link(presentation.clone()))
         .collect();
-    if args.json || cli.json {
+    if cli.json {
         println!("{}", serde_json::to_string_pretty(&links)?);
     } else {
         if links.is_empty() {
@@ -1584,7 +1584,7 @@ fn print_unknown(unknown: &[String]) {
 
 #[cfg(test)]
 mod tests {
-    use super::{named_bundle, DesktopApp, Resolved, DESKTOP_BUNDLE};
+    use super::{DesktopApp, Resolved, DESKTOP_BUNDLE};
     use loopflow_execution::work::link::{WorkTarget, WorkUrl};
     use std::path::PathBuf;
 
@@ -1661,17 +1661,6 @@ mod tests {
             "head -c 131072 /dev/zero; head -c 131072 /dev/zero >&2",
         ]);
         assert_eq!(super::run_host(command, "fixture").unwrap().len(), 131072);
-    }
-
-    #[test]
-    fn desktop_bundle_defaults_to_the_release_id() {
-        for desktop in [None, Some("")] {
-            assert_eq!(named_bundle(desktop), DESKTOP_BUNDLE, "{desktop:?}");
-        }
-        assert_eq!(
-            named_bundle(Some("com.loopflow.mac.dev")),
-            "com.loopflow.mac.dev"
-        );
     }
 
     #[test]

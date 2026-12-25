@@ -298,7 +298,7 @@ touch '{remote}/codex-approved' '{local}/codex-approved'
         approve.to_str().unwrap(),
     ]));
 
-    let before = login_states(&fixture, &["machine", "logins", "mini", "--json"]);
+    let before = login_states(&fixture, &["machine", "auth", "ls", "mini", "--json"]);
     assert_eq!(before[0].0, "claude");
     assert_ne!(before[0].1, "forwarded");
     assert_eq!(
@@ -309,7 +309,7 @@ touch '{remote}/codex-approved' '{local}/codex-approved'
         .iter()
         .all(|(_, state, _)| state == "signed_out"));
 
-    let codex = fixture.run(&["machine", "login", "codex", "mini"]);
+    let codex = fixture.run(&["machine", "auth", "login", "codex", "mini"]);
     assert_success(&codex);
     assert_eq!(
         String::from_utf8_lossy(&codex.stdout).trim(),
@@ -328,14 +328,14 @@ touch '{remote}/codex-approved' '{local}/codex-approved'
         "[CLAUDE_CODE_OAUTH_TOKEN]",
     ]));
     // Named without a value here, nothing would reach a launch.
-    let unset = login_states(&fixture, &["machine", "logins", "mini", "--json"]);
+    let unset = login_states(&fixture, &["machine", "auth", "ls", "mini", "--json"]);
     assert_eq!(unset[0].1, before[0].1);
     assert_eq!(
         unset[0].2,
         Value::from("CLAUDE_CODE_OAUTH_TOKEN has no value here")
     );
     let output = fixture
-        .command(&["machine", "logins", "mini", "--json"])
+        .command(&["machine", "auth", "ls", "mini", "--json"])
         .env("CLAUDE_CODE_OAUTH_TOKEN", "sk-ant-oat01-fixture")
         .output()
         .unwrap();
@@ -348,16 +348,16 @@ touch '{remote}/codex-approved' '{local}/codex-approved'
 
     // With no Machine named, the same login runs here.
     assert_eq!(
-        login_states(&fixture, &["machine", "logins", "--json"])[1].1,
+        login_states(&fixture, &["machine", "auth", "ls", "--json"])[1].1,
         "signed_out"
     );
-    let here = fixture.run(&["machine", "login", "codex"]);
+    let here = fixture.run(&["machine", "auth", "login", "codex"]);
     assert_success(&here);
     assert!(String::from_utf8_lossy(&here.stdout)
         .trim()
         .ends_with(": Codex signed in (ChatGPT)"));
     assert_eq!(
-        login_states(&fixture, &["machine", "logins", "--json"])[1].1,
+        login_states(&fixture, &["machine", "auth", "ls", "--json"])[1].1,
         "signed_in"
     );
 }
@@ -373,13 +373,13 @@ fn refused_signs_in_again_only_the_machines_that_signed_out_or_refused_a_launch(
     assert_success(&fixture.run(&["machine", "add", "mini"]));
     assert_success(&fixture.run(&["set", "--global", "approvers.codex.command", "exit 0"]));
     let refused = |fixture: &Machines| {
-        let output = fixture.run(&["machine", "login", "codex", "--refused"]);
+        let output = fixture.run(&["machine", "auth", "login", "codex", "--refused"]);
         assert_success(&output);
         String::from_utf8_lossy(&output.stdout).trim().to_string()
     };
     assert_eq!(refused(&fixture), "No Machine needs a Codex login");
 
-    let logout = fixture.run(&["machine", "logout", "codex", "mini"]);
+    let logout = fixture.run(&["machine", "auth", "logout", "codex", "mini"]);
     assert_success(&logout);
     assert_eq!(
         String::from_utf8_lossy(&logout.stdout).trim(),
@@ -398,7 +398,7 @@ fn refused_signs_in_again_only_the_machines_that_signed_out_or_refused_a_launch(
              VALUES('step','codex','mini has no Codex login',1);",
         )
         .unwrap();
-    let rows = fixture.json(&["machine", "logins", "mini", "--json"]);
+    let rows = fixture.json(&["machine", "auth", "ls", "mini", "--json"]);
     let codex = rows
         .as_array()
         .unwrap()
@@ -419,17 +419,19 @@ fn services_that_sign_in_here_only_never_reach_another_machine() {
         &fixture.root.path().join("bin/ssh"),
         &format!("#!/bin/sh\ntouch '{}'\nexit 1\n", reached.display()),
     );
-    let output = fixture.run(&["machine", "login", "asana", "mini"]);
+    let output = fixture.run(&["machine", "auth", "login", "asana", "mini"]);
     assert!(!output.status.success());
     let shown = String::from_utf8_lossy(&output.stderr);
     assert!(
-        shown.contains("Asana signs in on each Machine itself; run `lf machine login asana` there"),
+        shown.contains(
+            "Asana signs in on each Machine itself; run `lf machine auth login asana` there"
+        ),
         "{shown}"
     );
     assert!(!reached.exists());
 
     // Claude reaches other Machines only as a forwarded token.
-    let output = fixture.run(&["machine", "login", "claude", "mini"]);
+    let output = fixture.run(&["machine", "auth", "login", "claude", "mini"]);
     assert!(!output.status.success());
     let shown = String::from_utf8_lossy(&output.stderr);
     assert!(
@@ -439,7 +441,7 @@ fn services_that_sign_in_here_only_never_reach_another_machine() {
         ),
         "{shown}"
     );
-    let output = fixture.run(&["machine", "login", "claude", "--refused"]);
+    let output = fixture.run(&["machine", "auth", "login", "claude", "--refused"]);
     assert!(!output.status.success());
     assert!(!reached.exists());
 
@@ -479,7 +481,7 @@ fn a_refusing_approver_leaves_the_machine_signed_out() {
     fake_codex(&fixture.root.path().join("remote/.local/bin/codex"));
     assert_success(&fixture.run(&["machine", "add", "mini"]));
     assert_success(&fixture.run(&["set", "--global", "approvers.codex.command", "exit 7"]));
-    let output = fixture.run(&["machine", "login", "codex", "mini"]);
+    let output = fixture.run(&["machine", "auth", "login", "codex", "mini"]);
     assert!(!output.status.success());
     let shown = String::from_utf8_lossy(&output.stderr);
     assert!(
@@ -530,17 +532,7 @@ fn remote_file_input_reaches_the_command_without_replacing_the_transport_script(
         "#!/bin/sh\ncat\n",
     );
     let mut child = fixture
-        .command(&[
-            "--machine",
-            "mini",
-            "task",
-            "save",
-            "task_00000000000000000000000000000001",
-            "draft.txt",
-            "--revision",
-            "observed",
-            "--json",
-        ])
+        .command(&["--machine", "mini", "work", "create", "Draft", "--json"])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -556,6 +548,43 @@ fn remote_file_input_reaches_the_command_without_replacing_the_transport_script(
     let output = child.wait_with_output().unwrap();
     assert_success(&output);
     assert_eq!(String::from_utf8(output.stdout).unwrap(), draft);
+}
+
+/// Agent forwarding is opt-in per Machine and keyed by durable ID, so it survives a rename.
+#[test]
+fn forward_agent_follows_the_machine_id_through_renames() {
+    let fixture = Machines::new();
+    let ssh = fixture.root.path().join("bin/ssh");
+    let log = fixture.root.path().join("ssh.log");
+    let original = fs::read_to_string(&ssh).unwrap();
+    executable(
+        &ssh,
+        &original.replacen(
+            "\n",
+            &format!("\nprintf '%s\\n' \"$*\" >> '{}'\n", log.display()),
+            1,
+        ),
+    );
+    let machine = fixture.json(&["machine", "add", "mini", "--forward-agent", "--json"]);
+    let config = fs::read_to_string(fixture.root.path().join("local/config.yaml")).unwrap();
+    assert!(config.contains(machine["id"].as_str().unwrap()), "{config}");
+    assert_success(&fixture.run(&["machine", "add", "mini", "--label", "mini2"]));
+    let used = |name: &str| {
+        fs::write(&log, "").unwrap();
+        assert_success(&fixture.run(&["--machine", name, "work", "ls"]));
+        fs::read_to_string(&log).unwrap()
+    };
+    for name in ["mini2", machine["id"].as_str().unwrap()] {
+        let args = used(name);
+        assert!(args.starts_with("-A "), "{name}: {args:?}");
+    }
+
+    fixture.remote(
+        loopflow::build_info::BUILD_VERSION,
+        "home_22222222222222222222222222222222",
+    );
+    let other = fixture.json(&["machine", "add", "mini3", "--json"]);
+    assert!(used(other["id"].as_str().unwrap()).starts_with("-a "));
 }
 
 #[test]
@@ -637,7 +666,7 @@ fn bare_connect_in_the_repository_opens_its_session_on_your_session_machine() {
     let repo = loopflow_test_support::TestRepo::new();
     let path = repo.path().canonicalize().unwrap();
     let identity = fixture
-        .command(&["config", "repository"])
+        .command(&["repo"])
         .current_dir(&path)
         .output()
         .unwrap();
@@ -647,18 +676,16 @@ fn bare_connect_in_the_repository_opens_its_session_on_your_session_machine() {
         .trim()
         .to_string();
     let set = fixture
-        .command(&[
-            "--repo",
-            path.to_str().unwrap(),
-            "set",
-            "machine.session",
-            "mini",
-        ])
+        .command(&["set", "machine.session", "mini"])
         .current_dir(&path)
         .output()
         .unwrap();
     assert_success(&set);
-    assert!(String::from_utf8_lossy(&set.stdout).contains("work_settings"));
+    let name = path.file_name().unwrap().to_str().unwrap();
+    assert_eq!(
+        String::from_utf8_lossy(&set.stdout).trim(),
+        format!("{name}: machine.session saved")
+    );
 
     let mut record: Value = serde_json::from_str::<Vec<Value>>(include_str!(
         "../../../tests/fixtures/dto/sessions.json"
@@ -670,7 +697,7 @@ fn bare_connect_in_the_repository_opens_its_session_on_your_session_machine() {
     executable(
         &fixture.root.path().join("remote/.local/bin/lf"),
         &format!(
-            "#!/bin/sh\nprintf '%s\\n' \"$@\" >> '{}'\ncat <<'RECORD'\n{record}\nRECORD\n",
+            "#!/bin/sh\nprintf '%s\\n' \"$LF_REPO_ID\" \"$@\" >> '{}'\ncat <<'RECORD'\n{record}\nRECORD\n",
             log.display()
         ),
     );
@@ -682,12 +709,14 @@ fn bare_connect_in_the_repository_opens_its_session_on_your_session_machine() {
     assert_success(&opened);
     let arguments = fs::read_to_string(&log).unwrap();
     let arguments = arguments.lines().collect::<Vec<_>>();
-    let at = arguments
-        .iter()
-        .position(|arg| *arg == "--repo-id")
-        .unwrap();
-    assert_eq!(arguments[at + 1], repository);
-    assert!(arguments.contains(&"resume"), "{arguments:?}");
+    assert_eq!(arguments.first().copied(), Some(repository.as_str()));
+    assert!(!arguments.contains(&"--repo-id"));
+    assert!(
+        arguments
+            .windows(2)
+            .any(|pair| pair == ["session", "resume"]),
+        "{arguments:?}"
+    );
 }
 
 #[test]
@@ -699,13 +728,13 @@ fn add_alias_rename_connect_and_remove_preserve_identity() {
     // A Machine is the person's, across repositories: it names no checkout.
     assert!(added.get("repo").is_none());
     assert_eq!(
-        fixture.json(&["machine", "list", "mini", "--json"])[0]["id"],
+        fixture.json(&["machine", "ls", "mini", "--json"])[0]["id"],
         added["id"]
     );
     let repeated = fixture.json(&["machine", "add", "mini", "--json"]);
     assert_eq!(added["id"], repeated["id"]);
     assert_eq!(added["created_at"], repeated["created_at"]);
-    let statuses = fixture.json(&["machine", "status", "mini", "--json"]);
+    let statuses = fixture.json(&["machine", "ls", "--check", "mini", "--json"]);
     assert_eq!(
         statuses[0]["remote_version"],
         loopflow::build_info::BUILD_VERSION
@@ -715,7 +744,7 @@ fn add_alias_rename_connect_and_remove_preserve_identity() {
         loopflow::build_info::BUILD_VERSION
     );
     assert!(statuses[0]["error"].is_null());
-    assert_success(&fixture.run(&["machine", "rename", "mini", "builder"]));
+    assert_success(&fixture.run(&["machine", "add", "mini", "--label", "builder"]));
     let connected = fixture.run(&["--machine", "builder", "session", "list"]);
     assert_success(&connected);
     assert!(!String::from_utf8_lossy(&connected.stderr).contains("versions differ"));
@@ -725,8 +754,8 @@ fn add_alias_rename_connect_and_remove_preserve_identity() {
         fixture.run(&["--machine", "builder", "fail"]).status.code(),
         Some(42)
     );
-    assert_success(&fixture.run(&["machine", "remove", "builder"]));
-    let listed = fixture.json(&["machine", "list", "--json"]);
+    assert_success(&fixture.run(&["machine", "rm", "builder"]));
+    let listed = fixture.json(&["machine", "ls", "--json"]);
     assert_eq!(listed.as_array().unwrap().len(), 1);
     assert_eq!(listed[0]["route"], "local");
     assert_eq!(listed[0]["hub"], true);
@@ -760,11 +789,11 @@ fn status_reads_the_same_build_as_the_same_version() {
         "home_11111111111111111111111111111111",
     );
     assert_success(&fixture.run(&["machine", "add", "mini"]));
-    let output = fixture.run(&["machine", "status", "mini"]);
+    let output = fixture.run(&["machine", "ls", "--check", "mini"]);
     assert_success(&output);
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(!stderr.contains("versions differ"), "{stderr}");
-    let statuses = fixture.json(&["machine", "status", "mini", "--json"]);
+    let statuses = fixture.json(&["machine", "ls", "--check", "mini", "--json"]);
     assert_eq!(
         statuses[0]["remote_version"],
         loopflow::build_info::BUILD_VERSION
@@ -779,8 +808,8 @@ fn status_reports_version_mismatch_and_unreachable_without_prompting() {
     let output = fixture.run(&["machine", "add", "ssh://jack@mini:2222"]);
     assert_success(&output);
     assert!(String::from_utf8_lossy(&output.stderr).contains("versions differ"));
-    assert_success(&fixture.run(&["machine", "rename", "mini", "builder"]));
-    let output = fixture.run(&["machine", "status", "builder"]);
+    assert_success(&fixture.run(&["machine", "add", "mini", "--label", "builder"]));
+    let output = fixture.run(&["machine", "ls", "--check", "builder"]);
     assert_success(&output);
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(
@@ -792,11 +821,11 @@ fn status_reports_version_mismatch_and_unreachable_without_prompting() {
         "{stderr}"
     );
     assert!(!stderr.contains("ssh"), "{stderr}");
-    let statuses = fixture.json(&["machine", "status", "builder", "--json"]);
+    let statuses = fixture.json(&["machine", "ls", "--check", "builder", "--json"]);
     assert_eq!(statuses[0]["remote_version"], version);
     assert_eq!(statuses[0]["update_command"], "lf machine update builder");
     executable(&fixture.root.path().join("remote/.local/bin/lf"), "#!/bin/sh\nif [ \"$1\" = --version ]; then echo 'lf 0.0.1'; else echo 'unknown machine command' >&2; exit 2; fi\n");
-    let statuses = fixture.json(&["machine", "status", "builder", "--json"]);
+    let statuses = fixture.json(&["machine", "ls", "--check", "builder", "--json"]);
     assert_eq!(statuses[0]["remote_version"], "0.0.1");
     assert!(statuses[0]["error"]
         .as_str()
@@ -809,7 +838,7 @@ fn status_reports_version_mismatch_and_unreachable_without_prompting() {
         &fixture.root.path().join("bin/ssh"),
         "#!/bin/sh\necho 'key unavailable' >&2\nexit 255\n",
     );
-    let statuses = fixture.json(&["machine", "status", "--json"]);
+    let statuses = fixture.json(&["machine", "ls", "--check", "builder", "--json"]);
     let error = statuses[0]["error"].as_str().unwrap();
     assert!(error.contains("key unavailable"), "{error}");
     assert!(
@@ -873,7 +902,7 @@ fn failures_name_the_recovery_without_prompting_or_registering() {
         &fixture.root.path().join("bin/ssh"),
         "#!/bin/sh\necho 'Permission denied (publickey).' >&2\nexit 255\n",
     );
-    let status = fixture.json(&["machine", "status", "--json"]);
+    let status = fixture.json(&["machine", "ls", "--check", "--json"]);
     let error = status[0]["error"].as_str().unwrap();
     assert!(error.contains("needs-sign-in"), "{error}");
     assert!(error.contains("Permission denied (publickey)."), "{error}");
@@ -882,7 +911,7 @@ fn failures_name_the_recovery_without_prompting_or_registering() {
     assert!(String::from_utf8_lossy(&add.stderr).contains("needs-sign-in"));
     assert_eq!(
         fixture
-            .json(&["machine", "list", "--json"])
+            .json(&["machine", "ls", "--json"])
             .as_array()
             .unwrap()
             .len(),
@@ -895,7 +924,7 @@ fn missing_lf_never_installs_from_status_batch_json_or_nonterminal() {
     let fixture = Machines::new();
     assert_success(&fixture.run(&["machine", "add", "mini"]));
     fixture.missing_remote();
-    let status = fixture.json(&["machine", "status", "--json"]);
+    let status = fixture.json(&["machine", "ls", "--check", "--json"]);
     let error = status[0]["error"].as_str().unwrap();
     assert!(error.contains("no lf on the remote"), "{error}");
     assert!(error.contains("install.sh"), "{error}");
@@ -920,12 +949,12 @@ fn interactive_add_offers_install_defaults_yes_and_records_the_new_identity() {
         .status
         .success());
     assert!(!fixture.root.path().join("installed").exists());
-    let listed = fixture.json(&["machine", "list", "--json"]);
+    let listed = fixture.json(&["machine", "ls", "--json"]);
     assert_eq!(listed.as_array().unwrap().len(), 1);
     assert_eq!(listed[0]["route"], "local");
     assert_success(&fixture.terminal(&["machine", "add", "mini"], "\n"));
     assert!(fixture.root.path().join("installed").exists());
-    let machines = fixture.json(&["machine", "list", "--json"]);
+    let machines = fixture.json(&["machine", "ls", "--json"]);
     assert_eq!(machines[0]["id"], "home_11111111111111111111111111111111");
     fs::remove_file(fixture.root.path().join("installed")).unwrap();
     assert_success(&fixture.terminal(&["machine", "add", "mini"], "\n"));
@@ -957,7 +986,7 @@ fn broken_existing_lf_and_failed_installer_do_not_register_a_machine() {
         .status
         .success());
     assert!(attempted.exists());
-    let listed = fixture.json(&["machine", "list", "--json"]);
+    let listed = fixture.json(&["machine", "ls", "--json"]);
     assert_eq!(listed.as_array().unwrap().len(), 1);
     assert_eq!(listed[0]["route"], "local");
 }
@@ -989,7 +1018,7 @@ fn remote_task_promotion_needs_no_provider_account() {
     let prefix = ["--machine", "mini"];
     for operation in [
         vec![
-            "task",
+            "work",
             "create",
             "--title",
             "Prototype",
@@ -1046,7 +1075,7 @@ fn machine_add_on_the_remote_updates_only_its_registry() {
     // The new alias belongs to the executor's saved profile. Direct remote work
     // sees it; a forwarded request continues using the origin's declarations.
     let output = fixture
-        .command(&["machine", "list", "--json"])
+        .command(&["machine", "ls", "--json"])
         .env("HOME", &remote)
         .env("LF_HOME", remote.join("store"))
         .output()
@@ -1060,7 +1089,7 @@ fn machine_add_on_the_remote_updates_only_its_registry() {
             .iter()
             .any(|machine| machine["label"] == label && &machine["id"] == id));
     }
-    let local = fixture.json(&["machine", "list", "--json"]);
+    let local = fixture.json(&["machine", "ls", "--json"]);
     assert_eq!(local.as_array().unwrap().len(), 2);
     assert_eq!(local[0]["label"], "mini");
 }
@@ -1149,51 +1178,35 @@ fn remote_preview_resolves_repository_on_selected_machine_without_launch_effects
         })
         .unwrap();
     let selected_path = repo.canonicalize().unwrap();
-    for selector in [
-        "project's checkout",
-        "~/projects/project's checkout",
-        "./projects/project's checkout",
-        repo.to_str().unwrap(),
-    ] {
-        let output = fixture
-            .command(&[
-                "--machine",
-                "mini",
-                "--repo",
-                selector,
-                "skill",
-                "probe",
-                "literal 'draft'; $(false)",
-                "--context",
-                "--explain",
-                "--json",
-            ])
-            .output()
-            .unwrap();
-        assert_success(&output);
-        let report: Value = serde_json::from_slice(&output.stdout).unwrap();
-        assert_eq!(report["resolution"]["machine"]["value"], expected_id);
-        assert_eq!(
-            report["resolution"]["repository_path"]["value"],
-            selected_path.to_str().unwrap()
-        );
-        assert_eq!(report["resolution"]["task"]["state"], "unbound");
-        assert_eq!(report["input"]["checkout"], selected_path.to_str().unwrap());
-        assert!(report["input"]["task_prompt"]
-            .as_str()
-            .unwrap()
-            .contains("remote-only marker"));
-        assert!(report["input"]["task_prompt"]
-            .as_str()
-            .unwrap()
-            .contains("literal 'draft'; $(false)"));
-    }
+    let output = fixture
+        .command(&[
+            "--machine",
+            "mini",
+            "--cwd",
+            repo.to_str().unwrap(),
+            "skill",
+            "run",
+            "probe",
+            "literal 'draft'; $(false)",
+            "--explain",
+            "--json",
+        ])
+        .output()
+        .unwrap();
+    assert_success(&output);
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(report["machine"]["value"], expected_id);
+    assert_eq!(
+        report["repository_path"]["value"],
+        selected_path.to_str().unwrap()
+    );
+    assert_eq!(report["task"]["state"], "unbound");
     let missing = fixture.json(&[
         "--machine",
         "mini",
-        "--repo",
-        "project's checkout",
-        "--task",
+        "--cwd",
+        repo.to_str().unwrap(),
+        "--work",
         "UNKNOWN-427",
         "--explain",
         "--json",
@@ -1207,14 +1220,14 @@ fn remote_preview_resolves_repository_on_selected_machine_without_launch_effects
     let text = fixture.run(&[
         "--machine",
         "mini",
-        "--repo",
-        "project's checkout",
-        "--task",
+        "--cwd",
+        repo.to_str().unwrap(),
+        "--work",
         "UNKNOWN-427",
         "--explain",
     ]);
     assert_success(&text);
-    assert!(String::from_utf8_lossy(&text.stdout).contains("Task: unavailable:"));
+    assert!(String::from_utf8_lossy(&text.stdout).contains("Work: unavailable:"));
     assert_eq!(
         checkpoint_bytes(&local_db),
         local_before,
@@ -1279,14 +1292,15 @@ fn addressed_commands_validate_identity_before_reads_writes_and_forwarding() {
         vec!["--help"],
         vec!["--version"],
         vec!["work", "list", "--named", "--json"],
-        vec!["--repo", "/unavailable", "--explain"],
-        vec!["machine", "rename", "mini", "changed"],
-        vec!["self", "doctor", "--json"],
+        vec!["config", "show", "--json"],
+        vec!["machine", "add", "mini", "--label", "changed"],
+        vec!["machine", "doctor", "--json"],
         vec!["task", "run", "UNKNOWN-427"],
-        vec!["--machine", "mini", "machine", "list", "--json"],
+        vec!["--machine", "mini", "machine", "ls", "--json"],
     ] {
         let output = fixture
             .command(&args)
+            .env("LF_REMOTE_REPO", "/unavailable")
             .env(
                 "LF_EXPECTED_MACHINE_ID",
                 "home_99999999999999999999999999999999",
@@ -1315,7 +1329,7 @@ fn remote_preview_connection_failure_never_falls_back_to_local_execution() {
         &fixture.root.path().join("bin/ssh"),
         "#!/bin/sh\nexit 255\n",
     );
-    let output = fixture.run(&["--machine", "mini", "--context", "skill", "debug"]);
+    let output = fixture.run(&["--machine", "mini", "--explain", "skill", "run", "debug"]);
     assert!(!output.status.success());
     assert!(String::from_utf8_lossy(&output.stderr).contains("unreachable"));
     assert!(output.stdout.is_empty());
@@ -1348,7 +1362,7 @@ fn remote_preview_uses_the_same_work_for_explicit_and_inferred_task_selection() 
     let local_before = checkpoint_bytes(&local_db);
     let remote_before = checkpoint_bytes(&remote_db);
     let read = |args: &[&str]| {
-        let mut command = vec!["--machine", "mini", "--repo", repo.path().to_str().unwrap()];
+        let mut command = vec!["--machine", "mini", "--cwd", repo.path().to_str().unwrap()];
         command.extend(args);
         fixture.json(&command)
     };
@@ -1369,298 +1383,6 @@ fn remote_preview_uses_the_same_work_for_explicit_and_inferred_task_selection() 
     assert_eq!(checkpoint_bytes(&local_db), local_before);
     assert_eq!(checkpoint_bytes(&remote_db), remote_before);
     assert!(!fixture.root.path().join("forbidden-effect").exists());
-}
-
-#[test]
-fn task_run_open_resolves_remote_selectors_before_opening_locally() {
-    let fixture = Machines::new();
-    assert_success(&fixture.run(&["machine", "add", "mini"]));
-    let home = fixture.root.path().join("local");
-    let here = loopflow_test_support::TestRepo::new();
-    let selected = loopflow_test_support::TestRepo::new();
-    for repo in [&here, &selected] {
-        support::bind_task_planning(repo);
-        repo.create_branch("opening");
-    }
-    loopflow_execution::git::scratch::ensure(here.path()).unwrap();
-    here.create_file(".lf/scratch/plan.md", "Notes from the other Task");
-    let local = support::register_task_without_pr(
-        &home,
-        &here.path().canonicalize().unwrap(),
-        "opening",
-        &here.head_sha(),
-    );
-    let target = support::register_task_without_pr(
-        &home,
-        &selected.path().canonicalize().unwrap(),
-        "opening",
-        &selected.head_sha(),
-    );
-    assert_ne!(local.task.id, target.task.id);
-    // Both repositories call their Task INF-123. The local cwd selects the
-    // other Task; the remote response must carry the exact identity back.
-    let db = rusqlite::Connection::open(home.join("loopflow.db")).unwrap();
-    db.execute(
-        "INSERT INTO agent_sessions(
-            id,title,title_source,created_at,input_published,interactive,task_id,wave_id,cwd,provider
-         ) VALUES('remote-selected-primary','Task conversation','generated',unixepoch(),1,1,?1,?2,?3,'claude')",
-        rusqlite::params![
-            target.task.id.as_str(),
-            target.task.wave_id.as_ref().unwrap().as_str(),
-            selected.path().to_str().unwrap(),
-        ],
-    )
-    .unwrap();
-    db.execute(
-        "INSERT OR REPLACE INTO task_primary_sessions(task_id,session_id) VALUES(?1,'remote-selected-primary')",
-        [target.task.id.as_str()],
-    )
-    .unwrap();
-    db.execute(
-        "UPDATE agent_sessions SET task_id=?1,wave_id=(SELECT p.wave_id FROM tasks t LEFT JOIN projects p ON p.id=t.project_id WHERE t.id=?1) WHERE id='remote-selected-primary'",
-        [target.task.id.as_str()],
-    )
-    .unwrap();
-    let resolution = fixture
-        .command(&["--task", target.task.id.as_str(), "--explain", "--json"])
-        .current_dir(selected.path())
-        .output()
-        .unwrap();
-    assert_success(&resolution);
-    let resolution: Value = serde_json::from_slice(&resolution.stdout).unwrap();
-    assert_eq!(resolution["task"]["value"], target.task.id.as_str());
-    let remote = fixture.root.path().join("remote");
-    fs::write(
-        remote.join("selection.json"),
-        serde_json::to_vec(&serde_json::json!({
-            "resolution": resolution, "action": null, "impediments": [], "unavailable": []
-        }))
-        .unwrap(),
-    )
-    .unwrap();
-    // Simulate the remote command at the SSH boundary. These paths and
-    // worktree names deliberately do not exist on the presentation Machine.
-    executable(
-        &remote.join(".local/bin/lf"),
-        &format!(
-            r#"#!/bin/sh
-case "$1 $2" in
-  '--version ') echo 'lf {version}'; exit 0;;
-  'machine id') echo 'home_11111111111111111111111111111111'; exit 0;;
-esac
-case " $* " in
-  *' --explain '*)
-    test -e "$HOME/launched" || exit 91
-    test ! -e "$HOME/read-fails" || exit 93
-    cat "$HOME/selection.json";;
-  *' task run '*)
-    test -z "$LF_TASK_SCRATCH" || exit 94
-    touch "$HOME/launched"
-    echo 'Task INF-123 waits at review';;
-  *) exit 92;;
-esac
-"#,
-            version = loopflow::build_info::BUILD_VERSION
-        ),
-    );
-    let attach = home.join("lf-attach");
-    executable(
-        &attach,
-        &format!(
-            r#"#!/bin/sh
-if [ "$1 $2" = 'session resume' ]; then
-  printf '%s\n' "$3" > "$LF_HOME/opened"
-  pwd -P > "$LF_HOME/opened-cwd"
-  exit 0
-fi
-exec '{}' "$@"
-"#,
-            env!("CARGO_BIN_EXE_lf")
-        ),
-    );
-    for selection in [
-        vec!["task", "run", "INF-123", "--open"],
-        vec!["task", "run", "--open"],
-        vec!["task", "run", "--open", "--json"],
-        vec!["task", "run", "--open", "--", "INF-123"],
-        vec!["--cwd", "/remote-only/checkout", "task", "run", "--open"],
-        vec!["--wt", "remote-worktree", "task", "run", "--open"],
-    ] {
-        let mut args = vec!["--machine", "mini", "--repo", "/remote-only/repo"];
-        args.extend(selection);
-        let output = fixture
-            .command(&args)
-            .current_dir(here.path())
-            .env("LF_BIN", &attach)
-            .stdin(Stdio::null())
-            .output()
-            .unwrap();
-        assert_success(&output);
-        assert_eq!(
-            fs::read_to_string(home.join("opened"))
-                .unwrap_or_else(|error| panic!("{args:?}: {error}; {output:?}"))
-                .trim(),
-            "remote-selected-primary"
-        );
-        assert_eq!(
-            fs::read_to_string(home.join("opened-cwd")).unwrap().trim(),
-            selected.path().canonicalize().unwrap().to_str().unwrap()
-        );
-        fs::remove_file(home.join("opened")).unwrap();
-        fs::remove_file(remote.join("launched")).unwrap();
-    }
-    fs::write(remote.join("read-fails"), "").unwrap();
-    let output = fixture
-        .command(&[
-            "--machine",
-            "mini",
-            "--repo",
-            "/remote-only/repo",
-            "task",
-            "run",
-            "--open",
-        ])
-        .current_dir(here.path())
-        .env("LF_BIN", &attach)
-        .stdin(Stdio::null())
-        .output()
-        .unwrap();
-    assert!(!output.status.success());
-    assert!(remote.join("launched").exists());
-    assert!(!home.join("opened").exists());
-    assert!(String::from_utf8_lossy(&output.stderr).contains("selection could not be read"));
-}
-
-#[test]
-fn graph_context_preview_reads_selected_machine_graph_without_executing_steps() {
-    let fixture = preview_machines();
-    let remote = fixture.root.path().join("remote");
-    let repo = remote.join("projects/preview");
-    fs::create_dir_all(repo.join(".lf/skills")).unwrap();
-    fs::create_dir_all(repo.join(".lf/graphs")).unwrap();
-    assert!(Command::new("git")
-        .args(["init", "-q"])
-        .arg(&repo)
-        .status()
-        .unwrap()
-        .success());
-    fs::write(remote.join("store/config.yaml"), "repo_root: ~/projects\n").unwrap();
-    loopflow_execution::config::files::update(
-        &fixture.root.path().join("local/config.yaml"),
-        |value| {
-            value["repo_root"] = "/caller-only".into();
-            Ok(())
-        },
-    )
-    .unwrap();
-    fs::write(
-        repo.join(".lf/config.yaml"),
-        "diff: false\ndiff_files: false\npaste: false\n",
-    )
-    .unwrap();
-    for (skill, body) in [
-        ("route", "Remote router input."),
-        ("work", "Future work input must not be assembled."),
-        ("decide", "Future decision input."),
-    ] {
-        fs::write(repo.join(format!(".lf/skills/{skill}.md")), body).unwrap();
-    }
-    fs::write(
-        repo.join(".lf/graphs/repair.yaml"),
-        "- loop:\n    - work\n    - decide\n",
-    )
-    .unwrap();
-    fs::write(repo.join(".lf/graphs/probe.yaml"), "- xor:\n    router: route\n    paths:\n      repair:\n        description: Repair the work\n        graph: repair\n      skip:\n        description: Skip repairs\n- cmd: config set repo_root /must-not-write\n- work\n").unwrap();
-    fs::write(
-        repo.join(".lf/graphs/command-first.yaml"),
-        "- cmd: config set repo_root /must-not-write\n- work\n",
-    )
-    .unwrap();
-    fs::write(repo.join(".lf/graphs/invalid.yaml"), "- absent-skill\n").unwrap();
-    let local_db = fixture.root.path().join("local/loopflow.db");
-    let remote_db = remote.join("store/loopflow.db");
-    let before = [checkpoint_bytes(&local_db), checkpoint_bytes(&remote_db)];
-    let args = [
-        "--machine",
-        "mini",
-        "--repo",
-        "preview",
-        "graph",
-        "probe",
-        "literal 'input'; $(false)",
-        "--context",
-    ];
-    let mut json_args = args.to_vec();
-    json_args.extend(["--explain", "--json"]);
-    let report = fixture.json(&json_args);
-    let input = &report["input"];
-    assert_eq!(
-        input["checkout"],
-        repo.canonicalize().unwrap().to_str().unwrap()
-    );
-    let compiled = &input["compiled"];
-    assert_eq!(compiled["steps"][0]["kind"], "xor");
-    assert_eq!(compiled["steps"][0]["paths"][0]["name"], "repair");
-    assert_eq!(compiled["steps"][0]["paths"][1]["name"], "skip");
-    let nested = &compiled["steps"][0]["paths"][0]["steps"];
-    assert_eq!(nested[1]["returns_to"], nested[0]["key"]);
-    let inputs = input["inputs"].as_array().unwrap();
-    assert_eq!(inputs.len(), 5);
-    assert_eq!(inputs[0]["state"], "current");
-    let prompt = inputs[0]["input"]["task_prompt"].as_str().unwrap();
-    assert!(prompt.contains("Remote router input."));
-    assert!(prompt.contains("literal 'input'; $(false)"));
-    assert!(prompt.contains("Repair the work"));
-    assert!(prompt.contains("Skip repairs"));
-    assert!(prompt.contains("declared JSON value"));
-    assert!(!prompt.contains("Future work input must not be assembled."));
-    for index in [1, 2, 4] {
-        assert_eq!(inputs[index]["state"], "unavailable");
-        assert!(inputs[index]["reason"]
-            .as_str()
-            .unwrap()
-            .contains("repeat-pass"));
-        assert!(inputs[index].get("input").is_none());
-    }
-    assert_eq!(inputs[3]["state"], "not_agent");
-    let text = fixture.run(&args);
-    assert_success(&text);
-    let text = String::from_utf8_lossy(&text.stdout);
-    assert!(text.contains("path repair"));
-    assert!(text.contains("returns to"));
-    assert!(text.contains("unavailable"));
-    let command = fixture.json(&[
-        "--machine",
-        "mini",
-        "--repo",
-        "preview",
-        "graph",
-        "command-first",
-        "--context",
-        "--json",
-    ]);
-    assert_eq!(command["inputs"][0]["state"], "not_agent");
-    assert_eq!(command["inputs"][1]["state"], "unavailable");
-    let invalid = fixture.run(&[
-        "--machine",
-        "mini",
-        "--repo",
-        "preview",
-        "graph",
-        "invalid",
-        "--context",
-    ]);
-    assert!(!invalid.status.success());
-    assert_eq!(
-        [checkpoint_bytes(&local_db), checkpoint_bytes(&remote_db)],
-        before
-    );
-    assert_eq!(
-        fs::read_to_string(remote.join("store/config.yaml")).unwrap(),
-        "repo_root: ~/projects\n"
-    );
-    assert!(!fixture.root.path().join("forbidden-effect").exists());
-    assert!(!repo.join(".lf/tmp").exists());
 }
 
 /// Two Homes share one repository plan, the remote one as the hub; ownership
@@ -1849,8 +1571,8 @@ if "'server' 'connect'" not in sys.argv[-1]:
 child = subprocess.Popen(["bash", "-c", sys.argv[-1]], cwd=remote,
     env={{"HOME": remote, "PATH": "/usr/bin:/bin"}},
     stdin=subprocess.PIPE, stdout=subprocess.PIPE)
-drops = {{"plan.apply": "drop-apply", "task.steer": "drop-steer",
-          "session.steer": "drop-session-steer"}}
+drops = {{"plan.apply": "drop-apply", "steer.send:work": "drop-steer",
+          "steer.send:session": "drop-session-steer"}}
 dropping = {{}}
 def up():
     hold_tracker = False
@@ -1875,8 +1597,9 @@ def up():
             hold_tracker = False
         if kind in ("plan.apply", "plan.changes", "plan.tracker", "plan.watch", "repo.checkout", "rental.rent", "rental.place", "rental.route", "rental.end"):
             assert message.get("sender") is None, "Machine operation sent a launch profile"
-        if kind in drops:
-            flag = os.path.join(flags, drops[kind])
+        dropped = kind + ":" + operation["target"]["kind"] if kind == "steer.send" else kind
+        if dropped in drops:
+            flag = os.path.join(flags, drops[dropped])
             if os.path.exists(flag):
                 if kind == "plan.apply":
                     with open(flag) as f:
@@ -1965,7 +1688,7 @@ fn tracker_status_reads_retirements_locally_while_task_sync_uses_the_hub() {
         &root.join("local"),
         &format!("{}:/usr/bin:/bin", root.join("bin").display()),
     );
-    laptop(&["task", "sync"]);
+    laptop(&["machine", "hub", "sync"]);
     let mismatch = laptop(&["repo", "tracker"]);
     assert!(
         mismatch.contains("This checkout uses Linear, and mini reports no tracker."),
@@ -1975,7 +1698,7 @@ fn tracker_status_reads_retirements_locally_while_task_sync_uses_the_hub() {
 
     fs::create_dir_all(remote_config.parent().unwrap()).unwrap();
     fs::write(&remote_config, tracker_config).unwrap();
-    laptop(&["task", "sync"]);
+    laptop(&["machine", "hub", "sync"]);
     let connected = read();
     assert_eq!(connected["tracker"], "linear", "{connected}");
     assert!(connected["hub"]["line"]
@@ -1989,7 +1712,7 @@ fn tracker_status_reads_retirements_locally_while_task_sync_uses_the_hub() {
     assert!(connected["hub"]["error"]
         .as_str()
         .unwrap()
-        .contains("On mini, run `doppler run -- lf machine login linear`"));
+        .contains("On mini, run `doppler run -- lf machine auth login linear`"));
 
     let revision = "2026-11-20T11:00:00Z";
     let issue = TrackerItem {
@@ -2052,7 +1775,7 @@ fn tracker_status_reads_retirements_locally_while_task_sync_uses_the_hub() {
         "task_description",
         WorkValue::TaskDescription(Some("Re-rendered description".into())),
     );
-    laptop(&["task", "sync"]);
+    laptop(&["machine", "hub", "sync"]);
     let reading = read();
     assert_eq!(reading["actions"][0]["id"], description);
     assert_eq!(reading["actions"][0]["phase"], "retired");
@@ -2109,7 +1832,7 @@ fn tracker_status_reads_retirements_locally_while_task_sync_uses_the_hub() {
     fs::remove_file(flags.join("down")).unwrap();
     // A previously printed temporary identifier may already have changed by
     // the time the command starts; address the saved Task in that case.
-    let status = laptop(&["task", "sync", task.as_str()]);
+    let status = laptop(&["work", "link", "sync", task.as_str()]);
     assert!(status.contains("description · retired"), "{status}");
     assert_eq!(
         plan.remote
@@ -2148,7 +1871,7 @@ fn tracker_status_reads_retirements_locally_while_task_sync_uses_the_hub() {
         delivery.unwrap().first,
         vec![("tasks".into(), queued_id.into())]
     );
-    laptop(&["task", "sync"]);
+    laptop(&["machine", "hub", "sync"]);
     let reading = read();
     assert_eq!(reading["actions"][0]["owner_id"], queued_id, "{reading}");
     assert_eq!(reading["actions"][0]["phase"], "queued", "{reading}");
@@ -2232,7 +1955,7 @@ fn a_rental_requested_on_the_laptop_is_created_and_recorded_on_the_hub() {
     let repo = &plan._repos[0];
     repo.create_file(
         ".lf/graphs/rental-check.yaml",
-        "- cmd: graph show no-such-graph\n- cmd: graph show rental-check\n- breakpoint: rental-review\n- cmd: graph show quick\n",
+        "- cmd: flow show no-such-graph\n- cmd: flow show rental-check\n- breakpoint: rental-review\n- cmd: flow show quick\n",
     );
     repo.stage_all();
     repo.commit("Add rental Graph");
@@ -2369,7 +2092,7 @@ esac
 export HOME="$home" LF_HOME="$home" LF_BIN='{lf}' PATH='/usr/bin:/bin'
 case "$2" in
   *'authorized_keys'*) exec /bin/sh -c "$2" ;;
-  *'lf config repo --bind'*|*'.lf/forward'*) exec /bin/sh -c "$2" ;;
+  *'lf repo --bind'*|*'.lf/forward'*) exec /bin/sh -c "$2" ;;
   "uname -m") echo x86_64 ;;
   *'candidate=$(mktemp'*) cat >/dev/null ;;
   *'lf install server --profile-stdin'*) cat >/dev/null; exec '{lf}' server status ;;
@@ -2377,7 +2100,7 @@ case "$2" in
   *"'server' 'connect'"*)
     [ ! -e '{pause_plan}' ] || [ "$RENTAL_FIXTURE_FINAL_DRAIN" = 1 ] || exit 255
     exec '{lf}' server connect ;;
-  *"'session' 'history' 'export'"*)
+  *"'session' 'export'"*)
     case "$2" in
       *"'--after'"*) [ ! -e '{pause_plan}' ] || exit 255 ;;
     esac
@@ -2425,7 +2148,7 @@ esac
             "1",
         ]));
     }
-    assert_success(&fixture.run(&["ondemand", "remove", "spare"]));
+    assert_success(&fixture.run(&["ondemand", "rm", "spare"]));
     assert_success(&fixture.run(&["ondemand", "max", "code", "2"]));
     let listings = fixture.json(&["ondemand", "list", "--json"]);
     assert_eq!(listings.as_array().unwrap().len(), 1);
@@ -2434,7 +2157,7 @@ esac
 
     let replay = Connection::open()
         .unwrap()
-        .request_with_id(
+        .request_with_key(
             ServerOperation::RentalRent {
                 hub: hub.saved_local_machine().unwrap().id,
                 name: "code".into(),
@@ -2487,7 +2210,7 @@ esac
         .unwrap()
         .route;
     assert!(private_route.starts_with("lf-rental-"));
-    for args in [&["machine", "list"][..], &["machine", "list", "--json"][..]] {
+    for args in [&["machine", "ls"][..], &["machine", "ls", "--json"][..]] {
         let listing = mini_cli(args);
         assert_success(&listing);
         let listing = String::from_utf8(listing.stdout).unwrap();
@@ -2518,7 +2241,7 @@ esac
 
     let fail_lease = mini.join("fail-lease");
     fs::write(&fail_lease, "").unwrap();
-    let failed_status = mini_cli(&["machine", "status", "code-1", "--json"]);
+    let failed_status = mini_cli(&["machine", "ls", "--check", "code-1", "--json"]);
     assert_success(&failed_status);
     let output = String::from_utf8(failed_status.stdout).unwrap();
     assert!(output.contains("needs-sign-in"), "{output}");
@@ -2542,9 +2265,14 @@ esac
         .unwrap()
         .unwrap();
     assert_eq!(registered.route, private_route);
+    // A hub refresh can update the uptime estimate after issuing the receipt.
+    assert_success(&mini_cli(&["ondemand", "list", "--json"]));
     let recorded = hub.rental_for_machine(&by_hand_id).unwrap().unwrap();
-    assert_eq!(serde_json::to_value(&recorded).unwrap(), receipt);
-    let login = fixture.run(&["machine", "login", "github", "code-1"]);
+    let mut recorded = serde_json::to_value(&recorded).unwrap();
+    assert!(recorded["cost_usd"].is_string());
+    recorded["cost_usd"] = receipt.get("cost_usd").unwrap().clone();
+    assert_eq!(recorded, receipt);
+    let login = fixture.run(&["machine", "auth", "login", "github", "code-1"]);
     let refused = String::from_utf8_lossy(&login.stderr);
     assert!(!login.status.success());
     assert!(refused.contains("unreachable"), "{refused}");
@@ -2552,7 +2280,7 @@ esac
     assert!(!refused.contains("fixture-lease-token"));
 
     // The laptop gives back a rental only the hub holds.
-    assert_success(&fixture.run(&["machine", "end", "code-1"]));
+    assert_success(&fixture.run(&["machine", "ondemand", "end", "code-1"]));
     assert!(deleted_by_hand.exists());
     assert!(!hub
         .rental_for_machine(&by_hand_id)
@@ -2571,7 +2299,7 @@ esac
         }
     };
     let wait_for = |description, done: &dyn Fn() -> bool| wait(42, description, done);
-    let watch_id = |home: &Path| -> Option<String> {
+    let has_plan_watch = |home: &Path| {
         let status = Command::new(lf)
             .env_clear()
             .env("HOME", home)
@@ -2580,14 +2308,10 @@ esac
             .output()
             .unwrap();
         let status: Value = serde_json::from_slice(&status.stdout).unwrap();
-        status["clients"].as_array()?.iter().find_map(|row| {
-            (row["client"]["name"] == "plan sync"
-                && row["open"].as_u64().is_some_and(|open| open >= 1))
-            .then(|| {
-                row["id"]
-                    .as_str()
-                    .expect("a welcomed client has an ID")
-                    .to_owned()
+        status["clients"].as_array().is_some_and(|clients| {
+            clients.iter().any(|row| {
+                row["client"]["name"] == "plan sync"
+                    && row["open"].as_u64().is_some_and(|open| open >= 1)
             })
         })
     };
@@ -2633,7 +2357,7 @@ esac
         "--rent",
         "modal",
         "--from",
-        "graph show rental-check",
+        "flow show rental-check",
     ]);
     assert_success(&placed);
     let said = String::from_utf8_lossy(&placed.stderr);
@@ -2646,7 +2370,7 @@ esac
     let graphs: (i64, String) = rusqlite::Connection::open(rental.join("loopflow.db"))
         .unwrap()
         .query_row(
-            "SELECT count(*), min(graph) FROM graph_processes WHERE task_id=?1",
+            "SELECT count(*), min(graph) FROM run_attempts WHERE task_id=?1",
             [parent.as_str()],
             |row| Ok((row.get(0)?, row.get(1)?)),
         )
@@ -2676,9 +2400,9 @@ esac
         .command(&[
             "--agent",
             "claude",
-            "resume",
-            "--task",
+            "--work",
             parent.as_str(),
+            "resume",
             "--prepare",
             "--json",
         ])
@@ -2723,9 +2447,8 @@ esac
     };
     let placed_project = rental_store.task(&parent).unwrap().unwrap().project_id;
     wait_for("watches on mini and the rental", &|| {
-        watch_id(&mini_home).is_some() && watch_id(&rental).is_some()
+        has_plan_watch(&mini_home) && has_plan_watch(&rental)
     });
-    let old_watch = watch_id(&rental).expect("mini holds a plan watch with the rental");
     let in_wave = create("Filed in the placed Wave", placed_project, None);
     let standalone = create("A Task without a Wave", None, None);
     let follow_up = create(
@@ -2755,8 +2478,7 @@ esac
     let rental_server = MachineServer::start(lf, &rental);
     fs::remove_file(&pause_plan).unwrap();
     wait_for("the saved rental edit after reconnect", &|| {
-        local.task(&offline).unwrap().is_some()
-            && watch_id(&rental).is_some_and(|current| current != old_watch)
+        local.task(&offline).unwrap().is_some() && has_plan_watch(&rental)
     });
 
     drop(laptop);
@@ -2783,7 +2505,7 @@ esac
         .env("HOME", &mini_home)
         .env("LF_HOME", &mini_home)
         .env("RENTAL_FIXTURE_FINAL_DRAIN", "1")
-        .args(["machine", "end", "modal-1"])
+        .args(["machine", "ondemand", "end", "modal-1"])
         .output()
         .unwrap();
     assert_success(&end);
@@ -2886,7 +2608,7 @@ fn named_work_reaches_a_fresh_hub_without_setup_there() {
             hub(&["memory", "list", "--work", "local-first", "--json"]),
             tracker
         );
-        let listed = fixture.json(&["machine", "list", "--json"]);
+        let listed = fixture.json(&["machine", "ls", "--json"]);
         let marked = listed
             .as_array()
             .unwrap()
@@ -2899,7 +2621,7 @@ fn named_work_reaches_a_fresh_hub_without_setup_there() {
     // This Machine already holds its writes. Sync works with both servers off.
     laptop(&["work", "create", "--name", "local-first"]);
     assert_hub(local_id.as_str(), "this Machine");
-    assert_eq!(laptop(&["work", "sync"]).trim(), "nothing unsent");
+    assert_eq!(laptop(&["machine", "hub", "sync"]).trim(), "nothing unsent");
     assert!(!flags.join("dialed").exists());
 
     let lf = env!("CARGO_BIN_EXE_lf");
@@ -2949,7 +2671,7 @@ fn named_work_reaches_a_fresh_hub_without_setup_there() {
     );
     assert!(git(repo.bare_path(), &["for-each-ref", "refs/loopflow/plan"]).is_empty());
     assert!(flags.join("dialed").exists());
-    laptop(&["work", "sync"]);
+    laptop(&["machine", "hub", "sync"]);
     assert_hub(mini_id.as_str(), "mini");
 
     assert_eq!(
@@ -2969,7 +2691,7 @@ fn named_work_reaches_a_fresh_hub_without_setup_there() {
     sync_server();
     fs::remove_file(flags.join("dialed")).unwrap();
     let local_only = create("stays-here");
-    assert_eq!(laptop(&["work", "sync"]).trim(), "nothing unsent");
+    assert_eq!(laptop(&["machine", "hub", "sync"]).trim(), "nothing unsent");
     sync_server();
     assert!(!flags.join("dialed").exists());
     assert!(remote.work_by_id(&local_only).unwrap().is_none());
@@ -3007,7 +2729,7 @@ fn a_published_pull_request_reaches_the_laptop_through_the_hub() {
         ),
     );
     laptop(&["machine", "hub", "mini"]);
-    laptop(&["task", "sync"]);
+    laptop(&["machine", "hub", "sync"]);
 
     let worktree = fixture.root.path().canonicalize().unwrap().join("hub-pr");
     git(
@@ -3059,15 +2781,19 @@ fn a_published_pull_request_reaches_the_laptop_through_the_hub() {
 
     let shown = |phase| {
         let list: Value = serde_json::from_str(&laptop(&["task", "list", "--json"])).unwrap();
-        assert_eq!(list[0]["task"]["id"], task.as_str());
+        let row = list
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["task"]["id"] == task.as_str())
+            .unwrap_or_else(|| panic!("missing {task} from {list}"));
         assert_eq!(
-            list[0]["reference"]["pull_request"],
+            row["pr"],
             serde_json::json!({"number": 42, "url": url, "phase": phase}),
         );
-        assert!(list[0]["pr"].is_null());
         assert!(laptop(&["task", "list"]).contains(&format!(" · #42 {phase}")));
     };
-    laptop(&["task", "sync"]);
+    laptop(&["machine", "hub", "sync"]);
     shown("open");
 
     fs::write(flags.join("down"), "").unwrap();
@@ -3078,7 +2804,7 @@ fn a_published_pull_request_reaches_the_laptop_through_the_hub() {
 
     let _mini = MachineServer::start(lf, &mini_home);
     fs::remove_file(flags.join("down")).unwrap();
-    laptop(&["task", "sync"]);
+    laptop(&["machine", "hub", "sync"]);
     shown("merged");
     assert!(plan.local.active_task_pr(&task).unwrap().is_none());
 }
@@ -3185,9 +2911,14 @@ fn the_last_publication_survives_pairing_with_a_hub_and_changes_on_reconnect() {
     plan.local.insert_task_pr(&draft).unwrap();
     let shown = |number, phase| {
         let list: Value = serde_json::from_str(&laptop(&["task", "list", "--json"])).unwrap();
-        assert_eq!(list[0]["task"]["id"], task.as_str());
+        let row = list
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["task"]["id"] == task.as_str())
+            .unwrap_or_else(|| panic!("missing {task} from {list}"));
         assert_eq!(
-            list[0]["reference"]["pull_request"],
+            row["pr"],
             serde_json::json!({
                 "number": number, "url": format!("https://github.com/fixture/repo/pull/{number}"),
                 "phase": phase
@@ -3227,7 +2958,7 @@ fn the_last_publication_survives_pairing_with_a_hub_and_changes_on_reconnect() {
 
     shown(41, "merged");
     laptop(&["machine", "hub", "mini"]);
-    laptop(&["task", "sync"]);
+    laptop(&["machine", "hub", "sync"]);
     shown(41, "merged");
     on_mini(41);
 
@@ -3240,7 +2971,7 @@ fn the_last_publication_survives_pairing_with_a_hub_and_changes_on_reconnect() {
 
     let _mini = MachineServer::start(lf, &mini_home);
     fs::remove_file(flags.join("down")).unwrap();
-    laptop(&["task", "sync"]);
+    laptop(&["machine", "hub", "sync"]);
     shown(42, "open");
     on_mini(42);
     assert!(plan.remote.active_task_pr(&task).unwrap().is_none());
@@ -3280,7 +3011,7 @@ fn hub_checkout_failures_appear_in_tracker_and_keep_existing_bindings() {
     };
     assert_success(&laptop(&["work", "create", "--name", "billing"]));
     let sync = || {
-        let result = laptop(&["task", "sync"]);
+        let result = laptop(&["machine", "hub", "sync"]);
         assert!(
             !result.status.success(),
             "{}",
@@ -3320,7 +3051,7 @@ fn hub_checkout_failures_appear_in_tracker_and_keep_existing_bindings() {
     git(repo.path(), &["remote", "remove", "origin"]);
     let status = sync();
     assert!(status.contains("no origin"), "{status}");
-    assert!(status.contains("lf config repo --bind"), "{status}");
+    assert!(status.contains("lf repo --bind"), "{status}");
 }
 
 #[test]
@@ -3371,7 +3102,7 @@ cat >/dev/null
         }
         let task = plan.local_task();
         if hub.is_some() {
-            run(&["task", "sync"]);
+            run(&["machine", "hub", "sync"]);
             assert!(plan.remote.task(&task).unwrap().is_some());
         }
         assert_eq!(placement::task_capacity(&plan.local, &task).unwrap(), None);
@@ -3385,7 +3116,7 @@ cat >/dev/null
             "{stdout}"
         );
         let view: Value =
-            serde_json::from_str(&run(&["desktop", "task", task.as_str(), "--json"])).unwrap();
+            serde_json::from_str(&run(&["work", "pane", task.as_str(), "--json"])).unwrap();
         assert_eq!(
             view["execution"]["work"]["graph"]["position"]["step"],
             "end"
@@ -3411,7 +3142,7 @@ fn the_later_change_shows_on_both_machines_through_the_hub() {
     let repo = &plan._repos[0];
     repo.create_file(
         ".lf/graphs/offline-proof.yaml",
-        "- cmd: graph show offline-proof\n",
+        "- cmd: flow show offline-proof\n",
     );
     repo.stage_all();
     repo.commit("Add offline Graph");
@@ -3502,16 +3233,14 @@ fn the_later_change_shows_on_both_machines_through_the_hub() {
     let mini_server = loopflow_test_support::MachineServer::start(lf, &mini_home);
     assert_success(&fixture.run(&["machine", "hub", "mini"]));
     fs::write(flags.join("down"), "").unwrap();
-    for sync in [["task", "sync"], ["work", "sync"]] {
-        let stopped = laptop(&sync);
-        assert!(!stopped.status.success());
-        assert!(
-            String::from_utf8_lossy(&stopped.stderr)
-                .contains("only the Machine server syncs with a hub: Loopflow server unavailable"),
-            "{}",
-            String::from_utf8_lossy(&stopped.stderr)
-        );
-    }
+    let stopped = laptop(&["machine", "hub", "sync"]);
+    assert!(!stopped.status.success());
+    assert!(
+        String::from_utf8_lossy(&stopped.stderr)
+            .contains("only the Machine server syncs with a hub: Loopflow server unavailable"),
+        "{}",
+        String::from_utf8_lossy(&stopped.stderr)
+    );
     ok(&["memory", "list"]);
     ok(&["work", "list", "--named"]);
     ok(&["work", "create", "--name", "local-only-at-first"]);
@@ -3541,7 +3270,7 @@ fn the_later_change_shows_on_both_machines_through_the_hub() {
         ),
     );
     let hub_line = |status: &str| status[status.find("Hub ").expect(status)..].to_owned();
-    ok(&["work", "sync"]);
+    ok(&["machine", "hub", "sync"]);
     assert_eq!(title(&plan.remote).as_deref(), Some("hub smoke"));
     assert_eq!(
         plan.local
@@ -3596,7 +3325,9 @@ fn the_later_change_shows_on_both_machines_through_the_hub() {
         )
         .unwrap();
     ok(&["task", "update", &identifier, "--title", "two"]);
-    assert!(!laptop(&["task", "sync", &identifier]).status.success());
+    assert!(!laptop(&["work", "link", "sync", &identifier])
+        .status
+        .success());
     let offline = hub_line(&ok(&["repo", "tracker"]));
     assert!(offline.starts_with("Hub mini, failing since "), "{offline}");
     assert!(offline.contains(", 1 unsent.\n"), "{offline}");
@@ -3624,7 +3355,7 @@ fn the_later_change_shows_on_both_machines_through_the_hub() {
     );
     ok(&["-b", "task", "run", offline_task, "offline-proof"]);
     let local_work: Value =
-        serde_json::from_str(&ok(&["desktop", "task", offline_task, "--json"])).unwrap();
+        serde_json::from_str(&ok(&["work", "pane", offline_task, "--json"])).unwrap();
     let execution = &local_work["execution"]["work"];
     assert_eq!(execution["graph"]["position"]["kind"], "at");
     assert_eq!(execution["graph"]["position"]["step"], "end");
@@ -3633,7 +3364,9 @@ fn the_later_change_shows_on_both_machines_through_the_hub() {
     // The worker retries when mini answers again. Mini writes the page, but
     // the relay drops the reply and holds reconnects until we read the write.
     // An explicit failed exchange begins the retry window after the Graph.
-    assert!(!laptop(&["task", "sync", &identifier]).status.success());
+    assert!(!laptop(&["work", "link", "sync", &identifier])
+        .status
+        .success());
     let _mini = loopflow_test_support::MachineServer::start(lf, &mini_home);
     fs::write(flags.join("drop-apply"), "Sum after rounding").unwrap();
     fs::remove_file(flags.join("down")).unwrap();
@@ -3780,7 +3513,7 @@ fn of_two_claims_made_apart_the_first_holds_on_both_machines() {
         &root.join("local"),
         &format!("{}:/usr/bin:/bin", root.join("bin").display()),
     );
-    grace(&["task", "sync", &identifier]);
+    grace(&["work", "link", "sync", &identifier]);
     assert_eq!(owner(&plan.remote).as_deref(), Some("ada@test.com"));
     assert_eq!(owner(&plan.local).as_deref(), Some("ada@test.com"));
     let interrupted = |store: &loopflow_execution::store::sqlite::SqliteStore| {
@@ -3795,7 +3528,7 @@ fn of_two_claims_made_apart_the_first_holds_on_both_machines() {
 
     // Grace has seen Ada's claim now: claiming again takes the Task over.
     grace(&["task", "claim", &identifier]);
-    grace(&["task", "sync", &identifier]);
+    grace(&["work", "link", "sync", &identifier]);
     assert_eq!(owner(&plan.local).as_deref(), Some("grace@test.com"));
     let superseded = loopflow_execution::store::ownership::task_ownership(&plan.remote, &task)
         .unwrap()
@@ -3831,8 +3564,8 @@ fn task_ownership_follows_claim_handoff_and_unassign_through_the_writer() {
 
     // Moving it to the laptop sends it from mini, the writer, over SSH.
     let handed = fixture.json(&[
-        "--repo-id",
-        plan.repository.as_str(),
+        "--cwd",
+        plan.local_path.to_str().unwrap(),
         "task",
         "move",
         task.as_str(),
@@ -3863,8 +3596,8 @@ fn task_ownership_follows_claim_handoff_and_unassign_through_the_writer() {
 
     // The laptop now writes; unassign keeps the history and leaves it unowned.
     let unassigned = fixture.json(&[
-        "--repo-id",
-        plan.repository.as_str(),
+        "--cwd",
+        plan.local_path.to_str().unwrap(),
         "task",
         "unassign",
         task.as_str(),
@@ -3908,9 +3641,9 @@ fn set_machine_changes_local_preferences_without_copying_or_moving_work() {
     .unwrap()
     .wave_id;
     let output = fixture.run(&[
-        "--repo-id",
-        plan.repository.as_str(),
-        "--wave",
+        "--cwd",
+        plan.local_path.to_str().unwrap(),
+        "--work",
         "owners",
         "set",
         "machine.tasks",
@@ -3952,92 +3685,6 @@ fn set_machine_changes_local_preferences_without_copying_or_moving_work() {
     );
 }
 
-#[test]
-fn search_reads_a_checkout_known_only_to_the_addressed_machine() {
-    let machines = preview_machines();
-    let repo = loopflow_test_support::TestRepo::new();
-    let remote = machines.root.path().join("remote/store");
-    let registered =
-        support::register_task_without_pr(&remote, repo.path(), "main", &repo.head_sha());
-    let store = loopflow_execution::store::open_sqlite(&remote.join("loopflow.db")).unwrap();
-    let repository = store
-        .repository_id(repo.path().to_str().unwrap())
-        .unwrap()
-        .unwrap();
-    repo.create_file(
-        "nested/remote-only.swift",
-        "// peerReader\r\n😀 Reader\nstruct A {\n func read() {}\n}\n",
-    );
-    repo.create_file("src/B.swift", "struct B {\n func read() {}\n}");
-    let _server = loopflow_test_support::MachineServer::start(env!("CARGO_BIN_EXE_lf"), &remote);
-    let result = machines.json(&[
-        "--machine",
-        "mini",
-        "--repo-id",
-        repository.as_str(),
-        "task",
-        "find",
-        registered.task.id.as_str(),
-        "--json",
-        "--",
-        "rmt",
-    ]);
-    assert_eq!(
-        result["paths"],
-        serde_json::json!(["nested/remote-only.swift"])
-    );
-    assert_eq!(result["latest_scratch_page"], Value::Null);
-    let matches = machines.json(&[
-        "--machine",
-        "mini",
-        "--repo-id",
-        repository.as_str(),
-        "task",
-        "grep",
-        registered.task.id.as_str(),
-        "--json",
-        "--whole-word",
-        "--",
-        "Reader",
-    ]);
-    let hits = matches["hits"].as_array().unwrap();
-    assert_eq!(hits.len(), 1);
-    assert_eq!(hits[0]["path"], "nested/remote-only.swift");
-    assert_eq!(hits[0]["line"], 2);
-    assert_eq!(hits[0]["start"], 5);
-    assert_eq!(hits[0]["end"], 11);
-    assert_eq!(matches["truncated"], false);
-    let symbols = |path: Option<&str>| {
-        let mut args = vec![
-            "--machine",
-            "mini",
-            "--repo-id",
-            repository.as_str(),
-            "task",
-            "symbols",
-            registered.task.id.as_str(),
-            "read",
-            "--json",
-        ];
-        if let Some(path) = path {
-            args.extend(["--path", path]);
-        }
-        machines.json(&args)
-    };
-    let all = symbols(None);
-    let definitions = all["hits"].as_array().unwrap();
-    assert_eq!(definitions.len(), 2);
-    assert_eq!(definitions[0]["container"], "A");
-    assert_eq!(definitions[0]["line"], 4);
-    assert_eq!(definitions[1]["container"], "B");
-    assert_eq!(definitions[1]["line"], 2);
-    assert_eq!(all["truncated"], false);
-    assert_eq!(
-        symbols(Some("src/B.swift"))["hits"],
-        serde_json::json!([definitions[1]])
-    );
-}
-
 /// Claude's project directory for a checkout.
 fn claude_project(path: &Path) -> String {
     path.to_string_lossy()
@@ -4057,10 +3704,31 @@ fn git(dir: &Path, args: &[&str]) -> String {
     String::from_utf8(output.stdout).unwrap().trim().to_string()
 }
 
+fn move_session_to_mini(fixture: &Machines, worktree: &Path, id: &str) {
+    let packet = fixture
+        .command(&["session", "send", id, "--to", "mini"])
+        .current_dir(worktree)
+        .output()
+        .unwrap();
+    assert_success(&packet);
+    let input = tempfile::tempfile().unwrap();
+    let mut writer = input.try_clone().unwrap();
+    writer.write_all(&packet.stdout).unwrap();
+    use std::io::Seek;
+    writer.rewind().unwrap();
+    // Receive does not need a checkout. Its packet selects or clones the repository.
+    let arrived = fixture
+        .command(&["--machine", "mini", "session", "receive"])
+        .stdin(input)
+        .output()
+        .unwrap();
+    assert_success(&arrived);
+}
+
 #[test]
-fn resume_moves_a_session_to_another_machine() {
+fn explicitly_moved_session_resumes_on_its_new_machine() {
     let fixture = preview_machines();
-    let mini = fixture.json(&["machine", "list", "--json"])[0]["id"]
+    let mini = fixture.json(&["machine", "ls", "--json"])[0]["id"]
         .as_str()
         .unwrap()
         .to_string();
@@ -4140,18 +3808,16 @@ fn resume_moves_a_session_to_another_machine() {
         .to_string();
     fs::write(worktree.join("notes.txt"), "uncommitted\n").unwrap();
 
-    let moved = fixture
-        .command(&[
-            "--machine",
-            "mini",
-            "resume",
-            &session,
-            "--prepare",
-            "--json",
-        ])
-        .current_dir(&worktree)
-        .output()
-        .unwrap();
+    move_session_to_mini(&fixture, &worktree, &session);
+    let moved = fixture.run(&[
+        "--machine",
+        "mini",
+        "session",
+        "resume",
+        &session,
+        "--prepare",
+        "--json",
+    ]);
     assert_success(&moved);
     let record: Value = serde_json::from_slice(&moved.stdout).unwrap();
     assert_eq!(record["id"], session.as_str());
@@ -4171,19 +3837,17 @@ fn resume_moves_a_session_to_another_machine() {
         .env("LF_BIN", env!("CARGO_BIN_EXE_lf"))
         .env("PATH", "/usr/bin:/bin")
         .current_dir(&remote_checkout)
-        .args(["wt", "list", "--json"])
+        .args(["wt", "ls", "--json"])
         .output()
         .unwrap();
     assert_success(&listed);
-    let rows: Vec<Value> = serde_json::from_slice(&listed.stdout).unwrap();
+    let reply: Value = serde_json::from_slice(&listed.stdout).unwrap();
+    let rows = reply["workspaces"].as_array().unwrap();
     let workspace = rows
         .iter()
         .find(|row| row["path"] == arrived.cwd.to_str().unwrap())
         .unwrap();
-    assert!(workspace["workspace_id"]
-        .as_str()
-        .unwrap()
-        .starts_with("ws_"));
+    assert!(workspace["id"].as_str().unwrap().starts_with("ws_"));
     assert_eq!(
         git(&arrived.cwd, &["branch", "--show-current"]),
         "move-demo"
@@ -4257,7 +3921,7 @@ fn a_mid_merge_worktree_refuses_to_move() {
     fs::write(git_dir(&worktree).join("MERGE_HEAD"), format!("{head}\n")).unwrap();
 
     let refused = fixture
-        .command(&["--machine", "mini", "resume", &session, "--prepare"])
+        .command(&["session", "send", &session, "--to", "mini"])
         .current_dir(&worktree)
         .output()
         .unwrap();
@@ -4386,7 +4050,7 @@ fn at_explore(db: &Path, task: &loopflow_execution::durable::TaskId) {
     let graph = serde_json::json!({"name": "feature", "steps": [{"Skill": {"skill": {"name": "explore"}, "id": null, "interactive": true, "returns": null, "sources": []}}]});
     let db = rusqlite::Connection::open(db).unwrap();
     db.execute(
-        "INSERT INTO task_graphs(task_id,graph,step,updated_at) VALUES(?1,?2,'explore',1)",
+        "INSERT INTO runs(task_id,graph,step,updated_at) VALUES(?1,?2,'explore',1)",
         rusqlite::params![task.as_str(), graph.to_string()],
     )
     .unwrap();
@@ -4403,6 +4067,22 @@ fn task_move_carries_ownership_graph_and_session() {
     at_explore(&fixture.root.path().join("local/loopflow.db"), &task);
     let session = claude_conversation(&fixture, &worktree, "0199a213-81c0-7800-8aa1-bbab2a035a55");
     fs::write(worktree.join("notes.txt"), "uncommitted\n").unwrap();
+    // Open to a person, with a steer no Session has read yet.
+    plan.local
+        .set_work_attended(
+            &loopflow_model::id::WorkId::parse(task.as_str()).unwrap(),
+            true,
+            None,
+        )
+        .unwrap();
+    let opened = plan.local.task_open_at(&task).unwrap();
+    plan.local
+        .save_steer(
+            &loopflow_model::durable::WorkRef::Task(task.clone()),
+            &loopflow_model::durable::Author::Named("Jack".into()),
+            "keep existing session keys valid",
+        )
+        .unwrap();
 
     let output = fixture
         .command(&["task", "move", task.as_str(), "--machine", "mini", "--json"])
@@ -4435,12 +4115,19 @@ fn task_move_carries_ownership_graph_and_session() {
         rusqlite::Connection::open(fixture.root.path().join("remote/store/loopflow.db")).unwrap();
     let step: String = remote_db
         .query_row(
-            "SELECT step FROM task_graphs WHERE task_id=?1",
+            "SELECT step FROM primary_runs WHERE task_id=?1",
             [task.as_str()],
             |row| row.get(0),
         )
         .unwrap();
     assert_eq!(step, "explore");
+    // It stays open to the person and still has the unread steer to read.
+    assert_eq!(plan.remote.task_open_at(&task).unwrap(), opened);
+    assert_eq!(
+        plan.remote.pending_task_steers(&task).unwrap(),
+        plan.local.pending_task_steers(&task).unwrap()
+    );
+    assert_eq!(plan.remote.pending_task_steers(&task).unwrap().len(), 1);
     // Its conversation came along as the Task's Session, in the Task's checkout.
     let moved = plan.remote.session(&session).unwrap().unwrap();
     assert!(moved.completed_at.is_none());
@@ -4457,7 +4144,7 @@ fn task_move_carries_ownership_graph_and_session() {
         mini
     );
     let resumed = fixture
-        .command(&["resume", "--task", task.as_str(), "--prepare", "--json"])
+        .command(&["--work", task.as_str(), "resume", "--prepare", "--json"])
         .current_dir(&plan.local_path)
         .output()
         .unwrap();
@@ -4465,6 +4152,278 @@ fn task_move_carries_ownership_graph_and_session() {
     let resumed: Value = serde_json::from_slice(&resumed.stdout).unwrap();
     assert_eq!(resumed["id"], session.as_str());
     assert_eq!(resumed["workspace"]["machine_id"], mini.as_str());
+}
+
+#[test]
+fn task_move_carries_unread_ancestor_direction() {
+    use loopflow_model::durable::{Author, TaskId, WorkRef};
+    use loopflow_storage::address::CanonicalRepo;
+    use loopflow_storage::sqlite::SqliteStore;
+    use loopflow_storage::steer::SteerDeliveryMode::Immediate;
+    use loopflow_storage::test_fixture::{attach_steer_session, conversation};
+
+    let fixture = preview_machines();
+    let plan = SharedPlan::cloned(&fixture);
+    let sibling = plan.task();
+    let (task, worktree) = placed_task(&plan, "carry-direction");
+    at_explore(&fixture.root.path().join("local/loopflow.db"), &task);
+    let wave = plan.remote.task(&task).unwrap().unwrap().wave_id.unwrap();
+    let thread = "0199a213-81c0-7800-8aa1-bbab2a035a62";
+    let session = claude_conversation(&fixture, &worktree, thread);
+    let other = plan
+        .remote
+        .create_task(&loopflow_execution::work::task::NewTask {
+            parent_task_id: None,
+            repository_id: plan.repository.clone(),
+            id: TaskId::new(),
+            project_id: None,
+            title: "Outside billing".into(),
+            description: String::new(),
+            due_date: None,
+        })
+        .unwrap();
+
+    let worker = |store: &SqliteStore, repo: &Path, task: &TaskId| {
+        let mut worker = conversation(None, Some(task.clone()), None);
+        worker.repo = Some(repo.to_str().unwrap().into());
+        worker.cwd = repo.into();
+        worker.input_published = true;
+        store.create_session_prepared(worker, None).unwrap().id
+    };
+    let local_sibling = worker(&plan.local, &plan.local_path, &sibling);
+    let remote_sibling = worker(&plan.remote, &plan.remote_path, &sibling);
+    let outside = worker(&plan.remote, &plan.remote_path, &other.id);
+    let wave_steer = |text| {
+        plan.local
+            .save_wave_steer(&wave, "Jack", text, Immediate)
+            .unwrap()
+    };
+    let seen = wave_steer("already delivered");
+    assert_eq!(
+        plan.local
+            .take_session_steers(&session, "Jack", "next")
+            .unwrap()[0],
+        seen
+    );
+    let task_steer = |task: &TaskId, text| {
+        plan.local
+            .save_steer(&WorkRef::Task(task.clone()), &Author::User, text)
+            .unwrap()
+    };
+    let withdrawn = wave_steer("withdrawn");
+    let cancelled = task_steer(&task, "cancelled");
+    for steer in [&withdrawn, &cancelled] {
+        assert!(matches!(
+            plan.local.retract_steer(&steer.id).unwrap(),
+            Some(loopflow_storage::steer::SteerRetraction::Retracted { .. })
+        ));
+    }
+    let private = plan
+        .local
+        .save_session_steer(&session, "Jack", "private", Immediate)
+        .unwrap();
+    let unrelated = task_steer(&sibling, "sibling only");
+    let ancestor = wave_steer("invoices before refunds");
+    let repo = plan
+        .local
+        .save_repository_steer(
+            &CanonicalRepo::from_canonical_path(plan.local_path.clone()),
+            "Jack",
+            "keep receipts",
+            Immediate,
+        )
+        .unwrap();
+    let direct = task_steer(&task, "check totals");
+    let packet = plan.local.pending_task_steers(&task).unwrap();
+    assert_eq!(packet.len(), 3);
+    assert!(plan.remote.pending_task_steers(&task).unwrap().is_empty());
+
+    let frozen = retry_move_after_lost_reply(&fixture, &plan, &task, &session);
+    assert_eq!(frozen.task.unwrap().steers, packet);
+    let moved = plan.remote.session(&session).unwrap().unwrap();
+    assert_eq!(moved.task_id.as_ref(), Some(&task));
+    assert_eq!(plan.remote.pending_task_steers(&task).unwrap(), packet);
+    for skipped in [&seen, &withdrawn, &cancelled, &private, &unrelated] {
+        assert!(plan
+            .remote
+            .steer_by_source(&skipped.source, &skipped.revision)
+            .unwrap()
+            .is_none());
+    }
+
+    let deliver = |store: &SqliteStore, id: &str, thread: &str| {
+        let adapter = attach_steer_session(store, id, thread);
+        let (steers, remaining) = store.claim_session_steers(&adapter, thread).unwrap();
+        assert_eq!(remaining, 0);
+        let ids = steers.iter().map(|s| s.id.clone()).collect::<Vec<_>>();
+        store.deliver_session_steers(id, &ids).unwrap();
+        assert!(store
+            .claim_session_steers(&adapter, thread)
+            .unwrap()
+            .0
+            .is_empty());
+        steers
+            .into_iter()
+            .map(|s| (s.source, s.revision))
+            .collect::<Vec<_>>()
+    };
+    let key = |s: &loopflow_storage::steer::Steer| (s.source.clone(), s.revision.clone());
+    assert_eq!(
+        deliver(&plan.remote, &session, thread),
+        [key(&ancestor), key(&repo), key(&direct)]
+    );
+    assert_eq!(
+        deliver(&plan.local, &local_sibling, "local-sibling"),
+        [key(&seen), key(&unrelated), key(&ancestor), key(&repo)]
+    );
+    assert!(!plan
+        .remote
+        .has_steers_to_wake(&remote_sibling, true)
+        .unwrap());
+    assert_eq!(
+        deliver(&plan.remote, &remote_sibling, "remote-sibling"),
+        [key(&ancestor), key(&repo)]
+    );
+    assert_eq!(deliver(&plan.remote, &outside, "outside"), [key(&repo)]);
+}
+
+fn retry_move_after_lost_reply(
+    fixture: &Machines,
+    plan: &SharedPlan,
+    task: &loopflow_model::durable::TaskId,
+    session: &str,
+) -> loopflow_execution::ops::work_move::packet::Move {
+    let mini = loopflow_execution::store::machines::local_machine(&plan.remote)
+        .unwrap()
+        .id;
+    let remote_lf = fixture.root.path().join("remote/.local/bin/lf");
+    let working = fs::read_to_string(&remote_lf).unwrap();
+    executable(
+        &remote_lf,
+        &working.replacen(
+            "exec ",
+            "case \"$*\" in *'session receive --receipt') \"$LF_BIN\" \"$@\" >/dev/null || exit 1; echo 'connection dropped' >&2; exit 1;; esac\nexec ",
+            1,
+        ),
+    );
+    let args = ["task", "move", task.as_str(), "--machine", "mini"];
+    let command = || {
+        fixture
+            .command(&args)
+            .current_dir(&plan.local_path)
+            .output()
+            .unwrap()
+    };
+    assert!(!command().status.success());
+    let sent = plan.local.task_move_in_flight(task).unwrap().unwrap();
+    let loopflow_storage::sqlite::work_moves::MoveStage::Sent { packet } = sent.stage else {
+        panic!("the dropped reply should leave the sent packet frozen");
+    };
+    let first = plan.remote.task_arrival_on(task, &mini).unwrap().unwrap();
+    assert_eq!(first.move_id, sent.move_id);
+    assert_eq!(plan.local.move_arrival(&sent.move_id).unwrap(), None);
+
+    executable(&remote_lf, &working);
+    assert_success(&command());
+    assert_eq!(
+        plan.local.move_arrival(&sent.move_id).unwrap(),
+        Some(first.clone()),
+        "the retry settles the laptop with mini's first receipt"
+    );
+    assert_eq!(
+        plan.remote.task_arrival_on(task, &mini).unwrap(),
+        Some(first)
+    );
+    assert!(plan.local.task_move_in_flight(task).unwrap().is_none());
+    let remote_db =
+        rusqlite::Connection::open(fixture.root.path().join("remote/store/loopflow.db")).unwrap();
+    for (sql, key) in [
+        (
+            "SELECT count(*) FROM work_moves WHERE work_id=?1",
+            task.as_str(),
+        ),
+        ("SELECT count(*) FROM runs WHERE task_id=?1", task.as_str()),
+        (
+            "SELECT count(*) FROM workspaces WHERE work_id=?1",
+            task.as_str(),
+        ),
+        ("SELECT count(*) FROM agent_sessions WHERE id=?1", session),
+    ] {
+        let count: i64 = remote_db.query_row(sql, [key], |row| row.get(0)).unwrap();
+        assert_eq!(count, 1, "{sql}");
+    }
+    serde_json::from_str(&packet).unwrap()
+}
+
+/// Antigravity keeps no transcript another Machine's `agy` can resume: its
+/// Task's conversation arrives as a fresh conversation seeded with its log.
+#[test]
+fn an_antigravity_tasks_conversation_arrives_seeded_from_its_log() {
+    let fixture = preview_machines();
+    let plan = SharedPlan::cloned(&fixture);
+    let (task, worktree) = placed_task(&plan, "agy-move");
+    at_explore(&fixture.root.path().join("local/loopflow.db"), &task);
+    let thread = "0199a213-81c0-7800-8aa1-bbab2a035a62";
+    let home = fixture.root.path().join("local");
+    let (session, input, _) =
+        support::prepare_conversation(&home, &worktree, "agy", "Rotate the session keys");
+    support::record_native(&home, &session, &input, thread);
+    let transcript = loopflow_harness::transcript::antigravity::file(
+        &home.join(".gemini/antigravity-cli"),
+        thread,
+    );
+    fs::create_dir_all(transcript.parent().unwrap()).unwrap();
+    fs::write(
+        &transcript,
+        [
+            serde_json::json!({"step_index":0,"type":"USER_INPUT","status":"DONE","created_at":"2026-12-06T08:41:18Z","source":"USER_EXPLICIT","content":"<USER_REQUEST>\nRotate the session keys.\n</USER_REQUEST>"}),
+            serde_json::json!({"step_index":1,"type":"PLANNER_RESPONSE","status":"DONE","created_at":"2026-12-06T08:41:22Z","source":"MODEL","model":"gemini-3.8-flash-high","content":"Keys rotate at the next login."}),
+        ]
+        .map(|row| row.to_string() + "\n")
+        .concat(),
+    )
+    .unwrap();
+    let bound = fixture
+        .command(&["session", "bind", &session, "--task", task.as_str()])
+        .current_dir(&worktree)
+        .output()
+        .unwrap();
+    assert_success(&bound);
+
+    let output = fixture
+        .command(&["task", "move", task.as_str(), "--machine", "mini"])
+        .current_dir(&plan.local_path)
+        .output()
+        .unwrap();
+    assert_success(&output);
+
+    let arrived = plan.remote.session(&session).unwrap().unwrap();
+    assert_eq!(arrived.provider.as_deref(), Some("agy"));
+    assert_eq!(arrived.task_id.as_ref(), Some(&task));
+    let seed = arrived.request.expect("the arrived Session's first turn");
+    assert!(
+        seed.starts_with("This is a restart of the conversation that began in agy."),
+        "{seed}"
+    );
+    assert!(seed.contains("conversation.md"), "{seed}");
+    assert!(seed.contains("Rotate the session keys."), "{seed}");
+    assert!(seed.contains("Keys rotate at the next login."), "{seed}");
+    // A fresh conversation: no provider thread carried over, no transcript written.
+    let remote_db =
+        rusqlite::Connection::open(fixture.root.path().join("remote/store/loopflow.db")).unwrap();
+    let thread_here: Option<String> = remote_db
+        .query_row(
+            "SELECT provider_thread FROM session_inputs WHERE session_id=?1 ORDER BY seq DESC LIMIT 1",
+            [&session],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(thread_here, None);
+    assert!(!loopflow_harness::transcript::antigravity::file(
+        &fixture.root.path().join("remote/.gemini/antigravity-cli"),
+        thread,
+    )
+    .exists());
 }
 
 #[test]
@@ -4505,7 +4464,7 @@ fn a_move_that_did_not_arrive_shows_in_status_and_the_same_command_delivers_it()
     assert!(!failed.status.success());
     let stderr = String::from_utf8_lossy(&failed.stderr);
     let name = plan.local.task(&task).unwrap().unwrap().identifier;
-    let retry = format!("lf task move {name} --machine mini");
+    let retry = format!("lf work move {name} --to mini");
     assert!(stderr.contains(&retry), "{stderr}");
     let take_back = format!("take back: lf task claim {name}");
     assert!(stderr.contains(&take_back), "{stderr}");
@@ -4520,11 +4479,11 @@ fn a_move_that_did_not_arrive_shows_in_status_and_the_same_command_delivers_it()
     assert_success(&status);
     let status = String::from_utf8_lossy(&status.stdout);
     assert!(status.contains("Moving to mini since"), "{status}");
-    assert!(status.contains("sent, not arrived"), "{status}");
+    assert!(status.contains("sent, arrival unknown"), "{status}");
     assert!(status.contains(&format!("retry: {retry}")), "{status}");
     assert!(status.contains(&take_back), "{status}");
     // The lists read the move the same way, not as a Task that runs on mini.
-    for args in [&["task", "list"][..], &["machine", "list"][..]] {
+    for args in [&["task", "list"][..], &["machine", "ls"][..]] {
         let listed = fixture
             .command(args)
             .current_dir(&plan.local_path)
@@ -4537,7 +4496,7 @@ fn a_move_that_did_not_arrive_shows_in_status_and_the_same_command_delivers_it()
             .find(|line| line.contains(&name))
             .unwrap_or_else(|| panic!("{name} missing from:\n{listed}"));
         assert!(row.contains("Moving to mini since"), "{row}");
-        assert!(row.contains("sent, not arrived"), "{row}");
+        assert!(row.contains("sent, arrival unknown"), "{row}");
     }
 
     // The retry delivers what was sent: nothing is committed or pushed again.
@@ -4567,12 +4526,7 @@ fn a_move_that_did_not_arrive_shows_in_status_and_the_same_command_delivers_it()
     assert!(plan.local.task_move_in_flight(&task).unwrap().is_none());
     assert_eq!(plan.remote.task_pause(&task).unwrap(), Some(hold));
     assert_eq!(plan.local.task_pause(&task).unwrap(), None);
-    assert!(plan
-        .remote
-        .task_conversations_here()
-        .unwrap()
-        .iter()
-        .any(|c| c.task == task));
+    assert!(plan.remote.task_primary(&task).unwrap().is_some());
     // The conversation that left with the first send arrived with the retry.
     let arrived = plan.remote.session(&session).unwrap().unwrap();
     assert!(arrived.completed_at.is_none());
@@ -4611,8 +4565,44 @@ fn a_failed_conversation_import_keeps_the_move_available_for_retry() {
         .output()
         .unwrap();
     assert!(!failed.status.success());
-    assert!(plan.remote.task(&task).unwrap().unwrap().worktree.is_some());
-    assert!(!plan.remote.task_move_arrived_on(&task, &mini).unwrap());
+    // Staging materialized the worktree on disk, but the transcript failure
+    // aborted before atomic SQLite commit: zero stranded target rows.
+    let staged_worktrees = git_worktree_paths(&plan.remote_path);
+    assert_eq!(
+        staged_worktrees.len(),
+        2,
+        "staged checkout worktree should exist on disk: {staged_worktrees:?}"
+    );
+    assert_eq!(plan.remote.task(&task).unwrap().unwrap().worktree, None);
+    assert!(
+        loopflow_execution::store::ownership::task_ownership(&plan.remote, &task)
+            .unwrap()
+            .owner
+            .is_none()
+    );
+    assert_eq!(plan.remote.task_arrival_on(&task, &mini).unwrap(), None);
+    assert!(plan.remote.session(&session).unwrap().is_none());
+    let remote_db =
+        rusqlite::Connection::open(fixture.root.path().join("remote/store/loopflow.db")).unwrap();
+    assert_row_counts(
+        &remote_db,
+        0,
+        &[
+            (
+                "SELECT count(*) FROM work_moves WHERE work_id=?1 AND state='arrived'",
+                task.as_str(),
+            ),
+            ("SELECT count(*) FROM runs WHERE task_id=?1", task.as_str()),
+            (
+                "SELECT count(*) FROM workspaces WHERE work_id=?1",
+                task.as_str(),
+            ),
+            (
+                "SELECT count(*) FROM agent_sessions WHERE id=?1",
+                session.as_str(),
+            ),
+        ],
+    );
 
     fs::remove_file(&blocked).unwrap();
     let retried = fixture
@@ -4621,7 +4611,20 @@ fn a_failed_conversation_import_keeps_the_move_available_for_retry() {
         .output()
         .unwrap();
     assert_success(&retried);
-    assert!(plan.remote.task_move_arrived_on(&task, &mini).unwrap());
+    assert!(plan.remote.task_arrival_on(&task, &mini).unwrap().is_some());
+    assert_eq!(
+        git_worktree_paths(&plan.remote_path),
+        staged_worktrees,
+        "retry should reuse the staged git worktree on disk"
+    );
+    let arrived_worktree = plan
+        .remote
+        .task(&task)
+        .unwrap()
+        .unwrap()
+        .worktree
+        .expect("retry commits workspace placement");
+    assert!(staged_worktrees.contains(&arrived_worktree));
     let arrived = plan.remote.session(&session).unwrap().unwrap();
     let project = fixture
         .root
@@ -4629,6 +4632,24 @@ fn a_failed_conversation_import_keeps_the_move_available_for_retry() {
         .join("remote/.claude/projects")
         .join(claude_project(&arrived.cwd));
     assert!(project.join(format!("{conversation}.jsonl")).is_file());
+    assert_row_counts(
+        &remote_db,
+        1,
+        &[
+            (
+                "SELECT count(*) FROM work_moves WHERE work_id=?1",
+                task.as_str(),
+            ),
+            (
+                "SELECT count(*) FROM workspaces WHERE work_id=?1",
+                task.as_str(),
+            ),
+            (
+                "SELECT count(*) FROM agent_sessions WHERE id=?1",
+                session.as_str(),
+            ),
+        ],
+    );
 }
 
 /// Mini never took the Task it was sent, and the laptop claims it back: the
@@ -4717,7 +4738,7 @@ fn retrying_a_move_after_a_run_keeps_the_destination_running() {
         &remote_lf,
         &working.replacen(
             "exec ",
-            r#"case "$*" in *'session receive') "$LF_BIN" "$@" >/dev/null || exit 1; exit 255;; esac
+            r#"case "$*" in *'session receive --receipt') "$LF_BIN" "$@" >/dev/null || exit 1; exit 255;; esac
 exec "#,
             1,
         ),
@@ -4750,7 +4771,7 @@ fn claiming_back_a_task_whose_arrival_answer_was_lost_leaves_it_on_its_target() 
         &remote_lf,
         &working.replacen(
             "exec ",
-            "case \"$*\" in *'session receive') \"$LF_BIN\" \"$@\" >/dev/null || exit 1; echo 'connection dropped' >&2; exit 1;; esac\nexec ",
+            "case \"$*\" in *'session receive --receipt') \"$LF_BIN\" \"$@\" >/dev/null || exit 1; echo 'connection dropped' >&2; exit 1;; esac\nexec ",
             1,
         ),
     );
@@ -4760,7 +4781,7 @@ fn claiming_back_a_task_whose_arrival_answer_was_lost_leaves_it_on_its_target() 
         .output()
         .unwrap();
     assert!(!failed.status.success());
-    assert!(plan.remote.task_move_arrived_on(&task, &mini).unwrap());
+    assert!(plan.remote.task_arrival_on(&task, &mini).unwrap().is_some());
     assert!(plan.local.task_move_in_flight(&task).unwrap().is_some());
 
     executable(&remote_lf, &working);
@@ -4798,115 +4819,6 @@ fn claiming_back_a_task_whose_arrival_answer_was_lost_leaves_it_on_its_target() 
         "{status}"
     );
     assert!(!status.contains("Moving to mini"), "{status}");
-}
-
-/// The laptop sent the Task and mini fell over receiving it. The same move
-/// addressed to mini from the laptop (`lf --machine mini task move X --machine
-/// mini`) runs on the laptop, which holds what it sent, and delivers it.
-#[test]
-fn a_sent_move_forwarded_to_its_target_delivers_what_was_sent() {
-    let fixture = preview_machines();
-    let plan = SharedPlan::cloned(&fixture);
-    let mini = loopflow_execution::store::machines::local_machine(&plan.remote)
-        .unwrap()
-        .id;
-    let (task, worktree) = placed_task(&plan, "forwarded-retry");
-    at_explore(&fixture.root.path().join("local/loopflow.db"), &task);
-    fs::write(worktree.join("notes.txt"), "sent once\n").unwrap();
-    let remote_lf = fixture.root.path().join("remote/.local/bin/lf");
-    let working = fs::read_to_string(&remote_lf).unwrap();
-    executable(
-        &remote_lf,
-        &working.replacen(
-            "#!/bin/sh\n",
-            "#!/bin/sh\ncase \"$*\" in *'session receive'*) case \"$*\" in *--check*) ;; *) echo 'mini fell over' >&2; exit 1;; esac;; esac\n",
-            1,
-        ),
-    );
-    let failed = fixture
-        .command(&["task", "move", task.as_str(), "--machine", "mini"])
-        .current_dir(&plan.local_path)
-        .output()
-        .unwrap();
-    assert!(!failed.status.success());
-    executable(&remote_lf, &working);
-
-    fs::write(worktree.join("notes.txt"), "edited after sending\n").unwrap();
-    let retried = fixture
-        .command(&[
-            "--machine",
-            "mini",
-            "task",
-            "move",
-            task.as_str(),
-            "--machine",
-            "mini",
-        ])
-        .current_dir(&plan.local_path)
-        .output()
-        .unwrap();
-    assert_success(&retried);
-    let stderr = String::from_utf8_lossy(&retried.stderr);
-    assert!(stderr.contains("move to mini"), "{stderr}");
-    assert!(!stderr.contains("Committed and pushed"), "{stderr}");
-    assert_eq!(
-        git(
-            plan._repos[0].bare_path(),
-            &["show", "forwarded-retry:notes.txt"]
-        ),
-        "sent once"
-    );
-    let owner = loopflow_execution::store::ownership::task_ownership(&plan.remote, &task)
-        .unwrap()
-        .owner
-        .unwrap();
-    assert_eq!(owner.machine.id, Some(mini));
-    assert!(plan.local.task_move_in_flight(&task).unwrap().is_none());
-}
-
-/// The laptop began moving the Task and was killed before sending it. The same
-/// move addressed to mini from the laptop runs on the laptop, which holds the
-/// move, and carries it on.
-#[test]
-fn a_leaving_move_forwarded_to_its_target_carries_on() {
-    let fixture = preview_machines();
-    let plan = SharedPlan::cloned(&fixture);
-    let mini = loopflow_execution::store::machines::local_machine(&plan.remote)
-        .unwrap()
-        .id;
-    let (task, worktree) = placed_task(&plan, "forwarded-leaving");
-    loopflow_execution::store::ownership::begin_task_move(&plan.local, &task, &mini).unwrap();
-    fs::write(worktree.join("notes.txt"), "halfway\n").unwrap();
-
-    let retried = fixture
-        .command(&[
-            "--machine",
-            "mini",
-            "task",
-            "move",
-            task.as_str(),
-            "--machine",
-            "mini",
-        ])
-        .current_dir(&plan.local_path)
-        .output()
-        .unwrap();
-    assert_success(&retried);
-    let stderr = String::from_utf8_lossy(&retried.stderr);
-    assert!(stderr.contains("Carrying on"), "{stderr}");
-    assert_eq!(
-        git(
-            plan._repos[0].bare_path(),
-            &["show", "forwarded-leaving:notes.txt"]
-        ),
-        "halfway"
-    );
-    let owner = loopflow_execution::store::ownership::task_ownership(&plan.remote, &task)
-        .unwrap()
-        .owner
-        .unwrap();
-    assert_eq!(owner.machine.id, Some(mini));
-    assert!(plan.local.task_move_in_flight(&task).unwrap().is_none());
 }
 
 /// The move reached mini's check but never arrived. Mini remembers which
@@ -5013,7 +4925,7 @@ fn checked_move_on_target(claim_back: bool) {
         .unwrap_or_else(|| panic!("{status}"));
     let identifier = plan.remote.task(&task).unwrap().unwrap().identifier;
     assert!(
-        retry.starts_with(&format!("task move {identifier} --machine ")),
+        retry.starts_with(&format!("work move {identifier} --to ")),
         "{status}"
     );
     if claim_back {
@@ -5237,12 +5149,12 @@ fn the_laptop_says_where_a_moved_task_runs_and_prunes_its_checkout() {
         .find(|line| line.trim_start().starts_with(&identifier))
         .unwrap_or_else(|| panic!("{identifier} missing from:\n{list}"));
     assert!(row.contains("Runs on mini since "), "{row}");
-    let machines = laptop(&["machine", "list"]);
+    let machines = laptop(&["machine", "ls"]);
     assert!(
         machines.contains(&format!("  {identifier} since ")),
         "{machines}"
     );
-    let listed = fixture.json(&["machine", "list", "mini", "--json"]);
+    let listed = fixture.json(&["machine", "ls", "mini", "--json"]);
     assert_eq!(listed[0]["tasks"][0]["id"], task.as_str());
     assert!(
         listed[0]["tasks"][0]["since"].as_i64().unwrap() > 0,
@@ -5256,61 +5168,6 @@ fn the_laptop_says_where_a_moved_task_runs_and_prunes_its_checkout() {
     );
     laptop(&["wt", "prune"]);
     assert!(!worktree.exists());
-}
-
-#[test]
-fn resume_task_on_another_machine_moves_the_task_there() {
-    let fixture = preview_machines();
-    let plan = SharedPlan::cloned(&fixture);
-    let mini = loopflow_execution::store::machines::local_machine(&plan.remote)
-        .unwrap()
-        .id;
-    let (task, worktree) = placed_task(&plan, "resume-task");
-    at_explore(&fixture.root.path().join("local/loopflow.db"), &task);
-    let session = claude_conversation(&fixture, &worktree, "0199a213-81c0-7800-8aa1-bbab2a035a56");
-
-    let resumed = fixture
-        .command(&[
-            "--machine",
-            "mini",
-            "resume",
-            "--task",
-            task.as_str(),
-            "--prepare",
-            "--json",
-        ])
-        .current_dir(&plan.local_path)
-        .output()
-        .unwrap();
-    assert_success(&resumed);
-    let resumed: Value = serde_json::from_slice(&resumed.stdout).unwrap();
-    assert_eq!(resumed["id"], session.as_str());
-    assert_eq!(resumed["workspace"]["machine_id"], mini.as_str());
-
-    // The same state `lf task move` reaches: ownership, graph and Session on mini.
-    let owner = loopflow_execution::store::ownership::task_ownership(&plan.remote, &task)
-        .unwrap()
-        .owner
-        .unwrap();
-    assert_eq!(owner.machine.id, Some(mini.clone()));
-    let step: String =
-        rusqlite::Connection::open(fixture.root.path().join("remote/store/loopflow.db"))
-            .unwrap()
-            .query_row(
-                "SELECT step FROM task_graphs WHERE task_id=?1",
-                [task.as_str()],
-                |row| row.get(0),
-            )
-            .unwrap();
-    assert_eq!(step, "explore");
-    let moved = plan.remote.session(&session).unwrap().unwrap();
-    assert_eq!(moved.task_id.as_ref(), Some(&task));
-    assert_eq!(
-        loopflow_execution::store::ownership::task_execution_route(&plan.local, &task)
-            .unwrap()
-            .machine_id,
-        mini
-    );
 }
 
 #[test]
@@ -5624,7 +5481,7 @@ fn mini_starts_nothing_for_a_task_that_moved_back() {
     let ships: i64 = rusqlite::Connection::open(&remote_db)
         .unwrap()
         .query_row(
-            "SELECT count(*) FROM graph_processes WHERE task_id=?1",
+            "SELECT count(*) FROM run_attempts WHERE task_id=?1",
             [task.as_str()],
             |row| row.get(0),
         )
@@ -5669,7 +5526,7 @@ fn task_move_leaves_a_live_graph_running_on_mini() {
         "at `",
         "Committed and pushed",
         "Arrived on mini",
-        "Running on mini as Graph run",
+        "Running on mini as Run",
     ] {
         assert!(stderr.contains(stage), "{stage:?} missing from:\n{stderr}");
     }
@@ -5840,7 +5697,7 @@ fn a_move_killed_while_leaving_shows_in_status_and_the_same_command_carries_it_o
     fs::write(worktree.join("step-edit.txt"), "halfway\n").unwrap();
 
     let name = plan.local.task(&task).unwrap().unwrap().identifier;
-    let retry = format!("lf task move {name} --machine mini");
+    let retry = format!("lf work move {name} --to mini");
     let status = fixture
         .command(&["task", "status", task.as_str()])
         .current_dir(&plan.local_path)
@@ -5862,7 +5719,7 @@ fn a_move_killed_while_leaving_shows_in_status_and_the_same_command_carries_it_o
     for stage in [
         "Carrying on".to_string(),
         format!("Arrived on mini (Graph at `{step}`)"),
-        "Running on mini as Graph run".into(),
+        "Running on mini as Run".into(),
     ] {
         assert!(stderr.contains(&stage), "{stage:?} missing from:\n{stderr}");
     }
@@ -6037,7 +5894,7 @@ fn a_moved_task_comes_back_with_the_same_command() {
         format!("Stopped {identifier} at `{step}`"),
         "Committed and pushed".into(),
         format!("Arrived on {laptop} (this Machine) (Graph at `{step}`)"),
-        format!("Running on {laptop} (this Machine) as Graph run"),
+        format!("Running on {laptop} (this Machine) as Run"),
     ] {
         assert!(stderr.contains(&stage), "{stage:?} missing from:\n{stderr}");
     }
@@ -6134,13 +5991,25 @@ fn start_hold_run(
     task: &loopflow_execution::durable::TaskId,
     worktree: &Path,
 ) -> std::process::Child {
+    start_gated_hold_run(fixture, task, task, worktree)
+}
+
+/// Run a 3-step route (`task status`, `task wait <gate>`, `breakpoint: demo`)
+/// on the laptop and return once `task wait` (node 1) is live. Completing
+/// `gate` on the destination lets node 1 finish immediately and park at `demo`.
+fn start_gated_hold_run(
+    fixture: &Machines,
+    task: &loopflow_execution::durable::TaskId,
+    gate: &loopflow_execution::durable::TaskId,
+    worktree: &Path,
+) -> std::process::Child {
     fs::create_dir_all(worktree.join(".lf/graphs")).unwrap();
     fs::write(
         worktree.join(".lf/graphs/hold.yaml"),
         // A first step that finishes, so restarting at the stopped step differs
         // from restarting the route.
         format!(
-            "- cmd: task status {task}\n- cmd: task wait {task} --timeout 120s\n- breakpoint: demo\n"
+            "- cmd: task status {task}\n- cmd: task wait {gate} --timeout 120s\n- breakpoint: demo\n"
         ),
     )
     .unwrap();
@@ -6164,6 +6033,616 @@ fn start_hold_run(
     run
 }
 
+fn assert_row_counts(db: &rusqlite::Connection, expected: i64, checks: &[(&str, &str)]) {
+    for &(sql, key) in checks {
+        let count: i64 = db.query_row(sql, [key], |row| row.get(0)).unwrap();
+        assert_eq!(count, expected, "{sql}");
+    }
+}
+
+/// Wrap the remote `lf` shim so `session receive --receipt` commits on mini
+/// then drops its reply; returns `(path, original_script)` to restore transport.
+fn drop_remote_arrival_reply(fixture: &Machines) -> (std::path::PathBuf, String) {
+    let remote_lf = fixture.root.path().join("remote/.local/bin/lf");
+    let working = fs::read_to_string(&remote_lf).unwrap();
+    executable(
+        &remote_lf,
+        &working.replacen(
+            "exec ",
+            "case \"$*\" in *'session receive --receipt') \"$LF_BIN\" \"$@\" >/dev/null || exit 1; echo 'connection dropped' >&2; exit 1;; esac\nexec ",
+            1,
+        ),
+    );
+    (remote_lf, working)
+}
+
+fn git_worktree_paths(repo: &Path) -> Vec<std::path::PathBuf> {
+    git(repo, &["worktree", "list", "--porcelain"])
+        .lines()
+        .filter_map(|line| line.strip_prefix("worktree "))
+        .map(|path| std::path::PathBuf::from(path).canonicalize().unwrap())
+        .collect()
+}
+
+fn step_executions(db: &Path, task: &loopflow_execution::durable::TaskId, node: i64) -> i64 {
+    rusqlite::Connection::open(db)
+        .unwrap()
+        .query_row(
+            "SELECT count(*) FROM run_steps s
+             JOIN run_attempts g ON g.lf_process_id=s.graph_lf_process_id
+             WHERE g.task_id=?1 AND s.node=?2",
+            rusqlite::params![task.as_str(), node],
+            |row| row.get(0),
+        )
+        .unwrap()
+}
+
+fn wait_for_parked_breakpoint(
+    store: &loopflow_storage::sqlite::SqliteStore,
+    db: &Path,
+    task: &loopflow_execution::durable::TaskId,
+) -> loopflow_storage::sqlite::task_work::SavedTaskGraphRow {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    while std::time::Instant::now() < deadline {
+        if let Some(row) = store.task_graph_row(task).unwrap() {
+            if row.breakpoint.is_some() && live_graph(db, task).is_none() {
+                return row;
+            }
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    panic!(
+        "Task {task} never parked at a breakpoint; current row: {:?}, live_graph: {:?}",
+        store.task_graph_row(task).unwrap(),
+        live_graph(db, task)
+    );
+}
+
+/// End-to-end Q4a proof: a Task with a live 3-step Run, bound Session, and
+/// direct/Wave/repository unread steers plus consumed/retracted/private/unrelated
+/// steers survives both an interrupted placement (before arrival receipt) and a
+/// subsequent lost arrival reply after target progress. Retrying from the source
+/// settles cleanly with a single owner, zero rewind, one Run execution of the
+/// stopped step, one steer delivery, zero leaked or re-created steers, and
+/// preserved sibling/outside steer scopes.
+#[test]
+fn moved_run_resumes_once_after_interrupted_placement_and_lost_reply() {
+    use loopflow_execution::ops::work_move::packet::Move;
+    use loopflow_execution::store::{machines, ownership};
+    use loopflow_model::durable::{Author, TaskId, WorkRef};
+    use loopflow_storage::address::CanonicalRepo;
+    use loopflow_storage::sqlite::work_moves::MoveStage;
+    use loopflow_storage::sqlite::SqliteStore;
+    use loopflow_storage::steer::SteerDeliveryMode::Immediate;
+    use loopflow_storage::test_fixture::{attach_steer_session, conversation};
+
+    let fixture = preview_machines();
+    let plan = SharedPlan::cloned(&fixture);
+    let lf = env!("CARGO_BIN_EXE_lf");
+    let local_home = fixture.root.path().join("local");
+    let remote_home = fixture.root.path().join("remote/store");
+    let local_db = local_home.join("loopflow.db");
+    let remote_db_path = remote_home.join("loopflow.db");
+    let _laptop = loopflow_test_support::MachineServer::start(lf, &local_home);
+    let _mini = loopflow_test_support::MachineServer::start(lf, &remote_home);
+    let _ended = EndRecorded(vec![local_home.clone(), remote_home.clone()]);
+
+    let mini = machines::local_machine(&plan.remote).unwrap().id;
+    let sibling = plan.task();
+    let gate = plan.task();
+    let (task, worktree) = placed_task(&plan, "q4a-resumes-once");
+    let wave = plan.remote.task(&task).unwrap().unwrap().wave_id.unwrap();
+    let thread = "0199a213-81c0-7800-8aa1-bbab2a035a71";
+    let session = claude_conversation(&fixture, &worktree, thread);
+    let other = plan
+        .remote
+        .create_task(&loopflow_execution::work::task::NewTask {
+            parent_task_id: None,
+            repository_id: plan.repository.clone(),
+            id: TaskId::new(),
+            project_id: None,
+            title: "Outside billing".into(),
+            description: String::new(),
+            due_date: None,
+        })
+        .unwrap();
+
+    let worker = |store: &SqliteStore, repo: &Path, work_task: &TaskId| {
+        let mut worker = conversation(None, Some(work_task.clone()), None);
+        worker.repo = Some(repo.to_str().unwrap().into());
+        worker.cwd = repo.into();
+        worker.input_published = true;
+        store.create_session_prepared(worker, None).unwrap().id
+    };
+    let local_sibling = worker(&plan.local, &plan.local_path, &sibling);
+    let remote_sibling = worker(&plan.remote, &plan.remote_path, &sibling);
+    let outside = worker(&plan.remote, &plan.remote_path, &other.id);
+
+    let wave_steer = |text| {
+        plan.local
+            .save_wave_steer(&wave, "Jack", text, Immediate)
+            .unwrap()
+    };
+    let seen = wave_steer("already delivered");
+    assert_eq!(
+        plan.local
+            .take_session_steers(&session, "Jack", "next")
+            .unwrap()[0],
+        seen
+    );
+    let task_steer = |work_task: &TaskId, text| {
+        plan.local
+            .save_steer(&WorkRef::Task(work_task.clone()), &Author::User, text)
+            .unwrap()
+    };
+    let withdrawn = wave_steer("withdrawn");
+    let cancelled = task_steer(&task, "cancelled");
+    for steer in [&withdrawn, &cancelled] {
+        assert!(matches!(
+            plan.local.retract_steer(&steer.id).unwrap(),
+            Some(loopflow_storage::steer::SteerRetraction::Retracted { .. })
+        ));
+    }
+    let private = plan
+        .local
+        .save_session_steer(&session, "Jack", "private", Immediate)
+        .unwrap();
+    let unrelated = task_steer(&sibling, "sibling only");
+    let ancestor = wave_steer("invoices before refunds");
+    let repo = plan
+        .local
+        .save_repository_steer(
+            &CanonicalRepo::from_canonical_path(plan.local_path.clone()),
+            "Jack",
+            "keep receipts",
+            Immediate,
+        )
+        .unwrap();
+    let direct = task_steer(&task, "check totals");
+    let packet_steers = plan.local.pending_task_steers(&task).unwrap();
+    assert_eq!(packet_steers.len(), 3);
+    assert!(plan.remote.pending_task_steers(&task).unwrap().is_empty());
+
+    // Start the 3-step live Run on the laptop; node 0 completes and node 1 holds.
+    let mut run = start_gated_hold_run(&fixture, &task, &gate, &worktree);
+    fs::write(worktree.join("step-edit.txt"), "halfway\n").unwrap();
+
+    // Step 1: Interrupt after checkout placement, before arrival receipt (blocked `.claude`).
+    let blocked = fixture.root.path().join("remote/.claude");
+    fs::write(&blocked, "blocks the transcript directory").unwrap();
+    let move_args = ["task", "move", task.as_str(), "--machine", "mini"];
+    let run_move = || {
+        fixture
+            .command(&move_args)
+            .current_dir(&plan.local_path)
+            .output()
+            .unwrap()
+    };
+    let failed_placement = run_move();
+    assert!(
+        exits_within_ten_seconds(&mut run),
+        "laptop Run outlived its stop during move"
+    );
+    assert!(!failed_placement.status.success());
+    assert!(live_graph(&local_db, &task).is_none());
+
+    let sent = plan.local.task_move_in_flight(&task).unwrap().unwrap();
+    let MoveStage::Sent { packet } = &sent.stage else {
+        panic!(
+            "interrupted placement should leave frozen Sent packet: {:?}",
+            sent.stage
+        );
+    };
+    let frozen: Move = serde_json::from_str(packet).unwrap();
+    let frozen_task = frozen.task.as_ref().expect("Task move payload");
+    assert_eq!(frozen_task.steers, packet_steers);
+    assert!(frozen_task.stopped.is_some());
+    assert!(
+        frozen_task
+            .graph
+            .as_ref()
+            .and_then(|graph| graph.run_start.as_ref())
+            .is_some(),
+        "frozen move must carry run_start cursor"
+    );
+
+    // Checkout worktree was staged on disk, while target DB has zero stranded state.
+    let staged_worktrees = git_worktree_paths(&plan.remote_path);
+    assert_eq!(staged_worktrees.len(), 2, "{staged_worktrees:?}");
+    assert_eq!(plan.remote.task(&task).unwrap().unwrap().worktree, None);
+    assert!(ownership::task_ownership(&plan.remote, &task)
+        .unwrap()
+        .owner
+        .is_none());
+    assert_eq!(plan.remote.task_arrival_on(&task, &mini).unwrap(), None);
+    assert_eq!(plan.remote.move_arrival(&sent.move_id).unwrap(), None);
+    assert!(plan.remote.task_graph_record(&task).unwrap().is_none());
+    assert!(plan.remote.pending_task_steers(&task).unwrap().is_empty());
+    assert!(plan.remote.session(&session).unwrap().is_none());
+    let remote_db = rusqlite::Connection::open(&remote_db_path).unwrap();
+    assert_row_counts(
+        &remote_db,
+        0,
+        &[
+            (
+                "SELECT count(*) FROM work_moves WHERE work_id=?1 AND state='arrived'",
+                task.as_str(),
+            ),
+            ("SELECT count(*) FROM runs WHERE task_id=?1", task.as_str()),
+            (
+                "SELECT count(*) FROM run_attempts WHERE task_id=?1",
+                task.as_str(),
+            ),
+            (
+                "SELECT count(*) FROM workspaces WHERE work_id=?1",
+                task.as_str(),
+            ),
+            (
+                "SELECT count(*) FROM agent_sessions WHERE id=?1",
+                session.as_str(),
+            ),
+        ],
+    );
+    let steer_rows_before: i64 = remote_db
+        .query_row("SELECT count(*) FROM steers", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(steer_rows_before, 0);
+
+    // Step 2: Unblock `.claude`, then drop the arrival reply AFTER target commits receipt.
+    fs::remove_file(&blocked).unwrap();
+    let (remote_lf, working) = drop_remote_arrival_reply(&fixture);
+    let dropped_reply = run_move();
+    assert!(!dropped_reply.status.success());
+
+    let still_sent = plan.local.task_move_in_flight(&task).unwrap().unwrap();
+    assert_eq!(still_sent.move_id, sent.move_id);
+    assert_eq!(plan.local.move_arrival(&sent.move_id).unwrap(), None);
+    let first = plan.remote.task_arrival_on(&task, &mini).unwrap().unwrap();
+    assert_eq!(first.move_id, sent.move_id);
+    assert_eq!(
+        ownership::task_ownership(&plan.remote, &task)
+            .unwrap()
+            .owner
+            .unwrap()
+            .machine
+            .id,
+        Some(mini.clone())
+    );
+    assert_eq!(
+        git_worktree_paths(&plan.remote_path),
+        staged_worktrees,
+        "retry reused staged git worktree"
+    );
+    let arrived_session = plan.remote.session(&session).unwrap().unwrap();
+    assert_eq!(arrived_session.task_id.as_ref(), Some(&task));
+    assert_eq!(
+        plan.remote.pending_task_steers(&task).unwrap(),
+        packet_steers
+    );
+    assert!(live_graph(&remote_db_path, &task).is_none());
+    let arrived_graph = plan.remote.task_graph_record(&task).unwrap().unwrap();
+    assert!(
+        plan.remote
+            .moved_run_awaiting_continuation(&task, &sent.move_id, &arrived_graph)
+            .unwrap(),
+        "untouched arrived Run should be awaiting single continuation"
+    );
+    assert_eq!(
+        remote_db
+            .query_row(
+                "SELECT count(*) FROM run_attempts WHERE task_id=?1",
+                [task.as_str()],
+                |row| row.get::<_, i64>(0),
+            )
+            .unwrap(),
+        0
+    );
+
+    // Step 3: Target advances the Run once (node 1 completes and parks at `demo`)
+    // and delivers steers once to the moved Session.
+    executable(&remote_lf, &working);
+    let remote_gate = plan.remote.task(&gate).unwrap().unwrap();
+    plan.remote
+        .complete_task_now(&remote_gate, None, None)
+        .unwrap();
+    let advance = fixture
+        .command(&["--machine", "mini", "task", "run", task.as_str()])
+        .current_dir(&plan.local_path)
+        .output()
+        .unwrap();
+    assert_success(&advance);
+    let parked = wait_for_parked_breakpoint(&plan.remote, &remote_db_path, &task);
+    assert_eq!(parked.step, "demo", "expected parked demo step: {parked:?}");
+    assert!(
+        parked.breakpoint.is_some(),
+        "expected parked demo breakpoint: {parked:?}"
+    );
+    assert_eq!(step_executions(&remote_db_path, &task, 0), 0);
+    assert_eq!(step_executions(&remote_db_path, &task, 1), 1);
+    assert!(
+        !plan
+            .remote
+            .moved_run_awaiting_continuation(&task, &sent.move_id, &arrived_graph)
+            .unwrap(),
+        "progressed target Run must not be considered awaiting continuation"
+    );
+
+    let deliver_with = |store: &SqliteStore,
+                        id: &str,
+                        adapter: &loopflow_storage::steer::SteerAdapter,
+                        thread_id: &str| {
+        let (steers, remaining) = store.claim_session_steers(adapter, thread_id).unwrap();
+        assert_eq!(remaining, 0);
+        let ids = steers.iter().map(|s| s.id.clone()).collect::<Vec<_>>();
+        store.deliver_session_steers(id, &ids).unwrap();
+        assert!(store
+            .claim_session_steers(adapter, thread_id)
+            .unwrap()
+            .0
+            .is_empty());
+        steers
+            .into_iter()
+            .map(|s| (s.source, s.revision))
+            .collect::<Vec<_>>()
+    };
+    let deliver = |store: &SqliteStore, id: &str, thread_id: &str| {
+        let adapter = attach_steer_session(store, id, thread_id);
+        deliver_with(store, id, &adapter, thread_id)
+    };
+    let key = |s: &loopflow_storage::steer::Steer| (s.source.clone(), s.revision.clone());
+    let session_adapter = attach_steer_session(&plan.remote, &session, thread);
+    let delivered = deliver_with(&plan.remote, &session, &session_adapter, thread);
+    assert_eq!(delivered.len(), 4, "{delivered:?}");
+    assert_eq!(&delivered[..3], &[key(&ancestor), key(&repo), key(&direct)]);
+    assert_eq!(delivered[3].0, format!("breakpoint:{task}"));
+    assert!(plan.remote.pending_task_steers(&task).unwrap().is_empty());
+
+    // Step 4: Retry `lf task move` from source after target progress.
+    let retried = run_move();
+    assert_success(&retried);
+    let retry_stderr = String::from_utf8_lossy(&retried.stderr);
+    assert!(retry_stderr.contains("Arrived on mini"), "{retry_stderr}");
+    assert!(
+        !retry_stderr.contains("Running on mini as Run"),
+        "retry after target progress must not resume the Run again:\n{retry_stderr}"
+    );
+
+    // Source settles on the original receipt with a single owner (`mini`).
+    assert_eq!(
+        plan.local.move_arrival(&sent.move_id).unwrap(),
+        Some(first.clone())
+    );
+    assert_eq!(
+        plan.remote.task_arrival_on(&task, &mini).unwrap(),
+        Some(first)
+    );
+    assert!(plan.local.task_move_in_flight(&task).unwrap().is_none());
+    for store in [&plan.local, &plan.remote] {
+        assert_eq!(
+            ownership::task_ownership(store, &task)
+                .unwrap()
+                .owner
+                .unwrap()
+                .machine
+                .id,
+            Some(mini.clone())
+        );
+    }
+
+    // Zero rewind on mini: still parked at `demo`, node 0 ran 0 times, node 1 ran once.
+    let after_retry = plan.remote.task_graph_row(&task).unwrap().unwrap();
+    assert_eq!(after_retry.breakpoint, parked.breakpoint);
+    assert_eq!(after_retry.step, parked.step);
+    assert!(live_graph(&remote_db_path, &task).is_none());
+    assert_eq!(step_executions(&remote_db_path, &task, 0), 0);
+    assert_eq!(step_executions(&remote_db_path, &task, 1), 1);
+
+    assert_row_counts(
+        &remote_db,
+        1,
+        &[
+            (
+                "SELECT count(*) FROM work_moves WHERE work_id=?1",
+                task.as_str(),
+            ),
+            ("SELECT count(*) FROM runs WHERE task_id=?1", task.as_str()),
+            (
+                "SELECT count(*) FROM run_attempts WHERE task_id=?1",
+                task.as_str(),
+            ),
+            (
+                "SELECT count(*) FROM workspaces WHERE work_id=?1",
+                task.as_str(),
+            ),
+            (
+                "SELECT count(*) FROM agent_sessions WHERE id=?1",
+                session.as_str(),
+            ),
+        ],
+    );
+
+    // Zero re-created pending steers, 1 delivery per steer (3 carried + 1 target breakpoint),
+    // zero leaked steers.
+    assert!(plan.remote.pending_task_steers(&task).unwrap().is_empty());
+    let delivered_count: i64 = remote_db
+        .query_row(
+            "SELECT count(*) FROM steer_delivered WHERE session_id=?1",
+            [session.as_str()],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(delivered_count, 4);
+    let total_steers_on_mini: i64 = remote_db
+        .query_row("SELECT count(*) FROM steers", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(total_steers_on_mini, 4);
+    assert!(plan
+        .remote
+        .claim_session_steers(&session_adapter, thread)
+        .unwrap()
+        .0
+        .is_empty());
+    for skipped in [&seen, &withdrawn, &cancelled, &private, &unrelated] {
+        assert!(plan
+            .remote
+            .steer_by_source(&skipped.source, &skipped.revision)
+            .unwrap()
+            .is_none());
+    }
+
+    // Preserved sibling and outside scopes (remote_sibling stays unwoken).
+    assert_eq!(
+        deliver(&plan.local, &local_sibling, "local-sibling"),
+        [key(&seen), key(&unrelated), key(&ancestor), key(&repo)]
+    );
+    assert!(!plan
+        .remote
+        .has_steers_to_wake(&remote_sibling, true)
+        .unwrap());
+    assert_eq!(
+        deliver(&plan.remote, &remote_sibling, "remote-sibling"),
+        [key(&ancestor), key(&repo)]
+    );
+    assert_eq!(deliver(&plan.remote, &outside, "outside"), [key(&repo)]);
+}
+
+/// Companion to `moved_run_resumes_once_after_interrupted_placement_and_lost_reply`:
+/// when the arrival reply drops BEFORE the destination touches the arrived Run,
+/// retrying `lf task move` resumes the stopped Run automatically once (without
+/// rewinding to step 0), and any further duplicate receive refuses to resume again.
+#[test]
+fn moved_run_resumes_once_when_lost_reply_preceded_target_progress() {
+    use loopflow_execution::ops::work_move::packet::MoveReceipt;
+    use loopflow_execution::store::machines;
+    use loopflow_storage::sqlite::work_moves::MoveStage;
+    use std::io::Seek;
+
+    let fixture = preview_machines();
+    let plan = SharedPlan::cloned(&fixture);
+    let lf = env!("CARGO_BIN_EXE_lf");
+    let local_home = fixture.root.path().join("local");
+    let remote_home = fixture.root.path().join("remote/store");
+    let remote_db_path = remote_home.join("loopflow.db");
+    let _laptop = loopflow_test_support::MachineServer::start(lf, &local_home);
+    let _mini = loopflow_test_support::MachineServer::start(lf, &remote_home);
+    let _ended = EndRecorded(vec![local_home.clone(), remote_home.clone()]);
+
+    let mini = machines::local_machine(&plan.remote).unwrap().id;
+    let gate = plan.task();
+    let (task, worktree) = placed_task(&plan, "lost-reply-before-progress");
+    let mut run = start_gated_hold_run(&fixture, &task, &gate, &worktree);
+
+    // Drop the arrival reply AFTER mini commits the arrival receipt.
+    let (remote_lf, working) = drop_remote_arrival_reply(&fixture);
+    let move_args = ["task", "move", task.as_str(), "--machine", "mini"];
+    let run_move = || {
+        fixture
+            .command(&move_args)
+            .current_dir(&plan.local_path)
+            .output()
+            .unwrap()
+    };
+    let dropped = run_move();
+    assert!(
+        exits_within_ten_seconds(&mut run),
+        "laptop Run outlived its stop during move"
+    );
+    assert!(!dropped.status.success());
+
+    let sent = plan.local.task_move_in_flight(&task).unwrap().unwrap();
+    let MoveStage::Sent { packet } = sent.stage else {
+        panic!("expected frozen Sent packet after lost reply");
+    };
+    let first = plan.remote.task_arrival_on(&task, &mini).unwrap().unwrap();
+    assert_eq!(first.move_id, sent.move_id);
+    assert_eq!(plan.local.move_arrival(&sent.move_id).unwrap(), None);
+    assert!(live_graph(&remote_db_path, &task).is_none());
+    let remote_db = rusqlite::Connection::open(&remote_db_path).unwrap();
+    assert_eq!(
+        remote_db
+            .query_row(
+                "SELECT count(*) FROM run_attempts WHERE task_id=?1",
+                [task.as_str()],
+                |row| row.get::<_, i64>(0),
+            )
+            .unwrap(),
+        0
+    );
+
+    // Restore transport and complete `gate` on mini so resuming node 1 finishes
+    // immediately and parks at `breakpoint: demo`.
+    executable(&remote_lf, &working);
+    let remote_gate = plan.remote.task(&gate).unwrap().unwrap();
+    plan.remote
+        .complete_task_now(&remote_gate, None, None)
+        .unwrap();
+
+    // Retry from source: mini sees the untouched arrival Run and tells laptop to
+    // resume it once.
+    let retried = run_move();
+    assert_success(&retried);
+    let stderr = String::from_utf8_lossy(&retried.stderr);
+    assert!(
+        stderr.contains("Running on mini as Run"),
+        "retry before target progress should resume stopped Run once:\n{stderr}"
+    );
+    let parked = wait_for_parked_breakpoint(&plan.remote, &remote_db_path, &task);
+    assert_eq!(parked.step, "demo", "{parked:?}");
+    assert!(parked.breakpoint.is_some(), "{parked:?}");
+    assert_eq!(
+        plan.local.move_arrival(&sent.move_id).unwrap(),
+        Some(first.clone())
+    );
+    assert!(plan.local.task_move_in_flight(&task).unwrap().is_none());
+    assert_eq!(step_executions(&remote_db_path, &task, 0), 0);
+    assert_eq!(step_executions(&remote_db_path, &task, 1), 1);
+    assert_row_counts(
+        &remote_db,
+        1,
+        &[
+            (
+                "SELECT count(*) FROM work_moves WHERE work_id=?1",
+                task.as_str(),
+            ),
+            ("SELECT count(*) FROM runs WHERE task_id=?1", task.as_str()),
+            (
+                "SELECT count(*) FROM run_attempts WHERE task_id=?1",
+                task.as_str(),
+            ),
+            (
+                "SELECT count(*) FROM workspaces WHERE work_id=?1",
+                task.as_str(),
+            ),
+        ],
+    );
+
+    // A further replay of the same frozen Move packet returns the original
+    // receipt with `continue_stopped: false` and leaves the parked Run untouched.
+    let input = tempfile::tempfile().unwrap();
+    let mut writer = input.try_clone().unwrap();
+    writer.write_all(packet.as_bytes()).unwrap();
+    writer.rewind().unwrap();
+    let replayed = fixture
+        .command(&["--machine", "mini", "session", "receive", "--receipt"])
+        .stdin(input)
+        .output()
+        .unwrap();
+    assert_success(&replayed);
+    let reply: MoveReceipt = serde_json::from_slice(&replayed.stdout).unwrap();
+    assert_eq!(reply.receipt, first);
+    assert!(!reply.continue_stopped);
+    assert_eq!(step_executions(&remote_db_path, &task, 0), 0);
+    assert_eq!(step_executions(&remote_db_path, &task, 1), 1);
+    assert_eq!(
+        plan.remote
+            .task_graph_row(&task)
+            .unwrap()
+            .unwrap()
+            .breakpoint,
+        parked.breakpoint
+    );
+}
+
 /// Whether `run` exits within ten seconds; kills it if not.
 fn exits_within_ten_seconds(run: &mut std::process::Child) -> bool {
     let exited = (0..100).any(|_| {
@@ -6182,7 +6661,7 @@ fn live_graph(db: &Path, task: &loopflow_execution::durable::TaskId) -> Option<S
     rusqlite::Connection::open(db)
         .unwrap()
         .query_row(
-            "SELECT lf_process_id FROM task_graphs WHERE task_id=?1 AND run_pid IS NOT NULL",
+            "SELECT lf_process_id FROM primary_runs WHERE task_id=?1 AND run_pid IS NOT NULL",
             [task.as_str()],
             |row| row.get(0),
         )
@@ -6191,16 +6670,7 @@ fn live_graph(db: &Path, task: &loopflow_execution::durable::TaskId) -> Option<S
 }
 
 fn first_steps_run(db: &Path, task: &loopflow_execution::durable::TaskId) -> i64 {
-    rusqlite::Connection::open(db)
-        .unwrap()
-        .query_row(
-            "SELECT count(*) FROM graph_process_steps s
-             JOIN graph_processes g ON g.lf_process_id=s.graph_lf_process_id
-             WHERE g.task_id=?1 AND s.node=0",
-            [task.as_str()],
-            |row| row.get(0),
-        )
-        .unwrap()
+    step_executions(db, task, 0)
 }
 
 /// Whether the hold Graph's `task wait` step (node 1) recorded in `db` is
@@ -6211,7 +6681,7 @@ fn wait_step_live(db: &Path) -> bool {
         let waiting: i64 = rusqlite::Connection::open(db)
             .and_then(|sql| {
                 sql.query_row(
-                    "SELECT count(*) FROM graph_process_steps
+                    "SELECT count(*) FROM run_steps
                      WHERE node=1 AND pid IS NOT NULL AND ended_at IS NULL",
                     [],
                     |row| row.get(0),
@@ -6290,7 +6760,7 @@ fn resuming_a_task_conversation_on_mini_moves_its_task() {
             rusqlite::Connection::open(fixture.root.path().join(db))
                 .unwrap()
                 .prepare(
-                    "SELECT from_machine_id,to_machine_id,state FROM task_moves WHERE task_id=?1",
+                    "SELECT from_machine_id,to_machine_id,state FROM work_moves WHERE work_id=?1",
                 )
                 .unwrap()
                 .query_map([task.as_str()], |row| {
@@ -6306,7 +6776,7 @@ fn resuming_a_task_conversation_on_mini_moves_its_task() {
         );
     }
     let resumed = fixture
-        .command(&["resume", "--task", task.as_str(), "--prepare", "--json"])
+        .command(&["resume", "--work", task.as_str(), "--prepare", "--json"])
         .current_dir(&plan.local_path)
         .output()
         .unwrap();
@@ -6383,39 +6853,6 @@ fn a_handed_back_tasks_conversation_resumes_here() {
     assert_eq!(resumed["workspace"]["machine_id"], laptop.as_str());
 }
 
-/// A Task with two conversations: resuming the one that is not its primary
-/// on mini moves the Task with that one, and mini resumes it.
-#[test]
-fn resuming_a_tasks_other_conversation_on_mini_carries_that_one() {
-    let fixture = preview_machines();
-    let plan = SharedPlan::cloned(&fixture);
-    let mini = loopflow_execution::store::machines::local_machine(&plan.remote)
-        .unwrap()
-        .id;
-    let (task, worktree) = placed_task(&plan, "two-conversations");
-    let first = claude_conversation(&fixture, &worktree, "0199a213-81c0-7800-8aa1-bbab2a035a5a");
-    let other = claude_conversation(&fixture, &worktree, "0199a213-81c0-7800-8aa1-bbab2a035a5b");
-    assert_ne!(first, other);
-
-    let resumed = fixture
-        .command(&["--machine", "mini", "resume", &other, "--prepare", "--json"])
-        .current_dir(&worktree)
-        .output()
-        .unwrap();
-    assert_success(&resumed);
-    let resumed: Value = serde_json::from_slice(&resumed.stdout).unwrap();
-    assert_eq!(resumed["id"], other.as_str());
-    assert_eq!(
-        loopflow_execution::store::ownership::task_execution_route(&plan.remote, &task)
-            .unwrap()
-            .machine_id,
-        mini
-    );
-    let there = plan.remote.session(&other).unwrap().unwrap();
-    assert!(there.completed_at.is_none());
-    assert_eq!(there.task_id.as_ref(), Some(&task));
-}
-
 #[test]
 fn a_moved_session_clones_its_repository_where_none_is_checked_out() {
     let fixture = preview_machines();
@@ -6435,19 +6872,7 @@ fn a_moved_session_clones_its_repository_where_none_is_checked_out() {
     .unwrap();
     let session = claude_conversation(&fixture, &worktree, "0199a213-81c0-7800-8aa1-bbab2a035a57");
 
-    let moved = fixture
-        .command(&[
-            "--machine",
-            "mini",
-            "resume",
-            &session,
-            "--prepare",
-            "--json",
-        ])
-        .current_dir(&worktree)
-        .output()
-        .unwrap();
-    assert_success(&moved);
+    move_session_to_mini(&fixture, &worktree, &session);
     let remote = loopflow_execution::store::open_sqlite(
         &fixture.root.path().join("remote/store/loopflow.db"),
     )
@@ -6510,6 +6935,619 @@ fn served(fixture: &Machines) -> (Child, String) {
         );
         std::thread::sleep(Duration::from_millis(20));
     }
+}
+
+#[test]
+fn harness_catalog_discovers_models_on_the_owning_machine_and_refreshes() {
+    use loopflow::lf::commands::read::Read;
+    use loopflow_execution::machine::client::Connection;
+    use loopflow_model::contract::{HarnessCatalog, ModelSwitchCapability};
+
+    let fixture = preview_machines();
+    let (plan, task) = task_on_mini(&fixture);
+    let remote = loopflow_execution::store::machines::local_machine(&plan.remote)
+        .unwrap()
+        .id;
+    let bin = fixture.root.path().join("bin");
+    executable(
+        &bin.join("codex"),
+        r#"#!/bin/sh
+[ "$1" = app-server ] || exit 1
+read -r line
+printf '%s\n' '{"id":1,"result":{}}'
+read -r line
+read -r line
+case "$line" in *model/list*) ;; *) exit 1;; esac
+printf '%s\n' '{"id":2,"result":{"data":[{"id":"gpt","displayName":"GPT","isDefault":true},{"id":"hidden","displayName":"Hidden","isDefault":false,"hidden":true}],"nextCursor":null}}'
+"#,
+    );
+    executable(
+        &bin.join("agy"),
+        "#!/bin/sh\nprintf 'Fetching available models...\\nexample\\tExample Model\\n'\n",
+    );
+    executable(
+        &bin.join("opencode"),
+        "#!/bin/sh\nprintf '%s\\n' opencode/example opencode/claude-excluded\n",
+    );
+    let pi = |model: &str| {
+        format!("#!/bin/sh\nprintf '%s\\n' 'provider model context' 'openai {model} 1M'\n")
+    };
+    executable(&bin.join("pi"), &pi("local-model"));
+    executable(
+        &fixture.root.path().join("remote/.local/bin/pi"),
+        &pi("remote-model"),
+    );
+    executable(
+        &fixture.root.path().join("remote/.local/bin/agy"),
+        "#!/bin/sh\nexec sleep 30\n",
+    );
+    executable(
+        &fixture.root.path().join("remote/.local/bin/opencode"),
+        "#!/bin/sh\nprintf '%s\\n' opencode/remote-example\n",
+    );
+
+    let (_server, socket) = served(&fixture);
+    let _mini = served_mini(&fixture);
+    let mut client = Connection::open_at(Path::new(&socket)).unwrap();
+    let mut catalog = |work, machine, refresh| {
+        let answer = client
+            .query(&Read::HarnessCatalog {
+                work_id: work,
+                machine,
+                refresh,
+            })
+            .unwrap();
+        serde_json::from_value::<HarnessCatalog>(answer.result).unwrap()
+    };
+    let local = catalog(None, None, false);
+    assert_eq!(
+        local
+            .harnesses
+            .iter()
+            .map(|entry| entry.harness.as_str())
+            .collect::<Vec<_>>(),
+        ["claude", "codex", "agy", "opencode", "pi"]
+    );
+    let [claude, codex, agy, opencode, local_pi] = local.harnesses.as_slice() else {
+        panic!("expected five harnesses");
+    };
+    assert_eq!(claude.models[1].id, "sonnet");
+    assert_eq!(codex.models.len(), 1);
+    assert!(codex.models[0].is_default);
+    assert!(agy.installed);
+    assert_eq!(agy.models[0].label, "Example Model");
+    assert_eq!(opencode.models.len(), 1);
+    assert_eq!(opencode.models[0].id, "opencode/example");
+    assert_eq!(
+        local_pi.model_switch,
+        ModelSwitchCapability::LiveModelSwitch
+    );
+    assert_eq!(local_pi.models[0].id, "openai/local-model");
+
+    executable(&bin.join("pi"), &pi("refreshed-model"));
+    assert_eq!(catalog(None, None, false), local);
+    let refreshed = catalog(None, None, true);
+    assert_eq!(
+        refreshed.harnesses[4].models[0].id,
+        "openai/refreshed-model"
+    );
+
+    let by_machine = catalog(None, Some(remote), false);
+    assert_eq!(by_machine.harnesses[4].models[0].id, "openai/remote-model");
+    assert!(by_machine.harnesses[2]
+        .models_error
+        .as_deref()
+        .is_some_and(|error| error.contains("deadline exceeded")));
+    assert_eq!(
+        by_machine.harnesses[3].models[0].id,
+        "opencode/remote-example"
+    );
+    assert_eq!(catalog(Some(task.to_string()), None, false), by_machine);
+}
+
+#[test]
+fn session_switch_routes_to_the_owning_machine() {
+    use loopflow::lf::commands::read::Read;
+    use loopflow::server::wire::{Operation, ServerOperation};
+    use loopflow_execution::machine::client::Connection;
+
+    let fixture = preview_machines();
+    let (plan, task) = task_on_mini(&fixture);
+    let id = "session_00000000000040008000000000000000";
+    for store in [&plan.local, &plan.remote] {
+        store.test_session(id, &loopflow_storage::session_record::new_artifact_key());
+    }
+    let _mini = served_mini(&fixture);
+    let (_laptop, socket) = served(&fixture);
+    let mut connection = Connection::open_at(Path::new(&socket)).unwrap();
+    let mut phone = PairedPhone::pair(&fixture, &mut connection);
+    let result = phone.request(Operation::Server(ServerOperation::SessionRestart {
+        session_id: id.into(),
+        work_id: Some(loopflow_model::id::WorkId::parse(task.as_str()).unwrap()),
+        machine: None,
+        agent: Some("pi:openai/next".into()),
+        fresh_thread: false,
+        confirm_restart: false,
+        creation_id: "restart-on-mini".into(),
+    }));
+    assert_eq!(result["outcome"], "updated_for_next_start");
+    assert!(plan.local.pending_session_move(id).unwrap().is_none());
+    assert_eq!(
+        plan.remote.pending_session_move(id).unwrap().as_deref(),
+        Some("pi:openai/next"),
+    );
+    let page = phone.request(Operation::Read(Read::SessionTranscript {
+        session_id: id.into(),
+        work_id: Some(loopflow_model::id::WorkId::parse(task.as_str()).unwrap()),
+        before: None,
+        machine: None,
+    }));
+    assert_eq!(page["session"]["harness"], "pi");
+    assert_eq!(page["session"]["model"], "openai/next");
+    assert!(page["session"]["model_switch"].is_null());
+    assert!(plan.remote.session_attachment(id).unwrap().is_none());
+}
+
+#[test]
+fn session_image_save_uploads_from_phone_to_the_work_owner() {
+    use base64::Engine as _;
+    use loopflow::server::wire::{ClientMessage, Operation, ServerOperation, MAX_MESSAGE};
+    use loopflow_execution::machine::client::Connection;
+    use loopflow_model::contract::{ImageBase64, SessionImageSaved};
+    use tokio_tungstenite::tungstenite::Message;
+
+    let fixture = preview_machines();
+    let (plan, task) = task_on_mini(&fixture);
+    let session = loopflow_model::id::LfSessionId::from("session_00000000000040008000000000000000");
+    let nested = plan.remote_path.join("subdirectory");
+    fs::create_dir(&nested).unwrap();
+    for (store, cwd) in [(&plan.local, &plan.local_path), (&plan.remote, &nested)] {
+        store.test_session(
+            &session,
+            &loopflow_storage::session_record::new_artifact_key(),
+        );
+        rusqlite::Connection::open(store.path().unwrap())
+            .unwrap()
+            .execute(
+                "UPDATE agent_sessions SET cwd=?1, task_id=?2 WHERE id=?3",
+                [cwd.to_str().unwrap(), task.as_str(), session.as_str()],
+            )
+            .unwrap();
+    }
+    let _mini = served_mini(&fixture);
+    let (_laptop, socket) = served(&fixture);
+    let mut connection = Connection::open_at(Path::new(&socket)).unwrap();
+    let mut phone = PairedPhone::pair(&fixture, &mut connection);
+    let mut bytes = b"\x89PNG\r\n\x1a\n".to_vec();
+    bytes.resize(MAX_MESSAGE, 42);
+    let content_base64 = ImageBase64(base64::engine::general_purpose::STANDARD.encode(&bytes));
+    let operation = |machine| ServerOperation::SessionImageSave {
+        session_id: session.clone(),
+        work_id: Some(loopflow_model::id::WorkId::parse(task.as_str()).unwrap()),
+        machine,
+        name: "Phone screenshot".into(),
+        content_base64: content_base64.clone(),
+    };
+    let request = serde_json::to_string(&ClientMessage::Request {
+        id: "image".into(),
+        operation: Operation::Server(operation(None)),
+        idempotency_key: None,
+    })
+    .unwrap();
+    assert!(request.len() > MAX_MESSAGE);
+    let issued = phone.request(Operation::Server(ServerOperation::RequestUpload {
+        bytes: request.len(),
+    }));
+    let mut upload = tailscale::connect(phone.port, &phone.pem, "/v1/ticket").unwrap();
+    PairedPhone::send(
+        &mut upload,
+        ClientMessage::Attach {
+            ticket: issued["ticket"].as_str().unwrap().into(),
+        },
+    );
+    assert_eq!(tailscale::text(&mut upload)["type"], "admitted");
+    upload.send(Message::text(request)).unwrap();
+    let reply = tailscale::text(&mut phone.control);
+    assert_eq!(reply["type"], "response", "{reply}");
+    assert_eq!(reply["id"], "image");
+    let saved: SessionImageSaved = serde_json::from_value(reply["result"].clone()).unwrap();
+    assert!(saved
+        .path
+        .starts_with(".lf/scratch/attachments/Phone-screenshot-"));
+    assert!(saved.path.ends_with(".png"));
+    assert_eq!(saved.byte_count, bytes.len());
+    assert_eq!(fs::read(plan.remote_path.join(&saved.path)).unwrap(), bytes);
+    assert!(!plan.local_path.join(".lf/scratch/attachments").exists());
+    assert!(git(&plan.remote_path, &["status", "--porcelain"]).is_empty());
+
+    // An explicit request to the previous owner must still refuse to write there.
+    let laptop = loopflow_execution::store::machines::local_machine(&plan.local).unwrap();
+    let error = connection.request(operation(Some(laptop.id))).unwrap_err();
+    assert_eq!(
+        loopflow_execution::engine::Error::refused(
+            &error,
+            loopflow_execution::engine::ErrorCode::Unavailable,
+        )
+        .code,
+        loopflow_execution::engine::ErrorCode::Conflict
+    );
+    assert!(!plan.local_path.join(".lf/scratch/attachments").exists());
+}
+
+#[test]
+fn session_image_save_requires_an_existing_checkout_and_open_session() {
+    use loopflow::server::wire::ServerOperation;
+    use loopflow_execution::engine::{Error, ErrorCode};
+    use loopflow_execution::machine::client::Connection;
+    use loopflow_model::contract::ImageBase64;
+
+    let fixture = Machines::new();
+    let home = fixture.root.path().join("local");
+    let store = loopflow_execution::store::open_sqlite(&home.join("loopflow.db")).unwrap();
+    let repo = loopflow_test_support::TestRepo::new();
+    let session = loopflow_model::id::LfSessionId::from("session_00000000000040008000000000000000");
+    let (_server, socket) = served(&fixture);
+    let mut client = Connection::open_at(Path::new(&socket)).unwrap();
+    let save = || ServerOperation::SessionImageSave {
+        session_id: session.clone(),
+        work_id: None,
+        machine: None,
+        name: "paste".into(),
+        content_base64: ImageBase64("/9j/".into()),
+    };
+    let refusal = |client: &mut Connection, code| {
+        let error = client.request(save()).unwrap_err();
+        Error::refused(&error, ErrorCode::Unavailable).code == code
+    };
+    assert!(refusal(&mut client, ErrorCode::NotFound));
+    store.test_session(
+        &session,
+        &loopflow_storage::session_record::new_artifact_key(),
+    );
+    assert!(refusal(&mut client, ErrorCode::NotFound));
+    let db = rusqlite::Connection::open(store.path().unwrap()).unwrap();
+    db.execute(
+        "UPDATE agent_sessions SET cwd=?1 WHERE id=?2",
+        [repo.path().to_str().unwrap(), session.as_str()],
+    )
+    .unwrap();
+    let saved = client.request(save()).unwrap().result;
+    let path = saved["path"].as_str().unwrap();
+    assert_eq!(fs::read(repo.path().join(path)).unwrap(), b"\xff\xd8\xff");
+    db.execute(
+        "UPDATE agent_sessions SET completed_at=2 WHERE id=?1",
+        [session.as_str()],
+    )
+    .unwrap();
+    assert!(refusal(&mut client, ErrorCode::Conflict));
+    assert_eq!(
+        fs::read_dir(repo.path().join(".lf/scratch/attachments"))
+            .unwrap()
+            .count(),
+        1
+    );
+}
+
+#[test]
+fn a_queued_restart_is_superseded_by_an_explicit_agent_on_open() {
+    use loopflow::server::wire::ServerOperation;
+    use loopflow_execution::engine::{Error, ErrorCode};
+    use loopflow_execution::machine::client::Connection;
+    use std::time::{Duration, Instant};
+
+    let fixture = Machines::new();
+    let home = fixture.root.path().join("local");
+    support::install_native_codex(&fixture.root.path().join("bin"));
+    let repo = loopflow_test_support::TestRepo::new();
+    let id = claude_conversation(
+        &fixture,
+        repo.path(),
+        "0199a213-81c0-7800-8aa1-bbab2a035a62",
+    );
+    let (_server, socket) = served(&fixture);
+    let _ended = EndRecorded(vec![home.clone()]);
+    let mut client = Connection::open_at(Path::new(&socket)).unwrap();
+    let store = loopflow_execution::store::open_sqlite(&home.join("loopflow.db")).unwrap();
+
+    let missing_confirmation = serde_json::json!({
+        "kind": "session.restart", "session_id": id, "work_id": null, "machine": null,
+        "agent": "claude:sonnet", "fresh_thread": false, "creation_id": "",
+    });
+    let error = client
+        .request(missing_confirmation)
+        .unwrap_err()
+        .downcast::<Error>()
+        .unwrap();
+    assert_eq!(error.code, ErrorCode::Invalid);
+    assert!(error.message.contains("confirm_restart"), "{error}");
+    assert!(store.pending_session_move(&id).unwrap().is_none());
+
+    assert_success(&fixture.run(&[
+        "-a",
+        "claude:sonnet",
+        "session",
+        "restart",
+        "--on",
+        "claude",
+        "--all",
+        "--json",
+    ]));
+    assert_eq!(
+        store.pending_session_move(&id).unwrap().as_deref(),
+        Some("claude:sonnet")
+    );
+    client
+        .request(ServerOperation::SessionOpen {
+            session_id: id.as_str().into(),
+            request: "override-queued-switch".into(),
+            rows: 24,
+            cols: 80,
+            work_id: None,
+            machine: None,
+            settings: Some("agent: codex".into()),
+            placement: None,
+        })
+        .unwrap();
+    assert!(store.pending_session_move(&id).unwrap().is_none());
+
+    let deadline = Instant::now() + Duration::from_secs(15);
+    loop {
+        let turns = fs::read_to_string(home.join("native-turns.json"))
+            .ok()
+            .and_then(|text| serde_json::from_str::<Value>(&text).ok());
+        if turns.is_some_and(|turns| turns[0]["status"] == "completed") {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "Codex did not finish its first turn"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let session = store.session(&id).unwrap().unwrap();
+    assert_eq!(session.provider.as_deref(), Some("codex"));
+    assert!(store.pending_session_move(&id).unwrap().is_none());
+}
+
+/// Exercise the switch request and its CLI spelling against an actual held
+/// process. The fake harness records exactly what it was asked to resume.
+#[test]
+fn session_switch_preserves_the_native_thread_and_replaces_the_held_child() {
+    use loopflow::server::wire::{ServerOperation, SessionStarted};
+    use loopflow_execution::engine::{Error, ErrorCode};
+    use loopflow_execution::machine::client::Connection;
+    use loopflow_model::contract::{SessionSwitchOutcome, SessionSwitchResult};
+    use std::time::{Duration, Instant};
+
+    let fixture = Machines::new();
+    let home = fixture.root.path().join("local");
+    let bin = fixture.root.path().join("bin");
+    let repo = loopflow_test_support::TestRepo::new();
+    let thread = "0199a213-81c0-7800-8aa1-bbab2a035a61";
+    let id = claude_conversation(&fixture, repo.path(), thread);
+    let transcript = home
+        .join(".claude/projects")
+        .join(claude_project(repo.path()))
+        .join(format!("{thread}.jsonl"));
+    let prompt = serde_json::json!({
+        "type": "user", "userType": "external", "uuid": "u1",
+        "timestamp": "2026-11-10T16:00:00Z", "sessionId": thread, "cwd": repo.path(),
+        "message": {"role": "user", "content": "keep going"},
+    });
+    let reply = serde_json::json!({
+        "type": "assistant", "uuid": "a1", "timestamp": "2026-11-10T16:00:02Z",
+        "message": {"id": "m1", "role": "assistant", "stop_reason": "end_turn",
+            "content": [{"type": "text", "text": "Ready."}]},
+    });
+    fs::write(transcript, format!("{prompt}\n{reply}\n")).unwrap();
+    fs::write(
+        home.join(".claude.json"),
+        r#"{"projects":{"/":{"hasTrustDialogAccepted":true}}}"#,
+    )
+    .unwrap();
+    executable(
+        &bin.join("claude"),
+        r#"#!/bin/sh
+if [ "$1" = --version ]; then echo '2.1.302'; exit; fi
+printf '%s %s\n' "$$" "$*" >> "$HOME/launches"
+read -r answer < /dev/tty
+"#,
+    );
+    executable(
+        &bin.join("pi"),
+        r#"#!/bin/sh
+if [ "$1" = --version ]; then echo '1.6.0'; exit; fi
+read -r answer < /dev/tty
+"#,
+    );
+    let (_server, socket) = served(&fixture);
+    let _ended = EndRecorded(vec![home.clone()]);
+    let mut client = Connection::open_at(Path::new(&socket)).unwrap();
+    let store = loopflow_execution::store::open_sqlite(&home.join("loopflow.db")).unwrap();
+    let capture = store.session(&id).unwrap().unwrap().artifact_key;
+    let switch = |agent: &str, confirm_restart| ServerOperation::SessionRestart {
+        session_id: id.as_str().into(),
+        work_id: None,
+        machine: None,
+        agent: Some(agent.into()),
+        fresh_thread: false,
+        confirm_restart,
+        creation_id: uuid::Uuid::new_v4().to_string(),
+    };
+    let receipt = fixture.run(&[
+        "-a",
+        "claude:sonnet",
+        "session",
+        "restart",
+        "--on",
+        "claude",
+        "--all",
+        "--json",
+    ]);
+    assert_success(&receipt);
+    let report: Value = serde_json::from_slice(&receipt.stdout).unwrap();
+    assert!(
+        report["moved"][0]["how"]
+            .as_str()
+            .is_some_and(|text| text.contains("at its next open")),
+        "{report}"
+    );
+    assert!(store.session_attachment(&id).unwrap().is_none());
+    assert_eq!(
+        store.pending_session_move(&id).unwrap().as_deref(),
+        Some("claude:sonnet"),
+    );
+
+    let opened: SessionStarted = serde_json::from_value(
+        client
+            .request(ServerOperation::SessionOpen {
+                session_id: id.as_str().into(),
+                request: "switch-fixture".into(),
+                rows: 24,
+                cols: 80,
+                work_id: None,
+                machine: None,
+                settings: None,
+                placement: None,
+            })
+            .unwrap()
+            .result,
+    )
+    .unwrap();
+    let original = store.session_attachment(&id).unwrap().unwrap();
+    let adapter = store.reserve_steer_adapter(&id, &original).unwrap();
+    store
+        .with_provider_context(
+            &adapter,
+            thread,
+            loopflow_storage::steer::NativeBoundary::Select { source: "resume" },
+            || Ok(()),
+        )
+        .unwrap();
+    store
+        .record_native_turn(&adapter, thread, false, Some(1))
+        .unwrap();
+    let refused = client
+        .request(switch("claude:opus", false))
+        .unwrap_err()
+        .downcast::<Error>()
+        .unwrap();
+    assert_eq!(refused.code, ErrorCode::Conflict);
+    assert_eq!(refused.data.unwrap()["reason"], "restart_required");
+    assert!(store.pending_session_move(&id).unwrap().is_none());
+    let deferred: SessionSwitchResult =
+        serde_json::from_value(client.request(switch("claude:opus", true)).unwrap().result)
+            .unwrap();
+    assert_eq!(deferred.outcome, SessionSwitchOutcome::AfterTurn);
+    assert_eq!(
+        store.session_attachment(&id).unwrap(),
+        Some(original.clone())
+    );
+
+    use loopflow_execution::context_block::ContextDelivery;
+    use loopflow_execution::machine::wire::{BoundaryMoment, SessionBoundary};
+    let delivery = home.join("switch-stop.json");
+    ContextDelivery {
+        identity: None,
+        repository: None,
+        repo: repo.path().to_owned(),
+        wave: None,
+        skill_file: None,
+        submitted_docs: None,
+        references: Vec::new(),
+        home: home.clone(),
+    }
+    .save(&delivery)
+    .unwrap();
+    client
+        .request(ServerOperation::SessionBoundary(SessionBoundary {
+            moment: BoundaryMoment::Stop,
+            adapter: Some(adapter),
+            callback: serde_json::json!({"hook_event_name":"Stop", "session_id":thread,
+                "background_tasks":[], "session_crons":[]}),
+            delivery,
+            gap: None,
+            printed: Vec::new(),
+            inbox: None,
+        }))
+        .unwrap();
+
+    let deadline = Instant::now() + Duration::from_secs(15);
+    let launches = loop {
+        let launches = fs::read_to_string(home.join("launches")).unwrap_or_default();
+        if launches.lines().count() == 2 && store.pending_session_move(&id).unwrap().is_none() {
+            break launches;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "pending switch did not launch: {launches}"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    let mut launches = launches.lines();
+    let first = launches.next().unwrap();
+    let second = launches.next().unwrap();
+    assert!(first.contains("--model sonnet"), "{first}");
+    assert!(second.contains("--model opus"), "{second}");
+    assert!(first.contains(&format!("--resume {thread}")), "{first}");
+    assert!(second.contains(&format!("--resume {thread}")), "{second}");
+    assert_ne!(
+        first.split_whitespace().next(),
+        second.split_whitespace().next()
+    );
+    assert_eq!(store.session(&id).unwrap().unwrap().artifact_key, capture);
+    assert_eq!(store.session_thread(&id).unwrap().unwrap().as_str(), thread);
+    assert_eq!(
+        store.session_terminal(&id).unwrap(),
+        Some(opened.terminal_id.clone())
+    );
+
+    let replacement = store.session_attachment(&id).unwrap().unwrap();
+    let adapter = store.reserve_steer_adapter(&id, &replacement).unwrap();
+    store
+        .record_native_turn(&adapter, thread, true, Some(0))
+        .unwrap();
+    let cross: SessionSwitchResult = serde_json::from_value(
+        client
+            .request(switch("pi:openai/gpt-5", true))
+            .unwrap()
+            .result,
+    )
+    .unwrap();
+    assert_eq!(cross.outcome, SessionSwitchOutcome::Restarted);
+    let current = store.session(&id).unwrap().unwrap();
+    assert_ne!(current.artifact_key, capture);
+    assert_eq!(current.provider.as_deref(), Some("pi"));
+    assert_eq!(current.model.as_deref(), Some("openai/gpt-5"));
+    assert!(store.pending_session_move(&id).unwrap().is_none());
+    assert_eq!(
+        store
+            .input_provider_session(capture.as_deref().unwrap())
+            .unwrap()
+            .unwrap()
+            .agent_session
+            .as_str(),
+        thread,
+    );
+    assert!(current
+        .request
+        .as_deref()
+        .is_some_and(|seed| seed.contains("keep going")));
+
+    // A fresh thread ends the running provider, so the caller confirms it.
+    let fresh = |confirm_restart| ServerOperation::SessionRestart {
+        session_id: id.as_str().into(),
+        work_id: None,
+        machine: None,
+        agent: None,
+        fresh_thread: true,
+        confirm_restart,
+        creation_id: "switch-fresh".into(),
+    };
+    assert!(client.request(fresh(false)).is_err());
+    let started = client.request(fresh(true)).unwrap().result;
+    assert_eq!(started["outcome"], "updated_for_next_start", "{started}");
+    assert_eq!(client.request(fresh(true)).unwrap().result, started);
 }
 
 /// Open a held terminal through a ticket the laptop's server issued: its
@@ -6628,9 +7666,7 @@ impl PairedPhone {
             loopflow::server::wire::ClientMessage::Request {
                 id: "phone".into(),
                 operation,
-                sender: None,
-                select: None,
-                request_id: request_id.map(str::to_owned),
+                idempotency_key: request_id.map(str::to_owned),
             },
         );
         tailscale::text(&mut self.control)
@@ -6778,8 +7814,8 @@ if read -r -t 60 answer < /dev/tty; then printf 'mini fresh received %s\n' "$ans
     let primary: loopflow_model::id::LfSessionId = sessions[0].as_str().into();
     let started = client
         .request(loopflow::server::wire::ServerOperation::SessionOpen {
-            session: primary.clone(),
-            task: None,
+            session_id: primary.clone(),
+            work_id: None,
             machine: None,
             settings: None,
             request: "existing-primary".into(),
@@ -6803,10 +7839,12 @@ if read -r -t 60 answer < /dev/tty; then printf 'mini fresh received %s\n' "$ans
         [task.as_str(), &sessions[0]],
     )
     .unwrap();
+    // A tmux server starts panes with the person's PATH, where `ssh` is found.
     executable(
         &fixture.root.path().join("bin/tmux"),
         r#"#!/bin/sh
 [ "$1" = new-window ] || exit 1
+export PATH="${0%/*}:/usr/bin:/bin"
 while [ "$1" != -c ]; do shift; done
 cd "$2" || exit 1
 (pwd -P; /bin/sh -c "$3"; touch "$HOME/tab-closed") < "$HOME/tab-input" > "$HOME/tab-output" 2>&1 &
@@ -6832,19 +7870,19 @@ echo %local-tab
     )
     .unwrap();
     for (index, mut args) in [
-        vec!["open", "--task", task.as_str()],
-        vec!["open", "--task", task.as_str(), "--session", &sessions[1]],
+        vec!["open", "--work", task.as_str()],
+        vec!["open", "--work", task.as_str(), "--session", &sessions[1]],
         vec!["open", "--machine", "mini", "--session", &sessions[2]],
-        vec!["--machine", "mini", "open", "--session", &sessions[2]],
-        vec!["-a", "claude", "open", "--task", fresh.as_str()],
+        vec!["-a", "claude", "open", "--work", fresh.as_str()],
     ]
     .into_iter()
     .enumerate()
     {
+        let fresh_tab = args.contains(&fresh.as_str());
         args.extend(["--host", "tmux", "--tab", "--json"]);
         let cwd = match index {
             0 | 1 => &plan.local_path,
-            4 => &fresh_plan.local_path,
+            _ if fresh_tab => &fresh_plan.local_path,
             _ => &local,
         };
         let opened = fixture.command(&args).current_dir(cwd).output().unwrap();
@@ -6858,10 +7896,10 @@ echo %local-tab
         let receipt = &report["receipts"][0];
         assert_eq!(receipt["status"], "usable", "{receipt}");
         assert_eq!(receipt["destination"], "%local-tab");
-        let expected_retry = if index == 4 {
-            serde_json::json!(["lf", "open", "--task", fresh.as_str()])
+        let expected_retry = if fresh_tab {
+            serde_json::json!(["lf", "open", "--work", fresh.as_str()])
         } else if index < 2 {
-            let mut retry = vec!["lf", "open", "--task", task.as_str()];
+            let mut retry = vec!["lf", "open", "--work", task.as_str()];
             if index == 1 {
                 retry.extend(["--session", &sessions[1]]);
             }
@@ -6883,9 +7921,10 @@ echo %local-tab
         }
         let text = tab();
         assert_eq!(text.lines().next(), cwd.canonicalize().unwrap().to_str());
-        let answer = match index {
-            4 => "mini fresh".to_owned(),
-            _ => format!("mini {}", threads[index.min(2)]),
+        let answer = if fresh_tab {
+            "mini fresh".to_owned()
+        } else {
+            format!("mini {}", threads[index])
         };
         assert!(
             text.contains(&format!("{answer} received tab-{index}")),
@@ -6916,7 +7955,7 @@ echo %local-tab
         }
     });
     let mut pane = fixture
-        .command(&["open", "--task", task.as_str(), "--here"])
+        .command(&["open", "--work", task.as_str(), "--here"])
         .current_dir(&plan.local_path)
         .env("LF_SERVER_STATUS", &status)
         .stdin(Stdio::piped())
@@ -6931,9 +7970,582 @@ echo %local-tab
 }
 
 #[test]
+fn session_continuity_reads_and_mutations_follow_the_task_to_its_machine() {
+    use loopflow::lf::commands::{read::Read, write::Write};
+    use loopflow::server::wire::ServerOperation;
+    use loopflow_execution::engine::steer::SteerReceipt;
+    use loopflow_execution::engine::{Error, ErrorCode};
+    use loopflow_execution::machine::client::Connection;
+    use loopflow_model::contract::{ContinuitySeat, DraftText, TranscriptItemKey};
+    use loopflow_model::id::LfSessionId;
+
+    let fixture = preview_machines();
+    let (plan, task) = task_on_mini(&fixture);
+    let mini_id = plan.remote.saved_local_machine().unwrap().id;
+    let session = LfSessionId::from("session_00000000000040008000000000000000");
+    plan.remote.test_session(
+        session.as_str(),
+        &loopflow_storage::session_record::new_artifact_key(),
+    );
+    rusqlite::Connection::open(plan.remote.path().unwrap())
+        .unwrap()
+        .execute(
+            "UPDATE agent_sessions SET task_id=?1, interactive=0 WHERE id=?2",
+            [task.as_str(), session.as_str()],
+        )
+        .unwrap();
+    assert!(plan.local.session(session.as_str()).unwrap().is_none());
+    let flags = fixture.root.path().join("ssh-flags");
+    hub_ssh(&fixture, &flags);
+    let mini_server = served_mini(&fixture);
+    let (_laptop, socket) = served(&fixture);
+    let mut laptop = Connection::open_at(Path::new(&socket)).unwrap();
+    let mini_socket =
+        loopflow_execution::machine::socket_path_at(&fixture.root.path().join("remote/store"))
+            .unwrap();
+    let mut mini = Connection::open_at(&mini_socket).unwrap();
+    for connection in [&laptop, &mini] {
+        connection
+            .set_read_timeout(Some(std::time::Duration::from_secs(10)))
+            .unwrap();
+    }
+    let query = |task| Read::SessionContinuity {
+        session_id: session.clone(),
+        work_id: task,
+        machine: None,
+    };
+    let routed = || {
+        query(Some(
+            loopflow_model::id::WorkId::parse(task.as_str()).unwrap(),
+        ))
+    };
+    let local = mini.subscribe(query(None)).unwrap();
+    let followed = laptop.subscribe(routed()).unwrap();
+    let pinned_query = Read::SessionContinuity {
+        session_id: session.clone(),
+        work_id: None,
+        machine: Some(mini_id.clone()),
+    };
+    let pinned = laptop.subscribe(&pinned_query).unwrap();
+    let reading =
+        |client: &mut Connection, id: &str| client.reading(id).unwrap().unwrap()["body"].clone();
+    let initial = reading(&mut mini, &local);
+    assert_eq!(initial["machine_id"], mini_id.as_str());
+    assert_eq!(reading(&mut laptop, &followed), initial);
+    assert_eq!(reading(&mut laptop, &pinned), initial);
+    assert_eq!(laptop.query(&pinned_query).unwrap().result, initial);
+    let detail = Read::SessionShow {
+        session_id: session.clone(),
+        work_id: None,
+        machine: Some(mini_id.clone()),
+    };
+    let found = laptop.query(&detail).unwrap().result;
+    assert_eq!(found["status"]["id"], session.as_str());
+    let details = laptop.subscribe(&detail).unwrap();
+    assert_eq!(reading(&mut laptop, &details), found);
+    laptop
+        .request(Write::SessionRename {
+            session_id: session.clone(),
+            work_id: Some(loopflow_model::id::WorkId::parse(task.as_str()).unwrap()),
+            machine: None,
+            name: "Renamed on the holder".into(),
+        })
+        .unwrap();
+    assert_eq!(
+        reading(&mut laptop, &details)["status"]["title"],
+        "Renamed on the holder"
+    );
+    let missing = laptop
+        .subscribe(Read::SessionShow {
+            session_id: session.clone(),
+            work_id: None,
+            machine: None,
+        })
+        .unwrap();
+    let absent = laptop.reading(&missing).unwrap().unwrap();
+    assert!(absent["body"].is_null() && absent["unavailable"].is_null());
+    assert!(laptop.reading(&missing).unwrap().is_none());
+    assert_eq!(
+        laptop
+            .query(query(None))
+            .unwrap_err()
+            .downcast::<Error>()
+            .unwrap()
+            .code,
+        ErrorCode::NotFound
+    );
+
+    let mac = ContinuitySeat {
+        id: "mac".into(),
+        device: "Mac".into(),
+    };
+    let saved = laptop
+        .request(ServerOperation::SessionDraftSet {
+            session_id: session.clone(),
+            work_id: None,
+            seat: mac.clone(),
+            text: DraftText("Keep this on the owning Machine".into()),
+            machine: Some(mini_id.clone()),
+        })
+        .unwrap()
+        .result;
+    assert_eq!(reading(&mut mini, &local), saved);
+    assert_eq!(reading(&mut laptop, &followed), saved);
+    assert_eq!(reading(&mut laptop, &pinned), saved);
+    assert_eq!(laptop.query(routed()).unwrap().result, saved);
+
+    let handoff = laptop
+        .request(ServerOperation::SessionReadingHandoff {
+            session_id: session.clone(),
+            work_id: Some(loopflow_model::id::WorkId::parse(task.as_str()).unwrap()),
+            seat: mac,
+            last_read_key: TranscriptItemKey {
+                source_gen: "remote".into(),
+                record_locator: "line:1".into(),
+                part_ordinal: 0,
+            },
+            draft: Some(DraftText("Save both on the owning Machine".into())),
+            expected_draft_revision: Some(saved["draft"]["revision"].as_str().unwrap().into()),
+            machine: Some(mini_id.clone()),
+        })
+        .unwrap()
+        .result;
+    assert_eq!(reading(&mut mini, &local), handoff);
+    assert_eq!(reading(&mut laptop, &followed), handoff);
+    assert_eq!(reading(&mut laptop, &pinned), handoff);
+    let claimed = laptop
+        .request(ServerOperation::SessionDraftClaim {
+            session_id: session.clone(),
+            work_id: Some(loopflow_model::id::WorkId::parse(task.as_str()).unwrap()),
+            seat: ContinuitySeat {
+                id: "phone".into(),
+                device: "iPhone".into(),
+            },
+            machine: None,
+        })
+        .unwrap()
+        .result;
+    assert_eq!(claimed["text"], "Save both on the owning Machine");
+    assert_eq!(reading(&mut mini, &local), claimed["continuity"]);
+    assert_eq!(reading(&mut laptop, &followed), claimed["continuity"]);
+    assert_eq!(reading(&mut laptop, &pinned), claimed["continuity"]);
+    let steer: SteerReceipt = serde_json::from_value(
+        laptop
+            .request(Write::SteerSend {
+                target: loopflow_model::contract::SteerTarget::Session {
+                    session_id: session.to_string().into(),
+                },
+                body: "Pin this steer to mini".into(),
+                delivery: loopflow_storage::steer::SteerDeliveryMode::AfterTurn,
+                work_id: Some(loopflow_model::id::WorkId::parse(task.as_str()).unwrap()),
+                machine: Some(mini_id.clone()),
+            })
+            .unwrap()
+            .result,
+    )
+    .unwrap();
+    let read_steer = Read::SteerGet {
+        steer_id: steer.steer_id.clone(),
+        work_id: None,
+        machine: Some(mini_id.clone()),
+    };
+    assert_eq!(
+        laptop.query(&read_steer).unwrap().result["body"],
+        "Pin this steer to mini"
+    );
+    laptop
+        .request(Write::SteerRetract {
+            steer_id: steer.steer_id,
+            work_id: None,
+            machine: Some(mini_id),
+        })
+        .unwrap();
+    assert!(laptop.query(&read_steer).unwrap().result["retracted_at"].is_number());
+
+    fs::write(flags.join("down"), "").unwrap();
+    drop(mini);
+    drop(mini_server);
+    let unavailable = laptop.reading(&followed).unwrap().unwrap();
+    assert!(
+        unavailable["unavailable"]
+            .as_str()
+            .unwrap()
+            .contains("mini"),
+        "{unavailable}"
+    );
+    assert!(unavailable["body"].is_null(), "{unavailable}");
+    let unavailable = laptop.reading(&pinned).unwrap().unwrap();
+    assert!(unavailable["unavailable"]
+        .as_str()
+        .unwrap()
+        .contains("mini"));
+    assert!(unavailable["body"].is_null(), "{unavailable}");
+}
+
+#[test]
+fn cross_machine_session_live_tail_follows_work_or_pins_a_machine() {
+    use loopflow::lf::commands::read::Read;
+    use loopflow_execution::engine::{Error, ErrorCode};
+    use loopflow_execution::machine::client::Connection;
+    use loopflow_model::id::LfSessionId;
+    use serde_json::json;
+
+    let fixture = preview_machines();
+    let (plan, task) = task_on_mini(&fixture);
+    let mini_id = plan.remote.saved_local_machine().unwrap().id;
+    let laptop_id = plan.local.saved_local_machine().unwrap().id;
+    let session = LfSessionId::from("session_00000000000040008000000000000000");
+    plan.remote.test_session(
+        session.as_str(),
+        &loopflow_storage::session_record::new_artifact_key(),
+    );
+    rusqlite::Connection::open(plan.remote.path().unwrap())
+        .unwrap()
+        .execute(
+            "UPDATE agent_sessions SET task_id=?1 WHERE id=?2",
+            [task.as_str(), session.as_str()],
+        )
+        .unwrap();
+    assert!(plan.local.session(session.as_str()).unwrap().is_none());
+    let flags = fixture.root.path().join("ssh-flags");
+    hub_ssh(&fixture, &flags);
+    let mini = served_mini(&fixture);
+    let (_laptop, socket) = served(&fixture);
+    let mut laptop = Connection::open_at(Path::new(&socket)).unwrap();
+    laptop
+        .set_read_timeout(Some(std::time::Duration::from_secs(10)))
+        .unwrap();
+    let query = |work, machine| Read::SessionLiveTail {
+        session_id: session.clone(),
+        work_id: work,
+        machine,
+    };
+    let routed = query(
+        Some(loopflow_model::id::WorkId::parse(task.as_str()).unwrap()),
+        None,
+    );
+    let pinned = query(None, Some(mini_id));
+    let expected = json!({"session_id":session,"lines":null,"transcript_anchor":null});
+    assert_eq!(laptop.query(&routed).unwrap().result, expected);
+    assert_eq!(laptop.query(&pinned).unwrap().result, expected);
+    for local in [
+        query(None, None),
+        query(
+            Some(loopflow_model::id::WorkId::parse(task.as_str()).unwrap()),
+            Some(laptop_id),
+        ),
+    ] {
+        let error = laptop
+            .query(local)
+            .unwrap_err()
+            .downcast::<Error>()
+            .unwrap();
+        assert_eq!(error.code, ErrorCode::NotFound);
+    }
+    let followed = laptop.subscribe(routed).unwrap();
+    let pinned = laptop.subscribe(pinned).unwrap();
+    for id in [&followed, &pinned] {
+        assert_eq!(laptop.reading(id).unwrap().unwrap()["body"], expected);
+    }
+    fs::write(flags.join("down"), "").unwrap();
+    drop(mini);
+    for id in [&followed, &pinned] {
+        let unavailable = laptop.reading(id).unwrap().unwrap();
+        assert!(unavailable["body"].is_null(), "{unavailable}");
+        assert!(
+            unavailable["unavailable"]
+                .as_str()
+                .unwrap()
+                .contains("mini"),
+            "{unavailable}"
+        );
+    }
+}
+
+#[test]
+fn protocol_v2_gateway_runs_work_by_id() {
+    use loopflow::lf::commands::{read::Read, write::Write};
+    use loopflow::server::wire::Operation;
+    use loopflow_execution::machine::client::Connection;
+    use loopflow_model::contract::{CheckpointReplyRequest, FlowSelector, RunAdmitRequest};
+    use loopflow_model::id::{RunId, RunStepId, WorkId};
+
+    let fixture = preview_machines();
+    let (plan, task) = task_on_mini(&fixture);
+    let work = WorkId::parse(task.as_str()).unwrap();
+    let mini_id = loopflow_execution::store::machines::local_machine(&plan.remote)
+        .unwrap()
+        .id;
+    // The laptop holds the plan and its repository clone, and no Workspace for
+    // the Task. No request below names a path.
+
+    let flags = fixture.root.path().join("ssh-flags");
+    hub_ssh(&fixture, &flags);
+    let _mini = served_mini(&fixture);
+    let (_laptop, socket) = served(&fixture);
+    let mut client = Connection::open_at(Path::new(&socket)).unwrap();
+    let mut phone = PairedPhone::pair(&fixture, &mut client);
+
+    let shown = phone.request(Operation::Read(Read::WorkShow {
+        work_id: work.clone(),
+    }));
+    assert_eq!(shown["work"]["id"], work.as_str(), "{shown}");
+
+    // Work files under the Work it names: the repository's, a Wave's or a Task's.
+    let wave = WorkId::parse(shown["work"]["parent_id"].as_str().unwrap()).unwrap();
+    let wave_row = phone.request(Operation::Read(Read::WorkShow {
+        work_id: wave.clone(),
+    }));
+    let repository = WorkId::parse(wave_row["work"]["parent_id"].as_str().unwrap()).unwrap();
+    for (creation, parent) in [
+        ("phone-top", &repository),
+        ("phone-wave", &wave),
+        ("phone-child", &work),
+    ] {
+        let created = phone.request(Operation::Write(Write::WorkCreate {
+            creation_id: creation.into(),
+            parent_id: parent.clone(),
+            title: Some(creation.into()),
+            request: None,
+            flow: None,
+            session_id: None,
+            run: false,
+        }));
+        assert_eq!(created["task"]["title"], creation, "{created}");
+        assert!(created.get("row").is_none(), "{created}");
+        assert_eq!(created["task"]["parent_id"], parent.as_str(), "{created}");
+    }
+
+    let attended = phone.request(Operation::Write(Write::WorkAttend {
+        work_id: work.clone(),
+        attended: true,
+        machine: None,
+    }));
+    assert_eq!(attended["machine_id"], mini_id.as_str(), "{attended}");
+
+    let admitted = phone.request(Operation::Write(Write::RunAdmit(RunAdmitRequest {
+        creation_id: "gateway-run".into(),
+        work_id: work.clone(),
+        machine: None,
+        flow: Some(FlowSelector::Inline {
+            yaml: "- checkpoint: review\n".into(),
+        }),
+        from: None,
+        agent: None,
+        approve: false,
+    })));
+    assert_eq!(admitted["state"], "waiting", "{admitted}");
+
+    let run = phone.request(Operation::Read(Read::RunShow {
+        run_id: RunId::from_raw(admitted["run_id"].as_str().unwrap()),
+        work_id: None,
+        machine: Some(mini_id.clone()),
+    }));
+    let stop = &run["steps"][0]["stop"];
+
+    // The gateway can list by Work, by Machine alone, or by both.
+    let run_id = RunId::from_raw(admitted["run_id"].as_str().unwrap());
+    for (work_id, machine) in [
+        (Some(work.clone()), None),
+        (Some(work.clone()), Some(mini_id.clone())),
+        (None, Some(mini_id.clone())),
+    ] {
+        let runs = phone.request(Operation::Read(Read::RunList {
+            work_id,
+            machine,
+            current: true,
+            after: None,
+            limit: 20,
+        }));
+        assert_eq!(runs["entries"][0]["run_id"], run_id.as_str(), "{runs}");
+    }
+    let paused = phone.request(Operation::Write(Write::RunPause {
+        work_id: work.clone(),
+        run_id: run_id.clone(),
+        stop: false,
+        machine: None,
+    }));
+    assert_eq!(paused["status"]["id"], run_id.as_str(), "{paused}");
+
+    let answered = phone.request(Operation::Write(Write::RunAnswer {
+        work_id: Some(work.clone()),
+        machine: Some(mini_id.clone()),
+        reply: CheckpointReplyRequest {
+            run_step_id: RunStepId::from_raw(stop["run_step_id"].as_str().expect("a waiting stop")),
+            generation: Some(stop["generation"].as_u64().unwrap()),
+            value: "continue".into(),
+        },
+        session_id: None,
+    }));
+    assert_eq!(answered["kind"], "accepted", "{answered} {run}");
+    let refused = phone.request_frame(
+        Operation::Write(Write::RunPause {
+            work_id: work.clone(),
+            run_id,
+            stop: true,
+            machine: Some(mini_id.clone()),
+        }),
+        Some("pause-ended-run"),
+    );
+    assert_eq!(refused["code"], "conflict", "{refused}");
+    let finished = phone.request(Operation::Read(Read::SessionInventory {
+        work_id: Some(work.clone()),
+        machine: None,
+        headless: false,
+        finished: true,
+        since: None,
+        after: None,
+        limit: 20,
+    }));
+    assert!(finished["items"].is_array(), "{finished}");
+
+    // Checkout reads follow the Work to the Machine that runs it.
+    for machine in [None, Some(mini_id.clone())] {
+        let diff = phone.request(Operation::Read(Read::WorkDiff {
+            work_id: work.clone(),
+            path: None,
+            base: "parent".into(),
+            draft: None,
+            head: None,
+            machine: machine.clone(),
+        }));
+        assert!(diff.get("patch").is_some(), "{diff}");
+        let proof = phone.request(Operation::Read(Read::WorkProof {
+            work_id: work.clone(),
+            machine,
+        }));
+        assert!(proof.get("receipts").is_some(), "{proof}");
+    }
+    let links = phone.request(Operation::Read(Read::WorkLinkList {
+        work_id: work.clone(),
+    }));
+    assert!(links.is_array(), "{links}");
+
+    // The Work's Workspace is found by Work ID and then driven by its own.
+    let listed = phone.request(Operation::Read(Read::WorkspaceList {
+        work_id: Some(work.clone()),
+        machine: Some(mini_id.clone()),
+    }));
+    let workspace = loopflow_model::id::WorkspaceId::parse(
+        listed["workspaces"][0]["id"].as_str().expect("a Workspace"),
+    )
+    .unwrap();
+    let there = Some(mini_id.clone());
+    let saved_to = phone.request(Operation::Read(Read::WorkspaceFiles {
+        workspace_id: workspace.clone(),
+        machine: there.clone(),
+        path: ".".into(),
+        cursor: None,
+        show_ignored: false,
+    }));
+    assert!(saved_to["entries"].is_array(), "{saved_to}");
+    let found = phone.request(Operation::Read(Read::WorkspaceFind {
+        workspace_id: workspace.clone(),
+        machine: there.clone(),
+        query: None,
+        limit: None,
+    }));
+    let file = found["matches"][0]["path"]
+        .as_str()
+        .or_else(|| found["paths"][0].as_str())
+        .unwrap_or_else(|| panic!("{found}"))
+        .to_owned();
+    let read = |phone: &mut PairedPhone| {
+        phone.request(Operation::Read(Read::WorkspaceFile {
+            workspace_id: workspace.clone(),
+            machine: there.clone(),
+            path: file.clone(),
+            at: None,
+            max_bytes: None,
+        }))
+    };
+    let snapshot = read(&mut phone);
+    phone.request(Operation::Write(Write::WorkspaceFileSave {
+        workspace_id: workspace.clone(),
+        machine: there.clone(),
+        path: file.clone(),
+        revision: snapshot["revision"].as_str().expect("a revision").into(),
+        content: "Saved from the phone\n".into(),
+    }));
+    assert_ne!(read(&mut phone)["revision"], snapshot["revision"]);
+    phone.request(Operation::Read(Read::WorkspaceGrep {
+        workspace_id: workspace.clone(),
+        machine: there.clone(),
+        query: "phone".into(),
+        whole_word: true,
+    }));
+    let committed = phone.request(Operation::Write(Write::WorkspaceCommit {
+        workspace_id: workspace.clone(),
+        machine: there.clone(),
+        message: Some("Save from the phone".into()),
+        push: false,
+        no_add: false,
+        paths: Vec::new(),
+        agent: None,
+    }));
+    assert_eq!(committed["committed"], true, "{committed}");
+    let planned = phone.request(Operation::Write(Write::WorkspaceSync {
+        workspace_id: workspace.clone(),
+        machine: there.clone(),
+        onto: None,
+        preview: true,
+        manual: false,
+        continue_sync: false,
+        abort: false,
+        adopt: false,
+    }));
+    assert!(planned.is_object(), "{planned}");
+    let started = phone.request(Operation::Server(
+        loopflow_execution::machine::wire::ServerOperation::WorkspaceShellStart {
+            workspace_id: workspace.clone(),
+            machine: there.clone(),
+            shell_id: "one".into(),
+            rows: 24,
+            cols: 80,
+            bootstrap: None,
+            command: Vec::new(),
+        },
+    ));
+    drop(phone.attach(
+        loopflow_execution::machine::wire::ServerOperation::WorkspaceShellAttach {
+            workspace_id: workspace.clone(),
+            machine: there.clone(),
+            shell_id: "one".into(),
+        },
+        &started["terminal_id"],
+    ));
+    phone.request(Operation::Server(
+        loopflow_execution::machine::wire::ServerOperation::WorkspaceShellClose {
+            workspace_id: workspace.clone(),
+            machine: there.clone(),
+            shell_id: "one".into(),
+        },
+    ));
+
+    // Planning writes name the Work alone, and ownership goes to its writer.
+    phone.request(Operation::Write(Write::WorkUpdate {
+        work_id: work.clone(),
+        notes: Some("Revised from the phone".into()),
+        rank: None,
+    }));
+    let claimed = phone.request(Operation::Write(Write::WorkClaim {
+        work_id: work.clone(),
+    }));
+    assert_eq!(claimed["log"][0]["task_id"], work.as_str(), "{claimed}");
+    phone.request(Operation::Write(Write::WorkComplete {
+        work_id: work.clone(),
+        children: Some(loopflow_storage::sqlite::children::ChildPolicy::Rehome),
+    }));
+    let reopened = phone.request(Operation::Write(Write::WorkReopen {
+        work_id: work.clone(),
+    }));
+    assert_eq!(reopened["id"], work.as_str(), "{reopened}");
+}
+
+#[test]
 fn cross_machine_session_transcript_and_steer_route_to_the_owner() {
     use loopflow::lf::commands::{read::Read, write::Write};
-    use loopflow::server::wire::{ClientMessage, Operation, ServerOperation};
+    use loopflow::server::wire::{ClientMessage, Operation};
     use loopflow_execution::engine::steer::SteerReceipt;
     use loopflow_execution::engine::{Error, ErrorCode};
     use loopflow_execution::machine::client::Connection;
@@ -6955,10 +8567,11 @@ fn cross_machine_session_transcript_and_steer_route_to_the_owner() {
                         text: &str| {
         store.test_session(id, &loopflow_storage::session_record::new_artifact_key());
         let home = fixture.root.path().join(machine);
+        // The test stamps delivery itself, so the server must not reopen the Session.
         rusqlite::Connection::open(store.path().unwrap())
             .unwrap()
             .execute(
-                "UPDATE agent_sessions SET provider='claude', provider_thread=?1, task_id=?2, agent_exit_code=0 WHERE id=?3",
+                "UPDATE agent_sessions SET provider='claude', provider_thread=?1, task_id=?2, agent_exit_code=0, interactive=0 WHERE id=?3",
                 [thread, task.as_str(), id],
             )
             .unwrap();
@@ -7002,33 +8615,51 @@ fn cross_machine_session_transcript_and_steer_route_to_the_owner() {
     let mut client = Connection::open_at(Path::new(&socket)).unwrap();
     let mut phone = PairedPhone::pair(&fixture, &mut client);
     let tail = Read::SessionTranscript {
-        id: id.into(),
-        task: Some(task.to_string()),
+        session_id: id.into(),
+        work_id: Some(loopflow_model::id::WorkId::parse(task.as_str()).unwrap()),
         before: None,
+        machine: None,
     };
     let page = phone.request(Operation::Read(tail.clone()));
-    assert_eq!(page["agent_session_id"], remote_thread, "{page}");
-    let before = page["window"]["older"].as_str().unwrap();
+    assert_eq!(
+        page["conversation"]["agent_session_id"], remote_thread,
+        "{page}"
+    );
+    let before = page["conversation"]["window"]["older"].as_str().unwrap();
     let earlier = phone.request(Operation::Read(Read::SessionTranscript {
-        id: id.into(),
-        task: Some(task.to_string()),
+        session_id: id.into(),
+        work_id: Some(loopflow_model::id::WorkId::parse(task.as_str()).unwrap()),
         before: Some(before.into()),
+        machine: None,
     }));
     assert_eq!(
-        earlier["turns"][0]["items"][0]["content"]["body"]["text"],
+        earlier["conversation"]["content"]["turns"][0]["items"][0]["content"]["body"]["text"],
         "opening on mini"
     );
-    let cut = &page["turns"][0]["items"]
+    let cut = &page["conversation"]["content"]["turns"][0]["items"]
         .as_array()
         .unwrap()
         .last()
         .unwrap()["content"]["body"];
     let chunk = phone.request(Operation::Read(Read::SessionTranscriptChunk {
-        id: id.into(),
-        task: Some(task.to_string()),
+        session_id: id.into(),
+        work_id: Some(loopflow_model::id::WorkId::parse(task.as_str()).unwrap()),
         more: cut["more"].as_str().unwrap().into(),
+        machine: None,
     }));
     assert_eq!(chunk["text"], &long[cut["text"].as_str().unwrap().len()..]);
+
+    // The same Session lists by its Work's ID, opened from here.
+    let listed = phone.request(Operation::Read(Read::SessionInventory {
+        work_id: Some(loopflow_model::id::WorkId::parse(task.as_str()).unwrap()),
+        machine: None,
+        headless: true,
+        finished: false,
+        since: None,
+        after: None,
+        limit: 20,
+    }));
+    assert_eq!(listed["entries"][0]["id"], id, "{listed}");
 
     let cli = fixture
         .command(&[
@@ -7047,12 +8678,14 @@ fn cross_machine_session_transcript_and_steer_route_to_the_owner() {
     let cli: Value = serde_json::from_slice(&cli.stdout).unwrap();
     assert_eq!(cli["body"], page);
 
-    let steer = |task, message: &str| Write::SessionSteer {
-        directory: plan.local_path.clone(),
-        session: Some(id.into()),
-        wave: None,
-        task,
-        message: message.into(),
+    let steer = |task: Option<String>, message: &str| Write::SteerSend {
+        target: loopflow_model::contract::SteerTarget::Session {
+            session_id: id.into(),
+        },
+        body: message.into(),
+        delivery: loopflow_storage::steer::SteerDeliveryMode::Immediate,
+        work_id: task.map(|task| loopflow_model::id::WorkId::parse(&task).unwrap()),
+        machine: None,
     };
     let mut steer_there = |message, request_id| {
         phone.request_frame(
@@ -7078,6 +8711,30 @@ fn cross_machine_session_transcript_and_steer_route_to_the_owner() {
     assert_eq!(steers[0].steer.text, message);
     assert_eq!(steers[0].steer.author, Author::Named("Phone caller".into()));
 
+    let delivery = |steer: SteerId, task| Read::SteerGet {
+        steer_id: steer,
+        work_id: task,
+        machine: None,
+    };
+    let delivery_there = || {
+        delivery(
+            receipt.steer_id.clone(),
+            Some(loopflow_model::id::WorkId::parse(task.as_str()).unwrap()),
+        )
+    };
+    // Use a separate connection for delivery so receipt updates don't depend on
+    // the phone's transcript subscription or its request/reply traffic.
+    let mut deliveries = Connection::open_at(Path::new(&socket)).unwrap();
+    deliveries
+        .set_read_timeout(Some(std::time::Duration::from_secs(10)))
+        .unwrap();
+    let delivery_id = deliveries.subscribe(delivery_there()).unwrap();
+    let saved = deliveries.reading(&delivery_id).unwrap().unwrap()["body"].clone();
+    assert_eq!(saved["id"], receipt.steer_id.to_string());
+    assert_eq!(saved["body"], message);
+    assert_eq!(saved["deliveries"], json!(receipt.delivery.sessions));
+    assert_eq!(saved["sentence"], receipt.delivery.sentence);
+
     // Change what a live reading says. Resend returns the original saved receipt.
     plan.remote
         .deliver_session_steers(id, std::slice::from_ref(&receipt.steer_id))
@@ -7086,16 +8743,25 @@ fn cross_machine_session_transcript_and_steer_route_to_the_owner() {
     let resent = steer_there(message, request_id);
     assert_eq!(resent["type"], "response", "{resent}");
     assert_eq!(resent["result"], json!(receipt));
+    let steers = phone.request(Operation::Server(
+        loopflow::server::wire::ServerOperation::SessionSteers {
+            session_id: id.into(),
+            work_id: Some(loopflow_model::id::WorkId::parse(task.as_str()).unwrap()),
+            machine: None,
+            after: 0,
+            limit: 32,
+        },
+    ));
+    assert_eq!(steers["items"].as_array().unwrap().len(), 1);
+    assert_eq!(steers["items"][0]["steer"]["id"], receipt.steer_id.as_str());
+    let delivered = phone.request(Operation::Read(delivery_there()));
     assert_eq!(
-        plan.remote.session_steers(id, 0, 32).unwrap().items.len(),
-        1
+        deliveries.reading(&delivery_id).unwrap().unwrap()["body"],
+        delivered
     );
-    let delivery = |steer: SteerId, task| ServerOperation::SteerDelivery { steer, task };
-    let delivery_there = || delivery(receipt.steer_id.clone(), Some(task.to_string()));
-    let delivered = phone.request(Operation::Server(delivery_there()));
-    assert_eq!(delivered["sessions"][0]["session"], id, "{delivered}");
+    assert_eq!(delivered["deliveries"][0]["session"], id, "{delivered}");
     assert!(
-        delivered["summary"]
+        delivered["sentence"]
             .as_str()
             .unwrap()
             .contains("already received it"),
@@ -7108,9 +8774,7 @@ fn cross_machine_session_transcript_and_steer_route_to_the_owner() {
             ClientMessage::Subscribe {
                 id: stream.into(),
                 operation: query,
-                select: None,
                 resume: None,
-                sender: None,
             },
         );
         tailscale::text(&mut phone.control)
@@ -7119,9 +8783,10 @@ fn cross_machine_session_transcript_and_steer_route_to_the_owner() {
         &mut phone,
         "missing",
         Read::SessionTranscript {
-            id: "missing".into(),
-            task: Some(task.to_string()),
+            session_id: "missing".into(),
+            work_id: Some(loopflow_model::id::WorkId::parse(task.as_str()).unwrap()),
             before: None,
+            machine: None,
         },
     );
     assert_eq!(missing["code"], "not_found", "{missing}");
@@ -7148,6 +8813,15 @@ fn cross_machine_session_transcript_and_steer_route_to_the_owner() {
         outage["unavailable"].as_str().unwrap().contains("mini"),
         "{outage}"
     );
+    let delivery_outage = deliveries.reading(&delivery_id).unwrap().unwrap();
+    assert!(delivery_outage["body"].is_null(), "{delivery_outage}");
+    assert!(
+        delivery_outage["unavailable"]
+            .as_str()
+            .unwrap()
+            .contains("mini"),
+        "{delivery_outage}"
+    );
     let refused = client
         .request(&tail)
         .unwrap_err()
@@ -7166,18 +8840,20 @@ fn cross_machine_session_transcript_and_steer_route_to_the_owner() {
     let local_text = "on laptop ".repeat(800);
     seed_session("local", &plan.local, local_thread, &local_text);
     let local = Read::SessionTranscript {
-        id: id.into(),
-        task: None,
+        session_id: id.into(),
+        work_id: None,
         before: None,
+        machine: None,
     };
     let local_page = client.request(local).unwrap().result;
-    assert_eq!(local_page["agent_session_id"], local_thread);
-    let cut = &local_page["turns"][0]["items"][0]["content"]["body"];
+    assert_eq!(local_page["conversation"]["agent_session_id"], local_thread);
+    let cut = &local_page["conversation"]["content"]["turns"][0]["items"][0]["content"]["body"];
     let local_chunk = client
         .request(Read::SessionTranscriptChunk {
-            id: id.into(),
-            task: None,
+            session_id: id.into(),
+            work_id: None,
             more: cut["more"].as_str().unwrap().into(),
+            machine: None,
         })
         .unwrap()
         .result;
@@ -7197,7 +8873,7 @@ fn cross_machine_session_transcript_and_steer_route_to_the_owner() {
         .unwrap()
         .result;
     assert_eq!(
-        local_delivery["sessions"][0]["session"], id,
+        local_delivery["deliveries"][0]["session"], id,
         "{local_delivery}"
     );
     let local_steers = plan.local.session_steers(id, 0, 32).unwrap().items;
@@ -7208,18 +8884,37 @@ fn cross_machine_session_transcript_and_steer_route_to_the_owner() {
     fs::remove_file(offline).unwrap();
     let recovered = live(&mut phone);
     assert_eq!(
-        recovered["body"]["agent_session_id"], remote_thread,
+        recovered["body"]["conversation"]["agent_session_id"], remote_thread,
         "{recovered}"
     );
     ownership::move_claim(&plan.remote, &task, &laptop.id).unwrap();
     plan.exchange();
     let moved = live(&mut phone);
-    assert_eq!(moved["body"]["agent_session_id"], local_thread, "{moved}");
+    assert_eq!(
+        moved["body"]["conversation"]["agent_session_id"], local_thread,
+        "{moved}"
+    );
+}
+
+/// The Task's live Workspace in one Machine's store.
+fn live_workspace(
+    machine: &rusqlite::Connection,
+    task: &loopflow_model::durable::TaskId,
+) -> loopflow_model::id::WorkspaceId {
+    let id: String = machine
+        .query_row(
+            "SELECT id FROM workspaces WHERE work_id=?1 AND ended_at IS NULL",
+            [task.as_str()],
+            |row| row.get(0),
+        )
+        .unwrap();
+    loopflow_model::id::WorkspaceId::parse(&id).unwrap()
 }
 
 #[test]
 fn server_routed_task_workspace() {
-    use loopflow::lf::commands::{read::Read, write::Write};
+    use loopflow::lf::commands::read::Read;
+    use loopflow::lf::commands::write::Write;
     use loopflow_execution::engine::{Error, ErrorCode};
     use loopflow_execution::machine::client::Connection;
 
@@ -7256,90 +8951,42 @@ fn server_routed_task_workspace() {
     let server_on_mini = served_mini(&fixture);
     let (_server, socket) = served(&fixture);
     let mut client = Connection::open_at(Path::new(&socket)).unwrap();
-    let read_file = Read::TaskFile {
-        issue: task.to_string(),
+    let work_id = loopflow_model::id::WorkId::parse(task.as_str()).unwrap();
+    // A client lists the Work's Workspaces where it runs, then reads on the holder.
+    let workspaces = |client: &mut Connection| {
+        let list = client
+            .request(Read::WorkspaceList {
+                work_id: Some(work_id.clone()),
+                machine: None,
+            })
+            .unwrap()
+            .result;
+        serde_json::from_value::<loopflow_model::contract::WorkspaceList>(list)
+            .unwrap()
+            .workspaces
+    };
+    let file_of = |workspace_id, machine| Read::WorkspaceFile {
+        workspace_id,
+        machine,
         path: file.into(),
         at: None,
+        max_bytes: None,
     };
-    let before_move = client.request(&read_file).unwrap().result;
+    let held = workspaces(&mut client).remove(0).id;
+    let before_move = client.request(file_of(held, None)).unwrap().result;
     assert_eq!(before_move["content"], "old laptop copy");
     loopflow_execution::store::ownership::begin_task_move(&plan.local, &task, &mini.id).unwrap();
-    let absent = client
-        .request(&read_file)
-        .unwrap_err()
-        .downcast::<Error>()
-        .unwrap();
-    assert_eq!(absent.code, ErrorCode::NotFound);
-    assert_eq!(
-        absent.data.as_ref().unwrap(),
-        &serde_json::json!({"reason":"not_started","task_id":task})
-    );
-
-    // The file watch follows the Task, not a checkout: it waits on mini.
-    let mut unstarted = Connection::open_at(Path::new(&socket)).unwrap();
-    unstarted
-        .set_read_timeout(Some(std::time::Duration::from_secs(20)))
-        .unwrap();
-    let unstarted_id = unstarted
-        .subscribe(
-            Read::TaskFilesWatch {
-                issue: task.to_string(),
-            },
-            None,
-        )
-        .unwrap();
-    let waiting = available_reading(&mut unstarted, &unstarted_id);
-    assert_eq!(
-        waiting["body"],
-        serde_json::json!({
-            "task_id": task,
-            "machine_id": mini.id,
-            "machine_label": "mini",
-            "checkout": null,
-            "revision": null,
-            "scratch_files": [],
-        })
-    );
-
-    let board = client
-        .request(Read::PlanList {
-            directory: plan.local_path.clone(),
-            wave: None,
-            task: Some(task.to_string()),
-            all: false,
-        })
-        .unwrap()
-        .result;
-    let row = &board["tasks"]["items"][0];
-    assert_eq!(row["task"]["id"], task.as_str(), "{board}");
-    assert_eq!(row["runtime"]["owner"]["machine"]["id"], mini.id.as_str());
-    assert_eq!(row["reference"].get("workspace"), Some(&Value::Null));
-    let waited = client
-        .request(Read::TaskWait {
-            issue: task.to_string(),
-            until: loopflow_execution::ops::task::TaskWaitUntil::Terminal,
-        })
-        .unwrap()
-        .result;
-    assert_eq!(waited["task"]["task_id"], task.as_str());
-    for field in ["machine_id", "worktree", "branch", "base_commit"] {
-        assert_eq!(waited["task"].get(field), Some(&Value::Null), "{field}");
-    }
+    assert!(workspaces(&mut client).is_empty());
 
     checkout(&peer, task.as_str(), &plan.remote_path);
-    let mut live = available_reading(&mut unstarted, &unstarted_id);
-    while live["body"]["checkout"].is_null() {
-        live = available_reading(&mut unstarted, &unstarted_id);
-    }
-    assert_eq!(live["body"]["checkout"], plan.remote_path.to_str().unwrap());
-    assert!(live["body"]["revision"].is_string(), "{live}");
-    drop(unstarted);
     fs::write(plan.remote_path.join(file), "from mini\n").unwrap();
     git(&plan.remote_path, &["add", file]);
     git(&plan.remote_path, &["commit", "-qm", "File on mini"]);
+    let remote_workspace = workspaces(&mut client).remove(0).id;
     let tree = client
-        .request(Read::TaskFiles {
-            issue: task.to_string(),
+        .request(Read::WorkspaceFiles {
+            workspace_id: remote_workspace.clone(),
+            machine: Some(mini.id.clone()),
             path: String::new(),
             cursor: None,
             show_ignored: false,
@@ -7351,9 +8998,10 @@ fn server_routed_task_workspace() {
         .unwrap()
         .iter()
         .any(|entry| entry["path"] == file));
+    let read_file = file_of(remote_workspace.clone(), Some(mini.id.clone()));
     let original = client.request(&read_file).unwrap().result;
     assert_eq!(original["content"], "from mini\n");
-    let graph = support::record_graph(
+    support::record_graph(
         &fixture.root.path().join("remote/store"),
         &plan.remote_path,
         "remote-run",
@@ -7400,51 +9048,22 @@ fn server_routed_task_workspace() {
         )
     };
     let (connection_id, requests) = peer_client();
-    let directory = plan.local_path.clone();
-    let pane = client
-        .request(Read::TaskGet {
-            directory: directory.clone(),
-            issue: task.to_string(),
-        })
-        .unwrap()
-        .result;
-    // Mini answers; the reading names the Task, its repository and mini as
-    // this Machine does. The files stay in mini's checkout.
-    let workspace = &pane["row"]["reference"]["workspace"];
-    assert_eq!(workspace["machine_id"], mini.id.as_str());
-    assert_eq!(workspace["machine_label"], "mini");
-    assert_eq!(workspace["worktree"], plan.remote_path.to_str().unwrap());
-    assert_eq!(pane["row"]["task"]["id"], task.as_str());
-    assert_eq!(
-        pane["row"]["task"]["repo"],
-        plan.local_path.to_str().unwrap()
-    );
-    let detail = client
-        .request(Read::TaskDetail {
-            directory: directory.clone(),
-            issue: task.to_string(),
-        })
-        .unwrap()
-        .result;
-    assert_eq!(detail["task"]["id"], task.as_str());
-    let runs = client
-        .request(Read::TaskRuns {
-            directory: directory.clone(),
-            task: task.to_string(),
-            after: None,
-        })
-        .unwrap()
-        .result;
-    assert_eq!(runs["entries"][0]["id"], graph);
-    let sessions = |task| Read::SessionList {
-        directory: directory.clone(),
-        task,
+    // Mini answers; its files stay in its checkout.
+    let listed = workspaces(&mut client).remove(0);
+    assert_eq!(listed.path, plan.remote_path.to_str().unwrap());
+    let sessions = |task: Option<loopflow_model::id::WorkId>| Read::SessionInventory {
+        work_id: task,
+        machine: None,
         headless: true,
+        finished: false,
+        since: None,
         after: None,
-        limit: Some(1),
+        limit: 1,
     };
     let scoped = client
-        .request(sessions(Some(task.to_string())))
+        .request(sessions(Some(
+            loopflow_model::id::WorkId::parse(task.as_str()).unwrap(),
+        )))
         .unwrap()
         .result;
     assert_eq!(scoped["entries"][0]["id"], session);
@@ -7454,7 +9073,7 @@ fn server_routed_task_workspace() {
     assert_eq!(record["work"], task.as_str(), "{record}");
     assert!(!record.to_string().contains("lf resume"), "{record}");
     let argv = record["open_argv"].as_array().unwrap();
-    assert_eq!(argv[1..3], ["open", "--task"], "{record}");
+    assert_eq!(argv[1..3], ["open", "--work"], "{record}");
     // `lf session list --task` here lists what mini runs, not this store's none.
     let listed = fixture
         .command(&["session", "list", "--headless", "--task", task.as_str()])
@@ -7466,24 +9085,7 @@ fn server_routed_task_workspace() {
     assert!(!listed.contains("lf resume"), "{listed}");
     let local_sessions = client.request(sessions(None)).unwrap().result;
     assert!(local_sessions["entries"].as_array().unwrap().is_empty());
-    // Both repositories use WORK-42. The next request on this same pipe
-    // resolves the label in its own repository on each Machine.
     let (other, other_task) = task_on_mini(&fixture);
-    for db in [&local, &peer] {
-        db.execute(
-            "UPDATE tasks SET issue_identifier='WORK-42' WHERE id=?1",
-            [other_task.as_str()],
-        )
-        .unwrap();
-    }
-    let detail = client
-        .request(Read::TaskDetail {
-            directory: other.local_path.clone(),
-            issue: "WORK-42".into(),
-        })
-        .unwrap()
-        .result;
-    assert_eq!(detail["task"]["repo"], other.local_path.to_str().unwrap());
     // A Reset sent to mini keeps its receipt there; naming the Task reads it.
     peer.execute(
         "INSERT INTO creation_receipts
@@ -7495,35 +9097,36 @@ fn server_routed_task_workspace() {
     let mut receipt = |task: Option<String>| {
         client
             .request(Read::CreationGet {
-                request_id: "reset-on-mini".into(),
-                task,
+                creation_id: "reset-on-mini".into(),
+                work_id: task,
+                machine: None,
             })
             .unwrap()
             .result
     };
     assert_eq!(receipt(None), Value::Null);
     let routed = receipt(Some(task.to_string()));
-    assert_eq!(routed["request_id"], "reset-on-mini", "{routed}");
+    assert_eq!(routed["creation_id"], "reset-on-mini", "{routed}");
     assert_eq!(routed["session_id"], "session_1");
-    assert_eq!(peer_client(), (connection_id.clone(), requests + 6));
+    assert_eq!(peer_client(), (connection_id.clone(), requests + 3));
 
-    let save = |base: &Value| Write::TaskSave {
-        directory: plan.local_path.clone(),
-        issue: task.to_string(),
-        path: file.into(),
-        revision: base["revision"].as_str().unwrap().into(),
-        content: "edited on mini\n".into(),
+    // Both saves go to mini's Workspace. The laptop's revision must conflict there.
+    let save = |client: &mut Connection, base: &Value| {
+        client
+            .request(Write::WorkspaceFileSave {
+                workspace_id: remote_workspace.clone(),
+                machine: Some(mini.id.clone()),
+                path: file.into(),
+                revision: base["revision"].as_str().unwrap().into(),
+                content: "edited on mini\n".into(),
+            })
+            .unwrap()
+            .result
     };
-    let conflict = client.request(save(&before_move)).unwrap().result;
+    let conflict = save(&mut client, &before_move);
     assert_eq!(conflict["published"], false);
     assert_eq!(conflict["file"]["content"], "from mini\n");
-    assert_eq!(
-        client
-            .request_with_id(save(&original), "save-on-mini")
-            .unwrap()
-            .result["published"],
-        true
-    );
+    assert_eq!(save(&mut client, &original)["published"], true);
     assert_eq!(
         fs::read_to_string(plan.remote_path.join(file)).unwrap(),
         "edited on mini\n"
@@ -7532,15 +9135,11 @@ fn server_routed_task_workspace() {
         fs::read_to_string(plan.local_path.join(file)).unwrap(),
         "old laptop copy"
     );
-    assert_eq!(peer_client(), (connection_id, requests + 8));
-    assert!(plan
-        .remote
-        .command_answer("save-on-mini")
-        .unwrap()
-        .is_some());
+    assert_eq!(peer_client(), (connection_id, requests + 5));
     let changes = client
-        .request(Read::TaskChanges {
-            issue: task.to_string(),
+        .request(Read::WorkChanges {
+            work_id: loopflow_model::id::WorkId::parse(task.as_str()).unwrap(),
+            machine: None,
             base: "head".into(),
             head: None,
         })
@@ -7552,8 +9151,9 @@ fn server_routed_task_workspace() {
         .iter()
         .any(|entry| entry["path"] == file));
     let diff = client
-        .request(Read::TaskDiff {
-            issue: task.to_string(),
+        .request(Read::WorkDiff {
+            work_id: loopflow_model::id::WorkId::parse(task.as_str()).unwrap(),
+            machine: None,
             path: Some(file.into()),
             base: "head".into(),
             head: None,
@@ -7566,8 +9166,9 @@ fn server_routed_task_workspace() {
     // The draft fits the file limit, but its JSON escapes need an upload ticket.
     let draft = "\"".repeat(loopflow_execution::machine::wire::MAX_MESSAGE / 2);
     let preview = client
-        .request(Read::TaskDiff {
-            issue: task.to_string(),
+        .request(Read::WorkDiff {
+            work_id: loopflow_model::id::WorkId::parse(task.as_str()).unwrap(),
+            machine: None,
             path: Some(file.into()),
             base: "head".into(),
             head: None,
@@ -7586,69 +9187,60 @@ fn server_routed_task_workspace() {
         watches
             .set_read_timeout(Some(std::time::Duration::from_secs(20)))
             .unwrap();
-        let pane_id = watches
-            .subscribe(
-                Read::TaskGet {
-                    directory: other.local_path.clone(),
-                    issue: other_task.to_string(),
-                },
-                Some(vec!["row.reference.workspace.machine_id".into()]),
-            )
-            .unwrap();
-        let workspace_machine =
-            |frame: Value| frame["body"]["row"]["reference"]["workspace"]["machine_id"].clone();
-        assert_eq!(
-            workspace_machine(available_reading(&mut watches, &pane_id)),
-            mini.id.as_str()
+        let followed = "session_00000000000040008000000000000001";
+        other.remote.test_session(
+            followed,
+            &loopflow_storage::session_record::new_artifact_key(),
         );
-        let files_id = watches
-            .subscribe(
-                Read::TaskFilesWatch {
-                    issue: other_task.to_string(),
-                },
-                None,
-            )
-            .unwrap();
-        let initial = available_reading(&mut watches, &files_id);
-        assert_eq!(
-            initial["body"]["checkout"],
-            other.remote_path.to_str().unwrap()
-        );
-        fs::write(other.remote_path.join("from-mini.txt"), "hello").unwrap();
-        let modified = available_reading(&mut watches, &files_id);
-        assert_ne!(modified["body"]["revision"], initial["body"]["revision"]);
-
-        let status_id = watches
-            .subscribe(
-                Read::TaskStatus {
-                    directory: other.local_path.clone(),
-                    issue: other_task.to_string(),
-                },
-                Some(vec!["task.title".into()]),
-            )
-            .unwrap();
-        let _ = available_reading(&mut watches, &status_id);
         peer.execute(
-            "UPDATE tasks SET issue_title='An edit on mini' WHERE id=?1",
-            [other_task.as_str()],
+            "UPDATE agent_sessions SET task_id=?1 WHERE id=?2",
+            [other_task.as_str(), followed],
+        )
+        .unwrap();
+        // The laptop's own record of that Session, under another title.
+        other.local.test_session(
+            followed,
+            &loopflow_storage::session_record::new_artifact_key(),
+        );
+        local
+            .execute(
+                "UPDATE agent_sessions SET task_id=?1, title='Held on the laptop' WHERE id=?2",
+                [other_task.as_str(), followed],
+            )
+            .unwrap();
+        let watch_id = watches
+            .subscribe(Read::SessionShow {
+                session_id: followed.into(),
+                work_id: Some(loopflow_model::id::WorkId::parse(other_task.as_str()).unwrap()),
+                machine: None,
+            })
+            .unwrap();
+        let held_on_mini = available_reading(&mut watches, &watch_id);
+        assert_eq!(held_on_mini["body"]["status"]["id"], followed);
+        peer.execute(
+            "UPDATE agent_sessions SET title='An edit on mini' WHERE id=?1",
+            [followed],
         )
         .unwrap();
         assert_eq!(
-            available_reading(&mut watches, &status_id)["body"]["task"]["title"],
+            available_reading(&mut watches, &watch_id)["body"]["status"]["title"],
             "An edit on mini"
         );
-        watches.checkpoint(&pane_id, 17).unwrap();
-        assert_eq!(available_reading(&mut watches, &pane_id)["answers"], 17);
+        watches.checkpoint(&watch_id, 17).unwrap();
+        while available_reading(&mut watches, &watch_id)["answers"] != 17 {}
 
-        // A shell stays on the Machine that started it. Attach follows the
-        // Task; Close names the starting Machine.
-        let moving_shell = || TaskShellAttach {
-            issue: other_task.to_string(),
+        // A shell stays on the Machine that holds its Workspace, wherever the
+        // Task moves.
+        let moving_workspace = live_workspace(&peer, &other_task);
+        let moving_shell = || WorkspaceShellAttach {
+            workspace_id: moving_workspace.clone(),
+            machine: Some(mini.id.clone()),
             shell_id: "moving-shell".into(),
         };
         let moving = client
-            .request(TaskShellStart {
-                issue: other_task.to_string(),
+            .request(WorkspaceShellStart {
+                workspace_id: moving_workspace.clone(),
+                machine: Some(mini.id.clone()),
                 shell_id: "moving-shell".into(),
                 rows: 24,
                 cols: 80,
@@ -7661,90 +9253,47 @@ fn server_routed_task_workspace() {
 
         loopflow_execution::store::ownership::move_claim(&other.remote, &other_task, &laptop.id)
             .unwrap();
-        // Mini has released the checkout. The laptop still subscribes there
-        // until its plan learns the move.
-        assert!(workspace_machine(available_reading(&mut watches, &pane_id)).is_null());
         other.exchange();
-        assert_eq!(
-            workspace_machine(available_reading(&mut watches, &pane_id)),
-            laptop.id.as_str()
-        );
-        let elsewhere = client
-            .request(moving_shell())
-            .unwrap_err()
-            .downcast::<Error>()
-            .unwrap();
-        assert_eq!(elsewhere.code, ErrorCode::NotFound, "{elsewhere:?}");
-        assert_eq!(elsewhere.data.unwrap()["shell_id"], "moving-shell");
+        while available_reading(&mut watches, &watch_id)["body"]["status"]["title"]
+            != "Held on the laptop"
+        {}
+        client.request(moving_shell()).unwrap();
         client
-            .request(TaskShellClose {
-                issue: other_task.to_string(),
-                shell_id: "moving-shell".into(),
+            .request(WorkspaceShellClose {
+                workspace_id: moving_workspace.clone(),
                 machine: Some(mini.id.clone()),
+                shell_id: "moving-shell".into(),
             })
             .unwrap();
         held_ended(&peer, &moving["terminal_id"]);
-        // The laptop may read the Task before its checkout there is recorded.
-        let mut frame = available_reading(&mut watches, &files_id);
-        while frame["body"]["machine_id"] == mini.id.as_str() || frame["body"]["checkout"].is_null()
-        {
-            frame = available_reading(&mut watches, &files_id);
-        }
-        assert_eq!(
-            frame["body"]["machine_label"],
-            laptop.label.clone().map_or(Value::Null, Value::from)
-        );
-        assert_eq!(
-            frame["body"]["checkout"],
-            other.local_path.to_str().unwrap()
-        );
-        local
-            .execute(
-                "UPDATE tasks SET issue_title='An edit on laptop' WHERE id=?1",
-                [other_task.as_str()],
-            )
-            .unwrap();
-        while available_reading(&mut watches, &status_id)["body"]["task"]["title"]
-            != "An edit on laptop"
-        {}
         // The fresh SSH handshake on re-route fails until mini is reachable.
         fs::write(&offline, "").unwrap();
         loopflow_execution::store::ownership::move_claim(&other.local, &other_task, &mini.id)
             .unwrap();
-        for id in [&pane_id, &files_id] {
-            // Drain readings from before the move until each stream has tried mini.
-            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
-            loop {
-                let frame = watches
-                    .reading(id)
-                    .unwrap()
-                    .expect("subscription stays open");
-                if let Some(reason) = frame["unavailable"].as_str() {
-                    assert!(
-                        reason.contains("mini") && frame["body"].is_null(),
-                        "{frame}"
-                    );
-                    break;
-                }
+        // Drain readings from before the move until the stream has tried mini.
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        loop {
+            let frame = watches
+                .reading(&watch_id)
+                .unwrap()
+                .expect("subscription stays open");
+            if let Some(reason) = frame["unavailable"].as_str() {
                 assert!(
-                    std::time::Instant::now() < deadline,
-                    "missing peer outage: {frame}"
+                    reason.contains("mini") && frame["body"].is_null(),
+                    "{frame}"
                 );
+                break;
             }
+            assert!(
+                std::time::Instant::now() < deadline,
+                "missing peer outage: {frame}"
+            );
         }
         other.exchange();
         fs::remove_file(&offline).unwrap();
         assert_eq!(
-            workspace_machine(available_reading(&mut watches, &pane_id)),
-            mini.id.as_str()
-        );
-        let mut frame = available_reading(&mut watches, &files_id);
-        while frame["body"]["checkout"].is_null() {
-            frame = available_reading(&mut watches, &files_id);
-        }
-        assert_eq!(
-            frame["body"]["checkout"],
-            other.remote_path.to_str().unwrap()
+            available_reading(&mut watches, &watch_id)["body"]["status"]["title"],
+            "An edit on mini"
         );
         // Back on mini, the shell Close ended there has ended.
         let ended = client
@@ -7787,8 +9336,8 @@ exit 1
     );
     let _ended = EndRecorded(vec![remote.join("store")]);
     let resume = loopflow::server::wire::ServerOperation::SessionOpen {
-        session: session.into(),
-        task: Some(task.to_string()),
+        session_id: session.into(),
+        work_id: Some(loopflow_model::id::WorkId::parse(task.as_str()).unwrap()),
         machine: None,
         settings: Some("yolo: false\n".into()),
         request: "resume-on-mini".into(),
@@ -7804,9 +9353,9 @@ exit 1
         held
     );
     let attach = |task| loopflow::server::wire::ServerOperation::SessionAttach {
-        session: session.into(),
+        session_id: session.into(),
         terminal_id: None,
-        task,
+        work_id: task,
         machine: None,
     };
     let unrouted = client
@@ -7816,7 +9365,9 @@ exit 1
         .unwrap();
     assert_eq!(unrouted.code, ErrorCode::NotFound, "{unrouted:?}");
     let issued = client
-        .request(attach(Some(task.to_string())))
+        .request(attach(Some(
+            loopflow_model::id::WorkId::parse(task.as_str()).unwrap(),
+        )))
         .unwrap()
         .result;
     assert_eq!(issued["terminal_id"], held);
@@ -7830,7 +9381,12 @@ exit 1
         &expected,
     );
 
-    let mut viewer = phone.attach(attach(Some(task.to_string())), &held);
+    let mut viewer = phone.attach(
+        attach(Some(
+            loopflow_model::id::WorkId::parse(task.as_str()).unwrap(),
+        )),
+        &held,
+    );
     use loopflow_execution::transport::wire::{frame, Tag};
     viewer
         .send(tokio_tungstenite::tungstenite::Message::binary(frame(
@@ -7840,12 +9396,14 @@ exit 1
         .unwrap();
     phone_terminal_shows(viewer, &format!("received hello {expected}"));
 
-    // A Task shell starts in mini's checkout, once, and attaches the same way.
+    // A Workspace shell starts in mini's checkout, once, and attaches the same way.
     use loopflow::server::wire::ServerOperation::{
-        TaskShellAttach, TaskShellClose, TaskShellStart,
+        WorkspaceShellAttach, WorkspaceShellClose, WorkspaceShellStart,
     };
-    let start = TaskShellStart {
-        issue: task.to_string(),
+    let workspace = live_workspace(&peer, &task);
+    let start = WorkspaceShellStart {
+        workspace_id: workspace.clone(),
+        machine: Some(mini.id.clone()),
         shell_id: "laptop-shell".into(),
         rows: 24,
         cols: 400,
@@ -7860,8 +9418,9 @@ exit 1
     };
     let started = client.request(&start).unwrap().result;
     assert_eq!(client.request(&start).unwrap().result, started);
-    let shell_attach = || TaskShellAttach {
-        issue: task.to_string(),
+    let shell_attach = || WorkspaceShellAttach {
+        workspace_id: workspace.clone(),
+        machine: Some(mini.id.clone()),
         shell_id: "laptop-shell".into(),
     };
     let issued = client.request(shell_attach()).unwrap().result;
@@ -7880,10 +9439,10 @@ exit 1
         &expected,
     );
     client
-        .request(TaskShellClose {
-            issue: task.to_string(),
+        .request(WorkspaceShellClose {
+            workspace_id: workspace.clone(),
+            machine: Some(mini.id.clone()),
             shell_id: "laptop-shell".into(),
-            machine: None,
         })
         .unwrap();
     held_ended(&peer, &started["terminal_id"]);
@@ -7900,21 +9459,22 @@ exit 1
     watches
         .set_read_timeout(Some(std::time::Duration::from_secs(20)))
         .unwrap();
-    let files = watches
-        .subscribe(
-            Read::TaskFilesWatch {
-                issue: task.to_string(),
-            },
-            None,
-        )
+    let pane = watches
+        .subscribe(Read::SessionShow {
+            session_id: session.into(),
+            work_id: Some(work_id.clone()),
+            machine: None,
+        })
         .unwrap();
-    let initial = available_reading(&mut watches, &files);
-    watches.checkpoint(&files, 41).unwrap();
-    while available_reading(&mut watches, &files)["answers"] != 41 {}
+    let shown = |frame: &Value| frame["body"]["status"]["id"].clone();
+    let initial = available_reading(&mut watches, &pane);
+    assert_eq!(shown(&initial), session);
+    watches.checkpoint(&pane, 41).unwrap();
+    while available_reading(&mut watches, &pane)["answers"] != 41 {}
     fs::write(&offline, "").unwrap();
     drop(server_on_mini);
     loop {
-        let frame = watches.reading(&files).unwrap().unwrap();
+        let frame = watches.reading(&pane).unwrap().unwrap();
         if let Some(reason) = frame["unavailable"].as_str() {
             assert!(
                 reason.contains("mini") && frame["body"].is_null(),
@@ -7922,11 +9482,11 @@ exit 1
             );
             break;
         }
-        assert_eq!(frame["body"]["checkout"], initial["body"]["checkout"]);
+        assert_eq!(shown(&frame), shown(&initial));
     }
-    watches.checkpoint(&files, 42).unwrap();
+    watches.checkpoint(&pane, 42).unwrap();
     loop {
-        let retry = watches.reading(&files).unwrap().unwrap();
+        let retry = watches.reading(&pane).unwrap().unwrap();
         assert!(
             retry["unavailable"].as_str().unwrap().contains("mini"),
             "{retry}"
@@ -7937,34 +9497,22 @@ exit 1
     }
     let restarted = served_mini(&fixture);
     fs::remove_file(&offline).unwrap();
-    let recovered = available_reading(&mut watches, &files);
-    assert_eq!(recovered["body"]["checkout"], initial["body"]["checkout"]);
-    assert_ne!(recovered["body"]["revision"], initial["body"]["revision"]);
+    let recovered = available_reading(&mut watches, &pane);
+    assert_eq!(shown(&recovered), shown(&initial));
     drop(watches);
     // Restarting under the idle request pipe also reconnects the next read.
     assert_eq!(
         client.request(&read_file).unwrap().result["content"],
         "edited on mini\n"
     );
+    // Keep background peer watches from racing `ensure()` against `served_mini`.
+    fs::write(&offline, "").unwrap();
     drop(restarted);
     let restarted = served_mini(&fixture);
-    let saved = client
-        .request_with_id(save(&original), "save-after-restart")
-        .unwrap();
-    assert_eq!(saved.result["published"], false);
-    assert!(plan
-        .remote
-        .command_answer("save-after-restart")
-        .unwrap()
-        .is_some());
+    fs::remove_file(&offline).unwrap();
+    assert_eq!(save(&mut client, &original)["published"], false);
     fs::write(offline, "").unwrap();
     drop(restarted);
-    let unknown = client
-        .request(save(&original))
-        .unwrap_err()
-        .downcast::<Error>()
-        .unwrap();
-    assert_eq!(unknown.code, ErrorCode::OutcomeUnknown);
     let offline = client
         .request(&read_file)
         .unwrap_err()
@@ -7994,16 +9542,11 @@ fn served_ownership_routes_to_its_writer_and_never_falls_back_locally() {
         connection
             .set_read_timeout(Some(Duration::from_secs(20)))
             .unwrap();
+        let work_id = loopflow_model::id::WorkId::parse(task.as_str()).unwrap();
         connection.request(Operation::Write(if claimed {
-            Mutation::TaskClaim {
-                directory: plan.local_path.clone(),
-                issue: task.to_string(),
-            }
+            Mutation::WorkClaim { work_id }
         } else {
-            Mutation::TaskUnassign {
-                directory: plan.local_path.clone(),
-                issue: task.to_string(),
-            }
+            Mutation::WorkUnassign { work_id }
         }))
     };
     let local = loopflow_execution::store::ownership::task_ownership(&plan.local, &task).unwrap();
@@ -8076,124 +9619,6 @@ fn served_ownership_routes_to_its_writer_and_never_falls_back_locally() {
     drop(server);
 }
 
-#[test]
-fn served_pause_preserves_the_remote_cursor_and_lists_the_task_as_idle() {
-    use loopflow::lf::commands::write::Write as Mutation;
-    use loopflow::server::wire::Operation;
-    use loopflow_execution::machine::client::Connection;
-    use loopflow_execution::task_graph::CapturedGraph;
-    use loopflow_storage::sqlite::task_work::SavedTaskGraphRecord;
-
-    let fixture = preview_machines();
-    let (plan, task) = task_on_mini(&fixture);
-    let graph = CapturedGraph::load("code", &plan.remote_path)
-        .unwrap()
-        .unwrap();
-    let cursor = graph.find("implement").unwrap().cursor();
-    plan.remote
-        .place_moved_task_graph(
-            &task,
-            &SavedTaskGraphRecord {
-                graph: serde_json::to_string(&graph).unwrap(),
-                step: "start".into(),
-                run_start: Some(serde_json::to_string(&cursor).unwrap()),
-                breakpoint: None,
-            },
-            Some(&plan.remote.test_lf_process()),
-        )
-        .unwrap();
-
-    let _mini = served_mini(&fixture);
-    let (_server, socket) = served(&fixture);
-    let send = |write| {
-        Connection::open_at(Path::new(&socket))
-            .unwrap()
-            .request(Operation::Write(write))
-    };
-    let pause = |issue: &str| Mutation::TaskPause {
-        directory: plan.local_path.clone(),
-        issue: issue.to_owned(),
-    };
-    let missing = send(pause("MISSING-9999"))
-        .unwrap_err()
-        .downcast::<loopflow_execution::engine::Error>()
-        .unwrap();
-    assert_eq!(
-        missing.code,
-        loopflow_execution::engine::ErrorCode::NotFound
-    );
-
-    let receipt = send(pause(task.as_str())).unwrap().result;
-    let status = fixture
-        .command(&["task", "status", task.as_str(), "--json"])
-        .current_dir(&plan.local_path)
-        .output()
-        .unwrap();
-    assert_success(&status);
-    let status: Value = serde_json::from_slice(&status.stdout).unwrap();
-    let issue = status["task"]["identifier"].as_str().unwrap();
-    let held = format!("Task is paused. `lf task run {issue}` continues it.");
-    assert_eq!(receipt, format!("{issue} paused"));
-    assert_eq!(status["lifecycle"], "idle");
-    assert_eq!(status["reason"], held);
-    assert_eq!(
-        status["graph"]["sentence"],
-        "Paused in build at implement. `lf task run` continues it."
-    );
-    assert_eq!(status["graph"]["position"]["at"], "implement");
-
-    let remote = fixture.root.path().join("remote");
-    let rows = Command::new(remote.join(".local/bin/lf"))
-        .env_clear()
-        .env("HOME", &remote)
-        .env("PATH", "/usr/bin:/bin")
-        .current_dir(&plan.remote_path)
-        .args(["task", "list", "--state", "idle", "--json"])
-        .output()
-        .unwrap();
-    assert_success(&rows);
-    let rows: Vec<Value> = serde_json::from_slice(&rows.stdout).unwrap();
-    let row = rows
-        .iter()
-        .find(|r| r["task"]["id"] == task.as_str())
-        .unwrap();
-    assert_eq!(row["section"], "working");
-    assert_eq!(row["working_group"], "active");
-    assert_eq!(row["condition"]["state"], "clear");
-    assert_eq!(row["condition"]["reason"], held);
-    assert_eq!(
-        row["actions"],
-        serde_json::json!({"recommended":"no_action","reason":held})
-    );
-    assert_eq!(
-        row["run_control"],
-        serde_json::json!({"held":true, "pausing":false, "unavailable":null})
-    );
-    assert!(plan.local.task_pause(&task).unwrap().is_none());
-
-    let run = Mutation::TaskRun {
-        directory: plan.local_path.clone(),
-        issue: task.to_string(),
-        request: loopflow_execution::engine::task::TaskRunRequest {
-            graph: None,
-            from: None,
-            agent: None,
-            approve: false,
-            at_arrival: None,
-            decision: None,
-            reason: None,
-        },
-    };
-    executable(
-        &fixture.root.path().join("bin/ssh"),
-        "#!/bin/sh\necho 'peer unavailable' >&2\nexit 255\n",
-    );
-    let error = send(run).unwrap_err();
-    assert!(error.to_string().contains("unavailable"), "{error}");
-    assert!(plan.remote.task_pause(&task).unwrap().is_some());
-    assert!(plan.local.task_pause(&task).unwrap().is_none());
-}
-
 /// Wait until the Machine whose store `sql` opens records that `terminal` ended.
 fn held_ended(sql: &rusqlite::Connection, terminal: &Value) {
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
@@ -8236,12 +9661,13 @@ fn mini_command(fixture: &Machines, args: &[&str]) -> Command {
     command
 }
 
-/// Mini's own server, ready, as `lf server connect` there finds it.
+/// Mini's own server, ready with its Machine identity, as `lf server connect` there finds it.
 fn served_mini(fixture: &Machines) -> Child {
+    use loopflow_execution::machine::client::Connection;
     use std::time::{Duration, Instant};
     let server = Child(mini_command(fixture, &["server", "run"]).spawn().unwrap());
     let deadline = Instant::now() + Duration::from_secs(20);
-    loop {
+    let socket = loop {
         let status: Value = serde_json::from_slice(
             &mini_command(fixture, &["server", "status"])
                 .output()
@@ -8250,11 +9676,26 @@ fn served_mini(fixture: &Machines) -> Child {
         )
         .unwrap();
         if status["ready"] == true {
-            return server;
+            break std::path::PathBuf::from(status["socket"].as_str().unwrap());
         }
         assert!(
             Instant::now() < deadline,
             "mini's server did not become ready: {status}"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    // The server answers status and hellos before its background identity read finishes.
+    // Peer verification rejects a welcome whose `machine` is still null.
+    loop {
+        if Connection::open_at(&socket)
+            .ok()
+            .is_some_and(|connection| connection.welcome().machine.is_some())
+        {
+            return server;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "mini's server did not read its Machine identity"
         );
         std::thread::sleep(Duration::from_millis(20));
     }
@@ -8272,10 +9713,20 @@ fn answering_entry(fixture: &Machines, record: &Path, result: &Value) {
 }
 
 fn reply_from_mini(fixture: &Machines, record: &Path, mut response: Value) {
-    let welcome: Value = serde_json::from_str(include_str!(
+    let mut welcome: Value = serde_json::from_str(include_str!(
         "../../loopflow-execution/tests/fixtures/dto/server/welcome.json"
     ))
     .unwrap();
+    let local_store =
+        loopflow_execution::store::open_sqlite(&fixture.root.path().join("local/loopflow.db"))
+            .unwrap();
+    let mini = loopflow_execution::store::machines::machines(&local_store)
+        .unwrap()
+        .into_iter()
+        .find(|machine| machine.label.as_deref() == Some("mini"))
+        .expect("mini registered on local");
+    welcome["machine"]["id"] = mini.id.as_str().into();
+    welcome["machine"]["label"] = "mini".into();
     response["id"] = "@ID@".into();
     let remote_lf = fixture.root.path().join("remote/.local/bin/lf");
     let working = fs::read_to_string(&remote_lf).unwrap();
@@ -8291,7 +9742,7 @@ cat <<'WELCOME'
 WELCOME
 read -r hello; read -r request
 printf '%s\n%s\n' "$hello" "$request" > '{input}'
-id=$(printf '%s' "$request" | sed 's/^{{"type":"request","id":"\([^"]*\)".*/\1/')
+id=$(printf '%s' "$request" | sed 's/^{{"type":"[a-z_]*","id":"\([^"]*\)".*/\1/')
 sed "s/@ID@/$id/" <<'ANSWER'
 {response}
 ANSWER
@@ -8313,6 +9764,293 @@ fn entry_input(record: &Path) -> (Value, Value) {
     (lines.next().unwrap(), lines.next().unwrap())
 }
 
+fn run_pool_task(
+    fixture: &Machines,
+    plan: &SharedPlan,
+    task: &loopflow_model::durable::TaskId,
+    args: &[&str],
+) -> Output {
+    fixture
+        .command(&["-b", "task", "run", task.as_str()])
+        .args(args)
+        .current_dir(&plan.local_path)
+        .output()
+        .unwrap()
+}
+
+fn mini_task_status(
+    fixture: &Machines,
+    plan: &SharedPlan,
+    task: &loopflow_model::durable::TaskId,
+) -> Value {
+    let output = mini_command(fixture, &["task", "status", task.as_str(), "--json"])
+        .current_dir(&plan.remote_path)
+        .output()
+        .unwrap();
+    assert_success(&output);
+    serde_json::from_slice(&output.stdout).unwrap()
+}
+
+#[test]
+fn pooled_tasks_run_from_base_release_failed_launches_and_honor_slots() {
+    let fixture = preview_machines();
+    let plan = SharedPlan::cloned(&fixture);
+    let graph = ".lf/graphs/coverage.yaml";
+    let config = ".lf/config.yaml";
+    fs::create_dir_all(plan.local_path.join(".lf/graphs")).unwrap();
+    let publish = |message| {
+        git(&plan.local_path, &["add", graph, config]);
+        git(&plan.local_path, &["commit", "-qm", message]);
+        git(&plan.local_path, &["push", "-q", "origin", "main"]);
+        git(&plan.local_path, &["rev-parse", "HEAD"])
+    };
+    let retired = "- loop: plan\n";
+    fs::write(plan.local_path.join(graph), retired).unwrap();
+    fs::write(plan.local_path.join(config), "graph: stale\n").unwrap();
+    let stale = publish("Old Machine checkout");
+    git(&plan.remote_path, &["fetch", "-q", "origin", "main"]);
+    git(&plan.remote_path, &["reset", "--hard", &stale]);
+    fs::write(plan.local_path.join(graph), "- cmd: flow show coverage\n").unwrap();
+    fs::write(plan.local_path.join(config), "graph: coverage\n").unwrap();
+    let current = publish("Current Task definitions");
+
+    let (first, second, third) = (plan.local_task(), plan.local_task(), plan.local_task());
+    plan.exchange();
+    assert_success(&fixture.run(&["machine", "pool", "add", "minis"]));
+    assert_success(&fixture.run(&[
+        "machine",
+        "add",
+        "mini",
+        "--pool",
+        "minis",
+        "--slots",
+        "2",
+        "--expires-at",
+        "2099-01-01T00:00:00Z",
+    ]));
+    assert_success(&fixture.run(&["machine", "add", "mini", "--cost-usd", "5"]));
+    let list = || fixture.json(&["machine", "pool", "list", "--json"])[0]["machines"][0].clone();
+    assert_eq!(
+        list()["ownership"],
+        serde_json::json!({
+            "pool": "minis", "slots": 2, "expires_at": "2099-01-01T00:00:00Z", "cost_usd": "5.00"
+        })
+    );
+
+    let _mini = served_mini(&fixture);
+    let run = |task, args: &[&str]| run_pool_task(&fixture, &plan, task, args);
+    let failed = run(&first, &["nonexistent", "--pool", "minis"]);
+    assert!(!failed.status.success(), "{failed:?}");
+    let stderr = String::from_utf8_lossy(&failed.stderr);
+    assert!(
+        stderr.contains("nonexistent") && stderr.contains("now unowned"),
+        "{stderr}"
+    );
+    let free = fixture.run(&["pool", "list"]);
+    assert_success(&free);
+    assert!(
+        String::from_utf8_lossy(&free.stdout).contains("0/2 slots · free"),
+        "{free:?}"
+    );
+    let status = fixture
+        .command(&["task", "status", first.as_str(), "--json"])
+        .current_dir(&plan.local_path)
+        .output()
+        .unwrap();
+    assert_success(&status);
+    let status: Value = serde_json::from_slice(&status.stdout).unwrap();
+    assert_eq!(status.get("runs_on"), Some(&Value::Null), "{status}");
+    assert_success(&run(&first, &["coverage", "--pool", "minis"]));
+    assert_eq!(list()["tasks"], serde_json::json!([first]));
+    assert_success(&run(&second, &["--pool", "minis"]));
+    assert_eq!(list()["tasks"].as_array().unwrap().len(), 2);
+    let full = run(&third, &["coverage", "--pool", "minis"]);
+    assert!(!full.status.success(), "{full:?}");
+    let stderr = String::from_utf8_lossy(&full.stderr);
+    assert!(
+        stderr.contains("pool minis has no free machine: mini holds") && stderr.contains("(2/2)"),
+        "{stderr}"
+    );
+
+    let offline = fixture.root.path().join("bin/ssh.offline");
+    fs::write(&offline, []).unwrap();
+    assert_success(&fixture.run(&["pool", "slots", "mini", "3"]));
+    fs::remove_file(offline).unwrap();
+    assert_eq!(
+        list()["ownership"],
+        serde_json::json!({
+            "pool": "minis", "slots": 3, "expires_at": "2099-01-01T00:00:00Z", "cost_usd": "5.00"
+        })
+    );
+    assert_success(
+        &fixture
+            .command(&[
+                "--work",
+                third.as_str(),
+                "config",
+                "set",
+                "machine.capacity",
+                "minis",
+            ])
+            .current_dir(&plan.local_path)
+            .output()
+            .unwrap(),
+    );
+    assert_success(&run(&third, &["coverage"]));
+    assert_eq!(list()["tasks"].as_array().unwrap().len(), 3);
+
+    for task in [&first, &second, &third] {
+        let status = mini_task_status(&fixture, &plan, task);
+        assert_eq!(status["graph"]["name"], "coverage", "{status}");
+        let checkout = plan.remote.task(task).unwrap().unwrap().worktree.unwrap();
+        assert_eq!(git(&checkout, &["rev-parse", "HEAD"]), current);
+    }
+    assert_eq!(git(&plan.remote_path, &["rev-parse", "HEAD"]), stale);
+    assert_eq!(
+        fs::read_to_string(plan.remote_path.join(graph)).unwrap(),
+        retired
+    );
+}
+
+#[test]
+fn pooled_tasks_reach_the_hub_before_launch() {
+    use loopflow_execution::machine::{client::Connection, wire::ServerOperation};
+    use loopflow_execution::{ops::plan_hub, store::machines};
+
+    let fixture = preview_machines();
+    let plan = SharedPlan::cloned(&fixture);
+    let graph = ".lf/graphs/coverage.yaml";
+    fs::create_dir_all(plan.local_path.join(".lf/graphs")).unwrap();
+    fs::write(plan.local_path.join(graph), "- cmd: flow show coverage\n").unwrap();
+    git(&plan.local_path, &["add", graph]);
+    git(&plan.local_path, &["commit", "-qm", "Add coverage graph"]);
+    git(&plan.local_path, &["push", "-q", "origin", "main"]);
+    assert_success(&fixture.run(&["pool", "add", "lab"]));
+    assert_success(&fixture.run(&["machine", "add", "mini", "--pool", "lab"]));
+    let task = plan.local_task();
+
+    let _mini = served_mini(&fixture);
+    let (_laptop, socket) = served(&fixture);
+    // Load the local hub first, then select mini without waking the background
+    // exchange. The launch must ask for an exchange instead of waiting for one.
+    Connection::open_at(Path::new(&socket))
+        .unwrap()
+        .request(ServerOperation::PlanSync {
+            directory: Some(plan.local_path.clone()),
+        })
+        .unwrap();
+    let mini = machines::local_machine(&plan.remote).unwrap().id;
+    plan_hub::set_hub(&plan.local, Some(&mini)).unwrap();
+    assert!(plan.remote.task(&task).unwrap().is_none());
+
+    assert_success(&run_pool_task(
+        &fixture,
+        &plan,
+        &task,
+        &["coverage", "--pool", "lab"],
+    ));
+    let detail = mini_task_status(&fixture, &plan, &task);
+    assert_eq!(detail["graph"]["name"], "coverage", "{detail}");
+}
+
+#[test]
+fn pooled_tasks_restore_a_local_claim_when_the_launch_never_arrived() {
+    use loopflow_execution::store::{machines, ownership};
+
+    let fixture = preview_machines();
+    let plan = SharedPlan::cloned(&fixture);
+    let task = plan.local_task();
+    let laptop = machines::local_machine(&plan.local).unwrap().id;
+    ownership::claim_task(&plan.local, &task).unwrap();
+    plan.exchange();
+    let owner = |store| {
+        ownership::task_ownership(store, &task)
+            .unwrap()
+            .owner
+            .unwrap()
+    };
+    assert_eq!(owner(&plan.remote).machine.id.as_ref(), Some(&laptop));
+    assert_success(&fixture.run(&["pool", "add", "lab"]));
+    assert_success(&fixture.run(&["machine", "add", "mini", "--pool", "lab"]));
+    let _mini = served_mini(&fixture);
+
+    let failed = run_pool_task(&fixture, &plan, &task, &["nonexistent", "--pool", "lab"]);
+    assert!(!failed.status.success(), "{failed:?}");
+    let stderr = String::from_utf8_lossy(&failed.stderr);
+    assert!(stderr.contains("ownership restored here"), "{stderr}");
+    assert_eq!(owner(&plan.local).machine.id.as_ref(), Some(&laptop));
+    assert_eq!(
+        fixture.json(&["pool", "list", "--json"])[0]["machines"][0]["tasks"],
+        serde_json::json!([])
+    );
+    plan.exchange();
+    assert_eq!(owner(&plan.remote).machine.id.as_ref(), Some(&laptop));
+}
+
+#[test]
+fn a_placed_task_releases_only_when_the_owner_confirms_nothing_started() {
+    use loopflow_execution::store::{machines, ownership};
+
+    let fixture = preview_machines();
+    let plan = SharedPlan::cloned(&fixture);
+    let task = plan.local_task();
+    plan.exchange();
+    assert_success(&fixture.run(&["pool", "add", "lab"]));
+    assert_success(&fixture.run(&["machine", "add", "mini", "--pool", "lab"]));
+    let _mini = served_mini(&fixture);
+    // Both an idle Task and a Task missing from mini's plan free the slot.
+    for task in [&task, &plan.local_task()] {
+        let failed = run_pool_task(&fixture, &plan, task, &["nonexistent", "--pool", "lab"]);
+        assert!(!failed.status.success(), "{failed:?}");
+        let stderr = String::from_utf8_lossy(&failed.stderr);
+        assert!(stderr.contains("now unowned"), "{stderr}");
+        assert!(ownership::task_ownership(&plan.local, task)
+            .unwrap()
+            .owner
+            .is_none());
+        assert_eq!(
+            fixture.json(&["pool", "list", "--json"])[0]["machines"][0]["tasks"],
+            serde_json::json!([])
+        );
+    }
+
+    // A failed step after the Graph was taken up leaves the claim in place.
+    let graphs = plan.local_path.join(".lf/graphs");
+    fs::create_dir_all(&graphs).unwrap();
+    fs::write(
+        graphs.join("fails.yaml"),
+        "- cmd: flow show no-such-graph\n",
+    )
+    .unwrap();
+    git(&plan.local_path, &["add", ".lf/graphs/fails.yaml"]);
+    git(
+        &plan.local_path,
+        &["commit", "-qm", "Fail after the graph starts"],
+    );
+    git(&plan.local_path, &["push", "-q", "origin", "main"]);
+    plan.exchange();
+    let failed = run_pool_task(&fixture, &plan, &task, &["fails", "--pool", "lab"]);
+    assert!(!failed.status.success(), "{failed:?}");
+    let stderr = String::from_utf8_lossy(&failed.stderr);
+    assert!(
+        stderr.contains("Flow \"no-such-graph\" was not found"),
+        "{stderr}"
+    );
+    let detail = mini_task_status(&fixture, &plan, &task);
+    assert_eq!(detail["graph"]["name"], "fails", "{detail}");
+    assert_eq!(detail["graph"]["position"]["running"], false, "{detail}");
+    let mini = machines::local_machine(&plan.remote).unwrap().id;
+    let owner = ownership::task_ownership(&plan.local, &task)
+        .unwrap()
+        .owner
+        .unwrap();
+    assert_eq!(owner.machine.id, Some(mini));
+    assert_eq!(
+        fixture.json(&["pool", "list", "--json"])[0]["machines"][0]["tasks"],
+        serde_json::json!([task])
+    );
+}
+
 #[test]
 fn a_placed_task_retries_on_its_owner_after_the_launch_connection_breaks() {
     let fixture = preview_machines();
@@ -8320,10 +10058,14 @@ fn a_placed_task_retries_on_its_owner_after_the_launch_connection_breaks() {
     let task = plan.local_task();
     plan.exchange();
     assert_success(&fixture.run(&["pool", "add", "lab"]));
-    assert_success(&fixture.run(&["machine", "add", "mini", "--pool", "lab"]));
+    let route = "ssh://worker@mini.example.invalid:2222";
+    assert_success(&fixture.run(&["machine", "add", route, "--label", "mini", "--pool", "lab"]));
     let ssh = fixture.root.path().join("bin/ssh");
     let working = fs::read_to_string(&ssh).unwrap();
-    executable(&ssh, "#!/bin/sh\nexit 88\n");
+    executable(
+        &ssh,
+        "#!/bin/sh\necho 'connect: Connection refused' >&2\nexit 255\n",
+    );
     let run = |placement: &[&str]| {
         let mut args = vec!["task", "run", task.as_str()];
         args.extend(placement);
@@ -8334,7 +10076,13 @@ fn a_placed_task_retries_on_its_owner_after_the_launch_connection_breaks() {
             .output()
             .unwrap()
     };
-    assert!(!run(&["--pool", "lab"]).status.success());
+    let failed = run(&["--pool", "lab"]);
+    assert!(!failed.status.success());
+    let stderr = String::from_utf8_lossy(&failed.stderr);
+    assert!(
+        stderr.contains(&format!("ssh -o ControlPath=none -- '{route}'")),
+        "{stderr}"
+    );
     let owner = loopflow_execution::store::ownership::task_ownership(&plan.local, &task).unwrap();
     assert_eq!(owner.log.len(), 1);
     let mini = loopflow_execution::store::machines::local_machine(&plan.remote)
@@ -8357,9 +10105,6 @@ fn a_placed_task_retries_on_its_owner_after_the_launch_connection_breaks() {
     detail["task"]["id"] = task.to_string().into();
     answering_entry(&fixture, &record, &detail);
     assert_success(&run(&["--rent", "modal"]));
-    let (_, request) = entry_input(&record);
-    assert_eq!(request["operation"]["kind"], "task.status");
-    assert_eq!(request["operation"]["issue"], task.as_str());
     assert_eq!(
         loopflow_execution::store::ownership::task_ownership(&plan.local, &task).unwrap(),
         owner
@@ -8387,11 +10132,11 @@ tee -a '{record}/input' | env -i HOME='{remote}' PATH=/usr/bin:/bin bash -c "$re
             remote = remote.display(),
         ),
     );
-    let held = fixture.json(&["task", "auto", "off", task.as_str(), "--json"]);
-    assert_eq!(
-        held,
-        serde_json::json!({"issue": plan.remote.task(&task).unwrap().unwrap().identifier, "was_on": false})
-    );
+    let held = fixture.run(&["work", "update", task.as_str(), "--auto", "off"]);
+    assert!(held.status.success(), "{held:?}");
+    let said = String::from_utf8_lossy(&held.stdout);
+    let identifier = plan.remote.task(&task).unwrap().unwrap().identifier;
+    assert!(said.contains(&format!("{identifier}: auto off")), "{said}");
 
     let commands = fs::read_to_string(record.join("commands")).unwrap();
     assert!(
@@ -8404,14 +10149,14 @@ tee -a '{record}/input' | env -i HOME='{remote}' PATH=/usr/bin:/bin bash -c "$re
     let (hello, request) = entry_input(&record);
     assert_eq!(hello["client"]["kind"], "machine");
     assert_eq!(request["sender"]["repository"], plan.repository.as_str());
-    assert_eq!(request["operation"]["kind"], "task.auto.off");
-    assert_eq!(request["operation"]["issue"], task.as_str());
+    assert_eq!(request["operation"]["kind"], "work.auto");
+    assert_eq!(request["operation"]["work_id"], task.as_str());
 }
 
 /// `lf task status --subscribe` for a Task mini runs prints the readings of
-/// mini's server, over the same pipe a write takes.
+/// mini's `lf`.
 #[test]
-fn a_status_subscription_for_a_task_mini_runs_reads_minis_server() {
+fn a_status_subscription_for_a_task_mini_runs_reads_mini() {
     use std::io::BufRead;
     let fixture = preview_machines();
     let (plan, task) = task_on_mini(&fixture);
@@ -8474,13 +10219,7 @@ exec env -i HOME='{remote}' PATH=/usr/bin:/bin bash -c "$remote_command"
     };
     assert!(status.success(), "{status}");
     let commands = fs::read_to_string(record.join("commands")).unwrap();
-    assert!(
-        commands
-            .lines()
-            .any(|line| line == "exec 'lf' 'server' 'connect'"),
-        "{commands}"
-    );
-    assert!(!commands.contains("status"), "{commands}");
+    assert!(commands.contains("exec 'lf' 'task' 'status'"), "{commands}");
 }
 
 /// Wave placement chooses where a new run starts. Status and direction
@@ -8499,7 +10238,7 @@ fn a_status_read_and_steer_for_unowned_work_ignore_wave_placement() {
         assert_success(&output);
         output.stdout
     };
-    run(&["--wave", "owners", "set", "machine", "mini"]);
+    run(&["--work", "owners", "set", "machine", "mini"]);
     let dialed = fixture.root.path().join("dialed");
     executable(
         &fixture.root.path().join("bin/ssh"),
@@ -8511,7 +10250,7 @@ fn a_status_read_and_steer_for_unowned_work_ignore_wave_placement() {
     assert_eq!(status["lifecycle"], "unstarted");
     assert!(status["runs_on"].is_null());
     let scoped: Value =
-        serde_json::from_slice(&run(&["--task", task.as_str(), "task", "status", "--json"]))
+        serde_json::from_slice(&run(&["--work", task.as_str(), "task", "status", "--json"]))
             .unwrap();
     assert_eq!(scoped["task"]["id"], status["task"]["id"]);
     assert_eq!(scoped["reading"]["kind"], "here");
@@ -8592,7 +10331,7 @@ exec env -i HOME='{remote}' PATH=/usr/bin:/bin bash -c "$remote_command"
     assert_eq!(
         commands
             .lines()
-            .filter(|line| *line == "exec 'lf' 'server' 'connect'")
+            .filter(|line| line.starts_with("exec 'lf' 'task' 'status'"))
             .count(),
         2,
         "{commands}"
@@ -8673,18 +10412,8 @@ fn a_status_read_mini_cannot_answer_says_where_the_task_runs_and_why() {
         .unwrap();
     assert_eq!(listed["runs_on"]["machine"]["id"], owner.as_str());
     assert_eq!(listed["section"], "working", "{listed}");
-    assert!(
-        listed["next_move"]["reason"]
-            .as_str()
-            .unwrap()
-            .starts_with(&format!("Runs on {} since ", owner.as_str())),
-        "{listed}"
-    );
-    assert_eq!(listed["actions"]["recommended"], "no_action");
-    assert_eq!(listed["actions"]["reason"], listed["next_move"]["reason"]);
-    let states = listed["selection_states"].as_array().unwrap();
-    assert!(states.contains(&Value::from("working")));
-    assert!(!states.contains(&Value::from("unstarted")));
+    assert_eq!(listed["execution"], Value::Null, "{listed}");
+    assert_eq!(listed["lifecycle"], Value::Null, "{listed}");
     let unstarted: Vec<Value> =
         serde_json::from_str(&run(&["task", "list", "--state", "unstarted", "--json"])).unwrap();
     assert!(!unstarted
@@ -8752,10 +10481,14 @@ fn cross_machine_steer_reaches_the_owner_and_never_replays_a_lost_reply() {
     fs::write(flags.join("drop-steer"), "").unwrap();
     let error = Connection::open_at(Path::new(&socket))
         .unwrap()
-        .request(Operation::Write(Write::TaskSteer {
-            directory: plan.local_path.clone(),
-            issue: task.to_string(),
-            message: "Keep the saved parser".into(),
+        .request(Operation::Write(Write::SteerSend {
+            target: loopflow_model::contract::SteerTarget::Work {
+                work_id: loopflow_model::id::WorkId::parse(task.as_str()).unwrap(),
+            },
+            body: "Keep the saved parser".into(),
+            delivery: loopflow_storage::steer::SteerDeliveryMode::Immediate,
+            work_id: None,
+            machine: None,
         }))
         .unwrap_err()
         .downcast::<Error>()
@@ -8800,10 +10533,14 @@ fn cross_machine_steer_validates_before_ssh_and_keeps_the_owners_refusal() {
     let send = |message: &str| {
         Connection::open_at(Path::new(&socket))
             .unwrap()
-            .request(Operation::Write(Write::TaskSteer {
-                directory: plan.local_path.clone(),
-                issue: task.to_string(),
-                message: message.into(),
+            .request(Operation::Write(Write::SteerSend {
+                target: loopflow_model::contract::SteerTarget::Work {
+                    work_id: loopflow_model::id::WorkId::parse(task.as_str()).unwrap(),
+                },
+                body: message.into(),
+                delivery: loopflow_storage::steer::SteerDeliveryMode::Immediate,
+                work_id: None,
+                machine: None,
             }))
             .unwrap_err()
             .downcast::<Error>()
@@ -8843,10 +10580,14 @@ fn cross_machine_steer_returns_the_carrier_acknowledgement_or_here() {
     fs::write(flags.join("down"), "").unwrap();
     let receipt = Connection::open_at(Path::new(&socket))
         .unwrap()
-        .request(Operation::Write(Write::TaskSteer {
-            directory: plan.local_path.clone(),
-            issue: task.to_string(),
-            message: "Check the fallback".into(),
+        .request(Operation::Write(Write::SteerSend {
+            target: loopflow_model::contract::SteerTarget::Work {
+                work_id: loopflow_model::id::WorkId::parse(task.as_str()).unwrap(),
+            },
+            body: "Check the fallback".into(),
+            delivery: loopflow_storage::steer::SteerDeliveryMode::Immediate,
+            work_id: None,
+            machine: None,
         }))
         .unwrap()
         .result;
@@ -8859,6 +10600,32 @@ fn cross_machine_steer_returns_the_carrier_acknowledgement_or_here() {
             .contains("unreachable"),
         "{receipt}"
     );
+    // A pinned Machine is never replaced: unreachable means nothing is saved.
+    let refused = Connection::open_at(Path::new(&socket))
+        .unwrap()
+        .request(Operation::Write(Write::SteerSend {
+            target: loopflow_model::contract::SteerTarget::Work {
+                work_id: loopflow_model::id::WorkId::parse(task.as_str()).unwrap(),
+            },
+            body: "Only on mini".into(),
+            delivery: loopflow_storage::steer::SteerDeliveryMode::Immediate,
+            work_id: None,
+            machine: Some(owner.clone()),
+        }))
+        .unwrap_err()
+        .downcast::<loopflow_execution::engine::Error>()
+        .unwrap();
+    assert_eq!(
+        refused.code,
+        loopflow_execution::engine::ErrorCode::Unavailable,
+        "{refused}"
+    );
+    assert!(!plan
+        .local
+        .task_steers(&task)
+        .unwrap()
+        .iter()
+        .any(|steer| steer.text.contains("Only on mini")));
     assert_success(&fixture.run(&["machine", "hub", "--clear"]));
     forget_mini_route(&fixture, &owner);
     let steer = |message: &str| {
@@ -8888,7 +10655,7 @@ fn cross_machine_steer_returns_the_carrier_acknowledgement_or_here() {
 }
 
 fn forget_mini_route(fixture: &Machines, owner: &loopflow_model::durable::MachineId) {
-    assert_success(&fixture.run(&["machine", "remove", "mini"]));
+    assert_success(&fixture.run(&["machine", "rm", "mini"]));
     let config = fixture.root.path().join("local/config.yaml");
     loopflow_execution::config::files::update(&config, |document| {
         document["connections"]
@@ -8900,77 +10667,7 @@ fn forget_mini_route(fixture: &Machines, owner: &loopflow_model::durable::Machin
     .unwrap();
 }
 
-/// A served `task.status` for a Task mini runs, asked on the laptop's socket,
-/// is mini's answer.
-#[test]
-fn a_served_status_for_a_task_mini_runs_is_minis_answer() {
-    use loopflow::lf::commands::read::Read;
-    use loopflow::server::wire::Operation;
-    use loopflow_execution::machine::client::Connection;
-
-    let fixture = preview_machines();
-    let (plan, task) = task_on_mini(&fixture);
-    // Status follows the claim even when the person asking cannot write ownership.
-    git(
-        &plan.local_path,
-        &["config", "user.email", "reader@example.test"],
-    );
-    plan.link_tracker_on_laptop(&task);
-    let mut answer: Value =
-        serde_json::from_str(include_str!("../../../tests/fixtures/dto/task_detail.json")).unwrap();
-    answer["parent"]["identifier"] = "LOO-1".into();
-    let mut child = answer["task"].clone();
-    for key in ["lifecycle", "reason", "position", "pr", "next", "runs_on"] {
-        child[key] = answer[key].clone();
-    }
-    answer["children"] = serde_json::json!([child]);
-    answer["children"][0]["identifier"] = "LOO-3".into();
-    let record = fixture.root.path().join("entry");
-    fs::create_dir_all(&record).unwrap();
-    answering_entry(&fixture, &record, &answer);
-
-    let (server, socket) = served(&fixture);
-    let mut connection = Connection::open_at(Path::new(&socket)).unwrap();
-    connection
-        .set_read_timeout(Some(std::time::Duration::from_secs(20)))
-        .unwrap();
-    let read = connection
-        .request(Operation::Read(Read::TaskStatus {
-            directory: plan.local_path.clone(),
-            issue: task.to_string(),
-        }))
-        .unwrap()
-        .result;
-    drop(server);
-
-    // Mini's reading, saying it is mini's and where the Task runs as the laptop names it.
-    let output = fixture
-        .command(&["task", "status", task.as_str()])
-        .current_dir(&plan.local_path)
-        .output()
-        .unwrap();
-    assert_success(&output);
-    let text = String::from_utf8(output.stdout).unwrap();
-    for line in [
-        "At breakpoint after-demo.",
-        "manual  Checkout conversation  closed",
-        "parent: LOO-1",
-        "child: LOO-3  Route incoming mail  active at after-demo",
-    ] {
-        assert!(text.contains(line), "{text}");
-    }
-    let mut expected = answer;
-    expected["reading"] = serde_json::json!({"kind": "owner"});
-    expected["runs_on"] = read["runs_on"].clone();
-    assert_eq!(read, expected);
-    assert_eq!(read["runs_on"]["machine"]["label"], "mini", "{read}");
-    let (_, request) = entry_input(&record);
-    assert_eq!(request["operation"]["issue"], task.as_str());
-    assert_eq!(request["operation"]["kind"], "task.status");
-    assert_eq!(request["sender"]["repository"], plan.repository.as_str());
-}
-
-/// A served `task.run` for a Task mini runs is mini's `task.run`: the laptop
+/// A served `run.continue` for a Task mini runs is mini's `run.continue`: the laptop
 /// starts nothing and returns mini's answer.
 #[test]
 fn a_served_run_for_a_task_mini_runs_starts_it_there() {
@@ -8979,7 +10676,7 @@ fn a_served_run_for_a_task_mini_runs_starts_it_there() {
     use loopflow_execution::machine::client::Connection;
 
     let fixture = preview_machines();
-    let (plan, task) = task_on_mini(&fixture);
+    let (_plan, task) = task_on_mini(&fixture);
     let mut running: Value = serde_json::from_str(include_str!(
         "../../loopflow-execution/tests/fixtures/dto/server/task_running.json"
     ))
@@ -8995,18 +10692,12 @@ fn a_served_run_for_a_task_mini_runs_starts_it_there() {
         .set_read_timeout(Some(std::time::Duration::from_secs(20)))
         .unwrap();
     let started = connection
-        .request(Operation::Write(Mutation::TaskRun {
-            directory: plan.local_path.clone(),
-            issue: task.to_string(),
-            request: loopflow_execution::engine::task::TaskRunRequest {
-                graph: None,
-                from: None,
-                agent: None,
-                approve: false,
-                at_arrival: None,
-                decision: None,
-                reason: None,
-            },
+        .request(Operation::Write(Mutation::RunContinue {
+            work_id: loopflow_model::id::WorkId::parse(task.as_str()).unwrap(),
+            flow: None,
+            from: None,
+            agent: None,
+            machine: None,
         }))
         .unwrap()
         .result;
@@ -9014,8 +10705,8 @@ fn a_served_run_for_a_task_mini_runs_starts_it_there() {
 
     assert_eq!(started, running["result"]);
     let (_, request) = entry_input(&record);
-    assert_eq!(request["operation"]["kind"], "task.run");
-    assert_eq!(request["operation"]["issue"], task.as_str());
+    assert_eq!(request["operation"]["kind"], "run.continue");
+    assert_eq!(request["operation"]["work_id"], task.as_str());
     assert_eq!(
         request["sender"]["selection"]["participant"], "Jack",
         "{request}"
@@ -9050,7 +10741,7 @@ esac
             ran.display()
         ),
     );
-    let output = fixture.run(&["task", "auto", "off", task.as_str(), "--json"]);
+    let output = fixture.run(&["work", "update", task.as_str(), "--auto", "off", "--json"]);
     assert!(!output.status.success());
     let error = String::from_utf8_lossy(&output.stderr);
     assert!(
@@ -9092,7 +10783,7 @@ esac
 "#
         ),
     );
-    let output = fixture.run(&["task", "auto", "off", task.as_str(), "--json"]);
+    let output = fixture.run(&["work", "update", task.as_str(), "--auto", "off", "--json"]);
     assert!(!output.status.success());
     let error = String::from_utf8_lossy(&output.stderr);
     assert!(
@@ -9121,21 +10812,24 @@ fn an_lf_that_dies_before_answering_says_so_and_what_it_printed() {
             1,
         ),
     );
-    let output = fixture.run(&["task", "auto", "off", task.as_str(), "--json"]);
+    let output = fixture.run(&["work", "update", task.as_str(), "--auto", "off", "--json"]);
     assert_eq!(output.status.code(), Some(1));
     let error = String::from_utf8_lossy(&output.stderr);
     assert!(
         error.contains(
-            "lf on mini exited with status 101 before answering; the destination said: panicked at main.rs; check `lf machine status mini`"
+            "lf --machine mini exited with status 101 before answering; the destination said: panicked at main.rs; check `lf machine ls --check mini`"
         ),
         "{error}"
     );
 }
 
-/// `lf task file`, `files` and `save` on the laptop reach mini's checkout,
+/// File reads and saves asked of the laptop's server reach mini's checkout,
 /// never the one left on the laptop.
 #[test]
-fn task_file_commands_read_and_save_on_the_owning_machine() {
+fn served_workspace_files_read_and_save_on_the_owning_machine() {
+    use loopflow::lf::commands::{read::Read, write::Write};
+    use loopflow_execution::machine::client::Connection;
+
     let fixture = preview_machines();
     let (plan, task) = task_on_mini(&fixture);
     let local = fixture.root.path().join("local");
@@ -9161,38 +10855,58 @@ fn task_file_commands_read_and_save_on_the_owning_machine() {
     let _peer = served_mini(&fixture);
     let _ended = EndRecorded(vec![fixture.root.path().join("remote/store")]);
 
-    let listed = fixture.run(&["task", "files", task.as_str()]);
-    assert!(listed.status.success(), "{listed:?}");
-    assert!(String::from_utf8_lossy(&listed.stdout)
-        .lines()
-        .any(|path| path == "notes.txt"));
-    let read = fixture.run(&["task", "file", task.as_str(), "notes.txt", "--json"]);
-    assert!(read.status.success(), "{read:?}");
-    let read: Value = serde_json::from_slice(&read.stdout).unwrap();
-    assert_eq!(read["content"], "written on mini\n");
-
-    let mut save = fixture.command(&[
-        "task",
-        "save",
-        task.as_str(),
-        "notes.txt",
-        "--revision",
-        read["revision"].as_str().unwrap(),
-    ]);
-    let mut child = save
-        .stdin(std::process::Stdio::piped())
-        .stdout(std::process::Stdio::piped())
-        .stderr(std::process::Stdio::piped())
-        .spawn()
-        .unwrap();
-    child
-        .stdin
-        .take()
+    let (_server, socket) = served(&fixture);
+    let mut client = Connection::open_at(Path::new(&socket)).unwrap();
+    let work_id = loopflow_model::id::WorkId::parse(task.as_str()).unwrap();
+    let remote = loopflow_execution::store::machines::local_machine(&plan.remote)
         .unwrap()
-        .write_all(b"saved from the laptop\n")
+        .id;
+    let list: loopflow_model::contract::WorkspaceList = serde_json::from_value(
+        client
+            .query(Read::WorkspaceList {
+                work_id: Some(work_id),
+                machine: Some(remote.clone()),
+            })
+            .unwrap()
+            .result,
+    )
+    .unwrap();
+    let workspace_id = list.workspaces.into_iter().next().unwrap().id;
+    let listed = client
+        .query(Read::WorkspaceFiles {
+            workspace_id: workspace_id.clone(),
+            machine: Some(remote.clone()),
+            path: String::new(),
+            cursor: None,
+            show_ignored: false,
+        })
+        .unwrap()
+        .result;
+    assert!(listed["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|entry| entry["path"] == "notes.txt"));
+    let read = client
+        .query(Read::WorkspaceFile {
+            workspace_id: workspace_id.clone(),
+            machine: Some(remote.clone()),
+            path: "notes.txt".into(),
+            at: None,
+            max_bytes: None,
+        })
+        .unwrap()
+        .result;
+    assert_eq!(read["content"], "written on mini\n");
+    client
+        .request(Write::WorkspaceFileSave {
+            workspace_id,
+            machine: Some(remote),
+            path: "notes.txt".into(),
+            revision: read["revision"].as_str().unwrap().into(),
+            content: "saved from the laptop\n".into(),
+        })
         .unwrap();
-    let saved = child.wait_with_output().unwrap();
-    assert!(saved.status.success(), "{saved:?}");
     assert_eq!(
         fs::read_to_string(plan.remote_path.join("notes.txt")).unwrap(),
         "saved from the laptop\n"
@@ -9217,7 +10931,7 @@ fn an_unreachable_destination_names_the_ssh_check_not_its_server() {
             1,
         ),
     );
-    let output = fixture.run(&["task", "auto", "off", task.as_str(), "--json"]);
+    let output = fixture.run(&["work", "update", task.as_str(), "--auto", "off", "--json"]);
     assert_eq!(output.status.code(), Some(1));
     let error = String::from_utf8_lossy(&output.stderr);
     assert!(
@@ -9228,166 +10942,6 @@ fn an_unreachable_destination_names_the_ssh_check_not_its_server() {
     );
     assert!(!error.contains("destination said"), "{error}");
     assert!(!error.contains("lf server status"), "{error}");
-}
-
-#[test]
-fn a_served_resume_opens_the_session_on_your_session_machine_as_a_typed_operation() {
-    use loopflow::lf::commands::write::Write as Mutation;
-    use loopflow::server::wire::Operation;
-    use loopflow_execution::machine::client::Connection;
-
-    let fixture = Machines::new();
-    let machine = fixture.json(&["machine", "add", "mini", "--json"]);
-    let repo = loopflow_test_support::TestRepo::new();
-    let path = repo.path().canonicalize().unwrap();
-    let identity = fixture
-        .command(&["config", "repository"])
-        .current_dir(&path)
-        .output()
-        .unwrap();
-    assert_success(&identity);
-    let repository = String::from_utf8(identity.stdout).unwrap();
-    let set = fixture
-        .command(&["set", "machine.session", "mini"])
-        .current_dir(&path)
-        .output()
-        .unwrap();
-    assert_success(&set);
-
-    let mut record: Value = serde_json::from_str::<Vec<Value>>(include_str!(
-        "../../../tests/fixtures/dto/sessions.json"
-    ))
-    .unwrap()
-    .remove(0);
-    record["workspace"]["machine_id"] = machine["id"].clone();
-    let record_dir = fixture.root.path().join("entry");
-    fs::create_dir_all(&record_dir).unwrap();
-    answering_entry(&fixture, &record_dir, &record);
-
-    let (_server, socket) = served(&fixture);
-    let mut connection = Connection::open_at(Path::new(&socket)).unwrap();
-    connection
-        .set_read_timeout(Some(std::time::Duration::from_secs(20)))
-        .unwrap();
-    let opened = connection
-        .request(Operation::Write(Mutation::SessionResume {
-            directory: path.clone(),
-            id: None,
-            task: None,
-            wave: None,
-            agent: None,
-        }))
-        .unwrap()
-        .result;
-
-    let (_, request) = entry_input(&record_dir);
-    assert_eq!(request["sender"]["repository"], repository.trim());
-    assert_eq!(request["operation"]["kind"], "session.resume");
-    let argv: Vec<&str> = opened["open_argv"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|arg| arg.as_str().unwrap())
-        .collect();
-    assert_eq!(
-        argv,
-        [
-            env!("CARGO_BIN_EXE_lf"),
-            "open",
-            "--machine",
-            machine["id"].as_str().unwrap(),
-            "--session",
-            record["id"].as_str().unwrap(),
-            "--here",
-        ]
-    );
-    assert_eq!(opened["workspace"], record["workspace"]);
-}
-
-/// A served `session.new` or a resume naming a Session and its Task, for a
-/// Task mini runs, is prepared on mini and read here under this Machine's Task.
-#[test]
-fn a_served_task_conversation_write_is_prepared_where_the_task_runs() {
-    use loopflow::lf::commands::write::Write as Mutation;
-    use loopflow::server::wire::Operation;
-    use loopflow_execution::machine::client::Connection;
-
-    let answer: Value = serde_json::from_str::<Vec<Value>>(include_str!(
-        "../../../tests/fixtures/dto/sessions.json"
-    ))
-    .unwrap()
-    .remove(0);
-    let session = answer["id"].as_str().unwrap().to_owned();
-    for (kind, write) in [
-        (
-            "session.new",
-            (|directory, task, id| Mutation::SessionNew {
-                directory,
-                request_id: "reset-on-mini".into(),
-                id,
-                task: Some(task),
-                agent: None,
-            }) as fn(std::path::PathBuf, String, String) -> Mutation,
-        ),
-        ("session.resume", |directory, task, id| {
-            Mutation::SessionResume {
-                directory,
-                id: Some(id),
-                task: Some(task),
-                wave: None,
-                agent: None,
-            }
-        }),
-    ] {
-        let fixture = preview_machines();
-        let (plan, task) = task_on_mini(&fixture);
-        let mut answer = answer.clone();
-        answer["task_ids"] = serde_json::json!([task.as_str()]);
-        answer["work"] = task.as_str().into();
-        answer["workspace"]["task_id"] = task.as_str().into();
-        answer["workspace"]["machine_id"] =
-            loopflow_execution::store::machines::local_machine(&plan.remote)
-                .unwrap()
-                .id
-                .as_str()
-                .into();
-        let record = fixture.root.path().join("entry");
-        fs::create_dir_all(&record).unwrap();
-        answering_entry(&fixture, &record, &answer);
-        let (server, socket) = served(&fixture);
-        let mut connection = Connection::open_at(Path::new(&socket)).unwrap();
-        connection
-            .set_read_timeout(Some(std::time::Duration::from_secs(20)))
-            .unwrap();
-        let opened = connection
-            .request(Operation::Write(write(
-                plan.local_path.clone(),
-                task.to_string(),
-                session.clone(),
-            )))
-            .unwrap()
-            .result;
-        drop(server);
-
-        let (_, request) = entry_input(&record);
-        assert_eq!(request["operation"]["kind"], kind);
-        assert_eq!(request["operation"]["task"], task.as_str(), "{request}");
-        assert_eq!(opened["task_ids"][0], task.as_str(), "{kind}: {opened}");
-        assert_eq!(opened["work"], task.as_str(), "{kind}");
-        assert_eq!(opened["workspace"]["task_id"], task.as_str(), "{kind}");
-        let argv: Vec<&str> = opened["open_argv"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|arg| arg.as_str().unwrap())
-            .collect();
-        assert_eq!(argv[1..3], ["open", "--task"], "{kind}: {opened}");
-        assert_eq!(
-            argv[4..],
-            ["--session", session.as_str(), "--here"],
-            "{kind}"
-        );
-    }
 }
 
 /// The held terminal of `owner` under `home`, as the owner names its socket.
@@ -9534,11 +11088,11 @@ read -r answer < /dev/tty
     .unwrap()
     .request(loopflow::server::wire::Operation::Server(
         loopflow::server::wire::ServerOperation::SessionOpen {
-            session: session.into(),
+            session_id: session.into(),
             request: uuid::Uuid::new_v4().to_string(),
             rows: 24,
             cols: 80,
-            task: None,
+            work_id: None,
             machine: None,
             settings: None,
             placement: None,
@@ -9584,7 +11138,7 @@ read -r answer < /dev/tty
         ),
     )
     .unwrap();
-    let notice = format!("This conversation moved to mini: lf resume --task {identifier}");
+    let notice = format!("This conversation moved to mini: lf resume --work {identifier}");
     let viewer = watch_for(&local_home, &terminal, notice.clone());
 
     let moved = fixture
@@ -9602,7 +11156,6 @@ read -r answer < /dev/tty
 fn ending_a_rental_its_provider_terminated_settles_and_leaves_the_default_listings() {
     use loopflow_execution::rental::{RentalId, RentalState};
     use loopflow_execution::store::{machines, open_sqlite};
-    use serde_json::json;
 
     let fixture = preview_machines();
     let root = fixture.root.path();
@@ -9653,7 +11206,7 @@ fn ending_a_rental_its_provider_terminated_settles_and_leaves_the_default_listin
         "#!/bin/sh\ncat >/dev/null\nprintf 'null\\n'\n",
     );
     let ended = fixture
-        .command(&["machine", "end", "mini"])
+        .command(&["machine", "ondemand", "end", "mini"])
         .env("MODAL_TOKEN_ID", "fixture")
         .env("MODAL_TOKEN_SECRET", "fixture")
         .output()
@@ -9667,20 +11220,25 @@ fn ending_a_rental_its_provider_terminated_settles_and_leaves_the_default_listin
     assert_eq!(local.rental(&rental).unwrap().state, RentalState::Ended);
 
     // The Machine list only shows the local hub; the ended rental's label still resolves.
-    let listed = fixture.json(&["machine", "list", "--json"]);
+    let listed = fixture.json(&["machine", "ls", "--json"]);
     assert_eq!(listed.as_array().unwrap().len(), 1);
     assert_eq!(listed[0]["route"], "local");
     assert_eq!(listed[0]["hub"], true);
-    assert_eq!(fixture.json(&["machine", "status", "--json"]), json!([]));
-    let listed = fixture.command(&["machine", "list"]).output().unwrap();
+    let checked = fixture.json(&["machine", "ls", "--check", "--json"]);
+    let checked = checked.as_array().unwrap();
+    assert!(
+        checked.iter().all(|row| row["machine"]["route"] == "local"),
+        "{checked:?}"
+    );
+    let listed = fixture.command(&["machine", "ls"]).output().unwrap();
     assert_success(&listed);
     assert!(String::from_utf8_lossy(&listed.stdout).ends_with("  hub\n"));
     assert_eq!(
-        fixture.json(&["machine", "list", "mini", "--json"])[0]["label"],
+        fixture.json(&["machine", "ls", "mini", "--json"])[0]["label"],
         "mini"
     );
     assert_eq!(
-        fixture.json(&["machine", "status", "mini", "--json"])[0]["state"],
+        fixture.json(&["machine", "ls", "--check", "mini", "--json"])[0]["state"],
         "ended_rental"
     );
     let update = fixture.run(&["machine", "update", "mini"]);
@@ -9771,7 +11329,7 @@ esac
     );
     let end = || {
         fixture
-            .command(&["machine", "end", "mini"])
+            .command(&["machine", "ondemand", "end", "mini"])
             .env("MODAL_TOKEN_ID", "fixture")
             .env("MODAL_TOKEN_SECRET", "fixture")
             .env("REVIEW_FILE", &review)
@@ -9807,6 +11365,84 @@ esac
         "<p>Rental review</p>"
     );
     assert!(!laptop.join(".lf/scratch/shot.png").exists());
+}
+
+#[test]
+fn interactive_transcript_usage_includes_open_sessions_in_repo_and_task_reports() {
+    use loopflow_execution::transcript::facts::{record_session, Moment};
+    use serde_json::json;
+
+    let fixture = Machines::new();
+    let repo = loopflow_test_support::TestRepo::new();
+    let checkout = repo.path().canonicalize().unwrap();
+    let home = fixture.root.path().join("local");
+    let store = loopflow_execution::store::open_sqlite(&home.join("loopflow.db")).unwrap();
+    let task = SharedPlan::create_task(
+        &store,
+        &checkout,
+        loopflow_execution::durable::TaskId::new(),
+    );
+    let session = store.test_session(
+        "interactive",
+        &loopflow_storage::session_record::new_artifact_key(),
+    );
+    let transcript = home.join("pi.jsonl");
+    let now = chrono::Utc::now().timestamp();
+    let timestamp = |seconds| {
+        chrono::DateTime::from_timestamp(seconds, 0)
+            .unwrap()
+            .to_rfc3339()
+    };
+    let rows = [
+        json!({"type":"session","version":3,"id":"s","cwd":checkout}),
+        json!({"type":"message","id":"u1","parentId":"s","timestamp":timestamp(now-180),
+            "message":{"role":"user","content":"List files"}}),
+        json!({"type":"message","id":"a1","parentId":"u1","timestamp":timestamp(now-175),
+            "message":{"role":"assistant","model":"gemini","stopReason":"stop",
+                "usage":{"input":10,"output":5,"cacheRead":0,"cacheWrite":0},
+                "content":[{"type":"text","text":"Two files."}]}}),
+        json!({"type":"message","id":"u2","parentId":"a1","timestamp":timestamp(now-90),
+            "message":{"role":"user","content":"Which files?"}}),
+        json!({"type":"message","id":"a2","parentId":"u2","timestamp":timestamp(now-85),
+            "message":{"role":"assistant","model":"gemini","stopReason":"stop",
+                "usage":{"input":13,"output":7,"cacheRead":0,"cacheWrite":0},
+                "content":[{"type":"text","text":"Cargo.toml and Cargo.lock."}]}}),
+    ];
+    let transcript_text: String = rows.iter().map(|row| format!("{row}\n")).collect();
+    fs::write(&transcript, transcript_text).unwrap();
+    store.conn.lock().unwrap().execute(
+        "UPDATE agent_sessions SET provider='pi',provider_thread=?2,cwd=?3,repo=?3,
+            task_id=?4,bound_at=?5,work_source='bound',input_published=0,agent_started_at=?6 WHERE id=?1",
+        rusqlite::params![session.id, transcript.to_str().unwrap(), checkout.to_str().unwrap(), task.as_str(), now-120, now-200],
+    ).unwrap();
+
+    let usage = |flags: &[&str], weekly: bool| {
+        let mut command = fixture.command(&["usage", "--json"]);
+        command.current_dir(&checkout).args(flags);
+        if weekly {
+            command.arg("--weekly");
+        }
+        let output = command.output().unwrap();
+        assert_success(&output);
+        let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+        let (rows, key) = if weekly {
+            (&report["weeks"], "total")
+        } else {
+            (&report, "usage")
+        };
+        rows.as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|row| row[key]["output_tokens"].as_i64())
+            .sum::<i64>()
+    };
+    for moment in [Moment::TurnEnd, Moment::Exit] {
+        record_session(&store, &session.id, moment);
+        assert_eq!(usage(&[], false), 12);
+        assert_eq!(usage(&[], true), 12);
+        assert_eq!(usage(&["--work", task.as_str()], false), 7);
+        assert_eq!(usage(&["--work", task.as_str()], true), 7);
+    }
 }
 
 #[test]
@@ -9885,6 +11521,7 @@ fn a_lost_rentals_transcript_and_usage_survive_on_its_collecting_machine() {
         repository: None,
         skill: None,
         provider: Some("claude".into()),
+        route: None,
         graph: None,
         step: None,
     };
@@ -10008,28 +11645,28 @@ fn a_lost_rentals_transcript_and_usage_survive_on_its_collecting_machine() {
     // Nothing on the origin can answer these reads, including after a server restart.
     let offline = ssh.with_extension("offline");
     fs::write(&offline, "").unwrap();
-    let (server, socket) = served(&fixture);
-    let history = fixture.json(&["session", "history", "show", id, "--json"]);
+    let (server, _socket) = served(&fixture);
+    let history = fixture.json(&["session", "show", id, "--history", "--json"]);
     assert_eq!(history["session"]["origin"], origin.as_str());
     assert_eq!(history["turns"].as_array().unwrap().len(), 3);
     assert!(history["events"]
         .to_string()
         .contains("waiting for the count"));
-    let text = fixture.run(&["session", "history", "show", id, "--transcript"]);
+    let text = fixture.run(&["session", "show", id, "--transcript"]);
     assert_success(&text);
     assert!(String::from_utf8_lossy(&text.stdout).contains("Count the marbles"));
     let search = |options: &[&str]| {
-        let mut args = vec!["session", "history", "search", "MARBLES", "--json"];
+        let mut args = vec!["session", "search", "MARBLES", "--json"];
         args.extend_from_slice(options);
         fixture.json(&args)["hits"].clone()
     };
     for scope in [
         ["--since", "1d"],
         ["--work", task.identifier.as_str()],
-        ["--task", task.identifier.as_str()],
+        ["--work", task.identifier.as_str()],
         ["--project", project.slug.as_str()],
         ["--work", "owners"],
-        ["--wave", "owners"],
+        ["--work", "owners"],
     ] {
         let hits = search(&scope);
         assert_eq!(hits.as_array().unwrap().len(), 1, "{scope:?}: {hits}");
@@ -10047,33 +11684,26 @@ fn a_lost_rentals_transcript_and_usage_survive_on_its_collecting_machine() {
     ] {
         assert_eq!(search(&scope), json!([]), "{scope:?}");
     }
-    let unknown = fixture.run(&[
-        "session",
-        "history",
-        "search",
-        "MARBLES",
-        "--work",
-        "unrelated",
-    ]);
+    let unknown = fixture.run(&["session", "search", "MARBLES", "--work", "unrelated"]);
     assert!(!unknown.status.success());
     assert!(String::from_utf8_lossy(&unknown.stderr).contains("unknown Work"));
     assert_eq!(
-        search(&["--task", &task.identifier, "--since", "30m"]),
+        search(&["--work", &task.identifier, "--since", "30m"]),
         json!([]),
         "collecting an hour-old input now must not move it into the last half hour"
     );
-    let result = fixture.run(&["session", "history", "search", r#""JAR A""#]);
+    let result = fixture.run(&["session", "search", r#""JAR A""#]);
     assert_success(&result);
     assert!(String::from_utf8_lossy(&result.stdout).contains("from mini"));
     let scoped_usage = |scope: &[&str]| {
-        let mut args = vec!["session", "usage", "--json"];
+        let mut args = vec!["usage", "--json"];
         args.extend_from_slice(scope);
         fixture.json(&args)
     };
     // Work scopes count only the input's turns that ran for the Task.
     for (scope, input_usage) in [
-        (["--task", task.identifier.as_str()], (11, 2)),
-        (["--wave", "owners"], (11, 2)),
+        (["--work", task.identifier.as_str()], (11, 2)),
+        (["--work", "owners"], (11, 2)),
         (["--project", project.slug.as_str()], (11, 2)),
         (["--days", "1"], (24, 6)),
     ] {
@@ -10111,25 +11741,21 @@ fn a_lost_rentals_transcript_and_usage_survive_on_its_collecting_machine() {
         );
         assert_eq!(captured_input["usage"]["cost_usd"], Value::Null);
     }
-    let mut connection =
-        loopflow_execution::machine::client::Connection::open_at(Path::new(&socket)).unwrap();
-    let desktop = connection
-        .request(loopflow::server::wire::Operation::Read(
-            loopflow::lf::commands::read::Read::SessionUsage {
-                days: 0,
-                wave: None,
-                project: None,
-                task: Some(task.identifier.clone()),
-            },
-        ))
+    // An earlier collector may already hold the input under its legacy key.
+    let mut legacy_input = pod
+        .export_session_records(id)
         .unwrap()
-        .result;
-    assert_eq!(
-        desktop,
-        scoped_usage(&["--days", "0", "--task", &task.identifier])
-    );
+        .into_iter()
+        .find(|record| record.key == format!("input:{captured}"))
+        .unwrap();
+    legacy_input.key = captured.to_string();
+    let scope = ["--work", task.identifier.as_str()];
+    let usage = scoped_usage(&scope);
+    local.import_records(&origin, &[legacy_input]).unwrap();
+    assert_eq!(scoped_usage(&scope), usage);
+
     // The copied capture and turn contexts explain the step with nothing missing.
-    let context = scoped_usage(&["--context", "--task", &task.identifier]);
+    let context = scoped_usage(&["--context", "--work", &task.identifier]);
     let step = context["steps"]
         .as_array()
         .unwrap()
@@ -10140,7 +11766,7 @@ fn a_lost_rentals_transcript_and_usage_survive_on_its_collecting_machine() {
     assert_eq!(step["first_request_tokens"], 13);
     assert_eq!(step["peak_request_tokens"], 13);
     // The Session's own history view reads the same copied step.
-    let shown = fixture.json(&["session", "history", "show", id, "--context", "--json"]);
+    let shown = fixture.json(&["session", "show", id, "--context", "--json"]);
     assert_eq!(shown, *step);
     // Why the rental could not start it outlives the rental.
     let listed = fixture.run(&["session", "list"]);
@@ -10150,10 +11776,10 @@ fn a_lost_rentals_transcript_and_usage_survive_on_its_collecting_machine() {
         listed.contains("from mini\n  could not start: codex has no usable login\n"),
         "{listed}"
     );
-    let human = fixture.run(&["session", "usage", "--task", &task.identifier]);
+    let human = fixture.run(&["usage", "--work", &task.identifier]);
     assert_success(&human);
     assert!(String::from_utf8_lossy(&human.stdout).contains("from mini"));
-    let weekly = scoped_usage(&["--weekly", "--task", &task.identifier]);
+    let weekly = scoped_usage(&["--weekly", "--work", &task.identifier]);
     let weekly_input: i64 = weekly["weeks"]
         .as_array()
         .unwrap()
@@ -10161,7 +11787,7 @@ fn a_lost_rentals_transcript_and_usage_survive_on_its_collecting_machine() {
         .map(|week| week["total"]["input_tokens"].as_i64().unwrap())
         .sum();
     assert_eq!(weekly_input, 42);
-    let usage = || fixture.json(&["session", "usage", "--session", id, "--json"]);
+    let usage = || fixture.json(&["usage", id, "--json"]);
     let before = usage();
     assert_eq!(before["origin_machine_id"], origin.as_str());
     assert!(before["collected_at"].is_number());
@@ -10181,7 +11807,7 @@ fn a_lost_rentals_transcript_and_usage_survive_on_its_collecting_machine() {
          [ \"$op\" = get ] && echo '{\"id\":\"sb-fixture\",\"gone\":false,\"route\":null}' || echo null\n",
     );
     let ended = fixture
-        .command(&["machine", "end", "mini"])
+        .command(&["machine", "ondemand", "end", "mini"])
         .env("MODAL_TOKEN_ID", "fixture")
         .env("MODAL_TOKEN_SECRET", "fixture")
         .output()
@@ -10190,7 +11816,7 @@ fn a_lost_rentals_transcript_and_usage_survive_on_its_collecting_machine() {
     assert!(String::from_utf8_lossy(&ended.stdout).contains("Returned mini"));
     assert_eq!(local.rental(&rental).unwrap().state, RentalState::Ended);
     assert_eq!(usage()["usage"], before["usage"]);
-    let transcript = fixture.json(&["session", "history", "show", id, "--transcript", "--json"]);
+    let transcript = fixture.json(&["session", "show", id, "--transcript", "--json"]);
     assert_eq!(transcript["turns"].as_array().unwrap().len(), 1);
     assert_eq!(transcript["origin_machine_id"], origin.as_str());
 
@@ -10223,7 +11849,7 @@ fn a_lost_rentals_transcript_and_usage_survive_on_its_collecting_machine() {
         second + 1,
         &json!({"final":true,"usage":{"input_tokens":5,"output_tokens":3}})
     ));
-    let combined = scoped_usage(&["--task", &task.identifier]);
+    let combined = scoped_usage(&["--work", &task.identifier]);
     let rows = combined.as_array().unwrap();
     assert_eq!(rows.len(), 3, "{combined}");
     assert_eq!(rows[0]["origin"], Value::Null);

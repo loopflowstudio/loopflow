@@ -2,7 +2,7 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
-use super::{file_context, file_store, task_error, validate_task_relative_path};
+use super::{task_error, validate_task_relative_path};
 use crate::ops::error::OpsResult;
 
 const PAGE_SIZE: usize = 500;
@@ -42,16 +42,6 @@ struct Cursor {
 }
 
 pub fn task_files(
-    issue: &str,
-    directory: &str,
-    cursor: Option<&str>,
-    show_ignored: bool,
-) -> OpsResult<TaskDirectory> {
-    let checkout = file_context(&file_store()?, issue)?;
-    directory_snapshot(&checkout.worktree, directory, cursor, show_ignored)
-}
-
-fn directory_snapshot(
     worktree: &Path,
     directory: &str,
     cursor: Option<&str>,
@@ -149,7 +139,7 @@ fn directory_snapshot(
 
 #[cfg(test)]
 mod tests {
-    use super::{directory_snapshot, TaskFileKind};
+    use super::{task_files, TaskFileKind};
 
     #[test]
     fn task_files_lists_scratch_notes_even_when_git_ignores_them() {
@@ -161,7 +151,7 @@ mod tests {
             (".lf", ".lf/scratch"),
             (".lf/scratch/nested", ".lf/scratch/nested/notes.md"),
         ] {
-            let snapshot = directory_snapshot(repo.path(), directory, None, false).unwrap();
+            let snapshot = task_files(repo.path(), directory, None, false).unwrap();
             assert!(
                 snapshot.entries.iter().any(|entry| entry.path == path),
                 "missing {path} from {snapshot:?}"
@@ -181,14 +171,14 @@ mod tests {
             std::fs::write(repo.path().join(format!("file-{index:03}")), "").unwrap();
         }
         std::os::unix::fs::symlink("nested", repo.path().join("link")).unwrap();
-        let first = directory_snapshot(worktree, "", None, false).unwrap();
+        let first = task_files(worktree, "", None, false).unwrap();
         assert_eq!(first.entries.len(), 500);
         assert_eq!(first.entries[0].path, "nested");
         assert!(!first
             .entries
             .iter()
             .any(|entry| entry.path == ".git" || entry.path == "ignored"));
-        let second = directory_snapshot(worktree, "", first.next_cursor.as_deref(), false).unwrap();
+        let second = task_files(worktree, "", first.next_cursor.as_deref(), false).unwrap();
         assert!(second.next_cursor.is_none());
         assert!(second
             .entries
@@ -198,15 +188,13 @@ mod tests {
             .entries
             .iter()
             .all(|entry| !second.entries.contains(entry)));
-        let visible = directory_snapshot(worktree, "", None, true).unwrap();
+        let visible = task_files(worktree, "", None, true).unwrap();
         assert!(visible.entries.iter().any(|entry| entry.path == "ignored"));
-        assert!(
-            directory_snapshot(worktree, "nested", first.next_cursor.as_deref(), false).is_err()
-        );
-        assert!(directory_snapshot(worktree, "", first.next_cursor.as_deref(), true).is_err());
-        assert!(directory_snapshot(worktree, ".git", None, true).is_err());
+        assert!(task_files(worktree, "nested", first.next_cursor.as_deref(), false).is_err());
+        assert!(task_files(worktree, "", first.next_cursor.as_deref(), true).is_err());
+        assert!(task_files(worktree, ".git", None, true).is_err());
         let outside = tempfile::tempdir().unwrap();
         std::os::unix::fs::symlink(outside.path(), repo.path().join("outside")).unwrap();
-        assert!(directory_snapshot(worktree, "outside", None, true).is_err());
+        assert!(task_files(worktree, "outside", None, true).is_err());
     }
 }

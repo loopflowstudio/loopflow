@@ -304,9 +304,9 @@
       "kind": "waiting_for_you",
       "at": null,
       "reason": "started 5 times",
-      "command": "lf resume --task LOO-1"
+      "command": "lf resume --work LOO-1"
     },
-    "status_line": "died 12:01 (no exit recorded) · started 5 times; `lf resume --task LOO-1` opens it"
+    "status_line": "died 12:01 (no exit recorded) · started 5 times; `lf resume --work LOO-1` opens it"
   },
   {
     "id": "run_00000000000000000000000000000007",

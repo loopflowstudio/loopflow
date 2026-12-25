@@ -29,7 +29,18 @@ impl Drop for ReadSnapshot<'_> {
     }
 }
 
+pub(super) fn planning_revision(conn: &rusqlite::Connection) -> StoreResult<i64> {
+    Ok(conn
+        .prepare_cached("SELECT revision FROM store_revisions WHERE domain=?1")?
+        .query_row([Revisions::PLANNING], |row| row.get(0))?)
+}
+
 impl SqliteStore {
+    /// The revision that both Work readings and write answers carry.
+    pub fn planning_revision(&self) -> StoreResult<i64> {
+        planning_revision(&self.conn.lock().expect("store mutex poisoned"))
+    }
+
     /// Workflow observation excludes transcript, usage and ordinary tool traffic.
     pub fn task_update_revision(&self) -> StoreResult<i64> {
         Ok(self.conn.lock().expect("store mutex poisoned").query_row(
@@ -89,7 +100,12 @@ mod tests {
     const NEVER_DISPLAYED: &[&str] = &[
         // Request-ID memory for served commands; the commands' own rows move domains.
         "command_answers",
+        // Retry memory for `work.attend`; the change itself moves `work_local`.
+        "work_attend_receipts",
+        // Thread ownership moves with the owning `agent_sessions` row.
+        "session_threads",
         "creation_receipts",
+        "creation_dispatches",
         "access_profiles",
         "planning_user",
         "git_tracker_changes",
@@ -130,10 +146,10 @@ mod tests {
         // Only the hub's rental exchange reads this repository list.
         "rental_repositories",
         "schema_migrations",
-        // Delivery diagnostics are explicit CLI reads, not workspace projections.
         // A busy Session's pending move; its Stop hook reads it, no view does.
         "session_moves",
         "steer_adapters",
+        // Chat delivery watches commits via read_stream::Watch::Database.
         "steer_delivered",
         // Only the Machine server reads this cursor to find Sessions to wake.
         "steer_wake_reading",
@@ -141,7 +157,7 @@ mod tests {
         "task_linear_ingested_comments",
         // A Task's last reading is compared by the next reader; its news is the steers.
         "task_update_readings",
-        // Wave retry receipts are read only by explicit lifecycle operations.
+        // Leaving (LOO-1279).
         "wave_lifecycle_operations",
         // Leaving (LOO-1187).
         "plan_refs",
@@ -219,7 +235,12 @@ mod tests {
         session(&store, "conversation");
         let before = store.revisions().unwrap();
         store
-            .save_session_steer("conversation", "Fixture author", "Keep the public name")
+            .save_session_steer(
+                "conversation",
+                "Fixture author",
+                "Keep the public name",
+                crate::steer::SteerDeliveryMode::Immediate,
+            )
             .unwrap();
         let after = store.revisions().unwrap();
         assert_eq!(after.planning, before.planning + 1);
@@ -233,16 +254,16 @@ mod tests {
         let (_dir, store) = store();
         let conn = store.conn.lock().unwrap();
         for (table, domain) in [
-            ("graph_processes", "graphs"),
-            ("graph_process_steps", "graphs"),
-            ("task_graphs", "planning"),
+            ("run_attempts", "runs"),
+            ("run_steps", "runs"),
+            ("runs", "runs"),
             ("session_activity", "sessions"),
         ] {
             let moved: i64 = conn
                 .query_row(
                     "SELECT COUNT(*) FROM sqlite_master WHERE type='trigger' AND tbl_name=?1
                      AND name LIKE 'store_revision_%' AND sql LIKE ?2",
-                    params![table, format!("%domain = '{domain}'%")],
+                    params![table, format!("%'{domain}'%")],
                     |row| row.get(0),
                 )
                 .unwrap();
@@ -597,7 +618,8 @@ mod tests {
             "tracker_projects",
             "projects",
             "tasks",
-            "task_completion_requests",
+            "work_local",
+            "runs",
             "workspaces",
             "pull_requests",
             "task_changes",

@@ -1,44 +1,255 @@
 # lf command reference
 
 ```bash
-lf help --all
-lf help land
-lf session list --json
+lf help --all                                  # complete public command tree
+lf help --docs                                 # list embedded guides (`lf help <topic>` reads one)
+lf help land                                   # help for one command, Skill, Flow, or guide
+lf work ls                                     # open Work in this repo (`--all` or outside Git shows My Work)
+lf session show <session-id>                   # concise summary for a live, dormant, or finished Session
+lf --machine mini work ls --json               # run any lf command on a saved remote Machine
 ```
 
 The command tree below is generated from the released `lf` binary when the
-website builds; run `lf help --all` for the exact same tree locally. Canonical
-command paths are shown, and unique shortcuts also resolve (for example
-`lf resume` → `lf session resume`). See [Get started](getting-started.md) for
-walkthrough examples.
+website builds; run `lf help --all` for the exact same tree locally (or
+`lf help --all --json` for the machine-readable schema). The CLI is organized
+around core nouns — `lf work`, `lf worktree` (`wt`), `lf ws` (current-checkout
+delivery), `lf flow` / `lf run`, and `lf session` — alongside `lf skill`,
+`lf usage`, `lf memory`, `lf page`, `lf config`, `lf machine`, `lf repo`,
+`lf server`, `lf self`, and unique top-level shortcuts (`lf ready`,
+`lf attend`, `lf unattend`, `lf abandon`, `lf complete`, `lf commit`, `lf sync`,
+`lf publish`, `lf submit`, `lf land`, `lf resume`, `lf restart`,
+`lf steer`, `lf open`, `lf login`, `lf logout`, `lf doctor`, `lf prune`).
+Every collection noun uses `ls` with `--work <selector>` to filter by Work.
+Internal plumbing commands stay hidden from `lf help` output. See
+[Get started](getting-started.md) for walkthrough examples.
 
-## Selection, output, and exit codes
+## Root flags, output, and exit codes
 
-- `--machine <label-or-id>` runs the command on a saved remote Machine;
-  `--repo <name-or-path>` overrides its saved repository; `--forward-agent`
-  opts into SSH agent forwarding.
-- `--work <selector>` selects Work by name, path, ID, or tracker identifier.
-  `--wt <name>` selects a Git worktree.
-- `-a <harness[:model]>` selects an explicit harness/model for the command.
-  Headless launches without an explicit pin follow configured `agents`
-  failover; interactive launches keep refusals visible.
-- `--json` emits one JSON document; `--subscribe --json` streams NDJSON lines
-  until stdin closes. Diagnostics print to stderr.
-- Exit codes: `0` success, `1` operational failure, `2` syntax/lookup error,
-  `130` interrupted. `lf land --no-wait` exits `0` once auto-merge is armed,
-  before the PR merges.
+`lf` accepts 13 root flags across three groups:
 
-## Graph runs
+- **Select:**
+  - `--work <selector>` selects Work by name, path, ID, or tracker identifier.
+  - `--ws <name>` selects a managed Git worktree by name.
+  - `--cwd <path>` runs from the given directory.
+  - `--machine <machine>` runs the command on a saved Machine (label or ID).
+- **Launch:**
+  - `-a, --agent <harness[:model]>` selects an explicit harness/model for the command.
+    Inside Git, headless launches without an explicit pin follow configured `agents`
+    failover. Outside Git, the selected harness runs directly and returns its own
+    exit status.
+  - `-b, --batch` runs headless and exits when finished; `-i, --interactive` runs interactively.
+  - `--yolo` skips vendor permission prompts for this launch.
+  - `--docs <paths>` attaches extra files, globs, or directories to a launch.
+  - `-c, --clipboard` appends clipboard contents to a launch.
+- **Inspect:**
+  - `--json` can go before or after the command and emits one JSON document
+    matching the facts in plain text. Commands without JSON output reject it
+    unless `--explain` is set.
+    `--subscribe --json` streams NDJSON lines until stdin closes. Diagnostics print to stderr.
+  - `--explain` previews the resolved Machine, repository, checkout, Work area,
+    Work, and Session without launching.
+  - `-v, --verbose` prints context accounting and diagnostic logs.
+
+Exit codes: `0` success, `1` operational failure, `2` syntax/lookup error,
+`130` interrupted. `lf land --no-wait` exits `0` once auto-merge is armed,
+before the PR merges.
+
+## Remote execution (`--machine`)
 
 ```bash
-lf work run EXP-12 pursue
-lf graph show RUN_ID --json
-lf work interrupt EXP-12
-lf work pause EXP-12
-lf work run EXP-12
+lf --machine mini work ls                                   # run in mini's saved repository
+lf --machine mini -b run API-12                             # run a Task on mini
+lf machine add mini --forward-agent                         # opt in at add time: mini gets this Machine's SSH agent
+lf config set --global forward.agent '[mini]'               # or list an existing Machine
+lf --machine mini session show session_675c                 # inspect a Session resident on mini
 ```
 
-Each launch starts a new Graph run recording its own PID, steps, exit codes,
-and errors (`--state current|completed|stopped`). A stopped run is history and
-never resumes: inspect it, fix the cause, and run `lf work run` to continue
-from the step it stopped on.
+`lf --machine <machine> <cmd…>` is the boundary for running a command on a
+saved Machine; the root flag selects the Machine and the command keeps its own
+flags. SSH agent forwarding is off unless `forward.agent` lists the Machine
+(by label or ID; `lf machine add --forward-agent` records its durable ID).
+Work-addressed commands (such as `lf run`, `lf steer`,
+and `lf open`) still route to their owning Machine automatically without
+`--machine`. `lf work move --to` (with `--machine` as an alias) and
+`lf open --machine` name a destination or Session Machine, not where the
+command runs. `lf work show` reads the synced plan and local execution on
+the answering Machine. For remote-owned Work the plain output points to
+`lf --machine <machine> work show <id>`. Targeting the local Machine executes locally.
+`lf resume` attaches where the Session lives (locally or over SSH) and never
+silently moves Work across Machines; move Work explicitly with
+`lf work move <id> --to <machine>`. Any other Work command aimed at a
+Machine that does not own the Work refuses and points to `lf work move`.
+
+## Discovery, Skills, and Flows
+
+```bash
+lf help --docs                                       # list embedded guides
+lf help orchestration                                # read an embedded guide (use --docs to disambiguate)
+lf help work --docs                                  # read the Work guide instead of `lf work` command help
+lf skill ls                                          # list repository, personal, and builtin Skills
+lf skill show qa                                     # inspect resolved source and instructions
+lf skill customize qa [--full]                       # extend (or copy with --full) into .lf/skills/
+lf skill run qa "focus on retries"                   # run a Skill explicitly (bare `lf qa` also works)
+lf flow ls                                           # list repository (.lf/flows/) and builtin Flows
+lf flow show code                                    # inspect a Flow definition
+lf flow customize feature                            # copy builtin into .lf/flows/feature.yaml
+lf flow run code                                     # run a Flow explicitly (bare `lf code` also works)
+```
+
+`lf skill` and `lf flow` share the exact same four verbs (`ls`, `show`,
+`customize`, `run`); bare `lf <name> [message]` still runs any Skill or Flow
+directly.
+
+## Unified `[TARGET]` and cross-cutting commands
+
+```bash
+lf open LOO-12 --tab                                 # Work selector, Session ID, or loopflow:// URL
+lf open session_4ab --machine code-1 --tab           # Session on another Machine
+lf resume LOO-12                                     # attach where the Session lives (no silent moves)
+lf steer session_675c "keep the retry budget at 3"   # direct a Work or Session
+lf usage LOO-12                                      # cross-Machine Hub spend rollup for LOO-12
+lf usage LOO-12 --context                            # step context breakdown by source
+lf usage session_675c                                # native turns for one Session
+lf memory budget --work LOO-12                       # active memory and scratch against authoring budgets
+lf page show .lf/scratch/ship-review.html            # open a compiled review page in your browser
+```
+
+`lf open`, `lf resume`, `lf steer`, and `lf usage` share one positional
+`[TARGET]` resolver: `loopflow://` URL first, then recorded Session or provider
+conversation ID, then Work selector.
+
+## Worktrees (`lf worktree` / `lf wt`) vs. delivery (`lf ws`)
+
+```bash
+lf worktree create spike                             # local managed Git worktree under ~/.lf/workspaces/
+lf wt create --work EXP-12 --stack-on EXP-11         # place a local checkout for Work stacked on EXP-11
+lf worktree ls                                       # list managed worktrees on this Machine
+lf worktree path spike                               # print the worktree's path
+lf worktree rm spike                                 # remove a managed worktree
+lf worktree prune --dry-run                          # preview cleanup of finished worktrees
+lf commit -m "retry budget"                          # `lf ws commit` — current-checkout delivery
+lf sync                                              # `lf ws sync` — merge main or stack parent
+lf publish                                           # `lf ws publish`
+lf submit                                            # `lf ws submit`
+lf land                                              # `lf ws land`
+```
+
+`lf worktree` (alias `lf wt`) owns local worktree management. `lf ws` holds
+only current-checkout delivery (`commit`, `sync`, `publish`, `submit`, `land`),
+all five of which elide to top level.
+
+## Runs and read parity
+
+```bash
+lf run EXP-12 pursue                                          # admit a named Flow Run (`lf run start EXP-12 pursue`)
+lf run EXP-12 --flow .lf/scratch/flow.yaml --request-id r1    # admit an ephemeral Flow Run
+lf run ls --work EXP-12 --current                             # list Runs for EXP-12 (`--limit N`, `--after ID`)
+lf run show RUN_ID                                            # inspect one Run, including checkpoint IDs, generations, and answers
+lf run show RUN_ID --json                                     # same Run and step fields as JSON
+lf run EXP-12 --generation 1                                  # continue only the checkpoint stop you reviewed
+lf run RUN_ID@1 --decision iterate                            # choose a loop's next move at that stop
+lf run STEP_ID --generation 1 [--work EXP-12]                 # answer one exact checkpoint step (`--work` routes to another Machine)
+lf run pause RUN_ID                                           # hold the Run and keep the conversation open
+lf run pause RUN_ID --stop                                    # stop the current Run so another can start
+lf run EXP-12                                                 # continue the primary Run
+lf flow run pursue                                            # run a standalone Flow in this checkout (bare `lf pursue` also works)
+```
+
+Read commands print concise plain text by default and carry the same facts in `--json`:
+
+- `lf work ls` prints the repository Work tree inside Git (honoring `--depth`)
+  and prints the saved `My Work` tree with `--all` or outside Git (no `git init`
+  needed; `--json` returns `WorkList`). Plain trees show Work selectors beside
+  titles. Filter attended Work with `--attended`.
+- `lf work show <work>` includes active local execution (`execution`, including
+  current `run_id`, Workspace, PR, and `session_id`) in both plain text and
+  `--json`, and distinguishes remote-owned Work from unstarted local Work.
+- `lf session ls --finished [--limit N] [--since D]` pages newest-first
+  finished Sessions; `lf session show <id>` prints a plain summary for live,
+  dormant, finished, and copied Sessions (`SessionCard` with `--json`, plus
+  `--final`, `--input`, `--context`, `--instructions`, `--transcript`).
+- `lf run show <run-id>` surfaces each step's `session_id`, `exit_code`, and
+  `error`, plus the step ID, generation, and recorded answer for each checkpoint.
+  With `--json`, read `id`, `stop.generation`, and `stop.answer` on the checkpoint
+  step. An unanswered step has a null `stop.answer`.
+
+Each admission creates a Run recording its frozen Flow definition, steps,
+attempts, exit codes, and errors. `RUN_ID@N` addresses generation N in one
+Run. `WORK --generation N` checks all primary Runs of that Work on the Machine,
+including replaced Runs. If history is unavailable or the generation matches
+several checkpoints, the command stops. For a duplicate with a waiting step,
+the error gives the [exact reply command](orchestration.md#where-a-person-takes-part).
+
+A stopped or failed Run stays in history. Inspect it with `lf run show <run-id>`,
+fix the cause, and run `lf run <work>` to continue from the step it stopped on.
+To allow or hold automatic checkpoint continuation and merge, use
+`lf work update <work> --auto on|off [--reason TEXT]` (`--auto on` writes the
+mark without starting a Run; `--auto off` also disarms any auto-merge armed on
+GitHub, and `lf run pause <run-id>` disarms without writing a hold mark).
+
+## Waiting inbox (`lf ready`) and Machines (`lf machine`)
+
+```console
+$ lf ready
+mini
+  API-12 (attended): ship-review is waiting for your answer.
+    inspect: lf work show API-12
+    lf run run_8f2a@1
+```
+
+`lf ready` groups your checkpoints and blocked landings by Machine label.
+It prints an inspection hint and a reply command for each checkpoint.
+Local replies use `<work> --generation <n>` or the step ID if that number is
+ambiguous. Remote replies use `<run-id>@<n>`. Pass `--subscribe --json` to
+stream updates.
+
+```bash
+lf machine ls                                # saved Machines plus local Machine marked `(this machine)`
+lf machine ls --check [mini]                 # probe reachability and installed `lf` version over SSH
+lf machine update mini                       # install this build on an added Machine
+lf machine add mini --label build-box        # rename a saved label in place (no SSH needed)
+lf machine add user@host --label mini --forward-agent
+lf machine rm mini                           # forget a saved Machine without touching remote work
+lf machine hub [mini | sync | --clear]       # inspect, set, or exchange plans with your hub
+lf machine auth login codex mini             # sign a Machine in (shortcut: `lf login`)
+lf machine auth logout codex mini            # sign out (shortcut: `lf logout`)
+lf machine auth ls [mini]                    # check provider logins on a Machine
+lf machine auth forward modal-1 --work LOO-12  # refresh configured `forward.files` on a live Machine
+lf machine state [--subscribe --json]        # live Work, Workspaces, and Sessions across Machines
+lf machine doctor [--plan|--retention|--prune] # health audit, provider retention, or store pruning (shortcut: `lf doctor`)
+lf machine pool …                            # manage owned Machine pools
+lf machine ondemand [… | end <label>]        # manage on-demand rental templates and return live rentals
+```
+
+To share this Machine's display name in teammate ownership entries, declare
+`machine.public` in personal config (`lf config set machine.public laptop --global`;
+unset with `lf config unset machine.public --global`).
+
+## Server, config, and repo
+
+Open Work in Loopflow Desktop with `lf open --work <WORK> --host desktop`.
+Use the **Companion** pane (**Brief**, **Changes**, **Files**, **Workflow**,
+**Pages**) beside the conversation, press **⌘J** for a workspace **Shell**, or
+press **⌘K** for the Command Palette.
+Configure the Machine's repository portfolio with
+`lf config get|set|unset portfolio --global` and `repo_root`.
+
+```bash
+lf server status                             # local server readiness (JSON)
+lf server status --diagnostics [--json]      # live server threads, SQLite opens, spawns, and held facts
+lf server mobile [--status | --off]          # configure private phone access over Tailscale
+lf config                                    # interactive Skill→Agent routing & spend matrix
+lf config show|get|set|unset|explain|catalog|user
+lf repo [--bind <ID> | --relocate <ID>]      # inspect or bind this checkout's repository identity
+lf repo path|tracker|ci                      # checkout path, hub/tracker status, and CI repair summary
+lf repo reconcile --db <COPY> --peer-db <PEER> --from <ID> --to <ID> [--backup <PATH>] [--dry-run]
+                  [--preserve-spoke-abandonment <WORK_ID> | --reoffer-spoke-fields <HUB_BACKUP> [--confirm-spoke-cancellation <WORK_ID>]]
+```
+
+`lf repo reconcile` requires offline copies with shared non-root Work IDs.
+It refuses the current Machine's store and prints plain text only.
+After each hub move, preview `--reoffer-spoke-fields` on the spoke with the
+repaired hub as `--peer-db`. Confirm each cancellation by full Work ID.
+Use fresh backup paths and finish all checks before the first exchange.
+See [Reconcile diverged repository IDs](work.md#reconcile-diverged-repository-ids)
+for the preview, verification and rollback procedure.

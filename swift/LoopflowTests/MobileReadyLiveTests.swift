@@ -1,0 +1,104 @@
+#if os(macOS)
+import Foundation
+import Loopflow
+import Testing
+@testable import LoopflowMobile
+@testable import LoopflowMac
+
+extension MobileReadyTests {
+    @Test(.timeLimit(.minutes(1)))
+    func phoneReadyReceivesAndAnswersAnExactCheckpoint() async throws {
+        let fixture = try WorkCLIFixture()
+        defer { try? FileManager.default.removeItem(at: fixture.root) }
+        try await fixture.prepare()
+        let created = try await fixture.json(["work", "create", "--title", "Phone review", "--json"])
+        let work = WorkId(try #require((created["task"] as? [String: Any])?["id"] as? String))
+        let server = LocalServerFixture(fixture.lf)
+        do {
+            let location = server.location()
+            let fleet = try await ServerClient.read(.machinesState(), location: location)
+                .decode([MachineReading<MachineState>].self)
+            let machine = try #require(fleet.first?.machine)
+            let endpoint = ServerEndpoint.unix(path: try await location.path())
+            let client = RemoteMobileClient(
+                savedMachine: SavedMachine(endpoint: URL(string: "https://phone-fixture.invalid")!, machineID: machine),
+                endpoint: ServerEndpoint(
+                    client: ServerClientIdentity(kind: "mobile", platform: "ios", name: "Loopflow", version: "test"),
+                    control: endpoint.control, ticketed: endpoint.ticketed
+                )
+            )
+            let feed = MobileReadyFeed()
+            let notices = NoticeCenter()
+            let open = try await ServerClient.change(
+                .workAttend(work: work, attended: true, machine: nil),
+                requestID: UUID().uuidString, location: location
+            ).result.decode(WorkAttendance.self).execution
+            #expect(open.attended && open.status != .waiting)
+            try await withThrowingTaskGroup(of: Void.self) { group in
+                group.addTask { await feed.follow(client) }
+                defer { group.cancelAll() }
+                try await awaitWorkChange { feed.reports[machine]?.stateReach.isLive == true }
+                #expect(feed.reports[machine]?.state?.works.isEmpty == true)
+
+                _ = try await fixture.run([
+                    "work", "admit", work.rawValue, "proof", "--from", "review", "--request-id", UUID().uuidString, "--json",
+                ])
+                try await awaitWorkChange {
+                    feed.titles[work] == "Phone review"
+                        && feed.reports[machine]?.state?.works.contains { $0.workId == work && $0.status == .waiting } == true
+                }
+                let stop = try #require(feed.reports[machine]?.state?.works.first(where: { $0.workId == work })?.checkpoints.first)
+                let target = try #require(feed.readyTarget(for: work))
+                #expect(target.machine == machine && feed.canReply(to: target))
+
+                let phone = CheckpointReply(target: target)
+                await phone.submit("continue", notices: notices) { value, target, id in
+                    guard case .sending("continue") = phone.state else {
+                        Issue.record("The phone should show the choice while the write runs")
+                        throw CancellationError()
+                    }
+                    #expect(target.checkpoint == stop && value == "continue")
+                    #expect(target.work == work && target.machine == machine && !id.isEmpty)
+                    return try await client.reply("invalid choice", to: target, requestID: id)
+                }
+                #expect(phone.state == .ready)
+                #expect(notices.current != nil)
+                #expect(feed.canReply(to: target))
+
+                #expect(try await client.checkpointOutcome(target) == .waiting)
+                await phone.submit("continue", notices: notices) { value, target, id in
+                    guard case .accepted = try await client.reply(value, to: target, requestID: id) else {
+                        Issue.record("Expected the server to accept the first reply")
+                        throw CancellationError()
+                    }
+                    return try await CheckpointReplyResult.read { throw URLError(.networkConnectionLost) }
+                }
+                #expect(phone.needsReadback)
+                await phone.checkStatus(notices: notices, read: client.checkpointOutcome)
+                guard case .recorded(let winning) = phone.state else {
+                    Issue.record("Expected the phone to read the recorded answer: \(notices.current?.text ?? "No refusal")")
+                    return
+                }
+                #expect(winning.answeredBy == .person)
+                #expect(winning.answeredFrom == machine)
+                #expect(winning.generation == stop.generation && winning.runStepId == stop.runStepId)
+                let secondPhone = CheckpointReply(target: target)
+                await secondPhone.submit("continue", notices: notices, reply: client.reply)
+                guard case .submitted(.alreadyAnswered(let earlier)) = secondPhone.state else {
+                    Issue.record("Expected the second phone to see the winning reply")
+                    return
+                }
+                #expect(earlier == winning)
+                try await awaitWorkChange {
+                    feed.reports[machine]?.state?.works.contains { $0.workId == work } == false
+                }
+                #expect(!feed.canReply(to: target))
+            }
+        } catch {
+            await server.stop()
+            throw error
+        }
+        await server.stop()
+    }
+}
+#endif

@@ -217,8 +217,8 @@ $ lf work diff LOO-12 src/retry.rs --json
 | `session.*` | Every Session-addressed operation carries `{ session_id, work_id, machine }` inline (`work_id` and `machine` required-nullable). Includes `session.ls` (bounded, optional `work_id`, `headless`, `finished`), `session.show` (subscribable), `session.open`, `session.attach`, `session.restart` (`{ session_id, work_id, machine, agent, fresh_thread, confirm_restart, creation_id }`), `session.{rename,bind}` (typed IDs, no `directory`), and `session.{transcript,transcript.chunk,live_tail,turn_diffs,turn_fork,continuity,draft.set,draft.claim,reading.handoff,image.save,steers}`. |
 | `skill.*`, `flow.*` | `skill.{ls,show,customize,run}` and `flow.{ls,show,customize,run}` inspect, customize, and run Skills and Flows. |
 | `config.*` | `config.{catalog,show,get,set,unset,explain,edit,theme,scope,preview,promote}`. Explain, scope, and promote accept `work_id`. Shared `.lf/config.yaml` is read-only, including for previews. `config.scope` reports `editable` per file and `can_promote` per slot. `config.promote` moves a Wave override to the repository section of `.lf/config.local.yaml` and previews a single `path` and `patch`. |
-| `memory.*`, `repo.*`, `usage.*` | `memory.{ls,add,edit,retire,promote,budget}`, `repo.{tracker,ci,path}`, `usage.report`, and `usage.repositories` (one-shot multi-scale `24h`/`7d`/`30d` per-repository series and per-Machine rollup attribution; takes required `as_of` Unix seconds). |
-| `portfolio.{get,set}` | Machine-local repository selection (`folder` discovery under `repo_root` plus explicitly added checkouts, or `manual` mode). `portfolio.get` is a one-shot read; `portfolio.set` (`x-replay: "idempotency_key"`) switches modes or adds/removes paths and registers explicitly added main checkouts in `work.ls` without starting Sessions or Runs. |
+| `memory.*`, `repo.*`, `usage.*` | `memory.{ls,add,edit,retire,promote,budget}`, `repo.{tracker,ci,path}`, `usage.report`, and [`usage.repositories`](#repository-usage-and-portfolio). |
+| `portfolio.{get,set}` | Read or change [repository membership](#repository-usage-and-portfolio) on this Machine. |
 | `server.{status,diagnostics}`, `server.mobile.{status,configure}`, `creation.get` | Server readiness, local-socket runtime counters, local-socket phone access settings, and creation receipt lookup (`creation_id`, `work_id`, `machine`), returning `CreationReceipt` (`kind: "work.create" \| "run.admit" \| "session.new"`) or `null` when absent. |
 | `harness.catalog` | Installed harnesses (`claude`, `codex`, `agy`, `opencode`, `pi`), each harness's `model_switch` capability (`live_model_switch` or `restart_required`), discovered models, and any per-harness `models_error`, cached on the owning Machine. Takes nullable `work_id` and `machine` selectors (`refresh: false \| true`). |
 
@@ -554,193 +554,51 @@ tracker and Tasks canceled only upstream stay open here.
 
 ### Repository usage and portfolio
 
-`usage.repositories` is a non-subscribable read on this Machine (`Runs::Here`)
-that queries only `loopflow.db` (never opening `history.db` or spawning Git).
-Pass the window anchor in `as_of` (required Unix seconds).
+Both reads are one-shot operations on this Machine. `usage.repositories` reads
+only `loopflow.db`. Pass `as_of` in Unix seconds.
 
 ```json
-{
-  "kind": "usage.repositories",
-  "as_of": 1796507000
-}
+{"kind": "usage.repositories", "as_of": 1796507000}
 ```
 
-```json
-{
-  "as_of": 1796507000,
-  "repositories": [
-    {
-      "repository_id": "repo_30115cfb3a8ecb51494082029703a1fa",
-      "last_activity_at": 1796504400,
-      "series": {
-        "hours_24": {
-          "bucket_seconds": 3600,
-          "buckets": [
-            {
-              "start": 1796504400,
-              "turns": 4,
-              "metered_turns": 4,
-              "priced_turns": 2,
-              "cached_input_tokens": 120000,
-              "uncached_input_tokens": 18500,
-              "output_tokens": 6400,
-              "cost_usd": 0.42
-            }
-          ],
-          "totals": {
-            "turns": 4,
-            "metered_turns": 4,
-            "priced_turns": 2,
-            "cached_input_tokens": 120000,
-            "uncached_input_tokens": 18500,
-            "output_tokens": 6400,
-            "cost_usd": 0.42
-          }
-        },
-        "days_7": {
-          "bucket_seconds": 21600,
-          "buckets": [
-            {
-              "start": 1796493600,
-              "turns": 4,
-              "metered_turns": 4,
-              "priced_turns": 2,
-              "cached_input_tokens": 120000,
-              "uncached_input_tokens": 18500,
-              "output_tokens": 6400,
-              "cost_usd": 0.42
-            }
-          ],
-          "totals": {
-            "turns": 4,
-            "metered_turns": 4,
-            "priced_turns": 2,
-            "cached_input_tokens": 120000,
-            "uncached_input_tokens": 18500,
-            "output_tokens": 6400,
-            "cost_usd": 0.42
-          }
-        },
-        "days_30": {
-          "bucket_seconds": 86400,
-          "buckets": [
-            {
-              "start": 1796428800,
-              "turns": 22,
-              "metered_turns": 22,
-              "priced_turns": 14,
-              "cached_input_tokens": 580000,
-              "uncached_input_tokens": 92000,
-              "output_tokens": 31000,
-              "cost_usd": 2.15
-            }
-          ],
-          "totals": {
-            "turns": 22,
-            "metered_turns": 22,
-            "priced_turns": 14,
-            "cached_input_tokens": 580000,
-            "uncached_input_tokens": 92000,
-            "output_tokens": 31000,
-            "cost_usd": 2.15
-          }
-        }
-      }
-    }
-  ],
-  "unattributed": {
-    "hours_24": { "bucket_seconds": 3600, "buckets": [], "totals": { "turns": 0, "metered_turns": 0, "priced_turns": 0, "cached_input_tokens": null, "uncached_input_tokens": null, "output_tokens": null, "cost_usd": null } },
-    "days_7": { "bucket_seconds": 21600, "buckets": [], "totals": { "turns": 0, "metered_turns": 0, "priced_turns": 0, "cached_input_tokens": null, "uncached_input_tokens": null, "output_tokens": null, "cost_usd": null } },
-    "days_30": { "bucket_seconds": 86400, "buckets": [], "totals": { "turns": 0, "metered_turns": 0, "priced_turns": 0, "cached_input_tokens": null, "uncached_input_tokens": null, "output_tokens": null, "cost_usd": null } }
-  },
-  "machines": [
-    {
-      "machine_id": "home_00000000000000000000000000000001",
-      "status": "complete",
-      "daily_synced_at": 1796506800,
-      "hourly_synced_at": 1796506800,
-      "missing_hourly_turns": 0
-    },
-    {
-      "machine_id": "home_00000000000000000000000000000002",
-      "status": "hourly_missing",
-      "daily_synced_at": 1796500000,
-      "hourly_synced_at": null,
-      "missing_hourly_turns": 18
-    }
-  ],
-  "sync_error": null
-}
-```
+Each window includes the bucket containing `as_of`. The
+[response fixture](../rust/loopflow-execution/tests/fixtures/dto/server/usage_repositories_answer.json)
+shows one bucket per window for brevity.
 
-- **Windows:** `hours_24` holds 24 × 1h UTC buckets ending at the next UTC hour
-  after `as_of`; `days_7` holds 28 × 6h UTC buckets ending at the next 6h UTC
-  boundary; `days_30` holds 30 × 1d UTC buckets ending at tomorrow's UTC
-  midnight. `hours_24` and `days_7` read `usage_hourly_rollups`; `days_30` reads
-  `usage_daily_rollups`.
-- **Population and absence:** every selected repository appears even with zero
-  turns, while Personal and unbound turns go under `unattributed`.
-  `last_activity_at` is the start of the latest nonempty source hour or day
-  in the returned windows, or `null` when all three windows are empty.
-  `cached_input_tokens + uncached_input_tokens` equals `TokenUsage.input_tokens`.
-  Token fields are `null` when `metered_turns == 0`, and `cost_usd` is `null`
-  when `priced_turns == 0`.
-- **Machine coverage:** `machines` lists registered Machines with `status` set
-  to `complete`, `hourly_missing` (7-day daily turns exceed hourly turns on that
-  Machine across the UTC dates touched by `days_7`, with
-  `missing_hourly_turns` giving the difference), or
-  `never_reported` (no rollups received). Machine display names and local
-  identity come from `machine.ls`. `sync_error` reports this Machine's Personal
-  Hub carrier error once for the whole answer.
+| Window | Buckets | End (exclusive, UTC) | Source |
+| --- | --- | --- | --- |
+| `hours_24` | 24 × 1 hour | Next hour | Hourly |
+| `days_7` | 28 × 6 hours | Next 00:00, 06:00, 12:00 or 18:00 | Hourly |
+| `days_30` | 30 × 1 day | Next midnight | Daily |
 
-`portfolio.get` and `portfolio.set` expose this Machine's repository selection
-(`Runs::Here`). `portfolio.get` is a non-subscribable read that inspects
-`~/.lf/config.yaml` and checkout layouts without opening SQLite. `portfolio.set`
-accepts an envelope `idempotency_key` (`x-replay: "idempotency_key"`) and a
-`change` tagged by `action`: `folder` (`path: string | null`), `manual`,
-`add` (`paths: string[]`), or `remove` (`path: string`).
+Every selected repository appears, even with zero turns. Personal and unbound
+turns go under `unattributed`. `last_activity_at` is the start of the latest
+nonempty source hour or day in these windows, or `null` if all are empty.
+Cached and uncached input tokens sum to `TokenUsage.input_tokens`. Buckets and
+totals report `null` for tokens without metered turns and cost without priced turns.
 
-```json
-{
-  "type": "request",
-  "id": "pf-1",
-  "idempotency_key": "019a0000-0000-7000-8000-000000000003",
-  "operation": {
-    "kind": "portfolio.set",
-    "change": {
-      "action": "add",
-      "paths": ["/Volumes/work/payments"]
-    }
-  }
-}
-```
+For each registered Machine, `missing_hourly_turns` counts the excess of daily
+over hourly turns across the full UTC dates touched by `days_7`. A positive
+count gives `hourly_missing`. Machines with no rollups ever report
+`never_reported`. All others report `complete`. Use `machine.ls` for names and
+local identity. `sync_error` covers this Machine's Personal Hub connection.
 
-```json
-{
-  "configured": true,
-  "mode": "folder",
-  "root": "/Users/you/src",
-  "repos": [
-    { "path": "/Users/you/src/loopflow", "error": null },
-    { "path": "/Volumes/work/payments", "error": null }
-  ],
-  "error": null
-}
-```
+`portfolio.get` reads `~/.lf/config.yaml` and checkout layouts without opening
+SQLite. Use an envelope `idempotency_key` to retry `portfolio.set`. The
+`change` object takes one of four actions.
 
-Adding a path resolves a repository checkout or linked worktree to its main
-checkout (rejecting non-repositories and subdirectories) and registers a minimal
-repository plan plus any authored Waves, so even a brand-new checkout with zero
-Tasks appears immediately in `work.ls` and `portfolio.get`—in `folder` mode as
-well as `manual` mode—without starting a Session or Run.
+| Action | Fields |
+| --- | --- |
+| `folder` | `path` (string or explicit `null` to reuse the saved folder) |
+| `manual` | None |
+| `add` | `paths` (array of checkout paths) |
+| `remove` | `path` (one explicit membership) |
 
-In folder mode, `portfolio.get` lists discovered checkouts without changing
-them. On `folder` or `add`, `portfolio.set` also registers discovered checkouts
-with authored Waves under `.lf/wave/` and imports those Waves into `work.ls`.
-Discovery leaves checkouts without Waves untouched, including their `.git/`
-directories. If folder discovery fails, `error`
-describes the failure and `repos` still lists explicit paths. Removing a path
-drops explicit membership while preserving files, Workspaces, and retained Work.
+See the [add request](../rust/loopflow-execution/tests/fixtures/dto/server/portfolio_set.json)
+and [response](../rust/loopflow-execution/tests/fixtures/dto/server/portfolio_set_answer.json).
+Adding a linked worktree registers its main checkout. Subdirectories and
+non-repositories are rejected. See [Repository portfolio](config.md#repository-portfolio)
+for discovery, Wave import, and how empty checkouts appear in `work.ls`.
 
 ## Updates and disabled background access
 

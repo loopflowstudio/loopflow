@@ -187,6 +187,13 @@ impl From<String> for RollupBucket {
 }
 
 impl RollupBucket {
+    fn kind(&self) -> PlanRecordKind {
+        match self {
+            Self::Day(_) => PlanRecordKind::UsageDailyRollup,
+            Self::Hour(_) => PlanRecordKind::UsageHourlyRollup,
+        }
+    }
+
     pub fn as_str(&self) -> &str {
         match self {
             Self::Day(value) | Self::Hour(value) => value,
@@ -289,8 +296,7 @@ pub enum PlanRecordId {
     WorkSetting(String),
     WorkMemory(MemoryId),
     Comment(CommentId),
-    UsageDailyRollup { id: String, key: RollupKey },
-    UsageHourlyRollup { id: String, key: RollupKey },
+    UsageRollup { id: String, key: RollupKey },
 }
 
 impl PlanRecordId {
@@ -313,18 +319,15 @@ impl PlanRecordId {
             PlanRecordKind::Comment => CommentId::parse(value).map(Self::Comment),
             PlanRecordKind::UsageDailyRollup | PlanRecordKind::UsageHourlyRollup => {
                 let key = RollupKey::parse(value)?;
-                let id = value.to_owned();
-                match (&key.bucket, kind) {
-                    (RollupBucket::Day(_), PlanRecordKind::UsageDailyRollup) => {
-                        Ok(Self::UsageDailyRollup { id, key })
-                    }
-                    (RollupBucket::Hour(_), PlanRecordKind::UsageHourlyRollup) => {
-                        Ok(Self::UsageHourlyRollup { id, key })
-                    }
-                    _ => Err(DurableDataError::InvalidId(
+                if key.bucket.kind() != kind {
+                    return Err(DurableDataError::InvalidId(
                         "wrong usage bucket for record kind".into(),
-                    )),
+                    ));
                 }
+                Ok(Self::UsageRollup {
+                    id: value.to_owned(),
+                    key,
+                })
             }
         }
     }
@@ -335,9 +338,7 @@ impl PlanRecordId {
             Self::WorkLink(id) => id.as_str(),
             Self::WorkMemory(id) => id.as_str(),
             Self::Comment(id) => id.as_str(),
-            Self::WorkSetting(id)
-            | Self::UsageDailyRollup { id, .. }
-            | Self::UsageHourlyRollup { id, .. } => id,
+            Self::WorkSetting(id) | Self::UsageRollup { id, .. } => id,
         }
     }
 
@@ -348,8 +349,7 @@ impl PlanRecordId {
             Self::WorkMemory(_) => PlanRecordKind::WorkMemory,
             Self::Comment(_) => PlanRecordKind::Comment,
             Self::WorkSetting(_) => PlanRecordKind::WorkSetting,
-            Self::UsageDailyRollup { .. } => PlanRecordKind::UsageDailyRollup,
-            Self::UsageHourlyRollup { .. } => PlanRecordKind::UsageHourlyRollup,
+            Self::UsageRollup { key, .. } => key.bucket.kind(),
         }
     }
 }

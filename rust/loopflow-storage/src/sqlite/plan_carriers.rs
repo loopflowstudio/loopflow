@@ -102,7 +102,7 @@ pub(crate) fn table(kind: PlanRecordKind) -> &'static str {
         Comment => "task_comments",
         WorkMemory => "work_memories",
         WorkSetting => "work_settings",
-        UsageDailyRollup => usage_rollups::TABLE,
+        UsageDailyRollup => usage_rollups::DAILY,
         UsageHourlyRollup => usage_rollups::HOURLY,
     }
 }
@@ -114,7 +114,7 @@ pub(crate) fn kind(table: &str) -> PlanRecordKind {
         "task_comments" => Comment,
         "work_memories" => WorkMemory,
         "work_settings" => WorkSetting,
-        usage_rollups::TABLE => UsageDailyRollup,
+        usage_rollups::DAILY => UsageDailyRollup,
         usage_rollups::HOURLY => UsageHourlyRollup,
         _ => unreachable!("Work tables are exhaustive"),
     }
@@ -203,7 +203,7 @@ pub struct Unsent {
 }
 
 pub(super) fn owner_repo(conn: &Connection, table: &str, id: &str) -> StoreResult<Option<String>> {
-    if matches!(table, usage_rollups::TABLE | usage_rollups::HOURLY) {
+    if matches!(table, usage_rollups::DAILY | usage_rollups::HOURLY) {
         return Ok(Some(PERSONAL_CHANNEL.into()));
     }
     if matches!(table, "tasks" | "waves" | "work_settings") {
@@ -1354,8 +1354,7 @@ fn apply_records(
             PlanRecordId::WorkSetting(_) => {
                 work_records::apply_setting(conn, repo, id, &fields, origin)?
             }
-            PlanRecordId::UsageDailyRollup { key, .. }
-            | PlanRecordId::UsageHourlyRollup { key, .. } => {
+            PlanRecordId::UsageRollup { key, .. } => {
                 let [PlanField::UsageRollup(state) | PlanField::UsageHourlyRollup(state)] =
                     fields.as_slice()
                 else {

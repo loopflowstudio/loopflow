@@ -56,18 +56,11 @@ prior-generation local rollups and shows synced spend from other Machines as
 cached. New turns in the same bucket replace that bucket's previous measurement.
 A date correction within one generation retracts the old bucket when it is empty.
 
-For multi-scale repository views (`usage.repositories`), the server reads
-`usage_hourly_rollups` for `24h` (24 × 1h UTC) and `7d` (28 × 6h UTC) series and
-`usage_daily_rollups` for `30d` (30 × 1d UTC) from `loopflow.db` without opening
-`history.db`. Each bucket splits input tokens into `cached_input_tokens` and
-`uncached_input_tokens` (whose sum equals `TokenUsage.input_tokens`), keeping
-token counts `null` when `metered_turns == 0` and `cost_usd` `null` when
-`priced_turns == 0`. Per-Machine attribution reports `complete`,
-`hourly_missing` (with `missing_hourly_turns` when 7-day daily turns exceed
-hourly turns—for example, a peer that last synced before protocol v5 or daily
-buckets preserved from a lost `history.db` generation), or `never_reported`,
-beside a single answer-level `sync_error` for this Machine's Personal carrier.
-See [Repository usage and portfolio](server.md#repository-usage-and-portfolio).
+[Repository usage](server.md#repository-usage-and-portfolio) reads synced
+rollups even when `history.db` is unavailable. If a Machine last synced before
+protocol v5 or retained daily buckets from a lost history generation, its
+seven-day view may lack hourly turns. Check `missing_hourly_turns` before
+comparing short windows with the monthly total.
 
 Every spend summary — subtree spend on Work detail (`WorkDetail.spend`),
 Skill × Agent breakdowns (`UsageReport.skills`), top Work (`UsageReport.top_works`),

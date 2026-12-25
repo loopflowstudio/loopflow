@@ -22,25 +22,27 @@ use super::SqliteStore;
 use crate::work::ancestry::spend_subtree;
 use crate::{StoreError, StoreResult};
 
-pub(super) const TABLE: &str = "usage_daily_rollups";
-
+pub(super) const DAILY: &str = "usage_daily_rollups";
 pub(super) const HOURLY: &str = "usage_hourly_rollups";
 
 struct Layout {
     table: &'static str,
     column: &'static str,
     field: &'static str,
+    format: &'static str,
 }
 
 const DAY: Layout = Layout {
-    table: TABLE,
+    table: DAILY,
     column: "day",
     field: "usage_rollup",
+    format: "%Y-%m-%d",
 };
 const HOUR: Layout = Layout {
     table: HOURLY,
     column: "hour",
     field: "usage_hourly_rollup",
+    format: "%Y-%m-%dT%H:00:00Z",
 };
 
 fn layout(key: &RollupKey) -> Layout {
@@ -121,6 +123,7 @@ pub(super) fn save(
         table,
         column,
         field,
+        ..
     } = layout(key);
     let changed = conn
         .prepare_cached(&format!(
@@ -213,9 +216,9 @@ fn derive(
         StoreError::InvalidData("history upgrade did not establish a generation".into())
     })?;
     let mut query = snapshot.prepare(&format!(
-        "SELECT strftime('%Y-%m-%dT%H:00:00Z',{HISTORY_TIME},'unixepoch') AS hour,{HISTORY_DIMENSIONS},{HISTORY_COUNTS}
+        "SELECT strftime('{}',{HISTORY_TIME},'unixepoch') AS hour,{HISTORY_DIMENSIONS},{HISTORY_COUNTS}
          FROM {HISTORY_SOURCE}
-         GROUP BY 1,2,3,4 HAVING hour IS NOT NULL"
+         GROUP BY 1,2,3,4 HAVING hour IS NOT NULL", HOUR.format
     ))?;
     let rows = query.query_map([], |row| {
         Ok((history_key(row, machine)?, read_state(row, 4)?))
@@ -731,16 +734,14 @@ fn repository_usage_in(
         let first_day = unattributed.week.start.div_euclid(DAY_SECONDS) * DAY_SECONDS;
         let last_day = as_of.0.div_euclid(DAY_SECONDS) * DAY_SECONDS;
         let mut missing = HashMap::<String, i64>::new();
-        for (layout, from, hourly) in [
-            (DAY, unattributed.month.start, false),
-            (HOUR, first_day, true),
-        ] {
-            let Layout { table, column, .. } = layout;
-            let format = if hourly {
-                "%Y-%m-%dT%H:00:00Z"
-            } else {
-                "%Y-%m-%d"
-            };
+        for (layout, from) in [(DAY, unattributed.month.start), (HOUR, first_day)] {
+            let Layout {
+                table,
+                column,
+                format,
+                ..
+            } = layout;
+            let hourly = table == HOURLY;
             let mut query = conn.prepare(&format!(
                 "SELECT unixepoch(u.{column}), u.machine_id, COALESCE(t.sync_channel,u.work_id), {COUNTS}
                  FROM {table} u LEFT JOIN tasks t ON t.id=u.work_id
@@ -752,12 +753,8 @@ fn repository_usage_in(
                 let at: i64 = row.get(0)?;
                 let state = read_state(row, 3)?;
                 if at >= first_day {
-                    let delta = missing.entry(row.get(1)?).or_default();
-                    *delta += if hourly {
-                        -state.turn_count
-                    } else {
-                        state.turn_count
-                    };
+                    let turns = state.turn_count;
+                    *missing.entry(row.get(1)?).or_default() += if hourly { -turns } else { turns };
                 }
                 let id: String = row.get(2)?;
                 let series = repositories.get_mut(&id).unwrap_or(&mut unattributed);
@@ -1076,7 +1073,7 @@ mod tests {
                 if matches!(
                     ctx.action,
                     AuthAction::Read {
-                        table_name: TABLE,
+                        table_name: DAILY,
                         ..
                     }
                 ) {

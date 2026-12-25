@@ -48,8 +48,10 @@ Derived: remaining app roles.
 Clicking **Apply** writes the complete file (terminal keys, ANSI 0–15, and
 `loopflow-` roles) to `~/.lf/themes/<name>` and adds its card under **Yours**.
 Desktop also discovers theme files directly in `~/.lf/themes` and Ghostty's
-theme folder (`~/.config/ghostty/themes`, or `$XDG_CONFIG_HOME/ghostty/themes`);
-a file in `~/.lf/themes` overrides a built-in or Ghostty theme of the same name.
+theme folder (`~/.config/ghostty/themes`, or `$XDG_CONFIG_HOME/ghostty/themes`).
+A file in `~/.lf/themes` overrides a built-in or Ghostty theme of the same name.
+Selecting a discovered card applies repairs silently. Use **Import file…**
+to see which colors changed.
 
 On partial reads (**Import file…**, `~/.config/ghostty/themes`, and personal
 files in `~/.lf/themes`), **fills stay and inks move**:
@@ -82,7 +84,8 @@ action/focus (`accentInk`) and low-saturation Working, 3 Waiting, 1 failure,
 a stepped neutral mix from the stage toward the text end so the `accentInk`
 focus ring stays at ≥ 3:1 contrast on the selected row while the row stays
 distinct from `surface` (≥ 1.25:1). Body `text` is also checked against the
-selected diff-line tint (24% `accentInk` over `stage`).
+selected diff-line tint (24% `accentInk` over `stage`). On some mid-tone
+themes the chosen text color still falls below 4.5:1 on that tint.
 
 `Available` status text always renders in secondary text with no dot regardless
 of `loopflow-available-ink` (which stays for the ready bell).

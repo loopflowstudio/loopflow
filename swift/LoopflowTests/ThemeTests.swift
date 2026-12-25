@@ -3,6 +3,7 @@
 import AppKit
 import Foundation
 import Testing
+import ViewInspector
 #if canImport(GhosttyKit)
 import GhosttyKit
 #endif
@@ -480,6 +481,8 @@ struct ThemeTests {
                 "Repaired: cursor-text #EFF1F5 was 2.34:1 on #DC8A78; now #333547.",
                 "Repaired: selection-foreground #4C4F69 was 3.69:1 on #ACB0BE; now #404258.",
             ])
+            let labels = try ThemeEditor(appearance: store).inspect().findAll(ViewType.Text.self).map { try $0.string() }
+            #expect(labels.starts(with: [name] + store.diagnostics))
             #expect(preview.terminal.cursor.hex == 0xDC8A78)
             #expect(preview.terminal.cursorText.hex == 0x333547)
             #expect(preview.terminal.selectionBackground.hex == 0xACB0BE)

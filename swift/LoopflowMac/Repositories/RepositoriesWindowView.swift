@@ -52,23 +52,38 @@ struct RepositoriesWindowView: View {
         }
     }
 
-    private var curation: some View {
+    private var curation: some View { curationControls(primaryFirst: false) }
+
+    private func curationControls(primaryFirst: Bool) -> some View {
         HStack(spacing: Spacing.sm) {
-            if let portfolio = store.portfolio.current, portfolio.mode == .folder {
-                Button("Scan \(folderLabel(portfolio.root))") {
-                    if NSEvent.modifierFlags.contains(.option) {
-                        pick(add: false)
-                    } else {
-                        Task { await store.change(.folder(path: nil)) }
-                    }
-                }
-                .help("Scan \(portfolio.root). Option-click to choose another folder.")
-                .buttonStyle(LoopflowButtonStyle(.quiet))
+            if primaryFirst {
+                addRepoButton
+                scanButton
+            } else {
+                scanButton
+                addRepoButton
             }
-            Button("Add repo") { pick(add: true) }
-                .buttonStyle(LoopflowButtonStyle())
         }
         .disabled(store.changing)
+    }
+
+    private var addRepoButton: some View {
+        Button("Add repo") { pick(add: true) }
+            .buttonStyle(LoopflowButtonStyle())
+    }
+
+    @ViewBuilder private var scanButton: some View {
+        if let portfolio = store.portfolio.current, portfolio.mode == .folder {
+            Button("Scan \(folderLabel(portfolio.root))") {
+                if NSEvent.modifierFlags.contains(.option) {
+                    pick(add: false)
+                } else {
+                    Task { await store.change(.folder(path: nil)) }
+                }
+            }
+            .help("Scan \(portfolio.root). Option-click to choose another folder.")
+            .buttonStyle(LoopflowButtonStyle(.quiet))
+        }
     }
 
     private func folderLabel(_ path: String) -> String {
@@ -119,7 +134,10 @@ struct RepositoriesWindowView: View {
                     studio(seat, stage, usage)
                 } else {
                     ScrollView {
-                        StateView("No repositories yet") { curation }
+                        StateView("No repositories yet",
+                                  sentence: "Add a checkout or scan a folder to see token usage and waiting Work.") {
+                            curationControls(primaryFirst: true)
+                        }
                         footer(stage, usage).padding(Spacing.lg)
                     }
                 }
@@ -212,6 +230,7 @@ struct RepositoriesWindowView: View {
                     work.showAllRecords()
                     showWorkWindow()
                 }
+                .padding(.leading, -Spacing.sm)
             }
             if let portfolio = store.portfolio.current {
                 if let error = portfolio.error {
@@ -225,11 +244,13 @@ struct RepositoriesWindowView: View {
                     let names = stage.untracked.map { ($0 as NSString).lastPathComponent }.joined(separator: ", ")
                     MetaText("\(count) \(count == 1 ? "checkout" : "checkouts") in \(folderLabel(portfolio.root)) \(count == 1 ? "is" : "are") not tracked: \(names).")
                     Button("Add them") { Task { await store.change(.add(paths: stage.untracked)) } }
+                        .padding(.leading, -Spacing.sm)
                         .disabled(store.changing)
                 }
                 if portfolio.mode == .manual {
                     MetaText("Showing a manual list.")
                     Button("Show every repository again") { Task { await store.change(.folder(path: nil)) } }
+                        .padding(.leading, -Spacing.sm)
                         .disabled(store.changing)
                 }
             }

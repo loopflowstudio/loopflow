@@ -97,17 +97,18 @@ struct RepositorySetup: View {
             }
         } details: {
             if setting.winningLayer?.source == .workSetting(workId: seat.id) {
-                Button("Use inherited Machine") { save(nil) }.buttonStyle(LoopflowButtonStyle(.quiet))
+                Button("Use inherited Machine") { save(nil) }
+                    .buttonStyle(LoopflowButtonStyle(.quiet))
+                    .padding(.leading, -Spacing.sm)
             }
         }
     }
 
     @ViewBuilder private func tracker(_ reading: Reading<RepositorySettings.Tracker>) -> some View {
         if let status = reading.current {
-            let linear = status.provider == "linear"
-            SettingRow("Linear") {
+            SettingRow("Tracker") {
                 if let checkout = seat.checkout {
-                    Button(linear ? "Open in Settings" : "Connect Linear") {
+                    Button(status.provider != nil ? "Open in Settings" : "Connect Linear") {
                         navigation.open(.project, row: "repo.tracker", checkout: checkout)
                         openSettings()
                     }
@@ -115,10 +116,10 @@ struct RepositorySetup: View {
                 }
             } details: {
                 if let hub = status.hub {
-                    MetaText(linear ? nil : status.provider, hub.line)
+                    MetaText(status.provider?.capitalized, hub.line)
                     if let error = hub.error { InlineCallout("Tracker unavailable", machine: error) }
                 } else {
-                    MetaText(status.provider.map { "Tracker is \($0.capitalized)" } ?? "No tracker configured")
+                    MetaText(status.provider?.capitalized ?? "No tracker configured")
                 }
             }
         } else if let error = reading.failure {
@@ -129,25 +130,41 @@ struct RepositorySetup: View {
     @ViewBuilder private func membership(_ membership: RepositorySeat.Membership) -> some View {
         switch membership {
         case .noCheckout:
-            MetaText("No checkout on this Mac.")
+            SettingRow("This Mac") {
+                EmptyView()
+            } details: {
+                MetaText("No checkout on this Mac.")
+            }
         case .retained(let sentence):
-            MetaText(sentence)
+            SettingRow("This Mac") {
+                EmptyView()
+            } details: {
+                MetaText(sentence)
+            }
         case .folder:
-            MetaText("This Mac shows every repository it has used.")
-            Button("Use a manual list") { Task { await store.useManualList(stage) } }
+            SettingRow("This Mac") {
+                Button("Use a manual list") { Task { await store.useManualList(stage) } }
+            } details: {
+                MetaText("This Mac shows every repository it has used.")
+            }
         case .removable(let path):
             if confirming == path {
-                MetaText("Files and Work history stay.")
-                HStack(spacing: Spacing.sm) {
-                    Button("Cancel") { confirming = nil }
-                    Button("Remove from Loopflow") {
-                        confirming = nil
-                        Task { await store.change(.remove(path: path)) }
+                SettingRow("This Mac") {
+                    HStack(spacing: Spacing.sm) {
+                        Button("Cancel") { confirming = nil }
+                        Button("Remove from Loopflow") {
+                            confirming = nil
+                            Task { await store.change(.remove(path: path)) }
+                        }
+                        .buttonStyle(LoopflowButtonStyle(.destructive))
                     }
-                    .buttonStyle(LoopflowButtonStyle(.destructive))
+                } details: {
+                    MetaText("Files and Work history stay.")
                 }
             } else {
-                Button("Remove from Loopflow") { confirming = path }
+                SettingRow("This Mac") {
+                    Button("Remove from Loopflow") { confirming = path }
+                }
             }
         }
     }

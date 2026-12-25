@@ -894,7 +894,7 @@ failed Run or **Continue** for an interrupted Run.
 
 #### Manage repositories on this Mac
 
-In **Setup**, reveal the checkout in Finder or open its Linear configuration
+In **Setup**, reveal the checkout in Finder or open its tracker configuration
 in **Settings**. Without a local checkout you can still see the configured
 tracker. **Default agent** and **New Runs start on** save personal overrides
 for the repository's Work, including when it inherits a repository default.

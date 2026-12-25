@@ -289,4 +289,31 @@ extension RepositoriesTests {
         #expect(navigation.pane == .project && navigation.search.isEmpty)
         #expect(navigation.checkout == "/src/app" && navigation.highlightedKey == "repo.tracker")
     }
+
+    @MainActor @Test func setupSeparatesTrackerAndThisMacRows() async throws {
+        let transport = try WorkFixtureTransport()
+        let folder = try JSONDecoder().decode(Portfolio.self, from: Data("""
+        {"configured":true,"mode":"folder","root":"/src","error":null,"repos":[]}
+        """.utf8))
+        await transport.reportUsage(try PortfolioFixture.usage(), portfolio: folder)
+        let snapshot = await transport.snapshot()
+        let machine = await transport.localMachine()
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let work = WorkStore(transport: transport, directory: directory, snapshot: snapshot, localMachineId: machine)
+        let store = RepositoriesStore(work: work)
+        await store.refresh()
+        let stage = store.stage(try PortfolioFixture.usage())
+        let seat = try #require(stage.seats.first)
+        let settings = RepositorySettings(seat, transport: transport)
+        await settings.load()
+        store.settings = settings
+        let setup = RepositorySetup(store: store, seat: seat, stage: stage, refresh: 0, navigation: .constant(.init()))
+        let view = try setup.inspect()
+        #expect((try? view.find(text: "Tracker")) != nil)
+        #expect((try? view.find(text: "Linear")) != nil)
+        #expect((try? view.find(button: "Open in Settings")) != nil)
+        #expect((try? view.find(text: "This Mac")) != nil)
+        #expect((try? view.find(button: "Use a manual list")) != nil)
+    }
 }

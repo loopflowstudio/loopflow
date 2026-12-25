@@ -47,6 +47,7 @@ struct RepositoryWaiting: View {
             if total > limit {
                 Button("Show \(total - limit) more") { showAll = true }
                     .buttonStyle(LoopflowButtonStyle(.quiet))
+                    .padding(.leading, -Spacing.sm)
             }
         }
     }
@@ -86,6 +87,7 @@ struct RepositoryWaiting: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
         .buttonStyle(LoopflowButtonStyle(.quiet))
+        .padding(.leading, -Spacing.sm)
         .help(title)
     }
 }

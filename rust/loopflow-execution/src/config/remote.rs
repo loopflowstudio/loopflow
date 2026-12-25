@@ -140,7 +140,11 @@ pub fn outgoing(repo: Option<&Path>, origin: &str) -> Result<Profile> {
         let clears = super::settings::cleared_preferences(&settings.cleared);
         super::files::remove_leaves(&mut global, &clears);
     }
-    let repository_path = repo.map(super::files::private_path).transpose()?;
+    let repository_path = repo
+        .map(super::files::private_file)
+        .transpose()?
+        .filter(|file| file.ignored.is_none())
+        .map(|file| file.path);
     let repository_values = repository_path
         .as_deref()
         .map(|path| _read_preferences(path, SettingScope::Repository))
@@ -501,7 +505,7 @@ fn retain(
 pub(super) fn layers(
     profile: &str,
     home: &Path,
-    repo: Option<&Path>,
+    repo: Option<(&Path, &super::files::SettingsFile)>,
     selection: super::PrivateWaves<'_>,
     repository: Option<&loopflow_model::id::WorkId>,
 ) -> Result<Vec<ConfigDeclarations>> {
@@ -532,21 +536,20 @@ pub(super) fn layers(
             value: profile.global,
         },
     ];
-    if let Some(repo) = repo.filter(|repo| {
+    if let Some((_, private)) = repo.filter(|(repo, _)| {
         crate::repository::RepoId::discover(repo)
             .ok()
             .map(|id| id.to_string())
             == profile.repository
     }) {
-        let path = super::files::private_path(repo)?;
-        let mut local = super::files::read(&path)?;
-        super::files::filter_scratch_backup(&path, &mut local);
+        let path = &private.path;
+        let mut local = private.read()?;
         let portable = project(&local);
         super::files::remove_leaves(&mut local, &portable);
         for (source, value) in [
-            (&path, local),
+            (path, local),
             (
-                profile.repository_path.as_ref().unwrap_or(&path),
+                profile.repository_path.as_ref().unwrap_or(path),
                 profile.repository_values,
             ),
         ] {
@@ -592,7 +595,7 @@ pub fn receive(repo: Option<&Path>) -> Result<()> {
             == profile.repository
     }) {
         destinations.push((
-            super::files::private_path(repo)?,
+            super::files::private_file(repo)?.path,
             &profile.repository_values,
         ));
     }

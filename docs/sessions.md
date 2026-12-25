@@ -254,6 +254,9 @@ next: lf session transcript session_675c · lf session steers session_675c
   Opening it again, from the server, `lf resume` or a pane, starts a fresh
   thread with its original request; the old thread stays in
   `lf session ls --finished`.
+  Loopflow creates `~/.lf/history.db` when it first records a turn or Session
+  observation. Reading Work leaves the file absent and reports local spend as
+  unavailable until then.
   Resumable inputs and authoritative provider-thread ownership (`session_threads`)
   live in the main store separately from `~/.lf/history.db`, so deleting or
   locking `history.db` degrades missing live usage to `null` (never `0`) without

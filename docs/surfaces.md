@@ -806,6 +806,23 @@ the pane that started them. Each attaching viewer records its own host
 placement so `lf open --focus` can find the view and agents can open sibling
 tabs in the viewing multiplexer. `lf page show` opens pages in the browser.
 
+### Copy in terminal panes
+
+In a Session TUI or Shell pane, **⌘C** copies the terminal's selection
+(text or a Shell command block) to this Mac, even while the terminal is
+paused or reconnecting. **Shift-drag** selects text in the terminal even
+when a program captures the mouse.
+
+If the terminal has no selection, Desktop forwards **⌘C** to programs that
+capture the mouse and use the Kitty keyboard protocol. In Codex, drag across
+a reply and press **⌘C**. Codex confirms with `Copied N chars to host`.
+Desktop ignores personal Ghostty `super+c` bindings and skips forwarding if
+a modifier remap changes the shortcut, so Copy never sends `Ctrl+C`.
+
+**For Sessions on another Machine**, programs that don't send OSC 52 can
+confirm a copy without updating this Mac's clipboard. Use **Shift-drag**
+then **⌘C** to copy directly to this Mac.
+
 ### Changes show at once
 
 Actions in Desktop (Complete, Abandon, Reopen, Claim, Unassign, Pause, Move, Rename)

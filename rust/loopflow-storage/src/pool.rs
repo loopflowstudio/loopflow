@@ -265,7 +265,9 @@ impl PoolState {
 static POOL: LazyLock<Mutex<PoolState>> = LazyLock::new(|| Mutex::new(PoolState::new()));
 
 pub(crate) fn take(key: &PoolKey) -> Option<PooledConn> {
-    POOL.lock().ok()?.take(key)
+    let pooled = POOL.lock().ok()?.take(key)?;
+    crate::history::catch_up(&pooled.conn);
+    Some(pooled)
 }
 
 fn put(key: PoolKey, item: PooledConn) {

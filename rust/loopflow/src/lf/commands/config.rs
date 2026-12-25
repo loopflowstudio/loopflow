@@ -43,14 +43,7 @@ pub fn declaration(
     let global = options.global;
     let Some(edit) = edit else {
         if let Some(address) = work {
-            let (explained, missing_checkout) = config::explain_work(repo, address, key)?;
-            if let Some(id) = missing_checkout.filter(|_| !json) {
-                eprintln!(
-                    "repository {} has no checkout on this Machine",
-                    config::work_label(&id)
-                );
-            }
-            return print_explanation(&explained, json);
+            return print_explanation(config::explain_work(repo, address, key)?, json);
         }
         let destination = if global {
             Destination::PersonalGlobal {}
@@ -64,8 +57,8 @@ pub fn declaration(
                 repository: repo.to_owned(),
             }
         };
-        let explained = config::explain(&destination, key)?;
-        return print_explanation(&explained, json);
+        let explained = config::explain_with_context(&destination, key)?;
+        return print_explanation(explained, json);
     };
     let saved = if global
         || options.shared
@@ -84,16 +77,26 @@ pub fn declaration(
     setting::print_declaration(&saved, repo, key, edit, json)
 }
 
-fn print_explanation(
-    explained: &loopflow_model::contract::ConfigExplain,
-    json: bool,
-) -> anyhow::Result<()> {
+fn print_explanation(explained: config::Explanation, json: bool) -> anyhow::Result<()> {
     if json {
-        println!("{}", serde_json::to_string_pretty(explained)?);
+        println!("{}", serde_json::to_string_pretty(&explained.setting)?);
     } else {
-        print!("{}", render_explanation(explained));
+        if let Some(id) = explained.missing_checkout {
+            eprintln!(
+                "repository {} has no checkout on this Machine",
+                config::work_label(&id)
+            );
+        }
+        if let Some(file) = explained.ignored_private_file {
+            eprintln!("{}", notice(&file));
+        }
+        print!("{}", render_explanation(&explained.setting));
     }
     Ok(())
+}
+
+fn notice(file: &loopflow_execution::config::files::IgnoredPrivateFile) -> String {
+    format!("Notice: {}", matrix::safe(&file.message))
 }
 
 fn render_explanation(explained: &loopflow_model::contract::ConfigExplain) -> String {
@@ -171,6 +174,12 @@ pub fn show(
     if cli.json {
         println!("{}", serde_json::to_string_pretty(&output)?);
     } else {
+        if let Some(file) = output
+            .first()
+            .and_then(|item| item.ignored_private_file.as_ref())
+        {
+            println!("{}", notice(file));
+        }
         let output: Vec<Value> = output
             .iter()
             .map(serde_json::to_value)

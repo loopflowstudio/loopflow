@@ -221,24 +221,16 @@ impl Fixture {
         }
     }
 
-    /// The store, with Session history attached as `history` and turns as `usage`.
+    /// Inspect the ledger without creating history before a Session records.
     fn db(&self) -> rusqlite::Connection {
         let store = self.home.path().join("loopflow.db");
         let db = rusqlite::Connection::open(&store).unwrap();
-        db.execute(
-            "ATTACH ?1 AS history",
-            [loopflow_storage::history::history_path(&store)
-                .to_string_lossy()
-                .as_ref()],
-        )
-        .unwrap();
-        db.execute(
-            "ATTACH ?1 AS usage",
-            [loopflow_storage::history::history_path(&store)
-                .to_string_lossy()
-                .as_ref()],
-        )
-        .unwrap();
+        let history = loopflow_storage::history::history_path(&store);
+        if history.exists() {
+            let uri = reqwest::Url::from_file_path(history).unwrap();
+            db.execute("ATTACH ?1 AS history", [format!("{uri}?mode=ro")])
+                .unwrap();
+        }
         db
     }
 
@@ -462,15 +454,35 @@ fn primary_readiness_is_metadata_only_for_repository_wave_and_task() {
         let id = first["id"].as_str().unwrap();
         assert_eq!(fixture.json(&args)["id"], id);
         assert!(fixture.launches().is_empty());
-        let before: i64 = fixture
-            .db()
-            .query_row(
-                "SELECT (SELECT count(*) FROM session_events WHERE session_id=?1)
-                    + (SELECT count(*) FROM history.session_history WHERE session_id=?1)",
-                [id],
-                |row| row.get(0),
-            )
-            .unwrap();
+        let receipt_count = || {
+            let db = fixture.db();
+            let events: i64 = db
+                .query_row(
+                    "SELECT count(*) FROM session_events WHERE session_id=?1",
+                    [id],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            let has_history: bool = db
+                .query_row(
+                    "SELECT EXISTS(SELECT 1 FROM pragma_database_list WHERE name='history')",
+                    [],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            let history: i64 = if has_history {
+                db.query_row(
+                    "SELECT count(*) FROM history.session_history WHERE session_id=?1",
+                    [id],
+                    |row| row.get(0),
+                )
+                .unwrap()
+            } else {
+                0
+            };
+            events + history
+        };
+        let before = receipt_count();
         // Nothing runs: Desktop's one prepared shape reports no live client to reattach.
         let prepared = fixture.json(&["session", "resume", id, "--prepare", "--json"]);
         assert!(
@@ -478,15 +490,7 @@ fn primary_readiness_is_metadata_only_for_repository_wave_and_task() {
             "{prepared}"
         );
         assert!(fixture.launches().is_empty());
-        let after: i64 = fixture
-            .db()
-            .query_row(
-                "SELECT (SELECT count(*) FROM session_events WHERE session_id=?1)
-                    + (SELECT count(*) FROM history.session_history WHERE session_id=?1)",
-                [id],
-                |row| row.get(0),
-            )
-            .unwrap();
+        let after = receipt_count();
         assert_eq!(before, after, "attachment admitted or replayed an input");
         assert_eq!(fixture.json(&args)["id"], id);
     }

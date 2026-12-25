@@ -77,6 +77,13 @@ fn require_repair_ownership(
     Ok(())
 }
 
+#[derive(Debug)]
+pub struct SessionRepair {
+    pub identity: String,
+    pub session: LfSessionId,
+    pub agent: Option<loopflow_model::id::AgentProcessId>,
+}
+
 impl super::SqliteStore {
     pub fn observe_ci_incident(&self, incident: &CiIncident) -> StoreResult<()> {
         let failure_set = serde_json::to_string(&incident.failure_set)?;
@@ -384,6 +391,8 @@ pub enum RepairLifetime {
 pub enum RepairAttempt {
     /// No repair responded yet, or one is still starting or running.
     Open,
+    /// Keep the old steer and its owner, but allow immediate reassignment.
+    Released,
     /// The attempt concluded, or its startup exhausted its retries.
     Finished {
         /// Unix seconds.
@@ -404,7 +413,9 @@ impl super::SqliteStore {
                 "SELECT repair_conclusion IS NOT NULL
                      OR (responded_at IS NOT NULL AND repair_lf_process_id IS NULL AND repair_session_id IS NULL)
                      OR (repair_lf_process_id IS NOT NULL AND repair_finished_at IS NOT NULL AND repair_retries >= ?2),
-                     COALESCE(repair_finished_at, responded_at / 1000000000, updated_at / 1000000000)
+                     COALESCE(repair_finished_at, responded_at / 1000000000, updated_at / 1000000000),
+                     repair_session_id IS NOT NULL AND repair_lf_process_id IS NULL
+                        AND (repair_finished_at IS NOT NULL OR green_at IS NOT NULL)
                  FROM ci_incidents WHERE identity=?1",
                 params![identity, startup_retries],
                 |row| {
@@ -412,6 +423,8 @@ impl super::SqliteStore {
                         RepairAttempt::Finished {
                             ended_at: row.get(1)?,
                         }
+                    } else if row.get::<_, bool>(2)? {
+                        RepairAttempt::Released
                     } else {
                         RepairAttempt::Open
                     })
@@ -493,15 +506,22 @@ impl super::SqliteStore {
         &self,
         repo: &str,
         pr_number: u32,
-    ) -> StoreResult<Vec<(String, LfSessionId)>> {
+    ) -> StoreResult<Vec<SessionRepair>> {
         let conn = self.conn.lock().expect("store mutex poisoned");
         let mut statement = conn.prepare(
-            "SELECT identity,repair_session_id FROM ci_incidents WHERE repo=?1 AND pr_number=?2
+            "SELECT i.identity,i.repair_session_id,a.agent_process_id FROM ci_incidents i
+             LEFT JOIN agent_sessions a ON a.id=i.repair_session_id
+               AND a.completed_at IS NULL AND a.agent_ended_at IS NULL
+             WHERE i.repo=?1 AND i.pr_number=?2
              AND repair_session_id IS NOT NULL AND repair_lf_process_id IS NULL
              AND repair_finished_at IS NULL AND green_at IS NULL AND merged_at IS NULL",
         )?;
         let rows = statement.query_map(params![repo, pr_number], |row| {
-            Ok((row.get(0)?, row.get(1)?))
+            Ok(SessionRepair {
+                identity: row.get(0)?,
+                session: row.get(1)?,
+                agent: row.get(2)?,
+            })
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)
     }
@@ -567,7 +587,7 @@ impl super::SqliteStore {
                  repair_retries=repair_retries+?4,repair_finished_at=NULL,repair_error=NULL,
                  claimed_landing_generation=?2,repair_started_at=?5,repair_pid=?6,repair_os_started_at=?7
                  WHERE identity=?1 AND landing_id=?8
-                   AND (repair_session_id IS NULL OR repair_finished_at IS NOT NULL)
+                   AND (repair_session_id IS NULL OR repair_lf_process_id IS NOT NULL)
                    AND EXISTS (
                      SELECT 1 FROM pr_landings WHERE id=?8 AND generation=?2 AND supervisor_process_id IS ?9 AND superseded_at IS NULL
                      AND state IN ('watching','repairing','blocked') AND {live_workspace}

@@ -537,7 +537,10 @@ mod tests {
         assert!(open().is_empty());
         assert!(hand_over("Fix the check").unwrap());
         assert!(!hand_over("Fix the check").unwrap());
-        assert_eq!(open(), [("incident".into(), session.clone())]);
+        let repairs = open();
+        assert_eq!(repairs.len(), 1);
+        assert_eq!(repairs[0].identity, "incident");
+        assert_eq!(repairs[0].session, session);
         assert_eq!(
             store.repair_attempt("incident", 0).unwrap(),
             Some(RepairAttempt::Open)
@@ -600,9 +603,9 @@ mod tests {
             .unwrap();
         assert_eq!(
             store.repair_attempt("another", 0).unwrap(),
-            Some(RepairAttempt::Open)
+            Some(RepairAttempt::Released)
         );
-        assert!(reserve());
+        assert!(!reserve());
         assert_eq!(
             store
                 .pr_repair_lifetimes(&claimed.repo, claimed.pr_number)

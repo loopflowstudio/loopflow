@@ -1814,7 +1814,7 @@ async fn waited_landing_survives_pending_and_repair_then_completes_requested_tas
         let repairs = repairs.clone();
         let store = store.clone();
         let phase = phase.clone();
-        Arc::new(move |landing, _, _| {
+        Arc::new(move |_, landing, _, _| {
             repairs.fetch_add(1, Ordering::SeqCst);
             started.lock().unwrap().take().unwrap().send(()).unwrap();
             held.lock().unwrap().recv().map_err(super::task_error)?;

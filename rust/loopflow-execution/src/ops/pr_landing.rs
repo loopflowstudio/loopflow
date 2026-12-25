@@ -10,12 +10,14 @@ use sha2::{Digest, Sha256};
 use time::OffsetDateTime;
 
 use crate::config::load_config_or_default;
-use crate::store::{open_store, storage_config_from_env, SharedStore};
+use crate::store::{open_store, storage_config_from_env, ProcessIdentityEvidence, SharedStore};
+use loopflow_model::id::LfSessionId;
 use loopflow_storage::pr_landing::{
     LandingPlacement, LandingSupervisor, NewPrLanding, PrLanding, PrLandingId, PrLandingState,
-    SUPERVISOR_STALE_AFTER,
+    RepairWait, SUPERVISOR_STALE_AFTER,
 };
 use loopflow_storage::sqlite::ci_incidents::{RepairAttempt, RepairLifetime};
+use loopflow_storage::sqlite::OpenWork;
 use loopflow_storage::work::task::{CiCheck, CiIncident};
 
 use super::error::{OpsError, OpsResult};
@@ -76,7 +78,7 @@ impl LandingObservation {
 pub(crate) type ObservePr = Arc<dyn Fn(&PrLanding) -> OpsResult<LandingObservation> + Send + Sync>;
 /// How one check starts a ci-fix.
 pub(crate) type RepairCi =
-    Arc<dyn Fn(&PrLanding, &CiIncident, &[CiCheck]) -> OpsResult<()> + Send + Sync>;
+    Arc<dyn Fn(&SharedStore, &PrLanding, &CiIncident, &[CiCheck]) -> OpsResult<()> + Send + Sync>;
 
 /// Before attempt `n` (n ≥ 2) of the same incident starts: 1, 2, 4… minutes, at most 30.
 pub(crate) fn repair_backoff(attempt: u32) -> i64 {
@@ -236,123 +238,218 @@ fn decide_merge(
     }
 }
 
-fn admit_ci_fix(landing: &PrLanding, incident: &CiIncident, checks: &[CiCheck]) -> OpsResult<()> {
-    crate::runtime::block_on(async {
-        let store = landing_store().await?;
-        let lock = crate::store::admission::lock_task_checkouts(
-            &store.sqlite,
-            &[&landing.worktree],
-            landing.task_id.as_ref(),
-        )
+enum RepairAdmission {
+    Spawned,
+    DeliveredToSession(LfSessionId),
+    Deferred { waiting_on: String },
+}
+
+fn admit_ci_fix(
+    store: &SharedStore,
+    landing: &mut PrLanding,
+    incident: &CiIncident,
+    checks: &[CiCheck],
+    spawn: &RepairCi,
+) -> OpsResult<RepairAdmission> {
+    let _lock = crate::store::admission::lock_task_checkouts(
+        &store.sqlite,
+        &[&landing.worktree],
+        landing.task_id.as_ref(),
+    )
+    .map_err(repair_error)?;
+    super::workspace::require_landing_workspace(&store.sqlite, landing)?;
+    let work = store
+        .sqlite
+        .task_and_checkout_open_work(landing.task_id.as_ref(), Some(&landing.worktree))
         .map_err(repair_error)?;
-        super::workspace::require_landing_workspace(&store.sqlite, landing)?;
-        let reservation = store
-            .sqlite
-            .repair_reservation(&incident.identity)
-            .map_err(repair_error)?;
-        if let Some((finished, error)) = reservation
-            .run
+    // Sessions arrive oldest first. Any other writer takes precedence.
+    let mut conversations = Vec::new();
+    for (item, evidence) in super::task_execution::unresolved_work(&store.sqlite, &work)? {
+        match (item, evidence) {
+            (
+                OpenWork::Session {
+                    id,
+                    interactive: true,
+                    ..
+                },
+                ProcessIdentityEvidence::Live,
+            ) => conversations.push(id),
+            _ => {
+                let mut waiting_on = item.label();
+                if evidence == ProcessIdentityEvidence::Unknown {
+                    waiting_on.push_str(" (unresolved)");
+                }
+                return Ok(RepairAdmission::Deferred { waiting_on });
+            }
+        }
+    }
+    if let Some(&latest) = conversations.last() {
+        if landing.state == PrLandingState::Blocked {
+            crate::runtime::block_on(resume_watching(
+                store,
+                landing,
+                incident.failed_head_sha.clone(),
+            ))?;
+        }
+        let primary = landing
+            .task_id
             .as_ref()
-            .and_then(|run| Some((run.ended_at?, run.error.clone())))
-            .filter(|_| reservation.conclusion.is_some())
-        {
-            return Err(OpsError::Message(error.unwrap_or_else(|| {
-                format!("repair attempt finished at {finished}; the next check starts another")
-            })));
-        }
-        if repair_live(reservation.run.as_ref()) {
-            return Ok(());
-        }
-        if let Some(task_id) = &landing.task_id {
-            if !store.sqlite.task_owned(task_id).map_err(repair_error)? {
-                return Err(repair_error(
-                    "Task is unassigned; CI repair waits for `lf task claim`",
-                ));
-            }
-            if store
-                .sqlite
-                .task_checkout(task_id)
-                .map_err(repair_error)?
-                .is_none()
-            {
-                return Err(repair_error("Task is not checked out on this Machine"));
-            }
-        }
-        // Live work in the checkout, such as the Task's own open Session,
-        // writes alongside the repair; only a running sync fences an agent.
-        let config = load_config_or_default(Some(&landing.worktree));
-        let retry = reservation.run.is_some();
-        if retry && reservation.retries >= config.automation.retries {
-            return Err(repair_error("repair startup exhausted automatic retries"));
-        }
-        let (launcher, start) = crate::journal::current_lf_process_id()
-            .zip(crate::journal::current_execution_start())
-            .ok_or_else(|| repair_error("repair admission requires a recorded Process"))?;
-        if !store
-            .sqlite
-            .reserve_repair(&incident.identity, landing, &launcher, &start, retry)
+            .map(|task| {
+                store
+                    .sqlite
+                    .primary_session(&crate::session::PrimaryScope::Task(task.clone()))
+            })
+            .transpose()
             .map_err(repair_error)?
-        {
-            return Err(repair_error("landing changed before repair reservation"));
-        }
-        drop(lock);
-        let context = crate::os_process::execution_context().map_err(repair_error)?;
-        let mut command = vec!["--batch".into()];
-        if let Some(task) = &landing.task_id {
-            command.extend(["--work".into(), task.to_string()]);
-        }
-        let message = ci_fix_message(
+            .flatten();
+        let session = primary
+            .as_ref()
+            .map(|s| &s.id)
+            .filter(|id| conversations.contains(id))
+            .unwrap_or(latest);
+        let mut message = repair_context(
             landing,
             incident,
             checks,
-            &earlier_attempts(&store, &incident.identity)?,
+            &earlier_attempts(store, &incident.identity)?,
         );
-        command.extend(
-            crate::engine::graph::run_argv(
-                crate::definition::DefinitionKind::Skill,
-                "ci-fix",
-                Some(&message),
-            )
-            .into_iter()
-            .map(str::to_owned),
-        );
-        let mut argv = vec![context.lf_bin.to_string_lossy().into_owned()];
-        argv.extend(crate::graph::step_command(
-            None,
-            Some(&super::conclusion_schema(["published", "blocked"])),
-            command,
-        ));
-        let worker_step = format!("repair:{}", incident.identity);
-        let environment = [
-            (crate::ops::WORK_DECLARATION_ENV, ""),
-            ("LF_USER_NAME", ""),
-            (crate::journal::GRAPH_STEP_ENV, worker_step.as_str()),
-        ];
-        let worker = crate::os_process::detached::start_lf(&landing.worktree, &argv, &environment)
-            .map_err(repair_error)?;
+        message.push_str("\n\nVerify this failure still applies to the current PR head. Fix it in this checkout, run the relevant checks, then run `lf commit` and `lf land --no-wait`.");
         if !store
             .sqlite
-            .handoff_repair(
+            .record_session_repair(
                 &incident.identity,
-                &launcher,
-                &worker.id,
-                &loopflow_storage::graph_process::ExecutionStart {
-                    started_at: loopflow_storage::rows::now_unix(),
-                    pid: Some(worker.pid),
-                    os_started_at: worker.os_started_at,
-                    caller_session: None,
-                },
+                landing,
+                session,
+                &message,
+                OffsetDateTime::now_utc(),
             )
             .map_err(repair_error)?
         {
-            return Err(repair_error("repair reservation changed during startup"));
+            return Err(repair_error("landing changed before Session repair"));
         }
-        Ok(())
-    })
+        return Ok(RepairAdmission::DeliveredToSession(session.clone()));
+    }
+    crate::runtime::block_on(persist_landing_state(
+        store,
+        landing,
+        PrLandingState::Repairing,
+        incident.failed_head_sha.clone(),
+        None,
+        None,
+    ))?;
+    spawn(store, landing, incident, checks)?;
+    Ok(RepairAdmission::Spawned)
 }
 
-/// What one ci-fix run repairs and how it answers.
-fn ci_fix_message(
+fn spawn_ci_fix(
+    store: &SharedStore,
+    landing: &PrLanding,
+    incident: &CiIncident,
+    checks: &[CiCheck],
+) -> OpsResult<()> {
+    let reservation = store
+        .sqlite
+        .repair_reservation(&incident.identity)
+        .map_err(repair_error)?;
+    if let Some((finished, error)) = reservation
+        .run
+        .as_ref()
+        .and_then(|run| Some((run.ended_at?, run.error.clone())))
+        .filter(|_| reservation.conclusion.is_some())
+    {
+        return Err(OpsError::Message(error.unwrap_or_else(|| {
+            format!("repair attempt finished at {finished}; the next check starts another")
+        })));
+    }
+    if repair_live(reservation.run.as_ref()) {
+        return Ok(());
+    }
+    if let Some(task_id) = &landing.task_id {
+        if !store.sqlite.task_owned(task_id).map_err(repair_error)? {
+            return Err(repair_error(
+                "Task is unassigned; CI repair waits for `lf task claim`",
+            ));
+        }
+        if store
+            .sqlite
+            .task_checkout(task_id)
+            .map_err(repair_error)?
+            .is_none()
+        {
+            return Err(repair_error("Task is not checked out on this Machine"));
+        }
+    }
+    let config = load_config_or_default(Some(&landing.worktree));
+    let retry = reservation.run.is_some();
+    if retry && reservation.retries >= config.automation.retries {
+        return Err(repair_error("repair startup exhausted automatic retries"));
+    }
+    let (launcher, start) = crate::journal::current_lf_process_id()
+        .zip(crate::journal::current_execution_start())
+        .ok_or_else(|| repair_error("repair admission requires a recorded Process"))?;
+    if !store
+        .sqlite
+        .reserve_repair(&incident.identity, landing, &launcher, &start, retry)
+        .map_err(repair_error)?
+    {
+        return Err(repair_error("landing changed before repair reservation"));
+    }
+    let context = crate::os_process::execution_context().map_err(repair_error)?;
+    let mut command = vec!["--batch".into()];
+    if let Some(task) = &landing.task_id {
+        command.extend(["--work".into(), task.to_string()]);
+    }
+    let mut message = repair_context(
+        landing,
+        incident,
+        checks,
+        &earlier_attempts(store, &incident.identity)?,
+    );
+    message.push_str("\n\nReturn your final answer as one JSON object: {\"status\":\"published\",\"summary\":\"Published head, PR URL, auto-merge state, and checks run\"}. If this attempt cannot repair it, return {\"status\":\"blocked\",\"summary\":\"What you tried and what stopped you\"}; the landing tries again after a backoff with your summary.");
+    command.extend(
+        crate::engine::graph::run_argv(
+            crate::definition::DefinitionKind::Skill,
+            "ci-fix",
+            Some(&message),
+        )
+        .into_iter()
+        .map(str::to_owned),
+    );
+    let mut argv = vec![context.lf_bin.to_string_lossy().into_owned()];
+    argv.extend(crate::graph::step_command(
+        None,
+        Some(&super::conclusion_schema(["published", "blocked"])),
+        command,
+    ));
+    let worker_step = format!("repair:{}", incident.identity);
+    let environment = [
+        (crate::ops::WORK_DECLARATION_ENV, ""),
+        ("LF_USER_NAME", ""),
+        (crate::journal::GRAPH_STEP_ENV, worker_step.as_str()),
+    ];
+    let worker = crate::os_process::detached::start_lf(&landing.worktree, &argv, &environment)
+        .map_err(repair_error)?;
+    if !store
+        .sqlite
+        .handoff_repair(
+            &incident.identity,
+            &launcher,
+            &worker.id,
+            &loopflow_storage::graph_process::ExecutionStart {
+                started_at: loopflow_storage::rows::now_unix(),
+                pid: Some(worker.pid),
+                os_started_at: worker.os_started_at,
+                caller_session: None,
+            },
+        )
+        .map_err(repair_error)?
+    {
+        return Err(repair_error("repair reservation changed during startup"));
+    }
+    Ok(())
+}
+
+fn repair_context(
     landing: &PrLanding,
     incident: &CiIncident,
     checks: &[CiCheck],
@@ -396,7 +493,7 @@ fn ci_fix_message(
             earlier.join("\n")
         ));
     }
-    message.push_str("\n\nReturn your final answer as one JSON object: {\"status\":\"published\",\"summary\":\"Published head, PR URL, auto-merge state, and checks run\"}. If this attempt cannot repair it, return {\"status\":\"blocked\",\"summary\":\"What you tried and what stopped you\"}; the landing tries again after a backoff with your summary.");
+
     message
 }
 
@@ -443,14 +540,28 @@ impl RepeatedFailure {
     }
 }
 
-/// Record each exited ci-fix run of this PR: the Session it opened and the
-/// conclusion its final answer returned.
+/// Release closed conversations and record the conclusions of exited ci-fix runs.
 fn settle_repairs(
     store: &SharedStore,
     repo: &str,
     pr_number: u32,
     repeated: &mut RepeatedFailure,
 ) -> OpsResult<()> {
+    for repair in store
+        .sqlite
+        .pr_session_repairs(repo, pr_number)
+        .map_err(repair_error)?
+    {
+        if repair.agent.is_none_or(|agent| {
+            crate::process::os_process::agent_evidence(&store.sqlite, &agent)
+                == ProcessIdentityEvidence::Dead
+        }) {
+            store
+                .sqlite
+                .close_session_repair(&repair.identity, &repair.session, OffsetDateTime::now_utc())
+                .map_err(repair_error)?;
+        }
+    }
     let current = crate::journal::current_lf_process_id();
     for (identity, run) in store
         .sqlite
@@ -592,6 +703,7 @@ fn next_attempt(
             .repair_attempt(&incident.identity, retries)
             .map_err(repair_error)?
         {
+            Some(RepairAttempt::Released) => ended = None,
             Some(RepairAttempt::Finished { ended_at }) => ended = Some(ended_at),
             Some(RepairAttempt::Open) => return Ok(NextAttempt::Due(Box::new(incident))),
             None => {
@@ -669,6 +781,12 @@ async fn persist_landing_state(
 ) -> OpsResult<()> {
     let now = OffsetDateTime::now_utc();
     let mut candidate = landing.clone();
+    if state != PrLandingState::Watching
+        || head_sha != landing.observed_head_sha
+        || merge_commit.is_some()
+    {
+        candidate.repair_wait = None;
+    }
     candidate.state = state;
     candidate.observed_head_sha = head_sha;
     candidate.merge_commit = merge_commit;
@@ -817,7 +935,7 @@ impl LandingIo {
     fn github() -> Self {
         Self {
             observe: Arc::new(observe_github),
-            repair: Arc::new(admit_ci_fix),
+            repair: Arc::new(spawn_ci_fix),
         }
     }
 }
@@ -964,12 +1082,6 @@ async fn reconcile_claimed(
             if repeated.at_limit() {
                 return repeated.block(store, landing).await;
             }
-            // Publication can expose a new head before its ci-fix run exits.
-            // Keep observing that run's landing rather than admitting a new
-            // incident against the checkout it still owns.
-            if repair_running(store, &landing.repo, landing.pr_number)? {
-                return Ok(());
-            }
             let incident = match next_attempt(
                 store,
                 landing,
@@ -994,34 +1106,48 @@ async fn reconcile_claimed(
                     .await;
                 }
             };
+            if repair_running(store, &incident)? {
+                return resume_watching(store, landing, head_sha).await;
+            }
             store
                 .observe_ci_incident(&incident)
                 .await
                 .map_err(|error| OpsError::Message(error.to_string()))?;
-            persist_landing_state(
-                store,
-                landing,
-                PrLandingState::Repairing,
-                head_sha.clone(),
-                None,
-                None,
-            )
-            .await?;
             let identity = incident.identity.clone();
-            let repaired = run_landing_operation(ownership, "ci-fix", {
-                let repair = Arc::clone(&io.repair);
-                let landing = landing.clone();
-                move || repair(&landing, &incident, &failing_checks)
+            let admission = run_landing_operation(ownership, "ci-fix", {
+                let spawn = Arc::clone(&io.repair);
+                let mut landing = landing.clone();
+                let store = store.clone();
+                move || admit_ci_fix(&store, &mut landing, &incident, &failing_checks, &spawn)
             })
             .await;
-            if let Err(error) = repaired {
-                repeated.record(format!("ci-fix blocked: {error}"));
-                return repeated.block(store, landing).await;
-            }
-            store
-                .record_ci_response(&identity, &landing.id, landing.generation, now)
-                .await
-                .map_err(|error| OpsError::Message(error.to_string()))?;
+            landing.repair_wait = match admission {
+                Err(error) => {
+                    repeated.record(format!("ci-fix blocked: {error}"));
+                    return repeated.block(store, landing).await;
+                }
+                Ok(RepairAdmission::Deferred { waiting_on }) => {
+                    let since = landing.repair_wait.as_ref().map_or(now, |wait| wait.since);
+                    Some(RepairWait {
+                        on: waiting_on,
+                        since,
+                    })
+                }
+                Ok(RepairAdmission::DeliveredToSession(session)) => {
+                    eprintln!(
+                        "PR #{}: handed repair to Session {session}",
+                        landing.pr_number
+                    );
+                    None
+                }
+                Ok(RepairAdmission::Spawned) => {
+                    store
+                        .record_ci_response(&identity, &landing.id, landing.generation, now)
+                        .await
+                        .map_err(repair_error)?;
+                    None
+                }
+            };
             persist_landing_state(
                 store,
                 landing,
@@ -1041,7 +1167,7 @@ async fn resume_watching(
     landing: &mut PrLanding,
     head_sha: String,
 ) -> OpsResult<()> {
-    if landing.state != PrLandingState::Blocked {
+    if landing.repair_wait.take().is_none() && landing.state == PrLandingState::Watching {
         return Ok(());
     }
     persist_landing_state(
@@ -1072,6 +1198,10 @@ async fn record_observed_head(
         *repeated = RepeatedFailure::default();
     }
     if changed {
+        store
+            .sqlite
+            .settle_session_repairs_for_new_head(landing, head, OffsetDateTime::now_utc())
+            .map_err(repair_error)?;
         persist_landing_state(
             store,
             landing,
@@ -1246,8 +1376,19 @@ pub(super) fn require_current_repair(
     })
 }
 
-/// Whether a ci-fix run for this PR is running now, whichever landing reserved it.
-pub(crate) fn repair_running(store: &SharedStore, repo: &str, pr_number: u32) -> OpsResult<bool> {
+/// A detached run can still be publishing a different head. A conversation
+/// can take a new failure, but should only hear about each incident once.
+fn repair_running(store: &SharedStore, incident: &CiIncident) -> OpsResult<bool> {
+    let (repo, pr_number) = (incident.repo.as_str(), incident.pr_number);
+    if store
+        .sqlite
+        .pr_session_repairs(repo, pr_number)
+        .map_err(repair_error)?
+        .iter()
+        .any(|repair| repair.identity == incident.identity)
+    {
+        return Ok(true);
+    }
     Ok(store
         .sqlite
         .pr_repair_processes(repo, pr_number)
@@ -1270,6 +1411,15 @@ async fn read_landing(store: &SharedStore, id: &PrLandingId) -> OpsResult<PrLand
         .await
         .map_err(repair_error)?
         .ok_or_else(|| repair_error("landing disappeared while waiting"))
+}
+
+pub(super) fn repair_wait_message(wait: &RepairWait, now: OffsetDateTime) -> String {
+    let elapsed = (now - wait.since).whole_seconds().max(0) as u64;
+    format!(
+        "repair waiting {} on {}",
+        super::git_operation::held_for(elapsed),
+        wait.on
+    )
 }
 
 /// Check every 15 s until merge, closure or repeated repair refusal.
@@ -1320,7 +1470,10 @@ pub(crate) async fn wait_for_landing(
                 return Err(error)
             }
             Err(error) => Some(error.to_string()),
-            Ok(()) => None,
+            Ok(()) => saved
+                .repair_wait
+                .as_ref()
+                .map(|wait| repair_wait_message(wait, OffsetDateTime::now_utc())),
         };
         if let Some(error) = report.as_ref().filter(|_| report != reported) {
             eprintln!("PR #{}: {error}; checking again", saved.pr_number);
@@ -1508,7 +1661,7 @@ mod tests {
 
         fn repair(self: &Arc<Self>) -> RepairCi {
             let script = Arc::clone(self);
-            Arc::new(move |_, _, _| {
+            Arc::new(move |_, _, _, _| {
                 *script.repairs.lock().unwrap() += 1;
                 match script.repair_error {
                     Some(error) => Err(super::repair_error(error)),
@@ -1640,6 +1793,239 @@ mod tests {
             updated_at: now,
         };
         store.seed_task(&task, &pr).await.unwrap().id
+    }
+
+    fn attach_conversation(
+        store: &SharedStore,
+        conn: &rusqlite::Connection,
+        landing: &PrLanding,
+        id: &str,
+        mid_turn: bool,
+    ) {
+        let db = &store.sqlite;
+        db.test_session(id, &crate::session_record::new_artifact_key());
+        conn.execute(
+            "UPDATE agent_sessions SET cwd=?2, task_id=?3 WHERE id=?1",
+            rusqlite::params![
+                id,
+                landing.worktree.to_string_lossy(),
+                landing.task_id.as_ref().map(TaskId::as_str)
+            ],
+        )
+        .unwrap();
+        let attachment = db
+            .attach_session(
+                id,
+                None,
+                &db.test_lf_process(),
+                None,
+                &loopflow_storage::sqlite::SessionCaller {
+                    agent: None,
+                    capture_key: None,
+                },
+            )
+            .unwrap();
+        let me = crate::process::OsProcess::read(std::process::id())
+            .unwrap()
+            .unwrap();
+        db.record_agent_process_identity(id, &attachment, me.pid, me.started_at)
+            .unwrap();
+        db.record_session_activity(
+            id,
+            &attachment,
+            &loopflow_storage::session::SessionActivity {
+                preview: None,
+                observed_at: 1,
+                open_tools: usize::from(mid_turn),
+                pending_input: 0,
+                yielded: !mid_turn,
+            },
+        )
+        .unwrap();
+    }
+
+    #[tokio::test]
+    async fn holding_conversation_gets_one_after_turn_repair_per_head() {
+        for with_task in [false, true] {
+            let (dir, store, mut landing) = fixture_for(with_task).await;
+            let conn = rusqlite::Connection::open(dir.path().join("registry.db")).unwrap();
+            attach_conversation(&store, &conn, &landing, "a", with_task);
+            if let Some(task) = &landing.task_id {
+                store.sqlite.choose_task_primary(task, "a").unwrap();
+            }
+            attach_conversation(&store, &conn, &landing, "b", false);
+            let expected = if with_task { "a" } else { "b" };
+            let generation = landing.generation;
+            let script = script(vec![
+                failure("head"),
+                failure("head"),
+                failure("head"),
+                failure("head"),
+                failure("next"),
+                failure("next"),
+            ]);
+            for head in ["head", "head", "next"] {
+                landing = check(store.clone(), landing, &script).await.unwrap();
+                assert_eq!(landing.state, PrLandingState::Watching);
+                assert_eq!(landing.generation, generation);
+                let owners = store
+                    .sqlite
+                    .pr_session_repairs(&landing.repo, landing.pr_number)
+                    .unwrap();
+                assert_eq!(owners.len(), 1);
+                assert_eq!(owners[0].session.as_str(), expected);
+                let text: String = conn.query_row("SELECT text FROM steers WHERE session_id=?1 AND delivery_mode='after_turn' AND revision=?2",
+                    rusqlite::params![expected, owners[0].identity], |r| r.get(0)).unwrap();
+                for needle in ["#248", head, "rust", "lf commit", "lf land --no-wait"] {
+                    assert!(text.contains(needle), "{text}");
+                }
+                assert!(!text.contains("JSON"));
+            }
+            assert_eq!(*script.repairs.lock().unwrap(), 0);
+            assert_eq!(
+                conn.query_row("SELECT count(*) FROM steers", [], |r| r.get::<_, i64>(0))
+                    .unwrap(),
+                2
+            );
+            let published: String = conn.query_row("SELECT repaired_head_sha FROM ci_incidents WHERE repair_conclusion='published'", [], |r| r.get(0)).unwrap();
+            assert_eq!(published, "next");
+        }
+    }
+
+    #[tokio::test]
+    async fn repair_wait_survives_run_replacement_then_hands_over_and_falls_back_on_exit() {
+        let (dir, store, landing) = fixture().await;
+        let conn = rusqlite::Connection::open(dir.path().join("registry.db")).unwrap();
+        let me = crate::process::OsProcess::read(std::process::id())
+            .unwrap()
+            .unwrap();
+        let start = || {
+            let run = store.sqlite.test_graph(
+                "code",
+                &landing.worktree.to_string_lossy(),
+                &[("implement", None)],
+                None,
+            );
+            conn.execute(
+                "UPDATE run_attempts SET pid=?2,os_started_at=?3 WHERE lf_process_id=?1",
+                rusqlite::params![run, me.pid, me.started_at],
+            )
+            .unwrap();
+            run
+        };
+        let end = || {
+            conn.execute(
+                "UPDATE run_attempts SET ended_at=started_at,exit_code=0 WHERE ended_at IS NULL",
+                [],
+            )
+            .unwrap()
+        };
+        let script = script((0..12).map(|_| failure("head")).collect());
+        let first = start();
+        let mut repeated = super::RepeatedFailure::default();
+        let mut saved = landing.clone();
+        for i in 0..4 {
+            if i == 1 {
+                attach_conversation(&store, &conn, &landing, "holder", false);
+                end();
+                start();
+                conn.execute("UPDATE pr_landings SET repair_waiting_since=1", [])
+                    .unwrap();
+            }
+            super::check_landing(&store, &saved, &script.io(), &mut repeated)
+                .await
+                .unwrap();
+            saved = super::read_landing(&store, &landing.id).await.unwrap();
+            assert_eq!(saved.state, PrLandingState::Watching);
+            assert_eq!(saved.generation, landing.generation);
+            let wait = saved.repair_wait.as_ref().unwrap();
+            assert!(wait.on.starts_with("Graph run "));
+            assert_eq!(wait.on.contains(first.as_str()), i == 0);
+            if i > 0 {
+                assert_eq!(wait.since.unix_timestamp(), 1);
+            }
+            assert_eq!(
+                conn.query_row("SELECT count(*) FROM steers", [], |r| r.get::<_, i64>(0))
+                    .unwrap(),
+                0
+            );
+        }
+        end();
+        let handed = check(store.clone(), saved, &script).await.unwrap();
+        assert!(handed.repair_wait.is_none());
+        assert!(store.sqlite.has_undelivered_steers("holder").unwrap());
+        assert_eq!(*script.repairs.lock().unwrap(), 0);
+        conn.execute(
+            "UPDATE agent_sessions SET agent_ended_at=agent_started_at WHERE id='holder'",
+            [],
+        )
+        .unwrap();
+        let resumed = check(store.clone(), handed, &script).await.unwrap();
+        assert_eq!(resumed.state, PrLandingState::Watching);
+        assert_eq!(*script.repairs.lock().unwrap(), 1);
+        assert!(store
+            .sqlite
+            .pr_session_repairs(&landing.repo, landing.pr_number)
+            .unwrap()
+            .is_empty());
+    }
+
+    #[tokio::test]
+    async fn batch_and_unresolved_sessions_wait_only_while_checks_fail() {
+        let (dir, store, landing) = fixture().await;
+        let conn = rusqlite::Connection::open(dir.path().join("registry.db")).unwrap();
+        attach_conversation(&store, &conn, &landing, "busy", false);
+        conn.execute("UPDATE agent_sessions SET interactive=0", [])
+            .unwrap();
+        let script = script(vec![
+            failure("head"),
+            failure("head"),
+            failure("head"),
+            failure("head"),
+            LandingObservation::Passing {
+                head_sha: "head".into(),
+            },
+        ]);
+        let batch = check(store.clone(), landing, &script).await.unwrap();
+        assert_eq!(batch.repair_wait.as_ref().unwrap().on, "Session busy");
+        conn.execute(
+            "UPDATE agent_sessions SET interactive=1,agent_os_started_at=NULL",
+            [],
+        )
+        .unwrap();
+        let unknown = check(store.clone(), batch, &script).await.unwrap();
+        assert_eq!(
+            unknown.repair_wait.as_ref().unwrap().on,
+            "Session busy (unresolved)"
+        );
+        let passing = check(store.clone(), unknown, &script).await.unwrap();
+        assert!(passing.repair_wait.is_none());
+        assert_eq!(*script.repairs.lock().unwrap(), 0);
+        assert!(!store.sqlite.has_undelivered_steers("busy").unwrap());
+    }
+
+    #[tokio::test]
+    async fn a_replacement_conversation_gets_its_own_steer_without_backoff() {
+        let (dir, store, landing) = fixture().await;
+        let conn = rusqlite::Connection::open(dir.path().join("registry.db")).unwrap();
+        attach_conversation(&store, &conn, &landing, "first", false);
+        let script = script((0..4).map(|_| failure("head")).collect());
+        let handed = check(store.clone(), landing, &script).await.unwrap();
+        conn.execute(
+            "UPDATE agent_sessions SET agent_ended_at=agent_started_at WHERE id='first'",
+            [],
+        )
+        .unwrap();
+        attach_conversation(&store, &conn, &handed, "second", false);
+        let saved = check(store.clone(), handed, &script).await.unwrap();
+        let open = store
+            .sqlite
+            .pr_session_repairs(&saved.repo, saved.pr_number)
+            .unwrap();
+        assert_eq!(open.len(), 1);
+        assert_eq!(open[0].session.as_str(), "second");
+        assert!(store.sqlite.has_undelivered_steers("second").unwrap());
+        assert_eq!(*script.repairs.lock().unwrap(), 0);
     }
 
     fn failure(head: &str) -> LandingObservation {
@@ -1784,7 +2170,7 @@ mod tests {
         reads.push(merged());
         let script = script(reads);
         let repairs = script.clone();
-        let repair: RepairCi = Arc::new(move |_, _, _| {
+        let repair: RepairCi = Arc::new(move |_, _, _, _| {
             let mut count = repairs.repairs.lock().unwrap();
             *count += 1;
             Err(super::repair_error(if *count == 1 {
@@ -1853,7 +2239,7 @@ mod tests {
         let repair: RepairCi = {
             let store = store.clone();
             let script = script.clone();
-            Arc::new(move |landing, incident, _| {
+            Arc::new(move |_, landing, incident, _| {
                 *script.repairs.lock().unwrap() += 1;
                 assert_eq!(landing.state, PrLandingState::Repairing);
                 assert!(landing.blocked_reason.is_none());
@@ -2209,7 +2595,7 @@ mod tests {
             landing.clone(),
             LandingIo::scripted(
                 Arc::new(|_| Err(OpsError::Message("network failure".into()))),
-                Arc::new(|_, _, _| panic!("failed reads cannot start repair")),
+                Arc::new(|_, _, _, _| panic!("failed reads cannot start repair")),
             ),
         )
         .await
@@ -2250,7 +2636,7 @@ mod tests {
         let error = wait_for_landing(
             &store,
             &original.id,
-            LandingIo::scripted(observation, Arc::new(|_, _, _| panic!("stale repair"))),
+            LandingIo::scripted(observation, Arc::new(|_, _, _, _| panic!("stale repair"))),
         )
         .await
         .unwrap_err();
@@ -2312,7 +2698,7 @@ mod tests {
             landing.clone(),
             LandingIo::scripted(
                 Arc::new(|_| Ok(failure("head"))),
-                Arc::new(move |_, _, _| {
+                Arc::new(move |_, _, _, _| {
                     entered.lock().unwrap().take().unwrap().send(()).unwrap();
                     held.lock().unwrap().recv().unwrap();
                     Ok(())

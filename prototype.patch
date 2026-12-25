@@ -1,0 +1,71 @@
+--- a/swift/LoopflowDesign/Tokens/GhosttyThemeMapping.swift
++++ b/swift/LoopflowDesign/Tokens/GhosttyThemeMapping.swift
+@@ -49,16 +49,16 @@
+         let stageGrounds = [desk, stage, stageUnfocused]
+         let grounds = surfaces + [desk, stageUnfocused]
+         let foreground = quiet(terminal.foreground, retaining: 0.15)
+-        let text = foreground.readable(on: grounds + stageGrounds.map { $0.mixed(with: textEnd, amount: opacity) },
+-                                       dark: lightInk)
++        let seed = quiet(terminal.indexed[4], retaining: 0.55)
++        let accentInk = seed.readable(on: grounds, dark: lightInk)
++        let text = foreground.readable(on: grounds + stageGrounds.map { $0.mixed(with: textEnd, amount: opacity) }
++                                       + [stage.mixed(with: accentInk, amount: 0.24)], dark: lightInk)
+         let selected = stageGrounds.map { $0.mixed(with: text, amount: opacity) }
+         let insets = [PaletteDefinition.wellOpacity, PaletteDefinition.requestOpacity].map {
+             stage.mixed(with: text, amount: $0)
+         }
+         let secondary = foreground.mixed(with: background, amount: 0.22).readable(on: grounds + selected, dark: lightInk)
+         let tertiary = foreground.mixed(with: background, amount: 0.38).readable(on: grounds + insets, dark: lightInk)
+-        let seed = quiet(terminal.indexed[4], retaining: 0.55)
+-        let accentInk = seed.readable(on: grounds, dark: lightInk)
+         // A solid control needs its own ramp; readable accent text is not its fill.
+         let accentText = ThemeRGB(0xFAF8F5)
+         let accent = seed.readable(on: [accentText], dark: false)
+@@ -74,8 +74,10 @@
+             return ThemeTone(inkRGB: seed.readable(on: grounds + [fill], dark: lightInk), fillRGB: fill)
+         }
+         // Large Work rows keep the accepted filled geometry, independently of terminal selection.
+-        let selectedFill = background.mixed(with: seed, amount: 0.16)
+-            .readable(on: surfaces, dark: lightInk, ratio: 3)
++        let selectedFill = stride(from: 18, through: 7, by: -1).lazy
++            .map { stage.mixed(with: textEnd, amount: Double($0) / 100) }
++            .first { accentInk.contrast($0) >= 3.05 && $0.contrast(surfaces[1]) >= 1.25 }
++            ?? stage.mixed(with: textEnd, amount: 0.07)
+         let selectedDark = selectedFill.prefersLightText
+         let selectedText = foreground.readable(on: [selectedFill], dark: selectedDark)
+         return PaletteDefinition(
+--- a/swift/LoopflowDesign/Tokens/ThemeFile.swift
++++ b/swift/LoopflowDesign/Tokens/ThemeFile.swift
+@@ -158,12 +158,32 @@
+                 + TerminalPalette.xtermExtended
+         )
+         for (index, value) in indexed { terminal.indexed[index] = value }
++        if !complete {
++            func repair(_ key: String, _ ink: WritableKeyPath<TerminalPalette, ThemeRGB>, on base: ThemeRGB, from candidates: [ThemeRGB]) {
++                let stated = terminal[keyPath: ink]
++                let before = stated.contrast(base)
++                guard before < 4.5 else { return }
++                let nearest = candidates.max { $0.contrast(base) < $1.contrast(base) } ?? stated
++                terminal[keyPath: ink] = nearest.readable(on: [base], dark: base.prefersLightText)
++                diagnostics.append(String(format: "Repaired: %@ %@ was %.2f:1 on %@; now %@.", key, stated.css, before, base.css, terminal[keyPath: ink].css))
++            }
++            repair("foreground", \.foreground, on: terminal.background, from: [terminal.foreground])
++            repair("cursor-text", \.cursorText, on: terminal.cursor, from: [terminal.background, terminal.foreground])
++            repair("selection-foreground", \.selectionForeground, on: terminal.selectionBackground, from: [terminal.foreground, terminal.background])
++        }
+         var palette = GhosttyThemeMapping.palette(terminal, appearance: dark)
+         for role in appRoles { if let value = roles["loopflow-\(role.key)"] { palette[keyPath: role.path] = value } }
+         if roles["loopflow-desk"] == nil { palette.desk = GhosttyThemeMapping.desk(for: palette.stage) }
+         if roles["loopflow-link-ink"] == nil { palette.linkInk = palette.text }
+         if roles["loopflow-selection-fill"] == nil { palette.selectionFill.rgb = palette.text }
+         if let opacity { palette.selectionFill.opacity = opacity }
++        if !complete, colors["cursor-color"] == nil {
++            terminal.cursor = palette.accentInk
++            if colors["cursor-text"] == nil || terminal.cursorText.contrast(terminal.cursor) < 4.5 {
++                terminal.cursorText = [terminal.background, terminal.foreground].max { $0.contrast(terminal.cursor) < $1.contrast(terminal.cursor) }!
++                    .readable(on: [terminal.cursor], dark: terminal.cursor.prefersLightText)
++            }
++        }
+         if !complete {
+             let derived = terminalKeys.map(\.key).filter { colors[$0] == nil } + (roles.count < appRoles.count ? ["remaining app roles"] : [])
+             diagnostics.append("Supplied: \(colors.keys.sorted().joined(separator: ", ")); \(indexed.count) indexed colors; \(roles.count) app roles.")

@@ -30,6 +30,13 @@ final class WorkPaletteController {
         let asciiRange: Range<Int>?
     }
 
+    private struct Catalog {
+        let projection: WorkTreeProjection
+        let attended: Set<WorkId>
+        let entries: [CatalogEntry]
+        let buffer: ASCIISearchBuffer
+    }
+
     private(set) var mode: Mode?
     private(set) var index = 0
     private(set) var results: [Result] = [] {
@@ -37,10 +44,7 @@ final class WorkPaletteController {
     }
     private(set) var rows: [PaletteShell.Row] = []
     private(set) var message: String?
-    @ObservationIgnored private var catalog: [CatalogEntry] = []
-    @ObservationIgnored private var catalogBuffer = ASCIISearchBuffer()
-    @ObservationIgnored private var catalogProjection: WorkTreeProjection?
-    @ObservationIgnored private var catalogAttended: Set<WorkId> = []
+    @ObservationIgnored private var catalog: Catalog?
     private var checkout: WorkspaceAddress?
     private var place: ViewAddress.Place = .portfolio
     @ObservationIgnored private weak var previousFirstResponder: NSView?
@@ -51,7 +55,7 @@ final class WorkPaletteController {
         didSet {
             guard mode == .search else { return }
             let query = term
-            results = catalogProjection.map { matchCatalog(query: query, in: $0) } ?? []
+            results = matchCatalog(query)
             index = 0
             message = query.isEmpty || checkout == nil ? (results.isEmpty ? "No matches" : nil) : "Searching files…"
         }
@@ -97,12 +101,10 @@ final class WorkPaletteController {
         checkout = store.projection.workID(for: place) == nil ? nil
             : store.companion(for: place).resolve(store.projection.checkouts(for: place))
         let projection = store.projection
-        catalogAttended = store.attendedWork
-        let hidden = projection.setAsideWork(attended: catalogAttended)
+        let attended = store.attendedWork
         let commands = WorkAction.commands.filter { $0.enabled(store) }
         let allEntries = projection.catalog
         let sessions = projection.retainedSessions.sorted { ($0.machine, $0.id) < ($1.machine, $1.id) }
-        var seen = Set(recent)
         var entries: [CatalogEntry] = []
         entries.reserveCapacity(recent.count + commands.count + allEntries.count + sessions.count)
         var buffer = ASCIISearchBuffer(minimumCapacity: (recent.count + allEntries.count + sessions.count) * 64 + commands.count * 24)
@@ -118,7 +120,9 @@ final class WorkPaletteController {
         for recentPlace in recent.dropFirst(split) {
             entries.append(Self.indexPlace(recentPlace, in: projection, buffer: &buffer))
         }
-        for entry in allEntries where !hidden.contains(entry.id) {
+        var seen = Set(recent)
+        seen.formUnion(projection.setAsideWork(attended: attended).lazy.map(ViewAddress.Place.work))
+        for entry in allEntries {
             let target = ViewAddress.Place.work(entry.id)
             if seen.insert(target).inserted {
                 let range = PlaceDescriptor(work: entry.work).append(to: &buffer)
@@ -131,9 +135,7 @@ final class WorkPaletteController {
                 entries.append(Self.indexPlace(target, in: projection, buffer: &buffer))
             }
         }
-        catalogProjection = projection
-        catalogBuffer = buffer
-        catalog = entries
+        catalog = Catalog(projection: projection, attended: attended, entries: entries, buffer: buffer)
         text = ""
     }
 
@@ -209,10 +211,7 @@ final class WorkPaletteController {
     private func dismiss() {
         mode = nil
         results = []
-        catalog = []
-        catalogBuffer = ASCIISearchBuffer()
-        catalogProjection = nil
-        catalogAttended = []
+        catalog = nil
         index = 0
         text = ""
         checkout = nil
@@ -222,34 +221,31 @@ final class WorkPaletteController {
         window = nil
     }
 
-    private func matchCatalog(query: String, in projection: WorkTreeProjection) -> [Result] {
+    private func matchCatalog(_ query: String) -> [Result] {
+        guard let catalog else { return [] }
         let limit = 80
+        let projection = catalog.projection
         if query.isEmpty {
-            return catalog.prefix(limit).map { Self.materialize($0.item, in: projection) }
+            return catalog.entries.prefix(limit).map { Self.materialize($0.item, in: projection) }
         }
-        let prepared = PreparedQuery(query)
         var matched: [Result] = []
         matched.reserveCapacity(limit)
-        catalogBuffer.withScanner(for: prepared.asciiNeedle) { scanner in
-            for entry in catalog {
+        catalog.buffer.withScanner(for: PreparedQuery(query).asciiNeedle) { scanner in
+            for entry in catalog.entries {
+                let result: Result
                 if scanner.canMatchASCII, let range = entry.asciiRange {
-                    if scanner.contains(in: range) {
-                        matched.append(Self.materialize(entry.item, in: projection))
-                        if matched.count == limit { break }
-                    }
+                    guard scanner.contains(in: range) else { continue }
+                    result = Self.materialize(entry.item, in: projection)
                 } else {
-                    let result = Self.materialize(entry.item, in: projection)
-                    if result.keywords.localizedStandardContains(query) {
-                        matched.append(result)
-                        if matched.count == limit { break }
-                    }
+                    result = Self.materialize(entry.item, in: projection)
+                    guard result.keywords.localizedStandardContains(query) else { continue }
                 }
+                matched.append(result)
+                if matched.count == limit { break }
             }
         }
-        guard matched.count < limit else { return matched }
-        let hits = projection.setAsideMatchCount(.init(attended: catalogAttended, search: query))
-        if hits > 0 {
-            let title = WorkTreeProjection.setAsideMatchLabel(hits)
+        if matched.count < limit,
+           let title = projection.setAsideMatchLabel(.init(attended: catalog.attended, search: query)) {
             matched.append(Result(row: .init(title, symbol: "list.bullet", detail: "All records"),
                                   keywords: query, destination: .setAsideRecords(search: query)))
         }

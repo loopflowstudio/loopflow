@@ -748,8 +748,8 @@ struct WorkTreeProjection: Sendable {
         return topLevelIds.filter(hidden.contains)
     }
 
-    func setAsideWork(attended: Set<WorkId>) -> Set<WorkId> {
-        Set(setAsideRoots(attended: attended).flatMap(subtree))
+    func setAsideWork(attended: Set<WorkId>) -> [WorkId] {
+        setAsideRoots(attended: attended).flatMap(subtree)
     }
 
     private func disambiguators(for roots: [WorkId]) -> [WorkId: String] {
@@ -829,19 +829,17 @@ struct WorkTreeProjection: Sendable {
     }
 
     /// Count Portfolio matches under omitted roots, excluding ancestors shown only for context.
-    func setAsideMatchCount(_ query: PortfolioQuery) -> Int {
-        guard query.scope == .projects, !query.search.isEmpty else { return 0 }
+    func setAsideMatchLabel(_ query: PortfolioQuery) -> String? {
+        guard query.scope == .projects, !query.search.isEmpty else { return nil }
         let roots = setAsideRoots(attended: query.attended)
-        guard !roots.isEmpty else { return 0 }
-        return memo.withLock { cache in
+        guard !roots.isEmpty else { return nil }
+        let count = memo.withLock { cache in
             cache.withMatcher(for: query.search, works: sourceWorks) { matcher in
                 entries(roots: roots, matcher: matcher, portfolio: query).count(where: \.isMatch)
             }
         }
-    }
-
-    static func setAsideMatchLabel(_ count: Int) -> String {
-        count == 1 ? "1 match in set-aside records" : "\(count) matches in set-aside records"
+        guard count > 0 else { return nil }
+        return count == 1 ? "1 match in set-aside records" : "\(count) matches in set-aside records"
     }
 
     private func matchesFilter(_ work: Work, _ query: PortfolioQuery) -> Bool {

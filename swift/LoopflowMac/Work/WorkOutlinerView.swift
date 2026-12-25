@@ -79,9 +79,8 @@ struct WorkOutlinerView: View {
                 if empty {
                     VStack(alignment: .leading, spacing: Spacing.sm) {
                         StateView(query.search.isEmpty ? "No Work in this view" : "No matching Work", compact: true)
-                        let hits = store.projection.setAsideMatchCount(query)
-                        if hits > 0 {
-                            Button(WorkTreeProjection.setAsideMatchLabel(hits)) {
+                        if let label = store.projection.setAsideMatchLabel(query) {
+                            Button(label) {
                                 store.showAllRecords(search: store.portfolioSearch, filter: store.portfolioFilter)
                             }
                             .buttonStyle(LoopflowButtonStyle(.quiet))

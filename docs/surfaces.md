@@ -306,23 +306,17 @@ beside your conversation.
   toggle icon lives in the top `32 pt` zone clear of the window buttons
   (**⌘\\**).
 - **Command Palette.** Press **⌘K** to search Work, Conversations, Companion
-  modes, files in the selected bound Workspace and available commands. **⌘K**
-  omits the same set-aside repositories and their descendant Work that
-  **Portfolio → Projects** omits, regardless of Portfolio's **Projects │ All
-  records** scope. Recent visits stay in both **⌘K** and **⌃Tab**. You can
-  still find `My Work` and ended Work under live projects. Attending Work keeps
-  its repository visible. If any Machine hasn't reported, **⌘K** searches every
-  record. **Esc** returns focus to the previous pane or terminal.
-  - If one current project and four set-aside records match `studio`, you’ll
-    see the current project and **4 matches in set-aside records**. This row
-    follows catalog matches and precedes files. Choose it to open **Portfolio
-    → All records** with the search filled in and status and branch filters
-    cleared.
-  - The count follows Portfolio search. It includes open Work matching by
-    title, short name or ID and open descendants of a matching title or short
-    name. It excludes ancestors shown only for context, ended Work and matches
-    only on a remote URL or the `Work` label. The row stays hidden when 80
-    catalog results already match.
+  modes, files in the selected bound Workspace and available commands. **Esc**
+  returns focus to the previous pane or terminal.
+  - **⌘K** skips repositories and Work set aside by **Projects**, even when
+    Portfolio shows **All records**. Recent visits stay in **⌘K** and **⌃Tab**.
+    You can still find `My Work` and ended Work under current projects.
+  - Choose **N matches in set-aside records** to open **Portfolio → All
+    records** with your search and no status or branch filters. This row
+    appears before files when fewer than 80 catalog results match.
+  - Portfolio counts open matches by title, short name or ID, including open
+    descendants of a matching title or short name. Context rows, ended Work
+    and matches on the remote URL or `Work` label alone don't count.
 - **Recent visits.** Hold **Control** and press **Tab** to cycle through
   recent destinations across repositories and Machines. Add **Shift** to go
   backward. Release **Control** to open the selection or press **Esc** to cancel.

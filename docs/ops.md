@@ -399,6 +399,36 @@ Returned modal-1 (2 sessions copied; ceiling estimate $0.24)
   in `lf machine ondemand ls` and `lf machine ondemand end` is labeled as a ceiling estimate.
   In rental JSON, `ceiling_estimate_usd` gives that estimate. Rentals created
   before Modal limits were recorded keep their original `cost_usd`.
+- **Modal build cache:** Modal rentals mount a shared Modal Volume v2 named
+  `loopflow-build-cache` at `/cache/build` and compile Rust crates through
+  `sccache` (`SCCACHE_DIR=/cache/build/sccache`, `SCCACHE_CACHE_SIZE=20G` per
+  sandbox view) with no setup required. Loopflow creates the Volume on the first
+  Modal rental; Daytona, RunPod, and AWS rentals do not use it.
+
+  ```text
+  $ sccache --show-stats                     # inside a second Modal rental, after cargo build
+  Compile requests                    148
+  Compile requests executed           148
+  Cache hits                          126
+  Cache misses                         22
+  Cache location                  Local disk: "/cache/build/sccache"
+
+  $ modal volume delete loopflow-build-cache # reset the shared cache; the next rental recreates it
+  ```
+
+  The cache covers third-party registry dependencies and proc-macro crates. It
+  does not cover the repository's own workspace crates, binary (`bin`) crates,
+  or crate downloads; `CARGO_HOME` and each checkout's `target/` stay on the
+  sandbox's own disk. If the mount is unusable at boot or `sccache` hits an I/O
+  error, the rental still boots, admits SSH, and compiles with plain `rustc`.
+  If a Volume named `loopflow-build-cache` already exists in the Modal account
+  as v1, sandbox creation fails until it is deleted or renamed. Modal bills
+  Volume storage daily outside any rental's `--max-usd` or `--max-usd-per-hour`
+  cap. Because `loopflow-build-cache` is writable compiled-artifact state shared
+  across every Modal rental in the account, a sandbox that runs untrusted code
+  can leave an artifact a later rental links, including rentals carrying
+  different per-run secrets; credentials, checkouts, and SSH keys never touch
+  the Volume. See [Security](security.md#stored-and-transmitted-data).
 - A rental receives the repository plan before it runs the Task. It can file
   follow-ups in other Waves and Tasks with no Wave.
 - If a remote launch fails, Loopflow asks the destination whether a Flow

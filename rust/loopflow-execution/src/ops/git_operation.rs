@@ -44,6 +44,9 @@ pub(crate) struct GitOperationOwner {
     pub head: String,
     pub(crate) target_ref: String,
     pub target_sha: Option<String>,
+    /// Only the supervising re-sync may publish or change stacked PR state.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub resync_pr: Option<loopflow_storage::work::task::TaskPrId>,
     /// Unix seconds when the current holder took the fence. Absent in records
     /// an older executable wrote.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -65,6 +68,10 @@ pub(crate) struct SyncOperation {
 impl SyncOperation {
     pub fn owner(&self) -> &GitOperationOwner {
         &self.owner
+    }
+
+    pub(super) fn mark_resync(&mut self, pr: loopflow_storage::work::task::TaskPrId) {
+        self.owner.resync_pr = Some(pr);
     }
 
     /// Pin the resolved target commit once, after the single fetch. Every later
@@ -106,13 +113,28 @@ pub(crate) fn begin_sync_operation(worktree: &Path, target_ref: &str) -> OpsResu
 }
 
 /// Take the fence back after a resolver ran, to verify and publish the sync.
-pub(crate) fn reclaim_sync_operation(mut owner: GitOperationOwner) -> OpsResult<SyncOperation> {
+pub(crate) fn reclaim_sync_operation(
+    mut owner: GitOperationOwner,
+) -> OpsResult<(SyncOperation, Option<&'static str>)> {
     let path = operation_path(&owner.worktree)?;
     let mut file = create_record(&path)?;
     lock_record(&mut file)?;
+    // Another sync may have started while the resolver held no fence.
+    // Preserve its receipt and sequencer even when our resolver asks to abort.
+    let repo = &owner.worktree;
+    let state = intervention_state(repo)?;
+    if state == Some("merge")
+        && (current_branch(repo)?.as_ref() != Some(&owner.branch)
+            || rev_parse(repo, "HEAD")? != owner.head
+            || Some(rev_parse(repo, "MERGE_HEAD")?) != owner.target_sha)
+    {
+        return Err(OpsError::Message(
+            "refusing to reclaim a different merge".into(),
+        ));
+    }
     owner.locked_at = Some(now_secs());
     write_json(&mut file, &owner)?;
-    Ok(SyncOperation { file, path, owner })
+    Ok((SyncOperation { file, path, owner }, state))
 }
 
 pub(crate) fn authorize_sync_control(worktree: &Path, adopt_raw: bool) -> OpsResult<SyncOperation> {
@@ -191,6 +213,7 @@ fn new_owner(worktree: &Path, target_ref: &str) -> OpsResult<GitOperationOwner> 
         head: rev_parse(worktree, "HEAD")?,
         target_ref: target_ref.to_string(),
         target_sha: None,
+        resync_pr: None,
         locked_at: Some(now_secs()),
     })
 }

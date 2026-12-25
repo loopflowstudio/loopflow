@@ -1861,6 +1861,21 @@ fn run() -> anyhow::Result<()> {
         );
     }
     if let Some(Commands::Machine {
+        cmd: loopflow::lf::MachineCommand::Resync { issue },
+    }) = &cli.command
+    {
+        journal::admit_process(&std::env::current_dir()?, &args);
+        let reports = loopflow_execution::ops::pr_resync::run(issue.as_deref())?;
+        if cli.json {
+            println!("{}", serde_json::to_string(&reports)?);
+        } else {
+            for report in reports {
+                println!("{} PR #{} {:?}", report.work, report.number, report.outcome);
+            }
+        }
+        return Ok(());
+    }
+    if let Some(Commands::Machine {
         cmd: loopflow::lf::MachineCommand::Cleanup { issue },
     }) = &cli.command
     {

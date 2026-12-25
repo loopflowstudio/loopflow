@@ -712,6 +712,7 @@ async fn run_async(cmd: &MachineCommand, batch: bool, json: bool) -> anyhow::Res
             )
         }
         MachineCommand::Cleanup { .. }
+        | MachineCommand::Resync { .. }
         | MachineCommand::Holdings { .. }
         | MachineCommand::Pool { .. }
         | MachineCommand::Ondemand { .. }

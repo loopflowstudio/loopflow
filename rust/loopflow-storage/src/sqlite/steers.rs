@@ -943,6 +943,27 @@ impl SqliteStore {
             .optional()?)
     }
 
+    pub fn save_task_update_steer(
+        &self,
+        task: &TaskId,
+        source: &str,
+        revision: &str,
+        text: &str,
+    ) -> StoreResult<Steer> {
+        let mut conn = self.conn.lock().expect("store mutex poisoned");
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let steer = Self::save_task_steer_in(
+            &tx,
+            task,
+            &loopflow_model::durable::Author::Named("loopflow".into()),
+            text,
+            source,
+            revision,
+        )?;
+        tx.commit()?;
+        Ok(steer)
+    }
+
     /// The steer `source` at `revision` derived, whichever scope owns it.
     pub fn steer_by_source(&self, source: &str, revision: &str) -> StoreResult<Option<Steer>> {
         let conn = self.conn.lock().expect("store mutex poisoned");

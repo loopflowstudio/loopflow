@@ -490,7 +490,7 @@ Pi 1.3.0 is the baseline. Pi owns its own credentials and session files. API key
 in your environment or injected by Doppler work for chats and headless runs
 started from that shell. Work sessions use the Machine server's startup
 environment, including exports in the Machine's login shell startup files.
-Restart the Machine server to pick up changes to those files. Keys exported
+Run `lf server restart` to pick up changes to those files. Keys exported
 only in the terminal running `lf resume` do not reach the work session.
 
 Headless runs use Pi RPC and interactive runs keep Pi's native terminal UI. Pi

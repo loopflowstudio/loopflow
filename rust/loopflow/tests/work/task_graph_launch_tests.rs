@@ -2772,6 +2772,28 @@ fn pause_retry_stops_the_saved_build_and_unassign_returns_it_to_backlog() {
     task.ok(&["task", "claim", "INF-123"]);
     let sqlite = &task.registered.store.sqlite;
     let id = &task.registered.task.id;
+    // The primary checkout cannot be released; give the Task a linked one.
+    task.repo.checkout("main");
+    let checkout = task.home.path().canonicalize().unwrap().join("linked");
+    loopflow_execution::git::git_stdout(
+        task.repo.path(),
+        &[
+            "worktree",
+            "add",
+            checkout.to_str().unwrap(),
+            "launch-proof",
+        ],
+    )
+    .unwrap();
+    sqlite
+        .conn
+        .lock()
+        .unwrap()
+        .execute(
+            "UPDATE workspaces SET path=?1 WHERE work_id=?2",
+            [checkout.to_str().unwrap(), id.as_str()],
+        )
+        .unwrap();
 
     // The worker exits, leaving a build whose stdin the fixture holds open.
     let mut worker = Command::new("/usr/bin/python3")

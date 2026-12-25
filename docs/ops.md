@@ -57,14 +57,17 @@ the checkout so two agents never edit it at once:
   fix:** the watcher launches a detached `ci-fix` batch run.
 
 ```text
-$ lf session steers session_21fe…
-pending (waits for next turn):
-  PR #1972 CI failed at a1b2c3d (test / rust).
-  Fix the failure in this checkout, run `lf commit`, then `lf land --no-wait`.
-
 $ lf work show LOO-12
-PR #1972 repair waiting 4 min on Graph run run_4a1b…
+PR #1972 repair waiting 4 min on Graph run 4a1bc152-6e3d-4cc7-8fdb-68a6aaf0b692.
+
+$ lf land
+PR #1972: handed repair to Session session_21fe…
 ```
+
+To inspect the queued instructions, run
+`lf session steers <session-id> --json` and read `items[].steer.text`.
+The message names the failed head and checks and asks the conversation to
+verify the failure still applies before editing.
 
 Handed-off and deferred landings also appear on `lf land` stderr,
 `lf machine state` (including unbound checkouts), `lf worktree ls --json`,
@@ -82,7 +85,7 @@ A new Workspace at the same path cannot repair the old Workspace's landing.
 With `--no-wait`, the last line identifies the armed head.
 
 ```text
-PR #1972 armed for auto-merge at a1b2c3d; nothing is watching. Run `lf land` to watch and repair CI.
+PR #1972 armed for auto-merge at a1b2c3d. No new watcher started. Run `lf land` to watch and repair CI.
 ```
 
 `lf land` records the cause, stops watching, and exits with code `3` when
@@ -117,7 +120,7 @@ If a Task's Run dies unexpectedly, the Machine server starts it again within
 a minute, up to five times. Exit code `3` leaves the Run waiting.
 Failed repair attempts back off from 1 to 30 minutes. Set
 `automation: {retries: 1}` in `.lf/config.yaml` to cap startup retries per
-repair. To stop repairs on one Task, use
+repair. To prevent new detached repairs on one Task, use
 `lf work unassign LOO-12`. Inspect past repairs with `lf repo ci --since 7d`.
 
 Auto-merge uses the repository's allowed merge method (squash, then merge,

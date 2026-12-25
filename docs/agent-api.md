@@ -131,8 +131,14 @@ Pick the verb by who merges and whether the branch is synced:
 lf publish           # push, create or update a ready PR targeting the stack parent; no sync
 lf submit            # sync, publish the exact head, mark ready for a person to merge
 lf land              # sync, arm exact-head auto-merge, watch CI and repair failures until merged
-lf land --no-wait    # arm the exact head and return; nothing watches
+lf land --no-wait    # arm the exact head and return without starting a watcher
 ```
+
+If the watcher sends your Session a repair steer, check the failure against
+the current PR head. Fix it in this checkout, run the relevant checks, then
+run `lf commit` and `lf land --no-wait`. The existing watcher continues on the
+repaired head. While another Run holds the checkout, `lf work show` reports
+the blocking Process and the elapsed wait.
 
 Use `gh` directly for inspecting or editing the PR itself (`gh pr view`,
 `gh pr checks`, `gh run view --log-failed`, `gh pr edit --add-reviewer`,

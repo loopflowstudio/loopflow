@@ -164,7 +164,7 @@ The same delivery verbs work on any branch outside a Task:
 lf publish                       # push and create or update a ready PR
 lf submit                        # sync and publish the exact head for a person to merge
 lf land                          # sync, arm auto-merge, and repair CI until merged
-lf land --no-wait                # arm auto-merge and return; nothing watches
+lf land --no-wait                # arm auto-merge without starting a watcher
 ```
 
 ## Keep Loopflow updated

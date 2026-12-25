@@ -103,19 +103,35 @@ pub(super) fn project(facts: WorkspaceFacts) -> anyhow::Result<Workspace> {
         generation: l.generation,
         state: l.state,
         requested_head_sha: l.requested_head_sha,
-        sentence: l
-            .blocked_reason
-            .unwrap_or_else(|| format!("PR #{} landing is {}.", l.pr_number, l.state.as_str())),
+        sentence: l.blocked_reason.unwrap_or_else(|| {
+            if !l.state.is_terminal() {
+                if let Some(wait) = &l.repair_wait {
+                    let message =
+                        super::pr_landing::repair_wait_message(wait, crate::observe::now());
+                    return format!("PR #{} {message}.", l.pr_number);
+                }
+                if let Some((session, since)) = incident.as_ref().and_then(|i| i.handoff.as_ref()) {
+                    let elapsed = (crate::observe::now().unix_timestamp() - since).max(0) as u64;
+                    return format!(
+                        "PR #{} repair handed to Session {session} {} ago.",
+                        l.pr_number,
+                        super::git_operation::held_for(elapsed)
+                    );
+                }
+            }
+            format!("PR #{} landing is {}.", l.pr_number, l.state.as_str())
+        }),
     });
-    let ci_incident = landing.as_ref().zip(incident).map(
-        |(landing, (identity, failed_head_sha, failing_checks))| CiIncident {
-            identity,
+    let ci_incident = landing
+        .as_ref()
+        .zip(incident)
+        .map(|(landing, incident)| CiIncident {
+            identity: incident.identity,
             landing_id: landing.id.clone(),
             landing_generation: landing.generation,
-            failed_head_sha,
-            failing_checks,
-        },
-    );
+            failed_head_sha: incident.failed_head_sha,
+            failing_checks: incident.failing_checks,
+        });
     Ok(Workspace {
         id: workspace.id,
         work_id: workspace

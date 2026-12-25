@@ -1690,7 +1690,7 @@ fn nonwaiting_land_returns_and_lets_its_graph_finish() {
         );
         if !graph {
             assert!(String::from_utf8_lossy(&output.stdout)
-                .contains("nothing is watching. Run `lf land` to watch and repair CI."));
+                .contains("No new watcher started. Run `lf land` to watch and repair CI."));
         }
         let conn = rusqlite::Connection::open(&database).unwrap();
         if graph {
@@ -1753,23 +1753,43 @@ fn persistent_submit_keeps_scratch_and_post_commit_edits() {
 }
 
 #[test]
-fn waited_task_landing_repairs_beside_the_open_task_session() {
-    waited_task_landing("review", false);
+fn landing_hands_repair_to_holding_session_and_defers_behind_a_run() {
+    waited_landing(LandingCase::TaskHandoff);
+}
+
+#[test]
+fn landing_hands_repair_to_unbound_chat_then_recovers_on_exit() {
+    waited_landing(LandingCase::ChatExit);
 }
 
 #[test]
 fn waited_task_landing_completes_at_graph_end_without_another_command() {
-    waited_task_landing("end", false);
+    waited_landing(LandingCase::GraphEnd);
 }
 
 #[test]
 fn waited_task_landing_reports_a_repair_run_that_opened_no_session() {
-    waited_task_landing("review", true);
+    waited_landing(LandingCase::FailedStartup);
 }
 
-fn waited_task_landing(destination: &str, failed_startup: bool) {
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum LandingCase {
+    TaskHandoff,
+    ChatExit,
+    GraphEnd,
+    FailedStartup,
+}
+
+fn waited_landing(case: LandingCase) {
     use std::time::{Duration, Instant};
 
+    let failed_startup = case == LandingCase::FailedStartup;
+    let unbound = case == LandingCase::ChatExit;
+    let destination = if case == LandingCase::GraphEnd {
+        "end"
+    } else {
+        "review"
+    };
     let repo = TestRepo::new();
     support::bind_task_planning(&repo);
     push_branch(&repo, "main");
@@ -1795,8 +1815,14 @@ fn waited_task_landing(destination: &str, failed_startup: bool) {
             .unwrap()
             .success());
     }
-    repo.create_branch("waited-repair");
-    let worktree = repo.path().canonicalize().unwrap();
+    let worktree = if unbound {
+        repo.create_named_worktree("waited-repair")
+            .canonicalize()
+            .unwrap()
+    } else {
+        repo.create_branch("waited-repair");
+        repo.path().canonicalize().unwrap()
+    };
     // The graph lands, then reaches a breakpoint or its end.
     let mut graph = "- cmd: flow show deliver\n- cmd: land --strict --title waited-repair --body Repair-without-Desktop\n".to_string();
     if destination != "end" {
@@ -1865,37 +1891,17 @@ git rev-parse HEAD > "$LF_TEST_REPAIR_PROOF"
     )
     .unwrap();
     fs::set_permissions(&launcher, fs::Permissions::from_mode(0o755)).unwrap();
-    let fixture = support::register_task_with_pr_in_repo(
-        home.path(),
-        repo.path(),
-        &worktree,
-        "waited-repair",
-        &base,
-    );
+    let fixture = (!unbound).then(|| {
+        support::register_task_with_pr_in_repo(
+            home.path(),
+            repo.path(),
+            &worktree,
+            "waited-repair",
+            &base,
+        )
+    });
     support::seed_store(home.path());
     let db = rusqlite::Connection::open(home.path().join("loopflow.db")).unwrap();
-    // The Task's own Session stays open in the checkout for the whole landing,
-    // its agent this live process.
-    let session = "session_waited_repair";
-    let agent = loopflow_execution::process::OsProcess::read(std::process::id())
-        .unwrap()
-        .unwrap();
-    db.execute(
-        "INSERT INTO agent_sessions(id,title,title_source,created_at,cwd,input_published,task_id,wave_id,
-             interactive,agent_process_id,agent_started_at,agent_pid,agent_os_started_at)
-         SELECT ?1,'Task','generated',?2,?3,1,t.id,p.wave_id,1,?5,?2,?6,?7
-         FROM tasks t LEFT JOIN projects p ON p.id=t.project_id WHERE t.id=?4",
-        rusqlite::params![
-            session,
-            time::OffsetDateTime::now_utc().unix_timestamp(),
-            worktree.to_str().unwrap(),
-            fixture.task.id.as_str(),
-            loopflow_model::id::AgentProcessId::new().to_string(),
-            agent.pid,
-            agent.started_at
-        ],
-    )
-    .unwrap();
     let command = || {
         let mut cmd = Command::new(env!("CARGO_BIN_EXE_lf"));
         for (name, _) in
@@ -1954,25 +1960,277 @@ git rev-parse HEAD > "$LF_TEST_REPAIR_PROOF"
     let out = home.path().join("run.stdout");
     let err = home.path().join("run.stderr");
     let original_head = repo.head_sha();
-    if failed_startup {
-        let mut land = Waiter(
-            command()
-                .args([
-                    "--work",
-                    "INF-123",
-                    "land",
-                    "--strict",
-                    "--title",
-                    "waited-repair",
-                    "--body",
-                    "Repair-without-Desktop",
-                ])
-                .stdout(fs::File::create(&out).unwrap())
-                .stderr(fs::File::create(&err).unwrap())
-                .spawn()
-                .unwrap(),
+    let spawn_land = || {
+        let mut cmd = command();
+        if !unbound {
+            cmd.args(["--work", "INF-123"]);
+        }
+        Waiter(
+            cmd.args([
+                "land",
+                "--strict",
+                "--title",
+                "waited-repair",
+                "--body",
+                "Repair-without-Desktop",
+            ])
+            .stdout(fs::File::create(&out).unwrap())
+            .stderr(fs::File::create(&err).unwrap())
+            .spawn()
+            .unwrap(),
             home.path().join("loopflow.db"),
+        )
+    };
+    if matches!(case, LandingCase::TaskHandoff | LandingCase::ChatExit) {
+        let store =
+            loopflow_execution::store::open_sqlite(&home.path().join("loopflow.db")).unwrap();
+        let session = "session_waited_repair";
+        store.test_session(
+            session,
+            &loopflow_storage::session_record::new_artifact_key(),
         );
+        db.execute(
+            "UPDATE agent_sessions SET cwd=?1,task_id=?2 WHERE id=?3",
+            rusqlite::params![
+                worktree.to_str().unwrap(),
+                fixture.as_ref().map(|f| f.task.id.as_str()),
+                session
+            ],
+        )
+        .unwrap();
+        let agent = loopflow_execution::process::OsProcess::read(std::process::id())
+            .unwrap()
+            .unwrap();
+        let attachment = store
+            .attach_session(
+                session,
+                None,
+                &store.test_lf_process(),
+                None,
+                &loopflow_storage::sqlite::SessionCaller {
+                    agent: None,
+                    capture_key: None,
+                },
+            )
+            .unwrap();
+        store
+            .record_agent_process_identity(session, &attachment, agent.pid, agent.started_at)
+            .unwrap();
+        store
+            .record_session_activity(
+                session,
+                &attachment,
+                &loopflow_storage::session::SessionActivity {
+                    preview: None,
+                    observed_at: time::OffsetDateTime::now_utc().unix_timestamp(),
+                    open_tools: 1,
+                    pending_input: 0,
+                    yielded: false,
+                },
+            )
+            .unwrap();
+        let start_run = || {
+            let run = store.test_graph(
+                "code",
+                worktree.to_str().unwrap(),
+                &[("implement", None)],
+                None,
+            );
+            db.execute(
+                "UPDATE run_attempts SET pid=?2,os_started_at=?3 WHERE lf_process_id=?1",
+                rusqlite::params![run, agent.pid, agent.started_at],
+            )
+            .unwrap();
+            run
+        };
+        let first = (!unbound).then(start_run);
+        let mut land = spawn_land();
+        let stderr = || fs::read_to_string(&err).unwrap();
+        let wait = |condition: &dyn Fn() -> bool| {
+            let deadline = Instant::now() + Duration::from_secs(35);
+            while !condition() {
+                assert!(Instant::now() < deadline, "{}", stderr());
+                std::thread::sleep(Duration::from_millis(100));
+            }
+        };
+        let show = |args: &[&str]| {
+            let output = command().args(args).output().unwrap();
+            assert!(
+                output.status.success(),
+                "{args:?}: {}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+            String::from_utf8(output.stdout).unwrap()
+        };
+        if unbound {
+            wait(&|| stderr().contains("handed repair to Session"));
+            let status = show(&["machine", "state"]);
+            assert!(
+                status.contains(session) && status.contains("repair handed"),
+                "{status}"
+            );
+            assert!(!launches.exists());
+            db.execute(
+                "UPDATE agent_sessions SET agent_ended_at=agent_started_at WHERE id=?1",
+                [session],
+            )
+            .unwrap();
+            wait(&|| launches.exists());
+            wait(&|| proof.exists());
+            wait(&|| {
+                db.query_row("SELECT state='merged' FROM pr_landings", [], |r| {
+                    r.get::<_, bool>(0)
+                })
+                .unwrap()
+            });
+            assert!(land.0.wait().unwrap().success(), "{}", stderr());
+            assert_eq!(fs::read_to_string(&launches).unwrap().lines().count(), 1);
+            return;
+        }
+        let first = first.unwrap();
+        let fixture = fixture.as_ref().unwrap();
+        let state = || {
+            let machines: serde_json::Value =
+                serde_json::from_str(&show(&["machine", "state", "--json"])).unwrap();
+            machines["machines"][0]["reading"]["value"]["works"]
+                .as_array()
+                .unwrap_or_else(|| panic!("{machines}"))
+                .iter()
+                .find(|w| w["work_id"] == fixture.task.id.as_str())
+                .unwrap()
+                .clone()
+        };
+        let generation = || {
+            db.query_row("SELECT generation FROM pr_landings", [], |r| {
+                r.get::<_, i64>(0)
+            })
+            .unwrap()
+        };
+        let since = || {
+            db.query_row("SELECT repair_waiting_since FROM pr_landings", [], |r| {
+                r.get::<_, i64>(0)
+            })
+            .unwrap()
+        };
+        wait(&|| stderr().contains(first.as_str()));
+        let initial = generation();
+        let started = since();
+        for status in [
+            stderr(),
+            show(&["work", "show", "INF-123"]),
+            state()["sentence"].to_string(),
+        ] {
+            assert!(
+                status.contains("repair waiting ")
+                    && status.contains(" on Graph run ")
+                    && status.contains(first.as_str()),
+                "{status}"
+            );
+        }
+        let end_run = |id: &str| {
+            db.execute(
+                "UPDATE run_attempts SET ended_at=unixepoch(),exit_code=0 WHERE lf_process_id=?1",
+                [id],
+            )
+            .unwrap();
+        };
+        let second = start_run();
+        end_run(first.as_str());
+        wait(&|| stderr().contains(second.as_str()));
+        assert_eq!(since(), started);
+        assert_eq!(generation(), initial);
+        assert_eq!(
+            db.query_row("SELECT count(*) FROM steers", [], |r| r.get::<_, i64>(0))
+                .unwrap(),
+            0
+        );
+        end_run(second.as_str());
+        wait(&|| stderr().contains("handed repair to Session"));
+        let ticks = || {
+            fs::read_to_string(home.path().join("gh.log"))
+                .unwrap()
+                .matches("LoopflowPrChecks")
+                .count()
+        };
+        let before = ticks();
+        for i in 0..2 {
+            if i == 1 {
+                wait(&|| {
+                    ticks() > before
+                        && db
+                            .query_row(
+                                "SELECT supervisor_process_id IS NULL FROM pr_landings",
+                                [],
+                                |r| r.get::<_, bool>(0),
+                            )
+                            .unwrap()
+                });
+            }
+            let work = state();
+            assert!(
+                work["sentence"].as_str().unwrap().contains(session),
+                "{work}"
+            );
+            assert_eq!(
+                work["workspaces"][0]["ci_incident"]["failing_checks"],
+                serde_json::json!(["fixture-check"])
+            );
+            assert_eq!(generation(), initial);
+            assert!(!launches.exists());
+        }
+        let deliveries: i64 = db
+            .query_row(
+                "SELECT count(*) FROM steers s JOIN ci_incidents i ON s.revision=i.identity
+            WHERE s.session_id=?1 AND i.repair_session_id=?1 AND s.delivery_mode='after_turn'",
+                [session],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(deliveries, 1);
+        fs::write(worktree.join("feature.txt"), "repaired feature\n").unwrap();
+        assert!(Command::new("git")
+            .current_dir(&worktree)
+            .args(["commit", "-am", "Repair CI failure"])
+            .status()
+            .unwrap()
+            .success());
+        let join = command()
+            .env(
+                "LF_AGENT_CALLER",
+                serde_json::to_string(&attachment.caller(session.into(), None)).unwrap(),
+            )
+            .args([
+                "land",
+                "--no-wait",
+                "--strict",
+                "--title",
+                "waited-repair",
+                "--body",
+                "Repair-without-Desktop",
+            ])
+            .output()
+            .unwrap();
+        assert!(
+            join.status.success(),
+            "{}",
+            String::from_utf8_lossy(&join.stderr)
+        );
+        fs::write(&proof, repo.head_sha()).unwrap();
+        wait(&|| {
+            db.query_row(
+                "SELECT count(*)=1 AND min(state)='merged' FROM pr_landings",
+                [],
+                |r| r.get::<_, bool>(0),
+            )
+            .unwrap()
+        });
+        assert!(land.0.wait().unwrap().success(), "{}", stderr());
+        assert!(!launches.exists());
+        return;
+    }
+    let fixture = fixture.unwrap();
+    if failed_startup {
+        let mut land = spawn_land();
         let deadline = Instant::now() + Duration::from_secs(75);
         while land.0.try_wait().unwrap().is_none() {
             assert!(
@@ -2070,14 +2328,6 @@ git rev-parse HEAD > "$LF_TEST_REPAIR_PROOF"
     let (output, error) = read();
     assert!(succeeded, "{output}\n{error}");
     assert_eq!(fs::read_to_string(&launches).unwrap().lines().count(), 1);
-    let session_open: bool = db
-        .query_row(
-            "SELECT completed_at IS NULL FROM agent_sessions WHERE id=?1",
-            [session],
-            |row| row.get(0),
-        )
-        .unwrap();
-    assert!(session_open, "the repair ran beside the open Session");
     let repaired_head = fs::read_to_string(&proof).unwrap();
     assert_ne!(repaired_head.trim(), original_head);
     let published = Command::new("git")
@@ -2227,6 +2477,12 @@ case "$1 $2" in
   'api graphql')
     case "$*" in
       *LoopflowPrChecks*)
+        python3 - "$LF_HOME/loopflow.db" '{log}' <<'PYTHON'
+import pathlib, sqlite3, sys
+with sqlite3.connect(sys.argv[1]) as db:
+    for pid, in db.execute("SELECT supervisor_process_id FROM pr_landings WHERE supervisor_process_id IS NOT NULL"):
+        pathlib.Path(sys.argv[2]).with_suffix("." + str(pid)).touch()
+PYTHON
         echo '{checks}'
         exit 0 ;;
     esac
@@ -2300,26 +2556,15 @@ esac
                 .unwrap(),
         )
     };
-    // A clean release preserves the generation. Observe the end of this
-    // waiter's own check so a retry cannot reuse the first observation.
-    database
-        .execute_batch(
-            "CREATE TABLE observations(pid INTEGER);
-         CREATE TRIGGER observed AFTER UPDATE OF supervisor_process_id ON pr_landings
-         WHEN OLD.supervisor_process_id IS NOT NULL AND NEW.supervisor_process_id IS NULL
-              AND NEW.state='watching'
-         BEGIN INSERT INTO observations VALUES(OLD.supervisor_process_id); END;",
-        )
-        .unwrap();
+    // A clean release preserves generation. Observe the fake GitHub checks
+    // request for this attempt and wait for the watcher to release its claim.
     let wait_for_open = |waiter: &mut Waiter| {
         let deadline = Instant::now() + Duration::from_secs(30);
-        while !database
-            .query_row(
-                "SELECT EXISTS(SELECT 1 FROM observations WHERE pid=?1)",
-                [waiter.0.id()],
-                |row| row.get::<_, bool>(0),
-            )
-            .unwrap()
+        while !log_path.with_extension(waiter.0.id().to_string()).exists()
+            || !database.query_row(
+                "SELECT EXISTS(SELECT 1 FROM pr_landings WHERE state='watching' AND supervisor_process_id IS NULL)",
+                [], |row| row.get::<_, bool>(0),
+            ).unwrap()
         {
             assert!(
                 waiter.0.try_wait().unwrap().is_none(),

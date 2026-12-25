@@ -1657,7 +1657,7 @@ async fn shell_here(
 fn no_held_terminals() -> Error {
     Error::new(
         ErrorCode::Unavailable,
-        "this server hosts no held terminals; see logs/lf.log and restart the Machine server",
+        "this server hosts no held terminals; see logs/lf.log and run `lf server restart`",
     )
     .with(serde_json::json!({ "resource": "held_terminals" }))
 }

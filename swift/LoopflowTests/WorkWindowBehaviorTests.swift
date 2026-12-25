@@ -9,8 +9,69 @@ import GhosttyKit
 #endif
 
 @MainActor
-@Suite(.requiresDisplay)
+@Suite(.requiresDisplay, .serialized)
 struct WorkWindowBehaviorTests {
+    private func window() -> NSWindow {
+        let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 400, height: 300),
+                              styleMask: [.titled, .closable, .miniaturizable], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.animationBehavior = .none
+        return window
+    }
+
+    @Test(arguments: [false, true])
+    func dockReopenRestoresMinimizedWork(secondaryVisible: Bool) async throws {
+        let app = NSApplication.shared
+        try await WorkWindowSnapshotFixture.use { fixture in
+            let delegate = DesktopAppDelegate()
+            delegate.workStore = try #require(fixture.page)
+            let work = window(), settings = window()
+            defer { settings.close(); work.close() }
+            delegate.workStore.window = work
+            var opens = 0
+            delegate.openWorkWindow = { opens += 1 }
+            work.makeKeyAndOrderFront(nil)
+            if secondaryVisible { settings.makeKeyAndOrderFront(nil) }
+            work.miniaturize(nil)
+            try await eventually { work.isMiniaturized }
+            #expect(!delegate.applicationShouldHandleReopen(app, hasVisibleWindows: secondaryVisible))
+            try await eventually { work.isVisible && !work.isMiniaturized }
+            #expect(opens == 1)
+        }
+    }
+
+    @Test func dockReopenPreservesWindowOrderUnlessWorkIsClosed() async throws {
+        let app = NSApplication.shared
+        try await WorkWindowSnapshotFixture.use { fixture in
+            let delegate = DesktopAppDelegate()
+            delegate.workStore = try #require(fixture.page)
+            let work = window(), settings = window()
+            defer { settings.close(); work.close() }
+            delegate.workStore.window = work
+            var opens = 0
+            delegate.openWorkWindow = {
+                opens += 1
+                work.makeKeyAndOrderFront(nil)
+            }
+            work.makeKeyAndOrderFront(nil)
+            settings.makeKeyAndOrderFront(nil)
+            #expect(delegate.applicationShouldHandleReopen(app, hasVisibleWindows: true))
+            #expect(opens == 0)
+
+            work.close()
+            try #require(!work.isVisible)
+            #expect(!delegate.applicationShouldHandleReopen(app, hasVisibleWindows: true))
+            #expect(work.isVisible)
+            #expect(opens == 1)
+
+            app.hide(nil)
+            defer { app.unhide(nil) }
+            try await eventually { app.isHidden && !work.isVisible }
+            #expect(delegate.applicationShouldHandleReopen(app, hasVisibleWindows: false))
+            #expect(opens == 1)
+        }
+    }
+
     #if canImport(GhosttyKit)
     @Test func windowAndDividerDragsKeepTerminalPixelsAligned() throws {
         _ = NSApplication.shared

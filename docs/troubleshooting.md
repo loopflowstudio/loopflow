@@ -14,7 +14,7 @@ A crash, a reboot or a closed terminal loses less than it looks like.
 | Task work sessions and runs | The server restarts conversations of attended manual Tasks after crashes. Interrupted or paused runs stay stopped. | `lf work show <ID>` |
 | Stopped Runs | Recorded as history with per-step outcomes, exit codes, and errors | `lf run ls --work <ID>` · `lf run show <RUN_ID>` |
 | Uncommitted files | In the worktree (`lf worktree prune` saves unpushed work to `refs/lf/pruned/…` first) | `lf worktree ls` |
-| Working notes (`.lf/scratch/`) | In the worktree and, with backup enabled, in `refs/lf/scratch/<branch>` on `origin` after an `lf` branch push | `lf worktree create --work <ID>` or `lf worktree create <name>` |
+| Working notes (`.lf/scratch/`) | In the worktree, locally in `refs/lf/pruned-scratch/<branch>` after `lf worktree prune`, and (with backup enabled) in `refs/lf/scratch/<branch>` on `origin` after an `lf` branch push | `lf worktree create --work <ID>`, `lf worktree create <name>`, or `git show refs/lf/pruned-scratch/<branch>:plan.md` |
 
 ## 2. Diagnose what happened
 
@@ -362,7 +362,9 @@ is unreadable, history and capture expiry pause. Other cleanup continues.
 
 `lf doctor --prune` and `lf worktree prune` protect unfinished Tasks, open PRs
 and active processes. Before removing a checkout, they save unpushed commits
-under `refs/lf/pruned/<branch>/<commit>`.
+under `refs/lf/pruned/<branch>/<commit>` and snapshot working notes locally
+under `refs/lf/pruned-scratch/<branch>`. To discard saved notes after the
+checkout and branch are gone, pass the full branch name to `lf worktree rm`.
 
 - A running agent or live held terminal protects its checkout even after
   Task completion or with `lf worktree prune --all`.

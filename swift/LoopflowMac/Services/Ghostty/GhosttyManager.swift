@@ -489,7 +489,7 @@ final class GhosttyManager: ObservableObject {
         surfaceConfig.platform = ghostty_platform_u(
             macos: ghostty_platform_macos_s(nsview: Unmanaged.passUnretained(view).toOpaque())
         )
-        surfaceConfig.scale_factor = Double(NSScreen.main?.backingScaleFactor ?? 2.0)
+        surfaceConfig.scale_factor = Double(view.backingScale)
 
         return workingDirectory.withCString { wdPtr in
             surfaceConfig.working_directory = wdPtr

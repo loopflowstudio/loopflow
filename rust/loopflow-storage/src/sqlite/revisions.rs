@@ -629,6 +629,7 @@ mod tests {
             "work_settings",
             "local_work_settings",
             "usage_daily_rollups",
+            "usage_hourly_rollups",
         ] {
             let trigger: String = conn
                 .query_row(

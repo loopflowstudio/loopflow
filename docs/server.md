@@ -236,7 +236,8 @@ $ lf work diff LOO-12 src/retry.rs --json
 | `session.*` | Every Session-addressed operation carries `{ session_id, work_id, machine }` inline (`work_id` and `machine` required-nullable). Includes `session.ls` (bounded, optional `work_id`, `headless`, `finished`), `session.show` (subscribable), `session.open`, `session.attach`, `session.restart` (`{ session_id, work_id, machine, agent, fresh_thread, confirm_restart, creation_id }`), `session.{rename,bind}` (typed IDs, no `directory`), and `session.{transcript,transcript.chunk,live_tail,turn_diffs,turn_fork,continuity,draft.set,draft.claim,reading.handoff,image.save,steers}`. |
 | `skill.*`, `flow.*` | `skill.{ls,show,customize,run}` and `flow.{ls,show,customize,run}` inspect, customize, and run Skills and Flows. |
 | `config.*` | `config.{catalog,show,get,set,unset,explain,edit,theme,scope,preview,promote}`. Explain, scope, and promote accept `work_id`. Shared `.lf/config.yaml` is read-only, including for previews. `config.scope` reports `editable` per file and `can_promote` per slot. `config.promote` moves a Wave override to the repository section of `.lf/config.local.yaml` and previews a single `path` and `patch`. |
-| `memory.*`, `repo.*`, `usage.report` | `memory.{ls,add,edit,retire,promote,budget}`, `repo.{tracker,ci,path}`, and `usage.report`. |
+| `memory.*`, `repo.*`, `usage.*` | `memory.{ls,add,edit,retire,promote,budget}`, `repo.{tracker,ci,path}`, `usage.report`, and [`usage.repositories`](#repository-usage-and-portfolio). |
+| `portfolio.{get,set}` | Read or change [repository membership](#repository-usage-and-portfolio) on this Machine. |
 | `server.{status,diagnostics}`, `server.mobile.{status,configure}`, `creation.get` | Server readiness, local-socket runtime counters, local-socket phone access settings, and creation receipt lookup (`creation_id`, `work_id`, `machine`), returning `CreationReceipt` (`kind: "work.create" \| "run.admit" \| "session.new"`) or `null` when absent. |
 | `harness.catalog` | Installed harnesses (`claude`, `codex`, `agy`, `opencode`, `pi`), each harness's `model_switch` capability (`live_model_switch` or `restart_required`), discovered models, and any per-harness `models_error`, cached on the owning Machine. Takes nullable `work_id` and `machine` selectors (`refresh: false \| true`). |
 
@@ -600,6 +601,58 @@ once a newer primary Run supersedes it. Run detail also includes each step's
 `session_id`, `exit_code`, and `error`. For checkpoints, `lf run show` prints the
 step ID, generation, and any recorded answer. Named Projects completed only by their
 tracker and Tasks canceled only upstream stay open here.
+
+### Repository usage and portfolio
+
+Both reads are one-shot operations on this Machine. `usage.repositories` reads
+only `loopflow.db`. Pass `as_of` in Unix seconds.
+
+```json
+{"kind": "usage.repositories", "as_of": 1796507000}
+```
+
+Each window includes the bucket containing `as_of`. The
+[response fixture](../rust/loopflow-execution/tests/fixtures/dto/server/usage_repositories_answer.json)
+shows one bucket per window for brevity.
+
+| Window | Buckets | End (exclusive, UTC) | Source |
+| --- | --- | --- | --- |
+| `hours_24` | 24 × 1 hour | Next hour | Hourly |
+| `days_7` | 28 × 6 hours | Next 00:00, 06:00, 12:00 or 18:00 | Hourly |
+| `days_30` | 30 × 1 day | Next midnight | Daily |
+
+Every selected repository appears, even with zero turns. Personal and unbound
+turns go under `unattributed`. `last_activity_at` is the start of the latest
+nonempty source hour or day in these windows, or `null` if all are empty.
+Cached and uncached input tokens sum to `TokenUsage.input_tokens`. Buckets and
+totals report `null` for tokens without metered turns and cost without priced turns.
+
+For each registered Machine, `missing_hourly_turns` counts the excess of daily
+over hourly turns across the full UTC dates touched by `days_7`. A positive
+count gives `hourly_missing`. Machines with no rollups ever report
+`never_reported`. All others report `complete`. Use `machine.ls` for names and
+local identity. `sync_error` covers this Machine's Personal Hub connection.
+
+`portfolio.get` reads `~/.lf/config.yaml` and checkout layouts without opening
+SQLite. Both portfolio operations return `explicitly_added` on every checkout.
+When true, `remove` clears its saved membership. A checkout also found through
+folder discovery stays listed with `explicitly_added` set to false.
+
+Use an envelope `idempotency_key` to retry `portfolio.set`. The
+`change` object takes one of four actions.
+
+| Action | Fields |
+| --- | --- |
+| `folder` | `path` (string or explicit `null` to reuse the saved folder) |
+| `manual` | None |
+| `add` | `paths` (array of checkout paths) |
+| `remove` | `path` (one explicit membership) |
+
+See the [add request](../rust/loopflow-execution/tests/fixtures/dto/server/portfolio_set.json)
+and [response](../rust/loopflow-execution/tests/fixtures/dto/server/portfolio_set_answer.json).
+Adding a linked worktree registers its main checkout. Subdirectories and
+non-repositories are rejected. See [Repository portfolio](config.md#repository-portfolio)
+for discovery, Wave import, and how empty checkouts appear in `work.ls`.
 
 ## Restart the server
 

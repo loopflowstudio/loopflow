@@ -498,7 +498,11 @@ pub(super) fn read(conn: &Connection, table: &str, id: &str) -> StoreResult<Vec<
             }
             Ok(vec![SettingOwner(owner), SettingValue(value)])
         }
-        super::usage_rollups::TABLE => Ok(vec![UsageRollup(super::usage_rollups::read(
+        super::usage_rollups::HOURLY => Ok(vec![UsageHourlyRollup(super::usage_rollups::read(
+            conn,
+            &loopflow_model::plan::RollupKey::parse(id).map_err(invalid)?,
+        )?)]),
+        super::usage_rollups::DAILY => Ok(vec![UsageRollup(super::usage_rollups::read(
             conn,
             &loopflow_model::plan::RollupKey::parse(id).map_err(invalid)?,
         )?)]),

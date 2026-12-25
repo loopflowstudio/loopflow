@@ -26,19 +26,26 @@ private struct MeasuredWindowMetrics: ViewModifier {
     }
 }
 
-private struct WindowChrome: Equatable {
+struct WindowChrome: Equatable {
     let topInset: CGFloat
     let leadingControlsMaxX: CGFloat
     let isMergedTitleBar: Bool
 
     @MainActor init(_ window: NSWindow) {
-        let merged = window.styleMask.contains(.fullSizeContentView)
         let zoom = window.standardWindowButton(.zoomButton)
-        topInset = max(WindowMetrics.unattached.topInset, window.frame.height - window.contentLayoutRect.height)
-        leadingControlsMaxX = merged ? zoom.flatMap {
-            $0.isHiddenOrHasHiddenAncestor ? nil : $0.convert($0.bounds, to: nil).maxX
-        } ?? 0 : 0
-        isMergedTitleBar = merged
+        self.init(styleMask: window.styleMask,
+                  titlebarHeight: window.frame.height - window.contentLayoutRect.height,
+                  zoomButtonMaxX: zoom.flatMap {
+                      $0.isHiddenOrHasHiddenAncestor ? nil : $0.convert($0.bounds, to: nil).maxX
+                  })
+    }
+
+    init(styleMask: NSWindow.StyleMask, titlebarHeight: CGFloat, zoomButtonMaxX: CGFloat?) {
+        isMergedTitleBar = styleMask.contains(.fullSizeContentView)
+        let fullScreen = styleMask.contains(.fullScreen)
+        let minimum = WindowMetrics.unattached.topInset
+        topInset = fullScreen ? minimum : max(minimum, titlebarHeight)
+        leadingControlsMaxX = isMergedTitleBar && !fullScreen ? zoomButtonMaxX ?? 0 : 0
     }
 }
 

@@ -1321,9 +1321,7 @@ fn update(
 }
 
 fn abandon(repository: &Path, issue: &str) -> anyhow::Result<String> {
-    Ok(loopflow_execution::ops::task::task_abandon(
-        repository, issue, false, None, None,
-    )?)
+    Ok(loopflow_execution::ops::task::task_abandon(repository, issue, false, None, None)?.label)
 }
 
 /// The generation this answer lands on, and where the process carrying the

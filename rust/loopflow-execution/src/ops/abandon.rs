@@ -2,16 +2,6 @@ use std::path::Path;
 use std::process::Command;
 
 use crate::ops::error::{OpsError, OpsResult};
-use crate::ops::progress::Progress;
-
-pub(crate) async fn abandon_prepared(
-    deletion: super::wt::BranchDeletion,
-    progress: &impl Progress,
-) -> OpsResult<()> {
-    close_pr(&deletion.repo, &deletion.branch)?;
-    super::task::record_abandoned_pr(&deletion.repo, &deletion.branch).await?;
-    super::wt::apply_delete(deletion, progress)
-}
 
 pub(crate) fn branch_prs(repo: &Path, branch: &str) -> OpsResult<Vec<(u64, String)>> {
     let output = Command::new("gh")
@@ -75,8 +65,7 @@ pub(crate) fn branch_prs(repo: &Path, branch: &str) -> OpsResult<Vec<(u64, Strin
         .collect())
 }
 
-pub(crate) fn close_pr(repo: &Path, branch: &str) -> OpsResult<()> {
-    let prs = branch_prs(repo, branch)?;
+pub(crate) fn close_prs(repo: &Path, branch: &str, prs: Vec<(u64, String)>) -> OpsResult<()> {
     if !prs.iter().any(|(_, state)| state == "OPEN")
         && prs.iter().any(|(_, state)| state == "MERGED")
     {

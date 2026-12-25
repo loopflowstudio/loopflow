@@ -46,21 +46,6 @@ pub fn notice_retained_task(repo: &Path, branch: &str, progress: &impl Progress)
     })
 }
 
-pub async fn record_abandoned_pr(repo: &Path, branch: &str) -> OpsResult<()> {
-    let Some((store, task)) = branch_task(repo, branch).await? else {
-        return Ok(());
-    };
-    if let Some(mut pr) = store.active_task_pr(&task.id).await.map_err(task_error)? {
-        if pr.branch == branch && pr.is_active() {
-            let now = time::OffsetDateTime::now_utc();
-            pr.abandoned_at = Some(now);
-            pr.updated_at = now;
-            store.settle_task_pr(&pr).await.map_err(task_error)?;
-        }
-    }
-    Ok(())
-}
-
 async fn resolve_task(
     store: &SharedStore,
     repo: Option<&str>,
@@ -81,13 +66,19 @@ async fn historical_branch_task(store: &SharedStore, branch: &str) -> OpsResult<
         .map_err(task_error)
 }
 
+#[derive(Debug)]
+pub struct AbandonOutcome {
+    pub label: String,
+    pub cleaned: bool,
+}
+
 pub fn task_abandon(
     repo: &Path,
     selector: &str,
     force: bool,
     children: Option<loopflow_storage::sqlite::children::ChildPolicy>,
     reason: Option<&str>,
-) -> OpsResult<String> {
+) -> OpsResult<AbandonOutcome> {
     let repo = task_repository(repo, Some(selector))?;
     block_on_task(abandon(&repo, selector, force, children, reason)).map_err(|error| {
         // A refusal wrote nothing, so there is nothing to retry.
@@ -106,7 +97,7 @@ async fn abandon(
     force: bool,
     children: Option<loopflow_storage::sqlite::children::ChildPolicy>,
     reason: Option<&str>,
-) -> OpsResult<String> {
+) -> OpsResult<AbandonOutcome> {
     use loopflow_storage::sqlite::children::ChildPolicy;
 
     let store = task_store().await?;
@@ -153,12 +144,15 @@ async fn abandon(
     }
     // Failed cleanup cannot undo the decision or grant control over live work.
     let cleanup = finish_abandon(&store, &task, force).await;
-    if let Err(error) = cleanup {
+    if let Err(error) = &cleanup {
         crate::journal::request::diagnostic(format_args!(
             "{label} is canceled; retained checkout/PR: {error}"
         ));
     }
-    Ok(label)
+    Ok(AbandonOutcome {
+        label,
+        cleaned: cleanup.is_ok(),
+    })
 }
 
 pub(super) async fn cleanup_abandoned(
@@ -215,28 +209,36 @@ async fn abandon_delivery(
         return Err(task_error("completed Tasks cannot be abandoned"));
     }
     require_idle(store, task)?;
-    if pr.is_some() && super::super::tracker::local_tracker(&store.sqlite, repo).is_some() {
+    // A retirement keeps the branch pinned even after the checkout is gone.
+    let branch = match (&pr, intent) {
+        (Some(pr), _) if pr.merge_commit.is_some() => return Ok(()),
+        (Some(pr), _) => &pr.branch,
+        (None, Some(intent)) => &intent.branch,
+        (None, None) => return Ok(()),
+    };
+    if super::super::tracker::local_tracker(&store.sqlite, repo).is_some() {
         if let Some(issue) = &task.tracker_id {
             require_known_prs(repo, pr.as_ref(), issue.as_str()).await?;
         }
     }
-
-    // Merged history is never recast as abandonment.
-    if let Some(pr) = pr.filter(|pr| pr.merge_commit.is_none()) {
-        let deletion = crate::ops::wt::prepare_delete(repo, &pr.branch, force)?;
-        let prs = crate::ops::abandon::branch_prs(repo, &pr.branch)?;
-        if prs.iter().any(|(_, state)| state == "MERGED") && pr.is_active() {
-            return Err(task_error(format!(
-                "{} merged outside Loopflow; reconcile its Task before abandoning",
-                pr.branch
-            )));
-        }
-        if let Some(intent) = intent {
-            deletion.require_checkout(&intent.branch, Path::new(&intent.checkout))?;
-        }
-        crate::ops::abandon::abandon_prepared(deletion, &NullProgress).await?;
+    let deletion = crate::ops::wt::prepare_delete(repo, branch, force)?;
+    if let Some(intent) = intent {
+        deletion.require_checkout(&intent.branch, Path::new(&intent.checkout))?;
     }
-    Ok(())
+    let prs = crate::ops::abandon::branch_prs(repo, branch)?;
+    if pr.as_ref().is_none_or(TaskPr::is_active) && prs.iter().any(|(_, state)| state == "MERGED") {
+        return Err(task_error(format!(
+            "{branch} merged outside Loopflow; reconcile its Task before abandoning"
+        )));
+    }
+    crate::ops::abandon::close_prs(repo, branch, prs)?;
+    if let Some(mut pr) = pr.filter(TaskPr::is_active) {
+        let now = time::OffsetDateTime::now_utc();
+        pr.abandoned_at = Some(now);
+        pr.updated_at = now;
+        store.settle_task_pr(&pr).await.map_err(task_error)?;
+    }
+    crate::ops::wt::apply_delete(deletion, &NullProgress)
 }
 
 async fn require_known_prs(repo: &Path, pr: Option<&TaskPr>, issue: &str) -> OpsResult<()> {

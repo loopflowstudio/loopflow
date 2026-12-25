@@ -1142,8 +1142,10 @@ lf work complete platform/sync --children rehome
 Abandoning placed Work closes any open PRs, deletes the worktree, local branch,
 remote branch head, and any `refs/lf/scratch/<branch>` backup ref (local and on
 `origin`), and retires its Workspace immediately — whether or not a PR was
-opened. Unstarted Work (no PR, checkout, or branch) cancels offline without
-touching Git or GitHub.
+opened. Save any commits you want to keep on another branch before abandoning.
+A clean checkout can be removed even if its commits were never pushed.
+Unstarted Work (no PR, checkout, or branch) cancels offline without touching
+Git or GitHub.
 
 When cleanup cannot run — uncommitted changes without `--force`, `gh`
 unavailable, an untracked open PR on the tracker issue, or a branch whose PR

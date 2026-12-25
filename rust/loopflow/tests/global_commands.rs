@@ -1299,7 +1299,7 @@ fn resume_rollover_explains_the_decision_and_opens_a_waiting_thread() {
             rusqlite::params![session.id, thread],
         )
         .unwrap();
-        let history = rusqlite::Connection::open(home.join(".lf/history.db")).unwrap();
+        let history = loopflow_storage::history::fixture_writer(&home.join(".lf/loopflow.db"));
         let turn = |seconds: Option<i64>, peak: Option<i64>| {
             history
                 .execute(

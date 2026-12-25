@@ -344,7 +344,7 @@ pub(super) fn backfill_transcript_origins(
     let mut after = 0;
     loop {
         let last = history
-            .write("transcript turn attribution", |tx| {
+            .maintain("transcript turn attribution", |tx| {
                 let last: Option<i64> = tx.query_row(
                     "SELECT MAX(id) FROM (SELECT id FROM turns WHERE id>?1 ORDER BY id LIMIT ?2)",
                     params![after, CONVERT_BATCH],
@@ -354,8 +354,8 @@ pub(super) fn backfill_transcript_origins(
                     stamp_transcript_origins(tx, after + 1, last)?;
                 }
                 Ok(last)
-            })
-            .ok_or_else(|| StoreError::InvalidData("history.db is unavailable".into()))?;
+            })?
+            .flatten();
         let Some(last) = last else {
             return Ok(());
         };
@@ -367,7 +367,7 @@ impl SqliteStore {
     /// Latest turn of the thread this input resumes, by provider time.
     /// Transcript backfill can insert an older turn after its successors.
     pub fn latest_input_thread_turn(&self, input: &str) -> StoreResult<Option<Turn>> {
-        let conn = self.conn.lock().expect("store mutex poisoned");
+        let conn = self.history_conn();
         let mut query = conn.prepare_cached(&format!(
             "SELECT {} FROM session_inputs i CROSS JOIN history.turns t
                  ON t.session_id=i.session_id AND t.provider_thread=i.provider_thread
@@ -555,7 +555,7 @@ impl SqliteStore {
 
     /// The final message history kept for the turn that answered `input`.
     pub fn input_recorded_answer(&self, input: &str) -> StoreResult<Option<String>> {
-        let conn = self.conn.lock().expect("store mutex poisoned");
+        let conn = self.history_conn();
         Ok(conn
             .query_row(
                 "SELECT t.final_message FROM session_inputs c
@@ -571,7 +571,7 @@ impl SqliteStore {
 
     /// Every turn of `session`, in the order they were first recorded.
     pub fn session_turns(&self, session: &str) -> StoreResult<Vec<Turn>> {
-        let conn = self.conn.lock().expect("store mutex poisoned");
+        let conn = self.history_conn();
         let mut query = conn.prepare(&format!(
             "SELECT {} FROM history.turns t WHERE t.session_id=?1 ORDER BY t.id",
             turn_columns("t")

@@ -1477,16 +1477,24 @@ mod tests {
         )
         .unwrap();
         agent("pi");
-        let private = crate::config::files::private_path(&checkout).unwrap();
+        let private = crate::config::files::private_file(&checkout).unwrap().path;
         std::fs::create_dir_all(private.parent().unwrap()).unwrap();
         assert_eq!(
             private,
-            crate::config::files::private_path(repo.path()).unwrap()
+            crate::config::files::private_file(repo.path())
+                .unwrap()
+                .path
         );
         // An external editor's atomic replacement, then removal: neither writes SQLite.
         let replacement = private.with_extension("tmp");
         std::fs::write(&replacement, "agent: opencode\n").unwrap();
         std::fs::rename(&replacement, &private).unwrap();
+        agent("opencode");
+        // Staging alone changes trust, without touching the subscribed YAML.
+        let name = crate::config::files::PRIVATE_FILE;
+        crate::git::git_stdout(repo.path(), &["add", "-f", name]).unwrap();
+        agent("codex");
+        crate::git::git_stdout(repo.path(), &["rm", "--cached", name]).unwrap();
         agent("opencode");
         std::fs::remove_file(&private).unwrap();
         agent("codex");

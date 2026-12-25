@@ -151,6 +151,8 @@ fn work_ls_switches_between_inventory_and_saved_plan_without_git() {
     let outside = tempfile::tempdir().unwrap();
     let read =
         |dir: &std::path::Path, args: &[&str]| isolated_read(dir, tasks.home.path(), args, None);
+    let sync = read(outside.path(), &["work", "sync-status", "--json"]);
+    assert!(serde_json::from_str::<Value>(&sync).unwrap()["channels"].is_array());
     let plain = read(outside.path(), &["work", "ls"]);
     assert!(plain.starts_with("My Work · saved plan\n"), "{plain}");
     let id = tasks.read(&["work", "show", &issue, "--json"])["work"]["id"]

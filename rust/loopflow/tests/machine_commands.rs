@@ -5776,7 +5776,9 @@ fn scratch_notes_move_with_a_task_in_both_directions() {
     let fixture = preview_machines();
     let plan = SharedPlan::cloned(&fixture);
     for path in [&plan.local_path, &plan.remote_path] {
-        let private = loopflow_execution::config::files::private_path(path).unwrap();
+        let private = loopflow_execution::config::files::private_file(path)
+            .unwrap()
+            .path;
         loopflow_execution::config::files::update(&private, |document| {
             loopflow_execution::config::settings::insert(
                 document,

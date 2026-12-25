@@ -1175,7 +1175,7 @@ impl SqliteStore {
 
     /// The Session lf process `process` ran an agent for.
     pub fn process_session(&self, process: &LfProcessId) -> StoreResult<Option<String>> {
-        let conn = self.conn.lock().expect("store mutex poisoned");
+        let conn = self.history_conn();
         Ok(conn
             .query_row(
                 "SELECT id FROM agent_sessions WHERE attached_lf_process_id=?1
@@ -1486,7 +1486,7 @@ impl SqliteStore {
         // A captured input cannot outlive its lf process. Terminal and provider
         // turn evidence describe outcomes; attachment exit events do not own life.
         let inputs = {
-            let mut conn = self.conn.lock().expect("store mutex poisoned");
+            let mut conn = self.history_conn();
             let conn = conn.savepoint()?;
             // `windowed` holds every capture that could start or end in the
             // window, read by range from the window indexes; the exact filters

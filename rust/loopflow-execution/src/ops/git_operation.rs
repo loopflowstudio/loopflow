@@ -44,6 +44,9 @@ pub(crate) struct GitOperationOwner {
     pub head: String,
     pub(crate) target_ref: String,
     pub target_sha: Option<String>,
+    /// Only the supervising re-sync may publish or change stacked PR state.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub resync_pr: Option<loopflow_storage::work::task::TaskPrId>,
     /// Unix seconds when the current holder took the fence. Absent in records
     /// an older executable wrote.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -65,6 +68,10 @@ pub(crate) struct SyncOperation {
 impl SyncOperation {
     pub fn owner(&self) -> &GitOperationOwner {
         &self.owner
+    }
+
+    pub(super) fn mark_resync(&mut self, pr: loopflow_storage::work::task::TaskPrId) {
+        self.owner.resync_pr = Some(pr);
     }
 
     /// Pin the resolved target commit once, after the single fetch. Every later
@@ -203,6 +210,7 @@ fn new_owner(worktree: &Path, target_ref: &str) -> OpsResult<GitOperationOwner> 
         head: rev_parse(worktree, "HEAD")?,
         target_ref: target_ref.to_string(),
         target_sha: None,
+        resync_pr: None,
         locked_at: Some(now_secs()),
     })
 }

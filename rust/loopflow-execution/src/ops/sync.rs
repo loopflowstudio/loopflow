@@ -186,7 +186,7 @@ pub fn sync_with_recovery(
         repo,
         options,
         None,
-        false,
+        SyncPurpose::Local,
         &WorkspaceDelivery::resolve(repo, true)?,
         progress,
     )
@@ -218,7 +218,14 @@ pub(super) fn sync_with_plan_for(
     delivery: &WorkspaceDelivery,
     progress: &impl Progress,
 ) -> OpsResult<SyncVerification> {
-    start_owned_sync(repo, options, Some(plan), false, delivery, progress)
+    start_owned_sync(
+        repo,
+        options,
+        Some(plan),
+        SyncPurpose::Local,
+        delivery,
+        progress,
+    )
 }
 
 /// Integrate and verify an authored diff before publishing a delivery head.
@@ -228,7 +235,14 @@ pub(super) fn sync_for_delivery(
     delivery: &WorkspaceDelivery,
     progress: &impl Progress,
 ) -> OpsResult<SyncVerification> {
-    start_owned_sync(repo, options, None, true, delivery, progress)
+    start_owned_sync(
+        repo,
+        options,
+        None,
+        SyncPurpose::Delivery,
+        delivery,
+        progress,
+    )
 }
 
 /// Continue a local sync after its conflict paths have been resolved.
@@ -245,7 +259,9 @@ pub(super) fn continue_sync_for(
     let result = continue_merge(repo, authorization.owner().target_sha.as_deref())?;
     if result.success {
         verify_control_completion(repo, authorization.owner())?;
-        record_control_task_state(repo, authorization.owner(), delivery)?;
+        if authorization.owner().resync_pr.is_none() {
+            record_control_task_state(repo, authorization.owner(), delivery)?;
+        }
         authorization.complete()?;
         return Ok(());
     }
@@ -293,11 +309,17 @@ pub fn recover_sync(
     )
 }
 
-fn start_owned_sync(
+pub(super) enum SyncPurpose {
+    Local,
+    Delivery,
+    Resync(loopflow_storage::work::task::TaskPrId),
+}
+
+pub(super) fn start_owned_sync(
     repo: &Path,
     options: &SyncOptions,
     plan: Option<&SyncPlan>,
-    for_delivery: bool,
+    purpose: SyncPurpose,
     delivery: &WorkspaceDelivery,
     progress: &impl Progress,
 ) -> OpsResult<SyncVerification> {
@@ -315,6 +337,13 @@ fn start_owned_sync(
     };
     let mut operation = begin_sync_operation(repo, &options.onto)?;
     let target_sha = rev_parse(repo, &options.onto)?;
+    let for_delivery = matches!(purpose, SyncPurpose::Delivery);
+    if let SyncPurpose::Resync(pr) = purpose {
+        if plan.branch != operation.owner().branch || !crate::git::is_clean(repo)? {
+            return Err(OpsError::Message("checkout changed during re-sync".into()));
+        }
+        operation.mark_resync(pr);
+    }
     operation.pin_target(target_sha.clone())?;
     revalidate_start(repo, operation.owner(), plan)?;
 
@@ -352,7 +381,8 @@ fn start_owned_sync(
         )));
     }
 
-    if continue_reused_resolutions(repo, progress)? {
+    // A remembered resolution cannot decide whether this conflict needs judgment.
+    if operation.owner().resync_pr.is_none() && continue_reused_resolutions(repo, progress)? {
         progress.status("Reused recorded conflict resolution");
         return finish_sync(repo, operation, &expected, options.push, delivery);
     }
@@ -400,8 +430,19 @@ fn finish_sync(
         // Sync owns a force-push path rather than the ordinary commit helper,
         // but it must cross the same Task settlement fence first.
         let _mutation = crate::ops::task::lock_task_pr_mutation(repo)?;
-        task_delivery::clear_task_pr_merge_before_head_mutation_for(repo, false, &delivery.task)?;
-        push_synced_branch(repo, &verification.branch, &verification.head)?;
+        let owner = operation.owner();
+        let lease = if let Some(pr) = &owner.resync_pr {
+            super::pr_resync::require_unarmed(repo, delivery, pr, &owner.head)?;
+            Some(owner.head.as_str())
+        } else {
+            task_delivery::clear_task_pr_merge_before_head_mutation_for(
+                repo,
+                false,
+                &delivery.task,
+            )?;
+            None
+        };
+        push_synced_branch(repo, &verification.branch, &verification.head, lease)?;
         crate::git::scratch::back_up(repo);
         crate::ops::commit::verify_remote_branch_head(
             repo,
@@ -509,7 +550,7 @@ fn record_control_task_state(
     if let Some(stacked) = crate::ops::task::task_stack_for(repo, &delivery.task)? {
         let clear_parent =
             stacked.parent == crate::ops::task::StackParentPr::Merged || onto_default;
-        if clear_parent {
+        if clear_parent && owner.resync_pr.is_none() {
             let _mutation = crate::ops::task::lock_task_pr_mutation(repo)?;
             task_delivery::clear_task_pr_merge_before_head_mutation_for(
                 repo,
@@ -567,18 +608,31 @@ fn revalidate_start(repo: &Path, owner: &GitOperationOwner, plan: &SyncPlan) -> 
     Ok(())
 }
 
-fn push_synced_branch(repo: &Path, branch: &str, expected_head: &str) -> OpsResult<()> {
+fn push_synced_branch(
+    repo: &Path,
+    branch: &str,
+    expected_head: &str,
+    original: Option<&str>,
+) -> OpsResult<()> {
     let reference = format!("refs/heads/{branch}");
     let remote = git(repo, &["ls-remote", "--heads", "origin", &reference])?;
     if remote.split_whitespace().next() == Some(expected_head) {
         return Ok(());
     }
-    let lease = if remote.trim().is_empty() {
+    let lease = if let Some(original) = original {
+        format!("--force-with-lease={reference}:{original}")
+    } else if remote.trim().is_empty() {
         // Deletion leaves a stale tracking ref. Require absence atomically so a
         // concurrently recreated branch cannot be overwritten.
         format!("--force-with-lease={reference}:")
     } else {
         "--force-with-lease".to_string()
+    };
+    // An unattended push must publish exactly what passed verification, even
+    // if another writer advanced the local branch during the GitHub read.
+    let refspec = match original {
+        Some(_) => format!("{expected_head}:{reference}"),
+        None => reference,
     };
     // The push holds the sync fence, so let Git abort an HTTP transfer that
     // stalls below 1 B/s for five minutes rather than holding it forever.
@@ -593,7 +647,7 @@ fn push_synced_branch(repo: &Path, branch: &str, expected_head: &str) -> OpsResu
             &lease,
             "-u",
             "origin",
-            &reference,
+            &refspec,
         ],
     )
     .map(|_| ())

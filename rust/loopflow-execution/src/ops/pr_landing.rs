@@ -718,13 +718,13 @@ where
 
 /// One observer reconciles a landing at a time; others return and leave it to
 /// that observer. It never excludes writers in the checkout.
-fn lock_landing(landing: &PrLanding) -> OpsResult<Option<Arc<File>>> {
+pub(super) fn lock_landing(worktree: &Path) -> OpsResult<Option<Arc<File>>> {
     let lock = OpenOptions::new()
         .create(true)
         .truncate(false)
         .read(true)
         .write(true)
-        .open(crate::git::absolute_git_dir(&landing.worktree)?.join("lf-pr-landing.lock"))?;
+        .open(crate::git::absolute_git_dir(worktree)?.join("lf-pr-landing.lock"))?;
     match FileExt::try_lock_exclusive(&lock) {
         Ok(()) => Ok(Some(Arc::new(lock))),
         Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => Ok(None),
@@ -760,7 +760,7 @@ async fn check_landing(
     super::workspace::require_landing_workspace(&store.sqlite, landing)?;
     // Acquire the OS lock before changing the lease. A canceled async repair
     // retains this lock in its blocking worker until that worker really exits.
-    let Some(ownership) = lock_landing(landing)? else {
+    let Some(ownership) = lock_landing(&landing.worktree)? else {
         return Ok(());
     };
     let now = OffsetDateTime::now_utc();

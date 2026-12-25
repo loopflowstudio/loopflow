@@ -16,6 +16,7 @@ pub mod plan_hub;
 pub mod planning_sync;
 mod pr;
 pub mod pr_landing;
+pub mod pr_resync;
 mod progress;
 mod read_retry;
 pub mod recovery;

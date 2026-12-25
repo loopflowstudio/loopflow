@@ -69,9 +69,11 @@ names the exact path and branch to restore before launching.
 
 ## The Task is idle, but waiting on something
 
-Read the Run's state separately from Work ownership (`lf work claim`,
-`lf work unassign`). Start by finding the primary Run and Workspace on this
-Machine. The Work brief and comments are still available when nothing is live.
+A claimed Task can be idle without a live step (`lf work claim` takes ownership
+without starting a Run; `lf work unassign` releases its Run, Workspace, and Flow
+position back to `unstarted`). Start by finding the primary Run and Workspace on
+this Machine. The Work brief and comments are still available when nothing is
+live.
 
 ```bash
 lf work show WORK

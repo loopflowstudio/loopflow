@@ -75,7 +75,7 @@ lf work show LOO-12 --json                     # saved brief, active run_id, and
 lf run pause <RUN_ID> --stop                   # stop its running Flow; stay in Working
 lf run pause <RUN_ID>                          # pause the Run and keep the conversation open
 lf run LOO-12                                  # continue from the saved step
-lf work unassign LOO-12                        # release ownership; stops CI repair
+lf work unassign LOO-12                        # push branch, remove checkout, return to unstarted
 ```
 
 `lf steer` names the running Flow step or batch first.
@@ -182,12 +182,64 @@ At a landing stop with Auto off, turn on Auto (`lf work update LOO-12 --auto on`
 and run `lf run LOO-12` to land. At the end, use
 `lf work complete LOO-12`.
 
-Unassign clears the pause once cleanup settles. Complete, abandon, and reopen
-also clear it. A move carries the pause to the destination, including a pause
-issued while the source is pushing the Workspace. A pause issued after the
-payload was sent can need a retry when the Workspace arrives.
+[Unassigning](#unassign-a-task) clears the pause and releases the checkout.
+Complete, abandon, and reopen also clear it. A move carries the pause to the
+destination, including a pause issued while the source is pushing the
+Workspace. A pause issued after the payload was sent can need a retry when the
+Workspace arrives.
 
 Use `lf run pause <run-id> --stop` to stop the current Run and allow another to start.
+
+### Unassign a Task
+
+Unassign a Task (`lf work unassign LOO-12`) to hand it back to the backlog with
+only its remote branch (and any GitHub PR on that branch) remaining:
+
+```text
+$ lf work unassign LOO-12
+Unowned
+  Dec 25 13:40  unassign  Lee on lee-mbp
+
+$ lf work ls LOO-12
+loopflow · open Work
+LOO-12 · Unstarted · Retry budget
+```
+
+Unassigning runs on the Machine holding the claim and settles everything local
+before clearing ownership:
+
+- **Stops local work.** Stops any running Flow, step processes, PR landing
+  watch, Auto-Ship and GitHub auto-merge arming, live bound Sessions, and
+  workspace shells. Clears the Task's Flow position, pause, attendance, and
+  local Workspace so the Task leaves `lf machine state` and returns to
+  **Unstarted** (`Backlog`). In Linear, the assignee clears and the issue moves
+  back to an unstarted state; Asana clears the assignee.
+- **Preserves commits, PR, and history.** Uncommitted worktree changes
+  (excluding `.lf/scratch/`) are committed and pushed to `origin/<branch>`, and
+  `.lf/scratch/` notes are backed up to `refs/lf/scratch/<branch>` when
+  [`scratch.backup`](ops.md#working-notes) is enabled. The local worktree and
+  local branch are then removed, leaving `origin/<branch>` and any open GitHub
+  PR untouched. Saved conversation and Run history
+  (`lf session ls --work LOO-12`, `lf run ls --work LOO-12`) stay readable.
+- **Refuses rather than dropping work.** Unassigning refuses without removing
+  the checkout or releasing ownership if another person holds the claim, if run
+  from a Session bound to that Task, if an outgoing `lf work move` is in
+  flight, if the checkout is mid-rebase/merge/cherry-pick/bisect, on a detached
+  HEAD, on the default branch, or in a repository with no `origin` remote, if an
+  unrelated unbound Session is running in that worktree, if a process fails to
+  stop, or if committing or pushing fails. Fix the blocker and run
+  `lf work unassign LOO-12` again. Re-running it on an already-unowned Task that
+  still has a local checkout or primary Run finishes releasing it.
+
+**Picking it up again.** `lf work claim LOO-12` takes ownership without creating
+a checkout (so it works offline, on a hub, or from Mobile). The next
+`lf worktree create --work LOO-12` or `lf run LOO-12` fetches and checks out
+`origin/<branch>` fresh, re-attaches its open PR, and starts the Flow at
+`start`. Pass `--name <branch>` to choose another branch name instead (a new
+name starts fresh from the default branch). If a tracker-linked Task used a
+custom `--name` with no open PR, unassign notes that the pushed branch stays on
+`origin` while the next checkout uses the tracker's branch name unless you pass
+`--name`.
 
 ## See where everything stands
 
@@ -452,10 +504,11 @@ Run, clears `attended` on its Machine, and removes its waiting checkpoints from
 `lf ready`. A Workspace or Session can still keep the Task in
 `lf machine state`. See [Execution reads and writes](server.md#execution-reads-and-writes).
 
-`lf work reopen` works on both done and abandoned Tasks. It restores the Task
-to `started` (or `unstarted` if it never ran) and turns auto off. If the Task
-was parked mid-Flow and no newer primary Run exists, reopening restores the
-Run with a fresh step ID and the Work's next generation. A delayed reply to
+`lf work reopen` works on both done and abandoned Tasks. It restores an owned
+Task to `started` (or `unstarted` if it never ran or is unassigned) and turns
+auto off. If the Task was parked mid-Flow when it ended and no newer primary Run
+exists, reopening restores the Run with a fresh step ID and the Work's next
+generation. A delayed reply to
 the old checkpoint cannot advance it. The abandoned attempt's closed PR stays
 in the Task's history. `Workspace.pull_request`, `landing`, and `ci_incident`
 are scoped strictly to one Workspace, so a fresh Workspace never inherits an
@@ -481,7 +534,7 @@ own hub (`Hub this Machine.`).
 lf repo tracker                    # how this repository's plan travels, and what's unsent
 lf machine hub sync                # ask the local server to exchange the plan with its hub now
 lf work claim LOO-12               # claim ownership; previous owner's Sessions are notified
-lf work unassign LOO-12            # clear ownership; history stays intact
+lf work unassign LOO-12            # push branch, remove checkout, clear ownership; history stays intact
 ```
 
 ### Through a hub Machine
@@ -979,6 +1032,7 @@ tracker:
 | Create, edit, steer, complete, reorder, or delete | The same change |
 | File a follow-up from a Task | A sub-issue of that Task's issue (Linear) or a subtask (Asana) |
 | Start work on the Task | Issue moves to In Progress |
+| Unassign the Task (`lf work unassign`) | Assignee clears; issue moves to unstarted (Linear) while keeping its branch and PR |
 | Open, land, or abandon its PR | One linked PR on the issue, updated as its state changes |
 
 Link a [tracker Project](#tracker-links) to place descendant Work there. A
@@ -1376,7 +1430,7 @@ puts the Task at that marker. See [Orchestration](orchestration.md#where-a-perso
 
 **Membership and lifecycle.** A [follow-up](#file-follow-ups-from-a-task) lives
 under its parent Task, inheriting its parent's settings, memory, and
-tracker links. A parent's children move with it. Use `lf work update LOO-14 --parent billing` to place Work under `billing` or `--parent none` to place it under the repository. Use `lf work move LOO-14 --to mini` (`--machine` is an alias) to transfer its Workspace and execution to another Machine. A Task keeps one Workspace and one current PR at a time, with PRs over time:
+tracker links. A parent's children move with it. Use `lf work update LOO-14 --parent billing` to place Work under `billing` or `--parent none` to place it under the repository. Use `lf work move LOO-14 --to mini` (`--machine` is an alias) to transfer its Workspace and execution to another Machine, or `lf work unassign LOO-14` to release ownership and its local checkout ([Unassign a Task](#unassign-a-task)). A Task keeps one Workspace and one current PR at a time, with PRs over time:
 once a PR merges on a Task that stays open (conducting children, or after
 `lf work reopen`), `lf run <ID> --from <step>` (or `lf submit`) starts
 the next pass and opens the next PR linked to the same issue.

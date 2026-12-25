@@ -15,6 +15,7 @@ async fn deliver_owner(store: &Store, repo: &Path, owner: &ActionOwner) {
         store,
         &repo.to_string_lossy(),
         crate::ops::tracker::drain::Scope::Only(owner),
+        None,
     )
     .await
     .unwrap();
@@ -47,6 +48,36 @@ fn action(store: &Store, task: &Task, kind: ActionKind) -> TrackerAction {
         .into_iter()
         .rfind(|action| action.kind == kind)
         .unwrap()
+}
+
+#[test]
+fn claim_spends_one_deadline_on_the_viewer_and_queued_edits() {
+    use crate::ops::task_ownership::{change, OwnershipChange};
+    use std::time::{Duration, Instant};
+
+    with_planning_task(|runtime, fixture, repo, task, state| {
+        rename(&fixture.store, task, "Still queued");
+        runtime.block_on(state.lock()).response_delay = Some(Duration::from_secs(60));
+        let mut diagnostics = Vec::new();
+        let start = Instant::now();
+        crate::journal::request::diagnostics(&mut diagnostics, || {
+            change(repo, &task.identifier, OwnershipChange::Claim)?;
+            Ok(())
+        })
+        .unwrap();
+        let elapsed = start.elapsed();
+        assert!(elapsed < Duration::from_secs(6), "{elapsed:?}");
+        let output = String::from_utf8(diagnostics).unwrap();
+        assert!(
+            output.contains("Linear viewer unavailable (request timed out)"),
+            "{output}"
+        );
+        assert!(fixture.store.sqlite.task_claimed_here(&task.id).unwrap());
+        assert_eq!(
+            action(&fixture.store, task, ActionKind::Field).phase,
+            ActionPhase::Queued
+        );
+    });
 }
 
 #[test]

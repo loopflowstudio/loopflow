@@ -254,7 +254,8 @@ pub async fn steer(
             delivery
         }
         Some((machine, reason)) => {
-            planning_sync::sync_saved(store, &repo, Some(&owner)).await;
+            planning_sync::sync_saved(store, &repo, Some(&owner), planning_sync::save_deadline())
+                .await;
             let name = machine.name();
             let carrier = store.sqlite.comment_carrier(&task.id, &comment)?;
             let (reached, sentence) = match carrier {

@@ -1,6 +1,6 @@
 #if os(macOS)
 import AppKit
-import LoopflowDesign
+@testable import LoopflowDesign
 import SwiftUI
 import Testing
 @testable import LoopflowMac
@@ -8,6 +8,18 @@ import Testing
 @MainActor
 @Suite("Work window frame invariants")
 struct WindowFrameInvariantTests {
+    @Test func fullScreenIgnoresTransientTitlebarAndTrafficLights() {
+        let merged: NSWindow.StyleMask = [.titled, .fullSizeContentView]
+        let windowed = WindowChrome(styleMask: merged, titlebarHeight: 40, zoomButtonMaxX: 69)
+        #expect(windowed.topInset == 40 && windowed.leadingControlsMaxX == 69)
+        for height: CGFloat in [0, 40] {
+            let full = WindowChrome(styleMask: merged.union(.fullScreen), titlebarHeight: height,
+                                    zoomButtonMaxX: height == 0 ? nil : 69)
+            #expect(full.isMergedTitleBar)
+            #expect(full.topInset == 32 && full.leadingControlsMaxX == 0)
+        }
+    }
+
     @Test(.timeLimit(.minutes(1)), arguments: [false, true])
     func workWindowKeepsItsFrameInEveryState(lowDisk: Bool) async throws {
         LoopflowDesign.bootstrapLoopflowApp()

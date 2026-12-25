@@ -424,7 +424,7 @@ beside your conversation.
 | **⌘⇧U** | Jump to the next live waiting item (checkpoint addressed to you or blocked landing) |
 | **⌘[** / **⌘]** | Step Back / Forward across Repos, Machines, panes, and scroll positions |
 | **⌘1–9** | Open the 1st–9th Work in sidebar order, even with the sidebar hidden |
-| **⌘W** | Close the window. Attendance stays the same. |
+| **⌘W** | Close the window. Attendance stays the same. Click the Dock icon to reopen the same Work or restore a minimized window. |
 | **⌘Z** | Undo the last sidebar **Unattend** or **Complete** batch (when not typing in a text field, terminal, or web view) |
 | **⇧⌘↩** | Toggle pane zoom |
 | **⌘⇧G** | Switch the focused interactive Session pane between **Chat** and **TUI** |

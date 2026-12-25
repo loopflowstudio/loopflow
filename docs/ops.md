@@ -98,12 +98,14 @@ gh pr close                                      # close the PR and keep the Tas
 ### Working notes
 
 ```bash
-# In the Task checkout for LOO-12
+# After prune removes alice/notes, inspect the saved plan or restore the checkout
+git show refs/lf/pruned-scratch/alice/notes:plan.md
+lf worktree create notes
+
+# In a Task checkout, optionally back up notes to origin for other Machines
 lf set --local scratch.backup true
 printf '# Plan\n' > .lf/scratch/plan.md
 lf commit -m "retry budget"              # push source changes and back up notes
-
-# From a fresh clone or after removing the local worktree
 lf worktree create --work LOO-12         # restore notes into an empty .lf/scratch/
 ```
 
@@ -114,6 +116,14 @@ to every linked worktree. Git keeps tracking existing files, and top-level
 Agents, `lf page show`, and Desktop’s Open & Scratch
 rail show the working notes. Recent edits postpone stale checkout pruning.
 
+- **Local snapshot on prune.** When `lf worktree prune` removes a checkout on a
+  named branch, it snapshots untracked regular files under `.lf/scratch/` to
+  `refs/lf/pruned-scratch/<branch>` in the local clone before removing the
+  worktree. This requires no setting or push. Detached checkouts pruned with
+  `--all` skip note saving. If saving fails (for example, a
+  symlinked `.lf/scratch/`, an unreadable note, or more than 2,000 entries),
+  prune retains the worktree and reports the failure (`lf worktree rm --force
+  <branch>` discards it).
 - **Backup on `origin`.** Backup starts off. Use `lf set --local scratch.backup true`
   for a clone and its linked worktrees, or `lf set --global scratch.backup true`
   for all clones on this Machine. With backup enabled, publishing a feature or
@@ -121,17 +131,23 @@ rail show the working notes. Recent edits postpone stale checkout pruning.
   `refs/lf/scratch/<branch>` on `origin`.
   This covers a push through `lf commit`, `lf sync`, `lf publish`, `lf submit`,
   `lf land`, or a Task move checkpoint. The backup leaves the index, working
-  tree, and PR diff untouched. Unchanged notes add no commit. Clearing all
-  notes records an empty snapshot so a fresh checkout does not resurrect them.
-- **Restore and cleanup.** Any clone can restore notes from `origin` when
-  placing that branch with `lf worktree create`. Restore fills an empty `.lf/scratch/`
-  and leaves existing notes and tracked files untouched.
+  tree, and PR diff untouched.
+- **Restore and cleanup.** `lf worktree create` (for a named branch or
+  `--work <ID>`) restores notes into an empty `.lf/scratch/` and leaves
+  existing notes and tracked files untouched. A new standalone branch uses
+  only the local snapshot. Other checkouts prefer `refs/lf/scratch/<branch>`
+  on `origin` and fall back to the local snapshot. Both kinds of backup skip
+  unchanged notes and record an empty snapshot when you clear all notes.
+  If the local copy is newer, list snapshots with
+  `git for-each-ref refs/lf/pruned-scratch/` and read them with `git show` as above.
   Loopflow passes the refspec on its own fetches instead of editing
   `remote.origin.fetch`, so plain `git fetch` and `git branch -r` stay clean.
-  Checkout retirement deletes the remote ref even if GitHub already removed the
-  branch head. This includes `lf worktree rm` and checkout cleanup after Task
-  completion or abandonment. A merge keeps the backup while the checkout stays
-  open. To clear a backup after manual branch and checkout removal, run
+  Checkout retirement deletes both `refs/lf/pruned-scratch/<branch>` and any
+  `refs/lf/scratch/<branch>` backup even if GitHub already removed the branch
+  head. This includes `lf worktree rm` (pass the full `<branch>` name once the
+  checkout is already gone) and checkout cleanup after Task completion or
+  abandonment. A merge keeps the backup while the checkout stays open. To clear
+  a remote backup after manual branch and checkout removal, run
   `git push origin --delete refs/lf/scratch/<branch>`.
 - **Direct carry between Machines.** Task moves
   (`lf work move`), Session send and receive with a checkout, remote launches,
@@ -466,8 +482,8 @@ Returned modal-1 (2 sessions copied; ceiling estimate $0.24)
   ```
 
   Gitignored working notes under `.lf/scratch/` (which are copied home from
-  every inspected checkout before deletion) and internal `refs/lf/scratch/*`
-  and `refs/lf/turns/*` refs do not block give-back. Pass `--force` to discard
+  every inspected checkout before deletion) and internal `refs/lf/scratch/*`,
+  `refs/lf/pruned-scratch/*`, and `refs/lf/turns/*` refs do not block give-back. Pass `--force` to discard
   listed unpushed or unverified work and delete the sandbox anyway. Refusal
   keeps the sandbox running only until its provider hard deadline or spending
   cap; a provider deadline or preemption still ends the sandbox and can lose

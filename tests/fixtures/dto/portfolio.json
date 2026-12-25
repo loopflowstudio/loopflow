@@ -3,8 +3,8 @@
   "mode": "manual",
   "root": "/src",
   "repos": [
-    { "path": "/src/loopflow", "error": null },
-    { "path": "/other/missing", "error": "Repository unavailable" }
+    { "path": "/src/loopflow", "explicitly_added": true, "error": null },
+    { "path": "/other/missing", "explicitly_added": true, "error": "Repository unavailable" }
   ],
   "error": null
 }

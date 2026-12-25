@@ -382,6 +382,8 @@ fn unsafe_root_state_channels_and_collisions_stop_before_backup() {
         ("task_comments", format!("INSERT INTO task_comments(id,task_id,body,author) VALUES('new','{SOURCE}','private','{{}}')")),
         ("usage_daily_rollups", format!("INSERT INTO usage_daily_rollups(machine_id,day,work_id,skill,agent,turn_count,priced_turns,metered_turns,input_tokens,cached_input_tokens,cache_write_tokens,output_tokens,reasoning_tokens,updated_at)
               VALUES('here','day','{SOURCE}','test','test',0,0,0,0,0,0,0,0,1)")),
+        ("usage_hourly_rollups", format!("INSERT INTO usage_hourly_rollups(machine_id,hour,work_id,skill,agent,turn_count,priced_turns,metered_turns,input_tokens,cached_input_tokens,cache_write_tokens,output_tokens,reasoning_tokens,updated_at)
+              VALUES('here','hour','{SOURCE}','test','test',0,0,0,0,0,0,0,0,1)")),
         ("tasks", format!("INSERT INTO tasks(id,repository_id,issue_identifier,created_at,short_name) VALUES('other','{TARGET}','other',1,'WAVE')")),
         ("workspaces", format!("INSERT INTO workspaces(work_id,repo_id,path) VALUES('{LOCAL}','{TARGET}','/elsewhere')")),
         ("workspaces", format!("UPDATE workspaces SET work_id='{TARGET}' WHERE ended_at IS NOT NULL")),

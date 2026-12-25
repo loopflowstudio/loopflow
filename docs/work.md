@@ -567,9 +567,10 @@ probe · saved plan
 ```
 
 The CLI asks peers in parallel with a three-second deadline per peer.
-If a peer fails to answer, the server can use a cached reading from a live
-subscription. If any Machine has no reading, the CLI prints the full tree
-followed by `Nothing set aside. No reading from <machine> (unreachable: …)`.
+If a peer is offline, its [last saved reading](server.md#machine-routing) keeps
+stale repositories set aside across server restarts. If any Machine has no usable
+reading, including after an SSH identity mismatch, the CLI prints the full
+tree followed by `Nothing set aside. No reading from <machine> (unreachable: …)`.
 If the fleet read itself fails, the tree ends with
 `Set-aside standing unavailable: <error>`.
 

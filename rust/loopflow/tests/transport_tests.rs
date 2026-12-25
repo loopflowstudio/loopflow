@@ -4291,15 +4291,14 @@ fn a_slow_antigravity_wake_keeps_its_original_steer_after_the_claim_expires() {
     fixture.wait_file("term-received");
 
     // Expire the claim and save another steer while the outgoing provider is still held.
-    assert_eq!(
-        sql.execute(
+    let original_id = sql
+        .query_row(
             "UPDATE steer_delivered SET claimed_at=claimed_at-60
-             WHERE session_id=?1 AND delivered_at IS NULL",
+             WHERE session_id=?1 AND delivered_at IS NULL RETURNING steer_id",
             [&session],
+            |row| row.get::<_, String>(0),
         )
-        .unwrap(),
-        1
-    );
+        .unwrap();
     let store = loopflow_execution::store::open_sqlite(&home.join("loopflow.db")).unwrap();
     let late = store
         .save_session_steer(
@@ -4320,6 +4319,16 @@ fn a_slow_antigravity_wake_keeps_its_original_steer_after_the_claim_expires() {
     assert_eq!(reader.session.as_str(), session);
     assert!(!reader.delivered);
     assert_eq!(reader.start_failure, None);
+    // The replacement stub skips its first hook, so confirm the opening
+    // steer here and withdraw the late steer before either can wake a new child.
+    let original_id = loopflow_model::id::SteerId::parse(&original_id).unwrap();
+    store
+        .deliver_session_steers(&session, &[original_id])
+        .unwrap();
+    assert!(matches!(
+        store.retract_steer(&late.id).unwrap(),
+        Some(loopflow_storage::steer::SteerRetraction::Retracted { .. })
+    ));
     view.keyboard
         .as_mut()
         .unwrap()

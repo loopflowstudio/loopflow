@@ -427,6 +427,22 @@ Returned modal-1 (2 sessions copied; ceiling estimate $0.24)
   in `lf machine ondemand ls` and `lf machine ondemand end` is labeled as a ceiling estimate.
   In rental JSON, `ceiling_estimate_usd` gives that estimate. Rentals created
   before Modal limits were recorded keep their original `cost_usd`.
+- The first Modal rental creates a **shared build cache** on Modal Volume v2
+  `loopflow-build-cache`. Every Modal rental mounts it at `/cache/build`.
+  If a v1 Volume already has that name, rename or delete it before renting.
+  Modal bills storage separately from `--max-usd` and `--max-usd-per-hour`.
+  The 20 GB cache limit applies to each sandbox's view of the Volume.
+
+  Rust builds reuse registry dependencies and proc macros through `sccache`.
+  Expect workspace crates and binaries to rebuild. Crate downloads,
+  `CARGO_HOME`, and `target/` stay local. If the write probe fails at boot,
+  SSH still starts and builds use plain `rustc`. The same compiler fallback
+  applies if the cache server is unreachable.
+
+  To check for hits, build the same project in a second rental and run
+  `sccache --show-stats`. Look for `Cache hits` and the cache location
+  `/cache/build/sccache`. All rentals in the account can write to this cache.
+  See [Security](security.md#stored-and-transmitted-data) before running untrusted code.
 - A rental receives the repository plan before it runs the Task. It can file
   follow-ups in other Waves and Tasks with no Wave.
 - If a remote launch fails, Loopflow asks the destination whether a Flow

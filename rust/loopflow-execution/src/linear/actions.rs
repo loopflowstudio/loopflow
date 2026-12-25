@@ -9,14 +9,14 @@ use serde_json::{json, Value};
 
 use super::{parse_project_document, LinearClient, LinearError, LinearResult, OrderedIssue};
 use crate::ops::tracker::{
-    creation_id, ingest_project_readback, ingest_task, issue_project, membership_project, message,
-    now, observed_project, observed_task, opening_state, remote_parent, remote_project,
-    remote_task, repository_scope, target_state, value, values, MutationReply, Sent,
+    creation_id, ingest_project_readback, ingest_task, issue_project, message, now,
+    observed_project, observed_task, opening_state, remote_parent, remote_project, remote_task,
+    repository_scope, target_state, value, values, MutationReply, Sent,
 };
 use crate::ops::OpsResult;
 use crate::store::Store;
-use loopflow_model::durable::{ProjectId, TaskId};
 use loopflow_model::plan::{ProjectStatus, WorkValue};
+use loopflow_model::{durable::TaskId, id::WorkId};
 use loopflow_storage::planning::rules::Observed;
 use loopflow_storage::planning::{StateHistory, TrackerProject};
 use loopflow_storage::planning_sync::TrackerKind;
@@ -196,7 +196,7 @@ impl LinearClient {
     async fn project_field(
         &self,
         store: &Store,
-        project: &ProjectId,
+        project: &WorkId,
         action: &TrackerAction,
     ) -> OpsResult<Sent> {
         let external = action_project(store, project, action).await?;
@@ -287,7 +287,7 @@ impl LinearClient {
     async fn order(
         &self,
         store: &Store,
-        project: &ProjectId,
+        project: &WorkId,
         action: &TrackerAction,
     ) -> OpsResult<Sent> {
         let external = action_project(store, project, action).await?;
@@ -596,7 +596,7 @@ impl LinearClient {
         &self,
         store: &Store,
         repo: &Path,
-        project: &ProjectId,
+        project: &WorkId,
         action: &TrackerAction,
     ) -> OpsResult<Option<Observed>> {
         let external = action_project(store, project, action).await?;
@@ -612,14 +612,14 @@ impl LinearClient {
         &self,
         store: &Store,
         repo: &Path,
-        project: &ProjectId,
+        project: &WorkId,
         action: &TrackerAction,
     ) -> OpsResult<Option<Observed>> {
         let external = action_project(store, project, action).await?;
         let items = self.list_items(&external).await.map_err(message)?;
         if store
             .sqlite
-            .project_destination(project, action.tracker)
+            .work_project(project, action.tracker)
             .map_err(message)?
             .as_deref()
             != Some(external.as_str())
@@ -676,18 +676,18 @@ async fn project_id(store: &Store, project: Option<&str>) -> OpsResult<Option<St
         return Ok(None);
     };
     Ok(Some(
-        membership_project(store, project, TrackerKind::Linear).await?,
+        remote_project(store, project, TrackerKind::Linear).await?,
     ))
 }
 
 async fn action_project(
     store: &Store,
-    project: &ProjectId,
+    project: &WorkId,
     action: &TrackerAction,
 ) -> OpsResult<String> {
     match action.project_destination() {
         Some(external) => Ok(external.to_owned()),
-        None => remote_project(store, project, action.tracker).await,
+        None => remote_project(store, project.as_str(), action.tracker).await,
     }
 }
 

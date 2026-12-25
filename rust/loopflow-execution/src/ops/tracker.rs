@@ -581,7 +581,7 @@ pub(crate) async fn remote_parent(
 }
 
 /// The tracker id of a bound Project.
-pub(crate) async fn membership_project(
+pub(crate) async fn remote_project(
     store: &Store,
     work: &str,
     tracker: TrackerKind,
@@ -589,20 +589,6 @@ pub(crate) async fn membership_project(
     let work = WorkId::parse(work).map_err(message)?;
     crate::store::run_sqlite(&store.sqlite, move |sqlite| {
         sqlite.work_project(&work, tracker)
-    })
-    .await
-    .map_err(message)?
-    .ok_or_else(|| message("Project has no tracker link"))
-}
-
-pub(crate) async fn remote_project(
-    store: &Store,
-    project: &loopflow_model::durable::ProjectId,
-    tracker: TrackerKind,
-) -> OpsResult<String> {
-    let project = project.clone();
-    crate::store::run_sqlite(&store.sqlite, move |sqlite| {
-        sqlite.project_destination(&project, tracker)
     })
     .await
     .map_err(message)?

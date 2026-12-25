@@ -1,6 +1,6 @@
 //! Accept supplied Linear facts and canonical Work in one SQL transaction.
 
-use super::tracker_actions::{self, ActionKind, TrackerAction};
+use super::tracker_actions::{self, ActionKind, TrackerAction, PROJECT_ACTION};
 use super::work_tree::project_binding;
 use super::{self as sqlite, planning_write, SqliteStore};
 use crate::planning::{
@@ -8,7 +8,7 @@ use crate::planning::{
 };
 use crate::planning_sync::TrackerKind;
 use crate::{StoreError, StoreResult};
-use loopflow_model::durable::{ProjectId, TaskId};
+use loopflow_model::durable::TaskId;
 use loopflow_model::id::{WaveId, WorkId};
 use loopflow_model::plan::{Disposition, LinkBinding, PlanField, WorkValue as Edit};
 use rusqlite::{named_params, params, Connection, OptionalExtension, Transaction};
@@ -164,10 +164,10 @@ fn save_work_project(
         }
         if existing {
             let unresolved = tx
-                .prepare_cached(
+                .prepare_cached(&format!(
                     "SELECT 1 FROM tracker_actions WHERE work_id=?1 AND tracker=?2
-                 AND project_id IS NOT NULL AND phase='sent'",
-                )?
+                 AND {PROJECT_ACTION} AND phase='sent'"
+                ))?
                 .exists(params![work, provider])?;
             if unresolved {
                 return Err(StoreError::InvalidData(format!(
@@ -193,8 +193,8 @@ fn save_work_project(
                 }
             }
             tx.execute(
-                "UPDATE tracker_actions SET phase='retired',error='linked to an existing tracker Project'
-                 WHERE work_id=?1 AND tracker=?2 AND project_id IS NOT NULL AND phase='queued'",
+                &format!("UPDATE tracker_actions SET phase='retired',error='linked to an existing tracker Project'
+                 WHERE work_id=?1 AND tracker=?2 AND {PROJECT_ACTION} AND phase='queued'"),
                 params![work, provider],
             )?;
         } else if linked.is_some() {
@@ -239,13 +239,8 @@ fn save_work_project(
     }
     accept_project(&tx, &repo, project, observed_at, provider)?;
     if !existing && linked.is_none() && tracker == TrackerKind::Linear {
-        let handle = super::work_records::project_handle("?1");
-        let own: Option<String> = tx
-            .prepare_cached(&format!("SELECT {handle}"))?
-            .query_row([work], |row| row.get(0))?;
-        if let Some(own) = own {
-            super::planning_order::send_local_order_in(&tx, &ProjectId::from_raw(own))?;
-        }
+        let id = WorkId::parse(work).map_err(|e| StoreError::InvalidData(e.to_string()))?;
+        super::planning_order::send_local_order_in(&tx, &id)?;
     }
     tx.commit()?;
     Ok(())
@@ -276,8 +271,8 @@ pub fn unlink_work_project(
             planning_write::WriteOrigin::Local,
         )?;
         tx.execute(
-            "UPDATE tracker_actions SET phase='retired',error='the tracker Project was unlinked'
-             WHERE work_id=?1 AND tracker=?2 AND project_id IS NOT NULL AND phase='queued'",
+            &format!("UPDATE tracker_actions SET phase='retired',error='the tracker Project was unlinked'
+             WHERE work_id=?1 AND tracker=?2 AND {PROJECT_ACTION} AND phase='queued'"),
             params![work, provider],
         )?;
     }
@@ -365,11 +360,10 @@ pub fn accept_issue_readback(
     Ok(())
 }
 
-/// A Wave's whole tracker inventory: the Project its Project links and that
-/// Project's issues.
+/// Accept the linked Linear Project and the complete list of its issues.
 pub fn accept_linear_inventory_in(
     store: &SqliteStore,
-    wave: &WaveId,
+    work: &str,
     inventory: &ProjectInventory,
     observed_at: i64,
 ) -> StoreResult<()> {
@@ -377,11 +371,11 @@ pub fn accept_linear_inventory_in(
     let tracker = TrackerKind::Linear.as_str();
     let mut conn = store.conn.lock().expect("store mutex poisoned");
     let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-    let repo = work_repo(&tx, wave.as_str())?;
+    let repo = work_repo(&tx, work)?;
     let ProjectInventory { project, items } = inventory;
-    if project_binding(&tx, wave.as_str(), tracker)?.is_some_and(|held| held != project.id) {
+    if project_binding(&tx, work, tracker)?.is_some_and(|held| held != project.id) {
         return Err(StoreError::InvalidData(format!(
-            "Project {} is no longer linked to Work {wave}",
+            "Project {} is no longer linked to Work {work}",
             project.id
         )));
     }
@@ -389,10 +383,10 @@ pub fn accept_linear_inventory_in(
         put_item(&tx, &repo, observed_at, item, tracker)?;
     }
     tx.execute(
-        "INSERT INTO tracker_wave_sync(wave_id,tracker,initiative,synced_at) VALUES(?1,?2,'',?3)
+        "INSERT INTO tracker_wave_sync(wave_id,tracker,initiative,synced_at) SELECT id,?2,'',?3 FROM waves WHERE id=?1
          ON CONFLICT(wave_id) DO UPDATE SET tracker=excluded.tracker,
          synced_at=MAX(tracker_wave_sync.synced_at,excluded.synced_at)",
-        params![wave, tracker, observed_at],
+        params![work, tracker, observed_at],
     )?;
     accept_project(&tx, &repo, project, observed_at, tracker)?;
     apply_items(&tx, &repo, items, tracker, None)?;
@@ -587,7 +581,7 @@ fn observe_order<'a>(
     items: impl Iterator<Item = &'a TrackerItem>,
     tracker: &str,
 ) -> StoreResult<Option<Vec<String>>> {
-    let work: Option<String> = conn
+    let work: Option<WorkId> = conn
         .query_row(
             "SELECT l.work_id FROM repository_plans r
              JOIN work_links l ON l.repo_id=r.id
@@ -599,10 +593,7 @@ fn observe_order<'a>(
             |row| row.get(0),
         )
         .optional()?;
-    let Some(work) = work.and_then(|id| WaveId::parse(&id).ok()) else {
-        return Ok(None);
-    };
-    let Some(project) = sqlite::children::held_wave_project_in(conn, &work)? else {
+    let Some(work) = work else {
         return Ok(None);
     };
     let members = sqlite::planning_order::members_in(conn, work.as_str(), Some(tracker))?
@@ -636,7 +627,7 @@ fn observe_order<'a>(
         };
         observed.push(id);
     }
-    let accepted = sqlite::planning_order::observe_in(conn, &project, external, &observed)?;
+    let accepted = sqlite::planning_order::observe_in(conn, &work, external, &observed)?;
     Ok(accepted.then_some(observed))
 }
 
@@ -706,16 +697,10 @@ fn accept_project(
     let id: Option<String> = tx
         .prepare_cached(&format!("SELECT {handle}"))?
         .query_row([&work], |row| row.get(0))?;
-    let Some(id) = id else {
-        if keep_brief {
-            edits.retain(|edit| !matches!(edit, Edit::ProjectDescription(_)));
-        }
-        return super::work_records::read_project(tx, repo, &work, &link, observed_at, url, &edits);
-    };
-    let id = ProjectId::from_raw(id);
+    let owner = WorkId::parse(&work).map_err(|e| StoreError::InvalidData(e.to_string()))?;
     let retired = tracker_actions::reconcile_in(
         tx,
-        &tracker_actions::ActionOwner::Project(id.clone()),
+        &tracker_actions::ActionOwner::Project(owner),
         revision.as_deref(),
         &mut edits,
         None,
@@ -729,6 +714,9 @@ fn accept_project(
     {
         edits.retain(|edit| !matches!(edit, Edit::ProjectDescription(_)));
     }
+    let Some(id) = id else {
+        return super::work_records::read_project(tx, repo, &work, &link, observed_at, url, &edits);
+    };
     planning_write::create(
         tx,
         repo,
@@ -1138,7 +1126,8 @@ mod tests {
         let task = TaskId::from_issue(&issue.id);
         super::accept_linear_project_in(&laptop, &project.wave_id, &inventory.project, 1, Linear)
             .unwrap();
-        super::accept_linear_inventory_in(&laptop, &project.wave_id, &inventory, 1).unwrap();
+        super::accept_linear_inventory_in(&laptop, project.wave_id.as_str(), &inventory, 1)
+            .unwrap();
 
         let mut records = laptop
             .plan_records_since(
@@ -1174,7 +1163,7 @@ mod tests {
         assert!(hub.task(&task).unwrap().is_none());
 
         // The hub learns the issue from Linear before the spoke's Task page arrives.
-        super::accept_linear_inventory_in(&hub, &project.wave_id, &inventory, 2).unwrap();
+        super::accept_linear_inventory_in(&hub, project.wave_id.as_str(), &inventory, 2).unwrap();
         assert_eq!(hub.list_tasks(None).unwrap()[0].id, task);
         request.sender_seq = 2;
         request.records = task_records;
@@ -1254,7 +1243,7 @@ mod tests {
         let issue = &mut inventory.items[0];
         issue.name = "Linear title".into();
         issue.revision = Some("2026-11-01T00:00:02Z".into());
-        super::accept_linear_inventory_in(&hub, &project.wave_id, &inventory, 3).unwrap();
+        super::accept_linear_inventory_in(&hub, project.wave_id.as_str(), &inventory, 3).unwrap();
         crate::test_fixture::exchange(&laptop, repo, &hub, repo);
         assert_eq!(laptop.task(&task).unwrap().unwrap().title, "Linear title");
         let notices = hub.repository_tracker_actions(repo).unwrap();
@@ -1381,7 +1370,7 @@ mod tests {
         };
         let orders = |project: &loopflow_model::durable::ProjectId| {
             store
-                .tracker_actions_for(&ActionOwner::Project(project.clone()))
+                .tracker_actions_for(&ActionOwner::Project(store.project_work(project)))
                 .unwrap()
                 .into_iter()
                 .filter(|action| action.kind == ActionKind::Order)
@@ -1499,7 +1488,7 @@ mod tests {
             )
             .unwrap();
         let orders = store
-            .tracker_actions_for(&ActionOwner::Project(platform.id.clone()))
+            .tracker_actions_for(&ActionOwner::Project(store.project_work(&platform.id)))
             .unwrap();
         assert_eq!(orders.len(), 1);
         assert_eq!(orders[0].kind, ActionKind::Order);
@@ -1765,7 +1754,7 @@ mod tests {
                 None,
             )
             .unwrap());
-        super::accept_linear_inventory_in(&store, &platform.wave_id, &snapshot, 2).unwrap();
+        super::accept_linear_inventory_in(&store, platform.wave_id.as_str(), &snapshot, 2).unwrap();
         let brief_in_store = || {
             store
                 .conn
@@ -1781,7 +1770,7 @@ mod tests {
         assert_eq!(brief_in_store(), brief);
         assert!(store
             .tracker_actions_for(&super::tracker_actions::ActionOwner::Project(
-                platform.id.clone()
+                store.project_work(&platform.id)
             ))
             .unwrap()
             .is_empty());
@@ -1794,7 +1783,9 @@ mod tests {
             )
             .unwrap();
         let edits = store
-            .tracker_actions_for(&super::tracker_actions::ActionOwner::Project(platform.id))
+            .tracker_actions_for(&super::tracker_actions::ActionOwner::Project(
+                store.project_work(&platform.id),
+            ))
             .unwrap();
         let edit = edits
             .iter()
@@ -1812,6 +1803,151 @@ mod tests {
         snapshot.project.description = Some("Later tracker edit".into());
         super::accept_project_readback(&store, repo, &snapshot.project, 4, Linear).unwrap();
         assert_eq!(brief_in_store(), "Later tracker edit");
+    }
+
+    #[test]
+    fn a_work_project_keeps_a_newer_order_when_the_previous_send_arrives() {
+        use crate::planning_sync::TrackerKind::Linear;
+        use crate::sqlite::tracker_actions::{ActionOwner, ActionPhase};
+        use loopflow_model::{durable::TaskId, id::WorkId, plan::PlanField};
+        let dir = tempfile::tempdir().unwrap();
+        let store = crate::test_fixture::open(&dir.path().join("db")).unwrap();
+        let repo = "/repo";
+        let root = crate::test_fixture::repository(&store, repo);
+        let id = WorkId::new();
+        store
+            .save_work(
+                &id,
+                &[
+                    PlanField::Parent(Some(root.as_str().parse().unwrap())),
+                    PlanField::ShortName(Some("board".into())),
+                ],
+                None,
+            )
+            .unwrap();
+        let mut board = inventory();
+        super::link_work_project(&store, &id, &board.project, 1, Linear, true).unwrap();
+        let [first, second] = [TaskId::new(), TaskId::new()];
+        board.items = [&first, &second]
+            .into_iter()
+            .enumerate()
+            .map(|(rank, task)| {
+                let mut item = inventory().items.remove(0);
+                item.id = task.to_string();
+                item.identifier = format!("FIX-{rank}");
+                item.project_id = Some(board.project.id.clone());
+                item.rank = rank as u32;
+                item.state = Some("unstarted".into());
+                item
+            })
+            .collect();
+        let read = |board: &ProjectInventory, at| {
+            super::accept_linear_inventory_in(&store, id.as_str(), board, at).unwrap()
+        };
+        read(&board, 2);
+        let owner = ActionOwner::Project(id.clone());
+        let move_first = |rank| {
+            store
+                .update_work(
+                    &first.as_str().parse().unwrap(),
+                    &[],
+                    Some(Linear),
+                    Some(rank),
+                )
+                .unwrap();
+            store.tracker_actions_for(&owner).unwrap().pop().unwrap()
+        };
+        let sent = move_first(1);
+        assert!(store.attempt_tracker_action(&sent).unwrap());
+        let queued = move_first(0);
+        board.items.reverse();
+        board.items[0].rank = 0;
+        board.items[1].rank = 1;
+        read(&board, 3);
+        assert_eq!(
+            store.tracker_action(&sent.id).unwrap().unwrap().phase,
+            ActionPhase::Confirmed
+        );
+        let queued = store.tracker_action(&queued.id).unwrap().unwrap();
+        assert_eq!(queued.phase, ActionPhase::Queued);
+        assert_eq!(queued.base.as_ref().unwrap()["value"], sent.value);
+        assert!(store.attempt_tracker_action(&queued).unwrap());
+        read(&board, 4);
+        assert_eq!(
+            store.tracker_action(&queued.id).unwrap().unwrap().phase,
+            ActionPhase::Sent
+        );
+        assert_eq!(store.task(&first).unwrap().unwrap().rank, 0);
+        assert_eq!(store.task(&second).unwrap().unwrap().rank, 1);
+    }
+
+    #[test]
+    fn work_project_rebases_a_newer_edit_after_a_lost_reply_and_syncs_the_spoke() {
+        use crate::planning_sync::TrackerKind::Linear;
+        use crate::sqlite::tracker_actions::{ActionOwner, ActionPhase};
+        use crate::test_fixture::{bind_repository, exchange, open, repository};
+        use loopflow_model::{durable::TaskId, id::WorkId, plan::PlanField};
+
+        let dir = tempfile::tempdir().unwrap();
+        let hub = open(&dir.path().join("hub")).unwrap();
+        let spoke = open(&dir.path().join("spoke")).unwrap();
+        let repo = "/repo";
+        let root = repository(&hub, repo);
+        bind_repository(&spoke, repo, &root);
+        let id = WorkId::new();
+        hub.save_work(
+            &id,
+            &[
+                PlanField::Parent(Some(root.as_str().parse().unwrap())),
+                PlanField::ShortName(Some("release".into())),
+                PlanField::Title(Some("First".into())),
+            ],
+            None,
+        )
+        .unwrap();
+        let mut project = inventory().project;
+        project.summary = "First".into();
+        super::link_work_project(&hub, &id, &project, 1, Linear, true).unwrap();
+        exchange(&spoke, repo, &hub, repo);
+        let edit =
+            |title: &str| {
+                hub.save_work(&id, &[PlanField::Title(Some(title.into()))], Some(Linear))
+                    .unwrap();
+                let actions = hub
+                    .task_tracker_actions(&TaskId::from_raw(id.as_str()))
+                    .unwrap();
+                assert!(actions.actions.iter().any(|a| a.owner_id == id.as_str()
+                    && a.subject.as_deref() == Some("project_summary")));
+                hub.tracker_actions_for(&ActionOwner::Project(id.clone()))
+                    .unwrap()
+                    .pop()
+                    .unwrap()
+            };
+        let first = edit("Second");
+        assert_eq!(first.project_destination(), Some(project.id.as_str()));
+        assert!(hub.attempt_tracker_action(&first).unwrap());
+        let next = edit("Third");
+        project.summary = "Second".into();
+        super::accept_project_readback(&hub, repo, &project, 2, Linear).unwrap();
+        assert_eq!(
+            hub.tracker_action(&first.id).unwrap().unwrap().phase,
+            ActionPhase::Confirmed
+        );
+        let next = hub.tracker_action(&next.id).unwrap().unwrap();
+        assert_eq!(next.phase, ActionPhase::Queued);
+        assert_eq!(next.base.as_ref().unwrap()["value"]["value"], "Second");
+        assert!(hub.attempt_tracker_action(&next).unwrap());
+        project.summary = "Third".into();
+        super::accept_project_readback(&hub, repo, &project, 3, Linear).unwrap();
+        assert_eq!(
+            hub.tracker_action(&next.id).unwrap().unwrap().phase,
+            ActionPhase::Confirmed
+        );
+        exchange(&spoke, repo, &hub, repo);
+        for store in [&hub, &spoke] {
+            assert_eq!(store.work_by_id(&id).unwrap().unwrap().title, "Third");
+            assert!(store.unconfirmed_tracker_actions(repo).unwrap().is_empty());
+        }
     }
 
     #[test]
@@ -1873,7 +2009,7 @@ mod tests {
             .edit_project_fields(&local.id, &[WorkValue::ProjectName(Some("Renamed".into()))])
             .unwrap();
         let edit = store
-            .tracker_actions_for(&ActionOwner::Project(local.id.clone()))
+            .tracker_actions_for(&ActionOwner::Project(store.project_work(&local.id)))
             .unwrap()
             .pop()
             .unwrap();
@@ -1905,7 +2041,9 @@ mod tests {
         assert_eq!(pending.phase, ActionPhase::Sent);
         assert_eq!(pending.project_destination(), Some(original.id.as_str()));
         assert_eq!(
-            store.project_destination(&local.id, Linear).unwrap(),
+            store
+                .work_project(&store.project_work(&local.id), Linear)
+                .unwrap(),
             Some(replacement.id)
         );
     }
@@ -2007,7 +2145,7 @@ mod tests {
             .edit_project_fields(&local.id, &[WorkValue::ProjectName(Some("Renamed".into()))])
             .unwrap();
         let edit = store
-            .tracker_actions_for(&ActionOwner::Project(local.id.clone()))
+            .tracker_actions_for(&ActionOwner::Project(store.project_work(&local.id)))
             .unwrap()
             .into_iter()
             .find(|a| a.subject.as_deref() == Some("project_name"))

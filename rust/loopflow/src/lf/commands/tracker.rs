@@ -6,8 +6,8 @@ use std::time::Duration;
 use anyhow::{anyhow, Result};
 
 use loopflow_execution::machine::ssh::{self, EXPECTED_MACHINE_ID_ENV};
+use loopflow_execution::ops::task;
 use loopflow_execution::ops::{plan_hub, tracker::configured_tracker};
-use loopflow_execution::ops::{planning_sync, task};
 use loopflow_execution::provider_auth::Provider;
 use loopflow_execution::store::planning_sync::{
     ActionOwnerKind, TrackerActionStatus, TrackerKind, TrackerReading,
@@ -117,7 +117,7 @@ pub fn sync_task(directory: &Path, issue: &str) -> Result<String> {
             let path = status_repository(directory)?;
             // The first exchange can replace a temporary identifier with the
             // tracker's number. Address a Task we hold by its shared ID.
-            let saved = planning_sync::find_task(&store, &path.to_string_lossy(), issue)?;
+            let saved = store.sqlite.work_at(&path.to_string_lossy(), issue)?;
             let selector = saved.as_ref().map_or(issue, |task| task.id.as_str());
             plan_hub::sync(&store.sqlite, &path)?;
             let repo = repository_id(&store, &path)?;
@@ -209,8 +209,11 @@ fn owner_name(store: &Store, action: &TrackerActionStatus) -> Result<String> {
             .map_or_else(|| id.clone(), |task| task.identifier),
         ActionOwnerKind::Project => store
             .sqlite
-            .project(&loopflow_model::durable::ProjectId::from_raw(id))?
-            .map_or_else(|| id.clone(), |project| project.name),
+            .work_by_id(&loopflow_model::id::WorkId::parse(id)?)?
+            .map_or_else(
+                || id.clone(),
+                |work| work.short_name.unwrap_or(work.identifier),
+            ),
         _ => id.clone(),
     })
 }

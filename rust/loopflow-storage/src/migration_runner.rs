@@ -2682,6 +2682,41 @@ mod tests {
     }
 
     #[test]
+    fn work_owned_project_actions_preserve_outstanding_moves_and_one_project_queue() {
+        use crate::sqlite::{tracker_actions::ActionOwner, SqliteStore};
+        let conn = upgrade_work_tree(
+            r#"
+            INSERT INTO tracker_actions(id,project_id,subject,kind,value_json,phase,tracker)
+            VALUES('released-order','proj_aaaaaaaaaaaa4aaa8aaaaaaaaaaaaaaa',NULL,'order','[]','sent','linear');
+            INSERT INTO tracker_actions(id,task_id,subject,kind,value_json,base_json,phase,tracker)
+            VALUES('move','task_11111111111111111111111111111111','task_project','field',
+              '{"field":"task_project","value":"proj_aaaaaaaaaaaa4aaa8aaaaaaaaaaaaaaa"}',
+              '{"value":{"field":"task_project","value":"proj_aaaaaaaaaaaa4aaa8aaaaaaaaaaaaaaa"},"sent_project":"remote"}',
+              'sent','linear');
+        "#,
+        );
+        let work = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+        conn.execute(
+            "INSERT INTO tracker_actions(id,work_id,kind,value_json,phase,tracker)
+            VALUES('new-order',?1,'order','[]','queued','linear')",
+            [work],
+        )
+        .unwrap();
+        let store = SqliteStore::from_fixture_connection(conn, crate::test_fixture::key);
+        let queue = store
+            .tracker_actions_for(&ActionOwner::Project(work.parse().unwrap()))
+            .unwrap();
+        assert_eq!(
+            queue.iter().map(|a| a.id.as_str()).collect::<Vec<_>>(),
+            ["released-order", "new-order"]
+        );
+        let movement = store.tracker_action("move").unwrap().unwrap();
+        assert_eq!(movement.value["value"], work);
+        assert_eq!(movement.base.as_ref().unwrap()["value"]["value"], work);
+        assert_eq!(movement.sent_project(), Some("remote"));
+    }
+
+    #[test]
     fn unify_work_tree_keeps_tracker_delivery_on_the_work_that_absorbed_a_project() {
         use crate::sqlite::tracker_actions::ActionPhase;
         use crate::sqlite::SqliteStore;

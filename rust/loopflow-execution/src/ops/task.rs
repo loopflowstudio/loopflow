@@ -3064,37 +3064,38 @@ pub fn task_sync(repo: &Path, issue: &str) -> OpsResult<String> {
         let repository = crate::git::worktrees::main_repo_root(repo).map_err(task_error)?;
         let repo = repository.to_string_lossy();
         let tracker = super::tracker::local_tracker(&store.sqlite, &repository);
-        let task = super::planning_sync::find_task(&store, &repo, issue)?
-            .ok_or_else(|| task_error(format!("Task {issue} is unavailable")))?;
+        let work = store
+            .sqlite
+            .work_at(&repo, issue)
+            .map_err(task_error)?
+            .ok_or_else(|| task_error(format!("Work {issue} is unavailable")))?;
         let Some(tracker) = tracker else {
-            return Ok(format!("{}: nothing unsent", task.identifier));
+            return Ok(format!("{}: nothing unsent", work.identifier));
         };
-        // Named Work without an issue is a planning refresh, not an issue
-        // publication. A renamed issue keeps its existing issue sync.
-        if task.tracker_id.is_none() {
-            let id = loopflow_model::id::WorkId::parse(task.id.as_str()).map_err(task_error)?;
-            if let Some(work) = store
-                .sqlite
-                .work_by_id(&id)
-                .map_err(task_error)?
-                .filter(|work| work.short_name.is_some())
-            {
-                let wave = match loopflow_model::id::WaveId::parse(id.as_str()) {
-                    Ok(id) => store.get_wave(&id).await.map_err(task_error)?,
-                    Err(_) => None,
-                };
-                if let Some(wave) = wave {
-                    use super::planning_sync::{refresh_wave, WaveInventory};
-                    refresh_wave(&wave, WaveInventory::Force).await?;
-                } else {
-                    super::tracker_events::refresh_repository(
-                        &store,
-                        &repo,
-                        super::tracker::drain::Scope::All,
-                    )
-                    .await;
-                }
-                return Ok(format!("{}: refreshed planning", work.identifier));
+        let id = work.id;
+        let task = store
+            .sqlite
+            .task(&loopflow_model::durable::TaskId::from_raw(id.as_str()))
+            .map_err(task_error)?
+            .ok_or_else(|| task_error("Task is missing"))?;
+        let owns_project = store
+            .sqlite
+            .work_project(&id, tracker)
+            .map_err(task_error)?
+            .is_some();
+        let area = task.tracker_id.is_none() && work.short_name.is_some();
+        if owns_project || area {
+            super::tracker_events::refresh_repository(
+                &store,
+                &repo,
+                super::tracker::drain::Scope::First(&ActionOwner::Project(id.clone())),
+            )
+            .await;
+            if owns_project && tracker == loopflow_storage::planning_sync::TrackerKind::Linear {
+                super::linear::refresh_work_inventory(&store, &repo, id).await?;
+            }
+            if area {
+                return Ok(format!("{}: refreshed planning", task.identifier));
             }
         }
         sync_tracked_task(&store, &repo, &task, tracker).await
@@ -3107,7 +3108,11 @@ async fn sync_tracked_task(
     task: &Task,
     tracker: loopflow_storage::planning_sync::TrackerKind,
 ) -> OpsResult<String> {
-    let project = task.project_id.clone().map(ActionOwner::Project);
+    let project = store
+        .sqlite
+        .inherited_project(&task.id, tracker)
+        .map_err(task_error)?
+        .map(ActionOwner::Project);
     let owner = ActionOwner::Task(task.id.clone());
     for owner in project.iter().chain([&owner]) {
         super::tracker::drain::drain_repository(

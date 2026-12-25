@@ -649,6 +649,11 @@ mod tests {
                     )
                     .unwrap();
                 store.unconfirmed_tracker_actions("/elsewhere").unwrap();
+                store
+                    .tracker_actions_for(&crate::sqlite::tracker_actions::ActionOwner::Project(
+                        loopflow_model::id::WorkId::new(),
+                    ))
+                    .unwrap();
             })
         });
         let scans = growing_scans(&store, &traced);

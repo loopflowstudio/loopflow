@@ -144,7 +144,7 @@ pub async fn refresh_wave(
     let Some(tracker) = super::tracker::local_tracker(&store.sqlite, Path::new(wave.repo())) else {
         return Ok(());
     };
-    let project = store.sqlite.wave_project(wave.id()).map_err(message)?;
+    let project = loopflow_model::id::WorkId::parse(wave.id().as_str()).map_err(message)?;
     super::tracker_events::refresh_repository(
         &store,
         wave.repo(),

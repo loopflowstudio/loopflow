@@ -576,12 +576,13 @@ fn wave_creation_requires_an_explicit_linear_project_request() {
                 .store
                 .sqlite
                 .tracker_actions_for(
-                    &loopflow_storage::sqlite::tracker_actions::ActionOwner::Project(project.id)
+                    &loopflow_storage::sqlite::tracker_actions::ActionOwner::Project(
+                        fixture.store.sqlite.project_work(&project.id)
+                    )
                 )
                 .unwrap()
                 .is_empty());
 
-            // Only relocation queues a Project rename today. Work name edits do not.
             let product = task.wave_id.as_ref().unwrap();
             crate::work::wave::relocate::relocate_wave(
                 &fixture.store,
@@ -596,7 +597,11 @@ fn wave_creation_requires_an_explicit_linear_project_request() {
             crate::ops::planning_sync::sync_after_save(
                 &fixture.store,
                 &repo.to_string_lossy(),
-                Some(&loopflow_storage::sqlite::tracker_actions::ActionOwner::Project(project)),
+                Some(
+                    &loopflow_storage::sqlite::tracker_actions::ActionOwner::Project(
+                        fixture.store.sqlite.project_work(&project),
+                    ),
+                ),
             )
             .await;
             let provider = state.lock().await;
@@ -632,7 +637,7 @@ fn an_offline_project_request_can_be_retried_after_creating_the_wave() {
                 .sqlite
                 .tracker_actions_for(
                     &loopflow_storage::sqlite::tracker_actions::ActionOwner::Project(
-                        project.id.clone()
+                        fixture.store.sqlite.project_work(&project.id)
                     )
                 )
                 .unwrap()
@@ -1843,7 +1848,30 @@ fn a_work_project_recovers_its_create_and_admits_a_direct_issue_without_a_projec
                 .iter()
                 .any(|link| link.kind == "project" && link.work_id == issue_work.id));
             assert_eq!(provider.lock().await.extra_projects.len(), 2);
+            sqlite
+                .save_work(
+                    &issue_work.id,
+                    &[PlanField::Title(Some("Deliver both".into()))],
+                    Some(Linear),
+                )
+                .unwrap();
+            let mut state = provider.lock().await;
+            state.operations.clear();
         });
+        crate::ops::task::task_sync(repo, "FIX-60").unwrap();
+        let state = runtime.block_on(provider.lock());
+        assert_eq!(state.sent("DeliverProjectField"), 1);
+        assert_eq!(state.sent("DeliverTaskField"), 1);
+        assert_eq!(state.sent("ListProjectIssues"), 1);
+        assert_eq!(state.extra_projects[1]["description"], "Deliver both");
+        assert_eq!(
+            state
+                .issues
+                .iter()
+                .find(|issue| issue["identifier"] == "FIX-60")
+                .unwrap()["title"],
+            "Deliver both"
+        );
     });
 }
 

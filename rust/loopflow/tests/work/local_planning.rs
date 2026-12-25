@@ -1568,7 +1568,7 @@ fn task_creation_and_edits_save_offline_in_both_connection_modes() {
             unconfirmed(
                 &store,
                 loopflow_storage::sqlite::tracker_actions::ActionOwner::Project(
-                    store.task(&second).unwrap().unwrap().project_id.unwrap()
+                    store.project_work(&store.task(&second).unwrap().unwrap().project_id.unwrap())
                 ),
                 loopflow_storage::sqlite::tracker_actions::ActionKind::Order,
             )
@@ -1666,7 +1666,9 @@ fn task_creation_and_edits_save_offline_in_both_connection_modes() {
             .unwrap();
             let order = unconfirmed(
                 &store,
-                loopflow_storage::sqlite::tracker_actions::ActionOwner::Project(project_id.clone()),
+                loopflow_storage::sqlite::tracker_actions::ActionOwner::Project(
+                    store.project_work(&project_id),
+                ),
                 loopflow_storage::sqlite::tracker_actions::ActionKind::Order,
             )
             .unwrap();

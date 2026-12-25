@@ -11,7 +11,7 @@ use crate::planning::{revision_nanos, StateHistory};
 use crate::planning_sync::{ActionOwnerKind, TrackerActionStatus, TrackerKind};
 use crate::rows::now_unix;
 use crate::{StoreError, StoreResult};
-use loopflow_model::durable::{ProjectId, TaskId};
+use loopflow_model::durable::TaskId;
 use loopflow_model::id::{WaveId, WorkId};
 use loopflow_model::plan::WorkValue;
 
@@ -144,11 +144,20 @@ pub enum PendingSync {
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum ActionOwner {
     Wave(WaveId),
-    Project(ProjectId),
+    Project(WorkId),
     Task(TaskId),
 }
 
+pub(super) const PROJECT_ACTION: &str = "task_id IS NULL AND wave_id IS NULL";
+
 impl ActionOwner {
+    fn predicate(&self) -> String {
+        match self {
+            Self::Project(_) => format!("work_id=?1 AND {PROJECT_ACTION}"),
+            _ => format!("{}=?1", self.column()),
+        }
+    }
+
     pub fn kind(&self) -> ActionOwnerKind {
         match self {
             Self::Wave(_) => ActionOwnerKind::Wave,
@@ -160,7 +169,7 @@ impl ActionOwner {
     fn column(&self) -> &'static str {
         match self {
             Self::Wave(_) => "wave_id",
-            Self::Project(_) => "project_id",
+            Self::Project(_) => "work_id",
             Self::Task(_) => "task_id",
         }
     }
@@ -314,7 +323,7 @@ pub enum Resolution {
 }
 
 pub(super) const COLUMNS: &str =
-    "e.seq,e.id,e.wave_id,e.project_id,e.task_id,e.subject,e.kind,e.value_json,
+    "e.seq,e.id,e.wave_id,e.work_id,e.task_id,e.subject,e.kind,e.value_json,
     e.base_json,e.phase,e.tracker,e.remote_id,e.confirmed_revision,e.error,
     e.sent_at,e.looked_at,e.retired_at";
 
@@ -326,15 +335,14 @@ pub(super) const IN_REPO: &str =
 /// A row and its owner; the action is `Err` for a kind a later lf wrote.
 pub(super) fn read_action(row: &Row<'_>) -> StoreResult<Result<TrackerAction, ActionOwner>> {
     let wave: Option<String> = row.get(2)?;
-    let project: Option<String> = row.get(3)?;
     let task: Option<String> = row.get(4)?;
-    let owner = match (wave, project, task) {
-        (Some(id), None, None) => ActionOwner::Wave(
+    let owner = match (wave, task) {
+        (Some(id), None) => ActionOwner::Wave(
             WaveId::parse(&id)
                 .map_err(|_| StoreError::InvalidData(format!("invalid Wave id {id}")))?,
         ),
-        (None, Some(id), None) => ActionOwner::Project(ProjectId::from_raw(id)),
-        (None, None, Some(id)) => ActionOwner::Task(TaskId::from_raw(id)),
+        (None, None) => ActionOwner::Project(row.get(3)?),
+        (None, Some(id)) => ActionOwner::Task(TaskId::from_raw(id)),
         _ => {
             return Err(StoreError::InvalidData(
                 "tracker action has no single owner".into(),
@@ -386,7 +394,7 @@ pub(crate) fn owner_tracker(
 ) -> StoreResult<Option<TrackerKind>> {
     let table = match owner {
         ActionOwner::Task(_) => "tasks",
-        ActionOwner::Project(_) => "projects",
+        ActionOwner::Project(_) => "tasks",
         ActionOwner::Wave(_) => "waves",
     };
     if let Some(repo) = super::plan_carriers::owner_repo(conn, table, owner.id())? {
@@ -466,7 +474,12 @@ pub(crate) fn enqueue_change(
     };
     let (owner, subject) = match table {
         "tasks" => (ActionOwner::Task(TaskId::from_raw(id)), None),
-        "projects" => (ActionOwner::Project(ProjectId::from_raw(id)), None),
+        "projects" => {
+            let work = conn.query_row("SELECT wave_id FROM projects WHERE id=?1", [id], |row| {
+                row.get(0)
+            })?;
+            return enqueue_project(conn, work, value);
+        }
         // A comment goes out on its Task, behind the Task's creation.
         "task_comments" => {
             let task: String = conn.query_row(
@@ -496,6 +509,25 @@ pub(crate) fn enqueue_change(
         value
     };
     enqueue_bound(conn, &owner, tracker, kind, subject, value)
+}
+
+pub(super) fn enqueue_project(
+    conn: &Connection,
+    work: WorkId,
+    value: &WorkValue,
+) -> StoreResult<()> {
+    let owner = ActionOwner::Project(work);
+    if let Some(tracker) = owner_tracker(conn, &owner)? {
+        enqueue_bound(
+            conn,
+            &owner,
+            tracker,
+            ActionKind::Field,
+            Some(value.field()),
+            value,
+        )?;
+    }
+    Ok(())
 }
 
 fn enqueue_bound(
@@ -529,10 +561,7 @@ fn withdraw_unsent(conn: &Connection, owner: &ActionOwner, reason: &str) -> Stor
         ActionOwner::Task(_) => {
             "NOT EXISTS(SELECT 1 FROM tasks WHERE id=?1 AND external_issue_id IS NOT NULL)"
         }
-        ActionOwner::Project(_) => {
-            "NOT EXISTS(SELECT 1 FROM projects WHERE id=?1 AND external_project_id IS NOT NULL)"
-        }
-        ActionOwner::Wave(_) => return Ok(false),
+        ActionOwner::Project(_) | ActionOwner::Wave(_) => return Ok(false),
     };
     let column = owner.column();
     let unsent: bool = conn.query_row(
@@ -559,8 +588,10 @@ fn withdraw_unsent(conn: &Connection, owner: &ActionOwner, reason: &str) -> Stor
 /// Retire unsent actions for a removed Wave's Project and stranded Tasks.
 pub(crate) fn retire_wave_in(conn: &Connection, wave: &WaveId) -> StoreResult<()> {
     conn.execute(
-        "UPDATE tracker_actions SET phase='retired', error='its Wave was removed'
-         WHERE phase='queued' AND work_id=?1 AND project_id IS NOT NULL",
+        &format!(
+            "UPDATE tracker_actions SET phase='retired', error='its Wave was removed'
+         WHERE phase='queued' AND work_id=?1 AND {PROJECT_ACTION}"
+        ),
         [wave],
     )?;
     retire_stranded_tasks_in(conn, wave.as_str())
@@ -603,11 +634,11 @@ fn observation_source(owner: &ActionOwner) -> Option<&'static str> {
              WHERE t.id=?1",
         ),
         ActionOwner::Project(_) => Some(
-            "projects p JOIN work_links l ON l.work_id=p.wave_id AND l.domain='tracker'
-                AND l.external_kind='project' AND l.unlinked_at IS NULL
+            "work_links l
              JOIN repository_plans r ON r.id=l.repo_id
              JOIN tracker_projects o ON (o.repo,o.tracker,o.id)=(r.repo,l.provider,l.external_id)
-             WHERE p.id=?1 AND l.provider=?2",
+             WHERE l.work_id=?1 AND l.provider=?2 AND l.domain='tracker'
+                AND l.external_kind='project' AND l.unlinked_at IS NULL",
         ),
         ActionOwner::Wave(_) => None,
     }
@@ -763,11 +794,12 @@ fn insert(
             .optional()?,
         _ => None,
     };
+    let predicate = owner.predicate();
     if kind.coalesces() {
         conn.execute(
             &format!(
                 "UPDATE tracker_actions SET phase='retired',error='superseded by a later save'
-                 WHERE {column}=?1 AND kind=?2 AND subject IS ?3 AND phase='queued'"
+                 WHERE {predicate} AND kind=?2 AND subject IS ?3 AND phase='queued'"
             ),
             params![owner.id(), kind.as_str(), subject],
         )?;
@@ -923,9 +955,9 @@ pub(crate) fn unconfirmed_for_in(
     owner: &ActionOwner,
 ) -> StoreResult<Vec<TrackerAction>> {
     let mut query = conn.prepare(&format!(
-        "SELECT {COLUMNS} FROM tracker_actions e WHERE e.{}=?1
+        "SELECT {COLUMNS} FROM tracker_actions e WHERE e.{}
          AND e.phase IN ('queued','sent') ORDER BY e.seq",
-        owner.column()
+        owner.predicate()
     ))?;
     let rows = query.query_and_then([owner.id()], read_action)?;
     rows.filter_map(|row| row.map(Result::ok).transpose())
@@ -1336,7 +1368,7 @@ impl SqliteStore {
                 .transpose();
         }
         let (scope, key) = match owner {
-            Some(owner) => (format!("e.{}=?1", owner.column()), owner.id()),
+            Some(owner) => (format!("e.{}", owner.predicate()), owner.id()),
             None => (IN_REPO.to_owned(), repo),
         };
         let pending: bool = conn.query_row(
@@ -1394,8 +1426,8 @@ impl SqliteStore {
     pub fn tracker_actions_for(&self, owner: &ActionOwner) -> StoreResult<Vec<TrackerAction>> {
         let conn = self.conn.lock().expect("store mutex poisoned");
         let mut query = conn.prepare(&format!(
-            "SELECT {COLUMNS} FROM tracker_actions e WHERE e.{}=?1 ORDER BY e.seq",
-            owner.column()
+            "SELECT {COLUMNS} FROM tracker_actions e WHERE e.{} ORDER BY e.seq",
+            owner.predicate()
         ))?;
         let actions = query.query_and_then([owner.id()], read_action)?;
         actions
@@ -1814,7 +1846,7 @@ mod tests {
         assert_eq!(name(&local_project), "sandbox");
         assert_eq!(name(&linked_project), "payments");
         let renamed = store
-            .tracker_actions_for(&ActionOwner::Project(linked_project))
+            .tracker_actions_for(&ActionOwner::Project(linked.id().as_str().parse().unwrap()))
             .unwrap()
             .into_iter()
             .find(|action| action.kind == ActionKind::Field)

@@ -1393,7 +1393,10 @@ fn apply_records(
         }
     }
     if !rank_changes.is_empty() {
-        let mut project = conn.prepare_cached("SELECT project_id FROM tasks WHERE id=?1")?;
+        let link = crate::work::ancestry::inherited_project_link("?1", "NULL");
+        let mut project = conn.prepare_cached(&format!(
+            "SELECT (SELECT work_id FROM work_links WHERE id={link})"
+        ))?;
         let mut projects = BTreeSet::new();
         for task in rank_changes {
             if let Some(id) = project.query_row([task], |row| row.get::<_, Option<String>>(0))? {
@@ -1403,7 +1406,8 @@ fn apply_records(
         for id in projects {
             super::planning_order::send_local_order_in(
                 conn,
-                &loopflow_model::durable::ProjectId::from_raw(id),
+                &loopflow_model::id::WorkId::parse(&id)
+                    .map_err(|e| StoreError::InvalidData(e.to_string()))?,
             )?;
         }
     }

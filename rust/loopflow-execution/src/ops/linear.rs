@@ -1493,15 +1493,53 @@ async fn read_wave_inventory(
     let Some(linked) = linked_project(store, wave.id()).await? else {
         return Ok(None);
     };
+    read_project_inventory(ctx, &linked, wave.slug()).await
+}
+
+pub(super) async fn refresh_work_inventory(
+    store: &Store,
+    repo: &str,
+    work: loopflow_model::id::WorkId,
+) -> OpsResult<()> {
+    let locks = super::planning_sync::lock_work_planning(work.as_str()).await?;
+    let Some(linked) = store
+        .sqlite
+        .work_project(&work, loopflow_storage::planning_sync::TrackerKind::Linear)
+        .map_err(super::tracker::message)?
+    else {
+        return Ok(());
+    };
+    let ctx = resolve_repository_context(Path::new(repo)).await?;
+    let at = super::tracker::now();
+    if let Some(inventory) = read_project_inventory(&ctx, &linked, work.as_str()).await? {
+        crate::store::run_planning_write(&store.sqlite, Some(locks), move |sqlite| {
+            loopflow_storage::sqlite::linear_events::accept_linear_inventory_in(
+                &sqlite,
+                work.as_str(),
+                &inventory,
+                at,
+            )
+        })
+        .await
+        .map_err(super::tracker::message)?;
+    }
+    Ok(())
+}
+
+async fn read_project_inventory(
+    ctx: &LinearRepository,
+    linked: &str,
+    label: &str,
+) -> OpsResult<Option<ProjectInventory>> {
     let project = ctx
         .client
-        .project_ownership(&linked)
+        .project_ownership(linked)
         .await
         .map_err(linear_error)?;
     if !project.team_ids.is_empty() && !project.team_ids.contains(&ctx.team_id) {
         return Ok(None);
     }
-    validate_project_ownership(&project, wave.slug(), &ctx.team_id)?;
+    validate_project_ownership(&project, label, &ctx.team_id)?;
     let items = ctx
         .client
         .list_items(&project.id)

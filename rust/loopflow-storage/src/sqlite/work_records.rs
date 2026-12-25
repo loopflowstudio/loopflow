@@ -936,13 +936,17 @@ fn queue_work_changes(
     before: &[PlanField],
     tracker: Option<crate::planning_sync::TrackerKind>,
 ) -> StoreResult<()> {
-    let project = project_handle("?1");
-    let project: Option<String> = conn
-        .prepare_cached(&format!("SELECT {project}"))?
-        .query_row([id], |row| row.get(0))?;
-    if let Some(project) = project {
+    if conn
+        .prepare_cached(
+            "SELECT 1 FROM work_links WHERE work_id=?1 AND domain='tracker'
+        AND external_kind='project' AND unlinked_at IS NULL",
+        )?
+        .exists([id])?
+    {
+        let work = WorkId::parse(id).map_err(invalid)?;
         for field in fields.iter().filter(|field| !before.contains(field)) {
             let value = match field {
+                PlanField::ShortName(name) => WorkValue::ProjectName(name.clone()),
                 PlanField::Title(Some(title)) => WorkValue::ProjectSummary(title.clone()),
                 PlanField::Description(text) => WorkValue::ProjectDescription(text.clone()),
                 PlanField::Status(Some(status)) => {
@@ -953,7 +957,7 @@ fn queue_work_changes(
                 }
                 _ => continue,
             };
-            super::tracker_actions::enqueue_change(conn, "projects", &project, &value)?;
+            super::tracker_actions::enqueue_project(conn, work.clone(), &value)?;
         }
     }
     for field in fields.iter().filter(|field| !before.contains(field)) {
@@ -1133,7 +1137,6 @@ pub(super) fn apply_link_in(
                         external_kind: kind,
                         external_id: external,
                     },
-                    WriteOrigin::Hub,
                 )?;
             }
         }
@@ -1168,22 +1171,38 @@ pub(super) fn apply_link_in(
     if created || !changed.is_empty() {
         super::plan_carriers::record_change(conn, "work_links", id, &changed, origin, created)?;
         if let Some(old_owner) = field!(before, LinkOwner).filter(|old| *old != owner) {
-            project_link(conn, old_owner.as_str(), binding, origin)?;
+            project_link(conn, old_owner.as_str(), binding)?;
         }
     }
     if created || !changed.is_empty() || displaced_any {
-        let tracker_origin = if created { WriteOrigin::Hub } else { origin };
-        project_link(conn, owner.as_str(), binding, tracker_origin)?;
+        if !created
+            && matches!(origin, WriteOrigin::Spoke(Some(_)))
+            && binding.domain == "tracker"
+            && binding.external_kind == "project"
+            && removed.is_none()
+        {
+            let name = |config: &Option<serde_json::Map<String, Value>>| {
+                config.as_ref()?.get("name")?.as_str().map(str::to_owned)
+            };
+            if let Some(current) = field!(fields, LinkConfig).and_then(name) {
+                if Some(&current) != field!(before, LinkConfig).and_then(name).as_ref() {
+                    super::tracker_actions::enqueue_project(
+                        conn,
+                        owner.clone(),
+                        &WorkValue::ProjectName(Some(current)),
+                    )?;
+                }
+            }
+        }
+        project_link(conn, owner.as_str(), binding)?;
     }
     Ok(())
 }
 
-/// Resolve the released Project handle through its Work's active tracker link.
-/// Callers with a particular tracker always supply it.
-pub(super) const PROJECT_DESTINATION: &str = "FROM projects p
-    JOIN work_links l ON l.work_id=p.wave_id AND l.domain='tracker'
+pub(super) const PROJECT_DESTINATION: &str = "FROM work_links l
+    WHERE l.work_id=?1 AND l.domain='tracker'
        AND l.external_kind='project' AND l.unlinked_at IS NULL
-    WHERE p.id=?1 AND (?2 IS NULL OR l.provider=?2)
+       AND (?2 IS NULL OR l.provider=?2)
     ORDER BY l.provider LIMIT 1";
 
 /// Project readback for a link with no released Project handle.
@@ -1242,19 +1261,18 @@ pub(super) fn project_handle(work: &str) -> String {
 }
 
 impl SqliteStore {
-    pub fn project_destination(
+    pub fn inherited_project(
         &self,
-        project: &loopflow_model::durable::ProjectId,
+        task: &TaskId,
         tracker: crate::planning_sync::TrackerKind,
-    ) -> StoreResult<Option<String>> {
+    ) -> StoreResult<Option<WorkId>> {
         let conn = self.conn.lock().expect("store mutex poisoned");
-        let external = conn
-            .prepare_cached(&format!("SELECT l.external_id {PROJECT_DESTINATION}"))?
-            .query_row(params![project.as_str(), tracker.as_str()], |row| {
-                row.get(0)
-            })
-            .optional()?;
-        Ok(external)
+        let link = crate::work::ancestry::inherited_project_link("?1", "?2");
+        let mut query =
+            conn.prepare_cached(&format!("SELECT work_id FROM work_links WHERE id={link}"))?;
+        Ok(query
+            .query_row(params![task.as_str(), tracker.as_str()], |row| row.get(0))
+            .optional()?)
     }
 
     /// The tracker Project an issue creation inherits from its Work.
@@ -1278,7 +1296,6 @@ pub(super) fn project_link(
     conn: &Connection,
     owner: &str,
     binding: &LinkBinding,
-    origin: WriteOrigin,
 ) -> StoreResult<()> {
     if binding.domain != "tracker" {
         return Ok(());
@@ -1291,16 +1308,6 @@ pub(super) fn project_link(
             let Some(project) = super::children::held_wave_project_in(conn, &wave)? else {
                 return Ok(());
             };
-            let name: Option<String> = conn
-                .prepare_cached(
-                    "SELECT json_extract(config_json,'$.name') FROM work_links
-                 WHERE work_id=?1 AND domain='tracker' AND provider=?2
-                   AND external_kind='project' AND unlinked_at IS NULL",
-                )?
-                .query_row(params![owner, binding.provider], |row| row.get(0))
-                .optional()?
-                .flatten();
-            let old = super::children::project_in(conn, &project)?;
             conn.prepare_cached(
                 "UPDATE projects AS p SET external_project_id=l.external_id,
                      project_slug=COALESCE(l.external_identifier,p.project_slug),
@@ -1310,16 +1317,6 @@ pub(super) fn project_link(
                  WHERE p.id=?1",
             )?
             .execute(params![project.as_str(), owner, binding.provider])?;
-            if matches!(origin, WriteOrigin::Spoke(Some(_)))
-                && name.as_deref().is_some_and(|name| name != old.name)
-            {
-                super::tracker_actions::enqueue_change(
-                    conn,
-                    "projects",
-                    project.as_str(),
-                    &WorkValue::ProjectName(name),
-                )?;
-            }
         }
         "issue" | "task" => {
             let task = TaskId::from_raw(owner);

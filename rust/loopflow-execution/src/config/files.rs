@@ -73,7 +73,7 @@ fn inspect_private_file(root: &Path, writing: bool) -> PrivateFile {
         Some(IgnoredPrivateFile {
             path: path.clone(),
             reason,
-            message: format!("{} {detail}", path.display()),
+            message: format!("Private settings file {detail} ({})", path.display()),
         })
     };
     let ignored = if !writing && !file_link && !observe::exists(&path) {
@@ -87,10 +87,7 @@ fn inspect_private_file(root: &Path, writing: bool) -> PrivateFile {
         ignored(Symlink, "is a symlink and ignored")
     } else {
         match crate::git::is_path_tracked(root, Path::new(PRIVATE_FILE)) {
-            Ok(true) => ignored(
-                Tracked,
-                "is tracked; remove it from the index explicitly before using private settings",
-            ),
+            Ok(true) => ignored(Tracked, "is tracked by Git and ignored"),
             Ok(false) => None,
             Err(error) => ignored(
                 Unverified,

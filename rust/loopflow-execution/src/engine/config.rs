@@ -19,7 +19,7 @@ use loopflow_model::id::WorkId;
 use loopflow_storage::sqlite::WorkSettings;
 
 use crate::config::catalog::Definition;
-use crate::config::files::{edit, Destination, ResolvedDestination};
+use crate::config::files::{edit, Destination, IgnoredPrivateFile, ResolvedDestination};
 use crate::config::settings::{EffectiveSetting, ResolvedSettings};
 use crate::graph::Skill;
 use crate::repository::CanonicalRepo;
@@ -104,6 +104,7 @@ fn declared(destination: &Destination, key: &str, edit: SettingEdit<'_>) -> Resu
 /// Graph occurrence, each with every source's candidate.
 #[derive(Debug, Serialize, schemars::JsonSchema)]
 pub struct Inspection {
+    pub ignored_private_file: Option<IgnoredPrivateFile>,
     pub skill: Option<String>,
     pub occurrence: Option<crate::config::settings::OccurrenceSettings>,
     pub settings: BTreeMap<String, EffectiveSetting>,
@@ -111,8 +112,20 @@ pub struct Inspection {
 
 /// Resolve the same target and position as a launch at this destination.
 pub fn explain(destination: &Destination, key: &str) -> Result<ConfigExplain> {
+    Ok(explain_with_context(destination, key)?.setting)
+}
+
+/// Checkout diagnostics accompany human output without changing config.explain.
+#[derive(Debug)]
+pub struct Explanation {
+    pub setting: ConfigExplain,
+    pub missing_checkout: Option<WorkId>,
+    pub ignored_private_file: Option<IgnoredPrivateFile>,
+}
+
+pub fn explain_with_context(destination: &Destination, key: &str) -> Result<Explanation> {
     if let Destination::Work { work_id } = destination {
-        return Ok(explain_work(Path::new("/"), work_id.as_str(), key)?.0);
+        return explain_work(Path::new("/"), work_id.as_str(), key);
     }
     let repo = destination
         .repository()
@@ -125,16 +138,16 @@ pub fn explain(destination: &Destination, key: &str) -> Result<ConfigExplain> {
             .explain(&preference, Some(skill))?,
         None => resolved.explain(&preference, None)?,
     };
-    finish_explanation(explained, key, &preference, &home)
+    Ok(Explanation {
+        setting: finish_explanation(explained, key, &preference, &home)?,
+        missing_checkout: None,
+        ignored_private_file: resolved.ignored_private_file.clone(),
+    })
 }
 
 /// Resolve the selected Work's lineage and checkout, if this Machine has one.
 /// A missing checkout is reported separately from the unchanged explain DTO.
-pub fn explain_work(
-    directory: &Path,
-    address: &str,
-    key: &str,
-) -> Result<(ConfigExplain, Option<WorkId>)> {
+pub fn explain_work(directory: &Path, address: &str, key: &str) -> Result<Explanation> {
     let work = SelectedWork::load(directory, address, false)?;
     let home = crate::store::lf_home_dir();
     let (preference, skill) = explain_target(work.checkout.as_deref().unwrap_or(&home), key)?;
@@ -143,17 +156,18 @@ pub fn explain_work(
         .iter()
         .find(|item| item.is_repository() && work.checkout.is_none())
         .map(|item| item.id.clone());
-    let explained = crate::config::resolved_with_work_settings(
+    let resolved = crate::config::resolved_with_work_settings(
         work.checkout.as_deref(),
         work.repository.as_deref(),
         &work.lineage,
         skill.as_ref(),
-    )?
-    .explain(&preference, skill.as_ref())?;
-    Ok((
-        finish_explanation(explained, key, &preference, &home)?,
-        missing,
-    ))
+    )?;
+    let explained = resolved.explain(&preference, skill.as_ref())?;
+    Ok(Explanation {
+        setting: finish_explanation(explained, key, &preference, &home)?,
+        missing_checkout: missing,
+        ignored_private_file: resolved.ignored_private_file,
+    })
 }
 
 fn finish_explanation(
@@ -809,6 +823,7 @@ fn inspect_selection(
 ) -> anyhow::Result<Vec<Inspection>> {
     let inspect = |selection: Option<&Skill>| -> Result<Inspection> {
         Ok(Inspection {
+            ignored_private_file: general.ignored_private_file.clone(),
             skill: selection.map(|skill| skill.name.clone()),
             occurrence: selection.and_then(|skill| skill.occurrence.as_deref().cloned()),
             settings: match selection {

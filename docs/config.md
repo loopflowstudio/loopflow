@@ -373,25 +373,25 @@ exists, or when a deleted path is still in Git's index).
 
 ```bash
 $ lf config show
-# ... effective settings without any values from .lf/config.local.yaml ...
-# Notice: /path/to/repo/.lf/config.local.yaml is tracked in Git and ignored
+Notice: Private settings file is tracked by Git and ignored (/path/to/repo/.lf/config.local.yaml)
+# ... effective settings ...
 
 $ lf config --json | jq '.ignored_private_file'
 {
   "path": "/path/to/repo/.lf/config.local.yaml",
   "reason": "tracked",
-  "message": "/path/to/repo/.lf/config.local.yaml is tracked; remove it from the index explicitly before using private settings"
+  "message": "Private settings file is tracked by Git and ignored (/path/to/repo/.lf/config.local.yaml)"
 }
 
-$ lf config set --local chrome false
-Error: /path/to/repo/.lf/config.local.yaml is tracked; remove it from the index explicitly before using private settings
+$ lf config set --local agent codex
+Error: Private settings file is tracked by Git and ignored (/path/to/repo/.lf/config.local.yaml)
 ```
 
-In `lf config --json` and `lf config show --json`, `ignored_private_file` is
-`null` when `.lf/config.local.yaml` is absent or trusted, and otherwise reports
-`reason` as `tracked`, `symlink`, `symlinked_parent`, or `unverified`.
+In `lf config --json` and each selection in `lf config show --json`,
+`ignored_private_file` is `null` when the file is absent or trusted. Otherwise,
+its `reason` is `tracked`, `symlink`, `symlinked_parent`, or `unverified`.
 
-To reclaim a tracked file for personal use, untrack it with
+Review the contents before making a file personal. Untrack it with
 `git rm --cached .lf/config.local.yaml` (or replace a symlink with a regular
 file). If the repository intentionally tracks `.lf/config.local.yaml`, leave it
 alone and keep personal overrides in `~/.lf/config.yaml` or synced Work

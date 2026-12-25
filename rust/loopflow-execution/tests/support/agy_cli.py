@@ -81,7 +81,10 @@ def _hook(event, conversation, *, inline=None, **more):
 
 
 def _transcript(conversation):
-    return Path.home() / ".gemini/antigravity-cli/brain" / conversation / ".system_generated/logs/transcript_full.jsonl"
+    return (
+        Path.home() / ".gemini/antigravity-cli/brain" / conversation
+        / ".system_generated/logs/transcript_full.jsonl"
+    )
 
 
 def _keep(conversation, rows):
@@ -159,7 +162,9 @@ def _terminal():
         rows.extend(("USER_INPUT", {"source": "SYSTEM_SDK", "content": text}) for text in inline)
         rows.append(("PLANNER_RESPONSE", _call(20, 5, content=f"answer to: {prompt}\n")))
         _keep(conversation, [(step + i, kind, value) for i, (kind, value) in enumerate(rows)])
-        _hook("Stop", conversation, executionNum=0, terminationReason="NO_TOOL_CALL", fullyIdle=True)
+        _hook(
+            "Stop", conversation, executionNum=0, terminationReason="NO_TOOL_CALL", fullyIdle=True
+        )
 
     if opening:
         turn(conversation, opening)
@@ -178,6 +183,13 @@ def _terminal():
                                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             elif action == "exit-143":
                 signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
+            elif action == "wait-for-release":
+                def _finish_wake(*_):
+                    (HOME / "term-received").write_text("received")
+                    _wait((HOME / "release").exists, "wake")
+                    sys.exit(0)
+
+                signal.signal(signal.SIGTERM, _finish_wake)
             elif action == "wait-for-interrupt":
                 signal.signal(signal.SIGINT, signal.SIG_DFL)
                 signal.signal(signal.SIGTERM, lambda *_: (HOME / "tui-term-seen").touch())

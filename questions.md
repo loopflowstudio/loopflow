@@ -3,32 +3,49 @@
 Assumptions taken headless; each is reversible.
 
 1. **`diff-added` / `diff-removed` are left out.** They exist nowhere at HEAD
-   (the brief says the catalogue follows them). Adding them is two new roles in
-   24 files, the editor and the generator. Options: (a) separate Task, with the
-   changed-word contrast finding (3.5:1 in 22 built-ins) as its reason;
-   (b) fold into this PR; (c) leave diffs on the status fills. Taken: (a), not filed.
+   (the brief lists them as a rule the catalogue follows). Adding them is two
+   new roles across 24 built-in files, `scripts/theme_catalogue.py`, and
+   `ThemeEditor`. Options: (a) separate Task, paired with the changed-word
+   contrast observation (3.5:1 in 22/24 built-ins); (b) fold into this PR;
+   (c) leave diffs on `successTone` / `failureTone`. Taken: (a), not filed.
 
-2. **Default text is repaired too**, not only cursor and selection. 22 bundled
-   themes sit under 4.5:1 (Alien Blood 4.13:1) and would stay refused otherwise.
-   The nudge is small (`#637D75` → `#6B847C`) and listed. Alternative: lower the
-   bar for a file's own default text and leave it as authored.
+2. **Default `foreground` is repaired too**, not only cursor and selection.
+   22 bundled Ghostty themes sit under 4.5:1 (Alien Blood 4.13:1) and would stay
+   refused otherwise. The nudge is small (`#637D75` → `#6B847C`) and listed.
+   Alternative: lower the bar for a file's own default text and leave it as
+   authored.
 
-3. **Repair happens on every read of a partial file**, so themes in
-   `~/.config/ghostty/themes` apply from their cards without a repair line; the
-   list shows on Import and on Customize only if the store keeps it. Taken:
-   quiet cards. Alternative: carry the lines on `ThemeLibrary` and show them
-   when Customize opens, or in the "Theme saved" notice.
+3. **Only stated terminal keys emit `Repaired:` diagnostics.** Omitted
+   `cursor-text` and `selection-foreground` are derived cleanly against their
+   final fill (after accent cursor and foreground repair) and stay under
+   `Derived:` rather than logging a repair of a fallback Loopflow invented.
+   Alternative: repair defaults and log `Repaired:` on omitted keys too.
 
-4. **Invisible cursors and selections stay as authored** (40 and 62 of 463).
-   The brief's "cursor in the theme's accent" could instead replace a cursor
-   under 3:1 against the background. Taken: accent cursor only when the file
-   states none.
+4. **Repair happens on every partial read**, so themes in
+   `~/.config/ghostty/themes` apply quietly from their cards; the `Repaired:`
+   list displays on **Import file…** in `ThemeEditor`. Taken: quiet cards,
+   `ThemeLibrary` unchanged. Alternative: store diagnostics on `ThemeLibrary`
+   and display them when clicking **Customize** on a Ghostty-folder theme.
 
-5. **Four bundled themes still put text under 4.5:1 on a selected diff line**
-   (Grass 3.75:1): the text is already at pure black or white. Fixing them means
-   lowering the 24% focus tint for those grounds. Left.
+5. **Invisible cursor and selection fills stay as authored** (40 cursors under
+   3:1, 62 selection fills under 1.25:1, Everblush at 1.00). Accent cursor
+   applies only when the file omits `cursor-color`. Alternative: also replace a
+   stated cursor under 3:1 against the background with `accentInk`.
 
-6. **The new focus-on-selected-row rule is not in `readabilityErrors`.** Adding
-   it would refuse personal themes saved from earlier imports (their stated
-   fill fails at about 1.5:1). Taken: a test holds the rule for built-ins and
-   fresh derivations.
+6. **Four bundled themes still put text under 4.5:1 on a selected diff line**
+   (`Grass` 3.75:1, `Blue Dolphin` 4.05:1, `Fairyfloss` 4.17:1, `Hot Dog Stand`
+   4.20:1): `text` is already pure white or black on those mid-tone grounds.
+   Fixing them means lowering `ChatTurnDiffCard`'s 24% focus tint or shifting
+   the app ground farther from the terminal background. Left as-is.
+
+7. **The focus-on-selected-row rule is not added to `readabilityErrors`.**
+   Adding it would refuse personal themes saved from earlier imports (whose
+   explicit `loopflow-work-selected-fill` fails around 1.5:1). Taken: unit tests
+   hold the rule for built-ins and fresh derivations.
+
+8. **Accent cursor only where the file omits `cursor-color`** reaches none of
+   the 463 themes bundled with Ghostty (measured at HEAD: every one states all
+   four cursor and selection keys). Kept as planned because the brief asks for
+   it and sparse hand-written files get it. See question 5 for the variant that
+   would reach real themes.
+

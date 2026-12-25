@@ -1,5 +1,6 @@
 // Measure theme import over a folder of Ghostty themes. From the repository root:
-//   T=swift/LoopflowDesign/Tokens; swiftc -O -o /tmp/measure .lf/scratch/measure.swift $T/BrandColors.swift $T/ThemeDefinition.swift $T/ThemeFile.swift $T/GhosttyThemeMapping.swift
+//   T=swift/LoopflowDesign/Tokens; D=$(mktemp -d); cp .lf/scratch/measure.swift $D/main.swift   # top-level code needs main.swift
+//   swiftc -O -o /tmp/measure $D/main.swift $T/BrandColors.swift $T/ThemeDefinition.swift $T/ThemeFile.swift $T/GhosttyThemeMapping.swift
 //   /tmp/measure "$PWD/swift/LoopflowDesign" /Applications/Ghostty.app/Contents/Resources/ghostty/themes
 // "after: applies" counts files with no readability errors; before the change it prints one STILL FAILS line per refused file.
 import Foundation

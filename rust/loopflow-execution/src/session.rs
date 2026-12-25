@@ -7,7 +7,7 @@ pub fn conversation(
     skill: &str,
     title: String,
     wave: Option<&str>,
-) -> anyhow::Result<LfSession> {
+) -> Result<LfSession, crate::error::LoadError> {
     let skill = crate::graph::load_skill(skill, cwd)?;
     let agent = match conversation_agent(cwd, wave, &skill, |config| {
         crate::agent::MachineAgents::default().resolve(config)
@@ -15,7 +15,7 @@ pub fn conversation(
         Ok(agent) => Some(agent),
         // A Task can acquire its checkout before a login reaches the Machine.
         Err(crate::error::LoadError::HarnessUnavailable(_)) => None,
-        Err(error) => return Err(error.into()),
+        Err(error) => return Err(error),
     };
     Ok(LfSession {
         captured: None,

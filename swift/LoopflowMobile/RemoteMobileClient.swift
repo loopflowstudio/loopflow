@@ -266,6 +266,16 @@ public final class RemoteMobileClient: MobileTaskCreationClient {
                                      repositories: repositories)
     }
 
+    public func installedAgents() async throws -> [HarnessDetail] {
+        try await query.harnessCatalog().harnesses.filter(\.installed)
+    }
+
+    public func setDefaultAgent(_ harness: String) async throws {
+        _ = try await connection().request(.config(.configSet(
+            destination: .object(["kind": .string("personal_global")]), key: "default_agent", value: harness
+        )))
+    }
+
     public func create(_ submission: MobileTaskSubmission) async throws -> TaskCreated {
         guard submission.machineID == machineID else {
             throw RegistryQueryError("Reconnect the original Machine to recover this request.")

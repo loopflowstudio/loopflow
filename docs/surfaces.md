@@ -1076,11 +1076,17 @@ steering and switching Work preserve the terminal grid on your Machine.
   automatically on launch, on reconnect and when you pull to refresh. The
   Task replaces the request when it appears. Search and repository filters
   apply. **Done** and individual Waves hide pending requests.
+- **Choose a default agent.** If several harnesses are installed and the
+  Machine has no default, **New Work** keeps your draft. Tap a harness to
+  save it as the default for that Machine and start this Work. If saving
+  fails, tap again. If no harness is installed or Mobile can’t read the
+  list, the sheet shows the Machine’s explanation.
 - **Retry a refused request.** If **New Work** is still open, edit your
   draft there. Otherwise tap **Not started** to edit and retry, or swipe
-  left and tap **Delete**. If the Machine refuses again, the row keeps
-  your latest request and shows the new reason. Any separate draft stays
-  intact.
+  left and tap **Delete**. **Create & start** offers the harnesses again
+  if the Machine still needs a default. If the Machine refuses again, the
+  row keeps your latest request and shows the new reason. Any separate
+  draft stays intact.
 - **Check an unconfirmed start.** Before the Task appears in a live list
   reading, the pending row shows **Start unconfirmed** with the Machine’s
   explanation. Once listed, the Task stays outside the collapsed conversation

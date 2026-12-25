@@ -69,6 +69,7 @@ public final class MobileTaskCreation: Identifiable {
     public var busy: Bool { preparing || starting }
     public var starting: Bool { sending != nil }
     public var instructions: String { sending ?? draft.text }
+    public private(set) var agentChoices: [HarnessDetail] = []
     public private(set) var error: String?
     public private(set) var storageUnavailable = false
 
@@ -147,15 +148,25 @@ public final class MobileTaskCreation: Identifiable {
         } catch { if !Task.isCancelled { self.error = error.localizedDescription } }
     }
 
-    public func submit(finish: (MobileTask?) -> Void) async {
+    public func submit(defaultAgent: String? = nil, finish: (MobileTask?) -> Void) async {
         guard !Task.isCancelled, canCreate, let context, let repository = selectedRepository, saveDraft() else { return }
+        sending = draft.text
+        defer { sending = nil }
+        error = nil
+        if let defaultAgent {
+            guard agentChoices.contains(where: { $0.harness == defaultAgent }) else { return }
+            do { try await submissions.client.setDefaultAgent(defaultAgent) }
+            catch {
+                self.error = error.localizedDescription
+                return
+            }
+            guard !Task.isCancelled else { return }
+        }
+        agentChoices = []
         let submission = MobileTaskSubmission(id: UUID(), machineID: context.machineID, machineName: context.name,
             repository: repository.id, repositoryName: repository.name, request: draft.text, submittedAt: .now)
         do {
             let send = try submissions.start(submission)
-            sending = submission.request
-            error = nil
-            defer { sending = nil }
             if let retryID {
                 submissions.discard(retryID)
                 self.retryID = submission.id
@@ -169,11 +180,16 @@ public final class MobileTaskCreation: Identifiable {
             switch answer {
             case .created(let task): finish(task)
             case .waiting: finish(nil)
-            case .refused(let message):
-                error = message
-                guard retryID == nil else { return }
-                draft.text = submission.request
-                if saveDraft() { submissions.discard(submission.id) }
+            case .refused(let refusal):
+                if retryID == nil {
+                    draft.text = submission.request
+                    guard saveDraft() else { return }
+                    submissions.discard(submission.id)
+                }
+                if refusal.needsAgentChoice {
+                    agentChoices = (try? await submissions.client.installedAgents()) ?? []
+                }
+                if agentChoices.isEmpty { error = refusal.message }
             }
         } catch {
             self.error = "Couldn’t save your request on this phone. \(error.localizedDescription)"

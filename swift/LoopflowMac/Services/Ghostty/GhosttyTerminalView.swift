@@ -1297,7 +1297,13 @@ final class GhosttyMetalView: NSView, @preconcurrency NSTextInputClient {
         case .cycleWindows:
             return false
         case .copy:
-            return copySelection()
+            if copySelection() { return true }
+            // A mouse-capturing program can draw its own selection. Leave text
+            // unset so Ghostty only sends the chord in Kitty keyboard mode.
+            guard connectionAcceptsInput, ghostty_surface_mouse_captured(surface) else { return false }
+            let key = event.ghosttyKey()
+            guard isUnboundCommandC(key, in: surface) else { return false }
+            return ghostty_surface_key(surface, key)
         case .paste:
             return pasteFromClipboard()
         case .find:
@@ -1765,6 +1771,16 @@ final class GhosttyMetalView: NSView, @preconcurrency NSTextInputClient {
     }
 
     // MARK: - Copy/Paste
+
+    // Ghostty applies personal modifier remaps inside both binding lookup and
+    // encoding. Only forward a key that gains a match in the Super+C table.
+    // In particular, super=ctrl must never turn Copy into an interrupt.
+    private func isUnboundCommandC(_ key: ghostty_input_key_s, in surface: ghostty_surface_t) -> Bool {
+        guard !ghostty_surface_key_is_binding(surface, key, nil),
+              performBinding("activate_key_table:loopflow-copy") else { return false }
+        defer { performBinding("deactivate_key_table") }
+        return ghostty_surface_key_is_binding(surface, key, nil)
+    }
 
     /// Copies whichever selection the terminal holds, read at copy time.
     private func copySelection() -> Bool {

@@ -751,9 +751,10 @@ In a Session TUI or Shell pane, **⌘C** copies whichever highlight is active:
   the program copies its own highlight. Pressing **⌘C** with nothing selected
   leaves a running agent undisturbed; programs that do not enable the Kitty
   keyboard protocol (`vim`, `tmux`, `htop`) receive nothing, and personal
-  `super+c` bindings in `~/.config/ghostty/config` do not intercept it. Desktop
-  does not show its own confirmation banner on this path because the program
-  owns the copy.
+  `super+c` bindings in `~/.config/ghostty/config` do not intercept it. If a
+  modifier remap changes **⌘C** to another chord, Desktop skips forwarding
+  to avoid sending an interrupt. Use **Shift-drag** then **⌘C** in that case.
+  The program provides its own copy confirmation.
 - **Sessions on another Machine.** A program-drawn selection is copied by that
   program on the Machine it runs on. Unless the program writes over OSC 52,
   **⌘C** can report success in the TUI without updating this Mac's clipboard.

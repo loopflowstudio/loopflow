@@ -57,7 +57,6 @@ pub mod run_recovery;
 pub use directory::{task_files, TaskDirectory, TaskFileEntry, TaskFileKind};
 pub use file_save::{task_save, TaskFileRecovery, TaskFileSave};
 
-use crate::config::ConfigSource;
 use loopflow_model::comment::TaskComments;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -985,82 +984,6 @@ impl From<crate::task_graph::Place> for RunStart {
     }
 }
 
-/// The graph a new Task in this Wave, or the repository when `wave` is `None`,
-/// takes up. `lf wave graph show` reads it before any Task exists.
-pub(crate) fn scope_graph_default(
-    repo: &Path,
-    wave: Option<&str>,
-) -> OpsResult<(String, ConfigSource)> {
-    let resolved = crate::config::resolved(Some(repo), wave).map_err(task_error)?;
-    Ok(graph_default(&resolved))
-}
-
-fn graph_default(resolved: &crate::config::settings::ResolvedSettings) -> (String, ConfigSource) {
-    let source = resolved.settings["graph"]
-        .selected()
-        .expect("graph has a builtin default")
-        .source;
-    (
-        resolved
-            .config
-            .graph
-            .clone()
-            .expect("graph has a builtin default"),
-        source,
-    )
-}
-
-/// The graph a scope's new Tasks take up, resolved through your `lf set wave.graph`,
-/// the Wave's and the repository's `graph:`, then `code`.
-/// The repository scope has no Wave.
-#[derive(
-    Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
-)]
-pub struct WaveGraph {
-    pub wave_id: Option<loopflow_model::id::WaveId>,
-    pub wave: Option<String>,
-    pub default: GraphDefault,
-}
-
-#[derive(
-    Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
-)]
-pub struct GraphDefault {
-    pub name: String,
-    pub source: ConfigSource,
-}
-
-/// `selector: None` reads the ambient Wave; `in_wave: false` the repository.
-pub async fn wave_graph(
-    repo: &Path,
-    selector: Option<&str>,
-    in_wave: bool,
-) -> OpsResult<WaveGraph> {
-    let wave = if in_wave {
-        let store = crate::store::read_existing_registry()
-            .map_err(task_error)?
-            .ok_or_else(|| task_error("Planning unavailable: local registry is absent"))?;
-        Some(
-            crate::work::wave::context::resolve_managed_wave(
-                Some(&store),
-                Some(repo),
-                selector,
-                std::env::var("LF_WAVE_ID").ok().as_deref(),
-            )
-            .await
-            .map_err(task_error)?,
-        )
-    } else {
-        None
-    };
-    let (name, source) = scope_graph_default(repo, wave.as_ref().map(|wave| wave.slug()))?;
-    Ok(WaveGraph {
-        wave_id: wave.as_ref().map(|wave| wave.id().clone()),
-        wave: wave.as_ref().map(|wave| wave.slug().into()),
-        default: GraphDefault { name, source },
-    })
-}
-
 /// Load `name` from `repo`, or name the graphs it could have been;
 /// `source` prefixes the error with which setting chose it.
 pub fn load_graph(
@@ -1137,10 +1060,7 @@ pub(super) fn select_task_run_at<'a>(
                 (None, Some(name)) => (definitions.load(name, "")?, None),
                 (None, None) => {
                     let resolved = config()?;
-                    let (name, source) = graph_default(&resolved);
-                    let graph =
-                        definitions.load(&name, &format!("{} default ", source.as_str()))?;
-                    (graph, Some(resolved))
+                    (definitions.load_default(&resolved)?, Some(resolved))
                 }
             };
             let resolved = resolved.map_or_else(config, Ok)?;
@@ -2114,15 +2034,9 @@ async fn creation_record(
         (true, _) => None,
         (false, Some(name)) => Some(load_graph(name, "", repo)?),
         (false, None) => {
-            let (name, source) = match existing {
-                Some(task) => scope_graph_default(main, Some(task.id.as_str()))?,
-                None => scope_graph_default(main, wave)?,
-            };
-            Some(load_graph(
-                &name,
-                &format!("{} default ", source.as_str()),
-                main,
-            )?)
+            let scope = existing.map(|task| task.id.as_str()).or(wave);
+            let resolved = crate::config::resolved(Some(main), scope).map_err(task_error)?;
+            Some(definitions::DefinitionRoot::Checkout(main).load_default(&resolved)?)
         }
     };
     let chosen = match (source.conversation(store, id)?, existing) {

@@ -15,7 +15,7 @@ use anyhow::{Context, Result};
 use super::connection::{probe_machine, repair_commands, status_command};
 use super::wire::{
     ClientIdentity, ConnectedClient, Hello, Sender, ServerMessage, ServerOperation,
-    SessionAttached, Welcome, MAX_BULK, MAX_MESSAGE, MIN_REVISION, REVISION,
+    SessionAttached, SessionBoundary, Welcome, MAX_BULK, MAX_MESSAGE, MIN_REVISION, REVISION,
 };
 use crate::engine::{Error, ErrorCode};
 use loopflow_model::durable::{Machine, RepositoryId};
@@ -849,18 +849,25 @@ pub fn identity(kind: &str, name: &str) -> ClientIdentity {
     }
 }
 
-/// How long a hook waits for the server before its turn goes on without it.
-pub const HOOK_DEADLINE: Duration = Duration::from_secs(2);
+/// A hook gives the server two seconds to record the boundary before the turn continues.
+pub fn report_boundary(boundary: SessionBoundary) -> Result<()> {
+    ask(
+        &super::socket_path()?,
+        identity("hook", "lf __context-block"),
+        ServerOperation::SessionBoundary(boundary),
+        Duration::from_secs(2),
+    )?;
+    Ok(())
+}
 
-/// A provider hook's one request: connecting, `hello` and the answer share
-/// `within`, so a stopped, restarting or slow server costs the turn at most that.
-pub fn hook_request(
+/// Connect, exchange `hello` and wait for one answer under a shared deadline.
+pub fn ask(
     path: &Path,
+    client: ClientIdentity,
     operation: impl serde::Serialize,
     within: Duration,
 ) -> Result<Response> {
     let deadline = std::time::Instant::now() + within;
-    let client = identity("hook", "lf __context-block");
     let mut connection = Connection::start(Carrier::Socket(path.to_path_buf()), client, within)?;
     let left = deadline.saturating_duration_since(std::time::Instant::now());
     anyhow::ensure!(
@@ -1333,7 +1340,7 @@ mod tests {
     use std::os::unix::net::UnixListener;
     use std::time::{Duration, Instant};
 
-    use super::{attach, hook_request, Connection, Stream, HANDSHAKE};
+    use super::{ask, attach, Connection, Stream, HANDSHAKE};
     use crate::machine::wire::{
         Limits, ServerMessage, Welcome, MAX_CONNECTIONS, MAX_MESSAGE, MIN_REVISION, REVISION,
     };
@@ -1465,12 +1472,13 @@ mod tests {
     }
 
     #[test]
-    fn a_hook_gives_up_on_a_slow_server_within_its_one_deadline() {
+    fn ask_gives_up_on_a_slow_server_within_its_one_deadline() {
         let within = std::time::Duration::from_millis(300);
         for welcomes in [false, true] {
             let (_home, path) = silent_server(welcomes);
             let started = Instant::now();
-            let error = hook_request(&path, boundary(), within).expect_err("server stalled");
+            let error = ask(&path, super::identity("cli", "lf"), boundary(), within)
+                .expect_err("server stalled");
             let elapsed = started.elapsed();
             assert!(elapsed >= within, "gave up early after {elapsed:?}");
             assert!(elapsed < within * 3, "waited {elapsed:?}");
@@ -1479,11 +1487,12 @@ mod tests {
     }
 
     #[test]
-    fn a_hook_with_no_server_fails_at_once() {
+    fn ask_with_no_server_fails_at_once() {
         let home = tempfile::tempdir().unwrap();
         let started = Instant::now();
-        let error = hook_request(
+        let error = ask(
             &home.path().join("machine.sock"),
+            super::identity("cli", "lf"),
             boundary(),
             std::time::Duration::from_secs(2),
         )

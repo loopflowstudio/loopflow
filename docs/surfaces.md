@@ -983,13 +983,30 @@ inherit **Squash** again.
   values arrive.
   Settings and the CLI share the same [configuration files](config.md).
 
-**Appearance** selects themes, sets **Interface density** (**Compact** by
-default, or **Comfortable** for roomier strips, padding, and controls at the
-same text size; also in the **View** menu), adjusts **Content size**
-(`11–20 pt`, default `13 pt`) and **Code size** (`11–18 pt`, default `12 pt`)
-independently across transcripts, Work pages, Markdown blocks, and code views
-(keeping pane headings larger than content text and chrome sized to density),
-or opens the color editor.
+**Appearance** selects built-in or personal themes, imports Ghostty themes, sets
+**Interface density** (**Compact** by default, or **Comfortable** for roomier
+strips, padding, and controls at the same text size; also in the **View** menu),
+adjusts **Content size** (`11–20 pt`, default `13 pt`) and **Code size**
+(`11–18 pt`, default `12 pt`) independently across transcripts, Work pages,
+Markdown blocks, and code views (keeping pane headings larger than content text
+and chrome sized to density), or opens the color editor.
+
+Click **Import file…** under **Yours** to load any Ghostty theme file with a
+`background` and `foreground` (for example
+`/Applications/Ghostty.app/Contents/Resources/ghostty/themes/Catppuccin Latte`),
+or drop files into `~/.lf/themes` or `~/.config/ghostty/themes` to see them as
+cards automatically. Importing previews the recolored window in the theme editor
+immediately. Loopflow keeps the file's authored fills and repairs any
+low-contrast terminal ink (`foreground`, `cursor-text`, or
+`selection-foreground`) to at least 4.5:1, listing each adjustment directly
+under the theme name (such as
+`Repaired: cursor-text #EFF1F5 was 2.34:1 on #DC8A78; now #333547.`) ahead of
+`Supplied:` and `Derived:`. Omitted `cursor-color` keys use the theme's accent
+ink, and missing app roles derive automatically so selected Work rows keep a
+legible focus ring and diff text stays readable. Clicking **Apply** saves the
+complete file to `~/.lf/themes/<name>`. See
+[Themes README](../swift/LoopflowDesign/Themes/README.md) for the file syntax
+and mapping rules.
 **Shortcuts** lets you record and reset keys for Desktop and repository actions.
 Built-in app and editor shortcuts appear alongside them. Custom bindings are
 saved by action name so they survive default-key updates. When two actions

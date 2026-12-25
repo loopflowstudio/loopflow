@@ -318,19 +318,19 @@ final class MobileTaskCreationTests: XCTestCase {
         XCTAssertTrue(pending.pending.isEmpty)
 
         client.saveFailure = "Couldn’t save settings"
-        await model.chooseAgent("codex") { _ in XCTFail("A failed save must not submit") }
+        await model.submit(defaultAgent: "codex") { _ in XCTFail("A failed save must not submit") }
         XCTAssertEqual(model.agentChoices, client.agents)
         XCTAssertEqual(model.error, client.saveFailure)
         XCTAssertEqual(client.requests.count, 1)
 
         client.saveFailure = nil
         var opened: MobileTask?
-        await model.chooseAgent("codex") { opened = $0 }
+        await model.submit(defaultAgent: "codex") { opened = $0 }
         XCTAssertEqual(client.defaultAgent, "codex")
         XCTAssertEqual(opened?.primarySession, "session_fixture")
         XCTAssertEqual(client.requests.map(\.request), ["Fix the retry test", "Fix the retry test"])
         XCTAssertNotEqual(client.requests.first?.id, client.requests.last?.id)
-        XCTAssertNil(model.agentChoices)
+        XCTAssertTrue(model.agentChoices.isEmpty)
         XCTAssertNil(model.error)
         pending.opened(client.task.id)
         XCTAssertTrue(submissions(client).pending.isEmpty)
@@ -346,7 +346,7 @@ final class MobileTaskCreationTests: XCTestCase {
             client.catalogOffline = offline
             await model.submit { _ in XCTFail() }
             XCTAssertEqual(model.error, client.noAgent.message)
-            XCTAssertNil(model.agentChoices)
+            XCTAssertTrue(model.agentChoices.isEmpty)
             XCTAssertEqual(model.instructions, "Keep this idea")
             XCTAssertTrue(model.canCreate)
         }
@@ -371,7 +371,7 @@ final class MobileTaskCreationTests: XCTestCase {
         let saved = submissions(client).rows
         XCTAssertEqual(saved.map(\.state), [.refused(client.noAgent.message)])
         XCTAssertEqual(saved.first?.submission.request, request.request)
-        await retry.chooseAgent("claude") { task in XCTAssertEqual(task?.id, client.task.id.rawValue) }
+        await retry.submit(defaultAgent: "claude") { task in XCTAssertEqual(task?.id, client.task.id.rawValue) }
         pending.opened(client.task.id)
         XCTAssertTrue(submissions(client).pending.isEmpty)
     }

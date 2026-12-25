@@ -233,8 +233,8 @@ npm install -g @anthropic-ai/claude-code && claude
 
 With multiple harnesses installed and no default set, run
 `lf set --global default_agent claude` (or `lf set --global agents claude,codex`),
-or pick an installed harness inline in Loopflow Mobile’s **New Work** sheet to
-save `default_agent` globally on that Machine.
+or choose the Machine’s default in [Loopflow Mobile](surfaces.md#loopflow-mobile)
+when you start Work.
 For OpenCode, install OpenCode 2+ (`npm install -g @opencode/cli`). For
 Antigravity, `brew install --cask antigravity-cli`.
 

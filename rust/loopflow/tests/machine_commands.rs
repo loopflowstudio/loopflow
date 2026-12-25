@@ -7828,10 +7828,11 @@ fn creation_without_an_agent_can_start_after_the_phone_saves_a_default() {
     use loopflow::lf::commands::{read::Read, write::Write};
     use loopflow::server::wire::Operation;
     use loopflow_execution::config::files::Destination;
+    use loopflow_harness::HarnessKind;
 
     let fixture = Machines::new();
     // lf repairs PATH at startup. Shadow every system provider during catalog probes.
-    for harness in loopflow_harness::HarnessKind::ALL {
+    for harness in HarnessKind::ALL {
         executable(
             &fixture.root.path().join("bin").join(harness.as_str()),
             "#!/bin/sh\nexit 1\n",
@@ -7842,106 +7843,79 @@ fn creation_without_an_agent_can_start_after_the_phone_saves_a_default() {
     let mut client =
         loopflow_execution::machine::client::Connection::open_at(Path::new(&socket)).unwrap();
     let mut phone = PairedPhone::pair(&fixture, &mut client);
-    let create = |id| phone_creation(&fixture, repo.path(), id, None);
-    let refused = phone.request_frame(create("no-agent"), None);
+    let path = fixture.root.path().join("local/loopflow.db");
+    let store = loopflow_execution::store::open_sqlite(&path).unwrap();
+    let repository = loopflow_execution::repository::location::ensure_repository(
+        &store,
+        repo.path().canonicalize().unwrap().to_str().unwrap(),
+    )
+    .unwrap();
+    let parent_id = loopflow_model::id::WorkId::parse(repository.as_str()).unwrap();
+    let create = |id: &str, flow: Option<&str>| {
+        Operation::Write(Write::WorkCreate {
+            creation_id: id.into(),
+            parent_id: parent_id.clone(),
+            title: None,
+            request: Some("Fix the retry test".into()),
+            flow: flow.map(str::to_owned),
+            session_id: None,
+            run: true,
+        })
+    };
+    let db = rusqlite::Connection::open(path).unwrap();
+    let counts = || {
+        db.query_row(
+            "SELECT (SELECT count(*) FROM tasks WHERE id <> repository_id),
+                (SELECT count(*) FROM creation_receipts)",
+            [],
+            |row| Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)?)),
+        )
+        .unwrap()
+    };
+
+    let missing = phone.request_frame(create("unknown-flow", Some("no-such-flow")), None);
+    assert_eq!(missing["code"], "unavailable", "{missing}");
+    let message = missing["message"].as_str().unwrap();
+    assert!(
+        message.contains("Flow \"no-such-flow\" was not found"),
+        "{message}"
+    );
+    assert!(!message.contains("inspect the affected work"));
+    assert!(missing["data"].is_null());
+    assert_eq!(counts(), (0, 0));
+
+    let refused = phone.request_frame(create("no-agent", None), None);
     assert_eq!(refused["code"], "unavailable", "{refused}");
     assert_eq!(refused["data"]["reason"], "agent_selection");
     assert_eq!(
         refused["message"],
         loopflow_execution::error::LoadError::AgentSelection.to_string()
     );
-    assert_creation_count(&fixture, 0);
+    assert_eq!(counts(), (0, 0));
 
     let catalog = phone.request(Operation::Read(Read::HarnessCatalog {
         work_id: None,
         machine: None,
         refresh: false,
     }));
-    let installed: Vec<_> = catalog["harnesses"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .filter(|h| h["installed"] == true)
-        .map(|h| h["harness"].as_str().unwrap())
-        .collect();
-    for kind in loopflow_harness::HarnessKind::ALL {
-        assert!(installed.contains(&kind.as_str()), "{catalog}");
+    let harnesses = catalog["harnesses"].as_array().unwrap();
+    for kind in HarnessKind::ALL {
+        assert!(
+            harnesses
+                .iter()
+                .any(|h| h["installed"] == true && h["harness"] == kind.as_str()),
+            "{catalog}"
+        );
     }
     phone.request(Operation::Write(Write::ConfigSet {
         destination: Destination::PersonalGlobal {},
         key: "default_agent".into(),
         value: "codex".into(),
     }));
-    let created = phone.request(create("with-agent"));
+    let created = phone.request(create("with-agent", None));
     assert_eq!(created["milestone"], "admitted", "{created}");
     assert!(created["session_id"].is_string());
-    assert_creation_count(&fixture, 1);
-}
-
-#[test]
-fn creation_refused_before_filing_names_the_missing_flow() {
-    let fixture = Machines::new();
-    let repo = loopflow_test_support::TestRepo::new();
-    let (_server, socket) = served(&fixture);
-    let mut client =
-        loopflow_execution::machine::client::Connection::open_at(Path::new(&socket)).unwrap();
-    let refused = client
-        .request(phone_creation(
-            &fixture,
-            repo.path(),
-            "unknown-flow",
-            Some("no-such-flow"),
-        ))
-        .unwrap_err()
-        .downcast::<loopflow_execution::engine::Error>()
-        .unwrap();
-    assert_eq!(
-        refused.code,
-        loopflow_execution::engine::ErrorCode::Unavailable
-    );
-    assert!(
-        refused
-            .message
-            .contains("Flow \"no-such-flow\" was not found"),
-        "{refused}"
-    );
-    assert!(!refused.message.contains("inspect the affected work"));
-    assert!(refused.data.is_none());
-    assert_creation_count(&fixture, 0);
-}
-
-fn phone_creation(
-    fixture: &Machines,
-    repo: &Path,
-    id: &str,
-    flow: Option<&str>,
-) -> loopflow::server::wire::Operation {
-    let store =
-        loopflow_execution::store::open_sqlite(&fixture.root.path().join("local/loopflow.db"))
-            .unwrap();
-    let repository = loopflow_execution::repository::location::ensure_repository(
-        &store,
-        repo.canonicalize().unwrap().to_str().unwrap(),
-    )
-    .unwrap();
-    loopflow::server::wire::Operation::Write(loopflow::lf::commands::write::Write::WorkCreate {
-        creation_id: id.into(),
-        parent_id: loopflow_model::id::WorkId::parse(repository.as_str()).unwrap(),
-        title: None,
-        request: Some("Fix the retry test".into()),
-        flow: flow.map(str::to_owned),
-        session_id: None,
-        run: true,
-    })
-}
-
-fn assert_creation_count(fixture: &Machines, expected: i64) {
-    let db = rusqlite::Connection::open(fixture.root.path().join("local/loopflow.db")).unwrap();
-    let counts = db.query_row(
-        "SELECT (SELECT count(*) FROM tasks WHERE id <> repository_id), (SELECT count(*) FROM creation_receipts)",
-        [], |row| Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)?)),
-    ).unwrap();
-    assert_eq!(counts, (expected, expected));
+    assert_eq!(counts(), (1, 1));
 }
 
 fn phone_terminal_shows(mut socket: tailscale::PhoneSocket, expected: &str) {

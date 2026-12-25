@@ -69,7 +69,7 @@ public final class MobileTaskCreation: Identifiable {
     public var busy: Bool { preparing || starting }
     public var starting: Bool { sending != nil }
     public var instructions: String { sending ?? draft.text }
-    public private(set) var agentChoices: [HarnessDetail]?
+    public private(set) var agentChoices: [HarnessDetail] = []
     public private(set) var error: String?
     public private(set) var storageUnavailable = false
 
@@ -148,30 +148,25 @@ public final class MobileTaskCreation: Identifiable {
         } catch { if !Task.isCancelled { self.error = error.localizedDescription } }
     }
 
-    public func chooseAgent(_ harness: String, finish: (MobileTask?) -> Void) async {
-        guard !Task.isCancelled, canCreate, agentChoices?.contains(where: { $0.harness == harness }) == true else { return }
-        do {
-            sending = draft.text
-            error = nil
-            defer { sending = nil }
-            try await submissions.client.setDefaultAgent(harness)
-        } catch {
-            self.error = error.localizedDescription
-            return
-        }
-        await submit(finish: finish)
-    }
-
-    public func submit(finish: (MobileTask?) -> Void) async {
+    public func submit(defaultAgent: String? = nil, finish: (MobileTask?) -> Void) async {
         guard !Task.isCancelled, canCreate, let context, let repository = selectedRepository, saveDraft() else { return }
-        agentChoices = nil
+        sending = draft.text
+        defer { sending = nil }
+        error = nil
+        if let defaultAgent {
+            guard agentChoices.contains(where: { $0.harness == defaultAgent }) else { return }
+            do { try await submissions.client.setDefaultAgent(defaultAgent) }
+            catch {
+                self.error = error.localizedDescription
+                return
+            }
+            guard !Task.isCancelled else { return }
+        }
+        agentChoices = []
         let submission = MobileTaskSubmission(id: UUID(), machineID: context.machineID, machineName: context.name,
             repository: repository.id, repositoryName: repository.name, request: draft.text, submittedAt: .now)
         do {
             let send = try submissions.start(submission)
-            sending = submission.request
-            error = nil
-            defer { sending = nil }
             if let retryID {
                 submissions.discard(retryID)
                 self.retryID = submission.id
@@ -191,12 +186,10 @@ public final class MobileTaskCreation: Identifiable {
                     guard saveDraft() else { return }
                     submissions.discard(submission.id)
                 }
-                if refusal.needsAgentChoice,
-                   let installed = try? await submissions.client.installedAgents(), !installed.isEmpty {
-                    agentChoices = installed
-                } else {
-                    error = refusal.message
+                if refusal.needsAgentChoice {
+                    agentChoices = (try? await submissions.client.installedAgents()) ?? []
                 }
+                if agentChoices.isEmpty { error = refusal.message }
             }
         } catch {
             self.error = "Couldn’t save your request on this phone. \(error.localizedDescription)"

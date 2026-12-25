@@ -40,17 +40,14 @@ struct MobileNewTaskView: View {
                         }
                     }
                     destination
-                    if let choices = model.agentChoices, let context = model.context {
+                    if !model.agentChoices.isEmpty, let context = model.context {
                         InlineCallout("\(context.name) has no default agent.",
                                       detail: "Choose one to start this Work. Loopflow uses it on this Machine from now on.",
                                       tone: .neutral) {
                             AgentButtons {
-                                ForEach(choices, id: \.harness) { agent in
-                                    Button(agent.label) {
-                                        editing = false
-                                        action = Task { await model.chooseAgent(agent.harness, finish: onFinish) }
-                                    }
-                                    .accessibilityHint("Save as the default on \(context.name) and start this Work")
+                                ForEach(model.agentChoices, id: \.harness) { agent in
+                                    Button(agent.label) { submit(defaultAgent: agent.harness) }
+                                        .accessibilityHint("Save as the default on \(context.name) and start this Work")
                                 }
                             }
                             .disabled(!model.canCreate)
@@ -64,8 +61,8 @@ struct MobileNewTaskView: View {
                 .padding(Spacing.xl)
             }
             .scrollPosition($scroll)
-            .onChange(of: model.agentChoices) { _, choices in
-                if choices != nil { scroll.scrollTo(edge: .bottom) }
+            .onChange(of: model.agentChoices.isEmpty) { _, empty in
+                if !empty { scroll.scrollTo(edge: .bottom) }
             }
             .onChange(of: model.error) { _, error in
                 if error != nil { scroll.scrollTo(edge: .bottom) }
@@ -137,13 +134,18 @@ struct MobileNewTaskView: View {
         .background(theme.palette.surface, in: RoundedRectangle(cornerRadius: CornerRadius.pane))
     }
 
+    private func submit(defaultAgent: String? = nil) {
+        editing = false
+        action = Task { await model.submit(defaultAgent: defaultAgent, finish: onFinish) }
+    }
+
     private var actions: some View {
         VStack(spacing: Spacing.sm) {
             if model.busy {
                 ProgressView(model.starting ? "Starting…" : "Loading destinations…")
                     .frame(minHeight: HitTarget.touch)
             } else {
-                Button("Create & start") { editing = false; action = Task { await model.submit(finish: onFinish) } }
+                Button("Create & start") { submit() }
                     .buttonStyle(LoopflowButtonStyle(.accent))
                     .disabled(!model.canCreate)
                 if model.context == nil && !model.storageUnavailable {

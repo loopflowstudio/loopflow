@@ -182,11 +182,12 @@ pub fn create(id: &str, mut input: TaskCreation) -> Result<Created> {
                 session: input.session.clone(),
                 worktree: input.worktree.clone(),
             };
-            let parent = input.parent.clone();
             let filing = step("file_task", || {
-                if let Some(graph) = input.graph.as_deref() {
-                    crate::ops::task::load_graph(graph, "", &input.directory)?;
-                }
+                let graph = input
+                    .graph
+                    .as_deref()
+                    .map(|name| crate::ops::task::load_graph(name, "", &input.directory))
+                    .transpose()?;
                 if admits {
                     crate::ops::task::admit_task(
                         &input.directory,
@@ -194,8 +195,8 @@ pub fn create(id: &str, mut input: TaskCreation) -> Result<Created> {
                         input.title.clone(),
                         input.request.clone(),
                         adoption,
-                        parent,
-                        input.graph.as_deref(),
+                        input.parent.clone(),
+                        graph,
                         identity,
                     )
                 } else {
@@ -205,21 +206,18 @@ pub fn create(id: &str, mut input: TaskCreation) -> Result<Created> {
                         input.title.clone(),
                         input.request.clone(),
                         adoption,
-                        parent,
+                        input.parent.clone(),
                         Some(identity),
                     )
                 }
             });
             // The Task and receipt commit together. Only confirmed absence
             // under the creation lock lets the caller safely start over.
-            let receipt = store.sqlite.creation_receipt(id);
-            if let Err(error) = filing {
-                return Err(match receipt {
-                    Ok(None) => refused_before_filing(error).into(),
-                    _ => error.into(),
-                });
+            match (filing, store.sqlite.creation_receipt(id)) {
+                (Err(error), Ok(None)) => return Err(refused_before_filing(error).into()),
+                (Err(error), _) => return Err(error.into()),
+                (Ok(_), receipt) => (receipt?.context("creation receipt is missing")?, true),
             }
-            (receipt?.context("creation receipt is missing")?, true)
         }
     };
     let mut receipt: TaskCreateReceipt = serde_json::from_value(
@@ -269,12 +267,9 @@ pub fn create(id: &str, mut input: TaskCreation) -> Result<Created> {
 }
 
 fn refused_before_filing(error: OpsError) -> Error {
-    if let OpsError::Load(LoadError::AgentSelection) = error {
-        return Error::new(
-            ErrorCode::Unavailable,
-            LoadError::AgentSelection.to_string(),
-        )
-        .with(serde_json::json!({"reason": "agent_selection"}));
+    if let OpsError::Load(reason @ LoadError::AgentSelection) = error {
+        return Error::new(ErrorCode::Unavailable, reason.to_string())
+            .with(serde_json::json!({"reason": "agent_selection"}));
     }
     let error = anyhow::Error::from(error);
     let written = Error::written(&error);

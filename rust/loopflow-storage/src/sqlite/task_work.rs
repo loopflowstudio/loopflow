@@ -502,6 +502,7 @@ pub(super) fn set_step_in(
 /// out of the Task's history and still keeps a second run from starting
 /// beside it. The few unended runs seed it.
 pub(super) fn task_open_graph_pairs(selector: &str) -> String {
+    // Drive the join from the bounded set of active attempts.
     format!(
         "SELECT tw.id AS task_id,g.lf_process_id AS graph
          FROM (
@@ -509,7 +510,7 @@ pub(super) fn task_open_graph_pairs(selector: &str) -> String {
              UNION
              SELECT graph_lf_process_id FROM run_steps INDEXED BY run_steps_unended
              WHERE ended_at IS NULL AND lf_process_id IS NOT NULL AND pid IS NOT NULL
-         ) active JOIN run_attempts g ON g.lf_process_id=active.lf_process_id
+         ) active CROSS JOIN run_attempts g ON g.lf_process_id=active.lf_process_id
          JOIN tasks tw ON tw.id IN ({selector}) AND (g.task_id=tw.id OR (g.task_id IS NULL
             AND EXISTS(SELECT 1 FROM workspaces c WHERE c.work_id=tw.id AND c.ended_at IS NULL
                        AND rtrim(g.cwd,'/')=rtrim(c.path,'/'))))"

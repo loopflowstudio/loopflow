@@ -22,15 +22,6 @@ fn work_repo(conn: &Connection, work: &str) -> StoreResult<String> {
         .query_row([work], |row| row.get(0))?)
 }
 
-/// When the Wave's complete Linear Project inventory was last acquired.
-pub fn linear_inventory_at(store: &SqliteStore, wave: &WaveId) -> StoreResult<Option<i64>> {
-    let conn = store.conn.lock().expect("store mutex poisoned");
-    let mut query = conn.prepare_cached(
-        "SELECT synced_at FROM tracker_wave_sync WHERE wave_id=?1 AND tracker='linear'",
-    )?;
-    Ok(query.query_row([wave], |row| row.get(0)).optional()?)
-}
-
 pub fn accept_linear_project_in(
     store: &SqliteStore,
     wave: &WaveId,
@@ -1575,6 +1566,14 @@ mod tests {
             };
             link(&inner, "inside");
             link(&outer, "outside");
+            store
+                .save_work(&outer, &[PlanField::ShortName(None)], Some(tracker))
+                .unwrap();
+            assert!(store
+                .tracker_actions_for(&ActionOwner::Project(outer.clone()))
+                .unwrap()
+                .iter()
+                .all(|action| action.subject.as_deref() != Some("project_name")));
             let queued = |id: &WorkId| {
                 store
                     .tracker_actions_for(&ActionOwner::Task(TaskId::from_raw(id.as_str())))

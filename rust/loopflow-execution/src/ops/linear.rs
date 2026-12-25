@@ -3,7 +3,7 @@
 //! Work owns authored Project content and Tasks. Linear refresh accepts tracker
 //! facts through the shared writer; ordinary readers consume saved Work.
 
-use super::planning_sync::{lock_wave_planning, planning_store, WaveInventory};
+use super::planning_sync::{lock_wave_planning, planning_store};
 use std::collections::BTreeSet;
 use std::future::Future;
 use std::path::Path;
@@ -478,42 +478,6 @@ mod task_comments_tests;
 pub(crate) const LINEAR_SOFT_STALE_SECS: i64 = 60 * 60; // 1 hour
 const CREDENTIAL_PATIENCE: Duration = Duration::from_secs(5);
 const TASK_READ_PATIENCE: Duration = Duration::from_secs(5);
-
-pub(super) async fn refresh_wave_inventory(
-    store: &Store,
-    wave: &Wave,
-    inventory: WaveInventory,
-) -> OpsResult<bool> {
-    if linked_project(store, wave.id()).await?.is_none()
-        || inventory_is_current(store, wave, inventory).await?
-    {
-        return Ok(false);
-    }
-    let locks = lock_wave_planning(wave.id()).await?;
-    // A concurrent refresh may have acquired the inventory while this one waited.
-    if inventory_is_current(store, wave, inventory).await? {
-        return Ok(false);
-    }
-    let ctx = resolve_repository_context(Path::new(wave.repo())).await?;
-    refresh_inventory_locked(wave, &ctx, store, locks).await
-}
-
-async fn inventory_is_current(
-    store: &Store,
-    wave: &Wave,
-    inventory: WaveInventory,
-) -> OpsResult<bool> {
-    if inventory == WaveInventory::Force {
-        return Ok(false);
-    }
-    let wave = wave.id().clone();
-    Ok(crate::store::run_sqlite(&store.sqlite, move |sqlite| {
-        loopflow_storage::sqlite::linear_events::linear_inventory_at(&sqlite, &wave)
-    })
-    .await
-    .map_err(super::tracker::message)?
-    .is_some_and(|at| at > super::tracker::now() - LINEAR_SOFT_STALE_SECS))
-}
 
 pub(crate) async fn refresh_inventory(
     repo: &Path,

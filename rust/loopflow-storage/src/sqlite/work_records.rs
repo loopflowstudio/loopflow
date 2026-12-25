@@ -946,7 +946,7 @@ fn queue_work_changes(
         let work = WorkId::parse(id).map_err(invalid)?;
         for field in fields.iter().filter(|field| !before.contains(field)) {
             let value = match field {
-                PlanField::ShortName(name) => WorkValue::ProjectName(name.clone()),
+                PlanField::ShortName(Some(name)) => WorkValue::ProjectName(Some(name.clone())),
                 PlanField::Title(Some(title)) => WorkValue::ProjectSummary(title.clone()),
                 PlanField::Description(text) => WorkValue::ProjectDescription(text.clone()),
                 PlanField::Status(Some(status)) => {
@@ -1205,6 +1205,15 @@ pub(super) const PROJECT_DESTINATION: &str = "FROM work_links l
        AND (?2 IS NULL OR l.provider=?2)
     ORDER BY l.provider LIMIT 1";
 
+pub(super) fn project_provider(conn: &Connection, project: &WorkId) -> StoreResult<Option<String>> {
+    Ok(conn
+        .prepare_cached(&format!("SELECT l.provider {PROJECT_DESTINATION}"))?
+        .query_row(params![project.as_str(), Option::<String>::None], |row| {
+            row.get(0)
+        })
+        .optional()?)
+}
+
 /// Project readback for a link with no released Project handle.
 pub(super) fn read_project(
     conn: &Connection,
@@ -1260,6 +1269,19 @@ pub(super) fn project_handle(work: &str) -> String {
     )
 }
 
+pub(super) fn inherited_project_in(
+    conn: &Connection,
+    task: &str,
+    provider: Option<&str>,
+) -> StoreResult<Option<WorkId>> {
+    let link = crate::work::ancestry::inherited_project_link("?1", "?2");
+    let mut query =
+        conn.prepare_cached(&format!("SELECT work_id FROM work_links WHERE id={link}"))?;
+    Ok(query
+        .query_row(params![task, provider], |row| row.get(0))
+        .optional()?)
+}
+
 impl SqliteStore {
     pub fn inherited_project(
         &self,
@@ -1267,12 +1289,7 @@ impl SqliteStore {
         tracker: crate::planning_sync::TrackerKind,
     ) -> StoreResult<Option<WorkId>> {
         let conn = self.conn.lock().expect("store mutex poisoned");
-        let link = crate::work::ancestry::inherited_project_link("?1", "?2");
-        let mut query =
-            conn.prepare_cached(&format!("SELECT work_id FROM work_links WHERE id={link}"))?;
-        Ok(query
-            .query_row(params![task.as_str(), tracker.as_str()], |row| row.get(0))
-            .optional()?)
+        inherited_project_in(&conn, task.as_str(), Some(tracker.as_str()))
     }
 
     /// The tracker Project an issue creation inherits from its Work.

@@ -10,7 +10,6 @@ use tokio::time::Instant;
 
 use crate::store::{open_store, StorageConfig, Store};
 use loopflow_model::id::WaveId;
-use loopflow_storage::planning_sync::TrackerKind;
 use loopflow_storage::sqlite::tracker_actions::{ActionOwner, PendingSync};
 
 use super::tracker::drain::Scope;
@@ -125,36 +124,6 @@ pub(crate) fn check_directory(directory: &Path) -> OpsResult<()> {
         }
         Ok(())
     })
-}
-
-/// When a planning refresh reads the Wave's complete Linear inventory.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum WaveInventory {
-    IfStale,
-    Force,
-}
-
-/// Exchange the repository delta and queued saves, then read the Wave's
-/// Linear inventory when due or explicitly requested.
-pub async fn refresh_wave(
-    wave: &crate::work::wave::Wave,
-    inventory: WaveInventory,
-) -> OpsResult<()> {
-    let store = planning_store().await?;
-    let Some(tracker) = super::tracker::local_tracker(&store.sqlite, Path::new(wave.repo())) else {
-        return Ok(());
-    };
-    let project = loopflow_model::id::WorkId::parse(wave.id().as_str()).map_err(message)?;
-    super::tracker_events::refresh_repository(
-        &store,
-        wave.repo(),
-        Scope::First(&ActionOwner::Project(project)),
-    )
-    .await;
-    if tracker == TrackerKind::Linear {
-        super::linear::refresh_wave_inventory(&store, wave, inventory).await?;
-    }
-    Ok(())
 }
 
 pub fn storage_config_from_env() -> OpsResult<crate::store::StorageConfig> {

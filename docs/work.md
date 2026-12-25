@@ -1168,30 +1168,24 @@ Run link changes on the repository's plan hub using its configured tracker.
 Omit the Project selector to create a new Project. If a create loses its reply,
 repeat `lf work link add` for the same Work.
 
-- **Issue and Project links coexist.** Linking a Project onto Work that already
-  has a tracker issue keeps both links intact.
-- **Descendant-only membership.** An issue belongs to the closest Project
-  linked above it for that tracker. If a child links its own Project, its
-  issue stays in the outer Project and its descendants use the child's Project.
-  With no Project above it, the issue stays on the Linear Team or in the
-  Asana repository team project.
-- **Project edits and moves.** On Linear, editing a Project-linked Work's name,
-  title, description, status, or child board order syncs to its Project (Asana
-  mirrors Projects once at creation while still syncing descendant membership).
-  Linking a Project moves already-filed descendants into it; reparenting with
-  `lf work update <item> --parent <destination>` moves the Work and any
-  descendants whose inherited Project changed while keeping the Work's checkout,
-  Sessions, Flow, and PR.
-- **Unlinking is non-destructive.** `lf work link rm <WORK> <provider>:project`
-  deletes only the direct `work_links` entry in Loopflow and retires queued
-  Project edits, leaving the remote Project and its issues intact.
-- **Syncing a Work or area.** `lf work link sync <WORK>` exchanges queued
-  Project edits and refreshes Project inventory for any linked Work — including
-  named areas and Work carrying both an issue and a Project (syncing both).
+Linking a Project to LOO-12 keeps its issue link and moves its descendants
+into the Project. Each issue inherits the closest Project linked above it.
+If a child links its own Project, its issue stays in the outer Project and
+its descendants use the child's Project. With no Project above it, a new issue
+goes to the Linear Team or the Asana repository team project.
 
-Delta sync keeps Work under its existing parent while the remote Project
-matches the nearest linked strict ancestor. New issues with no ancestor Project
-link go to Linear as Team issues or to Asana in the repository's team project.
+Delta sync keeps Work under its current parent while the remote Project
+matches the inherited one. To move Work, run
+`lf work update <item> --parent <destination>`. Descendants whose inherited
+Project changes move too. The Work keeps its checkout, Sessions, Flow, and PR.
+
+Linear syncs Project renames, title, description, status, and child board order.
+Clearing the Work's short name leaves the Project name intact. Asana copies
+Project details at creation and continues to sync membership.
+
+`lf work link sync <WORK>` syncs both links and scans the linked Linear Project.
+`lf work link rm <WORK> <provider>:project` removes the link and retires queued
+Project edits. The remote Project and its issues stay intact.
 
 ### End Work
 

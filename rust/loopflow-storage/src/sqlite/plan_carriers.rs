@@ -1392,24 +1392,14 @@ fn apply_records(
             work_records::queue_creation(conn, id, tracker)?;
         }
     }
-    if !rank_changes.is_empty() {
-        let link = crate::work::ancestry::inherited_project_link("?1", "NULL");
-        let mut project = conn.prepare_cached(&format!(
-            "SELECT (SELECT work_id FROM work_links WHERE id={link})"
-        ))?;
-        let mut projects = BTreeSet::new();
-        for task in rank_changes {
-            if let Some(id) = project.query_row([task], |row| row.get::<_, Option<String>>(0))? {
-                projects.insert(id);
-            }
+    let mut projects = BTreeMap::new();
+    for task in rank_changes {
+        if let Some(id) = work_records::inherited_project_in(conn, task, None)? {
+            projects.insert(id.to_string(), id);
         }
-        for id in projects {
-            super::planning_order::send_local_order_in(
-                conn,
-                &loopflow_model::id::WorkId::parse(&id)
-                    .map_err(|e| StoreError::InvalidData(e.to_string()))?,
-            )?;
-        }
+    }
+    for id in projects.values() {
+        super::planning_order::send_local_order_in(conn, id)?;
     }
     Ok(comments)
 }

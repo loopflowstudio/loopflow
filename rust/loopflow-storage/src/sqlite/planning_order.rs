@@ -63,8 +63,8 @@ fn scope_for_work(
 /// Queue a newly bound Project's local order, which its Tasks may have taken
 /// while no tracker held it. One Task has no order to send.
 pub(super) fn send_local_order_in(conn: &Connection, project: &WorkId) -> StoreResult<()> {
-    if let Some((work, provider)) = project_scope(conn, project)? {
-        let order = members_in(conn, &work, Some(&provider))?;
+    if let Some(provider) = super::work_records::project_provider(conn, project)? {
+        let order = members_in(conn, project.as_str(), Some(&provider))?;
         if order.len() > 1 {
             enqueue_order(conn, project, &order)?;
         }
@@ -84,17 +84,6 @@ fn enqueue_order(conn: &Connection, project: &WorkId, order: &[String]) -> Store
         base.as_ref(),
     )?;
     Ok(())
-}
-
-fn project_scope(conn: &Connection, project: &WorkId) -> StoreResult<Option<(String, String)>> {
-    Ok(conn
-        .prepare_cached(&format!(
-            "SELECT l.work_id,l.provider {PROJECT_DESTINATION}"
-        ))?
-        .query_row(params![project.as_str(), Option::<String>::None], |row| {
-            Ok((row.get(0)?, row.get(1)?))
-        })
-        .optional()?)
 }
 
 const ORDER_MEMBER: &str = "t.planning_deleted_at IS NULL AND t.id<>t.repository_id
@@ -233,8 +222,8 @@ fn current_members(
     project: &WorkId,
     mut desired: Vec<String>,
 ) -> StoreResult<Vec<String>> {
-    let members = match project_scope(conn, project)? {
-        Some((work, provider)) => members_in(conn, &work, Some(&provider))?,
+    let members = match super::work_records::project_provider(conn, project)? {
+        Some(provider) => members_in(conn, project.as_str(), Some(&provider))?,
         None => Vec::new(),
     }
     .into_iter()

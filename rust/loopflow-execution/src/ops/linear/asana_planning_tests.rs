@@ -894,16 +894,7 @@ fn asana_only_creates_work_projects_on_request() {
             task["name"] = json!("Updated in Asana");
             task["modified_at"] = json!(modified);
         }
-        let wave = runtime
-            .block_on(fixture.store.get_wave(&project.wave_id))
-            .unwrap()
-            .unwrap();
-        runtime
-            .block_on(crate::ops::planning_sync::refresh_wave(
-                &wave,
-                crate::ops::planning_sync::WaveInventory::IfStale,
-            ))
-            .unwrap();
+        crate::ops::task::task_sync(repo, project.wave_id.as_str()).unwrap();
         let local = runtime
             .block_on(fixture.store.get_task(&saved.id))
             .unwrap()

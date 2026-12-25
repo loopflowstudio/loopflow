@@ -393,8 +393,7 @@ pub(crate) fn owner_tracker(
     owner: &ActionOwner,
 ) -> StoreResult<Option<TrackerKind>> {
     let table = match owner {
-        ActionOwner::Task(_) => "tasks",
-        ActionOwner::Project(_) => "tasks",
+        ActionOwner::Task(_) | ActionOwner::Project(_) => "tasks",
         ActionOwner::Wave(_) => "waves",
     };
     if let Some(repo) = super::plan_carriers::owner_repo(conn, table, owner.id())? {
@@ -416,12 +415,7 @@ pub(crate) fn owner_tracker(
                 |row| row.get(0),
             )
             .optional()?,
-        ActionOwner::Project(id) => conn
-            .prepare_cached(&format!("SELECT l.provider {PROJECT_DESTINATION}"))?
-            .query_row(params![id.as_str(), Option::<String>::None], |row| {
-                row.get(0)
-            })
-            .optional()?,
+        ActionOwner::Project(id) => super::work_records::project_provider(conn, id)?.map(Some),
         ActionOwner::Wave(_) => None,
     };
     let tracker = match (bound, owner) {
@@ -826,14 +820,8 @@ fn insert(
 
 // A move identifies the Work owning the link, even when no projects row exists.
 fn project_move(conn: &Connection, task: &str, tracker: TrackerKind) -> StoreResult<WorkValue> {
-    let link = crate::work::ancestry::inherited_project_link("?1", "?2");
-    let mut query =
-        conn.prepare_cached(&format!("SELECT work_id FROM work_links WHERE id={link}"))?;
-    Ok(WorkValue::TaskProject(
-        query
-            .query_row(params![task, tracker.as_str()], |row| row.get(0))
-            .optional()?,
-    ))
+    let project = super::work_records::inherited_project_in(conn, task, Some(tracker.as_str()))?;
+    Ok(WorkValue::TaskProject(project.map(|id| id.to_string())))
 }
 
 pub(super) fn queue_reparent(

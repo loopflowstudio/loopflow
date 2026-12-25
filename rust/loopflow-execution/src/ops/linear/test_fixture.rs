@@ -145,8 +145,12 @@ impl Fixture {
 
     pub(crate) async fn force_wave_inventory(&self, repo: &Path) -> crate::ops::OpsResult<()> {
         let wave = super::inventory_wave(&self.store, repo, "product").await?;
-        super::refresh_wave_inventory(&self.store, &wave, super::WaveInventory::Force).await?;
-        Ok(())
+        super::refresh_work_inventory(
+            &self.store,
+            wave.repo(),
+            wave.id().as_str().parse().unwrap(),
+        )
+        .await
     }
 
     /// The same repository with Wave `product`'s Project linked to nothing yet.

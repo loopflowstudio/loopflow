@@ -48,6 +48,41 @@ never ask, whatever `yolo` says. Either way the agent can reach anything the OS
 user can; the execution boundary above is the only containment. See
 [Configuration](config.md#permissions-yolo-and-worktree-access).
 
+## macOS file access (TCC)
+
+```bash
+lf machine doctor --json | jq .file_access
+```
+
+```json
+{
+  "subject": { "kind": "app", "name": "Loopflow", "bundle_path": "/Applications/Loopflow.app" },
+  "full_disk": "not_granted",
+  "sentence": "macOS asks before agents open Desktop, Documents, or Downloads, and lists them as Loopflow. Full Disk Access covers every folder.",
+  "settings_url": "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_AllFiles"
+}
+```
+
+On macOS, held agent sessions launched from an installed `Loopflow.app`
+disclaim their caller's process responsibility so macOS attributes
+protected-folder reads (`~/Desktop`, `~/Documents`, `~/Downloads`) to
+**Loopflow** instead of whichever terminal started `lf`, and keeps that
+attribution across server restarts.
+
+- **Per-folder consent is sufficient.** macOS prompts on Loopflow's behalf the
+  first time an agent opens Desktop, Documents, or Downloads. `lf machine doctor`
+  reports `ok` without Full Disk Access.
+- **Full Disk Access is optional, never required.** Loopflow reports whether it
+  is enabled and links to **System Settings → Privacy & Security → Full Disk
+  Access** from **Settings → Machines**, but turning it on lets every agent
+  command read Mail, Messages, Safari history, and other TCC-protected data
+  under your macOS account.
+- **Bare binaries outside `Loopflow.app`** (such as a local Cargo build) do not
+  disclaim into an unbundled path that macOS cannot prompt for; when agents run
+  as a bare path, `lf machine doctor` warns and omits `settings_url`.
+- **Silent status checks.** Checking file access never opens protected folders
+  or triggers a TCC prompt. Off macOS, `file_access` is `null`.
+
 ## Credentials over SSH
 
 ```bash

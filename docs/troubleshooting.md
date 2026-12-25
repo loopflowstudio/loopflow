@@ -19,7 +19,7 @@ A crash, a reboot or a closed terminal loses less than it looks like.
 ## 2. Diagnose what happened
 
 ```bash
-lf doctor                                    # installation, store, lock contention, PTYs, provider retention, stray processes, disk
+lf doctor                                    # installation, store, lock contention, PTYs, provider retention, stray processes, disk, macOS file access
 lf server status --diagnostics --json        # server threads, SQLite opens, spawns, and held facts
 lf work show <ID>                            # saved plan and local execution (with active run_id)
 lf run show <RUN_ID>                         # per-step outcomes, session_id, exit_code, and error
@@ -107,6 +107,41 @@ Contention reads the last day of `logs/lf.log`: `database is locked` failures
 and any write that held the store lock for 3 s or more, grouped by the lf
 binary that logged them, with the holder's pids and the function that held the
 lock. Lines from binaries older than this check group as `unidentified (older lf)`.
+
+## macOS file access
+
+```text
+$ lf machine doctor
+...
+ok    file-access   macOS asks before agents open Desktop, Documents, or Downloads, and lists them as Loopflow. Full Disk Access covers every folder.
+```
+
+On macOS, held agent sessions launched from an installed `Loopflow.app`
+attribute protected-folder reads (`~/Desktop`, `~/Documents`, `~/Downloads`) to
+**Loopflow**—one row in **System Settings → Privacy & Security**—whether
+Desktop, `launchd`, or a CLI started the server, and across server restarts.
+
+The first time an agent opens one of those folders (for example when you drop a
+`~/Desktop` screenshot into Chat or a terminal), macOS asks on Loopflow's
+behalf. Per-folder consent is a complete working state, so `file-access` reports
+`ok` with Full Disk Access off.
+
+- **Re-enable a denied folder:** if an earlier prompt was answered **Don't
+  Allow** and reads fail with `Operation not permitted`, enable that folder
+  under **System Settings → Privacy & Security → Files & Folders → Loopflow**.
+- **Allow every folder (optional):** open **Settings → Machines** (**⌘,**) in
+  Loopflow Desktop and click **Open System Settings** (or go to **System
+  Settings → Privacy & Security → Full Disk Access**) and enable **Loopflow**.
+  The **File access** row in Desktop refreshes automatically when you return.
+- **Bare binary warning:** when `lf machine doctor` warns that agents run as a
+  path outside `Loopflow.app` (for example a local Cargo build), macOS does not
+  prompt for that binary and **Settings → Machines** omits the System Settings
+  link. Use an installed `Loopflow.app` build when agents need macOS folder
+  attribution.
+
+Off macOS, `lf machine doctor` omits the `file-access` check (`"file_access": null`
+in `--json`). See [macOS file access (TCC)](security.md#macos-file-access-tcc)
+for what Full Disk Access exposes.
 
 ## Desktop cannot connect
 

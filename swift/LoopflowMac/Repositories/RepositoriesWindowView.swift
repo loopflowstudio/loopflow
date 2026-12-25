@@ -176,25 +176,28 @@ struct RepositoriesWindowView: View {
             } footer: {
                 footer(stage, usage)
             }
-            .focusable()
-            .focusEffectDisabled()
-            .focused($navigating)
-            .onAppear { navigating = true }
-            .onKeyPress(phases: [.down, .repeat]) { key in
-                guard navigating, !cards.isEmpty else { return .ignored }
-                let index = cards.firstIndex { $0.id == cursor }
-                switch key.key {
-                case .upArrow: cursor = cards[max(0, (index ?? cards.count) - 1)].id
-                case .downArrow: cursor = cards[min(cards.count - 1, (index ?? -1) + 1)].id
-                case .return:
-                    guard let index else { return .ignored }
-                    animateSwap = false
-                    cursor = seat.id
-                    store.swap(cards[index].id)
-                default: return .ignored
-                }
-                if let cursor { reader.scrollTo(cursor) }
-                return .handled
+            .background {
+                Color.clear
+                    .focusable(!cards.isEmpty)
+                    .focusEffectDisabled()
+                    .focused($navigating)
+                    .onAppear { navigating = !cards.isEmpty }
+                    .onKeyPress(phases: [.down, .repeat]) { key in
+                        guard navigating, !cards.isEmpty else { return .ignored }
+                        let index = cards.firstIndex { $0.id == cursor }
+                        switch key.key {
+                        case .upArrow: cursor = cards[max(0, (index ?? cards.count) - 1)].id
+                        case .downArrow: cursor = cards[min(cards.count - 1, (index ?? -1) + 1)].id
+                        case .return:
+                            guard let index else { return .ignored }
+                            animateSwap = false
+                            cursor = seat.id
+                            store.swap(cards[index].id)
+                        default: return .ignored
+                        }
+                        if let cursor { reader.scrollTo(cursor) }
+                        return .handled
+                    }
             }
         }
     }
@@ -232,11 +235,14 @@ struct RepositoriesWindowView: View {
                 }
                 .padding(.leading, -Spacing.sm)
             }
+            ForEach(stage.missingSetAside, id: \.machine) { group in
+                MissingCheckouts(store: store, group: group)
+            }
             if let portfolio = store.portfolio.current {
                 if let error = portfolio.error {
                     InlineCallout("Couldn’t scan \(portfolio.root)", machine: error)
                 }
-                ForEach(portfolio.repos.filter { $0.error != nil }, id: \.path) { repo in
+                ForEach(stage.checkoutErrors, id: \.path) { repo in
                     InlineCallout(repo.path, machine: repo.error)
                 }
                 if !stage.untracked.isEmpty {

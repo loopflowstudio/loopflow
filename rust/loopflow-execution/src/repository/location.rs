@@ -103,12 +103,14 @@ pub fn ensure_repository(
     repo: &str,
 ) -> crate::store::StoreResult<RepositoryId> {
     let identity = register(store, repo, None, false)?;
-    if let Err(error) =
-        crate::config::files::export_local_settings(store, Path::new(repo), &identity)
-    {
+    export_settings(store, Path::new(repo), &identity);
+    Ok(identity)
+}
+
+pub(crate) fn export_settings(store: &SqliteStore, repo: &Path, identity: &RepositoryId) {
+    if let Err(error) = crate::config::files::export_local_settings(store, repo, identity) {
         tracing::warn!(%error, %identity, "kept staged Machine-local settings after a failed export");
     }
-    Ok(identity)
 }
 
 /// Explicitly select a repository identity, retaining prior IDs as local locators.
@@ -322,6 +324,12 @@ pub(crate) fn prepare_registration(
     }
 }
 
+#[derive(Debug)]
+pub struct Reconciled {
+    pub id: RepositoryId,
+    pub moved_from: Option<PathBuf>,
+}
+
 /// Register or reconnect a repository. `relocate` is explicit recovery for a
 /// directory moved before its locator was recorded.
 pub fn reconcile(
@@ -329,7 +337,8 @@ pub fn reconcile(
     repo: &CanonicalRepo,
     bind: Option<&RepositoryId>,
     relocate: Option<&RepositoryId>,
-) -> Result<RepositoryId> {
+) -> Result<Reconciled> {
+    let mut moved_from = None;
     let common = crate::git::worktrees::git_common_dir(repo.as_path())?;
     let machine = crate::store::machines::local_machine(store)?.id;
     let common = locator_directory(&common, &machine);
@@ -341,7 +350,10 @@ pub fn reconcile(
         && relocate.is_none()
         && store.repository_id(&destination)?.is_some()
     {
-        return Ok(register(store, &destination, None, true)?);
+        return Ok(Reconciled {
+            id: register(store, &destination, None, true)?,
+            moved_from,
+        });
     }
     if let Some(id) = relocate.or(locator.as_ref()).filter(|_| bind.is_none()) {
         if relocate.is_some() && locator.as_ref().is_some_and(|other| other != id) {
@@ -389,8 +401,10 @@ pub fn reconcile(
                     "repair moved repository worktrees: {}",
                     String::from_utf8_lossy(&repaired.stderr)
                 );
-                store.relocate_repository(id, &destination)?;
+                moved_from = Some(source.into());
             }
+            // Restoring a forgotten checkout in place needs no Git repair.
+            store.relocate_repository(id, &destination)?;
         } else if relocate.is_some() {
             return Err(anyhow!(
                 "repository {id} has no retained local Work to relocate"
@@ -407,12 +421,17 @@ pub fn reconcile(
     }
     let selected = match store.repository_id(&destination)? {
         Some(id) => id,
-        None => register(store, &destination, None, true)?,
+        // An unselected peer locator can be the only retained identity.
+        // Explicit recovery must select it even before Git has a locator.
+        None => register(store, &destination, relocate, true)?,
     };
     if locator.as_ref() != Some(&selected) {
         write_locator(&common, &selected)?;
     }
-    Ok(selected)
+    Ok(Reconciled {
+        id: selected,
+        moved_from,
+    })
 }
 
 /// Ordinary reads reconnect enrolled directories and enroll retained identities
@@ -475,10 +494,29 @@ pub fn reconnect_current() -> Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::{bind_repository, ensure_repository, git_locator, read_locator};
+    use super::{bind_repository, ensure_repository, git_locator, read_locator, reconcile};
 
     use loopflow_model::durable::RepositoryId;
     use loopflow_test_support::TestRepo;
+
+    #[test]
+    fn reconcile_restores_a_forgotten_checkout_at_its_original_path() {
+        let home = tempfile::tempdir().unwrap();
+        let store = crate::store::opening::open_ephemeral(&home.path().join("store.db")).unwrap();
+        let checkout = TestRepo::new();
+        let repo = crate::repository::discover(checkout.path()).unwrap();
+        let id = reconcile(&store, &repo, None, None).unwrap().id;
+        let moved = home.path().join("moved");
+        for requested in [Some(&id), None] {
+            std::fs::rename(repo.as_path(), &moved).unwrap();
+            assert!(store.remove_registration(&repo.to_string()).unwrap());
+            std::fs::rename(&moved, repo.as_path()).unwrap();
+            assert_eq!(reconcile(&store, &repo, None, requested).unwrap().id, id);
+            assert!(store.repository_plan_facts().unwrap()[0]
+                .removed_at
+                .is_none());
+        }
+    }
 
     #[test]
     fn registration_retry_reuses_the_locator_published_before_a_failed_commit() {

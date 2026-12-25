@@ -219,6 +219,9 @@ pub(super) const REQUESTS: &[&str] = &[
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/usage_report.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/portfolio_get.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/portfolio_set.json"),
+    include_str!(
+        "../../../loopflow-execution/tests/fixtures/dto/server/portfolio_set_relocate.json"
+    ),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/usage_repositories.json"),
     include_str!("../../../loopflow-execution/tests/fixtures/dto/server/configure_remote.json"),
     include_str!(
@@ -792,12 +795,14 @@ mod tests {
     }
 
     #[test]
-    fn protocol_p1_pins_and_handoff_fields_round_trip_and_require_keys() {
+    fn machine_pins_and_handoff_fields_round_trip_and_require_keys() {
         use crate::server::wire::ClientMessage;
 
         let mut fixtures = fixtures();
         for (name, fields) in [
             ("checkpoint_get", &["work_id", "machine"][..]),
+            ("portfolio_set", &["machine"][..]),
+            ("portfolio_set_relocate", &["machine"][..]),
             (
                 "session_reading_handoff",
                 &["machine", "draft", "expected_draft_revision"][..],

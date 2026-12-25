@@ -180,7 +180,7 @@ public enum ServedWrite: Equatable, Sendable, Encodable {
     case runPause(work: WorkId, run: RunId, stop: Bool = false, machine: String?)
     /// Continue the Work's primary Run, or start one; nil keeps what runs next.
     case runContinue(work: WorkId, flow: String? = nil, from: String? = nil, agent: String? = nil, machine: String? = nil)
-    case portfolioSet(PortfolioChange)
+    case portfolioSet(PortfolioChange, machine: String?)
     case runAdmit(RunAdmitRequest)
     case workAttend(work: WorkId, attended: Bool, machine: String?)
     case workAuto(work: WorkId, auto: Bool, reason: String?, machine: String?)
@@ -256,7 +256,7 @@ public enum ServedWrite: Equatable, Sendable, Encodable {
             TaggedFields("run.continue", ["work_id": work, "flow": flow, "from": from, "agent": agent, "machine": machine])
         case .workMove(let work, let machine):
             TaggedFields("work.move", ["work_id": work, "machine": machine])
-        case .portfolioSet(let change): TaggedFields("portfolio.set", ["change": change])
+        case .portfolioSet(let change, let machine): TaggedFields("portfolio.set", ["change": change, "machine": machine])
         case .runAdmit(let request):
             TaggedFields("run.admit", ["creation_id": request.creationId,
                 "work_id": request.workId, "machine": request.machine, "flow": request.flow, "from": request.from, "agent": request.agent,

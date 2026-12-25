@@ -3465,6 +3465,130 @@ mod tests {
     }
 
     #[test]
+    fn portfolio_forwards_relocation_as_a_resident_write() {
+        use crate::lf::commands::write::{Write, WriteContext, WriteResult};
+        use loopflow_execution::engine::steer::SteerDeliveryContext;
+        use loopflow_execution::machine::{client::Response, wire::MACHINE_CLIENT};
+        use loopflow_execution::{portfolio::PortfolioCommand, store::machines};
+        use loopflow_model::durable::{MachineId, RepositoryId};
+        use loopflow_test_support::TestRepo;
+
+        with_empty_home(async {
+            let store = create_store();
+            let peer = MachineId::new();
+            let Some(root) = loopflow_storage::test_fixture::persistent_home() else {
+                return;
+            };
+            let repo = TestRepo::new_in(root.path());
+            let path = repo.path().canonicalize().unwrap();
+            let source = root.path().join("missing");
+            // A peer may retain only a locator, with no selected local ID.
+            let repository = RepositoryId::new();
+            assert!(store
+                .locate_repository(source.to_str().unwrap(), &repository)
+                .unwrap());
+            std::fs::write(
+                loopflow_execution::store::lf_home_dir().join("config.yaml"),
+                format!(
+                    "portfolio: {{mode: manual, paths: [{}]}}\n",
+                    source.display()
+                ),
+            )
+            .unwrap();
+
+            machines::add_machine(&store, &peer, "studio-ssh", "studio").unwrap();
+            let mut client = Client::peer(&Server::fixture());
+            client.hello_as(MACHINE_CLIENT, REVISION, REVISION).await;
+            let command = Write::PortfolioSet {
+                machine: Some(peer.clone()),
+                change: PortfolioCommand::Relocate {
+                    repository: repository.clone(),
+                    path: path.clone(),
+                },
+            };
+            // Substitute a private socket for SSH, keeping both the routing
+            // decision and the receiving server's peer admission in the test.
+            let answer =
+                tokio::task::spawn_blocking(move || {
+                    command
+                        .run_with(
+                            SteerDeliveryContext::Offline,
+                            &mut WriteContext::default(),
+                            |machine, sender, forwarded| {
+                                assert_eq!(machine.id, peer);
+                                assert!(sender.is_none());
+                                assert!(matches!(
+                                    forwarded,
+                                    Write::PortfolioSet { machine: None, .. }
+                                ));
+                                let reply = tokio::runtime::Handle::current().block_on(
+                                    write_request(&mut client, "move", forwarded.clone()),
+                                );
+                                let ServerMessage::Response {
+                                    trace_id,
+                                    result,
+                                    revisions,
+                                    ..
+                                } = reply
+                                else {
+                                    panic!("{reply:?}")
+                                };
+                                Ok(Response {
+                                    trace_id,
+                                    result,
+                                    revisions,
+                                })
+                            },
+                        )
+                        .unwrap()
+                })
+                .await
+                .unwrap();
+            let WriteResult::PortfolioSet(portfolio) = answer else {
+                panic!("{answer:?}")
+            };
+            assert_eq!(portfolio.repos.len(), 1);
+            assert_eq!(portfolio.repos[0].path, path.to_str().unwrap());
+            assert_eq!(
+                store.repository_id(&portfolio.repos[0].path).unwrap(),
+                Some(repository.clone())
+            );
+            let mut local = Client::connect();
+            local.hello(REVISION, REVISION).await;
+            let state = request(&mut local, "restored", empty()).await;
+            assert_eq!(
+                state["repositories"][0]["repository_id"],
+                repository.as_str()
+            );
+            assert_eq!(state["repositories"][0]["standing"], "current");
+
+            std::fs::rename(&path, &source).unwrap();
+            let removed = write_request(
+                &mut local,
+                "remove",
+                Write::PortfolioSet {
+                    machine: None,
+                    change: PortfolioCommand::Remove { path: path.clone() },
+                },
+            )
+            .await;
+            assert!(
+                matches!(removed, ServerMessage::Response { .. }),
+                "{removed:?}"
+            );
+            let state = request(&mut local, "forgotten", empty()).await;
+            assert_eq!(state["repositories"][0]["standing"], "not_selected");
+            assert_eq!(
+                state["repositories"][0]["sentence"],
+                format!(
+                    "Removed from this Machine's portfolio ({}).",
+                    path.display()
+                )
+            );
+        });
+    }
+
+    #[test]
     fn portfolio_writes_register_empty_checkouts_without_starting_work() {
         use crate::lf::commands::write::Write;
         use loopflow_execution::{config::files::Destination, portfolio::PortfolioCommand};
@@ -3506,6 +3630,7 @@ mod tests {
                     "folder",
                     &outside,
                     Write::PortfolioSet {
+                        machine: None,
                         change: PortfolioCommand::Add {
                             paths: vec![outside.path().to_owned()],
                         },

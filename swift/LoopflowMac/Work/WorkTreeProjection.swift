@@ -420,8 +420,8 @@ struct WorkTreeProjection: Sendable {
     private(set) var unreportedDetail: String?
 
     private(set) var rollups: [WorkId: Rollup] = [:]
-    private var registrations: [WorkId: [Report<RepositoryRegistration>]] = [:]
-    private var setAside: Set<WorkId> = []
+    private(set) var registrations: [WorkId: [Report<RepositoryRegistration>]] = [:]
+    private var setAside: Set<WorkId>?
     private let childIds: [WorkId: [WorkId]]
     private(set) var states: [WorkId: [Report<WorkExecution>]] = [:]
     private(set) var liveRunPositions: Set<RunPosition> = []
@@ -729,9 +729,30 @@ struct WorkTreeProjection: Sendable {
         workingWorkCount = forest.working
     }
 
+    private func wouldSetAside(removing report: Report<RepositoryRegistration>) -> Bool {
+        let id = report.value.repositoryId
+        guard setAside != nil, topLevelIds.contains(id), report.value.standing == .current,
+              let records = registrations[id] else { return false }
+        let current = records.filter { $0.value.standing == .current }
+        guard current.count == 1, current.first?.machine == report.machine,
+              current.first?.value == report.value else { return false }
+
+        // Cached execution and execution on ended Work still hold the card.
+        return !subtree(id).contains { child in
+            states[child]?.contains { report in
+                let work = report.value
+                return work.attended || !work.sessions.isEmpty || !work.workspaces.isEmpty
+                    || work.primaryRun != nil || work.status != .idle
+            } == true
+        }
+    }
+
     // A pending Attend is evidence even before a Machine reports the write.
-    private func setAsideIDs(attended: Set<WorkId>) -> Set<WorkId> {
-        var hidden = setAside
+    func setAsideIDs(attended: Set<WorkId>, removing report: Report<RepositoryRegistration>? = nil) -> Set<WorkId> {
+        var hidden = setAside ?? []
+        if let report, wouldSetAside(removing: report) {
+            hidden.insert(report.value.repositoryId)
+        }
         guard !hidden.isEmpty else { return hidden }
         for id in attended where attendedOwners[id] == nil {
             hidden.remove(id)

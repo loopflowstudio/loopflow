@@ -336,7 +336,7 @@ fn no_project_path_or_remote_substitutes_for_shared_work() {
 fn ambiguous_peer_rejects_even_with_other_shared_work() {
     for (sql, table) in [
         (format!("INSERT INTO tasks(id,issue_identifier,created_at) VALUES('{LOCAL}','personal',1)"),"tasks"),
-        (format!("INSERT INTO repository_plans VALUES('third','/third',1);
+        (format!("INSERT INTO repository_plans(id,repo,selected) VALUES('third','/third',1);
                   INSERT INTO tasks(id,repository_id,issue_identifier,created_at) VALUES('{LOCAL}','third','other',1)"),"tasks"),
         (format!("UPDATE tasks SET short_name='renamed' WHERE id='{SHARED}';
                   INSERT INTO tasks(id,repository_id,short_name,issue_identifier,created_at)

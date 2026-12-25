@@ -278,7 +278,11 @@ fn disk_preview_and_prune() {
     let idle = checkout("idle");
     let active = checkout("unfinished");
     let live = checkout("live");
-    for path in [&done, &active] {
+    let nested = active.join("managym");
+    fs::create_dir(&nested).unwrap();
+    fs::write(nested.join("Cargo.lock"), "").unwrap();
+    loopflow_execution::git::git_stdout(&active, &["add", "managym/Cargo.lock"]).unwrap();
+    for path in [&done, &nested] {
         fs::create_dir(path.join("target")).unwrap();
         fs::write(path.join("target/cache"), vec![42; 1048576]).unwrap();
     }
@@ -454,7 +458,7 @@ fn disk_preview_and_prune() {
             && held.exists()
             && idle.exists()
             && live.exists()
-            && active.join("target/cache").exists()
+            && nested.join("target/cache").exists()
     );
     let conn = rusqlite::Connection::open(&db).unwrap();
     assert!(conn

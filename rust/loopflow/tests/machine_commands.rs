@@ -2068,7 +2068,7 @@ case "$2" in
       *"'--after'"*) [ ! -e '{pause_plan}' ] || exit 255 ;;
     esac
     exec /bin/sh -c "$2" ;;
-  *'pgrep -u'*) printf '0\n0\n' ;;
+  *"'machine' 'holdings'"*) exec /bin/sh -c "$2" ;;
   *) printf '%s: unreachable\n' "$1" >&2; exit 255 ;;
 esac
 "#,
@@ -2681,8 +2681,7 @@ fn a_published_pull_request_reaches_the_laptop_through_the_hub() {
         String::from_utf8(output.stdout).unwrap()
     };
     let lf = env!("CARGO_BIN_EXE_lf");
-    let mini_home = fixture.root.path().join("remote/store");
-    let mini = MachineServer::start(lf, &mini_home);
+    let mini = served_mini(&fixture);
     let _laptop = MachineServer::start_with_path(
         lf,
         &fixture.root.path().join("local"),
@@ -2765,7 +2764,7 @@ fn a_published_pull_request_reaches_the_laptop_through_the_hub() {
     plan.remote.settle_task_pr(&pr).unwrap();
     shown("open");
 
-    let _mini = MachineServer::start(lf, &mini_home);
+    let _mini = served_mini(&fixture);
     fs::remove_file(flags.join("down")).unwrap();
     laptop(&["machine", "hub", "sync"]);
     shown("merged");
@@ -11277,6 +11276,228 @@ esac
         "<p>Rental review</p>"
     );
     assert!(!laptop.join(".lf/scratch/shot.png").exists());
+}
+
+#[test]
+fn linked_workspace_holdings_protect_rental_give_back() {
+    use loopflow_execution::rental::{recovery, RentalId, RentalState};
+    use loopflow_execution::store::machines;
+
+    let fixture = preview_machines();
+    let plan = SharedPlan::cloned(&fixture);
+    fs::write(plan.local_path.join("tracked.txt"), "initial\n").unwrap();
+    git(&plan.local_path, &["add", "tracked.txt"]);
+    git(
+        &plan.local_path,
+        &["commit", "-m", "Add tracked fixture file"],
+    );
+    git(&plan.local_path, &["push", "origin", "main"]);
+    git(&plan.remote_path, &["pull", "--ff-only", "origin", "main"]);
+
+    let (_task, laptop) = placed_task(&plan, "rent-holdings");
+    git(&laptop, &["push", "-u", "origin", "rent-holdings"]);
+    git(&plan.remote_path, &["fetch", "origin"]);
+    let pod = fixture
+        .root
+        .path()
+        .join("remote/store/workspaces/app/rent-holdings");
+    fs::create_dir_all(pod.parent().unwrap()).unwrap();
+    git(
+        &plan.remote_path,
+        &[
+            "worktree",
+            "add",
+            "-b",
+            "rent-holdings",
+            pod.to_str().unwrap(),
+            "origin/rent-holdings",
+        ],
+    );
+    loopflow_execution::git::exclude(&plan.remote_path, ".lf/scratch/").unwrap();
+    fs::create_dir_all(pod.join(".lf/scratch")).unwrap();
+    fs::write(pod.join(".lf/scratch/plan.md"), "rental scratch notes\n").unwrap();
+    assert_eq!(git(&plan.remote_path, &["status", "--porcelain"]), "");
+    assert_eq!(git(&pod, &["status", "--porcelain"]), "");
+
+    let mini = machines::local_machine(&plan.remote).unwrap().id;
+    let _server = loopflow_test_support::MachineServer::start(
+        env!("CARGO_BIN_EXE_lf"),
+        &fixture.root.path().join("remote/store"),
+    );
+    let insert_rental = |deadline: i64| -> RentalId {
+        let rental = RentalId::new();
+        let conn = plan.local.conn.lock().unwrap();
+        conn.execute("DELETE FROM rentals WHERE machine_id=?1", [mini.as_str()])
+            .unwrap();
+        conn.execute(
+            r#"INSERT INTO rentals(id,ondemand,provider,provider_name,provider_id,by_hand,hardware,
+               usd_per_hour,cap_usd,deadline,state,created_at,machine_id)
+             VALUES(?1,'modal','modal',?1,'sb-fixture',1,
+               '{"vcpus":2,"memory_gb":4,"disk_gb":8,"spot":false}',
+               '0.24','1.00',?2,'running',1,?3)"#,
+            rusqlite::params![rental.as_str(), deadline, mini.as_str()],
+        )
+        .unwrap();
+        rental
+    };
+    let delete_log = fixture.root.path().join("provider-deletes.log");
+    executable(
+        &fixture.root.path().join("bin/uv"),
+        &format!(
+            r#"#!/bin/sh
+cat >/dev/null
+for op; do :; done
+case "$op" in
+    get) echo '{{"id":"sb-fixture","gone":false,"route":null}}' ;;
+    delete) echo delete >> '{}' && echo null ;;
+    *) exit 92 ;;
+esac
+"#,
+            delete_log.display()
+        ),
+    );
+    // Keep the soft deadline in the past so `recovery::check` attempts automatic return.
+    let soft_due_deadline = time::OffsetDateTime::now_utc().unix_timestamp() + 60;
+    let rental = insert_rental(soft_due_deadline);
+
+    let _env = support::ambient::EnvGuard::clear(&[
+        "PATH",
+        "LF_HOME",
+        "MODAL_TOKEN_ID",
+        "MODAL_TOKEN_SECRET",
+    ]);
+    std::env::set_var(
+        "PATH",
+        format!(
+            "{}:/usr/bin:/bin",
+            fixture.root.path().join("bin").display()
+        ),
+    );
+    std::env::set_var("LF_HOME", fixture.root.path().join("local"));
+    std::env::set_var("MODAL_TOKEN_ID", "fixture");
+    std::env::set_var("MODAL_TOKEN_SECRET", "fixture");
+
+    let explicit_end = |force: bool| {
+        let args: &[&str] = if force {
+            &["machine", "ondemand", "end", "mini", "--force"]
+        } else {
+            &["machine", "ondemand", "end", "mini"]
+        };
+        fixture
+            .command(args)
+            .env("MODAL_TOKEN_ID", "fixture")
+            .env("MODAL_TOKEN_SECRET", "fixture")
+            .output()
+            .unwrap()
+    };
+    let assert_refused_both = |needle: &str| {
+        let out = explicit_end(false);
+        assert!(!out.status.success(), "{out:?}");
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(stderr.contains(needle), "expected {needle:?} in: {stderr}");
+        assert!(stderr.contains("--force"), "expected --force in: {stderr}");
+        assert_eq!(
+            plan.local.rental(&rental).unwrap().state,
+            RentalState::Running
+        );
+        assert!(!delete_log.exists(), "provider delete should not be called");
+
+        recovery::check(|_, _| Ok(())).unwrap();
+        assert_eq!(
+            plan.local.rental(&rental).unwrap().state,
+            RentalState::Running
+        );
+        assert!(
+            !delete_log.exists(),
+            "soft-deadline recovery::check must not delete refused rental"
+        );
+    };
+
+    // 1. Dirty tracked edit in linked checkout.
+    fs::write(pod.join("tracked.txt"), "dirty edit\n").unwrap();
+    assert_refused_both("uncommitted changes");
+    git(&pod, &["checkout", "--", "tracked.txt"]);
+
+    // 2. Untracked file in linked checkout.
+    fs::write(pod.join("untracked.txt"), "draft\n").unwrap();
+    assert_refused_both("untracked files");
+    fs::remove_file(pod.join("untracked.txt")).unwrap();
+
+    // 3. Clean linked checkout with a local-only commit.
+    fs::write(pod.join("local.txt"), "unpushed commit\n").unwrap();
+    git(&pod, &["add", "local.txt"]);
+    git(&pod, &["commit", "-m", "Unpushed work on linked checkout"]);
+    assert_eq!(git(&pod, &["status", "--porcelain"]), "");
+    assert_refused_both("1 commit(s) not on a remote");
+    git(&pod, &["push", "origin", "rent-holdings"]);
+
+    // 4. Incomplete inventory (prunable missing worktree + broken .git checkout).
+    let prunable = pod.with_file_name("prunable-wt");
+    git(
+        &plan.remote_path,
+        &[
+            "worktree",
+            "add",
+            "-b",
+            "prunable-branch",
+            prunable.to_str().unwrap(),
+            "origin/main",
+        ],
+    );
+    fs::remove_dir_all(&prunable).unwrap();
+    let broken = pod.with_file_name("broken-wt");
+    fs::create_dir_all(&broken).unwrap();
+    fs::write(broken.join(".git"), "gitdir: /nonexistent/worktree\n").unwrap();
+    assert_refused_both("could not verify clean inventory");
+    fs::remove_dir_all(&broken).unwrap();
+    git(&plan.remote_path, &["worktree", "prune"]);
+    git(&plan.remote_path, &["branch", "-D", "prunable-branch"]);
+
+    // 5. Clean linked checkout succeeds on soft-deadline return and exports scratch first.
+    recovery::check(|_, _| Ok(())).unwrap();
+    assert_eq!(
+        plan.local.rental(&rental).unwrap().state,
+        RentalState::Ended
+    );
+    assert_eq!(fs::read_to_string(&delete_log).unwrap().lines().count(), 1);
+    assert_eq!(
+        fs::read_to_string(laptop.join(".lf/scratch/plan.md")).unwrap(),
+        "rental scratch notes\n"
+    );
+
+    // 6. Clean linked checkout succeeds on explicit `lf machine ondemand end` and exports scratch.
+    fs::remove_file(&delete_log).unwrap();
+    let rental_explicit = insert_rental(4_000_000_000);
+    fs::write(pod.join(".lf/scratch/plan.md"), "explicit scratch notes\n").unwrap();
+    assert_success(&explicit_end(false));
+    assert_eq!(
+        plan.local.rental(&rental_explicit).unwrap().state,
+        RentalState::Ended
+    );
+    assert_eq!(fs::read_to_string(&delete_log).unwrap().lines().count(), 1);
+    assert_eq!(
+        fs::read_to_string(laptop.join(".lf/scratch/plan.md")).unwrap(),
+        "explicit scratch notes\n"
+    );
+
+    // 7. `--force` discards unpushed work and deletes the fake sandbox.
+    fs::remove_file(&delete_log).unwrap();
+    let rental_force = insert_rental(4_000_000_000);
+    fs::write(pod.join("discard.txt"), "discard me\n").unwrap();
+    git(&pod, &["add", "discard.txt"]);
+    git(&pod, &["commit", "-m", "Discard with --force"]);
+    let forced = explicit_end(true);
+    assert_success(&forced);
+    let forced_stderr = String::from_utf8_lossy(&forced.stderr);
+    assert!(
+        forced_stderr.contains("Discarded on mini"),
+        "{forced_stderr}"
+    );
+    assert_eq!(
+        plan.local.rental(&rental_force).unwrap().state,
+        RentalState::Ended
+    );
+    assert_eq!(fs::read_to_string(&delete_log).unwrap().lines().count(), 1);
 }
 
 #[test]

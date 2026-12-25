@@ -1,9 +1,9 @@
 use time::OffsetDateTime;
 
 use super::{
-    admit, free_machine, give_back, resolve_unconfirmed, GiveBack, Hardware, Holdings, OnDemand,
-    Ownership, Pool, PoolMachine, PoolRefusal, Provider, Refusal, Rental, RentalId, RentalState,
-    Resolution, Usd, GRACE_SECONDS,
+    admit, free_machine, give_back, keep_locally, resolve_unconfirmed, GiveBack, Hardware,
+    Holdings, OnDemand, Ownership, Pool, PoolMachine, PoolRefusal, Provider, Refusal,
+    RemoteHoldings, Rental, RentalId, RentalState, Resolution, Usd, GRACE_SECONDS,
 };
 use loopflow_model::durable::{Machine, MachineId, TaskId};
 
@@ -323,11 +323,64 @@ fn rented(by_hand: bool) -> Rental {
     }
 }
 
+fn clean_remote() -> RemoteHoldings {
+    RemoteHoldings {
+        live_processes: 0,
+        unpushed: Vec::new(),
+        unknown: Vec::new(),
+    }
+}
+
+fn clean_holdings() -> Holdings {
+    Holdings {
+        placed: false,
+        tasks: Vec::new(),
+        finished_at: None,
+        remote: clean_remote(),
+    }
+}
+
+#[test]
+fn remote_holdings_wire_rejects_missing_or_unknown_fields() {
+    let mut wire: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../tests/fixtures/dto/remote_holdings.json"
+    ))
+    .unwrap();
+    let holdings: RemoteHoldings = serde_json::from_value(wire.clone()).unwrap();
+    assert_eq!(holdings.live_processes, 1);
+    assert_eq!(holdings.unpushed.len(), 1);
+    assert_eq!(holdings.unknown.len(), 1);
+    assert_eq!(serde_json::to_value(&holdings).unwrap(), wire);
+    for field in ["live_processes", "unpushed", "unknown"] {
+        let mut incomplete = wire.clone();
+        incomplete.as_object_mut().unwrap().remove(field).unwrap();
+        let error = serde_json::from_value::<RemoteHoldings>(incomplete).unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .contains(&format!("missing field `{field}`")),
+            "{error}"
+        );
+    }
+    wire.as_object_mut()
+        .unwrap()
+        .insert("extra".into(), serde_json::json!(true));
+    let error = serde_json::from_value::<RemoteHoldings>(wire).unwrap_err();
+    assert!(
+        error.to_string().contains("unknown field `extra`"),
+        "{error}"
+    );
+}
+
 #[test]
 fn a_task_rental_ends_when_its_work_drains() {
     let busy = Holdings {
-        live_processes: 1,
-        ..Holdings::default()
+        placed: true,
+        remote: RemoteHoldings {
+            live_processes: 1,
+            ..clean_remote()
+        },
+        ..clean_holdings()
     };
     assert!(matches!(
         give_back(&rented(false), &busy, false, false, now()),
@@ -335,12 +388,12 @@ fn a_task_rental_ends_when_its_work_drains() {
     ));
     // Before its handoff a Task rental is being prepared, not drained.
     assert!(matches!(
-        give_back(&rented(false), &Holdings::default(), false, false, now()),
+        give_back(&rented(false), &clean_holdings(), false, false, now()),
         GiveBack::Keep(_)
     ));
     let drained = Holdings {
         placed: true,
-        ..Holdings::default()
+        ..clean_holdings()
     };
     assert_eq!(
         give_back(&rented(false), &drained, false, false, now()),
@@ -353,7 +406,7 @@ fn a_task_rental_waits_out_its_grace_after_the_task_finishes() {
     let finished = Holdings {
         placed: true,
         finished_at: Some(now()),
-        ..Holdings::default()
+        ..clean_holdings()
     };
     let rental = rented(false);
     assert!(matches!(
@@ -375,7 +428,7 @@ fn a_task_rental_waits_out_its_grace_after_the_task_finishes() {
 #[test]
 fn a_rental_by_hand_lasts_until_its_soft_deadline_or_an_explicit_end() {
     let rental = rented(true);
-    let idle = Holdings::default();
+    let idle = clean_holdings();
     assert!(matches!(
         give_back(&rental, &idle, false, false, now()),
         GiveBack::Keep(_)
@@ -388,18 +441,77 @@ fn a_rental_by_hand_lasts_until_its_soft_deadline_or_an_explicit_end() {
 }
 
 #[test]
-fn unpushed_work_refuses_every_give_back_unless_forced() {
-    let holdings = Holdings {
-        unpushed: vec!["~/src/loopflow 2 commit(s)".into()],
-        ..Holdings::default()
+fn keep_locally_short_circuits_only_before_soft_deadline_and_explicit_end() {
+    let task = TaskId::new();
+    let by_hand = rented(true);
+    assert!(keep_locally(&by_hand, false, &[], None, false, now()).is_some());
+    assert!(keep_locally(&by_hand, false, &[], None, true, now()).is_none());
+    assert!(keep_locally(&by_hand, false, &[], None, false, by_hand.soft_deadline()).is_none());
+
+    let auto = rented(false);
+    assert!(keep_locally(&auto, false, &[], None, false, now()).is_some());
+    assert!(keep_locally(&auto, true, &[task], None, false, now()).is_some());
+    assert!(keep_locally(&auto, true, &[], Some(now()), false, now()).is_some());
+    assert!(keep_locally(&auto, true, &[], None, false, now()).is_none());
+    assert!(keep_locally(
+        &auto,
+        true,
+        &[],
+        Some(now()),
+        false,
+        now() + time::Duration::seconds(GRACE_SECONDS)
+    )
+    .is_none());
+}
+
+#[test]
+fn unpushed_or_unknown_work_refuses_every_give_back_unless_forced() {
+    let unpushed = Holdings {
+        placed: true,
+        remote: RemoteHoldings {
+            unpushed: vec!["~/src/loopflow 2 commit(s)".into()],
+            ..clean_remote()
+        },
+        ..clean_holdings()
+    };
+    let unknown = Holdings {
+        placed: true,
+        remote: RemoteHoldings {
+            unknown: vec!["/home/ubuntu/.lf/workspaces/app/loo-571 prunable worktree".into()],
+            ..clean_remote()
+        },
+        ..clean_holdings()
     };
     let rental = rented(false);
-    assert!(matches!(
-        give_back(&rental, &holdings, true, false, rental.deadline),
-        GiveBack::Refuse(_)
-    ));
-    assert_eq!(
-        give_back(&rental, &holdings, true, true, now()),
-        GiveBack::End
-    );
+    for holdings in [&unpushed, &unknown] {
+        // Explicit end
+        assert_eq!(
+            give_back(&rental, holdings, true, false, now()),
+            GiveBack::Refuse {
+                unpushed: holdings.remote.unpushed.clone(),
+                unknown: holdings.remote.unknown.clone(),
+            }
+        );
+        // Soft deadline
+        assert_eq!(
+            give_back(&rental, holdings, false, false, rental.soft_deadline()),
+            GiveBack::Refuse {
+                unpushed: holdings.remote.unpushed.clone(),
+                unknown: holdings.remote.unknown.clone(),
+            }
+        );
+        // Drained automatic return
+        assert_eq!(
+            give_back(&rental, holdings, false, false, now()),
+            GiveBack::Refuse {
+                unpushed: holdings.remote.unpushed.clone(),
+                unknown: holdings.remote.unknown.clone(),
+            }
+        );
+        // Forced discard
+        assert_eq!(
+            give_back(&rental, holdings, true, true, now()),
+            GiveBack::End
+        );
+    }
 }

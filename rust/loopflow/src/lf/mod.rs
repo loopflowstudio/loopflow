@@ -2660,7 +2660,7 @@ pub enum MachineCommand {
     },
     /// Diagnose installation, storage and stray lf processes
     #[command(
-        after_help = "Loopflow keeps its own history for history.retention_days (default 90, 0 keeps forever). Turns are permanent. Hourly maintenance skips Git worktrees."
+        after_help = "Loopflow keeps its own history for history.retention_days (default 90, 0 keeps forever). Turns are permanent. At startup and every hour, the Machine server prunes abandoned worktrees and idle build output in completed worktrees. Use --disk to preview cleanup."
     )]
     Doctor {
         /// Diagnose repository planning without changing it

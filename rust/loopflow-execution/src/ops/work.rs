@@ -157,6 +157,16 @@ pub fn tree_in(
     }
 }
 
+pub const INVENTORY_STATES: [&str; 7] = [
+    WorkExecutionStatus::Waiting.label(),
+    WorkExecutionStatus::Working.label(),
+    WorkExecutionStatus::Stopped.label(),
+    WorkExecutionStatus::Idle.label(),
+    TaskState::Unstarted.label(),
+    TaskState::Done.label(),
+    TaskState::Abandoned.label(),
+];
+
 #[derive(Debug)]
 pub struct InventoryRow {
     pub planning: ListedWork,
@@ -200,31 +210,33 @@ pub fn inventory_in(
     for mut planning in rows {
         let execution = states.remove(&planning.work.id);
         let remote = planning.runs_on.is_some();
-        let lifecycle = match (planning.closed, execution.as_ref()) {
-            (Some(closed), _) => Some(closed.label()),
-            _ if remote => None,
-            _ if planning.held => Some(WorkExecutionStatus::Stopped.label()),
-            (_, Some(state))
-                if !state.workspaces.is_empty()
-                    || !state.sessions.is_empty()
-                    || state.primary_run.is_some()
-                    || !state.checkpoints.is_empty() =>
-            {
-                Some(state.status.label())
-            }
-            _ => Some(TaskState::Unstarted.label()),
+        let local = if planning.held {
+            Some(WorkExecutionStatus::Stopped)
+        } else {
+            execution
+                .as_ref()
+                .filter(|state| {
+                    !state.workspaces.is_empty()
+                        || !state.sessions.is_empty()
+                        || state.primary_run.is_some()
+                        || !state.checkpoints.is_empty()
+                })
+                .map(|state| state.status)
+        };
+        let lifecycle = match planning.closed {
+            Some(closed) => Some(closed.label()),
+            None if remote => None,
+            None => Some(local.map_or(TaskState::Unstarted.label(), WorkExecutionStatus::label)),
         };
         if query.state.is_some_and(|state| lifecycle != Some(state)) {
             continue;
         }
         let section = match TaskSection::of(
-            planning
-                .closed
-                .unwrap_or(if lifecycle == Some("unstarted") {
-                    TaskState::Unstarted
-                } else {
-                    TaskState::Idle
-                }),
+            planning.closed.unwrap_or(if local.is_some() {
+                TaskState::Idle
+            } else {
+                TaskState::Unstarted
+            }),
             planning.owner.is_some(),
             remote,
             planning.held,

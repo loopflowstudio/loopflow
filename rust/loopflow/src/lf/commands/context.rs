@@ -364,9 +364,6 @@ pub fn emit_block(
     }
     let steers = news.steers.as_ref().map(|(_, steers)| steers);
     let prefix = steers.map_or("", |steers| steers.text.as_str());
-    if prefix.is_empty() && !matches!(moment, ContextMoment::Start | ContextMoment::Compact) {
-        return Ok(());
-    }
     let event = input["hook_event_name"].as_str().unwrap_or("SessionStart");
     let channel = harness.steer_channel();
     let block = match moment {
@@ -378,6 +375,7 @@ pub fn emit_block(
                 ""
             },
         )?),
+        _ if prefix.is_empty() => return Ok(()),
         _ => None,
     };
     let output = harness.hook_reply(

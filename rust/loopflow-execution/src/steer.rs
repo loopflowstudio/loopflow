@@ -1,6 +1,8 @@
 //! Launch-owned authority for provider context callbacks.
 use std::path::Path;
 
+use loopflow_model::id::SteerId;
+
 /// The [`SteerAdapter`] of a launch whose hooks report to the Machine server.
 pub const PROVIDER_CONTEXT_ENV: &str = "LF_PROVIDER_CONTEXT";
 /// The [`SteerAdapter`] of a bare launch, whose hook claims its steers from
@@ -24,9 +26,14 @@ pub const LAUNCH_STEERS_ENV: &str = "LF_LAUNCH_STEERS";
 /// Steers claimed for one conversation and rendered for its provider.
 #[derive(Debug, Clone)]
 pub struct ClaimedSteers {
-    pub authors: Vec<String>,
-    pub steers: Vec<loopflow_model::id::SteerId>,
+    pub steers: Vec<(SteerId, String)>,
     pub text: String,
+}
+
+impl ClaimedSteers {
+    pub fn ids(&self) -> Vec<SteerId> {
+        self.steers.iter().map(|(id, _)| id.clone()).collect()
+    }
 }
 
 /// Claim the Session's unread steers for the conversation `thread` and render
@@ -107,16 +114,11 @@ fn render_claim(
     // A render that fails leaves its claim to lapse, like a hook that died.
     let text = render(&steers, remaining)
         .map_err(|error| crate::store::StoreError::InvalidData(error.to_string()))?;
-    let authors = steers
-        .iter()
-        .map(|steer| steer.author.to_string())
+    let steers = steers
+        .into_iter()
+        .map(|steer| (steer.id, steer.author.to_string()))
         .collect();
-    let steers = steers.into_iter().map(|steer| steer.id).collect();
-    Ok(Some(ClaimedSteers {
-        steers,
-        authors,
-        text,
-    }))
+    Ok(Some(ClaimedSteers { steers, text }))
 }
 
 /// The conversation took the claimed steers.
@@ -125,7 +127,7 @@ pub fn delivered(
     session: &str,
     claimed: &ClaimedSteers,
 ) {
-    if let Err(error) = store.deliver_session_steers(session, &claimed.steers) {
+    if let Err(error) = store.deliver_session_steers(session, &claimed.ids()) {
         tracing::warn!(session, %error, "printed steers not recorded; they will arrive again");
     }
 }

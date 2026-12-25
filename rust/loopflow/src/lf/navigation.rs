@@ -571,20 +571,30 @@ fn render_command_help(tree: &Command, path: &[String], all: bool) -> Result<Str
     Ok(command.render_help().to_string())
 }
 
-pub(super) fn work_help(command: Command) -> Command {
-    let mut template = String::from("{about}\n\n{usage-heading} {usage}\n");
+fn render_work_groups(
+    command: &Command,
+    output: &mut String,
+    render: impl Fn(&Command, &mut String),
+) {
     for (heading, names) in super::WORK_GROUPS {
-        template.push_str(&format!("\n{heading}:\n"));
+        output.push_str(&format!("\n{heading}:\n"));
         for name in *names {
             if let Some(child) = command
                 .find_subcommand(name)
                 .filter(|cmd| !cmd.is_hide_set())
             {
-                let about = child.get_about().expect("public Work command summary");
-                template.push_str(&format!("  {name:<10}{about}\n"));
+                render(child, output);
             }
         }
     }
+}
+
+pub(super) fn work_help(command: Command) -> Command {
+    let mut template = String::from("{about}\n\n{usage-heading} {usage}\n");
+    render_work_groups(&command, &mut template, |child, output| {
+        let about = child.get_about().expect("public Work command summary");
+        output.push_str(&format!("  {:<10}{about}\n", child.get_name()));
+    });
     template.push_str("\nOptions:\n{options}");
     command.help_template(template)
 }
@@ -610,17 +620,9 @@ fn work_groups_cover_public_commands_once() {
 
 fn render_tree(command: &Command, prefix: &[String], output: &mut String) {
     if prefix == ["work"] {
-        for (heading, names) in super::WORK_GROUPS {
-            output.push_str(&format!("\n{heading}:\n"));
-            for name in *names {
-                if let Some(child) = command
-                    .find_subcommand(name)
-                    .filter(|cmd| !cmd.is_hide_set())
-                {
-                    render_branch(child, prefix, output);
-                }
-            }
-        }
+        render_work_groups(command, output, |child, output| {
+            render_branch(child, prefix, output)
+        });
         output.push('\n');
         return;
     }

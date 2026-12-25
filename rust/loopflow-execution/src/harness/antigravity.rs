@@ -546,7 +546,7 @@ impl super::Launcher for loopflow_harness::Antigravity {
         if let Some(opening) = &claimed {
             client.launch.env(
                 crate::steer::LAUNCH_STEERS_ENV,
-                serde_json::to_string(&opening.steers)?,
+                serde_json::to_string(&opening.ids())?,
             );
         }
         let input = input.filter(|input| !input.is_empty()).or_else(|| {

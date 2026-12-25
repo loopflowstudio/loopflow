@@ -428,7 +428,7 @@ impl ContextBlock {
                 content: steers.text.clone(),
                 match_all_occurrences: false,
             });
-            for (id, author) in steers.steers.iter().zip(&steers.authors) {
+            for (id, author) in &steers.steers {
                 self.decisions.push(ContextDecision {
                     position: self.decisions.len() as u32,
                     kind: Kind::Steer,
@@ -1206,8 +1206,7 @@ mod tests {
         let repo = tempdir().unwrap();
         let delivery = delivery(repo.path());
         let steers = crate::steer::ClaimedSteers {
-            steers: vec![loopflow_model::id::SteerId::new()],
-            authors: vec!["author".into()],
+            steers: vec![(loopflow_model::id::SteerId::new(), "author".into())],
             text: "steer text".into(),
         };
         for kind in loopflow_harness::HarnessKind::ALL {
@@ -1237,7 +1236,7 @@ mod tests {
             assert!(context
                 .assets()
                 .any(|asset| asset.kind == super::Kind::Steer && asset.channel == channel));
-            let path = format!("steer:{}", steers.steers[0]);
+            let path = format!("steer:{}", steers.steers[0].0);
             assert!(context
                 .decisions
                 .iter()

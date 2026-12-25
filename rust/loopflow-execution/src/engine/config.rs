@@ -19,7 +19,7 @@ use loopflow_model::id::WorkId;
 use loopflow_storage::sqlite::WorkSettings;
 
 use crate::config::catalog::Definition;
-use crate::config::files::{edit, Destination, IgnoredPrivateFile, ResolvedDestination};
+use crate::config::files::{self, edit, Destination, IgnoredPrivateFile, ResolvedDestination};
 use crate::config::settings::{EffectiveSetting, ResolvedSettings};
 use crate::graph::Skill;
 use crate::repository::CanonicalRepo;

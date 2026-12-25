@@ -449,10 +449,10 @@ fn execute_target(
     binding: Option<&loopflow_execution::ops::WorkBinding>,
     launch_lock: Option<std::fs::File>,
 ) -> anyhow::Result<()> {
-    use loopflow_execution::definition::Target;
-
     use loopflow::lf::commands::run;
+    use loopflow_execution::definition::Target;
     use loopflow_execution::engine::Error;
+
     let repo_root = loopflow_execution::repo::working_directory().map_err(Error::preflight)?;
     let checkout = if binding.is_none() {
         run::implicit_binding(cli).map_err(Error::preflight)?
@@ -462,7 +462,7 @@ fn execute_target(
     let binding = binding.or(checkout.as_ref());
     match target {
         Target::Skill(skill) => {
-            run::check_launch_agents(cli, &repo_root, binding, [&skill])
+            run::check_launch_agents(cli, &repo_root, binding, &[&skill])
                 .map_err(Error::preflight)?;
             let name = skill.name.as_str();
             let mut selected = cli.process_options();
@@ -477,22 +477,10 @@ fn execute_target(
                 loopflow_execution::engine::skill::carry(name)?;
                 with_skill_runtime(&repo_root, name, || {
                     match binding {
-                        Some(binding) => loopflow::lf::commands::run::run_bound(
-                            kind,
-                            Some(name),
-                            message,
-                            cli,
-                            binding,
-                            launch_lock,
-                        )?,
-                        None => loopflow::lf::commands::run::run(
-                            kind,
-                            &repo_root,
-                            Some(name),
-                            message,
-                            cli,
-                            launch_lock,
-                        )?,
+                        Some(binding) => {
+                            run::run_bound(kind, Some(name), message, cli, binding, launch_lock)?
+                        }
+                        None => run::run(kind, &repo_root, Some(name), message, cli, launch_lock)?,
                     }
                     // Shared contributions leave checkpoint composition to the caller.
                     if binding.is_none()
@@ -511,10 +499,11 @@ fn execute_target(
         composed => {
             let graph = composed.into_graph();
             let items = loopflow_execution::graph::compile_graph(&graph, &repo_root)
-                .map_err(|error| Error::preflight(error.into()))?;
+                .map_err(Error::preflight)?;
             let skills =
                 loopflow_execution::task_graph::reachable_skills(&items, &Default::default());
-            run::check_launch_agents(cli, &repo_root, binding, skills).map_err(Error::preflight)?;
+            run::check_launch_agents(cli, &repo_root, binding, &skills)
+                .map_err(Error::preflight)?;
             with_runtime(&repo_root, args, || {
                 loopflow_execution::engine::graph::carry(&graph.name)?;
                 loopflow::lf::commands::graph::run(

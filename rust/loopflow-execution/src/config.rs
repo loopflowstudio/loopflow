@@ -383,20 +383,17 @@ impl From<TrackerConfig> for RawTrackerConfig {
     }
 }
 
-/// Resolve each occurrence with the same settings as its worker, without launching a harness.
-pub fn require_agents<'a>(
-    base: &Config,
-    skills: impl IntoIterator<Item = &'a crate::graph::Skill>,
-) -> Result<(), LoadError> {
-    for skill in skills {
-        settings::resolve(base, Some(skill))?
-            .config
-            .resolve_agents()?;
-    }
-    Ok(())
-}
-
 impl Config {
+    /// Resolve each occurrence with its worker settings before launching any harness.
+    pub fn require_agents(&self, skills: &[&crate::graph::Skill]) -> Result<(), LoadError> {
+        for skill in skills {
+            settings::resolve(self, Some(skill))?
+                .config
+                .resolve_agents()?;
+        }
+        Ok(())
+    }
+
     /// Linear or Asana; `None` when the plan is in Loopflow's store.
     pub fn planning_transport(&self) -> Option<TrackerConfig> {
         self.planning
@@ -1486,11 +1483,15 @@ mod tests {
         let skills = crate::task_graph::reachable_skills(&graph.steps, &Default::default());
         let mut skill = crate::graph::Skill::named("review");
         skill.agent = Some("claude".into());
-        require_agents(&Config::default(), [&skill, skills[0]]).unwrap();
+        Config::default()
+            .require_agents(&[&skill, skills[0]])
+            .unwrap();
         skill.agent = Some("unknown:model".into());
-        let error = require_agents(&Config::default(), [skills[0], &skill]).unwrap_err();
+        let error = Config::default()
+            .require_agents(&[skills[0], &skill])
+            .unwrap_err();
         assert_eq!(
-            crate::engine::Error::preflight(error.into()).code,
+            crate::engine::Error::preflight(error).code,
             crate::engine::ErrorCode::Invalid
         );
     }

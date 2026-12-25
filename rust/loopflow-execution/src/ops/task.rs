@@ -933,21 +933,30 @@ impl TaskRunMode {
 #[derive(Debug)]
 pub(super) struct TaskRunSelection {
     pub(super) graph: SelectedGraph,
-    pub(super) configured_auto: Option<loopflow_storage::sqlite::Auto>,
     /// Where the run begins; `None` when nothing remains before `end`.
     pub(super) start: Option<RunStart>,
 }
 
 #[derive(Debug)]
 pub(super) enum SelectedGraph {
-    TakeUp(crate::task_graph::CapturedGraph),
+    TakeUp(
+        crate::task_graph::CapturedGraph,
+        Arc<crate::config::settings::ResolvedSettings>,
+    ),
     Continue(Box<crate::store::task_work::TaskGraphRow>),
 }
 
 impl SelectedGraph {
+    pub(super) fn configured_auto(&self) -> Option<loopflow_storage::sqlite::Auto> {
+        match self {
+            Self::TakeUp(_, settings) => auto::configured_mark(settings),
+            Self::Continue(_) => None,
+        }
+    }
+
     pub(super) fn graph(&self) -> &crate::task_graph::CapturedGraph {
         match self {
-            Self::TakeUp(graph) => graph,
+            Self::TakeUp(graph, _) => graph,
             Self::Continue(row) => &row.graph,
         }
     }
@@ -1006,10 +1015,10 @@ pub(super) fn select_task_run<'a>(
 }
 
 #[allow(clippy::too_many_arguments)]
-pub(super) fn select_task_run_at<'a, D: std::borrow::Borrow<definitions::DefinitionRoot<'a>>>(
+pub(super) fn select_task_run_at<'a>(
     store: &SharedStore,
     task: &Task,
-    definitions: impl FnOnce() -> OpsResult<D>,
+    definitions: impl FnOnce() -> OpsResult<definitions::DefinitionRoot<'a>>,
     options: &TaskProcessOptions,
     merges: fn(&[String]) -> bool,
     current: Option<crate::store::task_work::TaskGraphRow>,
@@ -1033,11 +1042,10 @@ pub(super) fn select_task_run_at<'a, D: std::borrow::Borrow<definitions::Definit
     let row = current.filter(|row| {
         options.flow.is_none() && requested.is_none_or(|name| row.graph.name == name)
     });
-    let (selected, configured_auto) = match row {
-        Some(row) => (SelectedGraph::Continue(Box::new(row)), None),
+    let selected = match row {
+        Some(row) => SelectedGraph::Continue(Box::new(row)),
         None => {
             let definitions = definitions()?;
-            let definitions = definitions.borrow();
             let repo = repository_for_task(store, task)?;
             let config = || {
                 crate::config::resolved_for_task(definitions.path(), &repo, Some(task.id.as_str()))
@@ -1051,13 +1059,12 @@ pub(super) fn select_task_run_at<'a, D: std::borrow::Borrow<definitions::Definit
                 }
             };
             let resolved = resolved.map_or_else(config, Ok)?;
-            let configured_auto = auto::configured_mark(&resolved);
-            (SelectedGraph::TakeUp(graph), configured_auto)
+            SelectedGraph::TakeUp(graph, resolved)
         }
     };
     let (graph, row) = match &selected {
         SelectedGraph::Continue(row) => (&row.graph, Some(row.as_ref())),
-        SelectedGraph::TakeUp(graph) => (graph, None),
+        SelectedGraph::TakeUp(graph, _) => (graph, None),
     };
     let step = row.map_or(START, |row| row.step.as_str());
     let parked = row.and_then(|row| row.breakpoint.as_ref());
@@ -1133,7 +1140,6 @@ pub(super) fn select_task_run_at<'a, D: std::borrow::Borrow<definitions::Definit
     Ok(TaskRunSelection {
         graph: selected,
         start,
-        configured_auto,
     })
 }
 

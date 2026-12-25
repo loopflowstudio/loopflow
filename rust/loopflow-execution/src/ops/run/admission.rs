@@ -179,7 +179,7 @@ pub(in crate::ops) async fn admit(
         let selection = task::select_task_run_at(
             store,
             &task,
-            || Ok(&definitions),
+            || Ok(definitions),
             &TaskProcessOptions {
                 graph: graph.cloned(),
                 flow,
@@ -190,11 +190,21 @@ pub(in crate::ops) async fn admit(
             None,
         )
         .map_err(|error| Error::refused(&error.into(), ErrorCode::Invalid))?;
-        let configured = selection.configured_auto.as_ref();
+        let configured = selection.graph.configured_auto();
         let saved_auto = sqlite.task_auto(&task.id)?;
-        let auto = saved_auto.as_ref().or(configured).map(|mark| mark.state);
+        let auto = saved_auto
+            .as_ref()
+            .or(configured.as_ref())
+            .map(|mark| mark.state);
         let initial = initial_run(&selection, auto, merges)?;
-        validate_agents(&selection, &initial, &definitions, repo, &task)?;
+        validate_agents(
+            &selection,
+            &initial,
+            repo,
+            &task,
+            placement.as_ref(),
+            revision.as_deref(),
+        )?;
         let saved_graph = serde_json::to_string(selection.graph.graph())?;
         let ids = sqlite.admit_workspace_and_run(PreparedRunAdmission {
             task: &task.id,
@@ -206,7 +216,7 @@ pub(in crate::ops) async fn admit(
             graph: &saved_graph,
             initial: &initial,
             expected_auto: saved_auto.as_ref().map(|mark| mark.state),
-            auto: configured.map(|mark| (mark, true)),
+            auto: configured.as_ref().map(|mark| (mark, true)),
         })?;
         let task = sqlite
             .task(&task.id)?
@@ -396,22 +406,31 @@ pub(in crate::ops) fn primary_state(
 pub(super) fn validate_agents(
     selection: &task::TaskRunSelection,
     initial: &InitialRun,
-    definitions: &DefinitionRoot<'_>,
     repo: &Path,
     task: &Task,
+    placement: Option<&workspace::TaskPlacement>,
+    revision: Option<&str>,
 ) -> Result<(), Error> {
-    if let (InitialRun::Carried { .. }, Some(start)) = (initial, &selection.start) {
-        let skills =
-            crate::task_graph::reachable_skills(&selection.graph.graph().steps, &start.place);
-        if !skills.is_empty() {
-            let settings =
-                crate::config::resolved_for_task(definitions.path(), repo, Some(task.id.as_str()))
-                    .map_err(|error| Error::preflight(error.into()))?;
-            crate::config::require_agents(&settings.config, skills)
-                .map_err(|error| Error::preflight(error.into()))?;
-        }
+    let (InitialRun::Carried { .. }, Some(start)) = (initial, &selection.start) else {
+        return Ok(());
+    };
+    let skills = crate::task_graph::reachable_skills(&selection.graph.graph().steps, &start.place);
+    if skills.is_empty() {
+        return Ok(());
     }
-    Ok(())
+    let settings = match &selection.graph {
+        task::SelectedGraph::TakeUp(_, settings) => settings.clone(),
+        task::SelectedGraph::Continue(_) => {
+            let definitions = DefinitionRoot::for_task(repo, task, placement, revision)
+                .map_err(Error::preflight)?;
+            crate::config::resolved_for_task(definitions.path(), repo, Some(task.id.as_str()))
+                .map_err(Error::preflight)?
+        }
+    };
+    settings
+        .config
+        .require_agents(&skills)
+        .map_err(Error::preflight)
 }
 
 pub(super) fn initial_run(

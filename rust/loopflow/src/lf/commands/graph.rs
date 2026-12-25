@@ -159,7 +159,7 @@ impl StandaloneContinuation {
         } = self.checkpoint;
         if let Some(place) = graph.place_of(&cursor) {
             let skills = loopflow_execution::task_graph::reachable_skills(&graph.steps, &place);
-            super::run::check_launch_agents(cli, &self.cwd, binding.as_ref(), skills)
+            super::run::check_launch_agents(cli, &self.cwd, binding.as_ref(), &skills)
                 .map_err(Error::preflight)?;
         }
         loopflow_execution::engine::graph::carry(&graph.name)?;

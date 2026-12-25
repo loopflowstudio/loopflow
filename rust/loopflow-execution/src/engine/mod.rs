@@ -97,7 +97,7 @@ impl Error {
         }
     }
 
-    pub fn agent_selection() -> Self {
+    fn agent_selection() -> Self {
         Self::new(
             ErrorCode::Unavailable,
             crate::error::LoadError::AgentSelection.to_string(),
@@ -114,7 +114,8 @@ impl Error {
                 .is_some_and(|reason| reason == "agent_selection")
     }
 
-    pub fn preflight(error: anyhow::Error) -> Self {
+    pub fn preflight(error: impl Into<anyhow::Error>) -> Self {
+        let error = error.into();
         if matches!(
             error.downcast_ref::<crate::error::LoadError>(),
             Some(crate::error::LoadError::AgentSelection)
@@ -217,7 +218,7 @@ mod tests {
     #[test]
     fn missing_agent_is_definite_only_before_writing() {
         let missing = crate::error::LoadError::AgentSelection;
-        let refusal = Error::preflight(missing.into());
+        let refusal = Error::preflight(missing);
         assert!(refusal.is_agent_selection());
         assert!(!Error::new(ErrorCode::Unavailable, "offline").is_agent_selection());
         assert_eq!(refusal.after_write().code, ErrorCode::OutcomeUnknown);

@@ -99,17 +99,13 @@ and the Machine confirms under the creation lock that the receipt is absent,
 it returns a refusal with the cause. The client can stop retrying. If the
 receipt exists or the check fails, the outcome may still be unknown.
 
-When `work.create` (`run: true`), `run.admit`, `run.continue`, `flow.run`, or
-`skill.run` cannot select an agent, the refusal has `code: "unavailable"` and
-`data.reason: "agent_selection"` before the owning Machine writes a receipt
-or starts execution. See [Missing default agent](#missing-default-agent) for the
-error shape and recovery steps.
+A pre-filing refusal for `work.create` with `run: true` can signal a
+[missing default agent](#missing-default-agent).
 
 Before forwarding `run.admit`, the gateway records the destination Machine.
 Retries and `creation.get` lookups go to that Machine even if the Work moves.
-If the original Machine is unreachable, the gateway reports an unknown outcome;
-if it answers with `agent_selection`, the gateway preserves that refusal even
-on retry.
+The gateway preserves an `agent_selection` refusal even on retry. If the
+original Machine is unreachable, the gateway reports an unknown outcome.
 
 Run `lf server receipt <request-id> --json` on the gateway to inspect a receipt
 without retrying. Pass `--origin-machine <id>` to query one Machine directly.
@@ -253,11 +249,11 @@ $ lf work diff LOO-12 src/retry.rs --json
 | `machines.state` | Returns [`FleetState`](#machine-routing). The `status` filter (`waiting`, `working`, `stopped`, `idle`) applies to execution in `machines` and leaves `set_aside` intact. `lf machine state --json` passes `status: null` and `lf ready --json` passes `status: ["waiting"]`. |
 | `machine.{state,ls,doctor}` | `machine.state` returns local `MachineState` with `observed_at`, `read_at` (the `planning` revision read in the snapshot), `works`, `unbound_workspaces`, `unbound_sessions`, `provider_limits`, `disk` (`null` when healthy, or `{ condition: "warning" | "unknown", sentence }`), and `repositories` (each registered checkout's `repository_id`, `path`, `standing` — `current`, `earlier_id`, `not_selected`, `checkout_missing`, or `temporary` — and verbatim `sentence`). A `status` filter retains matching `works`, clears both unbound lists, and passes active provider waits, `disk`, and `repositories` through. `machine.ls` lists registered Machines; `machine.doctor` runs the ledger self-audit. |
 | `machine.file_access` | Returns [file access for a new holder](security.md#macos-file-access-tcc) on this Mac (`{ subject, full_disk, sentence, warning, settings_url }`) or `null` off macOS. |
-| `run.{admit,continue,ls,show,pause,answer}` | `run.continue` (`{ work_id, flow, from, agent, machine }`, what `lf run <ID> --from` does) continues the Work's primary Run or starts one; `run.admit` refuses while a primary Run stands. `run.admit` admits a primary Run (`{ creation_id, work_id, machine, flow, from, agent, approve }`) without client `directory`. Both `run.admit` and `run.continue` validate reachable agents before writing a Workspace, receipt, or Run ([Missing default agent](#missing-default-agent)). `run.ls` lists Runs (for a `work_id`, an explicit `machine`, or this Machine); `run.show` (`{ run_id, work_id, machine }`) returns a Run with `status`, its named or frozen ephemeral Flow, and steps carrying `session_id`, `exit_code`, `error`, and typed `stop` (`checkpoint` or `external_wait`); `run.pause` holds or stops a Work's Run (`work_id`); `run.answer` atomically answers a waiting checkpoint (`{ work_id, machine, run_step_id, generation, value, session_id }`, where `generation` is required-nullable (`u64` or `null`; Desktop and Mobile always send the observed `UInt64`)). |
+| `run.{admit,continue,ls,show,pause,answer}` | `run.continue` (`{ work_id, flow, from, agent, machine }`, what `lf run <ID> --from` does) continues the Work's primary Run or starts one; `run.admit` refuses while a primary Run stands. `run.admit` admits a primary Run (`{ creation_id, work_id, machine, flow, from, agent, approve }`) without client `directory`. Both check [agent selection](#missing-default-agent) before admission. `run.ls` lists Runs (for a `work_id`, an explicit `machine`, or this Machine); `run.show` (`{ run_id, work_id, machine }`) returns a Run with `status`, its named or frozen ephemeral Flow, and steps carrying `session_id`, `exit_code`, `error`, and typed `stop` (`checkpoint` or `external_wait`); `run.pause` holds or stops a Work's Run (`work_id`); `run.answer` atomically answers a waiting checkpoint (`{ work_id, machine, run_step_id, generation, value, session_id }`, where `generation` is required-nullable (`u64` or `null`; Desktop and Mobile always send the observed `UInt64`)). |
 | `checkpoint.get` | Read-only check for an exact `(run_step_id, generation)` with `work_id` and pinned `machine`. Returns `waiting`, `answered` (with the winning `CheckpointAnswer`), `stale`, or `not_found`. |
 | `steer.{send,preview,get,retract}` | `steer.send` sends an `immediate` or `after_turn` steer to a Work or Session. Set `work_id` to the Session's Work for routing, or `null` for a Work target. A `machine` pin on either `steer.preview` or `steer.send` selects that Machine, including the gateway itself. On the first attempt, an unpinned remote Task can fall back locally if the connection fails to open (`reached: "shared" \| "here"`, `runs_on`). An unreachable pinned Machine returns `unavailable` before dispatch. [Retry a steer after a lost reply](#retry-a-steer-after-a-lost-reply). `steer.get` (`{ steer_id, work_id, machine }`) reads or subscribes to delivery status. `steer.retract` takes the same fields and retracts before any Session claims it. |
 | `session.*` | Every Session-addressed operation carries `{ session_id, work_id, machine }` inline (`work_id` and `machine` required-nullable). Includes `session.ls` (bounded, optional `work_id`, `headless`, `finished`), `session.show` (subscribable), `session.open`, `session.attach`, `session.restart` (`{ session_id, work_id, machine, agent, fresh_thread, confirm_restart, creation_id }`), `session.{rename,bind}` (typed IDs, no `directory`), and `session.{transcript,transcript.chunk,live_tail,turn_diffs,turn_fork,continuity,draft.set,draft.claim,reading.handoff,image.save,steers}`. |
-| `skill.*`, `flow.*` | `skill.{ls,show,customize,run}` and `flow.{ls,show,customize,run}` inspect, customize, and run Skills and Flows. `flow.run` compiles the Flow and both `flow.run` and `skill.run` check reachable agents before launching (returning `invalid` for compile errors, or [`unavailable` (`agent_selection`)](#missing-default-agent), with nothing recorded). |
+| `skill.*`, `flow.*` | `skill.{ls,show,customize,run}` and `flow.{ls,show,customize,run}` inspect, customize, and run Skills and Flows. Both check [agent selection](#missing-default-agent) before launch. Flow compilation errors return `invalid`. |
 | `config.*` | `config.{catalog,show,get,set,unset,explain,edit,theme,scope,preview,promote}`. Explain, scope, and promote accept `work_id`. Shared `.lf/config.yaml` is read-only, including for previews. `config.scope` reports `editable` per file and `can_promote` per slot. `config.promote` moves a Wave override to the repository section of `.lf/config.local.yaml` and previews a single `path` and `patch`. |
 | `memory.*`, `repo.*`, `usage.*` | `memory.{ls,add,edit,retire,promote,budget}`, `repo.{tracker,ci,path}`, `usage.report`, and [`usage.repositories`](#repository-usage-and-portfolio). |
 | `portfolio.{get,set}` | Read [repository membership](#repository-usage-and-portfolio) on this Machine (`portfolio.get`), or change membership and relocate or forget checkouts on this Machine or a connected peer (`portfolio.set`). |
@@ -431,29 +427,10 @@ peer reply and stops. Check the Task or Session before sending again.
 
 ### Missing default agent
 
-When a Skill needs an agent and no preference resolves it, the Machine can
-choose automatically only if exactly one supported harness is installed.
-Otherwise, `work.create` (`run: true`), `run.admit`,
-`run.continue`, `flow.run`, and `skill.run` refuse before writing any
-Workspace, Run, receipt, or checkout on the owning Machine:
-
-```json
-{
-  "type": "request",
-  "id": "run-1",
-  "idempotency_key": null,
-  "operation": {
-    "kind": "run.admit",
-    "creation_id": "req-1",
-    "work_id": "task_00000000000040008000000000000015",
-    "machine": null,
-    "flow": { "kind": "named", "name": "deliver" },
-    "from": null,
-    "agent": null,
-    "approve": false
-  }
-}
-```
+Without an agent preference, the owning Machine can choose automatically
+only when exactly one supported harness is installed. Otherwise, a Skill
+that needs an agent causes `skill.run`, `flow.run`, `run.continue`, or
+`run.admit` to refuse before creating a Workspace, Run, receipt, or checkout.
 
 ```json
 {
@@ -466,22 +443,16 @@ Workspace, Run, receipt, or checkout on the owning Machine:
 }
 ```
 
-- **Recover:** offer the installed harnesses from `harness.catalog`. Save
-  `default_agent` with `config.set` (`personal_global`) and retry immediately
-  (with a new `creation_id` for `work.create` and `run.admit`), or pass
-  `agent` directly on `run.admit`, `run.continue`, `flow.run`, or `skill.run`.
-  If no choices are available, show the Machine’s message.
-- **When no default is needed:** Flows with no reachable Skill steps from
-  their starting place (command-only or checkpoint-only Flows, `from` past all
-  Skills, or admissions that immediately park or end) and steps whose Skill,
-  occurrence, or request `agent` pins a harness proceed without a Machine
-  default. The check includes routers, all possible branches, loop targets,
-  and Skills beyond checkpoints when execution starts.
-- **Replays and forwarding:** replaying a `creation_id` that already has a
-  receipt recovers that receipt without re-checking agent selection. For a
-  forwarded `run.admit` that refused before writing a receipt, the gateway
-  preserves `agent_selection` on retry while the owning Machine is reachable;
-  an unreachable owner still yields `outcome_unknown`.
+Offer the installed harnesses from `harness.catalog`. Pass `agent` on the
+request or save `default_agent` with `config.set` (`personal_global`) and
+retry. For `work.create`, save the preference first. Use a new `creation_id`
+for `work.create` and `run.admit`. If no choices are available, show the
+Machine’s message.
+
+A Flow checks only Skills reachable from its starting step, including
+routers, possible branches, loop targets, and steps beyond checkpoints.
+A Skill or occurrence can supply its own agent. Runs that immediately park
+or end and replays with an existing receipt skip the check.
 
 ### Machine routing
 

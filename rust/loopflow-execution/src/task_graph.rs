@@ -1402,7 +1402,16 @@ pub(crate) mod tests {
     fn reachable_skills_follow_returns_and_resume_only_the_selected_path() {
         let repo = tempfile::tempdir().unwrap();
         let graph = CapturedGraph::compile_inline(
-            "- research\n- xor:\n    paths:\n      one:\n        description: First\n        steps:\n          - implement\n      two:\n        description: Second\n        steps:\n          - explore\n- qa\n- cmd: land\n", repo.path()).unwrap();
+            "- research
+- xor:
+    paths:
+      one: {description: First, steps: [implement]}
+      two: {description: Second, steps: [explore]}
+- qa
+- cmd: land",
+            repo.path(),
+        )
+        .unwrap();
         let names = |from: &str| {
             super::reachable_skills(&graph.steps, &graph.find(from).unwrap())
                 .into_iter()

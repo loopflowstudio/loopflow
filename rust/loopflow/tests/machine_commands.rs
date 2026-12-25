@@ -7835,24 +7835,21 @@ fn shadow_harnesses(fixture: &Machines) {
 
 fn assert_agent_refusal(
     client: &mut loopflow_execution::machine::client::Connection,
-    request: loopflow::server::wire::Operation,
+    request: &loopflow::server::wire::Operation,
 ) {
-    use loopflow_execution::engine::{Error, ErrorCode};
     let error = client
-        .request(&request)
+        .request(request)
         .unwrap_err()
-        .downcast::<Error>()
+        .downcast::<loopflow_execution::engine::Error>()
         .unwrap();
     assert_eq!(
         error.code,
-        ErrorCode::Unavailable,
-        "{} returned {error:?}",
-        serde_json::to_string(&request).unwrap()
+        loopflow_execution::engine::ErrorCode::Unavailable,
+        "{request:?} returned {error:?}"
     );
     assert_eq!(
         error.data,
-        Some(serde_json::json!({"reason":"agent_selection"})),
-        "{error:?}"
+        Some(serde_json::json!({"reason":"agent_selection"}))
     );
     assert_eq!(
         error.message,
@@ -7956,7 +7953,7 @@ fn missing_agent_refusal_precedes_launch_and_admission() {
             approve: false,
         })),
     ] {
-        assert_agent_refusal(&mut client, request);
+        assert_agent_refusal(&mut client, &request);
     }
     let broken = client
         .request(flow("broken"))
@@ -8005,27 +8002,25 @@ fn missing_agent_refusal_survives_gateway_retries_only_while_reachable() {
     let mini = served_mini(&fixture);
     let (_server, socket) = served(&fixture);
     let mut client = Connection::open_at(Path::new(&socket)).unwrap();
-    let admit = || {
-        Operation::Write(Write::RunAdmit(RunAdmitRequest {
-            creation_id: "gateway-no-agent".into(),
-            work_id: loopflow_model::id::WorkId::parse(task.as_str()).unwrap(),
-            machine: None,
-            flow: Some(FlowSelector::Inline {
-                yaml: "- implement\n".into(),
-            }),
-            from: None,
-            agent: None,
-            approve: false,
-        }))
-    };
+    let admit = Operation::Write(Write::RunAdmit(RunAdmitRequest {
+        creation_id: "gateway-no-agent".into(),
+        work_id: loopflow_model::id::WorkId::parse(task.as_str()).unwrap(),
+        machine: None,
+        flow: Some(FlowSelector::Inline {
+            yaml: "- implement\n".into(),
+        }),
+        from: None,
+        agent: None,
+        approve: false,
+    }));
     for _ in 0..2 {
-        assert_agent_refusal(&mut client, admit());
+        assert_agent_refusal(&mut client, &admit);
     }
     assert_no_launch(&fixture.root.path().join("remote/store"), &plan.remote_path);
     fs::write(flags.join("down"), "").unwrap();
     drop(mini);
     let lost = client
-        .request(admit())
+        .request(admit)
         .unwrap_err()
         .downcast::<Error>()
         .unwrap();

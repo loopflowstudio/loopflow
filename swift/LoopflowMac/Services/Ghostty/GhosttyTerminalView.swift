@@ -1297,13 +1297,7 @@ final class GhosttyMetalView: NSView, @preconcurrency NSTextInputClient {
         case .cycleWindows:
             return false
         case .copy:
-            if copySelection() { return true }
-            // A mouse-capturing program can draw its own selection. Leave text
-            // unset so Ghostty only sends the chord in Kitty keyboard mode.
-            guard connectionAcceptsInput, ghostty_surface_mouse_captured(surface) else { return false }
-            let key = event.ghosttyKey()
-            guard isUnboundCommandC(key, in: surface) else { return false }
-            return ghostty_surface_key(surface, key)
+            return copySelection(orForward: event)
         case .paste:
             return pasteFromClipboard()
         case .find:
@@ -1772,9 +1766,8 @@ final class GhosttyMetalView: NSView, @preconcurrency NSTextInputClient {
 
     // MARK: - Copy/Paste
 
-    // Ghostty applies personal modifier remaps inside both binding lookup and
-    // encoding. Only forward a key that gains a match in the Super+C table.
-    // In particular, super=ctrl must never turn Copy into an interrupt.
+    // Binding lookup applies the same remaps as encoding. A match only in
+    // the Super+C table rules out remaps like super=ctrl (an interrupt).
     private func isUnboundCommandC(_ key: ghostty_input_key_s, in surface: ghostty_surface_t) -> Bool {
         guard !ghostty_surface_key_is_binding(surface, key, nil),
               performBinding("activate_key_table:loopflow-copy") else { return false }
@@ -1782,12 +1775,17 @@ final class GhosttyMetalView: NSView, @preconcurrency NSTextInputClient {
         return ghostty_surface_key_is_binding(surface, key, nil)
     }
 
-    /// Copies whichever selection the terminal holds, read at copy time.
-    private func copySelection() -> Bool {
+    private func copySelection(orForward event: NSEvent? = nil) -> Bool {
         guard let surface else { return false }
         var receipt: UInt64 = 0
-        guard let selection = readText({ ghostty_surface_read_selection_receipt(surface, $0, &receipt) })
-        else { return false }
+        guard let selection = readText({ ghostty_surface_read_selection_receipt(surface, $0, &receipt) }) else {
+            // A mouse-capturing program may own the selection. Without text,
+            // Ghostty sends ⌘C only in Kitty keyboard mode.
+            guard let event, connectionAcceptsInput, ghostty_surface_mouse_captured(surface) else { return false }
+            let key = event.ghosttyKey()
+            guard isUnboundCommandC(key, in: surface) else { return false }
+            return ghostty_surface_key(surface, key)
+        }
         let pasteboard = NSPasteboard.general
         pasteboard.clearContents()
         guard pasteboard.setString(selection, forType: .string) else { return false }

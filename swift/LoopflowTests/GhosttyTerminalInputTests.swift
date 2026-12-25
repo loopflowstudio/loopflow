@@ -564,11 +564,7 @@ struct GhosttyTerminalInputTests {
         #expect(initial.allSatisfy { !$0.selected })
         view.setFrameSize(view.frame.size)
 
-        let copy = try #require(NSEvent.keyEvent(
-            with: .keyDown, location: .zero, modifierFlags: .command,
-            timestamp: 0, windowNumber: window.windowNumber, context: nil,
-            characters: "c", charactersIgnoringModifiers: "c", isARepeat: false, keyCode: 8
-        ))
+        let copy = try terminalKeyEvent("c", 8, .command, windowNumber: window.windowNumber)
         let pasteboard = NSPasteboard.general
         let restore = preservePasteboard(pasteboard)
         defer { restore() }
@@ -596,8 +592,9 @@ struct GhosttyTerminalInputTests {
             }
         }
         func click(row: UInt16, column: CGFloat = 20) throws {
-            try mouse(.leftMouseDown, point(row: row, column: column))
-            try mouse(.leftMouseUp, point(row: row, column: column))
+            let location = point(row: row, column: column)
+            try mouse(.leftMouseDown, location)
+            try mouse(.leftMouseUp, location)
         }
         func copied() -> String? {
             pasteboard.clearContents()
@@ -630,24 +627,14 @@ struct GhosttyTerminalInputTests {
         #expect(!ghostty_surface_has_selection(surface))
         #expect(blocks().map(\.selected) == [true, false])
 
-        // Command-C left the block selected; a key that goes to the shell ends
-        // it, and so does Escape.
-        func press(_ characters: String, keyCode: UInt16) throws {
-            view.keyDown(with: try #require(NSEvent.keyEvent(
-                with: .keyDown, location: .zero, modifierFlags: [],
-                timestamp: 0, windowNumber: window.windowNumber, context: nil,
-                characters: characters, charactersIgnoringModifiers: characters,
-                isARepeat: false, keyCode: keyCode
-            )))
-        }
+        // Copy keeps the block selected. Typing or pressing Escape clears it.
         #expect(copied() == "echo alpha\nalpha")
         #expect(blocks().map(\.selected) == [true, false])
-        try press("x", keyCode: 7)
+        view.keyDown(with: try terminalKeyEvent("x", 7, windowNumber: window.windowNumber))
         #expect(blocks().allSatisfy { !$0.selected })
-        // Ghostty counts nearby presses as double/triple clicks even with
-        // an intervening key. Move across the row for independent clicks.
+        // Move across the row so Ghostty counts a fresh click after typing.
         try click(row: initial[0].end_row, column: 10)
-        try press("\u{1B}", keyCode: 53)
+        view.keyDown(with: try terminalKeyEvent("\u{1B}", 53, windowNumber: window.windowNumber))
         #expect(blocks().allSatisfy { !$0.selected })
         try click(row: initial[0].end_row)
         #expect(blocks().map(\.selected) == [true, false])

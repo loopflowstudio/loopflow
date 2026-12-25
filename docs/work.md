@@ -1120,7 +1120,8 @@ keeps its checkout, Sessions, Flow, and PR.
 
 `lf abandon <WORK>` (also `lf work abandon <WORK>`) cancels Work and closes
 any open PRs. Even without a PR, it removes the checkout, local and remote
-branches, and `refs/lf/scratch/<branch>` locally and on `origin`. Successful
+branches, local `refs/lf/pruned-scratch/<branch>`, and
+`refs/lf/scratch/<branch>` locally and on `origin`. Successful
 cleanup retires the Workspace immediately. Unstarted Work with no checkout,
 branch, or PR skips Git and GitHub.
 

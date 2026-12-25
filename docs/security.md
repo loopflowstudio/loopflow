@@ -164,8 +164,13 @@ loopback browser pages receive a per-page scoped capability instead.
   cannot be verified, or the file or its `.lf` directory is a symlink.
 - Recursive Markdown under `.lf/scratch/` enters descendant agent prompts
   automatically. Task moves, Session transfers, and rentals carry untracked notes
-  directly. The personal `scratch.backup` setting lets `lf` branch pushes
-  publish untracked notes to `refs/lf/scratch/<branch>` on `origin`.
+  directly. `lf worktree prune` snapshots untracked regular files under
+  `.lf/scratch/` locally to `refs/lf/pruned-scratch/<branch>` without requiring
+  `scratch.backup`; those refs never leave the Machine (never pushed, fetched,
+  or synced over the hub) and are deleted by `lf worktree rm <branch>`, Task
+  abandonment, and completed Task retirement. The personal `scratch.backup`
+  setting lets `lf` branch pushes publish untracked notes to
+  `refs/lf/scratch/<branch>` on `origin`.
   Shared repository settings, untrusted `.lf/config.local.yaml` files, and
   forwarded launch profiles cannot enable this Machine's backup.
   Anyone who can read the repository can fetch those refs. Public repositories

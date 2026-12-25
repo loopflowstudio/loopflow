@@ -760,11 +760,47 @@ fn asana_tasks_coworkers_delete_leave_the_plan() {
 }
 
 #[test]
+fn asana_new_wave_save_spends_one_deadline() {
+    with_asana(|runtime, fixture, repo, state| {
+        // Every request to the stand-in waits for this lock.
+        let _stall = runtime.block_on(state.lock());
+        let mut diagnostics = Vec::new();
+        let start = std::time::Instant::now();
+        let saved = crate::journal::request::diagnostics(&mut diagnostics, || {
+            Ok(crate::ops::task::task_create(
+                repo,
+                Some("billing"),
+                Some("Hanging save".into()),
+                None,
+                Default::default(),
+                None,
+                None,
+            )?)
+        })
+        .unwrap();
+        assert!(start.elapsed() < std::time::Duration::from_secs(6));
+        assert!(saved.wave_id.is_some());
+        assert!(saved.tracker_id.is_none());
+        let output = String::from_utf8(diagnostics).unwrap();
+        assert_eq!(output.matches("pending Asana sync").count(), 1, "{output}");
+        let actions = fixture
+            .store
+            .sqlite
+            .tracker_actions_for(&ActionOwner::Task(saved.id))
+            .unwrap();
+        assert!(
+            actions
+                .iter()
+                .any(|action| action.phase == ActionPhase::Sent
+                    && action.error.as_deref() == Some("request timed out")),
+            "{actions:?}"
+        );
+    });
+}
+
+#[test]
 fn asana_only_creates_work_projects_on_request() {
     with_asana(|runtime, fixture, repo, state| {
-        runtime
-            .block_on(crate::ops::wave_lifecycle::add(repo, "unlinked", None))
-            .unwrap();
         let unlinked = crate::ops::task::task_create(
             repo,
             Some("unlinked"),
@@ -784,9 +820,17 @@ fn asana_only_creates_work_projects_on_request() {
                 asana.projects[0]["gid"]
             );
         }
+        let wave = crate::work::wave::bootstrap::ensure_wave(
+            &fixture.store.sqlite,
+            repo.to_str().unwrap(),
+            "product",
+        )
+        .unwrap();
         runtime
-            .block_on(crate::ops::wave_lifecycle::add_with_tracker(
-                repo, "product", None, true,
+            .block_on(crate::ops::tracker::create_wave_project(
+                &fixture.store,
+                repo,
+                &wave,
             ))
             .unwrap();
         let saved = crate::ops::task::task_create(
@@ -971,8 +1015,10 @@ fn retrying_the_project_request_binds_the_asana_project_a_lost_reply_left() {
             "modified_at": "2026-10-19T11:00:00.000Z",
         }));
         runtime
-            .block_on(crate::ops::wave_lifecycle::add_with_tracker(
-                repo, "product", None, true,
+            .block_on(crate::ops::tracker::create_wave_project(
+                &fixture.store,
+                repo,
+                wave.id(),
             ))
             .unwrap();
         let saved = crate::ops::task::task_create(

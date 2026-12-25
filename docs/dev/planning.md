@@ -119,6 +119,7 @@ Short planning saves (`sync_after_save`) make one tracker delivery attempt with
 a 5-second total budget, shared with assignee lookup and across compound
 commands (`--wave <new>`, `--children`). A send cut at that deadline stays
 `sent` with `request timed out` so a later pass reconciles the lost reply, and
-`sync_saved` emits one pending line from saved state when the saved owner is
-still unconfirmed. Single-Task display reads fall back to saved planning after
-5 seconds. Credential resolution has its own 5-second deadline.
+`report_pending` emits one line when the saved owner is still unconfirmed.
+Served commands report the queue at reply time, before deferred delivery.
+Single-Task display reads fall back to saved planning after 5 seconds.
+Credential resolution has its own 5-second deadline.

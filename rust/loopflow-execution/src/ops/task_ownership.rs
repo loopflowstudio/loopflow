@@ -77,6 +77,11 @@ pub fn change(repo: &Path, issue: &str, change: OwnershipChange) -> OpsResult<Ta
         if now.is_some() {
             sync_claim(&store, &repository, &task.id).await;
         }
+        super::planning_sync::report_pending(
+            &store,
+            &repository.to_string_lossy(),
+            Some(&ActionOwner::Task(task.id.clone())),
+        );
         crate::store::ownership::task_ownership(&store.sqlite, &task.id).map_err(message)
     })
 }

@@ -50,6 +50,104 @@ fn action(store: &Store, task: &Task, kind: ActionKind) -> TrackerAction {
         .unwrap()
 }
 
+fn one_pending_save<T>(save: impl FnOnce() -> T) -> T {
+    let mut diagnostics = Vec::new();
+    let start = std::time::Instant::now();
+    let saved = crate::journal::request::diagnostics(&mut diagnostics, || Ok(save())).unwrap();
+    let elapsed = start.elapsed();
+    assert!(elapsed < std::time::Duration::from_secs(6), "{elapsed:?}");
+    let output = String::from_utf8(diagnostics).unwrap();
+    assert_eq!(output.matches("Saved locally;").count(), 1, "{output}");
+    assert!(output.contains("pending Linear sync"), "{output}");
+    saved
+}
+
+#[test]
+fn new_wave_saves_spend_one_deadline_and_admission_skips_delivery() {
+    use crate::ops::task::{admit_task, task_create};
+    use loopflow_storage::sqlite::creation::WORK_CREATE_KIND;
+    use std::time::{Duration, Instant};
+
+    with_planning_task(|runtime, fixture, repo, task, state| {
+        crate::ops::linear::test_fixture::commit_planning_repo(repo);
+        rename(&fixture.store, task, "Older backlog");
+        runtime.block_on(state.lock()).response_delay = Some(Duration::from_secs(60));
+        let start = Instant::now();
+        let admitted = admit_task(
+            repo,
+            Some("admitted"),
+            Some("Run locally".into()),
+            None,
+            Default::default(),
+            None,
+            None,
+            crate::engine::creation::identity(WORK_CREATE_KIND, "admit-wave", &repo, true).unwrap(),
+        )
+        .unwrap();
+        assert!(start.elapsed() < Duration::from_secs(1));
+        assert!(admitted.wave_id.is_some());
+        assert_eq!(
+            action(&fixture.store, task, ActionKind::Field).phase,
+            ActionPhase::Queued
+        );
+
+        let saved = one_pending_save(|| {
+            task_create(
+                repo,
+                Some("billing"),
+                Some("Hanging save".into()),
+                None,
+                Default::default(),
+                None,
+                None,
+            )
+            .unwrap()
+        });
+        assert!(saved.wave_id.is_some());
+        assert!(saved.tracker_id.is_none());
+        assert_eq!(
+            action(&fixture.store, &saved, ActionKind::Create).phase,
+            ActionPhase::Sent
+        );
+    });
+}
+
+#[test]
+fn completing_with_children_spends_one_deadline() {
+    use crate::ops::task::{task_complete, task_create};
+    use loopflow_storage::sqlite::children::ChildPolicy;
+
+    with_planning_task(|runtime, fixture, repo, task, state| {
+        runtime.block_on(state.lock()).export_mode = true;
+        for title in ["First", "Second"] {
+            let child = task_create(
+                repo,
+                None,
+                Some(title.into()),
+                None,
+                Default::default(),
+                Some(task.identifier.clone()),
+                None,
+            )
+            .unwrap();
+            assert!(child.tracker_id.is_some());
+        }
+        runtime.block_on(state.lock()).response_delay = Some(std::time::Duration::from_secs(60));
+        let completion = one_pending_save(|| {
+            task_complete(repo, &task.identifier, None, Some(ChildPolicy::Abandon)).unwrap()
+        });
+        assert_eq!(completion.children.len(), 2);
+        // The drain sends these owners concurrently in the same pass.
+        for saved in
+            std::iter::once(task).chain(completion.children.iter().map(|child| &child.task))
+        {
+            let state = action(&fixture.store, saved, ActionKind::State);
+            assert_eq!(state.phase, ActionPhase::Sent);
+            assert_eq!(state.error.as_deref(), Some("request timed out"));
+        }
+    });
+}
+
 #[test]
 fn claim_spends_one_deadline_on_the_viewer_and_queued_edits() {
     use crate::ops::task_ownership::{change, OwnershipChange};
@@ -70,6 +168,11 @@ fn claim_spends_one_deadline_on_the_viewer_and_queued_edits() {
         let output = String::from_utf8(diagnostics).unwrap();
         assert!(
             output.contains("Linear viewer unavailable (request timed out)"),
+            "{output}"
+        );
+        assert_eq!(
+            output.matches("Saved locally; pending Linear sync").count(),
+            1,
             "{output}"
         );
         assert!(fixture.store.sqlite.task_claimed_here(&task.id).unwrap());

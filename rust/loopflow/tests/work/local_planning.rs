@@ -1474,8 +1474,10 @@ fn task_creation_and_edits_save_offline_in_both_connection_modes() {
                 String::from_utf8_lossy(&output.stderr)
             );
             assert_eq!(
-                String::from_utf8_lossy(&output.stderr).contains("pending Linear sync"),
-                connected
+                String::from_utf8_lossy(&output.stderr)
+                    .matches("pending Linear sync")
+                    .count(),
+                usize::from(connected)
             );
             let created: Value = serde_json::from_slice(&output.stdout).unwrap();
             let task = &created["task"];

@@ -943,8 +943,8 @@ Asana subtask.
 Short planning commands (`create`, `update`, `claim`, `unassign`, `complete`,
 `abandon`, `reopen`, `link`, `steer`) write to SQLite first. When this Machine
 handles the tracker, the command makes one exchange attempt with a 5-second
-total budget across the whole command (including creating a new Wave's Project,
-looking up an assignee on `claim`, or settling `--children`). If the saved item
+total budget across the whole command, including filing a Task in a new Wave,
+looking up an assignee on `claim`, or settling `--children`. If the saved item
 is still unconfirmed when the 5 seconds expire — or when filing a new Task from
 a spoke before the hub assigns a tracker ID — the command still exits 0 and
 prints one pending line:

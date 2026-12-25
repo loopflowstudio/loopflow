@@ -135,6 +135,14 @@ impl ActionPhase {
     }
 }
 
+/// What a short save still needs to synchronize at reply time.
+#[derive(Debug)]
+#[non_exhaustive]
+pub enum PendingSync {
+    Task(String),
+    Repository,
+}
+
 /// The tracker object a request addresses.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum ActionOwner {
@@ -1213,6 +1221,41 @@ impl SqliteStore {
             .optional()?
             .transpose()?;
         Ok(action.and_then(Result::ok))
+    }
+
+    pub fn pending_sync(
+        &self,
+        repo: &str,
+        owner: Option<&ActionOwner>,
+    ) -> StoreResult<Option<PendingSync>> {
+        let mut conn = self.conn.lock().expect("store mutex poisoned");
+        let conn = conn.savepoint()?;
+        if let Some(ActionOwner::Task(id)) = owner {
+            let pending = conn
+                .query_row(
+                    "SELECT issue_identifier FROM tasks WHERE id=?1 AND
+                 (external_issue_id IS NULL OR EXISTS(
+                    SELECT 1 FROM tracker_actions WHERE task_id=?1 AND phase IN ('queued','sent')
+                 ))",
+                    [id.as_str()],
+                    |row| row.get::<_, String>(0),
+                )
+                .optional()?;
+            return pending
+                .map(|label| {
+                    super::children::shorten_task_label(&conn, id, label).map(PendingSync::Task)
+                })
+                .transpose();
+        }
+        let (scope, key) = match owner {
+            Some(owner) => (format!("e.{}=?1", owner.column()), owner.id()),
+            None => (IN_REPO.to_owned(), repo),
+        };
+        let pending: bool = conn.query_row(
+            &format!("SELECT EXISTS(SELECT 1 FROM tracker_actions e WHERE {scope} AND e.phase IN ('queued','sent'))"),
+            [key], |row| row.get(0),
+        )?;
+        Ok(pending.then_some(PendingSync::Repository))
     }
 
     /// Unconfirmed actions for `repo` in send order.

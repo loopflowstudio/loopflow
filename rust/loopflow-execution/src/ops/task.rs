@@ -2240,7 +2240,8 @@ async fn file_task_in(
             .map_err(task_error)?
             .is_none()
         {
-            super::wave_lifecycle::add(repo, name, None).await?;
+            let _lifecycle = super::wave_lifecycle::recovery::lock_async(main).await?;
+            super::wave_lifecycle::add_local(store, main, name, None).await?;
         }
     }
     let repository_id =
@@ -2978,8 +2979,8 @@ async fn settle_children(
     while let Some(child) = settled.pop() {
         settled.extend(&child.children);
         let result = match child.outcome {
-            ChildOutcome::Done => finish_completion(store, &child.task).await,
-            ChildOutcome::Rehomed => sync_completion(store, &child.task).await,
+            ChildOutcome::Done => retirement::schedule(store, &child.task).await,
+            ChildOutcome::Rehomed => continue,
             ChildOutcome::Abandoned => lifecycle::finish_abandon(store, &child.task, false).await,
         };
         if let Err(error) = result {

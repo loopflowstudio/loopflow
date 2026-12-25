@@ -11,7 +11,7 @@ use tokio::time::Instant;
 use crate::store::{open_store, StorageConfig, Store};
 use loopflow_model::id::WaveId;
 use loopflow_storage::planning_sync::TrackerKind;
-use loopflow_storage::sqlite::tracker_actions::ActionOwner;
+use loopflow_storage::sqlite::tracker_actions::{ActionOwner, PendingSync};
 
 use super::tracker::drain::Scope;
 use super::{OpsError, OpsResult};
@@ -48,11 +48,12 @@ pub async fn sync_after_save(store: &Store, repo: &str, saved: Option<&ActionOwn
             sync_saved(&store, &deferred, owner.as_ref(), save_deadline()).await
         })
     })
-    .is_none()
+    .is_some()
     {
-        return;
+        sync_saved(store, repo, saved, save_deadline()).await;
     }
-    sync_saved(store, repo, saved, save_deadline()).await
+    // A served command reports what is pending at reply time.
+    report_pending(store, repo, saved);
 }
 
 /// Run `sync` on the Machine's store once a served command has answered.
@@ -91,11 +92,29 @@ pub(crate) async fn sync_saved(
     )
     .await
     {
-        tracing::debug!(%error, "planning synchronization pending after local save");
-        crate::journal::request::diagnostic(format_args!(
-            "Saved locally; planning synchronization pending. See `lf repo tracker`."
-        ));
+        tracing::warn!(%error, "planning synchronization pending after local save");
     }
+}
+
+pub(super) fn report_pending(store: &Store, repo: &str, saved: Option<&ActionOwner>) {
+    let Some(provider) = super::tracker::queued_tracker(Path::new(repo)) else {
+        return;
+    };
+    match store.sqlite.pending_sync(repo, saved) {
+        Ok(None) => return,
+        Ok(Some(PendingSync::Task(identifier))) => {
+            crate::journal::request::diagnostic(format_args!(
+                "Saved locally; pending {} sync. Retry with `lf work link sync {identifier}`.",
+                provider.display_name()
+            ));
+            return;
+        }
+        Ok(Some(_)) => {}
+        Err(error) => tracing::warn!(%error, "could not read pending tracker actions"),
+    }
+    crate::journal::request::diagnostic(format_args!(
+        "Saved locally; planning synchronization pending. See `lf repo tracker`."
+    ));
 }
 
 /// Provider exit is also a useful boundary for Taskless conversations.

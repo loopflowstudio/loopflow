@@ -3,7 +3,10 @@ use std::io::{self, Write};
 use std::path::Path;
 
 use anyhow::{bail, Context, Result};
-use loopflow_execution::config::{files::Destination, resolved, settings};
+use loopflow_execution::config::{
+    files::{Destination, IgnoredPrivateFile},
+    resolved, settings,
+};
 use loopflow_execution::engine::config::{self, SettingEdit};
 use loopflow_execution::journal;
 use loopflow_execution::ops::work::usage_report;
@@ -174,6 +177,7 @@ struct Route {
 
 #[derive(Debug, Serialize)]
 struct Matrix {
+    ignored_private_file: Option<IgnoredPrivateFile>,
     scope: String,
     window: &'static str,
     routes: BTreeMap<String, Route>,
@@ -220,6 +224,7 @@ impl Matrix {
         }
         let (from, before) = window.days(OffsetDateTime::now_utc().date());
         Ok(Self {
+            ignored_private_file: general.ignored_private_file.clone(),
             scope: scope.label(repo),
             window: window.name(),
             routes,
@@ -228,7 +233,7 @@ impl Matrix {
     }
 
     fn summary(&self) -> String {
-        format!(
+        let mut summary = format!(
             "Scope: {}   Window: {}\nTotal: {}   Avg/Work: {}   Priced Work: {}/{}",
             safe(&self.scope),
             self.window,
@@ -236,7 +241,12 @@ impl Matrix {
             money(self.usage.average_work_cost_usd),
             self.usage.priced_work_count,
             self.usage.work_count,
-        )
+        );
+        if let Some(file) = &self.ignored_private_file {
+            summary.push('\n');
+            summary.push_str(&super::notice(file));
+        }
+        summary
     }
 
     fn rows(&self) -> Vec<Row<'_>> {
@@ -323,7 +333,7 @@ fn count(n: u64, compact: bool) -> String {
     n.to_string()
 }
 
-fn safe(value: &str) -> String {
+pub(super) fn safe(value: &str) -> String {
     let mut clean = String::with_capacity(value.len());
     for ch in value.chars() {
         if ch.is_control() {
@@ -462,16 +472,16 @@ fn interactive_matrix(
         (|| {
             loop {
                 let rows = report.rows();
-                let visible = tty.height().saturating_sub(7).max(1);
-                selected = selected.min(rows.len().saturating_sub(1));
-                first = first
-                    .min(selected)
-                    .max((selected + 1).saturating_sub(visible));
                 let mut lines = report
                     .summary()
                     .lines()
                     .map(str::to_owned)
                     .collect::<Vec<_>>();
+                let visible = tty.height().saturating_sub(lines.len() + 5).max(1);
+                selected = selected.min(rows.len().saturating_sub(1));
+                first = first
+                    .min(selected)
+                    .max((selected + 1).saturating_sub(visible));
                 lines.push(String::new());
                 lines.push(format!("  {}", columns(HEADERS, &SCREEN_WIDTHS)));
                 lines.extend(rows.iter().enumerate().skip(first).take(visible).map(

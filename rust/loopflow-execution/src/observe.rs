@@ -21,6 +21,8 @@ use loopflow_harness::{
 
 mod fs;
 mod models;
+mod tracked;
+pub(crate) use tracked::tracked;
 
 pub use fs::FsWatchGuard as TranscriptWatchGuard;
 use fs::FsWatcher;
@@ -80,6 +82,7 @@ impl FactWatcher for tokio::sync::Notify {
 enum Fact {
     CheckoutFiles(PathBuf),
     Git(PathBuf, Vec<String>),
+    GitTracked(PathBuf, PathBuf, PathBuf),
     Github(PathBuf, Vec<String>),
     File(PathBuf),
     Bytes(PathBuf, usize),
@@ -123,10 +126,11 @@ struct FileMetadata {
 enum Answer {
     CheckoutFiles(Result<Arc<TaskFileInventory>, Failure>),
     Output(Result<Output, Failure>),
+    Tracked(Result<bool, Failure>),
     File(Result<String, Failure>),
     Directory(Result<Vec<PathBuf>, Failure>),
     Bytes(Result<(u64, Vec<u8>), Failure>),
-    Metadata(Result<FileMetadata, Failure>),
+    Metadata(Result<FileMetadata, Failure>, bool),
     CanonicalPath(Result<PathBuf, Failure>),
     Stamp(StatStamp),
     Bool(bool),
@@ -151,7 +155,8 @@ impl PartialEq for Answer {
             (Self::File(a), Self::File(b)) => a == b,
             (Self::Directory(a), Self::Directory(b)) => a == b,
             (Self::Bytes(a), Self::Bytes(b)) => a == b,
-            (Self::Metadata(a), Self::Metadata(b)) => a == b,
+            (Self::Tracked(a), Self::Tracked(b)) => a == b,
+            (Self::Metadata(a, al), Self::Metadata(b, bl)) => a == b && al == bl,
             (Self::CanonicalPath(a), Self::CanonicalPath(b)) => a == b,
             (Self::Stamp(a), Self::Stamp(b)) => a == b,
             (Self::Bool(a), Self::Bool(b)) => a == b,
@@ -179,6 +184,7 @@ enum StatStamp {
         symlink_mtime: Option<SystemTime>,
         symlink_ino: u64,
     },
+    DanglingLink,
     Missing(io::ErrorKind),
 }
 
@@ -217,6 +223,7 @@ fn stat_stamp(path: &Path, include_symlink: bool) -> StatStamp {
                 symlink_ino,
             }
         }
+        Err(_) if include_symlink && path.is_symlink() => StatStamp::DanglingLink,
         Err(err) => StatStamp::Missing(err.kind()),
     }
 }
@@ -227,6 +234,7 @@ impl Fact {
             Self::File(path)
             | Self::Bytes(path, _)
             | Self::Directory(path)
+            | Self::GitTracked(path, ..)
             | Self::FileStamp(path) => Some(stat_stamp(path, false)),
             Self::Metadata(path) | Self::CanonicalPath(path) => Some(stat_stamp(path, true)),
             Self::TranscriptTail(_, Source::File(path)) => Some(stat_stamp(path, false)),
@@ -260,6 +268,9 @@ impl Fact {
             Self::CheckoutFiles(path) => {
                 Answer::CheckoutFiles(retained(TaskFileInventory::scan(path).map(Arc::new)))
             }
+            Self::GitTracked(index, repo, relative) => {
+                Answer::Tracked(retained(tracked::observe(index, repo, relative)))
+            }
             Self::Git(path, args) | Self::Github(path, args) => {
                 record_spawn();
                 let mut command = Command::new(if matches!(self, Self::Git(..)) {
@@ -288,15 +299,24 @@ impl Fact {
                 file.take(*limit as u64).read_to_end(&mut bytes)?;
                 Ok((size, bytes))
             })())),
-            Self::Metadata(path) => Answer::Metadata(retained((|| {
-                let metadata = std::fs::metadata(path)?;
-                Ok(FileMetadata {
-                    kind: metadata.file_type(),
-                    symlink: std::fs::symlink_metadata(path)?.file_type().is_symlink(),
-                    owner: metadata.uid(),
-                    mode: metadata.mode(),
-                })
-            })())),
+            Self::Metadata(path) => {
+                let link = std::fs::symlink_metadata(path);
+                let symlink = link.as_ref().is_ok_and(|meta| meta.is_symlink());
+                let target = if symlink {
+                    std::fs::metadata(path)
+                } else {
+                    link
+                };
+                Answer::Metadata(
+                    retained(target.map(|metadata| FileMetadata {
+                        kind: metadata.file_type(),
+                        symlink,
+                        owner: metadata.uid(),
+                        mode: metadata.mode(),
+                    })),
+                    symlink,
+                )
+            }
             Self::CanonicalPath(path) => Answer::CanonicalPath(retained(path.canonicalize())),
             Self::FileStamp(path) => Answer::Stamp(stat_stamp(path, false)),
             Self::Process(pid) => Answer::Process(retained(OsProcess::observe(*pid))),
@@ -1384,7 +1404,7 @@ pub(crate) fn file_bytes(path: &Path, limit: usize) -> io::Result<(u64, Vec<u8>)
 }
 
 fn metadata(path: &Path) -> io::Result<FileMetadata> {
-    let Answer::Metadata(answer) = read(Fact::Metadata(absolute(path))) else {
+    let Answer::Metadata(answer, _) = read(Fact::Metadata(absolute(path))) else {
         unreachable!("metadata returns file type")
     };
     restored(answer)
@@ -1459,7 +1479,10 @@ pub(crate) fn try_is_file(path: &Path) -> io::Result<bool> {
 }
 
 pub fn is_symlink(path: &Path) -> bool {
-    metadata(path).is_ok_and(|metadata| metadata.symlink)
+    matches!(
+        read(Fact::Metadata(absolute(path))),
+        Answer::Metadata(_, true)
+    )
 }
 
 /// Observe the database and its WAL without opening either as a settings file.

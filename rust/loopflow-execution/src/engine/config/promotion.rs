@@ -58,7 +58,7 @@ impl Move<'_> {
         ensure!(
             receiving.entries(document)?.is_empty(),
             "{} already contains {}",
-            self.receiving.path.display(),
+            self.receiving.file.path.display(),
             self.key
         );
         let source = edit::Setting::catalogued(self.source, self.key);
@@ -115,7 +115,7 @@ pub fn run(
         receiving: &receiving,
         key,
     };
-    let _lock = files::lock(&source.path)?;
+    let _lock = files::lock(&source.file.path)?;
     let mut document = edit::Document::read(&source)?;
     let (receipt, text) = match action {
         Action::Undo { receipt } => {
@@ -125,11 +125,11 @@ pub fn run(
         Action::Preview | Action::Confirm { .. } => {
             let receipt = operation.forward(&mut document.value)?;
             let text = document.edited_text()?;
-            let effective = crate::observe::preview_file(&source.path, &text, || {
+            let effective = crate::observe::preview_file(&source.file.path, &text, || {
                 super::scope::projected_setting(repository, wave, key)
             })?;
             let review = Review {
-                path: source.path.clone(),
+                path: source.file.path.clone(),
                 patch: edit::preview(&document.original.text, &text),
                 effective,
                 receipt,
@@ -187,7 +187,7 @@ mod tests {
         let Outcome::Preview { review } = perform(Action::Preview) else {
             panic!("expected preview")
         };
-        assert_eq!(review.path, private.resolve().unwrap().path);
+        assert_eq!(review.path, private.resolve().unwrap().file.path);
         repo.create_file(".lf/config.yaml", "context: {docs: [repo.md]}\n");
         let Outcome::Preview { review } = perform(Action::Confirm { review }) else {
             panic!("changed effective result needs review")

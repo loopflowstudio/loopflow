@@ -169,6 +169,7 @@ impl EffectiveSetting {
 
 #[derive(Debug)]
 pub struct ResolvedSettings {
+    pub ignored_private_file: Option<super::files::IgnoredPrivateFile>,
     pub config: Config,
     pub settings: BTreeMap<String, EffectiveSetting>,
     pub(super) invalid_tracker: bool,
@@ -1388,6 +1389,7 @@ pub(crate) fn resolve_with(
         }
     }
     Ok(ResolvedSettings {
+        ignored_private_file: None,
         config,
         settings: explanations,
         invalid_tracker,
@@ -2480,7 +2482,7 @@ mod tests {
             ".lf/graphs/outer.yaml",
             "- graph: release\n- graph: release\n",
         );
-        std::fs::write(crate::config::files::private_path(repo.path()).unwrap(), "skills: {probe: {agent: codex, chrome: true}}\ngraphs: {release: {steps: {write-code: {agent: claude:sonnet, chrome: false}}}}\n").unwrap();
+        std::fs::write(crate::config::files::private_file(repo.path()).unwrap().path, "skills: {probe: {agent: codex, chrome: true}}\ngraphs: {release: {steps: {write-code: {agent: claude:sonnet, chrome: false}}}}\n").unwrap();
         let config = crate::config::load_config(Some(repo.path()))
             .unwrap()
             .unwrap();

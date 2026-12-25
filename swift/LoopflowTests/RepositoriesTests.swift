@@ -443,6 +443,7 @@ extension RepositoriesTests {
 
     @MainActor @Test func cachedMissingCheckoutShowsItsSentenceAndRejectsAStaleAction() async throws {
         var snapshot = try PortfolioFixture.checkouts(local: .current, peer: .checkoutMissing)
+        let repository = try #require(snapshot.machines["away"]?.state?.repositories.first?.repositoryId)
         let live = WorkTreeProjection(works: try #require(snapshot.work).works, machines: snapshot.machines)
         snapshot.machines["away"]?.stateReach = .unreachable(lastSeenAt: nil, reason: "Offline")
         snapshot.setAside = .unknown(sentence: "No reading from Away (unreachable: Offline)")
@@ -452,13 +453,13 @@ extension RepositoriesTests {
         let work = WorkStore(transport: transport, directory: directory, snapshot: snapshot, localMachineId: "desk")
         let store = RepositoriesStore(work: work)
         let stage = store.stage(try PortfolioFixture.usage())
-        let seat = try #require(stage.seats.first)
+        let seat = try #require(stage.seats.first { $0.id == repository })
         let setup = RepositorySetup(store: store, seat: seat, stage: stage, refresh: 0, navigation: .constant(.init()))
         let view = try setup.inspect()
         #expect((try? view.find(text: "Checkout missing at /work/app.")) != nil)
         #expect(try view.find(button: "Locate…").isDisabled())
         #expect(try view.find(button: "Remove").isDisabled())
-        let stale = try #require(live.registrations[seat.id]?.first { $0.machine == "away" })
+        let stale = try #require(live.registrations[repository]?.first { $0.machine == "away" })
         try await store.change(.remove(path: stale.value.path), on: stale)
         #expect(await transport.portfolioChanges.isEmpty)
     }

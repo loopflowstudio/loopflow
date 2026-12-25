@@ -131,14 +131,6 @@ def _receive(prompt):
     )
 
 
-def _wait(released, what):
-    deadline = time.monotonic() + 120
-    while not released():
-        if time.monotonic() >= deadline:
-            raise TimeoutError(f"the fixture's {what} was not released")
-        time.sleep(0.02)
-
-
 def _terminal():
     """Handle the opening prompt and, while held, any typed turns."""
     opening = _option("-i") or ""
@@ -183,13 +175,6 @@ def _terminal():
                                  stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             elif action == "exit-143":
                 signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
-            elif action == "wait-for-release":
-                def _finish_wake(*_):
-                    (HOME / "term-received").write_text("received")
-                    _wait((HOME / "release").exists, "wake")
-                    sys.exit(0)
-
-                signal.signal(signal.SIGTERM, _finish_wake)
             elif action == "wait-for-interrupt":
                 signal.signal(signal.SIGINT, signal.SIG_DFL)
                 signal.signal(signal.SIGTERM, lambda *_: (HOME / "tui-term-seen").touch())
@@ -203,8 +188,6 @@ def _terminal():
 
 
 def main():
-    if sys.argv[1:] == ["--fixture-wait-for-wake-checks"]:
-        return _wait((HOME / "wake-checks-done").exists, "wake checks")
     if "--output-format" not in sys.argv:
         return _terminal()
     line = sys.stdin.readline()

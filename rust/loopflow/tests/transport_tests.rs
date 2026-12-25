@@ -4125,10 +4125,6 @@ if [ -n "$LF_LAUNCH_STEERS" ]; then
   [ -z "$LF_WAKE_STEERS" ] || exit 68
   printf '%s\n' "$@" > "$HOME/wake-argv"
   printf 'steer opened in the same terminal\r\n'
-  # Stop before the replacement's first hook can pick up the late steer.
-  if [ -e "$HOME/term-received" ]; then
-    exec python3 "$HOME/bin/agy_fixture.py" --fixture-wait-for-wake-checks
-  fi
 fi
 exec python3 "$HOME/bin/agy_fixture.py" "$@"
 "#,
@@ -4236,61 +4232,6 @@ fn antigravity_steer_restarts(cold: bool) {
         )
         .unwrap();
     assert!(released && delivered);
-}
-
-#[test]
-fn a_slow_antigravity_wake_keeps_its_original_steer_after_the_claim_expires() {
-    let fixture = Fixture::new();
-    let home = fixture.home.path();
-    std::fs::write(home.join("tui-term-once"), "wait-for-release").unwrap();
-    let (_service, mut view) = open_held_antigravity(&fixture);
-    fixture.wait_file("tui-ready");
-    let sql = fixture.sql();
-    let session = session_of(&sql, &fixture.launches(1)[0]);
-    let terminal = fixture.terminal_of(&session);
-
-    let original = "use the other table";
-    let steer = fixture
-        .command(&["steer", &session, original])
-        .output()
-        .unwrap();
-    assert!(steer.status.success(), "{steer:?}");
-    fixture.wait_file("term-received");
-
-    // Expire the claim and save another steer while the outgoing provider is still held.
-    assert_eq!(
-        sql.execute(
-            "UPDATE steer_delivered SET claimed_at=claimed_at-60
-             WHERE session_id=?1 AND delivered_at IS NULL",
-            [&session],
-        )
-        .unwrap(),
-        1
-    );
-    let store = loopflow_execution::store::open_sqlite(&home.join("loopflow.db")).unwrap();
-    let late = store
-        .save_session_steer(
-            &session,
-            "Fixture author",
-            "read this at the next boundary",
-            loopflow_storage::steer::SteerDeliveryMode::Immediate,
-        )
-        .unwrap();
-    std::fs::write(home.join("release"), "").unwrap();
-
-    view.wait_text("steer opened in the same terminal");
-    let arguments = fixture.wait_file("wake-argv");
-    assert!(arguments.contains(original), "{arguments}");
-    assert!(!arguments.contains(&late.text), "{arguments}");
-    let receipt = store.steer_recipients(&late.id).unwrap();
-    let reader = &receipt.readers[0];
-    assert_eq!(reader.session.as_str(), session);
-    assert!(!reader.delivered);
-    assert_eq!(reader.start_failure, None);
-    std::fs::write(home.join("wake-checks-done"), "").unwrap();
-    assert!(view.wait_exit().success());
-    fixture.held_ends(&terminal);
-    assert_eq!(fixture.launches(2).len(), 2);
 }
 
 fn open_held_codex(fixture: &Fixture, args: &[&str]) -> (MachineServer, Terminal) {

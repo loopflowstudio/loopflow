@@ -1087,6 +1087,16 @@ mod tests {
                 )
                 .unwrap();
                 conn.execute(
+                    "INSERT INTO task_ownership(id,task_id,kind,person,machine_id,at,written_here)
+                     VALUES(?1,?2,'claim','Jack',?3,1,1)",
+                    params![
+                        loopflow_model::durable::OwnershipEntryId::new().as_str(),
+                        task.as_str(),
+                        machine.as_str()
+                    ],
+                )
+                .unwrap();
+                conn.execute(
                     "INSERT INTO runs(run_id,task_id,graph,step,updated_at) VALUES(?1,?2,'{}','ship-review',2)",
                     params![run.as_str(), task.as_str()],
                 )

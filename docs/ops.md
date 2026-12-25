@@ -130,9 +130,9 @@ rail show the working notes. Recent edits postpone stale checkout pruning.
   `remote.origin.fetch`, so plain `git fetch` and `git branch -r` stay clean.
   Checkout retirement deletes the remote ref even if GitHub already removed the
   branch head. This includes `lf worktree rm` and checkout cleanup after Task
-  completion or abandonment (whether or not a PR was opened). A merge keeps the
-  backup while the checkout stays open. To clear a backup after manual branch
-  and checkout removal, run `git push origin --delete refs/lf/scratch/<branch>`.
+  completion or abandonment. A merge keeps the backup while the checkout stays
+  open. To clear a backup after manual branch and checkout removal, run
+  `git push origin --delete refs/lf/scratch/<branch>`.
 - **Direct carry between Machines.** Task moves
   (`lf work move`), Session send and receive with a checkout, remote launches,
   and rented runs carry untracked notes directly, including binary files and

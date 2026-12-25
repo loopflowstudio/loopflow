@@ -1118,44 +1118,35 @@ keeps its checkout, Sessions, Flow, and PR.
 
 ### End Work
 
-`lf abandon <WORK>` (`lf work abandon <WORK>`) is the single canceled ending,
-symmetric with `lf work complete`:
+`lf abandon <WORK>` (also `lf work abandon <WORK>`) cancels Work and closes
+any open PRs. Even without a PR, it removes the checkout, local and remote
+branches, and `refs/lf/scratch/<branch>` locally and on `origin`. Successful
+cleanup retires the Workspace immediately. Unstarted Work with no checkout,
+branch, or PR skips Git and GitHub.
+
+**Save commits you want to keep on another branch first.** A clean checkout
+can be removed even if its commits were never pushed.
+
+If cleanup is blocked, cancellation still takes effect. For example, with
+uncommitted changes:
 
 ```text
-$ lf abandon LOO-18 --reason "Superseded"
-LOO-18: canceled; PRs and branches removed
-
 $ lf abandon LOO-19
 LOO-19 is canceled; retained checkout/PR: worktree has uncommitted changes; use --force to discard them
 LOO-19: canceled; checkout and branches retained
-
-$ lf abandon LOO-19 --force
-LOO-19: canceled; PRs and branches removed
 ```
+
+Save the changes or retry with `lf abandon LOO-19 --force` to discard them.
+The background sweep also retries cleanup. If `gh` is unavailable or the
+tracker links an unrecorded open PR, resolve that first. If a PR merged
+outside Loopflow, reconcile its Task. `--force` only bypasses the dirty
+checkout check.
 
 ```bash
 lf abandon platform/sync --children rehome --reason "Fold into platform"
 lf abandon platform/sync --children abandon --reason "Superseded"
 lf work complete platform/sync --children rehome
 ```
-
-Abandoning placed Work closes any open PRs, deletes the worktree, local branch,
-remote branch head, and any `refs/lf/scratch/<branch>` backup ref (local and on
-`origin`), and retires its Workspace immediately — whether or not a PR was
-opened. Save any commits you want to keep on another branch before abandoning.
-A clean checkout can be removed even if its commits were never pushed.
-Unstarted Work (no PR, checkout, or branch) cancels offline without touching
-Git or GitHub.
-
-When cleanup cannot run — uncommitted changes without `--force`, `gh`
-unavailable, an untracked open PR on the tracker issue, or a branch whose PR
-merged outside Loopflow — the Work still marks canceled while its worktree,
-branches, and scratch ref stay in place and output reports
-`canceled; checkout and branches retained`. Pass `--force` to discard
-uncommitted changes, or clear the blocker and retry `lf abandon <WORK>` (the
-background retirement sweep also removes clean retained checkouts on its next
-pass). A branch whose PR merged outside Loopflow is never deleted; reconcile
-its Task instead.
 
 Bare `lf abandon` on Work with open children refuses without writing and lists
 the open descendants, just like `lf work complete`. Pass `--children rehome`
@@ -1305,15 +1296,9 @@ direct open children up to the nearest open ancestor (or top level) or
 Flow, headless run, or active turn, or if the parent's own PR is unmerged).
 `lf work complete --json` carries `children`: each affected child's row, its
 `outcome` (`done`, `abandoned`, or `rehomed`), and its own `children` (`[]`
-when none or when `rehomed`). `lf work abandon <WORK>` cancels the Work,
-closes any open PRs, removes its checkout, local and remote branches, and
-scratch backup ref (whether or not a PR was opened), and accepts `--force`
-(discard uncommitted changes) alongside `--children rehome|abandon` and
-`--reason` (refusing open children without `--children` and always refusing the
-repository root). When cleanup is blocked (dirty worktree without `--force`,
-unreachable `gh`, or a PR merged outside Loopflow), the Work still cancels and
-retains its checkout and branches. See [End Work](#end-work) and
-[Finish](#finish) for reopening.
+when none or when `rehomed`). `lf work abandon <WORK>` accepts the same
+`--children rehome|abandon` and `--reason` flags. See [End Work](#end-work)
+for checkout cleanup and `--force`, and [Finish](#finish) for reopening.
 
 **Idempotent creation (`--request-id`).** Scripts and Desktop can pass
 `--request-id <id>` to `lf work create` so a lost reply never creates a

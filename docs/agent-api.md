@@ -238,11 +238,10 @@ in its agent guide.
   `lf session ls --json`. Entries sync across Machines
   through any configured hub on both trackerless and Linear/Asana repositories
   (run `lf machine hub sync` to exchange now). See [Memory](work.md#memory).
-- **Abandoning Work:** `lf abandon <WORK>` (`lf work abandon <WORK>`) cancels
-  unfinished Work, closes any open PRs, and removes its worktree, local and
-  remote branches, and scratch backup ref (whether or not a PR was opened);
-  pass `--force` to discard uncommitted changes and `--children rehome|abandon`
-  when the Work has open children.
+- **[Abandoning Work](work.md#end-work):** `lf abandon <WORK>` cancels Work
+  and attempts to close open PRs and remove the checkout, branches, and scratch
+  backup. Save unpushed commits first. Pass `--children rehome|abandon` for
+  open children and `--force` to discard uncommitted changes.
 - **Ownership safety:** automated commit, PR, and completion commands fail
   closed if Linear moved an issue to another Project, leaving the checkout
   intact for inspection.

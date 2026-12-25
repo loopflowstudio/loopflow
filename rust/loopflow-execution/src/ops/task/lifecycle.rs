@@ -225,13 +225,7 @@ async fn abandon_delivery(
     if let Some(intent) = intent {
         deletion.require_checkout(&intent.branch, Path::new(&intent.checkout))?;
     }
-    let prs = crate::ops::abandon::branch_prs(repo, branch)?;
-    if pr.as_ref().is_none_or(TaskPr::is_active) && prs.iter().any(|(_, state)| state == "MERGED") {
-        return Err(task_error(format!(
-            "{branch} merged outside Loopflow; reconcile its Task before abandoning"
-        )));
-    }
-    crate::ops::abandon::close_prs(repo, branch, prs)?;
+    crate::ops::abandon::close_prs(repo, branch, pr.as_ref())?;
     if let Some(mut pr) = pr.filter(TaskPr::is_active) {
         let now = time::OffsetDateTime::now_utc();
         pr.abandoned_at = Some(now);

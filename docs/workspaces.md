@@ -124,11 +124,8 @@ tab, splits follow that shell's current `cd` directory. After detaching with
   completed Task's worktree. Once the Task is done and no Conversation pane is
   open, Loopflow deletes the merged worktree (and any uncommitted files in it)
   after ~15 minutes.
-  `lf work abandon` removes an abandoned Task's checkout, local and remote
-  branches, and scratch backup ref whether or not a PR was opened, and retires
-  its Workspace immediately. If cleanup is held (for example, uncommitted
-  changes without `--force` or a branch merged outside Loopflow), the checkout
-  and Workspace remain until cleared or retried with `--force`.
+  [Abandoning Work](work.md#end-work) retires the Workspace immediately
+  when checkout cleanup succeeds, even if no PR was opened.
   If a finished Task's checkout is already missing, the next retirement pass
   releases its Workspace even during the grace period.
   Task and conversation history always remain.

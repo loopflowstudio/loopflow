@@ -235,7 +235,7 @@ struct WorkSessionComposerView: View {
 
     private var steerTarget: WorkSteerTarget? {
         switch selection {
-        case .allWork: return nil
+        case .portfolio: return nil
         case .work(let id):
             guard let work = store.projection.work(id) else { return nil }
             return WorkSteerTarget(.work(workId: id), title: work.title, machine: nil)

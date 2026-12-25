@@ -88,6 +88,7 @@ enum Fact {
     Bytes(PathBuf, usize),
     Directory(PathBuf),
     Metadata(PathBuf),
+    CanonicalPath(PathBuf),
     FileStamp(PathBuf),
     Process(u32),
     Deadline(i64),
@@ -130,6 +131,7 @@ enum Answer {
     Directory(Result<Vec<PathBuf>, Failure>),
     Bytes(Result<(u64, Vec<u8>), Failure>),
     Metadata(Result<FileMetadata, Failure>, bool),
+    CanonicalPath(Result<PathBuf, Failure>),
     Stamp(StatStamp),
     Bool(bool),
     Time(i64),
@@ -155,6 +157,7 @@ impl PartialEq for Answer {
             (Self::Bytes(a), Self::Bytes(b)) => a == b,
             (Self::Tracked(a), Self::Tracked(b)) => a == b,
             (Self::Metadata(a, al), Self::Metadata(b, bl)) => a == b && al == bl,
+            (Self::CanonicalPath(a), Self::CanonicalPath(b)) => a == b,
             (Self::Stamp(a), Self::Stamp(b)) => a == b,
             (Self::Bool(a), Self::Bool(b)) => a == b,
             (Self::Time(a), Self::Time(b)) => a == b,
@@ -233,7 +236,7 @@ impl Fact {
             | Self::Directory(path)
             | Self::GitTracked(path, ..)
             | Self::FileStamp(path) => Some(stat_stamp(path, false)),
-            Self::Metadata(path) => Some(stat_stamp(path, true)),
+            Self::Metadata(path) | Self::CanonicalPath(path) => Some(stat_stamp(path, true)),
             Self::TranscriptTail(_, Source::File(path)) => Some(stat_stamp(path, false)),
             Self::TranscriptPolicy(home) => Some(stat_stamp(&home.join("settings.json"), false)),
             _ => None,
@@ -314,6 +317,7 @@ impl Fact {
                     symlink,
                 )
             }
+            Self::CanonicalPath(path) => Answer::CanonicalPath(retained(path.canonicalize())),
             Self::FileStamp(path) => Answer::Stamp(stat_stamp(path, false)),
             Self::Process(pid) => Answer::Process(retained(OsProcess::observe(*pid))),
             Self::Clock => Answer::Time(time::OffsetDateTime::now_utc().unix_timestamp()),
@@ -1203,6 +1207,7 @@ pub(crate) fn invalidate_path(path: &Path) {
     let facts = [
         Some(Fact::File(path.clone())),
         Some(Fact::Metadata(path.clone())),
+        Some(Fact::CanonicalPath(path.clone())),
         path.parent()
             .map(|parent| Fact::Directory(parent.to_owned())),
     ];
@@ -1406,8 +1411,20 @@ fn metadata(path: &Path) -> io::Result<FileMetadata> {
 }
 
 fn try_metadata(path: &Path) -> io::Result<Option<FileMetadata>> {
-    match metadata(path) {
-        Ok(metadata) => Ok(Some(metadata)),
+    present(metadata(path))
+}
+
+/// Like try_exists, but also observe where the path points if it exists.
+pub(crate) fn try_canonicalize(path: &Path) -> io::Result<Option<PathBuf>> {
+    let Answer::CanonicalPath(answer) = read(Fact::CanonicalPath(absolute(path))) else {
+        unreachable!("canonical path returns a path")
+    };
+    present(restored(answer))
+}
+
+fn present<T>(result: io::Result<T>) -> io::Result<Option<T>> {
+    match result {
+        Ok(value) => Ok(Some(value)),
         Err(error)
             if matches!(
                 error.kind(),

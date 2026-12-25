@@ -234,6 +234,7 @@ fn check_prepared_providers(
                 system_prompt: "These instructions belong to the supplied checkout.".into(),
                 conversation_context: (kind == HarnessKind::Pi).then(|| {
                     crate::context_block::ContextDelivery {
+                        capture_key: None,
                         identity: None,
                         repository: None,
                         repo: cwd.into(),
@@ -505,6 +506,7 @@ fn every_harness_runs_all_four_launch_kinds() {
                         yolo,
                         task_prompt: "say hi".into(),
                         conversation_context: Some(crate::context_block::ContextDelivery {
+                            capture_key: None,
                             identity: None,
                             repository: None,
                             repo: home.into(),
@@ -827,6 +829,7 @@ fn antigravity_follows_the_conversation_a_person_switches_to() {
                 cwd: Some(cwd.into()),
                 task_prompt: "say hi".into(),
                 conversation_context: Some(crate::context_block::ContextDelivery {
+                    capture_key: None,
                     identity: None,
                     repository: None,
                     repo: home.into(),

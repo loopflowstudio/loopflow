@@ -24,6 +24,7 @@ pub const LAUNCH_STEERS_ENV: &str = "LF_LAUNCH_STEERS";
 /// Steers claimed for one conversation and rendered for its provider.
 #[derive(Debug, Clone)]
 pub struct ClaimedSteers {
+    pub authors: Vec<String>,
     pub steers: Vec<loopflow_model::id::SteerId>,
     pub text: String,
 }
@@ -106,8 +107,16 @@ fn render_claim(
     // A render that fails leaves its claim to lapse, like a hook that died.
     let text = render(&steers, remaining)
         .map_err(|error| crate::store::StoreError::InvalidData(error.to_string()))?;
+    let authors = steers
+        .iter()
+        .map(|steer| steer.author.to_string())
+        .collect();
     let steers = steers.into_iter().map(|steer| steer.id).collect();
-    Ok(Some(ClaimedSteers { steers, text }))
+    Ok(Some(ClaimedSteers {
+        steers,
+        authors,
+        text,
+    }))
 }
 
 /// The conversation took the claimed steers.

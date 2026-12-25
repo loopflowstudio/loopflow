@@ -710,6 +710,7 @@ mod tests {
             .unwrap();
         let delivery = home.path().join("delivery.json");
         ContextDelivery {
+            capture_key: None,
             identity: None,
             repository: None,
             repo,

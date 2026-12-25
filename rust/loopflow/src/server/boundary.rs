@@ -429,6 +429,7 @@ mod tests {
         std::fs::create_dir(&repo).unwrap();
         let delivery = home.path().join("delivery.json");
         ContextDelivery {
+            capture_key: None,
             identity: None,
             repository: None,
             repo,

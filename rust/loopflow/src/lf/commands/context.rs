@@ -283,9 +283,8 @@ pub fn emit_block(
     use crate::server::wire::BoundaryMoment;
     use loopflow_execution::context_block::{reported_thread_path, ContextMoment};
     use loopflow_execution::harness::HookCallback;
-    let harness = loopflow_execution::harness::launcher(
-        harness.unwrap_or(loopflow_harness::HarnessKind::Claude),
-    );
+    let kind = harness.unwrap_or(loopflow_harness::HarnessKind::Claude);
+    let harness = loopflow_execution::harness::launcher(kind);
     let raw = read_callback()?;
     let thread_file = delivery_path(delivery, &raw)
         .ok()
@@ -363,16 +362,37 @@ pub fn emit_block(
     if let Some(seen) = seen.filter(|_| news.again) {
         let _ = std::fs::remove_file(seen);
     }
-    let prefix = news
-        .steers
-        .as_ref()
-        .map_or(String::new(), |(_, steers)| steers.text.clone());
+    let steers = news.steers.as_ref().map(|(_, steers)| steers);
+    let prefix = steers.map_or("", |steers| steers.text.as_str());
     if prefix.is_empty() && !matches!(moment, ContextMoment::Start | ContextMoment::Compact) {
         return Ok(());
     }
     let event = input["hook_event_name"].as_str().unwrap_or("SessionStart");
-    let output = harness.hook_reply(event, &delivery, moment, &prefix)?;
+    let channel = harness.steer_channel();
+    let block = match moment {
+        ContextMoment::Start | ContextMoment::Compact => Some(delivery.block_with_prefix(
+            moment,
+            if channel == loopflow_execution::trace::ContextChannel::System {
+                prefix
+            } else {
+                ""
+            },
+        )?),
+        _ => None,
+    };
+    let output = harness.hook_reply(
+        event,
+        block.as_ref().map(|block| block.text.as_str()),
+        prefix,
+    );
     write_output(format!("{output}\n").as_bytes())?;
+    if let (ContextMoment::Start, Some(block)) = (moment, block) {
+        if let Err(error) = loopflow_execution::session_record::record_start_hook(&delivery, || {
+            block.submitted(steers, channel)
+        }) {
+            tracing::warn!(%error, "start hook context was not recorded");
+        }
+    }
     // Printed first: a hook that dies between the two leaves a claim that
     // lapses, and a steer that arrives twice beats one that never arrives.
     if let (Some(adapter), Some((store, steers))) = (&adapter, &news.steers) {
@@ -709,6 +729,7 @@ mod tests {
             let skill = repo.path().join("skill.md");
             std::fs::write(&skill, format!("SESSION_{index}_SKILL")).unwrap();
             let context = ContextDelivery {
+                capture_key: None,
                 identity: None,
                 repository: None,
                 repo: repo.path().to_owned(),
@@ -819,6 +840,7 @@ mod tests {
             )
             .unwrap();
         let delivery = ContextDelivery {
+            capture_key: None,
             identity: None,
             repository: None,
             repo: home.path().to_owned(),
@@ -889,6 +911,7 @@ mod tests {
         std::env::set_var(LAUNCH_STEERS_ENV, serde_json::to_string(&ids).unwrap());
 
         let delivery = ContextDelivery {
+            capture_key: None,
             identity: None,
             repository: None,
             repo: home.path().to_owned(),

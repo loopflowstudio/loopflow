@@ -7410,6 +7410,7 @@ read -r answer < /dev/tty
     use loopflow_execution::machine::wire::{BoundaryMoment, SessionBoundary};
     let delivery = home.join("switch-stop.json");
     ContextDelivery {
+        capture_key: None,
         identity: None,
         repository: None,
         repo: repo.path().to_owned(),

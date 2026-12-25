@@ -90,7 +90,7 @@ impl Driver {
             .unwrap_or_else(std::env::current_dir)?;
         command.args(options(config, &cwd, thread, self.kind)?);
         super::configure_agent_env(&mut command, config, self.kind.mode());
-        if let Some(context) = &config.conversation_context {
+        if let Some(context) = config.launch_delivery() {
             command.env(
                 crate::context_block::CONTEXT_DELIVERY_ENV,
                 context.save_for_launch()?,
@@ -444,22 +444,18 @@ impl super::Launcher for loopflow_harness::Antigravity {
             prompt: moment == ContextMoment::Start,
         })
     }
-    fn hook_reply(
-        &self,
-        _event: &str,
-        delivery: &crate::context_block::ContextDelivery,
-        moment: ContextMoment,
-        steers: &str,
-    ) -> Result<Value> {
+    fn steer_channel(&self) -> crate::trace::ContextChannel {
+        crate::trace::ContextChannel::Task
+    }
+    fn hook_reply(&self, _event: &str, block: Option<&str>, steers: &str) -> serde_json::Value {
         let mut steps = Vec::new();
-        if matches!(moment, ContextMoment::Start | ContextMoment::Compact) {
-            let text = delivery.block(moment)?.text;
+        if let Some(text) = block {
             steps.push(serde_json::json!({"systemMessage": {"systemMessage": text}}));
         }
         if !steers.is_empty() {
             steps.push(serde_json::json!({"userMessage": steers}));
         }
-        Ok(serde_json::json!({"injectSteps": steps}))
+        serde_json::json!({"injectSteps": steps})
     }
     fn recognizes(&self, process: &crate::process::OsProcess) -> bool {
         // `agy` execs a process named `antigravity`.
@@ -522,7 +518,7 @@ impl super::Launcher for loopflow_harness::Antigravity {
         if let Some(trust) = trust(cwd) {
             args.extend(["--settings".into(), trust]);
         }
-        let delivery = launch.config.conversation_context.as_ref();
+        let delivery = launch.config.launch_delivery();
         let recording = launch.recording;
         let claimed = match &context.steers {
             None if launch.kind == LaunchKind::WorkSession
@@ -1097,6 +1093,7 @@ mod tests {
         std::fs::set_permissions(&lf, std::fs::Permissions::from_mode(0o755)).unwrap();
         std::env::set_var("LF_BIN", &lf);
         let context = crate::context_block::ContextDelivery {
+            capture_key: None,
             identity: None,
             repository: None,
             repo: home.to_owned(),

@@ -9,31 +9,16 @@ extension Reading where Value: Sendable {
     }
 }
 
+typealias CheckoutReport = WorkTreeProjection.Report<RepositoryRegistration>
+
 struct RepositorySeat: Identifiable {
     let id: WorkId
     let title: String
     let activity: WorkTreeProjection.Rollup
     let usage: RepositoryUsage?
-    let registration: RepositoryRegistration?
+    let registrations: [CheckoutReport]
+    let checkout: String?
     let explicitlyAdded: Bool
-
-    var checkout: String? { registration?.standing == .current ? registration?.path : nil }
-
-    enum Membership: Equatable {
-        case noCheckout
-        case folder
-        case removable(String)
-        case retained(String)
-    }
-
-    func membership(in mode: PortfolioMode) -> Membership {
-        if mode == .manual, let registration, registration.standing == .notSelected {
-            return .retained(registration.sentence)
-        }
-        guard let checkout, let registration else { return .noCheckout }
-        if mode == .folder { return .folder }
-        return explicitlyAdded ? .removable(checkout) : .retained(registration.sentence)
-    }
 
     private var attention: Int { activity.waiting + activity.stopped }
 
@@ -54,25 +39,42 @@ struct RepositorySeat: Identifiable {
 struct RepositoryStage {
     let seats: [RepositorySeat]
     let setAside: Int
+    let missingSetAside: [WorkTreeProjection.Report<[RepositoryRegistration]>]
     let setAsideTurns: UInt64
     let untracked: [String]
+    let checkoutErrors: [PortfolioRepo]
 
     init(usage: RepositoryUsageSeries, portfolio: Portfolio?, projection: WorkTreeProjection,
          attended: Set<WorkId>, localMachine: String?, order: [WorkId] = [], selected: WorkId? = nil) {
         let projects = projection.portfolioRows(.init(attended: attended))
         let local = localMachine.flatMap { projection.machines[$0]?.state?.repositories }
-        let registrations = Dictionary(grouping: local ?? [], by: \.repositoryId)
+        func localFirst<T>(_ lhs: WorkTreeProjection.Report<T>, _ rhs: WorkTreeProjection.Report<T>) -> Bool {
+            if lhs.machine == localMachine { return rhs.machine != localMachine }
+            if rhs.machine == localMachine { return false }
+            return (lhs.label, lhs.machine) < (rhs.label, rhs.machine)
+        }
         let explicit = Set(portfolio?.repos.filter(\.explicitlyAdded).map(\.path) ?? [])
         var remaining = Dictionary(uniqueKeysWithValues: usage.repositories.map { ($0.repositoryId, $0) })
         var rows = projects.filter(\.work.isRepository).map { row in
-            let records = registrations[row.id]
-            let record = records?.first { $0.standing == .current } ?? records?.first
+            let records = (projection.registrations[row.id] ?? []).sorted(by: localFirst)
+            let checkout = records.first { $0.machine == localMachine && $0.value.standing == .current }?.value.path
             let title = row.work.displayName + (row.disambiguator.map { " (\($0))" } ?? "")
             return RepositorySeat(id: row.id, title: title, activity: row.activity,
-                                  usage: remaining.removeValue(forKey: row.id), registration: record,
-                                  explicitlyAdded: record.map { explicit.contains($0.path) } == true)
+                                  usage: remaining.removeValue(forKey: row.id), registrations: records,
+                                  checkout: checkout, explicitlyAdded: checkout.map(explicit.contains) == true)
         }
-        setAside = projection.setAsideCount(attended: attended)
+        let hidden = projection.setAsideIDs(attended: attended)
+        setAside = hidden.count
+        let missing = hidden.flatMap { projection.registrations[$0] ?? [] }.filter { $0.value.standing == .checkoutMissing }
+        missingSetAside = Dictionary(grouping: missing, by: \.machine).values.map { reports in
+            let records = reports.map(\.value).sorted {
+                ($0.path, $0.repositoryId.rawValue) < ($1.path, $1.repositoryId.rawValue)
+            }
+            return reports[0].withValue(records)
+        }.sorted(by: localFirst)
+        // An explicit missing checkout already has a recovery row in Setup or the footer.
+        let missingPaths = Set((local ?? []).filter { $0.standing == .checkoutMissing }.map(\.path))
+        checkoutErrors = (portfolio?.repos ?? []).filter { $0.error != nil && !missingPaths.contains($0.path) }
         setAsideTurns = remaining.values.reduce(0) { $0 + $1.series.days30.totals.turns }
         if let local, let portfolio, portfolio.mode == .folder {
             let known = Set(local.map(\.path))
@@ -198,20 +200,48 @@ final class RepositoriesStore {
         }
     }
 
-    func change(_ changes: PortfolioChange..., on machine: String? = nil) async {
-        guard !changing else { return }
-        generation += 1
-        changing = true
+    func removalSentence(for report: CheckoutReport) -> String {
+        let projection = work.projection
+        let attended = work.attendedWork
+        let outcome: String
+        if projection.setAsideIDs(attended: attended).contains(report.value.repositoryId) {
+            outcome = "This repository stays set aside."
+        } else if projection.wouldSetAside(removing: report, attended: attended) {
+            outcome = "This card will be set aside."
+        } else {
+            outcome = "This card stays in Repositories."
+        }
+        return outcome + " Files and Work history stay."
+    }
+
+    func change(_ changes: PortfolioChange...) async {
         curationError = nil
+        do { try await apply(changes, on: nil) }
+        catch { curationError = error.localizedDescription }
+    }
+
+    func change(_ change: PortfolioChange, on report: CheckoutReport) async throws {
+        // A picker can remain open while the Machine disconnects or the path changes.
+        guard let current = work.projection.registrations[report.value.repositoryId]?.first(where: {
+            $0.machine == report.machine
+        }), current.cachedAt == nil, current.value == report.value else { return }
+        try await apply([change], on: report.machine == work.localMachineId ? nil : report.machine)
+    }
+
+    private func apply(_ changes: [PortfolioChange], on machine: String?) async throws {
+        guard !changing else { return }
+        changing = true
+        let local = machine == nil || machine == work.localMachineId
+        if local { generation += 1 }
+        var failure: Error?
         do {
             for change in changes {
                 let result = try await work.transport.changePortfolio(change, on: machine)
-                if machine == nil || machine == work.localMachineId { portfolio = .available(result) }
+                if local { portfolio = .available(result) }
             }
-        } catch {
-            curationError = error.localizedDescription
-        }
+        } catch { failure = error }
         changing = false
-        await refresh()
+        if local { await refresh() }
+        if let failure { throw failure }
     }
 }

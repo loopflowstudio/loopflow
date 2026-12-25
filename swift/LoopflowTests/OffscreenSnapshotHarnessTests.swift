@@ -47,6 +47,10 @@ struct OffscreenSnapshotHarnessTests {
     fileprivate enum Scene: String, Sendable {
         case work = "LoopflowMac.WorkWindowView"
         case repositories = "LoopflowMac.RepositoriesWindowView"
+        case checkoutLocal = "LoopflowMac.RepositoriesWindowView · Missing on this Mac"
+        case checkoutPeer = "LoopflowMac.RepositoriesWindowView · Locate on peer"
+        case checkoutShared = "LoopflowMac.RepositoriesWindowView · Remove shared checkout"
+        case checkoutLast = "LoopflowMac.RepositoriesWindowView · Remove last checkout"
         case repositoriesEmpty = "LoopflowMac.RepositoriesWindowView · Empty"
         case portfolio = "LoopflowMac.WorkWindowView · Portfolio"
         case allRecords = "LoopflowMac.WorkWindowView · All records"
@@ -107,10 +111,24 @@ struct OffscreenSnapshotHarnessTests {
             }
         }
 
+        var checkout: (local: RegistrationStanding, peer: RegistrationStanding?, press: String, visible: String)? {
+            switch scene {
+            case .checkoutLocal: (.checkoutMissing, .current, "Fix or remove", "Show 1 more")
+            case .checkoutPeer: (.current, .checkoutMissing, "Locate…", "Move")
+            case .checkoutShared: (.current, .current, "Remove from this Mac", "This card stays in Repositories. Files and Work history stay.")
+            case .checkoutLast: (.current, nil, "Remove from this Mac", "This card will be set aside. Files and Work history stay.")
+            default: nil
+            }
+        }
+
         static let repositories = [
             Surface(group: "desktop", name: "repositories", scene: .repositories,
                     viewports: [WorkWindowViewport.wide.dimensions, ("narrow", 820, 720)]),
             desktop(.repositoriesEmpty, "repositories-empty"),
+            desktop(.checkoutLocal, "repositories-missing"),
+            desktop(.checkoutPeer, "repositories-locate"),
+            desktop(.checkoutShared, "repositories-shared"),
+            desktop(.checkoutLast, "repositories-last"),
         ]
         static let portfolio: [Surface] = [
             (Scene.portfolio, "portfolio"), (.allRecords, "portfolio-all-records"), (.children, "brief-children"),
@@ -197,6 +215,9 @@ struct OffscreenSnapshotHarnessTests {
         var snapshots: [OffscreenSnapshot] = []
         for surface in surfaces {
             try await WorkWindowSnapshotFixture.use(includePage: surface.stage != nil, stage: surface.stage) { fixture in
+                if let checkout = surface.checkout {
+                    try await fixture.seedCheckouts(local: checkout.local, peer: checkout.peer)
+                }
                 switch surface.scene {
                 case .repositories, .repositoriesEmpty:
                     try await fixture.seedRepositories(empty: surface.scene == .repositoriesEmpty)
@@ -213,7 +234,12 @@ struct OffscreenSnapshotHarnessTests {
                     for theme in themes {
                         let size = NSSize(width: viewport.width, height: viewport.height)
                         let bitmap: NSBitmapImageRep
-                        if let card = try Fixtures.card(for: surface.scene) {
+                        if let checkout = surface.checkout {
+                            let view = RepositoriesWindowView(store: try #require(fixture.repositories),
+                                                              showWorkWindow: {}, settings: .constant(.init()))
+                            bitmap = try await renderMounted(view, press: checkout.press, visible: checkout.visible,
+                                                             size: size, theme: theme, density: density)
+                        } else if let card = try Fixtures.card(for: surface.scene) {
                             bitmap = try await renderMounted(card.view, press: card.press, visible: card.visible,
                                                              size: size, theme: theme, density: density)
                         } else if surface.scene == .portfolio || surface.scene == .allRecords {
@@ -638,6 +664,26 @@ final class WorkWindowSnapshotFixture {
                                     cancel: { continuation.finish() }, unreadable: { nil })
         }),
         transcripts: SessionTranscriptRegistry(directory: directory))
+
+    fileprivate func seedCheckouts(local: RegistrationStanding, peer: RegistrationStanding?) async throws {
+        let transport = try WorkFixtureTransport()
+        let desk = await transport.localMachine()
+        let snapshot = try PortfolioFixture.checkouts(local: local, peer: peer, desk: desk)
+        let work = WorkStore(transport: transport, directory: directory, snapshot: snapshot, localMachineId: desk)
+        let store = RepositoriesStore(work: work)
+        repositories = store
+        let studio = try #require(snapshot.work?.works.first { $0.shortName == "studio" })
+        let usage = try Self.repositoryUsage([studio.id.rawValue])
+        var fields = try loadFixture("portfolio.json")
+        fields["repos"] = [["path": "/src/app", "explicitly_added": true, "error": NSNull()] as [String: Any]]
+        let portfolio = try JSONDecoder().decode(Portfolio.self, from: JSONSerialization.data(withJSONObject: fields))
+        await transport.reportUsage(usage, portfolio: portfolio)
+        await store.refresh()
+        let seat = try #require(store.stage(usage).seats.first)
+        try #require(seat.id == studio.id)
+        store.settings = RepositorySettings(seat, transport: transport)
+        await store.settings?.load()
+    }
 
     fileprivate func seedRepositories(empty: Bool) async throws {
         let transport = try WorkFixtureTransport(workCount: 4)

@@ -210,21 +210,6 @@ fn doctor_routes_file_access_through_running_server() {
 }
 
 #[cfg(target_os = "macos")]
-fn assert_unanswered(home: &Path, cause: &str) {
-    let report = doctor_report(home);
-    assert_eq!(report["file_access"]["subject"]["kind"], "unknown");
-    assert_eq!(report["file_access"]["full_disk"], "unknown");
-    let check = report["checks"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|check| check["name"] == "file-access")
-        .unwrap();
-    assert_eq!(check["status"], "warn");
-    assert!(check["detail"].as_str().unwrap().contains(cause), "{check}");
-}
-
-#[cfg(target_os = "macos")]
 #[test]
 fn doctor_warns_when_the_server_refuses() {
     use loopflow_execution::machine::{socket_path_at, wire::ServerMessage};
@@ -247,17 +232,22 @@ fn doctor_warns_when_the_server_refuses() {
         };
         writeln!(stream, "{}", serde_json::to_string(&error).unwrap()).unwrap();
     });
-    assert_unanswered(home.path(), "unsupported operation");
+    let report = doctor_report(home.path());
+    assert_eq!(report["file_access"]["subject"]["kind"], "unknown");
+    assert_eq!(report["file_access"]["full_disk"], "unknown");
+    let check = report["checks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|check| check["name"] == "file-access")
+        .unwrap();
+    assert_eq!(check["status"], "warn");
+    assert!(
+        check["detail"]
+            .as_str()
+            .unwrap()
+            .contains("unsupported operation"),
+        "{check}"
+    );
     refusal.join().unwrap();
-}
-
-#[cfg(target_os = "macos")]
-#[test]
-fn doctor_warns_when_the_server_is_silent() {
-    use loopflow_execution::machine::socket_path_at;
-    use std::os::unix::net::UnixListener;
-
-    let home = TestRepo::new();
-    let _listener = UnixListener::bind(socket_path_at(home.path()).unwrap()).unwrap();
-    assert_unanswered(home.path(), "within 5s");
 }

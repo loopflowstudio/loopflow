@@ -75,13 +75,12 @@ $ lf machine doctor --json | jq .file_access
 }
 ```
 
-When a Machine server is listening for `LF_HOME`, `lf machine doctor` asks it
-via `machine.file_access` so a bare binary or `lf --machine <host> machine doctor`
-reports the server’s attribution, matching **Settings → Machines**. When no
-server is listening, doctor probes a new holder locally. If a listening server
-cannot answer (older build, incompatible protocol, or no reply within 5 s),
-`file_access` reads as `unknown` and the `file-access` check warns with the
-cause instead of falling back to the caller’s process.
+Like **Settings → Machines**, `lf machine doctor` asks the server for
+`LF_HOME` to probe a new holder. Even a standalone CLI or a command over SSH
+reports the server’s attribution. If no server is listening, doctor probes
+locally. If the server rejects the request or fails to answer within five
+seconds, `subject.kind` and `full_disk` are `unknown`. The `file-access`
+warning includes the cause.
 
 The probe opens the account’s TCC database read-only and closes it without
 reading records or triggering folder prompts. `subject` identifies the

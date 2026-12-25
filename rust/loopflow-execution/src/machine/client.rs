@@ -15,7 +15,7 @@ use anyhow::{Context, Result};
 use super::connection::{probe_machine, repair_commands, status_command};
 use super::wire::{
     ClientIdentity, ConnectedClient, Hello, Sender, ServerMessage, ServerOperation,
-    SessionAttached, Welcome, MAX_BULK, MAX_MESSAGE, MIN_REVISION, REVISION,
+    SessionAttached, SessionBoundary, Welcome, MAX_BULK, MAX_MESSAGE, MIN_REVISION, REVISION,
 };
 use crate::engine::{Error, ErrorCode};
 use loopflow_model::durable::{Machine, RepositoryId};
@@ -849,8 +849,16 @@ pub fn identity(kind: &str, name: &str) -> ClientIdentity {
     }
 }
 
-/// How long a hook waits for the server before its turn goes on without it.
-pub const HOOK_DEADLINE: Duration = Duration::from_secs(2);
+/// A hook gives the server two seconds to record the boundary before the turn continues.
+pub fn report_boundary(boundary: SessionBoundary) -> Result<()> {
+    ask(
+        &super::socket_path()?,
+        identity("hook", "lf __context-block"),
+        ServerOperation::SessionBoundary(boundary),
+        Duration::from_secs(2),
+    )?;
+    Ok(())
+}
 
 /// Connect, exchange `hello` and wait for one answer under a shared deadline.
 pub fn ask(

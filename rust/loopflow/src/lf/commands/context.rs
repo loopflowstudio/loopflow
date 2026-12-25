@@ -498,14 +498,14 @@ fn ask_server(
     adapter: Option<&loopflow_execution::steer::SteerAdapter>,
     input: &serde_json::Value,
 ) -> bool {
-    use crate::server::wire::{BoundaryGap, Operation, ServerOperation, SessionBoundary};
+    use crate::server::wire::{BoundaryGap, SessionBoundary};
     // Only a Session lf recorded has history to hold a gap; the server refuses
     // an adapter's callback that names no conversation.
     let mut gap = match (adapter, input["session_id"].as_str()) {
         (Some(_), Some(thread)) => recording_gap(home, thread),
         _ => RecordingGap::default(),
     };
-    let operation = Operation::Server(ServerOperation::SessionBoundary(SessionBoundary {
+    let boundary = SessionBoundary {
         moment,
         delivery: delivery.to_owned(),
         adapter: adapter.cloned(),
@@ -518,17 +518,9 @@ fn ask_server(
         inbox: adapter
             .and_then(|_| claude_inbox())
             .map(loopflow_execution::steer::Inbox::Claude),
-    }));
-    let answered = crate::server::socket_path().and_then(|socket| {
-        loopflow_execution::machine::client::ask(
-            &socket,
-            loopflow_execution::machine::client::identity("hook", "lf __context-block"),
-            operation,
-            loopflow_execution::machine::client::HOOK_DEADLINE,
-        )
-    });
-    match answered {
-        Ok(_) => {
+    };
+    match loopflow_execution::machine::client::report_boundary(boundary) {
+        Ok(()) => {
             gap.recovered();
             true
         }

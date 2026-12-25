@@ -6,7 +6,7 @@ use anyhow::{anyhow, Context, Result};
 use loopflow_model::durable::{Machine, MachineId};
 use loopflow_storage::sqlite::SqliteStore;
 
-use crate::machine::client::Connection;
+use crate::machine::client::{self, Connection};
 use crate::machine::wire::ServerOperation;
 
 /// Whether this checkout's Machine talks to the tracker. A rental learns its
@@ -89,9 +89,9 @@ pub fn sync(store: &SqliteStore, directory: &Path) -> Result<()> {
 /// Best effort: the periodic read also picks up changes to the configured hub.
 pub fn wake() {
     if let Ok(socket) = crate::machine::socket_path() {
-        let _ = crate::machine::client::ask(
+        let _ = client::ask(
             &socket,
-            crate::machine::client::identity("cli", "lf"),
+            client::identity("cli", "lf"),
             ServerOperation::PlanSync { directory: None },
             Duration::from_millis(250),
         );

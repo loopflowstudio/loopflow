@@ -233,8 +233,8 @@ beside your conversation.
     no live or cached reading shows execution in its subtree (attended Work,
     Sessions, Workspaces, a primary Run or a non-idle status). Open plans alone
     do not keep a missing or temporary record. Unreadable checkouts stay
-    `current` unless removed or excluded from the Machine's portfolio or
-    superseded by another ID; deleted temporary checkouts report `temporary`.
+    `current` unless removed, excluded by manual membership or superseded
+    by another ID. Deleted temporary checkouts report `temporary`.
     If any Machine has not reported, nothing is set aside and the footer names
     the missing Machine. Switch to **All records** (or click **N set aside** in
     the sidebar footer) to inspect set-aside records alongside the verbatim
@@ -901,57 +901,48 @@ title to open that Work or **Show N more** to see rows beyond the first four.
 offline. **Steer instead** opens the Work window. Use **Run again** for a
 failed Run or **Continue** for an interrupted Run.
 
-#### Manage checkouts and membership
+#### Fix or remove a missing checkout
 
-Suppose `~/src/payments` moves to `~/work/payments`. Open **Go → Repositories**:
-if no other Machine holds a live checkout or active Work for `payments`, the
-footer shows **1 checkout is missing on this Mac.** Choose **Fix or remove**,
-then **Locate…** and select `~/work/payments` (or choose **Add them** on the
-untracked `payments` notice). The card returns with its Work history and usage
-intact. When another Machine still keeps the card visible, the same missing
-checkout appears directly under **Setup → Checkouts** with **Locate…** and
-**Remove**.
+Suppose you rename `~/src/payments` to `~/src/payments-api`. Open
+**Go → Repositories** and look for the old path.
 
-In **Setup**, **Checkouts** lists every Machine reporting a registration for
-the repository (this Mac first), or notes that no Machine reports a checkout.
-**Default agent**, **New Runs start on**, and **Tracker** sit alongside it:
-open tracker configuration in **Settings** when this Mac has a live checkout,
-or view the configured tracker without one. **Default agent** and **New Runs
-start on** save personal overrides for the repository's Work, including when it
-inherits a repository default.
+- If the card is visible, open **Setup → Checkouts**. Each Machine that
+  reports a checkout has its own row, with this Mac first.
+- If the repository is set aside, find **1 checkout is missing on this Mac.**
+  in the footer and choose **Fix or remove**. The footer groups missing
+  checkouts by Machine. **Show N more** reveals up to four more at a time.
+  Deleted temporary checkouts don't count.
 
-- **Local live checkouts:** open the path in Finder, or in manual mode choose
-  **Remove from this Mac** on an explicitly added checkout. The inline
-  confirmation states whether the repository card stays (held by another
-  Machine or activity) or moves to set aside; files and Work history stay on
-  disk. In folder mode, choose **Use a manual list** to save the displayed
-  local checkouts before switching modes, and **Show every repository again**
-  in the footer to restore folder mode.
-- **Missing checkouts on this Mac or a connected peer:** choose **Locate…** to
-  reconnect the repository to a moved checkout—a folder picker on this Mac, or
-  an inline path field with **Move** on a connected peer Machine. Choose
-  **Remove** to forget the missing registration on that Machine (confirming
-  whether the card stays or moves to set aside; files and Work history stay).
-  If a peer Machine is offline, its cached sentence remains visible and
-  **Locate…** and **Remove** stay disabled until it reconnects. Refusals (such
-  as a live source checkout or a path belonging to another repository) appear
-  inline under that row.
-- **Add repo** registers one or more main checkouts, including empty ones.
-  Adding a moved checkout whose Git locator matches a missing or removed
-  registration reconnects that repository.
+Choose **Locate…** and select `~/src/payments-api`. On a connected peer,
+enter the new path on that Machine and choose **Move**. Loopflow reconnects
+the checkout to its Work history. If the original checkout is still there
+or another repository owns the destination, the row explains the conflict.
+For an offline Machine, the last report stays visible with actions disabled.
+
+If the checkout is gone for good, choose **Remove** on its row. Only that
+Machine stops reporting it as missing. Files and Work history stay.
+**N set aside** opens **Portfolio → All records** with each Machine's reason.
+
+#### Manage checkouts on this Mac
+
+- **Add repo** registers one or more checkouts, including empty ones. Adding
+  a moved checkout with its original Git locator reconnects it, even after
+  **Remove**.
 - **Scan** imports authored Waves from the [portfolio folder](config.md#repository-portfolio).
-  Option-click to change folders. Choose **Add them** in the footer to
-  register the other untracked checkouts it finds, reconnecting moved
-  checkouts as well.
-- **Footer notices:** each Machine with missing checkouts on set-aside
-  repositories gets one summary line (**N checkouts are missing on …**) with
-  **Fix or remove**, which expands rows in place four at a time behind **Show
-  N more** with **Locate…** and **Remove**. Deleted temporary checkouts report
-  `temporary` and are omitted from the missing count. **N set aside** opens
-  **Portfolio → All records** to inspect missing, temporary, or excluded
-  checkouts alongside each Machine's verbatim reason. A repository stays
-  visible while any Machine has a current checkout, a Machine reading is
-  missing, or live or cached activity keeps it in Projects.
+  Option-click to change folders. If the footer lists `payments-api` as
+  untracked, **Add them** reconnects it and adds every other checkout listed.
+- In **Setup → Checkouts**, use the folder button to reveal the local checkout
+  in Finder. **Use a manual list** saves the displayed local checkouts and
+  switches off folder discovery. Choose **Remove from this Mac** to drop an
+  entry from that list. **Show every repository again** restores folder mode.
+- Before you confirm removal, Loopflow tells you whether the card stays in
+  Repositories or is set aside. A current checkout on another Machine,
+  live or cached activity, or a missing Machine report keeps the card visible.
+
+**Default agent** and **New Runs start on** save personal overrides for the
+repository's Work. **Tracker** shows the configured tracker even without a
+local checkout. With a local checkout, choose **Open in Settings** to edit
+the tracker or **Connect Linear** to set one up.
 
 ### Settings
 

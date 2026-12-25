@@ -640,9 +640,12 @@ local identity. `sync_error` covers this Machine's Personal Hub connection.
 without opening SQLite. Both portfolio operations return the target Machine's
 `Portfolio`, with `explicitly_added` on every checkout.
 
-`portfolio.set` takes `{ change, machine }` (`machine` is a required-nullable
-Machine ID; `null` targets this Machine, and a peer Machine ID forwards over
-the resident peer link). Use an envelope `idempotency_key` to retry.
+Every `portfolio.set` operation requires both `change` and `machine`. Send
+`"machine": null` for this Machine or a Machine ID to target a connected peer
+over the resident link. Paths refer to the target Machine. Use the same
+envelope `idempotency_key` when retrying a request.
+
+This operation reconnects a moved checkout on a peer.
 
 ```json
 {
@@ -656,38 +659,38 @@ the resident peer link). Use an envelope `idempotency_key` to retry.
 }
 ```
 
-The `relocate` call above forwards to the named peer, repairs Git worktrees
-when the checkout moved, re-links `repo_30115cfb3a8ecb51494082029703a1fa` to
-`/Users/you/work/payments` (clearing any prior removed mark), updates
-`portfolio.paths` if `portfolio:` is already configured, and returns that
-peer's `Portfolio`. Clients should not overwrite their local `Portfolio` cache
-from a peer response; peer registration updates arrive through `machines.state`
-when the peer's `planning` revision advances.
+The response contains the peer's `Portfolio`. Keep the local portfolio cache
+intact and read the peer's updated registrations from `machines.state` as its
+`planning` revision advances.
 
-The `change` object takes one of five actions.
-
-| Action | Fields | Behavior |
+| `change.action` | Other fields in `change` | Effect on the target Machine |
 | --- | --- | --- |
 | `folder` | `path` (string or explicit `null` to reuse the saved folder) | Switches to folder mode and scans for authored Waves. |
-| `manual` | None | Switches to manual mode. |
-| `add` | `paths` (array of checkout paths) | Registers each main checkout (reconnecting a moved checkout whose Git locator matches a missing or removed registration) and saves it to `portfolio.paths`. |
-| `remove` | `path` (checkout path) | Drops explicit membership from `portfolio.paths`. When `path` is missing on disk, forgets its registration on that Machine (`standing: "not_selected"`, `"Removed from this Machine's portfolio (<path>)."`). Refuses a live non-explicit checkout in folder mode; a live checkout also found through folder discovery stays listed with `explicitly_added: false`. |
-| `relocate` | `repository` (`RepositoryId`), `path` (checkout path) | Reconnects `repository` to the main checkout at `path` (including restoring a previously forgotten registration, even at the same path), repairs Git worktrees when moved, and updates `portfolio.paths` when `portfolio:` is already configured. |
+| `manual` | None | Switches to the saved list in `portfolio.paths`. |
+| `add` | `paths` (array of checkout paths) | Saves each main checkout explicitly. A matching Git locator reconnects a moved checkout and replaces its old entry. |
+| `remove` | `path` | Drops explicit membership. If the checkout is missing, also marks its registration as removed, retaining its ID and Work history. |
+| `relocate` | `repository` (repository ID), `path` | Reconnects the named repository, even at its original path after removal. Repairs Git worktrees on a move and replaces an explicit path or adds it in manual mode. |
+
+Both `add` and `relocate` resolve linked worktrees to the main checkout and
+reject subdirectories and non-repositories. A copy cannot replace a checkout
+whose original Git directory still selects that ID. Relocation also fails if
+the ID is unknown on the target Machine or the destination belongs to another
+repository.
+
+A live checkout requires `explicitly_added: true` for `remove`. Folder discovery
+can still return it with `explicitly_added: false`. A missing checkout can be
+removed in either mode. Neither `relocate` nor missing-path `remove` creates a
+`portfolio:` section if absent.
+
+In `machine.state`, a forgotten checkout reports `not_selected` with
+`Removed from this Machine's portfolio (<path>).` A deleted temporary checkout
+reports `temporary` with `Temporary checkout at <path> is gone.` Neither
+counts as `checkout_missing`.
 
 See the [local add request](../rust/loopflow-execution/tests/fixtures/dto/server/portfolio_set.json),
 its [response](../rust/loopflow-execution/tests/fixtures/dto/server/portfolio_set_answer.json),
-and the [peer relocation request](../rust/loopflow-execution/tests/fixtures/dto/server/portfolio_set_relocate.json).
-Adding or relocating a linked worktree resolves its main checkout;
-subdirectories, non-repositories, live source checkouts with a matching
-locator, destinations retaining another repository, and unknown repository IDs
-are rejected. Neither `relocate` nor missing-path `remove` creates a
-`portfolio:` section in `~/.lf/config.yaml` when none exists, and both retain
-the underlying registration row for Work history and later reconnection. On
-`machine.state`, forgotten missing checkouts report `standing: "not_selected"`,
-and deleted checkouts under temporary roots report `standing: "temporary"`
-(`"Temporary checkout at <path> is gone."`) rather than `checkout_missing`. See
-[Repository portfolio](config.md#repository-portfolio) for discovery, Wave
-import, and how empty checkouts appear in `work.ls`.
+the [peer relocation request](../rust/loopflow-execution/tests/fixtures/dto/server/portfolio_set_relocate.json)
+and [repository portfolio settings](config.md#repository-portfolio).
 
 ## Restart the server
 

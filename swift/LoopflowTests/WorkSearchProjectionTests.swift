@@ -74,42 +74,41 @@ struct WorkSearchProjectionTests {
         }
         for id in ["tr_TR", "az_AZ", "da_DK", "nb_NO", "cs_CZ", "sk_SK", "hu_HU", "hr_HR", "cy_GB", "es_ES@collation=traditional"] {
             #expect(!PreparedQuery.supportsASCIIFastPath(locale: Locale(identifier: id)), "Expected fallback for \(id)")
-            #expect(PreparedQuery("abc", locale: Locale(identifier: id)).asciiNeedle == nil)
+            let query = PreparedQuery("ITEM", locale: Locale(identifier: id))
+            #expect(query.asciiNeedle == nil)
+            #expect(query.matches(WorkId(NSString(string: "item") as String)))
         }
     }
 
     @MainActor @Test func workIDPrefixesAgreeAcrossWorkSearches() async throws {
-        struct Case: Decodable {
-            let id: WorkId
-            let term: String
-            let matches: Bool
-        }
         let url = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
             .appendingPathComponent("../../tests/fixtures/work_id_search.json")
-        let cases = try JSONDecoder().decode([Case].self, from: Data(contentsOf: url))
-        let works = try Set(cases.map(\.id)).map {
-            try makeWork(id: $0.rawValue, parent: nil, shortName: nil, title: "Queue", rank: 0)
+        let cases = try JSONDecoder().decode([String: [String: Bool]].self, from: Data(contentsOf: url))
+        let works = try cases.keys.map {
+            try makeWork(id: $0, parent: nil, shortName: nil, title: "Queue", rank: 0)
         }
         let list = WorkList(works: works, revisions: Revisions([:]))
         try await withPalette(.init(work: list)) { store, palette in
             palette.open(.search, in: store)
-            for test in cases {
-                let id = test.id
-                let query = PreparedQuery(test.term, locale: Locale(identifier: "tr_TR"))
-                #expect(query.leadsID(NSString(string: id.rawValue) as String) == test.matches, "\(test)")
-                let catalog = store.projection.catalog(matching: test.term)
-                #expect(catalog.contains { $0.id == id } == test.matches, "\(test)")
-                let rows = store.projection.portfolioRows(.init(search: test.term))
-                #expect(rows.contains { $0.id == id } == test.matches, "\(test)")
-                palette.text = test.term
-                let found = palette.results.contains { result in
-                    guard case .visit(let address) = result.destination else { return false }
-                    return address.place == .work(id)
+            for (rawID, terms) in cases {
+                let id = WorkId(rawID)
+                for (term, expected) in terms {
+                    let catalog = store.projection.catalog(matching: term)
+                    #expect(catalog.contains { $0.id == id } == expected, "\(term) in \(rawID)")
+                    let rows = store.projection.portfolioRows(.init(search: term))
+                    #expect(rows.contains { $0.id == id } == expected, "\(term) in \(rawID)")
+                    palette.text = term
+                    #expect(paletteWorkIDs(palette).contains(id) == expected, "\(term) in \(rawID)")
                 }
-                #expect(found == test.matches, "\(test)")
             }
         }
-        #expect(PreparedQuery("ITEM", locale: Locale(identifier: "tr_TR")).leadsID("item"))
+    }
+
+    @MainActor private func paletteWorkIDs(_ palette: WorkPaletteController) -> [WorkId] {
+        palette.results.compactMap { result in
+            guard case .visit(let address) = result.destination, case .work(let id) = address.place else { return nil }
+            return id
+        }
     }
 
     @MainActor @Test func projectionSearchMatchesReferenceSemanticsAcrossTreeAndFilters() async throws {
@@ -171,17 +170,13 @@ struct WorkSearchProjectionTests {
             palette.open(.search, in: store)
             for query in queries {
                 palette.text = query
-                let hits = palette.results.compactMap { result -> WorkId? in
-                    guard case .visit(let address) = result.destination, case .work(let id) = address.place else { return nil }
-                    return id
-                }
                 let prepared = PreparedQuery(query)
                 let expected = works.filter { work in
-                    query.isEmpty || prepared.leadsID(work.id.rawValue)
+                    query.isEmpty || prepared.matches(work.id)
                         || [work.title, work.shortName, work.tracker?.identifier]
                         .contains { $0?.localizedStandardContains(query) == true }
                 }
-                #expect(hits == expected.map(\.id), "Palette mismatch for \(query)")
+                #expect(paletteWorkIDs(palette) == expected.map(\.id), "Palette mismatch for \(query)")
             }
         }
         #expect(projection.catalog(matching: "archived").last?.id == WorkId("ended_item"))
@@ -305,7 +300,7 @@ struct WorkSearchProjectionTests {
             }
             guard included else { continue }
             let path = [work] + tree.branchPath(to: work.id).compactMap(tree.work)
-            if query.search.isEmpty || prepared.leadsID(work.id.rawValue)
+            if query.search.isEmpty || prepared.matches(work.id)
                 || work.tracker?.identifier?.localizedStandardContains(query.search) == true
                 || path.contains(where: {
                     $0.title.localizedStandardContains(query.search)

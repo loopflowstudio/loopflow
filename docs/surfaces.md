@@ -178,15 +178,11 @@ beside your conversation.
 
 - **Portfolio (`M`).** Switch between **Projects** and **All records**,
   filter by status (**All**, **Waiting**, **Working**, **Stopped**, **Idle**),
-  or search by title, short name, tracker identifier, or leading Work ID.
-  **⌘K** and Work pickers search the same fields with the same rule as
-  `lf work ls`: titles, short names, and tracker identifiers (`LOO-12`, `12`)
-  match anywhere in the text, while Work IDs match only from their leading
-  characters (ignoring case, dashes, and an optional `task_`, `repo_`, `proj_`,
-  or `lf-` prefix), so `c537a0` or `lf-c537a0` finds `c537a0…` without mid-ID
-  hits or bare `task`/`lf-` prefix noise. In **Portfolio** and pickers, a title
-  or short name match also includes descendants. When space is tight, the
-  filters share one menu.
+  or search. **Portfolio**, **⌘K**, and Work pickers match any part of a
+  title, short name, or tracker identifier and only the start of a Work ID,
+  just like [`lf work ls`](work.md#see-where-everything-stands). In **Portfolio**
+  and pickers, a title or short name match also includes descendants.
+  When space is tight, the filters share one menu.
 
   ```text
   [ Projects | All records ]   All  Waiting 2  Working 1  Stopped  Idle   [ Search … ]

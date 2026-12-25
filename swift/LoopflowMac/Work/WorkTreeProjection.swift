@@ -6,7 +6,7 @@ import os
 struct PreparedQuery: Sendable {
     let raw: String
     let asciiNeedle: [UInt8]?
-    private let idNeedle: [UInt8]
+    private let idPrefix: [UInt8]
 
     init(_ raw: String, locale: Locale = .current) {
         self.raw = raw
@@ -15,7 +15,7 @@ struct PreparedQuery: Sendable {
         // IDs use ASCII even where prose needs localized collation.
         let term = bytes ?? []
         let key = term.starts(with: "lf-".utf8) ? term.dropFirst(3) : Self.withoutKind(term)
-        idNeedle = key.filter { $0 != 0x2D }
+        idPrefix = key.filter { $0 != UInt8(ascii: "-") }
     }
 
     private static let kindPrefixes = ["task_", "repo_", "proj_"].map(\.utf8)
@@ -30,18 +30,11 @@ struct PreparedQuery: Sendable {
         return bytes[...]
     }
 
-    func leadsID(_ id: String) -> Bool {
-        guard !idNeedle.isEmpty else { return false }
-        func matches<Bytes: Collection>(_ bytes: Bytes) -> Bool where Bytes.Element == UInt8 {
-            var index = 0
-            for byte in Self.withoutKind(bytes) where byte != 0x2D {
-                guard Self.asciiLowercased(byte) == idNeedle[index] else { return false }
-                index += 1
-                if index == idNeedle.count { return true }
-            }
-            return false
-        }
-        return id.utf8.withContiguousStorageIfAvailable { matches($0) } ?? matches(id.utf8)
+    func matches(_ id: WorkId) -> Bool {
+        guard !idPrefix.isEmpty else { return false }
+        return Self.withoutKind(id.rawValue.utf8).lazy
+            .filter { $0 != UInt8(ascii: "-") }
+            .starts(with: idPrefix, by: { Self.asciiLowercased($0) == $1 })
     }
 
     func matches(_ haystack: String) -> Bool {
@@ -209,7 +202,7 @@ struct WorkSearchIndex: Sendable {
             let slot = slots[work.id]
             if matches(work.title, range: slot?.titleRange) { return .name }
             if let name = work.shortName, matches(name, range: slot?.shortNameRange) { return .name }
-            if query.leadsID(work.id.rawValue) { return .identity }
+            if query.matches(work.id) { return .identity }
             if let identifier = work.tracker?.identifier, matches(identifier, range: slot?.identifierRange) {
                 return .identity
             }

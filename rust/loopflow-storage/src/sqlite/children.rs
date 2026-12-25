@@ -1582,14 +1582,10 @@ pub(super) fn shorten_task_label(
     Ok(shortest_unique_prefix(&hex, &others))
 }
 
-/// The bytes shared by a short Work ID and its accepted search spellings.
-pub(super) fn work_hex(id: &str) -> String {
-    let lower = id.to_ascii_lowercase();
-    ["task_", "repo_", "proj_", "lf-"]
-        .iter()
-        .find_map(|prefix| lower.strip_prefix(prefix))
-        .unwrap_or(&lower)
+fn work_hex(id: &str) -> String {
+    id.trim_start_matches("task_")
         .replace('-', "")
+        .to_ascii_lowercase()
 }
 
 /// The local hex prefix, six characters or more, that tells `hex` apart from

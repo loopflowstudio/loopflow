@@ -291,13 +291,17 @@ impl SqliteStore {
         let address = named_address();
         let area = crate::work::ancestry::nearest_area("w.id");
         let text = query.text.unwrap_or_default();
-        let id_prefix = if text.is_ascii() {
-            super::children::work_hex(text)
-        } else {
-            String::new()
-        };
-        // Unlinked identifiers are synthetic lf- or work: labels containing the ID.
-        // Match those rows by the ID itself, before paging closed Work.
+        let lower = text.to_lowercase();
+        let id_prefix = text.is_ascii().then(|| {
+            ["task_", "repo_", "proj_", "lf-"]
+                .into_iter()
+                .find_map(|prefix| lower.strip_prefix(prefix))
+                .unwrap_or(&lower)
+                .replace('-', "")
+        });
+        let id_body = "CASE WHEN lower(substr(w.id,1,5)) IN ('repo_','proj_','task_')
+                            THEN substr(w.id,6) ELSE w.id END";
+        // Unlinked issue identifiers repeat the ID in synthetic labels like lf-<hex> and work:<id>.
         let sql = format!(
             "{} SELECT {WORK_COLUMNS},{LIST_COLUMNS},{area},{address} AS named_address,
                     w.abandoned_at IS NOT NULL AS abandoned,
@@ -316,9 +320,7 @@ impl SqliteStore {
              AND (NOT ?4 OR EXISTS(SELECT 1 FROM work_local p WHERE p.work_id=w.id AND p.open_at IS NOT NULL))
              AND (?6='' OR instr(lower(w.issue_title),?6) OR instr(lower(w.short_name),?6)
                 OR (w.external_issue_id IS NOT NULL AND instr(lower(w.issue_identifier),?6))
-                OR (?12<>'' AND substr(replace(lower(w.id),'-',''),
-                    CASE WHEN lower(substr(w.id,1,5)) IN ('repo_','proj_','task_') THEN 6 ELSE 1 END,
-                    length(?12))=?12))
+                OR (?12<>'' AND instr(replace(lower({id_body}),'-',''),?12)=1))
              {project_filter} {closed}",
             crate::work::ancestry::subtree("?1"),
         );
@@ -331,7 +333,7 @@ impl SqliteStore {
                     query.named,
                     query.pinned,
                     query.project,
-                    text.to_lowercase(),
+                    lower,
                     after,
                     query.since,
                     query.closed.then_some(query.state).flatten(),
@@ -657,34 +659,8 @@ mod tests {
 
     #[test]
     fn work_list_searches_ids_by_prefix_and_tracker_identifiers_anywhere() {
-        #[derive(Deserialize, Debug)]
-        struct Case {
-            id: WorkId,
-            term: String,
-            matches: bool,
-        }
-        let cases: Vec<Case> = serde_json::from_str(include_str!(
-            "../../../../tests/fixtures/work_id_search.json"
-        ))
-        .unwrap();
         let (_dir, store, tracked, pr) = crate::test_fixture::task();
         store.seed_task(&tracked, &pr, None).unwrap();
-        let mut inserted = std::collections::HashSet::new();
-        for case in &cases {
-            if inserted.insert(&case.id) {
-                store
-                    .create_task(&NewTask {
-                        id: TaskId::from_raw(case.id.as_str()),
-                        repository_id: tracked.repository_id.clone(),
-                        project_id: None,
-                        parent_task_id: None,
-                        title: "Queue".into(),
-                        description: String::new(),
-                        due_date: None,
-                    })
-                    .unwrap();
-            }
-        }
         let finds = |term: &str, id: &str| {
             store
                 .work_list(
@@ -698,13 +674,28 @@ mod tests {
                 .iter()
                 .any(|row| row.work.id.as_str() == id)
         };
-        for case in &cases {
-            assert_eq!(
-                finds(&case.term, case.id.as_str()),
-                case.matches,
-                "{case:?}"
-            );
+
+        let cases: HashMap<WorkId, HashMap<String, bool>> = serde_json::from_str(include_str!(
+            "../../../../tests/fixtures/work_id_search.json"
+        ))
+        .unwrap();
+        for (id, terms) in cases {
+            store
+                .create_task(&NewTask {
+                    id: TaskId::from_raw(id.as_str()),
+                    repository_id: tracked.repository_id.clone(),
+                    project_id: None,
+                    parent_task_id: None,
+                    title: "Queue".into(),
+                    description: String::new(),
+                    due_date: None,
+                })
+                .unwrap();
+            for (term, expected) in terms {
+                assert_eq!(finds(&term, id.as_str()), expected, "{term:?} in {id}");
+            }
         }
+
         assert!(finds("obe-1", tracked.id.as_str()));
         assert!(finds("xecu", tracked.id.as_str()));
 

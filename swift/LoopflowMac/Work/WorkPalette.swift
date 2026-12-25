@@ -95,7 +95,7 @@ final class WorkPaletteController {
                     case .work(let work):
                         guard matcher.match(work) != nil, !exact.contains(position) else { continue }
                     case .missingWork(let id):
-                        guard prepared.leadsID(id.rawValue) else { continue }
+                        guard prepared.matches(id) else { continue }
                     case .keywords(_, let keywords):
                         guard prepared.matches(keywords) else { continue }
                     }

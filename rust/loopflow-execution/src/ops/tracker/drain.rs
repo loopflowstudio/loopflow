@@ -1,11 +1,12 @@
 //! One bounded pass over the outbound queue. Owners go in order of their
 //! oldest unconfirmed action; within an owner actions go strictly in `seq`
 //! order, so an owner whose head waits holds its later actions and no one
-//! else's. The pass limits delivery attempts and readbacks; each HTTP request
-//! has its tracker's own timeout.
+//! else's. Short saves share a deadline across setup, sends and readbacks.
+//! Explicit and background passes keep each provider's request timeout.
 
 use std::collections::HashSet;
 use std::fs::File;
+use std::future::Future;
 use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -16,6 +17,7 @@ use loopflow_storage::planning_sync::TrackerKind;
 use loopflow_storage::sqlite::tracker_actions::{
     ActionKind, ActionOwner, ActionPhase, Resolution, TaskLink, TrackerAction,
 };
+use tokio::time::Instant;
 
 use super::{ingest_reply, message, value, values, Sent, Tracker, TrackerError};
 use crate::ops::{OpsError, OpsResult};
@@ -43,30 +45,47 @@ pub enum Scope<'a> {
     Only(&'a ActionOwner),
 }
 
+async fn within<T>(
+    until: Option<Instant>,
+    request: impl Future<Output = T>,
+) -> Result<T, &'static str> {
+    match until {
+        None => Ok(request.await),
+        Some(at) => tokio::time::timeout_at(at, request)
+            .await
+            .map_err(|_| "request timed out"),
+    }
+}
+
 /// One bounded pass for `repo` when it has a tracker. With nothing unconfirmed
 /// it asks the tracker nothing, not even to build the tracker.
 pub(crate) async fn drain_repository(
     store: &Store,
     repo: &str,
     scope: Scope<'_>,
+    until: Option<Instant>,
 ) -> OpsResult<Pass> {
     let Some(tracker) = super::local_tracker(&store.sqlite, Path::new(repo)) else {
         return Ok(Pass::default());
     };
     let actions = queued(store, repo, tracker)?;
-    if actions.is_empty() {
+    if actions.is_empty() || until.is_some_and(|at| Instant::now() >= at) {
         return Ok(Pass::default());
     }
     // Only a creation puts an item in the repository's Team, which Linear
     // validates once per process; edits address items that already name it.
-    let tracker = if actions
-        .iter()
-        .any(|action| action.kind == ActionKind::Create)
-    {
-        Tracker::for_repository(store, Path::new(repo)).await
-    } else {
-        Tracker::for_items(store, Path::new(repo)).await
-    };
+    let tracker = within(until, async {
+        if actions
+            .iter()
+            .any(|action| action.kind == ActionKind::Create)
+        {
+            Tracker::for_repository(store, Path::new(repo)).await
+        } else {
+            Tracker::for_items(store, Path::new(repo)).await
+        }
+    })
+    .await
+    .unwrap_or_else(|error| Err(message(error)));
     let tracker = match tracker {
         Ok(tracker) => tracker,
         // A pause belongs to the Home, not to each action: their own errors stay.
@@ -82,7 +101,7 @@ pub(crate) async fn drain_repository(
             return Ok(Pass::default());
         }
     };
-    drain(store, repo, &tracker, actions, scope).await
+    drain(store, repo, &tracker, actions, scope, until).await
 }
 
 /// The repository's unconfirmed actions for `tracker`, after queueing a
@@ -121,6 +140,7 @@ async fn drain(
     tracker: &Tracker,
     actions: Vec<TrackerAction>,
     scope: Scope<'_>,
+    until: Option<Instant>,
 ) -> OpsResult<Pass> {
     let creating: HashSet<ActionOwner> = actions
         .iter()
@@ -132,6 +152,7 @@ async fn drain(
         repo: Path::new(repo),
         tracker,
         creating,
+        until,
         window: match scope {
             Scope::Only(_) => 0,
             Scope::All | Scope::First(_) => LOOK_WINDOW_SECS.max(crate::linear::delta_fresh_secs()),
@@ -142,7 +163,7 @@ async fn drain(
     pass.round(grouped(actions, scope)).await;
     // Owners run concurrently, so a Task can wait on a parent created in the
     // same round; those get one more turn once it has resolved.
-    if !pass.creating.is_empty() {
+    if !pass.expired() && !pass.creating.is_empty() {
         let mut owners = grouped(
             store
                 .sqlite
@@ -272,6 +293,7 @@ struct Drain<'a> {
     creating: HashSet<ActionOwner>,
     /// Seconds between looks for one lost reply; 0 looks now.
     window: i64,
+    until: Option<Instant>,
     used: AtomicUsize,
     resolved: AtomicUsize,
 }
@@ -288,13 +310,19 @@ impl Drain<'_> {
         }
     }
 
+    fn expired(&self) -> bool {
+        self.until.is_some_and(|at| Instant::now() >= at)
+    }
+
     /// Reserve one send or readback, up to the shared pass limit.
     fn take(&self) -> bool {
-        self.used
-            .try_update(Ordering::Relaxed, Ordering::Relaxed, |used| {
-                (used < ATTEMPTS_PER_PASS).then_some(used + 1)
-            })
-            .is_ok()
+        !self.expired()
+            && self
+                .used
+                .try_update(Ordering::Relaxed, Ordering::Relaxed, |used| {
+                    (used < ATTEMPTS_PER_PASS).then_some(used + 1)
+                })
+                .is_ok()
     }
 
     /// Whether this action names a parent Task being created that has no
@@ -328,6 +356,9 @@ impl Drain<'_> {
     }
 
     async fn owner(&self, owner: ActionOwner, queued: Vec<TrackerAction>) -> OpsResult<()> {
+        if self.expired() {
+            return Ok(());
+        }
         let Some(_lock) = self.lock(&owner)? else {
             return Ok(());
         };
@@ -414,7 +445,9 @@ impl Drain<'_> {
         if !self.take() {
             return Ok(Err(Step::Spent));
         }
-        let observed = self.tracker.look(self.store, self.repo, action).await;
+        let observed = within(self.until, self.tracker.look(self.store, self.repo, action))
+            .await
+            .unwrap_or_else(|error| Err(error.into()));
         if action.phase == ActionPhase::Sent {
             self.store
                 .sqlite
@@ -423,10 +456,7 @@ impl Drain<'_> {
         }
         match observed {
             Ok(observed) => Ok(Ok(observed)),
-            Err(error) => {
-                self.error(action, &error)?;
-                Ok(Err(Step::Wait))
-            }
+            Err(error) => Ok(Err(self.error(action, &error)?)),
         }
     }
 
@@ -462,7 +492,10 @@ impl Drain<'_> {
         {
             return Ok(Step::Done);
         }
-        match self.tracker.send(self.store, self.repo, action).await {
+        match within(self.until, self.tracker.send(self.store, self.repo, action))
+            .await
+            .unwrap_or_else(|error| Sent::Unknown(error.into()))
+        {
             Sent::Acknowledged {
                 revision,
                 remote_id,
@@ -486,20 +519,22 @@ impl Drain<'_> {
                     .map_err(message)?;
                 return Ok(Step::Wait);
             }
-            Sent::Unknown(error) => {
-                self.error(action, &error)?;
-                return Ok(Step::Wait);
-            }
+            Sent::Unknown(error) => return self.error(action, &error),
             Sent::Unsupported(reason) => self.resolve(action, &Resolution::Retire { reason })?,
         }
         Ok(Step::Done)
     }
 
-    fn error(&self, action: &TrackerAction, error: &str) -> OpsResult<()> {
+    fn error(&self, action: &TrackerAction, error: &str) -> OpsResult<Step> {
         self.store
             .sqlite
             .tracker_action_error(&action.id, error)
-            .map_err(message)
+            .map_err(message)?;
+        Ok(if self.expired() {
+            Step::Spent
+        } else {
+            Step::Wait
+        })
     }
 
     fn resolve(&self, action: &TrackerAction, resolution: &Resolution) -> OpsResult<()> {
@@ -614,7 +649,7 @@ mod tests {
 
         async fn drain(&self, scope: Scope<'_>) -> Pass {
             let actions = queued(&self.store, "/repo", TrackerKind::Linear).unwrap();
-            drain(&self.store, "/repo", &self.tracker, actions, scope)
+            drain(&self.store, "/repo", &self.tracker, actions, scope, None)
                 .await
                 .unwrap()
         }
@@ -644,6 +679,40 @@ mod tests {
         f.bound_task();
         assert_eq!(f.pass().await, Pass::default());
         assert_eq!(f.fake.requests(), 0);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_save_cuts_in_flight_sends_and_looks_and_leaves_later_actions_queued() {
+        use tokio::time::{Duration, Instant};
+        let mut fake = Fake::new();
+        fake.delay = Duration::from_secs(15);
+        let f = fixture_with(fake);
+        for phase in ["queued", "sent", "queued", "queued", "queued"] {
+            f.title(&f.bound_task(), "Renamed", phase, None);
+        }
+        let actions = queued(&f.store, "/repo", TrackerKind::Linear).unwrap();
+        let until = Instant::now() + Duration::from_secs(5);
+        let pass = drain(
+            &f.store,
+            "/repo",
+            &f.tracker,
+            actions,
+            Scope::All,
+            Some(until),
+        )
+        .await
+        .unwrap();
+        assert_eq!(Instant::now(), until);
+        assert_eq!(pass.requests, 4);
+        let pending = queued(&f.store, "/repo", TrackerKind::Linear).unwrap();
+        assert_eq!(pending.len(), 5);
+        for action in &pending[..4] {
+            assert_eq!(action.phase, ActionPhase::Sent);
+            assert_eq!(action.error.as_deref(), Some("request timed out"));
+        }
+        assert!(pending[1].looked_at.is_some());
+        assert_eq!(pending[4].phase, ActionPhase::Queued);
+        assert_eq!(pending[4].error, None);
     }
 
     #[tokio::test]
@@ -718,9 +787,16 @@ mod tests {
 
         let owner = ActionOwner::Task(task.clone());
         let actions = queued(&f.store, "/repo", TrackerKind::Linear).unwrap();
-        drain(&f.store, "/repo", &f.tracker, actions, Scope::Only(&owner))
-            .await
-            .unwrap();
+        drain(
+            &f.store,
+            "/repo",
+            &f.tracker,
+            actions,
+            Scope::Only(&owner),
+            None,
+        )
+        .await
+        .unwrap();
         assert_eq!(f.fake.requests(), 1);
         assert_eq!(f.phases(&task), [ActionPhase::Confirmed]);
     }
@@ -736,7 +812,7 @@ mod tests {
             "UPDATE tracker_actions SET phase='sent',sent_at=?1,looked_at=?1",
             &[&now],
         );
-        drain(&f.store, "/repo", &f.tracker, read, Scope::All)
+        drain(&f.store, "/repo", &f.tracker, read, Scope::All, None)
             .await
             .unwrap();
         assert_eq!(f.fake.requests(), 0);

@@ -11,6 +11,27 @@ use loopflow_model::id::WaveId;
 #[cfg(test)]
 use loopflow_storage::work::task::Task;
 
+#[cfg(test)]
+pub(super) fn pending_save<T>(
+    provider: &str,
+    save: impl FnOnce() -> crate::ops::OpsResult<T>,
+) -> (T, String) {
+    use std::time::{Duration, Instant};
+
+    let mut diagnostics = Vec::new();
+    let start = Instant::now();
+    let saved = crate::journal::request::diagnostics(&mut diagnostics, || Ok(save()?)).unwrap();
+    let elapsed = start.elapsed();
+    assert!(elapsed < Duration::from_secs(6), "{elapsed:?}");
+    let output = String::from_utf8(diagnostics).unwrap();
+    assert_eq!(output.matches("Saved locally;").count(), 1, "{output}");
+    assert!(
+        output.contains(&format!("Saved locally; pending {provider} sync")),
+        "{output}"
+    );
+    (saved, output)
+}
+
 #[derive(Debug)]
 pub struct Fixture {
     pub directory: TempDir,
@@ -19,6 +40,36 @@ pub struct Fixture {
 }
 
 impl Fixture {
+    #[cfg(test)]
+    pub(super) fn assert_pending_wave_task(&self, repo: &Path, provider: &str) {
+        use loopflow_storage::sqlite::tracker_actions::{ActionKind, ActionOwner, ActionPhase};
+
+        let (saved, _) = pending_save(provider, || {
+            crate::ops::task::task_create(
+                repo,
+                Some("billing"),
+                Some("Hanging save".into()),
+                None,
+                Default::default(),
+                None,
+                None,
+            )
+        });
+        assert!(saved.wave_id.is_some());
+        assert!(saved.tracker_id.is_none());
+        let actions = self
+            .store
+            .sqlite
+            .tracker_actions_for(&ActionOwner::Task(saved.id))
+            .unwrap();
+        let creation = actions
+            .iter()
+            .find(|action| action.kind == ActionKind::Create)
+            .unwrap();
+        assert_eq!(creation.phase, ActionPhase::Sent);
+        assert_eq!(creation.error.as_deref(), Some("request timed out"));
+    }
+
     pub async fn new() -> Self {
         let directory = tempfile::tempdir().unwrap();
         let database = directory.path().join("loopflow.db");

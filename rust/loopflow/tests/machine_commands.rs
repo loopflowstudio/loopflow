@@ -1562,6 +1562,9 @@ if destination.startswith("lf-rental-"):
     os.chdir(home)
     os.execve("/bin/bash", ["bash", "-c", sys.argv[-1]], {{"HOME": home, "LF_HOME": home, "PATH": "/usr/bin:/bin"}})
 open(os.path.join(flags, "dialed"), "a").close()
+if os.path.exists(os.path.join(flags, "silent")):
+    sys.stdin.buffer.read()
+    sys.exit(0)
 if any(os.path.exists(os.path.join(flags, flag)) for flag in ("down", "drop-apply.lost")):
     sys.stderr.write("ssh: connect to host mini port 22: Operation timed out\n")
     sys.exit(255)
@@ -1583,6 +1586,8 @@ def up():
         message = json.loads(line)
         operation = message.get("operation", {{}})
         kind = operation.get("kind")
+        if kind == "plan.changes" and os.path.exists(os.path.join(flags, "slow-pages")):
+            time.sleep(2.6)
         hold = os.path.join(flags, "hold-tracker")
         if kind == "plan.apply" and os.path.exists(hold):
             with open(hold) as f:
@@ -1893,6 +1898,84 @@ fn tracker_status_reads_retirements_locally_while_task_sync_uses_the_hub() {
         "{cleared}"
     );
     assert!(cleared.ends_with("Hub this Machine.\n"), "{cleared}");
+}
+
+#[test]
+fn explicit_hub_sync_bounds_silence_but_allows_slow_pages() {
+    use loopflow_test_support::MachineServer;
+    use std::time::{Duration, Instant};
+
+    let fixture = preview_machines();
+    let plan = SharedPlan::cloned(&fixture);
+    let root = fixture.root.path();
+    let flags = root.join("ssh-flags");
+    hub_ssh(&fixture, &flags);
+    assert_success(&fixture.run(&["machine", "hub", "mini"]));
+    let _mini = MachineServer::start(env!("CARGO_BIN_EXE_lf"), &root.join("remote/store"));
+    fs::write(flags.join("silent"), "").unwrap();
+    let _spoke = MachineServer::start_with_path(
+        env!("CARGO_BIN_EXE_lf"),
+        &root.join("local"),
+        &format!("{}:/usr/bin:/bin", root.join("bin").display()),
+    );
+    let run = |args: &[&str]| {
+        fixture
+            .command(args)
+            .current_dir(&plan.local_path)
+            .stdin(Stdio::null())
+            .output()
+            .unwrap()
+    };
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !flags.join("dialed").exists() {
+        assert!(Instant::now() < deadline, "background sync never dialed");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let save = |args: &[&str]| {
+        let start = Instant::now();
+        let output = run(args);
+        assert_success(&output);
+        assert!(
+            start.elapsed() < Duration::from_secs(1),
+            "{args:?} waited {:?}",
+            start.elapsed()
+        );
+        assert!(!String::from_utf8_lossy(&output.stderr).contains("Saved locally"));
+        serde_json::from_slice::<Value>(&output.stdout).unwrap()
+    };
+    let created = save(&[
+        "work",
+        "create",
+        "--wave",
+        "new-wave",
+        "Hanging save",
+        "--json",
+    ]);
+    save(&[
+        "work",
+        "claim",
+        created["task"]["id"].as_str().unwrap(),
+        "--json",
+    ]);
+
+    let sync = &["machine", "hub", "sync"];
+    let start = Instant::now();
+    let failed = run(sync);
+    assert!(!failed.status.success(), "{failed:?}");
+    assert!(
+        start.elapsed() < Duration::from_secs(6),
+        "waited {:?}",
+        start.elapsed()
+    );
+
+    // Reconnect and catch up both personal and repository channels.
+    fs::write(flags.join("slow-pages"), "").unwrap();
+    fs::remove_file(flags.join("silent")).unwrap();
+    let start = Instant::now();
+    let recovered = run(sync);
+    fs::remove_file(flags.join("slow-pages")).unwrap();
+    assert_success(&recovered);
+    assert!(start.elapsed() > Duration::from_secs(5));
 }
 
 #[test]

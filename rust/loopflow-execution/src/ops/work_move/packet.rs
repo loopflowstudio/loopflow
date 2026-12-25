@@ -928,8 +928,13 @@ pub async fn receive(store: &SharedStore, moved: Move) -> Result<Received> {
             .as_ref()
             .is_some_and(crate::ops::task::StagedMovedCheckout::is_new_placement)
     {
-        crate::ops::task_ownership::assert_assignee(&store.sqlite, &main, &moved_task.task_id)
-            .await;
+        crate::ops::task_ownership::assert_assignee(
+            &store.sqlite,
+            &main,
+            &moved_task.task_id,
+            crate::ops::planning_sync::save_deadline(),
+        )
+        .await;
     }
     let continue_stopped =
         should_continue_stopped(&store.sqlite, moved_task, saved_graph.as_ref())?;

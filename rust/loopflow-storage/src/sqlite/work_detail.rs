@@ -31,7 +31,6 @@ impl super::SqliteStore {
             super::open_unmigrated(path)?,
             token_key,
             Some(path),
-            false,
         )))
     }
 

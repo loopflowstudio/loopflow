@@ -1,5 +1,4 @@
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -143,7 +142,6 @@ pub struct SqliteStore {
     pub history: Arc<crate::history::HistoryFile>,
     #[cfg(not(feature = "test-support"))]
     pub(crate) history: Arc<crate::history::HistoryFile>,
-    standing_in: Arc<AtomicBool>,
     /// Pool return handle; declared after `conn` so `self.conn` drops before
     /// `PoolLease::drop` calls `Arc::try_unwrap`.
     _lease: Option<Arc<crate::pool::PoolLease>>,
@@ -248,14 +246,11 @@ impl SqliteStore {
             .path()
             .filter(|path| !path.is_empty())
             .map(PathBuf::from);
-        let standing_in = match &path {
+        match &path {
             Some(path) => crate::history::attach(&conn, path),
-            None => {
-                crate::history::attach_empty(&conn);
-                false
-            }
-        };
-        Self::with_history(conn, token_key, path.as_deref(), standing_in)
+            None => crate::history::attach_empty(&conn),
+        }
+        Self::with_history(conn, token_key, path.as_deref())
     }
 
     /// A store over `conn`, whose history lives beside `path` and is already
@@ -264,10 +259,8 @@ impl SqliteStore {
         conn: Connection,
         token_key: token_crypto::TokenKeySource,
         path: Option<&Path>,
-        standing_in: bool,
     ) -> Self {
         Self {
-            standing_in: Arc::new(AtomicBool::new(standing_in)),
             conn: Arc::new(Mutex::new(conn)),
             token_key,
             history: crate::history::HistoryFile::beside(path),
@@ -279,7 +272,6 @@ impl SqliteStore {
         conn: Connection,
         token_key: token_crypto::TokenKeySource,
         history: Arc<crate::history::HistoryFile>,
-        standing_in: Arc<AtomicBool>,
         key: Option<crate::pool::PoolKey>,
         validated: Option<ValidatedStamp>,
     ) -> Self {
@@ -288,7 +280,6 @@ impl SqliteStore {
             Arc::new(crate::pool::PoolLease::new(
                 key,
                 conn.clone(),
-                standing_in.clone(),
                 history.clone(),
                 validated,
             ))
@@ -297,14 +288,13 @@ impl SqliteStore {
             conn,
             token_key,
             history,
-            standing_in,
             _lease: lease,
         }
     }
 
     fn history_conn(&self) -> std::sync::MutexGuard<'_, Connection> {
         let conn = self.conn.lock().expect("store mutex poisoned");
-        crate::history::catch_up(&conn, &self.standing_in);
+        crate::history::catch_up(&conn);
         conn
     }
 
@@ -316,8 +306,9 @@ impl SqliteStore {
         write: impl FnOnce(&rusqlite::Transaction<'_>) -> StoreResult<T>,
     ) -> Option<T> {
         let value = self.history.write(what, write)?;
-        if self.standing_in.load(Ordering::Relaxed) {
-            drop(self.history_conn());
+        // Never block recording on a busy reader. Its next read catches up.
+        if let Ok(conn) = self.conn.try_lock() {
+            crate::history::catch_up(&conn);
         }
         Some(value)
     }
@@ -749,8 +740,8 @@ impl SqliteStore {
         super::migration_runner::apply_sqlite(build, &conn, observers)?;
         #[cfg(test)]
         crate::leaving_guard::install(&conn);
-        let standing_in = crate::history::attach(&conn, path);
-        Ok(Self::with_history(conn, token_key, Some(path), standing_in))
+        crate::history::attach(&conn, path);
+        Ok(Self::with_history(conn, token_key, Some(path)))
     }
 
     /// Open with the application's selected frontier authority and upgrade observations.
@@ -770,10 +761,9 @@ impl SqliteStore {
             .flatten()
             .and_then(|key| crate::pool::take(&key).map(|conn| (key, conn)));
 
-        let (mut conn, history, key, standing_in) = if let Some((key, mut pooled)) = pooled {
+        let (mut conn, history, key, fresh_conn) = if let Some((key, mut pooled)) = pooled {
             crate::instrumentation::rearm_sqlite(&pooled.conn);
             pooled.conn.busy_timeout(busy)?;
-            crate::history::catch_up(&pooled.conn, &pooled.standing_in);
             if let Some(stamp) = &mut pooled.validated {
                 if is_stamp_fresh(&pooled.conn, stamp, Validation::Current) {
                     if may_apply_migrations && !stamp.tokens_migrated {
@@ -784,18 +774,12 @@ impl SqliteStore {
                         pooled.conn,
                         token_key,
                         pooled.history,
-                        pooled.standing_in,
                         Some(key),
                         pooled.validated,
                     ));
                 }
             }
-            (
-                pooled.conn,
-                pooled.history,
-                Some(key),
-                Some(pooled.standing_in),
-            )
+            (pooled.conn, pooled.history, Some(key), false)
         } else {
             if let Some(parent) = path.parent() {
                 std::fs::create_dir_all(parent).map_err(|err| {
@@ -813,7 +797,7 @@ impl SqliteStore {
             configure_write_connection(&mut conn, busy)?;
             let history = crate::history::HistoryFile::beside(Some(path));
             let key = crate::pool::PoolKey::for_path(path, crate::pool::PoolMode::Write);
-            (conn, history, key, None)
+            (conn, history, key, true)
         };
 
         if may_apply_migrations {
@@ -831,19 +815,13 @@ impl SqliteStore {
         }
         if may_apply_migrations {
             migrate_plaintext_provider_tokens(&mut conn, token_key)?;
-        } else if standing_in.is_none() {
+        } else if fresh_conn {
             ensure_wal(&conn, path)?;
         }
-        let standing_in = standing_in
-            .unwrap_or_else(|| Arc::new(AtomicBool::new(crate::history::attach(&conn, path))));
-        Ok(Self::with_pooled(
-            conn,
-            token_key,
-            history,
-            standing_in,
-            key,
-            stamp,
-        ))
+        if fresh_conn {
+            crate::history::attach(&conn, path);
+        }
+        Ok(Self::with_pooled(conn, token_key, history, key, stamp))
     }
 
     /// Open without schema or token writes: readers use this when a source
@@ -870,30 +848,16 @@ impl SqliteStore {
         let (conn, history, mut validated) = match key.as_ref().and_then(crate::pool::take) {
             Some(pooled) => {
                 crate::instrumentation::rearm_sqlite(&pooled.conn);
-                crate::history::catch_up(&pooled.conn, &pooled.standing_in);
-                (
-                    pooled.conn,
-                    Some((pooled.history, pooled.standing_in)),
-                    pooled.validated,
-                )
+                (pooled.conn, Some(pooled.history), pooled.validated)
             }
             None => (read_connection(path)?, None, None),
         };
         validate_read_connection(&conn, &mut validated, required, validate)?;
-        let (history, standing_in) = history.unwrap_or_else(|| {
-            (
-                crate::history::HistoryFile::beside(Some(path)),
-                Arc::new(AtomicBool::new(crate::history::attach(&conn, path))),
-            )
+        let history = history.unwrap_or_else(|| {
+            crate::history::attach(&conn, path);
+            crate::history::HistoryFile::beside(Some(path))
         });
-        Ok(Self::with_pooled(
-            conn,
-            token_key,
-            history,
-            standing_in,
-            key,
-            validated,
-        ))
+        Ok(Self::with_pooled(conn, token_key, history, key, validated))
     }
 
     /// Open for reading only with the same schema and frontier checks as
@@ -1710,7 +1674,7 @@ mod fixture_tests {
             .unwrap();
         conn.execute_batch(&view).unwrap();
         conn.execute_batch("PRAGMA query_only = ON").unwrap();
-        let store = SqliteStore::with_history(conn, crate::test_fixture::key, None, false);
+        let store = SqliteStore::with_history(conn, crate::test_fixture::key, None);
         let identities = store.work_identities().unwrap();
         assert_eq!(identities.len(), 4);
         assert_eq!(identities[3].subject, "abcdef");

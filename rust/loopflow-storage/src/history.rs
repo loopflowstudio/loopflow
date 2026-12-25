@@ -8,7 +8,6 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, LazyLock, Mutex};
 use std::time::Duration;
 
@@ -463,25 +462,25 @@ fn absent(store: &Path) -> bool {
         .is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound)
 }
 
-/// True while an in-memory schema stands in for the file.
-pub(crate) fn attach(conn: &Connection, store: &Path) -> bool {
+/// Stand in with a private schema until the first recording.
+pub(crate) fn attach(conn: &Connection, store: &Path) {
     if !absent(store) {
         match attach_existing(conn, store) {
-            Ok(()) => return false,
+            Ok(()) => return,
             Err(error) => RecordingGap::default().note(FILE, &error),
         }
     }
     attach_empty(conn);
-    true
 }
 
 /// Keep a snapshot on the attachment it started with. After the first
 /// recording, switch once and stop probing the filesystem.
-pub(crate) fn catch_up(conn: &Connection, standing_in: &AtomicBool) {
-    if !standing_in.load(Ordering::Relaxed) || !conn.is_autocommit() {
+pub(crate) fn catch_up(conn: &Connection) {
+    // Only the private memory schema is writable. Real history uses mode=ro.
+    if !conn.is_autocommit() || !matches!(conn.is_readonly(ALIAS), Ok(false)) {
         return;
     }
-    let Some(store) = conn.path().map(Path::new) else {
+    let Some(store) = conn.path().filter(|path| !path.is_empty()).map(Path::new) else {
         return;
     };
     if absent(store) {
@@ -492,12 +491,9 @@ pub(crate) fn catch_up(conn: &Connection, standing_in: &AtomicBool) {
         tracing::debug!(%error, "could not detach empty history");
         return;
     }
-    match attach_existing(conn, store) {
-        Ok(()) => standing_in.store(false, Ordering::Relaxed),
-        Err(error) => {
-            tracing::debug!(%error, "history still unavailable");
-            attach_empty(conn);
-        }
+    if let Err(error) = attach_existing(conn, store) {
+        tracing::debug!(%error, "history still unavailable");
+        attach_empty(conn);
     }
 }
 

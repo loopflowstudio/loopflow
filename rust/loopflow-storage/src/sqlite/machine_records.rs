@@ -427,7 +427,7 @@ impl SqliteStore {
         origin: &MachineId,
         session: &str,
     ) -> StoreResult<Vec<crate::session::Turn>> {
-        let conn = self.conn.lock().expect("store mutex poisoned");
+        let conn = self.history_conn();
         let mut statement = conn.prepare(&format!(
             "SELECT row FROM ({COLLECTED_TURNS}) WHERE origin_machine_id=?1 AND session_id=?2"
         ))?;
@@ -447,7 +447,7 @@ impl SqliteStore {
         scope: (Option<&str>, Option<&str>, Option<&str>),
     ) -> StoreResult<Vec<crate::session::Turn>> {
         let task = scope.2.map(loopflow_model::id::WorkSelector::parse);
-        let conn = self.conn.lock().expect("store mutex poisoned");
+        let conn = self.history_conn();
         let mut statement = conn.prepare(&format!(
             "SELECT row FROM ({COLLECTED_TURNS}) WHERE origin_machine_id=?1 AND session_id=?2
                 AND json_extract(row,'$.captured_event')=?3
@@ -486,7 +486,7 @@ impl SqliteStore {
         session: &str,
         captured: i64,
     ) -> StoreResult<Vec<Option<crate::session::TurnContext>>> {
-        let conn = self.conn.lock().expect("store mutex poisoned");
+        let conn = self.history_conn();
         let mut statement = conn.prepare(&format!(
             "SELECT row FROM ({COLLECTED_TURNS}) WHERE origin_machine_id=?1 AND session_id=?2
                 AND json_extract(row,'$.captured_event')=?3

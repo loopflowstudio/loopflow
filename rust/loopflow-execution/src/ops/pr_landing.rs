@@ -124,7 +124,7 @@ fn repair_windows(store: &SharedStore, repo: &str, pr_number: u32) -> OpsResult<
                 RepairLifetime::Process(run) => {
                     if run.ended_at.is_none()
                         && crate::process::RecordedProcess::from(&run).evidence()
-                            == crate::store::ProcessIdentityEvidence::Dead
+                            == ProcessIdentityEvidence::Dead
                     {
                         return None;
                     }
@@ -370,7 +370,7 @@ fn spawn_ci_fix(
             format!("repair attempt finished at {finished}; the next check starts another")
         })));
     }
-    if repair_live(reservation.run.as_ref()) {
+    if reservation.run.as_ref().is_some_and(repair_live) {
         return Ok(());
     }
     if let Some(task_id) = &landing.task_id {
@@ -508,12 +508,9 @@ fn repair_context(
 
 /// A reservation still held by the caller was never handed to a ci-fix run;
 /// a long-lived watcher must be able to retry its own unacknowledged launch.
-fn repair_live(run: Option<&loopflow_storage::graph_process::Execution>) -> bool {
-    run.is_some_and(|run| {
-        Some(&run.id) != crate::journal::current_lf_process_id().as_ref()
-            && crate::process::RecordedProcess::from(run).evidence()
-                != crate::store::ProcessIdentityEvidence::Dead
-    })
+fn repair_live(run: &loopflow_storage::graph_process::Execution) -> bool {
+    Some(&run.id) != crate::journal::current_lf_process_id().as_ref()
+        && crate::process::RecordedProcess::from(run).evidence() != ProcessIdentityEvidence::Dead
 }
 
 fn repair_error(error: impl std::fmt::Display) -> OpsError {
@@ -579,7 +576,7 @@ fn settle_repairs(
     {
         if Some(&run.id) == current.as_ref()
             || crate::process::RecordedProcess::from(&run).evidence()
-                != crate::store::ProcessIdentityEvidence::Dead
+                != ProcessIdentityEvidence::Dead
         {
             continue;
         }
@@ -688,6 +685,7 @@ fn attempt_number(identity: &str) -> u32 {
 
 #[derive(Debug)]
 enum NextAttempt {
+    HandedOff,
     Due(Box<CiIncident>),
     BackingOff { attempt: u32, at: i64 },
 }
@@ -712,6 +710,7 @@ fn next_attempt(
             .repair_attempt(&incident.identity, retries)
             .map_err(repair_error)?
         {
+            Some(RepairAttempt::HandedOff) => return Ok(NextAttempt::HandedOff),
             Some(RepairAttempt::Released) => ended = None,
             Some(RepairAttempt::Finished { ended_at }) => ended = Some(ended_at),
             Some(RepairAttempt::Open) => return Ok(NextAttempt::Due(Box::new(incident))),
@@ -1097,6 +1096,7 @@ async fn reconcile_claimed(
                 ci_incident(landing, &failing_checks, now),
                 now,
             )? {
+                NextAttempt::HandedOff => return resume_watching(store, landing, head_sha).await,
                 NextAttempt::Due(incident) => *incident,
                 NextAttempt::BackingOff { attempt, at } => {
                     eprintln!(
@@ -1115,7 +1115,14 @@ async fn reconcile_claimed(
                     .await;
                 }
             };
-            if repair_running(store, &incident)? {
+            // A detached repair may still be publishing a different head.
+            if store
+                .sqlite
+                .pr_repair_processes(&landing.repo, landing.pr_number)
+                .map_err(repair_error)?
+                .iter()
+                .any(|(_, run)| repair_live(run))
+            {
                 return resume_watching(store, landing, head_sha).await;
             }
             store
@@ -1383,27 +1390,6 @@ pub(super) fn require_current_repair(
             "CI repair no longer owns landing {id}"
         )))
     })
-}
-
-/// A detached run can still be publishing a different head. A conversation
-/// can take a new failure, but should only hear about each incident once.
-fn repair_running(store: &SharedStore, incident: &CiIncident) -> OpsResult<bool> {
-    let (repo, pr_number) = (incident.repo.as_str(), incident.pr_number);
-    if store
-        .sqlite
-        .pr_session_repairs(repo, pr_number)
-        .map_err(repair_error)?
-        .iter()
-        .any(|repair| repair.identity == incident.identity)
-    {
-        return Ok(true);
-    }
-    Ok(store
-        .sqlite
-        .pr_repair_processes(repo, pr_number)
-        .map_err(repair_error)?
-        .iter()
-        .any(|(_, run)| repair_live(Some(run))))
 }
 
 /// Observe and repair this PR until it merges; each check releases its claim.

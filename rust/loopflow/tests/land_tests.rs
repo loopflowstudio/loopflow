@@ -1791,11 +1791,7 @@ fn waited_landing(case: LandingCase) {
 
     let failed_startup = case == LandingCase::FailedStartup;
     let unbound = case == LandingCase::ChatExit;
-    let destination = if case == LandingCase::GraphEnd {
-        "end"
-    } else {
-        "review"
-    };
+    let graph_end = case == LandingCase::GraphEnd;
     let repo = TestRepo::new();
     support::bind_task_planning(&repo);
     push_branch(&repo, "main");
@@ -1831,7 +1827,7 @@ fn waited_landing(case: LandingCase) {
     };
     // The graph lands, then reaches a breakpoint or its end.
     let mut graph = "- cmd: flow show deliver\n- cmd: land --strict --title waited-repair --body Repair-without-Desktop\n".to_string();
-    if destination != "end" {
+    if !graph_end {
         graph.push_str("- breakpoint: review\n");
     }
     for (path, contents) in [
@@ -1986,6 +1982,14 @@ git rev-parse HEAD > "$LF_TEST_REPAIR_PROOF"
     let out = home.path().join("run.stdout");
     let err = home.path().join("run.stderr");
     let original_head = repo.head_sha();
+    let land_args = [
+        "land",
+        "--strict",
+        "--title",
+        "waited-repair",
+        "--body",
+        "Repair-without-Desktop",
+    ];
     let spawn_land = |caller: Option<&str>| {
         let mut cmd = command();
         if let Some(caller) = caller {
@@ -1995,18 +1999,11 @@ git rev-parse HEAD > "$LF_TEST_REPAIR_PROOF"
             cmd.args(["--work", "INF-123"]);
         }
         Waiter(
-            cmd.args([
-                "land",
-                "--strict",
-                "--title",
-                "waited-repair",
-                "--body",
-                "Repair-without-Desktop",
-            ])
-            .stdout(fs::File::create(&out).unwrap())
-            .stderr(fs::File::create(&err).unwrap())
-            .spawn()
-            .unwrap(),
+            cmd.args(land_args)
+                .stdout(fs::File::create(&out).unwrap())
+                .stderr(fs::File::create(&err).unwrap())
+                .spawn()
+                .unwrap(),
             home.path().join("loopflow.db"),
         )
     };
@@ -2079,13 +2076,17 @@ git rev-parse HEAD > "$LF_TEST_REPAIR_PROOF"
         let caller = serde_json::to_string(&attachment.caller(session.into(), None)).unwrap();
         let mut land = spawn_land((case == LandingCase::Caller).then_some(&caller));
         let stderr = || fs::read_to_string(&err).unwrap();
-        let wait = |condition: &dyn Fn() -> bool| {
+        fn wait(err: &std::path::Path, mut condition: impl FnMut() -> bool) {
             let deadline = Instant::now() + Duration::from_secs(35);
             while !condition() {
-                assert!(Instant::now() < deadline, "{}", stderr());
+                assert!(
+                    Instant::now() < deadline,
+                    "{}",
+                    fs::read_to_string(err).unwrap()
+                );
                 std::thread::sleep(Duration::from_millis(100));
             }
-        };
+        }
         let show = |args: &[&str]| {
             let output = command().args(args).output().unwrap();
             assert!(
@@ -2095,8 +2096,17 @@ git rev-parse HEAD > "$LF_TEST_REPAIR_PROOF"
             );
             String::from_utf8(output.stdout).unwrap()
         };
+        let commit_repair = || {
+            fs::write(worktree.join("feature.txt"), "repaired feature\n").unwrap();
+            assert!(Command::new("git")
+                .current_dir(&worktree)
+                .args(["commit", "-am", "Repair CI failure"])
+                .status()
+                .unwrap()
+                .success());
+        };
         if unbound {
-            wait(&|| stderr().contains("handed repair to Session"));
+            wait(&err, || stderr().contains("handed repair to Session"));
             let status = show(&["machine", "state"]);
             assert!(
                 status.contains(session) && status.contains("repair handed"),
@@ -2108,9 +2118,9 @@ git rev-parse HEAD > "$LF_TEST_REPAIR_PROOF"
                 [session],
             )
             .unwrap();
-            wait(&|| launches.exists());
-            wait(&|| proof.exists());
-            wait(&|| {
+            wait(&err, || launches.exists());
+            wait(&err, || proof.exists());
+            wait(&err, || {
                 db.query_row("SELECT state='merged' FROM pr_landings", [], |r| {
                     r.get::<_, bool>(0)
                 })
@@ -2121,12 +2131,10 @@ git rev-parse HEAD > "$LF_TEST_REPAIR_PROOF"
             return;
         }
         if case == LandingCase::Caller {
-            let deadline = Instant::now() + Duration::from_secs(35);
-            while land.0.try_wait().unwrap().is_none() {
+            wait(&err, || {
                 assert!(!launches.exists(), "detached ci-fix started: {}", stderr());
-                assert!(Instant::now() < deadline, "{}", stderr());
-                std::thread::sleep(Duration::from_millis(100));
-            }
+                land.0.try_wait().unwrap().is_some()
+            });
             assert!(!land.0.wait().unwrap().success());
             for expected in [
                 &original_head[..],
@@ -2148,13 +2156,7 @@ git rev-parse HEAD > "$LF_TEST_REPAIR_PROOF"
                     |r| r.get(0),
                 )
                 .unwrap();
-            fs::write(worktree.join("feature.txt"), "repaired feature\n").unwrap();
-            assert!(Command::new("git")
-                .current_dir(&worktree)
-                .args(["commit", "-am", "Repair CI failure"])
-                .status()
-                .unwrap()
-                .success());
+            commit_repair();
             let mut resumed = spawn_land(Some(&caller));
             let repaired = repo.head_sha();
             let watching = |state: &str| {
@@ -2166,9 +2168,9 @@ git rev-parse HEAD > "$LF_TEST_REPAIR_PROOF"
                 )
                 .unwrap()
             };
-            wait(&|| watching("watching"));
+            wait(&err, || watching("watching"));
             fs::write(&proof, &repaired).unwrap();
-            wait(&|| watching("merged"));
+            wait(&err, || watching("merged"));
             assert!(resumed.0.wait().unwrap().success(), "{}", stderr());
             assert!(db
                 .query_row(
@@ -2205,7 +2207,7 @@ git rev-parse HEAD > "$LF_TEST_REPAIR_PROOF"
             })
             .unwrap()
         };
-        wait(&|| stderr().contains(first.as_str()));
+        wait(&err, || stderr().contains(first.as_str()));
         let initial = generation();
         let started = since();
         for status in [
@@ -2229,7 +2231,7 @@ git rev-parse HEAD > "$LF_TEST_REPAIR_PROOF"
         };
         let second = start_run();
         end_run(first.as_str());
-        wait(&|| stderr().contains(second.as_str()));
+        wait(&err, || stderr().contains(second.as_str()));
         assert_eq!(since(), started);
         assert_eq!(generation(), initial);
         assert_eq!(
@@ -2238,7 +2240,7 @@ git rev-parse HEAD > "$LF_TEST_REPAIR_PROOF"
             0
         );
         end_run(second.as_str());
-        wait(&|| stderr().contains("handed repair to Session"));
+        wait(&err, || stderr().contains("handed repair to Session"));
         let ticks = || {
             fs::read_to_string(home.path().join("gh.log"))
                 .unwrap()
@@ -2248,7 +2250,7 @@ git rev-parse HEAD > "$LF_TEST_REPAIR_PROOF"
         let before = ticks();
         for i in 0..2 {
             if i == 1 {
-                wait(&|| {
+                wait(&err, || {
                     ticks() > before
                         && db
                             .query_row(
@@ -2280,27 +2282,11 @@ git rev-parse HEAD > "$LF_TEST_REPAIR_PROOF"
             )
             .unwrap();
         assert_eq!(deliveries, 1);
-        fs::write(worktree.join("feature.txt"), "repaired feature\n").unwrap();
-        assert!(Command::new("git")
-            .current_dir(&worktree)
-            .args(["commit", "-am", "Repair CI failure"])
-            .status()
-            .unwrap()
-            .success());
+        commit_repair();
         let join = command()
-            .env(
-                "LF_AGENT_CALLER",
-                serde_json::to_string(&attachment.caller(session.into(), None)).unwrap(),
-            )
-            .args([
-                "land",
-                "--no-wait",
-                "--strict",
-                "--title",
-                "waited-repair",
-                "--body",
-                "Repair-without-Desktop",
-            ])
+            .env("LF_AGENT_CALLER", &caller)
+            .args(land_args)
+            .arg("--no-wait")
             .output()
             .unwrap();
         assert!(
@@ -2309,7 +2295,7 @@ git rev-parse HEAD > "$LF_TEST_REPAIR_PROOF"
             String::from_utf8_lossy(&join.stderr)
         );
         fs::write(&proof, repo.head_sha()).unwrap();
-        wait(&|| {
+        wait(&err, || {
             db.query_row(
                 "SELECT count(*)=1 AND min(state)='merged' FROM pr_landings",
                 [],
@@ -2359,7 +2345,7 @@ git rev-parse HEAD > "$LF_TEST_REPAIR_PROOF"
     }
     // A bare run parks at review. Batch crosses the breakpoint and waits for end.
     let mut args = vec!["task", "run", "INF-123", "delivery-proof"];
-    if destination == "end" {
+    if graph_end {
         args.insert(0, "-b");
     }
     let mut waiter = Waiter(
@@ -2455,20 +2441,16 @@ git rev-parse HEAD > "$LF_TEST_REPAIR_PROOF"
             |row| row.get(0),
         )
         .unwrap();
-    assert_eq!(step, destination);
+    assert_eq!(step, if graph_end { "end" } else { "review" });
     // Short of `end` the Task waits at the review breakpoint.
-    let expected_state = if destination == "end" {
-        "done"
-    } else {
-        "active"
-    };
+    let expected_state = if graph_end { "done" } else { "active" };
     let state = tokio::runtime::Runtime::new()
         .unwrap()
         .block_on(fixture.store.task_state(&fixture.task.id))
         .unwrap();
     assert_eq!(
         state == loopflow_execution::durable::TaskState::Done,
-        destination == "end",
+        graph_end,
         "the Graph must settle completion before returning, without a status command"
     );
     let status = command()

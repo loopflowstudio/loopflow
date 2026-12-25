@@ -391,6 +391,7 @@ pub enum RepairLifetime {
 pub enum RepairAttempt {
     /// No repair responded yet, or one is still starting or running.
     Open,
+    HandedOff,
     /// Keep the old steer and its owner, but allow immediate reassignment.
     Released,
     /// The attempt concluded, or its startup exhausted its retries.
@@ -414,8 +415,8 @@ impl super::SqliteStore {
                      OR (responded_at IS NOT NULL AND repair_lf_process_id IS NULL AND repair_session_id IS NULL)
                      OR (repair_lf_process_id IS NOT NULL AND repair_finished_at IS NOT NULL AND repair_retries >= ?2),
                      COALESCE(repair_finished_at, responded_at / 1000000000, updated_at / 1000000000),
-                     repair_session_id IS NOT NULL AND repair_lf_process_id IS NULL
-                        AND (repair_finished_at IS NOT NULL OR green_at IS NOT NULL)
+                     repair_session_id IS NOT NULL AND repair_lf_process_id IS NULL,
+                     repair_finished_at IS NOT NULL OR green_at IS NOT NULL OR merged_at IS NOT NULL
                  FROM ci_incidents WHERE identity=?1",
                 params![identity, startup_retries],
                 |row| {
@@ -424,7 +425,11 @@ impl super::SqliteStore {
                             ended_at: row.get(1)?,
                         }
                     } else if row.get::<_, bool>(2)? {
-                        RepairAttempt::Released
+                        if row.get::<_, bool>(3)? {
+                            RepairAttempt::Released
+                        } else {
+                            RepairAttempt::HandedOff
+                        }
                     } else {
                         RepairAttempt::Open
                     })

@@ -511,20 +511,21 @@ mod tests {
             )
             .unwrap()
             .unwrap();
-        let observe =
-            |identity: &str| {
-                store
-            .conn
-            .lock()
-            .unwrap()
-            .execute(
+        let observe = |identity: &str| {
+            let conn = store.conn.lock().unwrap();
+            conn.execute(
                 "INSERT INTO ci_incidents(identity,landing_id,repo,pr_number,failed_head_sha,
-              failure_set_json,poll_observed_at,created_at,updated_at)
-              VALUES(?4,?1,?2,?3,'head-a','[]',1,1,1)",
-                params![claimed.id.as_str(), claimed.repo, claimed.pr_number, identity],
+                     failure_set_json,poll_observed_at,created_at,updated_at)
+                 VALUES(?4,?1,?2,?3,'head-a','[]',1,1,1)",
+                params![
+                    claimed.id.as_str(),
+                    claimed.repo,
+                    claimed.pr_number,
+                    identity
+                ],
             )
             .unwrap();
-            };
+        };
         observe("incident");
         let hand_over =
             |text| store.record_session_repair("incident", &claimed, &session, text, now);
@@ -543,7 +544,7 @@ mod tests {
         assert_eq!(repairs[0].session, session);
         assert_eq!(
             store.repair_attempt("incident", 0).unwrap(),
-            Some(RepairAttempt::Open)
+            Some(RepairAttempt::HandedOff)
         );
         let caller = || {
             store

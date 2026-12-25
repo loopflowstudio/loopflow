@@ -84,6 +84,29 @@ pub fn list() -> anyhow::Result<WorkspaceList> {
 
 /// A Workspace as the wire shows it.
 pub(super) fn project(facts: WorkspaceFacts) -> anyhow::Result<Workspace> {
+    Ok(project_with_repair(facts)?.0)
+}
+
+fn repair_sentence(facts: &WorkspaceFacts) -> Option<String> {
+    let landing = facts.landing.as_ref()?;
+    if landing.state.is_terminal() || landing.blocked_reason.is_some() {
+        return None;
+    }
+    let message = if let Some(wait) = &landing.repair_wait {
+        super::pr_landing::repair_wait_message(wait, crate::observe::now())
+    } else {
+        let (session, since) = facts.incident.as_ref()?.handoff.as_ref()?;
+        let elapsed = (crate::observe::now().unix_timestamp() - since).max(0) as u64;
+        let duration = super::git_operation::held_for(elapsed);
+        format!("repair handed to Session {session} {duration} ago")
+    };
+    Some(format!("PR #{} {message}.", landing.pr_number))
+}
+
+pub(super) fn project_with_repair(
+    facts: WorkspaceFacts,
+) -> anyhow::Result<(Workspace, Option<String>)> {
+    let repair = repair_sentence(&facts);
     let WorkspaceFacts {
         workspace,
         pr,
@@ -103,24 +126,10 @@ pub(super) fn project(facts: WorkspaceFacts) -> anyhow::Result<Workspace> {
         generation: l.generation,
         state: l.state,
         requested_head_sha: l.requested_head_sha,
-        sentence: l.blocked_reason.unwrap_or_else(|| {
-            if !l.state.is_terminal() {
-                if let Some(wait) = &l.repair_wait {
-                    let message =
-                        super::pr_landing::repair_wait_message(wait, crate::observe::now());
-                    return format!("PR #{} {message}.", l.pr_number);
-                }
-                if let Some((session, since)) = incident.as_ref().and_then(|i| i.handoff.as_ref()) {
-                    let elapsed = (crate::observe::now().unix_timestamp() - since).max(0) as u64;
-                    return format!(
-                        "PR #{} repair handed to Session {session} {} ago.",
-                        l.pr_number,
-                        super::git_operation::held_for(elapsed)
-                    );
-                }
-            }
-            format!("PR #{} landing is {}.", l.pr_number, l.state.as_str())
-        }),
+        sentence: l
+            .blocked_reason
+            .or_else(|| repair.clone())
+            .unwrap_or_else(|| format!("PR #{} landing is {}.", l.pr_number, l.state.as_str())),
     });
     let ci_incident = landing
         .as_ref()
@@ -132,7 +141,7 @@ pub(super) fn project(facts: WorkspaceFacts) -> anyhow::Result<Workspace> {
             failed_head_sha: incident.failed_head_sha,
             failing_checks: incident.failing_checks,
         });
-    Ok(Workspace {
+    let workspace = Workspace {
         id: workspace.id,
         work_id: workspace
             .work_id
@@ -152,7 +161,8 @@ pub(super) fn project(facts: WorkspaceFacts) -> anyhow::Result<Workspace> {
         ci_incident,
         primary_run_id,
         ended_at: workspace.ended_at.map(UnixSeconds),
-    })
+    };
+    Ok((workspace, repair))
 }
 
 pub(super) async fn prepare_new_checkout(

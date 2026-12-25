@@ -276,22 +276,13 @@ fn work_execution(facts: WorkFacts, sessions: Vec<SessionStatus>) -> anyhow::Res
             ))
         })
         .transpose()?;
-    let repair = facts.workspaces.iter().position(|workspace| {
-        workspace.landing.as_ref().is_some_and(|landing| {
-            !landing.state.is_terminal()
-                && (landing.repair_wait.is_some()
-                    || workspace
-                        .incident
-                        .as_ref()
-                        .is_some_and(|i| i.handoff.is_some()))
-        })
-    });
-    let workspaces = facts
-        .workspaces
-        .into_iter()
-        .map(super::workspace::project)
-        .collect::<anyhow::Result<Vec<_>>>()?;
-    let repairing = repair.and_then(|index| workspaces[index].landing.as_ref());
+    let mut repair = None;
+    let mut workspaces = Vec::with_capacity(facts.workspaces.len());
+    for facts in facts.workspaces {
+        let (workspace, sentence) = super::workspace::project_with_repair(facts)?;
+        repair = repair.or(sentence);
+        workspaces.push(workspace);
+    }
     let person_checkpoint = facts.checkpoints.iter().find(|checkpoint| {
         checkpoint.addressee == CheckpointParty::Person && checkpoint.answer.is_none()
     });
@@ -324,8 +315,8 @@ fn work_execution(facts: WorkFacts, sessions: Vec<SessionStatus>) -> anyhow::Res
             }
         ),
         (false, None, Some(landing)) => format!("Landing blocked: {}", landing.sentence),
-        (false, None, None) => match (repairing, &primary_run, workspaces.first()) {
-            (Some(landing), _, _) => landing.sentence.clone(),
+        (false, None, None) => match (repair, &primary_run, workspaces.first()) {
+            (Some(sentence), _, _) => sentence,
             (_, Some((_, sentence)), _) => sentence.clone(),
             (_, None, Some(workspace)) => format!("Checked out at {}.", workspace.path),
             (_, None, None) if !sessions.is_empty() => "A Session is here.".into(),

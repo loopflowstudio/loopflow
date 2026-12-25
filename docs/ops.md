@@ -33,32 +33,26 @@ https://github.com/acme/app/pull/1972
 Pull request merged; Task completion can proceed.
 ```
 
-The watcher checks GitHub every 15 seconds. For a failed required check,
-required integration, or an evicted merge request, repair follows whoever holds
-the checkout so two agents never edit it at once:
+The watcher checks GitHub every 15 seconds. When a required check fails,
+GitHub requires integration, or a merge request leaves the queue, the watcher
+checks who holds the checkout.
 
-- **Open interactive conversation (only live work in the checkout):** works for
-  both a Task's primary conversation and a standalone chat in an unbound
-  checkout. The watcher hands the failure to that Session once as an
-  `after_turn` steer (preferring the Task's primary conversation, else the most
-  recently opened). If the conversation is idle and `lf server` is running with
-  no unsent terminal draft, `lf server` wakes it; if it is mid-turn, the steer
-  waits in its queue until the turn ends. One steer is sent per `(failed head,
-  failing checks)` incident while that Session stays open.
-  - If the agent running `lf land` receives the repair, the command exits
-    non-zero and prints the failed head and checks so the agent can act in
-    the same turn. The landing stays in `Watching`. After fixing and testing,
-    run `lf commit` and `lf land` again to rejoin it and resume watching.
-  - If a separate watcher handed over the repair, it keeps watching. Run
-    `lf commit` and `lf land --no-wait` to re-arm that landing.
-- **Other live work in the checkout (Flow Run, batch Session, or unresolved
-  Process):** repair waits even if an idle interactive conversation is also
-  open. Wait time starts when repair first defers and keeps counting if one
-  blocking Process is replaced by another; it clears once repair hands off,
-  starts `ci-fix`, or the failure clears. When that work ends, the next check
-  hands off to an open conversation or launches `ci-fix`.
-- **Unheld checkout, or after a holding conversation closes without pushing a
-  fix:** the watcher launches a detached `ci-fix` batch run.
+- A Flow Run, batch Session, or unresolved Process makes repair wait, even
+  with an idle chat open. The clock keeps counting across changes of blocker
+  until repair starts, a Session takes over, or the failure clears.
+- If only interactive Sessions remain, the watcher sends one `after_turn`
+  steer per incident to the Task's primary conversation if present. Otherwise
+  it chooses the most recently opened chat, including in unbound checkouts.
+  The steer waits for the current turn to end. With no unsent terminal
+  draft, `lf server` can wake an idle Session.
+- If nobody holds the checkout, the watcher launches a detached `ci-fix`.
+  This includes the next check after the last chat closes without a fix.
+
+If the Session running `lf land` receives the repair, the command exits non-zero and prints
+the failed head and checks. The landing stays in `Watching`. Fix and test,
+then run `lf commit` and `lf land` again to resume watching. If a separate
+watcher sent the steer, it keeps watching. Run `lf commit` and
+`lf land --no-wait` to re-arm the same landing.
 
 ```text
 $ lf work show LOO-12

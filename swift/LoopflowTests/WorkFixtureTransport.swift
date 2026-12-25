@@ -15,6 +15,7 @@ actor WorkFixtureTransport: WorkTransport {
     private let routingSeed: ConfigExplain
     private let fixtureUsage: UsageReport
     private var usageSeries: RepositoryUsageSeries?
+    private var membership: Portfolio?
     private(set) var portfolioChanges: [PortfolioChange] = []
     private(set) var continuedRuns: [(WorkId, String?)] = []
     private var routeChanges: [WorkId: [String: ConfigValue]] = [:]
@@ -818,7 +819,10 @@ extension WorkFixtureTransport {
         return fixtureUsage
     }
 
-    func reportUsage(_ series: RepositoryUsageSeries) { usageSeries = series }
+    func reportUsage(_ series: RepositoryUsageSeries, portfolio: Portfolio? = nil) {
+        usageSeries = series
+        membership = portfolio
+    }
 
     func repositoryUsage(asOf: UnixSeconds) throws -> RepositoryUsageSeries {
         callCount += 1
@@ -828,6 +832,7 @@ extension WorkFixtureTransport {
 
     func portfolio() throws -> Portfolio {
         callCount += 1
+        if let membership { return membership }
         return try Self.decode(loadFixture("portfolio.json"))
     }
 

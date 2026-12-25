@@ -290,7 +290,7 @@ struct PortfolioFixture {
     var tree: WorkTreeProjection { WorkTreeProjection(works: list.works, machines: machines) }
 
     init(attended: Bool = false, conductor: Bool = false, largeCatalog: Bool = true,
-         deskId: String = "desk", stoppedRun: RunState? = nil) throws {
+         deskId: String = "desk", stoppedRun: RunState? = nil, studioSelected: Bool = false) throws {
         typealias Fields = [String: Any]
         let work = try loadFixture("contract_work.json")
         var body = try #require(work["list"] as? Fields)
@@ -371,7 +371,9 @@ struct PortfolioFixture {
             report.stateReach = .live
             return report
         }
-        records.append(["repository_id": studio, "path": "/src/app", "standing": "not_selected", "sentence": "Excluded."])
+        records.append(["repository_id": studio, "path": "/src/app",
+                        "standing": studioSelected ? "current" : "not_selected",
+                        "sentence": studioSelected ? "Checkout at /src/app." : "Excluded."])
         var away = try machine("Away", [["repository_id": "repo_test", "path": "/src/test", "standing": "current",
                                         "sentence": "Checkout at /src/test."]], [execution("stale", "working")])
         away.stateReach = .unreachable(lastSeenAt: nil, reason: "Offline")

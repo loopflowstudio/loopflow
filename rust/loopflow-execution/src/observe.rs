@@ -29,6 +29,8 @@ use fs::FsWatcher;
 pub(crate) use fs::{watch_checkout_paths, FsWatchGuard};
 pub use models::harness_catalog;
 
+use loopflow_model::contract::FileAccess;
+
 use crate::ops::task::TaskFileInventory;
 use crate::process::OsProcess;
 
@@ -80,6 +82,7 @@ impl FactWatcher for tokio::sync::Notify {
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 enum Fact {
+    FileAccess,
     CheckoutFiles(PathBuf),
     Git(PathBuf, Vec<String>),
     GitTracked(PathBuf, PathBuf, PathBuf),
@@ -124,6 +127,7 @@ struct FileMetadata {
 
 #[derive(Debug, Clone)]
 enum Answer {
+    FileAccess(Option<FileAccess>),
     CheckoutFiles(Result<Arc<TaskFileInventory>, Failure>),
     Output(Result<Output, Failure>),
     Tracked(Result<bool, Failure>),
@@ -152,6 +156,7 @@ impl PartialEq for Answer {
             }
             (Self::Output(Err(a)), Self::Output(Err(b))) => a == b,
             (Self::CheckoutFiles(a), Self::CheckoutFiles(b)) => a == b,
+            (Self::FileAccess(a), Self::FileAccess(b)) => a == b,
             (Self::File(a), Self::File(b)) => a == b,
             (Self::Directory(a), Self::Directory(b)) => a == b,
             (Self::Bytes(a), Self::Bytes(b)) => a == b,
@@ -284,6 +289,7 @@ impl Fact {
                 }
                 Answer::Output(retained(command.output()))
             }
+            Self::FileAccess => Answer::FileAccess(crate::file_access::probe()),
             Self::File(path) => Answer::File(retained(std::fs::read_to_string(path))),
             Self::Directory(path) => Answer::Directory(retained((|| {
                 let mut paths = std::fs::read_dir(path)?
@@ -1085,10 +1091,9 @@ impl Cache {
                     (false, None)
                 }
                 Some(current) => (true, Some(current)),
-                // Unheld Git facts are not background-refreshed or FS-watched;
-                // observe fresh once per reading so explicit diffs/changes
-                // never return a stale answer after a file write.
-                None if matches!(fact, Fact::Git(..)) => {
+                // Explicit reads must see edits and System Settings changes
+                // immediately, even within the refresh interval.
+                None if matches!(fact, Fact::Git(..) | Fact::FileAccess) => {
                     (observed.observed_by_reading != reading_id, None)
                 }
                 // A one-shot OpenCode read must see WAL commits even when the
@@ -1360,6 +1365,14 @@ pub(crate) fn checkout_files(path: &Path) -> io::Result<Arc<TaskFileInventory>> 
         unreachable!("checkout files returns an inventory")
     };
     restored(answer)
+}
+
+/// The access a new holder would have on this Machine.
+pub fn file_access() -> Option<FileAccess> {
+    let Answer::FileAccess(answer) = read(Fact::FileAccess) else {
+        unreachable!("file access returns the holder probe")
+    };
+    answer
 }
 
 pub fn git(path: &Path, args: &[&str]) -> io::Result<Output> {

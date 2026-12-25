@@ -1277,7 +1277,16 @@ fn main() -> std::process::ExitCode {
     loopflow_execution::transport::initialize();
     // The holder outlives servers and installs. It writes no journal trace
     // and opens no store, so it runs before any of that is set up.
-    if std::env::args().skip(1).eq(["holder", "run"]) {
+    #[cfg(target_os = "macos")]
+    if std::env::args_os().skip(1).eq(["holder", "file-access"]) {
+        let access = loopflow_execution::file_access::probe_current_process();
+        println!(
+            "{}",
+            serde_json::to_string(&access).expect("file access serializes")
+        );
+        return std::process::ExitCode::SUCCESS;
+    }
+    if std::env::args_os().skip(1).eq(["holder", "run"]) {
         return match loopflow_execution::terminal_holder::run() {
             Ok(()) => std::process::ExitCode::SUCCESS,
             Err(error) => {

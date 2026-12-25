@@ -87,7 +87,7 @@ pub(super) fn task_tracker_actions_in(
     tasks: &[TaskId],
 ) -> StoreResult<HashMap<TaskId, TrackerActions>> {
     let ids = ids_json(tasks.iter().map(TaskId::as_str));
-    let link = crate::work::ancestry::nearest_project_link("t.id", "NULL");
+    let link = crate::work::ancestry::inherited_project_link("t.id", "NULL");
     let mut statement = conn.prepare_cached(&format!(
         "SELECT t.id,w.repo,(SELECT p.id FROM projects p WHERE p.wave_id=l.work_id
              ORDER BY p.id='proj_' || replace(p.wave_id,'-','') DESC,p.created_at,p.id LIMIT 1)

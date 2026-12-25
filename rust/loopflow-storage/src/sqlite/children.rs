@@ -1212,14 +1212,13 @@ impl SqliteStore {
         external: &str,
     ) -> StoreResult<String> {
         let conn = self.conn.lock().expect("store mutex poisoned");
-        let handle = super::work_records::project_handle("l.work_id");
-        let mut query = conn.prepare_cached(&format!(
+        let mut query = conn.prepare_cached(
             "SELECT COALESCE((
-                 SELECT {handle} FROM repository_plans r JOIN work_links l ON l.repo_id=r.id
+                 SELECT l.work_id FROM repository_plans r JOIN work_links l ON l.repo_id=r.id
                  WHERE r.repo=?1 AND r.selected=1 AND l.provider=?2 AND l.external_id=?3
                    AND l.domain='tracker' AND l.external_kind='project' AND l.unlinked_at IS NULL
-             ),?4)"
-        ))?;
+             ),?4)",
+        )?;
         Ok(query.query_row(
             params![
                 repo,
@@ -1362,7 +1361,7 @@ pub(super) fn tracker_states_in(
         .filter(|task| task.tracker_id.is_some())
         .map(|task| &task.id)
         .collect();
-    let link = crate::work::ancestry::nearest_project_link("t.id", "i.tracker");
+    let link = crate::work::ancestry::inherited_project_link("t.id", "i.tracker");
     let local_area = crate::work::ancestry::nearest_area("t.id");
     let mut statement = conn.prepare_cached(&format!(
             "SELECT t.id,i.observed_at,

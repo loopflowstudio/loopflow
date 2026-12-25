@@ -964,6 +964,12 @@ fn queue_work_changes(
             PlanField::DueDate(value) => WorkValue::TaskDueDate(value.clone()),
             PlanField::DeletedAt(value) => WorkValue::TaskDeletedAt(*value),
             PlanField::Parent(parent) => {
+                super::tracker_actions::queue_reparent(
+                    conn,
+                    id,
+                    field!(before, Parent).and_then(Option::as_ref),
+                    parent.as_ref(),
+                )?;
                 let parent = parent
                     .as_ref()
                     .map(|parent| {
@@ -1071,7 +1077,8 @@ pub(super) fn apply_link_in(
         let mut query = conn.prepare_cached(
             "UPDATE work_links SET unlinked_at=unixepoch(),updated_at=unixepoch()
              WHERE id<>?5 AND id IN (
-                SELECT id FROM work_links WHERE work_id=?1 AND domain=?2 AND unlinked_at IS NULL
+                SELECT id FROM work_links WHERE work_id=?1 AND domain=?2 AND provider=?3
+                    AND external_kind=?7 AND unlinked_at IS NULL
                 UNION
                 SELECT id FROM work_links WHERE repo_id=?6 AND domain=?2 AND provider=?3
                 AND external_id=?4 AND unlinked_at IS NULL
@@ -1085,7 +1092,8 @@ pub(super) fn apply_link_in(
                     binding.provider,
                     binding.external_id,
                     id,
-                    repository
+                    repository,
+                    binding.external_kind
                 ],
                 |row| {
                     Ok((
@@ -1225,7 +1233,7 @@ pub(super) fn read_project(
     Ok(())
 }
 
-/// The released Project handle attached to a Work, used in tracker action payloads.
+/// The released Project handle for readers that still use projects.id.
 pub(super) fn project_handle(work: &str) -> String {
     format!(
         "(SELECT p.id FROM projects p WHERE p.wave_id={work}
@@ -1256,7 +1264,7 @@ impl SqliteStore {
         tracker: crate::planning_sync::TrackerKind,
     ) -> StoreResult<Option<String>> {
         let conn = self.conn.lock().expect("store mutex poisoned");
-        let link = crate::work::ancestry::nearest_project_link("?1", "?2");
+        let link = crate::work::ancestry::inherited_project_link("?1", "?2");
         let mut query = conn.prepare_cached(&format!(
             "SELECT external_id FROM work_links WHERE id={link}"
         ))?;

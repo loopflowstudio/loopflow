@@ -961,6 +961,26 @@ fn existing_asana_projects_take_nested_work_by_gid() {
                 .unwrap()
                 .is_none());
         });
+        let moved = comment_task(repo, "Already filed");
+        fixture
+            .store
+            .sqlite
+            .save_work(
+                &WorkId::parse(moved.id.as_str()).unwrap(),
+                &[PlanField::Parent(Some(id.clone()))],
+                Some(Asana),
+            )
+            .unwrap();
+        crate::ops::task::task_sync(repo, moved.id.as_str()).unwrap();
+        let task = mirrored(runtime, &state, moved.tracker_id.as_ref().unwrap().as_str());
+        assert!(
+            task["memberships"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|entry| entry["project"]["gid"] == gid),
+            "{task}"
+        );
         let saved = crate::ops::task::task_create(
             repo,
             None,

@@ -232,6 +232,7 @@ fn save_work_project(
             ],
             WriteOrigin::Tracker,
         )?;
+        tracker_actions::queue_membership(&tx, work, tracker, Some(&project.id), false)?;
         if let Some(released) = released {
             tracker_actions::retire_stranded_tasks_in(&tx, &released)?;
         }
@@ -764,7 +765,7 @@ fn apply_items(
              i.branch_name,i.team_id,
              i.assignee,i.due_date,
              i.state,i.completed,
-             i.completed_at FROM arriving a
+             i.completed_at,binding.work_id FROM arriving a
          CROSS JOIN tracker_items i ON (i.repo,i.tracker,i.id)=(?1,?2,a.value)
          JOIN repository_plans r ON r.repo=i.repo AND r.selected=1
          LEFT JOIN work_links binding ON binding.repo_id=r.id AND binding.external_id=i.project_id
@@ -787,8 +788,9 @@ fn apply_items(
                 row.get::<_, i64>(1)?,
                 row.get::<_, String>(3)?,
                 row.get::<_, Option<String>>(4)?,
+                row.get::<_, Option<String>>(2)?,
+                row.get::<_, Option<String>>(17)?,
                 vec![
-                    Edit::TaskProject(row.get(2)?),
                     Edit::TaskLinearId(Some(row.get(3)?)),
                     Edit::TaskIdentifier(row.get(5)?),
                     Edit::TaskTitle(Some(row.get(6)?)),
@@ -809,13 +811,16 @@ fn apply_items(
         })?
         .collect::<Result<Vec<_>, _>>()?;
     drop(query);
-    for (existing, observed_at, external, revision, mut edits, disposition) in observations {
+    for (existing, observed_at, external, revision, handle, project, mut edits, disposition) in
+        observations
+    {
         let id = existing.as_ref().map_or_else(
             || loopflow_model::durable::TaskId::from_issue(&external),
             loopflow_model::durable::TaskId::from_raw,
         );
         edits.push(Edit::Disposition(disposition.clone()));
         if existing.is_some() {
+            edits.push(Edit::TaskProject(project));
             let retired = tracker_actions::reconcile_in(
                 tx,
                 &tracker_actions::ActionOwner::Task(id.clone()),
@@ -824,8 +829,11 @@ fn apply_items(
                 state_history,
             )?;
             record_retirements(tx, &id, &retired, Some(&disposition))?;
-            edits.retain(|edit| !matches!(edit, Edit::TaskRank(_)));
+            edits.retain(|edit| !matches!(edit, Edit::TaskRank(_) | Edit::TaskProject(_)));
         }
+        // Reconcile against Work IDs, then project the observed link into the
+        // released tasks.project_id foreign key. Placement lives on parent_task_id.
+        edits.push(Edit::TaskProject(handle));
         planning_write::create(
             tx,
             repo,
@@ -848,7 +856,7 @@ fn observe_placement(
     tracker: &str,
     item_ids: &str,
 ) -> StoreResult<()> {
-    let inherited = crate::work::ancestry::nearest_project_link("t.id", "i.tracker");
+    let inherited = crate::work::ancestry::inherited_project_link("t.id", "i.tracker");
     let mut query = tx.prepare_cached(&format!(
         "WITH arriving AS (SELECT value FROM json_each(?3)), affected AS (
              SELECT value FROM arriving UNION
@@ -902,6 +910,10 @@ fn observe_placement(
     drop(query);
     for placement in placements {
         let id = placement.work;
+        if placement.project_parent.as_deref() == Some(id.as_str()) {
+            tracker_actions::enqueue_change(tx, "tasks", id.as_str(), &Edit::TaskProject(None))?;
+            continue;
+        }
         let parent = if let Some(observed) = placement.observed_parent {
             let mut edits = [Edit::TaskParent(observed)];
             let retired = tracker_actions::reconcile_in(
@@ -1517,6 +1529,111 @@ mod tests {
             store.task(&parent.id).unwrap().unwrap().wave_id,
             parent.wave_id
         );
+    }
+
+    #[test]
+    fn membership_stops_below_nested_project_owners_and_repairs_self_placement() {
+        use crate::planning_sync::TrackerKind::{Asana, Linear};
+        use crate::sqlite::tracker_actions::{ActionOwner, ActionPhase};
+        use loopflow_model::{
+            durable::TaskId,
+            id::WorkId,
+            plan::{PlanField, WorkValue},
+        };
+
+        for tracker in [Linear, Asana] {
+            let dir = tempfile::tempdir().unwrap();
+            let store = crate::test_fixture::open(&dir.path().join("db")).unwrap();
+            let repo = "/repo";
+            let root = crate::test_fixture::repository(&store, repo);
+            let observe = |id: &WorkId, project: Option<&str>, at| {
+                let mut issue = inventory().items.remove(0);
+                issue.id = id.to_string();
+                issue.identifier = format!("FIX-{id}");
+                issue.state = Some("unstarted".into());
+                issue.project_id = project.map(str::to_owned);
+                super::accept_linear_issue_in(&store, repo, &issue, None, at, tracker).unwrap();
+            };
+            let file = |parent: &WorkId| {
+                let id = WorkId::parse(TaskId::new().as_str()).unwrap();
+                observe(&id, None, 1);
+                store
+                    .save_work(
+                        &id,
+                        &[PlanField::Parent(Some(parent.clone()))],
+                        Some(tracker),
+                    )
+                    .unwrap();
+                id
+            };
+            let root = WorkId::parse(root.as_str()).unwrap();
+            let outer = file(&root);
+            let sibling = file(&root);
+            store
+                .update_work(
+                    &outer,
+                    &[PlanField::ShortName(Some("outer".into()))],
+                    Some(tracker),
+                    Some(1),
+                )
+                .unwrap();
+            let inner = file(&outer);
+            let child = file(&inner);
+            let link = |work, external: &str| {
+                let mut remote = inventory().project;
+                remote.id = external.into();
+                super::link_work_project(&store, work, &remote, 2, tracker, true).unwrap();
+            };
+            link(&inner, "inside");
+            link(&outer, "outside");
+            let queued = |id: &WorkId| {
+                store
+                    .tracker_actions_for(&ActionOwner::Task(TaskId::from_raw(id.as_str())))
+                    .unwrap()
+                    .into_iter()
+                    .filter(|a| {
+                        a.subject.as_deref() == Some("task_project")
+                            && a.phase == ActionPhase::Queued
+                    })
+                    .collect::<Vec<_>>()
+            };
+            let moves = |id: &WorkId| {
+                queued(id)
+                    .into_iter()
+                    .map(|a| {
+                        let mut value: WorkValue = serde_json::from_value(a.value).unwrap();
+                        value.canonicalize().unwrap();
+                        let WorkValue::TaskProject(Some(work)) = value else {
+                            panic!("missing destination")
+                        };
+                        store
+                            .work_project(&WorkId::parse(&work).unwrap(), tracker)
+                            .unwrap()
+                            .unwrap()
+                    })
+                    .collect::<Vec<_>>()
+            };
+            assert!(moves(&outer).is_empty());
+            assert_eq!(moves(&inner), ["outside"]);
+            assert_eq!(moves(&child), ["inside"]);
+            assert!(store.attempt_tracker_action(&queued(&inner)[0]).unwrap());
+            observe(&inner, Some("outside"), 3);
+            assert!(moves(&inner).is_empty());
+            observe(&inner, Some("inside"), 4);
+            assert_eq!(
+                store.work_by_id(&inner).unwrap().unwrap().parent_id,
+                Some(outer.clone())
+            );
+            assert_eq!(moves(&inner), ["outside"]);
+            store
+                .save_work(
+                    &sibling,
+                    &[PlanField::Parent(Some(outer.clone()))],
+                    Some(tracker),
+                )
+                .unwrap();
+            assert_eq!(moves(&sibling), ["outside"]);
+        }
     }
 
     #[test]

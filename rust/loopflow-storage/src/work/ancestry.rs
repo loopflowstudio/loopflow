@@ -397,9 +397,17 @@ pub(crate) fn nearest_released_wave(start: &str) -> String {
 }
 
 pub(crate) fn nearest_project_link(start: &str, provider: &str) -> String {
+    project_link(start, provider, 0)
+}
+
+pub(crate) fn inherited_project_link(start: &str, provider: &str) -> String {
+    project_link(start, provider, 1)
+}
+
+fn project_link(start: &str, provider: &str, min_depth: u8) -> String {
     format!(
         "({} SELECT link.id FROM lineage a CROSS JOIN work_links link ON link.work_id=a.id
-          WHERE link.domain='tracker' AND link.external_kind='project' AND link.unlinked_at IS NULL
+          WHERE a.depth>={min_depth} AND link.domain='tracker' AND link.external_kind='project' AND link.unlinked_at IS NULL
             AND ({provider} IS NULL OR link.provider={provider})
           ORDER BY a.depth,link.provider LIMIT 1)",
         lineage(start),
@@ -410,14 +418,16 @@ pub(crate) fn nearest_project_link(start: &str, provider: &str) -> String {
 /// links. A nested link for that tracker starts a separate Project.
 pub(crate) fn placement_subtree(root: &str, provider: &str) -> String {
     format!(
-        "WITH RECURSIVE placement(id,repository_id) AS (
-             SELECT id,repository_id FROM tasks WHERE id={root}
+        "WITH RECURSIVE placement(id,repository_id,short_name) AS (
+             SELECT child.id,child.repository_id,child.short_name FROM tasks owner
+             CROSS JOIN tasks child ON child.parent_task_id=owner.id
+             WHERE owner.id={root} AND child.repository_id=owner.repository_id
              UNION ALL
-             SELECT child.id,child.repository_id FROM placement parent
+             SELECT child.id,child.repository_id,child.short_name FROM placement parent
              CROSS JOIN tasks child ON child.parent_task_id=parent.id
              WHERE child.repository_id=parent.repository_id
-               AND CASE WHEN {provider} IS NULL THEN child.short_name IS NULL
-                   ELSE NOT EXISTS(SELECT 1 FROM work_links l WHERE l.work_id=child.id
+               AND CASE WHEN {provider} IS NULL THEN parent.short_name IS NULL
+                   ELSE NOT EXISTS(SELECT 1 FROM work_links l WHERE l.work_id=parent.id
                        AND l.domain='tracker' AND l.external_kind='project'
                        AND l.provider={provider} AND l.unlinked_at IS NULL) END
          )"

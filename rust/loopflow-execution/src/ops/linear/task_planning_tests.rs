@@ -519,7 +519,7 @@ fn a_lost_reply_distinguishes_retired_and_unlinked_projects_from_no_project() {
             for (external, expected) in [
                 (
                     Some("project-1"),
-                    Some(task.project_id.as_ref().unwrap().to_string()),
+                    Some(task.wave_id.as_ref().unwrap().to_string()),
                 ),
                 (Some("unlinked"), Some("unlinked".into())),
                 (None, None),
@@ -1836,7 +1836,7 @@ fn a_work_project_recovers_its_create_and_admits_a_direct_issue_without_a_projec
                 .await
                 .unwrap();
             let links = sqlite.work_links(&issue_work.id).unwrap();
-            assert!(!links
+            assert!(links
                 .iter()
                 .any(|link| link.kind == "issue" && link.work_id == issue_work.id));
             assert!(links

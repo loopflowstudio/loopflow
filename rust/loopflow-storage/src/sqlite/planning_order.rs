@@ -15,7 +15,7 @@ use crate::{StoreError, StoreResult};
 use loopflow_model::durable::ProjectId;
 
 pub(super) fn reorder_in(conn: &Connection, task: &Task, rank: u32) -> StoreResult<()> {
-    let (work, provider) = scope_for_work(conn, task.id.as_str())?;
+    let (work, provider) = scope_for_work(conn, task.id.as_str(), "t.parent_task_id")?;
     let mut order = members_in(conn, &work, provider.as_deref())?;
     let from = order
         .iter()
@@ -36,7 +36,7 @@ pub(super) fn reorder_in(conn: &Connection, task: &Task, rank: u32) -> StoreResu
 }
 
 pub(super) fn next_rank(conn: &Connection, parent: &str) -> StoreResult<u32> {
-    let (work, provider) = scope_for_work(conn, parent)?;
+    let (work, provider) = scope_for_work(conn, parent, "t.id")?;
     let placement = placement_subtree("?1", "?2");
     Ok(conn
         .prepare_cached(&format!(
@@ -47,9 +47,13 @@ pub(super) fn next_rank(conn: &Connection, parent: &str) -> StoreResult<u32> {
         .query_row(params![work, provider], |row| row.get(0))?)
 }
 
-fn scope_for_work(conn: &Connection, id: &str) -> StoreResult<(String, Option<String>)> {
-    let link = nearest_project_link("t.id", "NULL");
-    let area = nearest_area("t.id");
+fn scope_for_work(
+    conn: &Connection,
+    id: &str,
+    start: &str,
+) -> StoreResult<(String, Option<String>)> {
+    let link = nearest_project_link(start, "NULL");
+    let area = nearest_area(start);
     Ok(conn
         .prepare_cached(&format!(
             "SELECT COALESCE(l.work_id,{area},t.repository_id),l.provider

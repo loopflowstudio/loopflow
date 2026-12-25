@@ -10,13 +10,13 @@ use serde_json::{json, Value};
 
 use super::{completed, rich_text, AsanaClient, Task, IDENTITY_LABEL};
 use crate::ops::tracker::{
-    creation_id, ingest_task, issue_project, message, now, observed_task, opening_state,
-    remote_parent, remote_project, remote_task, target_state, value, values, MutationReply, Sent,
+    creation_id, ingest_task, issue_project, membership_project, message, now, observed_task,
+    opening_state, remote_parent, remote_task, target_state, value, values, MutationReply, Sent,
     TrackerError,
 };
 use crate::ops::OpsResult;
 use crate::store::Store;
-use loopflow_model::durable::{ProjectId, TaskId};
+use loopflow_model::durable::TaskId;
 use loopflow_model::plan::{ProjectStatus, WorkValue};
 use loopflow_storage::planning::rules::Observed;
 use loopflow_storage::planning::TrackerProject;
@@ -288,10 +288,9 @@ impl AsanaClient {
 
     /// The Asana project gid mirroring Loopflow Project `project`.
     async fn mirrored(&self, store: &Store, project: &str) -> OpsResult<String> {
-        let project = ProjectId::parse(project).map_err(message)?;
-        let id = remote_project(
+        let id = membership_project(
             store,
-            &project,
+            project,
             loopflow_storage::planning_sync::TrackerKind::Asana,
         )
         .await?;

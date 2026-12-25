@@ -1170,11 +1170,11 @@ repeat `lf work link add` for the same Work.
 
 - **Issue and Project links coexist.** Linking a Project onto Work that already
   has a tracker issue keeps both links intact.
-- **Descendant-only membership.** A Project linked to Work `E` holds `E`'s
-  descendants (stopping at any nested Work that links its own Project for that
-  tracker), never `E`'s own issue. `E`'s issue stays in the closest Project
-  linked on a strict ancestor — or as a Linear Team issue / Asana repository
-  team task if no ancestor links a Project.
+- **Descendant-only membership.** An issue belongs to the closest Project
+  linked above it for that tracker. If a child links its own Project, its
+  issue stays in the outer Project and its descendants use the child's Project.
+  With no Project above it, the issue stays on the Linear Team or in the
+  Asana repository team project.
 - **Project edits and moves.** On Linear, editing a Project-linked Work's name,
   title, description, status, or child board order syncs to its Project (Asana
   mirrors Projects once at creation while still syncing descendant membership).

@@ -9,9 +9,9 @@ use serde_json::{json, Value};
 
 use super::{parse_project_document, LinearClient, LinearError, LinearResult, OrderedIssue};
 use crate::ops::tracker::{
-    creation_id, ingest_project_readback, ingest_task, issue_project, message, now,
-    observed_project, observed_task, opening_state, remote_parent, remote_project, remote_task,
-    repository_scope, target_state, value, values, MutationReply, Sent,
+    creation_id, ingest_project_readback, ingest_task, issue_project, membership_project, message,
+    now, observed_project, observed_task, opening_state, remote_parent, remote_project,
+    remote_task, repository_scope, target_state, value, values, MutationReply, Sent,
 };
 use crate::ops::OpsResult;
 use crate::store::Store;
@@ -675,9 +675,8 @@ async fn project_id(store: &Store, project: Option<&str>) -> OpsResult<Option<St
     let Some(project) = project else {
         return Ok(None);
     };
-    let project = ProjectId::parse(project).map_err(message)?;
     Ok(Some(
-        remote_project(store, &project, TrackerKind::Linear).await?,
+        membership_project(store, project, TrackerKind::Linear).await?,
     ))
 }
 

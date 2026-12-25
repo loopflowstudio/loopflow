@@ -841,6 +841,21 @@ mod tests {
     }
 
     #[test]
+    fn project_membership_seeks_ancestors_and_descendants_by_index() {
+        let (_home, store, _) = crate::test_fixture::store_with_task();
+        let inherited = crate::work::ancestry::inherited_project_link("?1", "?2");
+        let placement = crate::work::ancestry::placement_subtree("?1", "?2");
+        let scans = growing_scans(
+            &store,
+            &[
+                format!("SELECT {inherited}"),
+                format!("{placement} SELECT id FROM placement"),
+            ],
+        );
+        assert!(scans.is_empty(), "{}", scans.join("\n"));
+    }
+
+    #[test]
     fn work_name_and_link_selectors_resolve_by_index() {
         let (_home, store, task_id) = crate::test_fixture::store_with_task();
         let task = store.task(&task_id).unwrap().expect("fixture task");

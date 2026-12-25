@@ -3106,6 +3106,20 @@ esac
     };
     let mut graph = run(&["flow", "run", "survivor"]).spawn().unwrap();
     wait_for("command started", || home.join("entered").exists());
+    let db = rusqlite::Connection::open_with_flags(
+        home.join("loopflow.db"),
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+    )
+    .unwrap();
+    // The child can enter its shim before the carrier commits its PID.
+    wait_for("command PID recorded", || {
+        db.query_row(
+            "SELECT EXISTS(SELECT 1 FROM run_steps WHERE ended_at IS NULL AND pid IS NOT NULL)",
+            [],
+            |row| row.get::<_, bool>(0),
+        )
+        .unwrap()
+    });
     graph.kill().unwrap();
     graph.wait().unwrap();
     let list = lf_json(repo, home, &["run", "ls", "--json"]);

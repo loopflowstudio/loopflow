@@ -1,19 +1,11 @@
 use std::path::Path;
 use std::process::Command;
 
+use loopflow_storage::work::task::TaskPr;
+
 use crate::ops::error::{OpsError, OpsResult};
-use crate::ops::progress::Progress;
 
-pub(crate) async fn abandon_prepared(
-    deletion: super::wt::BranchDeletion,
-    progress: &impl Progress,
-) -> OpsResult<()> {
-    close_pr(&deletion.repo, &deletion.branch)?;
-    super::task::record_abandoned_pr(&deletion.repo, &deletion.branch).await?;
-    super::wt::apply_delete(deletion, progress)
-}
-
-pub(crate) fn branch_prs(repo: &Path, branch: &str) -> OpsResult<Vec<(u64, String)>> {
+pub(crate) fn close_prs(repo: &Path, branch: &str, recorded: Option<&TaskPr>) -> OpsResult<()> {
     let output = Command::new("gh")
         .args([
             "pr",
@@ -49,7 +41,7 @@ pub(crate) fn branch_prs(repo: &Path, branch: &str) -> OpsResult<Vec<(u64, Strin
     }
     let owner = crate::repository::RepoId::discover(repo)
         .map_err(|error| OpsError::Message(error.to_string()))?;
-    let prs: Vec<PullRequest> = serde_json::from_slice(&output.stdout)
+    let mut prs: Vec<PullRequest> = serde_json::from_slice(&output.stdout)
         .map_err(|error| OpsError::Message(format!("invalid GitHub PR response: {error}")))?;
     if prs.len() == 1000 {
         return Err(OpsError::Message(
@@ -64,25 +56,24 @@ pub(crate) fn branch_prs(repo: &Path, branch: &str) -> OpsResult<Vec<(u64, Strin
             "open PR has unavailable head repository; deletion was not attempted".into(),
         ));
     }
-    Ok(prs
-        .into_iter()
-        .filter(|pr| {
-            pr.head_repository
-                .as_ref()
-                .is_some_and(|head| head.name_with_owner.eq_ignore_ascii_case(owner.as_str()))
-        })
-        .map(|pr| (pr.number, pr.state))
-        .collect())
-}
-
-pub(crate) fn close_pr(repo: &Path, branch: &str) -> OpsResult<()> {
-    let prs = branch_prs(repo, branch)?;
-    if !prs.iter().any(|(_, state)| state == "OPEN")
-        && prs.iter().any(|(_, state)| state == "MERGED")
-    {
-        return Err(OpsError::Message(format!("{branch} has a merged PR; use wt delete to remove its checkout while preserving the merge outcome")));
+    prs.retain(|pr| {
+        pr.head_repository
+            .as_ref()
+            .is_some_and(|head| head.name_with_owner.eq_ignore_ascii_case(owner.as_str()))
+    });
+    if prs.iter().any(|pr| pr.state == "MERGED") {
+        if recorded.is_none_or(TaskPr::is_active) {
+            return Err(OpsError::Message(format!(
+                "{branch} merged outside Loopflow; reconcile its Task before abandoning"
+            )));
+        }
+        if !prs.iter().any(|pr| pr.state == "OPEN") {
+            return Err(OpsError::Message(format!(
+                "{branch} has a merged PR; use wt delete to remove its checkout while preserving the merge outcome"
+            )));
+        }
     }
-    for (number, state) in prs {
+    for PullRequest { number, state, .. } in prs {
         match state.as_str() {
             "OPEN" => {
                 let output = Command::new("gh")

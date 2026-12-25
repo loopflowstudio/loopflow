@@ -2238,7 +2238,7 @@ using lf open's ordinary host selection. Preview and --quote open nothing."
         /// Why, kept with the Work
         #[arg(long)]
         reason: Option<String>,
-        /// Remove the checkout even though it holds unpushed work, which is lost
+        /// Discard uncommitted changes when removing the checkout
         #[arg(short = 'f', long)]
         force: bool,
     },

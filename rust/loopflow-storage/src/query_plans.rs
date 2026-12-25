@@ -13,9 +13,10 @@ use rusqlite::OptionalExtension;
 use super::sqlite::SqliteStore;
 
 /// Tables that grow with every Task, Session, turn, steer or Process.
-const GROWING: [&str; 26] = [
+const GROWING: &[&str] = &[
     "agent_sessions",
     "agent_limit_recoveries",
+    "plan_changes",
     "processes",
     "run_attempts",
     "run_steps",
@@ -28,6 +29,7 @@ const GROWING: [&str; 26] = [
     "steers",
     "workspaces",
     "task_events",
+    "work_links",
     "work_local",
     "work_moves",
     "task_ownership",
@@ -80,14 +82,24 @@ const GROWING: [&str; 26] = [
 /// December 7's copy had three held Works, no non-null provider wait deadlines,
 /// and predates `idle_stopped_at` (so `agent_sessions_dormant` is empty).
 /// The frozen December 8 Atlas store had 121 open Sessions without an agent exit.
+/// On a copy of the December 25 Machine store, all 2,129 Work links were
+/// active and 9 repositories accounted for 39,010 plan changes.
 const MEASURED: &str = "DELETE FROM sqlite_stat1 WHERE tbl IN (
          'agent_sessions','processes','session_events','session_inputs','tasks','steer_delivered',
          'steer_adapters','projects','waves',
-         'repository_plans','steers',
+         'repository_plans','steers','plan_changes','work_links',
          'task_retirements','task_checkouts','workspaces','task_primary_sessions','task_auto',
          'task_ownership','task_update_readings','session_activity','usage_daily_rollups','usage_hourly_rollups',
          'run_attempts','run_steps','runs','work_memories','work_local','agent_limit_recoveries');
      INSERT INTO sqlite_stat1(tbl,idx,stat) VALUES
+         ('plan_changes','plan_changes_repo','39010 4335 1'),
+         ('plan_changes','sqlite_autoindex_plan_changes_1','39010 7802 1'),
+         ('work_links','idx_work_links_active_modality','2129 1 1'),
+         ('work_links','idx_work_links_external','2129 267 1 1 1'),
+         ('work_links','idx_work_links_identifier','2129 267 1'),
+         ('work_links','idx_work_links_tracker_kind','2129 1 1 1 1'),
+         ('work_links','idx_work_links_work','2129 1'),
+         ('work_links','sqlite_autoindex_work_links_1','2129 1'),
          ('work_local','work_local','79 1'),
          ('work_local','work_local_open','79 2'),
          ('work_local','work_local_paused','3 1'),
@@ -980,6 +992,31 @@ mod tests {
     }
 
     #[test]
+    fn scans_of_active_links_and_plan_changes_are_flagged() {
+        let home = tempfile::tempdir().unwrap();
+        let store = crate::test_fixture::open(&home.path().join("loopflow.db")).unwrap();
+        let scans = growing_scans(
+            &store,
+            &[
+                "SELECT work_id FROM work_links INDEXED BY idx_work_links_active_modality
+                 WHERE unlinked_at IS NULL"
+                    .to_owned(),
+                "SELECT seq FROM plan_changes".to_owned(),
+            ],
+        );
+        assert!(
+            scans
+                .iter()
+                .any(|scan| scan.contains("SCAN work_links") && scan.contains(" rows measured)")),
+            "{scans:?}"
+        );
+        assert!(
+            scans.iter().any(|scan| scan.contains("SCAN plan_changes")),
+            "{scans:?}"
+        );
+    }
+
+    #[test]
     fn a_walk_of_a_large_partial_index_is_a_scan() {
         let home = tempfile::tempdir().unwrap();
         let store = crate::test_fixture::open(&home.path().join("loopflow.db")).unwrap();
@@ -1109,7 +1146,7 @@ mod tests {
                  ORDER BY 1",
             )
             .unwrap()
-            .query_map([serde_json::to_string(&GROWING).unwrap()], |row| row.get(0))
+            .query_map([serde_json::to_string(GROWING).unwrap()], |row| row.get(0))
             .unwrap()
             .collect::<rusqlite::Result<_>>()
             .unwrap();

@@ -424,10 +424,12 @@ writes! {
     WorkReopen { work_id: WorkId } => loopflow_storage::work::task::Task;
     { work_id } => loopflow_execution::ops::task::task_reopen(work_id.as_str(), None)?,
 
-    /// `lf work abandon`: cancels the Work and removes its PRs and branches.
+    /// `lf work abandon`: cancels the Work and attempts checkout and PR cleanup.
     #[serde(rename = "work.abandon")]
     WorkAbandon { work_id: WorkId } => String;
-    { work_id } => abandon(&work_repository(work_id)?, work_id.as_str())?,
+    { work_id } => loopflow_execution::ops::task::task_abandon(
+        &work_repository(work_id)?, work_id.as_str(), false, None, None,
+    )?.label,
 
     /// `lf work edit`: a new brief, a new position in its Project, or both.
     #[serde(rename = "work.update")]
@@ -1323,12 +1325,6 @@ fn update(
         None,
         super::mutation::task_edit_update(&None, notes, rank, &None),
         None,
-    )?)
-}
-
-fn abandon(repository: &Path, issue: &str) -> anyhow::Result<String> {
-    Ok(loopflow_execution::ops::task::task_abandon(
-        repository, issue, false, None, None,
     )?)
 }
 

@@ -19294,7 +19294,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "`lf work abandon`: cancels the Work and removes its PRs and branches.",
+          "description": "`lf work abandon`: cancels the Work and attempts checkout and PR cleanup.",
           "examples": [
             {
               "kind": "work.abandon",

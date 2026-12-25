@@ -28,8 +28,7 @@ mod lifecycle;
 #[cfg(test)]
 mod lifecycle_tests;
 pub mod retirement;
-pub use lifecycle::{notice_retained_task, record_abandoned_pr};
-pub use lifecycle::{task_abandon, task_repository};
+pub use lifecycle::{notice_retained_task, task_abandon, task_repository, AbandonOutcome};
 pub(super) mod delivery;
 use delivery::{
     authority_store, missing_task_registry, reconcile_task_pr_observation, resolve_managed_task,

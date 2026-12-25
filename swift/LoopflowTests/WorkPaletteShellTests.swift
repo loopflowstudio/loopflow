@@ -7,7 +7,7 @@ import Testing
 
 @MainActor
 struct WorkPaletteShellTests {
-    @Test func searchOpensModesCommandsAndVisitsWithoutAnAllWorkDetour() async throws {
+    @Test func searchOpensModesCommandsAndVisitsDirectly() async throws {
         try await WorkWindowSnapshotFixture.use { fixture in
             let store = try #require(fixture.page)
             let palette = store.switcher
@@ -135,7 +135,7 @@ struct WorkPaletteShellTests {
         try await WorkWindowSnapshotFixture.use { fixture in
             let store = try #require(fixture.page)
             let palette = store.switcher
-            let targetWork = try #require(store.projection.entries(.all).last)
+            let targetWork = try #require(store.projection.catalog.last)
 
             WorkAction.search.perform(store)
             #expect(palette.results.count <= 80)

@@ -195,7 +195,7 @@ pub fn inventory_in(
     let mut states = if query.closed || rows.is_empty() {
         HashMap::new()
     } else {
-        super::machine_state::machine_state(store)?
+        super::machine_state::activity(store)?
             .works
             .into_iter()
             .map(|state| (state.work_id.clone(), state))

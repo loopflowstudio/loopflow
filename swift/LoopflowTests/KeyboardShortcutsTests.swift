@@ -24,6 +24,18 @@ struct KeyboardShortcutsTests {
         #expect(DesktopShortcutStore(defaults: defaults).key(for: updated) == updated.defaultKey)
     }
 
+    @Test func closeWindowIsReservedEvenForSavedOverrides() throws {
+        let suite = "shortcut-close-tests-\(UUID())"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let back = WorkAction.back.shortcut
+        let close = DesktopKeyBinding(.character("w"), .command)
+        defaults.set(try JSONEncoder().encode([back.id: close]), forKey: "desktopShortcutOverrides")
+        let store = DesktopShortcutStore(defaults: defaults)
+        #expect(!store.assign(close, to: back))
+        #expect(WorkAction.all.allSatisfy { !store.key(for: $0.shortcut).sharesChord(with: close) })
+    }
+
     @Test func typingKeysAreRefusedAndSharedChordsConflict() throws {
         let suite = "shortcut-conflict-tests-\(UUID())"
         let defaults = try #require(UserDefaults(suiteName: suite))
@@ -46,7 +58,7 @@ struct KeyboardShortcutsTests {
         #expect(Set(shortcuts.map(\.id)).count == shortcuts.count)
         let reference = try KeyboardShortcutsView().inspect()
         let labels = try reference.findAll(ViewType.Text.self).map { try $0.string() }
-        for label in ["Desktop", "Settings", "Sidebar Target 9", "Undo Sidebar Triage"] {
+        for label in ["Desktop", "Settings", "Close Window", "Sidebar Target 9", "Undo Sidebar Triage"] {
             #expect(labels.contains(label))
         }
     }

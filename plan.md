@@ -83,6 +83,8 @@ Built all three in `13d9216ded`. The 43 cases in `tests/fixtures/work_id_search.
 
 Compression kept all 43 examples and passed the focused SQLite test, WorkSearchProjectionTests, and the stale visit test. Native latency remains unmeasured after switching to lazy UTF-8 prefix comparison.
 
+Built concept review at `16228f4720` found no review targets. Re-ran the focused SQLite test (passed) and the branch `lf work ls` demo on the live store (counts equal the "after" column). Swift suites not re-run in that pass. `.lf/scratch/search-green.log` predates the commit and records a failure that `HEAD` does not have.
+
 ## Visual Intent
 
 - **Chrome budget.** No chrome added, folded, or removed (`WindowHeader`, `PaneHeader`, and `PaletteShell` geometry unchanged).
@@ -93,4 +95,5 @@ Compression kept all 43 examples and passed the focused SQLite test, WorkSearchP
 ## Deferred findings
 
 - **`tasks.issue_identifier` stores derived state.** For 705 of 2809 rows it is `lf-<hex>` or `work:<id>`, both computed from `id`; every reader then un-derives it (`shorten_task_label`, `ShortIds::short`, `WORK_COLUMNS` title fallback, now search). Making it nullable and deriving the label at read is a staged migration (expand, wait, contract) across `work_records.rs`, `children.rs`, `work_detail.rs`, `planning.rs`. Separate outcome, about one Task. This plan only stops searching the placeholders.
+- **The kind prefix list is spelled four times.** `uuid_id!(WorkId, …)` in `id.rs`, the Rust term list and SQL `CASE` in `work_tree.rs`, `kindPrefixes` in Swift. The fixture fails for search if a new kind misses one. Note; folding the Rust side into one constant is a few lines.
 - **Search and `lf work show` share a key but not a test.** `WorkSelector` (4 to 32 hex, `lf-`/`task_` spellings, index range seek in `ancestry.rs::prefix_matches`) resolves one Work; search filters many with no floor. They agree on every fixture case of four or more hex characters. A fixture-driven assertion that `lf work show <term>` resolves whenever search finds exactly one Work would pin that; `WorkSelector` not accepting `repo_`/`proj_` in front of a prefix is the one known difference. Note, not a fix here.

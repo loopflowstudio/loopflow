@@ -1,141 +1,117 @@
 <h1>Concept review: finding Work by ID</h1>
 
-<p>Area: text search over Work in <code>lf work ls [QUERY]</code> and Desktop (Portfolio filter, ⌘K, Work pickers), on one Machine with a store of 2,809 Work rows, 309 of them open in <code>loopflow</code>. This is a plan review. No code exists on the branch yet; excerpts below are <code>HEAD</code>, and anything labelled <em>proposed</em> is in <code>.lf/scratch/plan.md</code>, not in the tree.</p>
+<p>Area: text search over Work in <code>lf work ls [QUERY]</code> and Desktop (Portfolio filter, ⌘K, Work pickers), on one Machine with a store of 2,809 Work rows, 309 of them open in <code>loopflow</code>. This is a built review of <code>HEAD</code> (<code>16228f4720</code>), three commits ahead of <code>origin/main</code>.</p>
 
-<p><strong>Verdict.</strong> The direction holds: an ID should match from its start, not anywhere. The plan anchored to the wrong string, though. It anchored to the stored ID, kind prefix included, so <code>task</code> would still return 284 of 309 open rows. The plan is now rewritten around one search key per Work ID, which also removes the two most complicated clauses it had.</p>
+<p><strong>Verdict: advance.</strong> The code holds the concept the plan settled on: one search key per Work ID, one treatment of the term, one comparison, in both engines, pinned by one fixture. Nothing found blocks the outcome or contradicts recorded direction. Two notes wait for ship review.</p>
 
 <h2>Domain concepts and where the code holds them</h2>
 
 <table>
-<thead><tr><th>Domain concept</th><th>What a person sees</th><th>Code</th><th>Fit</th></tr></thead>
+<thead><tr><th>Domain concept</th><th>What a person sees</th><th>Code at <code>HEAD</code></th><th>Fit</th></tr></thead>
 <tbody>
 <tr>
-  <td>Work ID</td>
-  <td><code>1c12d3</code> in <code>lf work ls</code>; the full UUID in <code>--json</code> and links</td>
-  <td><code>tasks.id</code>, stored as a bare UUID (513 rows), <code>task_</code>+hex (2,297) or <code>repo_</code>+hex (80 roots)</td>
-  <td>Matches, with one catch: the kind prefix is storage spelling. Nothing prints it.</td>
+  <td>Work ID search key</td>
+  <td><code>1c12d3</code> in <code>lf work ls</code>; typing it finds that Work</td>
+  <td>SQL <code>id_body</code> in <code>work_tree.rs</code>; <code>PreparedQuery.matches(_ id: WorkId)</code> in Swift</td>
+  <td>Matches. The kind prefix and dashes are storage spelling and are not searchable in either engine.</td>
 </tr>
 <tr>
-  <td>The short ID you type</td>
-  <td><code>lf work show 1c12d3</code></td>
-  <td><code>WorkSelector::parse</code> + <code>children.rs::work_hex</code>: drop <code>lf-</code>/<code>task_</code>, drop dashes, lowercase</td>
-  <td>Matches. This is the key search should use, and it already exists.</td>
+  <td>The term you type</td>
+  <td><code>a8</code>, <code>task_a8</code>, <code>lf-a8</code> all find the same Work</td>
+  <td><code>id_prefix</code> in <code>work_tree.rs</code>; <code>PreparedQuery.idPrefix</code></td>
+  <td>Matches. Same four spellings dropped, same order of steps, in both.</td>
 </tr>
 <tr>
   <td>Tracker identifier</td>
-  <td><code>LOO-1270</code></td>
-  <td>Desktop: <code>work.tracker?.identifier</code>, read from <code>work_links</code>. CLI search: <code>tasks.issue_identifier</code></td>
-  <td><strong>Mismatch in the CLI path.</strong> The column also holds <code>lf-&lt;hex&gt;</code> (633 rows) and <code>work:&lt;id&gt;</code> (72), both computed from the ID.</td>
+  <td><code>1270</code> finds <code>LOO-1270</code></td>
+  <td>SQL searches <code>issue_identifier</code> only when <code>external_issue_id IS NOT NULL</code>; Swift searches <code>work.tracker?.identifier</code></td>
+  <td>Matches now. The column still stores <code>lf-&lt;hex&gt;</code> and <code>work:&lt;id&gt;</code> placeholders; search no longer reads them. Removing them is a separate outcome.</td>
 </tr>
 <tr>
-  <td>Searching Work by text</td>
-  <td>One box, same results everywhere</td>
-  <td>SQL in <code>work_tree.rs</code>; <code>WorkSearchIndex</code> and <code>WorkPalette</code> in Swift</td>
-  <td>Two engines, no shared contract today. The plan's fixture <code>tests/fixtures/work_id_search.json</code> is the right owner.</td>
+  <td>One search, same results everywhere</td>
+  <td>Portfolio, ⌘K, pickers and the CLI agree</td>
+  <td><code>tests/fixtures/work_id_search.json</code>, 43 cases read by a Rust and a Swift test</td>
+  <td>Matches for ID terms. The fixture is the owner of the rule.</td>
+</tr>
+<tr>
+  <td>A visit whose Work left the snapshot</td>
+  <td>A ⌘K row titled with the raw ID</td>
+  <td><code>CatalogItem.missingWork(WorkId)</code>, matched by the same <code>matches(_ id:)</code></td>
+  <td>Matches. It used to be a keyword row searched as text, which would have kept mid-ID hits alive in ⌘K.</td>
 </tr>
 </tbody>
 </table>
 
-<h2>Biggest mismatch: the kind prefix was treated as part of the ID you search</h2>
+<h2>Review targets</h2>
 
-<p>The earlier plan said a term matches when the stored ID begins with it, "kind prefix optional", and its fixture listed <code>task_</code> as a match. It measured hex-like terms only. Measured on the 309 open rows, with all three rules run over the same rows:</p>
+<p><code>plan.md</code> carried no <code>## Review targets</code> into this pass. The plan's acceptance checks were re-run here instead:</p>
 
 <table>
-<thead><tr><th>term</th><th><code>HEAD</code></th><th>earlier plan</th><th>plan now</th><th>rows that match by title or short name</th></tr></thead>
+<thead><tr><th>Check</th><th>Result</th></tr></thead>
 <tbody>
-<tr><td><code>task</code></td><td>284</td><td>284</td><td>61</td><td>61</td></tr>
-<tr><td><code>ta</code></td><td>290</td><td>290</td><td>108</td><td>108</td></tr>
-<tr><td><code>task_</code></td><td>282</td><td>282</td><td>1</td><td>1</td></tr>
-<tr><td><code>t</code></td><td>308</td><td>308</td><td>305</td><td>305</td></tr>
-<tr><td><code>67</code></td><td>57</td><td>6</td><td>6</td><td></td></tr>
-<tr><td><code>667700</code></td><td>21</td><td>0</td><td>0</td><td></td></tr>
-<tr><td><code>lf</code> / <code>lf-</code></td><td>53 / 24</td><td>36 / 3</td><td>36 / 3</td><td></td></tr>
-<tr><td><code>lf-1c12d3</code>, <code>1c12d3</code>, <code>task_a8</code></td><td>1</td><td>1</td><td>1</td><td></td></tr>
-<tr><td><code>1270</code></td><td>2</td><td>2</td><td>2</td><td></td></tr>
+<tr><td><code>cargo test -p loopflow-storage --lib work_tree::</code></td><td>Passed, 1 test, all 43 fixture cases plus the tracker and <code>work:</code> cases.</td></tr>
+<tr><td>Branch <code>lf work ls</code> on the live store</td><td><code>667700</code> and <code>4071</code>: no rows. <code>1c12d3</code>, <code>lf-1c12d3</code>, <code>a8</code>, <code>task_a8</code>: one row each. <code>task</code>: 61. <code>1270</code>: 2. These equal the plan's "after" column.</td></tr>
+<tr><td>Swift <code>WorkSearchProjectionTests</code>, <code>WorkPortfolioTests</code></td><td>Not re-run in this pass. The implement pass logged 14 tests in 2 suites passing (<code>.lf/scratch/search-swift-final.log</code>); gate and CI own the suites.</td></tr>
+<tr><td>Native latency after the lazy prefix comparison</td><td>Unmeasured. Needs a release build and a display; deferred to review.</td></tr>
 </tbody>
 </table>
 
-<p>The hex rows are identical under both rules, so nothing the earlier plan gained is lost. <code>lf work ls task</code> prints 286 today (the 284 plus context parents).</p>
+<p><code>.lf/scratch/search-green.log</code> ends in a failure on <code>finds("obe-1", …)</code>. It was written at 13:07, before the commit, and does not describe <code>HEAD</code>.</p>
+
+<h2>Biggest mismatch, now closed: an ID was searched as ordinary text</h2>
 
 <lf-component name="before-after">
 <div slot="before">
-<p><strong><code>HEAD</code>:</strong> the term is looked for anywhere in the ID and anywhere in the identifier column, placeholders included.</p>
-<lf-file path="rust/loopflow-storage/src/sqlite/work_tree.rs" lines="309-310"></lf-file>
-<p><strong>Earlier plan (proposed, now replaced):</strong> two anchors on the stored ID, two string-shape tests to recognise placeholders, and a three-condition gate for <code>lf-</code>.</p>
-<pre>OR (lower(w.issue_identifier) IS NOT {LOCAL_LF}
-    AND lower(w.issue_identifier) IS NOT lower('work:' || w.id)
-    AND instr(lower(w.issue_identifier),?6))
-OR (?12&lt;&gt;'' AND (leads({ID_KEY})
-      OR (substr({ID_KEY},1,5) IN ('repo_','proj_','task_')
-          AND leads(substr({ID_KEY},6)))
-      OR (lower(w.issue_identifier) = {LOCAL_LF}
-          AND substr(?6,1,3)='lf-' AND length(?12)&gt;2
-          AND leads(replace(lower(w.issue_identifier),'-','')))))</pre>
+<p><strong><code>origin/main</code>:</strong> the term is looked for anywhere in the stored ID and anywhere in the identifier column. <code>667700</code> returns 21 open rows that share a Machine suffix; <code>task</code> returns 284 of 309.</p>
+<lf-file path="rust/loopflow-storage/src/sqlite/work_tree.rs" lines="309-310" rev="base"></lf-file>
+<p>Desktop indexed the raw ID next to the title and searched both the same way.</p>
 </div>
 <div slot="after">
-<p><strong>Plan now (proposed):</strong> one key per ID, one key per term, one comparison. The identifier is searched only on tracker-linked Work.</p>
-<pre>OR (w.external_issue_id IS NOT NULL
-    AND instr(lower(w.issue_identifier),?6))
-OR (?12&lt;&gt;'' AND substr({WORK_KEY},1,length(?12))=?12)
-
-WORK_KEY = replace(lower(CASE
-  WHEN substr(w.id,1,5) IN ('repo_','proj_','task_')
-  THEN substr(w.id,6) ELSE w.id END),'-','')
-?12      = term, lowercased, one leading
-           repo_/proj_/task_/lf- dropped, dashes dropped</pre>
-<p>The key is the string this helper already builds for the printed short ID:</p>
-<lf-file path="rust/loopflow-storage/src/sqlite/children.rs" lines="1585-1589"></lf-file>
-<p>and the term treatment is the one <code>lf work show</code> already applies:</p>
-<lf-file path="rust/loopflow-model/src/id.rs" lines="74-80"></lf-file>
+<p><strong><code>HEAD</code>:</strong> the ID is compared from its first character after the kind prefix and dashes are removed. The identifier column is searched only for tracker-linked Work.</p>
+<lf-diff path="rust/loopflow-storage/src/sqlite/work_tree.rs" lines="290-325"></lf-diff>
+<lf-diff path="swift/LoopflowMac/Work/WorkTreeProjection.swift" lines="6-40"></lf-diff>
 </div>
 </lf-component>
 
-<p>What changes for a person: typing <code>task</code>, <code>ta</code> or <code>repo</code> finds Work named that way and nothing else. <code>task_a8</code>, <code>a8</code> and <code>lf-a8</code> all find the Work whose ID starts <code>a8</code>. <code>task_</code>, <code>lf-</code> and <code>---</code> on their own find no Work by ID. In Swift the same rule removes the "retry at offset 5" second pass from <code>leadsID</code>.</p>
-
-<p>Why <code>external_issue_id IS NOT NULL</code> is safe as the placeholder test: across the whole store it splits the column exactly (2,104 tracker identifiers all linked; 705 placeholders all unlinked; zero exceptions), and <code>work_records.rs:1341</code> writes both columns from the same <code>work_links</code> row. It is also what Desktop already does, since <code>work.tracker</code> comes from <code>work_links</code>:</p>
-
-<lf-file path="swift/LoopflowMac/Work/WorkTreeProjection.swift" lines="181-190"></lf-file>
+<p>What a person sees: <code>lf work ls 667700</code> prints no Work. <code>lf work ls task</code> prints the 61 Work named with "task". Typing <code>1c12d3</code> in ⌘K or the Portfolio filter shows this Task and its ancestors, not every Work created on the same Machine.</p>
 
 <h2>Findings</h2>
 
-<lf-component name="decision" id="f1" title="Kind prefix matched as text" recommendation="Fix here">
-<p><em>This work.</em> Applied to <code>plan.md</code>: rule, fixture table, SQL, Swift <code>leadsID</code>, acceptance demo (<code>lf work ls task</code>), noun inventory. No added cost; the SQL gets shorter.</p>
+<lf-component name="decision" id="f1" title="The two engines agree on every edge the fixture names" recommendation="Keep">
+<p><em>This work, met.</em> Read side by side: both lowercase the term, drop one of <code>task_</code>/<code>repo_</code>/<code>proj_</code>/<code>lf-</code>, then drop dashes; both send a non-ASCII term to names and tracker identifiers only; both return no ID match for an empty remainder. <code>lf-task_1c</code> and <code>task_task_a8</code> miss in both because only one spelling is dropped.</p>
 </lf-component>
 
-<lf-component name="decision" id="f2" title="Placeholders recognised by string shape" recommendation="Fix here">
-<p><em>This work.</em> Applied to <code>plan.md</code>: replaced the <code>LOCAL_LF</code> and <code>'work:'||id</code> comparisons with the link column. A third placeholder format would have leaked again under the old test.</p>
+<lf-component name="decision" id="f2" title="The list of kind prefixes is spelled in four places" recommendation="Leave for ship review">
+<p><em>Note, deferred.</em> <code>uuid_id!(WorkId, "repo_", "proj_", "task_")</code> in <code>id.rs</code>, the Rust term list and SQL <code>CASE</code> in <code>work_tree.rs</code>, and <code>kindPrefixes</code> in Swift. A fourth kind would need all of them. The fixture fails loudly for search if one is missed, and SQL cannot call the Rust list anyway. No kind is planned. Cost to fold the Rust side into one constant: a few lines.</p>
 </lf-component>
 
-<lf-component name="decision" id="f3" title="lf- as a gated SQL clause" recommendation="Fix here">
-<p><em>This work.</em> Applied to <code>plan.md</code>: <code>lf-</code> is one more spelling dropped from the term, in both engines. This reverses the earlier assumption that Desktop ignores <code>lf-</code>; one fixture now covers both. Reversible.</p>
+<lf-component name="decision" id="f3" title="Search and lf work show accept different spellings" recommendation="Leave for ship review">
+<p><em>Note, deferred, unchanged from the plan review.</em> <code>WorkSelector::parse</code> drops <code>lf-</code> and <code>task_</code> but not <code>repo_</code>/<code>proj_</code>, and needs 4 to 32 hex characters. So <code>lf work ls repo_301</code> finds a Work that <code>lf work show repo_301</code> does not resolve. No real case found.</p>
+<lf-file path="rust/loopflow-model/src/id.rs" lines="74-88"></lf-file>
 </lf-component>
 
 <lf-component name="decision" id="f4" title="issue_identifier stores values computed from the ID" recommendation="File Task">
-<p><em>Separate outcome, about one Task with a staged migration.</em> 705 rows hold <code>lf-&lt;hex&gt;</code> or <code>work:&lt;id&gt;</code>, and each reader undoes it (<code>shorten_task_label</code>, <code>ShortIds::short</code>, the title fallback in <code>WORK_COLUMNS</code>, and now search). Making the column nullable and deriving the label on read removes that. Not needed for this outcome. Recorded under <em>Deferred findings</em>.</p>
-</lf-component>
-
-<lf-component name="decision" id="f5" title="Search and lf work show share a key but no test" recommendation="Drop">
-<p><em>Note.</em> <code>WorkSelector</code> resolves one Work from 4 to 32 hex characters by index range seek; search filters many with no floor. They agree on every fixture case of four or more characters. The one known difference: <code>lf work show repo_301</code> does not resolve, because the selector drops only <code>lf-</code> and <code>task_</code>. No real case found. Recorded under <em>Deferred findings</em>.</p>
+<p><em>Separate outcome, about one Task with a staged migration.</em> 705 rows hold <code>lf-&lt;hex&gt;</code> or <code>work:&lt;id&gt;</code>. Search now skips them by the link column; the other readers (<code>shorten_task_label</code>, <code>ShortIds::short</code>, the title fallback) still undo them. Already under <em>Deferred findings</em>.</p>
 </lf-component>
 
 <h2>Open questions</h2>
 
 <p>All reversible; none blocks. Assumptions are in <code>.lf/scratch/questions.md</code>.</p>
 
-<div data-choice="q1" data-label="1. Kind spelled in the term">
-<p>1. A kind typed in front of a term is dropped, not compared, so <code>task_301</code> also finds a Work stored as <code>repo_301…</code>. Keep that?</p>
-<button data-value="1a">1a. Keep (recommended; same as lf work show)</button>
-<button data-value="1b">1b. Compare the kind too</button>
+<div data-choice="q1" data-label="1. Where the anchoring rule came from">
+<p>1. The rule that IDs match only from their start was chosen on your behalf in the 168299 ship review and has not been confirmed first-hand. It is now built.</p>
+<button data-value="1a">1a. Confirmed: IDs match from their start</button>
+<button data-value="1b">1b. Go back to matching anywhere in the ID</button>
 </div>
 
 <div data-choice="q2" data-label="2. Shortest term that searches IDs">
-<p>2. With no floor, <code>a</code> finds the roughly 1 in 16 Work whose ID starts with <code>a</code>, alongside title matches. A floor of 4 would match <code>lf work show</code>, but rows by ID appear only at the fourth character.</p>
-<button data-value="2a">2a. No floor (recommended, in the plan)</button>
+<p>2. With no floor, <code>a</code> finds the roughly 1 in 16 Work whose ID starts with <code>a</code>, alongside title matches. A floor of 4 would match <code>lf work show</code>, but ID rows would appear only at the fourth character.</p>
+<button data-value="2a">2a. No floor (recommended, built)</button>
 <button data-value="2b">2b. Floor of 4, as in lf work show</button>
 </div>
 
-<div data-choice="q3" data-label="3. Where the anchoring rule came from">
-<p>3. The anchoring rule was chosen on your behalf in the 168299 ship review and has not been confirmed first-hand.</p>
-<button data-value="3a">3a. Confirmed: IDs match from their start</button>
-<button data-value="3b">3b. Keep matching anywhere in the ID</button>
+<div data-choice="q3" data-label="3. Kind spelled in the term">
+<p>3. A kind typed in front of a term is dropped, not compared, so <code>task_301</code> also finds a Work stored as <code>repo_301…</code>.</p>
+<button data-value="3a">3a. Keep (recommended, built; same as lf work show)</button>
+<button data-value="3b">3b. Compare the kind too</button>
 </div>

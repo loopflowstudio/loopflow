@@ -1078,148 +1078,182 @@ button.lf-btn-quiet[aria-pressed="true"] {
 <main class="lf-page">
 <h1>Concept review: finding Work by ID</h1>
 
-<p>Area: text search over Work in <code>lf work ls [QUERY]</code> and Desktop (Portfolio filter, ⌘K, Work pickers), on one Machine with a store of 2,809 Work rows, 309 of them open in <code>loopflow</code>. This is a plan review. No code exists on the branch yet; excerpts below are <code>HEAD</code>, and anything labelled <em>proposed</em> is in <code>.lf/scratch/plan.md</code>, not in the tree.</p>
+<p>Area: text search over Work in <code>lf work ls [QUERY]</code> and Desktop (Portfolio filter, ⌘K, Work pickers), on one Machine with a store of 2,809 Work rows, 309 of them open in <code>loopflow</code>. This is a built review of <code>HEAD</code> (<code>16228f4720</code>), three commits ahead of <code>origin/main</code>.</p>
 
-<p><strong>Verdict.</strong> The direction holds: an ID should match from its start, not anywhere. The plan anchored to the wrong string, though. It anchored to the stored ID, kind prefix included, so <code>task</code> would still return 284 of 309 open rows. The plan is now rewritten around one search key per Work ID, which also removes the two most complicated clauses it had.</p>
+<p><strong>Verdict: advance.</strong> The code holds the concept the plan settled on: one search key per Work ID, one treatment of the term, one comparison, in both engines, pinned by one fixture. Nothing found blocks the outcome or contradicts recorded direction. Two notes wait for ship review.</p>
 
 <h2>Domain concepts and where the code holds them</h2>
 
 <table>
-<thead><tr><th>Domain concept</th><th>What a person sees</th><th>Code</th><th>Fit</th></tr></thead>
+<thead><tr><th>Domain concept</th><th>What a person sees</th><th>Code at <code>HEAD</code></th><th>Fit</th></tr></thead>
 <tbody>
 <tr>
-  <td>Work ID</td>
-  <td><code>1c12d3</code> in <code>lf work ls</code>; the full UUID in <code>--json</code> and links</td>
-  <td><code>tasks.id</code>, stored as a bare UUID (513 rows), <code>task_</code>+hex (2,297) or <code>repo_</code>+hex (80 roots)</td>
-  <td>Matches, with one catch: the kind prefix is storage spelling. Nothing prints it.</td>
+  <td>Work ID search key</td>
+  <td><code>1c12d3</code> in <code>lf work ls</code>; typing it finds that Work</td>
+  <td>SQL <code>id_body</code> in <code>work_tree.rs</code>; <code>PreparedQuery.matches(_ id: WorkId)</code> in Swift</td>
+  <td>Matches. The kind prefix and dashes are storage spelling and are not searchable in either engine.</td>
 </tr>
 <tr>
-  <td>The short ID you type</td>
-  <td><code>lf work show 1c12d3</code></td>
-  <td><code>WorkSelector::parse</code> + <code>children.rs::work_hex</code>: drop <code>lf-</code>/<code>task_</code>, drop dashes, lowercase</td>
-  <td>Matches. This is the key search should use, and it already exists.</td>
+  <td>The term you type</td>
+  <td><code>a8</code>, <code>task_a8</code>, <code>lf-a8</code> all find the same Work</td>
+  <td><code>id_prefix</code> in <code>work_tree.rs</code>; <code>PreparedQuery.idPrefix</code></td>
+  <td>Matches. Same four spellings dropped, same order of steps, in both.</td>
 </tr>
 <tr>
   <td>Tracker identifier</td>
-  <td><code>LOO-1270</code></td>
-  <td>Desktop: <code>work.tracker?.identifier</code>, read from <code>work_links</code>. CLI search: <code>tasks.issue_identifier</code></td>
-  <td><strong>Mismatch in the CLI path.</strong> The column also holds <code>lf-&lt;hex&gt;</code> (633 rows) and <code>work:&lt;id&gt;</code> (72), both computed from the ID.</td>
+  <td><code>1270</code> finds <code>LOO-1270</code></td>
+  <td>SQL searches <code>issue_identifier</code> only when <code>external_issue_id IS NOT NULL</code>; Swift searches <code>work.tracker?.identifier</code></td>
+  <td>Matches now. The column still stores <code>lf-&lt;hex&gt;</code> and <code>work:&lt;id&gt;</code> placeholders; search no longer reads them. Removing them is a separate outcome.</td>
 </tr>
 <tr>
-  <td>Searching Work by text</td>
-  <td>One box, same results everywhere</td>
-  <td>SQL in <code>work_tree.rs</code>; <code>WorkSearchIndex</code> and <code>WorkPalette</code> in Swift</td>
-  <td>Two engines, no shared contract today. The plan's fixture <code>tests/fixtures/work_id_search.json</code> is the right owner.</td>
+  <td>One search, same results everywhere</td>
+  <td>Portfolio, ⌘K, pickers and the CLI agree</td>
+  <td><code>tests/fixtures/work_id_search.json</code>, 43 cases read by a Rust and a Swift test</td>
+  <td>Matches for ID terms. The fixture is the owner of the rule.</td>
+</tr>
+<tr>
+  <td>A visit whose Work left the snapshot</td>
+  <td>A ⌘K row titled with the raw ID</td>
+  <td><code>CatalogItem.missingWork(WorkId)</code>, matched by the same <code>matches(_ id:)</code></td>
+  <td>Matches. It used to be a keyword row searched as text, which would have kept mid-ID hits alive in ⌘K.</td>
 </tr>
 </tbody>
 </table>
 
-<h2>Biggest mismatch: the kind prefix was treated as part of the ID you search</h2>
+<h2>Review targets</h2>
 
-<p>The earlier plan said a term matches when the stored ID begins with it, "kind prefix optional", and its fixture listed <code>task_</code> as a match. It measured hex-like terms only. Measured on the 309 open rows, with all three rules run over the same rows:</p>
+<p><code>plan.md</code> carried no <code>## Review targets</code> into this pass. The plan's acceptance checks were re-run here instead:</p>
 
 <table>
-<thead><tr><th>term</th><th><code>HEAD</code></th><th>earlier plan</th><th>plan now</th><th>rows that match by title or short name</th></tr></thead>
+<thead><tr><th>Check</th><th>Result</th></tr></thead>
 <tbody>
-<tr><td><code>task</code></td><td>284</td><td>284</td><td>61</td><td>61</td></tr>
-<tr><td><code>ta</code></td><td>290</td><td>290</td><td>108</td><td>108</td></tr>
-<tr><td><code>task_</code></td><td>282</td><td>282</td><td>1</td><td>1</td></tr>
-<tr><td><code>t</code></td><td>308</td><td>308</td><td>305</td><td>305</td></tr>
-<tr><td><code>67</code></td><td>57</td><td>6</td><td>6</td><td></td></tr>
-<tr><td><code>667700</code></td><td>21</td><td>0</td><td>0</td><td></td></tr>
-<tr><td><code>lf</code> / <code>lf-</code></td><td>53 / 24</td><td>36 / 3</td><td>36 / 3</td><td></td></tr>
-<tr><td><code>lf-1c12d3</code>, <code>1c12d3</code>, <code>task_a8</code></td><td>1</td><td>1</td><td>1</td><td></td></tr>
-<tr><td><code>1270</code></td><td>2</td><td>2</td><td>2</td><td></td></tr>
+<tr><td><code>cargo test -p loopflow-storage --lib work_tree::</code></td><td>Passed, 1 test, all 43 fixture cases plus the tracker and <code>work:</code> cases.</td></tr>
+<tr><td>Branch <code>lf work ls</code> on the live store</td><td><code>667700</code> and <code>4071</code>: no rows. <code>1c12d3</code>, <code>lf-1c12d3</code>, <code>a8</code>, <code>task_a8</code>: one row each. <code>task</code>: 61. <code>1270</code>: 2. These equal the plan's "after" column.</td></tr>
+<tr><td>Swift <code>WorkSearchProjectionTests</code>, <code>WorkPortfolioTests</code></td><td>Not re-run in this pass. The implement pass logged 14 tests in 2 suites passing (<code>.lf/scratch/search-swift-final.log</code>); gate and CI own the suites.</td></tr>
+<tr><td>Native latency after the lazy prefix comparison</td><td>Unmeasured. Needs a release build and a display; deferred to review.</td></tr>
 </tbody>
 </table>
 
-<p>The hex rows are identical under both rules, so nothing the earlier plan gained is lost. <code>lf work ls task</code> prints 286 today (the 284 plus context parents).</p>
+<p><code>.lf/scratch/search-green.log</code> ends in a failure on <code>finds("obe-1", …)</code>. It was written at 13:07, before the commit, and does not describe <code>HEAD</code>.</p>
+
+<h2>Biggest mismatch, now closed: an ID was searched as ordinary text</h2>
 
 <div class="lf-before-after">
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">Before</div>
     
-<p><strong><code>HEAD</code>:</strong> the term is looked for anywhere in the ID and anywhere in the identifier column, placeholders included.</p>
-<div class="lf-codeblock" data-path="rust/loopflow-storage/src/sqlite/work_tree.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-storage/src/sqlite/work_tree.rs</span><span class="lf-codeblock-range">:309-310</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="309"><td class="lf-ln lf-ln-single">309</td><td>             AND (?6=&#39;&#39; OR instr(lower(w.issue_title),?6) OR instr(lower(w.issue_identifier),?6)</td></tr>
-<tr class="lf-code-row" data-line="310"><td class="lf-ln lf-ln-single">310</td><td>                OR instr(lower(w.short_name),?6) OR instr(lower(w.id),?6))</td></tr>
+<p><strong><code>origin/main</code>:</strong> the term is looked for anywhere in the stored ID and anywhere in the identifier column. <code>667700</code> returns 21 open rows that share a Machine suffix; <code>task</code> returns 284 of 309.</p>
+<div class="lf-codeblock" data-path="rust/loopflow-storage/src/sqlite/work_tree.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-storage/src/sqlite/work_tree.rs</span><span class="lf-codeblock-range">:309-310 at base</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-old-line="309"><td class="lf-ln lf-ln-single">309</td><td>             AND (?6=&#39;&#39; OR instr(lower(w.issue_title),?6) OR instr(lower(w.issue_identifier),?6)</td></tr>
+<tr class="lf-code-row" data-old-line="310"><td class="lf-ln lf-ln-single">310</td><td>                OR instr(lower(w.short_name),?6) OR instr(lower(w.id),?6))</td></tr>
 </tbody></table></div></div>
-<p><strong>Earlier plan (proposed, now replaced):</strong> two anchors on the stored ID, two string-shape tests to recognise placeholders, and a three-condition gate for <code>lf-</code>.</p>
-<pre>OR (lower(w.issue_identifier) IS NOT {LOCAL_LF}
-    AND lower(w.issue_identifier) IS NOT lower('work:' || w.id)
-    AND instr(lower(w.issue_identifier),?6))
-OR (?12&lt;&gt;'' AND (leads({ID_KEY})
-      OR (substr({ID_KEY},1,5) IN ('repo_','proj_','task_')
-          AND leads(substr({ID_KEY},6)))
-      OR (lower(w.issue_identifier) = {LOCAL_LF}
-          AND substr(?6,1,3)='lf-' AND length(?12)&gt;2
-          AND leads(replace(lower(w.issue_identifier),'-','')))))</pre>
+<p>Desktop indexed the raw ID next to the title and searched both the same way.</p>
 
   </div>
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">After</div>
     
-<p><strong>Plan now (proposed):</strong> one key per ID, one key per term, one comparison. The identifier is searched only on tracker-linked Work.</p>
-<pre>OR (w.external_issue_id IS NOT NULL
-    AND instr(lower(w.issue_identifier),?6))
-OR (?12&lt;&gt;'' AND substr({WORK_KEY},1,length(?12))=?12)
-
-WORK_KEY = replace(lower(CASE
-  WHEN substr(w.id,1,5) IN ('repo_','proj_','task_')
-  THEN substr(w.id,6) ELSE w.id END),'-','')
-?12      = term, lowercased, one leading
-           repo_/proj_/task_/lf- dropped, dashes dropped</pre>
-<p>The key is the string this helper already builds for the printed short ID:</p>
-<div class="lf-codeblock" data-path="rust/loopflow-storage/src/sqlite/children.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-storage/src/sqlite/children.rs</span><span class="lf-codeblock-range">:1585-1589</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="1585"><td class="lf-ln lf-ln-single">1585</td><td>fn work_hex(id: &amp;str) -&gt; String {</td></tr>
-<tr class="lf-code-row" data-line="1586"><td class="lf-ln lf-ln-single">1586</td><td>    id.trim_start_matches(&quot;task_&quot;)</td></tr>
-<tr class="lf-code-row" data-line="1587"><td class="lf-ln lf-ln-single">1587</td><td>        .replace(&#39;-&#39;, &quot;&quot;)</td></tr>
-<tr class="lf-code-row" data-line="1588"><td class="lf-ln lf-ln-single">1588</td><td>        .to_ascii_lowercase()</td></tr>
-<tr class="lf-code-row" data-line="1589"><td class="lf-ln lf-ln-single">1589</td><td>}</td></tr>
+<p><strong><code>HEAD</code>:</strong> the ID is compared from its first character after the kind prefix and dashes are removed. The identifier column is searched only for tracker-linked Work.</p>
+<div class="lf-codeblock" data-path="rust/loopflow-storage/src/sqlite/work_tree.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-storage/src/sqlite/work_tree.rs</span><span class="lf-codeblock-range">:290-325</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -290,6 +290,18 @@ impl SqliteStore {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="290" data-line="290"><td class="lf-ln lf-ln-old">290</td><td class="lf-ln lf-ln-new">290</td><td class="lf-sign"> </td><td>        };</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="291" data-line="291"><td class="lf-ln lf-ln-old">291</td><td class="lf-ln lf-ln-new">291</td><td class="lf-sign"> </td><td>        let address = named_address();</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="292" data-line="292"><td class="lf-ln lf-ln-old">292</td><td class="lf-ln lf-ln-new">292</td><td class="lf-sign"> </td><td>        let area = crate::work::ancestry::nearest_area(&quot;w.id&quot;);</td></tr>
+<tr class="lf-add lf-code-row" data-line="293"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">293</td><td class="lf-sign">+</td><td>        let text = query.text.unwrap_or_default();</td></tr>
+<tr class="lf-add lf-code-row" data-line="294"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">294</td><td class="lf-sign">+</td><td>        let lower = text.to_lowercase();</td></tr>
+<tr class="lf-add lf-code-row" data-line="295"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">295</td><td class="lf-sign">+</td><td>        let id_prefix = text.is_ascii().then(|| {</td></tr>
+<tr class="lf-add lf-code-row" data-line="296"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">296</td><td class="lf-sign">+</td><td>            [&quot;task_&quot;, &quot;repo_&quot;, &quot;proj_&quot;, &quot;lf-&quot;]</td></tr>
+<tr class="lf-add lf-code-row" data-line="297"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">297</td><td class="lf-sign">+</td><td>                .into_iter()</td></tr>
+<tr class="lf-add lf-code-row" data-line="298"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">298</td><td class="lf-sign">+</td><td>                .find_map(|prefix| lower.strip_prefix(prefix))</td></tr>
+<tr class="lf-add lf-code-row" data-line="299"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">299</td><td class="lf-sign">+</td><td>                .unwrap_or(&amp;lower)</td></tr>
+<tr class="lf-add lf-code-row" data-line="300"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">300</td><td class="lf-sign">+</td><td>                .replace(&#39;-&#39;, &quot;&quot;)</td></tr>
+<tr class="lf-add lf-code-row" data-line="301"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">301</td><td class="lf-sign">+</td><td>        });</td></tr>
+<tr class="lf-add lf-code-row" data-line="302"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">302</td><td class="lf-sign">+</td><td>        let id_body = &quot;CASE WHEN lower(substr(w.id,1,5)) IN (&#39;repo_&#39;,&#39;proj_&#39;,&#39;task_&#39;)</td></tr>
+<tr class="lf-add lf-code-row" data-line="303"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">303</td><td class="lf-sign">+</td><td>                            THEN substr(w.id,6) ELSE w.id END&quot;;</td></tr>
+<tr class="lf-add lf-code-row" data-line="304"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">304</td><td class="lf-sign">+</td><td>        // Unlinked issue identifiers repeat the ID in synthetic labels like lf-&lt;hex&gt; and work:&lt;id&gt;.</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="293" data-line="305"><td class="lf-ln lf-ln-old">293</td><td class="lf-ln lf-ln-new">305</td><td class="lf-sign"> </td><td>        let sql = format!(</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="294" data-line="306"><td class="lf-ln lf-ln-old">294</td><td class="lf-ln lf-ln-new">306</td><td class="lf-sign"> </td><td>            &quot;{} SELECT {WORK_COLUMNS},{LIST_COLUMNS},{area},{address} AS named_address,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="295" data-line="307"><td class="lf-ln lf-ln-old">295</td><td class="lf-ln lf-ln-new">307</td><td class="lf-sign"> </td><td>                    w.abandoned_at IS NOT NULL AS abandoned,</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -306,8 +318,9 @@ impl SqliteStore {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="306" data-line="318"><td class="lf-ln lf-ln-old">306</td><td class="lf-ln lf-ln-new">318</td><td class="lf-sign"> </td><td>             AND w.id&lt;&gt;w.repository_id AND w.planning_deleted_at IS NULL</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="307" data-line="319"><td class="lf-ln lf-ln-old">307</td><td class="lf-ln lf-ln-new">319</td><td class="lf-sign"> </td><td>             AND (NOT ?3 OR w.short_name IS NOT NULL)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="308" data-line="320"><td class="lf-ln lf-ln-old">308</td><td class="lf-ln lf-ln-new">320</td><td class="lf-sign"> </td><td>             AND (NOT ?4 OR EXISTS(SELECT 1 FROM work_local p WHERE p.work_id=w.id AND p.open_at IS NOT NULL))</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="309"><td class="lf-ln lf-ln-old">309</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>             AND (?6=&#39;&#39; OR instr(lower(w.issue_title),?6) OR instr(lower(w.issue_identifier),?6)</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="310"><td class="lf-ln lf-ln-old">310</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                OR instr(lower(w.short_name),?6) OR instr(lower(w.id),?6))</td></tr>
+<tr class="lf-add lf-code-row" data-line="321"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">321</td><td class="lf-sign">+</td><td>             AND (?6=&#39;&#39; OR instr(lower(w.issue_title),?6) OR instr(lower(w.short_name),?6)</td></tr>
+<tr class="lf-add lf-code-row" data-line="322"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">322</td><td class="lf-sign">+</td><td>                OR (w.external_issue_id IS NOT NULL AND instr(lower(w.issue_identifier),?6))</td></tr>
+<tr class="lf-add lf-code-row" data-line="323"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">323</td><td class="lf-sign">+</td><td>                OR (?12&lt;&gt;&#39;&#39; AND instr(replace(lower({id_body}),&#39;-&#39;,&#39;&#39;),?12)=1))</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="311" data-line="324"><td class="lf-ln lf-ln-old">311</td><td class="lf-ln lf-ln-new">324</td><td class="lf-sign"> </td><td>             {project_filter} {closed}&quot;,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="312" data-line="325"><td class="lf-ln lf-ln-old">312</td><td class="lf-ln lf-ln-new">325</td><td class="lf-sign"> </td><td>            crate::work::ancestry::subtree(&quot;?1&quot;),</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="313" data-line="326"><td class="lf-ln lf-ln-old">313</td><td class="lf-ln lf-ln-new">326</td><td class="lf-sign"> </td><td>        );</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -320,7 +333,7 @@ impl SqliteStore {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="320" data-line="333"><td class="lf-ln lf-ln-old">320</td><td class="lf-ln lf-ln-new">333</td><td class="lf-sign"> </td><td>                    query.named,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="321" data-line="334"><td class="lf-ln lf-ln-old">321</td><td class="lf-ln lf-ln-new">334</td><td class="lf-sign"> </td><td>                    query.pinned,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="322" data-line="335"><td class="lf-ln lf-ln-old">322</td><td class="lf-ln lf-ln-new">335</td><td class="lf-sign"> </td><td>                    query.project,</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="323"><td class="lf-ln lf-ln-old">323</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                    query.text.unwrap_or_default().to_lowercase(),</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="324" data-line="337"><td class="lf-ln lf-ln-old">324</td><td class="lf-ln lf-ln-new">337</td><td class="lf-sign"> </td><td>                    after,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="325" data-line="338"><td class="lf-ln lf-ln-old">325</td><td class="lf-ln lf-ln-new">338</td><td class="lf-sign"> </td><td>                    query.since,</td></tr>
 </tbody></table></div></div>
-<p>and the term treatment is the one <code>lf work show</code> already applies:</p>
-<div class="lf-codeblock" data-path="rust/loopflow-model/src/id.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-model/src/id.rs</span><span class="lf-codeblock-range">:74-80</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="74"><td class="lf-ln lf-ln-single">74</td><td>    pub fn parse(value: &amp;&#39;a str) -&gt; Self {</td></tr>
-<tr class="lf-code-row" data-line="75"><td class="lf-ln lf-ln-single">75</td><td>        let lower = value.to_ascii_lowercase();</td></tr>
-<tr class="lf-code-row" data-line="76"><td class="lf-ln lf-ln-single">76</td><td>        let hex = lower</td></tr>
-<tr class="lf-code-row" data-line="77"><td class="lf-ln lf-ln-single">77</td><td>            .strip_prefix(&quot;lf-&quot;)</td></tr>
-<tr class="lf-code-row" data-line="78"><td class="lf-ln lf-ln-single">78</td><td>            .or_else(|| lower.strip_prefix(&quot;task_&quot;))</td></tr>
-<tr class="lf-code-row" data-line="79"><td class="lf-ln lf-ln-single">79</td><td>            .unwrap_or(&amp;lower);</td></tr>
-<tr class="lf-code-row" data-line="80"><td class="lf-ln lf-ln-single">80</td><td>        Self {</td></tr>
+<div class="lf-codeblock" data-path="swift/LoopflowMac/Work/WorkTreeProjection.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Work/WorkTreeProjection.swift</span><span class="lf-codeblock-range">:6-40</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -6,14 +6,35 @@ import os</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="6" data-line="6"><td class="lf-ln lf-ln-old">6</td><td class="lf-ln lf-ln-new">6</td><td class="lf-sign"> </td><td>struct PreparedQuery: Sendable {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="7" data-line="7"><td class="lf-ln lf-ln-old">7</td><td class="lf-ln lf-ln-new">7</td><td class="lf-sign"> </td><td>    let raw: String</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="8" data-line="8"><td class="lf-ln lf-ln-old">8</td><td class="lf-ln lf-ln-new">8</td><td class="lf-sign"> </td><td>    let asciiNeedle: [UInt8]?</td></tr>
+<tr class="lf-add lf-code-row" data-line="9"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">9</td><td class="lf-sign">+</td><td>    private let idPrefix: [UInt8]</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="9" data-line="10"><td class="lf-ln lf-ln-old">9</td><td class="lf-ln lf-ln-new">10</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="10" data-line="11"><td class="lf-ln lf-ln-old">10</td><td class="lf-ln lf-ln-new">11</td><td class="lf-sign"> </td><td>    init(_ raw: String, locale: Locale = .current) {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="11" data-line="12"><td class="lf-ln lf-ln-old">11</td><td class="lf-ln lf-ln-new">12</td><td class="lf-sign"> </td><td>        self.raw = raw</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="12"><td class="lf-ln lf-ln-old">12</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        if !raw.isEmpty, Self.supportsASCIIFastPath(locale: locale) {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="13"><td class="lf-ln lf-ln-old">13</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            self.asciiNeedle = Self.asciiLowercasedBytes(of: raw)</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="14"><td class="lf-ln lf-ln-old">14</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        } else {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="15"><td class="lf-ln lf-ln-old">15</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            self.asciiNeedle = nil</td></tr>
+<tr class="lf-add lf-code-row" data-line="13"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">13</td><td class="lf-sign">+</td><td>        let bytes = Self.asciiLowercasedBytes(of: raw)</td></tr>
+<tr class="lf-add lf-code-row" data-line="14"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">14</td><td class="lf-sign">+</td><td>        asciiNeedle = !raw.isEmpty &amp;&amp; Self.supportsASCIIFastPath(locale: locale) ? bytes : nil</td></tr>
+<tr class="lf-add lf-code-row" data-line="15"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">15</td><td class="lf-sign">+</td><td>        // IDs use ASCII even where prose needs localized collation.</td></tr>
+<tr class="lf-add lf-code-row" data-line="16"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">16</td><td class="lf-sign">+</td><td>        let term = bytes ?? []</td></tr>
+<tr class="lf-add lf-code-row" data-line="17"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">17</td><td class="lf-sign">+</td><td>        let key = term.starts(with: &quot;lf-&quot;.utf8) ? term.dropFirst(3) : Self.withoutKind(term)</td></tr>
+<tr class="lf-add lf-code-row" data-line="18"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">18</td><td class="lf-sign">+</td><td>        idPrefix = key.filter { $0 != UInt8(ascii: &quot;-&quot;) }</td></tr>
+<tr class="lf-add lf-code-row" data-line="19"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">19</td><td class="lf-sign">+</td><td>    }</td></tr>
+<tr class="lf-add lf-code-row" data-line="20"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">20</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="21"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">21</td><td class="lf-sign">+</td><td>    private static let kindPrefixes = [&quot;task_&quot;, &quot;repo_&quot;, &quot;proj_&quot;].map(\.utf8)</td></tr>
+<tr class="lf-add lf-code-row" data-line="22"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">22</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="23"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">23</td><td class="lf-sign">+</td><td>    private static func withoutKind&lt;Bytes: Collection&gt;(_ bytes: Bytes) -&gt; Bytes.SubSequence</td></tr>
+<tr class="lf-add lf-code-row" data-line="24"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">24</td><td class="lf-sign">+</td><td>    where Bytes.Element == UInt8 {</td></tr>
+<tr class="lf-add lf-code-row" data-line="25"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">25</td><td class="lf-sign">+</td><td>        for prefix in kindPrefixes {</td></tr>
+<tr class="lf-add lf-code-row" data-line="26"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">26</td><td class="lf-sign">+</td><td>            if bytes.starts(with: prefix, by: { asciiLowercased($0) == $1 }) {</td></tr>
+<tr class="lf-add lf-code-row" data-line="27"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">27</td><td class="lf-sign">+</td><td>                return bytes.dropFirst(prefix.count)</td></tr>
+<tr class="lf-add lf-code-row" data-line="28"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">28</td><td class="lf-sign">+</td><td>            }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="16" data-line="29"><td class="lf-ln lf-ln-old">16</td><td class="lf-ln lf-ln-new">29</td><td class="lf-sign"> </td><td>        }</td></tr>
+<tr class="lf-add lf-code-row" data-line="30"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">30</td><td class="lf-sign">+</td><td>        return bytes[...]</td></tr>
+<tr class="lf-add lf-code-row" data-line="31"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">31</td><td class="lf-sign">+</td><td>    }</td></tr>
+<tr class="lf-add lf-code-row" data-line="32"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">32</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="33"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">33</td><td class="lf-sign">+</td><td>    func matches(_ id: WorkId) -&gt; Bool {</td></tr>
+<tr class="lf-add lf-code-row" data-line="34"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">34</td><td class="lf-sign">+</td><td>        guard !idPrefix.isEmpty else { return false }</td></tr>
+<tr class="lf-add lf-code-row" data-line="35"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">35</td><td class="lf-sign">+</td><td>        return Self.withoutKind(id.rawValue.utf8).lazy</td></tr>
+<tr class="lf-add lf-code-row" data-line="36"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">36</td><td class="lf-sign">+</td><td>            .filter { $0 != UInt8(ascii: &quot;-&quot;) }</td></tr>
+<tr class="lf-add lf-code-row" data-line="37"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">37</td><td class="lf-sign">+</td><td>            .starts(with: idPrefix, by: { Self.asciiLowercased($0) == $1 })</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="17" data-line="38"><td class="lf-ln lf-ln-old">17</td><td class="lf-ln lf-ln-new">38</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="18" data-line="39"><td class="lf-ln lf-ln-old">18</td><td class="lf-ln lf-ln-new">39</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="19" data-line="40"><td class="lf-ln lf-ln-old">19</td><td class="lf-ln lf-ln-new">40</td><td class="lf-sign"> </td><td>    func matches(_ haystack: String) -&gt; Bool {</td></tr>
 </tbody></table></div></div>
 
   </div>
 </div>
 
 
-<p>What changes for a person: typing <code>task</code>, <code>ta</code> or <code>repo</code> finds Work named that way and nothing else. <code>task_a8</code>, <code>a8</code> and <code>lf-a8</code> all find the Work whose ID starts <code>a8</code>. <code>task_</code>, <code>lf-</code> and <code>---</code> on their own find no Work by ID. In Swift the same rule removes the "retry at offset 5" second pass from <code>leadsID</code>.</p>
-
-<p>Why <code>external_issue_id IS NOT NULL</code> is safe as the placeholder test: across the whole store it splits the column exactly (2,104 tracker identifiers all linked; 705 placeholders all unlinked; zero exceptions), and <code>work_records.rs:1341</code> writes both columns from the same <code>work_links</code> row. It is also what Desktop already does, since <code>work.tracker</code> comes from <code>work_links</code>:</p>
-
-<div class="lf-codeblock" data-path="swift/LoopflowMac/Work/WorkTreeProjection.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Work/WorkTreeProjection.swift</span><span class="lf-codeblock-range">:181-190</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="181"><td class="lf-ln lf-ln-single">181</td><td>        func match(_ work: Work) -&gt; Match? {</td></tr>
-<tr class="lf-code-row" data-line="182"><td class="lf-ln lf-ln-single">182</td><td>            let slot = slots[work.id]</td></tr>
-<tr class="lf-code-row" data-line="183"><td class="lf-ln lf-ln-single">183</td><td>            if matches(work.title, range: slot?.titleRange) { return .name }</td></tr>
-<tr class="lf-code-row" data-line="184"><td class="lf-ln lf-ln-single">184</td><td>            if let name = work.shortName, matches(name, range: slot?.shortNameRange) { return .name }</td></tr>
-<tr class="lf-code-row" data-line="185"><td class="lf-ln lf-ln-single">185</td><td>            if matches(work.id.rawValue, range: slot?.idRange) { return .identity }</td></tr>
-<tr class="lf-code-row" data-line="186"><td class="lf-ln lf-ln-single">186</td><td>            if let identifier = work.tracker?.identifier, matches(identifier, range: slot?.identifierRange) {</td></tr>
-<tr class="lf-code-row" data-line="187"><td class="lf-ln lf-ln-single">187</td><td>                return .identity</td></tr>
-<tr class="lf-code-row" data-line="188"><td class="lf-ln lf-ln-single">188</td><td>            }</td></tr>
-<tr class="lf-code-row" data-line="189"><td class="lf-ln lf-ln-single">189</td><td>            return nil</td></tr>
-<tr class="lf-code-row" data-line="190"><td class="lf-ln lf-ln-single">190</td><td>        }</td></tr>
-</tbody></table></div></div>
+<p>What a person sees: <code>lf work ls 667700</code> prints no Work. <code>lf work ls task</code> prints the 61 Work named with "task". Typing <code>1c12d3</code> in ⌘K or the Portfolio filter shows this Task and its ancestors, not every Work created on the same Machine.</p>
 
 <h2>Findings</h2>
 
 <div class="lf-decision" data-decision-id="f1">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">Kind prefix matched as text</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
+    <span class="lf-decision-title">The two engines agree on every edge the fixture names</span>
+    <span class="lf-decision-rec">Recommended: Keep</span>
   </div>
   <div class="lf-decision-body">
-<p><em>This work.</em> Applied to <code>plan.md</code>: rule, fixture table, SQL, Swift <code>leadsID</code>, acceptance demo (<code>lf work ls task</code>), noun inventory. No added cost; the SQL gets shorter.</p>
+<p><em>This work, met.</em> Read side by side: both lowercase the term, drop one of <code>task_</code>/<code>repo_</code>/<code>proj_</code>/<code>lf-</code>, then drop dashes; both send a non-ASCII term to names and tracker identifiers only; both return no ID match for an empty remainder. <code>lf-task_1c</code> and <code>task_task_a8</code> miss in both because only one spelling is dropped.</p>
 </div>
-  <div data-choice="f1" data-label="Kind prefix matched as text">
+  <div data-choice="f1" data-label="The two engines agree on every edge the fixture names">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1229,13 +1263,13 @@ WORK_KEY = replace(lower(CASE
 
 <div class="lf-decision" data-decision-id="f2">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">Placeholders recognised by string shape</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
+    <span class="lf-decision-title">The list of kind prefixes is spelled in four places</span>
+    <span class="lf-decision-rec">Recommended: Leave for ship review</span>
   </div>
   <div class="lf-decision-body">
-<p><em>This work.</em> Applied to <code>plan.md</code>: replaced the <code>LOCAL_LF</code> and <code>'work:'||id</code> comparisons with the link column. A third placeholder format would have leaked again under the old test.</p>
+<p><em>Note, deferred.</em> <code>uuid_id!(WorkId, "repo_", "proj_", "task_")</code> in <code>id.rs</code>, the Rust term list and SQL <code>CASE</code> in <code>work_tree.rs</code>, and <code>kindPrefixes</code> in Swift. A fourth kind would need all of them. The fixture fails loudly for search if one is missed, and SQL cannot call the Rust list anyway. No kind is planned. Cost to fold the Rust side into one constant: a few lines.</p>
 </div>
-  <div data-choice="f2" data-label="Placeholders recognised by string shape">
+  <div data-choice="f2" data-label="The list of kind prefixes is spelled in four places">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1245,13 +1279,30 @@ WORK_KEY = replace(lower(CASE
 
 <div class="lf-decision" data-decision-id="f3">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">lf- as a gated SQL clause</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
+    <span class="lf-decision-title">Search and lf work show accept different spellings</span>
+    <span class="lf-decision-rec">Recommended: Leave for ship review</span>
   </div>
   <div class="lf-decision-body">
-<p><em>This work.</em> Applied to <code>plan.md</code>: <code>lf-</code> is one more spelling dropped from the term, in both engines. This reverses the earlier assumption that Desktop ignores <code>lf-</code>; one fixture now covers both. Reversible.</p>
+<p><em>Note, deferred, unchanged from the plan review.</em> <code>WorkSelector::parse</code> drops <code>lf-</code> and <code>task_</code> but not <code>repo_</code>/<code>proj_</code>, and needs 4 to 32 hex characters. So <code>lf work ls repo_301</code> finds a Work that <code>lf work show repo_301</code> does not resolve. No real case found.</p>
+<div class="lf-codeblock" data-path="rust/loopflow-model/src/id.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-model/src/id.rs</span><span class="lf-codeblock-range">:74-88</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="74"><td class="lf-ln lf-ln-single">74</td><td>    pub fn parse(value: &amp;&#39;a str) -&gt; Self {</td></tr>
+<tr class="lf-code-row" data-line="75"><td class="lf-ln lf-ln-single">75</td><td>        let lower = value.to_ascii_lowercase();</td></tr>
+<tr class="lf-code-row" data-line="76"><td class="lf-ln lf-ln-single">76</td><td>        let hex = lower</td></tr>
+<tr class="lf-code-row" data-line="77"><td class="lf-ln lf-ln-single">77</td><td>            .strip_prefix(&quot;lf-&quot;)</td></tr>
+<tr class="lf-code-row" data-line="78"><td class="lf-ln lf-ln-single">78</td><td>            .or_else(|| lower.strip_prefix(&quot;task_&quot;))</td></tr>
+<tr class="lf-code-row" data-line="79"><td class="lf-ln lf-ln-single">79</td><td>            .unwrap_or(&amp;lower);</td></tr>
+<tr class="lf-code-row" data-line="80"><td class="lf-ln lf-ln-single">80</td><td>        Self {</td></tr>
+<tr class="lf-code-row" data-line="81"><td class="lf-ln lf-ln-single">81</td><td>            input: value,</td></tr>
+<tr class="lf-code-row" data-line="82"><td class="lf-ln lf-ln-single">82</td><td>            exact_id: WorkId::parse(value).ok(),</td></tr>
+<tr class="lf-code-row" data-line="83"><td class="lf-ln lf-ln-single">83</td><td>            external_id: canonical_uuid(value),</td></tr>
+<tr class="lf-code-row" data-line="84"><td class="lf-ln lf-ln-single">84</td><td>            external_identifier: canonical_task_identifier(value),</td></tr>
+<tr class="lf-code-row" data-line="85"><td class="lf-ln lf-ln-single">85</td><td>            local_prefix: ((4..=32).contains(&amp;hex.len())</td></tr>
+<tr class="lf-code-row" data-line="86"><td class="lf-ln lf-ln-single">86</td><td>                &amp;&amp; hex.bytes().all(|byte| byte.is_ascii_hexdigit()))</td></tr>
+<tr class="lf-code-row" data-line="87"><td class="lf-ln lf-ln-single">87</td><td>            .then(|| hex.to_owned()),</td></tr>
+<tr class="lf-code-row" data-line="88"><td class="lf-ln lf-ln-single">88</td><td>        }</td></tr>
+</tbody></table></div></div>
 </div>
-  <div data-choice="f3" data-label="lf- as a gated SQL clause">
+  <div data-choice="f3" data-label="Search and lf work show accept different spellings">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1265,25 +1316,9 @@ WORK_KEY = replace(lower(CASE
     <span class="lf-decision-rec">Recommended: File Task</span>
   </div>
   <div class="lf-decision-body">
-<p><em>Separate outcome, about one Task with a staged migration.</em> 705 rows hold <code>lf-&lt;hex&gt;</code> or <code>work:&lt;id&gt;</code>, and each reader undoes it (<code>shorten_task_label</code>, <code>ShortIds::short</code>, the title fallback in <code>WORK_COLUMNS</code>, and now search). Making the column nullable and deriving the label on read removes that. Not needed for this outcome. Recorded under <em>Deferred findings</em>.</p>
+<p><em>Separate outcome, about one Task with a staged migration.</em> 705 rows hold <code>lf-&lt;hex&gt;</code> or <code>work:&lt;id&gt;</code>. Search now skips them by the link column; the other readers (<code>shorten_task_label</code>, <code>ShortIds::short</code>, the title fallback) still undo them. Already under <em>Deferred findings</em>.</p>
 </div>
   <div data-choice="f4" data-label="issue_identifier stores values computed from the ID">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-
-<div class="lf-decision" data-decision-id="f5">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">Search and lf work show share a key but no test</span>
-    <span class="lf-decision-rec">Recommended: Drop</span>
-  </div>
-  <div class="lf-decision-body">
-<p><em>Note.</em> <code>WorkSelector</code> resolves one Work from 4 to 32 hex characters by index range seek; search filters many with no floor. They agree on every fixture case of four or more characters. The one known difference: <code>lf work show repo_301</code> does not resolve, because the selector drops only <code>lf-</code> and <code>task_</code>. No real case found. Recorded under <em>Deferred findings</em>.</p>
-</div>
-  <div data-choice="f5" data-label="Search and lf work show share a key but no test">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1295,25 +1330,25 @@ WORK_KEY = replace(lower(CASE
 
 <p>All reversible; none blocks. Assumptions are in <code>.lf/scratch/questions.md</code>.</p>
 
-<div data-choice="q1" data-label="1. Kind spelled in the term">
-<p>1. A kind typed in front of a term is dropped, not compared, so <code>task_301</code> also finds a Work stored as <code>repo_301…</code>. Keep that?</p>
-<button data-value="1a">1a. Keep (recommended; same as lf work show)</button>
-<button data-value="1b">1b. Compare the kind too</button>
+<div data-choice="q1" data-label="1. Where the anchoring rule came from">
+<p>1. The rule that IDs match only from their start was chosen on your behalf in the 168299 ship review and has not been confirmed first-hand. It is now built.</p>
+<button data-value="1a">1a. Confirmed: IDs match from their start</button>
+<button data-value="1b">1b. Go back to matching anywhere in the ID</button>
 </div>
 
 <div data-choice="q2" data-label="2. Shortest term that searches IDs">
-<p>2. With no floor, <code>a</code> finds the roughly 1 in 16 Work whose ID starts with <code>a</code>, alongside title matches. A floor of 4 would match <code>lf work show</code>, but rows by ID appear only at the fourth character.</p>
-<button data-value="2a">2a. No floor (recommended, in the plan)</button>
+<p>2. With no floor, <code>a</code> finds the roughly 1 in 16 Work whose ID starts with <code>a</code>, alongside title matches. A floor of 4 would match <code>lf work show</code>, but ID rows would appear only at the fourth character.</p>
+<button data-value="2a">2a. No floor (recommended, built)</button>
 <button data-value="2b">2b. Floor of 4, as in lf work show</button>
 </div>
 
-<div data-choice="q3" data-label="3. Where the anchoring rule came from">
-<p>3. The anchoring rule was chosen on your behalf in the 168299 ship review and has not been confirmed first-hand.</p>
-<button data-value="3a">3a. Confirmed: IDs match from their start</button>
-<button data-value="3b">3b. Keep matching anywhere in the ID</button>
+<div data-choice="q3" data-label="3. Kind spelled in the term">
+<p>3. A kind typed in front of a term is dropped, not compared, so <code>task_301</code> also finds a Work stored as <code>repo_301…</code>.</p>
+<button data-value="3a">3a. Keep (recommended, built; same as lf work show)</button>
+<button data-value="3b">3b. Compare the kind too</button>
 </div>
 </main>
-<script type="application/json" id="lf-page">{"directory":"/Users/jack/.lf/workspaces/loopflow-306e2db2/1c12d3-match-work-ids","work":{"kind":"task","issue":"1c12d3"},"steer":{"kind":"work","work_id":"1c12d39f-671e-8dda-afd7-61a16c667700"},"operations":[],"base":"a8bf9d6723a155126fc0ca76de72b4e97edb6b0d","head":"a8bf9d6723","path":".lf/scratch/concept-review.html","build_id":"c46c69bf00f9c93e","controls":[{"kind":"choice","id":"f1","label":"Kind prefix matched as text","reference":"`.lf/scratch/concept-review.html` § Kind prefix matched as text: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"Placeholders recognised by string shape","reference":"`.lf/scratch/concept-review.html` § Placeholders recognised by string shape: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f3","label":"lf- as a gated SQL clause","reference":"`.lf/scratch/concept-review.html` § lf- as a gated SQL clause: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f4","label":"issue_identifier stores values computed from the ID","reference":"`.lf/scratch/concept-review.html` § issue_identifier stores values computed from the ID: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f5","label":"Search and lf work show share a key but no test","reference":"`.lf/scratch/concept-review.html` § Search and lf work show share a key but no test: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"q1","label":"1. Kind spelled in the term","reference":"`.lf/scratch/concept-review.html` § 1. Kind spelled in the term: ","options":[{"value":"1a","label":"1a. Keep (recommended; same as lf work show)","reply":"1a"},{"value":"1b","label":"1b. Compare the kind too","reply":"1b"}]},{"kind":"choice","id":"q2","label":"2. Shortest term that searches IDs","reference":"`.lf/scratch/concept-review.html` § 2. Shortest term that searches IDs: ","options":[{"value":"2a","label":"2a. No floor (recommended, in the plan)","reply":"2a"},{"value":"2b","label":"2b. Floor of 4, as in lf work show","reply":"2b"}]},{"kind":"choice","id":"q3","label":"3. Where the anchoring rule came from","reference":"`.lf/scratch/concept-review.html` § 3. Where the anchoring rule came from: ","options":[{"value":"3a","label":"3a. Confirmed: IDs match from their start","reply":"3a"},{"value":"3b","label":"3b. Keep matching anywhere in the ID","reply":"3b"}]}],"protocol":{"revision":36,"min_revision":36}}</script>
+<script type="application/json" id="lf-page">{"directory":"/Users/jack/.lf/workspaces/loopflow-306e2db2/1c12d3-match-work-ids","work":{"kind":"task","issue":"1c12d3"},"steer":{"kind":"work","work_id":"1c12d39f-671e-8dda-afd7-61a16c667700"},"operations":[],"base":"a8bf9d6723a155126fc0ca76de72b4e97edb6b0d","head":"16228f4720","path":".lf/scratch/concept-review.html","build_id":"f9408a3867c55619","controls":[{"kind":"choice","id":"f1","label":"The two engines agree on every edge the fixture names","reference":"`.lf/scratch/concept-review.html` § The two engines agree on every edge the fixture names: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"The list of kind prefixes is spelled in four places","reference":"`.lf/scratch/concept-review.html` § The list of kind prefixes is spelled in four places: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f3","label":"Search and lf work show accept different spellings","reference":"`.lf/scratch/concept-review.html` § Search and lf work show accept different spellings: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f4","label":"issue_identifier stores values computed from the ID","reference":"`.lf/scratch/concept-review.html` § issue_identifier stores values computed from the ID: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"q1","label":"1. Where the anchoring rule came from","reference":"`.lf/scratch/concept-review.html` § 1. Where the anchoring rule came from: ","options":[{"value":"1a","label":"1a. Confirmed: IDs match from their start","reply":"1a"},{"value":"1b","label":"1b. Go back to matching anywhere in the ID","reply":"1b"}]},{"kind":"choice","id":"q2","label":"2. Shortest term that searches IDs","reference":"`.lf/scratch/concept-review.html` § 2. Shortest term that searches IDs: ","options":[{"value":"2a","label":"2a. No floor (recommended, built)","reply":"2a"},{"value":"2b","label":"2b. Floor of 4, as in lf work show","reply":"2b"}]},{"kind":"choice","id":"q3","label":"3. Kind spelled in the term","reference":"`.lf/scratch/concept-review.html` § 3. Kind spelled in the term: ","options":[{"value":"3a","label":"3a. Keep (recommended, built; same as lf work show)","reply":"3a"},{"value":"3b","label":"3b. Compare the kind too","reply":"3b"}]}],"protocol":{"revision":36,"min_revision":36}}</script>
 <script>
 (function () {
   "use strict";

@@ -3,16 +3,18 @@ import UIKit
 import WebKit
 import XCTest
 
-@MainActor
-extension XCTestCase {
-    func webView(in view: UIView) -> WKWebView? {
-        if let page = view as? WKWebView { return page }
-        for child in view.subviews {
-            if let page = webView(in: child) { return page }
+extension UIView {
+    func firstView<T: UIView>(_ type: T.Type, matching: (T) -> Bool = { _ in true }) -> T? {
+        if let view = self as? T, matching(view) { return view }
+        for child in subviews {
+            if let match = child.firstView(type, matching: matching) { return match }
         }
         return nil
     }
+}
 
+@MainActor
+extension XCTestCase {
     func capture<Content: View>(_ view: Content, name: String, width: CGFloat = 390,
                                 interact: ((UIWindow) async throws -> Void)? = nil) async throws {
         let controller = UIHostingController(rootView: view)
@@ -32,7 +34,7 @@ extension XCTestCase {
         try await Task.sleep(for: .milliseconds(250))
         try await interact?(window)
         // UIKit omits WebKit's out-of-process drawing surface from drawHierarchy.
-        let browser = webView(in: window)
+        let browser = window.firstView(WKWebView.self)
         var page: UIImage?
         if let browser {
             // A finished load can precede the first composited frame.

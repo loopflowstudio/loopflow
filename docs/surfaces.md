@@ -228,11 +228,12 @@ beside your conversation.
   - **Projects vs. All records.** Desktop, Mobile, and `lf work ls --all`
     share the [server's set-aside list](server.md#machine-routing).
     A registered repository stays in **Projects** if any Machine reports a
-    current checkout or execution in its subtree (attended Work, Sessions,
-    Workspaces, a primary Run or a non-idle status). Open plans alone do
-    not keep a missing or temporary checkout visible. Unreadable checkouts
-    stay current unless removed, excluded by manual membership, or superseded
-    by another ID. Deleted temporary checkouts report `temporary`.
+    current checkout or execution in its subtree (attended or held Work,
+    live or dormant Sessions, live Workspaces, or an unended primary Run).
+    Open plans alone do not keep a missing or temporary checkout visible.
+    Unreadable checkouts stay current unless removed, excluded by manual
+    membership, or superseded by another ID. Deleted temporary checkouts
+    report `temporary`.
     If a Machine has no live or cached reading, every repository stays
     visible and the footer names each missing Machine.
     Switch to **All records** or click **N set aside** in the sidebar footer

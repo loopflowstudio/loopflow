@@ -4,13 +4,13 @@ use std::collections::HashSet;
 
 use loopflow_model::contract::{
     MachineReading, MachineReadingValue, MachineState, RegistrationStanding, SetAside,
-    WorkExecutionStatus,
 };
 use loopflow_model::id::WorkId;
 
 use crate::store::StoreResult;
 
 /// Resolve execution against one planning snapshot, including Work that has ended.
+/// Each Work in an unfiltered Machine reading represents execution and protects its repository.
 pub fn fold(
     readings: &[MachineReading<MachineState>],
     repository_ancestors: impl FnOnce(&HashSet<&WorkId>) -> StoreResult<HashSet<WorkId>>,
@@ -40,16 +40,7 @@ pub fn fold(
                 candidates.insert(&registration.repository_id);
             }
         }
-        for work in &state.works {
-            if work.attended
-                || !work.sessions.is_empty()
-                || !work.workspaces.is_empty()
-                || work.primary_run.is_some()
-                || work.status != WorkExecutionStatus::Idle
-            {
-                active.insert(&work.work_id);
-            }
-        }
+        active.extend(state.works.iter().map(|work| &work.work_id));
     }
     if !unread.is_empty() {
         return Ok(SetAside::Unknown {
@@ -70,7 +61,7 @@ pub fn fold(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use loopflow_model::contract::{FleetState, WorkExecution};
+    use loopflow_model::contract::FleetState;
 
     fn readings() -> FleetState {
         serde_json::from_str(include_str!(
@@ -132,67 +123,44 @@ mod tests {
     }
 
     #[test]
-    fn any_execution_even_cached_protects_its_repository_but_idle_history_does_not() {
+    fn cached_work_protects_its_repository_even_without_visible_activity() {
         let mut fleet: FleetState = serde_json::from_str(include_str!(
             "../../../tests/fixtures/dto/contract_fleet_known.json"
         ))
         .unwrap();
-        fleet.machines.push(readings().machines.remove(1));
-        let mut cached = state();
-        cached.repositories.clear();
-        let active = cached.works.remove(0);
-        let mut idle = active.clone();
-        idle.attended = false;
-        idle.sessions.clear();
-        idle.workspaces.clear();
-        idle.primary_run = None;
-        idle.status = WorkExecutionStatus::Idle;
-        idle.checkpoints.clear();
+        assert_eq!(
+            fold(&fleet.machines, |_| panic!("no execution")).unwrap(),
+            fleet.set_aside
+        );
         let SetAside::Known { repositories } = &fleet.set_aside else {
             panic!()
         };
-        let repo = &repositories[0];
-        let mut check = |work| {
-            cached.works = vec![work];
-            fleet.machines[1].reading = MachineReadingValue::Cached {
-                at: cached.observed_at,
-                value: cached.clone(),
-            };
-            fold(&fleet.machines, |works| {
-                assert_eq!(works, &HashSet::from([&active.work_id]));
-                Ok(HashSet::from([repo.clone()]))
-            })
-            .unwrap()
+
+        let mut cached = readings().machines.remove(1);
+        let MachineReadingValue::Cached { value, .. } = &mut cached.reading else {
+            panic!("expected a cached reading")
         };
-        assert_eq!(check(idle.clone()), fleet.set_aside);
-        for work in [
-            WorkExecution {
-                attended: true,
-                ..idle.clone()
-            },
-            WorkExecution {
-                sessions: active.sessions.clone(),
-                ..idle.clone()
-            },
-            WorkExecution {
-                workspaces: active.workspaces.clone(),
-                ..idle.clone()
-            },
-            WorkExecution {
-                primary_run: active.primary_run.clone(),
-                ..idle.clone()
-            },
-            WorkExecution {
-                status: WorkExecutionStatus::Stopped,
-                ..idle
-            },
-        ] {
-            assert_eq!(
-                check(work),
-                SetAside::Known {
-                    repositories: vec![]
-                }
-            );
-        }
+        let mut work = state().works.remove(0);
+        work.attended = false;
+        work.sessions.clear();
+        work.workspaces.clear();
+        work.primary_run = None;
+        work.status = loopflow_model::contract::WorkExecutionStatus::Idle;
+        work.checkpoints.clear();
+        let id = work.work_id.clone();
+        value.works.push(work);
+        fleet.machines.push(cached);
+
+        let result = fold(&fleet.machines, |works| {
+            assert_eq!(works, &HashSet::from([&id]));
+            Ok(HashSet::from([repositories[0].clone()]))
+        })
+        .unwrap();
+        assert_eq!(
+            result,
+            SetAside::Known {
+                repositories: vec![]
+            }
+        );
     }
 }

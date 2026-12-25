@@ -330,6 +330,11 @@ struct TaskListView: View {
                 ForEach(sections, id: \.repository) { section in
                     let (visible, quiet) = grouped(section.tasks)
                     Section {
+                        if repository.isEmpty {
+                            MobileListHeading(title: section.name)
+                                .listRowInsets(EdgeInsets(top: Spacing.md, leading: Spacing.lg,
+                                                         bottom: Spacing.xs, trailing: Spacing.lg))
+                        }
                         ForEach(visible) { link($0) }
                         if !quiet.isEmpty {
                             // Started Tasks nobody has opened a conversation for stay one tap away.
@@ -339,13 +344,6 @@ struct TaskListView: View {
                             .font(Typography.meta)
                             .foregroundStyle(theme.palette.textSecondary)
                             .listRowBackground(theme.palette.stage)
-                        }
-                    } header: {
-                        if repository.isEmpty {
-                            Text(section.name)
-                                .font(Typography.meta)
-                                .foregroundStyle(theme.palette.textSecondary)
-                                .textCase(nil)
                         }
                     }
                 }
@@ -504,7 +502,7 @@ struct TaskListView: View {
                     .tint(theme.palette.success)
                     .disabled(!feed.pendingChanges.acceptsChanges)
             }
-            // With the row's own padding the title starts where the section header does.
+            // With the row's own padding the title aligns with the repository heading.
             .listRowInsets(EdgeInsets(top: Spacing.xs, leading: Spacing.xs, bottom: Spacing.xs, trailing: Spacing.xs))
             .listRowBackground(theme.palette.stage)
     }

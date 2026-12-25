@@ -4,6 +4,7 @@
 use std::path::Path;
 
 use super::{mark_issue_updated, with_planning_task};
+use crate::ops::linear::test_fixture::pending_save;
 use crate::store::Store;
 use loopflow_storage::sqlite::tracker_actions::{
     ActionKind, ActionOwner, ActionPhase, TrackerAction,
@@ -50,21 +51,9 @@ fn action(store: &Store, task: &Task, kind: ActionKind) -> TrackerAction {
         .unwrap()
 }
 
-fn one_pending_save<T>(save: impl FnOnce() -> T) -> T {
-    let mut diagnostics = Vec::new();
-    let start = std::time::Instant::now();
-    let saved = crate::journal::request::diagnostics(&mut diagnostics, || Ok(save())).unwrap();
-    let elapsed = start.elapsed();
-    assert!(elapsed < std::time::Duration::from_secs(6), "{elapsed:?}");
-    let output = String::from_utf8(diagnostics).unwrap();
-    assert_eq!(output.matches("Saved locally;").count(), 1, "{output}");
-    assert!(output.contains("pending Linear sync"), "{output}");
-    saved
-}
-
 #[test]
 fn new_wave_saves_spend_one_deadline_and_admission_skips_delivery() {
-    use crate::ops::task::{admit_task, task_create};
+    use crate::ops::task::admit_task;
     use loopflow_storage::sqlite::creation::WORK_CREATE_KIND;
     use std::time::{Duration, Instant};
 
@@ -91,24 +80,7 @@ fn new_wave_saves_spend_one_deadline_and_admission_skips_delivery() {
             ActionPhase::Queued
         );
 
-        let saved = one_pending_save(|| {
-            task_create(
-                repo,
-                Some("billing"),
-                Some("Hanging save".into()),
-                None,
-                Default::default(),
-                None,
-                None,
-            )
-            .unwrap()
-        });
-        assert!(saved.wave_id.is_some());
-        assert!(saved.tracker_id.is_none());
-        assert_eq!(
-            action(&fixture.store, &saved, ActionKind::Create).phase,
-            ActionPhase::Sent
-        );
+        fixture.assert_pending_wave_task(repo, "Linear");
     });
 }
 
@@ -133,8 +105,8 @@ fn completing_with_children_spends_one_deadline() {
             assert!(child.tracker_id.is_some());
         }
         runtime.block_on(state.lock()).response_delay = Some(std::time::Duration::from_secs(60));
-        let completion = one_pending_save(|| {
-            task_complete(repo, &task.identifier, None, Some(ChildPolicy::Abandon)).unwrap()
+        let (completion, _) = pending_save("Linear", || {
+            task_complete(repo, &task.identifier, None, Some(ChildPolicy::Abandon))
         });
         assert_eq!(completion.children.len(), 2);
         // The drain sends these owners concurrently in the same pass.
@@ -151,28 +123,16 @@ fn completing_with_children_spends_one_deadline() {
 #[test]
 fn claim_spends_one_deadline_on_the_viewer_and_queued_edits() {
     use crate::ops::task_ownership::{change, OwnershipChange};
-    use std::time::{Duration, Instant};
+    use std::time::Duration;
 
     with_planning_task(|runtime, fixture, repo, task, state| {
         rename(&fixture.store, task, "Still queued");
         runtime.block_on(state.lock()).response_delay = Some(Duration::from_secs(60));
-        let mut diagnostics = Vec::new();
-        let start = Instant::now();
-        crate::journal::request::diagnostics(&mut diagnostics, || {
-            change(repo, &task.identifier, OwnershipChange::Claim)?;
-            Ok(())
-        })
-        .unwrap();
-        let elapsed = start.elapsed();
-        assert!(elapsed < Duration::from_secs(6), "{elapsed:?}");
-        let output = String::from_utf8(diagnostics).unwrap();
+        let (_, output) = pending_save("Linear", || {
+            change(repo, &task.identifier, OwnershipChange::Claim)
+        });
         assert!(
             output.contains("Linear viewer unavailable (request timed out)"),
-            "{output}"
-        );
-        assert_eq!(
-            output.matches("Saved locally; pending Linear sync").count(),
-            1,
             "{output}"
         );
         assert!(fixture.store.sqlite.task_claimed_here(&task.id).unwrap());

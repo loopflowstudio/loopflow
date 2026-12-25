@@ -764,37 +764,7 @@ fn asana_new_wave_save_spends_one_deadline() {
     with_asana(|runtime, fixture, repo, state| {
         // Every request to the stand-in waits for this lock.
         let _stall = runtime.block_on(state.lock());
-        let mut diagnostics = Vec::new();
-        let start = std::time::Instant::now();
-        let saved = crate::journal::request::diagnostics(&mut diagnostics, || {
-            Ok(crate::ops::task::task_create(
-                repo,
-                Some("billing"),
-                Some("Hanging save".into()),
-                None,
-                Default::default(),
-                None,
-                None,
-            )?)
-        })
-        .unwrap();
-        assert!(start.elapsed() < std::time::Duration::from_secs(6));
-        assert!(saved.wave_id.is_some());
-        assert!(saved.tracker_id.is_none());
-        let output = String::from_utf8(diagnostics).unwrap();
-        assert_eq!(output.matches("pending Asana sync").count(), 1, "{output}");
-        let actions = fixture
-            .store
-            .sqlite
-            .tracker_actions_for(&ActionOwner::Task(saved.id))
-            .unwrap();
-        assert!(
-            actions
-                .iter()
-                .any(|action| action.phase == ActionPhase::Sent
-                    && action.error.as_deref() == Some("request timed out")),
-            "{actions:?}"
-        );
+        fixture.assert_pending_wave_task(repo, "Asana");
     });
 }
 

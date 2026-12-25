@@ -81,9 +81,6 @@ pub(crate) async fn sync_saved(
     saved: Option<&ActionOwner>,
     until: Instant,
 ) {
-    if super::tracker::local_tracker(&store.sqlite, Path::new(repo)).is_none() {
-        return;
-    }
     if let Err(error) = super::tracker::drain::drain_repository(
         store,
         repo,

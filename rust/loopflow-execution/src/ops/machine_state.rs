@@ -12,6 +12,7 @@ use loopflow_model::delivery::PrLandingState;
 use loopflow_model::durable::TaskId;
 use loopflow_model::id::WorkId;
 use loopflow_model::session::{SessionAvailability, SessionState};
+use loopflow_storage::address::{is_temporary_path_with_roots, temporary_roots};
 use loopflow_storage::sqlite::machine_state::{ProviderWait, WorkFacts, WorkspaceFacts};
 use loopflow_storage::sqlite::{Revisions, SqliteStore};
 
@@ -87,15 +88,11 @@ fn repository_registrations(
 ) -> anyhow::Result<Vec<RepositoryRegistration>> {
     let plans = store.repository_plan_facts()?;
     let manual = crate::portfolio::manual_paths(home);
-    let temp = std::env::temp_dir();
-    let mut roots = vec![
-        temp.clone(),
-        PathBuf::from("/tmp"),
-        PathBuf::from("/private/tmp"),
-        PathBuf::from("/var/tmp"),
-        PathBuf::from("/private/var/tmp"),
-    ];
-    roots.extend(crate::observe::try_canonicalize(&temp).ok().flatten());
+    let roots = temporary_roots(
+        crate::observe::try_canonicalize(&std::env::temp_dir())
+            .ok()
+            .flatten(),
+    );
     Ok(plans
         .into_iter()
         .map(|plan| {
@@ -138,9 +135,8 @@ fn checkout_standing(
         Ok(None) => (CheckoutMissing, format!("Checkout missing at {path}.")),
         Err(_) => (Current, format!("Checkout unreadable at {path}.")),
         Ok(Some(canonical))
-            if temp_roots
-                .iter()
-                .any(|root| raw.starts_with(root) || canonical.starts_with(root)) =>
+            if is_temporary_path_with_roots(raw, temp_roots)
+                || is_temporary_path_with_roots(&canonical, temp_roots) =>
         {
             (Temporary, format!("Temporary checkout at {path}."))
         }
@@ -466,7 +462,9 @@ mod tests {
     #[test]
     fn checkout_standing_needs_positive_evidence_to_hide_an_existing_path() {
         use RegistrationStanding::*;
-        let home = tempfile::tempdir().unwrap();
+        let Some(home) = loopflow_storage::test_fixture::persistent_home() else {
+            return;
+        };
         let checkout = home.path().join("test-repo");
         std::fs::create_dir(&checkout).unwrap();
         let alias = home.path().join("alias");

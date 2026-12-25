@@ -1127,7 +1127,6 @@ fn headless_session_transcript_and_steering_follow_the_recorded_end() {
 #[test]
 fn session_turn_diff_endpoints_open_in_task_diff() {
     use loopflow::lf::commands::read::Read;
-    use loopflow_execution::git::turn_snapshots::{self, Boundary};
     use loopflow_execution::machine::client::Connection;
     use loopflow_model::contract::SessionTurnDiff;
 
@@ -1136,9 +1135,6 @@ fn session_turn_diff_endpoints_open_in_task_diff() {
     std::env::set_var("LF_HOME", home.path().canonicalize().unwrap());
     let repo = TestRepo::new();
     let cwd = repo.path().canonicalize().unwrap();
-    repo.create_file("source.txt", "before\n");
-    repo.stage_all();
-    repo.commit("Snapshot base");
     let registered = support::register_task_without_pr(home.path(), &cwd, "main", &repo.head_sha());
     let store = loopflow_execution::store::open_sqlite(&home.path().join("loopflow.db")).unwrap();
     let session = store.test_session(
@@ -1146,10 +1142,41 @@ fn session_turn_diff_endpoints_open_in_task_diff() {
         &loopflow_storage::session_record::new_artifact_key(),
     );
     store.relocate_session(session.id.as_str(), &cwd).unwrap();
-    turn_snapshots::record(&store, &cwd, session.id.clone(), Boundary::Start, None);
+    // Exercise the read endpoints with published snapshots without relying
+    // on the live capture deadline under CI load.
+    let base = repo.head_sha();
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap();
+    let snapshot = |boundary, sequence| {
+        repo.stage_all();
+        repo.commit(
+            &serde_json::json!({
+                "version": 1,
+                "session_id": session.id,
+                "boundary": boundary,
+                "recorded_at": now.as_secs(),
+                "head_oid": base,
+            })
+            .to_string(),
+        );
+        let reference = format!("refs/lf/turns/{}/{sequence:020}", session.id);
+        let output = std::process::Command::new("git")
+            .current_dir(&cwd)
+            .args(["update-ref", &reference, "HEAD"])
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    };
+    repo.create_file("source.txt", "before\n");
+    snapshot("start", now.as_nanos());
     repo.create_file("source.txt", "after\n");
     repo.create_file("new.txt", "new\n");
-    turn_snapshots::record(&store, &cwd, session.id.clone(), Boundary::End, None);
+    snapshot("end", now.as_nanos() + 1);
     drop(store);
 
     let _server = Server::start(&cwd, home.path());

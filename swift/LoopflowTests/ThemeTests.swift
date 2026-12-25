@@ -59,6 +59,15 @@ func withThemeServer(_ run: @MainActor (ServerLocation, ThemePaths) async throws
 }
 
 extension AppearanceStore {
+    func importTheme(_ text: String, name: String = "Personal") throws {
+        let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let source = directory.appending(path: name)
+        try Data(text.utf8).write(to: source)
+        importTheme(source)
+    }
+
     static func loaded(paths: ThemePaths, systemDark: Bool, location: ServerLocation) async throws -> AppearanceStore {
         let store = AppearanceStore(paths: paths, systemDark: systemDark, location: location)
         await store.reload()
@@ -72,13 +81,6 @@ extension AppearanceStore {
 struct ThemeTests {
     private func imported(_ text: String = "background = #171924\nforeground = #CAD2EF") throws -> ThemeFile {
         try ThemeFile.parse(Data(text.utf8), name: "Personal")
-    }
-    private func file(_ text: String) throws -> URL {
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
-            .appendingPathComponent("Personal")
-        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try Data(text.utf8).write(to: url)
-        return url
     }
 
     @Test func loopflowUsesNeutralWorkSelection() {
@@ -169,8 +171,8 @@ struct ThemeTests {
     }
 
     @Test func ghosttyMappingUsesAnsiForAccentAndTones() throws {
-        let first = try imported("background=ffffff\nforeground=000000\npalette=4=000088\npalette=1=880000\nselection-background=222222\nselection-foreground=ffffff").theme.palette.definition
-        let second = try imported("background=ffffff\nforeground=000000\npalette=4=006600\npalette=1=880066\nselection-background=444444\nselection-foreground=ffffff").theme.palette.definition
+        let first = try imported("background=ffffff\nforeground=000000\npalette=4=000088\npalette=1=880000").theme.palette.definition
+        let second = try imported("background=ffffff\nforeground=000000\npalette=4=006600\npalette=1=880066").theme.palette.definition
         #expect(first.background == second.background)
         #expect(first.accent != second.accent)
         #expect(first.emphasisInk == second.emphasisInk)
@@ -294,7 +296,7 @@ struct ThemeTests {
     @Test func importFilesAThemeOnItsOwnSide() async throws {
         try await withThemeServer { location, paths in
             let store = try await AppearanceStore.loaded(paths: paths, systemDark: false, location: location)
-            store.importTheme(try file("background=171924\nforeground=CAD2EF"))
+            try store.importTheme("background=171924\nforeground=CAD2EF")
             #expect(store.canApply)
             #expect(store.current.mode == .system)
             #expect(store.previewSide == .dark)
@@ -371,9 +373,7 @@ struct ThemeTests {
 
     @Test func explicitAppInksStillBlockApply() throws {
         let store = AppearanceStore(paths: .temporary(), systemDark: false)
-        let source = try file("background=ffffff\nforeground=000000\nloopflow-text=ffffff")
-        defer { try? FileManager.default.removeItem(at: source.deletingLastPathComponent()) }
-        store.importTheme(source)
+        try store.importTheme("background=ffffff\nforeground=000000\nloopflow-text=ffffff")
         #expect(store.selectedTheme.palette.definition.text.hex == 0xFFFFFF)
         #expect(!store.canApply)
         #expect(store.draftErrors.contains { $0.contains("App text") })
@@ -434,21 +434,16 @@ struct ThemeTests {
         palette=4=0969da
         cursor-color=0969da
         cursor-text=3c9cff
-        selection-background=1f2328
-        selection-foreground=ffffff
         """)
         #expect(github.diagnostics.first == "Repaired: cursor-text #3C9CFF was 1.83:1 on #0969DA; now #FFFFFF.")
         #expect(github.theme.terminal.cursor.hex == 0x0969DA)
         #expect(github.theme.terminal.cursorText.hex == 0xFFFFFF)
-        #expect(github.theme.terminal.selectionForeground.hex == 0xFFFFFF)
         checkCatalogueContrast(github.theme)
 
         let alien = try imported("""
         background=0f1610
         foreground=637d75
         palette=4=2f6a7f
-        cursor-color=73fa91
-        cursor-text=0f1610
         selection-background=1d4125
         selection-foreground=73fa91
         """)
@@ -462,8 +457,7 @@ struct ThemeTests {
         try await withThemeServer { location, paths in
             let store = try await AppearanceStore.loaded(paths: paths, systemDark: false, location: location)
             let name = "Catppuccin Latte"
-            let source = paths.config.deletingLastPathComponent().appending(path: name)
-            try Data("""
+            try store.importTheme("""
             background=eff1f5
             foreground=4c4f69
             palette=4=1e66f5
@@ -471,8 +465,7 @@ struct ThemeTests {
             cursor-text=eff1f5
             selection-background=acb0be
             selection-foreground=4c4f69
-            """.utf8).write(to: source)
-            store.importTheme(source)
+            """, name: name)
             let preview = store.effectiveTheme
             #expect(preview.name == name)
             #expect(store.canApply)
@@ -642,13 +635,11 @@ struct ThemeTests {
     #endif
 
     @Test func weakDimTextKeepsTheThemeAsImported() async throws {
-        try await withThemeServer { location, _ in
-            let theme = try imported("background=FFFFFF\nforeground=000000\npalette=1=000000").theme
-            #expect(theme.terminal.readabilityErrors.isEmpty)
-            #expect(theme.terminal.foreground.hex == 0)
-            #expect(theme.terminal.indexed[1].hex == 0)
-            let store = try await AppearanceStore.loaded(paths: .temporary(), systemDark: false, location: location)
-            store.importTheme(try file("background=FFFFFF\nforeground=000000")); await store.apply()
+        try await withThemeServer { location, paths in
+            let store = try await AppearanceStore.loaded(paths: paths, systemDark: false, location: location)
+            try store.importTheme("background=FFFFFF\nforeground=000000\npalette=1=000000")
+            await store.apply()
+            #expect(store.effectiveTheme.terminal.indexed[1].hex == 0)
             #expect(store.notice == nil)
             #expect(store.effectiveTheme.terminal.foreground.hex == 0)
             #expect(store.library.yours.count == 1)

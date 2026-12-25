@@ -25,73 +25,49 @@ loopflow-appearance = light
 loopflow-accent = #847032
 ```
 
-Built-ins must state every terminal color, ANSI 0–15, and every app role;
-personal and imported theme files only need six-digit hex `background` and
-`foreground` (UTF-8, up to 256 KiB; non-color keys are ignored and noted in
-diagnostics).
+Built-ins must specify every terminal color, ANSI 0–15, and every app role.
+SwiftPM and Xcode both ship the catalogue offline.
 
-## Importing Ghostty themes
+## Ghostty imports
 
-In Desktop, open **Settings → Appearance** and click **Import file…** to load
-a Ghostty theme file (for example
-`/Applications/Ghostty.app/Contents/Resources/ghostty/themes/Catppuccin Latte`).
-The window recolors immediately in the theme editor, with any repaired or
-derived values listed directly under the theme name:
+[Desktop’s theme editor](../../../docs/surfaces.md#settings) accepts UTF-8 files up to
+256 KiB. Only `background` and `foreground` are required. Use six-digit hex
+RGB values. Desktop reports and ignores non-color settings. Missing ANSI
+colors 0–15 come from the matching Loopflow preset and 16–255 default to xterm’s.
+
+Desktop also reads `~/.lf/themes` and `$XDG_CONFIG_HOME/ghostty/themes`
+(default `~/.config/ghostty/themes`). Personal files take precedence over
+built-ins, which take precedence over Ghostty files with the same name.
+
+Desktop preserves supplied fills and repairs terminal text below 4.5:1 contrast.
+The editor lists each repair under the theme name. Catppuccin Latte includes
+this cursor repair.
 
 ```text
 Repaired: cursor-text #EFF1F5 was 2.34:1 on #DC8A78; now #333547.
-Repaired: selection-foreground #4C4F69 was 3.69:1 on #ACB0BE; now #404258.
-Supplied: background, cursor-color, cursor-text, foreground, selection-background, selection-foreground; 16 indexed colors; 0 app roles.
-Derived: remaining app roles.
 ```
 
-Clicking **Apply** writes the complete file (terminal keys, ANSI 0–15, and
-`loopflow-` roles) to `~/.lf/themes/<name>` and adds its card under **Yours**.
-Desktop also discovers theme files directly in `~/.lf/themes` and Ghostty's
-theme folder (`~/.config/ghostty/themes`, or `$XDG_CONFIG_HOME/ghostty/themes`).
-A file in `~/.lf/themes` overrides a built-in or Ghostty theme of the same name.
-Selecting a discovered card applies repairs silently. Use **Import file…**
-to see which colors changed.
+- `foreground` moves toward white or black until it reads on `background`.
+- Missing `cursor-color` uses the accent ink, including any explicit
+  `loopflow-accent-ink`. Missing `selection-background` uses the final foreground.
+- Missing or unreadable `cursor-text` and `selection-foreground` use whichever
+  terminal color (background or final foreground) reads better on the fill.
+  Desktop adjusts it further if needed. Only supplied colors count as repairs.
 
-On partial reads (**Import file…**, `~/.config/ghostty/themes`, and personal
-files in `~/.lf/themes`), **fills stay and inks move**:
-
-- Authored fills (`background`, `cursor-color`, `selection-background`) stay as
-  written.
-- Stated terminal inks below 4.5:1 against their fill are repaired and listed
-  as `Repaired: <key> <old> was <ratio>:1 on <fill>; now <new>.` ahead of
-  `Supplied:` and `Derived:`:
-  - Low-contrast `foreground` moves toward white or black just far enough to
-    reach 4.5:1 on `background`.
-  - Low-contrast `cursor-text` or `selection-foreground` switches to whichever
-    of the file's `background` or `foreground` reads better on that fill
-    (nudging further only if still below 4.5:1), so the ink may flip polarity.
-- Omitted cursor and selection keys derive cleanly without `Repaired:` entries:
-  an omitted `cursor-color` takes the theme's `accentInk` (respecting an
-  explicit `loopflow-accent-ink`), an omitted `selection-background` uses the
-  repaired `foreground`, and omitted `cursor-text` or `selection-foreground`
-  derive a readable ink on their fill.
-- Explicit `loopflow-` app roles stay literal and remain checked by readability
-  rules (an unreadable explicit `loopflow-` role disables **Apply** and explains
-  why). Built-ins and complete files saved via **Apply** already meet contrast
-  and re-read without repair.
+Explicit `loopflow-` colors stay as written. If they fail readability checks,
+the editor explains why and disables **Apply**.
 
 ## Derived app roles
 
-Missing app roles derive once through `GhosttyThemeMapping`: ANSI 4 seeds
-action/focus (`accentInk`) and low-saturation Working, 3 Waiting, 1 failure,
-2 success, 5 available. Selected Work rows (`loopflow-work-selected-fill`) use
-a stepped neutral mix from the stage toward the text end so the `accentInk`
-focus ring stays at ≥ 3:1 contrast on the selected row while the row stays
-distinct from `surface` (≥ 1.25:1). Body `text` is also checked against the
-selected diff-line tint (24% `accentInk` over `stage`). On some mid-tone
-themes the chosen text color still falls below 4.5:1 on that tint.
+`GhosttyThemeMapping` uses ANSI 4 for action, focus, and a muted Working color,
+3 for Waiting, 1 for failure, 2 for success, and 5 for Available. Available
+status text uses secondary text with no dot. The ready bell uses
+`loopflow-available-ink`.
 
-`Available` status text always renders in secondary text with no dot regardless
-of `loopflow-available-ink` (which stays for the ready bell).
-`loopflow-titlebar` is retired; older personal theme files that declare it still
-import with a diagnostic (`Line N: loopflow-titlebar was retired; not applied.`)
-and omit the key on export. Colors are seeds, never activity. Missing ANSI 0–15
-colors come from the matching Loopflow preset; 16–255 default to xterm's.
+Selected Work rows mix the stage toward white or black, targeting 3:1 contrast
+with the focus ring and 1.25:1 with the surrounding surface. Body text also
+accounts for the selected diff line (24% accent ink over the stage). Some
+midtone themes still fall below 4.5:1 on that tint.
 
-Both SwiftPM and Xcode ship the catalogue offline.
+Older files with `loopflow-titlebar` still import. Desktop reports the retired
+key and omits it on export.

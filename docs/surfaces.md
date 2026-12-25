@@ -991,20 +991,16 @@ adjusts **Content size** (`11–20 pt`, default `13 pt`) and **Code size**
 Markdown blocks, and code views (keeping pane headings larger than content text
 and chrome sized to density), or opens the color editor.
 
-Click **Import file…** under **Yours** to preview a Ghostty theme with six-digit
-RGB values for `background` and `foreground`. Try
+Under **Yours**, choose **Import file…** to preview a Ghostty theme. Try
 `/Applications/Ghostty.app/Contents/Resources/ghostty/themes/Catppuccin Latte`.
 The window changes color immediately. Under the theme name, the editor lists
-each repair before the supplied and derived colors. **Apply** saves the
-complete file to `~/.lf/themes/<name>`. **Cancel** restores the previous theme.
+any text colors it adjusted for contrast. **Apply** saves the complete theme to
+`~/.lf/themes/<name>`. **Cancel** restores the previous theme.
 
-Loopflow keeps the original fills and adjusts low-contrast terminal text
-(`foreground`, `cursor-text`, or `selection-foreground`) to reach at least
-4.5:1. A missing `cursor-color` uses the theme’s accent ink. Files in
-`~/.lf/themes` and `~/.config/ghostty/themes` appear as cards automatically.
-Selecting a card uses the same repairs silently. See the
-[Themes README](../swift/LoopflowDesign/Themes/README.md) for the file syntax
-and mapping rules.
+Files in `~/.lf/themes` and `~/.config/ghostty/themes` appear as cards
+automatically. Selecting a card applies the same repairs silently. See the
+[Themes README](../swift/LoopflowDesign/Themes/README.md) for file syntax
+and color mapping rules.
 
 **Shortcuts** lets you record and reset keys for Desktop and repository actions.
 Built-in app and editor shortcuts appear alongside them. Custom bindings are

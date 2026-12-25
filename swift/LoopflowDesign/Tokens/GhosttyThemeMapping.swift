@@ -38,7 +38,7 @@ public enum GhosttyThemeMapping {
             let gray = UInt32((channels[0] * 0.2126 + channels[1] * 0.7152 + channels[2] * 0.0722) * 255)
             return ThemeRGB(gray << 16 | gray << 8 | gray).mixed(with: color, amount: amount)
         }
-        func surface(_ amount: Double) -> ThemeRGB {
+        func surfaceStep(_ amount: Double) -> ThemeRGB {
             // Near middle gray, retain one readable text polarity across the ladder.
             for step in stride(from: Int(amount * 1000), through: 0, by: -1) {
                 let value = background.mixed(with: textEnd, amount: Double(step) / 1000)
@@ -46,12 +46,14 @@ public enum GhosttyThemeMapping {
             }
             return background
         }
-        let surfaces = [background, surface(0.025), surface(0.045), surface(0.07)]
-        let stage = dark ? background : surfaces[1]
+        let surface = surfaceStep(0.025)
+        let muted = surfaceStep(0.045)
+        let element = surfaceStep(0.07)
+        let stage = dark ? background : surface
         let desk = Self.desk(for: stage)
         let stageUnfocused = stage.mixed(with: desk, amount: 0.5)
         let stageGrounds = [desk, stage, stageUnfocused]
-        let grounds = surfaces + [desk, stageUnfocused]
+        let grounds = [background, surface, muted, element, desk, stageUnfocused]
         let seed = quiet(indexed[4], retaining: 0.55)
         let accentInk = seed.readable(on: grounds, dark: lightInk)
         let selectedLine = stage.mixed(with: accentInk, amount: PaletteDefinition.selectedLineOpacity)
@@ -81,13 +83,13 @@ public enum GhosttyThemeMapping {
         // Keep the row distinct from its surface without hiding the focus ring.
         let selectedFill = stride(from: 18, through: 7, by: -1).lazy
             .map { stage.mixed(with: textEnd, amount: Double($0) / 100) }
-            .first { accentInk.contrast($0) >= 3.05 && $0.contrast(surfaces[1]) >= 1.25 }
+            .first { accentInk.contrast($0) >= 3.05 && $0.contrast(surface) >= 1.25 }
             // Saturated grounds such as pure blue need more than 18% to reach 1.25:1.
-            ?? stage.readable(on: [surfaces[1]], dark: lightInk, ratio: 1.25)
+            ?? stage.readable(on: [surface], dark: lightInk, ratio: 1.25)
         let selectedDark = selectedFill.prefersLightText
         let selectedText = foreground.readable(on: [selectedFill], dark: selectedDark)
         return PaletteDefinition(
-            isDark: dark, desk: desk, background: background, surface: surfaces[1], surfaceMuted: surfaces[2], surfaceElement: surfaces[3],
+            isDark: dark, desk: desk, background: background, surface: surface, surfaceMuted: muted, surfaceElement: element,
             border: background.mixed(with: secondary, amount: 0.22),
             borderStrong: background.mixed(with: secondary, amount: 0.4), borderActive: accentInk,
             text: text, textSecondary: secondary, textTertiary: tertiary, linkInk: text,

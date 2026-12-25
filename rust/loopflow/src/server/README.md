@@ -171,13 +171,17 @@ applies to `machines`.
   the registered `MachineId` at the handshake, reporting a missing or
   mismatched identity as `unreachable`.
 
-One-shot reads fan out concurrently with a 3-second per-peer deadline (returning
-`cached` when a live subscription already holds that peer's last reading, else
-`unreachable`). Subscriptions keep one shared unfiltered `machine.state` stream
-per live peer across all local subscribers, recompute `set_aside` on execution,
-roster, or planning changes (coalesced via `ReadingClock::Fleet`), filter each
-subscriber's `machines` by `status` before delivery, switch a disconnected peer
-that has answered to `cached` in memory, and retry every 5 seconds.
+One-shot reads (including offline CLI reads) allow three seconds per peer.
+Both reads and subscriptions use `machine_records` to save unfiltered peer
+answers before publishing them as `live`. Connection failures fall back to
+the [saved reading](../../../../docs/server.md#machine-routing). Only an active
+subscription can supply a cached reading for this Machine.
+
+Subscriptions seed peer watches from disk and allow 500 ms for live answers
+on startup. They share one unfiltered `machine.state` stream per peer, retry
+every five seconds on disconnect, and recompute `set_aside` on execution,
+roster, or planning changes (coalesced via `ReadingClock::Fleet`) before
+filtering each subscriber's `machines` by `status`.
 
 ## Steer send and read
 

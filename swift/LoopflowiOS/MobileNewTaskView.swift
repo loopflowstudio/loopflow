@@ -11,6 +11,7 @@ struct MobileNewTaskView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
     @FocusState private var editing: Bool
+    @State private var scroll = ScrollPosition()
 
     var body: some View {
         NavigationStack {
@@ -39,12 +40,32 @@ struct MobileNewTaskView: View {
                         }
                     }
                     destination
+                    if !model.agentChoices.isEmpty, let context = model.context {
+                        InlineCallout("\(context.name) has no default agent.",
+                                      detail: "Choose one to start this Work. Loopflow uses it on this Machine from now on.",
+                                      tone: .neutral) {
+                            AgentButtons {
+                                ForEach(model.agentChoices, id: \.harness) { agent in
+                                    Button(agent.label) { submit(defaultAgent: agent.harness) }
+                                        .accessibilityHint("Save as the default on \(context.name) and start this Work")
+                                }
+                            }
+                            .disabled(!model.canCreate)
+                        }
+                    }
                     if let error = model.error {
                         Text(error).font(Typography.text).foregroundStyle(theme.palette.warning)
                             .accessibilityLabel("\(error)")
                     }
                 }
                 .padding(Spacing.xl)
+            }
+            .scrollPosition($scroll)
+            .onChange(of: model.agentChoices.isEmpty) { _, empty in
+                if !empty { scroll.scrollTo(edge: .bottom) }
+            }
+            .onChange(of: model.error) { _, error in
+                if error != nil { scroll.scrollTo(edge: .bottom) }
             }
             .scrollDismissesKeyboard(.interactively)
             .background(theme.palette.background)
@@ -113,13 +134,18 @@ struct MobileNewTaskView: View {
         .background(theme.palette.surface, in: RoundedRectangle(cornerRadius: CornerRadius.pane))
     }
 
+    private func submit(defaultAgent: String? = nil) {
+        editing = false
+        action = Task { await model.submit(defaultAgent: defaultAgent, finish: onFinish) }
+    }
+
     private var actions: some View {
         VStack(spacing: Spacing.sm) {
             if model.busy {
                 ProgressView(model.starting ? "Starting…" : "Loading destinations…")
                     .frame(minHeight: HitTarget.touch)
             } else {
-                Button("Create & start") { editing = false; action = Task { await model.submit(finish: onFinish) } }
+                Button("Create & start") { submit() }
                     .buttonStyle(LoopflowButtonStyle(.accent))
                     .disabled(!model.canCreate)
                 if model.context == nil && !model.storageUnavailable {
@@ -130,5 +156,36 @@ struct MobileNewTaskView: View {
         }
         .frame(maxWidth: .infinity).padding(Spacing.lg)
         .background(theme.palette.background)
+    }
+}
+
+/// Keep each harness label intact, moving whole buttons to the next line.
+private struct AgentButtons: Layout {
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        arrange(subviews, width: proposal.width ?? .infinity, origin: nil)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        _ = arrange(subviews, width: bounds.width, origin: bounds.origin)
+    }
+
+    private func arrange(_ subviews: Subviews, width: CGFloat, origin: CGPoint?) -> CGSize {
+        var size = CGSize.zero
+        var x: CGFloat = 0
+        var y: CGFloat = 0
+        for button in subviews {
+            let ideal = button.sizeThatFits(.unspecified)
+            if x > 0 && x + ideal.width > width {
+                x = 0
+                y = size.height + Spacing.sm
+            }
+            if let origin {
+                button.place(at: CGPoint(x: origin.x + x, y: origin.y + y), proposal: .unspecified)
+            }
+            size.width = max(size.width, x + ideal.width)
+            size.height = max(size.height, y + ideal.height)
+            x += ideal.width + Spacing.sm
+        }
+        return size
     }
 }

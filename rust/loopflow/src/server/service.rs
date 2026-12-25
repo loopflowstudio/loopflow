@@ -2670,7 +2670,7 @@ async fn served(
                             } => {
                                 if let Read::MachinesState { status } = &query {
                                     super::machines::read(status.as_deref(), &peers, || {
-                                        subscriptions.held_machines()
+                                        subscriptions.held_local()
                                     })
                                 } else {
                                     query.read_with(

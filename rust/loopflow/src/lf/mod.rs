@@ -2036,7 +2036,7 @@ pub struct TaskListArgs {
     /// Number of levels below the displayed root
     #[arg(long, conflicts_with = "closed")]
     pub depth: Option<u32>,
-    /// Only Work whose title or identifier contains this text
+    /// Match text in titles, short names, or tracker identifiers, or the start of a Work ID
     pub query: Option<String>,
     /// List named areas
     #[arg(long)]

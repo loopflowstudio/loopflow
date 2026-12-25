@@ -178,10 +178,11 @@ beside your conversation.
 
 - **Portfolio (`M`).** Switch between **Projects** and **All records**,
   filter by status (**All**, **Waiting**, **Working**, **Stopped**, **Idle**),
-  or search by title, short name, tracker identifier or Work ID. **⌘K** and
-  Work pickers search the same fields. In **Portfolio** and pickers, a title
-  or short name match also includes descendants. When space is tight, the
-  filters share one menu.
+  or search. **Portfolio**, **⌘K**, and Work pickers match any part of a
+  title, short name, or tracker identifier and only the start of a Work ID,
+  just like [`lf work ls`](work.md#see-where-everything-stands). In **Portfolio**
+  and pickers, a title or short name match also includes descendants.
+  When space is tight, the filters share one menu.
 
   ```text
   [ Projects | All records ]   All  Waiting 2  Working 1  Stopped  Idle   [ Search … ]

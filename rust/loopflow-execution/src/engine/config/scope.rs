@@ -217,7 +217,7 @@ pub fn scope(
                 );
             }
             files.push(ScopeFile {
-                editable: !destination.is_shared(),
+                editable: !destination.is_shared() && address.ignored_private.is_none(),
                 destination,
                 path: address.path,
                 slots,

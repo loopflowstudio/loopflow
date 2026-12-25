@@ -361,6 +361,13 @@ fn work_address(
     let work = saved
         .filter(|work| !work.is_repository())
         .map(|work| &work.id);
+    let private = if local {
+        Some(files::private_file(repository.context(
+            "this Work has no repository checkout on this Machine",
+        )?)?)
+    } else {
+        None
+    };
     Ok(ResolvedDestination {
         repository: repository.map(Path::to_owned),
         wave: work.map(ToString::to_string),
@@ -378,10 +385,9 @@ fn work_address(
         } else {
             SettingScope::Repository
         },
-        path: if local {
-            files::private_path(
-                repository.context("this Work has no repository checkout on this Machine")?,
-            )?
+        ignored_private: private.as_ref().and_then(|file| file.ignored.clone()),
+        path: if let Some(file) = private {
+            file.path
         } else {
             saved
                 .map(|work| work_locator(&work.id))
@@ -1110,6 +1116,20 @@ forward: {env: [EXAMPLE_NAME]}
         for file in scope.files {
             assert!(file.slots.values().all(|slot| !slot.can_promote));
         }
+        crate::git::git_stdout(
+            repo.path(),
+            &["add", "-f", crate::config::files::PRIVATE_FILE],
+        )
+        .unwrap();
+        let scope =
+            super::scope(Some(repo.path()), None, None, &super::ScopeTarget::General).unwrap();
+        let personal = scope
+            .files
+            .iter()
+            .find(|file| matches!(file.destination, Destination::PersonalRepository { .. }))
+            .unwrap();
+        assert!(!personal.editable);
+        assert!(personal.slots["yolo"].entries.is_empty());
     }
 
     #[test]

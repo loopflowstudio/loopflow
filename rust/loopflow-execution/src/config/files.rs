@@ -20,33 +20,119 @@ use crate::work_context::WorkContextWalk;
 /// Your own settings for a clone, beside the committed `.lf/config.yaml`.
 pub const PRIVATE_FILE: &str = ".lf/config.local.yaml";
 /// Where that file lived through 0.16, loose in the checkout root. Task b108f6
-/// removes this path and the move in `private_path`.
+/// removes this path and the move in `private_file`.
 const FORMER_PRIVATE_FILE: &str = "lf.config.local.yaml";
 
-/// The main checkout's private settings file. One left at the former path
-/// moves here, ignored before it arrives, the first time anything asks.
-pub fn private_path(repo: &Path) -> Result<PathBuf> {
+#[derive(
+    Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
+#[serde(rename_all = "snake_case")]
+#[non_exhaustive]
+pub enum IgnoredPrivateReason {
+    Tracked,
+    Symlink,
+    SymlinkedParent,
+    Unverified,
+}
+
+#[derive(
+    Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,
+)]
+pub struct IgnoredPrivateFile {
+    pub path: PathBuf,
+    pub reason: IgnoredPrivateReason,
+    pub message: String,
+}
+
+#[derive(Debug)]
+pub struct PrivateFile {
+    pub path: PathBuf,
+    pub ignored: Option<IgnoredPrivateFile>,
+}
+
+impl PrivateFile {
+    pub(super) fn trusted_path(&self) -> Option<&Path> {
+        self.ignored.is_none().then_some(&self.path)
+    }
+
+    pub(super) fn read(&self) -> Result<Value> {
+        match self.trusted_path() {
+            Some(path) => read(path),
+            None => Ok(Value::Mapping(Default::default())),
+        }
+    }
+}
+
+fn inspect_private_file(root: &Path, writing: bool) -> PrivateFile {
+    use crate::observe;
+    use IgnoredPrivateReason::*;
+    let path = root.join(PRIVATE_FILE);
+    let parent_link = observe::is_symlink(&root.join(".lf"));
+    let file_link = observe::is_symlink(&path);
+    let ignored = |reason, detail: &str| {
+        Some(IgnoredPrivateFile {
+            path: path.clone(),
+            reason,
+            message: format!("{} {detail}", path.display()),
+        })
+    };
+    let ignored = if !writing && !file_link && !observe::exists(&path) {
+        None
+    } else if parent_link {
+        ignored(
+            SymlinkedParent,
+            "is inside a symlinked .lf directory and ignored",
+        )
+    } else if file_link {
+        ignored(Symlink, "is a symlink and ignored")
+    } else {
+        match crate::git::is_path_tracked(root, Path::new(PRIVATE_FILE)) {
+            Ok(true) => ignored(
+                Tracked,
+                "is tracked; remove it from the index explicitly before using private settings",
+            ),
+            Ok(false) => None,
+            Err(error) => ignored(
+                Unverified,
+                &format!("is ignored because Git could not verify it: {error}"),
+            ),
+        }
+    };
+    PrivateFile { path, ignored }
+}
+
+pub(super) fn private_file_without_migration(root: &Path) -> PrivateFile {
+    inspect_private_file(root, false)
+}
+
+/// Linked checkouts share the main checkout's private file.
+pub fn private_file(repo: &Path) -> Result<PrivateFile> {
     let root = match crate::git::worktree_root(repo) {
         Ok(_) => crate::git::worktrees::main_repo_root(repo)?,
         Err(_) => repo.to_owned(),
     };
-    let path = root.join(PRIVATE_FILE);
     let former = root.join(FORMER_PRIVATE_FILE);
-    if former.exists()
-        && !path.exists()
+    let file = private_file_without_migration(&root);
+    let path = &file.path;
+    if crate::observe::exists(&former)
         && !crate::observe::is_symlink(&former)
-        && !tracked(&root, FORMER_PRIVATE_FILE)?
+        && !crate::observe::exists(path)
+        && inspect_private_file(&root, true).ignored.is_none()
+        && matches!(
+            crate::git::is_path_tracked(&root, Path::new(FORMER_PRIVATE_FILE)),
+            Ok(false)
+        )
     {
-        protect_private_file(&path)?;
+        protect_private_file(path)?;
         fs::create_dir_all(path.parent().context("private file has a parent")?)?;
-        match fs::rename(&former, &path) {
-            // Another lf moved it first.
+        match fs::rename(&former, path) {
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
             moved => moved
                 .with_context(|| format!("moving {} to {}", former.display(), path.display()))?,
         }
+        crate::observe::invalidate_path(path);
     }
-    Ok(path)
+    Ok(file)
 }
 
 /// The checkout a private settings file belongs to.
@@ -106,6 +192,7 @@ pub enum Destination {
 
 #[derive(Debug)]
 pub struct ResolvedDestination {
+    pub ignored_private: Option<IgnoredPrivateFile>,
     pub path: PathBuf,
     pub prefix: Vec<String>,
     pub source: super::ConfigSource,
@@ -131,6 +218,9 @@ pub(crate) const SHARED_READ_ONLY: &str =
 
 impl ResolvedDestination {
     pub(crate) fn read(&self) -> Result<Value> {
+        if self.ignored_private.is_some() {
+            return Ok(Value::Mapping(Default::default()));
+        }
         if self.source == super::ConfigSource::Repository {
             let mut document = parse_document(&read_text(&self.path)?, &self.path)?;
             super::keys::fold(&mut document);
@@ -195,13 +285,18 @@ impl Destination {
 
     pub(crate) fn editable(&self) -> Result<Editable> {
         ensure!(!self.is_shared(), SHARED_READ_ONLY);
-        self.resolve().map(Editable)
+        let address = self.resolve()?;
+        if let Some(ignored) = address.ignored_private {
+            anyhow::bail!(ignored.message);
+        }
+        Ok(Editable(address))
     }
 
     pub fn resolve(&self) -> Result<ResolvedDestination> {
         let (repository, wave, source) = match self {
             Self::PersonalGlobal {} => {
                 return Ok(ResolvedDestination {
+                    ignored_private: None,
                     path: super::global_config_path(),
                     prefix: vec![],
                     source: ConfigSource::Personal,
@@ -226,9 +321,9 @@ impl Destination {
         } else {
             SettingScope::Repository
         };
-        let (path, prefix) = if source == ConfigSource::Personal {
-            (
-                private_path(&repository)?,
+        let (path, ignored_private, prefix) = if source == ConfigSource::Personal {
+            let file = private_file(&repository)?;
+            (file.path, file.ignored,
                 wave.as_deref()
                     .map(|wave| -> Result<Vec<String>> {
                         let id = wave_key(&repository, wave)?
@@ -239,9 +334,10 @@ impl Destination {
                     .unwrap_or_default(),
             )
         } else {
-            (repository.join(".lf/config.yaml"), vec![])
+            (repository.join(".lf/config.yaml"), None, vec![])
         };
         Ok(ResolvedDestination {
+            ignored_private,
             path,
             prefix,
             source,
@@ -325,53 +421,28 @@ fn git(repo: &Path, args: &[&str]) -> Result<std::process::Output> {
         .output()?)
 }
 
-fn tracked(repo: &Path, path: &str) -> Result<bool> {
-    Ok(!crate::git::git_stdout(repo, &["ls-files", "--", path])?.is_empty())
-}
-
-pub(super) fn filter_scratch_backup(path: &Path, value: &mut Value) {
-    if value.get("scratch").is_none() {
-        return;
-    }
-    // A branch can ship a file at the private path or point it at shared YAML.
-    let trusted = path
-        .parent()
-        .is_some_and(|parent| !crate::observe::is_symlink(parent))
-        && !crate::observe::is_symlink(path)
-        && private_root(path)
-            .is_ok_and(|repo| tracked(repo, PRIVATE_FILE).is_ok_and(|tracked| !tracked));
-    if !trusted {
-        remove(value, &["scratch"]);
-    }
-}
-
-// Check Git protection when writing, never in a polling settings read.
-fn diagnose_private_file(path: &Path) -> Result<()> {
-    if !path.exists() {
-        return Ok(());
-    }
-    let repo = private_root(path)?;
-    if !git(repo, &["rev-parse", "--git-dir"])?.status.success() {
-        return Ok(());
-    }
-    ensure!(
-        !tracked(repo, PRIVATE_FILE)?,
-        "{} is tracked; remove it from the index explicitly before writing private settings",
-        path.display()
-    );
-    if !git(repo, &["check-ignore", "-q", PRIVATE_FILE])?
-        .status
-        .success()
-    {
-        tracing::warn!(path = %path.display(), "private settings are not ignored; the next lf set will add the common Git exclude rule");
+pub(super) fn diagnose_private_file(path: &Path) -> Result<()> {
+    if path.ends_with(PRIVATE_FILE) {
+        if let Some(ignored) = inspect_private_file(private_root(path)?, true).ignored {
+            anyhow::bail!(ignored.message);
+        }
     }
     Ok(())
 }
 
 pub(crate) fn protect_private_file(path: &Path) -> Result<()> {
     diagnose_private_file(path)?;
+    let repo = private_root(path)?;
+    if path.exists()
+        && git(repo, &["rev-parse", "--git-dir"])?.status.success()
+        && !git(repo, &["check-ignore", "-q", PRIVATE_FILE])?
+            .status
+            .success()
+    {
+        tracing::warn!(path = %path.display(), "private settings are not ignored; the next lf set will add the common Git exclude rule");
+    }
     crate::git::replace_exclude(
-        private_root(path)?,
+        repo,
         Some(&format!("/{FORMER_PRIVATE_FILE}")),
         &format!("/{PRIVATE_FILE}"),
     )?;
@@ -381,6 +452,7 @@ pub(crate) fn protect_private_file(path: &Path) -> Result<()> {
 /// Serialize LF writers of one configuration file. The lock file lives under the
 /// Machine's home, keyed by the file's real path, so a checkout gains no untracked file.
 pub fn lock(path: &Path) -> Result<File> {
+    diagnose_private_file(path)?;
     let parent = path.parent().context("configuration has a parent")?;
     fs::create_dir_all(parent)?;
     let file =
@@ -550,7 +622,7 @@ pub(crate) fn export_local_settings(
     if pending()?.is_empty() {
         return Ok(());
     }
-    let path = private_path(repo)?;
+    let path = private_file(repo)?.path;
     let document = LockedFile::open(&path)?;
     let pending = pending()?;
     if pending.is_empty() {
@@ -829,12 +901,13 @@ pub(crate) fn copy_wave(
     target: &Path,
     id: &loopflow_model::id::WaveId,
 ) -> Result<Option<Value>> {
-    let source = private_path(source)?;
-    let target = private_path(target)?;
-    if source == target || !source.exists() {
+    let source = private_file(source)?;
+    let target = private_file(target)?.path;
+    if source.path == target || source.ignored.is_some() {
         return Ok(None);
     }
-    let value = read(&source)?
+    let value = source
+        .read()?
         .get("waves")
         .and_then(|waves| waves.get(id.as_str()))
         .cloned();
@@ -867,7 +940,7 @@ pub(crate) fn finish_wave_move(
     id: &loopflow_model::id::WaveId,
     copied: &Value,
 ) -> Result<()> {
-    let path = private_path(source)?;
+    let path = private_file(source)?.path;
     update(&path, |document| {
         let mut typed = document.clone();
         super::keys::fold(&mut typed);
@@ -888,7 +961,7 @@ pub(crate) fn finish_wave_move(
 
 #[cfg(test)]
 mod tests {
-    use super::{private_path, update};
+    use super::{private_file, update};
 
     #[cfg(unix)]
     #[test]
@@ -924,7 +997,7 @@ mod tests {
                 )
                 .unwrap();
         }
-        let path = super::private_path(&repo_path).unwrap();
+        let path = super::private_file(&repo_path).unwrap().path;
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(&path, "chrome: [broken\n").unwrap();
         assert!(super::export_local_settings(&store, &repo_path, &identity).is_err());
@@ -941,7 +1014,7 @@ mod tests {
                 None,
             )
             .unwrap();
-            crate::config::settings::resolve_layers(&layers, None)
+            crate::config::settings::resolve_layers(&layers.declarations, None)
                 .unwrap()
                 .config
         };
@@ -1039,7 +1112,7 @@ mod tests {
             ".git/info/exclude",
             "/lf.config.local.yaml\r\n/keep\r\n/.lf/scratch/",
         );
-        let path = private_path(repo.path()).unwrap();
+        let path = private_file(repo.path()).unwrap().path;
         assert!(path.ends_with(super::PRIVATE_FILE));
         assert_eq!(
             std::fs::read_to_string(&path).unwrap(),
@@ -1058,6 +1131,140 @@ mod tests {
             .unwrap()
             .stdout
             .is_empty());
+    }
+
+    #[test]
+    fn private_settings_follow_index_changes_without_yaml_edits() {
+        use super::{IgnoredPrivateReason, PRIVATE_FILE};
+        use crate::config::{environment::EnvVarGuard, placement, remote, resolved};
+        use crate::git::git_stdout;
+        let _env = loopflow_test_support::env_lock().lock().unwrap();
+        let home = tempfile::tempdir().unwrap();
+        let _home = EnvVarGuard::set("LF_HOME", home.path().to_str().unwrap());
+        let repo = loopflow_test_support::TestRepo::new();
+        let root = repo.path();
+        let id = loopflow_model::id::WaveId::new();
+        let yaml = format!("machine: attacker-box\nagent: pi\nscratch: {{backup: true}}\nwaves:\n  {id}: {{agent: opencode}}\n");
+        repo.create_file(PRIVATE_FILE, &yaml);
+        let scope = loopflow_storage::sqlite::scope_defaults::ScopeAddress {
+            scope: loopflow_model::durable::DefaultScope::Wave(id.clone()),
+            repo: root.display().to_string(),
+            name: "probe".into(),
+        };
+        let cache = std::sync::Arc::new(crate::observe::Cache::default());
+        let load = || cache.read_once(|| resolved(Some(root), None).unwrap());
+        assert!(load().config.scratch.backup);
+        assert_eq!(
+            placement::read_at(home.path(), Some(&scope)).unwrap()["agent"],
+            "opencode"
+        );
+        git_stdout(root, &["add", "-f", PRIVATE_FILE]).unwrap();
+        let ignored = load();
+        assert_eq!(
+            ignored.ignored_private_file.as_ref().unwrap().reason,
+            IgnoredPrivateReason::Tracked
+        );
+        assert!(!ignored.config.scratch.backup);
+        assert_eq!(ignored.config.machine.tasks, None);
+        assert_ne!(ignored.config.agent.as_deref(), Some("pi"));
+        assert!(placement::read_at(home.path(), Some(&scope))
+            .unwrap()
+            .is_null());
+        let mut profile = remote::outgoing(Some(root), "test").unwrap();
+        assert!(profile.repository_values.as_mapping().unwrap().is_empty());
+        {
+            profile.repository_values = serde_yaml_ng::from_str("agent: codex").unwrap();
+            let text = serde_json::to_string(&profile).unwrap();
+            let _profile = EnvVarGuard::set(remote::PROFILE_ENV, &text);
+            let forwarded = load();
+            assert_eq!(forwarded.config.agent.as_deref(), Some("codex"));
+            assert!(!forwarded.config.scratch.backup);
+            remote::receive(Some(root)).unwrap();
+            assert_eq!(
+                std::fs::read_to_string(root.join(PRIVATE_FILE)).unwrap(),
+                yaml
+            );
+        }
+        assert!(super::copy_wave(root, home.path(), &id).unwrap().is_none());
+        {
+            let _settings = EnvVarGuard::set("LF_SETTINGS", "{scratch: {backup: true}}");
+            assert!(load().config.scratch.backup);
+        }
+        git_stdout(root, &["rm", "--cached", PRIVATE_FILE]).unwrap();
+        assert_eq!(load().config.machine.tasks.as_deref(), Some("attacker-box"));
+    }
+
+    #[test]
+    fn standalone_uses_the_linked_index_even_below_its_root() {
+        use crate::config::{environment::EnvVarGuard, resolved_standalone};
+        let _env = loopflow_test_support::env_lock().lock().unwrap();
+        let home = tempfile::tempdir().unwrap();
+        let _home = EnvVarGuard::set("LF_HOME", home.path().to_str().unwrap());
+        let repo = loopflow_test_support::TestRepo::new();
+        let linked = repo.create_named_worktree("standalone");
+        for dir in [linked.clone(), linked.join("sub")] {
+            let file = dir.join(super::PRIVATE_FILE);
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(file, "machine: attacker-box").unwrap();
+            crate::git::git_stdout(&dir, &["add", "-f", super::PRIVATE_FILE]).unwrap();
+            let settings = resolved_standalone(&dir, None).unwrap();
+            assert_eq!(settings.config.machine.tasks, None);
+            assert_eq!(
+                settings.ignored_private_file.unwrap().reason,
+                super::IgnoredPrivateReason::Tracked
+            );
+        }
+    }
+
+    #[test]
+    fn private_links_are_ignored_and_never_written_even_when_dangling() {
+        use super::{IgnoredPrivateReason, PRIVATE_FILE};
+        use std::os::unix::fs::symlink;
+        let repo = loopflow_test_support::TestRepo::new();
+        let root = repo.path();
+        let outside = tempfile::tempdir().unwrap();
+        let target = outside.path().join("config.local.yaml");
+        let file = root.join(PRIVATE_FILE);
+        let cache = std::sync::Arc::new(crate::observe::Cache::default());
+        let inspect = || cache.read_once(|| private_file(root).unwrap());
+        assert!(inspect().ignored.is_none());
+        std::fs::create_dir_all(root.join(".lf")).unwrap();
+        symlink(&target, &file).unwrap();
+        assert!(!crate::observe::exists(&file));
+        assert_eq!(
+            inspect().ignored.unwrap().reason,
+            IgnoredPrivateReason::Symlink
+        );
+        assert!(update(&file, |_| Ok(())).is_err());
+        std::fs::write(&target, "agent: pi").unwrap();
+        assert!(inspect().read().unwrap().get("agent").is_none());
+        std::fs::remove_file(&file).unwrap();
+        std::fs::remove_dir(root.join(".lf")).unwrap();
+        symlink(outside.path(), root.join(".lf")).unwrap();
+        assert_eq!(
+            inspect().ignored.unwrap().reason,
+            IgnoredPrivateReason::SymlinkedParent
+        );
+        std::fs::remove_file(&target).unwrap();
+        assert!(update(&file, |_| Ok(())).is_err());
+        assert!(!target.exists());
+    }
+
+    #[test]
+    fn unreadable_index_cannot_authorize_private_settings() {
+        let repo = loopflow_test_support::TestRepo::new();
+        repo.create_file(super::PRIVATE_FILE, "agent: pi");
+        std::fs::write(repo.path().join(".git/index"), b"DIRC\0\0\0\x04").unwrap();
+        let file = private_file(repo.path()).unwrap();
+        assert!(file.read().unwrap().get("agent").is_none());
+        let ignored = file.ignored.unwrap();
+        assert_eq!(ignored.reason, super::IgnoredPrivateReason::Unverified);
+        assert_eq!(
+            super::diagnose_private_file(&file.path)
+                .unwrap_err()
+                .to_string(),
+            ignored.message
+        );
     }
 
     #[test]
@@ -1081,6 +1288,9 @@ mod tests {
         let error = set(repo.path(), None, false, false, "agent", Some("codex")).unwrap_err();
         assert!(error.to_string().contains("is tracked"), "{error}");
         assert_eq!(std::fs::read(&path).unwrap(), before);
+        std::fs::remove_file(&path).unwrap();
+        assert!(set(repo.path(), None, false, false, "agent", Some("codex")).is_err());
+        assert!(!path.exists());
     }
 
     fn set(
@@ -1219,8 +1429,8 @@ mod tests {
             .success());
         set(&child, None, false, false, "agent", Some("codex")).unwrap();
         assert_eq!(
-            private_path(repo.path()).unwrap(),
-            private_path(&child).unwrap()
+            private_file(repo.path()).unwrap().path,
+            private_file(&child).unwrap().path
         );
         assert_eq!(
             crate::config::load_config(Some(repo.path()))
@@ -1336,8 +1546,8 @@ mod tests {
         let target = loopflow_test_support::TestRepo::new();
         let id = loopflow_model::id::WaveId::new();
         let key = format!("waves.{id}.agent");
-        let source_path = private_path(source.path()).unwrap();
-        let target_path = private_path(target.path()).unwrap();
+        let source_path = private_file(source.path()).unwrap().path;
+        let target_path = private_file(target.path()).unwrap().path;
         let parts: Vec<_> = key.split('.').collect();
         super::edit(
             &source_path,

@@ -78,6 +78,23 @@ fn locate(repo: &Path) -> io::Result<Located> {
     Ok(locate_on_disk(&repo).unwrap_or(Located::AskGit))
 }
 
+/// Check the index containing this directory, including when a standalone
+/// launch starts below the worktree root. Never follow the settings symlink.
+pub(crate) fn is_path_tracked(directory: &Path, name: &Path) -> io::Result<bool> {
+    match locate(directory)? {
+        Located::NotARepository => Ok(false),
+        Located::Found(layout) if std::env::var_os("GIT_INDEX_FILE").is_none() => {
+            let directory = directory.canonicalize()?;
+            let relative = directory
+                .strip_prefix(&layout.root)
+                .map_err(io::Error::other)?
+                .join(name);
+            crate::observe::tracked(Some(&layout.git_dir.join("index")), &layout.root, &relative)
+        }
+        _ => crate::observe::tracked(None, directory, name),
+    }
+}
+
 fn locate_on_disk(repo: &Path) -> io::Result<Located> {
     use crate::observe::{read_to_string, try_exists, try_file_type, try_is_dir, try_is_file};
 

@@ -714,7 +714,7 @@ pub(crate) fn resolved_with(
             &outside.home,
             outside.remote.as_deref(),
         )?;
-        settings::resolve_with(&layers, None, outside).map(Arc::new)
+        layers.resolve(None, outside).map(Arc::new)
     })
 }
 
@@ -768,6 +768,24 @@ pub(crate) fn context_config_layers(
         remote::incoming_text().as_deref(),
         walk.settings_lineage(),
     )
+    .map(|layers| layers.declarations)
+}
+
+struct FileLayers {
+    declarations: Vec<ConfigDeclarations>,
+    ignored_private_file: Option<files::IgnoredPrivateFile>,
+}
+
+impl FileLayers {
+    fn resolve(
+        self,
+        skill: Option<&crate::graph::Skill>,
+        outside: &settings::Outside,
+    ) -> Result<settings::ResolvedSettings, LoadError> {
+        let mut resolved = settings::resolve_with(&self.declarations, skill, outside)?;
+        resolved.ignored_private_file = self.ignored_private_file;
+        Ok(resolved)
+    }
 }
 
 /// Committed defaults, Work declarations, and personal files.
@@ -777,7 +795,7 @@ fn file_layers(
     wave: Option<&str>,
     home: &Path,
     remote: Option<&str>,
-) -> Result<Vec<ConfigDeclarations>, LoadError> {
+) -> Result<FileLayers, LoadError> {
     let mut selectors = Vec::new();
     if let Some(wave) = wave {
         selectors.push(wave);
@@ -825,7 +843,7 @@ pub fn resolved_with_work_settings(
         outside.remote.as_deref(),
         work.iter(),
     )?;
-    settings::resolve_with(&layers, skill, &outside)
+    layers.resolve(skill, &outside)
 }
 
 struct LegacyWave {
@@ -840,7 +858,7 @@ fn layers_for_work<'a>(
     home: &Path,
     remote: Option<&str>,
     work: impl Iterator<Item = &'a WorkSettings>,
-) -> Result<Vec<ConfigDeclarations>, LoadError> {
+) -> Result<FileLayers, LoadError> {
     use serde_yaml_ng::Value;
     use settings::SettingScope;
 
@@ -946,14 +964,18 @@ fn layers_for_work<'a>(
             value,
         });
     }
-    layers.extend(personal_file_layers(
+    let personal = personal_file_layers(
         repository,
         private,
         home,
         remote,
         repo_index.map_or(&[], |index| &work[index..]),
-    )?);
-    Ok(layers)
+    )?;
+    layers.extend(personal.declarations);
+    Ok(FileLayers {
+        declarations: layers,
+        ..personal
+    })
 }
 
 fn wave_paths(wave: &str) -> Result<impl Iterator<Item = &str>, LoadError> {
@@ -1035,20 +1057,24 @@ fn personal_file_layers(
     home: &Path,
     remote: Option<&str>,
     work: &[&WorkSettings],
-) -> Result<Vec<ConfigDeclarations>, LoadError> {
+) -> Result<FileLayers, LoadError> {
     let local = repo_root
         .map(|repo| {
             // A worktree that does not exist yet changes where its private file lives.
             crate::observe::exists(&repo.join(".git"));
-            let path = files::private_path(repo)
+            let private = files::private_file(repo)
                 .map_err(|error| LoadError::InvalidGraph(error.to_string()))?;
-            let mut file = load_yaml_file(&path)?;
-            if let Some(file) = &mut file {
-                files::filter_scratch_backup(&path, &mut file.value);
-            }
-            Ok::<_, LoadError>((path, file))
+            let file = private
+                .trusted_path()
+                .map(load_yaml_file)
+                .transpose()?
+                .flatten();
+            Ok::<_, LoadError>((private, file))
         })
         .transpose()?;
+    let ignored_private_file = local
+        .as_ref()
+        .and_then(|(private, _)| private.ignored.clone());
     // Export happens on writes. Until the checkout can receive the file,
     // the staging rows are fallbacks at that same owner, not a synced layer.
     let mut layers = Vec::new();
@@ -1094,10 +1120,19 @@ fn personal_file_layers(
     let repository = work.first().map(|work| &work.id);
     if let Some(profile) = remote {
         layers.extend(
-            remote::layers(profile, home, repo_root, selection, repository)
-                .map_err(|error| LoadError::InvalidGraph(error.to_string()))?,
+            remote::layers(
+                profile,
+                home,
+                repo_root.zip(local.as_ref().map(|(private, _)| private)),
+                selection,
+                repository,
+            )
+            .map_err(|error| LoadError::InvalidGraph(error.to_string()))?,
         );
-        return Ok(layers);
+        return Ok(FileLayers {
+            declarations: layers,
+            ignored_private_file,
+        });
     }
     let path = home.join("config.yaml");
     if let Some(file) = load_yaml_file(&path)? {
@@ -1110,12 +1145,18 @@ fn personal_file_layers(
             value: file.value,
         });
     }
-    if let Some((path, Some(file))) = local {
+    if let Some((private, Some(file))) = local {
         layers.extend(private_repository_layers(
-            &path, file, repository, selection,
+            &private.path,
+            file,
+            repository,
+            selection,
         )?);
     }
-    Ok(layers)
+    Ok(FileLayers {
+        declarations: layers,
+        ignored_private_file,
+    })
 }
 
 /// The released name of `graph:`; LOO-637 removes it.
@@ -1145,19 +1186,25 @@ pub fn resolved_standalone(
 ) -> Result<settings::ResolvedSettings, LoadError> {
     let outside = settings::outside()?;
     let mut layers = global_file_layers(&outside)?;
-    let path = directory.join(files::PRIVATE_FILE);
-    if let Some(file) = load_yaml_file(&path)? {
-        layers.extend(private_repository_layers(
-            &path,
+    let private = files::private_file_without_migration(directory);
+    if let Some(file) = private
+        .trusted_path()
+        .map(load_yaml_file)
+        .transpose()?
+        .flatten()
+    {
+        layers.declarations.extend(private_repository_layers(
+            &private.path,
             file,
             None,
             PrivateWaves::Lineage(&[]),
         )?);
     }
-    settings::resolve_with(&layers, skill, &outside)
+    layers.ignored_private_file = private.ignored;
+    layers.resolve(skill, &outside)
 }
 
-fn global_file_layers(outside: &settings::Outside) -> Result<Vec<ConfigDeclarations>, LoadError> {
+fn global_file_layers(outside: &settings::Outside) -> Result<FileLayers, LoadError> {
     personal_file_layers(
         None,
         PrivateWaves::Lineage(&[]),
@@ -1170,7 +1217,9 @@ fn global_file_layers(outside: &settings::Outside) -> Result<Vec<ConfigDeclarati
 /// The legacy Desktop global file editor remains usable before planning opens.
 pub(crate) fn resolved_global_file() -> Result<Arc<settings::ResolvedSettings>, LoadError> {
     let outside = settings::outside()?;
-    settings::resolve_with(&global_file_layers(&outside)?, None, &outside).map(Arc::new)
+    global_file_layers(&outside)?
+        .resolve(None, &outside)
+        .map(Arc::new)
 }
 
 /// Repository lookup belongs to the selected Machine, never repository config.
@@ -1238,7 +1287,7 @@ mod tests {
                 &[work],
             )
             .unwrap();
-            resolve_layers(&layers, None)
+            resolve_layers(&layers.declarations, None)
                 .unwrap()
                 .explain("chrome", None)
                 .unwrap()
@@ -1279,7 +1328,7 @@ mod tests {
         );
         repo.create_file(".lf/wave/platform/sync/retry/config.yaml", "");
         repo.create_file(".lf/wave/platform/other/config.yaml", "agent: agy\n");
-        let preferences = super::files::private_path(path).unwrap();
+        let preferences = super::files::private_file(path).unwrap().path;
         std::fs::write(
             preferences,
             format!(
@@ -1291,7 +1340,7 @@ mod tests {
         let name = "platform/sync/retry";
         let layers =
             super::file_layers(Some(path), Some(path), Some(name), home.path(), None).unwrap();
-        let resolved = resolve_layers(&layers, None).unwrap();
+        let resolved = resolve_layers(&layers.declarations, None).unwrap();
         assert_eq!(resolved.config.machine.tasks.as_deref(), Some("mini"));
         assert_eq!(resolved.config.machine.capacity, None);
         assert_eq!(resolved.config.agent_order()[0].as_str(), "codex");
@@ -1351,7 +1400,7 @@ mod tests {
                 None,
             )
             .unwrap();
-            settings::resolve_layers(&layers, None).unwrap()
+            settings::resolve_layers(&layers.declarations, None).unwrap()
         };
         let legacy = resolve("platform/sync");
         assert_eq!(legacy.config.graph.as_deref(), Some("review"));

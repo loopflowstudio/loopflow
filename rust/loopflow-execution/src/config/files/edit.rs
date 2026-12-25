@@ -338,7 +338,14 @@ pub(crate) struct Document {
 
 impl Document {
     pub fn read(destination: &ResolvedDestination) -> Result<Self> {
-        let original = SettingsSource::read(&destination.path)?;
+        let original = if destination.ignored_private.is_some() {
+            SettingsSource {
+                path: destination.path.clone(),
+                text: String::new(),
+            }
+        } else {
+            SettingsSource::read(&destination.path)?
+        };
         let value = parse_document(&original.text, &original.path)
             .with_context(|| format!("Read {}", original.path.display()))?;
         Ok(Self { original, value })

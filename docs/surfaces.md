@@ -400,9 +400,11 @@ beside your conversation.
   children and zero Sessions, docks cleanly in the **Brief** pane footer for
   subtree Steer): it previews Sessions in reach, names any unconfirmed Machines,
   sends **Steer** or **Queue**, and tracks delivery with **Take it back**
-  (`steer.retract`) while retraction is available. If another reply settles the
-  checkpoint first, the card shows the winning receipt and keeps your composer
-  draft intact.
+  (`steer.retract`) while retraction is available. **Outcome unconfirmed**
+  keeps the submitted text visible and leaves a newer draft in place.
+  Check the Task or Session before sending a new steer. If another reply
+  settles the checkpoint first, the card shows the winning receipt and keeps
+  your composer draft intact.
 - **Notifications.** Enable notifications in **Settings → General** and allow
   them when macOS asks. The first live report after launch or reconnection
   establishes a baseline for that Machine. After that, each Work outside the
@@ -565,9 +567,8 @@ Checkpoint · ship-review                         Steer instead
   options (never hiding them) and reports the winning receipt
   (`Answered <value> · by <who>`, without promising Undo after the Run
   advances). On iPhone, checkpoint replies require a live reading from the
-  owning Machine (no offline hold). An unconfirmed reply shows **Reply
-  unconfirmed** with **Check status** (reading back via `checkpoint.get` / live
-  `MachineState`) and never retries automatically.
+  reporting Machine. See [Loopflow Mobile](#loopflow-mobile) to check a reply
+  after a disconnect.
 - **Inline `lf page` cards.** When a turn runs `lf page build` or
   `lf page show` (or historical `lf page open`) on a compiled `.lf/scratch/*.html` page whose `#lf-page` stamp
   includes `controls`, Chat shows its choices inline as flat selectable rows
@@ -667,10 +668,11 @@ Each completed reference stays editable at the caret and travels as typed.
   confirmation on supported Macs (skipped under Reduce Motion). The eight newest saved
   steers in the Session update live and keep their last receipt during an outage.
   **Steer failed** shows the Machine’s reason and restores the draft and chips
-  if the composer is empty. For **Delivery unconfirmed**, **Resend** reuses the
-  original request ID and delivery mode, even if you changed the default.
-  The Machine that saved the steer remembers its receipt for one day.
-  Resending after a Task moves can save a second steer on the new Machine.
+  if the composer is empty. For **Delivery unconfirmed**, choose **Resend**
+  to retry with the original request ID, text and delivery mode. Your next
+  draft stays in place. [Retrying through the same server](server.md#retry-a-steer-after-a-lost-reply)
+  recovers a saved steer even after the Task moves. Sending the same text as
+  a new message creates a second steer.
 
 #### Switch harness or model
 
@@ -808,9 +810,8 @@ tabs in the viewing multiplexer. `lf page show` opens pages in the browser.
 
 Actions in Desktop (Complete, Abandon, Reopen, Claim, Unassign, Pause, Move, Rename)
 update the UI on the click, including for remote Machines and the phone. If the
-Machine refuses, the row returns and a single bottom Notice explains why
-(auto-dismissing after 6 seconds; **Complete** posts a Notice with **Undo**,
-which reopens the Task).
+Machine refuses, the row returns and a Notice explains why for six seconds.
+After **Complete**, choose **Undo** to reopen the Task.
 
 Completing a parent with open children asks before writing. In Desktop,
 **Complete Work…** opens a dialog naming the open children: when any open
@@ -820,8 +821,9 @@ descendant would be abandoned, **Complete & Move Children to \<ancestor\>** (or
 already has a merged PR, **Complete & Finish Children** is the default with
 **Complete & Move Children to …** beside it. On iOS, swiping a parent left and
 tapping **Complete** keeps the row in place and asks between **Move Children
-Up** and **Abandon Children**. **Reopen Work** works on both done and abandoned
-Work.
+Up** and **Abandon Children**. The Notice then offers **Reopen** for the
+parent only. Children stay moved or abandoned. **Reopen Work** works on both
+done and abandoned Work.
 
 If the Machine pauses briefly, edits still show immediately and flush once it
 reconnects. On Mobile and Desktop's Work memory editor, mutation controls
@@ -919,13 +921,21 @@ Loopflow Mobile opens on **Waiting**. Tap a checkpoint to review the question
 and choose an answer, or tap a blocked PR landing to see what needs attention.
 **Open Work** takes you to the full conversation and Companion.
 
-Your reply goes to the reporting Machine and shows as
-**Sending** immediately. If another device answered first, you see its winning
-answer. A refused reply restores the draft and shows the Machine's message. If
-a reply drops before confirmation, it shows **Reply unconfirmed** with **Check
-status** and queries the origin Machine automatically when the link
-returns—resolving to the recorded answer, clearing if the step moved on, or
-re-enabling the buttons without ever auto-resending.
+Suppose you tap **Continue** and lose the connection while the card says
+**Sending**. Return to **Waiting** or open the Work in **Chat**. Even if the
+Run has reached another checkpoint, the original question stays with your
+choice. On reconnect or relaunch, Mobile checks that question on the Machine
+that reported it. If another answer arrived first, that’s the one you’ll see.
+The receipt shows your choice alongside the recorded choice, who answered
+(you or a Session) and the source Machine. Mobile keeps the question on this
+phone until you see the result. Tap **Dismiss** to clear it from both
+**Waiting** and **Chat**.
+
+**Reply unconfirmed** means your answer may still go through. Tap **Check
+status** to look again without resending. If the question is still open, a
+live report lets you choose again. Mobile never resends an answer automatically.
+If the Machine refuses an answer, you’ll see why. If it reports the original
+question as stale or missing, the card says it’s no longer waiting.
 
 If a Machine goes offline, **Waiting** keeps its last report with an **as of**
 time. You can reply again when a live report arrives. In **Work**, choose
@@ -959,6 +969,12 @@ steering and switching Work preserve the terminal grid on your Machine.
   with any refusal reason) alongside Chat activity, **Live tail**, and Session
   switching. **Auto** runs through checkpoints and merges without waiting;
   **Attend** routes checkpoints to you.
+- **Undo a completion.** Swipe left on a Work, tap **Complete**, then tap
+  **Undo** (or **Reopen** for a parent whose children moved or were abandoned).
+  The row returns immediately. If the connection drops, Mobile waits for the
+  Machine to confirm completion before reopening the Work. If you quit before
+  it reconnects, check **All** and **Done** when you return. Mobile reads the
+  Machine’s state on launch without replaying either action.
 - **Read a conversation.** Switch activity between **Grouped**, **Full**, and
   **Essential** in the Chat `···` menu (or **⌘⇧D** with a hardware keyboard). Scroll
   up or start a text selection to pause auto-follow. **Answering** shows the prompt for the
@@ -978,15 +994,11 @@ steering and switching Work preserve the terminal grid on your Machine.
   stays). Files, directories, and diffs from the checkout open in
   the same sheet. **Whole file** opens the source from a diff. **Back** returns
   one page. **Close** or a downward drag on the sheet header dismisses it.
-- **Checkpoints, review cards, turn diffs, and proof receipts.** Work Chat on
-  iPhone renders the same inline Flow Checkpoint card (tap a `44 pt` neutral
-  option or press `1`–`9` with a hardware keyboard, or toggle **Steer instead**
-  without losing your draft) gated on the same live Machine report as
-  **Waiting**—cached checkpoints are not surfaced for answering while offline
-  or waking, replies pin the reporting Machine, and an unconfirmed reply
-  resolves via **Check status** or automatic reconnect readback without
-  auto-resending. Chat also renders inline `lf page` cards with **Open full
-  page** opening **Companion → Pages**, collapsed per-turn **Checkout changes
+- **Checkpoints, review cards, turn diffs, and proof receipts.** Chat and
+  **Waiting** share the same checkpoint receipt, even for Work without a
+  Session. Tap a live option or press `1`–`9` with a hardware keyboard.
+  **Steer instead** keeps your draft. Chat also renders inline `lf page` cards
+  with **Open full page** opening **Companion → Pages**, collapsed per-turn **Checkout changes
   observed between snapshots** diff cards with intraline highlights and
   line-range notes, and collapsed provenance disclosures (**Continued
   automatically**, **Retried after step failed**). **Brief** and **Changes**
@@ -1015,16 +1027,22 @@ steering and switching Work preserve the terminal grid on your Machine.
   The phone uploads each image to the Session’s Machine over Tailscale. While the
   Machine wakes or reconnects, the composer says **Wait for a live transcript.**
   Image chips stay on this device for the current app session.
-- **Unconfirmed steers never auto-replay.** Each submission is saved on the
-  phone with its Work and request ID before sending. If the link drops or a
-  reply is lost, it stays marked **Delivery unconfirmed** across reconnects and
-  relaunches: tap **Resend** to retry with the same request ID or **Dismiss**
-  to clear it. The Machine that saved a steer remembers its receipt for one
-  day. Resending after the Work moves can save a second steer on the new
-  Machine. A rejected first send restores your draft.
-  Switching to another paired Machine blocks resending steers saved under the
-  previous pairing until you reconnect it, and forgetting a Machine deletes its
-  cached transcripts, drafts, and unconfirmed steers from the phone.
+- **Keep writing after you send.** Send “Run the tests” and start typing
+  “Check the logs.” If the Machine rejects the first message, the second
+  stays editable. You can copy the first from **Steer failed** until you tap
+  **Dismiss**, even after relaunch. If the composer is empty, Chat puts the
+  rejected message back there.
+- **Recover a saved draft.** If Chat can’t read the saved draft or steers,
+  you can keep typing, but the phone can’t save your changes or submit a
+  message yet. Tap **Retry** to restore earlier text below your edits.
+  Once the draft loads, you can hold or send the message yourself.
+- **Check an unconfirmed steer.** If the connection drops before a receipt
+  arrives, **Delivery unconfirmed** stays with the saved message across
+  relaunches. Only **Resend** retries it, using the original request ID and
+  delivery mode. Reconnect to the same paired Machine first. The Machine
+  that saved the steer remembers its receipt for one day. Resending after
+  the Work moves can save a second steer on the new Machine. **Dismiss**
+  clears the local copy.
 - **Read while disconnected.** The line above the panels says **Reconnecting**
   and shows when the visible data was last read, if known. A longer outage
   shows **Retry**. Chat and Files keep their cached contents. The live tail clears,
@@ -1045,6 +1063,17 @@ steering and switching Work preserve the terminal grid on your Machine.
   Scrolling keeps it dismissed. Returning to Chat, leaving the terminal’s
   panel, opening Overview, switching Work, or backgrounding the app closes
   the terminal link.
+- **Recover a terminal reply.** If you switch apps just after sending from
+  **Reply**, the command may already have run. If delivery is uncertain,
+  open that Work’s **Chat** to see the full text and its original Session or
+  Shell, even offline. You can copy or **Dismiss** it without opening the
+  terminal. Check the result before entering it again. Mobile never replays
+  terminal input and keeps no recovery copy of individual keystrokes.
+- **Clear saved replies.** Recovery copies stay on this device across
+  relaunches. In the Work list, **Machine → Forget Machine** deletes that
+  pairing’s cached transcripts, drafts, failed and unconfirmed messages,
+  terminal replies and pending checkpoint receipts. If deletion fails, the
+  Machine stays listed. Choose **Forget Machine** again to finish cleanup.
 - **Work on another Machine.** The paired server routes Chat, Brief, Changes,
   Files, Workflow, Pages, and Shell to the Machine running the Work. When the
   Work moves, the live
@@ -1155,11 +1184,14 @@ filters; see [Work](work.md#see-where-everything-stands)).
 
 - **Inside a Git checkout without `--all`:** returns an array of repository
   inventory rows carrying saved planning in `task`, the local execution reading
-  in `execution` (the same Work entry as in `lf machine state --json`), the last
-  published PR in `pr`, and any local hold in `held`. A claim on another Machine
-  appears in `runs_on`; its execution is unobserved here, so `lifecycle` is null
-  for that open Work and it does not match a local `--state` filter. Closed
-  pages wrap the same rows in `{ "tasks": […], "next": … }`.
+  in `execution` (the same Work entry as in `lf machine state --json`), the
+  row's canonical state word in `lifecycle` (`waiting`, `working`, `stopped`,
+  `idle`, or `unstarted` for open local Work; `done` or `abandoned` for closed
+  Work; matching `--state`), the last published PR in `pr`, and any local hold
+  in `held`. A claim on another Machine appears in `runs_on`; its execution is
+  unobserved here, so `lifecycle` is `null` for that open Work and it does not
+  match a local `--state` filter. Closed pages wrap the same rows in
+  `{ "tasks": […], "next": … }`.
 - **Outside Git or with `--all`:** returns the saved `My Work` planning tree as
   `WorkList` (`{ "works": […], "revisions": {…} }`, matching server `work.ls`)
   and rejects search and inventory filters (`--named`, `--attended`, `--state`,

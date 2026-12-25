@@ -3373,9 +3373,8 @@ pub fn append_task_comment(
     steer: bool,
 ) -> OpsResult<String> {
     let delivery = steer.then_some(loopflow_storage::steer::SteerDeliveryMode::Immediate);
-    append_task_comment_as(store, task, message, delivery, || {
-        crate::config::participant_name().map_err(task_error)
-    })
+    let kind = delivery.map_or(CommentKind::Progress, CommentKind::Steer);
+    append_task_comment_inner(store, task, message, kind)
 }
 
 enum CommentKind<'a> {
@@ -3390,25 +3389,7 @@ fn append_breakpoint_reply_comment(
     message: &str,
     arrival: &loopflow_model::id::LfProcessId,
 ) -> OpsResult<String> {
-    append_task_comment_inner(
-        store,
-        task,
-        message,
-        CommentKind::Breakpoint(arrival),
-        || crate::config::participant_name().map_err(task_error),
-    )
-}
-
-/// `steer` is how the comment reaches the Task's Sessions; `None` is progress.
-pub(crate) fn append_task_comment_as(
-    store: &Store,
-    task: &Task,
-    message: &str,
-    steer: Option<loopflow_storage::steer::SteerDeliveryMode>,
-    participant: impl FnOnce() -> OpsResult<Option<String>>,
-) -> OpsResult<String> {
-    let kind = steer.map_or(CommentKind::Progress, CommentKind::Steer);
-    append_task_comment_inner(store, task, message, kind, participant)
+    append_task_comment_inner(store, task, message, CommentKind::Breakpoint(arrival))
 }
 
 fn append_task_comment_inner(
@@ -3416,8 +3397,41 @@ fn append_task_comment_inner(
     task: &Task,
     message: &str,
     kind: CommentKind<'_>,
-    participant: impl FnOnce() -> OpsResult<Option<String>>,
 ) -> OpsResult<String> {
+    let comment = authored_comment(message, kind, || {
+        crate::config::participant_name().map_err(task_error)
+    })?;
+    super::work::append_comment(&store.sqlite, &task.id, &comment, None, None)
+        .map_err(task_error)?;
+    Ok(comment.id)
+}
+
+pub(crate) fn append_direction(
+    store: &Store,
+    task: &Task,
+    message: loopflow_storage::steer::SteerMessage<'_>,
+    participant: Option<String>,
+    fallback: Option<&loopflow_model::durable::MachineRef>,
+) -> anyhow::Result<(String, loopflow_model::id::SteerId)> {
+    let comment = authored_comment(message.text, CommentKind::Steer(message.delivery), || {
+        Ok(participant)
+    })?;
+    let id =
+        super::work::append_comment(&store.sqlite, &task.id, &comment, message.request, fallback)?
+            .ok_or_else(|| {
+                crate::engine::Error::new(
+                    crate::engine::ErrorCode::OutcomeUnknown,
+                    format!("comment {} derived no steer", comment.id),
+                )
+            })?;
+    Ok((comment.id, id))
+}
+
+fn authored_comment(
+    message: &str,
+    kind: CommentKind<'_>,
+    participant: impl FnOnce() -> OpsResult<Option<String>>,
+) -> OpsResult<loopflow_model::comment::TaskComment> {
     validate_task_comment_input(message)?;
     let id = uuid::Uuid::new_v4().to_string();
     let provenance = if matches!(kind, CommentKind::Progress) {
@@ -3482,22 +3496,16 @@ fn append_task_comment_inner(
             author,
         )
     };
-    super::work::append_comment(
-        &store.sqlite,
-        &task.id,
-        &loopflow_model::comment::TaskComment {
-            id: id.clone(),
-            body,
-            author,
-            created_at: Some(
-                time::OffsetDateTime::now_utc()
-                    .format(&Rfc3339)
-                    .map_err(task_error)?,
-            ),
-        },
-    )
-    .map_err(task_error)?;
-    Ok(id)
+    Ok(loopflow_model::comment::TaskComment {
+        id,
+        body,
+        author,
+        created_at: Some(
+            time::OffsetDateTime::now_utc()
+                .format(&Rfc3339)
+                .map_err(task_error)?,
+        ),
+    })
 }
 
 /// Stop the Task's live execution and its scheduled automation. The request is

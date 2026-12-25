@@ -206,6 +206,7 @@ stream updates.
 ```bash
 lf machine ls                                # saved Machines plus local Machine marked `(this machine)`
 lf machine ls --check [mini]                 # probe reachability and installed `lf` version over SSH
+lf machine update mini                       # install this build on an added Machine
 lf machine add mini --label build-box        # rename a saved label in place (no SSH needed)
 lf machine add user@host --label mini --forward-agent
 lf machine rm mini                           # forget a saved Machine without touching remote work
@@ -217,7 +218,7 @@ lf machine auth forward modal-1 --work LOO-12  # refresh configured `forward.fil
 lf machine state [--subscribe --json]        # live Work, Workspaces, and Sessions across Machines
 lf machine doctor [--plan|--retention|--prune] # health audit, provider retention, or store pruning (shortcut: `lf doctor`)
 lf machine pool …                            # manage owned Machine pools
-lf machine ondemand [… | end <label>]        # manage on-demand rental templates and return live rentals
+lf machine ondemand [… | end <label> [--force]] # manage on-demand rentals; return clean ones or `--force` discard
 ```
 
 To share this Machine's display name in teammate ownership entries, declare
@@ -236,6 +237,7 @@ Configure the Machine's repository portfolio with
 ```bash
 lf server status                             # local server readiness (JSON)
 lf server status --diagnostics [--json]      # live server threads, SQLite opens, spawns, and held facts
+lf server restart [--json]                   # replace local server and refresh its login-shell snapshot (JSON)
 lf server mobile [--status | --off]          # configure private phone access over Tailscale
 lf config                                    # interactive Skill→Agent routing & spend matrix
 lf config show|get|set|unset|explain|catalog|user

@@ -21,12 +21,12 @@ enum MobileCompanion: Hashable {
 /// One viewport onto Home, Chat and Companion. Moving the track never
 /// changes a panel's identity or layout.
 struct MobileDeckView: View {
-    let client: RemoteMobileClient
+    let feed: TaskFeed
+    private var client: RemoteMobileClient { feed.client }
     let machineTheme: MachineTheme
     let onForget: () -> Void
     let onChangeAddress: () -> Void
-    @State private var feed: TaskFeed
-    @State private var ready = MobileReadyFeed()
+    private var ready: MobileReadyFeed { feed.ready }
     @State private(set) var deck = MobilePanelDeck()
     @State private var panelAsOf: String?
     @State private var connectionRetry = 0
@@ -40,14 +40,6 @@ struct MobileDeckView: View {
     @Environment(\.theme) private var theme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.hardwareKeyboardConnected) private var keyboardConnected
-
-    init(client: RemoteMobileClient, machineTheme: MachineTheme, onForget: @escaping () -> Void, onChangeAddress: @escaping () -> Void) {
-        self.client = client
-        self.machineTheme = machineTheme
-        self.onForget = onForget
-        self.onChangeAddress = onChangeAddress
-        _feed = State(initialValue: TaskFeed(client: client, notices: NoticeCenter()))
-    }
 
     private var repository: Binding<String> {
         Binding(get: {
@@ -79,6 +71,12 @@ struct MobileDeckView: View {
                     }
                 }
             }
+            // Float below the Work header, clear of the composer and bottom tabs.
+            .overlay(alignment: deck.resting == .list ? .bottom : .top) {
+                NoticeView(center: feed.notices)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, deck.resting == .list ? 0 : HitTarget.touch)
+            }
             if let task = deck.task, !deck.showingOverview {
                 if deck.resting == .companion {
                     ModeStrip(items: MobileCompanion.items, selection: MobileCompanion(deck.mode, terminal: terminal)) { destination in
@@ -105,7 +103,6 @@ struct MobileDeckView: View {
         .safeAreaInset(edge: .top, spacing: 0) {
             if let connectionLine { connectionStatus(connectionLine) }
         }
-        .overlay { NoticeView(center: feed.notices) }
         .background { shortcuts }
         .onChange(of: activity?.workLink, initial: true) { _, url in
             if let url {
@@ -122,7 +119,10 @@ struct MobileDeckView: View {
             if presented { terminal.close() }
         }
         .onChange(of: scenePhase, initial: true) { _, phase in
-            if phase == .active { feed.sessionChats.setForeground(true) }
+            if phase == .active {
+                feed.sessionChats.setForeground(true)
+                if !followsReady { ready.checkPending() }
+            }
             if phase == .background {
                 terminal.close()
                 feed.sessionChats.setForeground(false)
@@ -138,7 +138,8 @@ struct MobileDeckView: View {
             if followsReady { await ready.follow(client) }
         }
         .onChange(of: feed.pendingChanges.link) { _, link in
-            if link != .connected { ready.markCached() }
+            if link == .connected { ready.checkPending() }
+            else { ready.markCached() }
         }
         .onDisappear {
             terminal.close()
@@ -169,7 +170,7 @@ struct MobileDeckView: View {
             home
                 .mobilePanel(.list, in: deck, width: width, covered: sheet.top != nil)
             if let task = deck.task {
-                TaskWorkspaceView(client: client, feed: feed, ready: ready, task: task, deck: deck, width: width,
+                TaskWorkspaceView(feed: feed, task: task, deck: deck, width: width,
                                   sheet: sheet, terminal: terminal, showPanel: rest, openOverview: openOverview,
                                   connectionRetry: connectionRetry, selectedSession: $selectedSession,
                                   openDeepLink: requestDeepLink)
@@ -187,13 +188,14 @@ struct MobileDeckView: View {
         VStack(spacing: 0) {
             DeckTabBar([(.waiting, "Waiting"), (.work, "Work")], selection: deck.homePage) { deck.homePage = $0 }
             ZStack {
-                TaskListView(client: client, feed: feed, onForget: onForget, onChangeAddress: onChangeAddress,
+                TaskListView(feed: feed, onForget: onForget, onChangeAddress: onChangeAddress,
                              open: open, repository: repository)
                     .opacity(deck.homePage == .work ? 1 : 0)
                     .allowsHitTesting(deck.homePage == .work)
                     .accessibilityHidden(deck.homePage != .work)
                 if deck.homePage == .waiting {
-                    MobileReadyView(client: client, ready: ready, feed: feed, retry: { connectionRetry += 1 }, open: open)
+                    MobileReadyView(feed: feed, visible: deck.allowsHitTesting(.list) && !deck.showingOverview && sheet.top == nil,
+                                    retry: { connectionRetry += 1 }, open: open)
                 }
             }
         }

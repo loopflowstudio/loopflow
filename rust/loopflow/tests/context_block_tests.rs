@@ -63,6 +63,7 @@ fn hook_refreshes_checkout_ancestors_and_scratch_without_replaying_the_request()
     fs::write(repo.path().join(".lf/scratch/plan.md"), "CURRENT_SCRATCH").unwrap();
     fs::write(repo.path().join("active.md"), "Saved active skill\n").unwrap();
     let delivery = ContextDelivery {
+        capture_key: None,
         identity: Some(SessionIdentity {
             session: "session_bare".into(),
             task: Some(("LOO-828".into(), "Tell agents who they are".into())),

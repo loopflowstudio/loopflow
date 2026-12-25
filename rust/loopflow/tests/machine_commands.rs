@@ -803,36 +803,73 @@ fn status_reads_the_same_build_as_the_same_version() {
 #[test]
 fn status_reports_version_mismatch_and_unreachable_without_prompting() {
     let fixture = Machines::new();
-    fixture.remote("0.0.1", "home_11111111111111111111111111111111");
+    let version = "0.0.1+e7966415a";
+    fixture.remote(version, "home_11111111111111111111111111111111");
     let output = fixture.run(&["machine", "add", "ssh://jack@mini:2222"]);
     assert_success(&output);
     assert!(String::from_utf8_lossy(&output.stderr).contains("versions differ"));
-    let statuses = fixture.json(&["machine", "ls", "--check", "mini", "--json"]);
-    assert_eq!(statuses[0]["remote_version"], "0.0.1");
-    assert!(statuses[0]["update_command"]
-        .as_str()
-        .unwrap()
-        .contains("lf install"));
+    assert_success(&fixture.run(&["machine", "add", "mini", "--label", "builder"]));
+    let output = fixture.run(&["machine", "ls", "--check", "builder"]);
+    assert_success(&output);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("Update builder: lf machine update builder"),
+        "{stderr}"
+    );
+    assert!(
+        stderr.contains("Or install builder's build here: lf install --revision e7966415a"),
+        "{stderr}"
+    );
+    assert!(!stderr.contains("ssh"), "{stderr}");
+    let statuses = fixture.json(&["machine", "ls", "--check", "builder", "--json"]);
+    assert_eq!(statuses[0]["remote_version"], version);
+    assert_eq!(statuses[0]["update_command"], "lf machine update builder");
     executable(&fixture.root.path().join("remote/.local/bin/lf"), "#!/bin/sh\nif [ \"$1\" = --version ]; then echo 'lf 0.0.1'; else echo 'unknown machine command' >&2; exit 2; fi\n");
-    let statuses = fixture.json(&["machine", "ls", "--check", "mini", "--json"]);
+    let statuses = fixture.json(&["machine", "ls", "--check", "builder", "--json"]);
     assert_eq!(statuses[0]["remote_version"], "0.0.1");
     assert!(statuses[0]["error"]
         .as_str()
         .unwrap()
         .contains("identity probe failed"));
-    let connect = fixture.run(&["--machine", "mini", "session", "list"]);
+    let connect = fixture.run(&["--machine", "builder", "session", "list"]);
     assert!(!connect.status.success());
     assert!(String::from_utf8_lossy(&connect.stderr).contains("unknown machine command"));
     executable(
         &fixture.root.path().join("bin/ssh"),
         "#!/bin/sh\necho 'key unavailable' >&2\nexit 255\n",
     );
-    let statuses = fixture.json(&["machine", "ls", "--check", "--json"]);
-    assert!(statuses[0]["error"]
-        .as_str()
-        .unwrap()
-        .contains("key unavailable"));
+    let statuses = fixture.json(&["machine", "ls", "--check", "builder", "--json"]);
+    let error = statuses[0]["error"].as_str().unwrap();
+    assert!(error.contains("key unavailable"), "{error}");
+    assert!(
+        error.contains("ssh -o ControlPath=none -- 'ssh://jack@mini:2222'"),
+        "{error}"
+    );
     assert!(statuses[0]["remote_version"].is_null());
+}
+
+#[test]
+fn machine_update_refuses_unregistered_local_and_changed_identities() {
+    let fixture = Machines::new();
+    for (label, expected) in [
+        ("missing", "is not added"),
+        ("local", "run `lf install` to update this Machine"),
+    ] {
+        let output = fixture.run(&["machine", "update", label]);
+        assert!(!output.status.success());
+        let error = String::from_utf8_lossy(&output.stderr);
+        assert!(error.contains(expected), "{error}");
+    }
+    assert_success(&fixture.run(&["machine", "add", "mini"]));
+    fixture.remote("0.17.0+0c85961b13", "home_22222222222222222222222222222222");
+    let entry = fixture.root.path().join("remote/.local/bin/lf");
+    let previous = fs::read(&entry).unwrap();
+    let output = fixture.run(&["machine", "update", "mini"]);
+    assert!(!output.status.success());
+    let error = String::from_utf8_lossy(&output.stderr);
+    assert!(error.contains("remote machine identity changed"), "{error}");
+    assert!(output.stdout.is_empty(), "{output:?}");
+    assert_eq!(fs::read(&entry).unwrap(), previous);
 }
 
 #[test]
@@ -1561,6 +1598,9 @@ def up():
         if kind in ("plan.apply", "plan.changes", "plan.tracker", "plan.watch", "repo.checkout", "rental.rent", "rental.place", "rental.route", "rental.end"):
             assert message.get("sender") is None, "Machine operation sent a launch profile"
         dropped = kind + ":" + operation["target"]["kind"] if kind == "steer.send" else kind
+        if kind == "steer.send":
+            with open(os.path.join(flags, "steer-frames"), "a") as f:
+                print(json.dumps([message.get("idempotency_key"), operation["machine"]]), file=f)
         if dropped in drops:
             flag = os.path.join(flags, drops[dropped])
             if os.path.exists(flag):
@@ -1581,6 +1621,14 @@ while True:
     if not line:
         break
     flag = dropping.get(json.loads(line).get("id")) if dropping else None
+    if flag and flag.endswith("drop-session-steer"):
+        with open(flag) as f:
+            damage = f.read()
+        if damage:
+            reply = json.loads(line)
+            reply[damage] = None
+            print(json.dumps(reply), flush=True)
+            continue
     if flag:
         if flag.endswith("drop-apply"):
             os.rename(flag, flag + ".lost")
@@ -2068,7 +2116,7 @@ case "$2" in
       *"'--after'"*) [ ! -e '{pause_plan}' ] || exit 255 ;;
     esac
     exec /bin/sh -c "$2" ;;
-  *'pgrep -u'*) printf '0\n0\n' ;;
+  *"'machine' 'holdings'"*) exec /bin/sh -c "$2" ;;
   *) printf '%s: unreachable\n' "$1" >&2; exit 255 ;;
 esac
 "#,
@@ -2207,7 +2255,7 @@ esac
     let failed_status = mini_cli(&["machine", "ls", "--check", "code-1", "--json"]);
     assert_success(&failed_status);
     let output = String::from_utf8(failed_status.stdout).unwrap();
-    assert!(output.contains("permission denied"), "{output}");
+    assert!(output.contains("needs-sign-in"), "{output}");
     assert!(!output.contains("fixture-lease-token"));
     assert!(!String::from_utf8_lossy(&failed_status.stderr).contains("fixture-lease-token"));
     fs::remove_file(fail_lease).unwrap();
@@ -2681,8 +2729,7 @@ fn a_published_pull_request_reaches_the_laptop_through_the_hub() {
         String::from_utf8(output.stdout).unwrap()
     };
     let lf = env!("CARGO_BIN_EXE_lf");
-    let mini_home = fixture.root.path().join("remote/store");
-    let mini = MachineServer::start(lf, &mini_home);
+    let mini = served_mini(&fixture);
     let _laptop = MachineServer::start_with_path(
         lf,
         &fixture.root.path().join("local"),
@@ -2765,7 +2812,7 @@ fn a_published_pull_request_reaches_the_laptop_through_the_hub() {
     plan.remote.settle_task_pr(&pr).unwrap();
     shown("open");
 
-    let _mini = MachineServer::start(lf, &mini_home);
+    let _mini = served_mini(&fixture);
     fs::remove_file(flags.join("down")).unwrap();
     laptop(&["machine", "hub", "sync"]);
     shown("merged");
@@ -4214,8 +4261,12 @@ fn task_move_carries_unread_ancestor_direction() {
             .is_none());
     }
 
+    let started_at = loopflow_execution::process::OsProcess::read(std::process::id())
+        .unwrap()
+        .unwrap()
+        .started_at;
     let deliver = |store: &SqliteStore, id: &str, thread: &str| {
-        let adapter = attach_steer_session(store, id, thread);
+        let adapter = attach_steer_session(store, id, thread, started_at);
         let (steers, remaining) = store.claim_session_steers(&adapter, thread).unwrap();
         assert_eq!(remaining, 0);
         let ids = steers.iter().map(|s| s.id.clone()).collect::<Vec<_>>();
@@ -6348,12 +6399,16 @@ fn moved_run_resumes_once_after_interrupted_placement_and_lost_reply() {
             .map(|s| (s.source, s.revision))
             .collect::<Vec<_>>()
     };
+    let started_at = loopflow_execution::process::OsProcess::read(std::process::id())
+        .unwrap()
+        .unwrap()
+        .started_at;
     let deliver = |store: &SqliteStore, id: &str, thread_id: &str| {
-        let adapter = attach_steer_session(store, id, thread_id);
+        let adapter = attach_steer_session(store, id, thread_id, started_at);
         deliver_with(store, id, &adapter, thread_id)
     };
     let key = |s: &loopflow_storage::steer::Steer| (s.source.clone(), s.revision.clone());
-    let session_adapter = attach_steer_session(&plan.remote, &session, thread);
+    let session_adapter = attach_steer_session(&plan.remote, &session, thread, started_at);
     let delivered = deliver_with(&plan.remote, &session, &session_adapter, thread);
     assert_eq!(delivered.len(), 4, "{delivered:?}");
     assert_eq!(&delivered[..3], &[key(&ancestor), key(&repo), key(&direct)]);
@@ -7411,6 +7466,7 @@ read -r answer < /dev/tty
     use loopflow_execution::machine::wire::{BoundaryMoment, SessionBoundary};
     let delivery = home.join("switch-stop.json");
     ContextDelivery {
+        capture_key: None,
         identity: None,
         repository: None,
         repo: repo.path().to_owned(),
@@ -8661,13 +8717,16 @@ fn cross_machine_session_transcript_and_steer_route_to_the_owner() {
         "session-steer-on-mini",
     );
     let drop_reply = flags.join("drop-session-steer");
-    // Cut both the original reply and the pool's reconnect retry, after mini saves.
+    // A warm pipe drops its reply after mini commits. No automatic resend.
     fs::write(&drop_reply, "").unwrap();
     let unconfirmed = steer_there(message, request_id);
     assert_eq!(unconfirmed["code"], "outcome_unknown", "{unconfirmed}");
     assert!(plan.local.command_answer(request_id).unwrap().is_none());
     let remembered = plan.remote.command_answer(request_id).unwrap().unwrap();
     let receipt: SteerReceipt = serde_json::from_value(remembered.outcome.unwrap()).unwrap();
+    let owner = plan.remote.saved_local_machine().unwrap().id;
+    assert_eq!(steer_frames(&flags), [json!([request_id, owner])]);
+    sweep_answer(&plan.remote, request_id);
     let steers = plan.remote.session_steers(id, 0, 32).unwrap().items;
     assert_eq!(steers.len(), 1);
     assert_eq!(steers[0].steer.id, receipt.steer_id);
@@ -8706,6 +8765,8 @@ fn cross_machine_session_transcript_and_steer_route_to_the_owner() {
     let resent = steer_there(message, request_id);
     assert_eq!(resent["type"], "response", "{resent}");
     assert_eq!(resent["result"], json!(receipt));
+    assert_eq!(resent["revisions"], json!(remembered.revisions));
+    assert_eq!(steer_frames(&flags), vec![json!([request_id, owner]); 2]);
     let steers = phone.request(Operation::Server(
         loopflow::server::wire::ServerOperation::SessionSteers {
             session_id: id.into(),
@@ -10404,6 +10465,258 @@ fn a_status_read_mini_cannot_answer_says_where_the_task_runs_and_why() {
     );
 }
 
+fn steer_frames(flags: &Path) -> Vec<Value> {
+    fs::read_to_string(flags.join("steer-frames"))
+        .unwrap()
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect()
+}
+
+fn sweep_answer(store: &loopflow_storage::sqlite::SqliteStore, key: &str) {
+    let answer = store.command_answer(key).unwrap().unwrap();
+    let db = rusqlite::Connection::open(store.path().unwrap()).unwrap();
+    db.execute(
+        "UPDATE command_answers SET answered_at=0 WHERE request_id=?1",
+        [key],
+    )
+    .unwrap();
+    store
+        .record_command_answer("trigger-sweep", &answer)
+        .unwrap();
+    assert_eq!(
+        db.query_row(
+            "SELECT COUNT(*) FROM command_answers WHERE request_id=?1",
+            [key],
+            |row| row.get::<_, i64>(0)
+        )
+        .unwrap(),
+        0
+    );
+}
+
+#[test]
+fn cross_machine_steer_recovers_the_original_task_owner_after_a_move() {
+    use loopflow::lf::commands::write::Write;
+    use loopflow_execution::{
+        engine::{Error, ErrorCode},
+        machine::client::Connection,
+        store::ownership,
+    };
+    use loopflow_model::{contract::SteerTarget, id::WorkId};
+    use serde_json::json;
+
+    let fixture = preview_machines();
+    let (plan, task) = task_on_mini(&fixture);
+    let mini = plan.remote.saved_local_machine().unwrap().id;
+    let laptop = plan.local.saved_local_machine().unwrap().id;
+    let flags = fixture.root.path().join("flags");
+    hub_ssh(&fixture, &flags);
+    let _owner = served_mini(&fixture);
+    let (server, socket) = served(&fixture);
+    let request = Write::SteerSend {
+        target: SteerTarget::Work {
+            work_id: WorkId::parse(task.as_str()).unwrap(),
+        },
+        body: "Keep the retry cap at 60s.".into(),
+        delivery: loopflow_storage::steer::SteerDeliveryMode::AfterTurn,
+        work_id: None,
+        machine: None,
+    };
+    let key = "lost-task";
+    let send = |socket: &str, request: &Write| {
+        Connection::open_at(Path::new(socket))
+            .unwrap()
+            .request_with_key(request, key)
+            .map_err(|e| e.downcast::<Error>().unwrap())
+    };
+    let counts =
+        || {
+            rusqlite::Connection::open(plan.remote.path().unwrap()).unwrap().query_row(
+            "SELECT (SELECT COUNT(*) FROM task_comments), (SELECT COUNT(*) FROM task_events),
+             (SELECT COUNT(*) FROM steers)", [], |row|
+                Ok((row.get::<_,i64>(0)?, row.get::<_,i64>(1)?, row.get::<_,i64>(2)?))).unwrap()
+        };
+    // The owner's planning fence must be distinguishable from the gateway's.
+    rusqlite::Connection::open(plan.remote.path().unwrap())
+        .unwrap()
+        .execute(
+            "UPDATE store_revisions SET revision=revision+10000 WHERE domain='planning'",
+            [],
+        )
+        .unwrap();
+    let before = counts();
+    fs::write(flags.join("drop-steer"), "").unwrap();
+    assert_eq!(
+        send(&socket, &request).unwrap_err().code,
+        ErrorCode::OutcomeUnknown
+    );
+    assert_eq!(counts(), (before.0 + 1, before.1 + 1, before.2 + 1));
+    assert_eq!(steer_frames(&flags), [json!([key, mini])]);
+    assert!(plan.local.command_answer(key).unwrap().is_none());
+    assert!(plan.local.task_steers(&task).unwrap().is_empty());
+    let original = plan.remote.command_answer(key).unwrap().unwrap();
+    let mut expected = original.outcome.unwrap();
+    assert_eq!(expected["delivery"]["reached"], "owner");
+    expected["delivery"]["sentence"] = json!(format!(
+        "mini · {}",
+        expected["delivery"]["sentence"].as_str().unwrap()
+    ));
+    expected["delivery"]["runs_on"] = json!({"id": mini, "label":"mini"});
+    sweep_answer(&plan.remote, key);
+    drop(server);
+    ownership::move_claim(&plan.remote, &task, &laptop).unwrap();
+    plan.exchange();
+    let after_move = counts();
+    let copies = plan.local.task_steers(&task).unwrap().len();
+    let (_server, socket) = served(&fixture);
+    let mut changed = request.clone();
+    if let Write::SteerSend { machine, .. } = &mut changed {
+        *machine = Some(mini.clone());
+    }
+    assert_eq!(
+        send(&socket, &changed).unwrap_err().code,
+        ErrorCode::Invalid
+    );
+    fs::write(flags.join("down"), "").unwrap();
+    assert_eq!(
+        send(&socket, &request).unwrap_err().code,
+        ErrorCode::OutcomeUnknown
+    );
+    assert!(plan.local.command_answer(key).unwrap().is_none());
+    fs::remove_file(flags.join("down")).unwrap();
+    let recovered = send(&socket, &request).unwrap();
+    assert_eq!(recovered.result, expected);
+    assert_eq!(recovered.revisions, original.revisions);
+    assert_ne!(
+        recovered.revisions,
+        Some(loopflow_model::revisions::Revisions::planning(
+            plan.local.planning_revision().unwrap()
+        ))
+    );
+    fs::write(flags.join("down"), "").unwrap();
+    let measured = Connection::open_at(Path::new(&socket))
+        .unwrap()
+        .request_with_key(
+            loopflow::server::wire::MeasuredOperation::Write {
+                change: request.clone(),
+            },
+            key,
+        )
+        .unwrap();
+    assert_eq!(measured.result["result"], expected);
+    assert!(measured.result["work"].is_object());
+    assert_eq!(measured.revisions, original.revisions);
+    for store in [&plan.remote, &plan.local] {
+        sweep_answer(store, key);
+    }
+    let again = send(&socket, &request).unwrap();
+    assert_eq!(again.result, expected);
+    assert_eq!(again.revisions, recovered.revisions);
+    assert_eq!(counts(), after_move);
+    assert_eq!(plan.local.task_steers(&task).unwrap().len(), copies);
+    assert_eq!(steer_frames(&flags), vec![json!([key, mini]); 2]);
+}
+
+#[test]
+fn cross_machine_steer_on_a_cold_pinned_session_stops_after_one_frame() {
+    use loopflow::lf::commands::write::Write;
+    use loopflow_execution::{
+        engine::{Error, ErrorCode},
+        machine::client::Connection,
+    };
+    use loopflow_model::{contract::SteerTarget, id::WorkId};
+    use serde_json::json;
+
+    let fixture = preview_machines();
+    let (plan, task) = task_on_mini(&fixture);
+    let mini = plan.remote.saved_local_machine().unwrap().id;
+    let session = "session_00000000000040008000000000000000";
+    plan.remote.test_session(
+        session,
+        &loopflow_storage::session_record::new_artifact_key(),
+    );
+    rusqlite::Connection::open(plan.remote.path().unwrap())
+        .unwrap()
+        .execute(
+            "UPDATE agent_sessions SET task_id=?1, interactive=0, skill='implement' WHERE id=?2",
+            [task.as_str(), session],
+        )
+        .unwrap();
+    let flags = fixture.root.path().join("flags");
+    hub_ssh(&fixture, &flags);
+    let _owner = served_mini(&fixture);
+    let (_server, socket) = served(&fixture);
+    let mut client = Connection::open_at(Path::new(&socket)).unwrap();
+    let request = Write::SteerSend {
+        target: SteerTarget::Session {
+            session_id: session.into(),
+        },
+        body: "Two intentional sends".into(),
+        delivery: loopflow_storage::steer::SteerDeliveryMode::AfterTurn,
+        work_id: Some(WorkId::parse(task.as_str()).unwrap()),
+        machine: Some(mini.clone()),
+    };
+    let key = "pinned";
+    fs::write(flags.join("drop-session-steer"), "").unwrap();
+    for response in [
+        client.request(&request),
+        client.request_with_key(&request, key),
+    ] {
+        assert_eq!(
+            response.unwrap_err().downcast::<Error>().unwrap().code,
+            ErrorCode::OutcomeUnknown
+        );
+    }
+    assert_eq!(
+        steer_frames(&flags),
+        [json!([null, mini]), json!([key, mini])]
+    );
+    let original = plan.remote.command_answer(key).unwrap().unwrap();
+    sweep_answer(&plan.remote, key);
+    // Neither an undecodable success nor a missing owner revision can
+    // become the gateway's answer, even after the original cache is gone.
+    for field in ["result", "revisions"] {
+        fs::write(flags.join("drop-session-steer"), field).unwrap();
+        let err = client
+            .request_with_key(&request, key)
+            .unwrap_err()
+            .downcast::<Error>()
+            .unwrap();
+        assert_eq!(err.code, ErrorCode::OutcomeUnknown, "{field}: {err}");
+        assert!(plan.local.command_answer(key).unwrap().is_none());
+    }
+    fs::remove_file(flags.join("drop-session-steer")).unwrap();
+    let recovered = client.request_with_key(&request, key).unwrap();
+    assert_eq!(recovered.result, original.outcome.unwrap());
+    assert_eq!(recovered.revisions, original.revisions);
+    assert_eq!(
+        plan.remote
+            .session_steers(session, 0, 10)
+            .unwrap()
+            .items
+            .len(),
+        2
+    );
+    assert!(plan.local.session(session).unwrap().is_none());
+    assert_eq!(steer_frames(&flags).len(), 5);
+
+    // A pin naming the gateway also overrides the Task's current owner.
+    let here = Write::SteerSend {
+        target: SteerTarget::Work {
+            work_id: WorkId::parse(task.as_str()).unwrap(),
+        },
+        body: "Save on laptop".into(),
+        delivery: loopflow_storage::steer::SteerDeliveryMode::Immediate,
+        work_id: None,
+        machine: Some(plan.local.saved_local_machine().unwrap().id),
+    };
+    let local = client.request_with_key(here, "here").unwrap();
+    assert_eq!(local.result["delivery"]["reached"], "here");
+    assert_eq!(steer_frames(&flags).len(), 5);
+    assert!(plan.remote.task_steers(&task).unwrap().is_empty());
+}
+
 #[test]
 fn cross_machine_steer_reaches_the_owner_and_never_replays_a_lost_reply() {
     use loopflow::lf::commands::write::Write;
@@ -10493,18 +10806,21 @@ fn cross_machine_steer_validates_before_ssh_and_keeps_the_owners_refusal() {
     .unwrap();
     reply_from_mini(&fixture, &record, refusal.clone());
     let (_server, socket) = served(&fixture);
-    let send = |message: &str| {
+    let send = |message: &str, key: &str| {
         Connection::open_at(Path::new(&socket))
             .unwrap()
-            .request(Operation::Write(Write::SteerSend {
-                target: loopflow_model::contract::SteerTarget::Work {
-                    work_id: loopflow_model::id::WorkId::parse(task.as_str()).unwrap(),
-                },
-                body: message.into(),
-                delivery: loopflow_storage::steer::SteerDeliveryMode::Immediate,
-                work_id: None,
-                machine: None,
-            }))
+            .request_with_key(
+                Operation::Write(Write::SteerSend {
+                    target: loopflow_model::contract::SteerTarget::Work {
+                        work_id: loopflow_model::id::WorkId::parse(task.as_str()).unwrap(),
+                    },
+                    body: message.into(),
+                    delivery: loopflow_storage::steer::SteerDeliveryMode::Immediate,
+                    work_id: None,
+                    machine: None,
+                }),
+                key,
+            )
             .unwrap_err()
             .downcast::<Error>()
             .unwrap()
@@ -10520,11 +10836,17 @@ fn cross_machine_steer_validates_before_ssh_and_keeps_the_owners_refusal() {
             1,
         ),
     );
-    assert_eq!(send("   ").code, ErrorCode::Invalid);
+    assert_eq!(send("   ", "blank").code, ErrorCode::Invalid);
     assert!(!dialed.exists());
-    let error = send("Check the parser");
+    let error = send("Check the parser", "refusal");
     assert_eq!(error.code, ErrorCode::NotFound);
     assert_eq!(error.data, Some(refusal["data"].clone()));
+    fs::remove_file(&dialed).unwrap();
+    assert_eq!(
+        send("Check the parser", "refusal").code,
+        ErrorCode::NotFound
+    );
+    assert!(!dialed.exists());
     assert!(plan.local.task_steers(&task).unwrap().is_empty());
 }
 
@@ -10708,10 +11030,57 @@ esac
     assert!(!output.status.success());
     let error = String::from_utf8_lossy(&output.stderr);
     assert!(
-        error.contains("mini runs lf 0.15.2, which cannot take this operation; update it with `ssh -- 'mini' 'lf install'`"),
+        error.contains("mini runs lf 0.15.2: lf does not support `server connect`"),
+        "{error}"
+    );
+    assert!(
+        error.contains("Update mini: lf machine update mini"),
+        "{error}"
+    );
+    assert!(
+        error.contains("Or install mini's build here: lf install --version 0.15.2"),
         "{error}"
     );
     assert!(!ran.exists());
+}
+
+#[test]
+fn a_peer_protocol_refusal_names_both_exact_build_repairs() {
+    let fixture = preview_machines();
+    let (plan, task) = task_on_mini(&fixture);
+    let mini = loopflow_execution::store::machines::local_machine(&plan.remote)
+        .unwrap()
+        .id;
+    let refusal = serde_json::json!({
+        "type": "error", "id": null, "code": "incompatible", "revisions": null,
+        "message": "Server speaks protocol revisions 99–99",
+        "data": {"server": {"revision": 99, "min_revision": 99}, "update": "client"}
+    });
+    executable(
+        &fixture.root.path().join("remote/.local/bin/lf"),
+        &format!(
+            r#"#!/bin/sh
+case "$1" in
+--version) echo 'lf 99.0.0-rc.1';;
+machine) echo '{mini}';;
+server) read -r hello; printf '%s\n' '{refusal}';;
+esac
+"#
+        ),
+    );
+    let output = fixture.run(&["work", "update", task.as_str(), "--auto", "off", "--json"]);
+    assert!(!output.status.success());
+    let error = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        error.contains("mini runs lf 99.0.0-rc.1: Server speaks protocol revisions 99–99"),
+        "{error}"
+    );
+    assert!(error.contains("Install mini's build here: lf install --version 99.0.0-rc.1\n  Or update mini: lf machine update mini"), "{error}");
+    assert_eq!(
+        error.matches("lf machine update mini").count(),
+        1,
+        "{error}"
+    );
 }
 
 #[test]
@@ -10733,7 +11102,7 @@ fn an_lf_that_dies_before_answering_says_so_and_what_it_printed() {
     let error = String::from_utf8_lossy(&output.stderr);
     assert!(
         error.contains(
-            "lf --machine mini exited with status 101 before answering; the destination said: panicked at main.rs; check `ssh mini lf server status`"
+            "lf --machine mini exited with status 101 before answering; the destination said: panicked at main.rs; check `lf machine ls --check mini`"
         ),
         "{error}"
     );
@@ -11157,6 +11526,10 @@ fn ending_a_rental_its_provider_terminated_settles_and_leaves_the_default_listin
         fixture.json(&["machine", "ls", "--check", "mini", "--json"])[0]["state"],
         "ended_rental"
     );
+    let update = fixture.run(&["machine", "update", "mini"]);
+    assert!(!update.status.success());
+    let error = String::from_utf8_lossy(&update.stderr);
+    assert!(error.contains("mini: rental ended"), "{error}");
     let ondemands = fixture.json(&["ondemand", "list", "--json"]);
     let rentals = &ondemands[0]["rentals"];
     assert_eq!(rentals[0]["machine"], "mini", "{ondemands}");
@@ -11277,6 +11650,228 @@ esac
         "<p>Rental review</p>"
     );
     assert!(!laptop.join(".lf/scratch/shot.png").exists());
+}
+
+#[test]
+fn linked_workspace_holdings_protect_rental_give_back() {
+    use loopflow_execution::rental::{recovery, RentalId, RentalState};
+    use loopflow_execution::store::machines;
+
+    let fixture = preview_machines();
+    let plan = SharedPlan::cloned(&fixture);
+    fs::write(plan.local_path.join("tracked.txt"), "initial\n").unwrap();
+    git(&plan.local_path, &["add", "tracked.txt"]);
+    git(
+        &plan.local_path,
+        &["commit", "-m", "Add tracked fixture file"],
+    );
+    git(&plan.local_path, &["push", "origin", "main"]);
+    git(&plan.remote_path, &["pull", "--ff-only", "origin", "main"]);
+
+    let (_task, laptop) = placed_task(&plan, "rent-holdings");
+    git(&laptop, &["push", "-u", "origin", "rent-holdings"]);
+    git(&plan.remote_path, &["fetch", "origin"]);
+    let pod = fixture
+        .root
+        .path()
+        .join("remote/store/workspaces/app/rent-holdings");
+    fs::create_dir_all(pod.parent().unwrap()).unwrap();
+    git(
+        &plan.remote_path,
+        &[
+            "worktree",
+            "add",
+            "-b",
+            "rent-holdings",
+            pod.to_str().unwrap(),
+            "origin/rent-holdings",
+        ],
+    );
+    loopflow_execution::git::exclude(&plan.remote_path, ".lf/scratch/").unwrap();
+    fs::create_dir_all(pod.join(".lf/scratch")).unwrap();
+    fs::write(pod.join(".lf/scratch/plan.md"), "rental scratch notes\n").unwrap();
+    assert_eq!(git(&plan.remote_path, &["status", "--porcelain"]), "");
+    assert_eq!(git(&pod, &["status", "--porcelain"]), "");
+
+    let mini = machines::local_machine(&plan.remote).unwrap().id;
+    let _server = loopflow_test_support::MachineServer::start(
+        env!("CARGO_BIN_EXE_lf"),
+        &fixture.root.path().join("remote/store"),
+    );
+    let insert_rental = |deadline: i64| -> RentalId {
+        let rental = RentalId::new();
+        let conn = plan.local.conn.lock().unwrap();
+        conn.execute("DELETE FROM rentals WHERE machine_id=?1", [mini.as_str()])
+            .unwrap();
+        conn.execute(
+            r#"INSERT INTO rentals(id,ondemand,provider,provider_name,provider_id,by_hand,hardware,
+               usd_per_hour,cap_usd,deadline,state,created_at,machine_id)
+             VALUES(?1,'modal','modal',?1,'sb-fixture',1,
+               '{"vcpus":2,"memory_gb":4,"disk_gb":8,"spot":false}',
+               '0.24','1.00',?2,'running',1,?3)"#,
+            rusqlite::params![rental.as_str(), deadline, mini.as_str()],
+        )
+        .unwrap();
+        rental
+    };
+    let delete_log = fixture.root.path().join("provider-deletes.log");
+    executable(
+        &fixture.root.path().join("bin/uv"),
+        &format!(
+            r#"#!/bin/sh
+cat >/dev/null
+for op; do :; done
+case "$op" in
+    get) echo '{{"id":"sb-fixture","gone":false,"route":null}}' ;;
+    delete) echo delete >> '{}' && echo null ;;
+    *) exit 92 ;;
+esac
+"#,
+            delete_log.display()
+        ),
+    );
+    // Keep the soft deadline in the past so `recovery::check` attempts automatic return.
+    let soft_due_deadline = time::OffsetDateTime::now_utc().unix_timestamp() + 60;
+    let rental = insert_rental(soft_due_deadline);
+
+    let _env = support::ambient::EnvGuard::clear(&[
+        "PATH",
+        "LF_HOME",
+        "MODAL_TOKEN_ID",
+        "MODAL_TOKEN_SECRET",
+    ]);
+    std::env::set_var(
+        "PATH",
+        format!(
+            "{}:/usr/bin:/bin",
+            fixture.root.path().join("bin").display()
+        ),
+    );
+    std::env::set_var("LF_HOME", fixture.root.path().join("local"));
+    std::env::set_var("MODAL_TOKEN_ID", "fixture");
+    std::env::set_var("MODAL_TOKEN_SECRET", "fixture");
+
+    let explicit_end = |force: bool| {
+        let args: &[&str] = if force {
+            &["machine", "ondemand", "end", "mini", "--force"]
+        } else {
+            &["machine", "ondemand", "end", "mini"]
+        };
+        fixture
+            .command(args)
+            .env("MODAL_TOKEN_ID", "fixture")
+            .env("MODAL_TOKEN_SECRET", "fixture")
+            .output()
+            .unwrap()
+    };
+    let assert_refused_both = |needle: &str| {
+        let out = explicit_end(false);
+        assert!(!out.status.success(), "{out:?}");
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert!(stderr.contains(needle), "expected {needle:?} in: {stderr}");
+        assert!(stderr.contains("--force"), "expected --force in: {stderr}");
+        assert_eq!(
+            plan.local.rental(&rental).unwrap().state,
+            RentalState::Running
+        );
+        assert!(!delete_log.exists(), "provider delete should not be called");
+
+        recovery::check(|_, _| Ok(())).unwrap();
+        assert_eq!(
+            plan.local.rental(&rental).unwrap().state,
+            RentalState::Running
+        );
+        assert!(
+            !delete_log.exists(),
+            "soft-deadline recovery::check must not delete refused rental"
+        );
+    };
+
+    // 1. Dirty tracked edit in linked checkout.
+    fs::write(pod.join("tracked.txt"), "dirty edit\n").unwrap();
+    assert_refused_both("uncommitted changes");
+    git(&pod, &["checkout", "--", "tracked.txt"]);
+
+    // 2. Untracked file in linked checkout.
+    fs::write(pod.join("untracked.txt"), "draft\n").unwrap();
+    assert_refused_both("untracked files");
+    fs::remove_file(pod.join("untracked.txt")).unwrap();
+
+    // 3. Clean linked checkout with a local-only commit.
+    fs::write(pod.join("local.txt"), "unpushed commit\n").unwrap();
+    git(&pod, &["add", "local.txt"]);
+    git(&pod, &["commit", "-m", "Unpushed work on linked checkout"]);
+    assert_eq!(git(&pod, &["status", "--porcelain"]), "");
+    assert_refused_both("1 commit(s) not on a remote");
+    git(&pod, &["push", "origin", "rent-holdings"]);
+
+    // 4. Incomplete inventory (prunable missing worktree + broken .git checkout).
+    let prunable = pod.with_file_name("prunable-wt");
+    git(
+        &plan.remote_path,
+        &[
+            "worktree",
+            "add",
+            "-b",
+            "prunable-branch",
+            prunable.to_str().unwrap(),
+            "origin/main",
+        ],
+    );
+    fs::remove_dir_all(&prunable).unwrap();
+    let broken = pod.with_file_name("broken-wt");
+    fs::create_dir_all(&broken).unwrap();
+    fs::write(broken.join(".git"), "gitdir: /nonexistent/worktree\n").unwrap();
+    assert_refused_both("could not verify clean inventory");
+    fs::remove_dir_all(&broken).unwrap();
+    git(&plan.remote_path, &["worktree", "prune"]);
+    git(&plan.remote_path, &["branch", "-D", "prunable-branch"]);
+
+    // 5. Clean linked checkout succeeds on soft-deadline return and exports scratch first.
+    recovery::check(|_, _| Ok(())).unwrap();
+    assert_eq!(
+        plan.local.rental(&rental).unwrap().state,
+        RentalState::Ended
+    );
+    assert_eq!(fs::read_to_string(&delete_log).unwrap().lines().count(), 1);
+    assert_eq!(
+        fs::read_to_string(laptop.join(".lf/scratch/plan.md")).unwrap(),
+        "rental scratch notes\n"
+    );
+
+    // 6. Clean linked checkout succeeds on explicit `lf machine ondemand end` and exports scratch.
+    fs::remove_file(&delete_log).unwrap();
+    let rental_explicit = insert_rental(4_000_000_000);
+    fs::write(pod.join(".lf/scratch/plan.md"), "explicit scratch notes\n").unwrap();
+    assert_success(&explicit_end(false));
+    assert_eq!(
+        plan.local.rental(&rental_explicit).unwrap().state,
+        RentalState::Ended
+    );
+    assert_eq!(fs::read_to_string(&delete_log).unwrap().lines().count(), 1);
+    assert_eq!(
+        fs::read_to_string(laptop.join(".lf/scratch/plan.md")).unwrap(),
+        "explicit scratch notes\n"
+    );
+
+    // 7. `--force` discards unpushed work and deletes the fake sandbox.
+    fs::remove_file(&delete_log).unwrap();
+    let rental_force = insert_rental(4_000_000_000);
+    fs::write(pod.join("discard.txt"), "discard me\n").unwrap();
+    git(&pod, &["add", "discard.txt"]);
+    git(&pod, &["commit", "-m", "Discard with --force"]);
+    let forced = explicit_end(true);
+    assert_success(&forced);
+    let forced_stderr = String::from_utf8_lossy(&forced.stderr);
+    assert!(
+        forced_stderr.contains("Discarded on mini"),
+        "{forced_stderr}"
+    );
+    assert_eq!(
+        plan.local.rental(&rental_force).unwrap().state,
+        RentalState::Ended
+    );
+    assert_eq!(fs::read_to_string(&delete_log).unwrap().lines().count(), 1);
 }
 
 #[test]

@@ -6,6 +6,24 @@ public extension View {
     }
 }
 
+/// Wrapping metadata for receipts where every fact must stay visible.
+public struct MetaText: View {
+    private let text: String
+    private let tone: WorkTone?
+    @Environment(\.palette) private var palette
+
+    public init(_ facts: String?..., tone: WorkTone? = nil) {
+        self.text = facts.compactMap { $0 }.joined(separator: " · ")
+        self.tone = tone
+    }
+
+    public var body: some View {
+        Text(verbatim: text)
+            .font(Typography.meta)
+            .foregroundStyle(tone?.ink(in: palette) ?? palette.textSecondary)
+    }
+}
+
 public struct MetaLine: View {
     /// A single string for native table cells and help text.
     public nonisolated static func plainText(_ facts: [String?]) -> String {

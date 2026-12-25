@@ -94,9 +94,14 @@ read the transcript directly without needing the server.
 Raw conversations started outside `lf` are shown live without recording usage
 rows.
 
-`--context` breaks each step's input into instructions, memory, scratch, goal,
-steers, carried conversation, and tool output. Check or adjust your authoring
-targets with `lf memory budget` ([Context budgets](config.md#context-budgets-and-assembly)).
+`lf usage --context` and `lf session show ID --context` break down each step's
+input into instructions, memory, scratch, goal, steers, carried conversation,
+and tool output. Across all harnesses, `MEMORY` and `ASSEMBLED` include Work
+memory delivered inline by the first start hook. Entries available only in
+the context manifest are excluded. Check your authoring targets with
+`lf memory budget` ([Context budgets](config.md#context-budgets-and-assembly)).
+
+The `WORK` column in `lf usage` shows labels such as `LOO-12` and `platform/sync`.
 
 ### Interactive TUI turns
 

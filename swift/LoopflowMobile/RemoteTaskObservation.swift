@@ -8,16 +8,7 @@ import Loopflow
 /// saved for the next launch.
 @MainActor
 public final class RemoteTaskObservation {
-    enum Part: String, CaseIterable, Sendable {
-        case works, machines
-
-        var read: ServedRead {
-            switch self {
-            case .works: .workLs(includeEnded: true)
-            case .machines: .machinesState()
-            }
-        }
-    }
+    private typealias Part = SavedReadings.Part
 
     private enum Content: Sendable {
         case works(WorkList)
@@ -28,7 +19,6 @@ public final class RemoteTaskObservation {
     public let readings: AsyncThrowingStream<Reading<MobileTaskTree>, any Error>
     private let continuation: AsyncThrowingStream<Reading<MobileTaskTree>, any Error>.Continuation
     private let saved: SavedReadings
-    private let machine: String
     private var watches: [Part: ServerWatch<RawJSON>] = [:]
     private var readers: [Task<Void, Never>] = []
     private var latest: [Part: Content] = [:]
@@ -37,12 +27,11 @@ public final class RemoteTaskObservation {
     private var refreshing: (id: UInt64, continuation: CheckedContinuation<Void, any Error>)?
     private var closed = false
 
-    init(saved: SavedReadings, machine: String, observe: (ServedRead) -> ServerWatch<RawJSON>) {
+    init(saved: SavedReadings, observe: (ServedRead) -> ServerWatch<RawJSON>) {
         self.saved = saved
-        self.machine = machine
         (readings, continuation) = AsyncThrowingStream.makeStream(bufferingPolicy: .bufferingNewest(1))
         for part in Part.allCases {
-            let watch = observe(part.read)
+            let watch = observe(part == .works ? .workLs(includeEnded: true) : .machinesState())
             watches[part] = watch
             readers.append(Task { [weak self] in
                 do {
@@ -93,9 +82,9 @@ public final class RemoteTaskObservation {
 
     private func receive(_ part: Part, _ content: Content, answers: UInt64?, wire: Data) {
         latest[part] = content
-        if case .unavailable = content {} else { saved.save(wire, part.rawValue) }
+        if case .unavailable = content {} else { saved.save(wire, part) }
         if let answers { answered[part] = answers }
-        if let reading = Self.join(latest, machine: machine) { continuation.yield(reading) }
+        if let reading = Self.join(latest, machine: saved.machine) { continuation.yield(reading) }
         if let refreshing, Part.allCases.allSatisfy({ (answered[$0] ?? 0) >= refreshing.id }) {
             self.refreshing = nil
             refreshing.continuation.resume()
@@ -103,14 +92,14 @@ public final class RemoteTaskObservation {
     }
 
     /// The readings the last connection saved, joined as live ones are.
-    public nonisolated static func restore(_ saved: SavedReadings, machine: String) -> Reading<MobileTaskTree>? {
+    public nonisolated static func restore(_ saved: SavedReadings) -> Reading<MobileTaskTree>? {
         var latest: [Part: Content] = [:]
         for part in Part.allCases {
-            guard let wire = saved.load(part.rawValue),
+            guard let wire = saved.load(part),
                   let content = try? decode(part, frame: RawJSON(wire)).content else { return nil }
             latest[part] = content
         }
-        return join(latest, machine: machine)
+        return join(latest, machine: saved.machine)
     }
 
     private nonisolated static func decode(_ part: Part, frame: RawJSON) throws -> (answers: UInt64?, content: Content) {

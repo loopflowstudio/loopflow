@@ -279,10 +279,16 @@ fn native_thread(session: &str) -> String {
 /// Attach a fixture Session and select its native thread for tool callbacks.
 pub fn start_steer_session(store: &SqliteStore, session: &str) -> SteerAdapter {
     store.test_session(session, &crate::session_record::new_artifact_key());
-    attach_steer_session(store, session, &native_thread(session))
+    attach_steer_session(store, session, &native_thread(session), 1)
 }
 
-pub fn attach_steer_session(store: &SqliteStore, session: &str, thread: &str) -> SteerAdapter {
+/// Use the test process's real start time when a Machine server can reap agents.
+pub fn attach_steer_session(
+    store: &SqliteStore,
+    session: &str,
+    thread: &str,
+    started_at: i64,
+) -> SteerAdapter {
     let process = store.test_lf_process();
     let claim = store
         .attach_session(
@@ -297,7 +303,7 @@ pub fn attach_steer_session(store: &SqliteStore, session: &str, thread: &str) ->
         )
         .unwrap();
     store
-        .record_agent_process_identity(session, &claim, std::process::id(), 1)
+        .record_agent_process_identity(session, &claim, std::process::id(), started_at)
         .unwrap();
     let adapter = store.reserve_steer_adapter(session, &claim).unwrap();
     store

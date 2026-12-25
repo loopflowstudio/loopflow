@@ -53,7 +53,7 @@ final class MobileTerminal {
 struct TerminalView: View {
     @Environment(\.theme) private var theme
     let link: TerminalLink
-    @Binding var draft: String
+    let replyTitle: (TerminalAddress) -> MetaText
     let showChanges: () -> Void
     @State private var actions = TerminalActions()
     @State private var showingKeys = false
@@ -68,10 +68,13 @@ struct TerminalView: View {
             } else {
                 SessionTerminal(link: link, actions: actions)
                     .overlay { notice }
-                if link.state == .live {
-                    if showingKeys { keys }
-                    replyBar
-                }
+            }
+            TerminalRecoveryView(replies: link.replies, title: replyTitle, showAttempts: link.state != .live)
+            if link.state == .live, let address = link.address {
+                if showingKeys { keys }
+                replyBar(for: address)
+                    .disabled(!link.replies.canEdit)
+                    .id(address)
             }
         }
         .background(theme.palette.background)
@@ -122,14 +125,16 @@ struct TerminalView: View {
         .padding(.horizontal, Spacing.sm)
     }
 
-    private var replyBar: some View {
-        HStack(alignment: .bottom, spacing: Spacing.sm) {
+    private func replyBar(for address: TerminalAddress) -> some View {
+        let draft = Binding(get: { link.replies.draft(for: address) },
+                            set: { link.replies.edit($0, for: address) })
+        return HStack(alignment: .bottom, spacing: Spacing.sm) {
             Button { showingKeys.toggle() } label: {
                 Image(systemName: showingKeys ? "keyboard.chevron.compact.down" : "arrow.up.arrow.down")
                     .frame(width: HitTarget.touch, height: HitTarget.touch)
             }
             .accessibilityLabel(showingKeys ? "Hide keys" : "Arrow and menu keys")
-            TextField("Reply", text: $draft, axis: .vertical)
+            TextField("Reply", text: draft, axis: .vertical)
                 .lineLimit(1...6)
                 .font(Typography.text)
                 .focused($replying)
@@ -139,15 +144,63 @@ struct TerminalView: View {
                 .background(theme.palette.surface, in: RoundedRectangle(cornerRadius: CornerRadius.pane))
                 .overlay(RoundedRectangle(cornerRadius: CornerRadius.pane).stroke(theme.palette.border))
             Button {
-                actions.reply(draft)
-                draft = ""
+                guard link.address == address else { return }
+                if !actions.reply(draft.wrappedValue) { replying = true }
             } label: {
                 Image(systemName: "arrow.up.circle.fill").font(Typography.lede).imageScale(.large).frame(width: HitTarget.touch, height: HitTarget.touch)
             }
-            .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            .disabled(draft.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             .accessibilityLabel("Send reply")
         }
         .padding(.horizontal, Spacing.sm)
+        .padding(.vertical, Spacing.xs)
+    }
+}
+
+/// The Work can outlive its terminal. Inspecting a saved copy never opens a link.
+struct TerminalRecoveryView: View {
+    let replies: TerminalReplies
+    let title: (TerminalAddress) -> MetaText
+    var showAttempts = true
+
+    var body: some View {
+        let attempts = showAttempts ? replies.uncertain : []
+        if replies.warning != nil || !attempts.isEmpty {
+            ViewThatFits(in: .vertical) {
+                contents(attempts)
+                ScrollView { contents(attempts) }
+            }
+            .frame(maxHeight: Spacing.xxxl * 5, alignment: .top)
+            .padding(.horizontal, Spacing.md)
+        }
+    }
+
+    private func contents(_ attempts: [TerminalReplies.Attempt]) -> some View {
+        VStack(alignment: .leading, spacing: Spacing.sm) {
+            if let warning = replies.warning {
+                HStack {
+                    MetaText(warning, tone: .warning)
+                    Button("Retry", action: replies.retryStorage)
+                }
+            }
+            ForEach(attempts) { attempt in
+                VStack(alignment: .leading, spacing: Spacing.xs) {
+                    HStack {
+                        MetaText("Terminal reply unconfirmed", tone: .warning)
+                        Spacer()
+                        Button("Dismiss") { replies.dismiss(attempt.id) }
+                    }
+                    title(attempt.address)
+                    Text(verbatim: attempt.text)
+                        .font(Typography.text)
+                        .textSelection(.enabled)
+                }
+            }
+        }
+        .font(Typography.meta)
+        .buttonStyle(LoopflowButtonStyle())
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .fixedSize(horizontal: false, vertical: true)
         .padding(.vertical, Spacing.xs)
     }
 }

@@ -31,6 +31,7 @@ actor WorkFixtureTransport: WorkTransport {
     var closeFailure: ServerError?
     private(set) var attachmentCalls = 0
     private var attachmentFailures: [ServerError] = []
+    private var onSteerSaved: (@MainActor @Sendable () async throws -> Void)?
     private var steers: [String: Steer] = [:]
     private var steerFeeds: [String: [UUID: AsyncThrowingStream<Steer, any Error>.Continuation]] = [:]
     private(set) var viewerLaunches: [(viewer: WorkTerminalViewer, session: String, machine: String)] = []
@@ -533,7 +534,7 @@ actor WorkFixtureTransport: WorkTransport {
     }
 
     private enum FixtureError: LocalizedError {
-        case missingWork, invalidFixture, offline, notUnbound, checkpointChanged, invalidAnswer, noRecipients
+        case missingWork, invalidFixture, offline, notUnbound, checkpointChanged, invalidAnswer
         case workspaceUnavailable, moveHasExecution, workspaceAlreadyPresent
         var errorDescription: String? {
             switch self {
@@ -543,7 +544,6 @@ actor WorkFixtureTransport: WorkTransport {
             case .notUnbound: "This resource is no longer unbound."
             case .checkpointChanged: "This Checkpoint generation is no longer available."
             case .invalidAnswer: "That answer is not offered by this Checkpoint."
-            case .noRecipients: "No live Sessions match this Steer target."
             case .workspaceUnavailable: "The fixture Workspace is no longer available."
             case .moveHasExecution: "The fixture moves Workspaces without attached execution."
             case .workspaceAlreadyPresent: "The destination already has this Workspace or a checkout for its Work."
@@ -664,11 +664,17 @@ extension WorkFixtureTransport {
                                 "summary": NSNull()])
     }
 
+    func beforeSteerReply(_ action: @escaping @MainActor @Sendable () async throws -> Void) {
+        onSteerSaved = action
+    }
+
     func sendSteer(_ body: String, to target: SteerTarget, task: WorkId?, on machine: String?,
-                   delivery: SteerDeliveryMode, requestID: String) throws -> SteerReceipt {
+                   delivery: SteerDeliveryMode, requestID: String) async throws -> SteerReceipt {
         callCount += 1
         let ids = steerReaders(target, on: machine)
-        guard !ids.isEmpty else { throw FixtureError.noRecipients }
+        guard !ids.isEmpty else {
+            throw ServerError(code: "unavailable", message: "No live Sessions match this Steer target.", data: .null)
+        }
         let id = UUID().uuidString
         let steer: Steer = try Self.decode([
             "id": id, "origin_id": "origin_\(UUID().uuidString)", "target": try Self.fields(target), "body": body,
@@ -676,6 +682,9 @@ extension WorkFixtureTransport {
             "deliveries": ids.map { ["session": $0, "sentence": "Saved for its next turn."] },
         ])
         publishSteer(steer)
+        let reply = onSteerSaved
+        onSteerSaved = nil
+        try await reply?()
         return try Self.decode(["identifier": NSNull(), "steer_id": id, "delivery": [
             "reached": "here", "runs_on": NSNull(), "sentence": steer.sentence,
             "sessions": try steer.deliveries.map(Self.fields),

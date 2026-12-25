@@ -1006,6 +1006,37 @@ fn config_matrix_joins_scoped_rollups_and_edits_the_same_route_in_a_terminal() {
 }
 
 #[test]
+fn config_explain_keeps_the_requested_key() {
+    let repo = TestRepo::new();
+    let home = tempfile::tempdir_in("/tmp").unwrap();
+    repo.create_file(".lf/skills/implement/SKILL.md", "A routing fixture.\n");
+    let _server = MachineServer::start(env!("CARGO_BIN_EXE_lf"), home.path());
+    let read =
+        |args: &[&str]| crate::isolated_lf::isolated_read(repo.path(), home.path(), args, None);
+    read(&["work", "create", "--name", "feature"]);
+    for key in [
+        "default_agent",
+        "wave.graph",
+        "skill.implement.agent",
+        "skills.implement.agent",
+        "skill.implement.chrome",
+    ] {
+        for scope in [&[][..], &["--work", "feature"]] {
+            let mut args = vec!["config", "explain", key];
+            args.extend_from_slice(scope);
+            let text = read(&args);
+            assert!(text.starts_with(&format!("{key} = ")), "{text}");
+            if key == "skill.implement.chrome" {
+                assert!(text.contains("  ~/.lf/config.yaml  "), "{text}");
+            }
+            args.push("--json");
+            let json: serde_json::Value = serde_json::from_str(&read(&args)).unwrap();
+            assert_eq!(json["key"], key);
+        }
+    }
+}
+
+#[test]
 fn config_matrix_outside_git_reads_my_work_without_creating_a_store() {
     let directory = TempDir::new().unwrap();
     let home = TempDir::new().unwrap();

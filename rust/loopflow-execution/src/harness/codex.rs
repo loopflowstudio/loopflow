@@ -679,7 +679,7 @@ impl Driver {
             }
             None => super::configure_agent_env(&mut command, launch, self.mode),
         }
-        if let (true, None, Some(context)) = (native, &connection, &launch.conversation_context) {
+        if let (true, None, Some(context)) = (native, &connection, launch.launch_delivery()) {
             // Hooks run on the app-server. A conversation the person starts
             // there with /new or /fork has no binding of its own and reads this.
             command.env(
@@ -1152,9 +1152,8 @@ impl Driver {
             session,
             attachment,
         } = &owner;
-        if let Some(context) = &launch.conversation_context {
+        if let Some(mut context) = launch.launch_delivery() {
             store.with_session_attachment(session, attachment, || {
-                let mut context = context.clone();
                 context.identify(store, session)?;
                 Ok(context.bind_codex_session(thread_id.as_str()))
             })??;
@@ -1332,10 +1331,9 @@ async fn open_native(
     store.record_session_connection(session, attachment, &endpoint.to_string_lossy(), &thread)?;
     let opening = !input.is_empty()
         && (turns == 0 || launch.kind == super::LaunchKind::Chat || context.steers.is_some());
-    if let Some(context) = &launch.config.conversation_context {
+    if let Some(mut context) = launch.config.launch_delivery() {
         // Hooks run on the app-server, which never inherits the terminal's
         // launch file. Bind before the client can send a turn.
-        let mut context = context.clone();
         context.identify(store, session)?;
         context.bind_codex_session(thread.as_str())?;
         let adapter = store.reserve_steer_adapter(session, attachment)?;

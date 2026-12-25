@@ -89,8 +89,9 @@ pub fn sync(store: &SqliteStore, directory: &Path) -> Result<()> {
 /// Best effort: the periodic read also picks up changes to the configured hub.
 pub fn wake() {
     if let Ok(socket) = crate::machine::socket_path() {
-        let _ = crate::machine::client::hook_request(
+        let _ = crate::machine::client::ask(
             &socket,
+            crate::machine::client::identity("cli", "lf"),
             ServerOperation::PlanSync { directory: None },
             Duration::from_millis(250),
         );

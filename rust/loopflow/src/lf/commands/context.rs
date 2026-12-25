@@ -520,8 +520,9 @@ fn ask_server(
             .map(loopflow_execution::steer::Inbox::Claude),
     }));
     let answered = crate::server::socket_path().and_then(|socket| {
-        loopflow_execution::machine::client::hook_request(
+        loopflow_execution::machine::client::ask(
             &socket,
+            loopflow_execution::machine::client::identity("hook", "lf __context-block"),
             operation,
             loopflow_execution::machine::client::HOOK_DEADLINE,
         )

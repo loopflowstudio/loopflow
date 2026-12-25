@@ -166,3 +166,98 @@ fn doctor_warns_about_a_cleaner_that_removed_nothing_and_still_succeeds() {
         .unwrap()
         .contains("removed nothing against a 66.8 GB shortfall"));
 }
+
+#[cfg(target_os = "macos")]
+fn doctor_report(home: &Path) -> serde_json::Value {
+    let output = run_lf(home, &["machine", "doctor", "--json"]);
+    serde_json::from_slice(&output.stdout)
+        .unwrap_or_else(|error| panic!("{error}: {}", String::from_utf8_lossy(&output.stderr)))
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn doctor_routes_file_access_through_running_server() {
+    use loopflow::lf::commands::read::Read;
+    use loopflow_execution::machine::{client::Connection, socket_path_at};
+    use loopflow_test_support::MachineServer;
+
+    let home = TestRepo::new();
+    let home = home.path();
+    let contents = home.join("Loopflow Test.app/Contents");
+    let helper = contents.join("MacOS/lf");
+    fs::create_dir_all(helper.parent().unwrap()).unwrap();
+    fs::copy(env!("CARGO_BIN_EXE_lf"), &helper).unwrap();
+    fs::write(
+        contents.join("Info.plist"),
+        r#"<plist version="1.0"><dict><key>CFBundleDisplayName</key><string>Loopflow Test</string></dict></plist>"#,
+    ).unwrap();
+
+    let local = doctor_report(home)["file_access"].clone();
+    assert!(local.is_object());
+    let server = MachineServer::start(helper.to_str().unwrap(), home);
+    let served = Connection::open_at(&socket_path_at(home).unwrap())
+        .unwrap()
+        .query(Read::MachineFileAccess {})
+        .unwrap()
+        .result;
+    assert_eq!(served["subject"]["kind"], "app", "{served}");
+    assert_eq!(served["subject"]["name"], "Loopflow Test");
+    assert_ne!(local, served);
+    assert_eq!(doctor_report(home)["file_access"], served);
+
+    drop(server);
+    assert_eq!(doctor_report(home)["file_access"], local);
+}
+
+#[cfg(target_os = "macos")]
+fn assert_unanswered(home: &Path, cause: &str) {
+    let report = doctor_report(home);
+    assert_eq!(report["file_access"]["subject"]["kind"], "unknown");
+    assert_eq!(report["file_access"]["full_disk"], "unknown");
+    let check = report["checks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|check| check["name"] == "file-access")
+        .unwrap();
+    assert_eq!(check["status"], "warn");
+    assert!(check["detail"].as_str().unwrap().contains(cause), "{check}");
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn doctor_warns_when_the_server_refuses() {
+    use loopflow_execution::machine::{socket_path_at, wire::ServerMessage};
+    use std::io::{BufRead, BufReader, Write};
+    use std::os::unix::net::UnixListener;
+
+    let home = TestRepo::new();
+    let listener = UnixListener::bind(socket_path_at(home.path()).unwrap()).unwrap();
+    let refusal = std::thread::spawn(move || {
+        let (mut stream, _) = listener.accept().unwrap();
+        BufReader::new(&stream)
+            .read_line(&mut String::new())
+            .unwrap();
+        let error = ServerMessage::Error {
+            id: None,
+            code: loopflow_execution::engine::ErrorCode::Invalid,
+            message: "unsupported operation".into(),
+            data: None,
+            revisions: None,
+        };
+        writeln!(stream, "{}", serde_json::to_string(&error).unwrap()).unwrap();
+    });
+    assert_unanswered(home.path(), "unsupported operation");
+    refusal.join().unwrap();
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn doctor_warns_when_the_server_is_silent() {
+    use loopflow_execution::machine::socket_path_at;
+    use std::os::unix::net::UnixListener;
+
+    let home = TestRepo::new();
+    let _listener = UnixListener::bind(socket_path_at(home.path()).unwrap()).unwrap();
+    assert_unanswered(home.path(), "within 5s");
+}

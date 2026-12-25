@@ -1379,7 +1379,7 @@ fn report_first_boundary(
     opening: bool,
     resumed: bool,
 ) {
-    use crate::machine::client::{hook_request, HOOK_DEADLINE};
+    use crate::machine::client::{ask, identity, HOOK_DEADLINE};
     use crate::machine::wire::{ServerOperation, SessionBoundary};
     let (moment, callback) = first_boundary(thread, opening, resumed);
     let operation = ServerOperation::SessionBoundary(SessionBoundary {
@@ -1391,8 +1391,14 @@ fn report_first_boundary(
         printed: Vec::new(),
         inbox: None,
     });
-    let answered = crate::machine::socket_path()
-        .and_then(|socket| hook_request(&socket, operation, HOOK_DEADLINE));
+    let answered = crate::machine::socket_path().and_then(|socket| {
+        ask(
+            &socket,
+            identity("hook", "lf __context-block"),
+            operation,
+            HOOK_DEADLINE,
+        )
+    });
     if let Err(error) = answered {
         tracing::warn!(error = %format!("{error:#}"), "Codex's first boundary unrecorded; waiting steers wait for its first turn");
     }

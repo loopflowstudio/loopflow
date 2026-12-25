@@ -36,6 +36,9 @@ struct StoreReport {
 }
 
 pub fn run(json: bool) -> Result<()> {
+    #[cfg(target_os = "macos")]
+    let report = report_with(cli_file_access())?;
+    #[cfg(not(target_os = "macos"))]
     let report = report()?;
     if json {
         println!("{}", serde_json::to_string(&report)?);
@@ -52,8 +55,34 @@ pub fn run(json: bool) -> Result<()> {
     Ok(())
 }
 
-/// The store and installation checks `lf doctor` reports.
+#[cfg(target_os = "macos")]
+fn cli_file_access() -> Result<Option<FileAccess>> {
+    use loopflow_execution::machine::{self, client};
+
+    let Ok(socket) = machine::socket_path() else {
+        return Ok(loopflow_execution::file_access::read());
+    };
+    // Allow for the server's three-second holder probe.
+    match client::ask(
+        &socket,
+        client::identity("cli", "lf"),
+        super::read::Read::MachineFileAccess {},
+        std::time::Duration::from_secs(5),
+    ) {
+        Ok(answer) => Ok(Some(serde_json::from_value(answer.result)?)),
+        Err(error) if client::service_is_stopped(&error) => {
+            Ok(loopflow_execution::file_access::read())
+        }
+        Err(error) => Err(error),
+    }
+}
+
+/// Served machine.doctor already runs under the server's responsibility.
 pub fn report() -> Result<DoctorReport> {
+    report_with(Ok(loopflow_execution::file_access::read()))
+}
+
+fn report_with(reading: Result<Option<FileAccess>>) -> Result<DoctorReport> {
     let database_path = loopflow_execution::store::database_path_from_env()?;
     let store_report = inspect_store(&database_path);
     let mut checks = vec![match &store_report.migration_error {
@@ -79,10 +108,25 @@ pub fn report() -> Result<DoctorReport> {
         &loopflow_execution::store::lf_home_dir(),
         dirs::home_dir().as_deref(),
     ));
-    let file_access = loopflow_execution::file_access::read();
-    if let Some(access) = &file_access {
-        checks.push(file_access_check(access));
-    }
+    let file_access = match reading {
+        Ok(Some(access)) => {
+            checks.push(file_access_check(&access));
+            Some(access)
+        }
+        Ok(None) => None,
+        Err(error) => {
+            use loopflow_model::contract::{FileAccessSubject, FullDiskAccess};
+            let access = FileAccess::new(FileAccessSubject::Unknown, FullDiskAccess::Unknown);
+            checks.push(Check::warn(
+                "file-access",
+                format!(
+                    "{} The running server did not answer: {error:#}",
+                    access.sentence
+                ),
+            ));
+            Some(access)
+        }
+    };
     Ok(DoctorReport {
         store: store_report,
         file_access,

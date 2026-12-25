@@ -32,14 +32,16 @@ fn read_saved<T>(
         checkout.as_deref(),
         address,
     )?
-    .ok_or_else(|| {
-        loopflow_execution::engine::Error::new(
-            loopflow_execution::engine::ErrorCode::NotFound,
-            format!("Work {address:?} was not found"),
-        )
-        .with(json!({ "work": address }))
-        .into()
-    })
+    .ok_or_else(|| not_found(address))
+}
+
+pub fn not_found(address: &str) -> anyhow::Error {
+    loopflow_execution::engine::Error::new(
+        loopflow_execution::engine::ErrorCode::NotFound,
+        format!("Work {address:?} was not found"),
+    )
+    .with(json!({ "work": address }))
+    .into()
 }
 
 pub(super) fn detail(directory: Option<&Path>, address: &str) -> Result<WorkDetail> {

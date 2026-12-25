@@ -193,16 +193,18 @@ fn work_status_uses_an_explicit_selector_from_a_wave_environment() {
         assert_eq!(status["task"]["id"], id);
     }
 
-    let output = lf(
-        &home,
-        repo,
-        &["work", "status", "definitely-unknown"],
-        Some(id),
-    );
-    assert!(output.status.success());
-    let reading = String::from_utf8(output.stdout).unwrap();
-    assert!(
-        reading.contains("No Work saved for this selector."),
-        "{reading}"
-    );
+    for command in ["work", "task"] {
+        for flags in [&[][..], &["--json"], &["--subscribe", "--json"]] {
+            let mut args = vec![command, "status", "definitely-unknown"];
+            args.extend_from_slice(flags);
+            let output = lf(&home, repo, &args, Some(id));
+            let error = String::from_utf8_lossy(&output.stderr);
+            assert_eq!(output.status.code(), Some(1), "{args:?}: {error}");
+            assert!(output.stdout.is_empty(), "{output:?}");
+            assert!(
+                error.contains(r#"Work "definitely-unknown" was not found"#),
+                "{error}"
+            );
+        }
+    }
 }

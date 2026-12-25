@@ -161,9 +161,11 @@ lf resume LOO-12                   # terminal 1: agent is mid-turn
 lf install                         # terminal 2: upgrade lf
 ```
 
-The agent keeps streaming. Your terminal pauses briefly (Desktop shows
-**Reconnecting…**) while `lf install` swaps the server, then continues right
-where it left off with everything printed in the meantime. Nothing is resent.
+The agent keeps streaming. Your terminal pauses briefly (Desktop **TUI** and
+**Shell** panes show **Reconnecting…** over the current screen) while
+`lf install` swaps the server, then continues right where it left off with
+everything printed in the meantime—preserving scrollback position, selection,
+and focus. Nothing is resent.
 
 This works because work sessions run inside a separate `lf holder run` process
 beside the server. `lf install` restarts the server and never restarts a
@@ -623,22 +625,29 @@ Switching back to **Chat** detaches Desktop's terminal viewer while keeping your
 draft intact so an idle provider can shut down on schedule
 ([Chat and TUI in a Session pane](surfaces.md#chat-and-tui-in-a-session-pane)).
 
-While a repository window connects, an empty pane shows a spinner after a short
-delay. Refreshing a pane with saved output keeps the scrollback visible and
-shows progress in the strip. You can type when the provider is ready.
+While a pane connects, an empty pane shows a spinner after a short delay.
+A server restart, cached Machine report, or second viewer never unmounts an
+open **TUI** or **Shell** pane, switches it back to **Chat**, or steals focus.
+Opening the same Session from another terminal (`lf resume`) keeps Desktop
+connected and readable, updates `Sized by … · N views` in the pane's `…` menu,
+and focusing Desktop's terminal retakes size ownership.
 
-If the connection drops, the last screen stays visible. The message over the
-terminal tells you how to continue.
+If the connection drops or the process exits, the last screen stays visible,
+scrollable (`⇧PageUp`, `⌘Home`), selectable (**⌘A** or drag), searchable
+(**⌘F**), and copyable (**⌘C**), while typed keys are discarded until the
+connection accepts input again. A one-line bar over the terminal reports its
+state (and disappears when healthy):
 
 | Message | What to do |
 |---|---|
-| **Reconnecting…** | Leave the pane open. If the provider is still running, your draft survives and buffered output catches up. |
-| **Session unavailable** or a relay error | Click **Retry connection** to reconnect through the relay. |
-| **Connection status unavailable** | Open the pane title menu and click **Refresh session** to reopen the viewer. |
-| **Session ended** or a specific close reason | Read the reason. Open the pane title menu and use **Refresh session** to reopen the conversation. |
+| **Reconnecting…** | Leave the pane open. Local and remote Sessions and Desktop Shells reconnect automatically; buffered output catches up while keeping your viewport row, selection, and focus. |
+| **Session unavailable** or a relay error | Click **Retry connection** to reconnect through the relay without restarting the provider or replaying input. |
+| **Session ended.** / **Shell ended** (or a specific close reason) | Read or copy what you need from the final screen. In Shell, click **New shell** in the bar to replace that tab; in a Session, switch to **Chat** or leave the pane to release it. |
+| **Terminal disconnected.** or **Connection status unavailable** | The relay or status channel dropped while the underlying process may still be running. The last screen stays readable; click **Reattach** in Shell (or switch to **Chat** / **Open in…** for a Session) without restarting a running provider. |
 
-Retry and refresh leave Flows running and never replay keystrokes.
-See [Connect clients](server.md) for server recovery.
+Retry and reattach leave running Flows and providers untouched and never replay
+keystrokes. See [Keep reading through a reconnect](surfaces.md#keep-reading-through-a-reconnect)
+and [Connect clients](server.md) for server recovery across all Desktop panes.
 
 Interactive Sessions keep provider auth or capacity refusals visible and never
 auto-retry; resolve the login or switch harnesses with `-a` on `lf resume`.

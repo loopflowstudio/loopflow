@@ -357,7 +357,11 @@ beside your conversation.
 - **Companion pane.** Drag the divider beside your conversation to adjust
   the split. Desktop remembers it across Work. Below 840 pt of canvas width,
   use the pane header to switch between **Conversation**, **Companion** and
-  an open **Shell**. Resizing and zooming keep terminals mounted.
+  an open **Shell**. Resizing and zooming keep terminals mounted. If a refresh
+  fails or a Machine falls back to a cached report, already-loaded content in
+  **Changes**, **Files**, **Workflow**, and **Pages** stays visible and
+  copyable under a single inline notice with **Retry**; an empty error state
+  appears only when nothing has loaded yet.
   - **Brief (⌥⌘1)** shows the brief, children (as a single-line list defaulting
     to **All children**, with a **Reporting here │ All children** switch on
     attended Work), Run status, Workspaces, Sessions, verification receipts and
@@ -388,19 +392,27 @@ beside your conversation.
   prompted or switch using the Machine and branch in the Shell header.
   **⌘J** brings Shell forward in a narrow or zoomed window. When Shell is
   visible, **⌘J** hides it and keeps it running. Closing the last tab removes
-  the dock. Desktop remembers tabs per Workspace. **New shell** replaces
-  an ended tab in place.
+  the dock. Desktop remembers tabs per Workspace. Shells run in the holder
+  process and reconnect automatically across server restarts without restarting
+  the shell; while paused, ended, or disconnected, the screen stays scrollable,
+  selectable, and copyable under a single top bar. When a shell exits, **Shell
+  ended** keeps its final output readable with **New shell** in the bar to
+  replace that tab in place; if a relay exits unexpectedly, **Terminal
+  disconnected.** offers **Reattach** to attach a fresh viewer to the same
+  shell.
 - **Session panes.** At rest, a Work shows one primary Session pane in
   [**Chat**](#chat-and-tui-in-a-session-pane) beside **Companion** (never
   auto-stacking multiple chats). Only the focused pane lifts onto the lit stage
   sheet. When a Work has more than one Session, click the conversation title
   to switch or choose **Open beside** to split a second Session horizontally.
   The pane header holds the **Chat │ TUI** switch and `…` for **Activity**,
-  **Live tail**, viewer details, and opening a terminal in Ghostty, Herdr, or
-  Rex. Use **Zoom** (**⇧⌘↩**) to expand one pane across the canvas. Switching Work
-  or returning to **Chat** detaches the Session viewer. Desktop retries a
-  transient attachment failure once. Quitting Desktop leaves Sessions on their
-  Machines so they enter
+  **Live tail**, viewer details (`Sized by … · N views` when shared; focusing
+  Desktop's terminal retakes size ownership), and opening a terminal in
+  Ghostty, Herdr, or Rex. Use **Zoom** (**⇧⌘↩**) to expand one pane across the
+  canvas. Switching Work or returning to **Chat** detaches the Session viewer;
+  server restarts and cached Machine reports keep an open **TUI** mounted with
+  its scrollback, selection, and focus. Quitting Desktop leaves Sessions on
+  their Machines so they enter
   [idle shutdown](sessions.md#idle-shutdown-and-resident-cap) once unviewed and
   idle.
 - **Answer and Steer.** One Checkpoint card owns answering across Chat,
@@ -796,7 +808,7 @@ ends.
 | Ended headless Session | **Ended · read-only** footer, with `This Session ended with no recorded messages.` if the ended transcript is empty; prior receipts stay visible |
 | Transcript source missing or expired | **N recorded turns** with the Machine's reason |
 | Transcript unreadable while the Machine answers | Last good rows with **Retry**. The composer stays available while active |
-| Stream disconnects or Machine unreachable | Last good rows stay visible with their time and the live tail clears. The draft is kept and **Retry** reconnects. Steering is disabled. A recorded **Ended** state stays visible |
+| Stream disconnects or Machine unreachable | Last good rows stay visible with their **As of** time and **Retry**, and the live tail clears. Steering is disabled, while the composer stays editable with its draft, quotes, and attachments intact. Reconnects automatically when the server returns without clicking **Retry**. A recorded **Ended** state stays visible |
 | Returned after disconnect or Mac sleep | One quiet catch-up hairline summarizing new turns, commands, edits, and failures (silent if nothing landed) |
 | Opening a Session on another Machine (before first live reading) | The cached transcript appears under **Waking Machine…**. With no cache, the notice appears in the empty canvas. **Hold** queues one message to send on the first live reading. **Cancel** returns the text and attachments to the composer. After 30 seconds, **Machine is still waking** offers **Try again** and keeps the message held. If the read fails, the message returns to the composer and the stale notice offers **Retry**. Pasting or dropping an image during the wait asks you to wait for the Machine to wake |
 | Task runs on another Machine | Live transcript, cached instant open, live tail, paging, `@file` completion, image paste and drop (up to 20 MiB), steers, drafts, and reading handoffs follow the Task to its Machine. Use **⌘J** for a remote Workspace shell. **TUI** stays one toggle away for interactive Sessions |
@@ -827,8 +839,12 @@ tabs in the viewing multiplexer. `lf page show` opens pages in the browser.
 
 In a Session TUI or Shell pane, **⌘C** copies the terminal's selection
 (text or a Shell command block) to this Mac, even while the terminal is
-paused or reconnecting. **Shift-drag** selects text in the terminal even
-when a program captures the mouse.
+paused, reconnecting, or ended. **Shift-drag** selects text in the terminal
+even when a program captures the mouse. While a terminal is paused or ended,
+keyboard reading bindings (`⇧PageUp`, `⇧PageDown`, `⌘Home`, `⌘End`, **⌘A**
+Select All, **⌘F** Find, **⌘E** Use Selection for Find) and **⌘-click** links
+keep working while typed keys, paste, and IME input are discarded so nothing is
+queued or replayed to the PTY.
 
 If the terminal has no selection, Desktop forwards **⌘C** to programs that
 capture the mouse and use the Kitty keyboard protocol. In Codex, drag across
@@ -839,6 +855,38 @@ a modifier remap changes the shortcut, so Copy never sends `Ctrl+C`.
 **For Sessions on another Machine**, programs that don't send OSC 52 can
 confirm a copy without updating this Mac's clipboard. Use **Shift-drag**
 then **⌘C** to copy directly to this Mac.
+
+### Keep reading through a reconnect
+
+Suppose you are scrolled up in a Session **TUI** with a stack trace selected,
+drafting a reply with a quote and `@file` in another Session's **Chat**,
+reading command output in the **Shell** dock, and checking a diff in
+**Changes** when the local server restarts (`lf install` or
+`lf server restart`):
+
+- Nothing unmounts, blanks, switches out of **TUI**, or steals focus.
+- **TUI** (local or remote) and **Shell** show a one-line **Reconnecting…** bar
+  over the retained screen. Scrolling (`⇧PageUp`, `⌘Home`), selecting (**⌘A**
+  or drag), **⌘C**, **⌘F**, and **⌘-click** links keep working; typed keys are
+  discarded until the connection returns.
+- **Chat** keeps the transcript visible under its **As of** notice with
+  **Retry** while you keep typing in the composer with your quotes and
+  attachments intact.
+- **Changes**, **Files**, **Workflow**, and **Pages** keep their last loaded
+  content visible and copyable under a single inline notice with **Retry**.
+- When the server returns, every bar and banner clears automatically with no
+  manual **Retry** click—keeping the same scrollback row, selection, focus,
+  draft, and **Chat │ TUI** mode.
+
+Healthy panes show no status bar. If a Session or Shell process exits, its
+final screen stays scrollable, selectable, and copyable under **Session
+ended.** (until you switch to **Chat** or leave the pane) or **Shell ended**
+with **New shell** in the bar (replacing only that ended tab). Opening the same
+Session from another terminal (`lf resume`) keeps Desktop connected and
+readable; the pane's `…` menu shows `Sized by … · N views`, and focusing
+Desktop's terminal retakes size ownership. For terminal bar messages and
+manual recovery actions, see
+[Desktop reconnect](sessions.md#name-bind-and-desktop-reconnect).
 
 ### Changes show at once
 

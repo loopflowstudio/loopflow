@@ -72,14 +72,21 @@ disk or on GitHub.
 - **Checkpoint replies.** After a link loss during `run.answer`, Desktop and
   Mobile mark the reply as unconfirmed and use `checkpoint.get` to check what
   was recorded. Automatic recovery only reads the original checkpoint.
-- **Conversations.** Agents run in a **holder** process beside the server, not
-  inside it. Agents keep running through server restarts and connection drops.
-  Desktop shows **Reconnecting…** and pauses input. The pane catches up from
-  buffered output once reconnected. Selection, copy, Find, and scrollback stay
-  usable throughout. Click **Retry connection** if automatic
-  retries stop, or **Refresh session** in the pane title menu if the status
-  connection is lost; neither restarts the agent or replays uncertain
-  keystrokes.
+- **Terminals, Chat, and Companion panes.** Agents and Desktop shells run in a
+  **holder** process beside the server, not inside it, and keep running through
+  server restarts and connection drops. Open local or remote Session **TUI**
+  and **Shell** panes stay mounted under a one-line **Reconnecting…** bar with
+  input paused, then catch up automatically from buffered output while keeping
+  the same scrollback row, selection, and focus. Keyboard scrollback
+  (`⇧PageUp`, `⌘Home`), selection (**⌘A** or drag), **⌘C**, **⌘F**, and links
+  stay usable throughout and after process exit (ended terminals keep their
+  final screen readable until left or replaced with **New shell**). Click
+  **Retry connection** if automatic retries stop, or **Reattach** if a Shell
+  relay exits unexpectedly; neither restarts the underlying process or replays
+  uncertain keystrokes. **Chat** keeps its transcript, composer draft, quotes,
+  and attachments editable, and **Companion** panes (**Changes**, **Files**,
+  **Workflow**, **Pages**) keep their last loaded content under an inline
+  notice with **Retry**, clearing automatically when the server returns.
 - **Closing Desktop.** Quitting Desktop leaves the server, holders, and running
   Flows untouched. After a logout or reboot, the server automatically restarts
   active Task work sessions and runs

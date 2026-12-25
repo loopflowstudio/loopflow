@@ -440,23 +440,34 @@ and `processes` revisions. Moving Work between repositories can change
 - `machines` lists this Machine first, then peers in Machine ID order, excluding
   ended rentals and peers without a route. Each `MachineReading<MachineState>`
   carries `machine`, `label`, and `reading`. A peer identity mismatch always
-  yields `unreachable`. A local failure yields `cached` or `unreachable` for
-  this Machine and leaves healthy peer rows visible.
+  yields `unreachable` and never falls back to a saved reading. This Machine's
+  own reading stays in memory only: a local failure yields `cached` while an
+  active subscription holds a prior reading, or `unreachable` on a cold start,
+  leaving healthy peer rows visible.
 - When all readings are live or cached, `set_aside` is
   `{"state": "known", "repositories": […]}`. The sorted Work IDs identify
   registered repositories with no `current` checkout and no execution in
   their subtrees. Any `unreachable` reading yields
   `{"state": "unknown", "sentence": "No reading from …"}` and keeps every
   repository visible.
-- One-shot reads contact peers concurrently with a three-second deadline.
-  The reader marks each answer `live { value }`. On failure it returns
-  `cached { at, value }` if an active subscription holds the last reading, or
-  `unreachable { last_seen_at, reason }` otherwise. Restarting the server
-  clears cached peer readings.
-- `--subscribe` watches local store revisions and shares one unfiltered
-  `machine.state` stream per peer across all subscribers (including filtered
-  `lf ready` and unfiltered `lf machine state` consumers). Disconnected
-  streams retry every five seconds. Under steady writes, the Machine feed groups
+- Every live peer answer (from a subscription, a served one-shot read, or an
+  offline CLI read) saves that peer's unfiltered `MachineState` locally at
+  `~/.lf/machines/<machine_id>/reading.json` (`0600`, atomic rename). One-shot
+  reads contact peers concurrently with a three-second deadline. Live answers
+  return `live { value }` and update the file. On a connection failure, the
+  reader returns `cached { at, value }` from the saved file — even with no
+  active subscription, after a server restart, or when the server is stopped —
+  or `unreachable { last_seen_at, reason }` if the peer has never answered,
+  its SSH route answered with a different `MachineId`, or the saved file is
+  unreadable (for example after an upgrade that changes `MachineState`, until
+  the peer answers live again).
+- `--subscribe` watches local store revisions, seeds each new peer watch from
+  its saved `reading.json`, and shares one unfiltered `machine.state` stream
+  per peer across all subscribers (including filtered `lf ready` and
+  unfiltered `lf machine state` consumers). Healthy peers still join the first
+  frame as `live`, while a previously read peer that is offline at startup
+  reports `cached` (keeping `set_aside` `known`) and retries every five
+  seconds. Under steady writes, the Machine feed groups
   changes into one snapshot with a cooldown of up to one second. An explicit
   subscription checkpoint requests a fresh snapshot immediately. A newer
   `observed_at` alone does not emit a reading. A subscription freshness check
@@ -469,6 +480,16 @@ and `processes` revisions. Moving Work between repositories can change
   `lf machine state` and `lf ready`. Cached checkpoints stay visible
   with an “as of” time. Answering while their owner is offline returns
   `unavailable` and names the Machine.
+
+```text
+$ lf server restart > /dev/null          # while mini is off the tailnet
+$ lf machine state
+Laptop
+  LOO-14: Checked out at /Users/you/.lf/workspaces/app-30115cfb/loo-14.
+mini: as of 14:22
+  LOO-15 (attended): Waiting for your reply at explore.
+gpu-box: unreachable (Connection refused)
+```
 
 Forwarded terminal attach tickets expire no later than the owning Machine's
 ticket or 60 seconds, whichever is earlier. An attachment to a different
@@ -607,7 +628,8 @@ $ lf work abandon LOO-12
 $ lf machine state
 Laptop
   LOO-14: Checked out at /Users/you/.lf/workspaces/app-30115cfb/loo-14.
-mini: unreachable (Connection refused)
+mini: as of 14:22
+  LOO-15 (attended): Waiting for your reply at explore.
 
 $ lf run show run_00000000000000000000000000000012
 feature ended.

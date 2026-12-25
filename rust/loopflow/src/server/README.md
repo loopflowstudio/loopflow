@@ -171,13 +171,20 @@ applies to `machines`.
   the registered `MachineId` at the handshake, reporting a missing or
   mismatched identity as `unreachable`.
 
-One-shot reads fan out concurrently with a 3-second per-peer deadline (returning
-`cached` when a live subscription already holds that peer's last reading, else
-`unreachable`). Subscriptions keep one shared unfiltered `machine.state` stream
-per live peer across all local subscribers, recompute `set_aside` on execution,
-roster, or planning changes (coalesced via `ReadingClock::Fleet`), filter each
-subscriber's `machines` by `status` before delivery, switch a disconnected peer
-that has answered to `cached` in memory, and retry every 5 seconds.
+Every live peer `MachineState` is saved atomically to
+`<LF_HOME>/machines/<machine_id>/reading.json` (`0600`) by `machine_records`
+before being published as `live`; this Machine's own reading is never saved to
+disk. One-shot reads (including offline CLI reads) fan out concurrently with a
+3-second per-peer deadline, falling back to `reading.json` as `cached` on a
+peer failure other than an identity mismatch (`wrong_machine`, which always
+returns `unreachable`), and falling back to an active subscription's held local
+body only for this Machine. Subscriptions seed new peer watches from
+`reading.json` on startup or roster addition (still waiting up to 500 ms for a
+healthy peer to join the first frame as `live`), keep one shared unfiltered
+`machine.state` stream per live peer across all local subscribers, recompute
+`set_aside` on execution, roster, or planning changes (coalesced via
+`ReadingClock::Fleet`), filter each subscriber's `machines` by `status` before
+delivery, switch a disconnected peer to `cached`, and retry every 5 seconds.
 
 ## Steer send and read
 

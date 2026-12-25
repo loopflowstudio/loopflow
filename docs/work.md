@@ -566,10 +566,14 @@ probe · saved plan
   133e99 · Retained child
 ```
 
-The CLI asks peers in parallel with a three-second deadline per peer.
-If a peer fails to answer, the server can use a cached reading from a live
-subscription. If any Machine has no reading, the CLI prints the full tree
-followed by `Nothing set aside. No reading from <machine> (unreachable: …)`.
+The CLI asks peers in parallel with a three-second deadline per peer, saving
+each live peer answer locally at `~/.lf/machines/<machine_id>/reading.json`.
+If a previously read peer fails to answer — even with no active subscription,
+after a server restart, or when the server is stopped — Loopflow reuses its
+saved reading so set-aside repositories stay set aside until the peer answers
+live again. If any Machine has no reading (never read, unreadable cache, or an
+SSH identity mismatch), the CLI prints the full tree followed by
+`Nothing set aside. No reading from <machine> (unreachable: …)`.
 If the fleet read itself fails, the tree ends with
 `Set-aside standing unavailable: <error>`.
 

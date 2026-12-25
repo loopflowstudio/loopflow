@@ -56,6 +56,49 @@ TOOLS = [
     " > /etc/environment",
 ]
 
+MODAL_CACHE_VOLUME = "loopflow-build-cache"
+MODAL_CACHE_MOUNT = "/cache/build"
+SCCACHE_VERSION = "v0.23.0"
+SCCACHE_SHA256 = {
+    "x86_64": "14a7dbbc66390341a5107c442d01e2c79b384d9730eaa5e480c7fbb75133fecb",
+    "aarch64": "1fbb6f1e11cd2ffff123b448c45d4b436f79f308a7134a9f1bfb3f1138109007",
+}
+MODAL_TOOLS = [
+    "arch=$(uname -m) && case $arch in "
+    + " ".join(f"{arch}) sha={digest} ;;" for arch, digest in SCCACHE_SHA256.items())
+    + " *) exit 1 ;; esac"
+    f" && pkg=sccache-{SCCACHE_VERSION}-$arch-unknown-linux-musl"
+    f" && curl -fsSL https://github.com/mozilla/sccache/releases/download/{SCCACHE_VERSION}/$pkg.tar.gz"
+    " -o /tmp/$pkg.tar.gz"
+    ' && echo "$sha  /tmp/$pkg.tar.gz" | sha256sum -c -'
+    " && tar -xzf /tmp/$pkg.tar.gz -C /usr/local/bin --strip-components=1 $pkg/sccache"
+    " && rm /tmp/$pkg.tar.gz",
+]
+
+# Only content-keyed compiler outputs persist. Cargo locks and the server socket
+# stay on local disk, even when two rentals build at once.
+MODAL_CACHE_ENV = {
+    "RUSTC_WRAPPER": "/usr/local/bin/sccache",
+    "SCCACHE_DIR": f"{MODAL_CACHE_MOUNT}/sccache",
+    "SCCACHE_SERVER_UDS": "/home/lf/.cache/sccache.sock",
+    "SCCACHE_CLIENT_SIDE": "1",
+    "SCCACHE_CACHE_PROC_MACROS": "1",
+    "SCCACHE_ALLOW_INCREMENTAL": "1",
+    "SCCACHE_MAX_FRAME_LENGTH": str(1024**3),
+    "SCCACHE_IGNORE_SERVER_IO_ERROR": "1",
+    "SCCACHE_CACHE_SIZE": "20G",
+}
+MODAL_CACHE_BOOT = f"""cache={MODAL_CACHE_ENV["SCCACHE_DIR"]}
+if [ ! -L "$cache" ] &&
+    install -d -m 700 -o lf -g lf /home/lf/.cache "$cache" &&
+    sudo -u lf sh -c 'probe=$(mktemp "$1/.probe.XXXXXX") && rm "$probe"' sh "$cache"
+then
+    printf '%s\\n' {shlex.join(f"{k}={v}" for k, v in MODAL_CACHE_ENV.items())} >> /etc/environment
+else
+    echo "Modal build cache unavailable, using plain rustc" >&2
+fi
+"""
+
 # Admits `lf` with lf's key; until this runs, SSH as `lf` does not answer.
 AUTHORIZE = """install -d -m 700 -o lf -g lf /home/lf/.ssh
 printf '%s\\n' "$LF_PUBLIC_KEY" > /home/lf/.ssh/authorized_keys
@@ -64,8 +107,10 @@ chown lf:lf /home/lf/.ssh/authorized_keys && chmod 600 /home/lf/.ssh/authorized_
 
 # Key-only sshd for `lf` in the foreground: behind Modal's tunnel and RunPod's
 # mapped port.
-SSHD = """mkdir -p /run/sshd && [ -f /etc/ssh/ssh_host_ed25519_key ] || ssh-keygen -t ed25519 -N '' -f /etc/ssh/ssh_host_ed25519_key >/dev/null
-exec /usr/sbin/sshd -D -e -h /etc/ssh/ssh_host_ed25519_key -o PasswordAuthentication=no -o KbdInteractiveAuthentication=no \
+SSHD = """mkdir -p /run/sshd && [ -f /etc/ssh/ssh_host_ed25519_key ] || \
+ssh-keygen -t ed25519 -N '' -f /etc/ssh/ssh_host_ed25519_key >/dev/null
+exec /usr/sbin/sshd -D -e -h /etc/ssh/ssh_host_ed25519_key \
+-o PasswordAuthentication=no -o KbdInteractiveAuthentication=no \
   -o PermitRootLogin=no -o AllowUsers=lf
 """
 
@@ -215,7 +260,12 @@ def _modal(op, request):
 
     if op == "create":
         app = modal.App.lookup(app_name, create_if_missing=True)
-        image = modal.Image.from_registry(BASE, add_python="3.12").env(ENV).run_commands(*TOOLS)
+        volume = modal.Volume.from_name(MODAL_CACHE_VOLUME, create_if_missing=True, version=2)
+        image = (
+            modal.Image.from_registry(BASE, add_python="3.12")
+            .env(ENV)
+            .run_commands(*TOOLS, *MODAL_TOOLS)
+        )
         cores = request["vcpus"] / 2
         memory_mib = request["memory_gb"] * 1024
         reserved = request["modal_sizing"] == "reserved"
@@ -226,8 +276,9 @@ def _modal(op, request):
         sandbox = modal.Sandbox.create(
             "bash",
             "-c",
-            "set -e\n" + AUTHORIZE + SSHD,
+            "set -e\n" + AUTHORIZE + MODAL_CACHE_BOOT + SSHD,
             app=app,
+            volumes={MODAL_CACHE_MOUNT: volume},
             name=request["name"],
             image=image,
             cpu=(cores if reserved else 0.125, cores),

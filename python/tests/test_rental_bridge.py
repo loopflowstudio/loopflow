@@ -275,19 +275,22 @@ def test_daytona_deletes_only_a_sandbox_not_yet_destroyed(monkeypatch, state, de
 # --- Modal ----------------------------------------------------------------
 
 
-@pytest.mark.parametrize(
-    "mode,cpu,memory",
-    [("burst", (0.125, 4.0), (128, 16384)), ("reserved", (4.0, 4.0), (16384, 16384))],
-)
-def test_modal_caps_both_resources_and_stops_at_the_admitted_deadline(
-    monkeypatch, mode, cpu, memory
-):
+@pytest.fixture
+def modal(monkeypatch):
     modal = MagicMock()
     monkeypatch.setitem(sys.modules, "modal", modal)
     sandbox = modal.Sandbox.create.return_value
     sandbox.poll.return_value = None
     sandbox.tunnels.return_value = {22: types.SimpleNamespace(tcp_socket=("modal.test", 4321))}
     monkeypatch.setattr(bridge.time, "time", lambda: 100.5)
+    return modal
+
+
+@pytest.mark.parametrize(
+    "mode,cpu,memory",
+    [("burst", (0.125, 4.0), (128, 16384)), ("reserved", (4.0, 4.0), (16384, 16384))],
+)
+def test_modal_caps_both_resources_and_stops_at_the_admitted_deadline(modal, mode, cpu, memory):
     reply = bridge._modal(
         "create",
         {
@@ -303,7 +306,27 @@ def test_modal_caps_both_resources_and_stops_at_the_admitted_deadline(
     assert reply["route"] == "ssh://lf@modal.test:4321"
 
 
-def test_non_login_ssh_finds_the_uploaded_cli_and_provider_tools(tmp_path):
+def test_modal_mounts_only_the_compiler_cache(modal):
+    bridge._modal("create", {**REQUEST, "modal_sizing": "burst"})
+    modal.Volume.from_name.assert_called_once_with(
+        "loopflow-build-cache", create_if_missing=True, version=2
+    )
+    args = modal.Sandbox.create.call_args.kwargs
+    assert args["volumes"] == {"/cache/build": modal.Volume.from_name.return_value}
+    assert args["env"] == {"LF_PUBLIC_KEY": REQUEST["public_key"]}
+    image = modal.Image.from_registry.return_value
+    image.env.assert_called_once_with(bridge.ENV)
+    assert set(bridge.ENV) == {"CARGO_HOME", "RUSTUP_HOME", "PATH", "IS_SANDBOX"}
+    commands = image.env.return_value.run_commands
+    assert args["image"] is commands.return_value
+    install = next(cmd for cmd in commands.call_args.args if "sccache" in cmd)
+    assert "mozilla/sccache/releases/download/v0.23.0/" in install
+    assert install.index("sha256sum -c") < install.index("tar -x")
+    assert "sccache" not in bridge.SETUP
+
+
+@pytest.fixture
+def ssh_environment(tmp_path):
     environment = tmp_path / "environment"
     for command in bridge.TOOLS:
         if "/etc/environment" in command:
@@ -311,7 +334,54 @@ def test_non_login_ssh_finds_the_uploaded_cli_and_provider_tools(tmp_path):
                 ["sh", "-ec", command.replace("/etc/environment", shlex.quote(str(environment)))],
                 check=True,
             )
-    settings = dict(line.split("=", 1) for line in environment.read_text().splitlines())
+    return environment
+
+
+@pytest.mark.parametrize("writable", [True, False])
+def test_modal_ssh_enables_cache_only_after_lf_can_write(modal, ssh_environment, writable):
+    bridge._modal("create", {**REQUEST, "modal_sizing": "burst"})
+    boot = modal.Sandbox.create.call_args.args[2]
+    # Substitute the privileged steps and run the actual write probe under a temp root.
+    # A regular file in place of the directory makes mktemp fail even as root.
+    block = "" if writable else 'rmdir "$cache" && touch "$cache" && '
+    boot = (
+        boot.replace(bridge.AUTHORIZE, f'sudo() {{ shift 2 && {block}"$@"; }}\n')
+        .replace(bridge.SSHD, "echo sshd")
+        .replace("-o lf -g lf ", "")
+        .replace("cache=/cache/build", "cache=./cache/build")
+        .replace(" /home/lf/.cache", " ./home/lf/.cache")
+        .replace("/etc/environment", "environment")
+    )
+    before = ssh_environment.read_text()
+    result = subprocess.run(
+        ["sh", "-c", boot], cwd=ssh_environment.parent, check=True, capture_output=True, text=True
+    )
+    assert result.stdout.strip() == "sshd"
+    settings = dict(line.split("=", 1) for line in ssh_environment.read_text().splitlines())
+    assert settings["CARGO_HOME"] == "/usr/local/cargo"
+    assert settings["RUSTUP_HOME"] == "/usr/local/rustup"
+    assert "CARGO_TARGET_DIR" not in settings
+    assert settings["PATH"] == dict(line.split("=", 1) for line in before.splitlines())["PATH"]
+    cache = {k: v for k, v in settings.items() if k.startswith(("RUSTC_WRAPPER", "SCCACHE_"))}
+    if not writable:
+        assert cache == {}
+        assert "plain rustc" in result.stderr
+        return
+    assert cache == {
+        "RUSTC_WRAPPER": "/usr/local/bin/sccache",
+        "SCCACHE_DIR": "/cache/build/sccache",
+        "SCCACHE_SERVER_UDS": "/home/lf/.cache/sccache.sock",
+        "SCCACHE_CLIENT_SIDE": "1",
+        "SCCACHE_CACHE_PROC_MACROS": "1",
+        "SCCACHE_ALLOW_INCREMENTAL": "1",
+        "SCCACHE_MAX_FRAME_LENGTH": "1073741824",
+        "SCCACHE_IGNORE_SERVER_IO_ERROR": "1",
+        "SCCACHE_CACHE_SIZE": "20G",
+    }
+
+
+def test_non_login_ssh_finds_the_uploaded_cli_and_provider_tools(ssh_environment):
+    settings = dict(line.split("=", 1) for line in ssh_environment.read_text().splitlines())
     assert {"/root/.local/bin", "/home/lf/.local/bin"} <= set(settings["PATH"].split(":"))
     packages = next(
         command.split("npm install -g ")[1].split()

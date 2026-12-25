@@ -3293,9 +3293,7 @@ subprocess.run(['{}','sync','--continue'],check=True,stdout=subprocess.DEVNULL)"
             .unwrap();
         assert!(!manual.status.success());
         assert_eq!(
-            loopflow_execution::git::intervention_state(repo)
-                .unwrap()
-                .as_deref(),
+            loopflow_execution::git::intervention_state(repo).unwrap(),
             Some("merge"),
             "{}",
             String::from_utf8_lossy(&manual.stderr)

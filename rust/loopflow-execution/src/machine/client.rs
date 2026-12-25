@@ -12,6 +12,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result};
 
+use super::connection::{probe_machine, repair_commands, status_command};
 use super::wire::{
     ClientIdentity, ConnectedClient, Hello, Sender, ServerMessage, ServerOperation,
     SessionAttached, Welcome, MAX_BULK, MAX_MESSAGE, MIN_REVISION, REVISION,
@@ -107,11 +108,14 @@ fn incompatible_server(revision: u32, min_revision: u32) -> Error {
 }
 
 /// Check a server's advertised range and the revision it selected.
-pub fn require_compatible(welcome: &Welcome) -> Result<()> {
+fn require_compatible(welcome: &Welcome) -> Result<(), Error> {
     if super::wire::compatible_revision(welcome.server_revision, welcome.min_revision)
         != Some(welcome.revision)
     {
-        return Err(incompatible_server(welcome.server_revision, welcome.min_revision).into());
+        return Err(incompatible_server(
+            welcome.server_revision,
+            welcome.min_revision,
+        ));
     }
     Ok(())
 }
@@ -309,6 +313,7 @@ impl Connection {
     /// Hello and welcome within `within`, which stays set until the caller
     /// has what it opened the connection for.
     fn start(carrier: Carrier, client: ClientIdentity, within: Duration) -> Result<Self> {
+        let until = Some(Instant::now() + within);
         let mut socket = carrier.open(64 * 1024)?;
         socket.set_read_timeout(Some(within))?;
         let hello = socket.send(&ClientMessage::Hello(Hello {
@@ -328,18 +333,24 @@ impl Connection {
             Carrier::Ssh(machine) => unanswered(error, machine, within, ErrorCode::Unavailable),
             Carrier::Socket(_) => stalled(error, "welcome the connection", within),
         })?;
-        match answer.map(accepted).transpose()? {
-            Some(ServerMessage::Welcome(welcome)) => {
-                require_compatible(&welcome)?;
-                Ok(Self {
-                    socket,
-                    welcome,
-                    pending: VecDeque::new(),
-                    carrier,
-                    sender: None,
-                })
-            }
-            Some(other) => anyhow::bail!("Server did not welcome the connection: {other:?}"),
+        let answer =
+            answer
+                .map(accept_welcome)
+                .transpose()
+                .map_err(|error: Error| match &carrier {
+                    Carrier::Ssh(machine) if error.code == ErrorCode::Incompatible => {
+                        crate::runtime::block_on(incompatible_on(machine, error, until))
+                    }
+                    _ => error,
+                })?;
+        match answer {
+            Some(welcome) => Ok(Self {
+                socket,
+                welcome,
+                pending: VecDeque::new(),
+                carrier,
+                sender: None,
+            }),
             None => Err(socket.ended(OLDER_PROTOCOL, ErrorCode::Unavailable)),
         }
     }
@@ -435,7 +446,7 @@ impl Connection {
             // The SSH child may still be forwarding the final bytes in its
             // stdin pipe. The peer closes the ticket once it has the request.
             if let Some(message) = socket.receive()? {
-                accepted(message)?;
+                accepted(message).map_err(RequestError::Refused)?;
                 return Err(RequestError::Failed(anyhow::anyhow!(
                     "Unexpected reply on upload connection"
                 )));
@@ -873,7 +884,7 @@ fn answers(message: &ServerMessage, id: &str) -> bool {
 }
 
 /// The message, unless the server refused: then its [`Error`].
-fn accepted(message: ServerMessage) -> Result<ServerMessage> {
+fn accepted(message: ServerMessage) -> Result<ServerMessage, Error> {
     match message {
         ServerMessage::Error {
             code,
@@ -884,8 +895,7 @@ fn accepted(message: ServerMessage) -> Result<ServerMessage> {
             code,
             message,
             data,
-        }
-        .into()),
+        }),
         other => Ok(other),
     }
 }
@@ -939,6 +949,59 @@ fn left(until: Option<Instant>) -> Duration {
     })
 }
 
+/// Read the peer's welcome or preserve its typed refusal.
+pub fn accept_welcome(message: ServerMessage) -> Result<Welcome, Error> {
+    match accepted(message)? {
+        ServerMessage::Welcome(welcome) => {
+            require_compatible(&welcome)?;
+            Ok(welcome)
+        }
+        other => Err(Error::new(
+            ErrorCode::Unavailable,
+            format!("Server did not welcome the connection: {other:?}"),
+        )),
+    }
+}
+
+/// Add repair directions at the peer that refused the handshake, before the
+/// error can be relayed through another Machine. Keep its wire code and data.
+pub async fn incompatible_on(
+    machine: &Machine,
+    mut refusal: Error,
+    until: Option<Instant>,
+) -> Error {
+    if refusal.code != ErrorCode::Incompatible {
+        return refusal;
+    }
+    let name = machine.name();
+    let within = until.map_or(HANDSHAKE, |until| {
+        until
+            .saturating_duration_since(Instant::now())
+            .min(HANDSHAKE)
+    });
+    let version = if within.is_zero() {
+        None
+    } else {
+        tokio::time::timeout(within, probe_machine(machine, false, true))
+            .await
+            .ok()
+            .and_then(Result::ok)
+            .map(|probe| probe.version)
+    };
+    let local_first = refusal
+        .data
+        .as_ref()
+        .and_then(|data| data["update"].as_str())
+        == Some("client");
+    let builds = version.as_ref().map_or_else(
+        || name.clone(),
+        |version| format!("{name} runs lf {version}"),
+    );
+    let commands = repair_commands(&name, version.as_deref(), local_first);
+    refusal.message = format!("{builds}: {}\n{commands}", refusal.message);
+    refusal
+}
+
 /// Require the peer identity before sending any operations.
 pub fn verify_welcome(machine: &Machine, welcome: &Welcome) -> Result<()> {
     if welcome
@@ -980,16 +1043,15 @@ pub fn unavailable_on(machine: &Machine, error: anyhow::Error) -> anyhow::Error 
     if refusal.code != ErrorCode::Unavailable || refusal.data.is_some() {
         return error;
     }
-    // A message that already names an `ssh` check (SSH's own failure,
-    // `unanswered`, an exited `lf` there) names the Machine too.
-    let message = if refusal.message.contains("`ssh ") {
+    let name = machine.name();
+    let check = status_command(&name);
+    // SSH failures, timeouts and an exited `lf` already include a check.
+    let message = if refusal.message.contains("`ssh ") || refusal.message.contains(&check) {
         refusal.message
     } else {
         format!(
-            "{} is unavailable: {}; check `ssh {} lf server status`",
-            machine.name(),
-            refusal.message,
-            machine.route,
+            "{name} is unavailable: {}; check `{check}`",
+            refusal.message
         )
     };
     Error::new(ErrorCode::Unavailable, message)
@@ -1011,11 +1073,11 @@ fn unanswered(
     if !timed_out(&error) {
         return error;
     }
+    let name = machine.name();
     let message = anyhow::anyhow!(
-        "{} did not answer within {}s; check `ssh {} lf server status`",
-        machine.name(),
+        "{name} did not answer within {}s; check `{}`",
         within.as_secs_f64().ceil(),
-        machine.route
+        status_command(&name)
     );
     match code {
         ErrorCode::OutcomeUnknown => Error::outcome_unknown(&message),
@@ -1316,10 +1378,7 @@ mod tests {
         welcome.server_revision = 25;
         welcome.min_revision = 25;
         let error = super::require_compatible(&welcome).unwrap_err();
-        assert_eq!(
-            error.downcast_ref::<super::Error>().unwrap().code,
-            super::ErrorCode::Incompatible,
-        );
+        assert_eq!(error.code, super::ErrorCode::Incompatible,);
     }
 
     /// A server that accepts one connection and answers nothing until the

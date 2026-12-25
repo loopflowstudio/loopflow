@@ -29,6 +29,7 @@ Each operation lists its permitted callers (`x-callers`), visibility
 | You want to… | Use |
 |---|---|
 | Run work on another computer | `lf machine add mini`, then `lf --machine mini …` |
+| Update an added remote Machine to this build | `lf machine update mini` |
 | Check Desktop's connection to Loopflow | `lf server status` |
 | Check server threads, store opens, and spawns | `lf server status --diagnostics --json` |
 | Restart the server to pick up shell startup changes | `lf server restart` |
@@ -591,6 +592,10 @@ and read the store. An inactive server stays off until needed.
 - If the update is interrupted, run `lf install` to finish recovery.
 - If replacement startup fails after commit, the new build stays selected.
   Inspect `lf server status`, then run `lf install server` to retry.
+
+If a remote Machine refuses the protocol revision, run `lf machine update <name>`
+to install this build there. To match its build here, follow the
+[install command in the warning](ops.md#keep-remote-machines-on-the-same-build).
 
 To restore disabled background access, enable Loopflow in macOS System
 Settings or enable its user service on Linux. Status checks, Retry, and

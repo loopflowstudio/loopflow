@@ -43,13 +43,18 @@ use loopflow_execution::{installation, store};
 #[path = "install/epoch_fence_tests.rs"]
 mod epoch_fence_tests;
 mod published;
-pub(crate) use published::rental_cli;
-pub use published::Stream;
+mod remote;
+pub use published::{parse_release_pin, parse_revision_pin, Selection, Stream};
+pub(super) use remote::{bootstrap_rental, run_remote, RemoteInstall};
 
-pub fn run(stream: Option<Stream>, command: Option<&InstallCommand>, json: bool) -> Result<()> {
+pub fn run(
+    selection: Option<Selection<'_>>,
+    command: Option<&InstallCommand>,
+    json: bool,
+) -> Result<()> {
     let private_bin = select_private_bin()?;
     let Some(command) = command else {
-        return published::install(stream, private_bin.as_deref());
+        return published::install(selection, private_bin.as_deref());
     };
     let private = private_bin.is_some();
     match command {
@@ -58,9 +63,27 @@ pub fn run(stream: Option<Stream>, command: Option<&InstallCommand>, json: bool)
         InstallCommand::Preflight {} => preflight(json),
         InstallCommand::Promote {
             cli_target,
+            app_source,
             preview,
             ..
         } if private => {
+            // A standalone CLI copy can be used with another Home. An
+            // addressed update replaces the CLI for this specific Machine.
+            if std::env::var_os(loopflow_execution::machine::ssh::EXPECTED_MACHINE_ID_ENV).is_some()
+            {
+                crate::lf::commands::machine::validate_expected_machine_process()?;
+                anyhow::ensure!(
+                    app_source.is_none(),
+                    "a private Home can only promote a standalone CLI; update Loopflow.app from its Machine's main Home"
+                );
+                match read_store_evidence(&store::default_db_path()) {
+                    Compatibility::Incompatible { reason }
+                    | Compatibility::Unreadable { reason } => {
+                        anyhow::bail!("promotion refused; every target is unchanged: {reason}");
+                    }
+                    Compatibility::Current { .. } | Compatibility::AheadPending { .. } => {}
+                }
+            }
             if *preview {
                 println!("Would install a standalone CLI at {}", cli_target.display());
             } else {

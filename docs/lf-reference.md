@@ -206,6 +206,7 @@ stream updates.
 ```bash
 lf machine ls                                # saved Machines plus local Machine marked `(this machine)`
 lf machine ls --check [mini]                 # probe reachability and installed `lf` version over SSH
+lf machine update mini                       # install this build on an added Machine
 lf machine add mini --label build-box        # rename a saved label in place (no SSH needed)
 lf machine add user@host --label mini --forward-agent
 lf machine rm mini                           # forget a saved Machine without touching remote work

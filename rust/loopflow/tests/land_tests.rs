@@ -1753,6 +1753,11 @@ fn persistent_submit_keeps_scratch_and_post_commit_edits() {
 }
 
 #[test]
+fn landing_returns_repair_to_its_caller() {
+    waited_landing(LandingCase::Caller);
+}
+
+#[test]
 fn landing_hands_repair_to_holding_session_and_defers_behind_a_run() {
     waited_landing(LandingCase::TaskHandoff);
 }
@@ -1774,6 +1779,7 @@ fn waited_task_landing_reports_a_repair_run_that_opened_no_session() {
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum LandingCase {
+    Caller,
     TaskHandoff,
     ChatExit,
     GraphEnd,
@@ -1861,6 +1867,26 @@ fn waited_landing(case: LandingCase) {
     let gh = gh_finite_land_script(home.path().join("gh.log").to_str().unwrap(), false)
         .replace("merge-head", "$head")
         .replace("watched-land", "waited-repair");
+    let gh = if case == LandingCase::Caller {
+        // Publication also reads checks before the watcher resumes.
+        gh.replace(
+            "*LoopflowPrChecks*)",
+            &format!(
+                r#"*LoopflowPrChecks*)
+      if [ "$(git rev-parse HEAD)" != "{}" ]; then
+        head="$(git rev-parse HEAD)"
+        cat <<JSON
+{}
+JSON
+        exit 0
+      fi"#,
+                repo.head_sha(),
+                support::github_checks_page("$head", &[("fixture-check", "SUCCESS", true)])
+            ),
+        )
+    } else {
+        gh
+    };
     let repair = r#"read -r turn_start
 export LF_AGENT_CALLER="$(printf '%s' "$thread_start" | python3 -c 'import json,sys; print(json.load(sys.stdin)["params"]["config"]["shell_environment_policy.set"]["LF_AGENT_CALLER"])')"
 echo repair >> "$LF_TEST_REPAIR_LAUNCHES"
@@ -1960,8 +1986,11 @@ git rev-parse HEAD > "$LF_TEST_REPAIR_PROOF"
     let out = home.path().join("run.stdout");
     let err = home.path().join("run.stderr");
     let original_head = repo.head_sha();
-    let spawn_land = || {
+    let spawn_land = |caller: Option<&str>| {
         let mut cmd = command();
+        if let Some(caller) = caller {
+            cmd.env("LF_AGENT_CALLER", caller);
+        }
         if !unbound {
             cmd.args(["--work", "INF-123"]);
         }
@@ -1981,7 +2010,10 @@ git rev-parse HEAD > "$LF_TEST_REPAIR_PROOF"
             home.path().join("loopflow.db"),
         )
     };
-    if matches!(case, LandingCase::TaskHandoff | LandingCase::ChatExit) {
+    if matches!(
+        case,
+        LandingCase::TaskHandoff | LandingCase::ChatExit | LandingCase::Caller
+    ) {
         let store =
             loopflow_execution::store::open_sqlite(&home.path().join("loopflow.db")).unwrap();
         let session = "session_waited_repair";
@@ -2043,8 +2075,9 @@ git rev-parse HEAD > "$LF_TEST_REPAIR_PROOF"
             .unwrap();
             run
         };
-        let first = (!unbound).then(start_run);
-        let mut land = spawn_land();
+        let first = (case == LandingCase::TaskHandoff).then(start_run);
+        let caller = serde_json::to_string(&attachment.caller(session.into(), None)).unwrap();
+        let mut land = spawn_land((case == LandingCase::Caller).then_some(&caller));
         let stderr = || fs::read_to_string(&err).unwrap();
         let wait = |condition: &dyn Fn() -> bool| {
             let deadline = Instant::now() + Duration::from_secs(35);
@@ -2085,6 +2118,66 @@ git rev-parse HEAD > "$LF_TEST_REPAIR_PROOF"
             });
             assert!(land.0.wait().unwrap().success(), "{}", stderr());
             assert_eq!(fs::read_to_string(&launches).unwrap().lines().count(), 1);
+            return;
+        }
+        if case == LandingCase::Caller {
+            let deadline = Instant::now() + Duration::from_secs(35);
+            while land.0.try_wait().unwrap().is_none() {
+                assert!(!launches.exists(), "detached ci-fix started: {}", stderr());
+                assert!(Instant::now() < deadline, "{}", stderr());
+                std::thread::sleep(Duration::from_millis(100));
+            }
+            assert!(!land.0.wait().unwrap().success());
+            for expected in [
+                &original_head[..],
+                "fixture-check",
+                "Fix",
+                "lf commit",
+                "lf land",
+            ] {
+                assert!(stderr().contains(expected), "{}", stderr());
+            }
+            let id: String = db
+                .query_row(
+                    "SELECT l.id FROM pr_landings l JOIN ci_incidents i ON i.landing_id=l.id
+                 JOIN steers s ON s.revision=i.identity
+                 WHERE l.state='watching' AND l.generation=1 AND l.supervisor_process_id IS NULL
+                   AND i.repair_session_id=?1 AND s.session_id=?1 AND s.delivery_mode='after_turn'
+                   AND s.text LIKE '%`lf land` again%'",
+                    [session],
+                    |r| r.get(0),
+                )
+                .unwrap();
+            fs::write(worktree.join("feature.txt"), "repaired feature\n").unwrap();
+            assert!(Command::new("git")
+                .current_dir(&worktree)
+                .args(["commit", "-am", "Repair CI failure"])
+                .status()
+                .unwrap()
+                .success());
+            let mut resumed = spawn_land(Some(&caller));
+            let repaired = repo.head_sha();
+            let watching = |state: &str| {
+                db.query_row(
+                    "SELECT count(*)=1 AND min(id)=?1 AND min(state)=?2 AND min(generation)=1
+                       AND min(observed_head_sha)=?3 FROM pr_landings",
+                    [&id, state, &repaired],
+                    |r| r.get::<_, bool>(0),
+                )
+                .unwrap()
+            };
+            wait(&|| watching("watching"));
+            fs::write(&proof, &repaired).unwrap();
+            wait(&|| watching("merged"));
+            assert!(resumed.0.wait().unwrap().success(), "{}", stderr());
+            assert!(db
+                .query_row(
+                    "SELECT retracted_at IS NOT NULL FROM steers WHERE session_id=?1",
+                    [session],
+                    |r| r.get::<_, bool>(0)
+                )
+                .unwrap());
+            assert!(!launches.exists());
             return;
         }
         let first = first.unwrap();
@@ -2230,7 +2323,7 @@ git rev-parse HEAD > "$LF_TEST_REPAIR_PROOF"
     }
     let fixture = fixture.unwrap();
     if failed_startup {
-        let mut land = spawn_land();
+        let mut land = spawn_land(None);
         let deadline = Instant::now() + Duration::from_secs(75);
         while land.0.try_wait().unwrap().is_none() {
             assert!(

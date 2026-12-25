@@ -575,6 +575,19 @@ mod tests {
             .unwrap();
         assert!(open().is_empty());
         assert_eq!(caller(), None);
+        let retracted = |revision| {
+            let steer = store
+                .steer_by_source(&steers[0].source, revision)
+                .unwrap()
+                .unwrap();
+            store
+                .saved_steer(&steer.id)
+                .unwrap()
+                .unwrap()
+                .retracted_at
+                .is_some()
+        };
+        assert!(!retracted("incident"));
         assert_eq!(
             store.repair_attempt("incident", 0).unwrap(),
             Some(RepairAttempt::Finished {
@@ -601,6 +614,7 @@ mod tests {
         store
             .close_session_repair("another", &session, now)
             .unwrap();
+        assert!(retracted("another"));
         assert_eq!(
             store.repair_attempt("another", 0).unwrap(),
             Some(RepairAttempt::Released)

@@ -502,6 +502,26 @@ impl super::SqliteStore {
         Ok(true)
     }
 
+    pub fn session_repair_checks(
+        &self,
+        landing: &PrLanding,
+        session: &LfSessionId,
+    ) -> StoreResult<Option<Vec<String>>> {
+        let conn = self.conn.lock().expect("store mutex poisoned");
+        let checks: Option<String> = conn
+            .query_row(
+                "SELECT failure_set_json FROM ci_incidents
+             WHERE landing_id=?1 AND failed_head_sha=?2 AND repair_session_id=?3
+               AND repair_lf_process_id IS NULL AND repair_finished_at IS NULL
+               AND green_at IS NULL AND merged_at IS NULL
+             ORDER BY created_at DESC LIMIT 1",
+                params![landing.id.as_str(), landing.observed_head_sha, session],
+                |row| row.get(0),
+            )
+            .optional()?;
+        Ok(checks.map(|json| serde_json::from_str(&json)).transpose()?)
+    }
+
     pub fn pr_session_repairs(
         &self,
         repo: &str,

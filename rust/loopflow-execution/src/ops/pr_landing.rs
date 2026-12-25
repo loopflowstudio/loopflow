@@ -264,7 +264,9 @@ fn admit_ci_fix(
         .map_err(repair_error)?;
     // Sessions arrive oldest first. Any other writer takes precedence.
     let mut conversations = Vec::new();
-    for (item, evidence) in super::task_execution::unresolved_work(&store.sqlite, &work)? {
+    let own = super::task_execution::OwnWork::of_caller(&store.sqlite)?;
+    let holders = work.iter().filter(|item| own.holds_checkout(item));
+    for (item, evidence) in super::task_execution::unresolved(&store.sqlite, holders) {
         match (item, evidence) {
             (
                 OpenWork::Session {
@@ -313,7 +315,14 @@ fn admit_ci_fix(
             checks,
             &earlier_attempts(store, &incident.identity)?,
         );
-        message.push_str("\n\nVerify this failure still applies to the current PR head. Fix it in this checkout, run the relevant checks, then run `lf commit` and `lf land --no-wait`.");
+        message.push_str("\n\nVerify this failure still applies to the current PR head. Fix it in this checkout, run the relevant checks, then run `lf commit` and ");
+        message.push_str(
+            if crate::journal::agent_caller().is_some_and(|caller| &caller.session_id == session) {
+                "`lf land` again to resume watching."
+            } else {
+                "`lf land --no-wait`."
+            },
+        );
         if !store
             .sqlite
             .record_session_repair(
@@ -1462,6 +1471,20 @@ pub(crate) async fn wait_for_landing(
             }
             PrLandingState::Watching | PrLandingState::Repairing | PrLandingState::Blocked => {}
             state => return Err(unsupported(state)),
+        }
+        // Another watcher may already have handed this head to our Session.
+        // Waiting here would keep the turn that can repair it from returning.
+        if let Some(caller) = crate::journal::agent_caller() {
+            if let Some(checks) = store
+                .sqlite
+                .session_repair_checks(&saved, &caller.session_id)
+                .map_err(repair_error)?
+            {
+                return Err(OpsError::DeliveryHeld(format!(
+                    "PR #{} failed at {} ({}). Fix the failure, run `lf commit`, then run `lf land` again to resume watching.",
+                    saved.pr_number, saved.observed_head_sha, checks.join(", ")
+                )));
+            }
         }
         let report = match checked {
             Err(error @ OpsError::DeliveryHeld(_))

@@ -44,9 +44,13 @@ the checkout so two agents never edit it at once:
   recently opened). If the conversation is idle and `lf server` is running with
   no unsent terminal draft, `lf server` wakes it; if it is mid-turn, the steer
   waits in its queue until the turn ends. One steer is sent per `(failed head,
-  failing checks)` incident while that Session stays open. When it pushes a fix
-  and runs `lf land --no-wait`, it joins and re-arms the active landing instead
-  of superseding the watcher.
+  failing checks)` incident while that Session stays open.
+  - If the agent running `lf land` receives the repair, the command exits
+    non-zero and prints the failed head and checks so the agent can act in
+    the same turn. The landing stays in `Watching`. After fixing and testing,
+    run `lf commit` and `lf land` again to rejoin it and resume watching.
+  - If a separate watcher handed over the repair, it keeps watching. Run
+    `lf commit` and `lf land --no-wait` to re-arm that landing.
 - **Other live work in the checkout (Flow Run, batch Session, or unresolved
   Process):** repair waits even if an idle interactive conversation is also
   open. Wait time starts when repair first defers and keeps counting if one
@@ -67,7 +71,8 @@ PR #1972: handed repair to Session session_21fe…
 To inspect the queued instructions, run
 `lf session steers <session-id> --json` and read `items[].steer.text`.
 The message names the failed head and checks and asks the conversation to
-verify the failure still applies before editing.
+verify the failure still applies before editing. When the incident settles,
+Loopflow retracts any unclaimed repair steer.
 
 Handed-off and deferred landings also appear on `lf land` stderr,
 `lf machine state` (including unbound checkouts), `lf worktree ls --json`,

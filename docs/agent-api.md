@@ -134,10 +134,15 @@ lf land              # sync, arm exact-head auto-merge, watch CI and repair fail
 lf land --no-wait    # arm the exact head and return without starting a watcher
 ```
 
-If the watcher sends your Session a repair steer, check the failure against
-the current PR head. Fix it in this checkout, run the relevant checks, then
-run `lf commit` and `lf land --no-wait`. The existing watcher continues on the
-repaired head. While another Run holds the checkout, `lf work show` reports
+If your own `lf land` hands repair back to your Session, it exits non-zero
+and prints the failed head and checks. Verify the failure, fix it in this
+checkout, run the relevant checks, then run `lf commit` and **`lf land` again**
+to resume watching the same landing. The queued steer covers background
+commands whose exit you might miss.
+
+If a separate watcher sends your Session a repair steer, verify and fix the
+current head, then run `lf commit` and `lf land --no-wait`. That watcher
+continues on the repaired head. While another Run holds the checkout, `lf work show` reports
 the blocking Process and the elapsed wait.
 
 Use `gh` directly for inspecting or editing the PR itself (`gh pr view`,

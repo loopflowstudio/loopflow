@@ -19,7 +19,8 @@ A crash, a reboot or a closed terminal loses less than it looks like.
 ## 2. Diagnose what happened
 
 ```bash
-lf doctor                                    # installation, store, lock contention, PTYs, provider retention, stray processes, disk
+lf doctor                                    # installation, store, history policy, lock contention, PTYs, stray processes, disk
+lf doctor --disk                             # read-only Loopflow disk accounting and prune preview
 lf server status --diagnostics --json        # server threads, SQLite opens, spawns, and held facts
 lf work show <ID>                            # saved plan and local execution (with active run_id)
 lf run show <RUN_ID>                         # per-step outcomes, session_id, exit_code, and error
@@ -87,11 +88,16 @@ merge. There is no run slot or PR-limit counter to clear.
 lf doctor --json
 ```
 
-Doctor checks installation selection, store compatibility, stray processes, and
-disk health separately. It reads storage without initializing it or applying
-migrations, so an incompatible store still reports which Sessions and runs it
-can read. The `disk` check still runs when the store cannot open and warns
-without failing the command.
+Doctor checks installation selection, store compatibility, Loopflow history
+retention, stray processes, and disk health separately. It reads storage
+without initializing it or applying migrations, so an incompatible store still
+reports which Sessions and runs it can read. Default `lf doctor` skips the full
+`workspaces/` walk to stay fast; run `lf doctor --disk` for per-directory and
+per-worktree byte accounting, or `lf doctor --retention` for provider transcript
+retention. The `history` check reports the active `history.retention_days`
+policy (default `90`, `0` keeps forever) and warns if `~/.lf/config.yaml` is
+unreadable or expired history has not been pruned. The `disk` check still runs
+when the store cannot open and warns without failing the command.
 
 If `lf doctor` reports that the store requires a newer reader, keep
 `loopflow.db` and run `lf install` to get a compatible build. The `store`
@@ -301,24 +307,87 @@ receipt surfaces as an `unknown` notice rather than healthy or an error
 (`lf doctor` warns and exits `0`).
 
 ```bash
-lf worktree prune --dry-run                  # preview finished worktree cleanup (`lf wt prune`)
-lf worktree prune                            # remove finished worktrees and branches
+lf machine doctor --disk                     # read-only breakdown of ~/.lf and worktrees, plus what --prune reclaims
+lf machine doctor --prune                    # reclaim expired Loopflow history, captures, stale Home files, and abandoned worktrees
+lf worktree prune --dry-run                  # preview worktree cleanup for one repository (`lf wt prune`)
 lf worktree prune --branches --dry-run       # preview merged branch cleanup
-lf machine doctor --prune                    # prune expired history (>90 days) and compact DBs
 ```
 
-`lf worktree prune` never removes unfinished Tasks, active processes, or open PRs,
-and saves unpushed commits under `refs/lf/pruned/<branch>/<commit>` first.
-`scripts/disk-cleanup.sh` also reclaims idle build caches (`target`,
-`node_modules`, `.venv`, `DerivedData`) not held by any running process; when a
-cleaner warning fires, inspect `~/Library/Logs/loopflow-disk-cleanup.json` or
-run `scripts/disk-cleanup.sh` directly.
+```text
+$ lf machine doctor --disk
+Home (~/.lf) — 1.4 GB free on volume:
+  workspaces/          78.2 GB
+  runs/                312 MB   (48 MB reclaimable across 142 expired captures)
+  scratch/             187 MB
+  history.db            42 MB   (1,840 expired rows; policy: 90 days)
+  loopflow.db           18 MB
 
-The server's hourly maintenance rotates `~/.lf/logs/lf.log` at 32 MB (keeping 4
-files) and removes finished `terminal-*.log` and `graph-*.log` files untouched
-for 30 days, completed `context-deliveries/*.json` files after 7 days, old
-`loopflow.db.backup-*` snapshots once the next schema has been in use for 7
-days, and lock files whose owners have ended.
+Worktrees (2 repositories):
+  prune  ~/.lf/workspaces/app/loo-41    340 MB  (finished-task)
+  keep   ~/.lf/workspaces/app/loo-88   22.1 GB  (unfinished-task; 19.8 GB build output)
+  keep   ~/src/app.spike                610 MB  (dormant-session)
+```
+
+`lf machine doctor --disk` (shortcut `lf doctor --disk`, `--json` supported) is
+strictly read-only — it writes nothing to `$LF_HOME`, SQLite, or Git metadata —
+and serves as the preview for `--prune`. It lists every top-level entry of
+`$LF_HOME` by allocated bytes (`st_blocks`, hardlink-deduplicated; on APFS
+clones, summed allocated bytes are an upper bound on free space recovered),
+reports the active `history.retention_days` policy and expired Loopflow history
+or captures, and classifies every worktree across this Machine's repositories
+(both under `workspaces_dir` and beside main checkouts) alongside its ignored
+build output (`build_allocated_bytes`).
+
+`lf machine doctor --prune` (`lf doctor --prune`, `--json` supported) reclaims
+unused Loopflow disk space in one pass:
+
+- Expired `history.db::session_history` rows and legacy `loopflow.db`
+  observations past `history.retention_days` (default `90` days in
+  `~/.lf/config.yaml`; `0` keeps forever — see
+  [Loopflow history retention](config.md#loopflow-history-retention)). Permanent
+  `history.db::turns` rows and daily spend rollups are never removed.
+- Expired capture directories under `$LF_HOME/runs/` and
+  `$LF_HOME/machines/*/runs/` past the same retention window (never removing a
+  capture referenced by a live or dormant Session).
+- Stale Home files: rotated `logs/lf.log` (32 MB, 4 files), finished
+  `terminal-*.log` and `graph-*.log` untouched for 30 days, completed
+  `context-deliveries/*.json` after 7 days, legacy `screens/*.ghostsnp` and
+  inactive `screens/*.screen` untouched for 30 days, old `loopflow.db.backup-*`
+  snapshots 7 days after the next schema took over, and unlocked stale lock
+  files under `workspace-locks/` and lock directories.
+- Abandoned worktrees across this Machine's registered repositories, plus build
+  output in completed worktrees.
+
+Worktree pruning (`lf machine doctor --prune` and `lf worktree prune`) saves
+unpushed commits under `refs/lf/pruned/<branch>/<commit>` first and preserves
+unfinished Tasks, active processes, open PRs, and live Sessions' checkouts:
+
+- A **running agent** (or live held terminal) is a hard keep: its checkout is
+  never removed, even if its Task finished or `--all` is passed.
+- A **dormant Session** (idle-stopped, resumable) keeps a stale unowned checkout
+  (including under `--all`), but does not block removing a finished Task's,
+  merged, closed-PR, or moved checkout.
+- A never-launched primary Session row or an exited interactive Session does
+  not hold a checkout.
+
+If `~/.lf/config.yaml` cannot be parsed, `--prune` skips age-based history and
+capture expiry, still runs the non-age cleanup (dead-owner liveness, non-history
+Home files, and worktrees), reports the config error, and exits non-zero. If an
+individual worktree removal fails, it is reported without aborting the rest of
+the pass and `--prune` exits non-zero.
+
+Build output inside unfinished Tasks' checkouts appears as
+`build_allocated_bytes` in `--disk` but is not removed by `--prune` (which
+cleans build directories only for completed ownership). `scripts/disk-cleanup.sh`
+reclaims idle build caches (`target`, `node_modules`, `.venv`, `DerivedData`)
+not held by any running process; when a cleaner warning fires, inspect
+`~/Library/Logs/loopflow-disk-cleanup.json` or run `scripts/disk-cleanup.sh`
+directly.
+
+The server's hourly maintenance runs the same `history.retention_days` and Home
+file retention rules automatically (rotating logs, pruning expired history,
+captures, screens, backups, and stale locks), and never prunes Git worktrees on
+its own.
 
 **Do not rely on the automatic clone for cutover rollback.** `lf install`
 can delete it on settlement when no older build is running. It omits

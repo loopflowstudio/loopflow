@@ -177,7 +177,7 @@ removal reaches offline Machines and falls through to the next lower layer.
 
 Machine-local keys (`hub`, `repo_root`, `portfolio`, `chrome`, `context.paste`,
 `scratch.backup`, `machine.jobs`, `machine.public`, `logs.*`, `stream`,
-`session.*`, `approvers`, `ondemands`, `pools`) never sync through the hub. Setting one on a
+`session.*`, `history.*`, `approvers`, `ondemands`, `pools`) never sync through the hub. Setting one on a
 Work is refused and points you to `--global` (`~/.lf/config.yaml`) or `--local`
 (`.lf/config.local.yaml`).
 
@@ -468,6 +468,7 @@ on the repository or a Work inside it.
 | Workspaces directory | — | `workspaces_dir: /path/to/workspaces` (Machine-local in `~/.lf/config.yaml`; defaults to `~/.lf/workspaces`) |
 | Idle Session shutdown | — | `session.idle_shutdown_seconds: 1800` (`0` disables; Machine-local in `~/.lf/config.yaml`) |
 | Resident Session cap | — | `session.max_resident: 12` (`null` uncapped; Machine-local in `~/.lf/config.yaml`) |
+| Loopflow history retention | — | `history.retention_days: 90` (`0` keeps forever; Machine-local in `~/.lf/config.yaml`) |
 | Roll over long Sessions | `lf resume --explain` | `rollover_tokens: 150000` (`0` disables) · `rollover_idle_seconds: 1800`; see [Sessions](sessions.md#long-conversations-start-a-fresh-thread-when-the-cache-is-cold) |
 | Merge method | — | `merge_method: squash` (`merge`, `squash`, `rebase`) |
 | Display name | — | `user.name` (defaults to Git `user.name`) |
@@ -767,6 +768,40 @@ New worktrees default to `$LF_HOME/workspaces/<repo>/<slot>`, normally under
 `~/.lf/workspaces/`. The override applies to new worktrees on this Machine.
 Existing checkouts keep their paths, and remote Machines use their own settings.
 
+## Loopflow history retention
+
+```bash
+lf config set --global history.retention_days 30   # keep Loopflow history and captures for 30 days
+# /Users/you/.lf/config.yaml: history.retention_days saved
+
+lf config set --global history.retention_days 0    # keep Loopflow history and captures forever
+lf config unset --global history.retention_days    # return to the 90-day default
+```
+
+```yaml
+# ~/.lf/config.yaml
+history:
+  retention_days: 30
+```
+
+`history.retention_days` sets how long this Machine keeps Loopflow's own
+history: `session_history` rows in `~/.lf/history.db`, legacy observations in
+`~/.lf/loopflow.db`, and capture directories under `$LF_HOME/runs/` (and
+collected `$LF_HOME/machines/*/runs/`). It defaults to `90` days; `0` disables
+age-based expiry. The setting lives in `~/.lf/config.yaml`, never syncs across
+Machines, and takes effect on the next read.
+
+Permanent turn records (`history.db::turns`) and daily spend rollups are always
+kept, and captures referenced by a live or dormant Session are preserved until
+that Session ends. This setting governs Loopflow's own history, not what
+providers such as Claude keep (inspect provider history with
+`lf machine doctor --retention`). If `~/.lf/config.yaml` or
+`history.retention_days` cannot be read, age-based expiry pauses and
+`lf machine doctor` warns on the `history` check rather than deleting under an
+unreadable policy. Preview and apply retention on demand with
+`lf machine doctor --disk` and `lf machine doctor --prune`
+([Disk filling up](troubleshooting.md#disk-filling-up-stale-worktrees-and-branches)).
+
 ## Remote work
 
 ```bash
@@ -830,7 +865,7 @@ defaults on `My Work` and Work settings) live in SQLite (`work_settings` in
 `~/.lf/loopflow.db`) and sync through your hub. YAML files hold committed
 repository defaults (`.lf/config.yaml`) and Machine-local settings
 (`~/.lf/config.yaml`, `.lf/config.local.yaml` — hub, paths, `portfolio`,
-Chrome, `machine.jobs`, `machine.public`, `session.*`, pools, rentals,
+Chrome, `machine.jobs`, `machine.public`, `session.*`, `history.*`, pools, rentals,
 approvers). The personal file also supplies [global defaults](#which-value-wins).
 SQLite (`~/.lf/loopflow.db`, `~/.lf/history.db`) also holds live state, Tasks,
 work memory, Sessions, turns, and usage rollups. Desktop pane layouts live

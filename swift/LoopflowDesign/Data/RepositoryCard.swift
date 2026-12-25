@@ -5,6 +5,7 @@ public struct RepositoryCard: View {
     private let status: [MetaLine.Fact]
     private let total: String
     private let bars: [UsageButterfly.Bar]
+    private let highlighted: Bool
     private let action: () -> Void
     @Environment(\.palette) private var palette
     @Environment(\.interfaceDensity) private var density
@@ -12,11 +13,12 @@ public struct RepositoryCard: View {
     @FocusState private var focused: Bool
 
     public init(title: String, status: [MetaLine.Fact], total: String,
-                bars: [UsageButterfly.Bar], action: @escaping () -> Void) {
+                bars: [UsageButterfly.Bar], highlighted: Bool = false, action: @escaping () -> Void) {
         self.title = title
         self.status = status
         self.total = total
         self.bars = bars
+        self.highlighted = highlighted
         self.action = action
     }
 
@@ -34,7 +36,7 @@ public struct RepositoryCard: View {
                         .metadataStyle(palette)
                         .fixedSize()
                 }
-                MetaLine(status)
+                if !status.isEmpty { MetaLine(status) }
                 if !bars.isEmpty {
                     UsageButterfly(bars: bars, compact: true, label: total)
                         .accessibilityHidden(true)
@@ -44,7 +46,7 @@ public struct RepositoryCard: View {
             .monospacedDigit()
             .padding(density.textInset)
             .background(hovered ? palette.surfaceMuted : palette.stage, in: shape)
-            .overlay(shape.strokeBorder(focused ? palette.borderActive : palette.border, lineWidth: Mark.hairline))
+            .overlay(shape.strokeBorder(focused || highlighted ? palette.borderActive : palette.border, lineWidth: Mark.hairline))
             .contentShape(shape)
         }
         .buttonStyle(.plain)

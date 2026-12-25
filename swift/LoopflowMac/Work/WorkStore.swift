@@ -19,7 +19,7 @@ final class WorkStore {
     private let imageDirectory: URL
     private let attentionNotifications: AttentionNotificationService?
     @ObservationIgnored weak var window: NSWindow?
-    @ObservationIgnored private var publishedWorkTree: Bool
+    private(set) var publishedWorkTree: Bool
     private let logger = Logger(subsystem: "studio.loopflow", category: "work")
 
     private var workList: WorkList?
@@ -32,6 +32,7 @@ final class WorkStore {
     private var waitingSelection: WaitingItem?
     var selectedWaitingItem: WaitingItem.ID? { waitingSelection?.id }
     private var checkpointReplies: [WorkId: [CheckpointReply]] = [:]
+    @ObservationIgnored var openRepositoriesWindow: (() -> Void)?
     let switcher = WorkPaletteController()
     var shellDock: WorkShellDockStore?
     @ObservationIgnored var narrowCanvas = false

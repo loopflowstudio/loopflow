@@ -493,7 +493,7 @@ final class SessionChatTests: XCTestCase {
         ViewHosting.host(view: fixture.root.environment(\.scenePhase, .active))
         defer { ViewHosting.expel() }
         try await Self.until { feed.reading > baseline }
-        let send = try feed.submissions.start(request, replacing: nil)
+        let send = try feed.submissions.start(request)
         try await Self.until { await !fixture.server.heldWrites.isEmpty }
         await route.point(to: nil)
         await fixture.server.close()

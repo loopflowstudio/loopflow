@@ -55,8 +55,9 @@ final class MobileTaskCreationTests: XCTestCase {
                 try await Task.sleep(for: .milliseconds(10))
             }
             XCTAssertFalse(sheet.isModalInPresentation, "Saving restores ordinary sheet dismissal")
-            XCTAssertEqual(try MobileTaskDraftStore(url: draftURL).load().text, "Keep this unsaved idea on screen")
-            XCTAssertFalse(MobileTaskCreation(submissions: submissions(client)).hasUnsavedChanges)
+            let restored = MobileTaskCreation(submissions: submissions(client))
+            XCTAssertEqual(restored.draft.text, "Keep this unsaved idea on screen")
+            XCTAssertFalse(restored.hasUnsavedChanges)
             XCTAssertTrue(client.requests.isEmpty)
         }
     }
@@ -77,8 +78,9 @@ final class MobileTaskCreationTests: XCTestCase {
         let unavailable = try picker.inspect().find(text: "/offline/first").find(ViewType.Button.self, relation: .parent)
         XCTAssertTrue(unavailable.isDisabled())
         try picker.inspect().find(text: "/archive/first").find(ViewType.Button.self, relation: .parent).tap()
-        XCTAssertEqual(try MobileTaskDraftStore(url: draftURL).load().repository, .archive, "Equal names must still select the exact repository")
-        XCTAssertEqual(try MobileTaskDraftStore(url: draftURL).load().text, "Keep this idea while I connect a repository")
+        let saved = MobileTaskCreation(submissions: submissions(client)).draft
+        XCTAssertEqual(saved.repository, .archive, "Equal names must still select the exact repository")
+        XCTAssertEqual(saved.text, "Keep this idea while I connect a repository")
         XCTAssertTrue(model.canCreate)
 
         client.repositories = [MobileRepository(.first, path: "/work/first")]
@@ -88,7 +90,7 @@ final class MobileTaskCreationTests: XCTestCase {
         client.contextFailure = "Machine went offline"
         await model.prepare()
         XCTAssertEqual(model.error, "Machine went offline")
-        XCTAssertEqual(try MobileTaskDraftStore(url: draftURL).load().repository, .archive)
+        XCTAssertEqual(MobileTaskCreation(submissions: submissions(client)).draft.repository, .archive)
         XCTAssertEqual(model.draft.text, "Keep this idea while I connect a repository")
         XCTAssertTrue(client.requests.isEmpty)
     }
@@ -150,7 +152,7 @@ final class MobileTaskCreationTests: XCTestCase {
         }
         XCTAssertEqual(feed.submissions.note(for: task), client.explanation)
         XCTAssertEqual(feed.submissions.rows.count, 2)
-        let send = try feed.submissions.start(client.request("Review the new sidebar"), replacing: nil)
+        let send = try feed.submissions.start(client.request("Review the new sidebar"))
         let list = TaskListView(feed: feed, onForget: {}, onChangeAddress: {}, open: { _ in }, repository: .constant(""))
         let row = try XCTUnwrap(feed.row(task))
         XCTAssertEqual(try list.link(row).inspect().find(text: client.explanation).string(), client.explanation)
@@ -213,9 +215,8 @@ final class MobileTaskCreationTests: XCTestCase {
         XCTAssertEqual(client.requests.count, 1)
         XCTAssertEqual(client.lookups, client.requests.map(\.id))
         XCTAssertEqual(client.refreshes, 1)
-        restored.observed([client.task], live: false)
         XCTAssertEqual(restored.pending.count, 1)
-        restored.observed([client.task], live: true)
+        restored.observed(client.list(client.task))
         XCTAssertTrue(restored.pending.isEmpty)
         XCTAssertTrue(submissions(client).pending.isEmpty)
     }
@@ -226,14 +227,14 @@ final class MobileTaskCreationTests: XCTestCase {
             let pending = submissions(client)
             let request = client.request()
             client.failure = URLError(.networkConnectionLost)
-            _ = try await pending.start(request, replacing: nil).value
+            _ = try await pending.start(request).value
             client.lookupFailure = true
             await pending.reconcile()
             XCTAssertEqual(client.requests, [request])
             client.lookupFailure = false
             client.failure = nil
             client.dispositions = [disposition]
-            pending.observed([client.task], live: true)
+            pending.observed(client.list(client.task))
             await pending.reconcile()
             XCTAssertEqual(client.requests, [request, request])
             XCTAssertTrue(pending.pending.isEmpty)
@@ -243,13 +244,12 @@ final class MobileTaskCreationTests: XCTestCase {
     func testRefusedContinuationChecksForAnUpdatedReceiptBeforeShowingExplanation() async throws {
         for updated in [CreationLookup.Disposition.complete, .inspect, .continue] {
             let client = CreationClient()
-            let pending = submissions(client)
             let request = client.request()
-            try pending.store.save(request)
+            try submissions(client).store.save(request)
             let restored = submissions(client)
             client.dispositions = [.continue, updated]
             client.failure = client.refusal
-            restored.observed([client.task], live: true)
+            restored.observed(client.list(client.task))
             await restored.reconcile()
             XCTAssertEqual(client.requests, [request])
             XCTAssertEqual(client.lookups, [request.id, request.id])
@@ -270,12 +270,11 @@ final class MobileTaskCreationTests: XCTestCase {
             let request = client.request()
             try submissions(client).store.save(request)
             let pending = submissions(client)
-            pending.observed([], live: true)
+            pending.observed([])
             client.dispositions = [.inspect]
             client.unnamed = result == "unnamed"
             let posted = notices.posted
             await pending.reconcile()
-            pending.observed([], live: false)
             if !client.unnamed {
                 XCTAssertEqual(pending.rows.count, 1)
                 XCTAssertEqual(notices.posted, posted)
@@ -283,19 +282,19 @@ final class MobileTaskCreationTests: XCTestCase {
             var row = client.task
             switch result {
             case "running":
-                pending.observed([row], live: true)
+                pending.observed(client.list(row))
                 XCTAssertTrue(pending.rows.isEmpty)
                 XCTAssertEqual(pending.note(for: row.id), client.explanation)
                 var execution = HeldServer.execution(1, status: "working", session: nil, workspace: nil, sentence: "Running")
                 execution["primary_run"] = ["id": HeldServer.run, "state": "running", "current_step_id": NSNull()]
                 row.placements = [.init(machine: client.machineID, execution: try JSONDecoder().decode(
                     WorkExecution.self, from: JSONSerialization.data(withJSONObject: execution)))]
-                pending.observed([row], live: true)
+                pending.observed(client.list(row))
                 XCTAssertEqual(notices.posted, posted)
             default:
                 row.ended = true
-                pending.observed(result == "ended" ? [row] : [], live: true)
-                pending.observed([], live: true)
+                pending.observed(result == "ended" ? client.list(row) : [])
+                pending.observed([])
                 XCTAssertEqual(notices.posted, posted + 1)
                 XCTAssertEqual(notices.event?.text, client.explanation)
             }
@@ -429,7 +428,7 @@ private final class CreationClient: MobileTaskCreationClient {
     let explanation = "Task created; start unconfirmed"
     let refusal = ServerError(code: "invalid", message: "Choose a repository with a checkout.", data: .null)
     var hold = false
-    var reply: CheckedContinuation<Void, Never>?
+    private var reply: CheckedContinuation<Void, Never>?
     private var waiting: CheckedContinuation<Void, Never>?
 
     func started() async {
@@ -440,6 +439,10 @@ private final class CreationClient: MobileTaskCreationClient {
         hold = false
         reply?.resume()
         reply = nil
+    }
+
+    func list(_ row: MobileTaskRow) -> [RepositoryTasks] {
+        [RepositoryTasks(repository: WorkId.first.rawValue, name: "First", tasks: [row])]
     }
 
     func request(_ text: String = "Fix the retry test") -> MobileTaskSubmission {
@@ -482,6 +485,7 @@ private final class CreationClient: MobileTaskCreationClient {
         return try JSONDecoder().decode(CreationLookup.self, from: JSONSerialization.data(withJSONObject: object))
     }
 }
+
 private extension WorkId {
     static let first = WorkId("repo_first"), second = WorkId("repo_second")
     static let archive = WorkId("repo_archive"), offline = WorkId("repo_offline")

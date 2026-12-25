@@ -35,7 +35,6 @@ public struct PendingCreation: Identifiable, Equatable, Sendable {
     public let submission: MobileTaskSubmission
     public fileprivate(set) var state: State
     public fileprivate(set) var task: WorkId?
-    fileprivate var namedAt = 0
     public var id: UUID { submission.id }
 }
 
@@ -158,8 +157,7 @@ public final class MobileSubmissions {
     private let refreshTasks: @MainActor () -> Void
     public private(set) var pending: [PendingCreation] = []
     public private(set) var storageUnavailable = false
-    private var live: [MobileTaskRow] = []
-    private var reading = 0
+    private var live: [RepositoryTasks] = []
     private var active = true
     private var sends: [UUID: Task<Answer, Never>] = [:]
     private var checking: Task<Void, Never>?
@@ -181,9 +179,13 @@ public final class MobileSubmissions {
 
     public var rows: [PendingCreation] {
         pending.filter { item in
-            guard case .unconfirmed = item.state else { return true }
-            return !live.contains { $0.id == item.task && !$0.ended }
+            guard case .unconfirmed = item.state, let id = item.task else { return true }
+            return liveTask(id)?.ended ?? true
         }
+    }
+
+    private func liveTask(_ id: WorkId) -> MobileTaskRow? {
+        live.lazy.flatMap(\.tasks).first { $0.id == id }
     }
 
     public func note(for work: WorkId) -> String? {
@@ -199,9 +201,13 @@ public final class MobileSubmissions {
         for send in sends.values { send.cancel() }
     }
 
+    private func activeIndex(of id: UUID) -> Int? {
+        active ? pending.firstIndex { $0.id == id } : nil
+    }
+
     @discardableResult
     public func discard(_ id: UUID) -> Bool {
-        guard active, let index = pending.firstIndex(where: { $0.id == id }) else { return false }
+        guard let index = activeIndex(of: id) else { return false }
         do {
             try store.remove(id)
             pending.remove(at: index)
@@ -216,22 +222,21 @@ public final class MobileSubmissions {
         for item in pending where item.task == work { discard(item.id) }
     }
 
-    func start(_ submission: MobileTaskSubmission, replacing refused: UUID?) throws -> Task<Answer, Never> {
+    func start(_ submission: MobileTaskSubmission) throws -> Task<Answer, Never> {
         guard active, !storageUnavailable else { throw RegistryQueryError("Saved requests are unavailable.") }
-        guard !pending.contains(where: { $0.id == submission.id }) else {
-            throw RegistryQueryError("This request is already saved.")
-        }
+        guard activeIndex(of: submission.id) == nil else { throw RegistryQueryError("This request is already saved.") }
         try store.save(submission)
         pending.append(PendingCreation(submission: submission, state: .sending))
-        if let refused { discard(refused) }
-        let send = Task { await self.send(submission) }
+        let send = Task {
+            defer { sends[submission.id] = nil }
+            return await self.send(submission)
+        }
         sends[submission.id] = send
         return send
     }
 
     private func send(_ submission: MobileTaskSubmission) async -> Answer {
         let id = submission.id
-        defer { sends[id] = nil }
         do {
             try Task.checkCancellation()
             let created = try await client.create(submission)
@@ -240,7 +245,7 @@ public final class MobileSubmissions {
             resolve(id, task: WorkId(task.id))
             return .created(task)
         } catch let error as ServerError where error.code != nil && !error.mayHaveHappened {
-            guard active, let index = pending.firstIndex(where: { $0.id == id }) else { return .waiting }
+            guard let index = activeIndex(of: id) else { return .waiting }
             if let task = pending[index].task {
                 // A refused continuation cannot undo the filing. The receipt may have advanced.
                 if let updated = try? await lookup(id), updated.disposition != .continue {
@@ -255,9 +260,7 @@ public final class MobileSubmissions {
             catch { notices.post(Notice("Couldn’t save the refusal. \(error.localizedDescription)")) }
             return .refused(error.message)
         } catch {
-            if active, let index = pending.firstIndex(where: { $0.id == id }) {
-                pending[index].state = .waiting
-            }
+            if let index = activeIndex(of: id) { pending[index].state = .waiting }
             return .waiting
         }
     }
@@ -279,17 +282,16 @@ public final class MobileSubmissions {
     private func checkPending() async {
         for id in pending.map(\.id) {
             guard active else { return }
-            guard sends[id] == nil, let item = pending.first(where: { $0.id == id }) else { continue }
-            if case .refused = item.state { continue }
+            guard sends[id] == nil, let index = activeIndex(of: id) else { continue }
+            if case .refused = pending[index].state { continue }
             do {
                 let receipt = try await lookup(id)
-                guard active, let index = pending.firstIndex(where: { $0.id == id }) else { continue }
                 if let receipt, receipt.disposition != .continue {
                     apply(receipt, to: id)
-                } else {
+                } else if let index = activeIndex(of: id) {
                     pending[index].state = .sending
                     if let task = receipt?.taskId { pending[index].task = WorkId(task) }
-                    _ = await send(item.submission)
+                    _ = await send(pending[index].submission)
                 }
             } catch {
                 // Only a successful null reading authorizes a fresh send.
@@ -316,33 +318,35 @@ public final class MobileSubmissions {
     }
 
     private func resolve(_ id: UUID, task: WorkId, explanation: String? = nil) {
-        guard active, let index = pending.firstIndex(where: { $0.id == id }) else { return }
+        guard let index = activeIndex(of: id) else { return }
         pending[index].task = task
-        pending[index].namedAt = reading
         pending[index].state = explanation.map(PendingCreation.State.unconfirmed) ?? .waiting
-        settle(pending[index])
-        if pending.contains(where: { $0.id == id }) { refreshTasks() }
+        settle(pending[index], newReading: false)
     }
 
-    public func observed(_ rows: [MobileTaskRow], live: Bool) {
-        guard active, live else { return }
-        self.live = rows
-        reading += 1
-        for item in pending where item.state != .sending { settle(item) }
+    /// Only live, unfiltered readings from the Work watch reach this point.
+    public func observed(_ repositories: [RepositoryTasks]) {
+        guard active else { return }
+        live = repositories
+        for item in pending where item.state != .sending { settle(item, newReading: true) }
     }
 
-    private func settle(_ item: PendingCreation) {
+    private func settle(_ item: PendingCreation, newReading: Bool) {
         guard let id = item.task else { return }
-        let task = live.first { $0.id == id }
+        let task = liveTask(id)
         if case .unconfirmed(let message) = item.state {
             if let task, !task.ended {
-                if task.primaryRun != nil { discard(item.id) }
-            } else if reading > item.namedAt {
+                if task.primaryRun != nil { discard(item.id); return }
+            } else if newReading {
+                // A reading from before the receipt can confirm presence, never absence.
                 removed(item.id, explanation: message)
+                return
             }
         } else if task != nil {
             discard(item.id)
+            return
         }
+        if !newReading { refreshTasks() }
     }
 
     private func removed(_ id: UUID, explanation: String) {

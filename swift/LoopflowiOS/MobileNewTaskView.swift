@@ -4,18 +4,13 @@ import SwiftUI
 import LoopflowMobile
 
 struct MobileNewTaskView: View {
-    @State private var model: MobileTaskCreation
+    let model: MobileTaskCreation
     @State private var action: Task<Void, Never>?
     @Environment(\.theme) private var theme
     let onFinish: (MobileTask?) -> Void
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
     @FocusState private var editing: Bool
-
-    init(model: MobileTaskCreation, onFinish: @escaping (MobileTask?) -> Void) {
-        _model = State(initialValue: model)
-        self.onFinish = onFinish
-    }
 
     var body: some View {
         NavigationStack {
@@ -72,12 +67,11 @@ struct MobileNewTaskView: View {
         .interactiveDismissDisabled(model.hasUnsavedChanges)
         .task { await model.prepare() }
         .task(id: model.draft.text) {
-            do { try await Task.sleep(for: .milliseconds(350)); _ = model.saveDraft() }
+            do { try await Task.sleep(for: .milliseconds(350)); model.saveDraft() }
             catch { /* The next edit or disappearance saves the latest draft. */ }
         }
-        .onChange(of: model.draft.repository) { _, _ in _ = model.saveDraft() }
-        .onChange(of: scenePhase) { _, phase in if phase != .active { _ = model.saveDraft() } }
-        .onDisappear { action?.cancel(); _ = model.saveDraft() }
+        .onChange(of: scenePhase) { _, phase in if phase != .active { model.saveDraft() } }
+        .onDisappear { action?.cancel(); model.saveDraft() }
     }
 
     private var destination: some View {
@@ -86,7 +80,7 @@ struct MobileNewTaskView: View {
             Label(model.context?.name
                 ?? (model.busy ? "Connecting…" : "Machine unavailable"), systemImage: "desktopcomputer")
                 .font(Typography.textStrong)
-            if let context = model.context {
+            if model.context != nil {
                 NavigationLink {
                     MobileRepositoryPicker(model: model)
                 } label: {

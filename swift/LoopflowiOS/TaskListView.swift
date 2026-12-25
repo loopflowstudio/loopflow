@@ -178,7 +178,7 @@ final class TaskFeed {
                     guard self.tasks.yields(to: update) else { continue }
                     if update != self.tasks { self.tasks = update }
                     if let tree = update.current {
-                        self.submissions.observed(tree.repositories.flatMap(\.tasks), live: true)
+                        self.submissions.observed(tree.repositories)
                     }
                     self.receivedAt = .now
                     Perf.launch("tasks_current")
@@ -273,9 +273,8 @@ struct TaskListView: View {
     @State private var captureError: String?
     @Environment(\.theme) private var theme
 
-    private var pending: [PendingCreation] {
+    private func pending(matching term: String) -> [PendingCreation] {
         guard feed.filter != .done, feed.wave == nil else { return [] }
-        let term = search.trimmingCharacters(in: .whitespacesAndNewlines)
         return feed.submissions.rows.filter {
             let request = $0.submission
             return (repository.isEmpty || repository == request.repository.rawValue)
@@ -284,13 +283,8 @@ struct TaskListView: View {
         }
     }
 
-    private func quiet(_ task: MobileTaskRow) -> Bool {
-        task.primarySession == nil && feed.submissions.note(for: task.id) == nil
-    }
-
-    private var sections: [RepositoryTasks] {
+    private func sections(matching term: String) -> [RepositoryTasks] {
         feed.project()
-        let term = search.trimmingCharacters(in: .whitespacesAndNewlines)
         return feed.shownRepositories(in: repository).compactMap { entry in
             let tasks = term.isEmpty ? entry.tasks : entry.tasks.filter {
                 $0.title.localizedStandardContains(term) || $0.location?.worktree.localizedStandardContains(term) == true
@@ -298,6 +292,18 @@ struct TaskListView: View {
             guard !tasks.isEmpty else { return nil }
             return RepositoryTasks(repository: entry.repository, name: entry.name, tasks: tasks)
         }
+    }
+
+    private func grouped(_ tasks: [MobileTaskRow]) -> (visible: [MobileTaskRow], quiet: [MobileTaskRow]) {
+        var visible: [MobileTaskRow] = [], quiet: [MobileTaskRow] = []
+        for task in tasks {
+            if task.primarySession == nil && feed.submissions.note(for: task.id) == nil {
+                quiet.append(task)
+            } else {
+                visible.append(task)
+            }
+        }
+        return (visible, quiet)
     }
 
     private var title: String {
@@ -311,7 +317,9 @@ struct TaskListView: View {
 
     var body: some View {
         @Bindable var feed = feed
-        let pending = pending
+        let term = search.trimmingCharacters(in: .whitespacesAndNewlines)
+        let pending = pending(matching: term)
+        let sections = sections(matching: term)
         return NavigationStack {
             List {
                 if !pending.isEmpty {
@@ -324,9 +332,9 @@ struct TaskListView: View {
                     }
                 }
                 ForEach(sections, id: \.repository) { section in
-                    let quiet = section.tasks.filter { self.quiet($0) }
+                    let (visible, quiet) = grouped(section.tasks)
                     Section {
-                        ForEach(section.tasks.filter { !self.quiet($0) }) { link($0) }
+                        ForEach(visible) { link($0) }
                         if !quiet.isEmpty {
                             // Started Tasks nobody has opened a conversation for stay one tap away.
                             DisclosureGroup("\(quiet.count) without a conversation") {

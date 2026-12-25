@@ -56,45 +56,32 @@ public struct MobileTaskDraft: Codable, Equatable {
     var machineID: String?
 }
 
-struct MobileTaskDraftStore {
-    let load: () throws -> MobileTaskDraft
-    let save: (MobileTaskDraft) throws -> Void
-
-    init(url: URL) {
-        load = { try MobileSubmissionStore.read(MobileTaskDraft.self, at: url) ?? MobileTaskDraft() }
-        save = { try MobileSubmissionStore.write($0, to: url) }
-    }
-
-    init(retrying request: MobileTaskSubmission) {
-        var draft = MobileTaskDraft(text: request.request, repository: request.repository, machineID: request.machineID)
-        load = { draft }
-        save = { draft = $0 }
-    }
-}
-
 @MainActor
 @Observable
 public final class MobileTaskCreation: Identifiable {
     private let submissions: MobileSubmissions
-    private let store: MobileTaskDraftStore
-    private var replacing: UUID?
+    private let retryID: UUID?
     public private(set) var draft = MobileTaskDraft()
     private var savedDraft = MobileTaskDraft()
     public private(set) var context: MobileCreationContext?
-    public private(set) var busy = false
-    private var sending: MobileTaskSubmission?
+    private var preparing = false
+    private var sending: String?
+    public var busy: Bool { preparing || starting }
     public var starting: Bool { sending != nil }
-    public var instructions: String { sending?.request ?? draft.text }
+    public var instructions: String { sending ?? draft.text }
     public private(set) var error: String?
     public private(set) var storageUnavailable = false
 
     public init(submissions: MobileSubmissions, retrying: MobileTaskSubmission? = nil) {
         self.submissions = submissions
-        replacing = retrying?.id
-        store = retrying.map(MobileTaskDraftStore.init(retrying:)) ?? MobileTaskDraftStore(url: submissions.store.draftURL)
+        retryID = retrying?.id
         do {
             if submissions.storageUnavailable { throw RegistryQueryError("Saved Work is unavailable.") }
-            draft = try store.load()
+            if let retrying {
+                draft = MobileTaskDraft(text: retrying.request, repository: retrying.repository, machineID: retrying.machineID)
+            } else {
+                draft = try MobileSubmissionStore.read(MobileTaskDraft.self, at: submissions.store.draftURL) ?? MobileTaskDraft()
+            }
             savedDraft = draft
         } catch {
             storageUnavailable = true
@@ -103,10 +90,8 @@ public final class MobileTaskCreation: Identifiable {
     }
 
     public var canCreate: Bool {
-        !busy && !storageUnavailable && context != nil
-            && !draft.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            && !instructionsTooLong
-            && selectedRepository?.error == nil && selectedRepository != nil
+        guard !busy, !storageUnavailable, let selectedRepository, selectedRepository.error == nil else { return false }
+        return !draft.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !instructionsTooLong
     }
 
     public var selectedRepository: MobileRepository? {
@@ -135,15 +120,21 @@ public final class MobileTaskCreation: Identifiable {
     @discardableResult
     public func saveDraft() -> Bool {
         guard !storageUnavailable else { return false }
-        do { try store.save(draft); savedDraft = draft; return true }
-        catch { self.error = "Couldn’t save your changes on this phone. \(error.localizedDescription)"; return false }
+        do {
+            if retryID == nil { try MobileSubmissionStore.write(draft, to: submissions.store.draftURL) }
+            savedDraft = draft
+            return true
+        } catch {
+            self.error = "Couldn’t save your changes on this phone. \(error.localizedDescription)"
+            return false
+        }
     }
 
     public func prepare() async {
         guard !storageUnavailable, !busy else { return }
-        busy = true
+        preparing = true
         error = nil
-        defer { busy = false }
+        defer { preparing = false }
         do {
             let context = try await submissions.client.creationContext()
             try Task.checkCancellation()
@@ -160,12 +151,11 @@ public final class MobileTaskCreation: Identifiable {
         let submission = MobileTaskSubmission(id: UUID(), machineID: context.machineID, machineName: context.name,
             repository: repository.id, repositoryName: repository.name, request: draft.text, submittedAt: .now)
         do {
-            let send = try submissions.start(submission, replacing: replacing)
-            replacing = nil
-            busy = true
-            sending = submission
+            let send = try submissions.start(submission)
+            if let retryID { submissions.discard(retryID) }
+            sending = submission.request
             error = nil
-            defer { busy = false; sending = nil }
+            defer { sending = nil }
             // A relaunch during the send should show one pending row and a fresh editor.
             draft.text = ""
             saveDraft()

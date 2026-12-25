@@ -204,7 +204,17 @@ impl SqliteStore {
     }
 
     pub fn pending_project_fields(&self, project: &ProjectId) -> StoreResult<Vec<TrackerAction>> {
-        self.pending_fields(&ActionOwner::Project(project.clone()))
+        self.pending_fields(&ActionOwner::Project(self.project_work(project)))
+    }
+
+    pub fn project_work(&self, project: &ProjectId) -> loopflow_model::id::WorkId {
+        self.project(project)
+            .unwrap()
+            .unwrap()
+            .wave_id
+            .as_str()
+            .parse()
+            .unwrap()
     }
 
     fn pending_fields(&self, owner: &ActionOwner) -> StoreResult<Vec<TrackerAction>> {

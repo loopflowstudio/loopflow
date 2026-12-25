@@ -583,12 +583,12 @@ pub(crate) async fn remote_parent(
 /// The tracker id of a bound Project.
 pub(crate) async fn remote_project(
     store: &Store,
-    project: &loopflow_model::durable::ProjectId,
+    work: &str,
     tracker: TrackerKind,
 ) -> OpsResult<String> {
-    let project = project.clone();
+    let work = WorkId::parse(work).map_err(message)?;
     crate::store::run_sqlite(&store.sqlite, move |sqlite| {
-        sqlite.project_destination(&project, tracker)
+        sqlite.work_project(&work, tracker)
     })
     .await
     .map_err(message)?

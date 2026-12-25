@@ -28,7 +28,7 @@ use crate::linear::local_identifier;
 use crate::ops::tracker::{TrackerError, TrackerResult};
 use loopflow_storage::planning::{TrackerComment, TrackerEvent, TrackerItem, TrackerProject};
 
-const ASANA_BASE_URL: &str = "https://app.asana.com/api/1.0";
+pub(crate) const ASANA_BASE_URL: &str = "https://app.asana.com/api/1.0";
 const TASK_FIELDS: &str = "gid,external,name,html_notes,completed,completed_at,modified_at,permalink_url,due_on,assignee.gid,memberships.project.gid";
 const STORY_FIELDS: &str =
     "gid,created_at,html_text,resource_subtype,created_by.gid,created_by.name";
@@ -306,6 +306,20 @@ impl AsanaClient {
             )
             .await?;
         self.issue(id, task).await
+    }
+
+    #[cfg(test)]
+    pub(crate) async fn delete_probe_projects(&self, id: &str) -> TrackerResult<()> {
+        let mut result = Ok(());
+        for project in self.team_projects().await? {
+            if project.name == self.repository || project.identity().as_deref() == Some(id) {
+                let path = format!("/projects/{}", project.gid);
+                if let Err(error) = self.send::<Value>(Method::DELETE, &path, None).await {
+                    result = Err(error.into());
+                }
+            }
+        }
+        result
     }
 
     pub async fn delete_task(&self, id: &str) -> TrackerResult<()> {

@@ -865,6 +865,9 @@ fn dispatch_repository(
     use loopflow::lf::RepoCommand;
     match cmd {
         RepoCommand::Reconcile(_) => unreachable!("offline repair precedes Work preparation"),
+        RepoCommand::Tracker { cmd: Some(cmd), .. } => in_directory_runtime(args, |directory| {
+            loopflow::lf::commands::tracker::claim(directory, cmd, json)
+        }),
         RepoCommand::Tracker {
             requests: true,
             since,

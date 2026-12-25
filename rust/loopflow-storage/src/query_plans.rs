@@ -649,6 +649,11 @@ mod tests {
                     )
                     .unwrap();
                 store.unconfirmed_tracker_actions("/elsewhere").unwrap();
+                store
+                    .tracker_actions_for(&crate::sqlite::tracker_actions::ActionOwner::Project(
+                        loopflow_model::id::WorkId::new(),
+                    ))
+                    .unwrap();
             })
         });
         let scans = growing_scans(&store, &traced);
@@ -837,6 +842,21 @@ mod tests {
         });
         assert!(traced.iter().any(|sql| sql.contains("parent_task_id")));
         let scans = growing_scans(&store, &traced);
+        assert!(scans.is_empty(), "{}", scans.join("\n"));
+    }
+
+    #[test]
+    fn project_membership_seeks_ancestors_and_descendants_by_index() {
+        let (_home, store, _) = crate::test_fixture::store_with_task();
+        let inherited = crate::work::ancestry::inherited_project_link("?1", "?2");
+        let placement = crate::work::ancestry::placement_subtree("?1", "?2");
+        let scans = growing_scans(
+            &store,
+            &[
+                format!("SELECT {inherited}"),
+                format!("{placement} SELECT id FROM placement"),
+            ],
+        );
         assert!(scans.is_empty(), "{}", scans.join("\n"));
     }
 

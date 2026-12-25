@@ -1392,20 +1392,14 @@ fn apply_records(
             work_records::queue_creation(conn, id, tracker)?;
         }
     }
-    if !rank_changes.is_empty() {
-        let mut project = conn.prepare_cached("SELECT project_id FROM tasks WHERE id=?1")?;
-        let mut projects = BTreeSet::new();
-        for task in rank_changes {
-            if let Some(id) = project.query_row([task], |row| row.get::<_, Option<String>>(0))? {
-                projects.insert(id);
-            }
+    let mut projects = BTreeMap::new();
+    for task in rank_changes {
+        if let Some(id) = work_records::inherited_project_in(conn, task, None)? {
+            projects.insert(id.to_string(), id);
         }
-        for id in projects {
-            super::planning_order::send_local_order_in(
-                conn,
-                &loopflow_model::durable::ProjectId::from_raw(id),
-            )?;
-        }
+    }
+    for id in projects.values() {
+        super::planning_order::send_local_order_in(conn, id)?;
     }
     Ok(comments)
 }
@@ -3966,9 +3960,9 @@ mod tests {
         );
         let next = link(
             "link_22222222-2222-4222-8222-222222222222",
-            "asana",
-            "task",
-            "next-task",
+            "linear",
+            "project",
+            "next-project",
         );
         assert!(crate::test_fixture::upload(&hub, REPO, vec![first.clone()])
             .unwrap()

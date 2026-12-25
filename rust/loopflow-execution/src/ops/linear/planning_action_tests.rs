@@ -183,7 +183,7 @@ fn a_successful_project_edit_adopts_linears_markdown_without_a_retirement() {
     with_planning_task(|runtime, fixture, repo, task, state| {
         let sqlite = &fixture.store.sqlite;
         let project = task.project_id.as_ref().unwrap();
-        let owner = ActionOwner::Project(project.clone());
+        let owner = ActionOwner::Project(sqlite.project_work(project));
         runtime.block_on(state.lock()).normalize_markdown = true;
         sqlite
             .edit_project_fields(project, &[ProjectDescription(Some("- One\n".into()))])

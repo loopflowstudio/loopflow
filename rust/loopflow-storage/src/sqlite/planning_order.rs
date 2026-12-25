@@ -12,11 +12,11 @@ use serde_json::json;
 
 use crate::work::task::Task;
 use crate::{StoreError, StoreResult};
-use loopflow_model::durable::ProjectId;
+use loopflow_model::id::WorkId;
 
 pub(super) fn reorder_in(conn: &Connection, task: &Task, rank: u32) -> StoreResult<()> {
-    let (work, provider) = scope_for_work(conn, task.id.as_str())?;
-    let mut order = members_in(conn, &work, provider.as_deref())?;
+    let (work, provider) = scope_for_work(conn, task.id.as_str(), "t.parent_task_id")?;
+    let mut order = members_in(conn, work.as_str(), provider.as_deref())?;
     let from = order
         .iter()
         .position(|id| id == task.id.as_str())
@@ -25,10 +25,8 @@ pub(super) fn reorder_in(conn: &Connection, task: &Task, rank: u32) -> StoreResu
     if from != to {
         let moved = order.remove(from);
         order.insert(to, moved);
-        if let (Some(_), Ok(wave)) = (provider, loopflow_model::id::WaveId::parse(&work)) {
-            if let Some(project) = super::children::held_wave_project_in(conn, &wave)? {
-                enqueue_order(conn, &project, &order)?;
-            }
+        if provider.is_some() {
+            enqueue_order(conn, &work, &order)?;
         }
         apply_order(conn, &order, WriteOrigin::Local)?;
     }
@@ -36,7 +34,7 @@ pub(super) fn reorder_in(conn: &Connection, task: &Task, rank: u32) -> StoreResu
 }
 
 pub(super) fn next_rank(conn: &Connection, parent: &str) -> StoreResult<u32> {
-    let (work, provider) = scope_for_work(conn, parent)?;
+    let (work, provider) = scope_for_work(conn, parent, "t.id")?;
     let placement = placement_subtree("?1", "?2");
     Ok(conn
         .prepare_cached(&format!(
@@ -47,9 +45,13 @@ pub(super) fn next_rank(conn: &Connection, parent: &str) -> StoreResult<u32> {
         .query_row(params![work, provider], |row| row.get(0))?)
 }
 
-fn scope_for_work(conn: &Connection, id: &str) -> StoreResult<(String, Option<String>)> {
-    let link = nearest_project_link("t.id", "NULL");
-    let area = nearest_area("t.id");
+fn scope_for_work(
+    conn: &Connection,
+    id: &str,
+    start: &str,
+) -> StoreResult<(WorkId, Option<String>)> {
+    let link = nearest_project_link(start, "NULL");
+    let area = nearest_area(start);
     Ok(conn
         .prepare_cached(&format!(
             "SELECT COALESCE(l.work_id,{area},t.repository_id),l.provider
@@ -60,9 +62,9 @@ fn scope_for_work(conn: &Connection, id: &str) -> StoreResult<(String, Option<St
 
 /// Queue a newly bound Project's local order, which its Tasks may have taken
 /// while no tracker held it. One Task has no order to send.
-pub(super) fn send_local_order_in(conn: &Connection, project: &ProjectId) -> StoreResult<()> {
-    if let Some((work, provider)) = project_scope(conn, project)? {
-        let order = members_in(conn, &work, Some(&provider))?;
+pub(super) fn send_local_order_in(conn: &Connection, project: &WorkId) -> StoreResult<()> {
+    if let Some(provider) = super::work_records::project_provider(conn, project)? {
+        let order = members_in(conn, project.as_str(), Some(&provider))?;
         if order.len() > 1 {
             enqueue_order(conn, project, &order)?;
         }
@@ -71,7 +73,7 @@ pub(super) fn send_local_order_in(conn: &Connection, project: &ProjectId) -> Sto
 }
 
 /// Queue `order` as `project`'s desired order, against the tracker's.
-fn enqueue_order(conn: &Connection, project: &ProjectId, order: &[String]) -> StoreResult<()> {
+fn enqueue_order(conn: &Connection, project: &WorkId, order: &[String]) -> StoreResult<()> {
     let base = observed_order(conn, project)?.map(|value| json!({"value": value}));
     tracker_actions::enqueue(
         conn,
@@ -82,17 +84,6 @@ fn enqueue_order(conn: &Connection, project: &ProjectId, order: &[String]) -> St
         base.as_ref(),
     )?;
     Ok(())
-}
-
-fn project_scope(conn: &Connection, project: &ProjectId) -> StoreResult<Option<(String, String)>> {
-    Ok(conn
-        .prepare_cached(&format!(
-            "SELECT l.work_id,l.provider {PROJECT_DESTINATION}"
-        ))?
-        .query_row(params![project.as_str(), Option::<String>::None], |row| {
-            Ok((row.get(0)?, row.get(1)?))
-        })
-        .optional()?)
 }
 
 const ORDER_MEMBER: &str = "t.planning_deleted_at IS NULL AND t.id<>t.repository_id
@@ -118,7 +109,7 @@ pub(super) fn members_in(
 /// `None` when the Project has no tracker Project.
 pub(super) fn observed_order(
     conn: &Connection,
-    project: &ProjectId,
+    project: &WorkId,
 ) -> StoreResult<Option<Vec<String>>> {
     let bound: Option<(String, String, String, String)> = conn
         .prepare_cached(&format!(
@@ -164,7 +155,7 @@ pub fn include_members(desired: &[String], observed: &[String]) -> Vec<String> {
 
 pub(crate) fn observe_in(
     conn: &Connection,
-    project: &ProjectId,
+    project: &WorkId,
     external: &str,
     observed: &[String],
 ) -> StoreResult<bool> {
@@ -203,6 +194,17 @@ pub(crate) fn observe_in(
         pending = Some(action);
     }
     if let Some(action) = pending {
+        // A previous send may have landed after this reorder was queued.
+        // A retry must compare against the order this send will replace.
+        if action.phase == tracker_actions::ActionPhase::Queued {
+            let base = json!({"value": observed});
+            if action.base.as_ref() != Some(&base) {
+                conn.execute(
+                    "UPDATE tracker_actions SET base_json=?2 WHERE id=?1",
+                    params![action.id, base.to_string()],
+                )?;
+            }
+        }
         let desired = current_members(conn, project, serde_json::from_value(action.value)?)?;
         apply_order(
             conn,
@@ -217,11 +219,11 @@ pub(crate) fn observe_in(
 
 fn current_members(
     conn: &Connection,
-    project: &ProjectId,
+    project: &WorkId,
     mut desired: Vec<String>,
 ) -> StoreResult<Vec<String>> {
-    let members = match project_scope(conn, project)? {
-        Some((work, provider)) => members_in(conn, &work, Some(&provider))?,
+    let members = match super::work_records::project_provider(conn, project)? {
+        Some(provider) => members_in(conn, project.as_str(), Some(&provider))?,
         None => Vec::new(),
     }
     .into_iter()

@@ -1080,7 +1080,7 @@ under an unnamed or ended parent, `lf work ls --named` prints that parent as
 $ lf work ls --named
 loopflow · open Work
 LOO-40 · Q4 cleanup (ended)
-  platform/sync · Sync delivery
+  platform/sync · Unstarted · Sync delivery
 ```
 
 Attending Work pins it on this Machine

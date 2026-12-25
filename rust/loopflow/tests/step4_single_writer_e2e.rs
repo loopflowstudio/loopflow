@@ -557,7 +557,7 @@ fn run_cli_freezes_a_local_flow_file_and_answers_its_checkpoint_once() {
     assert_eq!(waiting.steps.last().unwrap().exit_code, None);
     check_listing(&waiting);
 
-    let inventory = json_cli(path, &home, &["work", "ls", "--state", "active", "--json"]);
+    let inventory = json_cli(path, &home, &["work", "ls", "--state", "waiting", "--json"]);
     let state = json_cli(path, &home, &["machine", "state", "--json"]);
     let id = admitted.work_id.as_str();
     let row = inventory
@@ -565,7 +565,8 @@ fn run_cli_freezes_a_local_flow_file_and_answers_its_checkpoint_once() {
         .unwrap()
         .iter()
         .find(|row| row["task"]["id"] == id)
-        .expect("the waiting Run is active in its Work inventory");
+        .expect("a checkpoint for a person is waiting in the Work inventory");
+    assert_eq!(row["lifecycle"], "waiting");
     let execution = state[0]["reading"]["value"]["works"]
         .as_array()
         .unwrap()
@@ -1018,6 +1019,21 @@ fn a_closed_childs_checkpoint_is_its_open_parent_sessions_until_opened() {
         ready().is_empty(),
         "a checkpoint for a Session is not the person's"
     );
+    let working = json_cli(path, &home, &["work", "ls", "--state", "working", "--json"]);
+    let row = working
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|row| row["task"]["id"] == child)
+        .expect("a Run waiting on a Session is still working");
+    assert_eq!(row["lifecycle"], "working");
+    assert_eq!(row["execution"]["primary_run"]["state"], "waiting");
+    let waiting_rows = json_cli(path, &home, &["work", "ls", "--state", "waiting", "--json"]);
+    assert!(waiting_rows
+        .as_array()
+        .unwrap()
+        .iter()
+        .all(|row| row["task"]["id"] != child));
     let answered: CheckpointReplyResult =
         serde_json::from_value(reply(&review, Some(&session)).unwrap()).unwrap();
     let CheckpointReplyResult::Accepted { answer } = answered else {

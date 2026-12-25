@@ -369,3 +369,57 @@ fn named_inventory_keeps_unnamed_and_ended_parent_context_in_text_only() {
         );
     }
 }
+
+#[test]
+fn inventory_filters_print_and_serialize_the_same_state() {
+    let tasks = TaskList::new();
+    let issue = tasks.insert("Held change", None);
+    let id = tasks.read(&["work", "ls", &issue, "--json"])[0]["task"]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    tasks
+        .store
+        .place_moved_task_pause(
+            &TaskId::from_raw(id),
+            Some(&loopflow_storage::sqlite::task_pause::TaskPause {
+                at: 1,
+                by: loopflow_storage::process::Starter::Person { name: None },
+            }),
+        )
+        .unwrap();
+    tasks.insert("New change", None);
+    tasks.insert("Finished change", Some(1));
+    let text = |args: &[&str]| isolated_read(tasks.repo.path(), tasks.home.path(), args, None);
+    for (word, title, expected) in [
+        ("stopped", "Held change", " · Stopped · Held · Held change"),
+        ("unstarted", "New change", " · Unstarted · New change"),
+        ("done", "Finished change", " · Done · "),
+    ] {
+        let mut args = vec!["work", "ls", "--state", word];
+        if word == "done" {
+            args.push("--closed");
+        }
+        let output = text(&args);
+        assert!(output.contains(expected), "{output}");
+        args.push("--json");
+        let rows = tasks.read(&args);
+        let rows = if word == "done" {
+            &rows["tasks"]
+        } else {
+            &rows
+        };
+        assert_eq!(names(rows), [title]);
+        assert_eq!(rows[0]["lifecycle"], word);
+    }
+    for retired in ["active", "moving"] {
+        let output = isolated_lf(
+            tasks.repo.path(),
+            tasks.home.path(),
+            &["work", "ls", "--state", retired],
+        )
+        .wait_with_output()
+        .unwrap();
+        assert!(!output.status.success());
+    }
+}

@@ -2002,7 +2002,7 @@ pub struct TaskListArgs {
     #[arg(long)]
     pub project: Option<String>,
     /// Only Work in this state
-    #[arg(long, value_parser = ["unstarted", "idle", "active", "moving", "done", "abandoned"])]
+    #[arg(long, value_parser = ["waiting", "working", "stopped", "idle", "unstarted", "done", "abandoned"])]
     pub state: Option<String>,
     /// Page closed (done or abandoned) Work instead, most recently closed first
     #[arg(long)]

@@ -6,7 +6,7 @@ use std::path::Path;
 use crate::engine::{Error, ErrorCode};
 use loopflow_model::comment::TaskComment;
 use loopflow_model::contract::{
-    RunState, SyncStatus, WorkAttendance, WorkDetail, WorkExecution, WorkList, WorkSpend,
+    SyncStatus, WorkAttendance, WorkDetail, WorkExecution, WorkExecutionStatus, WorkList, WorkSpend,
 };
 use loopflow_model::durable::{MemoryId, RepositoryId, TaskId};
 use loopflow_model::id::WorkId;
@@ -161,7 +161,7 @@ pub fn tree_in(
 pub struct InventoryRow {
     pub planning: ListedWork,
     pub execution: Option<WorkExecution>,
-    pub lifecycle: Option<TaskState>,
+    pub lifecycle: Option<&'static str>,
     pub section: TaskSection,
     pub moving: Option<String>,
 }
@@ -199,31 +199,32 @@ pub fn inventory_in(
     let mut inventory = Vec::with_capacity(rows.len());
     for mut planning in rows {
         let execution = states.remove(&planning.work.id);
-        let started = execution.as_ref().is_some_and(|state| {
-            !state.workspaces.is_empty()
-                || !state.sessions.is_empty()
-                || state.primary_run.is_some()
-        });
-        let run = execution
-            .as_ref()
-            .and_then(|state| state.primary_run.as_ref());
-        let local = match run.map(|run| run.state) {
-            _ if planning.held => TaskState::Idle,
-            Some(RunState::Running) => TaskState::Moving,
-            Some(RunState::Waiting) => TaskState::Active,
-            _ if started => TaskState::Idle,
-            _ => TaskState::Unstarted,
-        };
         let remote = planning.runs_on.is_some();
-        let lifecycle = planning.closed.or_else(|| (!remote).then_some(local));
-        if query
-            .state
-            .is_some_and(|state| lifecycle.is_none_or(|observed| observed.label() != state))
-        {
+        let lifecycle = match (planning.closed, execution.as_ref()) {
+            (Some(closed), _) => Some(closed.label()),
+            _ if remote => None,
+            _ if planning.held => Some(WorkExecutionStatus::Stopped.label()),
+            (_, Some(state))
+                if !state.workspaces.is_empty()
+                    || !state.sessions.is_empty()
+                    || state.primary_run.is_some()
+                    || !state.checkpoints.is_empty() =>
+            {
+                Some(state.status.label())
+            }
+            _ => Some(TaskState::Unstarted.label()),
+        };
+        if query.state.is_some_and(|state| lifecycle != Some(state)) {
             continue;
         }
         let section = match TaskSection::of(
-            planning.closed.unwrap_or(local),
+            planning
+                .closed
+                .unwrap_or(if lifecycle == Some("unstarted") {
+                    TaskState::Unstarted
+                } else {
+                    TaskState::Idle
+                }),
             planning.owner.is_some(),
             remote,
             planning.held,

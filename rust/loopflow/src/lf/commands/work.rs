@@ -211,7 +211,7 @@ impl InventoryFilters {
 struct InventoryItem {
     task: super::task_row::TaskRow,
     execution: Option<WorkExecution>,
-    lifecycle: Option<loopflow_storage::execution::TaskState>,
+    lifecycle: Option<&'static str>,
     section: loopflow_storage::execution::TaskSection,
     owner: Option<loopflow_model::durable::TaskOwner>,
     runs_on: Option<loopflow_model::durable::TaskRunsOn>,
@@ -319,7 +319,8 @@ pub fn list(directory: &Path, args: &crate::lf::TaskListArgs, json: bool) -> Res
                     .ended_at
                     .map(loopflow_execution::output::format_time)
                     .unwrap_or_else(|| "-".into());
-                println!("{} · {ended} · {}", task.identifier, task.title);
+                let state = inventory_state(row.lifecycle, "");
+                println!("{}{state} · {ended} · {}", task.identifier, task.title);
             }
             if let Some(next) = next {
                 println!("more: lf work ls --closed --after {next} (keep the same filters)");
@@ -403,6 +404,22 @@ fn list_saved(directory: &Path, args: &crate::lf::TaskListArgs, json: bool) -> R
     Ok(())
 }
 
+fn inventory_state(lifecycle: Option<&str>, detail: &str) -> String {
+    let mut output = String::new();
+    if let Some(word) = lifecycle {
+        let mut label = word.to_owned();
+        label[..1].make_ascii_uppercase();
+        if !detail.starts_with(&label) {
+            output = format!(" · {label}");
+        }
+    }
+    if !detail.is_empty() {
+        output.push_str(" · ");
+        output.push_str(detail);
+    }
+    output
+}
+
 fn print_tree(rows: &[work::InventoryRow]) {
     use std::collections::{HashMap, HashSet};
 
@@ -432,19 +449,20 @@ fn print_tree(rows: &[work::InventoryRow]) {
             previous_parent = work.parent_id.as_ref();
         }
         let indent = "  ".repeat(depth);
-        let state = match (&row.moving, &row.planning.runs_on) {
-            (Some(moving), _) => format!(" · {moving}"),
-            (None, Some(remote)) => format!(
-                " · {} (execution unobserved)",
+        let detail = match (&row.moving, &row.planning.runs_on) {
+            (Some(moving), _) => moving.as_str(),
+            (None, Some(remote)) => &format!(
+                "{} (execution unobserved)",
                 loopflow_execution::ops::task_ownership::runs_elsewhere(remote)
             ),
-            (None, None) if row.planning.held => " · Held".into(),
+            (None, None) if row.planning.held => "Held",
             (None, None) => row
                 .execution
                 .as_ref()
                 .filter(|_| row.section != loopflow_storage::execution::TaskSection::Area)
-                .map_or_else(String::new, |state| format!(" · {}", state.sentence)),
+                .map_or("", |state| state.sentence.as_str()),
         };
+        let state = inventory_state(row.lifecycle, detail);
         let owner = row
             .planning
             .owner

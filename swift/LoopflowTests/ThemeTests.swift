@@ -3,6 +3,7 @@
 import AppKit
 import Foundation
 import Testing
+import ViewInspector
 #if canImport(GhosttyKit)
 import GhosttyKit
 #endif
@@ -58,6 +59,15 @@ func withThemeServer(_ run: @MainActor (ServerLocation, ThemePaths) async throws
 }
 
 extension AppearanceStore {
+    func importTheme(_ text: String, name: String = "Personal") throws {
+        let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let source = directory.appending(path: name)
+        try Data(text.utf8).write(to: source)
+        importTheme(source)
+    }
+
     static func loaded(paths: ThemePaths, systemDark: Bool, location: ServerLocation) async throws -> AppearanceStore {
         let store = AppearanceStore(paths: paths, systemDark: systemDark, location: location)
         await store.reload()
@@ -71,13 +81,6 @@ extension AppearanceStore {
 struct ThemeTests {
     private func imported(_ text: String = "background = #171924\nforeground = #CAD2EF") throws -> ThemeFile {
         try ThemeFile.parse(Data(text.utf8), name: "Personal")
-    }
-    private func file(_ text: String) throws -> URL {
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
-            .appendingPathComponent("Personal")
-        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try Data(text.utf8).write(to: url)
-        return url
     }
 
     @Test func loopflowUsesNeutralWorkSelection() {
@@ -102,8 +105,22 @@ struct ThemeTests {
         #expect(dark.emphasisInk.hex == 0xEBA8AC)
         #expect(dark.workSelectedFill.hex == 0x5A5C5F)
         // Loopflow's authored design is independent of the import conversion.
-        #expect(light != GhosttyThemeMapping.palette(ThemeDefinition.light.terminal))
-        #expect(dark != GhosttyThemeMapping.palette(ThemeDefinition.dark.terminal))
+        let lightTerminal = ThemeDefinition.light.terminal
+        let darkTerminal = ThemeDefinition.dark.terminal
+        #expect(light != GhosttyThemeMapping.palette(background: lightTerminal.background, foreground: lightTerminal.foreground,
+                                                     indexed: lightTerminal.indexed, dark: false))
+        #expect(dark != GhosttyThemeMapping.palette(background: darkTerminal.background, foreground: darkTerminal.foreground,
+                                                    indexed: darkTerminal.indexed, dark: true))
+    }
+
+    private func checkCatalogueContrast(_ theme: ThemeDefinition) {
+        let palette = theme.palette.definition
+        #expect(theme.readabilityErrors.isEmpty, "\(theme.name)")
+        #expect(palette.accentInk.contrast(palette.workSelectedFill) >= 3, "\(theme.name)")
+        #expect(palette.workSelectedFill.contrast(palette.surface) >= 1.25, "\(theme.name)")
+        for tone in [palette.successTone, palette.failureTone] {
+            #expect(palette.text.contrast(tone.fillRGB) >= 4.5, "\(theme.name)")
+        }
     }
 
     @Test func catalogueIsTwelveFamiliesWithALightAndADarkTheme() throws {
@@ -120,7 +137,7 @@ struct ThemeTests {
             #expect(palette.accent != palette.accentHover)
             #expect(palette.accentHover != palette.accentPressed)
             if theme.isDark { #expect(palette.surfaceElement.luminance > palette.background.luminance) }
-            #expect(theme.readabilityErrors.isEmpty, "\(theme.name)")
+            checkCatalogueContrast(theme)
         }
     }
 
@@ -157,16 +174,15 @@ struct ThemeTests {
         #expect(theme.readabilityErrors.isEmpty)
     }
 
-    @Test func ghosttyMappingUsesAnsiAndSelectionBeyondBackgroundAndForeground() throws {
-        let first = try imported("background=ffffff\nforeground=000000\npalette=4=000088\npalette=1=880000\nselection-background=222222\nselection-foreground=ffffff").theme.palette.definition
-        let second = try imported("background=ffffff\nforeground=000000\npalette=4=006600\npalette=1=880066\nselection-background=444444\nselection-foreground=ffffff").theme.palette.definition
+    @Test func ghosttyMappingUsesAnsiForAccentAndTones() throws {
+        let first = try imported("background=ffffff\nforeground=000000\npalette=4=000088\npalette=1=880000").theme.palette.definition
+        let second = try imported("background=ffffff\nforeground=000000\npalette=4=006600\npalette=1=880066").theme.palette.definition
         #expect(first.background == second.background)
         #expect(first.accent != second.accent)
         #expect(first.emphasisInk == second.emphasisInk)
         #expect(first.accentInk != second.accentInk)
         #expect(first.workingTone != second.workingTone)
         #expect(first.failureTone != second.failureTone)
-        #expect(first.workSelectedFill != second.workSelectedFill)
         #expect(first.readabilityErrors.isEmpty)
         #expect(second.readabilityErrors.isEmpty)
     }
@@ -284,7 +300,7 @@ struct ThemeTests {
     @Test func importFilesAThemeOnItsOwnSide() async throws {
         try await withThemeServer { location, paths in
             let store = try await AppearanceStore.loaded(paths: paths, systemDark: false, location: location)
-            store.importTheme(try file("background=171924\nforeground=CAD2EF"))
+            try store.importTheme("background=171924\nforeground=CAD2EF")
             #expect(store.canApply)
             #expect(store.current.mode == .system)
             #expect(store.previewSide == .dark)
@@ -359,6 +375,16 @@ struct ThemeTests {
         }
     }
 
+    @Test func explicitAppInksStillBlockApply() throws {
+        let store = AppearanceStore(paths: .temporary(), systemDark: false)
+        try store.importTheme("background=ffffff\nforeground=000000\nloopflow-text=ffffff")
+        #expect(store.selectedTheme.palette.definition.text.hex == 0xFFFFFF)
+        #expect(!store.canApply)
+        #expect(store.draftErrors.contains { $0.contains("App text") })
+        store.cancel()
+        #expect(store.diagnostics.isEmpty)
+    }
+
     @Test func unreadableEditsKeepTheLastAppearanceAndDisableApply() throws {
         let store = AppearanceStore(paths: .temporary(), systemDark: false)
         store.editTheme { _, terminal in terminal.foreground = terminal.background }
@@ -391,8 +417,124 @@ struct ThemeTests {
         }
         #expect(throws: ThemeError.self) { try ThemeFile.parse(Data([0xFF]), name: "Invalid") }
         #expect(throws: ThemeError.self) { try ThemeFile.parse(Data(repeating: 32, count: 262145), name: "Huge") }
-        #expect(try imported("background=777777\nforeground=888888").theme.terminal.readabilityErrors.first?.contains("Default text") == true)
-        #expect(try imported("background=000000\nforeground=ffffff\nselection-background=888888\nselection-foreground=999999").theme.terminal.readabilityErrors.first?.contains("Selection text") == true)
+    }
+
+    @Test func completeFilesKeepUnreadableInksForValidation() throws {
+        var terminal = ThemeDefinition.dark.terminal
+        terminal.foreground = terminal.background
+        terminal.selectionForeground = terminal.selectionBackground
+        terminal.cursorText = terminal.cursor
+        let broken = ThemeDefinition(name: "Broken", palette: .dark, terminal: terminal)
+        let file = try ThemeFile.parse(Data(ThemeFile.text(broken).utf8), name: broken.name, complete: true)
+        #expect(file.diagnostics.isEmpty)
+        #expect(file.theme.terminal == terminal)
+        #expect(file.theme.terminal.readabilityErrors.count == 3)
+    }
+
+    @Test func ghosttyImportsRepairOnlyStatedUnreadableInks() throws {
+        let github = try imported("""
+        background=ffffff
+        foreground=1f2328
+        palette=4=0969da
+        cursor-color=0969da
+        cursor-text=3c9cff
+        """)
+        #expect(github.diagnostics.first == "Repaired: cursor-text #3C9CFF was 1.83:1 on #0969DA; now #FFFFFF.")
+        #expect(github.theme.terminal.cursor.hex == 0x0969DA)
+        #expect(github.theme.terminal.cursorText.hex == 0xFFFFFF)
+        checkCatalogueContrast(github.theme)
+
+        let alien = try imported("""
+        background=0f1610
+        foreground=637d75
+        palette=4=2f6a7f
+        selection-background=1d4125
+        selection-foreground=73fa91
+        """)
+        #expect(alien.diagnostics.first == "Repaired: foreground #637D75 was 4.13:1 on #0F1610; now #6B847C.")
+        #expect(alien.theme.terminal.foreground.hex == 0x6B847C)
+        #expect(alien.theme.terminal.selectionForeground.hex == 0x73FA91)
+        checkCatalogueContrast(alien.theme)
+    }
+
+    @Test func catppuccinLattePreviewsAndSavesItsRepairs() async throws {
+        try await withThemeServer { location, paths in
+            let store = try await AppearanceStore.loaded(paths: paths, systemDark: false, location: location)
+            let name = "Catppuccin Latte"
+            try store.importTheme("""
+            background=eff1f5
+            foreground=4c4f69
+            palette=4=1e66f5
+            cursor-color=dc8a78
+            cursor-text=eff1f5
+            selection-background=acb0be
+            selection-foreground=4c4f69
+            """, name: name)
+            let preview = store.effectiveTheme
+            #expect(preview.name == name)
+            #expect(store.canApply)
+            #expect(store.notice == nil)
+            #expect(store.diagnostics.prefix(2) == [
+                "Repaired: cursor-text #EFF1F5 was 2.34:1 on #DC8A78; now #333547.",
+                "Repaired: selection-foreground #4C4F69 was 3.69:1 on #ACB0BE; now #404258.",
+            ])
+            let labels = try ThemeEditor(appearance: store).inspect().findAll(ViewType.Text.self).map { try $0.string() }
+            #expect(labels.starts(with: [name] + store.diagnostics))
+            #expect(preview.terminal.cursor.hex == 0xDC8A78)
+            #expect(preview.terminal.cursorText.hex == 0x333547)
+            #expect(preview.terminal.selectionBackground.hex == 0xACB0BE)
+            #expect(preview.terminal.selectionForeground.hex == 0x404258)
+            checkCatalogueContrast(preview)
+            await store.apply()
+            #expect(store.diagnostics.isEmpty)
+            #expect(store.entries(for: .light).yours.map(\.name) == [name])
+            #expect(store.effectiveTheme == preview)
+            let saved = paths.themes.appending(path: name)
+            #expect(try ThemeFile.read(saved, complete: true).theme == preview)
+            #expect(try !ThemeFile.read(saved).diagnostics.contains { $0.hasPrefix("Repaired:") })
+        }
+    }
+
+    @Test func sparseThemesDeriveInksAgainstTheFinalFills() throws {
+        let sparse = try imported("background=777777\nforeground=888888")
+        checkCatalogueContrast(sparse.theme)
+        let terminal = sparse.theme.terminal
+        #expect(terminal.cursor == sparse.theme.palette.definition.accentInk)
+        #expect(terminal.selectionBackground == terminal.foreground)
+        #expect(sparse.diagnostics.filter { $0.hasPrefix("Repaired:") }.count == 1)
+        #expect(sparse.diagnostics.first?.hasPrefix("Repaired: foreground") == true)
+
+        let override = try imported("""
+        background=ffffff
+        foreground=000000
+        loopflow-accent-ink=000088
+        cursor-text=000088
+        selection-background=ffffff
+        """)
+        #expect(override.theme.terminal.cursor.hex == 0x000088)
+        #expect(override.theme.terminal.cursorText.hex == 0xFFFFFF)
+        #expect(override.theme.terminal.selectionForeground.hex == 0)
+        #expect(override.diagnostics.first == "Repaired: cursor-text #000088 was 1.00:1 on #000088; now #FFFFFF.")
+        #expect(override.diagnostics.last == "Derived: cursor-color, selection-foreground, remaining app roles.")
+        #expect(override.theme.readabilityErrors.isEmpty)
+    }
+
+    @Test func bodyTextReadsOnTheSelectedDiffLine() throws {
+        let theme = try imported("background=404040\nforeground=808080\npalette=4=808080").theme
+        let palette = theme.palette.definition
+        let line = palette.stage.mixed(with: palette.accentInk, amount: PaletteDefinition.selectedLineOpacity)
+        #expect(palette.text.contrast(line) >= 4.5)
+    }
+
+    @Test func midtoneAndSaturatedThemesStayReadable() throws {
+        let colors = ["707070", "777777", "808080", "FF0000", "00FF00", "0000FF"]
+        for background in colors {
+            for foreground in colors {
+                let source = "background=\(background)\nforeground=\(foreground)\npalette=4=\(foreground)"
+                let theme = try ThemeFile.parse(Data(source.utf8), name: "\(background)/\(foreground)").theme
+                checkCatalogueContrast(theme)
+            }
+        }
     }
 
     #if canImport(GhosttyKit)
@@ -497,13 +639,11 @@ struct ThemeTests {
     #endif
 
     @Test func weakDimTextKeepsTheThemeAsImported() async throws {
-        try await withThemeServer { location, _ in
-            let theme = try imported("background=FFFFFF\nforeground=000000\npalette=1=000000").theme
-            #expect(theme.terminal.readabilityErrors.isEmpty)
-            #expect(theme.terminal.foreground.hex == 0)
-            #expect(theme.terminal.indexed[1].hex == 0)
-            let store = try await AppearanceStore.loaded(paths: .temporary(), systemDark: false, location: location)
-            store.importTheme(try file("background=FFFFFF\nforeground=000000")); await store.apply()
+        try await withThemeServer { location, paths in
+            let store = try await AppearanceStore.loaded(paths: paths, systemDark: false, location: location)
+            try store.importTheme("background=FFFFFF\nforeground=000000\npalette=1=000000")
+            await store.apply()
+            #expect(store.effectiveTheme.terminal.indexed[1].hex == 0)
             #expect(store.notice == nil)
             #expect(store.effectiveTheme.terminal.foreground.hex == 0)
             #expect(store.library.yours.count == 1)

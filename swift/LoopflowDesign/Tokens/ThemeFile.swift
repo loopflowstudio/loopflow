@@ -79,7 +79,7 @@ public struct ThemeFile: Sendable {
         guard data.count <= maximumBytes else { throw ThemeError("Theme exceeds 256 KiB.") }
         guard let source = String(data: data, encoding: .utf8) else { throw ThemeError("Theme must be UTF-8 text.") }
         var colors: [String: ThemeRGB] = [:]
-        var roles: [String: ThemeRGB] = [:]
+        var roles: [WritableKeyPath<PaletteDefinition, ThemeRGB>: ThemeRGB] = [:]
         var indexed: [Int: ThemeRGB] = [:]
         var appearance: Bool?
         var opacity: Double?
@@ -125,9 +125,9 @@ public struct ThemeFile: Sendable {
                 }
                 repeated(opacity, line: line, key: key)
                 opacity = number
-            } else if key.hasPrefix("loopflow-"), appRoles.contains(where: { "loopflow-\($0.key)" == key }) {
-                repeated(roles[key], line: line, key: key)
-                roles[key] = try rgb(value, line: line, key: key)
+            } else if key.hasPrefix("loopflow-"), let role = appRoles.first(where: { "loopflow-\($0.key)" == key }) {
+                repeated(roles[role.path], line: line, key: key)
+                roles[role.path] = try rgb(value, line: line, key: key)
             } else if let renamed = retiredRoles[key] {
                 diagnostics.append("Line \(line): \(key) is now \(renamed); not applied.")
             } else if key == "loopflow-titlebar" {
@@ -136,38 +136,58 @@ public struct ThemeFile: Sendable {
                 diagnostics.append("Line \(line): omitted \(key) (themes import only colors).")
             }
         }
-        guard let background = colors["background"], let foreground = colors["foreground"] else {
+        guard let background = colors["background"], let statedForeground = colors["foreground"] else {
             throw ThemeError("Theme requires background and foreground RGB colors.")
         }
+        var missing = terminalKeys.map(\.key).filter { colors[$0] == nil }
         if complete {
-            var missing: [String] = terminalKeys.map(\.key).filter { colors[$0] == nil }
             missing += (0..<16).filter { indexed[$0] == nil }.map { "palette \($0)" }
-            missing += appRoles.map { "loopflow-\($0.key)" }.filter { roles[$0] == nil }
+            missing += appRoles.filter { roles[$0.path] == nil }.map { "loopflow-\($0.key)" }
             if appearance == nil { missing.append("loopflow-appearance") }
             if opacity == nil { missing.append("loopflow-selection-opacity") }
             guard missing.isEmpty else { throw ThemeError("\(name) is incomplete: \(missing.joined(separator: ", ")).") }
         }
+        func ink(_ key: String, on fill: ThemeRGB, using foreground: ThemeRGB) -> ThemeRGB {
+            let stated = colors[key]
+            if let stated, complete || stated.contrast(fill) >= 4.5 { return stated }
+
+            // On the terminal background this always starts from the authored foreground.
+            let seed = background.contrast(fill) > foreground.contrast(fill) ? background : foreground
+            let result = seed.contrast(fill) >= 4.5 ? seed : seed.readable(on: [fill], dark: fill.prefersLightText)
+            if let stated {
+                diagnostics.append(String(format: "Repaired: %@ %@ was %.2f:1 on %@; now %@.",
+                                          key, stated.css, stated.contrast(fill), fill.css, result.css))
+            }
+            return result
+        }
         let dark = appearance ?? background.prefersLightText
-        var terminal = TerminalPalette(
-            background: background, foreground: foreground,
-            cursor: colors["cursor-color"] ?? foreground, cursorText: colors["cursor-text"] ?? background,
-            selectionBackground: colors["selection-background"] ?? foreground,
-            selectionForeground: colors["selection-foreground"] ?? background,
-            // A complete file supplies ANSI 0–15; others fall back to the matching Loopflow preset.
-            indexed: (complete ? Array(repeating: background, count: 16) : Array(TerminalPalette.standard(dark: dark).indexed.prefix(16)))
-                + TerminalPalette.xtermExtended
-        )
-        for (index, value) in indexed { terminal.indexed[index] = value }
-        var palette = GhosttyThemeMapping.palette(terminal, appearance: dark)
-        for role in appRoles { if let value = roles["loopflow-\(role.key)"] { palette[keyPath: role.path] = value } }
-        if roles["loopflow-desk"] == nil { palette.desk = GhosttyThemeMapping.desk(for: palette.stage) }
-        if roles["loopflow-link-ink"] == nil { palette.linkInk = palette.text }
-        if roles["loopflow-selection-fill"] == nil { palette.selectionFill.rgb = palette.text }
+        let foreground = ink("foreground", on: background, using: statedForeground)
+        // Built-ins supply all 16 ANSI colors, so loading them never consults the preset.
+        lazy var preset = TerminalPalette.standard(dark: dark).indexed
+        var ansi = (0..<16).map { indexed[$0] ?? preset[$0] }
+        ansi += TerminalPalette.xtermExtended
+        for (index, value) in indexed where index >= 16 { ansi[index] = value }
+        var palette = GhosttyThemeMapping.palette(background: background, foreground: foreground, indexed: ansi, dark: dark)
+        let derivedStage = palette.stage
+        for (path, value) in roles { palette[keyPath: path] = value }
+        if roles[\.desk] == nil, palette.stage != derivedStage { palette.desk = GhosttyThemeMapping.desk(for: palette.stage) }
+        if roles[\.linkInk] == nil { palette.linkInk = palette.text }
+        if roles[\.selectionFill.rgb] == nil { palette.selectionFill.rgb = palette.text }
         if let opacity { palette.selectionFill.opacity = opacity }
+
+        let cursor = colors["cursor-color"] ?? palette.accentInk
+        let selection = colors["selection-background"] ?? foreground
+        let terminal = TerminalPalette(
+            background: background, foreground: foreground,
+            cursor: cursor, cursorText: ink("cursor-text", on: cursor, using: foreground),
+            selectionBackground: selection,
+            selectionForeground: ink("selection-foreground", on: selection, using: foreground),
+            indexed: ansi
+        )
         if !complete {
-            let derived = terminalKeys.map(\.key).filter { colors[$0] == nil } + (roles.count < appRoles.count ? ["remaining app roles"] : [])
+            if roles.count < appRoles.count { missing.append("remaining app roles") }
             diagnostics.append("Supplied: \(colors.keys.sorted().joined(separator: ", ")); \(indexed.count) indexed colors; \(roles.count) app roles.")
-            if !derived.isEmpty { diagnostics.append("Derived: \(derived.joined(separator: ", ")).") }
+            if !missing.isEmpty { diagnostics.append("Derived: \(missing.joined(separator: ", ")).") }
         }
         return Self(theme: ThemeDefinition(name: name, palette: LoopflowPalette(palette), terminal: terminal), diagnostics: diagnostics)
     }

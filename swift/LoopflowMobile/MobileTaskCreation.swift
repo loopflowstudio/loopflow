@@ -60,7 +60,7 @@ public struct MobileTaskDraft: Codable, Equatable {
 @Observable
 public final class MobileTaskCreation: Identifiable {
     private let submissions: MobileSubmissions
-    private let retryID: UUID?
+    private var retryID: UUID?
     public private(set) var draft = MobileTaskDraft()
     private var savedDraft = MobileTaskDraft()
     public private(set) var context: MobileCreationContext?
@@ -152,21 +152,26 @@ public final class MobileTaskCreation: Identifiable {
             repository: repository.id, repositoryName: repository.name, request: draft.text, submittedAt: .now)
         do {
             let send = try submissions.start(submission)
-            if let retryID { submissions.discard(retryID) }
             sending = submission.request
             error = nil
             defer { sending = nil }
-            // A relaunch during the send should show one pending row and a fresh editor.
-            draft.text = ""
-            saveDraft()
+            if let retryID {
+                submissions.discard(retryID)
+                self.retryID = submission.id
+            } else {
+                // A relaunch during the send should show one pending row and a fresh editor.
+                draft.text = ""
+                saveDraft()
+            }
             let answer = await send.value
             guard !Task.isCancelled else { return }
             switch answer {
             case .created(let task): finish(task)
             case .waiting: finish(nil)
             case .refused(let message):
-                draft.text = submission.request
                 error = message
+                guard retryID == nil else { return }
+                draft.text = submission.request
                 if saveDraft() { submissions.discard(submission.id) }
             }
         } catch {

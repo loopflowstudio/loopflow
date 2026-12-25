@@ -345,6 +345,33 @@ final class MobileTaskCreationTests: XCTestCase {
         XCTAssertEqual(MobileTaskCreation(submissions: restored).draft.text, "Leave this idea alone")
     }
 
+    func testRefusedRetriesKeepOnlyTheLatestRequestAndLeaveTheDraftAlone() async throws {
+        let client = CreationClient()
+        let original = client.request("Original request")
+        try submissions(client).store.save(original, refusal: "Repository unavailable")
+        let pending = submissions(client)
+        let draft = MobileTaskCreation(submissions: pending)
+        draft.editText("Separate idea")
+        XCTAssertTrue(draft.saveDraft())
+
+        let retry = MobileTaskCreation(submissions: pending, retrying: original)
+        await retry.prepare()
+        client.failure = client.refusal
+        for words in ["Revised request", "Revised again"] {
+            retry.editText(words)
+            await retry.submit { _ in XCTFail("Refusals stay open") }
+            XCTAssertEqual(retry.instructions, words)
+            XCTAssertEqual(retry.error, client.refusal.message)
+            XCTAssertEqual(pending.rows.map(\.submission.request), [words])
+            XCTAssertEqual(pending.rows.map(\.state), [.refused(client.refusal.message)])
+        }
+
+        XCTAssertTrue(retry.saveDraft(), "Close the retry sheet")
+        let restored = submissions(client)
+        XCTAssertEqual(restored.rows, pending.rows)
+        XCTAssertEqual(MobileTaskCreation(submissions: restored).draft, draft.draft)
+    }
+
     func testMigrationSplitsMachinesPreservesUnsentTextAndIgnoresOutdatedOutcomes() throws {
         let client = CreationClient()
         func legacy(_ machine: String, _ text: String) -> [String: Any] {

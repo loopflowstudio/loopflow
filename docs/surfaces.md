@@ -1014,7 +1014,9 @@ steering and switching Work preserve the terminal grid on your Machine.
   apply. **Done** and individual Waves hide pending requests.
 - **Retry a refused request.** If **New Work** is still open, edit your
   draft there. Otherwise tap **Not started** to edit and retry, or swipe
-  left and tap **Delete**. Retrying leaves any separate draft intact.
+  left and tap **Delete**. If the Machine refuses again, the row keeps
+  your latest request and shows the new reason. Any separate draft stays
+  intact.
 - **Check an unconfirmed start.** A Task created without a confirmed start
   stays outside the collapsed conversation group. Its row shows the Machine’s
   explanation until you open it or a primary Run starts. If the Task has

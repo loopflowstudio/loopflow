@@ -1,0 +1,97 @@
+[0/1] Planning build
+Building for debugging...
+[0/7] Write sources
+[2/7] Write swift-version--58304C5D6DBC2206.txt
+[4/9] Emitting module LoopflowMac
+[5/9] Compiling LoopflowMac WorkTreeProjection.swift
+[6/11] Compiling LoopflowMac WorkPalette.swift
+[7/11] Compiling LoopflowMac WorkOutlinerView.swift
+[7/11] Write Objects.LinkFileList
+[8/12] Linking LoopflowMac
+[9/12] Applying LoopflowMac
+[11/14] Emitting module LoopflowTests
+/Users/jack/.lf/workspaces/loopflow-306e2db2/1c12d3-match-work-ids/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift:713:24: warning: no calls to throwing functions occur within 'try' expression
+711 |                 return ["bucket_seconds": hours * 3600, "buckets": buckets, "totals": totals(visible.reduce(0, +))]
+712 |             }
+713 |             let last = try #require(hourly.lastIndex { $0 > 0 })
+    |                        `- warning: no calls to throwing functions occur within 'try' expression
+714 |             let series = ["hours_24": scale(24, 1), "days_7": scale(28, 6), "days_30": scale(30, 24)]
+715 |             return ["repository_id": id, "series": series, "last_activity_at": end - (hourly.count - last) * 3600]
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/1c12d3-match-work-ids/swift/LoopflowTests/TerminalFeedbackTests.swift:138:13: warning: no calls to throwing functions occur within 'try' expression
+136 |         let command = NSEvent.ModifierFlags.command.union(.init(rawValue: UInt(NX_DEVICELCMDKEYMASK)))
+137 |         func mouse(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+138 |             try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+139 |                                            windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+140 |                                            clickCount: 1, pressure: 1))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/1c12d3-match-work-ids/swift/LoopflowTests/TerminalFeedbackTests.swift:143:13: warning: no calls to throwing functions occur within 'try' expression
+141 |         }
+142 |         func modifiers(_ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+143 |             try #require(NSEvent.keyEvent(with: .flagsChanged, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+144 |                                           windowNumber: window.windowNumber, context: nil, characters: "",
+145 |                                           charactersIgnoringModifiers: "", isARepeat: false, keyCode: 0x37))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/1c12d3-match-work-ids/swift/LoopflowTests/TerminalFeedbackTests.swift:216:13: warning: no calls to throwing functions occur within 'try' expression
+214 |         let command = NSEvent.ModifierFlags.command.union(.init(rawValue: UInt(NX_DEVICELCMDKEYMASK)))
+215 |         func mouse(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+216 |             try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+217 |                                            windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+218 |                                            clickCount: 1, pressure: 1))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/1c12d3-match-work-ids/swift/LoopflowTests/TerminalFeedbackTests.swift:221:13: warning: no calls to throwing functions occur within 'try' expression
+219 |         }
+220 |         func modifiers(_ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+221 |             try #require(NSEvent.keyEvent(with: .flagsChanged, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+222 |                                           windowNumber: window.windowNumber, context: nil, characters: "",
+223 |                                           charactersIgnoringModifiers: "", isARepeat: false, keyCode: 0x37))
+[12/14] Compiling LoopflowTests WorkSearchProjectionTests.swift
+[12/14] Write Objects.LinkFileList
+[13/14] Linking LoopflowSwiftPackageTests
+Build complete! (9.07s)
+Test Suite 'Selected tests' started at 2026-12-25 13:11:18.212.
+Test Suite 'LoopflowSwiftPackageTests.xctest' started at 2026-12-25 13:11:18.213.
+Test Suite 'LoopflowSwiftPackageTests.xctest' passed at 2026-12-25 13:11:18.213.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.000) seconds
+Test Suite 'Selected tests' passed at 2026-12-25 13:11:18.213.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.001) seconds
+◇ Test run started.
+↳ Testing Library Version: 1501
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite WorkSearchProjectionTests started.
+◇ Suite WorkPortfolioTests started.
+◇ Test workIDPrefixesAgreeAcrossWorkSearches() started.
+◇ Test preparedQueryAndASCIISearchBufferMatchLocalizedStandardContains() started.
+◇ Test localeGuardDisablesASCIIFastPathForSpecialCollationLocales() started.
+◇ Test paletteKeepsEveryProjectWhenAMachineHasNotReported() started.
+◇ Test liveMachineFiltersAndSearchMatchReferenceImplementation() started.
+◇ Test projectionSearchMatchesReferenceSemanticsAcrossTreeAndFilters() started.
+◇ Test paletteLabelsCurrentAndRecentProjectsWithoutSearchingTheLabels() started.
+◇ Test exactIdentityLeadsEvenBeyondThePaletteLimit() started.
+◇ Test paletteOpensSetAsideSearchAheadOfFileHits() started.
+◇ Test searchIndexBuildsLazilyAndCarriesAcrossMachineFrames() started.
+◇ Test paletteKeepsRecentVisitsAndRescuesPendingAttendance() started.
+◇ Test paletteGroupsSetAsideMatchesEvenWhenPortfolioShowsAllRecords() started.
+◇ Test paletteSearchesStaleVisitsOnlyByID() started.
+◇ Test paletteRevealsTheTemporaryCheckoutReason() started.
+✔ Test localeGuardDisablesASCIIFastPathForSpecialCollationLocales() passed after 0.001 seconds.
+✔ Test preparedQueryAndASCIISearchBufferMatchLocalizedStandardContains() passed after 0.005 seconds.
+✔ Test searchIndexBuildsLazilyAndCarriesAcrossMachineFrames() passed after 0.032 seconds.
+✔ Test workIDPrefixesAgreeAcrossWorkSearches() passed after 0.033 seconds.
+✔ Test liveMachineFiltersAndSearchMatchReferenceImplementation() passed after 0.085 seconds.
+✔ Test projectionSearchMatchesReferenceSemanticsAcrossTreeAndFilters() passed after 0.416 seconds.
+✔ Test paletteLabelsCurrentAndRecentProjectsWithoutSearchingTheLabels() passed after 0.418 seconds.
+✔ Test paletteKeepsRecentVisitsAndRescuesPendingAttendance() passed after 0.418 seconds.
+✔ Test paletteKeepsEveryProjectWhenAMachineHasNotReported() passed after 0.418 seconds.
+✔ Test exactIdentityLeadsEvenBeyondThePaletteLimit() passed after 0.418 seconds.
+✔ Suite WorkSearchProjectionTests passed after 0.419 seconds.
+✔ Test paletteSearchesStaleVisitsOnlyByID() passed after 0.418 seconds.
+✔ Test paletteRevealsTheTemporaryCheckoutReason() passed after 0.419 seconds.
+✔ Test paletteGroupsSetAsideMatchesEvenWhenPortfolioShowsAllRecords() passed after 0.419 seconds.
+✔ Test paletteOpensSetAsideSearchAheadOfFileHits() passed after 0.502 seconds.
+✔ Suite WorkPortfolioTests passed after 0.503 seconds.
+✔ Test run with 14 tests in 2 suites passed after 0.503 seconds.

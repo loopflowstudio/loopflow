@@ -1,0 +1,22 @@
+   Compiling loopflow-storage v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/1c12d3-match-work-ids/rust/loopflow-storage)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 3.41s
+     Running unittests src/lib.rs (target/debug/deps/loopflow_storage-641838b10227ce60)
+
+running 1 test
+test sqlite::work_tree::tests::work_list_searches_ids_by_prefix_and_tracker_identifiers_anywhere ... FAILED
+
+failures:
+
+---- sqlite::work_tree::tests::work_list_searches_ids_by_prefix_and_tracker_identifiers_anywhere stdout ----
+
+thread 'sqlite::work_tree::tests::work_list_searches_ids_by_prefix_and_tracker_identifiers_anywhere' (11809881) panicked at rust/loopflow-storage/src/sqlite/work_tree.rs:707:9:
+assertion failed: finds("obe-1", tracked.id.as_str())
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    sqlite::work_tree::tests::work_list_searches_ids_by_prefix_and_tracker_identifiers_anywhere
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 595 filtered out; finished in 0.07s
+
+error: test failed, to rerun pass `-p loopflow-storage --lib`

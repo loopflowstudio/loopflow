@@ -61,10 +61,7 @@ impl SqliteStore {
     }
 
     pub fn read_snapshot(&self) -> StoreResult<ReadSnapshot<'_>> {
-        self.conn
-            .lock()
-            .expect("store mutex poisoned")
-            .execute_batch("BEGIN DEFERRED")?;
+        self.history_conn().execute_batch("BEGIN DEFERRED")?;
         Ok(ReadSnapshot(self))
     }
 
@@ -73,7 +70,7 @@ impl SqliteStore {
     }
 
     pub fn revision_map(&self) -> StoreResult<Revisions> {
-        let conn = self.conn.lock().expect("store mutex poisoned");
+        let conn = self.history_conn();
         let mut query = conn.prepare_cached("SELECT domain,revision FROM store_revisions")?;
         let mut revisions: BTreeMap<String, i64> = query
             .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?

@@ -154,12 +154,6 @@ impl Definition {
                 Applicability::Personal => {
                     scope == SettingScope::Global && !matches!(layer, ConfigSource::Repository)
                 }
-                Applicability::PersonalScoped
-                    if matches!(self.key, "scratch" | "scratch.backup") =>
-                {
-                    matches!(layer, ConfigSource::Builtin | ConfigSource::Personal)
-                        && scope != SettingScope::Work
-                }
                 Applicability::PersonalScoped => !matches!(layer, ConfigSource::Repository),
                 Applicability::Repository => scope != SettingScope::Work,
                 _ => true,

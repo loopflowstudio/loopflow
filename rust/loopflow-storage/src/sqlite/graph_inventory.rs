@@ -760,7 +760,7 @@ impl SqliteStore {
     /// What the agent of the Graph run `id`'s last failed step asked with
     /// nobody there to answer, if it failed on that.
     pub fn graph_unanswered_question(&self, id: &LfProcessId) -> StoreResult<Option<String>> {
-        let mut connection = self.conn.lock().expect("store mutex poisoned");
+        let mut connection = self.history_conn();
         let conn = connection.savepoint()?;
         let Some(run) = graphs_in(&conn, "g.lf_process_id=?1", &[id])?.pop() else {
             return Ok(None);
@@ -844,7 +844,7 @@ impl SqliteStore {
             .iter()
             .filter_map(|graph| graph.latest().map(|step| &step.run.id))
             .collect();
-        let mut connection = self.conn.lock().expect("store mutex poisoned");
+        let mut connection = self.history_conn();
         let conn = connection.savepoint()?;
         let ids = super::children::ids_json(tasks.iter().map(|task| task.as_str()));
         let mut open_graphs = HashMap::<TaskId, Vec<Execution>>::new();

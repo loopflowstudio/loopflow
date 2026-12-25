@@ -3212,6 +3212,34 @@
       ],
       "type": "object"
     },
+    "IgnoredPrivateFile": {
+      "properties": {
+        "message": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        },
+        "reason": {
+          "$ref": "#/$defs/IgnoredPrivateReason"
+        }
+      },
+      "required": [
+        "path",
+        "reason",
+        "message"
+      ],
+      "type": "object"
+    },
+    "IgnoredPrivateReason": {
+      "enum": [
+        "tracked",
+        "symlink",
+        "symlinked_parent",
+        "unverified"
+      ],
+      "type": "string"
+    },
     "ImageBase64": {
       "description": "Private image bytes in the wire's standard base64 encoding.",
       "type": "string"
@@ -3250,6 +3278,16 @@
     "Inspection": {
       "description": "The effective settings of one selection: general, or a skill and its\nGraph occurrence, each with every source's candidate.",
       "properties": {
+        "ignored_private_file": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/IgnoredPrivateFile"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "occurrence": {
           "anyOf": [
             {
@@ -3274,6 +3312,7 @@
         }
       },
       "required": [
+        "ignored_private_file",
         "skill",
         "occurrence",
         "settings"

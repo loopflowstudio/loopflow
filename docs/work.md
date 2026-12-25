@@ -207,7 +207,8 @@ Filter the Work inventory:
 
 ```bash
 lf work ls                                     # open Tasks in this repository
-lf work ls loo-60                              # filter by identifier or title
+lf work ls c537a0                              # filter by leading Work ID
+lf work ls loo-60                              # filter by tracker identifier, title, or short name
 lf work ls --work platform --depth 2           # limit tree depth under platform
 lf work ls --work platform --state working     # filter by Run state across descendants of platform
 lf work ls --attended                          # Work attended on this Machine
@@ -217,6 +218,10 @@ lf work ls --subscribe --json                  # stream a JSON line on every cha
 ```
 
 ```text
+$ lf work ls c537a0
+loopflow · open Work
+c537a0 · Unstarted · Meter usage events
+
 $ lf work ls --work platform --state stopped
 loopflow · open Work
 LOO-12 · Stopped · Held · Retry budget
@@ -224,9 +229,15 @@ LOO-12 · Stopped · Held · Retry budget
 
 Inside a Git repository without `--all`, `lf work ls` prints the repository's
 open Work under a `<repo>` heading (`--json` returns the inventory array or
-closed page). `--state` filters by the canonical state words shared with
-Desktop: `waiting`, `working`, `stopped`, `idle`, and `unstarted` for open
-local Work, plus `done` and `abandoned` with `--closed`. Each row prints its
+closed page). A search term matches titles, short names, and tracker
+identifiers (`LOO-60`, `60`) anywhere in the text, case-insensitively. Against
+Work IDs, it matches only from the leading characters (ignoring case, dashes,
+and an optional `task_`, `repo_`, `proj_`, or `lf-` prefix): `c537a0`,
+`lf-c537a0`, or `task_c537` finds `c537a0…`, while mid-ID digits and bare
+prefixes such as `task` or `lf-` do not match Work IDs. `--state` filters by
+the canonical state words shared with Desktop: `waiting`, `working`, `stopped`,
+`idle`, and `unstarted` for open local Work, plus `done` and `abandoned` with
+`--closed`. Each row prints its
 state word and reports the same word in `--json` `lifecycle` (`null` for open
 Work owned by another Machine, whose local execution is unobserved here and
 does not match local open `--state` filters). With `--all`, or from any

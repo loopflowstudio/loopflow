@@ -9,7 +9,7 @@ use crate::id::WorkId;
 
 pub use crate::contract::SyncScope;
 
-pub const PLAN_PROTOCOL_VERSION: u32 = 4;
+pub const PLAN_PROTOCOL_VERSION: u32 = 5;
 
 impl SyncScope {
     pub fn personal_root() -> Self {
@@ -129,6 +129,7 @@ pub enum PlanRecordKind {
     WorkMemory,
     Comment,
     UsageDailyRollup,
+    UsageHourlyRollup,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -170,9 +171,62 @@ impl CommentId {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum RollupBucket {
+    Day(String),
+    Hour(String),
+}
+
+impl From<String> for RollupBucket {
+    fn from(value: String) -> Self {
+        if value.contains('T') {
+            Self::Hour(value)
+        } else {
+            Self::Day(value)
+        }
+    }
+}
+
+impl RollupBucket {
+    fn kind(&self) -> PlanRecordKind {
+        match self {
+            Self::Day(_) => PlanRecordKind::UsageDailyRollup,
+            Self::Hour(_) => PlanRecordKind::UsageHourlyRollup,
+        }
+    }
+
+    pub fn as_str(&self) -> &str {
+        match self {
+            Self::Day(value) | Self::Hour(value) => value,
+        }
+    }
+
+    fn valid(&self) -> bool {
+        let day = match self {
+            Self::Day(day) => day.as_str(),
+            Self::Hour(hour) => {
+                let Some((day, clock)) = hour.split_once('T') else {
+                    return false;
+                };
+                let Some(h) = clock.strip_suffix(":00:00Z") else {
+                    return false;
+                };
+                if h.len() != 2 || !h.bytes().all(|b| b.is_ascii_digit()) || h > "23" {
+                    return false;
+                }
+                day
+            }
+        };
+        day.len() == 10
+            && day.as_bytes()[4] == b'-'
+            && day.as_bytes()[7] == b'-'
+            && time::Date::parse(day, &time::format_description::well_known::Iso8601::DATE).is_ok()
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct RollupKey {
     pub machine: MachineId,
-    pub day: String,
+    pub bucket: RollupBucket,
     pub work: String,
     pub skill: String,
     pub agent: String,
@@ -182,7 +236,7 @@ impl RollupKey {
     pub fn parts(&self) -> [&str; 5] {
         [
             self.machine.as_str(),
-            &self.day,
+            self.bucket.as_str(),
             &self.work,
             &self.skill,
             &self.agent,
@@ -195,12 +249,12 @@ impl RollupKey {
 
     pub fn parse(id: &str) -> Result<Self, DurableDataError> {
         let invalid = || DurableDataError::InvalidId("invalid usage rollup ID".into());
-        let [machine, day, work, skill, agent]: [String; 5] =
+        let [machine, date, work, skill, agent]: [String; 5] =
             serde_json::from_str(id).map_err(|_| invalid())?;
         let machine = MachineId::parse(&machine)?;
         let key = Self {
             machine,
-            day,
+            bucket: date.into(),
             work,
             skill,
             agent,
@@ -213,11 +267,7 @@ impl RollupKey {
     }
 
     pub fn validate(&self) -> Result<(), DurableDataError> {
-        if time::Date::parse(
-            &self.day,
-            &time::format_description::well_known::Iso8601::DATE,
-        )
-        .is_err()
+        if !self.bucket.valid()
             || (!self.work.is_empty()
                 && !WorkId::parse(&self.work).is_ok_and(|id| id.as_str() == self.work))
             || !portable_usage_dimension(&self.skill)
@@ -246,7 +296,7 @@ pub enum PlanRecordId {
     WorkSetting(String),
     WorkMemory(MemoryId),
     Comment(CommentId),
-    UsageDailyRollup { id: String, key: RollupKey },
+    UsageRollup { id: String, key: RollupKey },
 }
 
 impl PlanRecordId {
@@ -267,10 +317,18 @@ impl PlanRecordId {
             }
             PlanRecordKind::WorkMemory => MemoryId::parse(value).map(Self::WorkMemory),
             PlanRecordKind::Comment => CommentId::parse(value).map(Self::Comment),
-            PlanRecordKind::UsageDailyRollup => Ok(Self::UsageDailyRollup {
-                key: RollupKey::parse(value)?,
-                id: value.to_owned(),
-            }),
+            PlanRecordKind::UsageDailyRollup | PlanRecordKind::UsageHourlyRollup => {
+                let key = RollupKey::parse(value)?;
+                if key.bucket.kind() != kind {
+                    return Err(DurableDataError::InvalidId(
+                        "wrong usage bucket for record kind".into(),
+                    ));
+                }
+                Ok(Self::UsageRollup {
+                    id: value.to_owned(),
+                    key,
+                })
+            }
         }
     }
 
@@ -280,7 +338,7 @@ impl PlanRecordId {
             Self::WorkLink(id) => id.as_str(),
             Self::WorkMemory(id) => id.as_str(),
             Self::Comment(id) => id.as_str(),
-            Self::WorkSetting(id) | Self::UsageDailyRollup { id, .. } => id,
+            Self::WorkSetting(id) | Self::UsageRollup { id, .. } => id,
         }
     }
 
@@ -291,7 +349,7 @@ impl PlanRecordId {
             Self::WorkMemory(_) => PlanRecordKind::WorkMemory,
             Self::Comment(_) => PlanRecordKind::Comment,
             Self::WorkSetting(_) => PlanRecordKind::WorkSetting,
-            Self::UsageDailyRollup { .. } => PlanRecordKind::UsageDailyRollup,
+            Self::UsageRollup { key, .. } => key.bucket.kind(),
         }
     }
 }
@@ -537,6 +595,7 @@ plan_fields! {
     (SettingOwner, "setting_owner", WorkId),
     (SettingValue, "value", Option<Value>),
     (UsageRollup, "usage_rollup", UsageRollupState),
+    (UsageHourlyRollup, "usage_hourly_rollup", UsageRollupState),
     (LinkOwner, "work_id", crate::id::WorkId),
     (Binding, "binding", LinkBinding),
     (ExternalIdentifier, "external_identifier", Option<String>),
@@ -562,6 +621,7 @@ impl PlanField {
             | SupersededBy(_) | PullRequest(_) | RemoteUrl(_) => PlanRecordKind::Work,
             SettingOwner(_) | SettingValue(_) => PlanRecordKind::WorkSetting,
             UsageRollup(_) => PlanRecordKind::UsageDailyRollup,
+            UsageHourlyRollup(_) => PlanRecordKind::UsageHourlyRollup,
             LinkOwner(_)
             | Binding(_)
             | ExternalIdentifier(_)
@@ -626,17 +686,47 @@ mod tests {
 
     #[test]
     fn usage_rollup_preserves_an_explicit_unpriced_cost_on_the_wire() {
-        let mut wire: serde_json::Value = serde_json::from_str(include_str!(
-            "../../../tests/fixtures/dto/plan_usage_daily_rollup.json"
+        for fixture in [
+            include_str!("../../../tests/fixtures/dto/plan_usage_daily_rollup.json"),
+            include_str!("../../../tests/fixtures/dto/plan_usage_hourly_rollup.json"),
+        ] {
+            let mut wire: serde_json::Value = serde_json::from_str(fixture).unwrap();
+            let record: PlanRecord = serde_json::from_value(wire.clone()).unwrap();
+            record.decode().unwrap();
+            assert_eq!(serde_json::to_value(record).unwrap(), wire);
+            wire["fields"][0]["value"]
+                .as_object_mut()
+                .unwrap()
+                .remove("cost_usd");
+            assert!(serde_json::from_value::<PlanRecord>(wire).is_err());
+        }
+    }
+
+    #[test]
+    fn hourly_ids_require_exact_utc_hours_and_portable_dimensions() {
+        let record: PlanRecord = serde_json::from_str(include_str!(
+            "../../../tests/fixtures/dto/plan_usage_hourly_rollup.json"
         ))
         .unwrap();
-        let record: PlanRecord = serde_json::from_value(wire.clone()).unwrap();
-        assert_eq!(serde_json::to_value(record).unwrap(), wire);
-        wire["fields"][0]["value"]
-            .as_object_mut()
-            .unwrap()
-            .remove("cost_usd");
-        assert!(serde_json::from_value::<PlanRecord>(wire).is_err());
+        for bad in [
+            "2026-12-05",
+            "2026-12-05T24:00:00Z",
+            "2026-12-05T13:01:00Z",
+            "2026-12-05T13:00:00+00:00",
+            "2026-02-30T13:00:00Z",
+        ] {
+            let id = record.id.replace("2026-12-05T13:00:00Z", bad);
+            assert!(PlanRecordId::parse(record.kind, &id).is_err());
+        }
+        assert!(PlanRecordId::parse(PlanRecordKind::UsageDailyRollup, &record.id).is_err());
+        for label in [
+            "implement",
+            "claude:opus",
+            "6a270ff8-8482-5c54-9ba6-23d2786d9769",
+        ] {
+            let id = record.id.replace(label, "/local/path");
+            assert!(PlanRecordId::parse(record.kind, &id).is_err());
+        }
     }
 
     #[test]

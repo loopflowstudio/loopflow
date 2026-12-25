@@ -453,12 +453,19 @@ pub(crate) fn unresolved_work<'a>(
     work: &'a [OpenWork],
 ) -> OpsResult<Vec<(&'a OpenWork, ProcessIdentityEvidence)>> {
     let own = OwnWork::of_caller(store)?;
-    Ok(work
-        .iter()
-        .filter(|work| !own.contains(work))
-        .map(|work| (work, work_evidence(store, work)))
+    Ok(unresolved(
+        store,
+        work.iter().filter(|work| !own.contains(work)),
+    ))
+}
+
+pub(super) fn unresolved<'a>(
+    store: &SqliteStore,
+    work: impl Iterator<Item = &'a OpenWork>,
+) -> Vec<(&'a OpenWork, ProcessIdentityEvidence)> {
+    work.map(move |work| (work, work_evidence(store, work)))
         .filter(|(_, evidence)| *evidence != ProcessIdentityEvidence::Dead)
-        .collect())
+        .collect()
 }
 
 fn work_evidence(store: &SqliteStore, work: &OpenWork) -> ProcessIdentityEvidence {

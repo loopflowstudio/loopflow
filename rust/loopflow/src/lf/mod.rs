@@ -964,6 +964,7 @@ impl Commands {
                     cmd: MachineAuthCommand::List { .. }
                 } | MachineCommand::Doctor { .. }
                     | MachineCommand::Cleanup { .. }
+                    | MachineCommand::Resync { .. }
                     | MachineCommand::Id { .. }
                     | MachineCommand::Holdings { .. }
                     | MachineCommand::State { .. }
@@ -1300,6 +1301,7 @@ impl MachineCommand {
                 cmd,
             } => machine.is_some() || *clear || cmd.is_some(),
             Self::Cleanup { .. }
+            | Self::Resync { .. }
             | Self::Auth { .. }
             | Self::Add { .. }
             | Self::Remove { .. }
@@ -2689,6 +2691,12 @@ pub enum MachineCommand {
     Credentials {
         #[command(subcommand)]
         cmd: MachineCredentialCommand,
+    },
+    /// Re-sync conflicting unarmed PRs on this Machine
+    #[command(hide = true)]
+    Resync {
+        #[arg(value_name = "WORK")]
+        issue: Option<String>,
     },
     /// Finish deleting the checkouts of ended Work: every pending one, or one Work's
     #[command(hide = true)]

@@ -840,16 +840,27 @@ impl SqliteStore {
 
     /// What runs in the Task's work, for execution gates; no history.
     pub fn task_open_work(&self, task: &TaskId) -> StoreResult<Vec<OpenWork>> {
+        self.task_and_checkout_open_work(task, None)
+    }
+
+    /// Checkout writers must also respect processes working here under another scope.
+    pub fn task_and_checkout_open_work(
+        &self,
+        task: &TaskId,
+        checkout: Option<&Path>,
+    ) -> StoreResult<Vec<OpenWork>> {
         let mut connection = self.conn.lock().expect("store mutex poisoned");
         let conn = connection.savepoint()?;
+        let within = |alias: &str| format!("instr({alias}.cwd || '/', ?2 || '/') = 1");
         open_work_in(
             &conn,
-            &session_in_task("a", "?1"),
+            &format!("({}) OR {}", session_in_task("a", "?1"), within("a")),
             &format!(
-                "g.lf_process_id IN (SELECT graph FROM ({}))",
-                task_open_graph_pairs("?1")
+                "g.lf_process_id IN (SELECT graph FROM ({})) OR {}",
+                task_open_graph_pairs("?1"),
+                within("g")
             ),
-            &[&task.as_str()],
+            &[&task.as_str(), &checkout.map(Path::to_string_lossy)],
         )
     }
 

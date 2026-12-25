@@ -1,17 +1,17 @@
 //! The completion and landing callers share this durable retirement operation.
 use std::collections::HashSet;
-use std::fs::{File, OpenOptions};
+use std::fs::File;
 use std::path::Path;
 
 use super::{block_on_task, task_error, task_store};
-use crate::ops::{NullProgress, OpsError, OpsResult};
+use crate::ops::{NullProgress, OpsResult};
 use crate::store::{
     sqlite::{SqliteStore, TaskRetirement, ViewerHold},
     SharedStore,
 };
-use fs2::FileExt;
 use loopflow_model::durable::{TaskId, WorkStatus};
 use loopflow_model::id::TerminalId;
+use loopflow_storage::lock_file;
 use loopflow_storage::work::task::Task;
 
 fn now() -> i64 {
@@ -21,20 +21,15 @@ fn now() -> i64 {
 // Completion, landing and each cleanup pass serialize against the same Task.
 // A returning viewer resets the checkout deadline before the next pass.
 pub fn lock(task: &TaskId) -> OpsResult<File> {
-    let file = lock_file(task.as_str())?;
-    file.lock_exclusive()?;
-    Ok(file)
+    Ok(lock_file::lock_exclusive_verified(&lock_path(
+        task.as_str(),
+    )?)?)
 }
 
-pub(super) fn lock_file(name: &str) -> OpsResult<File> {
+pub(super) fn lock_path(name: &str) -> OpsResult<std::path::PathBuf> {
     let directory = crate::store::lf_home_dir().join("workspace-locks");
     std::fs::create_dir_all(&directory)?;
-    Ok(OpenOptions::new()
-        .read(true)
-        .write(true)
-        .create(true)
-        .truncate(false)
-        .open(directory.join(format!("{name}.lock")))?)
+    Ok(directory.join(format!("{name}.lock")))
 }
 
 /// The server refreshes live viewing evidence every ten seconds. A stopped
@@ -154,21 +149,16 @@ pub fn run(issue: Option<&str>) -> OpsResult<()> {
 }
 
 async fn sweep(store: &SharedStore, tasks: &[TaskId]) -> OpsResult<()> {
-    let guard = lock_file("sweep")?;
-    match guard.try_lock_exclusive() {
-        Ok(()) => {}
-        Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => return Ok(()),
-        Err(error) => return Err(error.into()),
-    }
+    let Some(_guard) = lock_file::try_lock_exclusive_verified(&lock_path("sweep")?)? else {
+        return Ok(());
+    };
     let mut failures = Vec::new();
     for id in tasks {
         let result = async {
-            let guard = lock_file(id.as_str())?;
-            match guard.try_lock_exclusive() {
-                Ok(()) => {}
-                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => return Ok(()),
-                Err(error) => return Err(OpsError::from(error)),
-            }
+            let Some(_guard) = lock_file::try_lock_exclusive_verified(&lock_path(id.as_str())?)?
+            else {
+                return Ok(());
+            };
             if let Some(task) = store.get_task(id).await.map_err(task_error)? {
                 if let Err(error) = advance(store, &task).await {
                     store

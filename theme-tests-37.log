@@ -1,0 +1,241 @@
+[0/1] Planning build
+Building for debugging...
+[0/7] Write sources
+[2/7] Write swift-version--58304C5D6DBC2206.txt
+[4/9] Compiling LoopflowDesign GhosttyThemeMapping.swift
+[5/9] Emitting module LoopflowDesign
+[6/10] Compiling LoopflowDesign ThemeFile.swift
+[6/11] Write Objects.LinkFileList
+[7/11] Linking LoopflowMac
+[8/11] Applying LoopflowMac
+[10/13] Compiling LoopflowTests ThemeTests.swift
+[11/13] Emitting module LoopflowTests
+/Users/jack/.lf/workspaces/loopflow-306e2db2/loo-1062-imported-ghostty-themes/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift:713:24: warning: no calls to throwing functions occur within 'try' expression
+711 |                 return ["bucket_seconds": hours * 3600, "buckets": buckets, "totals": totals(visible.reduce(0, +))]
+712 |             }
+713 |             let last = try #require(hourly.lastIndex { $0 > 0 })
+    |                        `- warning: no calls to throwing functions occur within 'try' expression
+714 |             let series = ["hours_24": scale(24, 1), "days_7": scale(28, 6), "days_30": scale(30, 24)]
+715 |             return ["repository_id": id, "series": series, "last_activity_at": end - (hourly.count - last) * 3600]
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/loo-1062-imported-ghostty-themes/swift/LoopflowTests/TerminalFeedbackTests.swift:138:13: warning: no calls to throwing functions occur within 'try' expression
+136 |         let command = NSEvent.ModifierFlags.command.union(.init(rawValue: UInt(NX_DEVICELCMDKEYMASK)))
+137 |         func mouse(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+138 |             try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+139 |                                            windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+140 |                                            clickCount: 1, pressure: 1))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/loo-1062-imported-ghostty-themes/swift/LoopflowTests/TerminalFeedbackTests.swift:143:13: warning: no calls to throwing functions occur within 'try' expression
+141 |         }
+142 |         func modifiers(_ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+143 |             try #require(NSEvent.keyEvent(with: .flagsChanged, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+144 |                                           windowNumber: window.windowNumber, context: nil, characters: "",
+145 |                                           charactersIgnoringModifiers: "", isARepeat: false, keyCode: 0x37))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/loo-1062-imported-ghostty-themes/swift/LoopflowTests/TerminalFeedbackTests.swift:216:13: warning: no calls to throwing functions occur within 'try' expression
+214 |         let command = NSEvent.ModifierFlags.command.union(.init(rawValue: UInt(NX_DEVICELCMDKEYMASK)))
+215 |         func mouse(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+216 |             try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+217 |                                            windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+218 |                                            clickCount: 1, pressure: 1))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/loo-1062-imported-ghostty-themes/swift/LoopflowTests/TerminalFeedbackTests.swift:221:13: warning: no calls to throwing functions occur within 'try' expression
+219 |         }
+220 |         func modifiers(_ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+221 |             try #require(NSEvent.keyEvent(with: .flagsChanged, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+222 |                                           windowNumber: window.windowNumber, context: nil, characters: "",
+223 |                                           charactersIgnoringModifiers: "", isARepeat: false, keyCode: 0x37))
+[11/13] Write Objects.LinkFileList
+[12/13] Linking LoopflowSwiftPackageTests
+Build complete! (12.48s)
+Test Suite 'Selected tests' started at 2026-12-25 14:20:03.328.
+Test Suite 'LoopflowSwiftPackageTests.xctest' started at 2026-12-25 14:20:03.329.
+Test Suite 'LoopflowSwiftPackageTests.xctest' passed at 2026-12-25 14:20:03.329.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.000) seconds
+Test Suite 'Selected tests' passed at 2026-12-25 14:20:03.329.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.002) seconds
+◇ Test run started.
+↳ Testing Library Version: 1501
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite "Whole-app themes" started.
+◇ Suite "Appearance settings" started.
+◇ Suite "Desktop semantic colors" started.
+◇ Test "Neutral buttons step farther from rest on hover and press" started.
+◇ Test "Selection, focus, links and failures have independent roles" started.
+◇ Test "Contrast dark distinguishes pane focus by its outline" started.
+◇ Test "Status wording, selection and focus survive every appearance" started.
+◇ Test "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test "Folio reference themes retain the measured lift and neutral spine" started.
+◇ Test "Available stays quiet in a theme with vivid availability ink" started.
+◇ Test themeReadIncludesTheSlotForACheckedEdit() started.
+◇ Test "Status chip colors follow the supplied palette, independently of native appearance" started.
+◇ Test case passing 1 argument theme → "Arcade Day" to "Neutral buttons step farther from rest on hover and press" started.
+◇ Test case passing 1 argument dark → false to "Selection, focus, links and failures have independent roles" started.
+◇ Test case passing 1 argument theme → "Loopflow Dark" to "Neutral buttons step farther from rest on hover and press" started.
+◇ Test case passing 1 argument theme → "Fig" to "Neutral buttons step farther from rest on hover and press" started.
+◇ Test case passing 1 argument theme → "Fig Leaf" to "Neutral buttons step farther from rest on hover and press" started.
+◇ Test case passing 1 argument theme → "Loopflow Light" to "Neutral buttons step farther from rest on hover and press" started.
+◇ Test case passing 1 argument theme → "Arcade" to "Neutral buttons step farther from rest on hover and press" started.
+◇ Test case passing 1 argument dark → true to "Selection, focus, links and failures have independent roles" started.
+◇ Test case passing 1 argument theme → "Contrast" to "Neutral buttons step farther from rest on hover and press" started.
+◇ Test case passing 1 argument theme → "Folio" to "Neutral buttons step farther from rest on hover and press" started.
+◇ Test case passing 1 argument theme → "Fjord" to "Neutral buttons step farther from rest on hover and press" started.
+◇ Test case passing 1 argument theme → "Graphite" to "Neutral buttons step farther from rest on hover and press" started.
+◇ Test case passing 1 argument theme → "Graphite Light" to "Neutral buttons step farther from rest on hover and press" started.
+◇ Test case passing 1 argument theme → "Moss Light" to "Neutral buttons step farther from rest on hover and press" started.
+◇ Test case passing 1 argument theme → "Fjord Light" to "Neutral buttons step farther from rest on hover and press" started.
+◇ Test case passing 1 argument theme → "Loopflow Dark" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument theme → "Signal" to "Neutral buttons step farther from rest on hover and press" started.
+◇ Test case passing 1 argument theme → "Folio Night" to "Neutral buttons step farther from rest on hover and press" started.
+◇ Test case passing 1 argument theme → "Moss" to "Neutral buttons step farther from rest on hover and press" started.
+◇ Test case passing 1 argument theme → "Signal Light" to "Neutral buttons step farther from rest on hover and press" started.
+◇ Test case passing 1 argument theme → "Contrast Light" to "Neutral buttons step farther from rest on hover and press" started.
+◇ Test case passing 1 argument theme → "Sorbet" to "Neutral buttons step farther from rest on hover and press" started.
+◇ Test case passing 1 argument theme → "Arcade Day" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument theme → "Arcade" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument theme → "Tannin" to "Neutral buttons step farther from rest on hover and press" started.
+◇ Test case passing 1 argument theme → "Tannin Light" to "Neutral buttons step farther from rest on hover and press" started.
+◇ Test case passing 1 argument theme → "Contrast" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument name → "Loopflow Dark" to "Folio reference themes retain the measured lift and neutral spine" started.
+◇ Test case passing 1 argument theme → "Terracotta" to "Neutral buttons step farther from rest on hover and press" started.
+◇ Test case passing 1 argument theme → "Sorbet Day" to "Neutral buttons step farther from rest on hover and press" started.
+◇ Test case passing 1 argument theme → "Fig" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument theme → .light to "Status wording, selection and focus survive every appearance" started.
+◇ Test case passing 1 argument theme → .dark to "Status wording, selection and focus survive every appearance" started.
+◇ Test case passing 1 argument theme → .darkImport to "Status wording, selection and focus survive every appearance" started.
+◇ Test case passing 1 argument name → "Terracotta" to "Folio reference themes retain the measured lift and neutral spine" started.
+◇ Test case passing 1 argument name → "Loopflow Light" to "Folio reference themes retain the measured lift and neutral spine" started.
+◇ Test case passing 1 argument theme → "Contrast Light" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument theme → .lightImport to "Status wording, selection and focus survive every appearance" started.
+◇ Test case passing 1 argument theme → "Fjord Light" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument theme → "Folio" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument theme → "Folio Night" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument theme → .bundled to "Status wording, selection and focus survive every appearance" started.
+◇ Test case passing 1 argument theme → "Graphite" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument theme → "Fjord" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument theme → "Loopflow Light" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument theme → "Graphite Light" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument theme → "Fig Leaf" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument theme → "Moss" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument theme → "Moss Light" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument theme → "Signal" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument theme → "Sorbet" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument theme → "Terracotta Light" to "Neutral buttons step farther from rest on hover and press" started.
+◇ Test loopflowUsesNeutralWorkSelection() started.
+◇ Test case passing 1 argument theme → "Signal Light" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument theme → "Sorbet Day" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument theme → "Tannin" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument theme → "Tannin Light" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument theme → "Terracotta Light" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument theme → "Terracotta" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument theme → "171924/CAD2EF" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument theme → "330909/FFEEDD" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument theme → "FFF4DF/34291F" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument theme → "747474/FFFFFF" to "Text and indicators retain contrast on actual composited surfaces" started.
+◇ Test case passing 1 argument theme → "888888/000000" to "Text and indicators retain contrast on actual composited surfaces" started.
+✔ Test "Neutral buttons step farther from rest on hover and press" with 24 test cases passed after 0.003 seconds.
+✔ Test "Selection, focus, links and failures have independent roles" with 2 test cases passed after 0.004 seconds.
+✔ Test "Contrast dark distinguishes pane focus by its outline" passed after 0.004 seconds.
+✔ Test "Folio reference themes retain the measured lift and neutral spine" with 3 test cases passed after 0.004 seconds.
+✔ Test "Status chip colors follow the supplied palette, independently of native appearance" passed after 0.004 seconds.
+✔ Test "Text and indicators retain contrast on actual composited surfaces" with 29 test cases passed after 0.028 seconds.
+✔ Test "Available stays quiet in a theme with vivid availability ink" passed after 0.052 seconds.
+✔ Test "Status wording, selection and focus survive every appearance" with 5 test cases passed after 0.576 seconds.
+✔ Suite "Desktop semantic colors" passed after 0.576 seconds.
+✔ Test themeReadIncludesTheSlotForACheckedEdit() passed after 0.583 seconds.
+✔ Test loopflowUsesNeutralWorkSelection() passed after 0.580 seconds.
+◇ Test pickingACardWritesImmediatelyAndUndoRestoresTheDeclaration(existing:) started.
+◇ Test catalogueIsTwelveFamiliesWithALightAndADarkTheme() started.
+◇ Test case passing 1 argument existing → false to pickingACardWritesImmediatelyAndUndoRestoresTheDeclaration(existing:) started.
+✔ Test catalogueIsTwelveFamiliesWithALightAndADarkTheme() passed after 0.005 seconds.
+◇ Test builtinFilesAreCompleteAndRoundTrip() started.
+✔ Test builtinFilesAreCompleteAndRoundTrip() passed after 0.083 seconds.
+◇ Test oldThemeFilesDeriveFolioRolesFromTheirAppOverrides() started.
+✔ Test oldThemeFilesDeriveFolioRolesFromTheirAppOverrides() passed after 0.001 seconds.
+◇ Test ghosttyMappingUsesAnsiForAccentAndTones() started.
+✔ Test ghosttyMappingUsesAnsiForAccentAndTones() passed after 0.001 seconds.
+◇ Test retiredTitleBarImportsWithADiagnosticAndDropsTheRoleOnExport() started.
+✔ Test retiredTitleBarImportsWithADiagnosticAndDropsTheRoleOnExport() passed after 0.006 seconds.
+◇ Test loopflowKeysOverrideDerivedAppRoles() started.
+✔ Test loopflowKeysOverrideDerivedAppRoles() passed after 0.011 seconds.
+◇ Test modeAndThemeSelectionsKeepUnrelatedConfigAndRememberBothSides() started.
+◇ Test case passing 1 argument existing → true to pickingACardWritesImmediatelyAndUndoRestoresTheDeclaration(existing:) started.
+✔ Test modeAndThemeSelectionsKeepUnrelatedConfigAndRememberBothSides() passed after 1.272 seconds.
+◇ Test absentConfigMeansLoopflowLightAndDarkAndIsCreatedOnApply() started.
+✔ Test absentConfigMeansLoopflowLightAndDarkAndIsCreatedOnApply() passed after 0.429 seconds.
+◇ Test outsideEditsReloadAndUnknownNamesKeepTheLastGoodTheme() started.
+✔ Test outsideEditsReloadAndUnknownNamesKeepTheLastGoodTheme() passed after 0.843 seconds.
+◇ Test customizingABuiltinWritesYourCopyAndDeletingRevertsIt() started.
+✔ Test pickingACardWritesImmediatelyAndUndoRestoresTheDeclaration(existing:) with 2 test cases passed after 2.735 seconds.
+◇ Test modeChangesKeepBothSystemSidesAndUndoChecksForHandEdits() started.
+✔ Test customizingABuiltinWritesYourCopyAndDeletingRevertsIt() passed after 0.896 seconds.
+◇ Test importFilesAThemeOnItsOwnSide() started.
+✔ Test modeChangesKeepBothSystemSidesAndUndoChecksForHandEdits() passed after 0.848 seconds.
+◇ Test anExplicitNullAddedAfterReadingAnAbsentThemeSurvivesAStalePick() started.
+✔ Test anExplicitNullAddedAfterReadingAnAbsentThemeSurvivesAStalePick() passed after 0.528 seconds.
+◇ Test aFailedSelectionSaveKeepsTheImportedFileAndEditorAvailable() started.
+✔ Test importFilesAThemeOnItsOwnSide() passed after 0.602 seconds.
+◇ Test ghosttyThemesResolveAfterYoursAndBuiltinsAndStayReadOnly() started.
+✔ Test ghosttyThemesResolveAfterYoursAndBuiltinsAndStayReadOnly() passed after 0.574 seconds.
+◇ Test yourRetiredWaitingRoleMigratesToWarning() started.
+✔ Test yourRetiredWaitingRoleMigratesToWarning() passed after 0.013 seconds.
+◇ Test importDiagnosticsNameOnlyWhatWasDerived() started.
+✔ Test importDiagnosticsNameOnlyWhatWasDerived() passed after 0.008 seconds.
+◇ Test invalidFilesAreReportedAndDoNotHideOtherThemes() started.
+✔ Test aFailedSelectionSaveKeepsTheImportedFileAndEditorAvailable() passed after 0.680 seconds.
+◇ Test customizeCancelApplyAndRevertUseOnlyTheEditorDraft() started.
+✔ Test invalidFilesAreReportedAndDoNotHideOtherThemes() passed after 0.552 seconds.
+◇ Test explicitAppInksStillBlockApply() started.
+✔ Test explicitAppInksStillBlockApply() passed after 0.005 seconds.
+◇ Test unreadableEditsKeepTheLastAppearanceAndDisableApply() started.
+✔ Test unreadableEditsKeepTheLastAppearanceAndDisableApply() passed after 0.001 seconds.
+◇ Test boundedImportRetainsColorsAndReportsOmissions() started.
+✔ Test boundedImportRetainsColorsAndReportsOmissions() passed after 0.004 seconds.
+◇ Test completeFilesKeepUnreadableInksForValidation() started.
+✔ Test completeFilesKeepUnreadableInksForValidation() passed after 0.007 seconds.
+◇ Test ghosttyImportsRepairOnlyStatedUnreadableInks() started.
+✔ Test ghosttyImportsRepairOnlyStatedUnreadableInks() passed after 0.008 seconds.
+◇ Test catppuccinLattePreviewsAndSavesItsRepairs() started.
+✔ Test customizeCancelApplyAndRevertUseOnlyTheEditorDraft() passed after 0.624 seconds.
+✔ Suite "Appearance settings" passed after 6.002 seconds.
+✔ Test catppuccinLattePreviewsAndSavesItsRepairs() passed after 0.624 seconds.
+◇ Test sparseThemesDeriveInksAgainstTheFinalFills() started.
+✔ Test sparseThemesDeriveInksAgainstTheFinalFills() passed after 0.025 seconds.
+◇ Test bodyTextReadsOnTheSelectedDiffLine() started.
+✔ Test bodyTextReadsOnTheSelectedDiffLine() passed after 0.010 seconds.
+◇ Test midtoneAndSaturatedThemesStayReadable() started.
+✔ Test midtoneAndSaturatedThemesStayReadable() passed after 0.745 seconds.
+◇ Test defaultConfigurationLoadsAfterInitialAppearance() started.
+[GhosttyManager] CoreVideo display link unavailable (-6661); using timer rendering
+✔ Test defaultConfigurationLoadsAfterInitialAppearance() passed after 0.051 seconds.
+◇ Test themeOverridesColorsAndKeepsFontSettings(personalThickening:) started.
+◇ Test case passing 1 argument personalThickening → nil to themeOverridesColorsAndKeepsFontSettings(personalThickening:) started.
+◇ Test case passing 1 argument personalThickening → false to themeOverridesColorsAndKeepsFontSettings(personalThickening:) started.
+◇ Test case passing 1 argument personalThickening → true to themeOverridesColorsAndKeepsFontSettings(personalThickening:) started.
+✔ Test themeOverridesColorsAndKeepsFontSettings(personalThickening:) with 3 test cases passed after 0.133 seconds.
+◇ Test validationRejectsEachConflictingCompiledColor(key:) started.
+◇ Test case passing 1 argument key → "background" to validationRejectsEachConflictingCompiledColor(key:) started.
+◇ Test case passing 1 argument key → "foreground" to validationRejectsEachConflictingCompiledColor(key:) started.
+◇ Test case passing 1 argument key → "cursor-color" to validationRejectsEachConflictingCompiledColor(key:) started.
+◇ Test case passing 1 argument key → "cursor-text" to validationRejectsEachConflictingCompiledColor(key:) started.
+◇ Test case passing 1 argument key → "selection-background" to validationRejectsEachConflictingCompiledColor(key:) started.
+◇ Test case passing 1 argument key → "selection-foreground" to validationRejectsEachConflictingCompiledColor(key:) started.
+◇ Test case passing 1 argument key → "search-background" to validationRejectsEachConflictingCompiledColor(key:) started.
+◇ Test case passing 1 argument key → "search-foreground" to validationRejectsEachConflictingCompiledColor(key:) started.
+◇ Test case passing 1 argument key → "search-selected-background" to validationRejectsEachConflictingCompiledColor(key:) started.
+◇ Test case passing 1 argument key → "search-selected-foreground" to validationRejectsEachConflictingCompiledColor(key:) started.
+◇ Test case passing 1 argument key → "palette" to validationRejectsEachConflictingCompiledColor(key:) started.
+✔ Test validationRejectsEachConflictingCompiledColor(key:) with 11 test cases passed after 0.021 seconds.
+◇ Test unresolvedCompiledColorCannotPassValidation(value:) started.
+◇ Test case passing 1 argument value → "cell-foreground" to unresolvedCompiledColorCannotPassValidation(value:) started.
+◇ Test case passing 1 argument value → "cell-background" to unresolvedCompiledColorCannotPassValidation(value:) started.
+◇ Test case passing 1 argument value → "" to unresolvedCompiledColorCannotPassValidation(value:) started.
+✔ Test unresolvedCompiledColorCannotPassValidation(value:) with 3 test cases passed after 0.005 seconds.
+◇ Test weakDimTextKeepsTheThemeAsImported() started.
+✔ Test weakDimTextKeepsTheThemeAsImported() passed after 0.540 seconds.
+✔ Suite "Whole-app themes" passed after 8.074 seconds.
+✔ Test run with 44 tests in 3 suites passed after 8.074 seconds.

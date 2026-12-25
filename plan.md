@@ -153,14 +153,19 @@ func repair(_ key: String, _ ink: WritableKeyPath<TerminalPalette, ThemeRGB>, on
   `ChatTurnDiffCard` reads it instead of its literal.
 - Replace `selectedFill` with a stepped neutral mix of `stage` toward `textEnd`,
   taking the largest of 18%…7% where `accentInk.contrast($0) >= 3.05` and
-  `$0.contrast(surfaces[1]) >= 1.25` (fallback 7%):
+  `$0.contrast(surfaces[1]) >= 1.25` (fallback to the first readable step against the surface):
 
 ```swift
 let selectedFill = stride(from: 18, through: 7, by: -1).lazy
     .map { stage.mixed(with: textEnd, amount: Double($0) / 100) }
     .first { accentInk.contrast($0) >= 3.05 && $0.contrast(surfaces[1]) >= 1.25 }
-    ?? stage.mixed(with: textEnd, amount: 0.07)
+    ?? stage.readable(on: [surfaces[1]], dark: lightInk, ratio: 1.25)
 ```
+
+Pass 1 finding — the proposed 7% fallback left a pure blue stage at
+1.03:1 against its surface. The import now continues toward the text end
+until the row clears 1.25:1 when no 18%…7% step suffices. The synthetic test
+checks the row and focus together, beyond the original readability gate.
 
 ### 3. Editor layout (`ThemeEditor.swift`)
 
@@ -248,25 +253,7 @@ Sparse edge cases verified:
 
 One indivisible PR (~65 product lines + tests), executed in 2 passes:
 
-1. **Core repair, mapping, and offline tests** *(proves the plan or falsifies it first)*
-   - Update `swift/LoopflowDesign/Tokens/ThemeFile.swift` and
-     `swift/LoopflowDesign/Tokens/GhosttyThemeMapping.swift`.
-   - Update `swift/LoopflowTests/ThemeTests.swift` (fix the two superseded
-     assertions; add offline tests for GitHub Light Default, Catppuccin Latte,
-     Alien Blood, `importTheme` → `canApply` → `apply()` round-trip, sparse
-     accent cursor + explicit `loopflow-accent-ink`, sparse omitted-key
-     diagnostics, `accentInk` ≥ 3:1 on `workSelectedFill`, and a synthetic
-     mid-gray/saturated sweep) and verify `WorkPaletteTests` and
-     `ThemeWorkflowTests`.
-   - Hold the catalogue's rules in one test helper (focus ≥ 3:1 on the selected
-     Work row, selected row ≥ 1.25:1 against `surface`, text ≥ 4.5:1 on diff
-     line fills) and run that same helper over `ThemeDefinition.builtins` and
-     over fresh derivations. The generator and the mapping derive differently;
-     this helper is where "the catalogue's rules" are stated once.
-   - Move `AppearanceStore.diagnostics` into `ThemeDraft` and name
-     `PaletteDefinition.selectedLineOpacity`.
-   - Verify `swift test --package-path swift --filter "ThemeTests|WorkPaletteTests|ThemeWorkflowTests"`
-     and `uv run python scripts/theme_catalogue.py --check`.
+1. **Built in 38e1bcef6b** — repair, mapping and draft diagnostics passed 44 focused Swift tests, catalogue check, 463 Ghostty imports and complete round-trips, and 32,768 synthetic cases including focus and row contrast. Installed lf speaks 36, so tests used protocol 37 via `LOOPFLOW_TEST_LF="$(realpath ../1c12d3-match-work-ids/target/debug/lf)"`. See `.lf/scratch/measure.log` and `.lf/scratch/theme-tests-37.log`.
 
 2. **ThemeEditor diagnostics placement, docs, and visual verification**
    - Move the grouped diagnostics block directly under the theme name in

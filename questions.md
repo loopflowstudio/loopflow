@@ -49,3 +49,8 @@ Assumptions taken headless; each is reversible.
    it and sparse hand-written files get it. See question 5 for the variant that
    would reach real themes.
 
+
+9. Use the existing contrast search when 18% is too little for Work selection
+   on saturated blue. The planned 7% fallback yielded only 1.03:1 there.
+   Derive app roles directly from background, repaired foreground and indexed
+   colors so no temporary terminal cursor or selection values are needed.

@@ -974,7 +974,9 @@ esac
                 // Cleanup failure cannot undo cancellation; retry retains the PR and checkout.
                 std::fs::write(repo.join(".git/fail-close"), "").unwrap();
                 assert_eq!(
-                    crate::ops::task::task_abandon(caller, selector, false, None, None).unwrap(),
+                    crate::ops::task::task_abandon(caller, selector, false, None, None)
+                        .unwrap()
+                        .label,
                     "FIX-1"
                 );
                 assert_eq!(
@@ -1008,7 +1010,9 @@ esac
                 std::fs::remove_file(repo.join(".git/fail-close")).unwrap();
             }
             assert_eq!(
-                crate::ops::task::task_abandon(caller, selector, false, None, None).unwrap(),
+                crate::ops::task::task_abandon(caller, selector, false, None, None)
+                    .unwrap()
+                    .label,
                 "FIX-1"
             );
             assert!(!checkout.exists());

@@ -1113,3 +1113,39 @@ fn abandoned_checkout_retries_after_live_work_exits_and_keeps_dirty_files() {
         assert!(git(fixture.repo.path(), &["branch", "--list", &fixture.branch]).is_empty());
     });
 }
+
+#[test]
+fn sweep_retries_dirty_abandoned_checkout_without_a_pr() {
+    let ledger = crate::journal::TestLedgerGuard::new();
+    let _gh = stub_gh(ledger.home(), "#!/bin/sh\necho '[]'\n");
+    tokio::runtime::Runtime::new().unwrap().block_on(async {
+        let fixture = Workspace::new().await;
+        fixture
+            .sql()
+            .execute_batch(
+                "DELETE FROM pull_requests;
+             UPDATE tasks SET planning_state='canceled',planning_completed_at=NULL,abandoned_at=1;",
+            )
+            .unwrap();
+        fixture.due();
+        let pending = || fixture.store.sqlite.pending_retirements().unwrap();
+        let error = sweep(&fixture.store, &pending()).await.unwrap_err();
+        assert!(error.to_string().contains("uncommitted changes"), "{error}");
+        fixture.assert_retained();
+
+        std::fs::remove_file(fixture.checkout.join("discard-me")).unwrap();
+        fixture
+            .sql()
+            .execute("UPDATE task_retirements SET retry_at=0", [])
+            .unwrap();
+        sweep(&fixture.store, &pending()).await.unwrap();
+        assert_eq!(fixture.intent().phase, "retired");
+        assert!(!fixture.checkout.exists());
+        assert!(git(fixture.repo.path(), &["branch", "--list", &fixture.branch]).is_empty());
+        assert!(git(
+            fixture.repo.path(),
+            &["ls-remote", "--heads", "origin", &fixture.branch]
+        )
+        .is_empty());
+    });
+}

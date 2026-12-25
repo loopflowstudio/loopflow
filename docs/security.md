@@ -203,3 +203,8 @@ loopback browser pages receive a per-page scoped capability instead.
   on both trackerless and Linear/Asana repositories. Earlier text can remain on
   the hub and peer Machines, and retiring an entry stops future inclusion
   without erasing history. Keep secrets out of memory.
+- [Modal rentals](ops.md#ssh-machines-pools-and-on-demand-rentals) in the same
+  account share a writable compiler cache. Loopflow keeps credentials, checkouts,
+  and SSH keys off the Volume. Untrusted code can still replace a cached artifact
+  that a later rental links, potentially exposing that rental's secrets.
+  Clear the cache with `modal volume delete loopflow-build-cache`.

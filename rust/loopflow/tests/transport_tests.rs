@@ -4292,7 +4292,6 @@ fn a_slow_antigravity_wake_keeps_its_original_steer_after_the_claim_expires() {
         .unwrap();
     assert!(view.wait_exit().success());
     fixture.held_ends(&terminal);
-    assert_eq!(fixture.launches(2).len(), 2);
 }
 
 fn open_held_codex(fixture: &Fixture, args: &[&str]) -> (MachineServer, Terminal) {

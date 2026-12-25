@@ -4702,6 +4702,22 @@
         {
           "properties": {
             "field": {
+              "const": "usage_hourly_rollup",
+              "type": "string"
+            },
+            "value": {
+              "$ref": "#/$defs/UsageRollupState"
+            }
+          },
+          "required": [
+            "field",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "field": {
               "const": "work_id",
               "type": "string"
             },
@@ -4978,7 +4994,8 @@
         "work_setting",
         "work_memory",
         "comment",
-        "usage_daily_rollup"
+        "usage_daily_rollup",
+        "usage_hourly_rollup"
       ],
       "type": "string"
     },
@@ -11353,7 +11370,7 @@
           "examples": [
             {
               "kind": "plan.apply",
-              "protocol_version": 4,
+              "protocol_version": 5,
               "records": [],
               "scope": {
                 "kind": "repository",
@@ -11418,7 +11435,7 @@
           "examples": [
             {
               "kind": "plan.changes",
-              "protocol_version": 4,
+              "protocol_version": 5,
               "scope": {
                 "kind": "repository",
                 "work_id": "repo_11111111111111111111111111111111"
@@ -11556,7 +11573,7 @@
               },
               "hub": "home_11111111111111111111111111111111",
               "kind": "plan.replica",
-              "protocol_version": 4
+              "protocol_version": 5
             }
           ],
           "properties": {

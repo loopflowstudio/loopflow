@@ -13,7 +13,7 @@ use rusqlite::OptionalExtension;
 use super::sqlite::SqliteStore;
 
 /// Tables that grow with every Task, Session, turn, steer or Process.
-const GROWING: [&str; 25] = [
+const GROWING: [&str; 26] = [
     "agent_sessions",
     "agent_limit_recoveries",
     "processes",
@@ -37,6 +37,7 @@ const GROWING: [&str; 25] = [
     "task_update_readings",
     "tasks",
     "usage_daily_rollups",
+    "usage_hourly_rollups",
     "work_memories",
     "work_settings",
 ];
@@ -68,7 +69,8 @@ const GROWING: [&str; 25] = [
 /// The Work name indexes count 58 open names and 14 retired names after the
 /// December 4 upgrade.
 /// Daily rollup index statistics come from the laptop's December 5 history
-/// rehearsal (12,724 buckets).
+/// rehearsal (12,724 buckets). Hourly statistics model 50,000 buckets
+/// across the same 65 days until a v5 Machine sample is available.
 /// Run statistics are from the December 6 execution-only replay of 1,023
 /// saved cursors, 4,186 attempts and 33,879 executed steps. The released copy
 /// predates durable breakpoint payloads; the migration test supplies a parked one.
@@ -83,7 +85,7 @@ const MEASURED: &str = "DELETE FROM sqlite_stat1 WHERE tbl IN (
          'steer_adapters','projects','waves',
          'repository_plans','steers',
          'task_retirements','task_checkouts','workspaces','task_primary_sessions','task_auto',
-         'task_ownership','task_update_readings','session_activity','usage_daily_rollups',
+         'task_ownership','task_update_readings','session_activity','usage_daily_rollups','usage_hourly_rollups',
          'run_attempts','run_steps','runs','work_memories','work_local','agent_limit_recoveries');
      INSERT INTO sqlite_stat1(tbl,idx,stat) VALUES
          ('work_local','work_local','79 1'),
@@ -111,6 +113,9 @@ const MEASURED: &str = "DELETE FROM sqlite_stat1 WHERE tbl IN (
          ('runs','runs_work','4991 5'),
          ('runs','runs_workspace','1022 1'),
          ('runs','sqlite_autoindex_runs_1','5209 1'),
+         ('usage_hourly_rollups','usage_hourly_rollups','50000 50000 32 3 2 1'),
+         ('usage_hourly_rollups','usage_hourly_rollups_hour_work','50000 32 3'),
+         ('usage_hourly_rollups','usage_hourly_rollups_work_hour','50000 50 3'),
          ('usage_daily_rollups','usage_daily_rollups','12724 12724 196 7 2 1'),
          ('usage_daily_rollups','usage_daily_rollups_day_skill_agent','12724 196 11 7'),
          ('usage_daily_rollups','usage_daily_rollups_work_day','12724 13 7'),

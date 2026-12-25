@@ -1774,6 +1774,23 @@ mod tests {
         exchange(&spoke, spoke_repo, &hub_id, &mut client).unwrap();
         let day = time::Date::from_calendar_date(2026, time::Month::December, 5).unwrap();
         for store in [&hub, &spoke] {
+            let personal = store
+                .plan_records_since(
+                    super::PERSONAL_CHANNEL,
+                    &SyncScope::personal_root(),
+                    0,
+                    usize::MAX,
+                )
+                .unwrap();
+            let hourly: Vec<_> = personal
+                .records
+                .iter()
+                .filter(|record| record.kind == PlanRecordKind::UsageHourlyRollup)
+                .collect();
+            assert_eq!(hourly.len(), 4, "Hub, laptop and both rental turns");
+            assert!(hourly
+                .iter()
+                .all(|record| record.id.contains("2026-12-05T00:00:00Z")));
             let next = day.next_day().unwrap();
             let report = loopflow_storage::sqlite::usage_rollups::usage_report(
                 &store.path().unwrap(),

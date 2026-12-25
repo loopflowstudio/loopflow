@@ -251,6 +251,91 @@ fn describe_prints_the_protocol_with_no_server_and_no_store() {
 }
 
 #[test]
+fn machines_state_keeps_stale_checkouts_set_aside_after_restart() {
+    use loopflow_execution::machine::{client::Connection, ssh::sh_quote};
+    use loopflow_execution::store::{machines, opening::open_ephemeral};
+    use loopflow_storage::test_fixture::{bind_repository, repository};
+    use loopflow_test_support::MachineServer;
+    use serde_json::json;
+
+    let homes = tempfile::tempdir().unwrap();
+    let root = homes.path().canonicalize().unwrap();
+    let laptop = root.join("laptop");
+    let mini = root.join("mini");
+    let lf = env!("CARGO_BIN_EXE_lf");
+    let ssh = format!(
+        "#!/bin/sh\n[ ! -e {0}/down ] || exit 255\nexport HOME={0} LF_HOME={0}\nexec {1} server connect\n",
+        sh_quote(mini.to_str().unwrap()), sh_quote(lf)
+    );
+    let _env = EnvGuard::with_home(&[("ssh", &ssh)], Some(&laptop));
+    std::env::set_var("LF_HOME", &laptop);
+    let path = std::env::var("PATH").unwrap();
+    support::seed_store(&laptop);
+    support::seed_store(&mini);
+    let local = open_ephemeral(&laptop.join("loopflow.db")).unwrap();
+    let remote = open_ephemeral(&mini.join("loopflow.db")).unwrap();
+    let peer = machines::local_machine(&remote).unwrap().id;
+    machines::add_machine(&local, &peer, "mini", "Mini").unwrap();
+    let stale = repository(&local, laptop.join("missing").to_str().unwrap());
+    bind_repository(&remote, mini.join("missing").to_str().unwrap(), &stale);
+
+    let repo = TestRepo::new();
+    let cli = |args: &[&str]| -> Value {
+        serde_json::from_str(&read(repo.path(), &laptop, args, None)).unwrap()
+    };
+    let server = MachineServer::start_with_path(lf, &laptop, &path);
+    let peer_server = MachineServer::start(lf, &mini);
+    let known = json!({"state":"known", "repositories":[stale]});
+    let live = cli(&["machine", "state", "--json"]);
+    assert_eq!(live["set_aside"], known);
+    let reading = &live["machines"][1]["reading"];
+    assert_eq!(reading["kind"], "live", "{live}");
+    let cached =
+        json!({"kind":"cached", "at":reading["value"]["observed_at"], "value":reading["value"]});
+    let check = |fleet: &Value| {
+        assert_eq!(fleet["machines"][1]["reading"], cached, "{fleet}");
+        assert_eq!(fleet["set_aside"], known);
+    };
+    fs::write(mini.join("down"), "").unwrap();
+    drop(peer_server);
+    drop(server);
+    let offline = std::process::Command::new(lf)
+        .env_clear()
+        .env("HOME", &laptop)
+        .env("LF_HOME", &laptop)
+        .env("PATH", &path)
+        .current_dir(repo.path())
+        .args(["machine", "state", "--json"])
+        .output()
+        .unwrap();
+    assert!(
+        offline.status.success(),
+        "{}",
+        String::from_utf8_lossy(&offline.stderr)
+    );
+    check(&serde_json::from_slice(&offline.stdout).unwrap());
+
+    let _server = MachineServer::start_with_path(lf, &laptop, &path);
+    check(&cli(&["machine", "state", "--json"]));
+    check(&cli(&["ready", "--json"]));
+    let listing = read(repo.path(), &laptop, &["work", "ls", "--all"], None);
+    assert!(
+        listing.contains("Set aside (1)")
+            && listing.contains(stale.as_str())
+            && listing.contains("Mini"),
+        "{listing}"
+    );
+    let mut viewer = Connection::open().unwrap();
+    viewer
+        .set_read_timeout(Some(Duration::from_secs(10)))
+        .unwrap();
+    let feed = viewer
+        .subscribe(loopflow::lf::commands::read::Read::MachinesState { status: None })
+        .unwrap();
+    check(&viewer.reading(&feed).unwrap().unwrap()["body"]);
+}
+
+#[test]
 fn machines_state_filters_after_protecting_attended_work() {
     use loopflow::lf::commands::read::Read;
     use loopflow_execution::machine::client::Connection;

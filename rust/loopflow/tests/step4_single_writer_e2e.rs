@@ -1678,18 +1678,19 @@ exec {lf} server connect
     assert!(unavailable.contains(&peer.route), "{unavailable}");
     drop(viewer);
 
+    assert_eq!(
+        one(&mut Connection::open().unwrap(), machines_ready())["machines"][1],
+        cached
+    );
+    drop(laptop_server);
+    let laptop_server = MachineServer::start_with_path(lf, &laptop, &path);
     let mut fresh = Connection::open().unwrap();
-    let gone = wait_for(|| {
-        let view = one(&mut fresh, machines_ready())["machines"].take();
-        (view[1]["reading"]["kind"] == "unreachable").then(|| view[1].clone())
-    });
-    assert_eq!(gone["machine"], mini_id.as_str());
-    assert!(gone["reading"]["last_seen_at"].is_i64());
+    assert_eq!(one(&mut fresh, machines_ready())["machines"][1], cached);
     fresh
         .set_read_timeout(Some(Duration::from_secs(12)))
         .unwrap();
     let feed = fresh.subscribe(machines_ready()).unwrap();
-    next(&mut fresh, &feed, "unreachable");
+    assert_eq!(next(&mut fresh, &feed, "cached"), cached);
     let _mini_server = MachineServer::start(lf, &mini);
     fs::remove_file(homes.join("down")).unwrap();
     assert!(has_waiting(
@@ -1737,7 +1738,8 @@ exec {lf} server connect
     assert_eq!(
         all_readings
             .iter()
-            .filter(|entry| entry["reading"]["kind"] == "unreachable")
+            .filter(|entry| entry["reading"]["kind"] == "unreachable"
+                && entry["reading"]["last_seen_at"].is_i64())
             .count(),
         2,
         "{all}"

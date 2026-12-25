@@ -1,12 +1,14 @@
 use std::{collections::HashMap, path::Path};
 
+use crate::process::{os_process::run_evidence, GraphHeld, RecordedHold};
+use crate::store::ProcessIdentityEvidence;
 use loopflow_model::contract::{
     ExternalWait, FlowSource, ListedRun, Run, RunList, RunState, RunStatus, RunStep, RunStepState,
     Stop,
 };
 use loopflow_model::id::{LfProcessId, RunId, WorkId};
 use loopflow_storage::graph::{CompiledGraph, GraphNode};
-use loopflow_storage::graph_process::ExecutionResult;
+use loopflow_storage::graph_process::{Execution, ExecutionResult};
 use loopflow_storage::sqlite::runs::{RecordedStop, RunHeader, RunPosition};
 use loopflow_storage::sqlite::SqliteStore;
 
@@ -60,7 +62,7 @@ pub fn list(
     Ok(RunList { entries, next })
 }
 
-pub(super) fn reading(header: &RunHeader) -> anyhow::Result<(RunState, String)> {
+pub fn reading(header: &RunHeader) -> anyhow::Result<(RunState, String)> {
     if let RunPosition::Primary(primary) = &header.position {
         return super::primary_state(primary);
     }
@@ -72,23 +74,70 @@ pub(super) fn reading(header: &RunHeader) -> anyhow::Result<(RunState, String)> 
     Ok(match &header.position {
         RunPosition::Primary(_) => unreachable!("primary Run returned its saved position"),
         RunPosition::Ended => (RunState::Ended, format!("{name} ended.")),
-        RunPosition::Replaced => (RunState::Ended, format!("A later Run replaced {name}.")),
-        RunPosition::Standalone { waiting: true, .. } => (
-            RunState::Waiting,
-            format!("Waiting at a checkpoint on {name}."),
-        ),
-        RunPosition::Standalone { attempt, .. } => match attempt.result() {
-            ExecutionResult::Running
-                if crate::process::RecordedProcess::from(attempt).evidence()
-                    == crate::store::ProcessIdentityEvidence::Live =>
-            {
-                (RunState::Running, format!("Running {name}."))
+        RunPosition::Replaced(_) => (RunState::Ended, format!("A later Run replaced {name}.")),
+        RunPosition::Standalone {
+            attempt,
+            steps,
+            waiting,
+            saved_position,
+            ..
+        } => match run_evidence(Some(attempt), steps) {
+            ProcessIdentityEvidence::Live => (RunState::Running, format!("Running {name}.")),
+            ProcessIdentityEvidence::Unknown => (
+                RunState::Running,
+                format!("Cannot confirm whether {name} is still running."),
+            ),
+            ProcessIdentityEvidence::Dead if *waiting => (
+                RunState::Waiting,
+                format!("Waiting at a checkpoint on {name}."),
+            ),
+            ProcessIdentityEvidence::Dead if attempt.result() == ExecutionResult::Succeeded => {
+                (RunState::Ended, format!("Reached the end of {name}."))
             }
-            ExecutionResult::Succeeded => (RunState::Ended, format!("Reached the end of {name}.")),
-            ExecutionResult::Failed => (RunState::Failed, format!("{name} failed.")),
-            _ => (RunState::Interrupted, format!("{name} stopped.")),
+            ProcessIdentityEvidence::Dead => {
+                #[derive(serde::Deserialize)]
+                struct Saved {
+                    position: Option<loopflow_storage::graph::GraphPosition>,
+                }
+                let position = saved_position
+                    .as_deref()
+                    .map(serde_json::from_str::<Saved>)
+                    .transpose()?
+                    .and_then(|s| s.position);
+                let compiled: CompiledGraph = serde_json::from_str(&header.graph)?;
+                let step =
+                    position.and_then(|p| compiled.node_at(p.key).map(|node| node.label.clone()));
+                stopped(&name, step.as_deref(), Some(attempt))
+            }
         },
     })
+}
+
+pub(super) fn stopped(
+    name: &str,
+    step: Option<&str>,
+    attempt: Option<&Execution>,
+) -> (RunState, String) {
+    let at = step.map(|step| format!(" at {step}")).unwrap_or_default();
+    match attempt
+        .and_then(|a| GraphHeld::recorded(a.exit_code, a.error.as_deref().unwrap_or_default()))
+    {
+        Some(RecordedHold::Blocked(reason)) => (
+            RunState::Failed,
+            format!("{name} blocked{at}: {}.", reason.trim()),
+        ),
+        Some(RecordedHold::Held(reason)) => {
+            let separator = if reason.is_empty() { "" } else { ": " };
+            (
+                RunState::Interrupted,
+                format!("{name} held{at}{separator}{reason}."),
+            )
+        }
+        None if attempt.is_some_and(|a| a.result() == ExecutionResult::Failed) => {
+            (RunState::Failed, format!("{name} failed{at}."))
+        }
+        None => (RunState::Interrupted, format!("{name} stopped{at}.")),
+    }
 }
 
 /// `run_id` as this Machine recorded it.
@@ -169,7 +218,7 @@ fn run_in(store: &SqliteStore, run_id: &RunId) -> anyhow::Result<Option<Run>> {
         .into_iter()
         .enumerate()
         .map(|(index, step)| {
-            let (name, stop) = match step.stop {
+            let (mut name, stop) = match step.stop {
                 Some(RecordedStop::Checkpoint {
                     payload,
                     checkpoint,
@@ -201,17 +250,33 @@ fn run_in(store: &SqliteStore, run_id: &RunId) -> anyhow::Result<Option<Run>> {
                     None,
                 ),
             };
-            let step_state = match (&stop, step.ended, step.exit_code) {
+            if let Some(pass) = loopflow_storage::graph::loop_passes(&step.iterations) {
+                name.push_str(&format!(" · {pass}"));
+            }
+            let step_state = match (&stop, step.ended_at.is_some(), step.exit_code) {
                 (Some(_), false, _) if state == RunState::Ended => RunStepState::Interrupted,
                 (Some(_), false, _) => RunStepState::Waiting,
                 (Some(Stop::Checkpoint(checkpoint)), true, _) if checkpoint.answer.is_some() => {
                     RunStepState::Succeeded
                 }
-                (None | Some(Stop::ExternalWait(_)), true, Some(0)) => RunStepState::Succeeded,
+                (Some(Stop::ExternalWait(_)), true, Some(0)) => RunStepState::Succeeded,
                 (Some(_), true, _) => RunStepState::Interrupted,
-                (None, true, Some(_)) => RunStepState::Failed,
-                (None, true, None) if step.error.is_some() => RunStepState::Failed,
-                (None, true, None) => RunStepState::Interrupted,
+                (None, true, code)
+                    if matches!(
+                        GraphHeld::recorded(code, step.error.as_deref().unwrap_or_default()),
+                        Some(RecordedHold::Held(_))
+                    ) =>
+                {
+                    RunStepState::Interrupted
+                }
+                (None, true, code) => {
+                    match ExecutionResult::of(step.ended_at, code, step.error.as_deref()) {
+                        ExecutionResult::Succeeded => RunStepState::Succeeded,
+                        ExecutionResult::Failed => RunStepState::Failed,
+                        ExecutionResult::Unknown if step.error.is_some() => RunStepState::Failed,
+                        _ => RunStepState::Interrupted,
+                    }
+                }
                 (None, false, _) if state == RunState::Running => RunStepState::Running,
                 (None, false, _) => RunStepState::Interrupted,
             };
@@ -268,6 +333,144 @@ fn label_nodes(nodes: &[GraphNode], labels: &mut HashMap<u32, String>) {
 mod tests {
     use super::*;
     use crate::store::task_work::{place_moved_task_graph, TaskGraphRecord};
+
+    #[test]
+    fn surviving_step_blocks_retry_until_its_identity_is_known_dead() {
+        use crate::ops::task_execution::{
+            open_graph_execution, task_execution_blockers, TaskExecutionState,
+        };
+        use loopflow_storage::graph::GraphPosition;
+        use loopflow_storage::graph_process::{ExecutionStart, RunOwner};
+        let (home, store, work) = loopflow_storage::test_fixture::unowned_task();
+        let flow = CapturedGraph::load("feature", home.path())
+            .unwrap()
+            .unwrap();
+        let compiled = crate::graph::compiled::compile("feature", &flow.steps);
+        let attempt = LfProcessId::new();
+        let step = LfProcessId::new();
+        let start = ExecutionStart::reserved(1);
+        store
+            .record_graph(
+                &attempt,
+                &compiled,
+                Some(&work),
+                &start,
+                None,
+                None,
+                None,
+                None,
+            )
+            .unwrap();
+        let run = store.run_id_for_attempt(&attempt).unwrap().unwrap();
+        store
+            .record_graph_step(
+                &attempt,
+                &step,
+                &GraphPosition {
+                    key: compiled.steps[0].key,
+                    iterations: vec![vec![1]],
+                },
+                &start,
+            )
+            .unwrap();
+        store
+            .finish_run(RunOwner::GraphRun, &attempt, 2, Some(1), None)
+            .unwrap();
+
+        let pid = std::process::id();
+        let started = crate::process::os_process::process_started_at(pid)
+            .unwrap()
+            .unwrap();
+        for (identity, expected) in [
+            (Some(started), TaskExecutionState::Running),
+            (None, TaskExecutionState::Unknown),
+        ] {
+            store.record_graph_step_pid(&step, pid, identity).unwrap();
+            assert_eq!(
+                open_graph_execution(&store, &work).unwrap().unwrap().state,
+                expected
+            );
+            assert_eq!(task_execution_blockers(&store, &work).unwrap().len(), 1);
+            let detail = run_in(&store, &run).unwrap().unwrap();
+            assert_eq!(detail.status.state, RunState::Running);
+            assert_eq!(
+                detail.steps[0].name,
+                format!("{} · pass 2", compiled.steps[0].label)
+            );
+        }
+        // A reused PID belongs to another process.
+        store
+            .record_graph_step_pid(&step, pid, Some(started - 60))
+            .unwrap();
+        assert!(open_graph_execution(&store, &work).unwrap().is_none());
+        assert!(task_execution_blockers(&store, &work).unwrap().is_empty());
+        let detail = run_in(&store, &run).unwrap().unwrap();
+        assert_eq!(detail.status.state, RunState::Failed);
+        assert_eq!(detail.steps[0].state, RunStepState::Interrupted);
+    }
+
+    #[test]
+    fn run_and_step_distinguish_interrupt_hold_block_and_failure() {
+        use loopflow_storage::graph_process::RunOwner;
+        let (_home, store, _) = loopflow_storage::test_fixture::unowned_task();
+        for (code, error, state, step_state, sentence) in [
+            (
+                130,
+                None,
+                RunState::Interrupted,
+                RunStepState::Interrupted,
+                "build stopped.",
+            ),
+            (
+                130,
+                Some("error"),
+                RunState::Failed,
+                RunStepState::Failed,
+                "build failed.",
+            ),
+            (
+                3,
+                Some("take over."),
+                RunState::Interrupted,
+                RunStepState::Interrupted,
+                "build held: take over.",
+            ),
+            (
+                3,
+                Some("Graph is blocked: pending."),
+                RunState::Failed,
+                RunStepState::Failed,
+                "build blocked: pending.",
+            ),
+            (
+                1,
+                None,
+                RunState::Failed,
+                RunStepState::Failed,
+                "build failed.",
+            ),
+        ] {
+            let attempt = store.test_graph("build", "/repo", &[("gate", None)], None);
+            let run = store.run_id_for_attempt(&attempt).unwrap().unwrap();
+            let graph = store.graph_process(attempt.as_str()).unwrap().unwrap().0;
+            store
+                .finish_run(
+                    RunOwner::GraphStep,
+                    &graph.latest().unwrap().run.id,
+                    2,
+                    Some(code),
+                    error,
+                )
+                .unwrap();
+            store
+                .finish_run(RunOwner::GraphRun, &attempt, 2, Some(code), error)
+                .unwrap();
+            let detail = run_in(&store, &run).unwrap().unwrap();
+            assert_eq!(detail.status.state, state);
+            assert_eq!(detail.steps[0].state, step_state);
+            assert_eq!(detail.sentence, sentence);
+        }
+    }
 
     #[test]
     fn external_wait_reads_as_a_stop_with_only_its_routing_ids() {

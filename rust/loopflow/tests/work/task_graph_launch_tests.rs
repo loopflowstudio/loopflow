@@ -1272,6 +1272,15 @@ os.execv({binary}, [{binary}, *sys.argv[1:]])
         }
     }
 
+    fn primary_run_id(&self) -> String {
+        let output = self.run(&["work", "show", "INF-123", "--json"]);
+        let work: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        work["execution"]["primary_run"]["id"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    }
+
     fn status(&self) -> serde_json::Value {
         let status = self.run(&["work", "pane", "INF-123", "--json"]);
         assert!(
@@ -3362,7 +3371,9 @@ fn a_run_that_failed_after_moving_agents_starts_again_at_the_step_that_failed() 
         "- cmd: task sync --plan\n",
     )
     .unwrap();
-    task.task_run_ok(&["task", "run", "INF-123"]);
+    let id = task.primary_run_id();
+    assert!(!task.task_run(&["run", &id, "--generation", "1"]).success());
+    task.task_run_ok(&["run", &id]);
     let graphs = support::recorded_graphs(task.home.path());
     let steps = &graphs.last().unwrap().1;
     assert_eq!(steps.len(), 1);
@@ -3443,6 +3454,7 @@ fn a_held_command_stops_the_task_run_without_repeating_the_graph() {
         .unwrap(),
     );
     assert_eq!(ran.code, Some(3), "{}", ran.text);
+    task.check_run("interrupted", "held at flow show late");
     assert_eq!(support::recorded_graphs(task.home.path()).len(), 2);
     let graph = task.graph();
     assert_eq!(graph["position"]["kind"], "run");
@@ -3507,6 +3519,13 @@ fn an_interrupt_during_an_operation_stops_the_graph_before_its_next_step() {
         line.contains("Stopped") && !line.contains("ailed"),
         "{status}"
     );
+    task.check_run("interrupted", "stopped at sync --plan");
+    let id = task.primary_run_id();
+    task.task_run_ok(&["run", &id]);
+    let graphs = support::recorded_graphs(task.home.path());
+    assert_eq!(graphs.len(), 2);
+    assert_eq!(graphs[1].1.len(), 1);
+    assert_eq!(graphs[1].1[0]["label"], "sync --plan");
 }
 
 #[test]
@@ -4171,7 +4190,21 @@ fn replacing_a_parked_task_graph_keeps_its_recorded_position() {
     let waiting = &history["entries"][0];
     assert_eq!(waiting["state"], "breakpoint");
 
+    let previous = task.primary_run_id();
     task.task_run_ok(&["task", "run", "INF-123", "proof"]);
+    let current = task.primary_run_id();
+    let replaced = task.task_run(&["run", &previous]);
+    assert!(
+        !replaced.success() && replaced.text.contains(&current),
+        "{}",
+        replaced.text
+    );
+    let ended = task.task_run(&["run", &current]);
+    assert!(
+        !ended.success() && ended.text.contains("has ended"),
+        "{}",
+        ended.text
+    );
     let original = waiting["id"].as_str().unwrap();
     let detail = support::graph_run(task.home.path(), original);
     assert_eq!(detail["entry"]["state"], "completed");
@@ -4806,4 +4839,160 @@ fn an_auto_run_blocked_at_verification_waits_there_without_building_again() {
     assert_eq!(task.graph()["position"], at("end"));
     assert_eq!(stand_ins(&task).len(), 1);
     assert_eq!(support::recorded_graphs(task.home.path()).len(), 1);
+}
+
+#[test]
+fn failed_flow_retry_inside_xor_loop() {
+    let task = GraphTask::new();
+    let (repo, home) = (task.repo.path(), task.home.path());
+    let (bin, path) = crate::graph_tests::nested_retry_fixture(repo, home);
+    task.repo.stage_all();
+    task.repo.commit("Define nested retry");
+    let run = |args: &[&str]| {
+        task.ran(
+            command(repo, home, args)
+                .env("LF_BIN", bin.path().join("lf"))
+                .env("PATH", &path)
+                .output()
+                .unwrap(),
+        )
+    };
+    let failed = run(&["-b", "-a", "codex", "run", "INF-123", "retry-loop"]);
+    assert!(failed.text.contains("failed 3 times"), "{}", failed.text);
+    crate::graph_tests::finish_nested_retry(repo, home, |id| {
+        let ran = run(&["-b", "-a", "codex", "run", id]);
+        assert!(ran.success(), "{}", ran.text);
+    });
+}
+
+impl GraphTask {
+    fn check_run(&self, state: &str, sentence: &str) -> serde_json::Value {
+        let json = |args: &[&str]| {
+            let out = self.run(args);
+            serde_json::from_slice::<serde_json::Value>(&out.stdout)
+                .unwrap_or_else(|_| panic!("{args:?}: {out:?}"))
+        };
+        let work = json(&["work", "show", "INF-123", "--json"]);
+        let execution = &work["execution"];
+        let primary = &execution["primary_run"];
+        let id = primary["id"].as_str().unwrap();
+        assert_eq!(primary["state"], state, "{execution}");
+        let machine = json(&["machine", "state", "--json"]);
+        let works = machine["machines"][0]["reading"]["value"]["works"]
+            .as_array()
+            .unwrap_or_else(|| panic!("{machine}"));
+        let reading = works
+            .iter()
+            .find(|w| w["primary_run"]["id"] == id)
+            .unwrap_or_else(|| panic!("{machine}"));
+        assert_eq!(reading["primary_run"], *primary);
+        assert_eq!(reading["failed"], state == "failed");
+        let show = json(&["run", "show", id, "--json"]);
+        assert_eq!(show["status"]["state"], state, "{show}");
+        assert_eq!(reading["sentence"], show["sentence"]);
+        assert_eq!(execution["sentence"], show["sentence"]);
+        assert!(
+            show["sentence"].as_str().unwrap().contains(sentence),
+            "{show}"
+        );
+        let list = json(&["run", "ls", "--json"]);
+        assert_eq!(list["entries"][0]["run_id"], id);
+        assert_eq!(list["entries"][0]["sentence"], show["sentence"]);
+        show
+    }
+}
+
+#[test]
+fn failed_flow_retry_reconciles_landing() {
+    for merged_before_failure in [false, true] {
+        let task = GraphTask::with_tools(&[(
+            "gh",
+            r#"#!/bin/sh
+case "$*" in
+  --version) exit 0;;
+  *--cache*) exit 1;;
+  "api "*repos/fixture/repo/pulls/42)
+    [ -f "$LF_HOME/merged" ] || exit 1
+    echo observed >> "$LF_HOME/events"
+    head=$(git rev-parse HEAD)
+    echo "{\"state\":\"closed\",\"merged\":true,\"merged_at\":\"2026-07-21T19:00:00Z\",\"merge_commit_sha\":\"$head\",\"number\":42,\"html_url\":\"https://github.com/fixture/repo/pull/42\",\"head\":{\"sha\":\"$head\"}}"
+    ;;
+  "pr create"*|"pr merge"*|"api graphql"*) echo mutation >> "$LF_HOME/events"; exit 1;;
+  *) exit 1;;
+esac
+"#,
+        )]);
+        let home = task.home.path();
+        // Edit the local Flow without changing the PR head or dirtying its checkout.
+        task.repo
+            .create_file(".gitignore", ".lf/graphs/ship-proof.yaml\n");
+        task.repo.create_file(
+            ".lf/graphs/ship-proof.yaml",
+            "- cmd: flow show gate\n- cmd: land\n- cmd: flow show verified\n",
+        );
+        task.repo.stage_all();
+        task.repo.commit("Define waited landing");
+        task.publish(false);
+        task.auto_on();
+        let shim = home.join("lf");
+        crate::graph_tests::write_executable(
+            &shim,
+            &format!(
+                r#"#!/bin/sh
+case "$*" in
+  *'flow show gate'*) echo gate >> "$LF_HOME/events"; exit 0;;
+  *'flow show verified'*) echo verify >> "$LF_HOME/events"; exit 0;;
+  land*)
+    echo land >> "$LF_HOME/events"
+    if [ ! -f "$LF_HOME/retry" ]; then
+      if [ '{0}' = true ]; then touch "$LF_HOME/merged"; fi
+      exit 1
+    fi
+    if [ '{0}' = false ]; then touch "$LF_HOME/merged"; fi
+    export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=remote.origin.url GIT_CONFIG_VALUE_0=https://github.com/fixture/repo.git
+    ;;
+esac
+exec '{1}' "$@"
+"#,
+                merged_before_failure,
+                loopflow_test_support::lf_binary()
+            ),
+        );
+        let run = |args: &[&str]| {
+            task.ran(
+                command(task.repo.path(), home, args)
+                    .env("LF_BIN", &shim)
+                    .output()
+                    .unwrap(),
+            )
+        };
+        let failed = run(&["-b", "run", "INF-123", "ship-proof"]);
+        assert!(failed.text.contains("failed 3 times"), "{}", failed.text);
+        let failed = task.check_run("failed", "failed at land");
+        assert_eq!(failed["steps"].as_array().unwrap().len(), 4);
+        assert_eq!(home.join("merged").exists(), merged_before_failure);
+        task.repo
+            .create_file(".lf/graphs/ship-proof.yaml", "- cmd: flow show wrong\n");
+        fs::write(home.join("retry"), "").unwrap();
+        let id = failed["status"]["id"].as_str().unwrap();
+        let ran = run(&[
+            "-b",
+            "run",
+            if merged_before_failure { id } else { "INF-123" },
+        ]);
+        assert!(ran.success(), "{}", ran.text);
+        assert_eq!(
+            fs::read_to_string(home.join("events")).unwrap(),
+            "gate\nland\nland\nland\nland\nobserved\nverify\n"
+        );
+        let out = task.run(&["run", "show", id, "--json"]);
+        let ended: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+        assert_eq!(ended["status"]["state"], "ended", "{ended}");
+        let steps = ended["steps"].as_array().unwrap();
+        assert_eq!(&steps[..4], failed["steps"].as_array().unwrap());
+        assert_eq!(steps[4]["name"], "land");
+        assert_eq!(steps[4]["state"], "succeeded");
+        assert_eq!(steps[5]["name"], "flow show verified");
+        assert_eq!(task.state(), "done");
+    }
 }

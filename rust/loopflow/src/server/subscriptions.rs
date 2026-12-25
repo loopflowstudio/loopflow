@@ -183,33 +183,20 @@ impl Subscriptions {
         ))
     }
 
-    /// Last Machine bodies in the full reading held for active subscribers.
-    pub(super) fn held_machines(&self) -> HashMap<String, MachineState> {
-        let Ok(key) = Key::new(
+    pub(super) fn held_local(&self) -> Option<MachineState> {
+        let key = Key::new(
             &Read::MachinesState { status: None },
             SubscriptionOrigin::Local,
-        ) else {
-            return HashMap::new();
-        };
+        )
+        .ok()?;
         let reading = lock(&self.demands)
-            .get(&key)
-            .and_then(|demand| demand.latest.borrow().reading.clone());
-        let Some(entries) = reading
-            .as_ref()
-            .and_then(|r| r.frame["body"]["machines"].as_array())
-        else {
-            return HashMap::new();
-        };
-        entries
-            .iter()
-            .filter_map(|entry| {
-                let body = entry["reading"].get("value")?;
-                Some((
-                    entry["machine"].as_str()?.to_owned(),
-                    MachineState::deserialize(body).ok()?,
-                ))
-            })
-            .collect()
+            .get(&key)?
+            .latest
+            .borrow()
+            .reading
+            .clone()?;
+        // The fleet producer always puts this Machine first.
+        MachineState::deserialize(&reading.frame["body"]["machines"][0]["reading"]["value"]).ok()
     }
 
     // Ownership entries and Task moves advance the planning revision. Reuses
@@ -501,7 +488,7 @@ impl Producer {
             peers: machines,
         } = tokio::task::spawn_blocking(|| Cache::shared().read_once(roster)).await??;
         let mut peers = BTreeMap::new();
-        PeerWatch::reconcile(&mut peers, machines, &self.wake);
+        PeerWatch::reconcile(&mut peers, machines, &self.wake).await?;
         self.latest.send_modify(|latest| latest.ready = true);
 
         // Healthy peers can join the first reading. A slow handshake never holds up local state.
@@ -573,7 +560,7 @@ impl Producer {
                     };
                     if let Some(answer) = answer {
                         local = Some(resolve(&local_machine, answer, || {
-                            local.as_ref().and_then(held)
+                            local.as_ref().and_then(held).cloned()
                         }));
                         fleet_changed = true;
                     }
@@ -617,7 +604,7 @@ impl Producer {
                 local,
                 peers: machines,
             } = tokio::task::spawn_blocking(|| Cache::shared().read_once(roster)).await??;
-            let peers_changed = PeerWatch::reconcile(&mut peers, machines, &self.wake);
+            let peers_changed = PeerWatch::reconcile(&mut peers, machines, &self.wake).await?;
             fleet_changed |= peers_changed || local != local_machine;
             local_machine = local;
         }
@@ -1441,6 +1428,55 @@ mod tests {
             ServerMessage::Error { .. }
         ));
         task.await.unwrap();
+    }
+
+    #[test]
+    fn cold_fleet_keeps_the_saved_peer_reading_when_the_local_projection_fails() {
+        use crate::server::peers::tests::peer_script;
+        use loopflow_execution::machine_records::{copies_home, save_peer_reading};
+        use loopflow_execution::store::machines::{add_machine, local_machine};
+        use loopflow_model::durable::MachineId;
+
+        with_store(|store| {
+            Box::pin(async move {
+                let local = local_machine(&store).unwrap().id;
+                let peer = MachineId::new();
+                add_machine(&store, &peer, "mini", "Fixture Mini").unwrap();
+                let saved = serde_json::from_str(include_str!(
+                    "../../../../tests/fixtures/dto/contract_machine_state.json"
+                ))
+                .unwrap();
+                let home = loopflow_execution::store::lf_home_dir();
+                save_peer_reading(&home, &peer, &saved);
+                let bin = tempfile::tempdir().unwrap();
+                let _path = peer_script(bin.path(), Some(&peer), "exit 1");
+
+                store
+                    .conn
+                    .lock()
+                    .unwrap()
+                    .execute_batch(
+                        "ALTER TABLE agent_limit_recoveries RENAME TO held_agent_limit_recoveries",
+                    )
+                    .unwrap();
+
+                let registry = Arc::new(Subscriptions::default());
+                let mut consumer =
+                    Consumer::new(&registry, "cold", Read::MachinesState { status: None });
+                let frame = consumer.initial().await;
+                assert!(frame["unavailable"].is_null(), "{frame}");
+                let fleet = &frame["body"];
+                assert_eq!(fleet["machines"][0]["machine"], local.as_str());
+                assert_eq!(fleet["machines"][0]["reading"]["kind"], "unreachable");
+                assert_eq!(fleet["machines"][1]["machine"], peer.as_str());
+                assert_eq!(
+                    fleet["machines"][1]["reading"],
+                    serde_json::json!({"kind": "cached", "at": saved.observed_at, "value": saved})
+                );
+                assert_eq!(fleet["set_aside"]["state"], "unknown");
+                assert!(!copies_home(&home, &local).join("reading.json").exists());
+            })
+        });
     }
 
     #[test]

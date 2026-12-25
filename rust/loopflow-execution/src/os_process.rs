@@ -1,5 +1,7 @@
 use std::collections::HashMap;
 use std::io::{self, Read};
+use std::os::fd::OwnedFd;
+use std::os::unix::process::ExitStatusExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Output, Stdio};
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -8,6 +10,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use anyhow::{anyhow, Result};
+use rustix::process::{waitpid, Pid, WaitOptions};
 
 use crate::process::OsProcess;
 use loopflow_storage::sqlite::task_pause::StoppingSession;
@@ -36,33 +39,51 @@ pub(crate) fn collect_output(
     let stdout = child.stdout.take().expect("stdout was piped");
     let stderr = child.stderr.take().expect("stderr was piped");
     collect_pipes(
-        service::Spawned::Command(child),
-        stdout,
-        stderr,
+        child.into(),
+        [stdout.into(), stderr.into()],
         timeout,
         max_stream,
     )
 }
 
+/// Own the wait for a child started by either Command or posix_spawn.
+#[derive(Debug)]
+pub(crate) struct Spawned(Pid);
+
+impl From<Child> for Spawned {
+    fn from(child: Child) -> Self {
+        Self(Pid::from_child(&child))
+    }
+}
+
+impl Spawned {
+    fn wait(&self, options: WaitOptions) -> io::Result<Option<ExitStatus>> {
+        let result = rustix::io::retry_on_intr(|| waitpid(Some(self.0), options))?;
+        Ok(result.map(|(_, status)| ExitStatus::from_raw(status.as_raw())))
+    }
+
+    pub(crate) fn reap(self) {
+        thread::spawn(move || {
+            let _ = self.wait(WaitOptions::empty());
+        });
+    }
+}
+
 /// The child already leads its own process group (or session).
 pub(crate) fn collect_pipes(
-    mut child: service::Spawned,
-    stdout: impl Read + Send + 'static,
-    stderr: impl Read + Send + 'static,
+    child: Spawned,
+    pipes: [OwnedFd; 2],
     timeout: Duration,
     max_stream: u64,
 ) -> io::Result<Output> {
-    let group = ProcessGroupGuard::new(child.id());
+    let group = ProcessGroupGuard::new(child.0.as_raw_pid() as u32);
     let deadline = Instant::now() + timeout;
     let (sender, receiver) = mpsc::channel();
-    for (index, pipe) in [
-        (0, Box::new(stdout) as Box<dyn Read + Send>),
-        (1, Box::new(stderr)),
-    ] {
+    for (index, pipe) in pipes.into_iter().enumerate() {
         let sender = sender.clone();
         thread::spawn(move || {
             let mut bytes = Vec::new();
-            let result = pipe
+            let result = std::fs::File::from(pipe)
                 .take(max_stream + 1)
                 .read_to_end(&mut bytes)
                 .and_then(|n| {
@@ -84,7 +105,7 @@ pub(crate) fn collect_pipes(
                 streams[index] = Some(bytes?);
             }
             if status.is_none() {
-                status = child.try_wait()?;
+                status = child.wait(WaitOptions::NOHANG)?;
             }
             if let Some(status) = status {
                 if streams.iter().all(Option::is_some) {
@@ -107,7 +128,7 @@ pub(crate) fn collect_pipes(
     // Kill the owned group even if its leader has exited but descendants retain pipes.
     group.terminate();
     let cleanup_deadline = Instant::now() + Duration::from_secs(1);
-    while status.is_none() && child.try_wait()?.is_none() {
+    while status.is_none() && child.wait(WaitOptions::NOHANG)?.is_none() {
         if Instant::now() >= cleanup_deadline {
             // Retain a reaper if the OS cannot settle the killed child promptly.
             child.reap();

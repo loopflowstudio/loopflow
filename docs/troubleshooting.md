@@ -110,38 +110,22 @@ lock. Lines from binaries older than this check group as `unidentified (older lf
 
 ## macOS file access
 
-```text
-$ lf machine doctor
-...
-ok    file-access   macOS asks before agents open Desktop, Documents, or Downloads, and lists them as Loopflow. Full Disk Access is off.
-```
+If an agent gets `Operation not permitted` opening a file on Desktop or in
+Documents or Downloads, check **System Settings → Privacy & Security →
+Files & Folders → Loopflow**. Turn on the folder if you previously chose
+**Don’t Allow**.
 
-On macOS, held agent sessions launched from an installed `Loopflow.app`
-attribute protected-folder reads (`~/Desktop`, `~/Documents`, `~/Downloads`) to
-**Loopflow**—one row in **System Settings → Privacy & Security**—whether
-Desktop, `launchd`, or a CLI started the server, and across server restarts.
+Run `lf machine doctor` and look for `file-access`. An `ok` result with
+Full Disk Access off is normal. macOS asks for each folder separately, and
+doctor cannot tell which folders you allowed.
 
-The first time an agent opens one of those folders (for example when you drop a
-`~/Desktop` screenshot into Chat or a terminal), macOS asks on Loopflow's
-behalf. Per-folder consent is a complete working state, so `file-access` reports
-`ok` with Full Disk Access off.
+If doctor warns that agents run as a binary path, use the installed
+`Loopflow.app`. macOS skips folder prompts for a standalone binary, and
+Loopflow omits the System Settings link for that path.
 
-- **Re-enable a denied folder:** if an earlier prompt was answered **Don't
-  Allow** and reads fail with `Operation not permitted`, enable that folder
-  under **System Settings → Privacy & Security → Files & Folders → Loopflow**.
-- **Optional Full Disk Access** — open **Settings → Machines** (**⌘,**) in
-  Loopflow Desktop and click **Open System Settings** (or go to **System
-  Settings → Privacy & Security → Full Disk Access**) and enable **Loopflow**.
-  The **File access** row in Desktop refreshes automatically when you return.
-- **Bare binary warning:** when `lf machine doctor` warns that agents run as a
-  path outside `Loopflow.app` (for example a local Cargo build), macOS does not
-  prompt for that binary and **Settings → Machines** omits the System Settings
-  link. Use an installed `Loopflow.app` build when agents need macOS folder
-  attribution.
-
-Off macOS, `lf machine doctor` omits the `file-access` check (`"file_access": null`
-in `--json`). See [macOS file access (TCC)](security.md#macos-file-access-tcc)
-for what Full Disk Access exposes.
+For broader access, review [what Full Disk Access exposes](security.md#macos-file-access-tcc)
+before choosing **Settings → Machines → Open System Settings** in Loopflow
+Desktop and enabling **Loopflow**.
 
 ## Desktop cannot connect
 

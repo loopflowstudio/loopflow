@@ -524,10 +524,6 @@ public struct RegistryQuery: Sendable {
         try subscribe(.steerGet(steer: steerID, task: task, machine: machine))
     }
 
-    public func fileAccess() async throws -> FileAccess? {
-        try await serve(.machineFileAccess).decode(FileAccess?.self)
-    }
-
     /// Your registered Machines. This Machine appears only when a default names it.
     public func machines() async throws -> [Machine] {
         try await serve(.machineLs).decode([Machine].self)

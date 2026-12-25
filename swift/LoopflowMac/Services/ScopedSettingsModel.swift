@@ -62,9 +62,8 @@ final class ScopedSettingsModel {
     }
 
     func refreshFileAccess() async {
-        let query = RegistryQuery(serve: { [location] in try await ServerClient.read($0, location: location) })
         do {
-            let access = try await query.fileAccess()
+            let access = try await ServerClient.read(.machineFileAccess, location: location).decode(FileAccess?.self)
             if !Task.isCancelled { fileAccess = .success(access) }
         } catch {
             if !Task.isCancelled { fileAccess = .failure(error) }

@@ -840,18 +840,17 @@ Pane-over-window sharing such as **⌘[** for window Back and Files’ Previous
 File Location displays `Also used by <Title>`. Newly captured shortcuts include
 Command, Control, or Option to keep them clear of typing.
 **Mobile** shows a green dot and pairing code when
-[phone access](server.md#phone-access) is ready. On macOS, **Machines** starts
-with a **File access** row for this Mac showing which application macOS
-attributes held agent sessions to and whether Full Disk Access is on.
-Installed copies show **Loopflow**. A local build can show the launching
-terminal or a binary path. Search for *File access*, *Full Disk Access*,
-*Desktop*, or *Privacy*. Per-folder prompts for Desktop, Documents, and
-Downloads work without Full Disk Access. When Full Disk Access is off for
-`Loopflow.app`, **Open System Settings** jumps to
-**Privacy & Security → Full Disk Access**, and the row refreshes automatically
-when you return to Desktop. While **Machines** is open,
-it checks up to four registered identities at once and distinguishes
-connection errors from ended rentals.
+[phone access](server.md#phone-access) is ready.
+
+**Machines → File access** shows which app macOS associates with agents on
+this Mac and whether [Full Disk Access](security.md#macos-file-access-tcc)
+is on. Search for *File access*, *Full Disk Access*, *Desktop*, or *Privacy*.
+When access is off for the app, **Open System Settings** takes you to
+**Privacy & Security → Full Disk Access**. The row refreshes when you return
+to Desktop.
+
+While **Machines** is open, it checks up to four registered identities at
+once and distinguishes connection errors from ended rentals.
 
 ## Loopflow Mobile
 

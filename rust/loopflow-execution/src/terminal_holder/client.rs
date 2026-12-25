@@ -264,8 +264,12 @@ pub(crate) fn probe_file_access() -> Result<loopflow_model::contract::FileAccess
     let (stderr, err) = io::pipe()?;
     crate::observe::record_spawn();
     let child = Service::FileAccess.spawn(&executable, out.into(), err.into())?;
-    let output =
-        crate::os_process::collect_pipes(child, stdout, stderr, Duration::from_secs(3), 64 * 1024)?;
+    let output = crate::os_process::collect_pipes(
+        child,
+        [stdout.into(), stderr.into()],
+        Duration::from_secs(3),
+        64 * 1024,
+    )?;
     if !output.status.success() {
         bail!("lf holder file-access exited with {}", output.status);
     }
@@ -298,10 +302,22 @@ fn spawn(executable: &Path) -> Result<Option<String>> {
 
 #[cfg(test)]
 mod tests {
+    use std::fs::{self, Permissions};
     use std::os::unix::fs::PermissionsExt;
+    use std::path::Path;
 
     use super::spawn;
     use crate::terminal_host::HOST_CONTEXT;
+
+    fn write_helper(path: &Path, command: &str, script: &str) {
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(
+            path,
+            format!("#!/bin/sh\n[ \"$*\" = 'holder {command}' ] || exit 1\n{script}\n"),
+        )
+        .unwrap();
+        fs::set_permissions(path, Permissions::from_mode(0o755)).unwrap();
+    }
 
     #[cfg(target_os = "macos")]
     #[test]
@@ -309,12 +325,12 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let current = dir.path().join("lf");
         let helper = dir.path().join("Test.app/Contents/MacOS/lf");
-        std::fs::create_dir_all(helper.parent().unwrap()).unwrap();
-        std::fs::write(&current, b"first").unwrap();
-        std::fs::copy(&current, &helper).unwrap();
+        fs::create_dir_all(helper.parent().unwrap()).unwrap();
+        fs::write(&current, b"first").unwrap();
+        fs::copy(&current, &helper).unwrap();
         assert!(!super::matching_helper(&current, &current));
         assert!(super::matching_helper(&helper, &current));
-        std::fs::write(&helper, b"other").unwrap();
+        fs::write(&helper, b"other").unwrap();
         assert!(!super::matching_helper(&helper, &current));
     }
 
@@ -322,12 +338,12 @@ mod tests {
     #[test]
     fn holder_responsibility_across_server_exit() {
         use crate::file_access::responsible_pid;
-        use std::{env, fs, process};
+        use std::{env, process};
 
         // Run the launcher in a separate process so we can observe its surviving
         // holder from here after the launcher has exited.
         if let Some(helper) = env::var_os("TEST_HOLDER_LAUNCHER") {
-            let helper = std::path::Path::new(&helper);
+            let helper = Path::new(&helper);
             let pid: u32 = spawn(helper).unwrap().unwrap().parse().unwrap();
             let before = responsible_pid(pid).unwrap();
             let parent = responsible_pid(process::id()).unwrap();
@@ -346,15 +362,10 @@ mod tests {
             } else {
                 "lf"
             });
-            fs::create_dir_all(helper.parent().unwrap()).unwrap();
-            fs::write(
-                &helper,
-                "#!/bin/sh\n[ \"$*\" = 'holder run' ] || exit 1\necho $$ $$\nexec /bin/sleep 10\n",
-            )
-            .unwrap();
-            fs::set_permissions(&helper, fs::Permissions::from_mode(0o755)).unwrap();
+            write_helper(&helper, "run", "echo $$ $$\nexec /bin/sleep 10");
             let status = process::Command::new(env::current_exe().unwrap())
                 .args(["--exact", std::thread::current().name().unwrap()])
+                .env("LF_HOME", dir.path())
                 .env("TEST_HOLDER_LAUNCHER", &helper)
                 .status()
                 .unwrap();
@@ -362,10 +373,7 @@ mod tests {
             let [pid, before, parent]: [u32; 3] =
                 serde_json::from_slice(&fs::read(helper.with_extension("json")).unwrap()).unwrap();
             let after = responsible_pid(pid);
-            // SAFETY: the fixture reported its own pid and sleeps until stopped.
-            unsafe {
-                libc::kill(pid as libc::pid_t, libc::SIGKILL);
-            }
+            crate::platform::kill_process(pid);
             if bundled {
                 assert_eq!(before, pid);
                 assert_eq!(after, Some(pid));
@@ -380,30 +388,25 @@ mod tests {
     #[test]
     fn file_access_refreshes_on_return_and_failed_probes_are_unknown() {
         use crate::file_access::read;
-        use loopflow_model::contract::{FileAccess, FileAccessSubject};
+        use loopflow_model::contract::{FileAccess, FileAccessSubject, FullDiskAccess};
 
         let cache = std::sync::Arc::new(crate::observe::Cache::default());
         let dir = tempfile::tempdir().unwrap();
         let executable = dir.path().join("Test.app/Contents/MacOS/lf");
-        std::fs::create_dir_all(executable.parent().unwrap()).unwrap();
+        let access = FileAccess::new(
+            FileAccessSubject::App {
+                name: "Test".into(),
+                bundle_path: "/Test.app".into(),
+            },
+            FullDiskAccess::NotGranted,
+        );
+        let json = serde_json::to_string(&access).unwrap();
+        write_helper(&executable, "file-access", &format!("echo '{json}'"));
         super::HOLDER_EXECUTABLE.set(Some(executable.clone()));
-        let cases: Vec<FileAccess> = serde_json::from_str(include_str!(
-            "../../../../tests/fixtures/dto/contract_file_access.json"
-        ))
-        .unwrap();
-        std::fs::write(
-            &executable,
-            format!(
-                "#!/bin/sh\n[ \"$*\" = 'holder file-access' ] || exit 1\necho '{}'\n",
-                serde_json::to_string(&cases[0]).unwrap()
-            ),
-        )
-        .unwrap();
-        std::fs::set_permissions(&executable, std::fs::Permissions::from_mode(0o755)).unwrap();
         cache.read_once(|| {
-            assert_eq!(read().as_ref(), Some(&cases[0]));
-            std::fs::remove_file(&executable).unwrap();
-            assert_eq!(read().as_ref(), Some(&cases[0]));
+            assert_eq!(read().as_ref(), Some(&access));
+            fs::remove_file(&executable).unwrap();
+            assert_eq!(read().as_ref(), Some(&access));
         });
         assert_eq!(
             cache.read_once(read).unwrap().subject,
@@ -420,17 +423,15 @@ mod tests {
             std::env::set_var(name, "caller");
         }
         let executable = ledger.home().join("lf");
-        std::fs::write(
+        let names = HOST_CONTEXT.join(" ");
+        write_helper(
             &executable,
-            format!(
-                "#!/bin/sh\n\
-                 for name in {}; do printenv \"$name\" >/dev/null && exit 1; done\n\
-                 printf '%s fixture-build\\n' \"$$\"\n",
-                HOST_CONTEXT.join(" ")
+            "run",
+            &format!(
+                r#"for name in {names}; do printenv "$name" >/dev/null && exit 1; done
+echo $$ fixture-build"#
             ),
-        )
-        .unwrap();
-        std::fs::set_permissions(&executable, std::fs::Permissions::from_mode(0o755)).unwrap();
+        );
         assert_eq!(
             spawn(&executable).unwrap().as_deref(),
             Some("fixture-build")

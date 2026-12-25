@@ -4,9 +4,9 @@
 use std::io;
 use std::os::fd::OwnedFd;
 use std::path::Path;
-use std::process::{Child, Command, ExitStatus};
+use std::process::Command;
 
-use super::detached;
+use super::{detached, Spawned};
 
 #[derive(Debug)]
 pub(crate) enum Service<'a> {
@@ -57,57 +57,18 @@ impl Service<'_> {
             .stdout(stdout)
             .stderr(stderr)
             .spawn()
-            .map(Spawned::Command)
-    }
-}
-
-/// posix_spawn returns a pid that std cannot turn into a Child. Keep exactly
-/// one owner of the wait in either case.
-#[derive(Debug)]
-pub(crate) enum Spawned {
-    Command(Child),
-    #[cfg(target_os = "macos")]
-    App(libc::pid_t),
-}
-
-impl Spawned {
-    pub(crate) fn id(&self) -> u32 {
-        match self {
-            Self::Command(child) => child.id(),
-            #[cfg(target_os = "macos")]
-            Self::App(pid) => *pid as u32,
-        }
-    }
-
-    pub(super) fn try_wait(&mut self) -> io::Result<Option<ExitStatus>> {
-        match self {
-            Self::Command(child) => child.try_wait(),
-            #[cfg(target_os = "macos")]
-            Self::App(pid) => macos::wait(*pid, libc::WNOHANG),
-        }
-    }
-
-    pub(crate) fn reap(mut self) {
-        std::thread::spawn(move || match &mut self {
-            Self::Command(child) => {
-                let _ = child.wait();
-            }
-            #[cfg(target_os = "macos")]
-            Self::App(pid) => {
-                let _ = macos::wait(*pid, 0);
-            }
-        });
+            .map(Spawned::from)
     }
 }
 
 #[cfg(target_os = "macos")]
 mod macos {
     use super::*;
+    use rustix::process::Pid;
     use std::ffi::CString;
     use std::fs::File;
     use std::os::fd::AsRawFd;
     use std::os::unix::ffi::OsStrExt;
-    use std::os::unix::process::ExitStatusExt;
     use std::ptr;
 
     unsafe extern "C" {
@@ -140,12 +101,7 @@ mod macos {
         let env = command
             .get_envs()
             .filter_map(|(key, value)| Some((key, value?)))
-            .map(|(key, value)| {
-                let mut pair = key.to_owned();
-                pair.push("=");
-                pair.push(value);
-                CString::new(pair.as_bytes())
-            })
+            .map(|(key, value)| CString::new([key.as_bytes(), b"=", value.as_bytes()].concat()))
             .collect::<Result<Vec<_>, _>>()?;
         let cwd = command
             .get_current_dir()
@@ -168,23 +124,6 @@ mod macos {
         if error != 0 {
             return Err(io::Error::from_raw_os_error(error));
         }
-        Ok((pid != 0).then_some(Spawned::App(pid)))
-    }
-
-    pub(super) fn wait(pid: libc::pid_t, flags: libc::c_int) -> io::Result<Option<ExitStatus>> {
-        let mut status = 0;
-        loop {
-            // SAFETY: wait for this owned child only, with a live status buffer.
-            match unsafe { libc::waitpid(pid, &mut status, flags) } {
-                0 => return Ok(None),
-                -1 => {
-                    let error = io::Error::last_os_error();
-                    if error.kind() != io::ErrorKind::Interrupted {
-                        return Err(error);
-                    }
-                }
-                _ => return Ok(Some(ExitStatus::from_raw(status))),
-            }
-        }
+        Ok(Pid::from_raw(pid).map(Spawned))
     }
 }

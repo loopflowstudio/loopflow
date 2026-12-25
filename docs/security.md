@@ -50,43 +50,26 @@ user can; the execution boundary above is the only containment. See
 
 ## macOS file access (TCC)
 
+**Full Disk Access is optional.** With it off, macOS asks separately for
+Desktop, Documents, and Downloads on first access. Enabling it for Loopflow
+also lets agent commands read protected data such as Mail, Messages, and
+Safari history. See [how to restore access to one folder](troubleshooting.md#macos-file-access).
+
+The installed app starts each holder with its own process responsibility.
+macOS attributes its agents to **Loopflow** whether Desktop, `launchd`, or
+the CLI started the server. That attribution survives a server restart.
+A standalone build can inherit the launching terminal’s permissions.
+
 ```bash
 lf machine doctor --json | jq .file_access
 ```
 
-```json
-{
-  "subject": { "kind": "app", "name": "Loopflow", "bundle_path": "/Applications/Loopflow.app" },
-  "full_disk": "not_granted",
-  "sentence": "macOS asks before agents open Desktop, Documents, or Downloads, and lists them as Loopflow. Full Disk Access is off.",
-  "warning": false,
-  "settings_url": "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_AllFiles"
-}
-```
-
-On macOS, held agent sessions launched from an installed `Loopflow.app`
-disclaim their caller's process responsibility so macOS attributes
-protected-folder reads (`~/Desktop`, `~/Documents`, `~/Downloads`) to
-**Loopflow** instead of whichever terminal started `lf`, and keeps that
-attribution across server restarts. Doctor and Settings share the same
-`warning` value. It is true when macOS attributes access to a bare binary
-or the probe cannot verify the app or its Full Disk Access status.
-
-- **Per-folder consent is sufficient.** macOS prompts on Loopflow's behalf the
-  first time an agent opens Desktop, Documents, or Downloads. `lf machine doctor`
-  reports `ok` without Full Disk Access.
-- **Full Disk Access is optional, never required.** Loopflow reports whether it
-  is enabled and links to **System Settings → Privacy & Security → Full Disk
-  Access** from **Settings → Machines**, but turning it on lets every agent
-  command read Mail, Messages, Safari history, and other TCC-protected data
-  under your macOS account.
-- **Bare binaries** such as a local Cargo build can inherit the launching
-  terminal's permissions. Doctor names the responsible app while it lives.
-  When macOS attributes access to the binary itself, doctor warns and
-  `settings_url` is `null`.
-- **Silent status checks.** The probe opens the account's TCC database
-  read-only and closes it without reading records. It leaves Desktop,
-  Documents, and Downloads untouched. Off macOS, `file_access` is `null`.
+Doctor and Settings probe a new holder. The probe opens the account’s TCC
+database read-only and closes it without reading records or triggering folder
+prompts. `subject` identifies the responsible app or binary. `full_disk`
+reports the grant. Doctor and Settings warn if the subject is a bare binary
+or either result is unknown. Only app readings include a System Settings link.
+Off macOS, `file_access` is `null`.
 
 ## Credentials over SSH
 

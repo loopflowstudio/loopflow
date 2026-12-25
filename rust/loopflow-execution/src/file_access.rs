@@ -24,11 +24,8 @@ mod macos {
 
     use loopflow_model::contract::{FileAccess, FileAccessSubject, FullDiskAccess};
 
-    use crate::installation::{account_home, is_retired_bundle};
+    use crate::installation::{account_home, is_live_app_bundle};
     use crate::process::OsProcess;
-
-    const SETTINGS: &str =
-        "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_AllFiles";
 
     unsafe extern "C" {
         fn lf_responsible_pid(pid: libc::pid_t) -> libc::pid_t;
@@ -41,8 +38,9 @@ mod macos {
 
     pub(crate) fn probe() -> Option<FileAccess> {
         Some(
-            crate::terminal_holder::client::probe_file_access()
-                .unwrap_or_else(|_| reading(FileAccessSubject::Unknown, FullDiskAccess::Unknown)),
+            crate::terminal_holder::client::probe_file_access().unwrap_or_else(|_| {
+                FileAccess::new(FileAccessSubject::Unknown, FullDiskAccess::Unknown)
+            }),
         )
     }
 
@@ -67,7 +65,7 @@ mod macos {
             }
             Err(_) => FullDiskAccess::Unknown,
         };
-        reading(subject, full_disk)
+        FileAccess::new(subject, full_disk)
     }
 
     fn access_from_open(result: io::Result<()>) -> FullDiskAccess {
@@ -81,9 +79,11 @@ mod macos {
     }
 
     fn subject_for(executable: &Path) -> FileAccessSubject {
-        if let Some(bundle) = executable.ancestors().skip(1).find(|path| {
-            path.extension().is_some_and(|ext| ext == "app") && !is_retired_bundle(path)
-        }) {
+        if let Some(bundle) = executable
+            .ancestors()
+            .skip(1)
+            .find(|path| is_live_app_bundle(path))
+        {
             let name = display_name(bundle).unwrap_or_else(|| {
                 bundle
                     .file_stem()
@@ -111,31 +111,6 @@ mod macos {
         unsafe {
             lf_bundle_display_name(path.as_ptr(), name.as_mut_ptr(), name.len())
                 .then(|| CStr::from_ptr(name.as_ptr()).to_string_lossy().into_owned())
-        }
-    }
-
-    fn reading(subject: FileAccessSubject, full_disk: FullDiskAccess) -> FileAccess {
-        let sentence = match &subject {
-            FileAccessSubject::App { name, .. } => match full_disk {
-                FullDiskAccess::Granted => format!("macOS lists agents as {name}. Full Disk Access is on."),
-                FullDiskAccess::NotGranted => format!("macOS asks before agents open Desktop, Documents, or Downloads, and lists them as {name}. Full Disk Access is off."),
-                _ => format!("macOS attributes agents to {name}, but Full Disk Access could not be verified."),
-            },
-            FileAccessSubject::Binary { path } => format!("Agents run as {path}. macOS lists this binary separately from Loopflow and does not prompt for folder access."),
-            _ => "Could not determine which application macOS attributes agents to.".into(),
-        };
-        let app = matches!(subject, FileAccessSubject::App { .. });
-        let warning = !app
-            || !matches!(
-                full_disk,
-                FullDiskAccess::Granted | FullDiskAccess::NotGranted
-            );
-        FileAccess {
-            subject,
-            full_disk,
-            sentence,
-            warning,
-            settings_url: app.then(|| SETTINGS.to_owned()),
         }
     }
 
@@ -182,20 +157,6 @@ mod macos {
                 subject_for(retired),
                 FileAccessSubject::Binary { .. }
             ));
-        }
-
-        #[test]
-        fn only_app_readings_offer_system_settings() {
-            let cases: Vec<FileAccess> = serde_json::from_str(include_str!(
-                "../../../tests/fixtures/dto/contract_file_access.json"
-            ))
-            .unwrap();
-            for expected in cases {
-                assert_eq!(
-                    reading(expected.subject.clone(), expected.full_disk),
-                    expected
-                );
-            }
         }
     }
 }

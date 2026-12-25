@@ -1064,11 +1064,7 @@ fn personal_file_layers(
             crate::observe::exists(&repo.join(".git"));
             let private = files::private_file(repo)
                 .map_err(|error| LoadError::InvalidGraph(error.to_string()))?;
-            let file = private
-                .trusted_path()
-                .map(load_yaml_file)
-                .transpose()?
-                .flatten();
+            let file = private.load()?;
             Ok::<_, LoadError>((private, file))
         })
         .transpose()?;
@@ -1187,12 +1183,7 @@ pub fn resolved_standalone(
     let outside = settings::outside()?;
     let mut layers = global_file_layers(&outside)?;
     let private = files::private_file_without_migration(directory);
-    if let Some(file) = private
-        .trusted_path()
-        .map(load_yaml_file)
-        .transpose()?
-        .flatten()
-    {
+    if let Some(file) = private.load()? {
         layers.declarations.extend(private_repository_layers(
             &private.path,
             file,

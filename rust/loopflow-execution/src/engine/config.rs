@@ -215,19 +215,19 @@ pub fn theme(value: Option<&str>) -> Result<ThemeDeclaration> {
     if let Some(value) = value {
         let parsed = crate::config::settings::parse_value("theme", value)?;
         crate::config::files::edit(
-            &address.path,
+            &address.file.path,
             &["theme"],
             Some(parsed),
             crate::config::keys::Root::General,
         )?;
     }
-    let raw = crate::config::files::read(&address.path)?;
+    let raw = address.read()?;
     let entries = edit::Setting::catalogued(&address, "theme").entries(&raw)?;
     Ok(ThemeDeclaration {
         declaration: Declaration {
             key: "theme".into(),
             value: raw.get("theme").cloned().unwrap_or(Value::Null),
-            path: address.path,
+            path: address.file.path,
             lifecycle: crate::config::catalog::definition("theme")
                 .expect("theme is catalogued")
                 .lifecycle,
@@ -375,13 +375,6 @@ fn work_address(
     let work = saved
         .filter(|work| !work.is_repository())
         .map(|work| &work.id);
-    let private = if local {
-        Some(files::private_file(repository.context(
-            "this Work has no repository checkout on this Machine",
-        )?)?)
-    } else {
-        None
-    };
     Ok(ResolvedDestination {
         repository: repository.map(Path::to_owned),
         wave: work.map(ToString::to_string),
@@ -399,13 +392,16 @@ fn work_address(
         } else {
             SettingScope::Repository
         },
-        ignored_private: private.as_ref().and_then(|file| file.ignored.clone()),
-        path: if let Some(file) = private {
-            file.path
+        file: if local {
+            files::private_file(
+                repository.context("this Work has no repository checkout on this Machine")?,
+            )?
         } else {
-            saved
-                .map(|work| work_locator(&work.id))
-                .unwrap_or_else(|| PathBuf::from("work_settings"))
+            files::SettingsFile::trusted(
+                saved
+                    .map(|work| work_locator(&work.id))
+                    .unwrap_or_else(|| PathBuf::from("work_settings")),
+            )
         },
     })
 }
@@ -633,7 +629,7 @@ fn stored_declaration(
     } else {
         let path = saved
             .map(|work| settings::work_locator(&work.id))
-            .unwrap_or_else(|| destination.path.clone());
+            .unwrap_or_else(|| destination.file.path.clone());
         (
             path,
             serde_yaml_ng::to_value(saved.map(|work| &work.values))?,
@@ -689,7 +685,7 @@ fn file_declaration(
     let mut parts: Vec<_> = destination.prefix.iter().map(String::as_str).collect();
     parts.extend(key.split('.'));
     let root = crate::config::keys::Root::General;
-    let path = &destination.path;
+    let path = &destination.file.path;
     if edit.is_write() {
         if let Some(repository) = &destination.repository {
             export_existing_local_settings(repository)?;
@@ -706,7 +702,7 @@ fn file_declaration(
         _ => None,
     };
     Ok(Declaration {
-        path: destination.path.clone(),
+        path: destination.file.path.clone(),
         key: canonical.unwrap_or_else(|| crate::config::keys::canonical(&parts, root).join(".")),
         value,
         lifecycle: crate::config::catalog::definition(&preference.join("."))
@@ -734,7 +730,7 @@ fn tracker_declaration(
     edit: SettingEdit<'_>,
 ) -> Result<Declaration> {
     use crate::config::{files, keys};
-    let path = &destination.path;
+    let path = &destination.file.path;
     anyhow::ensure!(
         crate::config::catalog::tracker_field(fields),
         "unknown tracker setting {}",
@@ -1203,7 +1199,7 @@ forward: {env: [EXAMPLE_NAME]}
             let error = super::checked_edit(&destination, key, &[], &change).unwrap_err();
             assert!(error.to_string().contains("missing-graph"), "{error}");
         }
-        assert!(!destination.resolve().unwrap().path.exists());
+        assert!(!destination.resolve().unwrap().file.path.exists());
     }
 
     #[test]

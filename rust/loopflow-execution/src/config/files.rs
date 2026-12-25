@@ -45,25 +45,43 @@ pub struct IgnoredPrivateFile {
 }
 
 #[derive(Debug)]
-pub struct PrivateFile {
+pub struct SettingsFile {
     pub path: PathBuf,
     pub ignored: Option<IgnoredPrivateFile>,
 }
 
-impl PrivateFile {
-    pub(super) fn trusted_path(&self) -> Option<&Path> {
-        self.ignored.is_none().then_some(&self.path)
+impl SettingsFile {
+    pub(crate) fn trusted(path: PathBuf) -> Self {
+        Self {
+            path,
+            ignored: None,
+        }
+    }
+
+    fn source(&self) -> Result<SettingsSource> {
+        if self.ignored.is_some() {
+            return Ok(SettingsSource {
+                path: self.path.clone(),
+                text: String::new(),
+            });
+        }
+        SettingsSource::read(&self.path)
+    }
+
+    pub(super) fn load(&self) -> Result<Option<super::PersonalFile>, super::LoadError> {
+        if self.ignored.is_some() {
+            return Ok(None);
+        }
+        super::load_yaml_file(&self.path)
     }
 
     pub(super) fn read(&self) -> Result<Value> {
-        match self.trusted_path() {
-            Some(path) => read(path),
-            None => Ok(Value::Mapping(Default::default())),
-        }
+        let source = self.source()?;
+        Ok(source.preferences())
     }
 }
 
-fn inspect_private_file(root: &Path, writing: bool) -> PrivateFile {
+fn inspect_private_file(root: &Path, writing: bool) -> SettingsFile {
     use crate::observe;
     use IgnoredPrivateReason::*;
     let path = root.join(PRIVATE_FILE);
@@ -95,15 +113,15 @@ fn inspect_private_file(root: &Path, writing: bool) -> PrivateFile {
             ),
         }
     };
-    PrivateFile { path, ignored }
+    SettingsFile { path, ignored }
 }
 
-pub(super) fn private_file_without_migration(root: &Path) -> PrivateFile {
+pub(super) fn private_file_without_migration(root: &Path) -> SettingsFile {
     inspect_private_file(root, false)
 }
 
 /// Linked checkouts share the main checkout's private file.
-pub fn private_file(repo: &Path) -> Result<PrivateFile> {
+pub fn private_file(repo: &Path) -> Result<SettingsFile> {
     let root = match crate::git::worktree_root(repo) {
         Ok(_) => crate::git::worktrees::main_repo_root(repo)?,
         Err(_) => repo.to_owned(),
@@ -189,8 +207,7 @@ pub enum Destination {
 
 #[derive(Debug)]
 pub struct ResolvedDestination {
-    pub ignored_private: Option<IgnoredPrivateFile>,
-    pub path: PathBuf,
+    pub file: SettingsFile,
     pub prefix: Vec<String>,
     pub source: super::ConfigSource,
     pub scope: super::settings::SettingScope,
@@ -215,15 +232,13 @@ pub(crate) const SHARED_READ_ONLY: &str =
 
 impl ResolvedDestination {
     pub(crate) fn read(&self) -> Result<Value> {
-        if self.ignored_private.is_some() {
-            return Ok(Value::Mapping(Default::default()));
-        }
         if self.source == super::ConfigSource::Repository {
-            let mut document = parse_document(&read_text(&self.path)?, &self.path)?;
+            let source = self.file.source()?;
+            let mut document = parse_document(&source.text, &source.path)?;
             super::keys::fold(&mut document);
             Ok(document)
         } else {
-            read(&self.path)
+            self.file.read()
         }
     }
 
@@ -283,7 +298,7 @@ impl Destination {
     pub(crate) fn editable(&self) -> Result<Editable> {
         ensure!(!self.is_shared(), SHARED_READ_ONLY);
         let address = self.resolve()?;
-        if let Some(ignored) = address.ignored_private {
+        if let Some(ignored) = address.file.ignored {
             anyhow::bail!(ignored.message);
         }
         Ok(Editable(address))
@@ -293,8 +308,7 @@ impl Destination {
         let (repository, wave, source) = match self {
             Self::PersonalGlobal {} => {
                 return Ok(ResolvedDestination {
-                    ignored_private: None,
-                    path: super::global_config_path(),
+                    file: SettingsFile::trusted(super::global_config_path()),
                     prefix: vec![],
                     source: ConfigSource::Personal,
                     scope: SettingScope::Global,
@@ -318,24 +332,20 @@ impl Destination {
         } else {
             SettingScope::Repository
         };
-        let (path, ignored_private, prefix) = if source == ConfigSource::Personal {
-            let file = private_file(&repository)?;
-            (file.path, file.ignored,
-                wave.as_deref()
-                    .map(|wave| -> Result<Vec<String>> {
-                        let id = wave_key(&repository, wave)?
-                            .with_context(|| format!("Wave {wave} needs its authored id before private settings can follow it through renames"))?;
-                        Ok(vec!["waves".into(), id])
-                    })
-                    .transpose()?
-                    .unwrap_or_default(),
-            )
+        let file = if source == ConfigSource::Personal {
+            private_file(&repository)?
         } else {
-            (repository.join(".lf/config.yaml"), None, vec![])
+            SettingsFile::trusted(repository.join(".lf/config.yaml"))
+        };
+        let prefix = if let Some(wave) = &wave {
+            let id = wave_key(&repository, wave)?
+                .with_context(|| format!("Wave {wave} needs its authored id before private settings can follow it through renames"))?;
+            vec!["waves".into(), id]
+        } else {
+            vec![]
         };
         Ok(ResolvedDestination {
-            ignored_private,
-            path,
+            file,
             prefix,
             source,
             scope,
@@ -490,6 +500,12 @@ impl SettingsSource {
         })
     }
 
+    fn preferences(&self) -> Value {
+        let mut document = Value::Mapping(super::reader::parse(&self.text, &self.path));
+        super::keys::fold(&mut document);
+        document
+    }
+
     pub(crate) fn write(&self, text: &str) -> Result<()> {
         let path = &self.path;
         if path.ends_with(PRIVATE_FILE) {
@@ -512,9 +528,7 @@ impl SettingsSource {
 /// Read an authored configuration mapping in the typed layout, whichever
 /// spellings it uses; absent or empty files are empty mappings.
 pub fn read(path: &Path) -> Result<Value> {
-    let mut document = Value::Mapping(super::reader::parse(&read_text(path)?, path));
-    super::keys::fold(&mut document);
-    Ok(document)
+    Ok(SettingsSource::read(path)?.preferences())
 }
 
 pub(crate) fn parse_document(text: &str, path: &Path) -> Result<Value> {
@@ -900,7 +914,7 @@ pub(crate) fn copy_wave(
 ) -> Result<Option<Value>> {
     let source = private_file(source)?;
     let target = private_file(target)?.path;
-    if source.path == target || source.ignored.is_some() {
+    if source.path == target {
         return Ok(None);
     }
     let value = source

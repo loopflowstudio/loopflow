@@ -256,7 +256,7 @@ impl<'a> Setting<'a> {
             Error::conflict(format!(
                 "{} changed in {}; refresh before editing",
                 self.key,
-                self.destination.path.display()
+                self.destination.file.path.display()
             ))
         );
         match change {
@@ -304,7 +304,7 @@ impl<'a> Setting<'a> {
 impl super::Editable {
     pub(crate) fn apply(&self, key: &str, expected: &[Entry], change: &Change) -> Result<Applied> {
         let setting = Setting::catalogued(self, key);
-        super::update(&self.path, |document| {
+        super::update(&self.file.path, |document| {
             setting
                 .prepare(document, expected, change)
                 .map_err(|error| Error::refused(&error, ErrorCode::Invalid).into())
@@ -338,14 +338,7 @@ pub(crate) struct Document {
 
 impl Document {
     pub fn read(destination: &ResolvedDestination) -> Result<Self> {
-        let original = if destination.ignored_private.is_some() {
-            SettingsSource {
-                path: destination.path.clone(),
-                text: String::new(),
-            }
-        } else {
-            SettingsSource::read(&destination.path)?
-        };
+        let original = destination.file.source()?;
         let value = parse_document(&original.text, &original.path)
             .with_context(|| format!("Read {}", original.path.display()))?;
         Ok(Self { original, value })
@@ -395,7 +388,7 @@ mod tests {
             repository: repo.path().into(),
         };
         let address = personal.editable().unwrap();
-        let path = &address.path;
+        let path = &address.file.path;
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         let original = "diff: true\ncontext: [README.md] # always include\n";
         std::fs::write(path, original).unwrap();

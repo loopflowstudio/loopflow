@@ -311,12 +311,6 @@ When `lf config explain` targets Work in another registered repository, it reads
 the repository has no checkout here, the `.lf/config.yaml` layer is omitted and
 stderr prints `repository <name> has no checkout on this Machine`.
 
-If the inspected checkout's `.lf/config.local.yaml` is
-[ignored as untrusted](#untrusted-local-settings-files), `lf config` and
-`lf config show` print a notice explaining why (and populate
-`ignored_private_file` in `--json`), and `lf config explain` prints the notice
-on stderr.
-
 For `machine.tasks` and `machine.session`, the effective value is the Machine
 ID. The explanation layers still show the declared alias.
 
@@ -354,48 +348,27 @@ supply its value. **Reset** removes the key.
 
 ### Untrusted local settings files
 
-`.lf/config.local.yaml` holds personal, Machine-local overrides and is excluded
-from Git. Because a branch can still ship a file or symlink at that path (or at
-`.lf`), Loopflow ignores `.lf/config.local.yaml` for every key — including
-`machine`, `scratch.backup`, and nested `waves:` overrides — whenever the file
-is:
-
-- tracked by Git (staged or committed, including ASCII case variants such as
-  `.lf/CONFIG.LOCAL.YAML` on case-insensitive filesystems),
-- a symlink (live or broken),
-- inside a symlinked `.lf` directory, or
-- unverified because Git cannot determine whether it is tracked (fail closed).
-
-An untrusted file takes no effect in local runs, standalone launches, Machine
-placement reads, or forwarded remote profiles, and `lf config set --local`
-refuses to write to it (including when `.lf` is a symlink before the file
-exists, or when a deleted path is still in Git's index).
-
-```bash
-$ lf config show
-Notice: Private settings file is tracked by Git and ignored (/path/to/repo/.lf/config.local.yaml)
-# ... effective settings ...
-
-$ lf config --json | jq '.ignored_private_file'
-{
-  "path": "/path/to/repo/.lf/config.local.yaml",
-  "reason": "tracked",
-  "message": "Private settings file is tracked by Git and ignored (/path/to/repo/.lf/config.local.yaml)"
-}
-
-$ lf config set --local agent codex
-Error: Private settings file is tracked by Git and ignored (/path/to/repo/.lf/config.local.yaml)
-```
+Loopflow ignores the whole `.lf/config.local.yaml` file, including `machine`,
+`scratch.backup` and nested `waves:` overrides, if a branch could supply it.
+`lf config` and `lf config show` explain why. `lf config explain` prints the
+same notice on stderr.
 
 In `lf config --json` and each selection in `lf config show --json`,
-`ignored_private_file` is `null` when the file is absent or trusted. Otherwise,
-its `reason` is `tracked`, `symlink`, `symlinked_parent`, or `unverified`.
+`ignored_private_file` is `null` for a missing or trusted file. Otherwise it
+contains `path`, `message` and one of these `reason` values.
 
-Review the contents before making a file personal. Untrack it with
-`git rm --cached .lf/config.local.yaml` (or replace a symlink with a regular
-file). If the repository intentionally tracks `.lf/config.local.yaml`, leave it
-alone and keep personal overrides in `~/.lf/config.yaml` or synced Work
-settings; `git add -A` continues staging tracked changes normally.
+| Reason | What Loopflow found |
+|---|---|
+| `tracked` | Git tracks the path, including staged additions and ASCII case variants on macOS and Windows. |
+| `symlink` | The file is a symlink, even if its target is missing. |
+| `symlinked_parent` | The checkout's `.lf` directory is a symlink. |
+| `unverified` | Git could not determine whether it tracks the path. |
+
+`lf config set --local` also refuses to create a file under a symlinked
+`.lf` or replace a deleted file still in Git's index. Review the contents
+before replacing a symlink or running `git rm --cached .lf/config.local.yaml`.
+If the repository tracks this file intentionally, keep personal overrides in
+`~/.lf/config.yaml` or synced Work settings.
 
 ### YAML syntax errors
 

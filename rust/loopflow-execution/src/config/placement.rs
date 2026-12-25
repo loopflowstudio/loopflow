@@ -84,13 +84,10 @@ pub(crate) fn machine_id(home: &Path, reference: &str) -> Result<MachineId> {
 pub(crate) fn location_at(
     home: &Path,
     scope: Option<&loopflow_storage::sqlite::scope_defaults::ScopeAddress>,
-) -> Result<(super::files::PrivateFile, Vec<String>)> {
+) -> Result<(super::files::SettingsFile, Vec<String>)> {
     let Some(scope) = scope else {
         return Ok((
-            super::files::PrivateFile {
-                path: home.join("config.yaml"),
-                ignored: None,
-            },
+            super::files::SettingsFile::trusted(home.join("config.yaml")),
             vec![],
         ));
     };
@@ -113,7 +110,7 @@ pub fn read_at(
 
 pub(crate) fn read_location(
     home: &Path,
-    file: &super::files::PrivateFile,
+    file: &super::files::SettingsFile,
     prefix: &[String],
 ) -> Result<Value> {
     let mut value = file.read()?;

@@ -505,7 +505,7 @@ fn retain(
 pub(super) fn layers(
     profile: &str,
     home: &Path,
-    repo: Option<(&Path, &super::files::PrivateFile)>,
+    repo: Option<(&Path, &super::files::SettingsFile)>,
     selection: super::PrivateWaves<'_>,
     repository: Option<&loopflow_model::id::WorkId>,
 ) -> Result<Vec<ConfigDeclarations>> {

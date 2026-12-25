@@ -167,7 +167,7 @@ pub fn scope(
             .or(wave);
         for destination in destinations(repository.as_deref(), local)? {
             let address = destination.resolve()?;
-            let (raw, normalized) = match documents.entry(address.path.clone()) {
+            let (raw, normalized) = match documents.entry(address.file.path.clone()) {
                 std::collections::btree_map::Entry::Occupied(entry) => entry.into_mut(),
                 std::collections::btree_map::Entry::Vacant(entry) => {
                     let document = edit::Document::read(&address)?;
@@ -217,9 +217,9 @@ pub fn scope(
                 );
             }
             files.push(ScopeFile {
-                editable: !destination.is_shared() && address.ignored_private.is_none(),
+                editable: !destination.is_shared() && address.file.ignored.is_none(),
                 destination,
-                path: address.path,
+                path: address.file.path,
                 slots,
             });
         }

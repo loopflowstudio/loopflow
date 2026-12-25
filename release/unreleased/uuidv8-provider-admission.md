@@ -6,7 +6,7 @@ cannot establish which UUID versions the services accept.
 
 Run each command from a clean shell on a Machine signed in to that provider
 with `lf machine auth login`. Use empty sandbox Teams. The Linear Team must
-already have `<!-- loopflow:repository=loopflowstudio/uuid-probe -->` in its
+already have `<!-- loopflow-repository: loopflowstudio/uuid-probe -->` in its
 description. Replace the placeholders with the Team UUID and numeric gid.
 
 ```sh

@@ -436,20 +436,20 @@ struct RepeatedFailure {
 }
 
 impl RepeatedFailure {
-    fn record(&mut self, cause: &str) {
+    fn record(&mut self, cause: String) {
         if self.cause != cause {
-            self.cause = cause.to_owned();
+            self.cause = cause;
             self.count = 0;
         }
         self.count += 1;
     }
 
-    fn stopped(&self) -> bool {
+    fn at_limit(&self) -> bool {
         self.count >= TASK_RUN_ATTEMPTS
     }
 
     async fn block(&self, store: &SharedStore, landing: &mut PrLanding) -> OpsResult<()> {
-        let reason = if self.stopped() {
+        let reason = if self.at_limit() {
             format!("landing watch stopped after {TASK_RUN_ATTEMPTS} identical failures: {}; run `lf land` to resume", self.cause)
         } else {
             self.cause.clone()
@@ -532,7 +532,7 @@ fn settle_repairs(
         if session.is_some() {
             *repeated = RepeatedFailure::default();
         } else if let Some(cause) = error {
-            repeated.record(&cause);
+            repeated.record(cause);
         }
     }
     Ok(())
@@ -765,29 +765,30 @@ pub(crate) async fn reconcile_pr_landing(
     landing: PrLanding,
     io: LandingIo,
 ) -> OpsResult<PrLanding> {
-    check_landing(store, landing, io, &mut RepeatedFailure::default()).await
+    check_landing(&store, &landing, &io, &mut RepeatedFailure::default()).await?;
+    read_landing(&store, &landing.id).await
 }
 
 /// Observe the PR and admit any repair while holding its landing claim.
 async fn check_landing(
-    store: SharedStore,
-    landing: PrLanding,
-    io: LandingIo,
+    store: &SharedStore,
+    landing: &PrLanding,
+    io: &LandingIo,
     repeated: &mut RepeatedFailure,
-) -> OpsResult<PrLanding> {
+) -> OpsResult<()> {
     if landing.superseded_at.is_some() {
-        return Ok(landing);
+        return Ok(());
     }
     // External cleanup can remove the checkout. Retain the request until its
     // local evidence is available again, without claiming an outcome.
     if !landing.worktree.try_exists()? {
-        return Ok(landing);
+        return Ok(());
     }
-    super::workspace::require_landing_workspace(&store.sqlite, &landing)?;
+    super::workspace::require_landing_workspace(&store.sqlite, landing)?;
     // Acquire the OS lock before changing the lease. A canceled async repair
     // retains this lock in its blocking worker until that worker really exits.
-    let Some(ownership) = lock_landing(&landing)? else {
-        return Ok(landing);
+    let Some(ownership) = lock_landing(landing)? else {
+        return Ok(());
     };
     let now = OffsetDateTime::now_utc();
     let claim = LandingSupervisor {
@@ -805,27 +806,17 @@ async fn check_landing(
         .await
         .map_err(|error| OpsError::Message(error.to_string()))?
     else {
-        return store
-            .get_pr_landing(&landing.id)
-            .await
-            .map_err(|error| OpsError::Message(error.to_string()))?
-            .ok_or_else(|| OpsError::Message("landing disappeared".into()));
+        return Ok(());
     };
-    let result = reconcile_claimed(&store, &mut landing, io, &ownership, repeated).await;
+    let result = reconcile_claimed(store, &mut landing, io, &ownership, repeated).await;
     store
         .release_pr_landing(&landing)
         .await
-        .map_err(|error| OpsError::Message(error.to_string()))?;
-    result?;
-    store
-        .get_pr_landing(&landing.id)
-        .await
-        .map_err(|error| OpsError::Message(error.to_string()))?
-        .ok_or_else(|| OpsError::Message("landing disappeared".into()))
+        .map_err(repair_error)?;
+    result
 }
 
 /// How a landing check reads GitHub and starts repairs.
-#[derive(Clone)]
 pub(crate) struct LandingIo {
     pub observe: ObservePr,
     pub repair: RepairCi,
@@ -857,11 +848,10 @@ impl LandingIo {
 async fn reconcile_claimed(
     store: &SharedStore,
     landing: &mut PrLanding,
-    io: LandingIo,
+    io: &LandingIo,
     ownership: &Arc<File>,
     repeated: &mut RepeatedFailure,
 ) -> OpsResult<()> {
-    let LandingIo { observe, repair } = io;
     refresh_joined_request(store, landing).await?;
     settle_repairs(store, &landing.repo, landing.pr_number, repeated)?;
     let mut observed = if let Some(merge_commit) = &landing.merge_commit {
@@ -871,7 +861,7 @@ async fn reconcile_claimed(
         }
     } else {
         run_landing_operation(ownership, "observation", {
-            let observe = Arc::clone(&observe);
+            let observe = Arc::clone(&io.observe);
             let landing = landing.clone();
             move || observe(&landing)
         })
@@ -886,7 +876,7 @@ async fn reconcile_claimed(
             .await
             .map_err(|error| OpsError::Message(error.to_string()))?;
         observed = run_landing_operation(ownership, "CI confirmation", {
-            let observe = Arc::clone(&observe);
+            let observe = Arc::clone(&io.observe);
             let landing = landing.clone();
             move || observe(&landing)
         })
@@ -968,8 +958,8 @@ async fn reconcile_claimed(
             } else {
                 format!("{actor} disabled auto-merge on #{number}")
             };
-            repeated.record(&format!("{removed} at {}", removal.at.to_rfc3339()));
-            if repeated.stopped() {
+            repeated.record(format!("{removed} at {}", removal.at.to_rfc3339()));
+            if repeated.at_limit() {
                 return repeated.block(store, landing).await;
             }
             block_landing(
@@ -986,7 +976,7 @@ async fn reconcile_claimed(
         } => {
             // Confirm the failure still applies before stopping, and never
             // launch another repair after the third pre-Session exit.
-            if repeated.stopped() {
+            if repeated.at_limit() {
                 return repeated.block(store, landing).await;
             }
             // Publication can expose a new head before its ci-fix run exits.
@@ -1034,12 +1024,13 @@ async fn reconcile_claimed(
             .await?;
             let identity = incident.identity.clone();
             let repaired = run_landing_operation(ownership, "ci-fix", {
+                let repair = Arc::clone(&io.repair);
                 let landing = landing.clone();
                 move || repair(&landing, &incident, &failing_checks)
             })
             .await;
             if let Err(error) = repaired {
-                repeated.record(&format!("ci-fix blocked: {error}"));
+                repeated.record(format!("ci-fix blocked: {error}"));
                 return repeated.block(store, landing).await;
             }
             store
@@ -1086,17 +1077,16 @@ async fn record_observed_head(
     repeated: &mut RepeatedFailure,
 ) -> OpsResult<()> {
     let head = observed.head_sha();
-    if head != landing.observed_head_sha
-        || matches!(
+    let changed = head != landing.observed_head_sha;
+    if changed
+        || !matches!(
             observed,
-            LandingObservation::Passing { .. }
-                | LandingObservation::Pending { .. }
-                | LandingObservation::Merged { .. }
+            LandingObservation::Failing { .. } | LandingObservation::Withdrawn { .. }
         )
     {
         *repeated = RepeatedFailure::default();
     }
-    if head != landing.observed_head_sha {
+    if changed {
         persist_landing_state(
             store,
             landing,
@@ -1289,6 +1279,14 @@ pub(crate) fn wait_for_merge(id: &PrLandingId) -> OpsResult<()> {
     })
 }
 
+async fn read_landing(store: &SharedStore, id: &PrLandingId) -> OpsResult<PrLanding> {
+    store
+        .get_pr_landing(id)
+        .await
+        .map_err(repair_error)?
+        .ok_or_else(|| repair_error("landing disappeared while waiting"))
+}
+
 /// Check every 15 s until merge, closure or repeated repair refusal.
 /// Request errors and elapsed time never exhaust the watch.
 pub(crate) async fn wait_for_landing(
@@ -1304,11 +1302,7 @@ pub(crate) async fn wait_for_landing(
     let mut repeated = RepeatedFailure::default();
     let mut reported = None;
     loop {
-        let landing = store
-            .get_pr_landing(id)
-            .await
-            .map_err(repair_error)?
-            .ok_or_else(|| repair_error("landing disappeared while waiting"))?;
+        let landing = read_landing(store, id).await?;
         match landing.state {
             PrLandingState::Watching
             | PrLandingState::Repairing
@@ -1317,12 +1311,8 @@ pub(crate) async fn wait_for_landing(
             | PrLandingState::Closed => {}
             state => return Err(unsupported(state)),
         }
-        let checked = check_landing(store.clone(), landing, io.clone(), &mut repeated).await;
-        let saved = store
-            .get_pr_landing(id)
-            .await
-            .map_err(repair_error)?
-            .ok_or_else(|| repair_error("landing disappeared while waiting"))?;
+        let checked = check_landing(store, &landing, &io, &mut repeated).await;
+        let saved = read_landing(store, id).await?;
         if saved.superseded_at.is_some() {
             return Err(OpsError::DeliveryHeld(format!(
                 "Landing {id} was superseded by a new head"
@@ -1338,19 +1328,17 @@ pub(crate) async fn wait_for_landing(
             PrLandingState::Watching | PrLandingState::Repairing | PrLandingState::Blocked => {}
             state => return Err(unsupported(state)),
         }
-        if repeated.stopped()
-            && saved.merge_commit.is_none()
-            && matches!(checked, Err(OpsError::DeliveryHeld(_)))
-        {
-            return checked.map(|_| ());
-        }
-        let report = checked.err().map(|error| error.to_string());
-        if report.is_some() && report != reported {
-            eprintln!(
-                "PR #{}: {}; checking again",
-                saved.pr_number,
-                report.as_deref().unwrap_or_default()
-            );
+        let report = match checked {
+            Err(error @ OpsError::DeliveryHeld(_))
+                if repeated.at_limit() && saved.merge_commit.is_none() =>
+            {
+                return Err(error)
+            }
+            Err(error) => Some(error.to_string()),
+            Ok(()) => None,
+        };
+        if let Some(error) = report.as_ref().filter(|_| report != reported) {
+            eprintln!("PR #{}: {error}; checking again", saved.pr_number);
         }
         reported = report;
         tokio::time::sleep(Duration::from_secs(15)).await;
@@ -1499,12 +1487,27 @@ mod tests {
 
     /// Scripted observations and a counted ci-fix in place of GitHub and a ci-fix run.
     struct Script {
-        observations: Mutex<VecDeque<LandingObservation>>,
+        observations: Mutex<VecDeque<Result<LandingObservation, &'static str>>>,
         repairs: Mutex<u32>,
-        repair_error: Option<String>,
+        repair_error: Option<&'static str>,
     }
 
     impl Script {
+        fn new(
+            observations: Vec<LandingObservation>,
+            repair_error: Option<&'static str>,
+        ) -> Arc<Self> {
+            Arc::new(Self {
+                observations: Mutex::new(observations.into_iter().map(Ok).collect()),
+                repairs: Mutex::new(0),
+                repair_error,
+            })
+        }
+
+        fn io(self: &Arc<Self>) -> LandingIo {
+            LandingIo::scripted(self.observe(), self.repair())
+        }
+
         fn observe(self: &Arc<Self>) -> ObservePr {
             let script = Arc::clone(self);
             Arc::new(move |_| {
@@ -1513,7 +1516,8 @@ mod tests {
                     .lock()
                     .unwrap()
                     .pop_front()
-                    .ok_or_else(|| OpsError::Message("observation exhausted".into()))
+                    .expect("observation exhausted")
+                    .map_err(super::repair_error)
             })
         }
 
@@ -1521,8 +1525,8 @@ mod tests {
             let script = Arc::clone(self);
             Arc::new(move |_, _, _| {
                 *script.repairs.lock().unwrap() += 1;
-                match &script.repair_error {
-                    Some(error) => Err(OpsError::Message(error.clone())),
+                match script.repair_error {
+                    Some(error) => Err(super::repair_error(error)),
                     None => Ok(()),
                 }
             })
@@ -1530,11 +1534,7 @@ mod tests {
     }
 
     fn script(observations: Vec<LandingObservation>) -> Arc<Script> {
-        Arc::new(Script {
-            observations: Mutex::new(observations.into()),
-            repairs: Mutex::new(0),
-            repair_error: None,
-        })
+        Script::new(observations, None)
     }
 
     /// One check that may start a ci-fix.
@@ -1543,12 +1543,7 @@ mod tests {
         landing: PrLanding,
         script: &Arc<Script>,
     ) -> OpsResult<PrLanding> {
-        reconcile_pr_landing(
-            store,
-            landing,
-            LandingIo::scripted(script.observe(), script.repair()),
-        )
-        .await
+        reconcile_pr_landing(store, landing, script.io()).await
     }
 
     async fn fixture() -> (tempfile::TempDir, SharedStore, PrLanding) {
@@ -1742,33 +1737,25 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn waiting_continues_through_blocks_until_merge() {
         let (_directory, store, landing) = fixture().await;
-        let script = Arc::new(Script {
-            observations: Mutex::new(
-                vec![
-                    LandingObservation::Withdrawn {
-                        head_sha: "head".into(),
-                        removal: ManualRemoval {
-                            at: "2026-10-22T20:13:13Z".parse().unwrap(),
-                            actor: None,
-                            queued: false,
-                        },
+        let script = Script::new(
+            vec![
+                LandingObservation::Withdrawn {
+                    head_sha: "head".into(),
+                    removal: ManualRemoval {
+                        at: "2026-10-22T20:13:13Z".parse().unwrap(),
+                        actor: None,
+                        queued: false,
                     },
-                    failure("head"),
-                    failure("head"),
-                    merged(),
-                ]
-                .into(),
-            ),
-            repairs: Mutex::new(0),
-            repair_error: Some("Task checkout Machine is unknown".into()),
-        });
-        wait_for_landing(
-            &store,
-            &landing.id,
-            LandingIo::scripted(script.observe(), script.repair()),
-        )
-        .await
-        .unwrap();
+                },
+                failure("head"),
+                failure("head"),
+                merged(),
+            ],
+            Some("Task checkout Machine is unknown"),
+        );
+        wait_for_landing(&store, &landing.id, script.io())
+            .await
+            .unwrap();
         assert_eq!(*script.repairs.lock().unwrap(), 1);
         assert!(script.observations.lock().unwrap().is_empty());
     }
@@ -1776,27 +1763,20 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn github_request_failures_keep_retrying_until_merge() {
         let (_directory, store, landing) = fixture().await;
-        let errors = Mutex::new(VecDeque::from([
-            "connect: no route to host",
-            "HTTP 503",
-            "rate limit exceeded",
+        let script = script(vec![merged()]);
+        for error in [
             "timeout",
-        ]));
-        let observe: ObservePr = Arc::new(move |_| match errors.lock().unwrap().pop_front() {
-            Some(error) => Err(super::repair_error(error)),
-            None => Ok(merged()),
-        });
-        let io = LandingIo::scripted(observe, script(vec![]).repair());
-        wait_for_landing(&store, &landing.id, io).await.unwrap();
-        assert_eq!(
-            store
-                .get_pr_landing(&landing.id)
-                .await
-                .unwrap()
-                .unwrap()
-                .state,
-            PrLandingState::Merged
-        );
+            "rate limit exceeded",
+            "HTTP 503",
+            "connect: no route to host",
+        ] {
+            script.observations.lock().unwrap().push_front(Err(error));
+        }
+        wait_for_landing(&store, &landing.id, script.io())
+            .await
+            .unwrap();
+        assert!(script.observations.lock().unwrap().is_empty());
+        assert_eq!(*script.repairs.lock().unwrap(), 0);
     }
 
     #[tokio::test(start_paused = true)]
@@ -1843,17 +1823,16 @@ mod tests {
         let (_directory, store, landing) = fixture_for(true).await;
         let _mutation = crate::ops::task::lock_task_pr_mutation(&landing.worktree).unwrap();
         let script = script(vec![merged()]);
-        let io = LandingIo::scripted(script.observe(), script.repair());
+        let io = script.io();
         let mut repeated = super::RepeatedFailure::default();
         for _ in 0..=super::TASK_RUN_ATTEMPTS {
             let current = store.get_pr_landing(&landing.id).await.unwrap().unwrap();
-            let result =
-                super::check_landing(store.clone(), current, io.clone(), &mut repeated).await;
+            let result = super::check_landing(&store, &current, &io, &mut repeated).await;
             assert!(
                 matches!(result, Err(OpsError::DeliveryHeld(ref reason)) if reason.contains("Task settlement is pending")),
                 "{result:?}"
             );
-            assert!(!repeated.stopped());
+            assert!(!repeated.at_limit());
         }
         assert_eq!(
             store
@@ -1952,28 +1931,17 @@ mod tests {
                 assert_eq!(armed.state, PrLandingState::Watching);
                 assert!(armed.blocked_reason.is_none());
             }
-            let mut reads = VecDeque::from(vec![Ok(failure("head")); 6]);
-            reads.insert(2, Err("connect: no route to host"));
-            reads.push_back(Ok(LandingObservation::Closed {
+            let mut reads = vec![failure("head"); 6];
+            reads.push(LandingObservation::Closed {
                 head_sha: "head".into(),
-            }));
-            let reads = Mutex::new(reads);
-            let script = Arc::new(Script {
-                observations: Mutex::default(),
-                repairs: Mutex::new(0),
-                repair_error: Some("invalid config".into()),
             });
-            let io = LandingIo::scripted(
-                Arc::new(move |_| {
-                    reads
-                        .lock()
-                        .unwrap()
-                        .pop_front()
-                        .unwrap()
-                        .map_err(super::repair_error)
-                }),
-                script.repair(),
-            );
+            let script = Script::new(reads, Some("invalid config"));
+            script
+                .observations
+                .lock()
+                .unwrap()
+                .insert(2, Err("connect: no route to host"));
+            let io = script.io();
             let Err(OpsError::DeliveryHeld(reason)) =
                 wait_for_landing(&store, &landing.id, io).await
             else {
@@ -2182,20 +2150,16 @@ mod tests {
     #[tokio::test]
     async fn recovered_checks_clear_a_block_without_another_repair() {
         let (_directory, store, landing) = fixture().await;
-        let script = Arc::new(Script {
-            observations: Mutex::new(
-                vec![
-                    failure("head"),
-                    failure("head"),
-                    LandingObservation::Passing {
-                        head_sha: "head".into(),
-                    },
-                ]
-                .into(),
-            ),
-            repairs: Mutex::new(0),
-            repair_error: Some("needs a secret".into()),
-        });
+        let script = Script::new(
+            vec![
+                failure("head"),
+                failure("head"),
+                LandingObservation::Passing {
+                    head_sha: "head".into(),
+                },
+            ],
+            Some("needs a secret"),
+        );
         assert!(check(store.clone(), landing.clone(), &script)
             .await
             .is_err());
@@ -2235,11 +2199,10 @@ mod tests {
     #[tokio::test]
     async fn failed_repair_does_not_hide_a_later_merge() {
         let (_directory, store, landing) = fixture().await;
-        let script = Arc::new(Script {
-            observations: Mutex::new(vec![failure("head"), failure("head"), merged()].into()),
-            repairs: Mutex::new(0),
-            repair_error: Some("provider exited after publish".into()),
-        });
+        let script = Script::new(
+            vec![failure("head"), failure("head"), merged()],
+            Some("provider exited after publish"),
+        );
         assert!(check(store.clone(), landing.clone(), &script)
             .await
             .is_err());

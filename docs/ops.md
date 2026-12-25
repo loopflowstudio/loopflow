@@ -33,14 +33,15 @@ https://github.com/acme/app/pull/1972
 Pull request merged; Task completion can proceed.
 ```
 
-The watcher checks GitHub every 15 seconds until the PR merges, the PR
-closes, or the watcher stops. It launches `ci-fix` for a failed
-required check or a merge request GitHub evicted. Press `Ctrl+C` to stop
-watching and keep the merge request. Run `lf land` again from the same
-checkout to resume. If you push a different head and run `lf land` again, the
-old watcher stops and the new attempt watches the same PR. An admitted
-`ci-fix` re-arms its existing attempt. A new Workspace at the same path cannot
-repair the old Workspace's landing.
+The watcher checks GitHub every 15 seconds. It launches `ci-fix` for a failed
+required check or a merge request GitHub evicted. The watch ends when the
+PR merges and Task settlement finishes, or when the PR closes.
+
+Press `Ctrl+C` to stop watching and keep the merge request. Run `lf land`
+again from the same checkout to resume. If you push a different
+head and run `lf land` again, the old watcher stops and the new attempt
+watches the same PR. An admitted `ci-fix` re-arms its existing attempt.
+A new Workspace at the same path cannot repair the old Workspace's landing.
 
 With `--no-wait`, the last line identifies the armed head.
 
@@ -48,11 +49,12 @@ With `--no-wait`, the last line identifies the armed head.
 PR #1972 armed for auto-merge at a1b2c3d; nothing is watching. Run `lf land` to watch and repair CI.
 ```
 
-After three identical repair startup failures in one watch, `lf land`
-records the cause, stops watching, and exits with code `3`. This includes a
-refused `ci-fix` launch or a repair that exits before opening a Session.
-Seeing the same manual removal from the merge queue or cancellation of
-auto-merge three times also stops the watch.
+`lf land` records the cause, stops watching, and exits with code `3` when
+three checks in one watch report the same problem.
+
+- `ci-fix` cannot launch or exits before opening a Session.
+- Someone removed the PR from the merge queue or disabled auto-merge.
+  One removal is enough if all three checks see it.
 
 ```text
 $ lf work show LOO-12
@@ -74,10 +76,10 @@ retry without changing the count. After merge, the watcher keeps retrying
 Task settlement. Elapsed time alone never ends the watch.
 
 If a Task's Run dies unexpectedly, the Machine server starts it again within
-a minute, up to five times (a stopped watch exits cleanly with code `3` and
-stays waiting). Repairs that open a Session and still fail back off from 1 to
-30 minutes. Set `automation: {retries: 1}` in `.lf/config.yaml` to cap
-startup retries per repair. To stop repairs on one Task, use
+a minute, up to five times. Exit code `3` leaves the Run waiting.
+Failed repair attempts back off from 1 to 30 minutes. Set
+`automation: {retries: 1}` in `.lf/config.yaml` to cap startup retries per
+repair. To stop repairs on one Task, use
 `lf work unassign LOO-12`. Inspect past repairs with `lf repo ci --since 7d`.
 
 Auto-merge uses the repository's allowed merge method (squash, then merge,

@@ -53,8 +53,8 @@ Internal plumbing commands stay hidden from `lf help` output. See
 Exit codes: `0` success, `1` operational failure, `2` syntax/lookup error,
 `3` held or blocked (waiting on a person), `130` interrupted.
 `lf land --no-wait` exits `0` once auto-merge is armed, before the PR merges.
-`lf land` exits `3` after [three identical repair startup failures or repeated
-manual removal](ops.md#land-and-repair-ci-automatically).
+`lf land` exits `3` when [three checks report the same repair startup failure
+or manual removal](ops.md#land-and-repair-ci-automatically).
 
 ## Remote execution (`--machine`)
 

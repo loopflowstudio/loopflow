@@ -75,6 +75,17 @@ impl<'a> DefinitionRoot<'a> {
         Ok(self.with_checkout_sources(load_graph(name, source, self.path())?))
     }
 
+    pub(super) fn load_default(
+        &self,
+        resolved: &crate::config::settings::ResolvedSettings,
+    ) -> OpsResult<CapturedGraph> {
+        let graph = resolved.settings["graph"]
+            .selected()
+            .expect("graph has a builtin default");
+        let name = graph.value.as_str().expect("validated graph string");
+        self.load(name, &format!("{} default ", graph.origin()))
+    }
+
     pub(in crate::ops) fn compile_inline(&self, yaml: &str) -> Result<CapturedGraph, LoadError> {
         Ok(self.with_checkout_sources(CapturedGraph::compile_inline(yaml, self.path())?))
     }

@@ -1,6 +1,6 @@
 //! Repository visibility across Machines, before any execution status filter.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 
 use loopflow_model::contract::{
     MachineReading, MachineReadingValue, MachineState, RegistrationStanding, SetAside,
@@ -13,7 +13,7 @@ use crate::store::StoreResult;
 /// Resolve execution against one planning snapshot, including Work that has ended.
 pub fn fold(
     readings: &[MachineReading<MachineState>],
-    repository_ancestors: impl FnOnce(&[WorkId]) -> StoreResult<HashMap<WorkId, WorkId>>,
+    repository_ancestors: impl FnOnce(&HashSet<&WorkId>) -> StoreResult<HashSet<WorkId>>,
 ) -> StoreResult<SetAside> {
     let mut unread = Vec::new();
     let mut candidates = HashSet::new();
@@ -58,9 +58,8 @@ pub fn fold(
     }
     candidates.retain(|id| !current.contains(id));
     if !candidates.is_empty() && !active.is_empty() {
-        let works: Vec<_> = active.into_iter().cloned().collect();
-        for repo in repository_ancestors(&works)?.values() {
-            candidates.remove(repo);
+        for repo in repository_ancestors(&active)? {
+            candidates.remove(&repo);
         }
     }
     let mut repositories: Vec<_> = candidates.into_iter().cloned().collect();
@@ -138,7 +137,7 @@ mod tests {
             "../../../tests/fixtures/dto/contract_fleet_known.json"
         ))
         .unwrap();
-        let mut peer = readings().machines.remove(1);
+        fleet.machines.push(readings().machines.remove(1));
         let mut cached = state();
         cached.repositories.clear();
         let active = cached.works.remove(0);
@@ -155,15 +154,13 @@ mod tests {
         let repo = &repositories[0];
         let mut check = |work| {
             cached.works = vec![work];
-            peer.reading = MachineReadingValue::Cached {
+            fleet.machines[1].reading = MachineReadingValue::Cached {
                 at: cached.observed_at,
                 value: cached.clone(),
             };
-            fleet.machines.truncate(1);
-            fleet.machines.push(peer.clone());
             fold(&fleet.machines, |works| {
-                assert_eq!(works, std::slice::from_ref(&active.work_id));
-                Ok(HashMap::from([(active.work_id.clone(), repo.clone())]))
+                assert_eq!(works, &HashSet::from([&active.work_id]));
+                Ok(HashSet::from([repo.clone()]))
             })
             .unwrap()
         };

@@ -373,68 +373,55 @@ fn list_saved(directory: &Path, args: &crate::lf::TaskListArgs, json: bool) -> R
         return Ok(());
     }
 
-    match super::machine::fleet(None) {
+    let notice = match super::machine::fleet(None) {
         Ok(fleet) => match &fleet.set_aside {
             SetAside::Known { repositories } => {
                 let hidden = print_saved_tree(&tree.works, repositories);
                 if !hidden.is_empty() {
                     print_set_aside(&hidden, &fleet);
                 }
+                return Ok(());
             }
-            SetAside::Unknown { sentence } => {
-                print_saved_tree(&tree.works, &[]);
-                println!("\nNothing set aside. {sentence}");
-            }
-            _ => {
-                print_saved_tree(&tree.works, &[]);
-            }
+            SetAside::Unknown { sentence } => Some(format!("Nothing set aside. {sentence}")),
+            _ => None,
         },
-        Err(error) => {
-            print_saved_tree(&tree.works, &[]);
-            println!("\nSet-aside standing unavailable: {error}");
-        }
+        Err(error) => Some(format!("Set-aside standing unavailable: {error}")),
+    };
+    print_saved_tree(&tree.works, &[]);
+    if let Some(notice) = notice {
+        println!("\n{notice}");
     }
     Ok(())
 }
 
-/// The first row is the requested root. Only move repositories encountered below it.
 fn print_saved_tree<'a>(works: &'a [Work], aside: &[WorkId]) -> Vec<&'a Work> {
+    let Some((root, descendants)) = works.split_first() else {
+        println!("My Work · saved plan");
+        return Vec::new();
+    };
     let mut children = HashMap::<_, Vec<_>>::new();
-    let mut works = works.iter();
-    let root = works.next();
-    for work in works {
+    for work in descendants {
         children
             .entry(work.parent_id.as_ref())
             .or_default()
             .push(work);
     }
-    println!(
-        "{} · saved plan",
-        root.map_or("My Work", |root| &root.title)
-    );
-    let mut stack = Vec::new();
-    if let Some(root) = root {
-        stack.extend(
-            children
-                .remove(&Some(&root.id))
-                .into_iter()
-                .flatten()
-                .rev()
-                .map(|work| (work, 1)),
-        );
-    }
     let mut hidden = Vec::new();
+    let mut stack = vec![(root, 0)];
     while let Some((work, depth)) = stack.pop() {
-        if work.is_repository()
+        if depth == 0 {
+            println!("{} · saved plan", work.title);
+        } else if work.is_repository()
             && aside
-                .binary_search_by(|id| id.as_str().cmp(work.id.as_str()))
+                .binary_search_by_key(&work.id.as_str(), WorkId::as_str)
                 .is_ok()
         {
             hidden.push(work);
             continue;
+        } else {
+            let indent = "  ".repeat(depth);
+            println!("{indent}{} · {}", work_label(work), work.title);
         }
-        let indent = "  ".repeat(depth);
-        println!("{indent}{} · {}", work_label(work), work.title);
         if let Some(children) = children.remove(&Some(&work.id)) {
             stack.extend(children.into_iter().rev().map(|child| (child, depth + 1)));
         }

@@ -761,14 +761,10 @@ struct WorkTreeProjection: Sendable {
         setAsideIDs(attended: attended).count
     }
 
-    private func setAsideRoots(attended: Set<WorkId>) -> [WorkId] {
-        let hidden = setAsideIDs(attended: attended)
-        guard !hidden.isEmpty else { return [] }
-        return topLevelIds.filter(hidden.contains)
-    }
-
-    func setAsideWork(attended: Set<WorkId>) -> [WorkId] {
-        setAsideRoots(attended: attended).flatMap(subtree)
+    /// Search and Chat share Projects visibility. Binding and routing keep the full catalog.
+    func projectCatalog(attended: Set<WorkId>) -> some Sequence<Entry> {
+        let hidden = Set(setAsideIDs(attended: attended).flatMap(subtree))
+        return catalog.lazy.filter { !hidden.contains($0.id) }
     }
 
     private func disambiguators(for roots: [WorkId]) -> [WorkId: String] {
@@ -850,11 +846,11 @@ struct WorkTreeProjection: Sendable {
     /// Count Portfolio matches under omitted roots, excluding ancestors shown only for context.
     func setAsideMatchLabel(_ query: PortfolioQuery) -> String? {
         guard query.scope == .projects, !query.search.isEmpty else { return nil }
-        let roots = setAsideRoots(attended: query.attended)
+        let roots = setAsideIDs(attended: query.attended)
         guard !roots.isEmpty else { return nil }
         let count = memo.withLock { cache in
             cache.withMatcher(for: query.search, works: sourceWorks) { matcher in
-                entries(roots: roots, matcher: matcher, portfolio: query).count(where: \.isMatch)
+                entries(roots: Array(roots), matcher: matcher, portfolio: query).count(where: \.isMatch)
             }
         }
         guard count > 0 else { return nil }

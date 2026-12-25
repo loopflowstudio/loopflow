@@ -1,6 +1,6 @@
 //! Resolve Work identities in a repository and walk their ancestors.
 
-use std::collections::HashMap;
+use std::collections::HashSet;
 
 use crate::sqlite::{plan_carriers::PERSONAL_CHANNEL, SqliteStore};
 use crate::StoreResult;
@@ -517,26 +517,22 @@ impl<'a> WorkAncestry<'a> {
 }
 
 impl SqliteStore {
-    /// First repository on each Work's path, including ended Work and repositories themselves.
-    pub fn repository_ancestors(&self, works: &[WorkId]) -> StoreResult<HashMap<WorkId, WorkId>> {
-        if works.is_empty() {
-            return Ok(HashMap::new());
-        }
+    /// Nearest repositories of these Works, including ended Work and repositories themselves.
+    pub fn repository_ancestors(&self, works: &HashSet<&WorkId>) -> StoreResult<HashSet<WorkId>> {
         let ids = serde_json::to_string(works)?;
-        let mut conn = self.conn.lock().expect("store mutex poisoned");
-        let snapshot = conn.savepoint()?;
-        let mut query = snapshot.prepare_cached(
-            "WITH RECURSIVE path(work,id,parent,is_repo,depth) AS (
-                SELECT w.id,w.id,w.parent_task_id,w.id IS w.sync_channel,0
+        let conn = self.conn.lock().expect("store mutex poisoned");
+        let mut query = conn.prepare_cached(
+            "WITH RECURSIVE path(id,parent,is_repo,depth) AS (
+                SELECT w.id,w.parent_task_id,w.id IS w.sync_channel,0
                 FROM json_each(?1) ids CROSS JOIN tasks w ON w.id=ids.value
                 UNION ALL
-                SELECT p.work,w.id,w.parent_task_id,w.id IS w.sync_channel,p.depth+1
+                SELECT w.id,w.parent_task_id,w.id IS w.sync_channel,p.depth+1
                 FROM path p CROSS JOIN tasks w ON w.id=p.parent
                 WHERE NOT p.is_repo AND p.depth<64
             )
-            SELECT work,id FROM path WHERE is_repo",
+            SELECT id FROM path WHERE is_repo",
         )?;
-        let rows = query.query_map([ids], |row| Ok((row.get(0)?, row.get(1)?)))?;
+        let rows = query.query_map([ids], |row| row.get(0))?;
         Ok(rows.collect::<Result<_, _>>()?)
     }
 
@@ -563,6 +559,8 @@ impl SqliteStore {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::HashSet;
+
     use crate::session::{PrimaryScope, SessionFilter};
     use crate::test_fixture;
     use crate::work::task::NewTask;
@@ -588,12 +586,13 @@ mod tests {
             )
             .unwrap();
 
-        let paths = store
-            .repository_ancestors(&[repo.clone(), ended.clone(), WorkId::new()])
-            .unwrap();
-        assert_eq!(paths.len(), 2);
-        assert_eq!(paths[&repo], repo);
-        assert_eq!(paths[&ended], repo);
+        let other = WorkId::parse(test_fixture::repository(&store, "/other").as_str()).unwrap();
+        let absent = WorkId::new();
+        let works = HashSet::from([&other, &ended, &absent]);
+        assert_eq!(
+            store.repository_ancestors(&works).unwrap(),
+            HashSet::from([repo, other])
+        );
     }
 
     #[test]

@@ -220,24 +220,18 @@ beside your conversation.
     a local unbound Session can be bound to Work from its Page. Provider limits
     appear above the table. Machines reporting an identical limit share one
     callout with their names and any cached reading times.
-  - **Projects vs. All records.** Each Machine reports the standing of its
-    registered checkouts (`current`, `earlier_id`, `not_selected`,
-    `checkout_missing`, or `temporary`), and the server folds every Machine's
-    standings and execution into `FleetState.set_aside` on `machines.state` so
-    Desktop, Mobile, and `lf work ls --all` agree on the same set-aside
-    repositories. A repository is set aside only when every registered Machine
-    has a live or cached reading, at least one Machine registers that
-    repository ID and none reports it as `current`, and no reading shows
-    execution in its subtree (attended Work, Sessions, Workspaces, a primary
-    Run or a non-idle status). Open plans alone do not keep a missing or
-    temporary record. Unreadable checkouts stay `current` unless excluded by
-    manual membership or superseded by another ID.
-    If any Machine has no reading — including after the local server restarts
-    while a peer Machine is unreachable — `set_aside` is `unknown`, nothing is
-    set aside, and the footer shows the server's sentence naming each unread
-    Machine. Switch to **All records** (or click **N set aside** in
-    the sidebar footer) to inspect set-aside records alongside the verbatim
-    reason from the reporting Machine. Hover a clipped reason to read it in full.
+  - **Projects vs. All records.** Desktop, Mobile, and `lf work ls --all`
+    share the [server's set-aside list](server.md#machine-routing).
+    A registered repository stays in **Projects** if any Machine reports a
+    current checkout or execution in its subtree (attended Work, Sessions,
+    Workspaces, a primary Run or a non-idle status). Open plans alone do
+    not keep a missing or temporary checkout visible. Unreadable checkouts
+    stay current unless excluded by manual membership or superseded by
+    another ID.
+    If a Machine has no live or cached reading, every repository stays
+    visible and the footer names each missing Machine.
+    Switch to **All records** or click **N set aside** in the sidebar footer
+    to see each Machine's reason. Hover a clipped reason to read it in full.
     Searching in **Projects** with zero matches
     offers a one-click jump (**N matches in set-aside records**) when set-aside
     records match. Your **Projects │ All records** scope persists in window

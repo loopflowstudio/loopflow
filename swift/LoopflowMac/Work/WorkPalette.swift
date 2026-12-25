@@ -105,11 +105,11 @@ final class WorkPaletteController {
         let projection = store.projection
         let attended = store.attendedWork
         let commands = WorkAction.commands.filter { $0.enabled(store) }
-        let allEntries = projection.catalog
+        let catalogCount = projection.catalog.count
         let sessions = projection.retainedSessions.sorted { ($0.machine, $0.id) < ($1.machine, $1.id) }
         var entries: [CatalogEntry] = []
-        entries.reserveCapacity(recent.count + commands.count + allEntries.count + sessions.count)
-        var buffer = ASCIISearchBuffer(minimumCapacity: (recent.count + allEntries.count + sessions.count) * 64 + commands.count * 24)
+        entries.reserveCapacity(recent.count + commands.count + catalogCount + sessions.count)
+        var buffer = ASCIISearchBuffer(minimumCapacity: (recent.count + catalogCount + sessions.count) * 64 + commands.count * 24)
 
         let split = min(5, recent.count)
         for recentPlace in recent.prefix(split) {
@@ -127,8 +127,7 @@ final class WorkPaletteController {
             entries.append(Self.indexPlace(recentPlace, in: projection, buffer: &buffer))
         }
         var seen = Set(recent)
-        seen.formUnion(projection.setAsideWork(attended: attended).lazy.map(ViewAddress.Place.work))
-        for entry in allEntries {
+        for entry in projection.projectCatalog(attended: attended) {
             let target = ViewAddress.Place.work(entry.id)
             if seen.insert(target).inserted {
                 let range = PlaceDescriptor(work: entry.work).append(to: &buffer)

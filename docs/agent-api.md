@@ -165,8 +165,8 @@ lf usage INF-123 --days 30 --json                     # local-Machine token and 
 lf usage --weekly --json                              # weekly context cost and turn latency
 lf run ls --work INF-123 --json                       # active and recent Runs for INF-123
 lf run show RUN_ID --json                             # steps with session_id, exit_code, and error
-lf machine state --json                               # fleet execution (`machines`) and set-aside conclusion (`set_aside`) as `FleetState`
-lf ready --json                                       # `FleetState` with `machines` filtered to Waiting Work (`status: ["waiting"]`) and unfiltered `set_aside`
+lf machine state --json                               # execution across Machines
+lf ready --json                                       # Waiting Work and provider waits across Machines
 ```
 
 Both Machine commands return `FleetState` (`{ "machines": […], "set_aside": … }`).
@@ -174,6 +174,7 @@ Each entry in `machines` has `machine`, `label`, and `reading`. Check
 `reading.kind` before reading `reading.value`. When every Machine has a live
 or cached reading, `set_aside` is `{ "state": "known", "repositories": […] }`.
 If any Machine is unread, it is `{ "state": "unknown", "sentence": "…" }`.
+`lf ready` filters execution to Waiting Work and leaves `set_aside` unchanged.
 
 Add `--subscribe` to `lf work ls`, `lf work show`,
 `lf memory ls`, `lf session ls`, `lf session transcript`,

@@ -1,8 +1,10 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use super::UnixSeconds;
-use super::{Checkpoint, MachineReading, RunStatus, SessionStatus, Workspace};
+use super::{
+    Checkpoint, MachineReading, MachineReadingValue, RunStatus, SessionStatus, UnixSeconds,
+    Workspace,
+};
 use crate::durable::MachineId;
 use crate::id::{LfSessionId, WorkId};
 use crate::revisions::Revisions;
@@ -53,6 +55,19 @@ pub struct RepositoryRegistration {
 pub struct FleetState {
     pub machines: Vec<MachineReading<MachineState>>,
     pub set_aside: SetAside,
+}
+
+impl FleetState {
+    /// Filtering execution leaves the full fleet's set-aside decision intact.
+    pub fn filter(&mut self, status: &[WorkExecutionStatus]) {
+        for machine in &mut self.machines {
+            if let MachineReadingValue::Live { value } | MachineReadingValue::Cached { value, .. } =
+                &mut machine.reading
+            {
+                value.filter(status);
+            }
+        }
+    }
 }
 
 /// The fleet's conclusion about which repositories Projects leaves out.

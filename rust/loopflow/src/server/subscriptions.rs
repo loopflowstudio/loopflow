@@ -347,7 +347,7 @@ impl Delivery {
                 let identity = if let Some(status) = &self.status {
                     if let Some(body) = reading.frame.get("body").filter(|body| !body.is_null()) {
                         let mut fleet = FleetState::deserialize(body)?;
-                        super::machines::filter(&mut fleet.machines, Some(status));
+                        fleet.filter(status);
                         projected = Some(serde_json::to_value(fleet)?);
                     }
                     ReadingClock::Fleet
@@ -518,8 +518,7 @@ impl Producer {
         let mut retry_local = true;
         let mut applied = 0;
         let mut pull_local = true;
-        let mut roster_changed = true;
-        let mut planning_changed = false;
+        let mut fleet_changed = true;
         loop {
             let (generation, marked) = {
                 let requested = lock(&self.requested);
@@ -529,10 +528,9 @@ impl Producer {
             let should_pull_local = force
                 || (pull_local && subscription.is_some())
                 || (retry_local && subscription.is_none());
-            let peers_changed = peers.values().any(PeerWatch::changed);
-            if should_pull_local || roster_changed || peers_changed || planning_changed {
+            fleet_changed |= peers.values().any(PeerWatch::changed);
+            if should_pull_local || fleet_changed {
                 let room = Materializing::reserve().await?;
-                let mut local_changed = false;
                 if should_pull_local {
                     let wake = local_wake.clone();
                     let pull = subscription.take();
@@ -577,22 +575,21 @@ impl Producer {
                         local = Some(resolve(&local_machine, answer, || {
                             local.as_ref().and_then(held)
                         }));
-                        local_changed = true;
+                        fleet_changed = true;
                     }
                 }
                 retry_local = false;
                 applied = generation;
-                let peers_changed = peers_changed || peers.values().any(PeerWatch::changed);
-                if let Some(local) = local.as_ref().filter(|_| {
-                    force || local_changed || roster_changed || peers_changed || planning_changed
-                }) {
+                if let Some(local) = local
+                    .as_ref()
+                    .filter(|_| force || fleet_changed || peers.values().any(PeerWatch::changed))
+                {
                     let readings = std::iter::once(named(&local_machine, local.clone()))
                         .chain(peers.values_mut().map(PeerWatch::reading))
                         .collect::<Vec<_>>();
                     let mut fleet = frame.clone();
                     fleet["body"] = tokio::task::spawn_blocking(move || {
-                        let state = super::machines::assemble(readings, None)?;
-                        anyhow::Ok(serde_json::to_value(state)?)
+                        super::machines::assemble(readings, None)
                     })
                     .await??;
                     self.publish(fleet, applied, room)?;
@@ -601,8 +598,7 @@ impl Producer {
                 }
             }
             pull_local = false;
-            roster_changed = false;
-            planning_changed = false;
+            fleet_changed = false;
             tokio::select! {
                 _ = local_wake.notified() => {
                     pull_local = true;
@@ -611,7 +607,8 @@ impl Producer {
                 _ = self.wake.notified() => continue,
                 changed = wait_planning_change(&mut revisions, &mut last_planning) => {
                     changed?;
-                    planning_changed = true;
+                    // An unchanged peer report can now belong to a different repository.
+                    fleet_changed = true;
                 }
                 // Machine preferences can change outside the store revision stream.
                 _ = refresh.tick() => retry_local = true,
@@ -621,7 +618,7 @@ impl Producer {
                 peers: machines,
             } = tokio::task::spawn_blocking(|| Cache::shared().read_once(roster)).await??;
             let peers_changed = PeerWatch::reconcile(&mut peers, machines, &self.wake);
-            roster_changed = peers_changed || local != local_machine;
+            fleet_changed |= peers_changed || local != local_machine;
             local_machine = local;
         }
     }

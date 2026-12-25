@@ -7,7 +7,6 @@ import select
 import signal
 import subprocess
 import sys
-import threading
 import time
 from pathlib import Path
 from types import SimpleNamespace
@@ -252,8 +251,16 @@ def test_manual_gate_recovery_preserves_saved_and_recent_evidence(tmp_path, prot
     assert artifact.exists()
 
 
-def test_uv_cleanup_preserves_busy_cache_then_prunes_when_idle(tmp_path: Path, monkeypatch) -> None:
+@pytest.fixture
+def uv_cache(tmp_path: Path) -> Path:
     cache = tmp_path / "uv-cache"
+    cache.mkdir()
+    (cache / "CACHEDIR.TAG").write_text("Signature: 8a477f597d28d172789f06886806bc55\n")
+    return cache
+
+
+def test_uv_cleanup_preserves_busy_cache_then_prunes_when_idle(uv_cache: Path, monkeypatch) -> None:
+    cache = uv_cache
     unused = cache / "archive-v0" / "unused"
     unused.mkdir(parents=True)
     payload = unused / "payload"
@@ -263,30 +270,23 @@ def test_uv_cleanup_preserves_busy_cache_then_prunes_when_idle(tmp_path: Path, m
 
     with (cache / ".lock").open("a+") as lock:
         fcntl.flock(lock, fcntl.LOCK_SH)
-        # Bound the regression: a waiting cleaner would prune after this unlock.
-        release = threading.Timer(3, lambda: fcntl.flock(lock, fcntl.LOCK_UN))
-        release.start()
-        try:
-            busy = resources._prune_uv_cache()
-        finally:
-            release.cancel()
-            release.join()
+        busy = resources._prune_uv_cache()
         assert busy.status == "failed"
         assert busy.removed_bytes == 0
         assert payload.exists()
         assert "lock" in busy.detail.lower()
 
     idle = resources._prune_uv_cache()
-    assert idle.status == "pruned"
+    assert idle.status == "pruned", idle.detail
     assert idle.removed_bytes > 0
     assert not payload.exists()
 
 
 @pytest.mark.parametrize("busy", [False, True], ids=["unlocked", "busy"])
 def test_disk_pressure_recovers_builds_even_when_uv_cache_is_busy(
-    tmp_path: Path, monkeypatch, busy: bool, build_owner
+    tmp_path: Path, uv_cache: Path, monkeypatch, busy: bool, build_owner
 ) -> None:
-    cache = tmp_path / "uv-cache"
+    cache = uv_cache
     archive = cache / "archive-v0" / "unused"
     archive.mkdir(parents=True)
     (archive / "module.py").write_bytes(b"x" * 4096)
@@ -320,8 +320,7 @@ def test_disk_pressure_recovers_builds_even_when_uv_cache_is_busy(
                     sys.executable,
                     "python",
                     "-c",
-                    "import select, sys; print('ready', flush=True); "
-                    "select.select([sys.stdin], [], [], 10)",
+                    "import sys; print('ready', flush=True); sys.stdin.read()",
                 ],
                 stdin=subprocess.PIPE,
                 stdout=subprocess.PIPE,
@@ -335,7 +334,7 @@ def test_disk_pressure_recovers_builds_even_when_uv_cache_is_busy(
         actions = resources.recover_resources(policy, _snapshot(policy, sources, free=100))
 
         assert actions[0].source == "cache:uv"
-        assert actions[0].status == ("failed" if busy else "pruned")
+        assert actions[0].status == ("failed" if busy else "pruned"), actions[0].detail
         assert archive.exists() is busy
         assert actions[1].removed_paths == ("/completed/target",)
         assert actions[1].removed_bytes == 4096

@@ -105,7 +105,7 @@ impl Usd {
 
     /// Hours this budget buys at `per_hour`.
     pub fn hours_at(self, per_hour: Usd) -> Option<f64> {
-        (per_hour.0 > 0).then(|| self.0 as f64 / per_hour.0 as f64)
+        (per_hour.0 > 0).then_some(self.0 as f64 / per_hour.0 as f64)
     }
 }
 

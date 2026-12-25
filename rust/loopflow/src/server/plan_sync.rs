@@ -43,7 +43,13 @@ pub(super) struct Handle {
     sequence: watch::Receiver<Result<Option<i64>, Error>>,
 }
 
+struct FirstAnswer {
+    until: Instant,
+    answered: oneshot::Sender<()>,
+}
+
 struct SyncRequest {
+    first: FirstAnswer,
     directory: PathBuf,
     reply: oneshot::Sender<Result<()>>,
 }
@@ -70,8 +76,29 @@ impl Handle {
             return Ok(());
         };
         let (reply, result) = oneshot::channel();
-        self.requests.send(SyncRequest { directory, reply }).await?;
-        self.wake.wake();
+        let until = Instant::now() + EXCHANGE_DEADLINE;
+        let (answered, first) = oneshot::channel();
+        // Include a full queue and worker setup. An early failure drops the
+        // signal and returns its own error through the result channel.
+        tokio::time::timeout_at(until.into(), async {
+            self.requests
+                .send(SyncRequest {
+                    directory,
+                    reply,
+                    first: FirstAnswer { until, answered },
+                })
+                .await?;
+            self.wake.wake();
+            let _ = first.await;
+            Ok::<_, anyhow::Error>(())
+        })
+        .await
+        .map_err(|_| {
+            Error::new(
+                ErrorCode::Unavailable,
+                "timed out waiting for the hub's first answer",
+            )
+        })??;
         result.await?
     }
 
@@ -151,6 +178,7 @@ fn watch(
     while !worker.stop.is_cancelled() {
         let now = SystemTime::now();
         let mut request = match incoming.try_recv() {
+            Ok(request) if request.reply.is_closed() => continue,
             Ok(request) => Some(request),
             Err(mpsc::error::TryRecvError::Empty) => None,
             Err(mpsc::error::TryRecvError::Disconnected) => return,
@@ -189,11 +217,11 @@ fn watch(
                 worker.reset();
             }
             let hub_nudged = worker.hub.as_mut().is_some_and(PlanConnection::check_watch);
-            if let Some(request) = request.take() {
+            if let Some(request) = request.take().filter(|r| !r.reply.is_closed()) {
                 let result = if worker.stop.is_cancelled() {
                     Err(anyhow!("Loopflow server is stopping"))
                 } else {
-                    worker.sync(store, &request.directory)
+                    worker.sync(store, &request.directory, request.first)
                 };
                 let _ = request.reply.send(result);
             }
@@ -271,11 +299,16 @@ impl Worker {
         self.due = None;
     }
 
-    fn sync(&mut self, store: &SqliteStore, directory: &Path) -> Result<()> {
+    fn sync(&mut self, store: &SqliteStore, directory: &Path, first: FirstAnswer) -> Result<()> {
         let Some(client) = self.hub.as_mut() else {
             return Ok(());
         };
         let repo = loopflow_execution::repository::discover(directory)?.to_string();
+        anyhow::ensure!(
+            Instant::now() < first.until,
+            "hub sync timed out in the queue"
+        );
+        client.first = Some(first);
         client.retry_connection();
         self.hub_retry = Retry::default();
         let hub = client.machine.id.clone();
@@ -285,6 +318,7 @@ impl Worker {
         } else {
             exchange(store, &repo, &hub, client)
         };
+        client.first = None;
         let result = personal.and(repository);
         self.hub_retry.finish(client.disconnected());
         let retry = self.repositories.entry(repo).or_default();
@@ -454,6 +488,7 @@ trait PlanCarrierClient {
 /// A Machine connection carries cursor requests and one outstanding change
 /// watch. Watching never advances a repository's cursor.
 struct PlanConnection {
+    first: Option<FirstAnswer>,
     machine: Machine,
     wake: Option<StoreWaker>,
     connection: Option<Result<ConnectedPlan>>,
@@ -477,9 +512,9 @@ struct WatchReadiness {
 }
 
 impl ChangeWatch {
-    fn start(connection: &mut Connection, wake: &StoreWaker) -> Result<Self> {
+    fn start(connection: &mut Connection, wake: &StoreWaker, until: Instant) -> Result<Self> {
         let descriptor = connection.receive_descriptor()?;
-        let id = Self::send(connection, None)?;
+        let id = Self::send(connection, None, until)?;
         let wake = wake.clone();
         let readiness = Arc::new(WatchReadiness::default());
         let signal = readiness.clone();
@@ -505,11 +540,8 @@ impl ChangeWatch {
         })
     }
 
-    fn send(connection: &mut Connection, since: Option<i64>) -> Result<String> {
-        connection.send_until(
-            ServerOperation::PlanWatch { since },
-            Some(Instant::now() + EXCHANGE_DEADLINE),
-        )
+    fn send(connection: &mut Connection, since: Option<i64>, until: Instant) -> Result<String> {
+        connection.send_until(ServerOperation::PlanWatch { since }, Some(until))
     }
 }
 
@@ -526,7 +558,11 @@ impl ConnectedPlan {
             None => false,
             Some(ServerMessage::Response { id, result, .. }) if id == watch.id => {
                 let since = serde_json::from_value(result)?;
-                watch.id = ChangeWatch::send(&mut self.connection, Some(since))?;
+                watch.id = ChangeWatch::send(
+                    &mut self.connection,
+                    Some(since),
+                    Instant::now() + EXCHANGE_DEADLINE,
+                )?;
                 true
             }
             // A refused watch leaves the ordinary requests and fallback poll usable.
@@ -550,6 +586,7 @@ impl PlanConnection {
     fn new(machine: Machine) -> Self {
         Self {
             machine,
+            first: None,
             wake: None,
             connection: None,
         }
@@ -593,16 +630,19 @@ impl PlanConnection {
     fn open(&mut self) -> Result<&mut Connection> {
         self.connection
             .get_or_insert_with(|| {
-                let until = Some(Instant::now() + EXCHANGE_DEADLINE);
+                let until = self
+                    .first
+                    .as_ref()
+                    .map_or_else(|| Instant::now() + EXCHANGE_DEADLINE, |first| first.until);
                 let mut connection = if self.wake.is_some() {
-                    Connection::open_peer_named(&self.machine, "plan sync", until)?
+                    Connection::open_peer_named(&self.machine, "plan sync", Some(until))?
                 } else {
-                    Connection::open_peer(&self.machine, until)?
+                    Connection::open_peer(&self.machine, Some(until))?
                 };
                 let watch = self
                     .wake
                     .as_ref()
-                    .map(|wake| ChangeWatch::start(&mut connection, wake))
+                    .map(|wake| ChangeWatch::start(&mut connection, wake, until))
                     .transpose()?;
                 Ok(ConnectedPlan { connection, watch })
             })
@@ -682,6 +722,7 @@ impl PlanConnection {
         disconnected: ErrorCode,
         until: Option<Instant>,
     ) -> Result<serde_json::Value> {
+        let until = self.first.as_ref().map(|first| first.until).or(until);
         let answer = self.open()?.request_as(
             operation,
             loopflow_execution::machine::client::PeerScope::Resident,
@@ -689,6 +730,12 @@ impl PlanConnection {
             disconnected,
             until,
         );
+        // A refusal is also an answer (e.g. a missing checkout).
+        if matches!(answer, Ok(_) | Err(RequestError::Refused(_))) {
+            if let Some(first) = self.first.take() {
+                let _ = first.answered.send(());
+            }
+        }
         // The request may already have read a watch answer into its pending
         // queue, even if the underlying descriptor is no longer readable.
         if let Some(wake) = &self.wake {
@@ -2259,6 +2306,35 @@ mod tests {
         assert_eq!(seen, vec![None]);
         assert_eq!(store.plan_carrier(repo).unwrap().unwrap(), held);
         assert!(store.task(&task).unwrap().is_none());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn explicit_sync_expires_even_when_the_worker_queue_is_full() {
+        use super::{mpsc, watch, Arc, AtomicBool, Handle, StoreChanges, EXCHANGE_DEADLINE};
+        let dir = tempfile::tempdir().unwrap();
+        let changes = StoreChanges::watch(&dir.path().join("db"));
+        let (requests, mut incoming) = mpsc::channel(1);
+        let handle = Handle {
+            requests,
+            reload: Arc::new(AtomicBool::new(false)),
+            wake: changes.waker(),
+            sequence: watch::channel(Ok(None)).1,
+        };
+        let started = tokio::time::Instant::now();
+        let (queued, waiting) = tokio::join!(
+            handle.sync(Some(dir.path().into())),
+            handle.sync(Some(dir.path().into())),
+        );
+        for result in [queued, waiting] {
+            let error = result
+                .unwrap_err()
+                .downcast::<loopflow_execution::engine::Error>()
+                .unwrap();
+            assert_eq!(error.code, ErrorCode::Unavailable);
+        }
+        assert!(started.elapsed() < EXCHANGE_DEADLINE + super::Duration::from_secs(1));
+        assert!(incoming.try_recv().unwrap().reply.is_closed());
+        assert!(incoming.is_empty());
     }
 
     #[tokio::test]

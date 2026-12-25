@@ -6,11 +6,12 @@ use std::future::Future;
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
+use tokio::time::Instant;
 
 use crate::store::{open_store, StorageConfig, Store};
 use loopflow_model::id::WaveId;
 use loopflow_storage::planning_sync::TrackerKind;
-use loopflow_storage::sqlite::tracker_actions::ActionOwner;
+use loopflow_storage::sqlite::tracker_actions::{ActionOwner, PendingSync};
 
 use super::tracker::drain::Scope;
 use super::{OpsError, OpsResult};
@@ -31,6 +32,10 @@ pub fn find_task(
         .map_err(message)
 }
 
+pub(crate) fn save_deadline() -> Instant {
+    Instant::now() + Duration::from_secs(5)
+}
+
 /// A short command saves first, then makes one exchange attempt with the owner
 /// it saved ahead of older work. A served command answers first and the attempt
 /// runs after its reply; queued actions are durable rows, so a server that
@@ -39,13 +44,15 @@ pub fn find_task(
 pub async fn sync_after_save(store: &Store, repo: &str, saved: Option<&ActionOwner>) {
     let (deferred, owner) = (repo.to_owned(), saved.cloned());
     if crate::journal::request::after_reply(move || {
-        after_reply(|store| async move { sync_saved(&store, &deferred, owner.as_ref()).await })
+        after_reply(|store| async move {
+            sync_saved(&store, &deferred, owner.as_ref(), save_deadline()).await
+        })
     })
-    .is_none()
+    .is_some()
     {
-        return;
+        sync_saved(store, repo, saved, save_deadline()).await;
+        report_pending(store, repo, saved);
     }
-    sync_saved(store, repo, saved).await
 }
 
 /// Run `sync` on the Machine's store once a served command has answered.
@@ -67,19 +74,43 @@ where
     }
 }
 
-pub(crate) async fn sync_saved(store: &Store, repo: &str, saved: Option<&ActionOwner>) {
-    if super::tracker::local_tracker(&store.sqlite, Path::new(repo)).is_none() {
-        return;
-    }
-    if let Err(error) =
-        super::tracker::drain::drain_repository(store, repo, saved.map_or(Scope::All, Scope::First))
-            .await
+pub(crate) async fn sync_saved(
+    store: &Store,
+    repo: &str,
+    saved: Option<&ActionOwner>,
+    until: Instant,
+) {
+    if let Err(error) = super::tracker::drain::drain_repository(
+        store,
+        repo,
+        saved.map_or(Scope::All, Scope::First),
+        Some(until),
+    )
+    .await
     {
-        tracing::debug!(%error, "planning synchronization pending after local save");
-        crate::journal::request::diagnostic(format_args!(
-            "Saved locally; planning synchronization pending. See `lf repo tracker`."
-        ));
+        tracing::warn!(%error, "planning synchronization pending after local save");
     }
+}
+
+pub(super) fn report_pending(store: &Store, repo: &str, saved: Option<&ActionOwner>) {
+    let Some(provider) = super::tracker::queued_tracker(Path::new(repo)) else {
+        return;
+    };
+    match store.sqlite.pending_sync(repo, provider, saved) {
+        Ok(None) => return,
+        Ok(Some(PendingSync::Task(identifier))) => {
+            crate::journal::request::diagnostic(format_args!(
+                "Saved locally; pending {} sync. Retry with `lf work link sync {identifier}`.",
+                provider.display_name()
+            ));
+            return;
+        }
+        Ok(Some(_)) => {}
+        Err(error) => tracing::warn!(%error, "could not read pending tracker actions"),
+    }
+    crate::journal::request::diagnostic(format_args!(
+        "Saved locally; planning synchronization pending. See `lf repo tracker`."
+    ));
 }
 
 /// Provider exit is also a useful boundary for Taskless conversations.

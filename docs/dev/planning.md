@@ -55,6 +55,14 @@ tracker, `plan.apply` returns `unavailable`. The spoke retries the whole page
 with the same sequence. Repositories without a tracker still sync. Personal
 uploads skip the lookup.
 
+`lf machine hub sync`, `lf work move`, `lf ssh`, `lf run --pool/--rent`, and
+spoke `lf work link sync` request an explicit hub sync. `Handle::sync` starts
+a 5-second timer for the hub's first answer before queueing the request. This
+covers time behind a background `tick()`, connection setup, and the first RPC. If the
+caller times out before the worker starts the request, the worker drops it
+without dialing. Once the hub answers, subsequent RPCs in that exchange keep
+their 5-second per-request deadline so multi-page catch-up completes.
+
 When the hub handles the tracker, it commits a linked Task's new title, tracker
 action, and receipt together. Replay returns the receipt without queuing another
 action. Tracker confirmation comes later.
@@ -103,5 +111,16 @@ comments, completions, and moves. A tracker event or an exact read confirms remo
 
 Each tracker shares a pooled HTTP client with a 5-second connect timeout and a
 15-second timeout per request. The request timeout applies separately to each
-page of a scan. Single-Task display reads fall back to saved planning after
-5 seconds. Credential resolution has its own 5-second deadline.
+page of a scan, and explicit or background tracker syncs (`lf work link sync`,
+`refresh_wave`, `watch_trackers`, `check_directory`) keep this 15-second
+per-request timeout and 20-attempt pass budget.
+
+Short planning saves (`sync_after_save`) make one tracker delivery attempt with
+a 5-second total budget, shared with assignee lookup and across compound
+commands (`--wave <new>`, `--children`). A send cut at that deadline stays
+`sent` with `request timed out` so a later pass reconciles the lost reply, and
+`report_pending` emits one line when the saved owner is still unconfirmed.
+Served commands answer before deferred delivery runs and do not emit the CLI
+pending line.
+Single-Task display reads fall back to saved planning after 5 seconds.
+Credential resolution has its own 5-second deadline.

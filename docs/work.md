@@ -590,12 +590,17 @@ across repositories. `lf machine ls` marks the hub.
 local plan. It reports tracker edits last seen queued on the previous hub.
 
 **Local work continues while the hub is offline.** Local plan reads, saves,
-hooks, and agent launches use this Machine's SQLite store. They can use the
-plan while the hub is stopped. The Machine server exchanges on local saves,
-on change notifications from the hub, and when it reconnects. It also polls
-about every 15 seconds and backs off up to 60 seconds on errors.
+hooks, and agent launches use this Machine's SQLite store. They return without
+waiting on the hub and keep working while the hub is stopped. The Machine server
+exchanges on local saves, on change notifications from the hub, and when it
+reconnects. It also polls about every 15 seconds and backs off up to 60 seconds
+on errors.
 
 Run `lf machine hub sync` to ask the local server to exchange with a remote hub now.
+The local server waits up to 5 seconds for the hub's first answer, including
+time queued behind a background exchange. If the hub stays silent, the command
+reports it unavailable. Once the hub answers, multi-page exchanges continue
+as long as each request answers within 5 seconds.
 A Machine that is its own hub already holds the plan. If using a
 remote hub and the local server is stopped, check `lf server status` or run
 `lf install server`.
@@ -934,6 +939,28 @@ to the same tracker as its parent can appear as a Linear sub-issue or an
 Asana subtask.
 
 ### Offline tracker queue
+
+Short planning commands (`create`, `update`, `claim`, `unassign`, `complete`,
+`abandon`, `reopen`, `link`, `steer`) write to SQLite first. When this Machine
+handles the tracker, the command makes one exchange attempt with a 5-second
+total budget across the whole command, including filing a Task in a new Wave,
+looking up an assignee on `claim`, or settling `--children`. If the saved item
+is still unconfirmed when the 5 seconds expire — or when filing a new Task from
+a spoke before the hub assigns a tracker ID — the command still exits 0 and
+prints one pending line:
+
+```text
+$ lf work create --parent billing "Meter usage events"
+Saved locally; pending Linear sync. Retry with `lf work link sync 3e1c9a`.
+3e1c9a · Meter usage events
+  parent: billing
+```
+
+Project and unscoped saves print ``Saved locally; planning synchronization
+pending. See `lf repo tracker`.`` instead. If the saved item confirms within
+5 seconds, nothing prints even when older backlog remains queued. Explicit
+syncs (`lf work link sync`) and background polling keep a 15-second timeout per
+request to drain queued work.
 
 When the hub accepts a new title for LOO-412, it saves the title and queues
 the Linear update together. Your laptop can show `nothing unsent` while

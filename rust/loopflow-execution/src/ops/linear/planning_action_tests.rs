@@ -4,6 +4,7 @@
 use std::path::Path;
 
 use super::{mark_issue_updated, with_planning_task};
+use crate::ops::linear::test_fixture::pending_save;
 use crate::store::Store;
 use loopflow_storage::sqlite::tracker_actions::{
     ActionKind, ActionOwner, ActionPhase, TrackerAction,
@@ -15,6 +16,7 @@ async fn deliver_owner(store: &Store, repo: &Path, owner: &ActionOwner) {
         store,
         &repo.to_string_lossy(),
         crate::ops::tracker::drain::Scope::Only(owner),
+        None,
     )
     .await
     .unwrap();
@@ -47,6 +49,98 @@ fn action(store: &Store, task: &Task, kind: ActionKind) -> TrackerAction {
         .into_iter()
         .rfind(|action| action.kind == kind)
         .unwrap()
+}
+
+#[test]
+fn new_wave_saves_spend_one_deadline_and_admission_skips_delivery() {
+    use crate::ops::task::admit_task;
+    use loopflow_storage::sqlite::creation::WORK_CREATE_KIND;
+    use std::time::{Duration, Instant};
+
+    with_planning_task(|runtime, fixture, repo, task, state| {
+        crate::ops::linear::test_fixture::commit_planning_repo(repo);
+        rename(&fixture.store, task, "Older backlog");
+        runtime.block_on(state.lock()).response_delay = Some(Duration::from_secs(60));
+        let start = Instant::now();
+        let admitted = admit_task(
+            repo,
+            Some("admitted"),
+            Some("Run locally".into()),
+            None,
+            Default::default(),
+            None,
+            None,
+            crate::engine::creation::identity(WORK_CREATE_KIND, "admit-wave", &repo, true).unwrap(),
+        )
+        .unwrap();
+        assert!(start.elapsed() < Duration::from_secs(1));
+        assert!(admitted.wave_id.is_some());
+        assert_eq!(
+            action(&fixture.store, task, ActionKind::Field).phase,
+            ActionPhase::Queued
+        );
+
+        fixture.assert_pending_wave_task(repo, "Linear");
+    });
+}
+
+#[test]
+fn completing_with_children_spends_one_deadline() {
+    use crate::ops::task::{task_complete, task_create};
+    use loopflow_storage::sqlite::children::ChildPolicy;
+
+    with_planning_task(|runtime, fixture, repo, task, state| {
+        runtime.block_on(state.lock()).export_mode = true;
+        for title in ["First", "Second"] {
+            let child = task_create(
+                repo,
+                None,
+                Some(title.into()),
+                None,
+                Default::default(),
+                Some(task.identifier.clone()),
+                None,
+            )
+            .unwrap();
+            assert!(child.tracker_id.is_some());
+        }
+        runtime.block_on(state.lock()).response_delay = Some(std::time::Duration::from_secs(60));
+        let (completion, _) = pending_save("Linear", || {
+            task_complete(repo, &task.identifier, None, Some(ChildPolicy::Abandon))
+        });
+        assert_eq!(completion.children.len(), 2);
+        // The drain sends these owners concurrently in the same pass.
+        for saved in
+            std::iter::once(task).chain(completion.children.iter().map(|child| &child.task))
+        {
+            let state = action(&fixture.store, saved, ActionKind::State);
+            assert_eq!(state.phase, ActionPhase::Sent);
+            assert_eq!(state.error.as_deref(), Some("request timed out"));
+        }
+    });
+}
+
+#[test]
+fn claim_spends_one_deadline_on_the_viewer_and_queued_edits() {
+    use crate::ops::task_ownership::{change, OwnershipChange};
+    use std::time::Duration;
+
+    with_planning_task(|runtime, fixture, repo, task, state| {
+        rename(&fixture.store, task, "Still queued");
+        runtime.block_on(state.lock()).response_delay = Some(Duration::from_secs(60));
+        let (_, output) = pending_save("Linear", || {
+            change(repo, &task.identifier, OwnershipChange::Claim)
+        });
+        assert!(
+            output.contains("Linear viewer unavailable (request timed out)"),
+            "{output}"
+        );
+        assert!(fixture.store.sqlite.task_claimed_here(&task.id).unwrap());
+        assert_eq!(
+            action(&fixture.store, task, ActionKind::Field).phase,
+            ActionPhase::Queued
+        );
+    });
 }
 
 #[test]

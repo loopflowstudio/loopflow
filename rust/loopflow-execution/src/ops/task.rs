@@ -870,7 +870,13 @@ pub fn task_place(
             }
             if !options.from_last_fetch {
                 let repository = repository_for_task(&store, &task)?;
-                super::task_ownership::assert_assignee(&store.sqlite, &repository, &task.id).await;
+                super::task_ownership::assert_assignee(
+                    &store.sqlite,
+                    &repository,
+                    &task.id,
+                    super::planning_sync::save_deadline(),
+                )
+                .await;
             }
         } else if let Some(parent) = options.stack_on.as_deref() {
             let stacked = stack_existing_task(&store, &main, &task, parent).await?;
@@ -1418,7 +1424,13 @@ fn prepare_task(
             // The checkout claimed the Task; Linear learns who took it.
             if !options.from_last_fetch {
                 let repository = repository_for_task(&store, &task)?;
-                super::task_ownership::assert_assignee(&store.sqlite, &repository, &task.id).await;
+                super::task_ownership::assert_assignee(
+                    &store.sqlite,
+                    &repository,
+                    &task.id,
+                    super::planning_sync::save_deadline(),
+                )
+                .await;
             }
             task
         } else {
@@ -2039,14 +2051,7 @@ pub fn admit_task(
 pub(crate) fn sync_admitted(main: &Path, task: &loopflow_model::durable::TaskId) {
     let synced = block_on_task(async {
         let store = Arc::new(super::planning_sync::planning_store().await?);
-        let repo = main.to_string_lossy();
-        super::planning_sync::sync_after_save(
-            &store,
-            &repo,
-            Some(&ActionOwner::Task(task.clone())),
-        )
-        .await;
-        super::task_ownership::assert_assignee(&store.sqlite, main, task).await;
+        super::task_ownership::sync_claim(&store, main, task).await;
         // The next Task's base and ready checkout start from this fetch.
         if let Err(error) = crate::git::integration_base(main)
             .and_then(|base| crate::git::fetch_tracking_ref(main, &base))
@@ -2234,7 +2239,8 @@ async fn file_task_in(
             .map_err(task_error)?
             .is_none()
         {
-            super::wave_lifecycle::add(repo, name, None).await?;
+            let _lifecycle = super::wave_lifecycle::recovery::lock_async(main).await?;
+            super::wave_lifecycle::add_local(store, main, name, None).await?;
         }
     }
     let repository_id =
@@ -2972,8 +2978,8 @@ async fn settle_children(
     while let Some(child) = settled.pop() {
         settled.extend(&child.children);
         let result = match child.outcome {
-            ChildOutcome::Done => finish_completion(store, &child.task).await,
-            ChildOutcome::Rehomed => sync_completion(store, &child.task).await,
+            ChildOutcome::Done => retirement::schedule(store, &child.task).await,
+            ChildOutcome::Rehomed => continue,
             ChildOutcome::Abandoned => lifecycle::finish_abandon(store, &child.task, false).await,
         };
         if let Err(error) = result {
@@ -3106,6 +3112,7 @@ async fn sync_tracked_task(
             store,
             repo,
             super::tracker::drain::Scope::Only(owner),
+            None,
         )
         .await?;
     }

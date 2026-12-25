@@ -1065,7 +1065,15 @@ fn remove_worktree_target(
         });
     }
     let saved_ref = save_unpublished(repo, target)?;
-    // Only notes, Loopflow state and ignored output remain, or `--all` saved them.
+    if let Some(branch) = &target.branch {
+        super::scratch::save_pruned(&target.path, branch).map_err(|error| GitError::CommandFailed {
+            command: "prune worktree".to_owned(),
+            stderr: format!(
+                "could not save {}: {error:#}. Checkout retained. To discard it, use lf wt delete --force {branch}",
+                target.path.join(super::scratch::DIRECTORY).display()
+            ),
+        })?;
+    }
     worktree_remove_owned(repo, &target.path, true, &lease)?;
     if let Some(branch) = &target.branch {
         delete_local_branch_at(repo, branch, &target.head)?;
@@ -1324,15 +1332,17 @@ pub(crate) fn materialize_workspace(
     checkout_branch(main, workspace, branch, restore)?;
     super::mark_lf_created(path);
     super::scratch::ensure(path)?;
-    match purpose {
-        CheckoutPurpose::Restore { fetch_from_origin } => {
-            super::scratch::restore_if_empty(path, fetch_from_origin);
+    use super::scratch::RestoreSource;
+    let source = match purpose {
+        CheckoutPurpose::Restore { fetch_from_origin } => RestoreSource::Origin {
+            fetch: fetch_from_origin,
+        },
+        CheckoutPurpose::Placement if matches!(branch, WorktreeBranch::New { .. }) => {
+            RestoreSource::LocalPrunedOnly
         }
-        CheckoutPurpose::Placement if !matches!(branch, WorktreeBranch::New { .. }) => {
-            super::scratch::restore_if_empty(path, true);
-        }
-        CheckoutPurpose::Placement => {}
-    }
+        CheckoutPurpose::Placement => RestoreSource::Origin { fetch: true },
+    };
+    super::scratch::restore_if_empty(path, source);
     Ok(())
 }
 
@@ -1827,7 +1837,7 @@ mod tests {
 
     #[test]
     fn prune_rechecks_the_checkout_before_removing_it() {
-        for change in ["commit", "branch", "tracked", "untracked"] {
+        for change in ["commit", "branch", "tracked", "untracked", "symlink"] {
             let fixture = loopflow_test_support::TestRepo::new();
             let path = fixture.create_named_worktree("finished");
             fs::write(path.join("work.txt"), "delivered").unwrap();
@@ -1846,9 +1856,19 @@ mod tests {
                 "branch" => git(&path, &["checkout", "-b", "new-work"]),
                 "tracked" => fs::write(path.join("work.txt"), "unfinished").unwrap(),
                 "untracked" => fs::write(path.join("notes.txt"), "unfinished").unwrap(),
+                "symlink" => {
+                    fs::create_dir_all(path.join(".lf")).unwrap();
+                    std::os::unix::fs::symlink(fixture.path(), path.join(".lf/scratch")).unwrap();
+                }
                 _ => unreachable!(),
             }
-            assert!(super::remove_worktree_target(fixture.path(), &target).is_err());
+            let error = super::remove_worktree_target(fixture.path(), &target).unwrap_err();
+            if change == "symlink" {
+                assert!(
+                    error.to_string().contains("lf wt delete --force"),
+                    "{error}"
+                );
+            }
             assert!(path.exists());
             assert!(crate::git::rev_parse(fixture.path(), "finished").is_ok());
             if matches!(change, "tracked" | "untracked") {

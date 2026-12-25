@@ -1221,6 +1221,14 @@ mod tests {
         );
         git(
             &fx.repo,
+            &[
+                "update-ref",
+                "refs/lf/pruned-scratch/loo-570",
+                &scratch_commit,
+            ],
+        );
+        git(
+            &fx.repo,
             &["update-ref", "refs/lf/turns/loo-570/1", &turn_commit],
         );
 

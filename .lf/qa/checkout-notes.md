@@ -65,9 +65,9 @@ With `scratch.backup` off (the default) against a bare `origin`:
 - Re-create with `lf worktree create notes` (both when the branch was pushed and
   when it was never pushed) and confirm `.lf/scratch/plan.md` returns with exact
   bytes while `git status --porcelain` stays clean.
-- Repeat for a Task checkout (`lf worktree create --work <ID>`): write a note,
-  prune the checkout, re-create the checkout, and confirm the note returns even
-  after `fetch_task_refs` prunes `refs/lf/scratch/*`.
+- Unfinished Tasks protect live checkouts. Before placing a Task, prune a stale
+  checkout of its unpushed branch with a note. Run `lf worktree create --work <ID>`
+  and confirm the note returns even after the fetch prunes `refs/lf/scratch/*`.
 - Clear all notes before a second prune and confirm re-creating the checkout
   does not resurrect them.
 - Verify `lf worktree rm <branch>` (using the full branch name even after the

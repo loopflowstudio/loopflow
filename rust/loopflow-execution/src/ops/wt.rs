@@ -146,11 +146,7 @@ pub(crate) fn prepare_delete(
     let remote_scratch = remote_tip(scratch_ref.as_str());
     Ok(BranchDeletion {
         local_head: ref_tip(&repo, &head_ref)?,
-        scratch: Some(scratch::Retirement::observe(
-            &repo,
-            scratch_ref,
-            remote_scratch,
-        )),
+        scratch: Some(scratch::Retirement::observe(&repo, &branch, remote_scratch)),
         repo,
         branch,
         worktree: worktree.map(|(path, _)| path),

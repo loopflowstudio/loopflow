@@ -187,8 +187,7 @@ final class GhosttyTerminalMount: NSView {
         // Connection feedback overlays the retained screen. Showing or clearing
         // it must not resize the provider or move its cursor.
         terminal.frame = NSRect(x: 0, y: 0, width: bounds.width, height: max(0, bounds.height - searchHeight))
-        // SwiftUI's proposed width can differ from the mounted frame by a
-        // fraction of a point. Give the PTY only AppKit's final pixel grid.
+        // Wait for the mount's first nonempty layout before starting the PTY.
         if let manager = pendingSurface, window != nil, !terminal.bounds.isEmpty {
             pendingSurface = nil
             terminal.createSurface(manager: manager)
@@ -654,8 +653,8 @@ final class GhosttyMetalView: NSView, @preconcurrency NSTextInputClient {
 
     /// Last values sent to the current surface. SwiftUI calls updateNSView on every
     /// parent render; unchanged size, scale and feedback must not reach Ghostty.
-    private nonisolated(unsafe) var appliedScale: (surface: ghostty_surface_t, scale: CGFloat)?
-    private nonisolated(unsafe) var appliedSize: (surface: ghostty_surface_t, width: UInt32, height: UInt32)?
+    private nonisolated(unsafe) var appliedScale: CGFloat?
+    private nonisolated(unsafe) var appliedSize: CGSize?
     private nonisolated(unsafe) var appliedFeedback: (surface: ghostty_surface_t, visible: Bool, reduceMotion: Bool)?
     private nonisolated(unsafe) var appliedFocus: (surface: ghostty_surface_t, focused: Bool)?
     /// Open from a key press until the next display-link draw.
@@ -688,7 +687,6 @@ final class GhosttyMetalView: NSView, @preconcurrency NSTextInputClient {
 
     private func setupView() {
         wantsLayer = true
-        layerContentsRedrawPolicy = .onSetNeedsDisplay
         autoresizingMask = [.width, .height]
         registerForDraggedTypes(ghosttyDropTypes)
         applyTheme(theme)
@@ -730,12 +728,12 @@ final class GhosttyMetalView: NSView, @preconcurrency NSTextInputClient {
             initialInput: pendingInput,
             view: self
         )
-        if surface != nil { pendingInput = nil }
-
         if surface != nil {
+            pendingInput = nil
+            // Ghostty replaces the view's backing layer with its own IOSurfaceLayer.
+            layer?.backgroundColor = theme.terminal.background.nsColor.cgColor
             if let serverConnection { showConnection(serverConnection.reading) }
-            updateContentScale()
-            updateSurfaceSize()
+            syncSurfaceGeometry()
             installCommandBlockOverlay()
             ghostty_surface_set_command_block_chrome(surface, isShellPane, -1)
             updateFeedbackPreferences()
@@ -768,10 +766,9 @@ final class GhosttyMetalView: NSView, @preconcurrency NSTextInputClient {
             displayLink = nil
             stopObservingHoverModifiers()
             showLinkTarget(nil)
-        } else if surface != nil, displayLink == nil {
-            setupDisplayLink()
-            updateContentScale()
-            updateSurfaceSize()
+        } else if surface != nil {
+            if displayLink == nil { setupDisplayLink() }
+            syncSurfaceGeometry()
         }
         observeHoverModifiers()
         if focusRequested, retainedSearchBar?.isHidden != false, !hasMarkedText() {
@@ -970,8 +967,8 @@ final class GhosttyMetalView: NSView, @preconcurrency NSTextInputClient {
             observeResponseVisibility()
         }
         if isShellPane, now - lastCommandBlockRefresh >= 0.1 {
-            lastCommandBlockRefresh = now
             refreshCommandBlocks()
+            lastCommandBlockRefresh = now
         }
     }
 
@@ -987,7 +984,6 @@ final class GhosttyMetalView: NSView, @preconcurrency NSTextInputClient {
         commandBlockOverlay.autoresizingMask = [.layerWidthSizable, .layerHeightSizable]
         commandBlockOverlay.masksToBounds = true
         commandBlockOverlay.zPosition = 20
-        commandBlockOverlay.contentsScale = window?.backingScaleFactor ?? 2
         rootLayer.addSublayer(commandBlockOverlay)
         refreshCommandBlocks()
     }
@@ -1010,7 +1006,9 @@ final class GhosttyMetalView: NSView, @preconcurrency NSTextInputClient {
         }
         let nextHeaders = readBlockHeaders(blocks: nextBlocks, size: size)
         if !nextHeaders.isEmpty { promptHasBlankRow = true }
-        guard nextBlocks != commandBlocks
+        // The overlay autoresizes, but its separators and text need new frames.
+        guard lastCommandBlockRefresh == 0
+            || nextBlocks != commandBlocks
             || nextHeaders != blockHeaders
             || commandBlockOverlay.frame != bounds
         else { return }
@@ -1075,7 +1073,7 @@ final class GhosttyMetalView: NSView, @preconcurrency NSTextInputClient {
     private func renderCommandBlocks() {
         guard isShellPane, let surface else { return }
         let surfaceSize = ghostty_surface_size(surface)
-        let scale = window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2
+        let scale = backingScale
         let cellHeight = CGFloat(surfaceSize.cell_height_px) / scale
 
         CATransaction.begin()
@@ -1135,7 +1133,7 @@ final class GhosttyMetalView: NSView, @preconcurrency NSTextInputClient {
     private func viewportRow(at point: CGPoint) -> Int? {
         guard let surface else { return nil }
         let size = ghostty_surface_size(surface)
-        let scale = window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2
+        let scale = backingScale
         return ghosttyViewportRow(
             at: point,
             bounds: bounds,
@@ -1237,7 +1235,7 @@ final class GhosttyMetalView: NSView, @preconcurrency NSTextInputClient {
 
     override func viewDidChangeBackingProperties() {
         super.viewDidChangeBackingProperties()
-        updateContentScale()
+        syncSurfaceGeometry()
     }
 
     override func viewDidHide() {
@@ -1252,33 +1250,32 @@ final class GhosttyMetalView: NSView, @preconcurrency NSTextInputClient {
 
     override func setFrameSize(_ newSize: NSSize) {
         super.setFrameSize(newSize)
-        updateSurfaceSize()
-        if isShellPane { refreshCommandBlocks() }
+        syncSurfaceGeometry()
     }
 
-    private func updateContentScale() {
-        guard let surface else { return }
-        let scale = window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2.0
-        if let applied = appliedScale, applied.surface == surface, applied.scale == scale { return }
-        appliedScale = (surface, scale)
-        ghostty_surface_set_content_scale(surface, scale, scale)
+    var backingScale: CGFloat {
+        window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2
     }
 
     private(set) var surfaceResizeCount = 0
 
-    private func updateSurfaceSize() {
+    private func syncSurfaceGeometry() {
         guard let surface else { return }
-        // Unmounted, the view has no window to convert through; use the scale the
-        // surface was given so its grid matches the pane it will mount in.
-        let scale = window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2.0
-        let backingSize = CGSize(width: bounds.width * scale, height: bounds.height * scale)
-        guard backingSize.width > 0, backingSize.height > 0 else { return }
-        let width = UInt32(backingSize.width), height = UInt32(backingSize.height)
-        // A resize reaches the PTY as SIGWINCH; an unchanged size must not.
-        if let applied = appliedSize, applied.surface == surface, applied.width == width, applied.height == height { return }
-        appliedSize = (surface, width, height)
+        let scale = backingScale
+        if appliedScale != scale {
+            appliedScale = scale
+            ghostty_surface_set_content_scale(surface, scale, scale)
+            commandBlockOverlay.contentsScale = scale
+            lastCommandBlockRefresh = 0
+        }
+
+        // A resize reaches the PTY as SIGWINCH; an unchanged pixel size must not.
+        let pixels = CGSize(width: (bounds.width * scale).rounded(), height: (bounds.height * scale).rounded())
+        guard pixels.width > 0, pixels.height > 0, pixels != appliedSize else { return }
+        appliedSize = pixels
         surfaceResizeCount += 1
-        ghostty_surface_set_size(surface, width, height)
+        ghostty_surface_set_size(surface, UInt32(pixels.width), UInt32(pixels.height))
+        lastCommandBlockRefresh = 0
     }
 
     // MARK: - Keyboard Input

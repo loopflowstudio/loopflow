@@ -2,6 +2,7 @@ import Foundation
 import Loopflow
 import LoopflowDesign
 import Testing
+import ViewInspector
 @testable import LoopflowMac
 
 struct RepositoriesTests {
@@ -169,5 +170,128 @@ extension RepositoriesTests {
         #expect(await transport.portfolioChanges == [.folder(path: nil)])
         #expect(store.order.first == selection)
         #expect(store.curationError == nil)
+    }
+}
+
+extension RepositoriesTests {
+    @MainActor @Test func manualListPreservesEveryDisplayedLocalCheckoutBeforeRemoval() async throws {
+        let fixture = try PortfolioFixture(largeCatalog: false)
+        let transport = try WorkFixtureTransport()
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let work = WorkStore(transport: transport, directory: directory, snapshot: fixture.snapshot, localMachineId: "desk")
+        let store = RepositoriesStore(work: work)
+        let portfolio = try JSONDecoder().decode(Portfolio.self, from: Data("""
+        {"configured":true,"mode":"manual","root":"/src","error":null,"repos":[
+          {"path":"/src/api","explicitly_added":true,"error":null}]}
+        """.utf8))
+        let stage = RepositoryStage(usage: try PortfolioFixture.usage(), portfolio: portfolio,
+                                    projection: work.projection, attended: [], localMachine: "desk")
+        let api = try #require(stage.seats.first { $0.id == WorkId("repo_north") })
+        #expect(api.membership(in: .folder) == .folder)
+        #expect(api.membership(in: .manual) == .removable("/src/api"))
+        let excluded = try #require(stage.seats.first { $0.title == "studio" })
+        #expect(excluded.membership(in: .manual) == .retained("Excluded."))
+        let remote = try #require(stage.seats.first { $0.id == WorkId("repo_test") })
+        #expect(remote.membership(in: .manual) == .noCheckout)
+        let unlisted = try #require(stage.seats.first { $0.id == WorkId("repo_one") })
+        #expect(unlisted.membership(in: .manual) == .retained("Checkout at /first/local."))
+        await store.useManualList(stage)
+        #expect(await transport.portfolioChanges == [.add(paths: ["/first/local", "/second/local", "/src/api"]), .manual])
+    }
+
+    @MainActor @Test(.timeLimit(.minutes(1)))
+    func inlineReplyUsesTheWaitingGenerationAndOpensTheSameWork() async throws {
+        let transport = try WorkFixtureTransport()
+        var snapshot = await transport.snapshot()
+        let machine = await transport.localMachine()
+        snapshot.machines[machine]?.stateReach = .live
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let work = WorkStore(transport: transport, directory: directory, snapshot: snapshot, localMachineId: machine)
+        let store = RepositoriesStore(work: work)
+        let repository = try #require(snapshot.work?.works.first(where: \.isRepository)?.id)
+        var opened = false
+        let rows = RepositoryWaiting(store: store, repository: repository) { opened = true }
+        try rows.inspect().find(button: "Reply").tap()
+        let dock = try rows.inspect().find(WorkCheckpointDock.self)
+        let stop = try dock.actualView().stop
+        #expect(store.expandedReply == stop.id)
+        let choice = try #require(dock.findAll(KeycapButton.self).first { (try? $0.find(text: "Keep open")) != nil })
+        try choice.button().tap()
+        try await awaitWorkChange {
+            if case .submitted = work.checkpointReply(for: stop)?.state { return true }
+            return false
+        }
+        #expect(await transport.checkpointWrites == [stop.answerRequest("hold")])
+        try dock.actualView().steer()
+        #expect(opened && work.canvas.selection == .work(stop.work))
+        #expect(work.checkpointTarget(for: stop.work)?.id == stop.id)
+
+        snapshot.machines[machine]?.stateReach = .unreachable(lastSeenAt: nil, reason: "Offline")
+        let offline = WorkTreeProjection(works: try #require(snapshot.work).works, machines: snapshot.machines)
+        #expect(offline.attention(in: repository, expanded: nil).waiting.isEmpty)
+        #expect(offline.attention(in: repository, expanded: stop.id).waiting.map(\.id) == [.stop(stop.id)])
+    }
+
+    @MainActor @Test(arguments: [RunState.failed, .interrupted])
+    func resumeTargetsTheStoppedRunOnItsReportingMachine(_ state: RunState) async throws {
+        let fixture = try PortfolioFixture(largeCatalog: false, stoppedRun: state)
+        let transport = try WorkFixtureTransport()
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        var snapshot = fixture.snapshot
+        if state == .interrupted {
+            // A live working peer outranks an interrupted Run in Portfolio.
+            #expect(fixture.tree.stoppedExecution(for: WorkId("failed")) == nil)
+            snapshot.machines.removeValue(forKey: "travel")
+        }
+        let work = WorkStore(transport: transport, directory: directory, snapshot: snapshot, localMachineId: "other")
+        let store = RepositoriesStore(work: work)
+        let repository = fixture.list.works[1].id
+        let rows = work.projection.attention(in: repository, expanded: nil)
+        #expect(rows.stopped.map(\.machine) == ["desk"])
+        let report = try #require(rows.stopped.first)
+        #expect(report.value.resumeTitle == (state == .failed ? "Run again" : "Continue"))
+        await store.resume(report)
+        let calls = await transport.continuedRuns
+        #expect(calls.count == 1)
+        #expect(calls.first?.0 == WorkId("failed"))
+        #expect(calls.first?.1 == "desk")
+        let incident = try PortfolioFixture(largeCatalog: false).tree.stoppedExecution(for: WorkId("failed"))
+        #expect(incident?.value.resumeTitle == nil)
+        await store.resume(try #require(incident))
+        #expect(await transport.continuedRuns.count == 1)
+    }
+
+    @MainActor @Test func repositoryOverridesClearToTheInheritedValueAndJumpToTheCheckout() async throws {
+        let transport = try WorkFixtureTransport()
+        let snapshot = await transport.snapshot()
+        let machine = await transport.localMachine()
+        let tree = WorkTreeProjection(works: try #require(snapshot.work).works, machines: snapshot.machines)
+        let stage = RepositoryStage(usage: try PortfolioFixture.usage(), portfolio: nil, projection: tree,
+                                    attended: [], localMachine: machine)
+        let seat = try #require(stage.seats.first)
+        let settings = RepositorySettings(seat, transport: transport)
+        await settings.load()
+        #expect(settings.tracker.current?.provider == "linear")
+        let remote = try await RepositorySettings.Tracker.read(transport, repository: seat.id, checkout: nil)
+        #expect(remote.provider == "asana" && remote.hub == nil)
+        let initial = try #require(settings.agent.current)
+        await settings.save("claude", for: initial)
+        let changed = try #require(settings.agent.current)
+        #expect(changed.stringValue == "claude")
+        #expect(changed.winningLayer?.source == .workSetting(workId: seat.id))
+        #expect(changed.repositoryProvenance == nil)
+        await settings.save(nil, for: changed)
+        #expect(settings.agent.current?.value == initial.value)
+        await settings.save(machine, for: try #require(settings.machine.current))
+        #expect(try await transport.setting("machine.tasks", in: seat.id).stringValue == machine)
+        let inherited = try await transport.setSetting(nil, for: "agents.implement", in: seat.id)
+        #expect(inherited.repositoryProvenance == "Set in the repository’s config file")
+        var navigation = SettingsNavigation(search: "previous")
+        navigation.open(.project, row: "repo.tracker", checkout: seat.checkout)
+        #expect(navigation.pane == .project && navigation.search.isEmpty)
+        #expect(navigation.checkout == "/src/app" && navigation.highlightedKey == "repo.tracker")
     }
 }

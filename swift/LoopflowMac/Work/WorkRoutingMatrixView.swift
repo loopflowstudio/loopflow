@@ -103,7 +103,7 @@ struct WorkRoutingTable: View {
                         GridRow {
                             Text(skill).font(Typography.textStrong)
                             Text(workAgent(route?.value)).font(Typography.mono)
-                            Text(route?.layers.first(where: { if case .set = $0.value { true } else { false } })
+                            Text(route?.winningLayer
                                 .map { "Set by \(store.routingSource($0.source))" } ?? "—")
                             Text(stats?.turns.formatted() ?? "—")
                             Text(tokens?.formatted() ?? "—")
@@ -260,6 +260,12 @@ private struct WorkRoutingScopeSheet: View {
         }
         .padding(Spacing.lg)
         .frame(width: 480, height: 420)
+    }
+}
+
+extension ConfigExplain {
+    var winningLayer: ConfigLayer? {
+        layers.first { if case .set = $0.value { true } else { false } }
     }
 }
 

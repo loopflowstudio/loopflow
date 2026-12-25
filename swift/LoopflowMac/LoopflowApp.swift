@@ -197,7 +197,8 @@ struct LoopflowApp: App {
             .defaultSize(width: 540, height: 480)
 
         Window("Repositories", id: "repositories") {
-            RepositoriesWindowView(store: RepositoriesStore(work: delegate.workStore), showWorkWindow: delegate.showWorkWindow)
+            RepositoriesWindowView(store: RepositoriesStore(work: delegate.workStore),
+                                   showWorkWindow: delegate.showWorkWindow, settings: $settings)
                 .persistedInterfaceDensity()
                 .modifier(appAppearance)
                 .onOpenURL { handleDeepLink($0) }

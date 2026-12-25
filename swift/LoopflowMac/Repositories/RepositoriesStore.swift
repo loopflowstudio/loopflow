@@ -2,6 +2,13 @@ import Foundation
 import Loopflow
 import Observation
 
+extension Reading where Value: Sendable {
+    func refreshed(by read: @Sendable () async throws -> Value) async -> Self {
+        do { return .available(try await read()) }
+        catch { return failed(error.localizedDescription) }
+    }
+}
+
 struct RepositorySeat: Identifiable {
     let id: WorkId
     let title: String
@@ -11,6 +18,22 @@ struct RepositorySeat: Identifiable {
     let explicitlyAdded: Bool
 
     var checkout: String? { registration?.standing == .current ? registration?.path : nil }
+
+    enum Membership: Equatable {
+        case noCheckout
+        case folder
+        case removable(String)
+        case retained(String)
+    }
+
+    func membership(in mode: PortfolioMode) -> Membership {
+        if mode == .manual, let registration, registration.standing == .notSelected {
+            return .retained(registration.sentence)
+        }
+        guard let checkout, let registration else { return .noCheckout }
+        if mode == .folder { return .folder }
+        return explicitlyAdded ? .removable(checkout) : .retained(registration.sentence)
+    }
 
     private var attention: Int { activity.waiting + activity.stopped }
 
@@ -106,6 +129,10 @@ final class RepositoriesStore {
     let work: WorkStore
     private(set) var usage = Reading<RepositoryUsageSeries>.loading
     private(set) var portfolio = Reading<Portfolio>.loading
+    private(set) var harnesses = Reading<HarnessCatalog>.loading
+    var settings: RepositorySettings?
+    var expandedReply: WaitingStop.ID?
+    private(set) var continuing: Set<WorkId> = []
     private(set) var changing = false
     var curationError: String?
     private(set) var order: [WorkId] = []
@@ -121,11 +148,13 @@ final class RepositoriesStore {
     }
 
     func settle(_ ids: [WorkId]) {
+        if order.first != ids.first { expandedReply = nil }
         if order != ids { order = ids }
     }
 
     func swap(_ id: WorkId) {
         guard let index = order.firstIndex(of: id) else { return }
+        expandedReply = nil
         order.swapAt(0, index)
     }
 
@@ -134,24 +163,39 @@ final class RepositoriesStore {
         generation += 1
         let request = generation
         let now = UnixSeconds(rawValue: Int64(Date().timeIntervalSince1970))
-        async let membership = work.transport.portfolio()
-        async let series = work.transport.repositoryUsage(asOf: now)
+        let transport = work.transport
+        async let series = usage.refreshed { try await transport.repositoryUsage(asOf: now) }
+        async let membership = portfolio.refreshed { try await transport.portfolio() }
+        async let catalog = harnesses.refreshed { try await transport.harnessCatalog(refresh: false) }
+        let next = await series
+        guard request == generation, !Task.isCancelled else { return }
+        if let current = next.current { settle(stage(current, resettle: true).seats.map(\.id)) }
+        usage = next
+
+        let selection = await membership
+        guard request == generation, !Task.isCancelled else { return }
+        portfolio = selection
+
+        let options = await catalog
+        guard request == generation, !Task.isCancelled else { return }
+        harnesses = options
+    }
+
+    func useManualList(_ stage: RepositoryStage) async {
+        let paths = Set(stage.seats.compactMap(\.checkout)).sorted()
+        await change(.add(paths: paths), .manual)
+    }
+
+    func resume(_ report: WorkTreeProjection.Report<WorkExecution>) async {
+        let id = report.value.workId
+        guard let current = work.projection.stoppedExecution(for: id),
+              current.machine == report.machine, current.value.primaryRun == report.value.primaryRun,
+              current.value.resumeTitle != nil, continuing.insert(id).inserted else { return }
+        defer { continuing.remove(id) }
         do {
-            let next = try await series
-            guard request == generation, !Task.isCancelled else { return }
-            settle(stage(next, resettle: true).seats.map(\.id))
-            usage = .available(next)
+            try await work.transport.continueRun(id, on: report.machine)
         } catch {
-            guard request == generation, !Task.isCancelled else { return }
-            usage = usage.failed(error.localizedDescription)
-        }
-        do {
-            let next = try await membership
-            guard request == generation, !Task.isCancelled else { return }
-            portfolio = .available(next)
-        } catch {
-            guard request == generation, !Task.isCancelled else { return }
-            portfolio = portfolio.failed(error.localizedDescription)
+            work.notices.post(Notice(error.localizedDescription))
         }
     }
 

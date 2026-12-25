@@ -6,6 +6,7 @@ import SwiftUI
 struct RepositoriesWindowView: View {
     @State var store: RepositoriesStore
     let showWorkWindow: () -> Void
+    @Binding var settings: SettingsNavigation
     @Environment(\.appearsActive) private var active
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var showLoading = false
@@ -28,6 +29,7 @@ struct RepositoriesWindowView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+        .overlay(alignment: .bottom) { NoticeView(center: work.notices) }
         .ignoresSafeArea(.container, edges: .top)
         .measuredWindowMetrics()
         .font(Typography.text)
@@ -139,7 +141,7 @@ struct RepositoriesWindowView: View {
         return ScrollViewReader { reader in
             StudioLayout(cards) {
                 ZStack(alignment: .topLeading) {
-                    detail(seat)
+                    detail(seat, stage)
                         .id(seat.id)
                         .transition(.opacity)
                 }
@@ -179,7 +181,7 @@ struct RepositoriesWindowView: View {
         }
     }
 
-    private func detail(_ seat: RepositorySeat) -> some View {
+    private func detail(_ seat: RepositorySeat, _ stage: RepositoryStage) -> some View {
         VStack(alignment: .leading, spacing: Spacing.lg) {
             HStack(spacing: Spacing.md) {
                 VStack(alignment: .leading, spacing: Spacing.xs) {
@@ -195,6 +197,11 @@ struct RepositoriesWindowView: View {
             }
             RepositoryGraph(series: seat.usage?.series, window: $store.window)
                 .onAppear { Perf.end(.repositoriesReady, id: "repositories", owner: interval) }
+            StudioColumns {
+                RepositoryWaiting(store: store, repository: seat.id, showWorkWindow: showWorkWindow)
+            } trailing: {
+                RepositorySetup(store: store, seat: seat, stage: stage, refresh: refresh, navigation: $settings)
+            }
         }
     }
 

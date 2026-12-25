@@ -18,7 +18,7 @@ struct WindowFrameInvariantTests {
                              snapshot: try PortfolioFixture(largeCatalog: false).snapshot, localMachineId: "desk")
         let store = RepositoriesStore(work: work)
         await store.refresh()
-        let view = RepositoriesWindowView(store: store, showWorkWindow: {})
+        let view = RepositoriesWindowView(store: store, showWorkWindow: {}, settings: .constant(.init()))
         for width in [1180, 820] {
             let size = CGSize(width: width, height: 720)
             let frame = try FrameCapture(view, size: size, theme: .dark, density: .compact)

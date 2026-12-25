@@ -289,7 +289,8 @@ struct PortfolioFixture {
     var snapshot: DesktopSnapshotCache.Snapshot { .init(work: list, machines: machines) }
     var tree: WorkTreeProjection { WorkTreeProjection(works: list.works, machines: machines) }
 
-    init(attended: Bool = false, conductor: Bool = false, largeCatalog: Bool = true, deskId: String = "desk") throws {
+    init(attended: Bool = false, conductor: Bool = false, largeCatalog: Bool = true,
+         deskId: String = "desk", stoppedRun: RunState? = nil) throws {
         typealias Fields = [String: Any]
         let work = try loadFixture("contract_work.json")
         var body = try #require(work["list"] as? Fields)
@@ -391,7 +392,13 @@ struct PortfolioFixture {
             // Delivery's primary Session on Desk cannot accept checkpoints on Travel.
             remote["attended"] = true
         }
-        desk += [waiting, working, execution("failed", "stopped")]
+        var stopped = execution("failed", "stopped")
+        if let stoppedRun {
+            stopped["primary_run"] = ["id": "run_verify", "state": stoppedRun.rawValue, "current_step_id": NSNull()] as Fields
+            stopped["failed"] = stoppedRun == .failed
+            stopped["sentence"] = stoppedRun == .failed ? "Release failed at verify." : "Release stopped at verify."
+        }
+        desk += [waiting, working, stopped]
         machines = [
             deskId: try machine("Desk", records, desk),
             "travel": try machine("Travel", [], [remote, execution("outside", "working")]),

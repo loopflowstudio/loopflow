@@ -863,6 +863,9 @@ extension WorkFixtureTransport {
         }
         func personal(_ id: WorkId) -> ConfigValue {
             if let changed = routeChanges[id]?[key] { return changed }
+            if key == "repo.tracker", works[id]?.isRepository == true {
+                return .set(value: .object(["provider": .string("asana"), "team": .string("Design")]))
+            }
             guard let saved = fixtureDetail.settings.first(where: { $0.workId == id && $0.key == key }) else {
                 return .inherited
             }
@@ -882,7 +885,12 @@ extension WorkFixtureTransport {
             let source = ConfigLayerSource.personalRoot
             sources.append((source, personal(root.id)))
         }
-        sources.append((.builtin, declared(.builtin)))
+        let builtin: ConfigValue = switch key {
+        case "machine.tasks": .set(value: .string(localMachineId))
+        case "repo.tracker": .inherited
+        default: declared(.builtin)
+        }
+        sources.append((.builtin, builtin))
         let values = sources.compactMap { _, declaration -> JSONValue? in
             if case .set(let value) = declaration { return value }
             return nil

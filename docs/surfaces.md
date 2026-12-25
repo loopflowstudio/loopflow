@@ -939,7 +939,8 @@ that repository in the main Work window.
     allowing personal overrides.
   - **Linear** displays the repository's current tracker status and opens
     **Settings** at that checkout's tracker row (**Connect Linear** or **Open
-    in Settings**).
+    in Settings**). Without a local checkout, it shows the configured
+    tracker and omits the Settings link.
   - **Add repo** opens a folder picker to register one or more main Git
     checkouts (linked worktrees resolve to their main checkout; empty
     checkouts appear immediately with `No tokens this month`).

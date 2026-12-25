@@ -982,26 +982,6 @@ impl From<crate::task_graph::Place> for RunStart {
     }
 }
 
-fn scope_graph_default(repo: &Path, wave: Option<&str>) -> OpsResult<(String, &'static str)> {
-    let resolved = crate::config::resolved(Some(repo), wave).map_err(task_error)?;
-    Ok(graph_default(&resolved))
-}
-
-fn graph_default(resolved: &crate::config::settings::ResolvedSettings) -> (String, &'static str) {
-    let source = resolved.settings["graph"]
-        .selected()
-        .expect("graph has a builtin default")
-        .origin();
-    (
-        resolved
-            .config
-            .graph
-            .clone()
-            .expect("graph has a builtin default"),
-        source,
-    )
-}
-
 /// Load `name` from `repo`, or name the graphs it could have been;
 /// `source` prefixes the error with which setting chose it.
 pub fn load_graph(
@@ -1078,9 +1058,7 @@ pub(super) fn select_task_run_at<'a>(
                 (None, Some(name)) => (definitions.load(name, "")?, None),
                 (None, None) => {
                     let resolved = config()?;
-                    let (name, source) = graph_default(&resolved);
-                    let graph = definitions.load(&name, &format!("{source} default "))?;
-                    (graph, Some(resolved))
+                    (definitions.load_default(&resolved)?, Some(resolved))
                 }
             };
             let resolved = resolved.map_or_else(config, Ok)?;
@@ -2054,11 +2032,9 @@ async fn creation_record(
         (true, _) => None,
         (false, Some(name)) => Some(load_graph(name, "", repo)?),
         (false, None) => {
-            let (name, source) = match existing {
-                Some(task) => scope_graph_default(main, Some(task.id.as_str()))?,
-                None => scope_graph_default(main, wave)?,
-            };
-            Some(load_graph(&name, &format!("{source} default "), main)?)
+            let scope = existing.map(|task| task.id.as_str()).or(wave);
+            let resolved = crate::config::resolved(Some(main), scope).map_err(task_error)?;
+            Some(definitions::DefinitionRoot::Checkout(main).load_default(&resolved)?)
         }
     };
     let chosen = match (source.conversation(store, id)?, existing) {

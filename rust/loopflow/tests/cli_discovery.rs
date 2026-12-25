@@ -399,6 +399,26 @@ fn removed_options_and_aliases_report_usage_errors_without_effects() {
 }
 
 #[test]
+fn open_names_the_removed_diff_flag() {
+    let repo = fixture();
+    let home = tempfile::tempdir().unwrap();
+    for args in [
+        &["open", "--diff"][..],
+        &["open", "LOO-123", "--diff", "patch"],
+        &["open", "--diff", "--json"],
+    ] {
+        let result = run(repo.path(), home.path(), args);
+        assert_eq!(result.status.code(), Some(2), "{args:?}: {result:?}");
+        assert!(result.stdout.is_empty(), "{args:?}");
+        assert!(
+            String::from_utf8_lossy(&result.stderr).contains("unexpected argument '--diff'"),
+            "{args:?}: {result:?}"
+        );
+    }
+    assert!(!home.path().join(".lf").exists());
+}
+
+#[test]
 fn removed_core_noun_spellings_are_unrecognized() {
     let repo = fixture();
     let home = tempfile::tempdir().unwrap();

@@ -27,7 +27,7 @@ actor HeldServer: ServerCarrier {
     private var outgoing: [Data] = []
     private var receiving: CheckedContinuation<Data?, any Error>?
     private(set) var writes: [String] = []
-    private var heldWrites: [String] = []
+    private(set) var heldWrites: [String] = []
     /// Each keyed write's operation, in order.
     private(set) var commands: [JSONValue] = []
     private(set) var sessionSteers: [JSONValue] = []

@@ -477,6 +477,41 @@ final class SessionChatTests: XCTestCase {
         XCTAssertEqual(operations, [])
     }
 
+    func testWorkListRecoversCreationAfterFailedReconnectWithoutRetry() async throws {
+        let route = ControlRoute()
+        let fixture = try await Fixture(route: route)
+        let feed = fixture.feed
+        let id = fixture.client.machineID
+        let request = MobileTaskSubmission(id: UUID(), machineID: id, machineName: "studio",
+            repository: WorkId(HeldServer.repository), repositoryName: "fixture",
+            request: "Session unavailable", submittedAt: .now)
+        defer {
+            feed.submissions.discard(request.id)
+            fixture.forget()
+        }
+        let baseline = feed.reading
+        ViewHosting.host(view: fixture.root.environment(\.scenePhase, .active))
+        defer { ViewHosting.expel() }
+        try await Self.until { feed.reading > baseline }
+        let send = try feed.submissions.start(request, replacing: nil)
+        try await Self.until { await !fixture.server.heldWrites.isEmpty }
+        await route.point(to: nil)
+        await fixture.server.close()
+        _ = await send.value
+        try await Self.until { await route.failed }
+        XCTAssertEqual(feed.submissions.rows.map(\.id), [request.id])
+
+        let returned = try HeldServer(machineID: id)
+        await returned.inspectCreation(request.id)
+        let previous = feed.reading
+        await route.point(to: returned)
+        let task = WorkId(HeldServer.task(3))
+        try await Self.until { feed.reading > previous && feed.submissions.note(for: task) != nil }
+        XCTAssertTrue(feed.submissions.rows.isEmpty)
+        let resent = await returned.heldWrites
+        XCTAssertTrue(resent.isEmpty)
+    }
+
     func testControlLinkDropHasOneSentenceAcrossTheDeckAndRetryRestoresChat() async throws {
         let route = ControlRoute()
         let fixture = try await Fixture(route: route)
@@ -1132,10 +1167,14 @@ final class SessionChatTests: XCTestCase {
 
     private actor ControlRoute {
         private var server: HeldServer?
+        private(set) var failed = false
 
         func point(to server: HeldServer?) { self.server = server }
         func open() throws -> HeldServer {
-            guard let server else { throw RegistryQueryError(ServerLink.disconnected) }
+            guard let server else {
+                failed = true
+                throw RegistryQueryError(ServerLink.disconnected)
+            }
             return server
         }
     }

@@ -89,7 +89,11 @@ public final class RemoteMobileClient: MobileTaskCreationClient {
 
     /// Every repository's Tasks, kept current.
     public func observeTasks() -> RemoteTaskObservation {
-        RemoteTaskObservation(saved: savedReadings) { observe($0) }
+        RemoteTaskObservation(saved: savedReadings) { read in
+            ServerLink.subscribe(read, retry: .persistent(), connect: { [self] in
+                try await connection()
+            }, map: { $0 })
+        }
     }
 
     /// A Work's unfinished Sessions on the Machine that runs it, headless ones

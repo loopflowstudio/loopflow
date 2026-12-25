@@ -159,6 +159,44 @@ struct PendingChangesTests {
         #expect(try files.contentsOfDirectory(atPath: directory.path).isEmpty)
     }
 
+    private typealias Updates = AsyncThrowingStream<ServerSubscriptionUpdate, any Error>
+
+    private func observeTasks(_ saved: SavedReadings) -> (RemoteTaskObservation, Updates.Continuation, Updates.Continuation) {
+        let works = Updates.makeStream()
+        let machines = Updates.makeStream()
+        let observation = RemoteTaskObservation(saved: saved) { read in
+            let feed = read == .machinesState() ? machines : works
+            return ServerWatch(updates: feed.stream, checkpoint: { _ in }, cancel: { feed.continuation.finish() })
+        }
+        return (observation, works.continuation, machines.continuation)
+    }
+
+    private func frame(_ body: Any) throws -> ServerSubscriptionUpdate {
+        .reading(RawJSON(try JSONSerialization.data(withJSONObject: [
+            "answers": NSNull(), "unavailable": NSNull(), "read_at": NSNull(), "body": body,
+        ])))
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func cancellingRefreshWhileAwayKeepsTheNextWorkReading() async throws {
+        let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let saved = SavedReadings(machine: "home_fixture", directory: directory)
+        let (observation, works, machines) = observeTasks(saved)
+        defer { observation.close() }
+        works.yield(.unavailable(ServerLink.disconnected))
+        machines.yield(.unavailable(ServerLink.disconnected))
+        let refresh = Task { try await observation.refresh() }
+        refresh.cancel()
+        await #expect(throws: CancellationError.self) { try await refresh.value }
+
+        works.yield(try frame(["works": [], "revisions": ["planning": 5]] as [String: Any]))
+        machines.yield(try frame([]))
+        var readings = observation.readings.makeAsyncIterator()
+        let resumed = try await readings.next(isolation: MainActor.shared)
+        #expect(resumed?.readAt == at(5))
+    }
+
     enum PauseReply: CaseIterable {
         case accepted, refused, refusedAfterPlanningAdvanced
     }
@@ -176,13 +214,8 @@ struct PendingChangesTests {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: directory) }
         let paired = "home_00000000000000000000000000000002"
-        let works = AsyncThrowingStream<RawJSON, any Error>.makeStream()
-        let machines = AsyncThrowingStream<RawJSON, any Error>.makeStream()
         let saved = SavedReadings(machine: paired, directory: directory)
-        let observation = RemoteTaskObservation(saved: saved) { read in
-            let feed = read == .machinesState() ? machines : works
-            return ServerWatch(updates: feed.stream, checkpoint: { _ in }, cancel: { feed.continuation.finish() })
-        }
+        let (observation, works, machines) = observeTasks(saved)
         defer { observation.close() }
         var readings = observation.readings.makeAsyncIterator()
         func nextReading() async throws -> Reading<MobileTaskTree> {
@@ -191,12 +224,7 @@ struct PendingChangesTests {
             return reading
         }
 
-        func frame(_ body: Any) throws -> RawJSON {
-            RawJSON(try JSONSerialization.data(withJSONObject: [
-                "answers": NSNull(), "unavailable": NSNull(), "read_at": NSNull(), "body": body,
-            ]))
-        }
-        func fleet(_ planning: Int64) throws -> RawJSON {
+        func fleet(_ planning: Int64) throws -> ServerSubscriptionUpdate {
             var state = try loadFixture("contract_machine_state.json")
             state["read_at"] = at(planning).domains
             if planning < fence {
@@ -213,8 +241,8 @@ struct PendingChangesTests {
         let fixture = try loadFixture("contract_work.json")
         var list = try #require(fixture["list"] as? [String: Any])
         list["revisions"] = at(fence - 1).domains
-        works.continuation.yield(try frame(list))
-        machines.continuation.yield(try fleet(fence - 1))
+        works.yield(try frame(list))
+        machines.yield(try fleet(fence - 1))
         let initial = try await nextReading()
         let row = try #require(initial.current?.repositories.first?.tasks.first)
         let run = try #require(row.runningRun)
@@ -229,13 +257,13 @@ struct PendingChangesTests {
         }
 
         list["revisions"] = answer.domains
-        works.continuation.yield(try frame(list))
+        works.yield(try frame(list))
         let lagging = try await nextReading()
         #expect(lagging.readAt == at(fence - 1))
         #expect(changes.hasPendingRunControl(for: row.id))
         #expect(changes.apply(to: [row], readAt: lagging.readAt).first?.placements.first?.execution.status == .stopped)
 
-        machines.continuation.yield(try fleet(fence))
+        machines.yield(try fleet(fence))
         let current = try await nextReading()
         #expect(current.readAt == answer)
         #expect(!changes.hasPendingRunControl(for: row.id))

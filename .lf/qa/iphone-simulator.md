@@ -35,7 +35,10 @@ them and stop if they are off. Paired that way, the phone talks to the
 installed server and the real store.
 
 To put a branch server behind the phone, give a private Machine its own
-listener: start the branch `lf server run` with that `LF_HOME` (and `HOME`),
+listener. In the private clone, use the branch binary and private `LF_HOME`
+and `HOME` to seed an unstarted Task with `lf work create 'Check the harvest'`.
+This initializes the Machine identity the listener needs. Start the branch
+`lf server run` with the same environment,
 `touch $LF_HOME/mobile-same-device`, then run the same binary's `lf server
 mobile`. Its server already answers with the same executable, so no launchd
 job is registered; the listener takes another port on the same tailnet name,
@@ -144,6 +147,9 @@ the fake origin there (`git clone …/origin.git $HOME/src/<name>`, then the
 Backlog is under the filter button (tap 38,42, then `--label Backlog`); Tasks
 without a conversation sit under "N without a conversation", collapsed. The
 expanded Notice's "Show" opens the Task; `--label Show` also matches the
-filter button, so tap the Notice's action by coordinates. Restarting the
-private server leaves the app "away" until `simctl terminate` and `launch`.
+filter button, so tap the Notice's action by coordinates. Leave Work in the
+foreground when restarting the private server. It should reconnect without
+tapping Retry, even after the Machine shows as away. For a lost creation
+reply, stop the private server as soon as its `creation_receipts` row commits.
+After restart, check that the waiting row becomes a single Task.
 `lf server mobile --off` in the private home when done.

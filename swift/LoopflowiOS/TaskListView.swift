@@ -209,8 +209,7 @@ final class TaskFeed {
         guard let observation else { await start(); return }
         Task { await submissions.reconcile() }
         do { try await observation.refresh() } catch {
-            guard self.observation === observation else { return }
-            stop()
+            guard self.observation === observation, !Task.isCancelled else { return }
             failed(machineConnectionMessage(error))
         }
     }

@@ -874,11 +874,11 @@ Mac tracks.
 │ │ [Last 24 hours│Last week│Last month]               │ └─────────────────────────┘ │
 │ │ 16.5B tokens in 7,106 turns, 95% from cache        │ ┌─────────────────────────┐ │
 │ │                                                    │ │ api                     │ │
-│ │     ▁▂▅▇█▅▃▂▁   ▂▄▆▅▃▁   ▁▃▆▇▄▂                    │ │ Last turn 2h ago · 42M  │ │
+│ │     ▁▂▅▇█▅▃▂▁   ▂▄▆▅▃▁   ▁▃▆▇▄▂                    │ │ Last turn Dec 4 · 42M   │ │
 │ │ ────────────────────────────────────────────────── │ │ ▁▁▂▃▂▁▁▁▁▁▂▄▃▂▁▁▁▁▁     │ │
 │ │     ▀ ▀█▀ ▀     ▀▀▀      ▀▀▀                       │ └─────────────────────────┘ │
 │ │ Above the line, tokens from cache. Below it, new   │                             │
-│ │ tokens at 5 times the height.                      │ 3 set aside                 │
+│ │ tokens at 5× height.                               │ 3 set aside                 │
 │ │ ▁▂▃▂▁▁▂▄▅▃▂▁▂▃▅▆▄▃▂▁▂▃▅▆▇█████                     │ 2 checkouts in ~/src are    │
 │ │                                                    │ not tracked: sandbox, docs. │
 │ │ Waiting for you            Setup                   │ [Add them]                  │
@@ -895,9 +895,9 @@ Mac tracks.
 ```
 
 Opening the window seats the repository with the highest metered token total in
-the last 24 hours on the left (falling back to the first repository in display
-order when nothing ran today). Click **Open Work window** to jump straight to
-that repository in the main Work window.
+the last 24 hours on the left. If no tokens were measured in that period, the
+first repository in display order takes that seat. Click **Open Work window**
+to jump straight to that repository in the main Work window.
 
 - **Token graph and time scales.** Switch between **Last 24 hours**, **Last
   week**, and **Last month** to update the summary sentence and mirrored
@@ -952,9 +952,10 @@ that repository in the main Work window.
     used, **Setup** offers **Use a manual list**, which saves every currently
     displayed local checkout before switching modes so nothing vanishes. In
     manual mode, explicitly added checkouts offer **Remove from Loopflow**
-    (`Files and Work history stay.`). The card leaves once this Mac marks the
-    checkout excluded and nothing in the repository is running; if active work
-    keeps it on screen, the row prints the Machine's reason verbatim.
+    (`Files and Work history stay.`). The card leaves when all Machines have
+    reported, no Machine has a current checkout and no live or cached
+    execution keeps the repository in **Projects**. While it stays visible, the row shows this
+    Mac's reason for excluding the checkout.
 - **Footer accounting.** The footer below the card column (or beneath the seat
   in narrow windows) prints only what needs attention:
   - **N set aside** opens **Portfolio → All records** in the Work window to
@@ -967,8 +968,8 @@ that repository in the main Work window.
     hourly detail for part of the week, has never reported usage, or hit a
     Personal Hub sync error.
   - Unattributed 30-day turns and turns from set-aside repositories appear as
-    plain counts so the cards and footer account for every turn recorded on
-    this Machine.
+    plain counts so the cards and footer account for every turn in the
+    synced 30-day report.
 
 ### Settings
 

@@ -162,9 +162,6 @@ struct LoopflowApp: App {
                     delegate.showWorkWindow()
                 }
                 Button("Repositories") { openWindow(id: "repositories") }
-                Button("Telemetry") {
-                    openWindow(id: "telemetry")
-                }
             }
         }
 
@@ -205,14 +202,6 @@ struct LoopflowApp: App {
         }
         .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 1180, height: 820)
-
-        Window("Telemetry", id: "telemetry") {
-            TelemetryDashboardView()
-                .modifier(appAppearance)
-                .onOpenURL { handleDeepLink($0) }
-        }
-        .defaultSize(width: 1180, height: 860)
-
     }
 
     private var appAppearance: AppAppearance {

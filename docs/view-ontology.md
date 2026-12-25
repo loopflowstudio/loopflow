@@ -200,7 +200,7 @@ Every Swift source file in `swift/LoopflowMac/` and `swift/LoopflowiOS/` has an 
 - **`not yet`:** UI surface awaiting migration onto the `LoopflowDesign` frame and closed controls.
 - **`non-view`:** state store, transport, native renderer, theme engine, or diagnostic infrastructure outside SwiftUI framing.
 
-### `swift/LoopflowMac/` (83 files)
+### `swift/LoopflowMac/` (89 files)
 
 | File | Ontology Kind / Role | Frame Status |
 |---|---|---|
@@ -219,8 +219,12 @@ Every Swift source file in `swift/LoopflowMac/` and `swift/LoopflowiOS/` has an 
 | `Design/GhosttyThemeConfiguration.swift` | Ghostty terminal palette bridge | `non-view` |
 | `Design/NativeTextPalette.swift` | AppKit text palette bridge | `non-view` |
 | `Design/ThemeLibrary.swift` | Theme catalog & personal-theme import/export store | `non-view` |
-| `Repositories/RepositoriesStore.swift` | Standalone Repositories usage, portfolio, setup, and seat-ordering store | `non-view` |
+| `Repositories/RepositoriesStore.swift` | Repository usage, membership, Run actions and seat order | `non-view` |
 | `Repositories/RepositoriesWindowView.swift` | Auxiliary scene (`Repositories` window on `WindowScaffold`, `WindowHeader`, `StudioLayout`, `Pane`) | `framed` |
+| `Repositories/RepositoryGraph.swift` | Token totals, time scales, mirrored usage graph and month brush | `framed` |
+| `Repositories/RepositorySettings.swift` | Repository Work overrides and tracker status | `non-view` |
+| `Repositories/RepositorySetup.swift` | Checkout, settings and membership controls | `framed` |
+| `Repositories/RepositoryWaiting.swift` | Waiting and stopped Work, inline checkpoint replies and Run actions | `framed` |
 | `Services/ConfigurationScope.swift` | Settings scope resolution service | `non-view` |
 | `Services/DesktopLog.swift` | Diagnostic logging service | `non-view` |
 | `Services/DesktopPaths.swift` | Local Desktop path resolver | `non-view` |
@@ -249,6 +253,7 @@ Every Swift source file in `swift/LoopflowMac/` and `swift/LoopflowiOS/` has an 
 | `Services/Ghostty/TerminalSearchBar.swift` | Transient Find bar inside terminal pane | `not yet` |
 | `Views/KeyboardShortcutsView.swift` | Auxiliary scene / Settings pane (Shortcuts) | `framed` |
 | `Views/MachineConnections.swift` | Settings pane (Machines status & actions) | `framed` |
+| `Views/MachineFileAccess.swift` | Settings pane (file access on this Mac) | `framed` |
 | `Views/MobileSettings.swift` | Settings pane (Mobile pairing & QR) | `framed` |
 | `Views/ScopedSettingRow.swift` | Settings transaction row (`SettingRow`) | `framed` |
 | `Views/ScopedSettings.swift` | Settings scoped editor view | `framed` |
@@ -271,6 +276,7 @@ Every Swift source file in `swift/LoopflowMac/` and `swift/LoopflowiOS/` has an 
 | `Work/WorkDetailView.swift` | Companion `PaneHeader`, `ModeStrip` and Brief | `framed` |
 | `Work/WorkDrop.swift` | Drag-and-drop payload staging helper | `non-view` |
 | `Work/WorkFilesView.swift` | Paged Workspace tree, search and source reader | `framed` |
+| `Work/WorkOutlinerTable.swift` | Native Portfolio table renderer | `non-view` |
 | `Work/WorkOutlinerView.swift` | Place (`Portfolio` outliner on `SegmentedSwitch`, `FilterChip`, `InputField`, `InlineCallout`, and `NSTableView`) | `framed` |
 | `Work/WorkPagesView.swift` | Compiled page discovery and embedded review reader | `framed` |
 | `Work/WorkPalette.swift` | Command search and held recent visits in `PaletteShell` | `framed` |

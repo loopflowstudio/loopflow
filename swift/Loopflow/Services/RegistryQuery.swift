@@ -580,10 +580,6 @@ public struct RegistryQuery: Sendable {
         try await write(.sessionTurnFork(session: session, afterOID: afterOID, task: task, machine: machine))
     }
 
-    public func usageReport() async throws -> UsageReport {
-        try await serve(.recentUsage(work: nil)).decode(UsageReport.self)
-    }
-
     /// The checkout this Machine holds for a repository.
     public func repositoryPath(_ id: String) async throws -> String {
         try await serve(.repoPath(id: id)).decode(String.self)
@@ -591,11 +587,6 @@ public struct RegistryQuery: Sendable {
 
     public func works() async throws -> [Work] {
         try await serve(.workLs(includeEnded: true)).decode(WorkList.self).works
-    }
-
-    /// The ledger's self-audit, including continuity and lineage tripwires.
-    public func doctor() async throws -> DoctorReport {
-        try await serve(.machineDoctor).decode(DoctorReport.self)
     }
 
     /// Decode retained wire text through the decoder live reads use.
@@ -663,16 +654,4 @@ public struct Machine: Decodable, Sendable, Hashable {
         case createdAt = "created_at"
         case observedAt = "observed_at"
     }
-}
-
-public struct DoctorReport: Decodable, Sendable {
-    public let checks: [DoctorCheck]
-}
-
-public struct DoctorCheck: Decodable, Sendable, Identifiable {
-    public var id: String { name }
-
-    public let name: String
-    public let status: String
-    public let detail: String
 }

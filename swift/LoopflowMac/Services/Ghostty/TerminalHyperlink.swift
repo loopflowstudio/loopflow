@@ -23,12 +23,29 @@ extension TerminalHyperlink.File {
         }
     }
 
-    /// The inspected file or folder on this Mac that is safe to hand to Finder or its app.
+    static func localDirectory(_ relative: String, in checkout: String) throws -> URL? {
+        guard checkout.hasPrefix("/") else { return nil }
+        let root = URL(filePath: checkout, directoryHint: .isDirectory)
+        let path = root.appending(path: relative).path
+        var directory: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: path, isDirectory: &directory), directory.boolValue else { return nil }
+        let folder = try inspectedURL(at: path)
+        // Finder bypasses the Machine's workspace file reader, which normally confines symlinks.
+        guard checkoutRelativePath(folder.path, in: root.resolvingSymlinksInPath().path) != nil else {
+            throw RegistryQueryError("This link does not name a folder inside the Workspace.")
+        }
+        return folder
+    }
+
+    /// The inspected file or folder on this Mac that is safe to reveal in Finder.
     func openableURL() throws -> URL {
         guard isLocal() else { throw OpenError.anotherMachine }
         guard path.hasPrefix("/") else { throw OpenError.missing }
-        func resolved(_ path: String) -> URL { URL(fileURLWithPath: path).resolvingSymlinksInPath() }
-        let url = resolved(path)
+        return try Self.inspectedURL(at: path)
+    }
+
+    private static func inspectedURL(at path: String) throws -> URL {
+        let url = URL(fileURLWithPath: path).resolvingSymlinksInPath()
         guard let info = try? url.resourceValues(forKeys: [.isRegularFileKey, .isDirectoryKey,
                                                           .isPackageKey, .isAliasFileKey, .contentTypeKey]) else {
             throw OpenError.missing

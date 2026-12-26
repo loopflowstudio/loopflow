@@ -313,6 +313,78 @@ struct WorkDesktopNavigationTests {
         }
     }
 
+    @Test func terminalPathsOpenTheSameLineOnTheSessionsMachine() async throws {
+        try await WorkWindowSnapshotFixture.use { fixture in
+            let store = try #require(fixture.page)
+            let checkouts = store.projection.unboundWorkspaces
+            let local = try #require(checkouts.first { $0.machine == store.localMachineId })
+            let remote = try #require(checkouts.first { $0.machine != store.localMachineId })
+            let path = "swift/Loopflow/Models/TerminalHyperlink.swift"
+            for checkout in [local, remote] {
+                let place = ViewAddress.Place.workspace(machineId: checkout.machine, id: checkout.value.id)
+                for target in [path + ":42", checkout.value.path + "/" + path + ":42:10",
+                               "file://" + checkout.value.path + "/" + path + "#L42"] {
+                    store.navigate(to: .init(place: place, target: .brief))
+                    store.openTerminalLink(.init(target: target), in: place, machine: checkout.machine,
+                                           workspace: checkout.value.id, query: fixture.deck.query)
+                    #expect(store.visitFocus == .companion)
+                    #expect(store.restoringVisit.target == .file(machineId: checkout.machine, workspace: checkout.value.id,
+                                                                path: path, line: 42, revision: nil))
+                }
+            }
+
+            let generation = store.navigationGeneration
+            let foreign = "file://elsewhere.invalid" + local.value.path + "/AGENTS.md#L12"
+            store.openTerminalLink(.init(target: foreign), in: store.canvas, machine: local.machine,
+                                   workspace: local.value.id, query: fixture.deck.query)
+            #expect(store.notices.current?.text == "File is on another Machine.")
+            store.openTerminalLink(.init(target: "/outside/file"), in: store.canvas, machine: remote.machine,
+                                   workspace: remote.value.id, query: fixture.deck.query)
+            #expect(store.notices.current?.text == "This file is on \(store.machineName(remote.machine)).")
+            store.openTerminalLink(.init(target: "./AGENTS.md:12"), in: store.canvas, machine: local.machine,
+                                   workspace: nil, query: fixture.deck.query)
+            #expect(store.notices.current?.text == "This file needs an active Workspace on \(store.machineName(local.machine)).")
+            #expect(store.navigationGeneration == generation)
+        }
+    }
+
+    @Test func terminalRevealsLocalFoldersAndOutsideFilesWithoutLeavingThePage() async throws {
+        let manager = FileManager.default
+        let root = manager.temporaryDirectory.appending(path: UUID().uuidString)
+        let checkout = root.appending(path: "checkout")
+        let folder = checkout.appending(path: "swift")
+        try manager.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? manager.removeItem(at: root) }
+        let outside = root.appending(path: "outside.txt")
+        try Data("outside".utf8).write(to: outside)
+        try manager.createSymbolicLink(at: checkout.appending(path: "escape"), withDestinationURL: root)
+
+        let transport = try WorkFixtureTransport(workCount: 4)
+        let local = await transport.localMachine()
+        var snapshot = await transport.snapshot()
+        var state = try fields(#require(snapshot.machines[local]?.state))
+        var workspace = try fields(#require(snapshot.machines[local]?.state?.unboundWorkspaces.first))
+        workspace["path"] = checkout.path
+        state["unbound_workspaces"] = [workspace]
+        snapshot.machines[local]?.state = try decode(state)
+        let store = WorkStore(transport: transport, directory: root, snapshot: snapshot, localMachineId: local)
+        let id = try #require(snapshot.machines[local]?.state?.unboundWorkspaces.first?.id)
+        let generation = store.navigationGeneration
+        var revealed: [String] = []
+        func open(_ target: String) throws {
+            guard case .file(let file) = TerminalHyperlink(target: target) else {
+                Issue.record("Expected a terminal file link")
+                return
+            }
+            try store.openTerminalFile(file, in: store.canvas, machine: local, workspace: id) { revealed.append($0.path) }
+        }
+        try open("./swift")
+        try open(outside.path)
+        #expect(throws: RegistryQueryError.self) { try open("./escape") }
+        #expect(revealed == [folder, outside].map { $0.resolvingSymlinksInPath().path })
+        #expect(store.navigationGeneration == generation)
+    }
+
     @Test func olderDesktopPreferencesKeepTheirSelection() throws {
         let old = try JSONDecoder().decode(DesktopPreferences.self, from: Data("""
             {"selection":{"work":{"_0":"task_old"}}}

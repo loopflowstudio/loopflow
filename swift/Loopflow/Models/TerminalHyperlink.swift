@@ -138,3 +138,21 @@ public enum TerminalHyperlink: Equatable, Sendable {
         return start
     }
 }
+
+/// Resolve a printed or linked path from the checkout root on its owning Machine.
+public func checkoutRelativePath(_ path: String, in checkout: String?) -> String? {
+    guard !path.contains("\0") else { return nil }
+    let relative: Substring
+    if path.hasPrefix("/") {
+        guard let checkout, !checkout.isEmpty else { return nil }
+        let prefix = checkout.hasSuffix("/") ? checkout : checkout + "/"
+        guard path.hasPrefix(prefix) else { return nil }
+        relative = path.dropFirst(prefix.count)
+    } else {
+        guard path != "~", !path.hasPrefix("~/") else { return nil }
+        relative = path[...]
+    }
+    let components = relative.split(separator: "/").filter { $0 != "." }
+    guard !components.isEmpty, !components.contains("..") else { return nil }
+    return components.joined(separator: "/")
+}

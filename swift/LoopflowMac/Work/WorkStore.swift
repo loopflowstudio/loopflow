@@ -523,25 +523,50 @@ final class WorkStore {
 
     func fileAddress(in place: ViewAddress.Place, machine: String, workspace: WorkspaceId?,
                      path: String, line: Int?) throws -> ViewAddress {
+        let checkout = try activeCheckout(machine: machine, workspace: workspace)
+        return try fileAddress(in: place, machine: machine, checkout: checkout, path: path, line: line)
+    }
+
+    private func activeCheckout(machine: String, workspace: WorkspaceId?) throws -> Workspace {
         guard let workspace, let report = projection.workspace(.workspace(machineId: machine, id: workspace)),
               report.value.endedAt == nil else {
             throw RegistryQueryError("This file needs an active Workspace on \(machineName(machine)).")
         }
-        return try fileAddress(in: place, machine: machine, checkout: report.value, path: path, line: line)
+        return report.value
     }
 
     private func fileAddress(in place: ViewAddress.Place, machine: String, checkout: Workspace,
                              path: String, line: Int?) throws -> ViewAddress {
-        let root = checkout.path
-        let prefix = root.hasSuffix("/") ? root : root + "/"
-        let relative = path.hasPrefix(prefix) ? String(path.dropFirst(prefix.count)) : path
-        let parts = relative.split(separator: "/").filter { $0 != "." }
-        guard !relative.hasPrefix("/"), !relative.hasPrefix("~/"), !parts.isEmpty,
-              !parts.contains(".."), !relative.contains("\0"), line.map({ $0 > 0 }) ?? true else {
+        guard let relative = checkoutRelativePath(path, in: checkout.path), line.map({ $0 > 0 }) ?? true else {
             throw RegistryQueryError("This link does not name a file inside the Workspace.")
         }
         return ViewAddress(place: place, target: .file(machineId: machine, workspace: checkout.id,
-            path: parts.joined(separator: "/"), line: line, revision: nil))
+            path: relative, line: line, revision: nil))
+    }
+
+    func openTerminalFile(_ file: TerminalHyperlink.File, in place: ViewAddress.Place, machine: String,
+                          workspace: WorkspaceId?, reveal: (URL) -> Void) throws {
+        let local = machine == localMachineId
+        if local && !file.isLocal() { throw TerminalHyperlink.File.OpenError.anotherMachine }
+
+        let checkout: Workspace
+        let address: ViewAddress
+        do {
+            checkout = try activeCheckout(machine: machine, workspace: workspace)
+            address = try fileAddress(in: place, machine: machine, checkout: checkout, path: file.path, line: file.line)
+        } catch {
+            guard file.path.hasPrefix("/") else { throw error }
+            guard local else { throw RegistryQueryError("This file is on \(machineName(machine)).") }
+            reveal(try file.openableURL())
+            return
+        }
+
+        if local, case .file(_, _, let path, _, _) = address.target,
+           let folder = try TerminalHyperlink.File.localDirectory(path, in: checkout.path) {
+            reveal(folder)
+        } else {
+            navigate(to: address)
+        }
     }
 
     func stageDrop(_ drop: WorkDrop, onto id: WorkId) async throws {

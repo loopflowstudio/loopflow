@@ -786,7 +786,10 @@ private struct WorkSessionPane: View {
                         }
                     },
                     onSurfaceFailed: { message = $0 }, onFocus: { focus(true) },
-                    onOpenLink: { store.openTerminalLink($0, machine: address.machine, query: deck.query) })
+                    onOpenLink: {
+                        store.openTerminalLink($0, in: selection, machine: address.machine,
+                                               workspace: presentation.reading?.workspaceId, query: deck.query)
+                    })
                     .padding(Spacing.paneInset)
             } else if readingAttachment {
                 SessionOpeningView(screen: nil)
@@ -869,7 +872,8 @@ struct WorkSessionHeader: View {
 }
 
 extension WorkStore {
-    func openTerminalLink(_ link: TerminalHyperlink, machine: String, query: RegistryQuery) {
+    func openTerminalLink(_ link: TerminalHyperlink, in place: ViewAddress.Place, machine: String,
+                          workspace: WorkspaceId?, query: RegistryQuery) {
         switch link {
         case .defaultApp(let url):
             if !NSWorkspace.shared.open(url) { notices.post(Notice("No app could open the link.")) }
@@ -878,14 +882,11 @@ extension WorkStore {
         case .work(let url):
             openDeepLink(url, using: query)
         case .file(let file):
-            // A path in a remote Session names a file on that Machine.
-            guard machine == localMachineId else {
-                notices.post(Notice("This file is on \(machineName(machine))."))
-                return
-            }
-            // Reveal rather than launch, so a replaced or command-bearing file never executes.
-            do { NSWorkspace.shared.activateFileViewerSelecting([try file.openableURL()]) }
-            catch { notices.post(Notice(error.localizedDescription)) }
+            do {
+                try openTerminalFile(file, in: place, machine: machine, workspace: workspace) {
+                    NSWorkspace.shared.activateFileViewerSelecting([$0])
+                }
+            } catch { notices.post(Notice(error.localizedDescription)) }
         case .refused(let reason):
             notices.post(Notice(reason))
         }

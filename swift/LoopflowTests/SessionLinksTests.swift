@@ -12,6 +12,10 @@ struct SessionLinksTests {
         #expect(Page(fileReference: "src/./file", checkout: nil) == .fileReference(path: "src/file"))
         #expect(Page(fileReference: "/work/task-old/file", checkout: "/work/task") == nil)
         #expect(Page(fileReference: "/work/task/file", checkout: nil) == nil)
+        #expect(Page(fileReference: "/work/task/file", checkout: "") == nil)
+        #expect(Page(fileReference: "/work/task/../file", checkout: "/work/task") == nil)
+        #expect(Page(fileReference: "./", checkout: "/work") == nil)
+        #expect(Page(fileReference: "src/fi\0le", checkout: "/work") == nil)
         #expect(Page(fileReference: "../file", checkout: "/work") == nil)
         #expect(Page(fileReference: "~/file", checkout: "/work") == nil)
     }

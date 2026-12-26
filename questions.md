@@ -15,10 +15,14 @@ in one commit.
 2. **A non-repository top-level row** would sit under a segment titled
    Repositories. None exists in the live store. If cross-repository Work at
    the top level becomes common, the label needs another look.
-3. **Sentence wording.** Chosen: `Not in this Machine's manual list (path).`
-   and `Removed from this Machine's repositories (path).` Alternative: one
-   noun for both (`…this Machine's repositories`), which loses the hint that
-   manual mode is the cause.
+3. **Sentence wording.** Chosen: `Not in the manual list (path).` and
+   `Removed from Repositories (path).` Concept review dropped "this Machine's":
+   `lf work ls --all` prints one sentence followed by several Machine labels
+   and Desktop appends `· <Machine>`, so "this" pointed at the wrong Machine
+   for every remote reader; sibling sentences (`Checkout at …`) name none.
+   Alternative: keep `…this Machine's manual list` / `…this Machine's
+   repositories`, which reads better only in the local `checkout_missing`
+   error.
 4. **Stored preference word.** `PortfolioScope.repositories` keeps raw value
    `"projects"` so existing `desktop-preferences.json` files decode. The
    alternative, changing the raw value, resets every window's saved layout

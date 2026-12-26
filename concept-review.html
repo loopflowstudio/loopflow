@@ -1078,143 +1078,200 @@ button.lf-btn-quiet[aria-pressed="true"] {
 <main class="lf-page">
 <h1>LOO-1087 concept review: program status words on Task rows</h1>
 
-<p>Area: how a terminal program's OSC 7501 claims (<code>idle / working / done / blocked / error</code>) reach a person in Loopflow Desktop and Mobile, for one Mac running Desktop with Task Sessions in Ghostty panes and an iPhone reading the same Tasks. Reviewed at <code data-no-check>fb9657a7f</code>, before any code: the branch equals <code>main</code>, so this is a plan review.</p>
+<p>Area: how a terminal program's OSC 7501 claims (<code>idle / working / done / blocked / error</code>) reach a person in Loopflow Desktop and Mobile, for one Mac running Desktop with Task Sessions in Ghostty panes and an iPhone reading the same Tasks. Built review at <code>efa0b1b01</code>, against base <code>804718aae</code>.</p>
 
-<p><strong>Verdict: the plan's direction holds.</strong> Deleting the program-status display vocabulary is better than either option the Task brief offered (fold <code>.done</code> into "Available", or relabel it "Finished"). Both keep a second status vocabulary alive beside Run status, and "Finished" already means something else in Rust. Two additions and one correction went into <code>plan.md</code>.</p>
+<p><strong>Verdict: advance.</strong> The code now says what the domain says. A program's exit-0 report has no word, tone or row state in Swift, "Done" belongs only to completed Tasks, and the one program claim a person sees is a blocked prompt. All five review targets hold. One real split remains next door (Desktop and Mobile word a failed Run differently); it predates this branch and is its own outcome.</p>
 
 <h2>Domain vs code concepts</h2>
 
 <table>
-<thead><tr><th>Domain concept</th><th>Code today</th><th>Match?</th></tr></thead>
+<thead><tr><th>Domain concept</th><th>Code at HEAD</th><th>Match?</th></tr></thead>
 <tbody>
-<tr><td>A Task row says one thing: Run status (<code>Waiting / Working / Stopped / Idle</code>), from Rust.</td><td><code>TaskRowStatus.execution</code>, fed by <code>WorkExecutionStatus</code> in <code>MobileTaskList.swift:127</code> and <code>WorkOutlinerView</code>.</td><td>Matches. The only live constructors are <code>.execution</code>, <code>.pending</code> and <code>.unavailable</code>.</td></tr>
-<tr><td>"Done" belongs to a completed Task.</td><td><code>WorkStatus.done</code>, plus three unreachable rivals: <code>ProgramStatusState.label</code> ("Finished"), <code>TaskState.done</code> (orphan Swift enum), <code>WorkTone.done</code> (green).</td><td>Mismatch, but dead. No production caller prints any of the three. The plan deletes all of them.</td></tr>
-<tr><td>A program's claims are protocol data, not row status.</td><td><code>ProgramStatusState</code> carries a wire enum <em>and</em> display words (<code>label</code>, <code>summaryOrder</code>, <code>workTone</code>).</td><td>Mismatch. One type holds two concepts. After the plan it is a wire enum only.</td></tr>
-<tr><td>The one program claim a person sees: "a prompt is waiting in the terminal".</td><td><code>waitingInTerminal(for:)</code> asks for the highest-attention report of any state, then throws away everything that is not <code>.blocked</code>.</td><td>Mismatch. A general summary serves one specific question. The plan collapses it to <code>blocked</code> and <code>ask</code>.</td></tr>
-<tr><td>Session availability is a fact, not a status word.</td><td><code>SessionAvailability.label</code> ("Available") is read only by <code>SessionRecord.statusLabel</code>, which is read only by <code>DTOFixtureTests.swift:521</code>.</td><td>Mismatch the plan missed. It is the same kind of dead display word, and the plan listed it as an exclusion because it "is still read". Added to this work.</td></tr>
+<tr><td>"Done" belongs to a completed Task.</td><td><code>WorkStatus.done</code> only. <code>ProgramStatusState.label</code>, <code>TaskState</code>, <code>WorkTone.done</code> and <code>WorkTone.running</code> are gone.</td><td>Matches.</td></tr>
+<tr><td>A program's claims are protocol data, not row status.</td><td><code>ProgramStatusState</code> is six cases and nothing else. No Swift code maps a state to a word or colour.</td><td>Matches.</td></tr>
+<tr><td>The one program claim a person sees: a prompt is waiting in the terminal.</td><td><code>ProgramStatusRecords.blockedPrompt</code>, read by one line in <code>waitingInTerminal(for:)</code>.</td><td>Matches. One owner picks the report and words it.</td></tr>
+<tr><td>A Task row says one thing: Run status, from Rust.</td><td>Mobile: <code>TaskRowStatus.execution</code>. Desktop: <code>WorkExecution.statusWord</code> / <code>statusMark</code> in <code>WorkOutlinerView.swift</code>.</td><td>Mismatch, older than this branch. Two Swift mappings of the same Rust value disagree. See finding 1.</td></tr>
+<tr><td>Session availability is a fact, not a status word.</td><td><code>SessionAvailability</code> is a wire enum; <code>label</code> and <code>SessionRecord.statusLabel</code> are deleted.</td><td>Matches.</td></tr>
+<tr><td>A status mark is a dot beside a name.</td><td><code>StatusDot</code> only. The phrase view <code>StatusMark</code> lost its last caller and was removed with <code>WorkTone.isQuiet</code>.</td><td>Matches. Went further than the plan, in the right direction.</td></tr>
 </tbody>
 </table>
 
-<h2>Biggest mismatch and recommendation</h2>
+<h2>Review targets</h2>
 
-<p>The wire enum doubles as a display vocabulary. Every word in <code>label</code> collides with something: "Finished" with Rust's <code>Finished; complete the Task</code> (<code>task_actions.rs:211</code>, <code>docs/work.md:443</code>), and "Busy" and "Blocked" with words <code>docs/view-ontology.md:53</code> strikes out. Renaming one word leaves the others. Removing the property removes them all, and the single live reader loses nothing it uses.</p>
+<table>
+<thead><tr><th>Target</th><th>Result</th><th>Evidence</th></tr></thead>
+<tbody>
+<tr><td>Acceptance greps return nothing, including <code>"Available"</code> and <code>statusLabel: String</code>.</td><td>Met</td><td>Both <code>rg</code> commands from the plan print nothing at HEAD.</td></tr>
+<tr><td><code>waitingInTerminal(for:)</code> is one expression; <code>ProgramStatusState</code> has no members beyond its cases.</td><td>Met</td><td>The compress pass folded <code>blocked?.ask</code> into <code>snapshot.blockedPrompt</code>. Still one expression, one fewer public name.</td></tr>
+<tr><td>Blocked shows the sentence without <code>Blocked · </code>; bare blocked still shows the banner; other states show none.</td><td>Met</td><td><code>ProgramStatusTests</code> lines 17-22 and 81-93; rendered in <code>preview-desktop-chat-terminal-prompt-*.png</code> as "Permission · Allow the tests to run?".</td></tr>
+<tr><td>No <code>.summary</code> in the three test files.</td><td>Met</td><td><code>rg</code> prints nothing.</td></tr>
+<tr><td>No doc comment in <code>TaskRow.swift</code> or <code>WorkTone.swift</code> names a deleted symbol.</td><td>Met</td><td><code>TaskRow.swift</code> has no doc comments left; <code>WorkTone</code> reads "Shared tones for status dots, chips, and callouts."</td></tr>
+</tbody>
+</table>
+
+<h2>Biggest mismatch, now closed</h2>
+
+<p>The wire enum used to double as a display vocabulary, and a general "summary of any state" served a reader that only wanted blocked prompts.</p>
 
 <div class="lf-before-after">
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">Before</div>
     
-<p>Today: a summary over every state, then a filter back to one.</p>
-<div class="lf-codeblock" data-path="swift/Loopflow/Models/ProgramStatus.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/Loopflow/Models/ProgramStatus.swift</span><span class="lf-codeblock-range">:3-21</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="3"><td class="lf-ln lf-ln-single">3</td><td>public enum ProgramStatusState: String, Codable, Sendable, Hashable {</td></tr>
-<tr class="lf-code-row" data-line="4"><td class="lf-ln lf-ln-single">4</td><td>    case idle, working, done, blocked, error, clear</td></tr>
-<tr class="lf-code-row" data-line="5"><td class="lf-ln lf-ln-single">5</td><td></td></tr>
-<tr class="lf-code-row" data-line="6"><td class="lf-ln lf-ln-single">6</td><td>    /// Conversation activity wording; wire values remain the program&#39;s claims.</td></tr>
-<tr class="lf-code-row" data-line="7"><td class="lf-ln lf-ln-single">7</td><td>    public var label: String {</td></tr>
-<tr class="lf-code-row" data-line="8"><td class="lf-ln lf-ln-single">8</td><td>        switch self {</td></tr>
-<tr class="lf-code-row" data-line="9"><td class="lf-ln lf-ln-single">9</td><td>        case .idle: &quot;Available&quot;</td></tr>
-<tr class="lf-code-row" data-line="10"><td class="lf-ln lf-ln-single">10</td><td>        case .working: &quot;Busy&quot;</td></tr>
-<tr class="lf-code-row" data-line="11"><td class="lf-ln lf-ln-single">11</td><td>        case .done: &quot;Finished&quot;</td></tr>
-<tr class="lf-code-row" data-line="12"><td class="lf-ln lf-ln-single">12</td><td>        case .blocked: &quot;Blocked&quot;</td></tr>
-<tr class="lf-code-row" data-line="13"><td class="lf-ln lf-ln-single">13</td><td>        case .error: &quot;Error&quot;</td></tr>
-<tr class="lf-code-row" data-line="14"><td class="lf-ln lf-ln-single">14</td><td>        case .clear: &quot;Clear&quot;</td></tr>
-<tr class="lf-code-row" data-line="15"><td class="lf-ln lf-ln-single">15</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="16"><td class="lf-ln lf-ln-single">16</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="17"><td class="lf-ln lf-ln-single">17</td><td></td></tr>
-<tr class="lf-code-row" data-line="18"><td class="lf-ln lf-ln-single">18</td><td>    /// Attention order for summaries within a terminal or across Sessions.</td></tr>
-<tr class="lf-code-row" data-line="19"><td class="lf-ln lf-ln-single">19</td><td>    /// Clear removes records; it is never a summary state.</td></tr>
-<tr class="lf-code-row" data-line="20"><td class="lf-ln lf-ln-single">20</td><td>    public static let summaryOrder: [Self] = [.blocked, .error, .working, .idle, .done]</td></tr>
-<tr class="lf-code-row" data-line="21"><td class="lf-ln lf-ln-single">21</td><td>}</td></tr>
-</tbody></table></div></div>
-<div class="lf-codeblock" data-path="swift/Loopflow/Models/ProgramStatus.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/Loopflow/Models/ProgramStatus.swift</span><span class="lf-codeblock-range">:85-90</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="85"><td class="lf-ln lf-ln-single">85</td><td>    public var summary: ProgramStatusReport? {</td></tr>
-<tr class="lf-code-row" data-line="86"><td class="lf-ln lf-ln-single">86</td><td>        for state in ProgramStatusState.summaryOrder {</td></tr>
-<tr class="lf-code-row" data-line="87"><td class="lf-ln lf-ln-single">87</td><td>            if let report = records.last(where: { $0.state == state }) { return report }</td></tr>
-<tr class="lf-code-row" data-line="88"><td class="lf-ln lf-ln-single">88</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="89"><td class="lf-ln lf-ln-single">89</td><td>        return nil</td></tr>
-<tr class="lf-code-row" data-line="90"><td class="lf-ln lf-ln-single">90</td><td>    }</td></tr>
-</tbody></table></div></div>
-<div class="lf-codeblock" data-path="swift/LoopflowMac/Work/WorkSessionDeckView.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Work/WorkSessionDeckView.swift</span><span class="lf-codeblock-range">:103-106</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="103"><td class="lf-ln lf-ln-single">103</td><td>    func waitingInTerminal(for address: WorkTreeProjection.SessionAddress) -&gt; String? {</td></tr>
-<tr class="lf-code-row" data-line="104"><td class="lf-ln lf-ln-single">104</td><td>        guard let report = statusSurfaces[address]?.snapshot.summary, report.state == .blocked else { return nil }</td></tr>
-<tr class="lf-code-row" data-line="105"><td class="lf-ln lf-ln-single">105</td><td>        return report.displayText</td></tr>
-<tr class="lf-code-row" data-line="106"><td class="lf-ln lf-ln-single">106</td><td>    }</td></tr>
+<p>Base: display words on the wire enum, and a summary over every state.</p>
+<div class="lf-codeblock" data-path="swift/Loopflow/Models/ProgramStatus.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/Loopflow/Models/ProgramStatus.swift</span><span class="lf-codeblock-range">:3-21 at base</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-old-line="3"><td class="lf-ln lf-ln-single">3</td><td>public enum ProgramStatusState: String, Codable, Sendable, Hashable {</td></tr>
+<tr class="lf-code-row" data-old-line="4"><td class="lf-ln lf-ln-single">4</td><td>    case idle, working, done, blocked, error, clear</td></tr>
+<tr class="lf-code-row" data-old-line="5"><td class="lf-ln lf-ln-single">5</td><td></td></tr>
+<tr class="lf-code-row" data-old-line="6"><td class="lf-ln lf-ln-single">6</td><td>    /// Conversation activity wording; wire values remain the program&#39;s claims.</td></tr>
+<tr class="lf-code-row" data-old-line="7"><td class="lf-ln lf-ln-single">7</td><td>    public var label: String {</td></tr>
+<tr class="lf-code-row" data-old-line="8"><td class="lf-ln lf-ln-single">8</td><td>        switch self {</td></tr>
+<tr class="lf-code-row" data-old-line="9"><td class="lf-ln lf-ln-single">9</td><td>        case .idle: &quot;Available&quot;</td></tr>
+<tr class="lf-code-row" data-old-line="10"><td class="lf-ln lf-ln-single">10</td><td>        case .working: &quot;Busy&quot;</td></tr>
+<tr class="lf-code-row" data-old-line="11"><td class="lf-ln lf-ln-single">11</td><td>        case .done: &quot;Finished&quot;</td></tr>
+<tr class="lf-code-row" data-old-line="12"><td class="lf-ln lf-ln-single">12</td><td>        case .blocked: &quot;Blocked&quot;</td></tr>
+<tr class="lf-code-row" data-old-line="13"><td class="lf-ln lf-ln-single">13</td><td>        case .error: &quot;Error&quot;</td></tr>
+<tr class="lf-code-row" data-old-line="14"><td class="lf-ln lf-ln-single">14</td><td>        case .clear: &quot;Clear&quot;</td></tr>
+<tr class="lf-code-row" data-old-line="15"><td class="lf-ln lf-ln-single">15</td><td>        }</td></tr>
+<tr class="lf-code-row" data-old-line="16"><td class="lf-ln lf-ln-single">16</td><td>    }</td></tr>
+<tr class="lf-code-row" data-old-line="17"><td class="lf-ln lf-ln-single">17</td><td></td></tr>
+<tr class="lf-code-row" data-old-line="18"><td class="lf-ln lf-ln-single">18</td><td>    /// Attention order for summaries within a terminal or across Sessions.</td></tr>
+<tr class="lf-code-row" data-old-line="19"><td class="lf-ln lf-ln-single">19</td><td>    /// Clear removes records; it is never a summary state.</td></tr>
+<tr class="lf-code-row" data-old-line="20"><td class="lf-ln lf-ln-single">20</td><td>    public static let summaryOrder: [Self] = [.blocked, .error, .working, .idle, .done]</td></tr>
+<tr class="lf-code-row" data-old-line="21"><td class="lf-ln lf-ln-single">21</td><td>}</td></tr>
 </tbody></table></div></div>
 
   </div>
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">After</div>
     
-<p>Proposed (not yet written): the enum is wire-only and the reader asks its real question.</p>
-<pre><code>public enum ProgramStatusState: String, Codable, Sendable, Hashable {
-    case idle, working, done, blocked, error, clear
-}
-
-extension ProgramStatusReport {
-    /// What a blocked program asks; nil unless blocked.
-    public var ask: String? { … }
-}
-
-extension ProgramStatusRecords {
-    public var blocked: ProgramStatusReport? {
-        records.last { $0.state == .blocked }
-    }
-}
-
-func waitingInTerminal(for address: …) -> String? {
-    statusSurfaces[address]?.snapshot.blocked?.ask
-}</code></pre>
+<p>HEAD: the enum is wire-only and the snapshot answers the one question asked of it.</p>
+<div class="lf-codeblock" data-path="swift/Loopflow/Models/ProgramStatus.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/Loopflow/Models/ProgramStatus.swift</span><span class="lf-codeblock-range">:3-5</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="3"><td class="lf-ln lf-ln-single">3</td><td>public enum ProgramStatusState: String, Codable, Sendable, Hashable {</td></tr>
+<tr class="lf-code-row" data-line="4"><td class="lf-ln lf-ln-single">4</td><td>    case idle, working, done, blocked, error, clear</td></tr>
+<tr class="lf-code-row" data-line="5"><td class="lf-ln lf-ln-single">5</td><td>}</td></tr>
+</tbody></table></div></div>
+<div class="lf-codeblock" data-path="swift/Loopflow/Models/ProgramStatus.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/Loopflow/Models/ProgramStatus.swift</span><span class="lf-codeblock-range">:54-68</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="54"><td class="lf-ln lf-ln-single">54</td><td>    public var blockedPrompt: String? {</td></tr>
+<tr class="lf-code-row" data-line="55"><td class="lf-ln lf-ln-single">55</td><td>        guard let report = records.last(where: { $0.state == .blocked }) else { return nil }</td></tr>
+<tr class="lf-code-row" data-line="56"><td class="lf-ln lf-ln-single">56</td><td>        var parts: [String] = []</td></tr>
+<tr class="lf-code-row" data-line="57"><td class="lf-ln lf-ln-single">57</td><td>        if let kind = report.kind { parts.append(kind.rawValue.capitalized) }</td></tr>
+<tr class="lf-code-row" data-line="58"><td class="lf-ln lf-ln-single">58</td><td>        if let progress = report.progress { parts.append(&quot;\(progress)%&quot;) }</td></tr>
+<tr class="lf-code-row" data-line="59"><td class="lf-ln lf-ln-single">59</td><td>        if let msg = report.msg {</td></tr>
+<tr class="lf-code-row" data-line="60"><td class="lf-ln lf-ln-single">60</td><td>            // Strip invisible formatting only for display, preserving the reported bytes.</td></tr>
+<tr class="lf-code-row" data-line="61"><td class="lf-ln lf-ln-single">61</td><td>            let text = String(msg.unicodeScalars.filter {</td></tr>
+<tr class="lf-code-row" data-line="62"><td class="lf-ln lf-ln-single">62</td><td>                $0.properties.generalCategory != .format &amp;&amp; !CharacterSet.controlCharacters.contains($0)</td></tr>
+<tr class="lf-code-row" data-line="63"><td class="lf-ln lf-ln-single">63</td><td>            }).trimmingCharacters(in: .whitespacesAndNewlines)</td></tr>
+<tr class="lf-code-row" data-line="64"><td class="lf-ln lf-ln-single">64</td><td>            if !text.isEmpty { parts.append(text) }</td></tr>
+<tr class="lf-code-row" data-line="65"><td class="lf-ln lf-ln-single">65</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="66"><td class="lf-ln lf-ln-single">66</td><td>        return parts.isEmpty ? &quot;Open the terminal to respond.&quot; : parts.joined(separator: &quot; · &quot;)</td></tr>
+<tr class="lf-code-row" data-line="67"><td class="lf-ln lf-ln-single">67</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="68"><td class="lf-ln lf-ln-single">68</td><td>}</td></tr>
+</tbody></table></div></div>
+<div class="lf-codeblock" data-path="swift/LoopflowMac/Work/WorkSessionDeckView.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Work/WorkSessionDeckView.swift</span><span class="lf-codeblock-range">:103-105</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="103"><td class="lf-ln lf-ln-single">103</td><td>    func waitingInTerminal(for address: WorkTreeProjection.SessionAddress) -&gt; String? {</td></tr>
+<tr class="lf-code-row" data-line="104"><td class="lf-ln lf-ln-single">104</td><td>        statusSurfaces[address]?.snapshot.blockedPrompt</td></tr>
+<tr class="lf-code-row" data-line="105"><td class="lf-ln lf-ln-single">105</td><td>    }</td></tr>
+</tbody></table></div></div>
 
   </div>
 </div>
 
 
-<p>What a person sees: the "Waiting in terminal" banner reads <code>Question · &lt;message&gt;</code> instead of <code>Blocked · Question · &lt;message&gt;</code>. Task rows do not change, because they already show Run status. Theme cards in Settings read <code>Working / Waiting / Failed</code> instead of <code>Busy / Blocked / Error</code>.</p>
+<p>The row type followed the same path: a struct with a <code>Source</code> tag and five constructors became a three-case enum.</p>
 
-<p>The dead row adapter that would otherwise keep the vocabulary spellable:</p>
-<div class="lf-codeblock" data-path="swift/Loopflow/Design/StatusMark+ProgramStatus.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/Loopflow/Design/StatusMark+ProgramStatus.swift</span><span class="lf-codeblock-range"></span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="1"><td class="lf-ln lf-ln-single">1</td><td>import LoopflowDesign</td></tr>
-<tr class="lf-code-row" data-line="2"><td class="lf-ln lf-ln-single">2</td><td></td></tr>
-<tr class="lf-code-row" data-line="3"><td class="lf-ln lf-ln-single">3</td><td>extension StatusMark {</td></tr>
-<tr class="lf-code-row" data-line="4"><td class="lf-ln lf-ln-single">4</td><td>    /// A program&#39;s report: its text, literal; the tooltip lists every bounded record.</td></tr>
-<tr class="lf-code-row" data-line="5"><td class="lf-ln lf-ln-single">5</td><td>    public init?(status: ProgramStatusRecords) {</td></tr>
-<tr class="lf-code-row" data-line="6"><td class="lf-ln lf-ln-single">6</td><td>        guard let report = status.summary else { return nil }</td></tr>
-<tr class="lf-code-row" data-line="7"><td class="lf-ln lf-ln-single">7</td><td>        self.init(report.displayText, tone: report.state.workTone, detail: status.records.map { record in</td></tr>
-<tr class="lf-code-row" data-line="8"><td class="lf-ln lf-ln-single">8</td><td>            let source = ProgramStatusReport.displaySafe(record.id ?? &quot;Program&quot;)</td></tr>
-<tr class="lf-code-row" data-line="9"><td class="lf-ln lf-ln-single">9</td><td>            let app = status.app(for: record).map { &quot; (\(ProgramStatusReport.displaySafe($0)))&quot; } ?? &quot;&quot;</td></tr>
-<tr class="lf-code-row" data-line="10"><td class="lf-ln lf-ln-single">10</td><td>            let title = record.title.map { &quot; · \(ProgramStatusReport.displaySafe($0))&quot; } ?? &quot;&quot;</td></tr>
-<tr class="lf-code-row" data-line="11"><td class="lf-ln lf-ln-single">11</td><td>            return &quot;\(source)\(app): \(record.displayText)\(title)&quot;</td></tr>
-<tr class="lf-code-row" data-line="12"><td class="lf-ln lf-ln-single">12</td><td>        }.joined(separator: &quot;\n&quot;))</td></tr>
-<tr class="lf-code-row" data-line="13"><td class="lf-ln lf-ln-single">13</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="14"><td class="lf-ln lf-ln-single">14</td><td>}</td></tr>
+<div class="lf-codeblock" data-path="swift/Loopflow/Design/TaskRow.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/Loopflow/Design/TaskRow.swift</span><span class="lf-codeblock-range">:4-32</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -1,116 +1,76 @@</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="4"><td class="lf-ln lf-ln-old">4</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>/// A Task row&#39;s status, in the one vocabulary every surface prints:</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="5"><td class="lf-ln lf-ln-old">5</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>/// `ProgramStatusState.label` for what the conversation reports and</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="6"><td class="lf-ln lf-ln-old">6</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>/// `TaskState.label` for the lifecycle.</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="7"><td class="lf-ln lf-ln-old">7</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>public struct TaskRowStatus: Equatable, Sendable {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="8"><td class="lf-ln lf-ln-old">8</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    public enum Source: Sendable { case program, condition, lifecycle }</td></tr>
+<tr class="lf-add lf-code-row" data-line="4"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">4</td><td class="lf-sign">+</td><td>public enum TaskRowStatus: Equatable, Sendable {</td></tr>
+<tr class="lf-add lf-code-row" data-line="5"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">5</td><td class="lf-sign">+</td><td>    case execution(WorkExecutionStatus, failed: Bool = false, sentence: String?)</td></tr>
+<tr class="lf-add lf-code-row" data-line="6"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">6</td><td class="lf-sign">+</td><td>    case pending(String, reason: String? = nil)</td></tr>
+<tr class="lf-add lf-code-row" data-line="7"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">7</td><td class="lf-sign">+</td><td>    case unavailable(String)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="9" data-line="8"><td class="lf-ln lf-ln-old">9</td><td class="lf-ln lf-ln-new">8</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-del lf-code-row" data-old-line="10"><td class="lf-ln lf-ln-old">10</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    public let source: Source</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="11"><td class="lf-ln lf-ln-old">11</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    /// Nil draws an info mark that carries `detail`.</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="12"><td class="lf-ln lf-ln-old">12</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    public let word: String?</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="13"><td class="lf-ln lf-ln-old">13</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    /// Nil sets the word in the row&#39;s secondary ink.</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="14"><td class="lf-ln lf-ln-old">14</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    public let tone: WorkTone?</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="15"><td class="lf-ln lf-ln-old">15</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    /// What a tooltip or VoiceOver reads.</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="16"><td class="lf-ln lf-ln-old">16</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    public let detail: String?</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="17"><td class="lf-ln lf-ln-old">17</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    /// What a blocked conversation is asking, in its own words.</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="18"><td class="lf-ln lf-ln-old">18</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    public let ask: String?</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="19"><td class="lf-ln lf-ln-old">19</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    private var reason: String?</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="20"><td class="lf-ln lf-ln-old">20</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td></td></tr>
+<tr class="lf-del lf-code-row" data-old-line="21"><td class="lf-ln lf-ln-old">21</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    /// What the Task needs, with the program&#39;s own words first.</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="22"><td class="lf-ln lf-ln-old">22</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    public var line: String? { ask ?? reason }</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="23"><td class="lf-ln lf-ln-old">23</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td></td></tr>
+<tr class="lf-del lf-code-row" data-old-line="24"><td class="lf-ln lf-ln-old">24</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    /// What the Task&#39;s conversation reports. `inferred` marks a word taken</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="25"><td class="lf-ln lf-ln-old">25</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    /// from the Session&#39;s availability when no program reported.</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="26"><td class="lf-ln lf-ln-old">26</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    public static func program(_ state: ProgramStatusState, kind: ProgramStatusKind? = nil, progress: UInt8? = nil,</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="27"><td class="lf-ln lf-ln-old">27</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                               inferred: Bool = false, detail: String? = nil, ask: String? = nil) -&gt; TaskRowStatus {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="28"><td class="lf-ln lf-ln-old">28</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        let facts = [state.label, kind?.rawValue.capitalized, progress.map { &quot;\($0)%&quot; }, inferred ? &quot;inferred&quot; : nil]</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="29"><td class="lf-ln lf-ln-old">29</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        return TaskRowStatus(source: .program, word: facts.compactMap { $0 }.joined(separator: &quot; · &quot;),</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="30"><td class="lf-ln lf-ln-old">30</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                      tone: state.workTone, detail: detail, ask: ask)</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="31"><td class="lf-ln lf-ln-old">31</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    }</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="32"><td class="lf-ln lf-ln-old">32</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="9"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">9</td><td class="lf-sign">+</td><td>    public var word: String {</td></tr>
+<tr class="lf-add lf-code-row" data-line="10"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">10</td><td class="lf-sign">+</td><td>        switch self {</td></tr>
+<tr class="lf-add lf-code-row" data-line="11"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">11</td><td class="lf-sign">+</td><td>        case .execution(let status, _, _): status.rawValue.capitalized</td></tr>
+<tr class="lf-add lf-code-row" data-line="12"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">12</td><td class="lf-sign">+</td><td>        case .pending(let word, _): word</td></tr>
+<tr class="lf-add lf-code-row" data-line="13"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">13</td><td class="lf-sign">+</td><td>        case .unavailable: &quot;Unavailable&quot;</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="44" data-line="14"><td class="lf-ln lf-ln-old">44</td><td class="lf-ln lf-ln-new">14</td><td class="lf-sign"> </td><td>        }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="47" data-line="15"><td class="lf-ln lf-ln-old">47</td><td class="lf-ln lf-ln-new">15</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="48" data-line="16"><td class="lf-ln lf-ln-old">48</td><td class="lf-ln lf-ln-new">16</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="17"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">17</td><td class="lf-sign">+</td><td>    public var tone: WorkTone? {</td></tr>
+<tr class="lf-add lf-code-row" data-line="18"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">18</td><td class="lf-sign">+</td><td>        switch self {</td></tr>
+<tr class="lf-add lf-code-row" data-line="19"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">19</td><td class="lf-sign">+</td><td>        case .execution(.waiting, _, _), .pending(_, .some): .warning</td></tr>
+<tr class="lf-add lf-code-row" data-line="20"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">20</td><td class="lf-sign">+</td><td>        case .execution(.stopped, true, _): .failure</td></tr>
+<tr class="lf-add lf-code-row" data-line="21"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">21</td><td class="lf-sign">+</td><td>        default: nil</td></tr>
+<tr class="lf-add lf-code-row" data-line="22"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">22</td><td class="lf-sign">+</td><td>        }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="56" data-line="23"><td class="lf-ln lf-ln-old">56</td><td class="lf-ln lf-ln-new">23</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="57" data-line="24"><td class="lf-ln lf-ln-old">57</td><td class="lf-ln lf-ln-new">24</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="25"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">25</td><td class="lf-sign">+</td><td>    public var detail: String? {</td></tr>
+<tr class="lf-add lf-code-row" data-line="26"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">26</td><td class="lf-sign">+</td><td>        switch self {</td></tr>
+<tr class="lf-add lf-code-row" data-line="27"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">27</td><td class="lf-sign">+</td><td>        case .execution(_, _, let sentence): sentence</td></tr>
+<tr class="lf-add lf-code-row" data-line="28"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">28</td><td class="lf-sign">+</td><td>        case .pending(_, let reason): reason</td></tr>
+<tr class="lf-add lf-code-row" data-line="29"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">29</td><td class="lf-sign">+</td><td>        case .unavailable(let reason): reason</td></tr>
+<tr class="lf-add lf-code-row" data-line="30"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">30</td><td class="lf-sign">+</td><td>        }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="61" data-line="31"><td class="lf-ln lf-ln-old">61</td><td class="lf-ln lf-ln-new">31</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="62" data-line="32"><td class="lf-ln lf-ln-old">62</td><td class="lf-ln lf-ln-new">32</td><td class="lf-sign"> </td><td>}</td></tr>
 </tbody></table></div></div>
-<div class="lf-codeblock" data-path="swift/Loopflow/Models/SessionRecord.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/Loopflow/Models/SessionRecord.swift</span><span class="lf-codeblock-range">:243-246</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="243"><td class="lf-ln lf-ln-single">243</td><td>    public var statusLabel: String {</td></tr>
-<tr class="lf-code-row" data-line="244"><td class="lf-ln lf-ln-single">244</td><td>        if state != .closed, let availability { return availability.label }</td></tr>
-<tr class="lf-code-row" data-line="245"><td class="lf-ln lf-ln-single">245</td><td>        switch state {</td></tr>
-<tr class="lf-code-row" data-line="246"><td class="lf-ln lf-ln-single">246</td><td>        case .active: return &quot;Active&quot;</td></tr>
-</tbody></table></div></div>
 
-<h2>Review targets</h2>
-<p><code>plan.md</code> had no <code>## Review targets</code> section before this pass. The claims in its Observations and Noun inventory were checked against the tree instead:</p>
-<ul>
-<li><strong>Holds.</strong> <code>label</code>, <code>summaryOrder</code>, <code>workTone</code>, <code>app(for:)</code>, <code>StatusMark(status:)</code>, <code>TaskRowStatus.program / .lifecycle / .unread</code> and <code>TaskState</code> have no production callers. <code>summary</code> and <code>displayText</code> have exactly one, the banner.</li>
-<li><strong>Holds.</strong> <code>WorkTone.running</code> and <code>.done</code> have no producers. <code>workingTone</code> and <code>successTone</code> stay in use by theme files, diffs and <code>LoopflowButtonStyle</code>.</li>
-<li><strong>Holds.</strong> Rust already skips <code>State::Done</code> in <code>selections.rs</code>. No wire, DTO or migration change is needed.</li>
-<li><strong>Wrong.</strong> "<code>SessionAvailability.label</code> is still read" is true only through <code>statusLabel</code>, which nothing reads. Moved from Exclusions into the deletion list.</li>
-<li><strong>Incomplete.</strong> <code>OwnerStreamTests.swift:93-97</code> uses <code>.summary</code> four times and was in neither the test list nor the acceptance filter. Three <code>ProgramStatusTests</code> sites (lines 129, 177, 199) assert <code>.working</code>, <code>.idle</code> or a non-blocked message through <code>summary</code>; <code>blocked</code> cannot replace them, so they read <code>records.last</code>.</li>
-</ul>
-
-<h2>Findings and open questions</h2>
+<h2>Findings</h2>
 
 <div class="lf-decision" data-decision-id="f1">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">1. Delete SessionRecord.statusLabel and SessionAvailability.label</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
+    <span class="lf-decision-title">1. Desktop and Mobile word the same Run differently</span>
+    <span class="lf-decision-rec">Recommended: File Task</span>
   </div>
   <div class="lf-decision-body">
-<p><em>This work.</em> Two properties and one test line. Without it the acceptance grep for dead status words passes while "Available" survives as an unreachable Session status word, the same regression bait the plan removes elsewhere. Applied to <code>plan.md</code>.</p>
+<p><em>Separate outcome.</em> A stopped Run that failed reads <strong>Failed</strong> on Desktop (<code>WorkOutlinerView.swift:25</code>) and <strong>Stopped</strong> in failure ink on Mobile (<code>TaskRowStatus.word</code>). An idle Run shows nothing on Desktop and <strong>Idle</strong> on Mobile. Both read the same <code>WorkExecution</code> from Rust. This predates the branch (base <code>TaskRow.swift:45</code> already capitalized the raw status), and this branch added a third opinion by labelling the theme swatch "Failed".</p>
+<p>The house rule is that shared state words live once in Rust and travel on the wire. Cost: one <code>word</code> field on <code>WorkExecution</code> (Rust, Swift mirror, DTO fixture), then delete <code>statusWord</code> and the <code>.execution</code> arm of <code>TaskRowStatus.word</code>. Changes what a person reads on a phone, so it wants its own decision on "Failed" versus "Stopped".</p>
+<div class="lf-codeblock" data-path="swift/LoopflowMac/Work/WorkOutlinerView.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Work/WorkOutlinerView.swift</span><span class="lf-codeblock-range">:11-28</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="11"><td class="lf-ln lf-ln-single">11</td><td>extension WorkExecution {</td></tr>
+<tr class="lf-code-row" data-line="12"><td class="lf-ln lf-ln-single">12</td><td>    var statusMark: StatusDot.Mark {</td></tr>
+<tr class="lf-code-row" data-line="13"><td class="lf-ln lf-ln-single">13</td><td>        switch status {</td></tr>
+<tr class="lf-code-row" data-line="14"><td class="lf-ln lf-ln-single">14</td><td>        case .waiting: .filled(.warning)</td></tr>
+<tr class="lf-code-row" data-line="15"><td class="lf-ln lf-ln-single">15</td><td>        case .working: .hollow</td></tr>
+<tr class="lf-code-row" data-line="16"><td class="lf-ln lf-ln-single">16</td><td>        case .stopped: failed ? .filled(.failure) : .muted</td></tr>
+<tr class="lf-code-row" data-line="17"><td class="lf-ln lf-ln-single">17</td><td>        case .idle: .none</td></tr>
+<tr class="lf-code-row" data-line="18"><td class="lf-ln lf-ln-single">18</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="19"><td class="lf-ln lf-ln-single">19</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="20"><td class="lf-ln lf-ln-single">20</td><td></td></tr>
+<tr class="lf-code-row" data-line="21"><td class="lf-ln lf-ln-single">21</td><td>    var statusWord: String? {</td></tr>
+<tr class="lf-code-row" data-line="22"><td class="lf-ln lf-ln-single">22</td><td>        switch status {</td></tr>
+<tr class="lf-code-row" data-line="23"><td class="lf-ln lf-ln-single">23</td><td>        case .waiting: &quot;Waiting&quot;</td></tr>
+<tr class="lf-code-row" data-line="24"><td class="lf-ln lf-ln-single">24</td><td>        case .working: &quot;Working&quot;</td></tr>
+<tr class="lf-code-row" data-line="25"><td class="lf-ln lf-ln-single">25</td><td>        case .stopped: failed ? &quot;Failed&quot; : &quot;Stopped&quot;</td></tr>
+<tr class="lf-code-row" data-line="26"><td class="lf-ln lf-ln-single">26</td><td>        case .idle: nil</td></tr>
+<tr class="lf-code-row" data-line="27"><td class="lf-ln lf-ln-single">27</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="28"><td class="lf-ln lf-ln-single">28</td><td>    }</td></tr>
+</tbody></table></div></div>
 </div>
-  <div data-choice="f1" data-label="1. Delete SessionRecord.statusLabel and SessionAvailability.label">
+  <div data-choice="f1" data-label="1. Desktop and Mobile word the same Run differently">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1224,13 +1281,13 @@ func waitingInTerminal(for address: …) -> String? {
 
 <div class="lf-decision" data-decision-id="f2">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">2. Cover OwnerStreamTests and the non-blocked summary assertions</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
+    <span class="lf-decision-title">2. docs/surfaces.md still promises finished and error reports</span>
+    <span class="lf-decision-rec">Recommended: File Task</span>
   </div>
   <div class="lf-decision-body">
-<p><em>This work.</em> Otherwise the first build fails outside the files the plan names. Applied to <code>plan.md</code>, with <code>OwnerStreamTests</code> added to the test filter.</p>
+<p><em>Separate outcome, already under LOO-1149.</em> Lines 1447-1450 say typing "dismisses finished and error reports". The reducer does that, but no Desktop surface shows them, before or after this change. Rewriting the paragraph means deciding what OSC 7501 promises a person. Cost: one paragraph after that decision.</p>
 </div>
-  <div data-choice="f2" data-label="2. Cover OwnerStreamTests and the non-blocked summary assertions">
+  <div data-choice="f2" data-label="2. docs/surfaces.md still promises finished and error reports">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1240,13 +1297,13 @@ func waitingInTerminal(for address: …) -> String? {
 
 <div class="lf-decision" data-decision-id="f3">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">3. Bare blocked report: invented sentence or no sentence</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
+    <span class="lf-decision-title">3. Rust SelectionState keeps Available / Busy</span>
+    <span class="lf-decision-rec">Recommended: File Task</span>
   </div>
   <div class="lf-decision-body">
-<p><em>This work, reversible.</em> The plan gives a blocked report with no kind, progress or message the sentence "Open the terminal to respond.", directly above a button that says "Open TUI". The alternative is a banner with a title and button and no sentence, which needs <code>ask</code> to distinguish "not blocked" from "blocked, nothing to say". The plan's choice keeps one <code>String?</code> and stands. Recorded in <code>questions.md</code>.</p>
+<p><em>Separate outcome, under LOO-1149.</em> <code>rust/loopflow-execution/src/store/selections.rs</code> is the CLI twin of the vocabulary deleted here. Retiring it changes <code>lf</code> filter behaviour.</p>
 </div>
-  <div data-choice="f3" data-label="3. Bare blocked report: invented sentence or no sentence">
+  <div data-choice="f3" data-label="3. Rust SelectionState keeps Available / Busy">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1256,13 +1313,13 @@ func waitingInTerminal(for address: …) -> String? {
 
 <div class="lf-decision" data-decision-id="f4">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">4. docs/surfaces.md still describes dismissing finished and error reports</span>
-    <span class="lf-decision-rec">Recommended: File Task</span>
+    <span class="lf-decision-title">4. DESIGN.md StatusDot bullet lost its bold lead-in</span>
+    <span class="lf-decision-rec">Recommended: Fix here</span>
   </div>
   <div class="lf-decision-body">
-<p><em>Separate outcome, small.</em> <code>docs/surfaces.md:1447-1450</code> says "Typing dismisses finished and error reports". The reducer still does that, but no Desktop surface shows those reports, and that was already true before this change. Rewriting the paragraph means deciding what OSC 7501 promises a person, which belongs with LOO-1149.</p>
+<p><em>This work, below the bar; left for ship-review.</em> Every sibling bullet in the Signals list opens with a bold role ("<strong>Checkpoints:</strong>", "<strong>Pane / empty / failed body:</strong>"). The rewritten bullet at <code>DESIGN.md:142</code> opens with <code>StatusDot</code> bare. One-line edit.</p>
 </div>
-  <div data-choice="f4" data-label="4. docs/surfaces.md still describes dismissing finished and error reports">
+  <div data-choice="f4" data-label="4. DESIGN.md StatusDot bullet lost its bold lead-in">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1270,47 +1327,18 @@ func waitingInTerminal(for address: …) -> String? {
 </div>
 
 
-<div class="lf-decision" data-decision-id="f5">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">5. Rust keeps its own second vocabulary</span>
-    <span class="lf-decision-rec">Recommended: File Task</span>
-  </div>
-  <div class="lf-decision-body">
-<p><em>Separate outcome, already under LOO-1149.</em> <code>SelectionState::{Available, Busy, Blocked, Error}</code> in <code>selections.rs</code> feeds <code>lf</code> wave selection from the same program reports. It is the CLI twin of what this change deletes in Swift. Retiring it changes CLI filter behaviour, so it stays out of this PR.</p>
-</div>
-  <div data-choice="f5" data-label="5. Rust keeps its own second vocabulary">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-
-<div class="lf-decision" data-decision-id="f6">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">6. Notes</span>
-    <span class="lf-decision-rec">Recommended: Drop</span>
-  </div>
-  <div class="lf-decision-body">
-<p><em>Notes, no action.</em></p>
+<h3>Notes (speculative, no action)</h3>
 <ul>
-<li><code>SessionRecord.programStatus</code> is decoded from the wire and read by no Swift view; the banner reads the local Ghostty surface. It stays as a wire mirror. A remote Machine's blocked prompt therefore shows no banner. No real case was found asking for one.</li>
-<li>The protocol is reduced twice: <code>ProgramStatusReducer</code> in Swift for Ghostty panes, and <code>loopflow-terminal/src/terminal.rs</code> in Rust for hosted terminals. They are separate transports and this change widens nothing.</li>
-<li>After the deletions <code>TaskRowStatus</code> has <code>detail</code> and a private <code>reason</code> that only <code>.pending</code> sets, to the same value. The implement pass may fold them if it reads cleanly.</li>
-<li>The <code>.unavailable</code> row's accessibility identifier changes from <code>work-program-status-&lt;id&gt;</code> to <code>work-task-condition-&lt;id&gt;</code>. No test or script references the old one.</li>
+<li>The reducer still holds <code>.done</code> and <code>.error</code> records until interaction. Nothing in Swift shows them; they travel to Rust through <code>ProgramStatusWriter</code>, and Rust's selection mapping ignores <code>Done</code>. That retention is OSC 7501 protocol behaviour for external hosts, so it stays.</li>
+<li><code>SessionRecord.programStatus</code> has no Swift reader, so a blocked prompt on another Machine shows no banner. No real case found.</li>
+<li>A refused creation shows its reason twice on Mobile: under the row and as the status word's accessibility hint. Harmless.</li>
+<li>Bare blocked reports say "Open the terminal to respond." above an <strong>Open TUI</strong> button. A sentence-less banner is the alternative. Reversible; kept.</li>
 </ul>
-</div>
-  <div data-choice="f6" data-label="6. Notes">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
 
-
-<p>Nothing here is irreversible: no wire shape, migration or stored data changes.</p>
+<h2>Not rerun in this pass</h2>
+<p>Desktop and Simulator suites were last run by the compress pass (26 Desktop tests with two palette assertions corrected and rerun, three Simulator tests). This review ran the acceptance searches and read the rendered banner capture; the full suites are left to CI.</p>
 </main>
-<script type="application/json" id="lf-page">{"directory":"/Users/jack/.lf/workspaces/loopflow-306e2db2/loo-1087-remove-done-status","work":{"kind":"task","issue":"LOO-1087"},"steer":{"kind":"work","work_id":"task_0e30275846f14c299c8f826b2bdacb9d"},"operations":[],"base":"fb9657a7f5abd9c281d13d392fe911561f0bd9c8","head":"fb9657a7f","path":".lf/scratch/concept-review.html","build_id":"e0f33fb65ca27ca7","controls":[{"kind":"choice","id":"f1","label":"1. Delete SessionRecord.statusLabel and SessionAvailability.label","reference":"`.lf/scratch/concept-review.html` § 1. Delete SessionRecord.statusLabel and SessionAvailability.label: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"2. Cover OwnerStreamTests and the non-blocked summary assertions","reference":"`.lf/scratch/concept-review.html` § 2. Cover OwnerStreamTests and the non-blocked summary assertions: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f3","label":"3. Bare blocked report: invented sentence or no sentence","reference":"`.lf/scratch/concept-review.html` § 3. Bare blocked report: invented sentence or no sentence: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f4","label":"4. docs/surfaces.md still describes dismissing finished and error reports","reference":"`.lf/scratch/concept-review.html` § 4. docs/surfaces.md still describes dismissing finished and error reports: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f5","label":"5. Rust keeps its own second vocabulary","reference":"`.lf/scratch/concept-review.html` § 5. Rust keeps its own second vocabulary: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f6","label":"6. Notes","reference":"`.lf/scratch/concept-review.html` § 6. Notes: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":37,"min_revision":37}}</script>
+<script type="application/json" id="lf-page">{"directory":"/Users/jack/.lf/workspaces/loopflow-306e2db2/loo-1087-remove-done-status","work":{"kind":"task","issue":"LOO-1087"},"steer":{"kind":"work","work_id":"task_0e30275846f14c299c8f826b2bdacb9d"},"operations":[],"base":"origin/main","head":"efa0b1b01","path":".lf/scratch/concept-review.html","build_id":"7f0822433c7af025","controls":[{"kind":"choice","id":"f1","label":"1. Desktop and Mobile word the same Run differently","reference":"`.lf/scratch/concept-review.html` § 1. Desktop and Mobile word the same Run differently: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"2. docs/surfaces.md still promises finished and error reports","reference":"`.lf/scratch/concept-review.html` § 2. docs/surfaces.md still promises finished and error reports: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f3","label":"3. Rust SelectionState keeps Available / Busy","reference":"`.lf/scratch/concept-review.html` § 3. Rust SelectionState keeps Available / Busy: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f4","label":"4. DESIGN.md StatusDot bullet lost its bold lead-in","reference":"`.lf/scratch/concept-review.html` § 4. DESIGN.md StatusDot bullet lost its bold lead-in: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":37,"min_revision":37}}</script>
 <script>
 (function () {
   "use strict";

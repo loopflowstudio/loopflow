@@ -49,15 +49,15 @@ uv run python scripts/loopflow-dev.py screenshots
 | `ProgramStatusState.label` | **deleted** | Unreachable on Task rows; caused the `"Done"` / `"Finished"` collision. |
 | `ProgramStatusState.summaryOrder` | **deleted** | Only fed `ProgramStatusRecords.summary`. |
 | `ProgramStatusState.workTone` | **deleted** | Only fed dead `StatusMark(status:)` and `TaskRowStatus.program`; painted `.done` green against `DESIGN.md`. |
-| `ProgramStatusReport.displayText` | **collapsed** → `ProgramStatusReport.ask` | Returns `String?` (nil unless `.blocked`); omits redundant `"Blocked · "` prefix since the banner title already says `"Waiting in terminal"`. Bare `.blocked` (no `kind`/`progress`/visible `msg`) returns `"Open the terminal to respond."` so the banner still triggers. |
-| `ProgramStatusReport.displaySafe(_:)` | **survives** | Strips invisible Unicode format/control characters from untrusted OSC 7501 `msg` payloads at presentation time. |
-| `ProgramStatusRecords.summary` | **collapsed** → `ProgramStatusRecords.blocked` | `records.last(where: { $0.state == .blocked })` — exact match for the sole live caller (`waitingInTerminal`). |
+| `ProgramStatusReport.displayText`, `ProgramStatusRecords.summary` | **collapsed** → `ProgramStatusRecords.blockedPrompt` | One `String?`: picks the newest `.blocked` record and words it (no `Blocked · ` prefix; bare report says `"Open the terminal to respond."`). Sole reader is `waitingInTerminal(for:)`. The interim `ask` / `blocked` pair was folded by the compress pass. |
+| `ProgramStatusReport.displaySafe(_:)` | **inlined** | The invisible-scalar filter lives inside `blockedPrompt`, its only caller. |
+| `StatusMark` (phrase view), `WorkTone.isQuiet` | **deleted** | No consumer after `StatusMark(status:)` went. `StatusDot` survives in `StatusDot.swift`. |
 | `ProgramStatusRecords.app(for:)` | **deleted** | Only caller was `StatusMark+ProgramStatus.swift` tooltip (and one unit test). |
-| `StatusMark(status:)` (`StatusMark+ProgramStatus.swift`) | **deleted** | Test-only extension; `StatusMark` primitive in `LoopflowDesign` survives untouched. |
+| `StatusMark(status:)` (`StatusMark+ProgramStatus.swift`) | **deleted** | Test-only extension. |
 | `SessionRecord.statusLabel`, `SessionAvailability.label` | **deleted** | `statusLabel` has no caller outside `DTOFixtureTests.swift:521`, and it was `label`'s only reader. Same dead display word (`"Available"`) as `ProgramStatusState.label`. The `SessionAvailability` wire enum survives. |
 | `SessionRecord.programStatus` | **survives** | Wire mirror of `program_status`; no Swift view reads it (the banner reads the local Ghostty surface). |
-| `TaskRowStatus.Source`, `.ask`, `.program(...)`, `.lifecycle(...)`, `.unread(...)` | **deleted** | Zero production callers (`.program` had 1 test caller; `.lifecycle` and `.unread` had 0). `TaskRowStatus.word` narrows from `String?` to `String`; `line` simplifies to `reason`. |
-| `TaskRowStatus.execution`, `.pending`, `.unavailable` | **survives** | Live iOS `MobileTaskRow.status` and `PendingCreation` row constructors. |
+| `TaskRowStatus.Source`, `.ask`, `.program(...)`, `.lifecycle(...)`, `.unread(...)` | **deleted** | Zero production callers. `TaskRowStatus` is now a three-case enum. |
+| `TaskRowStatus.execution`, `.pending`, `.unavailable` | **survives** | Live iOS `MobileTaskRow.status` and `PendingCreation` rows. Only Mobile draws `TaskRow`; Desktop words the same Run in `WorkExecution.statusWord` (see Deferred findings). |
 | `TaskState` (`swift/Loopflow/Models/WorkStatus.swift`) | **deleted** | Orphaned Swift enum whose only caller was `TaskRowStatus.lifecycle(_:)`. (`WorkStatus` wire enum survives.) |
 | `WorkTone.running`, `WorkTone.done` | **deleted** | Zero production producers; only dead switch arms in `SessionOverviewGridView.glyph(_:)` and tests. Palette tokens (`workingTone`, `successTone`, `palette.working`, `palette.success`) survive for `ThemeCard`, `ProofOfWorkStrip`, and diffs. |
 | `WorkTone.{available, warning, failure, stopped, neutral}` | **survives** | Active tones on `InlineCallout`, `MetaLine`, `Chip`, `StatusDot`, `TaskRowStatus`, `WorkHealthSummary`. |
@@ -70,8 +70,8 @@ Migration-only pieces: none.
 - **Canonical source of truth for Task status:** Rust `WorkExecution` (`WorkExecutionStatus`: `waiting`, `working`, `stopped`, `idle`, plus `failed` and `sentence`) and `Work.ended` on the wire. Swift adds no parallel display vocabulary.
 - **Canonical source of truth for blocked terminal prompts:** OSC 7501 `ProgramStatusReport` with `state == .blocked`, reduced in `ProgramStatusSurface` (`swift/LoopflowMac/Services/Ghostty/ProgramStatusObservation.swift`) and read via `WorkSessionDeckStore.waitingInTerminal(for:)` (`swift/LoopflowMac/Work/WorkSessionDeckView.swift`).
 - **Consumers touched:**
-  - `swift/Loopflow/Models/ProgramStatus.swift` — replace `label`/`summaryOrder`/`displayText`/`summary`/`app(for:)` with `ask` and `blocked`.
-  - `swift/LoopflowMac/Work/WorkSessionDeckView.swift` — `waitingInTerminal(for:)` returns `statusSurfaces[address]?.snapshot.blocked?.ask`.
+  - `swift/Loopflow/Models/ProgramStatus.swift` — replace `label`/`summaryOrder`/`displayText`/`summary`/`app(for:)` with `blockedPrompt`.
+  - `swift/LoopflowMac/Work/WorkSessionDeckView.swift` — `waitingInTerminal(for:)` returns `statusSurfaces[address]?.snapshot.blockedPrompt`.
   - `swift/Loopflow/Design/TaskRow.swift` — delete `Source`, `ask`, `program`, `lifecycle`, `unread`, `ProgramStatusState.workTone`; collapse `TaskRow.word(_:)` to one `Text(verbatim: status.word)` branch with `work-task-condition-\(id)`.
   - `swift/Loopflow/Models/WorkStatus.swift` — delete unused `TaskState`.
   - `swift/Loopflow/Models/SessionRecord.swift` and `swift/Loopflow/Models/Contract/SessionContract.swift` — delete `statusLabel` and `SessionAvailability.label`.
@@ -129,13 +129,7 @@ Migration-only pieces: none.
 
 ## Review targets
 
-Set by the plan-stage concept review (`.lf/scratch/concept-review.html`); no code existed yet. The built review checks each:
-
-- The headless acceptance greps in `## Outcome & demo` return nothing, including `"Available"` and `statusLabel: String`.
-- `waitingInTerminal(for:)` is one expression over `snapshot.blocked?.ask`, and `ProgramStatusState` has no members beyond its cases.
-- A blocked report shows the banner sentence without a `Blocked · ` prefix; a bare blocked report still shows the banner; `.done`, `.working`, `.idle` and `.error` reports show none.
-- `rg -n '\.summary\b' swift/LoopflowTests/{ProgramStatusTests,OwnerStreamTests,DTOFixtureTests}.swift` returns nothing.
-- No doc comment in `TaskRow.swift` or `WorkTone.swift` names a deleted symbol or a "lifecycle"/"conversation reports" row status.
+None open. The built concept review at `efa0b1b01` (`.lf/scratch/concept-review.html`) found all five plan-stage targets met: acceptance greps empty, `waitingInTerminal(for:)` one expression over `snapshot.blockedPrompt`, `ProgramStatusState` cases only, banner wording covered by `ProgramStatusTests` and the `desktop-chat-terminal-prompt` captures, no `.summary` in the three test files, no stale doc comments.
 
 ## Docs
 
@@ -148,7 +142,10 @@ No end-user guide changes are needed for this cleanup (`docs/surfaces.md:1447-14
 
 For `ship-review`. None blocks this change.
 
+- **Desktop and Mobile word the same Run differently.** A failed stopped Run reads `Failed` on Desktop (`swift/LoopflowMac/Work/WorkOutlinerView.swift:25`) and `Stopped` in failure ink on Mobile (`TaskRowStatus.word`); idle is blank on Desktop and `Idle` on Mobile. Predates this branch; `ThemeCard` now also says `Failed`. Separate outcome: put the word on `WorkExecution` in Rust (wire field, Swift mirror, DTO fixture) and delete both Swift mappings. Needs a decision on `Failed` versus `Stopped`.
+- **`DESIGN.md:142`** StatusDot bullet lost the bold lead-in its sibling bullets have. One-line fix in this work.
+
 - **`docs/surfaces.md:1447-1450`** still tells readers that typing "dismisses finished and error reports". The reducer does, but no Desktop surface shows those reports (true before this change too). Rewriting it means deciding what OSC 7501 promises a person; belongs with `LOO-1149`. Cost: one paragraph once that is decided.
 - **Rust `SelectionState::{Available, Busy, Blocked, Error}`** (`rust/loopflow-execution/src/store/selections.rs`, read by `rust/loopflow/src/lf/commands/waves.rs`) is the CLI twin of the vocabulary deleted here. Retiring it changes `lf` filter behaviour; tracked under `LOO-1149`.
 - **Bare blocked sentence.** `"Open the terminal to respond."` sits above an `Open TUI` button. Alternative: banner with title and button, no sentence, at the cost of `ask` no longer being a plain `String?`. Kept the plan's choice.
-- **Notes.** `SessionRecord.programStatus` has no Swift reader, so a remote Machine's blocked prompt shows no banner (no real case found). Swift `ProgramStatusReducer` and Rust `loopflow-terminal` reduce the same protocol for different transports. `TaskRowStatus.detail` and private `reason` may fold once `ask` is gone.
+- **Notes.** `SessionRecord.programStatus` has no Swift reader, so a remote Machine's blocked prompt shows no banner (no real case found). Swift `ProgramStatusReducer` and Rust `loopflow-terminal` reduce the same protocol for different transports. A refused creation shows its reason under the row and again as the status word's hint.

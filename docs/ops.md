@@ -711,7 +711,7 @@ Asana, Doppler and OpenCode. See [Native authentication](subscriptions.md).
 | `lf publish` | Push, create or update a ready PR with Task copy, targeting the stack parent (no sync) |
 | `lf submit` | Sync with base, publish the exact head, and mark ready for a person to merge |
 | `lf land [--no-wait]` | Sync, arm exact-head auto-merge, watch CI and repair failures until merged (`--no-wait` arms and returns) |
-| `lf work update <WORK> --auto on\|off [--reason TEXT]` | Set or hold [auto](orchestration.md#auto) on a Work (`off` also disarms auto-merge; `lf run` starts the Run) |
+| `lf work update <WORK> --auto on\|off [--reason TEXT]` | Turn [auto](orchestration.md#auto) on or off on a Work (`off` requires taking a checkpoint before merge and disarms auto-merge; `lf run` starts the Run) |
 | `lf repo ci [--since 7d]` | Report CI failures and automated repairs |
 | `lf repo survival [--since D] [--ref REF]` | Report merged-PR [source line survival](telemetry.md#pr-line-survival) at 7, 30, and 90 days by Flow |
 | `lf release-run`, `lf release-notes <version>` | Run your repository's release workflow or draft `release/v<version>/NOTES.md` |

@@ -146,17 +146,22 @@ delivery.
 ```bash
 lf work update <ID> --auto on    # allow checkpoints and merge to proceed automatically
 lf run <ID>                      # continue the Flow through delivery (add -b to wait until merge)
-lf work update <ID> --auto off   # hold at the next checkpoint or merge and disarm auto-merge
+lf work update <ID> --auto off   # require taking the next checkpoint before merge; disarm auto-merge
 ```
 
 `lf work update <ID> --auto on` records auto approval on the Work; `lf run <ID>`
 then continues the Flow through the remaining checkpoints, runs `reflect` (folds
 your feedback into skill improvements), and runs `lf land` (syncs, pushes, and
 repairs failing CI until the PR merges). `lf run` returns once the Run starts
-(`-b` waits until merge). Setting `--auto off` holds before the next checkpoint
-or merging step and disarms any auto-merge Loopflow armed on GitHub; that hold
-stands until you run `lf work update <ID> --auto on`. The Task completes when
-its PR merges, and `lf worktree prune` cleans up finished Workspaces later.
+(`-b` waits until merge).
+
+To review before merging, set `--auto off`. This disarms any auto-merge
+Loopflow armed on GitHub. At the next checkpoint, review the work and continue
+with `lf run <ID>`, Desktop, or Mobile. Auto stays off. If there’s no checkpoint
+left, the Run [waits at landing](orchestration.md#auto).
+
+The Task completes when its PR merges, and `lf worktree prune` cleans up
+finished Workspaces later.
 
 The same delivery verbs work on any branch outside a Task:
 

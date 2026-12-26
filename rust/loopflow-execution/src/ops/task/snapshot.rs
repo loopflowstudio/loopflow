@@ -114,8 +114,18 @@ pub(super) async fn snapshot_here(
                         execution.reason = format!("Waiting at {step} while the Task is paused");
                     } else {
                         execution.state = crate::ops::task_execution::TaskExecutionState::Waiting;
-                        execution.reason =
-                            crate::ops::task::auto::landing_wait(step, off, &task.identifier);
+                        let captured =
+                            crate::store::task_work::task_graph_row(&store.sqlite, &task.id)
+                                .map_err(task_error)?;
+                        let review = captured.as_ref().and_then(|row| {
+                            crate::task_graph::review_before_landing(&row.graph.steps, step)
+                        });
+                        execution.reason = crate::ops::task::auto::landing_wait(
+                            step,
+                            off,
+                            &task.identifier,
+                            review,
+                        );
                     }
                 }
             }

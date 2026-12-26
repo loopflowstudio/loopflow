@@ -2202,8 +2202,8 @@ a `graph` setting from Work, or use `code`. At a breakpoint the preceding step i
 proposal or use --decision and --reason to choose another loop pass. A run that fails starts again at the \
 step that failed. Use --from to rerun an earlier step. `-i` keeps the run in this terminal. \
 Workers run headless and the Task conversation presents their results at breakpoints. \
-A run that reaches a merging step, as `-b` does, may merge the PR \
-unless someone turned auto off; then it waits at the landing step until `lf work update <WORK> --auto on`. `-b` turns \
+A run that reaches a merging step, as `-b` does, may merge the PR. \
+With auto off, landing waits until you take a checkpoint after the last off mark or turn auto on. `-b` turns \
 no auto on: a run carried again after it dies stops at its next breakpoint. Add --open to open its primary conversation locally when the launch returns, \
 using lf open's ordinary host selection. Preview and --quote open nothing."
     )]
@@ -2328,8 +2328,8 @@ using lf open's ordinary host selection. Preview and --quote open nothing."
         /// Parent Work selector, or `none` for the repository root
         #[arg(long, value_name = "WORK")]
         parent: Option<String>,
-        /// `on`: continue past breakpoints and merge. `off`: wait at the next
-        /// breakpoint or before merging, and disarm auto-merge Loopflow armed
+        /// `on`: continue past checkpoints and merge. `off`: require taking a
+        /// checkpoint before merging, and disarm auto-merge Loopflow armed
         #[arg(long, value_name = "on|off")]
         auto: Option<AutoSwitch>,
         /// Why auto changed, saved as a comment on the Work

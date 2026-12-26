@@ -35,7 +35,16 @@ pub(in crate::ops) async fn continue_run(
         .transpose()
         .map_err(task::task_error)?;
     let definitions = || DefinitionRoot::for_task(main, &task, placement, revision);
-    let selection = task::select_task_run_at(store, &task, definitions, opts, merges, row)?;
+    let by = crate::journal::caller_session_id();
+    let selection = task::select_task_run_at(
+        store,
+        &task,
+        definitions,
+        opts,
+        merges,
+        row,
+        (!mode.runs_through()).then(|| loopflow_storage::sqlite::runs::party(by.clone())),
+    )?;
     let (take_up, converted, arrival) = match &selection.graph {
         SelectedGraph::TakeUp(..) => (true, false, None),
         SelectedGraph::Continue(row) => (
@@ -44,12 +53,9 @@ pub(in crate::ops) async fn continue_run(
             row.breakpoint.as_ref().map(|stop| stop.id.clone()),
         ),
     };
-    let saved_auto = sqlite
-        .task_auto(&task.id)
-        .map_err(task::task_error)?
-        .map(|mark| mark.state);
+    let saved_auto = sqlite.task_auto(&task.id).map_err(task::task_error)?;
     let mark = selection.graph.configured_auto();
-    let auto = saved_auto.or(mark.as_ref().map(|mark| mark.state));
+    let auto = saved_auto.as_ref().or(mark.as_ref());
     let initial =
         super::admission::initial_run(&selection, auto, merges).map_err(task::task_error)?;
     super::admission::validate_agents(&selection, &initial, main, &task, placement, revision)
@@ -61,7 +67,7 @@ pub(in crate::ops) async fn continue_run(
             crate::store::machines::local_machine(sqlite)
                 .map_err(task::task_error)?
                 .id,
-            crate::journal::caller_session_id(),
+            by,
         ))
     } else {
         None
@@ -87,7 +93,7 @@ pub(in crate::ops) async fn continue_run(
             placement: placement.map(|p| (p.plan.worktree_path.as_path(), p.pr(&task.id))),
             graph: &graph,
             initial: &initial,
-            expected_auto: saved_auto,
+            expected_auto: saved_auto.as_ref().map(|mark| mark.state),
             auto: mark.as_ref().map(|mark| (mark, true)),
         })
         .map_err(|error| crate::engine::Error::written(&error.into()))?;
@@ -102,14 +108,15 @@ pub(in crate::ops) async fn continue_run(
             } else {
                 format!("{} from {}", graph.name, graph.step_name(&start.place))
             };
-            let through = mode.runs_through() || auto == Some(AutoState::On);
+            let through =
+                mode.runs_through() || auto.is_some_and(|mark| mark.state == AutoState::On);
             TaskRunStart::Run {
                 step,
                 interrupt_cursor: sqlite
                     .latest_task_event(&task.id)
                     .map_err(task::task_error)?
                     .map_or(0, |event| event.id),
-                merges: auto != Some(AutoState::Off)
+                merges: !start.cursor.stops_at_landing(auto)
                     && graph.reaches_landing(&start.place, through, merges),
             }
         }

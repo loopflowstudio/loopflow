@@ -85,7 +85,7 @@ pub(in crate::ops) async fn reply(
     };
     // A concurrent winner may already be carrying the Run this reply would
     // start, which refuses preparation: its answer is then the reply.
-    let (task, selection, next) = match prepare(store, &task, arrival, request, merges) {
+    let (task, selection, next) = match prepare(store, &task, arrival, request, by, merges) {
         Ok(prepared) => prepared,
         Err(error) => match read(Some(generation))? {
             CheckpointReading::Answered(answer) => return Ok(answered(answer)),
@@ -126,6 +126,7 @@ fn prepare(
     task: &loopflow_model::durable::TaskId,
     arrival: loopflow_model::id::LfProcessId,
     request: &CheckpointReplyRequest,
+    by: Option<&LfSessionId>,
     merges: fn(&[String]) -> bool,
 ) -> anyhow::Result<(Task, task::TaskRunSelection, InitialRun)> {
     let sqlite = &store.sqlite;
@@ -141,10 +142,18 @@ fn prepare(
     };
     let row = crate::store::task_work::task_graph_row(sqlite, &task.id)?;
     let definitions = || Err(task::task_error("the checkpoint has no captured Flow"));
-    let selection = task::select_task_run_at(store, &task, definitions, &options, merges, row)
-        .map_err(|error| Error::refused(&error.into(), ErrorCode::Invalid))?;
-    let auto = sqlite.task_auto(&task.id)?.map(|mark| mark.state);
-    let next = super::admission::initial_run(&selection, auto, merges)?;
+    let selection = task::select_task_run_at(
+        store,
+        &task,
+        definitions,
+        &options,
+        merges,
+        row,
+        Some(loopflow_storage::sqlite::runs::party(by.cloned())),
+    )
+    .map_err(|error| Error::refused(&error.into(), ErrorCode::Invalid))?;
+    let auto = sqlite.task_auto(&task.id)?;
+    let next = super::admission::initial_run(&selection, auto.as_ref(), merges)?;
     Ok((task, selection, next))
 }
 

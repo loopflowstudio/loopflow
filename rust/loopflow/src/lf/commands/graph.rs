@@ -128,6 +128,7 @@ impl StandaloneContinuation {
                 &checkpoint.graph.steps,
                 decision,
                 reason,
+                None,
             )?;
         } else if let Some(reason) = reason {
             let handoff = checkpoint
@@ -521,6 +522,14 @@ pub fn reply_checkpoint(
     use loopflow_execution::{engine::launch, ops::task};
     use loopflow_model::{contract::CheckpointReplyRequest, durable::MachineId};
 
+    // run.answer carries an explicit party and cannot represent a batch stand-in.
+    if cli.batch {
+        return Err(clap::Error::raw(
+            clap::error::ErrorKind::ArgumentConflict,
+            "a fenced reply cannot take -b. Use `lf -b run <WORK>` for batch continuation.\n",
+        )
+        .into());
+    }
     if args.reason.is_some() {
         return Err(clap::Error::raw(
             clap::error::ErrorKind::ArgumentConflict,
@@ -635,21 +644,6 @@ fn carry_placed_task(cli: &Cli, task: Task, start: TaskRunStart, json: bool) -> 
         }
         Ok(())
     };
-    let announce_running = |run, merges, graph_process: LfProcessId, log| {
-        let store = block_on(open_graph_store())?;
-        let run_id = store
-            .sqlite
-            .run_id_for_attempt(&graph_process)?
-            .context("the registered attempt must belong to a Run")?;
-        announce(&TaskRun::Running {
-            issue: issue.clone(),
-            run,
-            merges,
-            run_id,
-            graph_process,
-            log,
-        })
-    };
     let (step, merges, cursor) = match start {
         TaskRunStart::Run {
             step,
@@ -657,26 +651,24 @@ fn carry_placed_task(cli: &Cli, task: Task, start: TaskRunStart, json: bool) -> 
             interrupt_cursor,
         } => (step, merges, interrupt_cursor),
         TaskRunStart::Waiting(step) => return announce(&TaskRun::Waiting { issue, step }),
-        TaskRunStart::Live {
-            run,
-            merges,
-            graph_process,
-        } => {
-            let log =
-                loopflow_execution::process::launch_log::graph_log_path(graph_process.as_str());
-            return announce_running(run, merges, graph_process, Some(log));
-        }
         TaskRunStart::Ended => return announce(&TaskRun::Ended { issue }),
     };
     // This process carries the run; its Graph process writes where the
     // Task stopped. A run that never arrives leaves the Task to start it again.
     run_task_graph_for(cli, &task, &step, cursor, &mut |graph, log| {
-        announce_running(
-            step.clone(),
+        let store = block_on(open_graph_store())?;
+        let run_id = store
+            .sqlite
+            .run_id_for_attempt(graph)?
+            .context("the registered attempt must belong to a Run")?;
+        announce(&TaskRun::Running {
+            issue: issue.clone(),
+            run: step.clone(),
             merges,
-            graph.clone(),
-            log.map(Path::to_path_buf),
-        )
+            run_id,
+            graph_process: graph.clone(),
+            log: log.map(Path::to_path_buf),
+        })
     })?;
     Ok(loopflow_execution::ops::task::task_run_finished(&task)?)
 }
@@ -1171,7 +1163,7 @@ impl RunningGraph<'_> {
     }
 
     /// Where a Task run waits instead of merging: the step about to run merges
-    /// and someone turned auto off. Read when the step is reached, so a stop
+    /// and the current off mark still needs a review. Read when the step is reached, so a stop
     /// made mid-run counts; an unreadable mark fails the step.
     fn stopped_landing(&self, cursor: &ExecutionCursor) -> Result<Option<String>> {
         let Some(task) = self.task.as_ref().filter(|_| self.task_run.is_some()) else {
@@ -1189,7 +1181,7 @@ impl RunningGraph<'_> {
             .store
             .sqlite
             .task_auto(task)?
-            .filter(|mark| mark.state == AutoState::Off)
+            .filter(|mark| cursor.stops_at_landing(Some(mark)))
         else {
             return Ok(None);
         };
@@ -1201,7 +1193,12 @@ impl RunningGraph<'_> {
             .ok_or_else(|| anyhow::anyhow!("Task {task} is not recorded"))?;
         eprintln!(
             "{}",
-            loopflow_execution::ops::task::auto::landing_wait(&step, &stop, &issue)
+            loopflow_execution::ops::task::auto::landing_wait(
+                &step,
+                &stop,
+                &issue,
+                loopflow_execution::task_graph::review_before_landing(self.steps, &step)
+            )
         );
         Ok(Some(step))
     }

@@ -163,10 +163,10 @@ lf install --stable     # switch back, keeping any newer installed build
 curl -fsSL https://loopflow.studio/install.sh | sh -s -- --channel preview
 ```
 
-A stream flag saves the choice in the Home's `config.yaml` when installation
-succeeds or `lf install` keeps the installed build. Subsequent installs and
-scheduled updates follow the recorded stream. `install.sh` follows stable or
-preview. A fresh install defaults to stable.
+A successful `lf install` with a stream flag saves the choice in the Home's
+`config.yaml`, even when it keeps the installed build. Subsequent installs and
+scheduled updates follow that stream. Fresh installs default to stable.
+`install.sh` supports stable and preview.
 
 On stable and preview, `Loopflow.app` checks its stream's appcast through
 Sparkle. The release workflow signs the DMG with `SPARKLE_ED_PRIVATE_KEY` and
@@ -174,10 +174,9 @@ verifies the signature against `SUPublicEDKey` from the release commit.
 The first launch after an update runs `lf install adopt` to migrate the store
 and link the CLI into the bundle.
 
-On dev (and `lf install --revision <sha>`), `lf install` checks the resolved
-`Packages (main)` commit against the main Machine's settled installation record
-before downloading artifacts. When that revision is already installed and
-active, it skips downloading, promotion, and schedule updates:
+On dev or with `--revision <sha>`, `lf install` compares the green
+`Packages (main)` commit with the main Machine's settled installation record.
+If that revision is active, it skips downloads, promotion, and schedule updates.
 
 ```console
 $ lf install
@@ -185,11 +184,9 @@ Checking the dev stream…
 main: b0af86ad121f4167c918fa8fa61ed56a1c6a2acd is already installed.
 ```
 
-When the resolved build differs—or the installation record is missing,
-unsettled, or inactive—`lf install` downloads the CLI and (on macOS) the signed,
-notarized app from the CI run, promotes them, and reopens `Loopflow.app` if it
-was running. Private Homes (`LF_HOME` or an alternate `HOME`) always download
-directly.
+Otherwise it downloads and promotes the CLI and, for macOS app installs, the
+signed, notarized app. It reopens `Loopflow.app` if it was running. Private
+Homes (`LF_HOME` or an alternate `HOME`) always download the CLI directly.
 
 ## Installing and local builds
 

@@ -339,6 +339,16 @@ fn record_stream(home: &Path, stream: Stream) -> Result<()> {
     })
 }
 
+fn main_targets(cli: &Path) -> installation::ActivationTargets {
+    let app = app_destination(cli);
+    installation::ActivationTargets {
+        cli: cli.to_path_buf(),
+        daemon: None,
+        legacy_app: app.as_deref().map(legacy_app_target),
+        app,
+    }
+}
+
 /// Install a green main build using the Machine's `gh` login.
 fn main_build(pin: Option<&str>, directory: &Path, machine_root: Option<&Path>) -> Result<bool> {
     let target = package_target(std::env::consts::OS, std::env::consts::ARCH)
@@ -346,13 +356,7 @@ fn main_build(pin: Option<&str>, directory: &Path, machine_root: Option<&Path>) 
     let (run, revision) = main_run(pin)?;
     let cli = directory.join("lf");
     let app = if let Some(root) = machine_root {
-        let app = app_destination(&cli);
-        let activation = installation::ActivationTargets {
-            cli: cli.clone(),
-            daemon: None,
-            legacy_app: app.as_deref().map(legacy_app_target),
-            app,
-        };
+        let activation = main_targets(&cli);
         if super::published_revision_is_active(root, &revision, &activation) {
             println!("main: {revision} is already installed.");
             return Ok(false);
@@ -1246,7 +1250,11 @@ fn launch_agent_plist(
 
 #[cfg(test)]
 mod tests {
-    use super::installation;
+    use super::super::{
+        activate_cli_targets, artifact_tests::advancing_switch, commit_cli_symlink,
+        installation_artifact_set, CandidateIdentity,
+    };
+    use super::installation::{self, InstallSource, SwitchReceipt};
     #[cfg(target_os = "macos")]
     use super::{checked, launchd_schedule, DiskImage, RETIRED_RENEWAL_LABEL};
     use super::{
@@ -1260,8 +1268,13 @@ mod tests {
     #[cfg(target_os = "macos")]
     use std::process::Command;
 
-    fn binary(path: &Path, name: &str) {
-        let candidate = crate::lf::commands::install::CandidateIdentity::current();
+    const MAIN_SHA: &str = "5c9c22ac36f327d11368654218902a63f3f88b1b";
+
+    fn binary(path: &Path, name: &str) -> CandidateIdentity {
+        let candidate = CandidateIdentity {
+            source_revision: MAIN_SHA.into(),
+            ..CandidateIdentity::current()
+        };
         let preflight = serde_json::json!({
             "candidate": candidate,
             "compatibility": {"kind": "current", "frontier": candidate.latest_known_migration},
@@ -1271,6 +1284,7 @@ mod tests {
             "#!/bin/sh\ncase \"$*\" in\n  --version) echo '{name} 9.9.9' ;;\n  'install preflight --json') echo '{preflight}' ;;\n  *) exit 2 ;;\nesac\n"
         )).unwrap();
         fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
+        candidate
     }
 
     #[test]
@@ -1536,7 +1550,7 @@ printf updated > "$LF_APPLICATIONS_DIR/Loopflow.app/Contents/MacOS/lf"
     #[test]
     fn installed_release_needs_only_the_verified_cli() {
         let temp = tempfile::tempdir().unwrap();
-        binary(&temp.path().join("lf"), "lf");
+        let known = binary(&temp.path().join("lf"), "lf");
         assert!(is_current(temp.path(), "v9.9.9", None));
         assert!(!is_current(temp.path(), "v9.9.10", None));
         let script = fs::read_to_string(temp.path().join("lf")).unwrap();
@@ -1546,7 +1560,6 @@ printf updated > "$LF_APPLICATIONS_DIR/Loopflow.app/Contents/MacOS/lf"
         )
         .unwrap();
         assert!(is_current(temp.path(), "v9.9.9", None));
-        let known = crate::lf::commands::install::CandidateIdentity::current();
         fs::write(
             temp.path().join("lf"),
             script.replace(
@@ -1749,14 +1762,14 @@ printf updated > "$LF_APPLICATIONS_DIR/Loopflow.app/Contents/MacOS/lf"
         assert!(super::schedule_after_install(schedule()).is_err());
     }
 
-    const MAIN_SHA: &str = "5c9c22ac36f327d11368654218902a63f3f88b1b";
+    fn write_main_app(bin: &Path) {
+        let macos = bin.join("Loopflow.app/Contents/MacOS");
+        fs::create_dir_all(&macos).unwrap();
+        fs::copy(bin.join("selected"), macos.join("lf")).unwrap();
+        fs::write(macos.join("Loopflow"), "Desktop").unwrap();
+    }
 
-    fn with_main_install(
-        has_app: bool,
-        check: impl FnOnce(&Path, &Path, installation::SwitchReceipt),
-    ) {
-        use super::super::{activate_cli_targets, artifact_tests::advancing_switch};
-        use installation::{ArtifactIdentity, ArtifactRole, InstallSelection, InstallSource};
+    fn with_main_install(has_app: bool, check: impl FnOnce(&Path, &Path, SwitchReceipt)) {
         use loopflow_execution::config::environment::EnvVarGuard;
 
         let _lock = loopflow_execution::journal::test_env_lock();
@@ -1785,41 +1798,24 @@ esac
         let _cli_only = EnvVarGuard::set("LF_INSTALL_CLI_ONLY", "1");
 
         let cli = bin.join("selected");
-        fs::write(&cli, "selected").unwrap();
-        let mut artifacts = vec![ArtifactIdentity::capture(ArtifactRole::Cli, &cli).unwrap()];
-        let app = has_app.then(|| bin.join("Loopflow.app"));
-        if let Some(app) = &app {
-            let macos = app.join("Contents/MacOS");
-            fs::create_dir_all(&macos).unwrap();
-            for (role, name) in [
-                (ArtifactRole::App, "Loopflow"),
-                (ArtifactRole::AppHelper("lf".into()), "lf"),
-            ] {
-                let path = macos.join(name);
-                fs::write(&path, name).unwrap();
-                artifacts.push(ArtifactIdentity::capture(role, &path).unwrap());
-            }
+        let candidate = binary(&cli, "lf");
+        if has_app {
+            write_main_app(&bin);
         }
-        let target = InstallSelection {
+        let activation = super::main_targets(&bin.join("lf"));
+        assert_eq!(activation.app.is_some(), has_app);
+        let target = installation::InstallSelection {
             installation_id: "published-main".into(),
             source: InstallSource::Published,
-            artifact_set: installation::ArtifactSet {
-                id: "main".into(),
-                source: InstallSource::Published,
-                source_revision: MAIN_SHA.into(),
-                source_identity: "main".into(),
-                build_label: None,
-                content_sha256: installation::artifact_set_sha256(&cli, None, app.as_deref())
-                    .unwrap(),
-                artifacts,
-            },
+            artifact_set: installation_artifact_set(
+                &root,
+                InstallSource::Published,
+                &candidate,
+                &cli,
+                activation.app.as_deref(),
+            )
+            .unwrap(),
             store: loopflow_execution::store::production_database_path(),
-        };
-        let activation = installation::ActivationTargets {
-            cli: bin.join("lf"),
-            daemon: None,
-            legacy_app: app.as_deref().map(super::legacy_app_target),
-            app,
         };
         activate_cli_targets(&root, &cli, &activation).unwrap();
         let mut receipt = advancing_switch(target, activation);
@@ -1828,7 +1824,7 @@ esac
         check(&bin, &root, receipt);
     }
 
-    fn settle(root: &Path, receipt: &installation::SwitchReceipt) {
+    fn settle(root: &Path, receipt: &SwitchReceipt) {
         let active = installation::active_install_from_switch(receipt);
         installation::write_switch(root, receipt).unwrap();
         installation::settle_switch(root, receipt, &active).unwrap();
@@ -1865,9 +1861,9 @@ esac
             assert!(private.to_string().starts_with("download of lf-"));
 
             let public = bin.join("lf");
-            super::super::commit_cli_symlink(&public, &bin.join("gh")).unwrap();
+            commit_cli_symlink(&public, &bin.join("gh")).unwrap();
             expect_download(bin, root);
-            super::super::commit_cli_symlink(&public, &bin.join("selected")).unwrap();
+            commit_cli_symlink(&public, &bin.join("selected")).unwrap();
             let role = installation::ArtifactRole::Cli;
             fs::remove_file(installation::entry_gate_path(root, &role).unwrap()).unwrap();
             expect_download(bin, root);
@@ -1893,11 +1889,11 @@ esac
             settle(root, &other);
             expect_download(bin, root);
 
-            let mut dev = receipt.clone();
+            let mut dev = receipt;
             dev.prior = Some(other.target);
             dev.published_fallback = dev.target_published_fallback.take();
-            dev.target.source = installation::InstallSource::Development;
-            dev.target.artifact_set.source = installation::InstallSource::Development;
+            dev.target.source = InstallSource::Development;
+            dev.target.artifact_set.source = InstallSource::Development;
             settle(root, &dev);
             expect_download(bin, root);
         });
@@ -1916,20 +1912,16 @@ esac
             expect_download(bin, root);
             fs::remove_dir(legacy).unwrap();
 
-            // Keep the link correct for each destination while changing the app expectation.
-            let app = bin.join("Loopflow.app");
-            let moved = bin.join("moved");
-            fs::rename(&app, &moved).unwrap();
-            super::super::commit_cli_symlink(&bin.join("lf"), &bin.join("selected")).unwrap();
+            // Match the public link to the requested layout in both mismatch cases.
+            fs::remove_dir_all(bin.join("Loopflow.app")).unwrap();
+            commit_cli_symlink(&bin.join("lf"), &bin.join("selected")).unwrap();
             expect_download(bin, root);
-            fs::rename(&moved, &app).unwrap();
-            super::super::commit_cli_symlink(&bin.join("lf"), &app.join("Contents/MacOS/lf"))
+        });
+        with_main_install(false, |bin, root, receipt| {
+            settle(root, &receipt);
+            write_main_app(bin);
+            commit_cli_symlink(&bin.join("lf"), &bin.join("Loopflow.app/Contents/MacOS/lf"))
                 .unwrap();
-            let mut cli_only = receipt;
-            cli_only.id = "cli-only".into();
-            cli_only.target.artifact_set.artifacts.truncate(1);
-            cli_only.target_published_fallback = Some(cli_only.target.artifact_set.clone());
-            settle(root, &cli_only);
             expect_download(bin, root);
         });
     }
@@ -1946,10 +1938,7 @@ esac
         let archive = format!("{artifact}.tar.gz");
         let candidate = root.join("lf");
         binary(&candidate, "lf");
-        let script = fs::read_to_string(&candidate).unwrap().replace(
-            &crate::lf::commands::install::CandidateIdentity::current().source_revision,
-            revision,
-        );
+        let script = fs::read_to_string(&candidate).unwrap();
         let pack = |script: &str| {
             fs::write(&candidate, script).unwrap();
             assert!(std::process::Command::new("/usr/bin/tar")
@@ -2191,8 +2180,7 @@ esac
         // a different build still installed in Desktop.
         fs::remove_file(temp.path().join("lf")).unwrap();
         binary(&temp.path().join("lf"), "lf");
-        let source = crate::lf::commands::install::CandidateIdentity::current().source_revision;
-        fs::write(&helper, original.replace(&source, "different-build")).unwrap();
+        fs::write(&helper, original.replace(MAIN_SHA, "different-build")).unwrap();
         assert!(!current());
         fs::write(&helper, &original).unwrap();
         assert!(

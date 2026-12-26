@@ -99,13 +99,15 @@ and the Machine confirms under the creation lock that the receipt is absent,
 it returns a refusal with the cause. The client can stop retrying. If the
 receipt exists or the check fails, the outcome may still be unknown.
 
-A pre-filing refusal for `work.create` with `run: true` can signal a
-[missing default agent](#missing-default-agent).
+A pre-filing refusal for `work.create` can signal a
+[missing default agent](#missing-default-agent) (when `run: true`) or a
+[missing or removed checkout](#missing-or-removed-checkout).
 
 Before forwarding `run.admit`, the gateway records the destination Machine.
 Retries and `creation.get` lookups go to that Machine even if the Work moves.
-The gateway preserves an `agent_selection` refusal even on retry. If the
-original Machine is unreachable, the gateway reports an unknown outcome.
+The gateway preserves `agent_selection` and `checkout_missing` refusals even on
+retry. If the original Machine is unreachable, the gateway reports an unknown
+outcome.
 
 Run `lf server receipt <request-id> --json` on the gateway to inspect a receipt
 without retrying. Pass `--origin-machine <id>` to query one Machine directly.
@@ -238,8 +240,8 @@ $ lf work diff LOO-12 src/retry.rs --json
 | `work.ls` | Subscribable planning tree (`{ root, depth, include_ended }`) returning `WorkList`. Starts at `My Work` when `root` is null. Depth counts levels below the root and is capped at 64. The root stays visible when ended subtrees are pruned (`include_ended: false`). Each `Work` carries optional typed modalities (`repository`, `tracker`, `doc`, `chat`) plus `ended`, `rank`, and `owner`. |
 | `work.show` | Subscribable detail for one `work_id` returning `WorkDetail` (`work`, `lineage`, `brief`, `memory`, `settings`, `comments`, `spend`, `execution`). `execution` is nullable and carries what the answering Machine observes locally (Workspaces, primary Run, Sessions, checkpoints) for locally owned or unowned repository Work, never a peer reading. |
 | `work.attend` | Sets `attended` (`true` or `false`) on the owning Machine for `{ work_id, attended, machine }` and returns `WorkAttendance` (`{ machine_id, execution }`). Records the envelope `idempotency_key` atomically with the attendance write so crash recovery or a late retry cannot undo a newer toggle. Clients fence optimistic state on `(machine_id, Response.revisions)` until that owner's live `MachineState.read_at` reaches that `planning` revision. |
-| `work.auto` | Sets Auto (`true` or `false`) on the owning Machine for `{ work_id, auto, reason, machine }`. Turning Auto on admits a Run; turning it off on an unreachable owner returns `unavailable` rather than no-oping locally. Auto (run through checkpoints and merge without waiting) is distinct from Attend (route checkpoints to you). |
-| `work.create` | Takes `creation_id` in the body. Returns `task`, `graph`, `session_id`, `milestone`, `session`, `parent`, `worktree`, and `branch`. See [creation recovery](#recover-a-submitted-creation). |
+| `work.auto` | Sets Auto (`true` or `false`) on the owning Machine for `{ work_id, auto, reason, machine }`. Turning Auto on checks for a live checkout ([missing or removed checkout](#missing-or-removed-checkout)) before writing `auto` or admitting a Run; turning it off needs no checkout and returns `unavailable` on an unreachable owner rather than no-oping locally. Auto (run through checkpoints and merge without waiting) is distinct from Attend (route checkpoints to you). |
+| `work.create` | Takes `creation_id` in the body. Returns `task`, `graph`, `session_id`, `milestone`, `session`, `parent`, `worktree`, and `branch`. Checks for a live checkout ([missing or removed checkout](#missing-or-removed-checkout)) before filing. See [creation recovery](#recover-a-submitted-creation). |
 | `work.{update,complete,abandon,reopen,claim,unassign,move}` | ID-only Work planning mutations. `work.move` takes `{ work_id, machine }`. |
 | `work.link.{ls,add,rm,sync,resolve}` | Lists, attaches, removes, and syncs external tracker links on a `work_id`, or resolves a `loopflow://` address (`work.link.resolve`) through the same Rust resolver as `lf open --link --json` (including `?path=<file>&line=<n>`). |
 | `work.changes` | `lf work diff <ID> --files --json` lists changed files, commits, and scratch paths for `{ work_id, base, head, machine }`. Each file includes `old_path` or an explicit `null`. |
@@ -249,7 +251,7 @@ $ lf work diff LOO-12 src/retry.rs --json
 | `machines.state` | Returns [`FleetState`](#machine-routing). The `status` filter (`waiting`, `working`, `stopped`, `idle`) applies to execution in `machines` and leaves `set_aside` intact. `lf machine state --json` passes `status: null` and `lf ready --json` passes `status: ["waiting"]`. |
 | `machine.{state,ls,doctor}` | `machine.state` returns local `MachineState` with `observed_at`, `read_at` (the `planning` revision read in the snapshot), `works`, `unbound_workspaces`, `unbound_sessions`, `provider_limits`, `disk` (`null` when healthy, or `{ condition: "warning" | "unknown", sentence }`), and `repositories` (each registered checkout's `repository_id`, `path`, `standing` — `current`, `earlier_id`, `not_selected`, `checkout_missing`, or `temporary` — and verbatim `sentence`). A `status` filter retains matching `works`, clears both unbound lists, and passes active provider waits, `disk`, and `repositories` through. `machine.ls` lists registered Machines; `machine.doctor` runs the ledger self-audit. |
 | `machine.file_access` | Returns [file access for a new holder](security.md#macos-file-access-tcc) on this Mac (`{ subject, full_disk, sentence, warning, settings_url }`) or `null` off macOS. |
-| `run.{admit,continue,ls,show,pause,answer}` | `run.continue` (`{ work_id, flow, from, agent, machine }`, what `lf run <ID> --from` does) continues the Work's primary Run or starts one; `run.admit` refuses while a primary Run stands. `run.admit` admits a primary Run (`{ creation_id, work_id, machine, flow, from, agent, approve }`) without client `directory`. Both check [agent selection](#missing-default-agent) before admission. `run.ls` lists Runs (for a `work_id`, an explicit `machine`, or this Machine); `run.show` (`{ run_id, work_id, machine }`) returns a Run with `status`, its named or frozen ephemeral Flow, and steps carrying `session_id`, `exit_code`, `error`, and typed `stop` (`checkpoint` or `external_wait`); `run.pause` holds or stops a Work's Run (`work_id`); `run.answer` atomically answers a waiting checkpoint (`{ work_id, machine, run_step_id, generation, value, session_id }`, where `generation` is required-nullable (`u64` or `null`; Desktop and Mobile always send the observed `UInt64`)). |
+| `run.{admit,continue,ls,show,pause,answer}` | `run.continue` (`{ work_id, flow, from, agent, machine }`, what `lf run <ID> --from` does) continues the Work's primary Run or starts one; `run.admit` refuses while a primary Run stands. `run.admit` admits a primary Run (`{ creation_id, work_id, machine, flow, from, agent, approve }`) without client `directory`. Both check for a live checkout ([missing or removed checkout](#missing-or-removed-checkout)) and [agent selection](#missing-default-agent) before admission. `run.ls` lists Runs (for a `work_id`, an explicit `machine`, or this Machine); `run.show` (`{ run_id, work_id, machine }`) returns a Run with `status`, its named or frozen ephemeral Flow, and steps carrying `session_id`, `exit_code`, `error`, and typed `stop` (`checkpoint` or `external_wait`); `run.pause` holds or stops a Work's Run (`work_id`); `run.answer` atomically answers a waiting checkpoint (`{ work_id, machine, run_step_id, generation, value, session_id }`, where `generation` is required-nullable (`u64` or `null`; Desktop and Mobile always send the observed `UInt64`)) and checks for a live checkout before committing an answer to a waiting checkpoint. |
 | `checkpoint.get` | Read-only check for an exact `(run_step_id, generation)` with `work_id` and pinned `machine`. Returns `waiting`, `answered` (with the winning `CheckpointAnswer`), `stale`, or `not_found`. |
 | `steer.{send,preview,get,retract}` | `steer.send` sends an `immediate` or `after_turn` steer to a Work or Session. Set `work_id` to the Session's Work for routing, or `null` for a Work target. A `machine` pin on either `steer.preview` or `steer.send` selects that Machine, including the gateway itself. On the first attempt, an unpinned remote Task can fall back locally if the connection fails to open (`reached: "shared" \| "here"`, `runs_on`). An unreachable pinned Machine returns `unavailable` before dispatch. [Retry a steer after a lost reply](#retry-a-steer-after-a-lost-reply). `steer.get` (`{ steer_id, work_id, machine }`) reads or subscribes to delivery status. `steer.retract` takes the same fields and retracts before any Session claims it. |
 | `session.*` | Every Session-addressed operation carries `{ session_id, work_id, machine }` inline (`work_id` and `machine` required-nullable). Includes `session.ls` (bounded, optional `work_id`, `headless`, `finished`), `session.show` (subscribable), `session.open`, `session.attach`, `session.restart` (`{ session_id, work_id, machine, agent, fresh_thread, confirm_restart, creation_id }`), `session.{rename,bind}` (typed IDs, no `directory`), and `session.{transcript,transcript.chunk,live_tail,turn_diffs,turn_fork,continuity,draft.set,draft.claim,reading.handoff,image.save,steers}`. |
@@ -453,6 +455,66 @@ A Flow checks only Skills reachable from its starting step, including
 routers, possible branches, loop targets, and steps beyond checkpoints.
 A Skill or occurrence can supply its own agent. Runs that immediately park
 or end and replays with an existing receipt skip the check.
+
+### Missing or removed checkout
+
+Starting or continuing a Run requires a live, unremoved Git main checkout on
+the owning Machine. When that checkout is missing on disk, removed from the
+Machine's portfolio, or absent on that Machine, `run.admit`, `run.continue`,
+`work.auto` (`auto: true`), `run.answer` (when a waiting checkpoint exists),
+`work.create`, and CLI launch commands (`lf run`, `lf work admit`, and
+`lf --repository <id> …`) refuse before writing a Workspace, Run, receipt, or
+`auto` mark and before spawning a detached carrier. Run admission never clones
+automatically.
+
+```json
+{
+  "type": "error",
+  "id": "run-1",
+  "code": "not_found",
+  "message": "Checkout missing at /Users/you/src/payments. Choose Locate… in Repositories or run `lf repo --relocate repo_30115cfb3a8ecb51494082029703a1fa` from the moved checkout. If it was deleted, run `git clone git@github.com:acme/payments.git` and then `lf repo --relocate repo_30115cfb3a8ecb51494082029703a1fa`.",
+  "data": {
+    "reason": "checkout_missing",
+    "repository_id": "repo_30115cfb3a8ecb51494082029703a1fa"
+  },
+  "revisions": null
+}
+```
+
+The refusal uses `code: "not_found"` with only `reason` and `repository_id` in
+`data`. Read `machine.state` registrations for the saved path and standing, and
+`work.show` for any saved `remote_url`. The `message` reuses the Machine's
+standing sentence and names the recovery step for each state:
+
+- **Missing or non-Git folder:** `Checkout missing at <path>.` Points to
+  **Locate…** in Repositories or `lf repo --relocate <id>` from the moved
+  checkout, plus `git clone <remote_url>` then `lf repo --relocate <id>` when a
+  remote URL is saved.
+- **Removed from this Machine's portfolio** (even if a folder exists at `<path>`
+  again): `Removed from this Machine's portfolio (<path>).` Points to
+  **Add repo** in Repositories or `lf repo --relocate <id>`, plus
+  `git clone <remote_url>` then `lf repo --relocate <id>` when a remote URL is
+  saved.
+- **No registration on this Machine:** `No checkout of this repository on this
+  Machine.` Points to `git clone <remote_url>` then `lf repo --bind <id>`, or
+  **Add repo**.
+
+Because the code is `not_found`, a gateway returns `checkout_missing` unchanged
+even on a recovering retry. For `run.admit`, if `creation_id` already has a
+saved receipt and the checkout is unusable, the server returns `outcome_unknown`
+instead of `checkout_missing` (inspect with `creation.get`); a fresh
+`creation_id` returns `checkout_missing`. After reconnecting the checkout
+(`portfolio.set` `relocate` or `add`, `lf repo --relocate <id>`, or
+`lf repo --bind <id>`), retry `work.create` or `run.admit` with a new
+`creation_id`.
+
+Explicit arrival (`work.move` or `session.receive` with a supplied `origin`)
+treats removed and missing registrations differently: if the destination's
+registration was removed, arrival reuses the saved path when a live checkout is
+still there (clearing the removal mark), or clones into the checkouts root and
+reattaches it under the repository ID; if the registration is merely missing
+(not removed), arrival refuses with `checkout_missing` rather than cloning
+beside a folder that may have moved.
 
 ### Machine routing
 
@@ -727,7 +789,9 @@ removed in either mode. Neither `relocate` nor missing-path `remove` creates a
 In `machine.state`, a forgotten checkout reports `not_selected` with
 `Removed from this Machine's portfolio (<path>).` A deleted temporary checkout
 reports `temporary` with `Temporary checkout at <path> is gone.` Neither
-counts as `checkout_missing`.
+counts as `standing: "checkout_missing"` in `machine.state`, though starting a
+Run against a removed registration still refuses with a
+[`checkout_missing` error](#missing-or-removed-checkout).
 
 See the [peer relocation request](../rust/loopflow-execution/tests/fixtures/dto/server/portfolio_set_relocate.json),
 [local add request](../rust/loopflow-execution/tests/fixtures/dto/server/portfolio_set.json)

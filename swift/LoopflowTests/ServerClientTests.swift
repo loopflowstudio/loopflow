@@ -853,91 +853,67 @@ struct ServerClientTests {
         let fm = FileManager.default
         try fm.createDirectory(at: root, withIntermediateDirectories: true)
         defer { try? fm.removeItem(at: root) }
-        let lf = try BuiltLf(home: root, overriding: ["TEST_LF": BuiltLf.binary("lf")])
+        let lf = try BuiltLf(home: root)
         for args in [["init", "-b", "main"], ["config", "user.name", "Fixture Person"],
                      ["config", "user.email", "fixture@example.invalid"], ["commit", "--allow-empty", "-m", "Fixture"]] {
             _ = try await lf.run(args, executable: "/usr/bin/git")
         }
         _ = try await lf.run(["task", "create", "--title", "Recovered Work", "--json"])
-        let installer = root.appendingPathComponent("installer")
-        let failure = unreadyReply
-            ? #"printf '%s\n' '{"socket":"/unused","ready":false,"instance":null,"error":"fixture Background Items disabled"}'"#
-            : "echo 'fixture Background Items disabled' >&2; exit 1"
-        try """
-        #!/bin/sh
-        if [ "$1" = install ] && [ "$2" = server ]; then
-            printf 'attempt\\n' >> "$HOME/setup-attempts"
-            if [ ! -f "$HOME/setup-allowed" ]; then
-                \(failure)
-                exit 0
-            fi
-            touch "$HOME/registered-again"
-            exec "$TEST_LF" server status
-        fi
-        sleep 0.1
-        exec "$TEST_LF" "$@"
-        """.write(to: installer, atomically: true, encoding: .utf8)
-        try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: installer.path)
-        let location = ServerLocation(startsServer: true) { try await lf.run($0, executable: installer.path) }
-        let query = ServedRead.workLs()
-        do {
-            _ = try await ServerClient.read(query, location: location)
-            Issue.record("Initial setup must report its failure")
-        } catch {
-            #expect(error.localizedDescription.contains("fixture Background Items disabled"))
-        }
-        try Data().write(to: root.appendingPathComponent("setup-allowed"))
-        // Both a refreshed reading and reopened subscriptions share one consumed
-        // readiness attempt. Installation is now possible but remains untouched.
-        try await withThrowingTaskGroup(of: Void.self) { group in
-            for attempt in 0..<3 {
-                group.addTask {
-                    if attempt == 0 {
-                        do {
-                            _ = try await ServerClient.read(query, location: location)
-                            Issue.record("The server is still unavailable")
-                        } catch {
-                            #expect(error.localizedDescription.contains("fixture Background Items disabled"))
-                        }
-                    } else {
-                        let subscription = ServerClient.subscribe(query, location: location)
-                        do {
-                            for try await _ in subscription.lines { Issue.record("The server is still unavailable") }
-                            Issue.record("The subscription must report unavailability")
-                        } catch {
-                            #expect(error.localizedDescription.contains("fixture Background Items disabled"))
-                        }
-                        await subscription.cancel()
-                    }
+        let diagnosis = "fixture Background Items disabled"
+        let installs = Mutex(0)
+        let status = Mutex(#"{"socket":"/unused","ready":false,"error":"fixture server stopped"}"#)
+        let location = ServerLocation(startsServer: true) { args in
+            if args == ["install", "server"] {
+                _ = installs.increment()
+                if unreadyReply {
+                    return #"{"socket":"/unused","ready":false,"error":"\#(diagnosis)"}"#
                 }
+                throw RegistryQueryError(diagnosis)
             }
-            try await group.waitForAll()
+            #expect(args == ["server", "status"])
+            return status.get()
         }
-        #expect(try String(contentsOf: root.appendingPathComponent("setup-attempts"), encoding: .utf8) == "attempt\n")
-        #expect(!fm.fileExists(atPath: root.appendingPathComponent("registered-again").path))
+        let query = ServedRead.workLs()
+        await #expect {
+            try await ServerClient.read(query, location: location)
+        } throws: {
+            $0.localizedDescription.contains(diagnosis)
+        }
 
-        // Installation repairs availability independently of the shared client.
+        let subscriptions = (0..<2).map { _ in ServerClient.subscribe(query, location: location) }
+        var frames = subscriptions.map { $0.lines.makeAsyncIterator() }
         let server = LocalServerFixture(lf)
         do {
-            _ = try await server.status()
+            await #expect {
+                try await ServerClient.read(query, location: location)
+            } throws: {
+                $0.localizedDescription.contains(diagnosis)
+            }
+            for index in frames.indices {
+                let line = try #require(try await frames[index].next())
+                let frame = try JSONDecoder().decode(SubscriptionFrame<WorkList>.self, from: line)
+                #expect(frame.unavailable?.contains(diagnosis) == true)
+                #expect(frame.body == nil)
+            }
+            #expect(installs.get() == 1)
+
+            // Reveal readiness only after both subscriptions observed the outage.
+            status.set(try await server.status())
             let reading = try await ServerClient.read(query, location: location)
             #expect(reading.text.contains("Recovered Work"))
-            let subscription = ServerClient.subscribe(query, location: location)
-            do {
-                var frames = subscription.lines.makeAsyncIterator()
-                let first = try #require(try await frames.next())
-                #expect(String(decoding: first, as: UTF8.self).contains("Recovered Work"))
-            } catch {
-                await subscription.cancel()
-                throw error
+            for index in frames.indices {
+                let line = try #require(try await frames[index].next())
+                let frame = try JSONDecoder().decode(SubscriptionFrame<WorkList>.self, from: line)
+                #expect(frame.unavailable == nil)
+                #expect(frame.body?.works.contains { $0.title == "Recovered Work" } == true)
             }
-            await subscription.cancel()
-            #expect(try String(contentsOf: root.appendingPathComponent("setup-attempts"), encoding: .utf8) == "attempt\n")
-            #expect(!fm.fileExists(atPath: root.appendingPathComponent("registered-again").path))
+            #expect(installs.get() == 1)
         } catch {
+            for subscription in subscriptions { await subscription.cancel() }
             await server.stop()
             throw error
         }
+        for subscription in subscriptions { await subscription.cancel() }
         await server.stop()
     }
 

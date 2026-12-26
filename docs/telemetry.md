@@ -135,6 +135,75 @@ end time and reason. Use `lf run ls --work <ID> --json` for the saved Runs and
 for cross-Machine Hub rollups). Each run in Session usage also carries
 `skill_version` (SHA-256 of the skill text).
 
+### PR line survival
+
+Run `lf repo survival [--since D] [--ref REF] [--json]` to measure the share
+of each PR’s added source lines that survive 7, 30, and 90 days after merge.
+Use `--ref origin/main` to leave unmerged branch commits out of the report.
+
+```text
+$ lf repo survival --since 120d
+as of 2026-12-25 (HEAD @ 4a1bc15)
+42 PRs of 49 first-parent commits; 7 direct or not recorded as PRs on this Machine
+Flow known for 34 of 42 PRs (Runs recorded here since 2026-10-15)
+
+MEDIAN BY FLOW
+FLOW                       PRS       7D        30D        90D
+code                        26   84% (22)   71% (14)    — (0)
+feature                      8   91% (7)    78% (5)     — (0)
+(no Run on this Machine)     5   80% (5)    64% (4)   58% (2)
+(no Task)                    3   76% (3)    62% (3)   55% (1)
+
+PR     MERGED      TASK     FLOW       ADDED   EXCL    7D   30D   90D  FATE
+#1972  2026-12-21  LOO-12   code         140     18     —     —     —  —
+#1968  2026-12-16  LOO-11   feature      210      0   94%     —     —  built_on (7d)
+#1951  2026-11-20  LOO-09   code          85    120  100%    0%     —  reverted (30d, #1954)
+#1920  2026-09-18  LOO-04   —             64      0   81%   67%   61%  untouched (90d)
+…
+
+Excluded non-source added lines: 1420 total (910 lockfile · 280 generated · 160 golden · 70 fixture)
+```
+
+The report reads first-parent history through the selected tip (default
+`HEAD`). The tip timestamp sets `as_of` and anchors relative windows such as
+`7d`, `24h`, or `30m`. An RFC3339 start also works. `--since` filters the
+tables and commit counts after tracking the full history. Shallow clones
+produce a warning and set `shallow_clone: true`.
+
+**Reading the tables.** Parentheses beside each median count PRs with a
+measured share. A dash (`null` in JSON) means the horizon hasn’t arrived or
+the PR added no source lines. JSON uses Unix seconds and shares from 0 to 1.
+`EXCL` counts additions to lockfiles, goldens, snapshots, fixtures
+(`fixture`, `fixtures`, `testdata`), and generated or vendored files identified
+by path, binary status, the first ten lines, or the checkout’s current
+`linguist-generated` and `linguist-vendored` attributes.
+
+**Moves and fate.** Renames preserve credit. Within one commit, matching
+blocks of two or more trimmed lines and individual lines of at least 16
+trimmed bytes also keep their original owner. Repeated text can match even
+in an inverse patch, so a reverted PR can retain some lines.
+
+Fate reflects the longest reached horizon (`fate_horizon_days`).
+
+- `reverted` means a later commit reversed the change in the affected files
+  by that horizon. Before day 7, the report checks through the tip and leaves
+  the horizon null. Other fates require a measured share.
+- `rewritten` means fewer than half the added lines survived.
+- With at least half surviving, `built_on` means a later commit added new
+  lines in a file the PR created or within ten lines of a surviving PR line.
+  Otherwise the report shows `untouched`.
+
+**PR and Flow coverage.** Loopflow recognizes subjects ending in `(#N)` or
+starting with `Merge pull request #N`. For registered repositories it also
+reads recorded merge SHAs from the local store, so PR counts can vary by
+Machine. Other commits still affect survival and count as direct commits.
+
+Each PR belongs to one Flow row based on its Task’s latest primary Run here.
+Linked Tasks without a local Run appear under `(no Run on this Machine)`.
+Unmatched PRs appear under `(no Task)`, including all PRs when the repository
+is unregistered or the store is absent. The command opens an existing store
+read-only and never creates one.
+
 ## Conversation history and transcripts
 
 ```bash
@@ -323,6 +392,7 @@ for the files and worktrees covered by `--prune`.
 | `lf usage [TARGET] --context` / `--weekly` / `--binds` | Input breakdown by source / weekly context & latency trend / bind attribution |
 | `lf usage --parent SESSION` | Usage of child runs issued by one Session |
 | `lf memory budget [--work SELECTOR]` | Active memory and scratch against authoring budgets |
+| `lf repo survival [--since D] [--ref REF]` | Merged-PR source line survival at 7, 30, and 90 days, fates, and per-Flow medians |
 | `lf session ls --finished [--work SELECTOR] [--since D] [--limit N]` | Newest-first finished Sessions |
 | `lf [--work TASK] session transcript ID [--before TOKEN \| --more TOKEN] [--subscribe]` | Bounded recent turns, backward paging, chunked field reads, and live tail stream (routes to the Task's Machine when `--work` is given) |
 | `lf session show ID` | Inspect a live, dormant, finished, or copied Session (`--final`, `--input`, `--context`, `--transcript`, `--instructions`) |

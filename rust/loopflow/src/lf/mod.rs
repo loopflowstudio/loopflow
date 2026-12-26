@@ -888,7 +888,13 @@ impl Commands {
                     | ServerCommand::Describe { .. },
             }
             | Self::Repo {
-                cmd: None | Some(RepoCommand::Tracker { .. } | RepoCommand::Ci { .. }),
+                cmd:
+                    None
+                    | Some(
+                        RepoCommand::Tracker { .. }
+                        | RepoCommand::Ci { .. }
+                        | RepoCommand::Survival { .. },
+                    ),
                 ..
             }
             | Self::Config {
@@ -1047,6 +1053,15 @@ pub enum RepoCommand {
     Path {
         /// Look up this registered repository ID on the current Machine
         id: Option<loopflow_model::durable::RepositoryId>,
+    },
+    /// Report merged PR line survival at 7, 30 and 90 days by Flow
+    Survival {
+        /// Relative window from the tip (7d, 24h, 30m) or RFC3339 start
+        #[arg(long)]
+        since: Option<String>,
+        /// Git ref whose first-parent history to measure
+        #[arg(long = "ref", value_name = "REF", default_value = "HEAD")]
+        git_ref: String,
     },
     /// Show how failed CI is detected, repaired, and landed across this Machine
     Ci {

@@ -33,6 +33,7 @@ pub mod planning_order;
 pub mod planning_scope_checks;
 mod planning_sync;
 pub mod planning_write;
+pub mod pr_attributions;
 mod pr_landings;
 mod processes;
 pub mod usage_rollups;

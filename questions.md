@@ -31,3 +31,9 @@
    - Link IDs reuse the owner rewrite directly. Absent owners and collisions use a fresh link_proj_ ID, so independent convergence is only asserted for intact UUID Wave/Project pairs. Frozen uploads are checked by record kind and ID to keep ordinary text untouched.
 
 8. Asana has no released Linear snapshot or Project inventory scan in task_sync. Exercise the same upgraded database, accept the same Asana gid twice at unchanged modified_at via link_work_project, then check task_sync refreshes planning and retains the binding. Linear exercises the original stale snapshot and explicit inventory scan.
+
+# Built concept review (headless, 2026-12-26)
+
+9. **Link ID from the owner rewrite or from the old ID string?** Kept as built: the link follows its owner through `adoption_project_rewrites`. A link without its placeholder Project row takes a random ID; no such store is known. Decision: advance.
+
+10. Compression keeps the repair scope and fallback IDs unchanged. Use SQLite UPDATE FROM throughout, already required by the tracker action updates, and seed the actual repo path in the shared fixture.

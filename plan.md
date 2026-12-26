@@ -48,7 +48,7 @@ The end-to-end test seeds a store just before `0.12.29.001_release.sql` with a W
 | Noun | Disposition | Reason / target |
 |---|---|---|
 | `project_adoption_<wave>_<linear_id>` (`projects.id`) | **deleted** (converted by migration) | The Wave's held Project becomes `proj_<wave_hex>` (`ProjectId::for_wave`); any other placeholder on that Wave gets a random `proj_<32hex>`. Converted because it is the source of derived link IDs, not because any reader rejects it. |
-| `link_project_adoption_<wave>_<linear_id>` (`work_links.id`) | **deleted** (converted by migration) | Becomes `link_proj_<wave_hex>`, the ID a store without the placeholder would have minted. The Wave is read from the old ID itself, so every Machine computes the same value. |
+| `link_project_adoption_<wave>_<linear_id>` (`work_links.id`) | **deleted** (converted by migration) | Becomes `'link_' || <owner's new ID>` (`link_proj_<wave_hex>` for the held Project), the ID a store without the placeholder would have minted. Every Machine holding the placeholder Project row computes the same value. |
 | `pm_projects` conflict error | **deleted** (PR #1898) | Collapsed into `(revision, observed_at)` ordering in `put_project`. |
 | `ProjectId::parse` rejection of stored rows | **deleted** (PR #1898) | No production caller remains. Do not reintroduce a strict read. |
 | `ProjectId`, `WorkLinkId`, `tracker_projects` | **survive** | Unchanged format and parsers. |
@@ -57,7 +57,7 @@ The end-to-end test seeds a store just before `0.12.29.001_release.sql` with a W
 
 **Migration-only temp tables (dropped before the migration ends):**
 - `adoption_project_rewrites(old_id, new_id)`
-- `adoption_link_rewrites(old_id, new_id)`
+- `adoption_link_rewrites(old_id, new_id, repo)`
 
 ## Source of truth & affected surfaces
 
@@ -65,10 +65,10 @@ The end-to-end test seeds a store just before `0.12.29.001_release.sql` with a W
 - **Foreign keys are off while a migration runs** (`migration_runner::_migration_transaction` sets `PRAGMA foreign_keys=OFF` and `validate_foreign_keys` checks the result). So the migration updates IDs in place:
   1. Fill `adoption_project_rewrites`. Per Wave, the held placeholder — the row `held_wave_project_in` picks today (`ORDER BY created_at, id LIMIT 1` among that Wave's Projects) — takes `proj_<wave_hex>` when the Wave is a UUID and no row already holds that ID. Every other placeholder takes `'proj_' || lower(hex(randomblob(16)))`. `projects` rows are not exchanged between Machines (`PlanRecordKind` has no Project), so a random ID is safe there.
   2. `UPDATE projects SET id=new_id`, then the same for each referencing column. No insert-copy-delete, no clearing `external_project_id`.
-  3. Fill `adoption_link_rewrites` from `work_links.id LIKE 'link_project_adoption_%'`: `'link_proj_' || replace(substr(id, 23, 36), '-', '')`, falling back to `'link_' || lower(hex(randomblob(16)))` when that ID is taken or the Wave segment is not a UUID. `UPDATE work_links SET id=new_id`.
+  3. Fill `adoption_link_rewrites` from `work_links.id GLOB 'link_project_adoption_*'`: `'link_' || <the owner's new Project ID>`, joined through `adoption_project_rewrites`. A link whose placeholder Project row is absent, or whose target ID is taken, gets `'link_proj_' || lower(hex(randomblob(16)))`. `UPDATE work_links SET id=new_id`.
   4. Hub queue: delete each old `('work_links', old_id)` row from `plan_changes` and insert `new_id` at a fresh `seq`; rewrite `plan_unsent.owner_id`, adding the whole-record row `(repo, 'work_links', new_id, '')` where a `hub` carrier exists; drop any leftover `plan_changes`/`plan_unsent` rows with `owner_table='projects'` naming a placeholder.
-  5. `UPDATE plan_outgoing SET page=NULL WHERE page LIKE '%link_project_adoption_%'`. Only a page that names a placeholder is erased: the Hub could not decode it, so it applied none of it, and resending under the next sequence overwrites nothing. Every other frozen page stays as it is — `check_pending_plan_sync` already records why erasing an unacknowledged page is unsafe.
-- **Columns holding a Project ID** (FK): `tasks.project_id`, `task_creation_intents.project_id`, `steers.project_id`, `waves.current_project_id`, `tracker_actions.project_id`, `project_changes.project_id`, `project_events.project_id`. (Not FK): `plan_stamps.owner_id`, `work_memories.owner_id` (`owner_kind='project'`), `tool_responses.work_id` (`work_kind='project'`), `work_pane_layouts.work_id` (`kind='project'`), `project_transitions.successor_id`/`predecessor_id`, `project_transition_items.successor_id`, `tracker_actions` JSON (`value_json`, `base_json`, `conflict_json`). Session and process rows also carry a Project ID (`sessions.rs`, `machine_records.rs`, `session_events.rs` canonicalize one with `canonical_prefixed(_, "proj_")`); find those columns with the `sqlite_master` scan before writing the updates. The scan in the test owns completeness of this list.
+  5. Set `plan_outgoing.page` to NULL where a `work_link` record in the page carries a placeholder ID (read with `json_each`, so prose naming the string is left alone). Only such a page is erased: the Hub could not decode it, so it applied none of it, and resending under the next sequence overwrites nothing. Every other frozen page stays as it is — `check_pending_plan_sync` already records why erasing an unacknowledged page is unsafe.
+- **Columns holding a Project ID** (FK): `tasks.project_id`, `task_creation_intents.project_id`, `steers.project_id`, `waves.current_project_id`, `tracker_actions.project_id`, `project_changes.project_id`, `project_events.project_id`. (Not FK): `plan_stamps.owner_id`, `work_memories.owner_id` (`owner_kind='project'`), `tool_responses.work_id` (`work_kind='project'`), `work_pane_layouts.work_id` (`kind='project'`), `project_transitions.successor_id`/`predecessor_id`, `project_transition_items.successor_id`, `tracker_actions` JSON (`value_json`, `base_json`, `conflict_json`). Session and process rows also carry a Project ID (`sessions.rs`, `machine_records.rs`, `session_events.rs` canonicalize one with `canonical_prefixed(_, "proj_")`); find those columns with the `sqlite_master` scan before writing the updates. The scan in the test checks the columns the fixture fills; Session history is not among them (see Deferred findings).
 - **Sibling providers:** Linear and Asana share `projects`, `work_links`, `tracker_projects`, `put_project`, `accept_project`. The migration has no provider branch.
 - **Absent state:** a store with no placeholder rows is untouched — no write to `plan_outgoing`, `plan_changes`, `plan_unsent`, or `store_revisions`.
 
@@ -95,7 +95,10 @@ Pass 2 complete in `5304eabdb`. Both upgraded-store tests passed. Linear refresh
 
 ## Deferred findings
 
-For `ship-review`. None blocks the outcome.
+For `ship-review`. None blocks the outcome. Built review at `5304eabdb` (2026-12-26): all review targets hold; the migration checker, the storage test, and both upgraded-store tests pass. Full suites and clippy are left to CI.
+
+- **Speculative: a link whose placeholder Project row is absent takes a random ID.** The link's new ID follows the owner rewrite instead of the Wave segment of the old ID. Only a Hub that accepted a placeholder link (built between PR #2101 and PR #2107) holds one without the Project row; it would diverge from the spoke's `link_proj_<wave_hex>` and the Wave would show two links to one tracker Project. Reading the Wave from the string would cover it with a second derivation rule.
+- **Session history keeps the old Project ID.** `machine_records` Session rows are not renamed, and the fixture seeds none, so the `sqlite_master` scan cannot see them. History for a Project still matches on `project_slug` or `external_project_id`. A stale label, not a producer of bad IDs.
 
 - **Speculative: a Hub built between PR #2101 and PR #2107 (one day) could have accepted a placeholder link.** Its own upgrade computes the same `link_proj_<wave_hex>`, so the spoke and Hub still converge. The earlier plan's "displaced tombstone" and "hand-edited `projects.id` with a stale link" tests were dropped: no store is known to be in either state, and the collision fallback in step 3 already keeps the migration from aborting.
 - **Speculative: non-UUID Wave IDs.** SQL cannot compute `ProjectId::for_wave`'s UUIDv5, so such a Wave's Project and link take random IDs and two Machines would diverge on the link ID. Converting in Rust through `convert_released_data` would fix it. No store with a non-UUID Wave and a placeholder is known.

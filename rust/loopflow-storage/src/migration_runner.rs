@@ -1140,11 +1140,13 @@ fn refuse_unmet_reader_floor(
             .map(|b| format!("lf {}", b.version))
             .unwrap_or_else(|| "This build".to_owned());
         let latest = set.last().map_or("none", |m| m.version);
-        return Err(StoreError::InvalidData(format!(
-            "this Loopflow database requires a build that knows migration `{floor}` \
-             (imposed by `{version}`, store head `{head}`{migrated}). \
-             {current} knows through `{latest}`. Keep loopflow.db and run `lf install`."
-        )));
+        return Err(StoreError::ReaderFloorUnmet {
+            floor,
+            detail: format!(
+                "(imposed by `{version}`, store head `{head}`{migrated}). \
+                 {current} knows through `{latest}`. Keep loopflow.db and run `lf install`."
+            ),
+        });
     }
     Ok(())
 }
@@ -1428,6 +1430,19 @@ pub fn pending_install_migrations(
         )));
     }
     Ok(pending)
+}
+
+/// Last reader requirement this promotion would record, even if the tail is additive.
+pub fn pending_reader_floor(
+    build: &MigrationBuild,
+    conn: &rusqlite::Connection,
+) -> StoreResult<Option<&'static str>> {
+    _read_snapshot(conn, |conn| {
+        Ok(pending_install_migrations(build, conn)?
+            .iter()
+            .rev()
+            .find_map(|m| super::migration_catalog::reader_floor(m.version, m.sql)))
+    })
 }
 
 /// One row, however many tables: every open asks this, so it never lists them.

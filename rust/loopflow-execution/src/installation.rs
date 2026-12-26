@@ -375,13 +375,22 @@ impl ActivationTargets {
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
 pub struct ServerFence {
-    pub target_planning_epoch: u32,
+    #[serde(flatten)]
+    pub upgrade: ServerUpgrade,
     pub was_running: bool,
 }
 
-/// The planning epoch this candidate would move an initialized store to.
-pub fn pending_planning_epoch(store: &Path) -> Result<Option<u32>> {
-    use crate::store::migrations::{catalog_planning_epoch, store_planning_epoch};
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+pub struct ServerUpgrade {
+    // Released receipt readers require the epoch even for a floor-only switch.
+    pub target_planning_epoch: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target_reader_floor: Option<String>,
+}
+
+/// Read both boundaries in one snapshot. An empty store has no prior server to fence.
+pub fn pending_server_upgrade(store: &Path) -> Result<Option<ServerUpgrade>> {
+    use crate::store::migrations;
     use rusqlite::OpenFlags;
 
     if !path_exists(store)? {
@@ -391,10 +400,18 @@ pub fn pending_planning_epoch(store: &Path) -> Result<Option<u32>> {
         store,
         OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
     )?;
-    let target = catalog_planning_epoch();
-    Ok(store_planning_epoch(&connection)?
-        .is_some_and(|epoch| epoch < target)
-        .then_some(target))
+    let snapshot = connection.unchecked_transaction()?;
+    let Some(epoch) = migrations::store_planning_epoch(&snapshot)? else {
+        return Ok(None);
+    };
+    let target_planning_epoch = migrations::catalog_planning_epoch();
+    let floor = migrations::pending_reader_floor(&migrations::build(), &snapshot)?;
+    Ok(
+        (epoch < target_planning_epoch || floor.is_some()).then(|| ServerUpgrade {
+            target_planning_epoch,
+            target_reader_floor: floor.map(str::to_owned),
+        }),
+    )
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
@@ -1092,8 +1109,11 @@ fn authorize_server_start_at(root: &Path, store: &Path, executable_sha256: &str)
                 .is_some_and(|lf| lf.sha256 == executable_sha256);
         anyhow::ensure!(
             receipt.target_store_advanced && candidate,
-            "Loopflow server cannot start during the switch to planning epoch {}. Run `lf install` to finish or recover the switch.",
-            fence.target_planning_epoch
+            "Loopflow server cannot start during the switch to {}. Run `lf install` to finish or recover the switch.",
+            match &fence.upgrade.target_reader_floor {
+                Some(floor) => format!("reader floor {floor}"),
+                None => format!("planning epoch {}", fence.upgrade.target_planning_epoch),
+            }
         );
     }
     Ok(())
@@ -1191,7 +1211,7 @@ pub fn clear_switch(root: &Path, switch_id: &str) -> Result<()> {
             Some(fence)
                 if !receipt.target_store_advanced && !receipt.active_selection_committed =>
             {
-                pending_planning_epoch(&receipt.target.store)? == Some(fence.target_planning_epoch)
+                pending_server_upgrade(&receipt.target.store)?.as_ref() == Some(&fence.upgrade)
             }
             _ => false,
         };
@@ -1870,7 +1890,10 @@ mod tests {
         clear_switch(&root, &receipt.id).unwrap();
 
         receipt.server_fence = Some(ServerFence {
-            target_planning_epoch: 2,
+            upgrade: ServerUpgrade {
+                target_planning_epoch: 2,
+                target_reader_floor: None,
+            },
             was_running: true,
         });
         assert!(write_switch(&root, &receipt).is_err());
@@ -1879,6 +1902,10 @@ mod tests {
         // The released reader ignores the new key. Its schema and coordinator
         // stay unchanged, and recovery is routed to the pinned candidate.
         let mut released = serde_json::to_value(&receipt).unwrap();
+        assert_eq!(released["server_fence"]["target_planning_epoch"], 2);
+        assert!(released["server_fence"]
+            .get("target_reader_floor")
+            .is_none());
         released.as_object_mut().unwrap().remove("server_fence");
         let released: SwitchReceipt = serde_json::from_value(released).unwrap();
         released.validate().unwrap();

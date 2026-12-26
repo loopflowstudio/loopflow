@@ -11,7 +11,7 @@
 //! an isolated snapshot, resolves every placed open Work's
 //! executable lifecycle, and renders a verdict. `promote` consumes that verdict
 //! under the installation promotion lock, retains the prior build for recovery,
-//! and fences the prior server before the store crosses a planning epoch.
+//! and fences the prior server before a planning epoch or reader floor change.
 //!
 //! Promotion uses the runtime's migration catalogue and also refuses a store
 //! with migrations the candidate has yet to learn.
@@ -2439,13 +2439,12 @@ fn lock_switch_server(store: &Path) -> Result<EpochFence> {
 }
 
 fn plan_switch_fence(receipt: &mut SwitchReceipt) -> Result<Option<EpochFence>> {
-    let Some(target_planning_epoch) = installation::pending_planning_epoch(&receipt.target.store)?
-    else {
+    let Some(upgrade) = installation::pending_server_upgrade(&receipt.target.store)? else {
         return Ok(None);
     };
     let fence = lock_switch_server(&receipt.target.store)?;
     receipt.server_fence = Some(ServerFence {
-        target_planning_epoch,
+        upgrade,
         was_running: fence.was_running()?,
     });
     receipt.recovery_owner = installation::RecoveryOwner::Candidate;

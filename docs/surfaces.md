@@ -914,21 +914,19 @@ connected peer. Open **Go → Repositories** and look for the old path.
   remove**. The footer groups missing checkouts by Machine. **Show N more**
   reveals up to four more at a time. Deleted temporary checkouts don't count.
 
-When the moved folder stays directly inside that Machine's
+Loopflow checks non-hidden folders directly inside that Machine's
 [portfolio folder](config.md#repository-portfolio) (`repo_root`, default
-`~/src`) with its Git locator intact, the row reads
-`Checkout missing at …/payments. Found at …/payments-api.` and offers
-**Reconnect**. One click reattaches the checkout to its repository ID and Work
-history—on this Mac or a connected peer—without opening a folder picker or
-typing a path. If more than one folder inside the portfolio folder matches the
-same locator, each path gets its own **Reconnect** button.
+`~/src`) for the checkout's Git locator. When the row reads
+`Checkout missing at …/payments. Found at …/payments-api.`, choose
+**Reconnect** to reattach the checkout to its repository ID and Work history.
+If several folders match, choose **Reconnect** beside the path you want.
 
-When a checkout moved outside the portfolio folder or lost its Git locator,
-choose **Locate…** and select the new folder (on a connected peer, enter the
-new path on that Machine and choose **Move**). If the original checkout is
-still there or another repository owns the destination, the row explains the
-conflict. For an offline Machine, the last report stays visible with actions
-disabled.
+If the checkout moved outside the portfolio folder, lost its Git locator,
+or isn't listed, choose **Locate…** and select the new folder. On a connected
+peer, enter the path on that Machine and choose **Move**.
+If the original checkout is still there or another repository owns the
+destination, the row explains the conflict. For an offline Machine, the last
+report stays visible with actions disabled.
 
 If the checkout is gone for good, choose **Remove** on its row. Only that
 Machine stops reporting it as missing. Files and Work history stay.

@@ -799,10 +799,10 @@ checkouts belong to this Machine's portfolio. Manage them in Desktop's
   worktrees to the main checkout and registers its plan and authored Waves.
   Even an empty checkout appears in `lf work ls --all` and `portfolio.get`
   without starting a Session or Run.
-- **Moving a checkout** keeps its Work history. If the checkout stays directly
-  inside `repo_root` with its Git locator intact, `machine.state` reports the
-  new path and Desktop offers one-click **Reconnect** without adding an
-  explicit entry in folder mode. Both **Reconnect** and **Locate…** replace an
+- **Moving a checkout** keeps its Work history. In both modes, `machine.state`
+  checks non-hidden folders directly inside `repo_root` for a missing checkout's
+  Git locator. Desktop offers **Reconnect** for each match without adding a
+  new explicit entry in folder mode. Both **Reconnect** and **Locate…** replace an
   existing entry in `portfolio.paths` (or add one in manual mode). **Add repo**
   also reconnects a moved checkout by its Git locator and saves the new path
   explicitly.

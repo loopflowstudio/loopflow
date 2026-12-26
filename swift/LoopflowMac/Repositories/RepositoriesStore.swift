@@ -77,7 +77,7 @@ struct RepositoryStage {
         checkoutErrors = (portfolio?.repos ?? []).filter { $0.error != nil && !missingPaths.contains($0.path) }
         setAsideTurns = remaining.values.reduce(0) { $0 + $1.series.days30.totals.turns }
         if let local, let portfolio, portfolio.mode == .folder {
-            let known = Set(local.map(\.path))
+            let known = Set(local.map(\.path)).union(local.flatMap(\.foundAt))
             untracked = portfolio.repos.filter {
                 !$0.explicitlyAdded && $0.error == nil && !known.contains($0.path)
             }.map(\.path)

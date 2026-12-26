@@ -751,9 +751,9 @@ peer's registrations from `machines.state` as its `planning` revision advances.
 
 Both `add` and `relocate` resolve linked worktrees to the main checkout and
 reject subdirectories and non-repositories. A copy cannot replace a checkout
-whose original Git directory still selects that ID. Relocation also fails if
-the ID is unknown on the target Machine or the destination belongs to another
-repository.
+whose original Git directory still carries that ID or an earlier ID registered
+at the same path. Relocation also fails if the ID is unknown on the target
+Machine or the destination belongs to another repository.
 
 A live checkout requires `explicitly_added: true` for `remove`. Folder discovery
 can still return it with `explicitly_added: false`. A missing checkout can be

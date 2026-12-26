@@ -1077,114 +1077,133 @@ button.lf-btn-quiet[aria-pressed="true"] {
 <body>
 <main class="lf-page">
 <h1>Concept review: Portfolio scope and standing copy (Task 76ee0a)</h1>
-<p>Area: the names for "which repositories this fleet is showing", as read on one laptop running Desktop plus one always-on Machine, through Desktop Portfolio, the Repositories window, <code>lf work ls --all</code>, and the <code>checkout_missing</code> error. Plan review; no code exists on the branch yet. The plan had no <code>## Review targets</code>.</p>
+<p>Area: the names for "which repositories this fleet is showing", as read on one laptop running Desktop plus one always-on Machine, through Desktop Portfolio, the Repositories window, <code>lf work ls --all</code>, and the <code>checkout_missing</code> error. Built review at <code data-no-check>2b376ae54</code> (three commits over <code>origin/main</code>). The plan had no <code>## Review targets</code>; the outcome holds and nothing found here meets that bar.</p>
 
 <h2>Domain vs code concepts</h2>
 <table>
-<tr><th>Domain concept</th><th>Code today</th><th>Verdict</th></tr>
-<tr><td>Set aside: a repository no Machine holds a current checkout or execution for</td><td><code>FleetState.set_aside</code>, <code>Set aside (N)</code> in the CLI, <strong>N set aside</strong> in Desktop</td><td>Aligned. One word on every surface.</td></tr>
-<tr><td>The repositories still shown (the complement of set aside)</td><td><strong>Go → Repositories</strong> in the window, <code>PortfolioScope.projects</code> / <code>"Projects"</code> in Portfolio</td><td>Split. Two names for one list computed by the same call. The plan collapses them into Repositories.</td></tr>
-<tr><td>Why one Machine leaves a repository out</td><td><code>RepositoryRegistration.sentence</code>, written on the reporting Machine, shown verbatim everywhere</td><td>Aligned in shape. Two of the sentences say "this Machine's portfolio"; see below.</td></tr>
-<tr><td>Portfolio: the Desktop view of all Work</td><td><code>ViewAddress.Place.portfolio</code>, and also config key <code>portfolio</code>, <code>portfolio.get/set</code>, Rust <code>Portfolio</code> (the repository list)</td><td>Overloaded in code. This Task clears the prose; the identifiers stay (finding 2).</td></tr>
+<tr><th>Domain concept</th><th>Code at HEAD</th><th>Verdict</th></tr>
+<tr><td>Set aside: a repository no Machine holds a current checkout or execution for</td><td><code>FleetState.set_aside</code>, <code>Set aside (N)</code> in the CLI, <strong>N set aside</strong> in Desktop</td><td>Aligned. Its contract comment no longer leans on a Desktop label.</td></tr>
+<tr><td>The repositories still shown (the complement of set aside)</td><td><strong>Go → Repositories</strong> and <code>PortfolioScope.repositories</code> / <code>"Repositories"</code></td><td>Aligned. One name, and the window builds its rows from the same <code>portfolioRows</code> call at the default scope.</td></tr>
+<tr><td>Why one Machine leaves a repository out</td><td><code>RepositoryRegistration.sentence</code>, written on the reporting Machine, shown verbatim</td><td>Aligned. Both <code>not_selected</code> sentences read true under any Machine's label.</td></tr>
+<tr><td>Portfolio: the Desktop view of all Work</td><td><code>ViewAddress.Place.portfolio</code>, and also config key <code>portfolio</code>, <code>portfolio.get/set</code>, Rust <code>Portfolio</code> (the repository list)</td><td>Still overloaded in identifiers. Prose is clean; the rename is a separate outcome (finding 1).</td></tr>
 </table>
 
-<h2>Biggest mismatch: "this Machine's" in a sentence other Machines display</h2>
-<p>The plan replaced "portfolio" but kept "this Machine's". The sentence is written by the Machine that owns the checkout and is never shown without that Machine's label. The CLI groups several Machines under one sentence, and Desktop appends the Machine name. The sibling sentences in the same function name no Machine at all.</p>
+<h2>Biggest mismatch, now closed: one list with two names</h2>
 <div class="lf-before-after">
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">Before</div>
     
-<p>Plan as written</p>
-<pre>loopflow — Not in this Machine's manual list (~/src/loopflow). (laptop, mini-heart)</pre>
-<pre>Removed from this Machine's repositories (~/src/old) · mini-heart</pre>
+<p>On <code>origin/main</code></p>
+<pre>Portfolio scope switch:  Projects │ All records
+Go menu:                 Repositories
+loopflow — Not in this Machine's portfolio (~/src/loopflow). (laptop, mini-heart)</pre>
 
   </div>
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">After</div>
     
-<p>Plan after this review (proposed, not built)</p>
-<pre>loopflow — Not in the manual list (~/src/loopflow). (laptop, mini-heart)</pre>
-<pre>Removed from Repositories (~/src/old) · mini-heart</pre>
+<p>At HEAD</p>
+<pre>Portfolio scope switch:  Repositories │ All records
+Go menu:                 Repositories
+loopflow — Not in the manual list (~/src/loopflow). (laptop, mini-heart)</pre>
 
   </div>
 </div>
 
-<p>Where the sentences are written, beside their Machine-neutral siblings:</p>
-<div class="lf-codeblock" data-path="rust/loopflow-execution/src/ops/machine_state.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/ops/machine_state.rs</span><span class="lf-codeblock-range">:116-146</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="116"><td class="lf-ln lf-ln-single">116</td><td></td></tr>
-<tr class="lf-code-row" data-line="117"><td class="lf-ln lf-ln-single">117</td><td>fn checkout_standing(</td></tr>
-<tr class="lf-code-row" data-line="118"><td class="lf-ln lf-ln-single">118</td><td>    path: &amp;str,</td></tr>
-<tr class="lf-code-row" data-line="119"><td class="lf-ln lf-ln-single">119</td><td>    manual: Option&lt;&amp;BTreeSet&lt;PathBuf&gt;&gt;,</td></tr>
-<tr class="lf-code-row" data-line="120"><td class="lf-ln lf-ln-single">120</td><td>    temp_roots: &amp;TemporaryRoots,</td></tr>
-<tr class="lf-code-row" data-line="121"><td class="lf-ln lf-ln-single">121</td><td>) -&gt; (RegistrationStanding, String) {</td></tr>
-<tr class="lf-code-row" data-line="122"><td class="lf-ln lf-ln-single">122</td><td>    use RegistrationStanding::*;</td></tr>
-<tr class="lf-code-row" data-line="123"><td class="lf-ln lf-ln-single">123</td><td>    let raw = Path::new(path);</td></tr>
-<tr class="lf-code-row" data-line="124"><td class="lf-ln lf-ln-single">124</td><td>    let resolved = crate::observe::try_canonicalize(raw);</td></tr>
-<tr class="lf-code-row" data-line="125"><td class="lf-ln lf-ln-single">125</td><td>    if let Some(paths) = manual {</td></tr>
-<tr class="lf-code-row" data-line="126"><td class="lf-ln lf-ln-single">126</td><td>        let canonical = resolved.as_ref().ok().and_then(Option::as_deref);</td></tr>
-<tr class="lf-code-row" data-line="127"><td class="lf-ln lf-ln-single">127</td><td>        if !paths.contains(raw) &amp;&amp; !canonical.is_some_and(|path| paths.contains(path)) {</td></tr>
-<tr class="lf-code-row" data-line="128"><td class="lf-ln lf-ln-single">128</td><td>            return (</td></tr>
-<tr class="lf-code-row" data-line="129"><td class="lf-ln lf-ln-single">129</td><td>                NotSelected,</td></tr>
-<tr class="lf-code-row" data-line="130"><td class="lf-ln lf-ln-single">130</td><td>                format!(&quot;Not in this Machine&#39;s portfolio ({path}).&quot;),</td></tr>
-<tr class="lf-code-row" data-line="131"><td class="lf-ln lf-ln-single">131</td><td>            );</td></tr>
-<tr class="lf-code-row" data-line="132"><td class="lf-ln lf-ln-single">132</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="133"><td class="lf-ln lf-ln-single">133</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="134"><td class="lf-ln lf-ln-single">134</td><td>    match resolved {</td></tr>
-<tr class="lf-code-row" data-line="135"><td class="lf-ln lf-ln-single">135</td><td>        Ok(None) if temp_roots.contains(raw) =&gt; {</td></tr>
-<tr class="lf-code-row" data-line="136"><td class="lf-ln lf-ln-single">136</td><td>            (Temporary, format!(&quot;Temporary checkout at {path} is gone.&quot;))</td></tr>
-<tr class="lf-code-row" data-line="137"><td class="lf-ln lf-ln-single">137</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="138"><td class="lf-ln lf-ln-single">138</td><td>        Ok(None) =&gt; (</td></tr>
-<tr class="lf-code-row" data-line="139"><td class="lf-ln lf-ln-single">139</td><td>            CheckoutMissing,</td></tr>
-<tr class="lf-code-row" data-line="140"><td class="lf-ln lf-ln-single">140</td><td>            crate::repository::location::missing_sentence(path),</td></tr>
-<tr class="lf-code-row" data-line="141"><td class="lf-ln lf-ln-single">141</td><td>        ),</td></tr>
-<tr class="lf-code-row" data-line="142"><td class="lf-ln lf-ln-single">142</td><td>        Err(_) =&gt; (Current, format!(&quot;Checkout unreadable at {path}.&quot;)),</td></tr>
-<tr class="lf-code-row" data-line="143"><td class="lf-ln lf-ln-single">143</td><td>        Ok(Some(canonical)) if temp_roots.contains(raw) || temp_roots.contains(&amp;canonical) =&gt; {</td></tr>
-<tr class="lf-code-row" data-line="144"><td class="lf-ln lf-ln-single">144</td><td>            (Temporary, format!(&quot;Temporary checkout at {path}.&quot;))</td></tr>
-<tr class="lf-code-row" data-line="145"><td class="lf-ln lf-ln-single">145</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="146"><td class="lf-ln lf-ln-single">146</td><td>        Ok(Some(_)) =&gt; (Current, format!(&quot;Checkout at {path}.&quot;)),</td></tr>
+<p>The scope label and its stored word:</p>
+<div class="lf-codeblock" data-path="swift/LoopflowMac/Work/WorkOutlinerView.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Work/WorkOutlinerView.swift</span><span class="lf-codeblock-range"></span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -96,7 +96,7 @@ struct WorkOutlinerView: View {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="96" data-line="96"><td class="lf-ln lf-ln-old">96</td><td class="lf-ln lf-ln-new">96</td><td class="lf-sign"> </td><td>        let statuses = WorkStatusFilter.allCases.filter { $0 != .done }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="97" data-line="97"><td class="lf-ln lf-ln-old">97</td><td class="lf-ln lf-ln-new">97</td><td class="lf-sign"> </td><td>        @Bindable var store = store</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="98" data-line="98"><td class="lf-ln lf-ln-old">98</td><td class="lf-ln lf-ln-new">98</td><td class="lf-sign"> </td><td>        return HStack(spacing: Spacing.sm) {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="99"><td class="lf-ln lf-ln-old">99</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            SegmentedSwitch(items: [.init(.projects, &quot;Projects&quot;), .init(.allRecords, &quot;All records&quot;)],</td></tr>
+<tr class="lf-add lf-code-row" data-line="99"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">99</td><td class="lf-sign">+</td><td>            SegmentedSwitch(items: [.init(.repositories, &quot;Repositories&quot;), .init(.allRecords, &quot;All records&quot;)],</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="100" data-line="100"><td class="lf-ln lf-ln-old">100</td><td class="lf-ln lf-ln-new">100</td><td class="lf-sign"> </td><td>                            selection: store.preferences.portfolioScope, compact: true) {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="101" data-line="101"><td class="lf-ln lf-ln-old">101</td><td class="lf-ln lf-ln-new">101</td><td class="lf-sign"> </td><td>                store.portfolioFocus = nil</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="102" data-line="102"><td class="lf-ln lf-ln-old">102</td><td class="lf-ln lf-ln-new">102</td><td class="lf-sign"> </td><td>                store.preferences.portfolioScope = $0</td></tr>
 </tbody></table></div></div>
-<p>How the CLI prints one sentence for several Machines:</p>
-<div class="lf-codeblock" data-path="rust/loopflow/src/lf/commands/work.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow/src/lf/commands/work.rs</span><span class="lf-codeblock-range">:449-467</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="449"><td class="lf-ln lf-ln-single">449</td><td>        for registration in &amp;state.repositories {</td></tr>
-<tr class="lf-code-row" data-line="450"><td class="lf-ln lf-ln-single">450</td><td>            if let Some(group) = reasons.get_mut(&amp;registration.repository_id) {</td></tr>
-<tr class="lf-code-row" data-line="451"><td class="lf-ln lf-ln-single">451</td><td>                group</td></tr>
-<tr class="lf-code-row" data-line="452"><td class="lf-ln lf-ln-single">452</td><td>                    .entry(&amp;registration.sentence)</td></tr>
-<tr class="lf-code-row" data-line="453"><td class="lf-ln lf-ln-single">453</td><td>                    .or_default()</td></tr>
-<tr class="lf-code-row" data-line="454"><td class="lf-ln lf-ln-single">454</td><td>                    .push(&amp;machine.label);</td></tr>
-<tr class="lf-code-row" data-line="455"><td class="lf-ln lf-ln-single">455</td><td>            }</td></tr>
-<tr class="lf-code-row" data-line="456"><td class="lf-ln lf-ln-single">456</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="457"><td class="lf-ln lf-ln-single">457</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="458"><td class="lf-ln lf-ln-single">458</td><td>    println!(&quot;\nSet aside ({})&quot;, hidden.len());</td></tr>
-<tr class="lf-code-row" data-line="459"><td class="lf-ln lf-ln-single">459</td><td>    for work in hidden {</td></tr>
-<tr class="lf-code-row" data-line="460"><td class="lf-ln lf-ln-single">460</td><td>        let detail = reasons[&amp;work.id]</td></tr>
-<tr class="lf-code-row" data-line="461"><td class="lf-ln lf-ln-single">461</td><td>            .iter()</td></tr>
-<tr class="lf-code-row" data-line="462"><td class="lf-ln lf-ln-single">462</td><td>            .map(|(sentence, labels)| format!(&quot;{sentence} ({})&quot;, labels.join(&quot;, &quot;)))</td></tr>
-<tr class="lf-code-row" data-line="463"><td class="lf-ln lf-ln-single">463</td><td>            .collect::&lt;Vec&lt;_&gt;&gt;()</td></tr>
-<tr class="lf-code-row" data-line="464"><td class="lf-ln lf-ln-single">464</td><td>            .join(&quot; · &quot;);</td></tr>
-<tr class="lf-code-row" data-line="465"><td class="lf-ln lf-ln-single">465</td><td>        println!(&quot;  {} — {detail}&quot;, work_label(work));</td></tr>
-<tr class="lf-code-row" data-line="466"><td class="lf-ln lf-ln-single">466</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="467"><td class="lf-ln lf-ln-single">467</td><td>}</td></tr>
+<div class="lf-codeblock" data-path="swift/LoopflowMac/Work/WorkTreeProjection.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Work/WorkTreeProjection.swift</span><span class="lf-codeblock-range">:281-292</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -281,11 +281,12 @@ extension Work {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="281" data-line="281"><td class="lf-ln lf-ln-old">281</td><td class="lf-ln lf-ln-new">281</td><td class="lf-sign"> </td><td>}</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="282" data-line="282"><td class="lf-ln lf-ln-old">282</td><td class="lf-ln lf-ln-new">282</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="283" data-line="283"><td class="lf-ln lf-ln-old">283</td><td class="lf-ln lf-ln-new">283</td><td class="lf-sign"> </td><td>enum PortfolioScope: String, Codable, Sendable {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="284"><td class="lf-ln lf-ln-old">284</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    case projects, allRecords</td></tr>
+<tr class="lf-add lf-code-row" data-line="284"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">284</td><td class="lf-sign">+</td><td>    case repositories = &quot;projects&quot; // Preserve saved Desktop preferences.</td></tr>
+<tr class="lf-add lf-code-row" data-line="285"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">285</td><td class="lf-sign">+</td><td>    case allRecords</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="285" data-line="286"><td class="lf-ln lf-ln-old">285</td><td class="lf-ln lf-ln-new">286</td><td class="lf-sign"> </td><td>}</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="286" data-line="287"><td class="lf-ln lf-ln-old">286</td><td class="lf-ln lf-ln-new">287</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="287" data-line="288"><td class="lf-ln lf-ln-old">287</td><td class="lf-ln lf-ln-new">288</td><td class="lf-sign"> </td><td>struct PortfolioQuery: Equatable, Sendable {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="288"><td class="lf-ln lf-ln-old">288</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    var scope = PortfolioScope.projects</td></tr>
+<tr class="lf-add lf-code-row" data-line="289"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">289</td><td class="lf-sign">+</td><td>    var scope = PortfolioScope.repositories</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="289" data-line="290"><td class="lf-ln lf-ln-old">289</td><td class="lf-ln lf-ln-new">290</td><td class="lf-sign"> </td><td>    var filter = WorkStatusFilter.all</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="290" data-line="291"><td class="lf-ln lf-ln-old">290</td><td class="lf-ln lf-ln-new">291</td><td class="lf-sign"> </td><td>    var attendedOnly = false</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="291" data-line="292"><td class="lf-ln lf-ln-old">291</td><td class="lf-ln lf-ln-new">292</td><td class="lf-sign"> </td><td>    var attended: Set&lt;WorkId&gt; = []</td></tr>
 </tbody></table></div></div>
-<p>How Desktop appends the reporting Machine:</p>
-<div class="lf-codeblock" data-path="swift/LoopflowMac/Work/WorkOutlinerTable.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Work/WorkOutlinerTable.swift</span><span class="lf-codeblock-range">:45-48</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="45"><td class="lf-ln lf-ln-single">45</td><td>    func state(in tree: WorkTreeProjection, narrow: Bool) -&gt; String {</td></tr>
-<tr class="lf-code-row" data-line="46"><td class="lf-ln lf-ln-single">46</td><td>        if !setAside.isEmpty {</td></tr>
-<tr class="lf-code-row" data-line="47"><td class="lf-ln lf-ln-single">47</td><td>            return MetaLine.plainText(setAside.map { &quot;\($0.value.sentence) · \(workEvidence($0))&quot; })</td></tr>
-<tr class="lf-code-row" data-line="48"><td class="lf-ln lf-ln-single">48</td><td>        }</td></tr>
+<p>The two sentences, beside siblings that name no Machine:</p>
+<div class="lf-codeblock" data-path="rust/loopflow-execution/src/ops/machine_state.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/ops/machine_state.rs</span><span class="lf-codeblock-range">:120-132</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -125,10 +125,7 @@ fn checkout_standing(</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="125" data-line="125"><td class="lf-ln lf-ln-old">125</td><td class="lf-ln lf-ln-new">125</td><td class="lf-sign"> </td><td>    if let Some(paths) = manual {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="126" data-line="126"><td class="lf-ln lf-ln-old">126</td><td class="lf-ln lf-ln-new">126</td><td class="lf-sign"> </td><td>        let canonical = resolved.as_ref().ok().and_then(Option::as_deref);</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="127" data-line="127"><td class="lf-ln lf-ln-old">127</td><td class="lf-ln lf-ln-new">127</td><td class="lf-sign"> </td><td>        if !paths.contains(raw) &amp;&amp; !canonical.is_some_and(|path| paths.contains(path)) {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="128"><td class="lf-ln lf-ln-old">128</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            return (</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="129"><td class="lf-ln lf-ln-old">129</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                NotSelected,</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="130"><td class="lf-ln lf-ln-old">130</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                format!(&quot;Not in this Machine&#39;s portfolio ({path}).&quot;),</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="131"><td class="lf-ln lf-ln-old">131</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            );</td></tr>
+<tr class="lf-add lf-code-row" data-line="128"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">128</td><td class="lf-sign">+</td><td>            return (NotSelected, format!(&quot;Not in the manual list ({path}).&quot;));</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="132" data-line="129"><td class="lf-ln lf-ln-old">132</td><td class="lf-ln lf-ln-new">129</td><td class="lf-sign"> </td><td>        }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="133" data-line="130"><td class="lf-ln lf-ln-old">133</td><td class="lf-ln lf-ln-new">130</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="134" data-line="131"><td class="lf-ln lf-ln-old">134</td><td class="lf-ln lf-ln-new">131</td><td class="lf-sign"> </td><td>    match resolved {</td></tr>
 </tbody></table></div></div>
-<p>Applied to <code>.lf/scratch/plan.md</code>. The one place the old wording read better is the local error, which now says "Removed from Repositories (path). Choose Add repo in Repositories or run …".</p>
+<div class="lf-codeblock" data-path="rust/loopflow-execution/src/repository/location.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/repository/location.rs</span><span class="lf-codeblock-range">:150-156</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -151,7 +151,7 @@ pub(crate) fn missing_sentence(path: &amp;str) -&gt; String {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="151" data-line="151"><td class="lf-ln lf-ln-old">151</td><td class="lf-ln lf-ln-new">151</td><td class="lf-sign"> </td><td>}</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="152" data-line="152"><td class="lf-ln lf-ln-old">152</td><td class="lf-ln lf-ln-new">152</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="153" data-line="153"><td class="lf-ln lf-ln-old">153</td><td class="lf-ln lf-ln-new">153</td><td class="lf-sign"> </td><td>pub(crate) fn removed_sentence(path: &amp;str) -&gt; String {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="154"><td class="lf-ln lf-ln-old">154</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    format!(&quot;Removed from this Machine&#39;s portfolio ({path}).&quot;)</td></tr>
+<tr class="lf-add lf-code-row" data-line="154"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">154</td><td class="lf-sign">+</td><td>    format!(&quot;Removed from Repositories ({path}).&quot;)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="155" data-line="155"><td class="lf-ln lf-ln-old">155</td><td class="lf-ln lf-ln-new">155</td><td class="lf-sign"> </td><td>}</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="156" data-line="156"><td class="lf-ln lf-ln-old">156</td><td class="lf-ln lf-ln-new">156</td><td class="lf-sign"> </td><td></td></tr>
+</tbody></table></div></div>
+<p>The window and the scope share one source, so they cannot drift:</p>
+<div class="lf-codeblock" data-path="swift/LoopflowMac/Repositories/RepositoriesStore.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Repositories/RepositoriesStore.swift</span><span class="lf-codeblock-range">:46-60</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -46,7 +46,6 @@ struct RepositoryStage {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="46" data-line="46"><td class="lf-ln lf-ln-old">46</td><td class="lf-ln lf-ln-new">46</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="47" data-line="47"><td class="lf-ln lf-ln-old">47</td><td class="lf-ln lf-ln-new">47</td><td class="lf-sign"> </td><td>    init(usage: RepositoryUsageSeries, portfolio: Portfolio?, projection: WorkTreeProjection,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="48" data-line="48"><td class="lf-ln lf-ln-old">48</td><td class="lf-ln lf-ln-new">48</td><td class="lf-sign"> </td><td>         attended: Set&lt;WorkId&gt;, localMachine: String?, order: [WorkId] = [], selected: WorkId? = nil) {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="49"><td class="lf-ln lf-ln-old">49</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        let projects = projection.portfolioRows(.init(attended: attended))</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="50" data-line="49"><td class="lf-ln lf-ln-old">50</td><td class="lf-ln lf-ln-new">49</td><td class="lf-sign"> </td><td>        let local = localMachine.flatMap { projection.machines[$0]?.state?.repositories }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="51" data-line="50"><td class="lf-ln lf-ln-old">51</td><td class="lf-ln lf-ln-new">50</td><td class="lf-sign"> </td><td>        func localFirst&lt;T&gt;(_ lhs: WorkTreeProjection.Report&lt;T&gt;, _ rhs: WorkTreeProjection.Report&lt;T&gt;) -&gt; Bool {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="52" data-line="51"><td class="lf-ln lf-ln-old">52</td><td class="lf-ln lf-ln-new">51</td><td class="lf-sign"> </td><td>            if lhs.machine == localMachine { return rhs.machine != localMachine }</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -55,7 +54,7 @@ struct RepositoryStage {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="55" data-line="54"><td class="lf-ln lf-ln-old">55</td><td class="lf-ln lf-ln-new">54</td><td class="lf-sign"> </td><td>        }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="56" data-line="55"><td class="lf-ln lf-ln-old">56</td><td class="lf-ln lf-ln-new">55</td><td class="lf-sign"> </td><td>        let explicit = Set(portfolio?.repos.filter(\.explicitlyAdded).map(\.path) ?? [])</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="57" data-line="56"><td class="lf-ln lf-ln-old">57</td><td class="lf-ln lf-ln-new">56</td><td class="lf-sign"> </td><td>        var remaining = Dictionary(uniqueKeysWithValues: usage.repositories.map { ($0.repositoryId, $0) })</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="58"><td class="lf-ln lf-ln-old">58</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        var rows = projects.filter(\.work.isRepository).map { row in</td></tr>
+<tr class="lf-add lf-code-row" data-line="57"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">57</td><td class="lf-sign">+</td><td>        var rows = projection.portfolioRows(.init(attended: attended)).filter(\.work.isRepository).map { row in</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="59" data-line="58"><td class="lf-ln lf-ln-old">59</td><td class="lf-ln lf-ln-new">58</td><td class="lf-sign"> </td><td>            let records = (projection.registrations[row.id] ?? []).sorted(by: localFirst)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="60" data-line="59"><td class="lf-ln lf-ln-old">60</td><td class="lf-ln lf-ln-new">59</td><td class="lf-sign"> </td><td>            let checkout = records.first { $0.machine == localMachine &amp;&amp; $0.value.standing == .current }?.value.path</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="61" data-line="60"><td class="lf-ln lf-ln-old">61</td><td class="lf-ln lf-ln-new">60</td><td class="lf-sign"> </td><td>            let title = row.work.displayName + (row.disambiguator.map { &quot; (\($0))&quot; } ?? &quot;&quot;)</td></tr>
+</tbody></table></div></div>
+
+<h2>Checked at HEAD</h2>
+<ul>
+<li>No tracked file outside <code>release/</code> says "Machine's portfolio" or "its portfolio"; no <code>"Projects"</code> literal remains under <code>swift/LoopflowMac</code>; no doc uses <strong>Projects</strong> for the scope.</li>
+<li>No reader branches on which cause produced <code>not_selected</code>. The standing is written in <code>ops/machine_state.rs</code> and only displayed; the <code>checkout_missing</code> refusal reaches <code>removed_sentence</code> through the registration, not through the standing. The earlier unverified note is retired.</li>
+<li>Wire keys, <code>standing</code> values, RPC names and the config key are untouched, so nothing here is hard to undo.</li>
+</ul>
+<p>Left to gate and CI: the affected Rust and Swift suites after the last commit (the focused runs recorded in scratch predate the Swift-only compress commit by minutes).</p>
 
 <h2>Findings</h2>
 
 <div class="lf-decision" data-decision-id="f1">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">1. Standing sentences drop “this Machine&#39;s”</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
+    <span class="lf-decision-title">1. `portfolio` still names the repository list in config, RPC, and Rust</span>
+    <span class="lf-decision-rec">Recommended: File Task</span>
   </div>
   <div class="lf-decision-body">
-<p><em>This work.</em> Applied to the plan: <code>Not in the manual list ({path}).</code> and <code>Removed from Repositories ({path}).</code> Reversible string choice; the alternative is recorded as question 3 in <code>.lf/scratch/questions.md</code>.</p>
+<p><em>Separate outcome.</em> A person now reads "Portfolio" only as the view of Work, then types <code>lf config set --global portfolio '{mode: manual, …}'</code> to edit the Repositories list. Renaming the key to <code>repositories</code> touches a file released <code>lf</code> reads, so it is staged: accept both, wait, drop the old key. About one medium PR plus a later removal.</p>
 </div>
-  <div data-choice="f1" data-label="1. Standing sentences drop “this Machine&#39;s”">
+  <div data-choice="f1" data-label="1. `portfolio` still names the repository list in config, RPC, and Rust">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1194,26 +1213,13 @@ button.lf-btn-quiet[aria-pressed="true"] {
 
 <div class="lf-decision" data-decision-id="f2">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">2. SetAside&#39;s contract comment was defined by a Desktop label</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
+    <span class="lf-decision-title">2. `case repositories = &quot;projects&quot;` keeps a stored word that disagrees with its meaning</span>
+    <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-<p><em>This work.</em> The schema description reads "which repositories Projects leaves out", and the plan's rewrite was "the Repositories scope leaves out". Mobile and the CLI read this field and have no such scope. The plan now defines it on its own terms: no Machine reports a current checkout or execution under the repository.</p>
-<div class="lf-codeblock" data-path="rust/loopflow-model/src/contract/machine_state.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-model/src/contract/machine_state.rs</span><span class="lf-codeblock-range">:73-83</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="73"><td class="lf-ln lf-ln-single">73</td><td>/// The fleet&#39;s conclusion about which repositories Projects leaves out.</td></tr>
-<tr class="lf-code-row" data-line="74"><td class="lf-ln lf-ln-single">74</td><td>/// A missing Machine reading is unknown, never an empty list.</td></tr>
-<tr class="lf-code-row" data-line="75"><td class="lf-ln lf-ln-single">75</td><td>#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]</td></tr>
-<tr class="lf-code-row" data-line="76"><td class="lf-ln lf-ln-single">76</td><td>#[serde(tag = &quot;state&quot;, rename_all = &quot;snake_case&quot;, deny_unknown_fields)]</td></tr>
-<tr class="lf-code-row" data-line="77"><td class="lf-ln lf-ln-single">77</td><td>#[non_exhaustive]</td></tr>
-<tr class="lf-code-row" data-line="78"><td class="lf-ln lf-ln-single">78</td><td>pub enum SetAside {</td></tr>
-<tr class="lf-code-row" data-line="79"><td class="lf-ln lf-ln-single">79</td><td>    /// Every Machine has a reading. Repository Work IDs, sorted.</td></tr>
-<tr class="lf-code-row" data-line="80"><td class="lf-ln lf-ln-single">80</td><td>    Known { repositories: Vec&lt;WorkId&gt; },</td></tr>
-<tr class="lf-code-row" data-line="81"><td class="lf-ln lf-ln-single">81</td><td>    /// At least one Machine has no reading; the sentence names each.</td></tr>
-<tr class="lf-code-row" data-line="82"><td class="lf-ln lf-ln-single">82</td><td>    Unknown { sentence: String },</td></tr>
-<tr class="lf-code-row" data-line="83"><td class="lf-ln lf-ln-single">83</td><td>}</td></tr>
-</tbody></table></div></div>
+<p><em>This work, accepted.</em> A failed decode deletes the whole preferences file, so changing the stored word would reset every saved layout once. Remove the alias when the file next changes shape for another reason.</p>
 </div>
-  <div data-choice="f2" data-label="2. SetAside&#39;s contract comment was defined by a Desktop label">
+  <div data-choice="f2" data-label="2. `case repositories = &quot;projects&quot;` keeps a stored word that disagrees with its meaning">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1223,13 +1229,13 @@ button.lf-btn-quiet[aria-pressed="true"] {
 
 <div class="lf-decision" data-decision-id="f3">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">3. `portfolio` still names the repository list in config, RPC, and Rust</span>
-    <span class="lf-decision-rec">Recommended: File Task</span>
+    <span class="lf-decision-title">3. “Repositories │ All records” reads as two kinds of thing</span>
+    <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-<p><em>Separate outcome.</em> After this Task a person reads "Portfolio" only as the view of Work, then types <code>lf config set --global portfolio '{mode: manual, …}'</code> to edit the Repositories list. Renaming the key to <code>repositories</code> touches a file released <code>lf</code> reads, so it is staged: accept both, wait, drop the old key. About one medium PR plus a later removal. Recorded under Deferred findings.</p>
+<p><em>Note.</em> The label follows recorded direction (match the window). The domain pair is set aside and its complement, so a single <strong>Show set aside</strong> toggle would say it more exactly. Reversible.</p>
 </div>
-  <div data-choice="f3" data-label="3. `portfolio` still names the repository list in config, RPC, and Rust">
+  <div data-choice="f3" data-label="3. “Repositories │ All records” reads as two kinds of thing">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1239,40 +1245,13 @@ button.lf-btn-quiet[aria-pressed="true"] {
 
 <div class="lf-decision" data-decision-id="f4">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">4. `case repositories = &quot;projects&quot;` keeps a stored word that disagrees with its meaning</span>
-    <span class="lf-decision-rec">Recommended: Drop</span>
+    <span class="lf-decision-title">4. Top-level “project” in the sidebar tree and docs means repository</span>
+    <span class="lf-decision-rec">Recommended: File Task</span>
   </div>
   <div class="lf-decision-body">
-<p><em>This work, accepted as planned.</em> A failed decode deletes the whole preferences file, so changing the stored word would reset every saved layout once. The alias is one line. Remove it when the file next changes shape for another reason.</p>
-<div class="lf-codeblock" data-path="swift/LoopflowMac/Work/DesktopPreferencesStore.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Work/DesktopPreferencesStore.swift</span><span class="lf-codeblock-range">:65-73</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="65"><td class="lf-ln lf-ln-single">65</td><td>    static func load(from directory: URL) -&gt; DesktopPreferences {</td></tr>
-<tr class="lf-code-row" data-line="66"><td class="lf-ln lf-ln-single">66</td><td>        let url = url(in: directory)</td></tr>
-<tr class="lf-code-row" data-line="67"><td class="lf-ln lf-ln-single">67</td><td>        guard let data = try? Data(contentsOf: url) else { return DesktopPreferences() }</td></tr>
-<tr class="lf-code-row" data-line="68"><td class="lf-ln lf-ln-single">68</td><td>        guard let value = try? JSONDecoder().decode(DesktopPreferences.self, from: data) else {</td></tr>
-<tr class="lf-code-row" data-line="69"><td class="lf-ln lf-ln-single">69</td><td>            try? FileManager.default.removeItem(at: url)</td></tr>
-<tr class="lf-code-row" data-line="70"><td class="lf-ln lf-ln-single">70</td><td>            return DesktopPreferences()</td></tr>
-<tr class="lf-code-row" data-line="71"><td class="lf-ln lf-ln-single">71</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="72"><td class="lf-ln lf-ln-single">72</td><td>        return value</td></tr>
-<tr class="lf-code-row" data-line="73"><td class="lf-ln lf-ln-single">73</td><td>    }</td></tr>
-</tbody></table></div></div>
+<p><em>Separate outcome.</em> <code>projectCatalog</code>, <code>projectLabels</code> and the docs' <code>project → area → Work</code> use a word that also names the Project a Task belongs to. Naming-only; size depends on how many snapshots and docs carry it.</p>
 </div>
-  <div data-choice="f4" data-label="4. `case repositories = &quot;projects&quot;` keeps a stored word that disagrees with its meaning">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-
-<div class="lf-decision" data-decision-id="f5">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">5. “Repositories │ All records” reads as two kinds of thing</span>
-    <span class="lf-decision-rec">Recommended: Drop</span>
-  </div>
-  <div class="lf-decision-body">
-<p><em>Note.</em> The label follows recorded direction (match the window). The domain pair is set aside and its complement, so a single <strong>Show set aside</strong> toggle would say it more exactly. Reversible; left for ship-review.</p>
-</div>
-  <div data-choice="f5" data-label="5. “Repositories │ All records” reads as two kinds of thing">
+  <div data-choice="f4" data-label="4. Top-level “project” in the sidebar tree and docs means repository">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1281,10 +1260,9 @@ button.lf-btn-quiet[aria-pressed="true"] {
 
 
 <h2>Open questions</h2>
-<p>None blocks the build. Nothing here is irreversible: wire keys, enum values, RPC names, and the config key are untouched. The questions in <code>.lf/scratch/questions.md</code> (scope label, a non-repository top-level row, sentence wording, stored preference word, "project" in the sidebar tree) are all string or naming choices with the taken option recorded.</p>
-<p>Unchecked: whether any non-repository Work sits at the top level of a real store (question 2), and whether any reader needs to tell the two <code>not_selected</code> causes apart without parsing the sentence.</p>
+<p>None blocks shipping. Unchecked: whether any non-repository Work sits at the top level of a real store, where it would appear under a segment titled Repositories (question 2 in <code>.lf/scratch/questions.md</code>).</p>
 </main>
-<script type="application/json" id="lf-page">{"directory":"/Users/jack/.lf/workspaces/loopflow-306e2db2/76ee0a-align-portfolio-projects","work":{"kind":"task","issue":"76ee0a"},"steer":{"kind":"work","work_id":"76ee0afb-4d63-828b-b59a-199a6c667700"},"operations":[],"base":"455993f73b87010b2589089538abe358b4127ef0","head":"455993f73","path":".lf/scratch/concept-review.html","build_id":"bbb8ce741243dffd","controls":[{"kind":"choice","id":"f1","label":"1. Standing sentences drop “this Machine's”","reference":"`.lf/scratch/concept-review.html` § 1. Standing sentences drop “this Machine's”: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"2. SetAside's contract comment was defined by a Desktop label","reference":"`.lf/scratch/concept-review.html` § 2. SetAside's contract comment was defined by a Desktop label: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f3","label":"3. `portfolio` still names the repository list in config, RPC, and Rust","reference":"`.lf/scratch/concept-review.html` § 3. `portfolio` still names the repository list in config, RPC, and Rust: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f4","label":"4. `case repositories = \"projects\"` keeps a stored word that disagrees with its meaning","reference":"`.lf/scratch/concept-review.html` § 4. `case repositories = \"projects\"` keeps a stored word that disagrees with its meaning: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f5","label":"5. “Repositories │ All records” reads as two kinds of thing","reference":"`.lf/scratch/concept-review.html` § 5. “Repositories │ All records” reads as two kinds of thing: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":37,"min_revision":37}}</script>
+<script type="application/json" id="lf-page">{"directory":"/Users/jack/.lf/workspaces/loopflow-306e2db2/76ee0a-align-portfolio-projects","work":{"kind":"task","issue":"76ee0a"},"steer":{"kind":"work","work_id":"76ee0afb-4d63-828b-b59a-199a6c667700"},"operations":[],"base":"455993f73b87010b2589089538abe358b4127ef0","head":"2b376ae54","path":".lf/scratch/concept-review.html","build_id":"60800034b1b52c78","controls":[{"kind":"choice","id":"f1","label":"1. `portfolio` still names the repository list in config, RPC, and Rust","reference":"`.lf/scratch/concept-review.html` § 1. `portfolio` still names the repository list in config, RPC, and Rust: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"2. `case repositories = \"projects\"` keeps a stored word that disagrees with its meaning","reference":"`.lf/scratch/concept-review.html` § 2. `case repositories = \"projects\"` keeps a stored word that disagrees with its meaning: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f3","label":"3. “Repositories │ All records” reads as two kinds of thing","reference":"`.lf/scratch/concept-review.html` § 3. “Repositories │ All records” reads as two kinds of thing: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f4","label":"4. Top-level “project” in the sidebar tree and docs means repository","reference":"`.lf/scratch/concept-review.html` § 4. Top-level “project” in the sidebar tree and docs means repository: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":37,"min_revision":37}}</script>
 <script>
 (function () {
   "use strict";

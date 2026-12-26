@@ -1,61 +1,64 @@
 <h1>Concept review: Portfolio scope and standing copy (Task 76ee0a)</h1>
-<p>Area: the names for "which repositories this fleet is showing", as read on one laptop running Desktop plus one always-on Machine, through Desktop Portfolio, the Repositories window, <code>lf work ls --all</code>, and the <code>checkout_missing</code> error. Plan review; no code exists on the branch yet. The plan had no <code>## Review targets</code>.</p>
+<p>Area: the names for "which repositories this fleet is showing", as read on one laptop running Desktop plus one always-on Machine, through Desktop Portfolio, the Repositories window, <code>lf work ls --all</code>, and the <code>checkout_missing</code> error. Built review at <code data-no-check>2b376ae54</code> (three commits over <code>origin/main</code>). The plan had no <code>## Review targets</code>; the outcome holds and nothing found here meets that bar.</p>
 
 <h2>Domain vs code concepts</h2>
 <table>
-<tr><th>Domain concept</th><th>Code today</th><th>Verdict</th></tr>
-<tr><td>Set aside: a repository no Machine holds a current checkout or execution for</td><td><code>FleetState.set_aside</code>, <code>Set aside (N)</code> in the CLI, <strong>N set aside</strong> in Desktop</td><td>Aligned. One word on every surface.</td></tr>
-<tr><td>The repositories still shown (the complement of set aside)</td><td><strong>Go → Repositories</strong> in the window, <code>PortfolioScope.projects</code> / <code>"Projects"</code> in Portfolio</td><td>Split. Two names for one list computed by the same call. The plan collapses them into Repositories.</td></tr>
-<tr><td>Why one Machine leaves a repository out</td><td><code>RepositoryRegistration.sentence</code>, written on the reporting Machine, shown verbatim everywhere</td><td>Aligned in shape. Two of the sentences say "this Machine's portfolio"; see below.</td></tr>
-<tr><td>Portfolio: the Desktop view of all Work</td><td><code>ViewAddress.Place.portfolio</code>, and also config key <code>portfolio</code>, <code>portfolio.get/set</code>, Rust <code>Portfolio</code> (the repository list)</td><td>Overloaded in code. This Task clears the prose; the identifiers stay (finding 2).</td></tr>
+<tr><th>Domain concept</th><th>Code at HEAD</th><th>Verdict</th></tr>
+<tr><td>Set aside: a repository no Machine holds a current checkout or execution for</td><td><code>FleetState.set_aside</code>, <code>Set aside (N)</code> in the CLI, <strong>N set aside</strong> in Desktop</td><td>Aligned. Its contract comment no longer leans on a Desktop label.</td></tr>
+<tr><td>The repositories still shown (the complement of set aside)</td><td><strong>Go → Repositories</strong> and <code>PortfolioScope.repositories</code> / <code>"Repositories"</code></td><td>Aligned. One name, and the window builds its rows from the same <code>portfolioRows</code> call at the default scope.</td></tr>
+<tr><td>Why one Machine leaves a repository out</td><td><code>RepositoryRegistration.sentence</code>, written on the reporting Machine, shown verbatim</td><td>Aligned. Both <code>not_selected</code> sentences read true under any Machine's label.</td></tr>
+<tr><td>Portfolio: the Desktop view of all Work</td><td><code>ViewAddress.Place.portfolio</code>, and also config key <code>portfolio</code>, <code>portfolio.get/set</code>, Rust <code>Portfolio</code> (the repository list)</td><td>Still overloaded in identifiers. Prose is clean; the rename is a separate outcome (finding 1).</td></tr>
 </table>
 
-<h2>Biggest mismatch: "this Machine's" in a sentence other Machines display</h2>
-<p>The plan replaced "portfolio" but kept "this Machine's". The sentence is written by the Machine that owns the checkout and is never shown without that Machine's label. The CLI groups several Machines under one sentence, and Desktop appends the Machine name. The sibling sentences in the same function name no Machine at all.</p>
+<h2>Biggest mismatch, now closed: one list with two names</h2>
 <lf-component name="before-after">
 <div slot="before">
-<p>Plan as written</p>
-<pre>loopflow — Not in this Machine's manual list (~/src/loopflow). (laptop, mini-heart)</pre>
-<pre>Removed from this Machine's repositories (~/src/old) · mini-heart</pre>
+<p>On <code>origin/main</code></p>
+<pre>Portfolio scope switch:  Projects │ All records
+Go menu:                 Repositories
+loopflow — Not in this Machine's portfolio (~/src/loopflow). (laptop, mini-heart)</pre>
 </div>
 <div slot="after">
-<p>Plan after this review (proposed, not built)</p>
-<pre>loopflow — Not in the manual list (~/src/loopflow). (laptop, mini-heart)</pre>
-<pre>Removed from Repositories (~/src/old) · mini-heart</pre>
+<p>At HEAD</p>
+<pre>Portfolio scope switch:  Repositories │ All records
+Go menu:                 Repositories
+loopflow — Not in the manual list (~/src/loopflow). (laptop, mini-heart)</pre>
 </div>
 </lf-component>
-<p>Where the sentences are written, beside their Machine-neutral siblings:</p>
-<lf-file path="rust/loopflow-execution/src/ops/machine_state.rs" lines="116-146"></lf-file>
-<p>How the CLI prints one sentence for several Machines:</p>
-<lf-file path="rust/loopflow/src/lf/commands/work.rs" lines="449-467"></lf-file>
-<p>How Desktop appends the reporting Machine:</p>
-<lf-file path="swift/LoopflowMac/Work/WorkOutlinerTable.swift" lines="45-48"></lf-file>
-<p>Applied to <code>.lf/scratch/plan.md</code>. The one place the old wording read better is the local error, which now says "Removed from Repositories (path). Choose Add repo in Repositories or run …".</p>
+<p>The scope label and its stored word:</p>
+<lf-diff path="swift/LoopflowMac/Work/WorkOutlinerView.swift"></lf-diff>
+<lf-diff path="swift/LoopflowMac/Work/WorkTreeProjection.swift" lines="281-292"></lf-diff>
+<p>The two sentences, beside siblings that name no Machine:</p>
+<lf-diff path="rust/loopflow-execution/src/ops/machine_state.rs" lines="120-132"></lf-diff>
+<lf-diff path="rust/loopflow-execution/src/repository/location.rs" lines="150-156"></lf-diff>
+<p>The window and the scope share one source, so they cannot drift:</p>
+<lf-diff path="swift/LoopflowMac/Repositories/RepositoriesStore.swift" lines="46-60"></lf-diff>
+
+<h2>Checked at HEAD</h2>
+<ul>
+<li>No tracked file outside <code>release/</code> says "Machine's portfolio" or "its portfolio"; no <code>"Projects"</code> literal remains under <code>swift/LoopflowMac</code>; no doc uses <strong>Projects</strong> for the scope.</li>
+<li>No reader branches on which cause produced <code>not_selected</code>. The standing is written in <code>ops/machine_state.rs</code> and only displayed; the <code>checkout_missing</code> refusal reaches <code>removed_sentence</code> through the registration, not through the standing. The earlier unverified note is retired.</li>
+<li>Wire keys, <code>standing</code> values, RPC names and the config key are untouched, so nothing here is hard to undo.</li>
+</ul>
+<p>Left to gate and CI: the affected Rust and Swift suites after the last commit (the focused runs recorded in scratch predate the Swift-only compress commit by minutes).</p>
 
 <h2>Findings</h2>
 
-<lf-component name="decision" id="f1" title="1. Standing sentences drop “this Machine's”" recommendation="Fix here">
-<p><em>This work.</em> Applied to the plan: <code>Not in the manual list ({path}).</code> and <code>Removed from Repositories ({path}).</code> Reversible string choice; the alternative is recorded as question 3 in <code>.lf/scratch/questions.md</code>.</p>
+<lf-component name="decision" id="f1" title="1. `portfolio` still names the repository list in config, RPC, and Rust" recommendation="File Task">
+<p><em>Separate outcome.</em> A person now reads "Portfolio" only as the view of Work, then types <code>lf config set --global portfolio '{mode: manual, …}'</code> to edit the Repositories list. Renaming the key to <code>repositories</code> touches a file released <code>lf</code> reads, so it is staged: accept both, wait, drop the old key. About one medium PR plus a later removal.</p>
 </lf-component>
 
-<lf-component name="decision" id="f2" title="2. SetAside's contract comment was defined by a Desktop label" recommendation="Fix here">
-<p><em>This work.</em> The schema description reads "which repositories Projects leaves out", and the plan's rewrite was "the Repositories scope leaves out". Mobile and the CLI read this field and have no such scope. The plan now defines it on its own terms: no Machine reports a current checkout or execution under the repository.</p>
-<lf-file path="rust/loopflow-model/src/contract/machine_state.rs" lines="73-83"></lf-file>
+<lf-component name="decision" id="f2" title="2. `case repositories = &quot;projects&quot;` keeps a stored word that disagrees with its meaning" recommendation="Drop">
+<p><em>This work, accepted.</em> A failed decode deletes the whole preferences file, so changing the stored word would reset every saved layout once. Remove the alias when the file next changes shape for another reason.</p>
 </lf-component>
 
-<lf-component name="decision" id="f3" title="3. `portfolio` still names the repository list in config, RPC, and Rust" recommendation="File Task">
-<p><em>Separate outcome.</em> After this Task a person reads "Portfolio" only as the view of Work, then types <code>lf config set --global portfolio '{mode: manual, …}'</code> to edit the Repositories list. Renaming the key to <code>repositories</code> touches a file released <code>lf</code> reads, so it is staged: accept both, wait, drop the old key. About one medium PR plus a later removal. Recorded under Deferred findings.</p>
+<lf-component name="decision" id="f3" title="3. “Repositories │ All records” reads as two kinds of thing" recommendation="Drop">
+<p><em>Note.</em> The label follows recorded direction (match the window). The domain pair is set aside and its complement, so a single <strong>Show set aside</strong> toggle would say it more exactly. Reversible.</p>
 </lf-component>
 
-<lf-component name="decision" id="f4" title="4. `case repositories = &quot;projects&quot;` keeps a stored word that disagrees with its meaning" recommendation="Drop">
-<p><em>This work, accepted as planned.</em> A failed decode deletes the whole preferences file, so changing the stored word would reset every saved layout once. The alias is one line. Remove it when the file next changes shape for another reason.</p>
-<lf-file path="swift/LoopflowMac/Work/DesktopPreferencesStore.swift" lines="65-73"></lf-file>
-</lf-component>
-
-<lf-component name="decision" id="f5" title="5. “Repositories │ All records” reads as two kinds of thing" recommendation="Drop">
-<p><em>Note.</em> The label follows recorded direction (match the window). The domain pair is set aside and its complement, so a single <strong>Show set aside</strong> toggle would say it more exactly. Reversible; left for ship-review.</p>
+<lf-component name="decision" id="f4" title="4. Top-level “project” in the sidebar tree and docs means repository" recommendation="File Task">
+<p><em>Separate outcome.</em> <code>projectCatalog</code>, <code>projectLabels</code> and the docs' <code>project → area → Work</code> use a word that also names the Project a Task belongs to. Naming-only; size depends on how many snapshots and docs carry it.</p>
 </lf-component>
 
 <h2>Open questions</h2>
-<p>None blocks the build. Nothing here is irreversible: wire keys, enum values, RPC names, and the config key are untouched. The questions in <code>.lf/scratch/questions.md</code> (scope label, a non-repository top-level row, sentence wording, stored preference word, "project" in the sidebar tree) are all string or naming choices with the taken option recorded.</p>
-<p>Unchecked: whether any non-repository Work sits at the top level of a real store (question 2), and whether any reader needs to tell the two <code>not_selected</code> causes apart without parsing the sentence.</p>
+<p>None blocks shipping. Unchecked: whether any non-repository Work sits at the top level of a real store, where it would appear under a segment titled Repositories (question 2 in <code>.lf/scratch/questions.md</code>).</p>

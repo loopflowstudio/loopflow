@@ -212,8 +212,9 @@ Built in `17694be79` with docs in `f3705a4cf`. Focused Rust and Swift checks pas
 
 ## Deferred findings
 
-Plan review, 2026-12-26 (`.lf/scratch/concept-review.html`). None blocks this
-Task; each is for `ship-review` to keep, file, or drop.
+Built review at `2b376ae54`, 2026-12-26 (`.lf/scratch/concept-review.html`): the
+outcome holds and no finding met the `## Review targets` bar. Each item below
+is for `ship-review` to keep, file, or drop.
 
 - **`portfolio` still names two things in code.** After this Task, prose has
   one meaning (the Desktop view of Work), but the config key `portfolio`, RPCs
@@ -232,6 +233,9 @@ Task; each is for `ship-review` to keep, file, or drop.
   with its meaning. Accepted: the alternative deletes every saved Desktop
   layout once. Drop the alias whenever `desktop-preferences.json` next changes
   shape for another reason.
-- **Note (unverified):** `NotSelected` carries two causes (manual-list
-  exclusion, removed registration) told apart only by sentence. Whether any
-  reader needs to branch on the cause was not checked.
+- **Checked:** no reader branches on which cause produced `not_selected`
+  (manual-list exclusion or removed registration); the standing is only
+  displayed, and `checkout_missing` reaches `removed_sentence` through the
+  registration.
+- **Left to gate/CI:** affected Rust and Swift suites after the Swift-only
+  compress commit `2b376ae54`.

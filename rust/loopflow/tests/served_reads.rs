@@ -252,7 +252,7 @@ fn describe_prints_the_protocol_with_no_server_and_no_store() {
 
 #[test]
 fn machines_state_keeps_stale_checkouts_set_aside_after_restart() {
-    use loopflow_execution::machine::{client::Connection, ssh::sh_quote};
+    use loopflow_execution::machine::{client::Connection, socket_path_at, ssh::sh_quote};
     use loopflow_execution::store::{machines, opening::open_ephemeral};
     use loopflow_storage::test_fixture::{bind_repository, repository};
     use loopflow_test_support::MachineServer;
@@ -285,6 +285,23 @@ fn machines_state_keeps_stale_checkouts_set_aside_after_restart() {
     };
     let server = MachineServer::start_with_path(lf, &laptop, &path);
     let peer_server = MachineServer::start(lf, &mini);
+    // The peer can answer status before its background identity read finishes.
+    let socket = socket_path_at(&mini).unwrap();
+    let deadline = std::time::Instant::now() + Duration::from_secs(20);
+    while !Connection::open_at(&socket).ok().is_some_and(|connection| {
+        connection
+            .welcome()
+            .machine
+            .as_ref()
+            .and_then(|machine| machine["id"].as_str())
+            == Some(peer.as_str())
+    }) {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "Mini did not advertise its Machine identity"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
     let known = json!({"state":"known", "repositories":[stale]});
     let live = cli(&["machine", "state", "--json"]);
     assert_eq!(live["set_aside"], known);

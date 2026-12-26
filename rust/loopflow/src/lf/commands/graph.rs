@@ -644,21 +644,6 @@ fn carry_placed_task(cli: &Cli, task: Task, start: TaskRunStart, json: bool) -> 
         }
         Ok(())
     };
-    let announce_running = |run, merges, graph_process: LfProcessId, log| {
-        let store = block_on(open_graph_store())?;
-        let run_id = store
-            .sqlite
-            .run_id_for_attempt(&graph_process)?
-            .context("the registered attempt must belong to a Run")?;
-        announce(&TaskRun::Running {
-            issue: issue.clone(),
-            run,
-            merges,
-            run_id,
-            graph_process,
-            log,
-        })
-    };
     let (step, merges, cursor) = match start {
         TaskRunStart::Run {
             step,
@@ -666,26 +651,24 @@ fn carry_placed_task(cli: &Cli, task: Task, start: TaskRunStart, json: bool) -> 
             interrupt_cursor,
         } => (step, merges, interrupt_cursor),
         TaskRunStart::Waiting(step) => return announce(&TaskRun::Waiting { issue, step }),
-        TaskRunStart::Live {
-            run,
-            merges,
-            graph_process,
-        } => {
-            let log =
-                loopflow_execution::process::launch_log::graph_log_path(graph_process.as_str());
-            return announce_running(run, merges, graph_process, Some(log));
-        }
         TaskRunStart::Ended => return announce(&TaskRun::Ended { issue }),
     };
     // This process carries the run; its Graph process writes where the
     // Task stopped. A run that never arrives leaves the Task to start it again.
     run_task_graph_for(cli, &task, &step, cursor, &mut |graph, log| {
-        announce_running(
-            step.clone(),
+        let store = block_on(open_graph_store())?;
+        let run_id = store
+            .sqlite
+            .run_id_for_attempt(graph)?
+            .context("the registered attempt must belong to a Run")?;
+        announce(&TaskRun::Running {
+            issue: issue.clone(),
+            run: step.clone(),
             merges,
-            graph.clone(),
-            log.map(Path::to_path_buf),
-        )
+            run_id,
+            graph_process: graph.clone(),
+            log: log.map(Path::to_path_buf),
+        })
     })?;
     Ok(loopflow_execution::ops::task::task_run_finished(&task)?)
 }

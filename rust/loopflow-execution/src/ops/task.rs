@@ -786,13 +786,6 @@ pub enum TaskRunStart {
         interrupt_cursor: i64,
     },
     Waiting(String),
-    /// A person asked for auto while the Task's run was live: auto is on, and
-    /// that run carries on.
-    Live {
-        run: String,
-        merges: bool,
-        graph_process: loopflow_model::id::LfProcessId,
-    },
     /// Nothing remained: the Task reached `end`.
     Ended,
 }

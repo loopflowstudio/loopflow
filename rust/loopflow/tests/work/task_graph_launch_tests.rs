@@ -2,6 +2,7 @@ use crate::test_linear_input::SeedLinear;
 use crate::test_support as support;
 use loopflow_execution::test_support::task_graph::{hold_build_jobs, holding_claude, worker_job};
 use loopflow_harness::HarnessKind;
+use loopflow_storage::graph_process::ExecutionStart;
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -2664,13 +2665,9 @@ assert paused.returncode == 0, paused.stderr"#,
     assert_eq!(task.state(), "done");
 }
 
-#[test]
-fn auto_off_while_held_at_a_landing_cursor_waits_when_run() {
+fn landing_carrier(start: ExecutionStart) -> GraphTask {
     use loopflow_execution::task_graph::CapturedGraph;
     use loopflow_model::id::{LfProcessId, TraceId};
-    use loopflow_storage::graph_process::ExecutionStart;
-    use loopflow_storage::process::Starter;
-    use loopflow_storage::sqlite::{Auto, AutoState};
 
     let task = GraphTask::new();
     task.repo
@@ -2682,50 +2679,78 @@ fn auto_off_while_held_at_a_landing_cursor_waits_when_run() {
     let id = &task.registered.task.id;
     loopflow_execution::store::task_work::take_up_task_graph(sqlite, id, &captured).unwrap();
 
+    sqlite.set_task_graph_step(id, "start").unwrap();
+    let carrier = LfProcessId::new();
+    {
+        let conn = sqlite.conn.lock().unwrap();
+        conn.execute(
+            "INSERT INTO processes(id,trace_id,started_at) VALUES(?1,?2,1)",
+            rusqlite::params![carrier, TraceId::new()],
+        )
+        .unwrap();
+    }
+    let cursor = captured.find("land").unwrap().cursor();
+    assert!(sqlite
+        .start_task_graph_run(
+            id,
+            loopflow_storage::sqlite::task_work::TaskGraphClaim {
+                graph: &serde_json::to_string(&captured).unwrap(),
+                step: "start",
+                stopped: None,
+                arrival: None,
+            },
+            (&serde_json::to_string(&cursor).unwrap(), None),
+            (&carrier, &start),
+        )
+        .unwrap());
+    task
+}
+
+#[test]
+fn auto_on_before_graph_registration_keeps_the_carrier() {
+    let pid = std::process::id();
+    let task = landing_carrier(ExecutionStart {
+        pid: Some(pid),
+        os_started_at: loopflow_execution::process::os_process::process_started_at(pid).unwrap(),
+        ..ExecutionStart::reserved(loopflow_storage::rows::now_unix())
+    });
+    let live = task.served_auto_on();
+    assert_eq!(live["execution"]["auto"], true, "{live}");
+    assert!(support::recorded_graphs(task.home.path()).is_empty());
+    let sqlite = &task.registered.store.sqlite;
+    let row = sqlite
+        .task_graph_row(&task.registered.task.id)
+        .unwrap()
+        .unwrap();
+    let (_, carrier) = row.run.unwrap();
+    assert_eq!(carrier.pid, Some(pid));
+}
+
+#[test]
+fn auto_off_while_held_at_a_landing_cursor_waits_when_run() {
+    use loopflow_storage::process::Starter;
+    use loopflow_storage::sqlite::{Auto, AutoState};
+
+    let task = landing_carrier(ExecutionStart::reserved(1));
+    let sqlite = &task.registered.store.sqlite;
+    let id = &task.registered.task.id;
     let person = Starter::Person {
         name: Some("Maya".into()),
     };
-    let seed_paused_cursor = |step: &str| {
-        sqlite.set_task_graph_step(id, "start").unwrap();
-        let carrier = LfProcessId::new();
-        {
-            let conn = sqlite.conn.lock().unwrap();
-            conn.execute(
-                "INSERT INTO processes(id,trace_id,started_at) VALUES(?1,?2,1)",
-                rusqlite::params![carrier, TraceId::new()],
-            )
-            .unwrap();
-        }
-        let cursor = captured.find(step).unwrap().cursor();
-        assert!(sqlite
-            .start_task_graph_run(
-                id,
-                loopflow_storage::sqlite::task_work::TaskGraphClaim {
-                    graph: &serde_json::to_string(&captured).unwrap(),
-                    step: "start",
-                    stopped: None,
-                    arrival: None,
-                },
-                (&serde_json::to_string(&cursor).unwrap(), None),
-                (&carrier, &ExecutionStart::reserved(1)),
-            )
-            .unwrap());
-        sqlite
-            .set_task_auto(
-                id,
-                &Auto {
-                    state: AutoState::On,
-                    at: 1,
-                    by: person.clone(),
-                },
-                false,
-            )
-            .unwrap();
-        sqlite.begin_task_pause(id, &person, Vec::new()).unwrap();
-        sqlite.settle_task_pause(id, false).unwrap();
-    };
+    sqlite
+        .set_task_auto(
+            id,
+            &Auto {
+                state: AutoState::On,
+                at: 1,
+                by: person.clone(),
+            },
+            false,
+        )
+        .unwrap();
+    sqlite.begin_task_pause(id, &person, Vec::new()).unwrap();
+    sqlite.settle_task_pause(id, false).unwrap();
 
-    seed_paused_cursor("land");
     let before_off = task.graph();
     assert_eq!(
         before_off["control"],
@@ -4401,7 +4426,7 @@ fn merges_warning_follows_reachable_landing_steps() {
         crossing_land.text
     );
 
-    // Turning auto on while a landing Graph is live reports `merges:`.
+    // Turning auto off again before landing still holds the live Run.
     let turns = stand_ins(&task).len();
     fs::write(task.home.path().join("hold"), "").unwrap();
     let mut first = command(

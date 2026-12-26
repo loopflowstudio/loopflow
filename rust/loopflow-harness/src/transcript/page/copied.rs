@@ -1,7 +1,13 @@
 //! Collected turns have no provider offsets. Use the turn and item ordinals
 //! within one immutable collection as their record and part.
-use super::*;
-use crate::transcript::{tool_effect, tool_subject, Turn, Turns};
+use super::{
+    assemble, item_text, text_chunk, Cursor, CursorExpired, CursorKind, PageRequest,
+    RawTranscriptPage, Seal, SourceStamp, TextLengths,
+};
+use crate::transcript::{tool_effect, tool_subject, BuiltTurn, Position, Turn, TurnItem, Turns};
+use anyhow::Result;
+use loopflow_model::chat::types::ConversationItem;
+use loopflow_model::contract::{TranscriptItemChunk, TranscriptText, TranscriptWindow};
 
 fn position(turns: &[Turn], generation: u64, cursor: Cursor) -> Result<Position, CursorExpired> {
     let at = cursor.position;

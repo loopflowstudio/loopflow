@@ -143,8 +143,6 @@ No end-user guide changes are needed for this cleanup (`docs/surfaces.md:1447-14
 For `ship-review`. None blocks this change.
 
 - **Desktop and Mobile word the same Run differently.** A failed stopped Run reads `Failed` on Desktop (`swift/LoopflowMac/Work/WorkOutlinerView.swift:25`) and `Stopped` in failure ink on Mobile (`TaskRowStatus.word`); idle is blank on Desktop and `Idle` on Mobile. Predates this branch; `ThemeCard` now also says `Failed`. Separate outcome: put the word on `WorkExecution` in Rust (wire field, Swift mirror, DTO fixture) and delete both Swift mappings. Needs a decision on `Failed` versus `Stopped`.
-- **`DESIGN.md:142`** StatusDot bullet lost the bold lead-in its sibling bullets have. One-line fix in this work.
-
 - **`docs/surfaces.md:1447-1450`** still tells readers that typing "dismisses finished and error reports". The reducer does, but no Desktop surface shows those reports (true before this change too). Rewriting it means deciding what OSC 7501 promises a person; belongs with `LOO-1149`. Cost: one paragraph once that is decided.
 - **Rust `SelectionState::{Available, Busy, Blocked, Error}`** (`rust/loopflow-execution/src/store/selections.rs`, read by `rust/loopflow/src/lf/commands/waves.rs`) is the CLI twin of the vocabulary deleted here. Retiring it changes `lf` filter behaviour; tracked under `LOO-1149`.
 - **Bare blocked sentence.** `"Open the terminal to respond."` sits above an `Open TUI` button. Alternative: banner with title and button, no sentence, at the cost of `ask` no longer being a plain `String?`. Kept the plan's choice.

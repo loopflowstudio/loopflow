@@ -1,8 +1,22 @@
-at: efa0b1b01cd6088e5e506a785bcb42e4ad8e423a
+at: 2be884f5d482a09077857e996c9788903715f5e7
 first:
   - path: swift/Loopflow/Models/ProgramStatus.swift
-    why: The single status enum Task rows now use
-  - path: swift/LoopflowDesign/Signals/StatusDot.swift
-    why: Replaces StatusMark
+    why: Wire-only ProgramStatusState and blockedPrompt formatter
+  - path: swift/LoopflowMac/Work/WorkSessionDeckView.swift
+    why: Sole UI reader for blocked terminal prompts
   - path: swift/Loopflow/Design/TaskRow.swift
-    why: Row rendering folded onto one enum
+    why: Three-case TaskRowStatus enum replacing mixed vocabularies
+  - path: swift/LoopflowDesign/Signals/StatusDot.swift
+    why: StatusDot replaces deleted StatusMark phrase view
+  - path: swift/LoopflowDesign/Tokens/WorkTone.swift
+    why: Drops unused running and done tones
+  - path: swift/LoopflowMac/Views/ThemeChooser.swift
+    why: Theme swatch words aligned to Run status
+  - path: swift/Loopflow/Models/WorkStatus.swift
+    why: Deletes orphaned TaskState and SessionRecord.statusLabel
+  - path: swift/Loopflow/Models/SessionRecord.swift
+  - path: swift/Loopflow/Models/Contract/SessionContract.swift
+  - path: DESIGN.md
+    why: Design docs updated for StatusDot only
+  - path: docs/view-ontology.md
+  - path: swift/README.md

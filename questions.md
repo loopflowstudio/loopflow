@@ -28,3 +28,5 @@ Concept review (plan pass) replaced choices 1-3 below. Each is reversible; the p
 7. The CLI wait sentence includes both commands because `work update` alone does not resume a parked Run. Use “to review and continue” after the literal checkpoint name.
 8. An exact-generation reply uses `run.answer`, which carries a party but no batch mode. Reject `-b` there rather than silently recording a personal review. `lf -b run <WORK>` retains its batch behavior.
 9. Live and ended Runs both skip launch. Return whether to start from on_before_run and drop Settled entirely. The caller still distinguishes missing Work, and pending completion settles before returning.
+
+10. Compression keeps the off mark and checkpoint rules unchanged. The short getting-started guide links to orchestration for landing exits, so the exact commands live in one walkthrough.

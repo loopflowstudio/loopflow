@@ -1,0 +1,16 @@
+   Compiling loopflow v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/loo-1010-auto-off-means/rust/loopflow)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 10.08s
+     Running unittests src/lib.rs (target/debug/deps/loopflow-fe4fb2aebcede722)
+
+running 6 tests
+test task_graph_launch_tests::auto_off_while_held_at_a_landing_cursor_waits_when_run ... ok
+test task_graph_launch_tests::auto_off_sticks_through_a_headless_relaunch ... ok
+test task_graph_launch_tests::auto_off_fenced_answer_survives_pause_and_resume ... ok
+test task_graph_launch_tests::auto_off_lands_once_a_person_takes_a_checkpoint_after_it ... ok
+test task_graph_launch_tests::auto_off_holds_after_a_stand_in_or_a_later_off has been running for over 60 seconds
+test task_graph_launch_tests::auto_off_kills_nothing_and_its_run_carries_on has been running for over 60 seconds
+test task_graph_launch_tests::auto_off_kills_nothing_and_its_run_carries_on ... ok
+test task_graph_launch_tests::auto_off_holds_after_a_stand_in_or_a_later_off ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 737 filtered out; finished in 109.89s
+

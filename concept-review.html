@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Concept review: auto off (LOO-1010), plan pass</title>
+<title>Concept review: auto off (LOO-1010), built pass 1</title>
 <style>
 /* Loopflow repository review page theme (DESIGN.md / Loopflow Light & Dark tokens). */
 :root {
@@ -1076,110 +1076,95 @@ button.lf-btn-quiet[aria-pressed="true"] {
 </head>
 <body>
 <main class="lf-page">
-<h1>Concept review: auto off (LOO-1010), plan pass</h1>
-<p>Area: a Task's auto setting, its checkpoints, and the wait before a merging step, for one person running Tasks on a laptop with operator Sessions and Desktop or Mobile alongside. No code exists on this branch yet; this reviews <code>.lf/scratch/plan.md</code> against <code>HEAD</code> and has already rewritten the plan. Three choices below are reversible and were made without asking.</p>
+<h1>Concept review: auto off (LOO-1010), built pass 1</h1>
+<p>Area: a Task's auto setting, its checkpoints, and the wait before a merging step, for one person running Tasks on a laptop with Desktop or Mobile alongside and agent Sessions that keep Tasks moving. Reviewed at <code>8020943dc</code> against base <code>455993f73</code>. Verdict: the code now carries one rule for off and the three passes hold. Nothing here blocks; five findings go to <code>ship-review</code>.</p>
 
 <h2>Domain and code</h2>
 <table>
-<thead><tr><th>Domain concept</th><th>In code today</th><th>Verdict</th></tr></thead>
+<thead><tr><th>Domain concept</th><th>In code at HEAD</th><th>Verdict</th></tr></thead>
 <tbody>
-<tr><td>Auto: on, off, or never set, with who and when</td><td><code>task_auto</code> row: <code>Auto { state, at, by }</code></td><td>Matches. <code>at</code> has no reader yet; the new rule gives it one.</td></tr>
-<tr><td>A checkpoint, who it is for, who answered it</td><td><code>run_steps</code> stop row; <code>CheckpointParty { Person, Session }</code> as derived addressee and stored answerer</td><td>Matches, but only for checkpoints that parked.</td></tr>
-<tr><td>Auto standing in at a checkpoint</td><td><code>continue_at_breakpoint</code> returns <code>true</code>; nothing is written</td><td>No record. This is the gap the Task has to fill.</td></tr>
-<tr><td>Off: "you take the interactive steps"</td><td>Two readers: not standing in at checkpoints, and <code>stopped_landing</code> waiting at every merging step regardless of what a person did</td><td>The mismatch the Task names.</td></tr>
-<tr><td>Config <code>auto: on</code></td><td><code>config::AutoDefault</code>, written once at take-up as <code>Starter::Config</code></td><td>Code says default; the brief wants it to track the config line. Undecided, see finding 3.</td></tr>
+<tr><td>Auto: on, off, or never set, with who and when</td><td><code>task_auto</code> row, <code>Auto { state, at, by }</code>, now carried whole on <code>TaskGraphRow.auto</code> and <code>TaskDetailFacts.auto</code></td><td>Matches. <code>at</code> gained its reader and a second job: see finding 4.</td></tr>
+<tr><td>Off: a checkpoint is taken after it before anything merges</td><td><code>ExecutionCursor::stops_at_landing</code>: off and <code>reviewed_off_at != Some(off.at)</code></td><td>Matches. One predicate, read by the live Run (<code>stopped_landing</code>), admission (<code>initial_run</code>), the <code>merges:</code> line, the board (<code>ships_before_review</code>) and the paused sentence.</td></tr>
+<tr><td>Taking a checkpoint</td><td><code>select_task_run_at</code> writes the off mark onto the cursor when the answerer is a person or the checkpoint's addressee and the continue is not <code>-b</code></td><td>Matches the rule. The answer row beside it does not: see the mismatch below.</td></tr>
+<tr><td>Standing in at a checkpoint</td><td>Runner clears <code>reviewed_off_at</code> when <code>continue_at_breakpoint</code> passes; <code>-b</code> and non-addressee Sessions pass <code>None</code>; an <code>iterate</code> answer clears it</td><td>Matches. The last checkpoint on the path decides.</td></tr>
+<tr><td>A Task standing at <code>land</code> with no Run</td><td><code>TaskGraph::landing_stop</code> and the <code>Waiting at land: auto is off.</code> sentence read plain off, not the cursor</td><td>Matches, by a fact worth knowing: a Task standing <code>At</code> a step has no cursor, so no review survives there and the next start does wait.</td></tr>
+<tr><td>Turning auto on while a Run is live</td><td><code>on_before_run</code> returns <code>bool</code> from <code>carrier_may_run</code>; the 30 s poll, <code>Settled</code> and <code>TaskRunStart::Live</code> are gone</td><td>Matches. The carrier is the owner; nothing waits for Graph registration.</td></tr>
+<tr><td>Why a Run is not executing</td><td><code>TaskExecutionSnapshot.reason</code>; <code>outlook</code> left the wire. Swift reads only <code>SessionRecord.outlook</code>.</td><td>Matches.</td></tr>
 </tbody>
 </table>
 
-<h2>Biggest mismatch: a second "who took it"</h2>
-<p>The plan added <code>BreakpointTaker { Person, StandIn }</code> to the cursor. Continuing a parked checkpoint already writes who answered, in the same transaction:</p>
-<div class="lf-codeblock" data-path="rust/loopflow-execution/src/ops/run/legacy.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/ops/run/legacy.rs</span><span class="lf-codeblock-range">:58-74</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="58"><td class="lf-ln lf-ln-single">58</td><td>    // Continuing a parked checkpoint answers it; `--from` jumps instead.</td></tr>
-<tr class="lf-code-row" data-line="59"><td class="lf-ln lf-ln-single">59</td><td>    let answerer = if arrival.is_some() &amp;&amp; opts.from.is_none() {</td></tr>
-<tr class="lf-code-row" data-line="60"><td class="lf-ln lf-ln-single">60</td><td>        Some((</td></tr>
-<tr class="lf-code-row" data-line="61"><td class="lf-ln lf-ln-single">61</td><td>            crate::store::machines::local_machine(sqlite)</td></tr>
-<tr class="lf-code-row" data-line="62"><td class="lf-ln lf-ln-single">62</td><td>                .map_err(task::task_error)?</td></tr>
-<tr class="lf-code-row" data-line="63"><td class="lf-ln lf-ln-single">63</td><td>                .id,</td></tr>
-<tr class="lf-code-row" data-line="64"><td class="lf-ln lf-ln-single">64</td><td>            crate::journal::caller_session_id(),</td></tr>
-<tr class="lf-code-row" data-line="65"><td class="lf-ln lf-ln-single">65</td><td>        ))</td></tr>
-<tr class="lf-code-row" data-line="66"><td class="lf-ln lf-ln-single">66</td><td>    } else {</td></tr>
-<tr class="lf-code-row" data-line="67"><td class="lf-ln lf-ln-single">67</td><td>        None</td></tr>
-<tr class="lf-code-row" data-line="68"><td class="lf-ln lf-ln-single">68</td><td>    };</td></tr>
-<tr class="lf-code-row" data-line="69"><td class="lf-ln lf-ln-single">69</td><td>    let answer = answerer.as_ref().map(|(from, by)| ArrivalAnswer {</td></tr>
-<tr class="lf-code-row" data-line="70"><td class="lf-ln lf-ln-single">70</td><td>        value: opts</td></tr>
-<tr class="lf-code-row" data-line="71"><td class="lf-ln lf-ln-single">71</td><td>            .decision</td></tr>
-<tr class="lf-code-row" data-line="72"><td class="lf-ln lf-ln-single">72</td><td>            .map_or(super::checkpoint::CONTINUE, |decision| decision.as_str()),</td></tr>
-<tr class="lf-code-row" data-line="73"><td class="lf-ln lf-ln-single">73</td><td>        from,</td></tr>
-<tr class="lf-code-row" data-line="74"><td class="lf-ln lf-ln-single">74</td><td>        by: by.as_ref(),</td></tr>
-</tbody></table></div></div>
-<p>So <code>lf -b run</code> on a parked checkpoint would store "answered by person" in <code>run_steps</code> and <code>StandIn</code> on the cursor. And the plan's only reader was <code>last_breakpoint != Some(Person)</code>: <code>None</code> and <code>StandIn</code> behave the same, so the enum carried one bit.</p>
-<p>It also dropped a case. Take <code>review</code> yourself, then say <code>lf work update X --auto off --reason "hold PR"</code> while <code>reflect</code> runs. Off disarms the GitHub merge; under the plan the Run reaches <code>land</code>, sees a person-taken checkpoint, and arms it again.</p>
+<h2>Review targets</h2>
+<p><code>plan.md</code> named none. The plan's headless acceptance slice stands in for them:</p>
+<table>
+<thead><tr><th>Slice step</th><th>Evidence</th><th></th></tr></thead>
+<tbody>
+<tr><td>2-3. Off, park at <code>review</code>, person continues, lands with auto still off</td><td><code>auto_off_lands_once_a_person_takes_a_checkpoint_after_it</code></td><td>met</td></tr>
+<tr><td>Review survives pause and resume</td><td><code>auto_off_fenced_answer_survives_pause_and_resume</code></td><td>met</td></tr>
+<tr><td>4-6. Stand-in by auto, by <code>-b</code>, by another Session; off said after your own review</td><td><code>auto_off_holds_after_a_stand_in_or_a_later_off</code> (four cases, each asserts the wait names <code>--from review</code>)</td><td>met</td></tr>
+<tr><td>7. Flow with no checkpoint waits at <code>land</code></td><td><code>auto_off_sticks_through_a_headless_relaunch</code></td><td>met</td></tr>
+<tr><td>Live carrier before Graph registration</td><td><code>auto_on_before_graph_registration_keeps_the_carrier</code></td><td>met</td></tr>
+<tr><td>Unplaced Task shows auto in both status commands</td><td><code>unplaced_task_shows_auto_in_status_and_work_show</code></td><td>met</td></tr>
+</tbody>
+</table>
+<p>Rerun in this pass: <code>cargo test -p loopflow --lib task_graph_launch_tests::auto_off_</code>, log in <code>.lf/scratch/tests-review.log</code>.</p>
 
+<h2>Biggest mismatch: two records of who took the checkpoint</h2>
+<p>The plan said "taken" is defined from the answer row's <code>CheckpointParty</code>. In code it is defined one call earlier, and the two can disagree. <code>lf -b run INF-1</code> from a terminal at a parked <code>review</code>:</p>
 <div class="lf-before-after">
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">Before</div>
     
-<p><strong>Plan as written</strong></p>
-<pre>enum BreakpointTaker { Person, StandIn }
-cursor.last_breakpoint: Option&lt;BreakpointTaker&gt;
-
-stops_at_landing(auto) =
-    auto == Off &amp;&amp; last_breakpoint != Some(Person)
-
-continue_run: StandIn if -b || auto == On, else Person
-              (an agent Session's `lf run` is Person)</pre>
-<p>Took review, then off: lands.<br>Operator Session runs <code>lf run X</code> at your parked review, auto off: lands.</p>
+<p><strong>The cursor says nobody reviewed</strong></p>
+<div class="lf-codeblock" data-path="rust/loopflow-execution/src/ops/run/legacy.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/ops/run/legacy.rs</span><span class="lf-codeblock-range">:38-47</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="38"><td class="lf-ln lf-ln-single">38</td><td>    let by = crate::journal::caller_session_id();</td></tr>
+<tr class="lf-code-row" data-line="39"><td class="lf-ln lf-ln-single">39</td><td>    let selection = task::select_task_run_at(</td></tr>
+<tr class="lf-code-row" data-line="40"><td class="lf-ln lf-ln-single">40</td><td>        store,</td></tr>
+<tr class="lf-code-row" data-line="41"><td class="lf-ln lf-ln-single">41</td><td>        &amp;task,</td></tr>
+<tr class="lf-code-row" data-line="42"><td class="lf-ln lf-ln-single">42</td><td>        definitions,</td></tr>
+<tr class="lf-code-row" data-line="43"><td class="lf-ln lf-ln-single">43</td><td>        opts,</td></tr>
+<tr class="lf-code-row" data-line="44"><td class="lf-ln lf-ln-single">44</td><td>        merges,</td></tr>
+<tr class="lf-code-row" data-line="45"><td class="lf-ln lf-ln-single">45</td><td>        row,</td></tr>
+<tr class="lf-code-row" data-line="46"><td class="lf-ln lf-ln-single">46</td><td>        (!mode.runs_through()).then(|| loopflow_storage::sqlite::runs::party(by.clone())),</td></tr>
+<tr class="lf-code-row" data-line="47"><td class="lf-ln lf-ln-single">47</td><td>    )?;</td></tr>
+</tbody></table></div></div>
+<p><code>-b</code> passes no answerer, so <code>reviewed_off_at</code> stays empty and the Run waits at <code>land</code>.</p>
 
   </div>
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">After</div>
     
-<p><strong>Plan now (proposed, not built)</strong></p>
-<pre>cursor.checkpoint_taken_at: Option&lt;i64&gt;
-
-stops_at_landing(auto: Option&lt;&amp;Auto&gt;) =
-    off &amp;&amp; taken_at.is_none_or(|at| at &lt; off.at)
-
-taken = answered without -b, by a person
-        or by the Session it was addressed to</pre>
-<p>One sentence: off asks a person to take the next checkpoint before anything merges. Stood-in-then-off, no-checkpoint, and took-then-off all wait for the same reason: nothing taken since.</p>
+<p><strong>The answer row says a person answered</strong></p>
+<div class="lf-codeblock" data-path="rust/loopflow-execution/src/ops/run/legacy.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/ops/run/legacy.rs</span><span class="lf-codeblock-range">:63-73</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="63"><td class="lf-ln lf-ln-single">63</td><td>    let graph = serde_json::to_string(selection.graph.graph()).map_err(task::task_error)?;</td></tr>
+<tr class="lf-code-row" data-line="64"><td class="lf-ln lf-ln-single">64</td><td>    // Continuing a parked checkpoint answers it; `--from` jumps instead.</td></tr>
+<tr class="lf-code-row" data-line="65"><td class="lf-ln lf-ln-single">65</td><td>    let answerer = if arrival.is_some() &amp;&amp; opts.from.is_none() {</td></tr>
+<tr class="lf-code-row" data-line="66"><td class="lf-ln lf-ln-single">66</td><td>        Some((</td></tr>
+<tr class="lf-code-row" data-line="67"><td class="lf-ln lf-ln-single">67</td><td>            crate::store::machines::local_machine(sqlite)</td></tr>
+<tr class="lf-code-row" data-line="68"><td class="lf-ln lf-ln-single">68</td><td>                .map_err(task::task_error)?</td></tr>
+<tr class="lf-code-row" data-line="69"><td class="lf-ln lf-ln-single">69</td><td>                .id,</td></tr>
+<tr class="lf-code-row" data-line="70"><td class="lf-ln lf-ln-single">70</td><td>            by,</td></tr>
+<tr class="lf-code-row" data-line="71"><td class="lf-ln lf-ln-single">71</td><td>        ))</td></tr>
+<tr class="lf-code-row" data-line="72"><td class="lf-ln lf-ln-single">72</td><td>    } else {</td></tr>
+<tr class="lf-code-row" data-line="73"><td class="lf-ln lf-ln-single">73</td><td>        None</td></tr>
+</tbody></table></div></div>
+<p><code>lf run show</code> then reports <code>review</code> answered by a person, while <code>lf task status</code> says "use <code>lf run INF-1 --from review</code> to review and continue."</p>
 
   </div>
 </div>
 
-
-<p>The cursor is still the right home for the time. A stand-in writes no <code>run_steps</code> row, and a moved Task carries its cursor but not its steps:</p>
-<div class="lf-codeblock" data-path="rust/loopflow/src/lf/commands/graph.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow/src/lf/commands/graph.rs</span><span class="lf-codeblock-range">:1725-1740</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="1725"><td class="lf-ln lf-ln-single">1725</td><td>    fn continue_at_breakpoint(</td></tr>
-<tr class="lf-code-row" data-line="1726"><td class="lf-ln lf-ln-single">1726</td><td>        &amp;self,</td></tr>
-<tr class="lf-code-row" data-line="1727"><td class="lf-ln lf-ln-single">1727</td><td>        stop: &amp;loopflow_execution::graph::Breakpoint,</td></tr>
-<tr class="lf-code-row" data-line="1728"><td class="lf-ln lf-ln-single">1728</td><td>        cursor: &amp;ExecutionCursor,</td></tr>
-<tr class="lf-code-row" data-line="1729"><td class="lf-ln lf-ln-single">1729</td><td>    ) -&gt; Result&lt;bool&gt; {</td></tr>
-<tr class="lf-code-row" data-line="1730"><td class="lf-ln lf-ln-single">1730</td><td>        if self.launcher.batch {</td></tr>
-<tr class="lf-code-row" data-line="1731"><td class="lf-ln lf-ln-single">1731</td><td>            return Ok(true);</td></tr>
-<tr class="lf-code-row" data-line="1732"><td class="lf-ln lf-ln-single">1732</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="1733"><td class="lf-ln lf-ln-single">1733</td><td>        if let Some(task) = self.task.as_ref().filter(|_| self.task_run.is_some()) {</td></tr>
-<tr class="lf-code-row" data-line="1734"><td class="lf-ln lf-ln-single">1734</td><td>            return Ok(self</td></tr>
-<tr class="lf-code-row" data-line="1735"><td class="lf-ln lf-ln-single">1735</td><td>                .store</td></tr>
-<tr class="lf-code-row" data-line="1736"><td class="lf-ln lf-ln-single">1736</td><td>                .sqlite</td></tr>
-<tr class="lf-code-row" data-line="1737"><td class="lf-ln lf-ln-single">1737</td><td>                .task_auto(task)?</td></tr>
-<tr class="lf-code-row" data-line="1738"><td class="lf-ln lf-ln-single">1738</td><td>                .is_some_and(|mark| mark.state == AutoState::On));</td></tr>
-<tr class="lf-code-row" data-line="1739"><td class="lf-ln lf-ln-single">1739</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="1740"><td class="lf-ln lf-ln-single">1740</td><td>        let review = self.breakpoint_review(&amp;stop.name, cursor)?;</td></tr>
-</tbody></table></div></div>
+<p>The behaviour is the intended one, so this does not block. Recommendation, as a separate small outcome: have the <code>-b</code> continue write no personal answer (or a stand-in answer), so the row and the cursor tell one story. It touches <code>run_steps</code> readers and <code>lf ready</code>, which is why it is not folded in here.</p>
 
 <h2>Findings</h2>
 
 <div class="lf-decision" data-decision-id="f1">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">1. Off said after your own review: hold the merge, or let it land?</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
+    <span class="lf-decision-title">1. -b at a parked checkpoint is recorded as a person&#39;s answer</span>
+    <span class="lf-decision-rec">Recommended: File Task</span>
   </div>
   <div class="lf-decision-body">
-<p><em>This work. Applied to the plan.</em> The brief's sketch says landing waits "only when the last interactive step was stood in for", which lets it land. The plan now holds, because that is what <code>--auto off --reason "hold PR"</code> in <code>docs/orchestration.md</code> promises and a merge cannot be taken back.</p>
-<p><strong>1a (in plan):</strong> it waits at <code>land</code>; <code>--auto on</code> or <code>--from review</code> gets out. <strong>1b:</strong> it lands; holding a PR after your own review becomes <code>lf run pause</code>, and the docs example changes.</p>
+<p><em>Separate outcome, about half a day.</em> Described above. Nothing merges that should not; the record misleads whoever reads the Run afterward.</p>
 </div>
-  <div data-choice="f1" data-label="1. Off said after your own review: hold the merge, or let it land?">
+  <div data-choice="f1" data-label="1. -b at a parked checkpoint is recorded as a person&#39;s answer">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1189,17 +1174,24 @@ taken = answered without -b, by a person
 
 <div class="lf-decision" data-decision-id="f2">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">2. Does an agent Session&#39;s plain lf run count as you taking the checkpoint?</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
+    <span class="lf-decision-title">2. A conductor Session&#39;s answer satisfies off</span>
+    <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-<p><em>This work. Applied to the plan.</em> Today off holds <code>land</code> whoever continues. With the plan as written, an operator Session running <code>lf run X</code> on a Task parked at ship-review would merge under off; only this line of skill prose stands in the way:</p>
-<div class="lf-codeblock" data-path="rust/loopflow-definitions/src/builtins/wave/skill/wave_operate.md"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-definitions/src/builtins/wave/skill/wave_operate.md</span><span class="lf-codeblock-range">:21</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="21"><td class="lf-ln lf-ln-single">21</td><td>- Never continue past an interactive step, approve a review, change direction, or arm a merge that wasn&#39;t asked for.</td></tr>
+<p><em>This work, kept as built; a challenge to the choice.</em> A closed child Work's checkpoint is addressed to its open parent's interactive Session. That Session's plain <code>lf run</code> counts as taking it, so the child lands under off with no person at a keyboard. Before this change the child waited at <code>land</code> for <code>--auto on</code>. The plan chose this ("the checkpoint's addressee") and the docs say it. The stricter reading of "you take the interactive steps" is person only: one line in <code>select_task_run_at</code>, and a parent conversation asked to "continue it" would then wait at <code>land</code>.</p>
+<div class="lf-codeblock" data-path="rust/loopflow-execution/src/ops/task.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/ops/task.rs</span><span class="lf-codeblock-range">:1164-1172</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="1164"><td class="lf-ln lf-ln-single">1164</td><td>        (None, None, Some(arrival)) =&gt; {</td></tr>
+<tr class="lf-code-row" data-line="1165"><td class="lf-ln lf-ln-single">1165</td><td>            use loopflow_model::contract::CheckpointParty;</td></tr>
+<tr class="lf-code-row" data-line="1166"><td class="lf-ln lf-ln-single">1166</td><td>            let off = row.and_then(|row| row.auto.as_ref()).filter(|mark| mark.state == loopflow_storage::sqlite::AutoState::Off);</td></tr>
+<tr class="lf-code-row" data-line="1167"><td class="lf-ln lf-ln-single">1167</td><td>            let reviewed = match (off, answerer) {</td></tr>
+<tr class="lf-code-row" data-line="1168"><td class="lf-ln lf-ln-single">1168</td><td>                (Some(mark), Some(by)) if by == CheckpointParty::Person || by == store.sqlite.checkpoint_addressee(&amp;task.id).map_err(task_error)? =&gt; Some(mark.at),</td></tr>
+<tr class="lf-code-row" data-line="1169"><td class="lf-ln lf-ln-single">1169</td><td>                _ =&gt; None,</td></tr>
+<tr class="lf-code-row" data-line="1170"><td class="lf-ln lf-ln-single">1170</td><td>            };</td></tr>
+<tr class="lf-code-row" data-line="1171"><td class="lf-ln lf-ln-single">1171</td><td>            continue_from_breakpoint(graph, arrival, options, reason, reviewed)?</td></tr>
+<tr class="lf-code-row" data-line="1172"><td class="lf-ln lf-ln-single">1172</td><td>        }</td></tr>
 </tbody></table></div></div>
-<p><strong>2a (in plan):</strong> taken means a person, or the Session the checkpoint is addressed to. If you tell the Task's own conversation "continue it" under off, the Run goes on and then waits at <code>land</code> with a sentence naming both exits. <strong>2b:</strong> any non-<code>-b</code> continue counts; conversational continue lands, and so does an operator's.</p>
 </div>
-  <div data-choice="f2" data-label="2. Does an agent Session&#39;s plain lf run count as you taking the checkpoint?">
+  <div data-choice="f2" data-label="2. A conductor Session&#39;s answer satisfies off">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1209,14 +1201,13 @@ taken = answered without -b, by a person
 
 <div class="lf-decision" data-decision-id="f3">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">3. Config auto: on that outlives its config line</span>
-    <span class="lf-decision-rec">Recommended: File Task</span>
+    <span class="lf-decision-title">3. A shell with LF_* unset is a person</span>
+    <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-<p><em>Separate outcome, roughly the size of the old Pass 2. Cut from the plan.</em> The plan cached a live binding: refreshed at admit, continue, and every breakpoint; checked read-only in <code>lf work show</code>; left stale in the board reads. <code>lf work show</code> would say no auto while Desktop says on for the same Task, and each breakpoint would gain a config read that can fail.</p>
-<p>What needs deciding first: <strong>3a</strong> it is a default applied when a Task takes up its Flow (what <code>AutoDefault</code> already says; removing the line affects new Tasks only; fix is one doc sentence), or <strong>3b</strong> it follows the config line (then no config row is stored and the Run reads config where it decides).</p>
+<p><em>Note.</em> "Person" means no caller Session. An agent that runs <code>lf run</code> from a scrubbed environment (the same scrub <code>AGENTS.md</code> prescribes for <code>cargo test</code>) is recorded as a person and lands under off. This predates the change; off now leans on it. Only skill prose holds it back.</p>
 </div>
-  <div data-choice="f3" data-label="3. Config auto: on that outlives its config line">
+  <div data-choice="f3" data-label="3. A shell with LF_* unset is a person">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1226,13 +1217,29 @@ taken = answered without -b, by a person
 
 <div class="lf-decision" data-decision-id="f4">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">4. Five places state the old promise; the plan listed one</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
+    <span class="lf-decision-title">4. task_auto.set_at is now also the off mark&#39;s identity</span>
+    <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-<p><em>This work. Applied to the plan.</em> <code>docs/work.md</code> ("At a landing stop with Auto off, turn on Auto…"), <code>docs/getting-started.md</code> ("that hold stands until you run --auto on"), <code>docs/lf-reference.md</code>, <code>docs/orchestration.md</code>, and the agent-facing <code>LOOPFLOW.md</code> line with its goldens. The wait sentence <code>landing_wait</code> also gains the second exit.</p>
+<p><em>Note; reversible.</em> A second write in one second bumps <code>set_at</code> past the clock so a later off never equals the reviewed one. The shown time can run a second ahead per change in a burst. A counter column would separate "when" from "which", at the cost of a migration. An old cursor without the field waits at landing, so changing this later is safe.</p>
+<div class="lf-codeblock" data-path="rust/loopflow-storage/src/sqlite/task_work.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-storage/src/sqlite/task_work.rs</span><span class="lf-codeblock-range">:423-438</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -423,7 +427,12 @@ pub(super) fn set_task_auto_in(</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="423" data-line="427"><td class="lf-ln lf-ln-old">423</td><td class="lf-ln lf-ln-new">427</td><td class="lf-sign"> </td><td>    if unset_only &amp;&amp; before.is_some() {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="424" data-line="428"><td class="lf-ln lf-ln-old">424</td><td class="lf-ln lf-ln-new">428</td><td class="lf-sign"> </td><td>        return Ok(before);</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="425" data-line="429"><td class="lf-ln lf-ln-old">425</td><td class="lf-ln lf-ln-new">429</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="426"><td class="lf-ln lf-ln-old">426</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    write_auto_in(conn, task, mark, &quot;REPLACE&quot;)?;</td></tr>
+<tr class="lf-add lf-code-row" data-line="430"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">430</td><td class="lf-sign">+</td><td>    // A second off, even in the same second, revokes the previous review.</td></tr>
+<tr class="lf-add lf-code-row" data-line="431"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">431</td><td class="lf-sign">+</td><td>    let mut mark = mark.clone();</td></tr>
+<tr class="lf-add lf-code-row" data-line="432"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">432</td><td class="lf-sign">+</td><td>    if let Some(previous) = &amp;before {</td></tr>
+<tr class="lf-add lf-code-row" data-line="433"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">433</td><td class="lf-sign">+</td><td>        mark.at = mark.at.max(previous.at.saturating_add(1));</td></tr>
+<tr class="lf-add lf-code-row" data-line="434"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">434</td><td class="lf-sign">+</td><td>    }</td></tr>
+<tr class="lf-add lf-code-row" data-line="435"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">435</td><td class="lf-sign">+</td><td>    write_auto_in(conn, task, &amp;mark, &quot;REPLACE&quot;)?;</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="427" data-line="436"><td class="lf-ln lf-ln-old">427</td><td class="lf-ln lf-ln-new">436</td><td class="lf-sign"> </td><td>    if before.as_ref().map(|before| before.state) != Some(mark.state) {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="428" data-line="437"><td class="lf-ln lf-ln-old">428</td><td class="lf-ln lf-ln-new">437</td><td class="lf-sign"> </td><td>        let summary = format!(&quot;auto {}: {}&quot;, mark.state.as_str(), mark.by);</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="429" data-line="438"><td class="lf-ln lf-ln-old">429</td><td class="lf-ln lf-ln-new">438</td><td class="lf-sign"> </td><td>        super::children::insert_task_event_in(</td></tr>
+</tbody></table></div></div>
 </div>
-  <div data-choice="f4" data-label="4. Five places state the old promise; the plan listed one">
+  <div data-choice="f4" data-label="4. task_auto.set_at is now also the off mark&#39;s identity">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1240,16 +1247,34 @@ taken = answered without -b, by a person
 </div>
 
 
-<h2>Notes</h2>
+<div class="lf-decision" data-decision-id="f5">
+  <div class="lf-decision-head">
+    <span class="lf-decision-title">5. A running Run does not say it will wait at land</span>
+    <span class="lf-decision-rec">Recommended: File Task</span>
+  </div>
+  <div class="lf-decision-body">
+<p><em>Separate outcome, small.</em> After off is said past the last checkpoint, <code>lf work show</code> reads "deliver is running reflect." until the Run reaches <code>land</code> and stops. The predicate is on the cursor already, so the sentence could say "Waits at land: auto is off." while it runs. Desktop and Mobile would show the same sentence with no Swift change.</p>
+</div>
+  <div data-choice="f5" data-label="5. A running Run does not say it will wait at land">
+    <button type="button" data-value="Fix here">Fix here</button>
+    <button type="button" data-value="File Task">File Task</button>
+    <button type="button" data-value="Drop">Drop</button>
+  </div>
+</div>
+
+
+<h2>Carried from the plan pass</h2>
 <ul>
-<li><code>taken_at</code> and <code>off.at</code> can come from different Machines after a move. Skew matters only when both happened within it. No real case found.</li>
-<li>Equal seconds land, so <code>--auto off</code> followed at once by <code>lf run</code> behaves the same every time.</li>
-<li>Checked and unchanged: deleting <code>running_graph</code> and <code>TaskRunStart::Live</code> (one caller, which discards the result; the variant is never built), removing <code>TaskExecutionSnapshot.outlook</code>, leaving the 0.16.0 backfill alone.</li>
+<li>Config <code>auto: on</code> outliving its config line: still out of this change, still needs the default-or-binding decision first.</li>
+<li>An agent Session's plain <code>lf run</code> at a person's checkpoint is a stand-in: built and tested (<code>session</code> case).</li>
+<li>Off said after your own review still holds the merge: built and tested (<code>later</code> case).</li>
+<li>0.16.0 withdrawal backfill reads as off and now costs one taken checkpoint.</li>
 </ul>
 
-<div data-question="q1" data-label="Anything to reverse (for example 1b, 2b, 3a)?"><textarea></textarea></div>
+<h2>Open questions</h2>
+<p>None that cannot be undone once shipped. The cursor field is additive and absent means "wait"; the wire lost a key no reader decoded.</p>
 </main>
-<script type="application/json" id="lf-page">{"directory":"/Users/jack/.lf/workspaces/loopflow-306e2db2/loo-1010-auto-off-means","work":{"kind":"task","issue":"LOO-1010"},"steer":{"kind":"work","work_id":"task_014b7b8dda0647a59067d8fb22dc05f9"},"operations":[],"base":"34b6c2b63bca0a42d8f95709d4ebea98ceaef320","head":"34b6c2b63","path":".lf/scratch/concept-review.html","build_id":"e20afc42ddc8c4b1","controls":[{"kind":"choice","id":"f1","label":"1. Off said after your own review: hold the merge, or let it land?","reference":"`.lf/scratch/concept-review.html` § 1. Off said after your own review: hold the merge, or let it land?: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"2. Does an agent Session's plain lf run count as you taking the checkpoint?","reference":"`.lf/scratch/concept-review.html` § 2. Does an agent Session's plain lf run count as you taking the checkpoint?: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f3","label":"3. Config auto: on that outlives its config line","reference":"`.lf/scratch/concept-review.html` § 3. Config auto: on that outlives its config line: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f4","label":"4. Five places state the old promise; the plan listed one","reference":"`.lf/scratch/concept-review.html` § 4. Five places state the old promise; the plan listed one: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"question","id":"q1","label":"Anything to reverse (for example 1b, 2b, 3a)?","reference":"`.lf/scratch/concept-review.html` § Anything to reverse (for example 1b, 2b, 3a)?: ","options":[]}],"protocol":{"revision":37,"min_revision":37}}</script>
+<script type="application/json" id="lf-page">{"directory":"/Users/jack/.lf/workspaces/loopflow-306e2db2/loo-1010-auto-off-means","work":{"kind":"task","issue":"LOO-1010"},"steer":{"kind":"work","work_id":"task_014b7b8dda0647a59067d8fb22dc05f9"},"operations":[],"base":"455993f73b87010b2589089538abe358b4127ef0","head":"8020943dc","path":".lf/scratch/concept-review.html","build_id":"edef30e687098ee7","controls":[{"kind":"choice","id":"f1","label":"1. -b at a parked checkpoint is recorded as a person's answer","reference":"`.lf/scratch/concept-review.html` § 1. -b at a parked checkpoint is recorded as a person's answer: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"2. A conductor Session's answer satisfies off","reference":"`.lf/scratch/concept-review.html` § 2. A conductor Session's answer satisfies off: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f3","label":"3. A shell with LF_* unset is a person","reference":"`.lf/scratch/concept-review.html` § 3. A shell with LF_* unset is a person: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f4","label":"4. task_auto.set_at is now also the off mark's identity","reference":"`.lf/scratch/concept-review.html` § 4. task_auto.set_at is now also the off mark's identity: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f5","label":"5. A running Run does not say it will wait at land","reference":"`.lf/scratch/concept-review.html` § 5. A running Run does not say it will wait at land: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":37,"min_revision":37}}</script>
 <script>
 (function () {
   "use strict";

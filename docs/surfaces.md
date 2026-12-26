@@ -1191,8 +1191,31 @@ steering and switching Work preserve the terminal grid on your Machine.
   flight, the phone fetches a fresh ticket and retries attach once without
   starting the Session or replaying input. Drag down to dismiss the keyboard.
   Scrolling keeps it dismissed. Returning to Chat, leaving the terminal’s
-  panel, opening Overview, switching Work, or backgrounding the app closes
-  the terminal link.
+  panel, opening a file sheet, opening Overview, switching Work, or
+  backgrounding the app closes the terminal link.
+- **Tap links in a terminal.** In a raw Session terminal or **Companion →
+  Shell**, tap a printed URL or OSC 8 hyperlink without sending anything to the
+  running program. For example, tap a PR URL printed by an agent: a Notice
+  appears naming the destination (such as
+  `github.com/loopflowstudio/loopflow/pull/2252`) with **Open link**, and
+  tapping **Open link** opens it outside Loopflow. Tap an OSC 8 or absolute
+  file link inside the Task’s checkout—such as `file:///…/AGENTS.md#L12`—and
+  the file sheet opens `AGENTS.md` at line 12 directly.
+
+  | Link | Does |
+  |---|---|
+  | `https://…`, `http://…`, `mailto:…` | Posts a Notice naming the destination (ASCII host, optional port, and path, or email address) with **Open link**; that second tap opens it outside Loopflow |
+  | A `loopflow://` link | Resolves on the paired Machine and opens the target Work, Session, or file reference |
+  | A file inside the Task’s checkout with `#L<n>` (absolute path or `file://…`) | Opens the file sheet at that line |
+  | A file inside the Task’s checkout without a line | Opens the file sheet (showing the diff if the file has changes) |
+  | A file outside the Task’s checkout (or with no Workspace yet) | Posts a Notice saying the file reference is outside the Workspace |
+  | Another URL scheme, such as `slack://…`, or a malformed link | Posts a Notice refusing it (naming the target URL for external schemes) |
+
+  Links work in full-screen TUIs that capture mouse clicks, except while a
+  program tracks every mouse move (DEC mode 1003), where taps stay inactive so
+  no movement reaches the program. Opening a file sheet or switching Work
+  closes the raw terminal. Tapping outside a link keeps its usual behavior
+  (focusing the terminal only when a hardware keyboard is connected).
 - **Recover a terminal reply.** If you switch apps just after sending from
   **Reply**, the command may already have run. If delivery is uncertain,
   open that Work’s **Chat** to see the full text and its original Session or

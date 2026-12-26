@@ -269,7 +269,11 @@ fn reset_draft(
 
 /// Run what a boundary left, after its answer. Blocking; failures are logged,
 /// since no one waits for them.
-pub(super) fn after(after: After, terminals: Option<Arc<Registry>>) {
+pub(super) fn after(
+    after: After,
+    terminals: Option<Arc<Registry>>,
+    stop: &tokio_util::sync::CancellationToken,
+) {
     let session = match &after {
         After::TurnEnd(ended) => ended
             .adapter
@@ -289,6 +293,9 @@ pub(super) fn after(after: After, terminals: Option<Arc<Registry>>) {
         }
     });
     if let Err(error) = ran {
+        if super::stop_if_stale(stop, &error) {
+            return;
+        }
         tracing::warn!(?session, error = %format!("{error:#}"), "boundary follow-up failed");
     }
 }

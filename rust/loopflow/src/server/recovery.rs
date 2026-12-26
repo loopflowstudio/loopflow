@@ -12,6 +12,7 @@ use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use anyhow::Result;
+use tokio_util::sync::CancellationToken;
 
 use loopflow_execution::transport::registry::Registry;
 use loopflow_model::durable::TaskId;
@@ -32,13 +33,13 @@ const ENDING: Duration = Duration::from_secs(1);
 
 /// Start the Machine's single store-watching thread for recovery and steer/Task
 /// update wakes. It runs as long as the server.
-pub(super) fn start(terminals: Option<Arc<Registry>>) {
+pub(super) fn start(terminals: Option<Arc<Registry>>, stop: CancellationToken) {
     let path = loopflow_execution::store::default_db_path();
     let changes = loopflow_storage::changes::StoreChanges::watch(&path);
     let spawned = std::thread::Builder::new()
         .name("recovery-wake".into())
         .spawn(move || {
-            loopflow_execution::journal::request::isolate(|| watch(path, changes, terminals));
+            loopflow_execution::journal::request::isolate(|| watch(path, changes, terminals, stop));
         });
     if let Err(error) = spawned {
         tracing::warn!(
@@ -52,25 +53,29 @@ fn watch(
     path: std::path::PathBuf,
     mut changes: loopflow_storage::changes::StoreChanges,
     terminals: Option<Arc<Registry>>,
+    stop: CancellationToken,
 ) {
     let mut recovery = Watcher::default();
     let mut idle = super::idle_shutdown::Watcher::default();
     let mut wake = super::wake::Watcher::new(loopflow_execution::store::lf_home_dir());
-    loop {
+    while !stop.is_cancelled() {
         if path.exists() {
-            match loopflow_execution::store::open_sqlite(&path) {
-                Ok(store) => {
-                    if let Some(terminals) = terminals.as_deref() {
-                        recovery.read_with(&store, terminals);
-                    }
-                    wake.read(&store, terminals.as_deref());
-                    if let Some(terminals) = terminals.as_deref() {
-                        idle.read(&store, terminals);
-                    }
+            let pass = (|| -> Result<()> {
+                let store = loopflow_execution::store::open_sqlite(&path)?;
+                if let Some(terminals) = terminals.as_deref() {
+                    recovery.read_with(&store, terminals)?;
                 }
-                Err(error) => {
-                    tracing::warn!(%error, "recovery/wake watcher has no store");
+                wake.read(&store, terminals.as_deref())?;
+                if let Some(terminals) = terminals.as_deref() {
+                    idle.read(&store, terminals);
                 }
+                Ok(())
+            })();
+            if let Err(error) = pass {
+                if super::stop_if_stale(&stop, &error) {
+                    return;
+                }
+                tracing::warn!(%error, "recovery/wake pass failed");
             }
         }
         let mut wait = super::wake::UNSIGNALLED;
@@ -147,12 +152,12 @@ impl Watcher {
     /// Run the pass if the revisions moved, a minute passed or a wake came
     /// due. The first reading runs it: after a reboot or a server restart,
     /// that is when what died meanwhile comes back.
-    fn read_with(&mut self, store: &SqliteStore, terminals: &Registry) {
+    fn read_with(&mut self, store: &SqliteStore, terminals: &Registry) -> Result<()> {
         let revisions = match store.revisions() {
             Ok(revisions) => revisions,
             Err(error) => {
                 tracing::warn!(%error, "recovery pass cannot read store revisions");
-                return;
+                return Ok(());
             }
         };
         let now = SystemTime::now();
@@ -162,7 +167,7 @@ impl Watcher {
                 && now.duration_since(at).is_ok_and(|waited| waited < UNREAD)
         });
         if unchanged && self.wake().is_none_or(|at| now < at) {
-            return;
+            return Ok(());
         }
         if let Err(error) = self.retire_idle(store, terminals) {
             tracing::warn!(%error, "idle Task conversations unread");
@@ -217,11 +222,13 @@ impl Watcher {
         };
         match recover_conversations(store, unix(now), held, readiness, start) {
             Ok(wake) => self.conversations_due = wake.map(time_at),
+            Err(error) if super::reader_floor_unmet(&error) => return Err(error),
             Err(error) => {
                 self.conversations_due = None;
                 tracing::warn!(error = %format!("{error:#}"), "recovery pass failed; it runs again at the next change");
             }
         }
+        Ok(())
     }
 
     fn retire_idle(&mut self, store: &SqliteStore, terminals: &Registry) -> Result<()> {
@@ -307,6 +314,7 @@ fn recover_conversations(
         }
         let failure = match readiness(&conversation) {
             Ok(failure) => failure,
+            Err(error) if super::reader_floor_unmet(&error) => return Err(error),
             Err(error) => {
                 tracing::warn!(%session, %error, "could not check this conversation’s harness");
                 continue;
@@ -331,6 +339,7 @@ fn recover_conversations(
                 store.record_start_failure(session, None)?;
                 tracing::info!(%session, task = %conversation.task, exit = ?conversation.exit_code, attempt, "Task conversation started")
             }
+            Err(error) if super::reader_floor_unmet(&error) => return Err(error),
             Err(error) => {
                 let failure = format!("{error:#}");
                 store.record_start_failure(session, Some(&failure))?;
@@ -586,6 +595,29 @@ mod tests {
             fixture.pass(NOW + 60, false),
             [format!("recover:{}:{}:2", fixture.session, fixture.agent)]
         );
+    }
+
+    #[test]
+    fn a_floor_change_during_recovery_is_not_a_session_start_failure() {
+        let fixture = fixture();
+        fixture.exited(137);
+        let error = recover_conversations(
+            &fixture.store,
+            NOW,
+            |_| false,
+            |_| Ok(None),
+            |_, _| {
+                fixture.execute(
+                    "INSERT INTO schema_migrations(version,applied_at,reader_floor)
+                     VALUES ('future',unixepoch(),'future')",
+                    [],
+                );
+                Ok(fixture.store.check_reader_floor()?)
+            },
+        )
+        .unwrap_err();
+        assert!(crate::server::reader_floor_unmet(&error), "{error:#}");
+        assert_eq!(fixture.failure(), None);
     }
 
     #[test]

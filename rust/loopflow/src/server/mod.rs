@@ -30,6 +30,22 @@ pub mod wire;
 pub use loopflow_execution::machine::socket_path;
 pub(crate) use session_runtime::HostedSessions;
 
+/// A reader floor retires the server, never the Sessions it hosts.
+fn reader_floor_unmet(error: &anyhow::Error) -> bool {
+    matches!(
+        error.downcast_ref::<loopflow_storage::StoreError>(),
+        Some(loopflow_storage::StoreError::ReaderFloorUnmet { .. })
+    )
+}
+
+fn stop_if_stale(stop: &tokio_util::sync::CancellationToken, error: &anyhow::Error) -> bool {
+    if !reader_floor_unmet(error) {
+        return false;
+    }
+    stop.cancel();
+    true
+}
+
 /// Each terminal bridge holds two descriptors, and a supervisor's default soft
 /// limit is low. macOS refuses a soft limit above `OPEN_MAX` even when the hard
 /// limit is unlimited.

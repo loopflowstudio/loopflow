@@ -53,10 +53,9 @@ pub(super) async fn after_boundary(
 ) -> Result<()> {
     let store = store.clone();
     loopflow_execution::journal::request::spawn_blocking(move || {
-        wake_idle(&store, Some(&session), terminals.as_deref());
+        wake_idle(&store, Some(&session), terminals.as_deref())
     })
-    .await?;
-    Ok(())
+    .await?
 }
 
 /// The last store revisions checked by recovery's store-watching thread.
@@ -82,12 +81,12 @@ impl Watcher {
 
     /// The first reading and changes wake conversations. The periodic reading
     /// covers missed revisions and endpoints that became reachable during launch.
-    pub(super) fn read(&mut self, store: &SqliteStore, terminals: Option<&Registry>) {
+    pub(super) fn read(&mut self, store: &SqliteStore, terminals: Option<&Registry>) -> Result<()> {
         let revision = match store.wake_revisions() {
             Ok(revision) => revision,
             Err(error) => {
                 tracing::warn!(%error, "steer and Task update revisions unread");
-                return;
+                return Ok(());
             }
         };
         let moved = self.seen != Some(revision);
@@ -97,7 +96,7 @@ impl Watcher {
                 .is_ok_and(|elapsed| elapsed < UNSIGNALLED)
         });
         if !moved && !periodic {
-            return;
+            return Ok(());
         }
         let tasks_changed = self.seen.is_none_or(|seen| seen.0 != revision.0);
         self.seen = Some(revision);
@@ -115,11 +114,11 @@ impl Watcher {
                     loopflow_execution::ops::recovery::launch_failure(store, session, &mut agents)
                 },
                 |session, request| hold(terminals, session, request),
-            );
+            )?;
         }
         self.last_wake_pass = Some(now);
         post_steps(store, &self.home, &mut self.posted);
-        wake_idle(store, None, terminals);
+        wake_idle(store, None, terminals)
     }
 }
 
@@ -252,26 +251,33 @@ fn start_stopped(
     store: &SqliteStore,
     mut readiness: impl FnMut(&LfSessionId) -> Result<Option<String>>,
     mut start: impl FnMut(&LfSessionId, String) -> Result<()>,
-) {
+) -> Result<()> {
+    store.check_reader_floor()?;
     let wakes = match loopflow_execution::steer::sessions_to_start(store) {
         Ok(wakes) => wakes,
         Err(error) => {
             tracing::warn!(%error, "steers unread for stopped Sessions");
-            return;
+            return Ok(());
         }
     };
     for wake in wakes {
         let session = LfSessionId::from(wake.session.as_str());
-        let ready = readiness(&session).unwrap_or_else(|error| {
-            // An unreadable harness check does not cost the steer its start.
-            tracing::warn!(%session, error = %format!("{error:#}"), "could not check this Session’s harness");
-            None
-        });
+        let ready = match readiness(&session) {
+            Ok(ready) => ready,
+            Err(error) if super::reader_floor_unmet(&error) => return Err(error),
+            Err(error) => {
+                // An unreadable harness check does not cost the steer its start.
+                tracing::warn!(%session, error = %format!("{error:#}"), "could not check this Session’s harness");
+                None
+            }
+        };
         let failure = match ready {
             Some(failure) => Some(failure),
-            None => start(&session, wake.steer.clone())
-                .err()
-                .map(|error| format!("{error:#}")),
+            None => match start(&session, wake.steer.clone()) {
+                Ok(()) => None,
+                Err(error) if super::reader_floor_unmet(&error) => return Err(error),
+                Err(error) => Some(format!("{error:#}")),
+            },
         };
         if let Some(failure) = &failure {
             tracing::warn!(%session, steer = wake.steer, %failure, "stopped Session not started; its steers wait for its next start");
@@ -280,6 +286,7 @@ fn start_stopped(
             tracing::warn!(%session, %error, "start failure unrecorded");
         }
     }
+    Ok(())
 }
 
 /// `session.open`'s held start, unless a held terminal already runs it.
@@ -292,17 +299,21 @@ fn hold(terminals: &Registry, session: &LfSessionId, request: String) -> Result<
     Ok(())
 }
 
-fn wake_idle(store: &SqliteStore, session: Option<&str>, terminals: Option<&Registry>) {
-    match steer::idle_conversations(store, session) {
-        Ok(idle) => {
-            for conversation in idle {
-                if let Err(error) = wake(store, &conversation, terminals) {
-                    tracing::warn!(session = %conversation.adapter.session, error = %format!("{error:#}"), "idle conversation not woken; its steers wait for its next boundary");
-                }
+fn wake_idle(
+    store: &SqliteStore,
+    session: Option<&str>,
+    terminals: Option<&Registry>,
+) -> Result<()> {
+    store.check_reader_floor()?;
+    for conversation in steer::idle_conversations(store, session)? {
+        if let Err(error) = wake(store, &conversation, terminals) {
+            if super::reader_floor_unmet(&error) {
+                return Err(error);
             }
+            tracing::warn!(session = %conversation.adapter.session, error = %format!("{error:#}"), "idle conversation not woken; its steers wait for its next boundary");
         }
-        Err(error) => tracing::warn!(session, %error, "idle conversations unread"),
     }
+    Ok(())
 }
 
 /// Deliver pending steers in place or as a held replacement's opening turn.
@@ -729,10 +740,23 @@ mod tests {
     }
 
     impl Fixture {
+        fn raise_floor(&self) {
+            self.store
+                .conn
+                .lock()
+                .unwrap()
+                .execute(
+                    "INSERT INTO schema_migrations(version,applied_at,reader_floor)
+                 VALUES ('future',unixepoch(),'future')",
+                    [],
+                )
+                .unwrap();
+        }
+
         fn after_turn(&self) {
             // Even an inbox wake takes the Session launch lock under LF_HOME.
             let _home = pin_lf_home(self.home.path());
-            wake_idle(&self.store, Some(&self.adapter.session), None);
+            wake_idle(&self.store, Some(&self.adapter.session), None).unwrap();
         }
 
         fn use_chat(&self) {
@@ -1000,7 +1024,7 @@ mod tests {
             );
             // Woken, it is in a turn: nothing more goes out until that ends.
             fixture.comment(&fixture.store, 2, "and the eu region");
-            wake_idle(&fixture.store, None, None);
+            wake_idle(&fixture.store, None, None).unwrap();
             assert!(messages.try_recv().is_err(), "{provider} woken mid-turn");
             fixture.settle(provider, &socket);
             fixture.after_turn();
@@ -1012,6 +1036,20 @@ mod tests {
 
     #[test]
     fn holder_input_racing_a_wake_keeps_the_steer_pending_without_a_start_failure() {
+        held_wake(WakeRace::Draft);
+    }
+
+    #[test]
+    fn a_stale_server_stops_without_ending_the_held_agent_or_claiming_its_steer() {
+        held_wake(WakeRace::Upgrade);
+    }
+
+    enum WakeRace {
+        Draft,
+        Upgrade,
+    }
+
+    fn held_wake(race: WakeRace) {
         use loopflow_execution::terminal_holder::{client::Client, wire::Frame};
         use loopflow_execution::transport::registry::Start;
         use std::io::Write;
@@ -1060,7 +1098,7 @@ mod tests {
                 .unwrap();
             store.record_first_boundary(&fixture.adapter).unwrap();
             fixture.comment(store, 1, "PR: https://example.test/pr/1");
-            wake_idle(store, Some(session), Some(&registry));
+            wake_idle(store, Some(session), Some(&registry)).unwrap();
             assert_eq!(held_child(), child);
             assert_eq!(store.session_steers(session, 0, 8).unwrap().pending, 1);
             let steer = store
@@ -1095,16 +1133,50 @@ mod tests {
                 }
             };
             wait_for(b"ready");
-            // Cat echoes the paste only once the holder has seen it, bypassing the relay.
-            let mut writer = Client::connect(place)
-                .unwrap()
-                .write(terminal.as_str())
-                .unwrap();
-            let paste = b"\x1b[200~draft";
-            writer.write_all(paste).unwrap();
-            wait_for(paste);
+            match race {
+                WakeRace::Draft => {
+                    // Cat echoes the paste only once the holder has seen it, bypassing the relay.
+                    let mut writer = Client::connect(place)
+                        .unwrap()
+                        .write(terminal.as_str())
+                        .unwrap();
+                    let paste = b"\x1b[200~draft";
+                    writer.write_all(paste).unwrap();
+                    wait_for(paste);
 
-            wake_idle(store, Some(session), Some(&registry));
+                    wake_idle(store, Some(session), Some(&registry)).unwrap();
+                }
+                WakeRace::Upgrade => {
+                    use crate::server::boundary::{self, After};
+                    assert_eq!(
+                        registry.cycle_readiness(&terminal, child.pid).unwrap(),
+                        loopflow_execution::transport::registry::CycleReadiness::Ready
+                    );
+                    let idle = steer::idle_conversations(store, Some(session)).unwrap();
+                    let [conversation] = idle.as_slice() else {
+                        panic!("expected one idle agent")
+                    };
+                    fixture.raise_floor();
+                    // A wake already has a connection. Its next boundary
+                    // will open another. Both must yield to the install.
+                    let error = crate::server::session_runtime::wake(
+                        store,
+                        conversation,
+                        &registry,
+                        &terminal,
+                    )
+                    .unwrap_err();
+                    assert!(crate::server::reader_floor_unmet(&error), "{error:#}");
+                    let stop = tokio_util::sync::CancellationToken::new();
+                    boundary::after(
+                        After::Reachable(session.clone()),
+                        Some(registry.clone()),
+                        &stop,
+                    );
+                    assert!(stop.is_cancelled());
+                    assert!(store.has_steers_to_wake(session, false).unwrap());
+                }
+            }
             assert_eq!(
                 store.session_steer_waiter(session).unwrap().start_failure,
                 None
@@ -1315,7 +1387,7 @@ mod tests {
             report(BoundaryMoment::Stop, stop, inbox);
             if !chat {
                 fixture.comment(store, 1, "PR: https://example.test/pr/1");
-                wake_idle(store, Some(session), None);
+                wake_idle(store, Some(session), None).unwrap();
                 assert_eq!(store.session_steers(session, 0, 8).unwrap().pending, 1);
                 assert_eq!(
                     steer::idle_conversations(store, Some(session))
@@ -1348,7 +1420,7 @@ mod tests {
                 "{harness:?}"
             );
         }
-        wake_idle(store, Some(session), None);
+        wake_idle(store, Some(session), None).unwrap();
         let text = message();
         if harness == HarnessKind::Antigravity {
             // Delivery is confirmed by the replacement's hook in the CLI fixture.
@@ -1417,7 +1489,7 @@ mod tests {
             );
         }
         fixture.after_turn();
-        wake_idle(store, None, None);
+        wake_idle(store, None, None).unwrap();
         assert_eq!(
             listener.accept().unwrap_err().kind(),
             std::io::ErrorKind::WouldBlock
@@ -1528,13 +1600,13 @@ mod tests {
         fixture.comment(&fixture.store, 1, "use the staging bucket");
         let restarted = loopflow_execution::store::open_sqlite(&fixture.store_path()).unwrap();
         let _home = pin_lf_home(fixture.home.path());
-        fixture.watcher().read(&restarted, None);
+        fixture.watcher().read(&restarted, None).unwrap();
         let content = received(&listener)[1]["message"]["content"].to_string();
         assert!(content.contains("use the staging bucket"));
         // Direction after the restart wakes it too.
         fixture.stop(&restarted, &inbox);
         fixture.comment(&restarted, 2, "and the eu region");
-        wake_idle(&restarted, None, None);
+        wake_idle(&restarted, None, None).unwrap();
         let content = received(&listener)[1]["message"]["content"].to_string();
         assert!(
             content.contains("and the eu region") && !content.contains("use the staging bucket")
@@ -1547,7 +1619,7 @@ mod tests {
         let (listener, _) = fixture.idle_claude();
         listener.set_nonblocking(true).unwrap();
         let mut watcher = fixture.watcher();
-        watcher.read(&fixture.store, None);
+        watcher.read(&fixture.store, None).unwrap();
         // Another Task's Graph moves.
         fixture
             .store
@@ -1559,7 +1631,7 @@ mod tests {
                 [],
             )
             .unwrap();
-        watcher.read(&fixture.store, None);
+        watcher.read(&fixture.store, None).unwrap();
         assert_eq!(
             listener.accept().unwrap_err().kind(),
             std::io::ErrorKind::WouldBlock,
@@ -1583,7 +1655,7 @@ mod tests {
             None,
         );
         let mut watcher = fixture.watcher();
-        watcher.read(&fixture.store, None);
+        watcher.read(&fixture.store, None).unwrap();
         assert_eq!(
             listener.accept().unwrap_err().kind(),
             std::io::ErrorKind::WouldBlock
@@ -1592,7 +1664,7 @@ mod tests {
         store
             .finish_run(RunOwner::GraphRun, &run, 20, Some(1), Some("lint failed"))
             .unwrap();
-        watcher.read(&fixture.store, None);
+        watcher.read(&fixture.store, None).unwrap();
         assert_eq!(
             listener.accept().unwrap_err().kind(),
             std::io::ErrorKind::WouldBlock
@@ -1641,10 +1713,10 @@ mod tests {
         // The extension is not listening yet: the lines wait for the next
         // pass, with no revision moving in between.
         let mut watcher = fixture.watcher();
-        watcher.read(store, None);
+        watcher.read(store, None).unwrap();
         let messages = extension(&socket, "started\n", 4);
         watcher.last_wake_pass = None;
-        watcher.read(store, None);
+        watcher.read(store, None).unwrap();
         let first = messages.recv_timeout(wait).unwrap();
         assert_eq!(first["thread"], "/pi/session.jsonl");
         let identifier = store.task(&fixture.task).unwrap().unwrap().identifier;
@@ -1674,7 +1746,7 @@ mod tests {
         store
             .finish_run(RunOwner::GraphStep, &gate, 20, Some(0), None)
             .unwrap();
-        watcher.read(store, None);
+        watcher.read(store, None).unwrap();
         let second = messages.recv_timeout(wait).unwrap();
         assert_eq!(texts(&second)[..3], texts(&first)[..]);
         assert!(texts(&second)[3].starts_with(&format!("{prefix} · gate succeeded · ")));
@@ -1684,7 +1756,7 @@ mod tests {
         );
 
         // A restarted server sends the same keys; the extension drops them.
-        fixture.watcher().read(store, None);
+        fixture.watcher().read(store, None).unwrap();
         let resent = messages.recv_timeout(wait).unwrap();
         assert_eq!(resent["steps"], second["steps"]);
 
@@ -1698,7 +1770,7 @@ mod tests {
                 None,
             )
             .unwrap();
-        watcher.read(store, None);
+        watcher.read(store, None).unwrap();
         let settled = messages.recv_timeout(wait).unwrap();
         assert_eq!(texts(&settled)[..4], texts(&second)[..]);
         assert!(texts(&settled)[4].starts_with(&format!("{prefix} · succeeded · ")));
@@ -1716,7 +1788,7 @@ mod tests {
             .finish_run(RunOwner::GraphRun, &ended_before_open, 20, Some(1), None)
             .unwrap();
         watcher.last_wake_pass = None;
-        watcher.read(store, None);
+        watcher.read(store, None).unwrap();
         assert_eq!(
             later_listener.accept().unwrap_err().kind(),
             std::io::ErrorKind::WouldBlock
@@ -1746,7 +1818,7 @@ mod tests {
         let identifier = store.task(&fixture.task).unwrap().unwrap().identifier;
         let prefix = format!("{identifier} · feature ({run})");
         let mut watcher = fixture.watcher();
-        watcher.read(store, None);
+        watcher.read(store, None).unwrap();
         assert_eq!(
             std::fs::read_to_string(&file).unwrap(),
             format!("{prefix} · gate started")
@@ -1763,7 +1835,7 @@ mod tests {
         store
             .finish_run(RunOwner::GraphStep, &gate, 20, Some(0), None)
             .unwrap();
-        watcher.read(store, None);
+        watcher.read(store, None).unwrap();
         assert!(std::fs::read_to_string(&file)
             .unwrap()
             .starts_with(&format!("{prefix} · gate succeeded · ")));
@@ -1783,7 +1855,7 @@ mod tests {
                 None,
             )
             .unwrap();
-        watcher.read(store, None);
+        watcher.read(store, None).unwrap();
         assert!(std::fs::read_to_string(&file)
             .unwrap()
             .starts_with(&format!("{prefix} · succeeded · ")));
@@ -1810,7 +1882,7 @@ mod tests {
             )
             .unwrap();
         watcher.last_wake_pass = None;
-        watcher.read(store, None);
+        watcher.read(store, None).unwrap();
         assert!(!file.exists(), "a closed conversation's step file goes");
         assert!(!stray.exists(), "a stray step file goes");
     }
@@ -1847,7 +1919,7 @@ mod tests {
             store.task(&fixture.task).unwrap().unwrap().identifier
         );
         let mut watcher = fixture.watcher();
-        watcher.read(store, None);
+        watcher.read(store, None).unwrap();
         assert_eq!(
             std::fs::read_to_string(&file).unwrap(),
             format!("{prefix} · gate started")
@@ -1856,7 +1928,7 @@ mod tests {
         // The Machine booted after the run started: its process is gone.
         set_test_machine_booted_at(Some(opened + 1));
         watcher.last_wake_pass = None;
-        watcher.read(store, None);
+        watcher.read(store, None).unwrap();
         set_test_machine_booted_at(None);
         // Its real end is unknown, so the line shows no span.
         assert_eq!(
@@ -1900,7 +1972,7 @@ mod tests {
             Some("will read it when you start its next turn")
         );
         fixture.after_turn();
-        wake_idle(&fixture.store, None, None);
+        wake_idle(&fixture.store, None, None).unwrap();
         assert_eq!(
             listener.accept().unwrap_err().kind(),
             std::io::ErrorKind::WouldBlock,
@@ -1979,7 +2051,8 @@ mod tests {
                     starts.push((session.to_string(), request));
                     Ok(())
                 },
-            );
+            )
+            .unwrap();
             starts
         };
         let running = fixture
@@ -2041,6 +2114,40 @@ mod tests {
         );
     }
 
+    #[test]
+    fn a_floor_change_during_stopped_start_leaves_the_steer_unread() {
+        let fixture = fixture("wake-upgrade");
+        let store = &fixture.store;
+        let session = &fixture.adapter.session;
+        store.conn.lock().unwrap().execute(
+            "UPDATE agent_sessions SET agent_ended_at=unixepoch(),agent_pid=NULL,agent_os_started_at=NULL WHERE id=?1",
+            [session],
+        ).unwrap();
+        store
+            .save_session_steer(
+                session,
+                "Fixture author",
+                "continue",
+                steer::SteerDeliveryMode::Immediate,
+            )
+            .unwrap();
+        let error = start_stopped(
+            store,
+            |_| Ok(None),
+            |_, _| {
+                fixture.raise_floor();
+                Ok(store.check_reader_floor()?)
+            },
+        )
+        .unwrap_err();
+        assert!(crate::server::reader_floor_unmet(&error), "{error:#}");
+        assert_eq!(
+            store.session_steer_waiter(session).unwrap().start_failure,
+            None
+        );
+        assert_eq!(store.session_steers(session, 0, 8).unwrap().pending, 1);
+    }
+
     /// A steer naming a stopped Session whose harness has no login spawns
     /// nothing, and `lf session list` says why. After a login, the next
     /// steer starts it and the failure is gone.
@@ -2090,6 +2197,7 @@ mod tests {
                     Ok(())
                 },
             )
+            .unwrap()
         };
 
         fixture
@@ -2217,14 +2325,15 @@ mod tests {
         let parent_hears = |expected: &str| {
             parent.stop(store, &inbox);
             let _home = pin_lf_home(parent.home.path());
-            wake_idle(store, None, None);
+            wake_idle(store, None, None).unwrap();
             let content = received(&listener)[1]["message"]["content"].to_string();
             assert!(content.contains(expected), "{content}");
             start_stopped(
                 store,
                 |_| panic!("the child must stay stopped"),
                 |_, _| unreachable!(),
-            );
+            )
+            .unwrap();
             assert!(!store.has_steers_to_wake(session, false).unwrap());
         };
 
@@ -2270,7 +2379,8 @@ mod tests {
             store,
             |_| panic!("a closed Task's breakpoint cannot start its conversation"),
             |_, _| unreachable!(),
-        );
+        )
+        .unwrap();
         let opening = store.take_steers_to_start(session).unwrap();
         assert_eq!(opening.len(), 1);
         assert_eq!(opening[0].revision, review.as_str());
@@ -2300,7 +2410,8 @@ mod tests {
             store,
             |_| panic!("a checkpoint does not try to start an unopened Session"),
             |_, _| unreachable!(),
-        );
+        )
+        .unwrap();
         assert_eq!(store.session_steers(primary, 0, 8).unwrap().pending, 1);
         let opening = store.take_steers_to_start(primary).unwrap();
         assert_eq!(opening.len(), 1);
@@ -2332,7 +2443,7 @@ mod tests {
             "Read scratch/explore.html",
         );
 
-        wake_idle(store, None, None);
+        wake_idle(store, None, None).unwrap();
         assert_eq!(
             listener.accept().unwrap_err().kind(),
             std::io::ErrorKind::WouldBlock
@@ -2380,7 +2491,7 @@ mod tests {
             "after-explore",
             "Compare scratch/explore.html",
         );
-        wake_idle(&claude.store, None, None);
+        wake_idle(&claude.store, None, None).unwrap();
         assert_eq!(
             listener.accept().unwrap_err().kind(),
             std::io::ErrorKind::WouldBlock,
@@ -2504,7 +2615,8 @@ mod tests {
                 starts.push((session.to_string(), request));
                 Ok(())
             },
-        );
+        )
+        .unwrap();
         assert!(starts.is_empty(), "failed readiness spawns nothing");
         assert_eq!(
             restarted.session_steers("brk-agy", 0, 8).unwrap().pending,

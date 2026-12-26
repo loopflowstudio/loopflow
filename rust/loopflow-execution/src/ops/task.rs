@@ -80,7 +80,7 @@ use loopflow_model::durable::WorkStatus;
 use loopflow_model::id::WorkId;
 use loopflow_storage::child::ChildRef;
 use loopflow_storage::sqlite::tracker_actions::ActionOwner;
-use loopflow_storage::sqlite::{SqliteStore, TaskCheckout};
+use loopflow_storage::sqlite::{AutoState, SqliteStore, TaskCheckout};
 use loopflow_storage::work::task::{
     Observation, PrMergeMode, PrPhase, Task, TaskEventKind, TaskPr, TaskPrId,
 };
@@ -963,6 +963,8 @@ impl TaskRunMode {
 /// explanation without writing anything.
 #[derive(Debug)]
 pub(super) struct TaskRunSelection {
+    /// Admission must check the same Auto mark that selected the Flow.
+    pub(super) saved_auto: Option<AutoState>,
     pub(super) graph: SelectedGraph,
     /// Where the run begins; `None` when nothing remains before `end`.
     pub(super) start: Option<RunStart>,
@@ -1045,6 +1047,15 @@ pub(super) fn select_task_run<'a>(
     select_task_run_at(store, task, definitions, options, merges, saved)
 }
 
+const DELIVER_GRAPH: &str = "deliver";
+
+fn deliver_at_end(row: &crate::store::task_work::TaskGraphRow, pr: Option<&TaskPr>) -> bool {
+    row.run.is_none()
+        && row.step == crate::task_graph::END
+        && row.graph.name != DELIVER_GRAPH
+        && pr.is_some_and(|pr| pr.phase() == PrPhase::Open)
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(super) fn select_task_run_at<'a>(
     store: &SharedStore,
@@ -1070,6 +1081,26 @@ pub(super) fn select_task_run_at<'a>(
             )));
         }
     }
+    let saved_auto = store
+        .sqlite
+        .task_auto(&task.id)
+        .map_err(task_error)?
+        .map(|mark| mark.state);
+    let requested = match current.as_ref() {
+        Some(row)
+            if row.step == END
+                && saved_auto == Some(AutoState::On)
+                && options.flow.is_none()
+                && requested.is_none()
+                && from.is_none()
+                && options.at_arrival.is_none()
+                && options.decision.is_none() =>
+        {
+            let pr = store.sqlite.active_task_pr(&task.id).map_err(task_error)?;
+            deliver_at_end(row, pr.as_ref()).then_some(DELIVER_GRAPH)
+        }
+        _ => requested,
+    };
     let row = current.filter(|row| {
         options.flow.is_none() && requested.is_none_or(|name| row.graph.name == name)
     });
@@ -1169,6 +1200,7 @@ pub(super) fn select_task_run_at<'a>(
         }
     };
     Ok(TaskRunSelection {
+        saved_auto,
         graph: selected,
         start,
     })

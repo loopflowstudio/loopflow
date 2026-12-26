@@ -100,9 +100,8 @@ fn mark_on(issue: &str, reason: Option<&str>) -> OpsResult<Option<(SharedStore, 
     })
 }
 
-/// Turn auto on for a Task that is about to be run, and say when its run needs
-/// no starting: it is live and carries on, or it already reached `end`. A plain
-/// `run` refuses both. `None` when there is no matching Work.
+/// Turn Auto on and settle a live Run or an ended Run with nothing to deliver.
+/// Return `None` when there is no matching Work.
 pub fn on_before_run(
     issue: &str,
     merges: fn(&[String]) -> bool,
@@ -147,9 +146,18 @@ pub fn on_before_run(
             // The carrier can stop while this waits for its registration.
             primary = row()?;
         }
-        if primary.is_some_and(|row| {
+        if let Some(row) = primary.filter(|row| {
             row.run.is_none() && row.pause.is_none() && row.step == crate::task_graph::END
         }) {
+            let pr = super::reconcile_task_pr_observation(
+                &store,
+                &mut task,
+                crate::ops::pr::PrReadFreshness::Cached,
+            )
+            .await?;
+            if super::deliver_at_end(&row, pr.as_ref()) {
+                return Ok(Some(None));
+            }
             super::settle_pending_completion(&store, &mut task).await?;
             return Ok(Some(Some(Settled::Ended(task))));
         }

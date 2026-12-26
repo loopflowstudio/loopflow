@@ -1339,7 +1339,7 @@ os.execv({binary}, [{binary}, *sys.argv[1:]])
     }
 
     /// Turn on Auto through the served Work address.
-    fn served_auto_on(&self) -> serde_json::Value {
+    fn served_auto_on(&self) -> anyhow::Result<serde_json::Value> {
         let status = self.run(&["server", "status"]);
         let status: serde_json::Value = serde_json::from_slice(&status.stdout).unwrap();
         let write = crate::lf::commands::write::Write::WorkAuto {
@@ -1353,8 +1353,7 @@ os.execv({binary}, [{binary}, *sys.argv[1:]])
         ))
         .unwrap()
         .request(crate::server::wire::Operation::Write(write))
-        .unwrap()
-        .result
+        .map(|response| response.result)
     }
 
     fn auto_on(&self) {
@@ -3633,16 +3632,94 @@ fn completion_is_independent_of_graph_position() {
         .success());
 }
 
+fn published_at_end(task: &GraphTask) {
+    task.task_run_ok(&["run", "INF-123", "findings"]);
+    support::set_fixture_github_origin(&task.repo);
+    task.publish(false);
+    let error = refusal(task.run(&["run", "INF-123"]));
+    assert!(error.contains("pull request has not merged"), "{error}");
+    assert_eq!(task.graph()["position"], at("end"));
+}
+
+#[test]
+fn auto_on_at_end_delivers_open_pr_once_and_does_not_loop() {
+    for served in [false, true] {
+        let task = stand_in_task_with_gh(support::OPEN_GITHUB_PRS);
+        published_at_end(&task);
+        let pending = || {
+            task.registered
+                .store
+                .sqlite
+                .task_completion_pending(&task.registered.task.id)
+                .unwrap()
+                .is_some()
+        };
+        assert!(pending());
+        let first = task.primary_run_id();
+        let hold = task.home.path().join("hold");
+        fs::write(&hold, "").unwrap();
+        if served {
+            let result = task.served_auto_on().unwrap();
+            assert_eq!(result["execution"]["status"], "working", "{result}");
+        } else {
+            task.auto_on();
+            let output = task.run(&["run", "INF-123"]);
+            assert!(output.status.success(), "{output:?}");
+            let text = String::from_utf8_lossy(&output.stdout);
+            assert!(text.contains("deliver from start"), "{text}");
+            assert!(text.contains("may merge the PR"), "{text}");
+        }
+        wait_for("deliver to start reflect", || !stand_ins(&task).is_empty());
+        let cleared = !pending();
+        // Simulate the PR merging while reflect runs. Land should see the merge.
+        task.publish(true);
+        fs::remove_file(hold).unwrap();
+        assert!(cleared);
+        assert_ne!(first, task.primary_run_id());
+        assert!(stand_ins(&task)[0].contains("lf:skill:reflect"));
+        wait_for("deliver to complete the Task", || task.state() == "done");
+        assert_eq!(task.graph()["position"], at("end"));
+    }
+}
+
+#[test]
+fn auto_on_at_end_settles_a_merged_pr_without_another_run() {
+    let task = GraphTask::with_tools(&[("gh", support::OPEN_GITHUB_PRS)]);
+    published_at_end(&task);
+    let first = task.primary_run_id();
+    task.publish(true);
+    task.served_auto_on().unwrap();
+    assert_eq!(task.state(), "done");
+    assert_eq!(first, task.primary_run_id());
+}
+
+#[test]
+fn auto_on_at_end_does_not_repeat_deliver_with_an_open_pr() {
+    let task = GraphTask::with_tools(&[("gh", support::OPEN_GITHUB_PRS)]);
+    task.repo
+        .create_file(".lf/graphs/deliver.yaml", "- graph: proof\n");
+    task.repo.stage_all();
+    task.repo.commit("Leave the PR open after deliver");
+    published_at_end(&task);
+    task.auto_on();
+    let ran = task.task_run(&["-b", "run", "INF-123"]);
+    assert!(
+        ran.text.contains("pull request has not merged"),
+        "{}",
+        ran.text
+    );
+    let first = task.primary_run_id();
+    let error = refusal(task.run(&["run", "INF-123"]));
+    assert!(error.contains("end of graph deliver"), "{error}");
+    let error = task.served_auto_on().unwrap_err().to_string();
+    assert!(error.contains("pull request has not merged"), "{error}");
+    assert_eq!(first, task.primary_run_id());
+}
+
 #[test]
 fn end_is_retained_while_the_tasks_pr_blocks_completion() {
     let task = GraphTask::with_tools(&[("gh", support::OPEN_GITHUB_PRS)]);
-    task.task_run_ok(&["task", "run", "INF-123", "findings"]);
-    support::set_fixture_github_origin(&task.repo);
-    task.publish(false);
-    // Reaching end requests completion; the unmerged PR refuses it.
-    let error = refusal(task.run(&["task", "run", "INF-123"]));
-    assert!(error.to_lowercase().contains("pull request"), "{error}");
-    assert_eq!(task.graph()["position"], at("end"));
+    published_at_end(&task);
     // Nothing runs while completion waits on the PR, so the Task reads idle.
     assert_eq!(task.state(), "idle");
     // Nothing turned auto on; a stop stands at `end` all the same.
@@ -4325,7 +4402,7 @@ fn auto_on_a_running_task_reports_its_run_and_starts_nothing() {
         "{}",
         task.text_status()
     );
-    let live = task.served_auto_on();
+    let live = task.served_auto_on().unwrap();
     assert_eq!(live["execution"]["status"], "working", "{live}");
     assert_eq!(live["execution"]["auto"], true, "{live}");
     assert!(
@@ -4395,7 +4472,7 @@ fn merges_warning_follows_reachable_landing_steps() {
         );
         stand_ins(&task).len() > turns
     });
-    let live = task.served_auto_on();
+    let live = task.served_auto_on().unwrap();
     assert_eq!(live["execution"]["status"], "working", "{live}");
     assert_eq!(live["execution"]["auto"], true, "{live}");
     // Turn auto off so the live run stops cleanly at `land`.
@@ -5044,9 +5121,8 @@ fn auto_on_runs_new_work_on_a_reopened_task_despite_its_old_merged_pr() {
     assert_eq!(task.graph()["position"], at("end"));
 }
 
-/// A Claude stand-in that records its first turn and answers that the step is
-/// blocked on something only a person can do.
-const BLOCKED_CLAUDE: &str = r#"#!/usr/bin/python3
+/// Script loop decisions in order, or hold the review for a person.
+const REVIEW_CLAUDE: &str = r#"#!/usr/bin/python3
 import json, os, sys
 if '--version' in sys.argv:
     print('fixture')
@@ -5060,16 +5136,23 @@ print(json.dumps(message), flush=True)
 print(json.dumps({'type': 'system', 'subtype': 'init', 'session_id': 'stand-in'}), flush=True)
 summary = 'Main-source checks pass; the installed release must be checked first.'
 decision = {'decision': 'blocked', 'summary': None, 'reason': summary}
+script = os.path.join(home, 'decisions')
+if os.path.exists(script):
+    with open(script) as f:
+        choice, *remaining = f.read().splitlines()
+    with open(script, 'w') as f:
+        f.write('\n'.join(remaining))
+    summary = 'Review: ' + choice
+    decision = {'decision': choice, 'summary': summary, 'reason': None}
 keep_claude_turn(message, summary, decision)
 print(json.dumps({'type': 'result', 'uuid': 'stand-in-result', 'session_id': 'stand-in', 'subtype': 'success', 'is_error': False, 'result': summary, 'structured_output': decision}), flush=True)
 for line in sys.stdin:
     pass
 "#;
 
-#[test]
-fn an_auto_run_blocked_at_verification_waits_there_without_building_again() {
+fn review_task() -> GraphTask {
     let task =
-        GraphTask::with_tools(&[("claude", support::claude_stand_in(BLOCKED_CLAUDE).as_str())]);
+        GraphTask::with_tools(&[("claude", support::claude_stand_in(REVIEW_CLAUDE).as_str())]);
     loopflow_execution::config::files::update(&task.home.path().join("config.yaml"), |value| {
         value["agent"] = "claude".into();
         Ok(())
@@ -5081,6 +5164,53 @@ fn an_auto_run_blocked_at_verification_waits_there_without_building_again() {
     );
     task.repo.stage_all();
     task.repo.commit("Define the verifying Graph");
+    task
+}
+
+#[test]
+fn auto_on_at_loop_checkpoint_iterates_and_advances_to_deliver() {
+    for served in [false, true] {
+        let task = review_task();
+        task.repo
+            .create_file(".lf/graphs/deliver.yaml", "- cmd: flow show verified\n");
+        task.repo.create_file(
+            ".lf/graphs/review.yaml",
+            "- graph: verifying\n- graph: deliver\n",
+        );
+        task.repo.stage_all();
+        task.repo.commit("Deliver after the review advances");
+        fs::write(task.home.path().join("decisions"), "iterate\nadvance\n").unwrap();
+        task.task_run_ok(&["run", "INF-123", "review"]);
+        assert!(at_breakpoint(&task.graph()["position"], "check"));
+        assert_eq!(stand_ins(&task).len(), 1);
+        if served {
+            task.served_auto_on().unwrap();
+            wait_for("Auto to finish review", || task.state() == "done");
+        } else {
+            task.auto_on();
+            task.task_run_ok(&["run", "INF-123"]);
+        }
+        assert_eq!(stand_ins(&task).len(), 2);
+        assert_eq!(task.graph()["position"], at("end"));
+        assert_eq!(task.state(), "done");
+        let output = task.run(&["run", "show", &task.primary_run_id(), "--json"]);
+        let run: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        let steps = run["steps"].as_array().unwrap();
+        let last = steps.last().unwrap();
+        assert!(
+            last["name"]
+                .as_str()
+                .unwrap()
+                .starts_with("flow show verified"),
+            "{last}"
+        );
+        assert_eq!(last["state"], "succeeded");
+    }
+}
+
+#[test]
+fn an_auto_run_blocked_at_verification_waits_there_without_building_again() {
+    let task = review_task();
     let held = Some(i32::from(loopflow_execution::process::GraphHeld::EXIT));
     task.auto_on();
     let first = task.run(&["-b", "run", "INF-123", "verifying"]);

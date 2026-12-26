@@ -43,10 +43,7 @@ pub(in crate::ops) async fn continue_run(
             row.breakpoint.as_ref().map(|stop| stop.id.clone()),
         ),
     };
-    let saved_auto = sqlite
-        .task_auto(&task.id)
-        .map_err(task::task_error)?
-        .map(|mark| mark.state);
+    let saved_auto = selection.saved_auto;
     let mark = selection.graph.configured_auto();
     let auto = saved_auto.or(mark.as_ref().map(|mark| mark.state));
     let initial =

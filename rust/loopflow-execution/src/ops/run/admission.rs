@@ -202,11 +202,9 @@ pub(in crate::ops) async fn admit(
         )
         .map_err(|error| Error::refused(&error.into(), ErrorCode::Invalid))?;
         let configured = selection.graph.configured_auto();
-        let saved_auto = sqlite.task_auto(&task.id)?;
-        let auto = saved_auto
-            .as_ref()
-            .or(configured.as_ref())
-            .map(|mark| mark.state);
+        let auto = selection
+            .saved_auto
+            .or(configured.as_ref().map(|mark| mark.state));
         let initial = initial_run(&selection, auto, merges)?;
         validate_agents(
             &selection,
@@ -226,7 +224,7 @@ pub(in crate::ops) async fn admit(
                 .map(|p| (p.plan.worktree_path.as_path(), p.pr(&task.id))),
             graph: &saved_graph,
             initial: &initial,
-            expected_auto: saved_auto.as_ref().map(|mark| mark.state),
+            expected_auto: selection.saved_auto,
             auto: configured.as_ref().map(|mark| (mark, true)),
         })?;
         let task = sqlite

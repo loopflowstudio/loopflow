@@ -126,11 +126,15 @@ pub(super) fn admit_in(
     let now = crate::rows::now_unix();
     if replace {
         close_stop_in(tx, task)?;
-        tx.execute(
+        let replaced = tx.execute(
             "UPDATE runs SET replaced_at=?2
              WHERE task_id=?1 AND is_primary=1 AND replaced_at IS NULL",
             params![task.as_str(), now],
         )?;
+        if replaced > 0 {
+            // A merge during the new Run must not settle the old Run's request.
+            super::work_local::clear_completion_in(tx, task)?;
+        }
     }
     Ok(tx.execute(
         "INSERT INTO runs(task_id,workspace_id,graph,step,updated_at)
@@ -1250,6 +1254,21 @@ mod tests {
         assert!(scans.is_empty(), "{scans:#?}");
         assert!(store.waiting_checkpoints().unwrap().is_empty());
         assert_eq!(store.task_graph_row(&work).unwrap().unwrap().step, "next");
+    }
+
+    #[test]
+    fn replacing_an_ended_run_supersedes_its_completion_request() {
+        let (_home, store, task) = test_fixture::unowned_task();
+        {
+            let mut conn = store.conn.lock().unwrap();
+            let tx = conn.transaction().unwrap();
+            assert!(admit_in(&tx, &task, "{}", "end", false).unwrap());
+            complete_work_at_end(&tx, &task).unwrap();
+            tx.commit().unwrap();
+        }
+        assert!(store.task_completion_pending(&task).unwrap().is_some());
+        park_review(&store, &task, true);
+        assert!(store.task_completion_pending(&task).unwrap().is_none());
     }
 
     fn park_review(store: &SqliteStore, task: &TaskId, replace: bool) -> Checkpoint {

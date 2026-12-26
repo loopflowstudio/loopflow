@@ -6,11 +6,12 @@ use std::process::Command;
 
 use crate::git::read::{read, record};
 use anyhow::{ensure, Context, Result};
+use loopflow_storage::sqlite::pr_attributions::{MergedPrAttribution, MergedPrAttributions};
 
 pub(super) struct Commit {
     pub sha: String,
     pub time: i64,
-    pub number: Option<u64>,
+    pub pr: Option<MergedPrAttribution>,
     pub changes: Vec<Change>,
 }
 
@@ -41,6 +42,7 @@ pub(super) fn git(repo: &Path, args: &[&str]) -> Result<String> {
 pub(super) fn walk(
     repo: &Path,
     tip: &str,
+    attribution: &MergedPrAttributions,
     mut apply: impl FnMut(Commit) -> Result<()>,
 ) -> Result<()> {
     let mut command = Command::new("git");
@@ -75,14 +77,14 @@ pub(super) fn walk(
                 .strip_prefix('C')
                 .context("missing Git commit marker")?
                 .splitn(3, ' ');
-            let sha = fields.next().context("missing Git SHA")?.to_owned();
+            let sha = fields.next().context("missing Git SHA")?;
             let time = fields.next().context("missing Git timestamp")?.parse()?;
-            let number = pr_number(fields.next().unwrap_or(""));
+            let pr = identify(attribution, sha, fields.next().unwrap_or(""));
             let changes = changes(input).with_context(|| format!("reading patch for {sha}"))?;
             apply(Commit {
-                sha: sha.clone(),
+                sha: sha.to_owned(),
                 time,
-                number,
+                pr,
                 changes,
             })
             .with_context(|| format!("tracking {sha}"))?;
@@ -91,11 +93,27 @@ pub(super) fn walk(
     })
 }
 
-fn pr_number(subject: &str) -> Option<u64> {
-    if let Some(rest) = subject.strip_prefix("Merge pull request #") {
-        return rest.split_whitespace().next()?.parse().ok();
+fn identify(
+    records: &MergedPrAttributions,
+    sha: &str,
+    subject: &str,
+) -> Option<MergedPrAttribution> {
+    if let Some(pr) = records.by_sha.get(sha) {
+        return Some(pr.clone());
     }
-    subject.strip_suffix(')')?.rsplit_once("(#")?.1.parse().ok()
+    let number = if let Some(rest) = subject.strip_prefix("Merge pull request #") {
+        rest.split_whitespace().next()?
+    } else {
+        subject.strip_suffix(')')?.rsplit_once("(#")?.1
+    }
+    .parse()
+    .ok()?;
+    let unmatched = MergedPrAttribution {
+        number,
+        task: None,
+        flow: None,
+    };
+    Some(records.by_number.get(&number).cloned().unwrap_or(unmatched))
 }
 
 fn field(input: &mut dyn BufRead) -> Result<Vec<u8>> {

@@ -137,8 +137,9 @@ for cross-Machine Hub rollups). Each run in Session usage also carries
 
 ### PR line survival
 
-Measure how much landed source code survives 7, 30, and 90 days after merge,
-grouped by the Flow that produced it:
+Run `lf repo survival [--since D] [--ref REF] [--json]` to measure the share
+of each PR’s added source lines that survive 7, 30, and 90 days after merge.
+Use `--ref origin/main` to leave unmerged branch commits out of the report.
 
 ```text
 $ lf repo survival --since 120d
@@ -163,60 +164,45 @@ PR     MERGED      TASK     FLOW       ADDED   EXCL    7D   30D   90D  FATE
 Excluded non-source added lines: 1420 total (910 lockfile · 280 generated · 160 golden · 70 fixture)
 ```
 
-`lf repo survival [--since D] [--ref REF] [--json]` is strictly read-only. It
-walks full first-parent Git history of `--ref` (default `HEAD`) in one pass and
-never writes to Git, SQLite, or the checkout. When run on a feature or Task
-branch, pass `--ref origin/main` to measure landed history without unmerged
-branch commits.
+The report reads first-parent history through the selected tip (default
+`HEAD`). The tip timestamp sets `as_of` and anchors relative windows such as
+`7d`, `24h`, or `30m`. An RFC3339 start also works. `--since` filters the
+tables and commit counts after tracking the full history. Shallow clones
+produce a warning and set `shallow_clone: true`.
 
-- **Horizons and `as_of`.** Survival shares at 7, 30, and 90 days are measured
-  from each PR's merge timestamp against `as_of` (the tip commit's timestamp).
-  JSON timestamps are Unix seconds. The `days_7`, `days_30`, and `days_90`
-  shares and medians range from 0 to 1. Horizons not yet
-  reached print `—` (`null` in JSON) and stay out of that horizon's median. PRs
-  with `0` added source lines also report `—` (`null`) for survival and fate
-  while remaining in the table with their excluded-line counts.
-- **PR identification and direct commits.** Squash merges ending in `(#N)`,
-  merge commits starting with `Merge pull request #N`, and commits whose SHA
-  matches `pull_requests.merge_commit` in `~/.lf/loopflow.db` are reported as
-  PRs. Other first-parent commits still update line ownership so edits, moves,
-  and reverts they introduce stay accurate, and are counted as direct commits
-  in the header. Machines with different recorded merges can report different
-  PR counts for the same ref.
-- **Moves, reverts, and fates.** Whole-file renames and intra-commit block/line
-  moves preserve original PR ownership without inflating the moving PR's added
-  lines. Within a commit, matching blocks of at least two trimmed lines and
-  single lines of at least 16 bytes count as moves. Repeated text can match
-  even in an inverse patch, so a reverted PR can retain some lines.
-  File-scoped inverse diffs catch silent reverts. Each PR's fate
-  is evaluated at its longest reached horizon (`90d` → `30d` → `7d`, reported
-  as `fate_horizon_days`, or `null` for a reverted PR under 7 days old):
-  - `reverted`: inverse-diff reverted by a later commit up to that horizon (or
-    up to the tip if younger than 7 days).
-  - `rewritten`: surviving share `< 50%`.
-  - `built_on`: surviving share `>= 50%` with later non-move source additions in
-    a file created by the PR or within ±10 lines of a surviving line it owns.
-  - `untouched`: surviving share `>= 50%` with no such follow-on additions.
-- **Excluded non-source lines.** Lockfiles, generated/vendored files (paths,
-  binary files, `.gitattributes` `linguist-generated`/`linguist-vendored`, and
-  first-10-lines generated headers), golden/snapshot files, and
-  `fixture`/`fixtures`/`testdata` directories are excluded from survival shares
-  and counted separately in `EXCL` and the footer (`excluded` in JSON).
-- **Flow attribution and reconciliation.** When `~/.lf/loopflow.db` exists and
-  the repository is registered, Loopflow opens it read-only and joins each PR
-  to its Task and that Task's latest primary Run Flow (`runs.graph`). Synced
-  Tasks with no local Run group under `(no Run on this Machine)`; unmatched PRs
-  group under `(no Task)`. Every PR in `pull_requests` belongs to one `by_flow`
-  row, and each horizon reports `{median, prs}` over PRs in that row that
-  reached the horizon with `added_lines > 0`.
-- **Windowing, JSON, and absent states.** `--since` accepts a relative window
-  (`7d`, `24h`, `30m`, anchored to `as_of`) or an RFC3339 timestamp; it filters
-  reported PRs, commit counts, and Flow medians while still walking full
-  first-parent history so survival shares match an unfiltered run. `--json`
-  emits the structured `SurvivalReport`. Shallow clones warn on stderr and set
-  `shallow_clone: true`. Without `~/.lf/loopflow.db` or on an unregistered
-  repository, the command succeeds with all PRs under `(no Task)`. Outside Git
-  or with an unknown `--ref`, it exits non-zero.
+**Reading the tables.** Parentheses beside each median count PRs with a
+measured share. A dash (`null` in JSON) means the horizon hasn’t arrived or
+the PR added no source lines. JSON uses Unix seconds and shares from 0 to 1.
+`EXCL` counts additions to lockfiles, goldens, snapshots, fixtures
+(`fixture`, `fixtures`, `testdata`), and generated or vendored files identified
+by path, binary status, the first ten lines, or the checkout’s current
+`linguist-generated` and `linguist-vendored` attributes.
+
+**Moves and fate.** Renames preserve credit. Within one commit, matching
+blocks of two or more trimmed lines and individual lines of at least 16
+trimmed bytes also keep their original owner. Repeated text can match even
+in an inverse patch, so a reverted PR can retain some lines.
+
+Fate reflects the longest reached horizon (`fate_horizon_days`).
+
+- `reverted` means a later commit reversed the change in the affected files
+  by that horizon. Before day 7, the report checks through the tip and leaves
+  the horizon null. Other fates require a measured share.
+- `rewritten` means fewer than half the added lines survived.
+- With at least half surviving, `built_on` means a later commit added new
+  lines in a file the PR created or within ten lines of a surviving PR line.
+  Otherwise the report shows `untouched`.
+
+**PR and Flow coverage.** Loopflow recognizes subjects ending in `(#N)` or
+starting with `Merge pull request #N`. For registered repositories it also
+reads recorded merge SHAs from the local store, so PR counts can vary by
+Machine. Other commits still affect survival and count as direct commits.
+
+Each PR belongs to one Flow row based on its Task’s latest primary Run here.
+Linked Tasks without a local Run appear under `(no Run on this Machine)`.
+Unmatched PRs appear under `(no Task)`, including all PRs when the repository
+is unregistered or the store is absent. The command opens an existing store
+read-only and never creates one.
 
 ## Conversation history and transcripts
 

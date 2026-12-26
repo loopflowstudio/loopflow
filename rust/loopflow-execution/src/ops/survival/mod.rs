@@ -55,13 +55,9 @@ fn report_with_database(
     let attributes = classify::attributes(repo, &tip)?;
     let mut tracker = tracker::Tracker::default();
     let mut first_parent = 0;
-    history::walk(repo, &tip, |mut commit| {
-        // Ownership and revert evidence both need the PR number at apply time.
-        if let Some(pr) = attribution.by_sha.get(&commit.sha) {
-            commit.number = Some(pr.number);
-        }
+    history::walk(repo, &tip, &attribution, |commit| {
         if commit.time >= start {
-            first_parent += 1
+            first_parent += 1;
         }
         tracker.apply(commit, as_of, &attributes)
     })?;
@@ -69,15 +65,7 @@ fn report_with_database(
     pull_requests.retain(|pr| pr.merged_at >= start);
     let prs = pull_requests.len();
     let mut excluded = ExcludedLines::ZERO;
-    for pr in &mut pull_requests {
-        if let Some(record) = attribution
-            .by_sha
-            .get(&pr.merge_commit)
-            .or_else(|| attribution.by_number.get(&pr.number))
-        {
-            pr.task.clone_from(&record.task);
-            pr.flow.clone_from(&record.flow);
-        }
+    for pr in &pull_requests {
         excluded.lockfile += pr.excluded.lockfile;
         excluded.generated += pr.excluded.generated;
         excluded.golden += pr.excluded.golden;

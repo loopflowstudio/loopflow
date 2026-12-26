@@ -24,25 +24,20 @@ struct Entry {
     row: PrSurvival,
     live: usize,
     built_on: bool,
-    reverted: Option<(String, Option<u64>)>,
-    delta: Delta,
+    delta: Option<Delta>,
 }
 
 impl Entry {
     fn snapshot(&mut self, days: u32) {
         let row = &mut self.row;
-        if row.added_lines == 0 {
-            return;
+        let share = self.live as f64 / row.added_lines as f64;
+        match days {
+            7 => row.days_7 = Some(share),
+            30 => row.days_30 = Some(share),
+            90 => row.days_90 = Some(share),
+            _ => unreachable!(),
         }
-        if days > 0 {
-            let share = self.live as f64 / row.added_lines as f64;
-            match days {
-                7 => row.days_7 = Some(share),
-                30 => row.days_30 = Some(share),
-                90 => row.days_90 = Some(share),
-                _ => unreachable!(),
-            }
-            row.fate_horizon_days = Some(days);
+        if row.fate_horizon_days == Some(days) && row.fate.is_none() {
             row.fate = Some(if share < 0.5 {
                 PrFate::Rewritten
             } else if self.built_on {
@@ -50,11 +45,7 @@ impl Entry {
             } else {
                 PrFate::Untouched
             });
-        }
-        if let Some((sha, number)) = &self.reverted {
-            row.fate = Some(PrFate::Reverted);
-            row.reverted_by_commit = Some(sha.clone());
-            row.reverted_by_pr = *number;
+            self.delta = None;
         }
     }
 }
@@ -63,7 +54,8 @@ impl Entry {
 // the text again when a live line leaves, so files need only owner indices.
 #[derive(Default)]
 struct Delta {
-    files: HashMap<FileId, (usize, usize)>, // net insertions, deletions
+    files: HashMap<FileId, usize>, // net insertions per touched file
+    deletions: usize,
     removed: HashMap<(FileId, u64), usize>,
 }
 
@@ -78,27 +70,26 @@ const UNDO_PRECISION: usize = 50;
 impl Entry {
     fn undone(&self, lost: usize, change: &Delta, added: &HashMap<(FileId, u64), usize>) -> bool {
         let total = self.row.added_lines;
-        if total < MIN_ADDED || lost * 100 < UNDO * total || self.reverted.is_some() {
+        let Some(original) = &self.delta else {
+            return false;
+        };
+        if lost * 100 < UNDO * total {
             return false;
         }
-        let insertions: usize = self
-            .delta
+        let insertions: usize = original
             .files
             .keys()
             .filter_map(|id| change.files.get(id))
-            .map(|(plus, _)| plus)
             .sum();
-        if self.delta.removed.is_empty() {
+        if original.removed.is_empty() {
             // Without old content to match, a broad deletion can look like
             // an exact inverse in just the files this PR introduced.
-            let deletions: usize = change.files.values().map(|(_, minus)| minus).sum();
             return lost * 100 >= PURE_UNDO * total
                 && insertions * 100 <= PURE_REPLACEMENT * total
-                && lost * 100 >= UNDO_PRECISION * deletions;
+                && lost * 100 >= UNDO_PRECISION * change.deletions;
         }
-        let removed: usize = self.delta.removed.values().sum();
-        let restored: usize = self
-            .delta
+        let removed: usize = original.removed.values().sum();
+        let restored: usize = original
             .removed
             .iter()
             .map(|(key, n)| *n.min(added.get(key).unwrap_or(&0)))
@@ -205,12 +196,7 @@ impl Tracker {
         self.entries
             .into_iter()
             .rev()
-            .map(|mut entry| {
-                if entry.row.fate_horizon_days.is_none() {
-                    entry.snapshot(0)
-                }
-                entry.row
-            })
+            .map(|entry| entry.row)
             .collect()
     }
 
@@ -221,7 +207,8 @@ impl Tracker {
         attributes: &HashSet<Vec<u8>>,
     ) -> Result<()> {
         self.snapshot_before(commit.time.min(as_of + 1));
-        let owner = if commit.number.is_some() {
+        let number = commit.pr.as_ref().map(|pr| pr.number);
+        let owner = if number.is_some() {
             self.entries.len() as Owner
         } else {
             DIRECT
@@ -285,35 +272,7 @@ impl Tracker {
             }
         }
         moves(&mut removed, &mut added);
-        let mut delta = Delta::default();
-        let mut lost = HashMap::new();
-        for line in removed {
-            if let Some(previous) = line.owner {
-                delta.files.entry(line.file).or_default().1 += 1;
-                if previous != DIRECT {
-                    *lost.entry(previous).or_insert(0usize) += 1
-                }
-                if line.len > 0 && owner != DIRECT {
-                    *delta.removed.entry((line.file, line.hash)).or_default() += 1
-                }
-            }
-        }
-        let mut insertions = HashMap::new();
-        let mut count = 0;
-        for line in added.iter().filter(|line| line.owner.is_none()) {
-            count += 1;
-            delta.files.entry(line.file).or_default().0 += 1;
-            if !lost.is_empty() {
-                *insertions.entry((line.file, line.hash)).or_default() += 1
-            }
-        }
-        for (previous, n) in lost {
-            let entry = &mut self.entries[previous as usize];
-            entry.live -= n;
-            if entry.undone(n, &delta, &insertions) {
-                entry.reverted = Some((commit.sha.clone(), commit.number));
-            }
-        }
+        let delta = self.account_changes(removed, &added, &commit.sha, number);
         for (path, mut file, positions) in staged {
             for &(pos, index) in &positions {
                 if let Some(previous) = added[index].owner {
@@ -333,10 +292,13 @@ impl Tracker {
             }
             self.files.insert(path, file);
         }
-        if let Some(number) = commit.number {
+        if let Some(pr) = commit.pr {
+            let added_lines: usize = delta.files.values().sum();
+            let mut fate_horizon_days = None;
             for days in [7, 30, 90] {
                 let deadline = commit.time + i64::from(days) * 86400;
-                if deadline <= as_of {
+                if added_lines > 0 && deadline <= as_of {
+                    fate_horizon_days = Some(days);
                     self.deadlines
                         .entry(deadline)
                         .or_default()
@@ -344,29 +306,71 @@ impl Tracker {
                 }
             }
             let row = PrSurvival {
-                number,
+                number: pr.number,
                 merge_commit: commit.sha,
                 merged_at: commit.time,
-                task: None,
-                flow: None,
-                added_lines: count,
+                task: pr.task,
+                flow: pr.flow,
+                added_lines,
                 excluded,
                 days_7: None,
                 days_30: None,
                 days_90: None,
                 fate: None,
-                fate_horizon_days: None,
+                fate_horizon_days,
                 reverted_by_commit: None,
                 reverted_by_pr: None,
             };
             self.entries.push(Entry {
                 row,
-                live: count,
+                live: added_lines,
                 built_on: false,
-                reverted: None,
-                delta,
+                delta: (added_lines >= MIN_ADDED).then_some(delta),
             });
         }
         Ok(())
+    }
+
+    fn account_changes(
+        &mut self,
+        removed: Vec<Line>,
+        added: &[Line],
+        sha: &str,
+        number: Option<u64>,
+    ) -> Delta {
+        let mut delta = Delta::default();
+        let mut lost = HashMap::new();
+        for line in removed {
+            let Some(previous) = line.owner else { continue };
+            delta.files.entry(line.file).or_default();
+            delta.deletions += 1;
+            if previous != DIRECT {
+                *lost.entry(previous).or_insert(0usize) += 1;
+            }
+            if line.len > 0 && number.is_some() {
+                *delta.removed.entry((line.file, line.hash)).or_default() += 1;
+            }
+        }
+        let mut insertions = HashMap::new();
+        for line in added.iter().filter(|line| line.owner.is_none()) {
+            *delta.files.entry(line.file).or_default() += 1;
+            if !lost.is_empty() {
+                *insertions.entry((line.file, line.hash)).or_default() += 1
+            }
+        }
+        for (previous, n) in lost {
+            let entry = &mut self.entries[previous as usize];
+            entry.live -= n;
+            if entry.undone(n, &delta, &insertions) {
+                entry.row.fate = Some(PrFate::Reverted);
+                entry.row.reverted_by_commit = Some(sha.to_owned());
+                entry.row.reverted_by_pr = number;
+            }
+            // Even deleting every remaining line could no longer qualify.
+            if entry.live * 100 < UNDO * entry.row.added_lines {
+                entry.delta = None;
+            }
+        }
+        delta
     }
 }

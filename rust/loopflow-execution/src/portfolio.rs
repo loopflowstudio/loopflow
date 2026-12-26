@@ -45,8 +45,8 @@ pub struct Selection {
     paths: BTreeSet<PathBuf>,
 }
 
-/// Folder discovery registers authored Waves. In manual mode, unlisted
-/// checkouts are outside this Machine's portfolio.
+/// Folder discovery registers authored Waves. In manual mode, checkouts
+/// outside the manual list report `not_selected`.
 /// Served as the `portfolio.set` write's `change`, tagged by `action`.
 #[derive(
     Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize, schemars::JsonSchema,

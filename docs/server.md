@@ -472,7 +472,7 @@ automatically.
   "type": "error",
   "id": "run-1",
   "code": "not_found",
-  "message": "Checkout missing at /Users/you/src/payments. Choose Locate… in Repositories or run `lf repo --relocate repo_30115cfb3a8ecb51494082029703a1fa` from the moved checkout. If it was deleted, run `git clone git@github.com:acme/payments.git` and then `lf repo --relocate repo_30115cfb3a8ecb51494082029703a1fa`.",
+  "message": "Checkout missing at /Users/you/src/payments. Choose Locate… in Repositories or run `lf repo --relocate repo_30115cfb3a8ecb51494082029703a1fa` from the checkout. To clone it, run `git clone git@github.com:acme/payments.git` and then `lf repo --relocate repo_30115cfb3a8ecb51494082029703a1fa` from the new checkout.",
   "data": {
     "reason": "checkout_missing",
     "repository_id": "repo_30115cfb3a8ecb51494082029703a1fa"

@@ -11,7 +11,7 @@ use anyhow::{anyhow, Context, Result};
 
 use crate::repository::CanonicalRepo;
 use loopflow_model::durable::{MachineId, RepositoryId};
-use loopflow_storage::sqlite::SqliteStore;
+use loopflow_storage::sqlite::{repositories::RepositoryCheckoutRecord, SqliteStore};
 
 const LOCATOR: &str = "loopflow-repository";
 
@@ -146,17 +146,69 @@ fn without_http_credentials(origin: &str) -> Option<String> {
     Some(origin.to_owned())
 }
 
-/// Find this Machine's checkout or prepare one under its checkout root.
+pub(crate) fn missing_sentence(path: &str) -> String {
+    format!("Checkout missing at {path}.")
+}
+
+pub(crate) fn removed_sentence(path: &str) -> String {
+    format!("Removed from this Machine's portfolio ({path}).")
+}
+
+fn live_checkout(path: &str) -> Option<CanonicalRepo> {
+    // Git also discovers enclosing repositories and linked worktrees.
+    let root = crate::git::worktrees::main_repo_root(Path::new(path)).ok()?;
+    (root == Path::new(path)).then(|| CanonicalRepo::from_canonical_path(root))
+}
+
+fn registered_checkout(
+    id: &RepositoryId,
+    record: &RepositoryCheckoutRecord,
+) -> Result<CanonicalRepo> {
+    if !record.removed {
+        if let Some(repo) = record.path.as_deref().and_then(live_checkout) {
+            return Ok(repo);
+        }
+    }
+    Err(crate::engine::Error::checkout_missing(id, record).into())
+}
+
+/// Resolve a launch directory without registering, restoring or cloning anything.
+pub fn require_checkout(store: &SqliteStore, id: &RepositoryId) -> Result<CanonicalRepo> {
+    registered_checkout(id, &store.repository_checkout_record(id)?)
+}
+
+/// Only explicit arrival with an origin may restore a removed registration.
 pub fn checkout_of(
     store: &SqliteStore,
     repository: &RepositoryId,
     origin: Option<&str>,
 ) -> Result<PathBuf> {
-    if let Some(path) = store.repository_path(repository)? {
-        return Ok(PathBuf::from(path));
+    let record = store.repository_checkout_record(repository)?;
+    let Some(origin) = origin.filter(|_| record.removed || record.path.is_none()) else {
+        return Ok(registered_checkout(repository, &record)?
+            .as_path()
+            .to_owned());
+    };
+    if let Some(repo) = record.path.as_deref().and_then(live_checkout) {
+        reconcile(store, &repo, None, Some(repository))?;
+        return Ok(repo.as_path().to_owned());
     }
-    let origin =
-        origin.ok_or_else(|| anyhow!("repository {repository} has no checkout on this Machine"))?;
+    prepare_arrival(
+        store,
+        repository,
+        origin,
+        &crate::repo::checkouts_root()?,
+        record.removed,
+    )
+}
+
+fn prepare_arrival(
+    store: &SqliteStore,
+    repository: &RepositoryId,
+    origin: &str,
+    root: &Path,
+    removed: bool,
+) -> Result<PathBuf> {
     let name = origin
         .trim_end_matches('/')
         .rsplit(['/', ':'])
@@ -164,15 +216,14 @@ pub fn checkout_of(
         .map(|name| name.trim_end_matches(".git"))
         .filter(|name| !matches!(*name, "" | "." | ".."))
         .ok_or_else(|| anyhow!("cannot name a checkout for {origin}"))?;
-    let root = crate::repo::checkouts_root()?;
     let path = root.join(name);
     if !path.exists() {
-        fs::create_dir_all(&root)?;
+        fs::create_dir_all(root)?;
         // A failed or interrupted clone leaves the destination free for retry.
-        let staging = tempfile::tempdir_in(&root)?;
+        let staging = tempfile::tempdir_in(root)?;
         let output = crate::os_process::bounded_output(
             Command::new("git")
-                .current_dir(&root)
+                .current_dir(root)
                 .env("GIT_TERMINAL_PROMPT", "0")
                 .args(["clone", "-q", "--", origin])
                 .arg(staging.path()),
@@ -221,7 +272,13 @@ pub fn checkout_of(
             path.display()
         );
     }
-    register(store, &repo, Some(repository), true)?;
+    if removed {
+        let checkout = live_checkout(&repo)
+            .ok_or_else(|| anyhow!("{} is not a main checkout", path.display()))?;
+        reconcile_locked(store, &checkout, None, Some(repository), &machine, &common)?;
+    } else {
+        register(store, &repo, Some(repository), true)?;
+    }
     Ok(path)
 }
 
@@ -338,12 +395,23 @@ pub fn reconcile(
     bind: Option<&RepositoryId>,
     relocate: Option<&RepositoryId>,
 ) -> Result<Reconciled> {
-    let mut moved_from = None;
     let common = crate::git::worktrees::git_common_dir(repo.as_path())?;
     let machine = crate::store::machines::local_machine(store)?.id;
     let common = locator_directory(&common, &machine);
     let _lock = lock_locator(&common)?;
-    let locator = read_locator(&common)?;
+    reconcile_locked(store, repo, bind, relocate, &machine, &common)
+}
+
+fn reconcile_locked(
+    store: &SqliteStore,
+    repo: &CanonicalRepo,
+    bind: Option<&RepositoryId>,
+    relocate: Option<&RepositoryId>,
+    machine: &MachineId,
+    common: &Path,
+) -> Result<Reconciled> {
+    let mut moved_from = None;
+    let locator = read_locator(common)?;
     let destination = repo.to_string();
     if locator.is_none()
         && bind.is_none()
@@ -369,7 +437,7 @@ pub fn reconcile(
                         let source_locator =
                             crate::git::worktrees::git_common_dir(current.as_path())
                                 .ok()
-                                .map(|common| read_locator(&locator_directory(&common, &machine)))
+                                .map(|common| read_locator(&locator_directory(&common, machine)))
                                 .transpose()?
                                 .flatten();
                         if source_locator.as_ref() == Some(id) {
@@ -426,7 +494,7 @@ pub fn reconcile(
         None => register(store, &destination, relocate, true)?,
     };
     if locator.as_ref() != Some(&selected) {
-        write_locator(&common, &selected)?;
+        write_locator(common, &selected)?;
     }
     Ok(Reconciled {
         id: selected,
@@ -498,6 +566,108 @@ mod tests {
 
     use loopflow_model::durable::RepositoryId;
     use loopflow_test_support::TestRepo;
+
+    #[test]
+    fn checkout_missing_distinguishes_absent_moved_and_removed() {
+        use super::{checkout_of, require_checkout};
+        use crate::engine::{Error, ErrorCode};
+
+        let home = tempfile::tempdir().unwrap();
+        let store = crate::store::opening::open_ephemeral(&home.path().join("store.db")).unwrap();
+        let refusal = |id: &RepositoryId| {
+            let error = require_checkout(&store, id)
+                .unwrap_err()
+                .downcast::<Error>()
+                .unwrap();
+            assert_eq!(error.code, ErrorCode::NotFound);
+            assert_eq!(
+                error.data,
+                Some(serde_json::json!({"reason":"checkout_missing", "repository_id":id}))
+            );
+            error.message
+        };
+        let absent = RepositoryId::new();
+        let message = refusal(&absent);
+        assert!(message.contains(&format!("lf repo --bind {absent}")));
+        assert!(!message.contains("git clone"));
+
+        let checkout = TestRepo::new();
+        let path = checkout.path().canonicalize().unwrap();
+        let saved = path.to_str().unwrap();
+        let origin = "git@github.com:acme/payments.git";
+        assert!(std::process::Command::new("git")
+            .current_dir(&path)
+            .args(["remote", "set-url", "origin", origin])
+            .status()
+            .unwrap()
+            .success());
+        let id = ensure_repository(&store, saved).unwrap();
+        assert_eq!(require_checkout(&store, &id).unwrap().as_path(), path);
+        let moved = home.path().join("moved");
+        std::fs::rename(&path, &moved).unwrap();
+        let message = refusal(&id);
+        for part in [
+            saved,
+            "Locate…",
+            &format!("lf repo --relocate {id}"),
+            &format!("git clone {origin}"),
+        ] {
+            assert!(message.contains(part), "{message}");
+        }
+        assert_eq!(
+            checkout_of(&store, &id, Some(origin))
+                .unwrap_err()
+                .to_string(),
+            message
+        );
+        std::fs::create_dir(&path).unwrap();
+        assert_eq!(refusal(&id), message);
+        assert!(store.remove_registration(saved).unwrap());
+        let removed = refusal(&id);
+        assert!(removed.contains("Removed from this Machine's portfolio"));
+        assert!(removed.contains("Add repo"));
+        std::fs::remove_dir(&path).unwrap();
+        assert_eq!(refusal(&id), removed);
+        std::fs::rename(&moved, &path).unwrap();
+        assert_eq!(
+            checkout_of(&store, &id, None).unwrap_err().to_string(),
+            removed
+        );
+        assert_eq!(store.repository_path(&id).unwrap().as_deref(), Some(saved));
+        assert_eq!(checkout_of(&store, &id, Some(origin)).unwrap(), path);
+        assert_eq!(require_checkout(&store, &id).unwrap().as_path(), path);
+    }
+
+    #[test]
+    fn arrival_reattaches_a_clone_to_removed_work() {
+        let home = tempfile::tempdir().unwrap();
+        let store = crate::store::opening::open_ephemeral(&home.path().join("store.db")).unwrap();
+        let old = home.path().join("old");
+        let saved = old.to_str().unwrap();
+        let id = ensure_repository(&store, saved).unwrap();
+        assert!(store.remove_registration(saved).unwrap());
+        let origin = TestRepo::new();
+        let root = home.path().join("checkouts");
+        let path =
+            super::prepare_arrival(&store, &id, origin.path().to_str().unwrap(), &root, true)
+                .unwrap();
+        assert!(path.starts_with(root.canonicalize().unwrap()));
+        assert_eq!(
+            store.repository_id(path.to_str().unwrap()).unwrap(),
+            Some(id.clone())
+        );
+        assert_eq!(
+            super::require_checkout(&store, &id).unwrap().as_path(),
+            path
+        );
+        let common = git_locator(
+            path.to_str().unwrap(),
+            &crate::store::machines::local_machine(&store).unwrap().id,
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(read_locator(&common).unwrap(), Some(id));
+    }
 
     #[test]
     fn reconcile_restores_a_forgotten_checkout_at_its_original_path() {
@@ -611,6 +781,7 @@ mod tests {
         let traced = statements(&store, || {
             assert_no_empty_writes(&store, || {
                 assert_eq!(ensure_repository(&store, "/repo").unwrap(), id);
+                store.repository_checkout_record(&id).unwrap();
             });
         });
         let scans = growing_scans(&store, &traced);

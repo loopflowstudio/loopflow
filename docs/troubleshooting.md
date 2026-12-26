@@ -300,7 +300,7 @@ lf run ls --work <ID>
 
 ```text
 $ lf run LOO-12
-Checkout missing at /Users/you/src/payments. Choose Locate… in Repositories or run `lf repo --relocate repo_30115cfb3a8ecb51494082029703a1fa` from the moved checkout. If it was deleted, run `git clone git@github.com:acme/payments.git` and then `lf repo --relocate repo_30115cfb3a8ecb51494082029703a1fa`.
+Checkout missing at /Users/you/src/payments. Choose Locate… in Repositories or run `lf repo --relocate repo_30115cfb3a8ecb51494082029703a1fa` from the checkout. To clone it, run `git clone git@github.com:acme/payments.git` and then `lf repo --relocate repo_30115cfb3a8ecb51494082029703a1fa` from the new checkout.
 ```
 
 When a repository's checkout was moved, deleted, or removed from this Machine's

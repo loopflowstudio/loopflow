@@ -2058,7 +2058,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("spoke");
         let conn = Connection::open(&path).unwrap();
-        crate::test_fixture::seed_adoption_projects(&conn);
+        crate::test_fixture::seed_adoption_projects(&conn, REPO);
         let migration = "rewrite_adoption_project_ids";
         conn.pragma_update(None, "foreign_keys", "OFF").unwrap();
         apply_before_migration(&observers(), &build(), &conn, migration);
@@ -2134,22 +2134,16 @@ mod tests {
                 )
             );
         }
-        let saved: Option<String> = conn
-            .query_row(
+        let outgoing = |id: &str| {
+            conn.query_row(
                 "SELECT page FROM plan_outgoing WHERE repository_id=?1",
-                [repo],
-                |r| r.get(0),
+                [id],
+                |r| r.get::<_, Option<String>>(0),
             )
-            .unwrap();
-        assert_eq!(saved, None);
-        let retained: String = conn
-            .query_row(
-                "SELECT page FROM plan_outgoing WHERE repository_id='other'",
-                [],
-                |r| r.get(0),
-            )
-            .unwrap();
-        assert_eq!(retained, other);
+            .unwrap()
+        };
+        assert_eq!(outgoing(&repo), None);
+        assert_eq!(outgoing("other").as_deref(), Some(other));
         let parent: String = conn
             .query_row(
                 "SELECT p.external_project_id FROM tasks t JOIN projects p ON p.id=t.project_id
@@ -2167,7 +2161,7 @@ mod tests {
         assert_eq!(unsent(&spoke), 0);
 
         let peer = Connection::open_in_memory().unwrap();
-        crate::test_fixture::seed_adoption_projects(&peer);
+        crate::test_fixture::seed_adoption_projects(&peer, REPO);
         apply_pending_migrations(&observers(), &build(), &peer);
         let links = |conn: &Connection| {
             conn.prepare("SELECT id FROM work_links ORDER BY id")
@@ -2187,7 +2181,12 @@ mod tests {
     }
 
     fn assert_no_adoption_ids(conn: &Connection) {
-        let mut columns = conn.prepare("SELECT m.name,c.name FROM sqlite_master m,pragma_table_info(m.name) c WHERE m.type='table' AND c.type='TEXT'").unwrap();
+        let mut columns = conn
+            .prepare(
+                "SELECT m.name,c.name FROM sqlite_master m,pragma_table_info(m.name) c
+                 WHERE m.type='table' AND c.type='TEXT'",
+            )
+            .unwrap();
         let mut rows = columns.query([]).unwrap();
         while let Some(row) = rows.next().unwrap() {
             let table: String = row.get(0).unwrap();

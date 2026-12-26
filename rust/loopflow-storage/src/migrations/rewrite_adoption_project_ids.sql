@@ -13,36 +13,36 @@ SELECT id, 'proj_' || CASE
     THEN hex_id ELSE lower(hex(randomblob(16))) END
 FROM candidates c;
 
-UPDATE projects SET id=(SELECT new_id FROM adoption_project_rewrites WHERE old_id=id)
-WHERE id IN (SELECT old_id FROM adoption_project_rewrites);
-UPDATE tasks SET project_id=(SELECT new_id FROM adoption_project_rewrites WHERE old_id=project_id)
-WHERE project_id IN (SELECT old_id FROM adoption_project_rewrites);
-UPDATE task_creation_intents SET project_id=(SELECT new_id FROM adoption_project_rewrites WHERE old_id=project_id)
-WHERE project_id IN (SELECT old_id FROM adoption_project_rewrites);
-UPDATE steers SET project_id=(SELECT new_id FROM adoption_project_rewrites WHERE old_id=project_id)
-WHERE project_id IN (SELECT old_id FROM adoption_project_rewrites);
-UPDATE waves SET current_project_id=(SELECT new_id FROM adoption_project_rewrites WHERE old_id=current_project_id)
-WHERE current_project_id IN (SELECT old_id FROM adoption_project_rewrites);
-UPDATE tracker_actions SET project_id=(SELECT new_id FROM adoption_project_rewrites WHERE old_id=project_id)
-WHERE project_id IN (SELECT old_id FROM adoption_project_rewrites);
-UPDATE project_changes SET project_id=(SELECT new_id FROM adoption_project_rewrites WHERE old_id=project_id)
-WHERE project_id IN (SELECT old_id FROM adoption_project_rewrites);
-UPDATE project_events SET project_id=(SELECT new_id FROM adoption_project_rewrites WHERE old_id=project_id)
-WHERE project_id IN (SELECT old_id FROM adoption_project_rewrites);
-UPDATE plan_stamps SET owner_id=(SELECT new_id FROM adoption_project_rewrites WHERE old_id=owner_id)
-WHERE owner_id IN (SELECT old_id FROM adoption_project_rewrites);
-UPDATE work_memories SET owner_id=(SELECT new_id FROM adoption_project_rewrites WHERE old_id=owner_id)
-WHERE owner_kind='project' AND owner_id IN (SELECT old_id FROM adoption_project_rewrites);
-UPDATE tool_responses SET work_id=(SELECT new_id FROM adoption_project_rewrites WHERE old_id=work_id)
-WHERE work_kind='project' AND work_id IN (SELECT old_id FROM adoption_project_rewrites);
-UPDATE work_pane_layouts SET work_id=(SELECT new_id FROM adoption_project_rewrites WHERE old_id=work_id)
-WHERE kind='project' AND work_id IN (SELECT old_id FROM adoption_project_rewrites);
-UPDATE project_transitions SET successor_id=(SELECT new_id FROM adoption_project_rewrites WHERE old_id=successor_id)
-WHERE successor_id IN (SELECT old_id FROM adoption_project_rewrites);
-UPDATE project_transitions SET predecessor_id=(SELECT new_id FROM adoption_project_rewrites WHERE old_id=predecessor_id)
-WHERE predecessor_id IN (SELECT old_id FROM adoption_project_rewrites);
-UPDATE project_transition_items SET successor_id=(SELECT new_id FROM adoption_project_rewrites WHERE old_id=successor_id)
-WHERE successor_id IN (SELECT old_id FROM adoption_project_rewrites);
+UPDATE projects SET id=new_id
+FROM adoption_project_rewrites WHERE id=old_id;
+UPDATE tasks SET project_id=new_id
+FROM adoption_project_rewrites WHERE project_id=old_id;
+UPDATE task_creation_intents SET project_id=new_id
+FROM adoption_project_rewrites WHERE project_id=old_id;
+UPDATE steers SET project_id=new_id
+FROM adoption_project_rewrites WHERE project_id=old_id;
+UPDATE waves SET current_project_id=new_id
+FROM adoption_project_rewrites WHERE current_project_id=old_id;
+UPDATE tracker_actions SET project_id=new_id
+FROM adoption_project_rewrites WHERE project_id=old_id;
+UPDATE project_changes SET project_id=new_id
+FROM adoption_project_rewrites WHERE project_id=old_id;
+UPDATE project_events SET project_id=new_id
+FROM adoption_project_rewrites WHERE project_id=old_id;
+UPDATE plan_stamps SET owner_id=new_id
+FROM adoption_project_rewrites WHERE owner_id=old_id;
+UPDATE work_memories SET owner_id=new_id
+FROM adoption_project_rewrites WHERE owner_kind='project' AND owner_id=old_id;
+UPDATE tool_responses SET work_id=new_id
+FROM adoption_project_rewrites WHERE work_kind='project' AND work_id=old_id;
+UPDATE work_pane_layouts SET work_id=new_id
+FROM adoption_project_rewrites WHERE kind='project' AND work_id=old_id;
+UPDATE project_transitions SET successor_id=new_id
+FROM adoption_project_rewrites WHERE successor_id=old_id;
+UPDATE project_transitions SET predecessor_id=new_id
+FROM adoption_project_rewrites WHERE predecessor_id=old_id;
+UPDATE project_transition_items SET successor_id=new_id
+FROM adoption_project_rewrites WHERE successor_id=old_id;
 
 -- Only rewrite typed destinations, never prose or provider IDs.
 WITH destinations AS (
@@ -72,15 +72,15 @@ SELECT l.id, CASE WHEN r.new_id IS NOT NULL
 FROM work_links l JOIN repository_plans p ON p.id=l.repo_id
 LEFT JOIN adoption_project_rewrites r ON r.old_id=substr(l.id,6)
 WHERE l.id GLOB 'link_project_adoption_*';
-UPDATE work_links SET id=(SELECT new_id FROM adoption_link_rewrites WHERE old_id=id)
-WHERE id IN (SELECT old_id FROM adoption_link_rewrites);
+UPDATE work_links SET id=new_id
+FROM adoption_link_rewrites WHERE id=old_id;
 
 -- Give repaired links a fresh sequence even on Hubs with advanced cursors.
 DELETE FROM plan_changes WHERE owner_table='work_links' AND owner_id IN (SELECT old_id FROM adoption_link_rewrites);
 INSERT INTO plan_changes(repo,owner_table,owner_id)
 SELECT repo,'work_links',new_id FROM adoption_link_rewrites;
-UPDATE plan_unsent SET owner_id=(SELECT new_id FROM adoption_link_rewrites WHERE old_id=owner_id)
-WHERE owner_table='work_links' AND owner_id IN (SELECT old_id FROM adoption_link_rewrites);
+UPDATE plan_unsent SET owner_id=new_id
+FROM adoption_link_rewrites WHERE owner_table='work_links' AND owner_id=old_id;
 INSERT OR IGNORE INTO plan_unsent(repo,owner_table,owner_id,field)
 SELECT repo,'work_links',new_id,'' FROM adoption_link_rewrites r
 WHERE EXISTS (SELECT 1 FROM plan_carriers c WHERE c.repo=r.repo AND c.carrier='hub');

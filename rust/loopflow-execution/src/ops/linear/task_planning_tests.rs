@@ -1944,20 +1944,19 @@ fn connect_and_sync_upgraded_older_lf_store() {
         project["name"] = json!("Current");
         project["description"] = json!("Summary");
         project["content"] = json!("Details");
-        let state = Arc::new(tokio::sync::Mutex::new(PlanningState::default()));
-        {
-            let mut provider = runtime.block_on(state.lock());
-            provider.export_mode = true;
-            provider.extra_projects.push(project);
-            provider.issues.push(json!({
+        let state = Arc::new(tokio::sync::Mutex::new(PlanningState {
+            export_mode: true,
+            extra_projects: vec![project],
+            issues: vec![json!({
                 "id":"issue","identifier":"OPS-1","title":"Retained task",
                 "description":"","url":null,"prioritySortOrder":0.0,
                 "updatedAt":revision,"sortOrder":0.0,
                 "state":{"type":"unstarted"},"team":{"id":"team-1"},
                 "completedAt":null,"dueDate":null,"assignee":null,"parent":null,
                 "project":{"id":"second","name":"Current"}
-            }));
-        }
+            })],
+            ..Default::default()
+        }));
         let (url, server) = runtime.block_on(serve(state.clone()));
         LINEAR_TEST_CONTEXT.sync_scope(fixture.context(&url), || {
             let sqlite = &fixture.store.sqlite;
@@ -1966,19 +1965,26 @@ fn connect_and_sync_upgraded_older_lf_store() {
             let parent = || sqlite.work_at(path, "OPS-1").unwrap().unwrap().parent_id;
             assert_eq!(parent().as_ref(), Some(&work.id));
             let db = rusqlite::Connection::open(&fixture.database).unwrap();
-            let facts = || -> (String, String, String, Option<String>) {
-                db.query_row(
-                    "SELECT revision,name,summary,description FROM tracker_projects
-                     WHERE repo=?1 AND tracker='linear' AND id='second'",
-                    [path],
-                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
-                )
-                .unwrap()
+            let assert_facts = |name: &str, summary: &str, description: &str| {
+                let facts: (String, String, String, String) = db
+                    .query_row(
+                        "SELECT revision,name,summary,description FROM tracker_projects
+                         WHERE repo=?1 AND tracker='linear' AND id='second'",
+                        [path],
+                        |row| row.try_into(),
+                    )
+                    .unwrap();
+                assert_eq!(
+                    facts,
+                    (
+                        revision.into(),
+                        name.into(),
+                        summary.into(),
+                        description.into()
+                    )
+                );
             };
-            assert_eq!(
-                facts(),
-                (revision.into(), "Second".into(), "".into(), Some("".into()))
-            );
+            assert_facts("Second", "", "");
             let connected = super::connect(
                 &repo,
                 &super::LinearInitOptions {
@@ -1989,15 +1995,7 @@ fn connect_and_sync_upgraded_older_lf_store() {
             )
             .unwrap();
             assert_eq!(connected.project_id.as_deref(), Some("second"));
-            assert_eq!(
-                facts(),
-                (
-                    revision.into(),
-                    "Current".into(),
-                    "Summary".into(),
-                    Some("Details".into())
-                )
-            );
+            assert_facts("Current", "Summary", "Details");
             runtime.block_on(state.lock()).extra_projects[0]["name"] = json!("Relinked");
             assert!(runtime
                 .block_on(crate::ops::tracker::link_work_project(
@@ -2008,10 +2006,10 @@ fn connect_and_sync_upgraded_older_lf_store() {
                     Some("Relinked")
                 ))
                 .unwrap());
-            assert_eq!(facts().1, "Relinked");
+            assert_facts("Relinked", "Summary", "Details");
             runtime.block_on(state.lock()).extra_projects[0]["name"] = json!("Refreshed");
             task::task_sync(&repo, work.id.as_str()).unwrap();
-            assert_eq!(facts().1, "Refreshed");
+            assert_facts("Refreshed", "Summary", "Details");
             assert_eq!(parent().as_ref(), Some(&work.id));
         });
         server.abort();

@@ -74,18 +74,6 @@ impl Fixture {
         Self::open(tempfile::tempdir().unwrap()).await
     }
 
-    #[cfg(test)]
-    async fn upgraded() -> Self {
-        let directory = tempfile::tempdir().unwrap();
-        let db = rusqlite::Connection::open(directory.path().join("loopflow.db")).unwrap();
-        loopflow_storage::test_fixture::seed_adoption_projects(&db);
-        let repo = directory.path().canonicalize().unwrap().join("repo");
-        db.execute("UPDATE waves SET repo=?1", [repo.to_str().unwrap()])
-            .unwrap();
-        drop(db);
-        Self::open(directory).await
-    }
-
     async fn open(directory: TempDir) -> Self {
         let database = directory.path().join("loopflow.db");
         let store = Arc::new(
@@ -383,7 +371,12 @@ pub(super) fn with_upgraded_store(test: impl FnOnce(&tokio::runtime::Runtime, &F
     let _lock = crate::journal::test_env_lock();
     let _restore = PlanningEnvironment::isolate();
     let runtime = tokio::runtime::Runtime::new().unwrap();
-    let fixture = runtime.block_on(Fixture::upgraded());
+    let directory = tempfile::tempdir().unwrap();
+    let repo = directory.path().canonicalize().unwrap().join("repo");
+    let db = rusqlite::Connection::open(directory.path().join("loopflow.db")).unwrap();
+    loopflow_storage::test_fixture::seed_adoption_projects(&db, repo.to_str().unwrap());
+    drop(db);
+    let fixture = runtime.block_on(Fixture::open(directory));
     std::env::set_var("LF_HOME", fixture.directory.path());
     test(&runtime, &fixture);
 }

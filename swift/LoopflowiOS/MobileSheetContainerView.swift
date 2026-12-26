@@ -38,8 +38,8 @@ struct MobileSheetContainerView<Content: View>: View {
                 .lineLimit(2)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .accessibilityAddTraits(.isHeader)
-            if case .diff(let path) = page {
-                Button("Whole file") { stack.push(.file(path: path)) }
+            if case .diff(let path, let line) = page {
+                Button("Whole file") { stack.push(.file(path: path, line: line)) }
                     .buttonStyle(LoopflowButtonStyle())
             }
             if case .headlessSession = page, let sessionModel {
@@ -67,7 +67,8 @@ struct MobileSheetContainerView<Content: View>: View {
 private extension MobileSheetStack.Page {
     var title: String {
         switch self {
-        case .fileReference(let path), .file(let path, _), .reviewPage(let path), .diff(let path), .directory(let path):
+        case .fileReference(let path, _), .file(let path, _), .diff(let path, _),
+             .reviewPage(let path), .directory(let path):
             (path as NSString).lastPathComponent
         case .headlessSessions: "Headless Sessions"
         case .headlessSession(let session): session.title

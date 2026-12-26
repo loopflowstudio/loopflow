@@ -7,7 +7,7 @@ struct SessionLinksTests {
     @Test func filesStayInTheTaskCheckout() {
         typealias Page = MobileSheetStack.Page
         #expect(Page(fileReference: "/work/task/doc set/guide", checkout: "/work/task/", line: 12)
-                == .file(path: "doc set/guide", line: 12))
+                == .fileReference(path: "doc set/guide", line: 12))
         #expect(Page(fileReference: "/work/task/./src/file", checkout: "/work/task") == .fileReference(path: "src/file"))
         #expect(Page(fileReference: "src/./file", checkout: nil) == .fileReference(path: "src/file"))
         #expect(Page(fileReference: "/work/task-old/file", checkout: "/work/task") == nil)

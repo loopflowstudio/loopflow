@@ -560,8 +560,12 @@ struct TaskWorkspaceView: View {
     private func openTerminalLink(_ link: TerminalHyperlink) {
         switch link {
         case .file(let file):
-            guard let page = MobileSheetStack.Page(fileReference: file.path, checkout: workspace?.worktree,
-                                                  line: file.line) else {
+            guard let workspace else {
+                feed.notices.post(Notice("No Workspace yet.", key: "terminal-link"))
+                return
+            }
+            guard let page = MobileSheetStack.Page(fileReference: file.path, checkout: workspace.worktree,
+                                                   line: file.line) else {
                 feed.notices.post(Notice(Notice.outsideWorkspace, key: "terminal-link"))
                 return
             }
@@ -605,13 +609,14 @@ struct TaskWorkspaceView: View {
 
     @ViewBuilder private func sheetPage(_ page: MobileSheetStack.Page) -> some View {
         switch page {
-        case .fileReference(let path):
-            SessionFileReferenceView(client: client, task: task, sheet: sheet, path: path)
+        case .fileReference(let path, let line):
+            SessionFileReferenceView(client: client, task: task, sheet: sheet, path: path, line: line,
+                                     machine: workspace?.machineId)
         case .file(let path, let line):
             TaskFileView(client: client, task: task, path: path, line: line)
         case .reviewPage(let path):
             TaskFileView(client: client, task: task, path: path, comments: reviewComments, openDeepLink: openDeepLink)
-        case .diff(let path):
+        case .diff(let path, _):
             TaskDiffView(client: client, task: task, path: path, machine: workspace?.machineId)
         case .directory(let path):
             TaskFilesTreeView(tree: files, path: path, open: sheet.push)

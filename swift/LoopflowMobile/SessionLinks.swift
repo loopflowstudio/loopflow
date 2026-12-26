@@ -5,7 +5,7 @@ extension MobileSheetStack.Page {
     /// Chat and terminal paths name files on the Task's Machine.
     public init?(fileReference path: String, checkout: String?, line: Int? = nil) {
         guard let file = checkoutRelativePath(path, in: checkout) else { return nil }
-        self = line == nil ? .fileReference(path: file) : .file(path: file, line: line)
+        self = .fileReference(path: file, line: line)
     }
 }
 

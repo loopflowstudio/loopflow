@@ -655,11 +655,12 @@ final class SessionChatTests: XCTestCase {
 
         try await ViewHosting.host(workspace) {
             openURL(try XCTUnwrap(urls.first))
-            try await Self.until { sheet.top == .diff(path: "src/changed.swift") }
+            let diff = MobileSheetStack.Page.diff(path: "src/changed.swift", line: 42)
+            try await Self.until { sheet.top == diff }
             try chrome.inspect().find(button: "Whole file").tap()
-            XCTAssertEqual(sheet.pages, [.diff(path: "src/changed.swift"), .file(path: "src/changed.swift")])
+            XCTAssertEqual(sheet.pages, [diff, .file(path: "src/changed.swift", line: 42)])
             try chrome.inspect().find(button: "Back").tap()
-            XCTAssertEqual(sheet.top, .diff(path: "src/changed.swift"))
+            XCTAssertEqual(sheet.top, diff)
             try chrome.inspect().find(button: "Close").tap()
             XCTAssertNil(sheet.top)
 

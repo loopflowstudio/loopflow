@@ -3,6 +3,7 @@ import LoopflowDesign
 import AppKit
 import CoreImage
 import GhosttyKit
+import IOSurface
 import WebKit
 import SwiftUI
 import Testing
@@ -459,7 +460,7 @@ struct OffscreenSnapshotHarnessTests {
         try await waitForTerminal(view, timeout: .seconds(5)) {
             ghostty_surface_draw(surface)
             guard let frame = view.layer?.contents as? IOSurface else { return false }
-            let pixels = CIImage(ioSurface: frame)
+            let pixels = CIImage(ioSurface: IOSurfaceRef(frame))
             guard let image = Self.renderer.createCGImage(pixels, from: pixels.extent) else { return false }
             let bitmap = NSBitmapImageRep(cgImage: image)
             let background = bitmap.colorAt(x: 0, y: 0)

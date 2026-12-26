@@ -1,15 +1,29 @@
-at: 386da84f0cecf4f77595bf7babfe4be2a9ef6f59
+at: 971e195bb96d392756d29e79103d2611077126c9
 first:
   - path: docs/orchestration.md
-    why: States the auto-off rule
-  - path: rust/loopflow-execution/src/ops/task/auto.rs
-    why: Auto state and landing hold
+    why: User-facing auto-off rule and landing exits
+  - path: rust/loopflow-execution/src/graph/runner.rs
+    why: ExecutionCursor.reviewed_off_at and stops_at_landing predicate
+  - path: rust/loopflow-execution/src/ops/task.rs
+    why: Checkpoint addressee check and reviewed_off_at capture
+  - path: rust/loopflow-execution/src/ops/run/legacy.rs
+    why: Batch (-b) continue passes no answerer to cursor
   - path: rust/loopflow-execution/src/ops/run/checkpoint.rs
-    why: Checkpoint taken satisfies the hold
+    why: Fenced checkpoint reply records answerer party
+  - path: rust/loopflow-execution/src/ops/run/admission.rs
+    why: Replaces from_review guard with stops_at_landing
+  - path: rust/loopflow/src/lf/commands/graph.rs
+    why: Live stopped_landing check and -b reply conflict
+  - path: rust/loopflow-storage/src/sqlite/task_work.rs
+    why: Shared Auto::read and monotonic set_at bump
+  - path: rust/loopflow-execution/src/ops/task/auto.rs
+    why: Carrier check replacing 30 s poll and wait copy
   - path: rust/loopflow-execution/src/engine/task.rs
-    why: Run start and landing logic
+    why: Simplified auto_on dropping Settled
+  - path: rust/loopflow-execution/src/ops/task_execution.rs
+    why: Removes unused TaskExecutionSnapshot.outlook from wire
   - path: rust/loopflow/tests/work/task_graph_launch_tests.rs
-    why: End-to-end auto_off_ tests
+    why: End-to-end auto_off_ and carrier coverage
 hide:
   - path: tests/goldens/
     why: Regenerated prompt snapshots

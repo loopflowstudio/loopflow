@@ -1,0 +1,168 @@
+<h1>Ship review: Auto off means one thing (LOO-1010)</h1>
+<p>PR <a href="https://github.com/loopflowstudio/loopflow/pull/2270">#2270</a> at <code>971e195bb</code> against base <code>455993f73</code>. Tour: <code>.lf/scratch/tour.yaml</code>.</p>
+
+<h2>What changes for the person</h2>
+<p><code>--auto off</code> now makes one promise: from the moment it is set, a checkpoint must be taken by you (or the checkpoint’s addressee) before anything merges. Once you review and continue a waiting checkpoint, the Run lands without needing <code>--auto on</code>, and <code>auto</code> stays <code>off</code> so any later checkpoint still waits for you.</p>
+
+<pre><code>$ lf work update LOO-12 --auto off --reason "hold PR"
+LOO-12: auto off
+$ lf run LOO-12                     # parks at after-ship-review
+$ lf run LOO-12                     # after review: runs reflect + land, merges; auto stays off
+</code></pre>
+
+<p>When no checkpoint has been taken since the latest <code>--auto off</code> — because the last checkpoint was stood in for (<code>--auto on</code>, <code>lf -b run</code>, or another agent Session), because the Flow has no checkpoint before merge (such as <code>quick</code>), or because <code>--auto off</code> was set after your own review — the Run waits at the merging step and prints both ways forward:</p>
+
+<pre><code>Waiting at land: auto is off (Maya). Run `lf work update LOO-12 --auto on` then `lf run LOO-12`. Or use `lf run LOO-12 --from after-ship-review` to review and continue.
+</code></pre>
+
+<ul>
+  <li>The second sentence appears only when the captured Flow has a checkpoint before the landing step.</li>
+  <li>A fenced checkpoint reply (<code>--generation</code> / <code>@N</code>) now refuses <code>-b</code> with an argument conflict because a batch stand-in cannot name the answering party.</li>
+  <li>Turning auto on while a carrier is already live returns immediately instead of polling up to 30 seconds for Graph registration.</li>
+</ul>
+
+<p>Try the headless acceptance slice locally:</p>
+<pre><code>env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') \
+  LOOPFLOW_TEST_LF="$PWD/target/debug/lf" cargo test -p loopflow --lib task_graph_launch_tests::auto_off_ -- --nocapture &lt; /dev/null
+</code></pre>
+
+<h2>How it works</h2>
+<p>One predicate — <code>ExecutionCursor::stops_at_landing(auto)</code> — replaces the dual <code>auto == Off</code> / <code>from_review</code> split across live execution, admission, status sentences, and board shipping projections. Select any node in the map to inspect its code.</p>
+
+<div class="lf-split">
+  <div class="lf-sticky">
+    <lf-map group="node">
+      <lf-node key="mark" title="task_auto mark" kicker="SQLite" diff="changed">Single row per Work; monotonic set_at identifies each off hold</lf-node>
+      <lf-node key="checkpoint" title="Checkpoint &amp; cursor" kicker="Execution" diff="changed">Records reviewed_off_at on person/addressee continue; clears on stand-in or iterate</lf-node>
+      <lf-node key="carrier" title="auto_on carrier" kicker="Lifecycle" diff="changed">Checks carrier_may_run directly; drops 30 s Graph poll</lf-node>
+      <lf-node key="landing" title="Landing &amp; surfaces" kicker="Gate + CLI" diff="changed">stops_at_landing gates merge and renders both exits</lf-node>
+      <lf-tier label="Stored state">mark</lf-tier>
+      <lf-tier label="Run control">checkpoint carrier</lf-tier>
+      <lf-tier label="Landing">landing</lf-tier>
+      <lf-edge from="mark" to="checkpoint"/>
+      <lf-edge from="mark" to="carrier"/>
+      <lf-edge from="checkpoint" to="landing"/>
+    </lf-map>
+  </div>
+
+  <div>
+    <section data-panel="node:mark">
+      <h3><code>task_auto</code> mark and monotonic <code>set_at</code></h3>
+      <p>No schema migration (135 tables, 1221 columns unchanged). Every reader now decodes the full <code>Auto { state, at, by }</code> through <code>Auto::read</code>, and <code>set_task_auto_in</code> bumps <code>set_at</code> strictly past the previous mark so two writes in the same second still revoke an earlier review.</p>
+      <lf-diff path="rust/loopflow-storage/src/sqlite/task_work.rs" lines="366-416">
+        <lf-note line="409">Bumping <code>mark.at</code> guarantees a later <code>--auto off</code> never equals an already-reviewed mark, even within the same second.</lf-note>
+      </lf-diff>
+    </section>
+
+    <section data-panel="node:checkpoint">
+      <h3><code>ExecutionCursor.reviewed_off_at</code></h3>
+      <p>The cursor carries <code>reviewed_off_at: Option&lt;i64&gt;</code> (omitted from JSON when <code>None</code>, so older cursors and cross-Machine senders safely read as unreviewed). Persisted on every runner checkpoint and carried in <code>MovedTask.graph.run_start</code>.</p>
+      <lf-diff path="rust/loopflow-execution/src/graph/runner.rs" lines="10-20">
+        <lf-note line="15">Additive cursor field; absent JSON decodes as <code>None</code> and waits at landing under off.</lf-note>
+      </lf-diff>
+      <lf-diff path="rust/loopflow-execution/src/graph/runner.rs" lines="138-147">
+        <lf-note line="143">Automatic stand-in at a later checkpoint clears the prior review.</lf-note>
+      </lf-diff>
+      <lf-diff path="rust/loopflow-execution/src/graph/runner.rs" lines="193-244">
+        <lf-note line="194">Single landing predicate shared across admission, live runner, board, and status.</lf-note>
+        <lf-note line="239">An <code>iterate</code> verdict clears <code>reviewed_off_at</code> so asking for another pass does not satisfy the hold.</lf-note>
+      </lf-diff>
+      <p>When continuing a parked checkpoint, <code>select_task_run_at</code> stamps the current off mark only if the caller is a person or the checkpoint’s addressee (not <code>-b</code> or another agent Session):</p>
+      <lf-diff path="rust/loopflow-execution/src/ops/task.rs" lines="1162-1174"></lf-diff>
+    </section>
+
+    <section data-panel="node:carrier">
+      <h3>Immediate carrier check on <code>work.auto(true)</code></h3>
+      <p><code>auto::running_graph</code> (30 s poll), <code>GRAPH_REGISTERS</code>, <code>auto::Settled</code>, and dead <code>TaskRunStart::Live</code> are deleted. <code>on_before_run</code> checks <code>carrier_may_run</code> directly and returns whether <code>engine::task::auto_on</code> needs to launch a carrier.</p>
+      <lf-diff path="rust/loopflow-execution/src/ops/task/auto.rs" lines="92-111">
+        <lf-note line="100">A live carrier owns the Run before its Graph registers, removing the 30 s wait.</lf-note>
+      </lf-diff>
+    </section>
+
+    <section data-panel="node:landing">
+      <h3>Landing stop and status exits</h3>
+      <p>Live runs check <code>stopped_landing</code> right before a merging command; admission drops the old <code>from_review</code> special case; status and stderr both format via <code>auto::landing_wait</code> with <code>review_before_landing</code>.</p>
+      <lf-diff path="rust/loopflow/src/lf/commands/graph.rs" lines="1177-1204"></lf-diff>
+      <lf-diff path="rust/loopflow-execution/src/ops/task/auto.rs" lines="26-39"></lf-diff>
+    </section>
+  </div>
+</div>
+
+<h3>Wire cleanup: <code>TaskExecutionSnapshot.outlook</code> removed</h3>
+<p><code>TaskExecutionSnapshot.outlook</code> had zero readers (Swift dropped <code>TaskExecutionSnapshot</code> in PR #2177 and decodes <code>outlook</code> only on <code>SessionRecord</code>). <code>reason</code> carries the rendered recovery sentence directly; <code>SessionRecord.outlook</code> is untouched.</p>
+<lf-diff path="rust/loopflow-execution/src/ops/task_execution.rs" lines="39-54"></lf-diff>
+
+<h2>Trade-offs &amp; security</h2>
+<ul>
+  <li><strong><code>reviewed_off_at</code> on the cursor vs <code>BreakpointTaker</code> or <code>run_steps</code></strong> — Storing the exact off mark avoids wall-clock ties within one second, travels in <code>MovedTask</code> (unlike <code>run_steps</code>), and avoids a second "who" enum beside <code>CheckpointParty</code>. Reversible: absent means wait.</li>
+  <li><strong>Off after your own review still holds the merge</strong> — Taking the brief’s sketch literally ("waits only when the last interactive step was stood in for") would let a Run land after <code>--auto off --reason "hold PR"</code>. Kept the hold so <code>--auto off</code> always disarms GitHub auto-merge and stays held until a subsequent checkpoint or <code>--auto on</code>.</li>
+  <li><strong>Non-addressee agent Sessions count as stand-ins</strong> — Letting any non-<code>-b</code> Session satisfy off would allow a headless operator’s <code>lf run</code> to merge under off. The cost: asking a Task’s own conversation to "continue it" while auto is off still waits at <code>land</code> until you continue from Desktop, Mobile, or a terminal.</li>
+  <li><strong>Security</strong> — No changes to auth, secrets, credential forwarding, telemetry, outbound data, Tailscale/mobile auth, or install/release flows; <code>lf security-review</code> is not needed.</li>
+</ul>
+
+<h2>Fixed here</h2>
+<ul>
+  <li>Updated stale <code>lf work update --auto</code> CLI help copy in <code>rust/loopflow/src/lf/mod.rs</code> to state the checkpoint review requirement instead of "wait at the next breakpoint or before merging".</li>
+  <li>Updated stale <code>TaskRunStart::Run</code> doc comment in <code>rust/loopflow-execution/src/ops/task.rs</code> to match <code>stops_at_landing</code>.</li>
+  <li>Verified zero Swift references to <code>TaskExecutionSnapshot</code> or <code>execution.outlook</code> (<code>SessionRecord.outlook</code> only) and refreshed PR #2270 via <code>lf publish</code>.</li>
+  <li>Refreshed <code>.lf/scratch/tour.yaml</code> at <code>971e195bb</code> to include <code>runner.rs</code>, <code>task.rs</code>, <code>legacy.rs</code>, <code>graph.rs</code>, <code>task_work.rs</code>, and <code>task_execution.rs</code>.</li>
+</ul>
+
+<h2>Outside findings</h2>
+
+<lf-component name="decision" id="f1" title="1. Config auto: on outlives its config line" recommendation="File Task">
+  <p>Cut from this PR during concept review. Today <code>auto: on</code> in config is written once at take-up as a <code>Starter::Config</code> row, so removing the config line leaves existing Tasks on. Reconciling it cleanly requires deciding first whether config <code>auto: on</code> is a take-up default (doc clarification only) or a live binding (stop storing <code>Starter::Config</code> rows and resolve config where execution decides, so <code>lf work show</code> and the board never disagree).</p>
+  <button data-lf='{"kind":"work.create","title":"Decide and implement live binding vs take-up default for config auto: on"}'>File Task</button>
+</lf-component>
+
+<lf-component name="decision" id="f2" title="2. lf -b run at a parked checkpoint still records a person answer in run_steps" recommendation="File Task">
+  <p>Under <code>-b</code>, <code>continue_run</code> passes no answerer to <code>select_task_run_at</code> (so <code>reviewed_off_at</code> stays empty and the Run safely waits at <code>land</code>), but still writes <code>ArrivalAnswer</code> from the caller into <code>run_steps</code>. <code>lf run show</code> then says a person answered <code>review</code> while <code>lf task status</code> asks them to go back to <code>review</code>. Fixing it touches <code>run_steps</code> readers and <code>lf ready</code> (~half a day).</p>
+  <lf-component name="before-after">
+    <div slot="before">
+      <p><strong>Cursor gets no answerer</strong></p>
+      <lf-file path="rust/loopflow-execution/src/ops/run/legacy.rs" lines="37-47"></lf-file>
+    </div>
+    <div slot="after">
+      <p><strong>Answer row still writes caller</strong></p>
+      <lf-file path="rust/loopflow-execution/src/ops/run/legacy.rs" lines="62-77"></lf-file>
+    </div>
+  </lf-component>
+  <button data-lf='{"kind":"work.create","title":"Record -b checkpoint continuation as stand-in rather than person answer"}'>File Task</button>
+</lf-component>
+
+<lf-component name="decision" id="f3" title="3. Forecast the landing wait while a Run is still running" recommendation="File Task">
+  <p>After <code>--auto off</code> is set past the last checkpoint, <code>TaskGraph::read</code> shows <code>"deliver is running reflect."</code> until the Run actually reaches <code>land</code> and stops. Because <code>stops_at_landing</code> already lives on the cursor, the running sentence can forecast <code>"Waits at land: auto is off."</code> across CLI, Desktop, and Mobile with no Swift change.</p>
+  <button data-lf='{"kind":"work.create","title":"Forecast auto-off landing wait while a Run is still executing"}'>File Task</button>
+</lf-component>
+
+<lf-component name="decision" id="f4" title="4. A parent conductor Session answering a closed child checkpoint satisfies auto: off" recommendation="Drop">
+  <p>A closed child Work’s checkpoint is addressed to its open parent’s interactive Session (<code>checkpoint_session_sql</code>). Because the addressee rule counts that Session’s plain <code>lf run</code> as taking the checkpoint, the child lands under off without a person at a keyboard (before this change it waited for <code>--auto on</code>). Making off strictly person-only is one line in <code>select_task_run_at</code>, at the cost of a parent conversation told "continue it" waiting at <code>land</code>. Recommend keeping as built unless child auto-off should be strictly person-only.</p>
+  <button data-lf='{"kind":"work.create","title":"Restrict auto-off checkpoint satisfaction to person answers only"}'>File Task</button>
+</lf-component>
+
+<h3>Dropped</h3>
+<ul>
+  <li><strong>Off said after your own review still holds the merge</strong> — intentional; <code>--auto off --reason "hold PR"</code> disarms GitHub auto-merge and holds until a new checkpoint or <code>--auto on</code>.</li>
+  <li><strong>Non-addressee agent Session <code>lf run</code> counts as a stand-in</strong> — intentional; prevents headless operator Sessions from merging under off.</li>
+  <li><strong>0.16.0 withdrawal backfill still reads as <code>auto: off</code></strong> — immutable migration (<code>task_ship_events</code> is leaving under LOO-971) and now costs one taken checkpoint instead of <code>--auto on</code>.</li>
+  <li><strong><code>task_auto.set_at</code> doubles as the off mark’s identity</strong> — reversible without a migration; bumping <code>set_at</code> prevents same-second ties and absent cursor fields safely wait.</li>
+  <li><strong>Scrubbed shell (<code>LF_*</code> unset) reads as a person</strong> — pre-existing boundary; skill prose holds agents back.</li>
+</ul>
+
+<h3>Open questions</h3>
+<div data-choice="q1" data-label="1. Config auto: on semantics">
+  <p><strong>1.</strong> Should config <code>auto: on</code> stay a take-up default (doc-only) or become a live binding (file Task)?</p>
+  <button data-value="1a">1a — File Task to decide and implement live binding vs default</button>
+  <button data-value="1b">1b — Keep as take-up default (drop)</button>
+</div>
+<div data-choice="q2" data-label="2. Batch -b answer row + running forecast follow-ups">
+  <p><strong>2.</strong> File follow-up Tasks for the <code>-b</code> answer-row mismatch and the running landing-wait forecast?</p>
+  <button data-value="2a">2a — File both (or bundle into one auto-off polish Task)</button>
+  <button data-value="2b">2b — File only the -b answer-row fix</button>
+  <button data-value="2c">2c — Drop both</button>
+</div>
+<div data-choice="q3" data-label="3. Parent conductor Session satisfying child auto: off">
+  <p><strong>3.</strong> Should a parent conductor Session continuing its closed child’s checkpoint satisfy <code>auto: off</code>?</p>
+  <button data-value="3a">3a — Keep addressee rule as built (drop)</button>
+  <button data-value="3b">3b — File Task to make auto: off strictly person-only</button>
+</div>

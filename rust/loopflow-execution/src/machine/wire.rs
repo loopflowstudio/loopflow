@@ -870,6 +870,30 @@ impl ServerMessage {
 #[cfg(test)]
 mod tests {
     use super::ServerMessage;
+
+    #[test]
+    fn checkout_missing_matches_the_shared_refusal() {
+        use crate::engine::Error;
+        use loopflow_model::durable::RepositoryId;
+        use loopflow_storage::sqlite::repositories::RepositoryCheckoutRecord;
+
+        let repository = RepositoryId::parse("repo_30115cfb3a8ecb51494082029703a1fa").unwrap();
+        let record = RepositoryCheckoutRecord {
+            path: Some("/Users/you/src/payments".into()),
+            removed: false,
+            remote_url: Some("git@github.com:acme/payments.git".into()),
+        };
+        let refusal = ServerMessage::error(
+            Some("run-1".into()),
+            Error::checkout_missing(&repository, &record),
+        );
+        let raw = include_str!("../../tests/fixtures/dto/server/error_checkout_missing.json");
+        let expected: serde_json::Value = serde_json::from_str(raw).unwrap();
+        assert_eq!(serde_json::to_value(refusal).unwrap(), expected);
+        let decoded: ServerMessage = serde_json::from_str(raw).unwrap();
+        assert_eq!(serde_json::to_value(decoded).unwrap(), expected);
+    }
+
     #[test]
     fn shared_server_fixtures_decode_and_round_trip_without_defaults() {
         for raw in [

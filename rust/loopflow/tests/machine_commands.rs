@@ -8157,7 +8157,7 @@ fn missing_agent_refusal_precedes_launch_and_admission() {
 }
 
 #[test]
-fn missing_agent_refusal_survives_gateway_retries_only_while_reachable() {
+fn admission_refusals_survive_gateway_retries_only_while_reachable() {
     use loopflow::lf::commands::write::Write;
     use loopflow::server::wire::Operation;
     use loopflow_execution::engine::{Error, ErrorCode};
@@ -8185,7 +8185,24 @@ fn missing_agent_refusal_survives_gateway_retries_only_while_reachable() {
     for _ in 0..2 {
         assert_agent_refusal(&mut client, &admit);
     }
-    assert_no_launch(&fixture.root.path().join("remote/store"), &plan.remote_path);
+
+    // The gateway has a saved dispatch, but the owner has no receipt.
+    let moved = fixture.root.path().join("moved");
+    fs::rename(&plan.remote_path, &moved).unwrap();
+    let missing = client
+        .request(&admit)
+        .unwrap_err()
+        .downcast::<Error>()
+        .unwrap();
+    assert_eq!(missing.code, ErrorCode::NotFound, "{missing:?}");
+    assert_eq!(
+        missing.data,
+        Some(serde_json::json!({"reason": "checkout_missing", "repository_id": plan.repository}))
+    );
+    assert!(missing.message.contains(plan.remote_path.to_str().unwrap()));
+    assert!(missing.message.contains("Locate…"));
+    assert_no_launch(&fixture.root.path().join("remote/store"), &moved);
+
     fs::write(flags.join("down"), "").unwrap();
     drop(mini);
     let lost = client

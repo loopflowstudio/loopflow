@@ -1419,3 +1419,48 @@ fn distinct_comment_ids_keep_an_incoming_asana_story_separate_from_a_queued_comm
         });
     });
 }
+
+#[test]
+fn connect_and_sync_upgraded_older_lf_store() {
+    use loopflow_storage::planning_sync::TrackerKind::Asana;
+    super::test_fixture::with_upgraded_store(|runtime, fixture| {
+        let repo = runtime.block_on(asana_repo(fixture));
+        let state = Shared::default();
+        let gid = "1200000000000099";
+        runtime.block_on(state.lock()).projects.push(json!({
+            "gid":gid,"name":"Original","modified_at":"2026-10-10T12:00:00Z"
+        }));
+        let (url, server) = runtime.block_on(serve(state.clone()));
+        LINEAR_TEST_CONTEXT.sync_scope(fixture.context(&url), || {
+            let path = repo.to_str().unwrap();
+            let sqlite = &fixture.store.sqlite;
+            let work = sqlite.work_at(path, "ops").unwrap().unwrap();
+            for name in ["Original", "Updated"] {
+                runtime.block_on(state.lock()).projects[0]["name"] = json!(name);
+                assert!(runtime
+                    .block_on(crate::ops::tracker::link_work_project(
+                        &fixture.store,
+                        &repo,
+                        &work,
+                        Asana,
+                        Some(gid)
+                    ))
+                    .unwrap());
+                assert_eq!(
+                    sqlite
+                        .tracker_project_name(path, Asana, gid)
+                        .unwrap()
+                        .as_deref(),
+                    Some(name)
+                );
+            }
+            let status = crate::ops::task::task_sync(&repo, work.id.as_str()).unwrap();
+            assert!(status.contains("refreshed planning"), "{status}");
+            assert_eq!(
+                sqlite.work_project(&work.id, Asana).unwrap().as_deref(),
+                Some(gid)
+            );
+        });
+        server.abort();
+    });
+}

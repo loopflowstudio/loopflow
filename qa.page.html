@@ -1,0 +1,11 @@
+<h1>LOO-796 QA</h1>
+<h2>Ran</h2>
+<ul>
+<li>Rust relay: <code>shell_reconnect</code>, <code>a_resumed_relay_keeps_focus</code>, <code>open_remote_workspace</code> passed (1 + 3 tests).</li>
+<li>Swift acceptance filter, run per suite on a loaded host: SessionTranscriptStoreTests (15), WorkCompanionTests (14), the three Ghostty native tests (block click and copy, Kitty flags 5 and 7, paused reading) all passed. SessionChatViewTests' three timing-sensitive tests passed alone (1.8s).</li>
+<li>Reconnect PNGs (stale TUI, stale Shell, ended Shell, stale Changes) exist for Loopflow Dark, Light and Terracotta in <code>.lf/scratch/screenshots/</code>. Pass 4 inspected them. I did not inspect them again in this pass.</li>
+</ul>
+<h2>Still flaky</h2>
+<p>The combined Swift filter fails 3–44 tests per run, and the failures change from run to run. Examples are SessionChatViewTests scroll and find waits, SessionTranscriptStoreTests <code>eventually</code> (3s) and an unrelated <code>pageRefreshKeepsRenderedHTML</code>. Host load averaged 16–28 while other builds ran. The same tests pass alone on this branch. On main, the three Chat tests passed in an isolated worktree (also run under load). The acceptance command is unreliable on a busy host, and it should run per suite or on an idle one.</p>
+<h2>Not reached</h2>
+<p>The live interactive demo (Dev bundle with <code>lf server stop</code> and restart, second viewer) was not run: this run is headless, and installing a server on the live Machine is forbidden.</p>

@@ -1,0 +1,133 @@
+Building for debugging...
+[0/4] Write swift-version--58304C5D6DBC2206.txt
+Build complete! (0.13s)
+Test Suite 'Selected tests' started at 2026-12-26 11:48:03.259.
+Test Suite 'LoopflowSwiftPackageTests.xctest' started at 2026-12-26 11:48:03.260.
+Test Suite 'LoopflowSwiftPackageTests.xctest' passed at 2026-12-26 11:48:03.260.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.000) seconds
+Test Suite 'Selected tests' passed at 2026-12-26 11:48:03.260.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.001) seconds
+◇ Test run started.
+↳ Testing Library Version: 1501
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite SessionChatViewTests started.
+◇ Test savedActivityUpdatesTwoOpenTranscriptsAndKeepsTheirDrafts() started.
+◇ Test sessionLiveTailPacesOnlyGrowthAndRespectsReduceMotion() started.
+◇ Test sessionLiveTailIsInsideTheTranscriptAndFollowsTheRunningTurn() started.
+◇ Test nativeAgentSelectionCitesOnlyTheSelectedTextAndItsSource() started.
+◇ Test restingComposerFitsTwoRowsAndGrowsUpToFiveLines(density:) started.
+◇ Test toolChipOpensItsTargetWithoutExpandingAndDisclosureShowsPayload(web:) started.
+◇ Test loadedChatRemount() started.
+◇ Test findMakesCollapsedReadOutputVisibleAndClosingRestoresTheRows() started.
+◇ Test insertMenuOffersLocalShellOnlyWhenAvailableAndKeepsThePlaceholderShort() started.
+◇ Test staleReadingRetainsRowsAndDraftButCannotSteer() started.
+◇ Test turnHoverKeepsItsSlotAndClearsWhenTheTranscriptScrolls() started.
+◇ Test failedDiffRefreshKeepsThePreviousCardUntilRetry() started.
+◇ Test linksRouteThroughTheViewAndCodeUsesTheHostClipboard() started.
+◇ Test wakingChatShowsTheCachedReplyOrEmptyCanvasAndOffersRetryAfterThirtySeconds(cached:) started.
+◇ Test reconnectKeepsTheChatReaderAndFocusedDraft() started.
+◇ Test terminalRoundTripRestoresTheExactChatOffset() started.
+◇ Test requestReplyCodeAndEditorShareTheSameRail(density:width:) started.
+◇ Test shellRunAttachesWithoutSteeringAndUnavailableRunDoesNothing() started.
+◇ Test runningShellOffersCancelAndKeepsTheCommandDraft() started.
+◇ Test pastedAndDroppedImagesSendCheckoutPathsInOrder() started.
+◇ Test interactiveComposerShowsTheAgentAndDisablesThePickerOffline() started.
+◇ Test nativePasteStripsRichTextBeforeApplyingComposerStyles() started.
+◇ Test floatingFindLeavesTheTranscriptViewportInPlace() started.
+◇ Test groupedReadsAreLazyAndFailuresStayOpenInEssential() started.
+◇ Test findAndFocusReturnFromInsideAnExpandedDiff() started.
+◇ Test disclosureHoldsItsTopEdge(_:following:) started.
+◇ Test groupedDisclosesThoughtAndCommandSummaryWhileShowingTheRunningCommand() started.
+◇ Test continuityRulesUseExactAnchorsAtEveryActivityLevelAndHandoffWinsTheScroll() started.
+◇ Test loadingEmptyFactsAndReadFailureSayDifferentThings() started.
+◇ Test nativePasteAttachesLargeTextUnlessRawWasRequested() started.
+◇ Test waitingAndPagingInvokeTheirOwnHostActions() started.
+◇ Test busyEnterAndOptionEnterUseTheTwoModesAndShowFeedbackBeforeTheReceipt(preference:) started.
+◇ Test keepsSteerReceiptVerbatimAndShowsUnconfirmedActions() started.
+◇ Test toolPagingExtendsThePayloadBesideItsButton() started.
+◇ Test nativeEditorCompletesAtTheCaretAndOnlySendsOnPlainEnter() started.
+◇ Test restoringStashKeepsTheQuoteChipAndItsRemoveAction() started.
+◇ Test composerHandoffSavesTheVisibleItemAndDraftStripTransfersText() started.
+◇ Test growingReplyFollowsLatestAndLeavesADetachedReaderInPlace() started.
+◇ Test headlessChatSteersUntilEndedAndKeepsReceipts() started.
+◇ Test case passing 1 argument web → false to toolChipOpensItsTargetWithoutExpandingAndDisclosureShowsPayload(web:) started.
+◇ Test latestOffersToCatchUpWithoutRecountingOlderRows() started.
+◇ Test nativeComposerContinuesMarkdownAndRevealsMarkersWhileEditing() started.
+◇ Test case passing 1 argument cached → false to wakingChatShowsTheCachedReplyOrEmptyCanvasAndOffersRetryAfterThirtySeconds(cached:) started.
+◇ Test case passing 1 argument cached → true to wakingChatShowsTheCachedReplyOrEmptyCanvasAndOffersRetryAfterThirtySeconds(cached:) started.
+◇ Test case passing 1 argument density → .comfortable to restingComposerFitsTwoRowsAndGrowsUpToFiveLines(density:) started.
+◇ Test toolRowsOnlyDisclosePayloadAndFailuresShowTheirOutputInline() started.
+◇ Test case passing 1 argument density → .compact to restingComposerFitsTwoRowsAndGrowsUpToFiveLines(density:) started.
+◇ Test turnEndAndFinalReplyAppearInTheSameFrame() started.
+◇ Test case passing 2 arguments density → .compact, width → 680.0 to requestReplyCodeAndEditorShareTheSameRail(density:width:) started.
+◇ Test case passing 2 arguments disclosure → .thought, following → false to disclosureHoldsItsTopEdge(_:following:) started.
+◇ Test savedPlacePaintsTheReaderInsteadOfTheTailUnlessANewerHandoffWins(newerHandoff:) started.
+◇ Test case passing 2 arguments disclosure → .tool, following → false to disclosureHoldsItsTopEdge(_:following:) started.
+◇ Test case passing 2 arguments disclosure → .preview, following → false to disclosureHoldsItsTopEdge(_:following:) started.
+◇ Test case passing 2 arguments disclosure → .thought, following → true to disclosureHoldsItsTopEdge(_:following:) started.
+◇ Test case passing 2 arguments disclosure → .reads, following → false to disclosureHoldsItsTopEdge(_:following:) started.
+◇ Test case passing 2 arguments density → .comfortable, width → 680.0 to requestReplyCodeAndEditorShareTheSameRail(density:width:) started.
+◇ Test case passing 2 arguments disclosure → .tool, following → true to disclosureHoldsItsTopEdge(_:following:) started.
+◇ Test case passing 2 arguments disclosure → .reads, following → true to disclosureHoldsItsTopEdge(_:following:) started.
+◇ Test case passing 1 argument web → true to toolChipOpensItsTargetWithoutExpandingAndDisclosureShowsPayload(web:) started.
+◇ Test case passing 1 argument preference → .immediate to busyEnterAndOptionEnterUseTheTwoModesAndShowFeedbackBeforeTheReceipt(preference:) started.
+◇ Test case passing 2 arguments disclosure → .preview, following → true to disclosureHoldsItsTopEdge(_:following:) started.
+◇ Test case passing 1 argument preference → .afterTurn to busyEnterAndOptionEnterUseTheTwoModesAndShowFeedbackBeforeTheReceipt(preference:) started.
+◇ Test case passing 1 argument newerHandoff → true to savedPlacePaintsTheReaderInsteadOfTheTailUnlessANewerHandoffWins(newerHandoff:) started.
+◇ Test case passing 1 argument newerHandoff → false to savedPlacePaintsTheReaderInsteadOfTheTailUnlessANewerHandoffWins(newerHandoff:) started.
+◇ Test case passing 2 arguments density → .comfortable, width → 940.0 to requestReplyCodeAndEditorShareTheSameRail(density:width:) started.
+◇ Test case passing 2 arguments density → .compact, width → 940.0 to requestReplyCodeAndEditorShareTheSameRail(density:width:) started.
+✔ Test nativeAgentSelectionCitesOnlyTheSelectedTextAndItsSource() passed after 0.232 seconds.
+✔ Test savedActivityUpdatesTwoOpenTranscriptsAndKeepsTheirDrafts() passed after 0.607 seconds.
+✔ Test reconnectKeepsTheChatReaderAndFocusedDraft() passed after 0.778 seconds.
+✔ Test turnHoverKeepsItsSlotAndClearsWhenTheTranscriptScrolls() passed after 1.004 seconds.
+✔ Test restingComposerFitsTwoRowsAndGrowsUpToFiveLines(density:) with 2 test cases passed after 1.126 seconds.
+✔ Test floatingFindLeavesTheTranscriptViewportInPlace() passed after 1.337 seconds.
+✔ Test keepsSteerReceiptVerbatimAndShowsUnconfirmedActions() passed after 3.154 seconds.
+✔ Test turnEndAndFinalReplyAppearInTheSameFrame() passed after 3.343 seconds.
+✔ Test toolChipOpensItsTargetWithoutExpandingAndDisclosureShowsPayload(web:) with 2 test cases passed after 3.489 seconds.
+✔ Test disclosureHoldsItsTopEdge(_:following:) with 8 test cases passed after 3.639 seconds.
+✔ Test requestReplyCodeAndEditorShareTheSameRail(density:width:) with 4 test cases passed after 3.907 seconds.
+✔ Test nativeComposerContinuesMarkdownAndRevealsMarkersWhileEditing() passed after 3.929 seconds.
+✔ Test growingReplyFollowsLatestAndLeavesADetachedReaderInPlace() passed after 4.130 seconds.
+✔ Test findMakesCollapsedReadOutputVisibleAndClosingRestoresTheRows() passed after 5.223 seconds.
+✘ Test pastedAndDroppedImagesSendCheckoutPathsInOrder() recorded an issue at SessionChatViewTests.swift:1557:29: Expectation failed: (ContinuousClock.now → Instant(_value: 844527.3756115 seconds)) < (deadline → Instant(_value: 844526.194910208 seconds))
+↳ Timed out: ready to send three images 
+✘ Test pastedAndDroppedImagesSendCheckoutPathsInOrder() failed after 5.228 seconds with 1 issue.
+✘ Test continuityRulesUseExactAnchorsAtEveryActivityLevelAndHandoffWinsTheScroll() recorded an issue at SessionChatViewTests.swift:630:29: Expectation failed: (ContinuousClock.now → Instant(_value: 844527.573621708 seconds)) < (deadline → Instant(_value: 844526.25858125 seconds))
+↳ Timed out: both seats available 
+✘ Test continuityRulesUseExactAnchorsAtEveryActivityLevelAndHandoffWinsTheScroll() failed after 5.424 seconds with 1 issue.
+✔ Test shellRunAttachesWithoutSteeringAndUnavailableRunDoesNothing() passed after 5.449 seconds.
+✘ Test findAndFocusReturnFromInsideAnExpandedDiff() recorded an issue at SessionChatViewTests.swift:1557:29: Expectation failed: (ContinuousClock.now → Instant(_value: 844527.644342041 seconds)) < (deadline → Instant(_value: 844526.419341333 seconds))
+↳ Timed out: Find scrolls to the passage above the patch 
+✘ Test findAndFocusReturnFromInsideAnExpandedDiff() failed after 5.500 seconds with 1 issue.
+✔ Test sessionLiveTailPacesOnlyGrowthAndRespectsReduceMotion() passed after 6.258 seconds.
+✔ Test sessionLiveTailIsInsideTheTranscriptAndFollowsTheRunningTurn() passed after 6.258 seconds.
+✔ Test terminalRoundTripRestoresTheExactChatOffset() passed after 6.519 seconds.
+✘ Test composerHandoffSavesTheVisibleItemAndDraftStripTransfersText() recorded an issue at SessionChatViewTests.swift:586:29: Expectation failed: (ContinuousClock.now → Instant(_value: 844528.6910695831 seconds)) < (deadline → Instant(_value: 844528.64112625 seconds))
+↳ Timed out: both seats available 
+✘ Test composerHandoffSavesTheVisibleItemAndDraftStripTransfersText() failed after 6.541 seconds with 1 issue.
+✔ Test savedPlacePaintsTheReaderInsteadOfTheTailUnlessANewerHandoffWins(newerHandoff:) with 2 test cases passed after 6.692 seconds.
+✔ Test headlessChatSteersUntilEndedAndKeepsReceipts() passed after 7.108 seconds.
+✔ Test staleReadingRetainsRowsAndDraftButCannotSteer() passed after 7.169 seconds.
+✔ Test linksRouteThroughTheViewAndCodeUsesTheHostClipboard() passed after 7.169 seconds.
+✔ Test insertMenuOffersLocalShellOnlyWhenAvailableAndKeepsThePlaceholderShort() passed after 7.195 seconds.
+✔ Test interactiveComposerShowsTheAgentAndDisablesThePickerOffline() passed after 7.195 seconds.
+✔ Test loadingEmptyFactsAndReadFailureSayDifferentThings() passed after 7.195 seconds.
+✔ Test groupedDisclosesThoughtAndCommandSummaryWhileShowingTheRunningCommand() passed after 7.195 seconds.
+✔ Test wakingChatShowsTheCachedReplyOrEmptyCanvasAndOffersRetryAfterThirtySeconds(cached:) with 2 test cases passed after 7.195 seconds.
+✔ Test runningShellOffersCancelAndKeepsTheCommandDraft() passed after 7.218 seconds.
+✔ Test groupedReadsAreLazyAndFailuresStayOpenInEssential() passed after 7.219 seconds.
+✔ Test toolPagingExtendsThePayloadBesideItsButton() passed after 7.218 seconds.
+✔ Test waitingAndPagingInvokeTheirOwnHostActions() passed after 7.218 seconds.
+✔ Test loadedChatRemount() passed after 7.250 seconds.
+✔ Test restoringStashKeepsTheQuoteChipAndItsRemoveAction() passed after 7.250 seconds.
+✔ Test latestOffersToCatchUpWithoutRecountingOlderRows() passed after 7.283 seconds.
+✔ Test toolRowsOnlyDisclosePayloadAndFailuresShowTheirOutputInline() passed after 7.282 seconds.
+✔ Test nativePasteAttachesLargeTextUnlessRawWasRequested() passed after 7.283 seconds.
+✔ Test nativePasteStripsRichTextBeforeApplyingComposerStyles() passed after 7.283 seconds.
+✔ Test failedDiffRefreshKeepsThePreviousCardUntilRetry() passed after 7.303 seconds.
+✔ Test nativeEditorCompletesAtTheCaretAndOnlySendsOnPlainEnter() passed after 7.366 seconds.
+✔ Test busyEnterAndOptionEnterUseTheTwoModesAndShowFeedbackBeforeTheReceipt(preference:) with 2 test cases passed after 7.550 seconds.
+✘ Suite SessionChatViewTests failed after 7.550 seconds with 4 issues.
+✘ Test run with 44 tests in 1 suite failed after 7.550 seconds with 4 issues.

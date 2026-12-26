@@ -1078,146 +1078,135 @@ button.lf-btn-quiet[aria-pressed="true"] {
 <main class="lf-page">
 <h1>LOO-796 concept review · Desktop panes through a server outage</h1>
 
-<p>Area: every Desktop pane that shows served or held content (Session TUI, Session Chat, Shell dock, Changes / Source / Files / Pages / Workflow) on one laptop whose local server stops, restarts, or is replaced while a person is reading. Plan review at <code>b2a9dbae8c</code>; no code exists on the branch yet, so fixes went straight into <code>.lf/scratch/plan.md</code>.</p>
+<p>Area: every Desktop pane that shows served or held content (Session TUI, Session Chat, Shell dock, Changes / Source / Files / Pages / Workflow) on one laptop whose local server stops, restarts, or is replaced while a person is reading, plus the Rust relay those terminals reconnect through. Built review at <code>148ee169f</code>, after four implement passes and one compress.</p>
 
-<p><strong>Verdict.</strong> The plan's rule is the right concept: <em>what is on screen is decided by what the person chose and what has been read; staleness only changes what can be started or sent.</em> Its probes hold against source. In three places the plan then patches around the rule instead of applying it. All three are reversible and are now fixed in the plan. Nothing here is irreversible; no question needs a person.</p>
+<p><strong>Verdict: advance.</strong> The branch applies the plan's one rule (<em>what is on screen is decided by what the person chose and what has been read; staleness only changes what can be started or sent</em>) in every pane, and the three mismatches from the plan review are gone in code, not just in the plan. Nothing found here blocks the outcome or contradicts recorded direction. Five below-bar findings go to ship-review.</p>
 
 <h2>Domain vs code concepts</h2>
 
 <table>
-<thead><tr><th>Domain concept</th><th>Code today</th><th>Plan as written</th><th>Verdict</th></tr></thead>
+<thead><tr><th>Domain concept</th><th>Code at HEAD</th><th>Verdict</th></tr></thead>
 <tbody>
 <tr>
   <td>What a pane shows (chosen + last read)</td>
-  <td><code>showsTerminal = mode == .tui &amp;&amp; canOpenTerminal</code>: capability decides display, so a cached fleet report unmounts the TUI</td>
-  <td>Splits entry gate (<code>canOpenTerminal</code>) from display (<code>holdsTerminal</code>)</td>
-  <td>Aligned. <code>holdsTerminal</code> earns its place: without it a pane returning mid-outage would launch a relay into an empty terminal instead of showing the cached Chat.</td>
+  <td><code>showsTerminal = mode == .tui &amp;&amp; (canOpenTerminal || holdsTerminal)</code>; <code>retain(_:)</code> no longer clears <code>terminalModes</code>; <code>WorkPage.read</code> keeps the last <code>Session</code> on error</td>
+  <td>Aligned.</td>
 </tr>
 <tr>
   <td>A terminal screen stays until the person leaves it</td>
-  <td>Surface lifetime = child-process lifetime. Child exit frees the surface and hands the dock a 16 KB text excerpt</td>
-  <td>Keeps the screen for a clean <code>ended</code> only; "crashed/non-ended exits still free the surface"</td>
-  <td><strong>Mismatch 1.</strong> The rule gets an exception exactly where content is most at risk.</td>
+  <td><code>handleSurfaceClose()</code> marks the child exited and keeps the surface; <code>hasSurface</code> is a one-line getter; <code>.ghosttySurfaceClosed</code>, the 16 KB excerpt and <code>discard</code> are deleted</td>
+  <td>Aligned. Was mismatch 1 in the plan review.</td>
 </tr>
 <tr>
   <td>One outage, announced once</td>
-  <td><code>LineSubscription.onReconnect</code> callback (non-persistent watches) <em>or</em> in-band <code>.unavailable</code> (persistent watches)</td>
-  <td>Persistent line watches get both, plus the subscription's own checkpoint, plus two dedup guards</td>
-  <td><strong>Mismatch 2.</strong> Three announcements of one fact.</td>
+  <td>Persistent line watches emit one in-band <code>unavailable</code> line; <code>onReconnect</code> is inert under <code>.persistent</code>; <code>SessionTranscriptStore.reconnecting</code> and its checkpoint bookkeeping are deleted</td>
+  <td>Aligned in behavior. The outage still has two <em>encodings</em> (finding 2).</td>
 </tr>
 <tr>
   <td>Last good content with a state line above it</td>
-  <td><code>Reading&lt;T&gt;</code> already carries value + failure; six panes each decide what to draw from it, and several blank</td>
-  <td>Reshapes the six panes one by one</td>
-  <td><strong>Mismatch 3</strong> (small). The rule has six owners.</td>
+  <td><code>ReadingView</code> owns "callout above retained value, empty state only with no value"; all six companion panes call it; a nested reading under a failed parent stays quiet</td>
+  <td>Aligned. Was mismatch 3.</td>
 </tr>
 <tr>
   <td>Freshness of a terminal</td>
-  <td><code>ServerConnectionReading.State</code> (connecting / connected / reconnecting / unavailable / ended), owned by the Session view; the Shell dock owns a second copy</td>
-  <td>One owner in <code>GhosttyMetalView</code> for both kinds</td>
+  <td>One <code>ServerConnection</code> per <code>GhosttyMetalView</code> for Session and Shell; the dock reads <code>connectionReading(for:)</code></td>
   <td>Aligned.</td>
 </tr>
 <tr>
   <td>Reconnect restores the exact owner</td>
-  <td>Local Sessions reconnect by terminal ID; Shells and remote Sessions exit (<code>relay_socket</code> passes <code>id: None</code>)</td>
-  <td>One reconnect loop, three connectors; never <code>session_open</code> or <code>WorkspaceShellStart</code></td>
-  <td>Aligned. Verified in <code>relay.rs</code>, <code>connection.rs</code>, <code>server.rs</code>, <code>conversation.rs</code>.</td>
+  <td><code>connection::Connector</code> (<code>Local</code> / <code>Remote</code> / <code>Shell</code>) feeds one <code>Status::connect</code> loop. Shell and remote reconnects ask for a ticket naming the original terminal; a different or missing owner reads as ended. Desktop never follows a replacement terminal.</td>
+  <td>Aligned. Two enums carry the same Shell/Session split (finding 4).</td>
 </tr>
 <tr>
-  <td>Control held elsewhere</td>
-  <td>Every viewer types; only size ownership moves</td>
-  <td>"Sized by … · 2 views" in the options menu; no take-back button</td>
-  <td>Aligned with how the holder works. Whether a menu line is visible enough is a product call, deferred.</td>
+  <td>Recovery belongs to the watch</td>
+  <td>Fleet, work tree, files, Session and steer all use <code>.persistent()</code>. Fleet has a Retry (<code>retryFleet</code>) for the rare terminal failure; the Session watch has none.</td>
+  <td><strong>Mismatch</strong>, narrow (finding 1).</td>
 </tr>
 </tbody>
 </table>
 
 <h2>Review targets</h2>
-<p>None recorded in <code>plan.md</code>; this is the first review and no code exists. None added: the fixes below are plan edits, already applied.</p>
+<p><code>plan.md</code> records none, and this pass adds none. Checked against the plan's own acceptance instead:</p>
+<ul>
+<li><strong>Rust relay check: met.</strong> <code>desktop_shell_reconnect_keeps_the_same_process_and_reports_exit</code>, <code>a_resumed_relay_keeps_focus_across_server_restarts</code> and <code>open_remote_workspace</code> passed after the compress commit (<code>.lf/scratch/compress-loop.log</code>).</li>
+<li><strong>Swift acceptance: met per suite, not as one command.</strong> Each suite passes alone at HEAD. The combined filter fails 3–44 tests per run with a different set each time on a host at load 15–28 (<code>.lf/scratch/qa-swift.log</code>). The failing tests sit at ~8 s each in the same instant, which reads as main-actor starvation, but nobody has run the combined filter on an idle host. Deferred to CI; if CI shows the same, it is a real finding under "fix root causes of flaky tests".</li>
+<li><strong>Screens: met.</strong> Stale TUI, stale Shell, ended Shell and stale Changes each keep their content under one line, in Loopflow Dark, Loopflow Light and Terracotta (<code>.lf/scratch/review/</code>; three re-inspected this pass).</li>
+<li><strong>Interactive demo: not run.</strong> Headless, and replacing the server on the live Machine is forbidden. <code>SessionConnectionProofTests</code> covers server replacement, two viewers, sizing handoff, selection, clipboard, focus and exit against a private fixture server. A person on a Dev build is the remaining check.</li>
+</ul>
 
-<h2>Biggest mismatch: a terminal's screen dies with its child process</h2>
+<h2>Biggest mismatch: a Session watch that ends has nobody to restart it</h2>
 
-<p>The plan retains the surface when the relay reports <code>ended</code>, and keeps the old free-on-exit path for every other exit. So a relay that is killed, or exits before it can report, still blanks the pane. That is the case the Task is about. It also keeps alive everything that exists only to compensate for the freed surface.</p>
+<p>Before this branch, the page re-subscribed every time the Machine flipped between live and cached. That was the bug (it tore the pane down on every blip), and it was also the only restart. The branch removes it and relies on the persistent watch, which recovers from lost links and an unready server on its own. That is the right owner for the ordinary outage.</p>
+
+<p>A persistent watch still ends for good on errors it does not classify as an outage: a replaced server that speaks an older protocol, a non-<code>ENOENT</code>/<code>ECONNREFUSED</code> connect error, or a consumer that fell behind. Fleet and work tree have a way back (the Retry that bumps <code>observationGeneration</code>). The Session watch does not: the task runs once per mounted address.</p>
 
 <div class="lf-before-after">
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">Before</div>
     
-<p><strong>Today (and, for non-<code>ended</code> exits, the plan).</strong> A getter that frees memory; a close handler that copies the screen into a string because the screen is about to be destroyed.</p>
-<div class="lf-codeblock" data-path="swift/LoopflowMac/Services/Ghostty/GhosttyTerminalView.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Services/Ghostty/GhosttyTerminalView.swift</span><span class="lf-codeblock-range">:329-340</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="329"><td class="lf-ln lf-ln-single">329</td><td>    /// True only while the surface&#39;s child is still running. A provider killed</td></tr>
-<tr class="lf-code-row" data-line="330"><td class="lf-ln lf-ln-single">330</td><td>    /// from another client leaves the surface displaying an exit banner; that</td></tr>
-<tr class="lf-code-row" data-line="331"><td class="lf-ln lf-ln-single">331</td><td>    /// must not read as live, and the dead surface is freed so an explicit</td></tr>
-<tr class="lf-code-row" data-line="332"><td class="lf-ln lf-ln-single">332</td><td>    /// reopen relaunches.</td></tr>
-<tr class="lf-code-row" data-line="333"><td class="lf-ln lf-ln-single">333</td><td>    func hasSurface(_ id: TerminalIdentity) -&gt; Bool {</td></tr>
-<tr class="lf-code-row" data-line="334"><td class="lf-ln lf-ln-single">334</td><td>        guard let view = views[id], let surface = view.surface else { return false }</td></tr>
-<tr class="lf-code-row" data-line="335"><td class="lf-ln lf-ln-single">335</td><td>        if ghostty_surface_process_exited(surface) {</td></tr>
-<tr class="lf-code-row" data-line="336"><td class="lf-ln lf-ln-single">336</td><td>            Task { @MainActor in view.handleSurfaceClose() }</td></tr>
-<tr class="lf-code-row" data-line="337"><td class="lf-ln lf-ln-single">337</td><td>            return false</td></tr>
-<tr class="lf-code-row" data-line="338"><td class="lf-ln lf-ln-single">338</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="339"><td class="lf-ln lf-ln-single">339</td><td>        return true</td></tr>
-<tr class="lf-code-row" data-line="340"><td class="lf-ln lf-ln-single">340</td><td>    }</td></tr>
-</tbody></table></div></div>
-<div class="lf-codeblock" data-path="swift/LoopflowMac/Services/Ghostty/GhosttyTerminalView.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Services/Ghostty/GhosttyTerminalView.swift</span><span class="lf-codeblock-range">:919-938</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="919"><td class="lf-ln lf-ln-single">919</td><td>    /// The surface&#39;s child process ended — a provider exit, a shell exit, or an</td></tr>
-<tr class="lf-code-row" data-line="920"><td class="lf-ln lf-ln-single">920</td><td>    /// `lf resume` elsewhere taking it over. Frees the dead surface so pool and</td></tr>
-<tr class="lf-code-row" data-line="921"><td class="lf-ln lf-ln-single">921</td><td>    /// Session state stop reporting it live, and announces the closure so the</td></tr>
-<tr class="lf-code-row" data-line="922"><td class="lf-ln lf-ln-single">922</td><td>    /// UI can reclassify immediately instead of waiting for the next poll.</td></tr>
-<tr class="lf-code-row" data-line="923"><td class="lf-ln lf-ln-single">923</td><td>    func handleSurfaceClose() {</td></tr>
-<tr class="lf-code-row" data-line="924"><td class="lf-ln lf-ln-single">924</td><td>        guard surface != nil else { return }</td></tr>
-<tr class="lf-code-row" data-line="925"><td class="lf-ln lf-ln-single">925</td><td>        if detaching {</td></tr>
-<tr class="lf-code-row" data-line="926"><td class="lf-ln lf-ln-single">926</td><td>            destroySurface()</td></tr>
-<tr class="lf-code-row" data-line="927"><td class="lf-ln lf-ln-single">927</td><td>            return</td></tr>
-<tr class="lf-code-row" data-line="928"><td class="lf-ln lf-ln-single">928</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="929"><td class="lf-ln lf-ln-single">929</td><td>        var output: String?</td></tr>
-<tr class="lf-code-row" data-line="930"><td class="lf-ln lf-ln-single">930</td><td>        if case .available(let text, let truncated) = try? readText(region: .screen, maxBytes: 16384) {</td></tr>
-<tr class="lf-code-row" data-line="931"><td class="lf-ln lf-ln-single">931</td><td>            let excerpt = text.trimmingCharacters(in: .whitespacesAndNewlines)</td></tr>
-<tr class="lf-code-row" data-line="932"><td class="lf-ln lf-ln-single">932</td><td>            output = excerpt.isEmpty ? nil : excerpt + (truncated ? &quot;\n[Terminal output truncated]&quot; : &quot;&quot;)</td></tr>
-<tr class="lf-code-row" data-line="933"><td class="lf-ln lf-ln-single">933</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="934"><td class="lf-ln lf-ln-single">934</td><td>        destroySurface()</td></tr>
-<tr class="lf-code-row" data-line="935"><td class="lf-ln lf-ln-single">935</td><td>        pool?.discard(self)</td></tr>
-<tr class="lf-code-row" data-line="936"><td class="lf-ln lf-ln-single">936</td><td>        NotificationCenter.default.post(name: .ghosttySurfaceClosed, object: terminal,</td></tr>
-<tr class="lf-code-row" data-line="937"><td class="lf-ln lf-ln-single">937</td><td>            userInfo: output.map { [&quot;output&quot;: $0] })</td></tr>
-<tr class="lf-code-row" data-line="938"><td class="lf-ln lf-ln-single">938</td><td>    }</td></tr>
-</tbody></table></div></div>
-<p>The one consumer of that notification and excerpt:</p>
-<div class="lf-codeblock" data-path="swift/LoopflowMac/Work/WorkShellDock.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Work/WorkShellDock.swift</span><span class="lf-codeblock-range">:204-207</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="204"><td class="lf-ln lf-ln-single">204</td><td>        .onReceive(NotificationCenter.default.publisher(for: .ghosttySurfaceClosed)) { note in</td></tr>
-<tr class="lf-code-row" data-line="205"><td class="lf-ln lf-ln-single">205</td><td>            guard note.object as? TerminalIdentity == terminal else { return }</td></tr>
-<tr class="lf-code-row" data-line="206"><td class="lf-ln lf-ln-single">206</td><td>            failure = note.userInfo?[&quot;output&quot;] as? String ?? &quot;Shell disconnected.&quot;</td></tr>
-<tr class="lf-code-row" data-line="207"><td class="lf-ln lf-ln-single">207</td><td>        }</td></tr>
+<p><strong>Base.</strong> Restart on every liveness flip; drop the reading on error.</p>
+<div class="lf-codeblock" data-path="swift/LoopflowMac/Work/WorkSessionDeckView.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Work/WorkSessionDeckView.swift</span><span class="lf-codeblock-range">:187-195 at base</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-old-line="187"><td class="lf-ln lf-ln-single">187</td><td>        .background {</td></tr>
+<tr class="lf-code-row" data-old-line="188"><td class="lf-ln lf-ln-single">188</td><td>            let readsAll = if case .workspace = selection { true } else { false }</td></tr>
+<tr class="lf-code-row" data-old-line="189"><td class="lf-ln lf-ln-single">189</td><td>            ForEach(readsAll ? candidates : mounted, id: \.self) { address in</td></tr>
+<tr class="lf-code-row" data-old-line="190"><td class="lf-ln lf-ln-single">190</td><td>                let live = store.isLive(address.machine)</td></tr>
+<tr class="lf-code-row" data-old-line="191"><td class="lf-ln lf-ln-single">191</td><td>                Color.clear.task(id: live) {</td></tr>
+<tr class="lf-code-row" data-old-line="192"><td class="lf-ln lf-ln-single">192</td><td>                    if live { await read(address) }</td></tr>
+<tr class="lf-code-row" data-old-line="193"><td class="lf-ln lf-ln-single">193</td><td>                }</td></tr>
+<tr class="lf-code-row" data-old-line="194"><td class="lf-ln lf-ln-single">194</td><td>            }</td></tr>
+<tr class="lf-code-row" data-old-line="195"><td class="lf-ln lf-ln-single">195</td><td>        }</td></tr>
 </tbody></table></div></div>
 
   </div>
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">After</div>
     
-<p><strong>Proposed (now in the plan).</strong> One lifetime rule: a surface lives until deliberate release (leave the page, switch to Chat, Close shell, New shell, reopen, detach). Any child exit keeps the screen readable and copyable under one line in the existing bar.</p>
-<ul>
-<li><code>handleSurfaceClose()</code>: keeps the surface, marks the child exited, shows the bar. The <code>detaching</code> branch still frees.</li>
-<li>Bar text: the relay's <code>ended</code> message when one arrived; otherwise "Terminal disconnected." The trailing slot carries the pane's own action (Shell: "New shell" for ended, "Reattach" otherwise; Session: its existing reopen).</li>
-<li><code>hasSurface</code> becomes a pure getter. <code>hasRunningRelays</code> stays the liveness question for Quit.</li>
-<li><strong>Deleted:</strong> <code>.ghosttySurfaceClosed</code>, its <code>output</code> excerpt read, <code>GhosttySurfacePool.discard</code>, the dock's <code>failure</code>-from-close path, and the ended-vs-crashed branch the plan was about to add.</li>
-</ul>
-<p>What a person sees: kill the relay under a Shell with output on screen. Before: the output is replaced by "Shell unavailable" and a pasted excerpt. After: the same screen, still scrollable and selectable, with "Terminal disconnected." and Reattach above it.</p>
+<p><strong>HEAD.</strong> One subscription for the life of the mount; keep the reading on error.</p>
+<div class="lf-codeblock" data-path="swift/LoopflowMac/Work/WorkSessionDeckView.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Work/WorkSessionDeckView.swift</span><span class="lf-codeblock-range">:187-192</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="187"><td class="lf-ln lf-ln-single">187</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="188"><td class="lf-ln lf-ln-single">188</td><td>        .background {</td></tr>
+<tr class="lf-code-row" data-line="189"><td class="lf-ln lf-ln-single">189</td><td>            let readsAll = if case .workspace = selection { true } else { false }</td></tr>
+<tr class="lf-code-row" data-line="190"><td class="lf-ln lf-ln-single">190</td><td>            ForEach(readsAll ? candidates : mounted, id: \.self) { address in</td></tr>
+<tr class="lf-code-row" data-line="191"><td class="lf-ln lf-ln-single">191</td><td>                Color.clear.task { await read(address) }</td></tr>
+<tr class="lf-code-row" data-line="192"><td class="lf-ln lf-ln-single">192</td><td>            }</td></tr>
+</tbody></table></div></div>
+<div class="lf-codeblock" data-path="swift/LoopflowMac/Work/WorkSessionDeckView.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/Work/WorkSessionDeckView.swift</span><span class="lf-codeblock-range">:391-405</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="391"><td class="lf-ln lf-ln-single">391</td><td></td></tr>
+<tr class="lf-code-row" data-line="392"><td class="lf-ln lf-ln-single">392</td><td>    private func read(_ address: Address) async {</td></tr>
+<tr class="lf-code-row" data-line="393"><td class="lf-ln lf-ln-single">393</td><td>        do {</td></tr>
+<tr class="lf-code-row" data-line="394"><td class="lf-ln lf-ln-single">394</td><td>            for try await session in await store.observeSession(address) {</td></tr>
+<tr class="lf-code-row" data-line="395"><td class="lf-ln lf-ln-single">395</td><td>                try Task.checkCancellation()</td></tr>
+<tr class="lf-code-row" data-line="396"><td class="lf-ln lf-ln-single">396</td><td>                readings[address] = session</td></tr>
+<tr class="lf-code-row" data-line="397"><td class="lf-ln lf-ln-single">397</td><td>                errors.removeValue(forKey: address)</td></tr>
+<tr class="lf-code-row" data-line="398"><td class="lf-ln lf-ln-single">398</td><td>            }</td></tr>
+<tr class="lf-code-row" data-line="399"><td class="lf-ln lf-ln-single">399</td><td>            guard !Task.isCancelled else { return }</td></tr>
+<tr class="lf-code-row" data-line="400"><td class="lf-ln lf-ln-single">400</td><td>            errors[address] = &quot;Session feed closed.&quot;</td></tr>
+<tr class="lf-code-row" data-line="401"><td class="lf-ln lf-ln-single">401</td><td>        } catch {</td></tr>
+<tr class="lf-code-row" data-line="402"><td class="lf-ln lf-ln-single">402</td><td>            guard !Task.isCancelled else { return }</td></tr>
+<tr class="lf-code-row" data-line="403"><td class="lf-ln lf-ln-single">403</td><td>            errors[address] = error.localizedDescription</td></tr>
+<tr class="lf-code-row" data-line="404"><td class="lf-ln lf-ln-single">404</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="405"><td class="lf-ln lf-ln-single">405</td><td>    }</td></tr>
+</tbody></table></div></div>
 
   </div>
 </div>
 
 
-<p><code>hasSurface</code> has no production caller at <code>b2a9dbae8c</code>; the plan's <code>holdsTerminal</code> would be its first. Making it side-effect free before a SwiftUI <code>body</code> starts calling it is part of the same fix.</p>
+<p>What a person sees in the narrow case: after the fix (say, the right server is installed) they click Retry on the fleet notice, the sidebar and panes come back, and one line stays: <em>"Session … unavailable · Session feed closed."</em> The viewers line (<em>"Sized by … · N views"</em>) stops updating until they leave the Work and return. Nothing blanks and no input is lost.</p>
+
+<p><strong>Recommendation (proposed, not in the diff):</strong> key the task on the same generation fleet Retry bumps, so one Retry restarts every watch that can end. One line, no new state. Below the bar for this pass because the ordinary restart never reaches it.</p>
 
 <h2>Findings</h2>
 
 <div class="lf-decision" data-decision-id="f1">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">1 · Surface lifetime: keep the screen on every child exit</span>
+    <span class="lf-decision-title">1 · Session watch has no restart after a terminal failure</span>
     <span class="lf-decision-rec">Recommended: Fix here</span>
   </div>
   <div class="lf-decision-body">
-<p><em>This work.</em> Applied to the plan (noun inventory, What goes, Pass 2, Pass 3 verify). Removes a notification, a 16 KB Swift-side screen copy, a pool method, and one branch; adds nothing. Reversible.</p>
+<p><em>This work</em>, at ship-review's discretion. One line in <code>WorkPage</code>; see above. Reversible.</p>
 </div>
-  <div data-choice="f1" data-label="1 · Surface lifetime: keep the screen on every child exit">
+  <div data-choice="f1" data-label="1 · Session watch has no restart after a terminal failure">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1227,58 +1216,26 @@ button.lf-btn-quiet[aria-pressed="true"] {
 
 <div class="lf-decision" data-decision-id="f2">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">2 · One outage signal on persistent line watches</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
+    <span class="lf-decision-title">2 · An outage is encoded twice on the Swift side</span>
+    <span class="lf-decision-rec">Recommended: File Task</span>
   </div>
   <div class="lf-decision-body">
-<p><em>This work.</em> The plan moves Desktop's line subscriptions to <code>.persistent()</code>, then adds a synthetic <code>unavailable</code> line <em>and</em> keeps firing <code>onReconnect</code>, dedups it "once per outage" in <code>ServerLink.lines</code>, and adds an idempotence guard to the handler below. A persistent subscription already does all of it in-band:</p>
-<div class="lf-codeblock" data-path="swift/Loopflow/Services/ServerLink.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/Loopflow/Services/ServerLink.swift</span><span class="lf-codeblock-range">:726-738</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="726"><td class="lf-ln lf-ln-single">726</td><td>                case .persistent:</td></tr>
-<tr class="lf-code-row" data-line="727"><td class="lf-ln lf-ln-single">727</td><td>                    // A shared opening can be cancelled by its last waiter</td></tr>
-<tr class="lf-code-row" data-line="728"><td class="lf-ln lf-ln-single">728</td><td>                    // just before this watch joins it. This task itself still</td></tr>
-<tr class="lf-code-row" data-line="729"><td class="lf-ln lf-ln-single">729</td><td>                    // checks cancellation before calling `failed`.</td></tr>
-<tr class="lf-code-row" data-line="730"><td class="lf-ln lf-ln-single">730</td><td>                    guard ServerLink.lostLink(error) || error is ServerWatchUnavailable</td></tr>
-<tr class="lf-code-row" data-line="731"><td class="lf-ln lf-ln-single">731</td><td>                            || error is CancellationError else { return false }</td></tr>
-<tr class="lf-code-row" data-line="732"><td class="lf-ln lf-ln-single">732</td><td>                    let reason = error is CancellationError ? ServerLink.disconnected : error.localizedDescription</td></tr>
-<tr class="lf-code-row" data-line="733"><td class="lf-ln lf-ln-single">733</td><td>                    if unavailability != reason {</td></tr>
-<tr class="lf-code-row" data-line="734"><td class="lf-ln lf-ln-single">734</td><td>                        guard try deliver(.unavailable(reason)) else { return false }</td></tr>
-<tr class="lf-code-row" data-line="735"><td class="lf-ln lf-ln-single">735</td><td>                        unavailability = reason</td></tr>
-<tr class="lf-code-row" data-line="736"><td class="lf-ln lf-ln-single">736</td><td>                    }</td></tr>
-<tr class="lf-code-row" data-line="737"><td class="lf-ln lf-ln-single">737</td><td>                    delay = retryDelay</td></tr>
-<tr class="lf-code-row" data-line="738"><td class="lf-ln lf-ln-single">738</td><td>                    retryDelay = min(retryDelay * 2, .seconds(4))</td></tr>
+<p><em>Separate outcome</em> (small; rides with the <code>.afterBaseline</code> collapse already deferred). Typed watches turn <code>.unavailable(reason)</code> into <code>SubscriptionFrame(unavailable:)</code>. Line watches hand-build the same frame as JSON so the six <code>LineSubscription</code> consumers can decode it:</p>
+<div class="lf-codeblock" data-path="swift/Loopflow/Services/ServerLink.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/Loopflow/Services/ServerLink.swift</span><span class="lf-codeblock-range">:365-374</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="365"><td class="lf-ln lf-ln-single">365</td><td>        }) { update -&gt; Data? in</td></tr>
+<tr class="lf-code-row" data-line="366"><td class="lf-ln lf-ln-single">366</td><td>            switch update {</td></tr>
+<tr class="lf-code-row" data-line="367"><td class="lf-ln lf-ln-single">367</td><td>            case .reading(let frame):</td></tr>
+<tr class="lf-code-row" data-line="368"><td class="lf-ln lf-ln-single">368</td><td>                return Data(frame.bytes)</td></tr>
+<tr class="lf-code-row" data-line="369"><td class="lf-ln lf-ln-single">369</td><td>            case .unavailable(let reason):</td></tr>
+<tr class="lf-code-row" data-line="370"><td class="lf-ln lf-ln-single">370</td><td>                // Keep the outage ordered after queued readings and before the next link&#39;s baseline.</td></tr>
+<tr class="lf-code-row" data-line="371"><td class="lf-ln lf-ln-single">371</td><td>                return try JSONEncoder().encode([&quot;answers&quot;: JSONValue.null, &quot;unavailable&quot;: .string(reason),</td></tr>
+<tr class="lf-code-row" data-line="372"><td class="lf-ln lf-ln-single">372</td><td>                                                 &quot;body&quot;: .null, &quot;read_at&quot;: .null])</td></tr>
+<tr class="lf-code-row" data-line="373"><td class="lf-ln lf-ln-single">373</td><td>            }</td></tr>
+<tr class="lf-code-row" data-line="374"><td class="lf-ln lf-ln-single">374</td><td>        }</td></tr>
 </tbody></table></div></div>
-<div class="lf-codeblock" data-path="swift/Loopflow/Services/ServerLink.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/Loopflow/Services/ServerLink.swift</span><span class="lf-codeblock-range">:686-700</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="686"><td class="lf-ln lf-ln-single">686</td><td>    private func start(attempt id: UInt64) async throws {</td></tr>
-<tr class="lf-code-row" data-line="687"><td class="lf-ln lf-ln-single">687</td><td>        let link = try await connect()</td></tr>
-<tr class="lf-code-row" data-line="688"><td class="lf-ln lf-ln-single">688</td><td>        try Task.checkCancellation()</td></tr>
-<tr class="lf-code-row" data-line="689"><td class="lf-ln lf-ln-single">689</td><td>        let resume = lock.withLock { resumeToken }</td></tr>
-<tr class="lf-code-row" data-line="690"><td class="lf-ln lf-ln-single">690</td><td>        try await link.register(self, query: query, resume: resume, attempt: id)</td></tr>
-<tr class="lf-code-row" data-line="691"><td class="lf-ln lf-ln-single">691</td><td>        let checkpoint: UInt64? = lock.withLock {</td></tr>
-<tr class="lf-code-row" data-line="692"><td class="lf-ln lf-ln-single">692</td><td>            guard !stopped, attempt == id else { return nil }</td></tr>
-<tr class="lf-code-row" data-line="693"><td class="lf-ln lf-ln-single">693</td><td>            registered = true</td></tr>
-<tr class="lf-code-row" data-line="694"><td class="lf-ln lf-ln-single">694</td><td>            if let pending { return pending }</td></tr>
-<tr class="lf-code-row" data-line="695"><td class="lf-ln lf-ln-single">695</td><td>            if case .persistent = retry, id &gt; 1 { return 0 }</td></tr>
-<tr class="lf-code-row" data-line="696"><td class="lf-ln lf-ln-single">696</td><td>            return nil</td></tr>
-<tr class="lf-code-row" data-line="697"><td class="lf-ln lf-ln-single">697</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="698"><td class="lf-ln lf-ln-single">698</td><td>        // A failed send ends the link; its failure resumes this watch.</td></tr>
-<tr class="lf-code-row" data-line="699"><td class="lf-ln lf-ln-single">699</td><td>        if let checkpoint { try? await link.checkpoint(self.id, checkpoint) }</td></tr>
-<tr class="lf-code-row" data-line="700"><td class="lf-ln lf-ln-single">700</td><td>    }</td></tr>
-</tbody></table></div></div>
-<p><code>.unavailable</code> is delivered once per distinct reason under the subscription lock, readings from a dead link are dropped (<code>self.link === link</code>), and re-registration sends checkpoint 0 to force a fresh reading. So on a persistent stream the first reading after an <code>unavailable</code> line is fresh by construction, and this handler has nothing left to do:</p>
-<div class="lf-codeblock" data-path="swift/LoopflowMac/SessionTranscriptStore.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowMac/SessionTranscriptStore.swift</span><span class="lf-codeblock-range">:217-225</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="217"><td class="lf-ln lf-ln-single">217</td><td>    private func reconnecting(generation: Int) {</td></tr>
-<tr class="lf-code-row" data-line="218"><td class="lf-ln lf-ln-single">218</td><td>        guard self.generation == generation else { return }</td></tr>
-<tr class="lf-code-row" data-line="219"><td class="lf-ln lf-ln-single">219</td><td>        failed(&quot;Reconnecting for a fresh transcript&quot;, explicit: false)</td></tr>
-<tr class="lf-code-row" data-line="220"><td class="lf-ln lf-ln-single">220</td><td>        continuity.stop()</td></tr>
-<tr class="lf-code-row" data-line="221"><td class="lf-ln lf-ln-single">221</td><td>        continuity.start()</td></tr>
-<tr class="lf-code-row" data-line="222"><td class="lf-ln lf-ln-single">222</td><td>        checkpointSequence += 1</td></tr>
-<tr class="lf-code-row" data-line="223"><td class="lf-ln lf-ln-single">223</td><td>        awaitingCheckpoint = checkpointSequence</td></tr>
-<tr class="lf-code-row" data-line="224"><td class="lf-ln lf-ln-single">224</td><td>        checkpoint?(checkpointSequence)</td></tr>
-<tr class="lf-code-row" data-line="225"><td class="lf-ln lf-ln-single">225</td><td>    }</td></tr>
-</tbody></table></div></div>
-<p>Plan now says: under <code>.persistent</code>, <code>ServerLink.lines</code> emits the in-band <code>unavailable</code> line and never calls <code>onReconnect</code>. <code>SessionTranscriptStore.reconnecting</code> and its reconnect use of <code>awaitingCheckpoint</code> are deleted; continuity recovers on its own persistent watch instead of being stopped and started. <code>onReconnect</code> survives only for the <code>.afterBaseline</code> path Mobile still uses. The fail-first test in Pass 1 pins the ordering this relies on; if it fails, the fallback is the plan's original guard.</p>
+<p><code>SubscriptionFrame</code> requires every key, so a new required field would break every Desktop line watch only at outage time. <code>ServerClientTests/disconnectedWatch…</code> pins today's shape. The collapse is to move Desktop's line consumers onto <code>watchReadings</code>; <code>LineSubscription</code> stays for the CLI-line transport Mobile shares.</p>
 </div>
-  <div data-choice="f2" data-label="2 · One outage signal on persistent line watches">
+  <div data-choice="f2" data-label="2 · An outage is encoded twice on the Swift side">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1288,13 +1245,13 @@ button.lf-btn-quiet[aria-pressed="true"] {
 
 <div class="lf-decision" data-decision-id="f3">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">3 · One presenter for a Reading in the companion panes</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
+    <span class="lf-decision-title">3 · A Session whose relay dies unreported has no action in its bar</span>
+    <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-<p><em>This work.</em> Changes, Diff, Source, Files directory, Files search, Pages and Workflow all hold a <code>Reading&lt;T&gt;</code> and each re-derive "callout above retained value; empty state only when there is no value". Pass 3 now starts with one small view over <code>Reading</code> that draws that rule, and the panes call it. A pane that blanks on a failed reload stops being something one can write by accident. The reset-to-<code>.loading</code> fixes in each pane's load function still happen per pane.</p>
+<p><em>Note; recorded direction covers it</em> (questions.md 7). Shell gets Reattach or New shell. A Session shows "Terminal disconnected." with no button; the way out is Chat and back, and <code>docs/sessions.md</code> says so. A Session reopen could restart a provider, which the Task forbids. If people miss the Chat switch in use, a "Reattach" that only runs <code>lf session resume</code> for the same terminal is the bounded version.</p>
 </div>
-  <div data-choice="f3" data-label="3 · One presenter for a Reading in the companion panes">
+  <div data-choice="f3" data-label="3 · A Session whose relay dies unreported has no action in its bar">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1304,13 +1261,42 @@ button.lf-btn-quiet[aria-pressed="true"] {
 
 <div class="lf-decision" data-decision-id="f4">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">4 · .afterBaseline now has only Mobile callers</span>
-    <span class="lf-decision-rec">Recommended: File Task</span>
+    <span class="lf-decision-title">4 · TicketView and Connector carry the same Shell/Session split</span>
+    <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-<p><em>Separate outcome</em> (small; one Swift change plus Mobile verification). After this PR every Desktop watch is persistent, leaving <code>ServerWatchRetry.afterBaseline</code>, <code>LineSubscription.onReconnect</code> and <code>SessionLiveTailController</code>'s reconnect hook alive for <code>RemoteMobileClient.observe</code> and <code>RegistryQuery.served</code>. Mobile's other four watches are already persistent. Collapsing to one retry policy deletes the enum and the hook. Out of scope here because the brief keeps Mobile's renderer behavior untouched.</p>
+<p><em>Note.</em> <code>TicketView::{Shell, Session(returns)}</code> is the public caller-facing kind; <code>Connector::{Local, Remote, Shell}</code> is the internal route. <code>Remote</code> and <code>Shell</code> hold the same closure type and differ only in <code>shell()</code>, which picks the message and marks shells ready on attach. It replaced the <code>requires_native_ready: bool</code> the plan review expected, which is better. Folding further buys a few lines and hides the one fact that differs.</p>
+<div class="lf-codeblock" data-path="rust/loopflow-execution/src/transport/connection.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/transport/connection.rs</span><span class="lf-codeblock-range">:19-45</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="19"><td class="lf-ln lf-ln-single">19</td><td>type Attach = Arc&lt;dyn Fn() -&gt; Result&lt;Option&lt;UnixStream&gt;&gt; + Send + Sync&gt;;</td></tr>
+<tr class="lf-code-row" data-line="20"><td class="lf-ln lf-ln-single">20</td><td></td></tr>
+<tr class="lf-code-row" data-line="21"><td class="lf-ln lf-ln-single">21</td><td>#[derive(Clone)]</td></tr>
+<tr class="lf-code-row" data-line="22"><td class="lf-ln lf-ln-single">22</td><td>pub(super) enum Connector {</td></tr>
+<tr class="lf-code-row" data-line="23"><td class="lf-ln lf-ln-single">23</td><td>    Local(TerminalId, LfSessionId),</td></tr>
+<tr class="lf-code-row" data-line="24"><td class="lf-ln lf-ln-single">24</td><td>    Remote(Attach),</td></tr>
+<tr class="lf-code-row" data-line="25"><td class="lf-ln lf-ln-single">25</td><td>    Shell(Attach),</td></tr>
+<tr class="lf-code-row" data-line="26"><td class="lf-ln lf-ln-single">26</td><td>}</td></tr>
+<tr class="lf-code-row" data-line="27"><td class="lf-ln lf-ln-single">27</td><td></td></tr>
+<tr class="lf-code-row" data-line="28"><td class="lf-ln lf-ln-single">28</td><td>impl Connector {</td></tr>
+<tr class="lf-code-row" data-line="29"><td class="lf-ln lf-ln-single">29</td><td>    fn attach(&amp;self) -&gt; Result&lt;Option&lt;(UnixStream, Option&lt;ProviderTransition&gt;)&gt;&gt; {</td></tr>
+<tr class="lf-code-row" data-line="30"><td class="lf-ln lf-ln-single">30</td><td>        match self {</td></tr>
+<tr class="lf-code-row" data-line="31"><td class="lf-ln lf-ln-single">31</td><td>            Self::Local(terminal, session) =&gt; {</td></tr>
+<tr class="lf-code-row" data-line="32"><td class="lf-ln lf-ln-single">32</td><td>                let socket = super::registry::connect(terminal)?;</td></tr>
+<tr class="lf-code-row" data-line="33"><td class="lf-ln lf-ln-single">33</td><td>                Ok(Some((socket, current_transition(session))))</td></tr>
+<tr class="lf-code-row" data-line="34"><td class="lf-ln lf-ln-single">34</td><td>            }</td></tr>
+<tr class="lf-code-row" data-line="35"><td class="lf-ln lf-ln-single">35</td><td>            Self::Remote(attach) | Self::Shell(attach) =&gt; {</td></tr>
+<tr class="lf-code-row" data-line="36"><td class="lf-ln lf-ln-single">36</td><td>                Ok(attach()?.map(|socket| (socket, None)))</td></tr>
+<tr class="lf-code-row" data-line="37"><td class="lf-ln lf-ln-single">37</td><td>            }</td></tr>
+<tr class="lf-code-row" data-line="38"><td class="lf-ln lf-ln-single">38</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="39"><td class="lf-ln lf-ln-single">39</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="40"><td class="lf-ln lf-ln-single">40</td><td></td></tr>
+<tr class="lf-code-row" data-line="41"><td class="lf-ln lf-ln-single">41</td><td>    pub fn shell(&amp;self) -&gt; bool {</td></tr>
+<tr class="lf-code-row" data-line="42"><td class="lf-ln lf-ln-single">42</td><td>        matches!(self, Self::Shell(_))</td></tr>
+<tr class="lf-code-row" data-line="43"><td class="lf-ln lf-ln-single">43</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="44"><td class="lf-ln lf-ln-single">44</td><td>}</td></tr>
+<tr class="lf-code-row" data-line="45"><td class="lf-ln lf-ln-single">45</td><td></td></tr>
+</tbody></table></div></div>
 </div>
-  <div data-choice="f4" data-label="4 · .afterBaseline now has only Mobile callers">
+  <div data-choice="f4" data-label="4 · TicketView and Connector carry the same Shell/Session split">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1318,18 +1304,37 @@ button.lf-btn-quiet[aria-pressed="true"] {
 </div>
 
 
-<h3>Notes (not fixes)</h3>
+<div class="lf-decision" data-decision-id="f5">
+  <div class="lf-decision-head">
+    <span class="lf-decision-title">5 · “Changes unavailable” in failure ink above a diff that is right there</span>
+    <span class="lf-decision-rec">Recommended: Drop</span>
+  </div>
+  <div class="lf-decision-body">
+<p><em>Note for ship-review's visual pass.</em> The stale Changes scene shows the existing <code>InlineCallout</code> with a red title over a readable diff. The plan's Visual Intent asked for neutral or warning ink for stale notices. It is the shared primitive's look, the second line ("as of 1:43 PM · unreachable…") carries the real meaning, and changing it means touching <code>InlineCallout</code> for every caller.</p>
+</div>
+  <div data-choice="f5" data-label="5 · “Changes unavailable” in failure ink above a diff that is right there">
+    <button type="button" data-value="Fix here">Fix here</button>
+    <button type="button" data-value="File Task">File Task</button>
+    <button type="button" data-value="Drop">Drop</button>
+  </div>
+</div>
+
+
+<h2>Noun inventory verdicts</h2>
+<p>Updated in <code>plan.md</code>. Nouns the build added beyond the plan, each tested against deletion:</p>
 <ul>
-<li><strong><code>WorkPage.readings</code> holds bare <code>Session</code>, not <code>Reading&lt;Session&gt;</code>.</strong> Staleness for a Session pane comes from the fleet report's <code>cachedAt</code>, which is one owner and fine. The name collides with the type it does not hold; rename when the file is open.</li>
-<li><strong><code>requires_native_ready: bool</code></strong> on the generalized relay is a caller-supplied fact about the terminal kind. The holder cannot currently say "never has a native client" as opposed to "not ready yet", so the flag stays. If the attach reply ever carries the terminal kind, the flag goes.</li>
-<li><strong>"Control held elsewhere"</strong> is shown as "Sized by … · 2 views" inside the pane options menu. Correct for a model where every viewer types; whether it should be visible without opening a menu is for ship-review.</li>
-<li><strong>Full subscription buffer during an outage.</strong> <code>ServerSubscription</code> ends even a persistent stream when its 8-slot buffer drops an update. Existing behavior, prompt consumers do not hit it; speculative.</li>
+<li><code>TicketView</code>: survives (finding 4).</li>
+<li><code>GhosttyTerminalView.recoveryAction</code>: survives. The bar's one trailing slot needs the pane's action; the dock is the only supplier.</li>
+<li><code>ServerConnection.relayExited</code> and stored <code>canRetry</code>: survive. Ghostty and the status socket report an exit in either order; this is the single place that orders them.</li>
+<li><code>WorkTreeProjection.reportedRunPositions</code>: a rename of <code>liveRunPositions</code> with the cached filter removed; liveness moved to the two call sites that start reads.</li>
+<li><code>missing_resource</code>: survives. It replaced three hand-written NotFound matches and encodes the rule that only an owner-specific not-found means ended.</li>
+<li><code>WorkTerminalAttachment</code> as the terminal view's input: collapsed <code>repository</code>, <code>workingDirectory</code>, <code>argv</code>, <code>env</code>, optional pool and injected manager into one existing type.</li>
 </ul>
 
 <h2>Open questions</h2>
-<p>None new. The four reversible assumptions in <code>.lf/scratch/questions.md</code> stand; assumption 2 (an ended Session in TUI keeps its final screen until the person switches) is now the general rule from finding 1 rather than a special case.</p>
+<p>None that need a person before shipping. Every choice on the branch is reversible, and the ten assumptions in <code>.lf/scratch/questions.md</code> stand.</p>
 </main>
-<script type="application/json" id="lf-page">{"directory":"/Users/jack/.lf/workspaces/loopflow-306e2db2/loo-796-keep-reading-copying","work":{"kind":"task","issue":"LOO-796"},"steer":{"kind":"work","work_id":"task_28f2f58419ae4faf9ff50e5e86231ebf"},"operations":[],"base":"b2a9dbae8c6724079829dbb2946b2ae0d2b06fd1","head":"b2a9dbae8c","path":".lf/scratch/concept-review.html","build_id":"93cdfb739a7755c2","controls":[{"kind":"choice","id":"f1","label":"1 · Surface lifetime: keep the screen on every child exit","reference":"`.lf/scratch/concept-review.html` § 1 · Surface lifetime: keep the screen on every child exit: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"2 · One outage signal on persistent line watches","reference":"`.lf/scratch/concept-review.html` § 2 · One outage signal on persistent line watches: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f3","label":"3 · One presenter for a Reading in the companion panes","reference":"`.lf/scratch/concept-review.html` § 3 · One presenter for a Reading in the companion panes: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f4","label":"4 · .afterBaseline now has only Mobile callers","reference":"`.lf/scratch/concept-review.html` § 4 · .afterBaseline now has only Mobile callers: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":36,"min_revision":36}}</script>
+<script type="application/json" id="lf-page">{"directory":"/Users/jack/.lf/workspaces/loopflow-306e2db2/loo-796-keep-reading-copying","work":{"kind":"task","issue":"LOO-796"},"steer":{"kind":"work","work_id":"task_28f2f58419ae4faf9ff50e5e86231ebf"},"operations":[],"base":"34b6c2b63bca0a42d8f95709d4ebea98ceaef320","head":"148ee169f","path":".lf/scratch/concept-review.html","build_id":"13c531fbc6404a6f","controls":[{"kind":"choice","id":"f1","label":"1 · Session watch has no restart after a terminal failure","reference":"`.lf/scratch/concept-review.html` § 1 · Session watch has no restart after a terminal failure: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"2 · An outage is encoded twice on the Swift side","reference":"`.lf/scratch/concept-review.html` § 2 · An outage is encoded twice on the Swift side: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f3","label":"3 · A Session whose relay dies unreported has no action in its bar","reference":"`.lf/scratch/concept-review.html` § 3 · A Session whose relay dies unreported has no action in its bar: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f4","label":"4 · TicketView and Connector carry the same Shell/Session split","reference":"`.lf/scratch/concept-review.html` § 4 · TicketView and Connector carry the same Shell/Session split: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f5","label":"5 · “Changes unavailable” in failure ink above a diff that is right there","reference":"`.lf/scratch/concept-review.html` § 5 · “Changes unavailable” in failure ink above a diff that is right there: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":37,"min_revision":37}}</script>
 <script>
 (function () {
   "use strict";

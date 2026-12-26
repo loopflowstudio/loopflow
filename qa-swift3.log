@@ -1,0 +1,99 @@
+[0/1] Planning build
+Building for debugging...
+[0/4] Write swift-version--58304C5D6DBC2206.txt
+[2/5] Emitting module LoopflowMac
+[3/4] Emitting module LoopflowTests
+/Users/jack/.lf/workspaces/loopflow-306e2db2/loo-796-keep-reading-copying/swift/LoopflowTests/OffscreenSnapshotHarnessTests.swift:904:24: warning: no calls to throwing functions occur within 'try' expression
+ 902 |                 return ["bucket_seconds": hours * 3600, "buckets": buckets, "totals": totals(visible.reduce(0, +))]
+ 903 |             }
+ 904 |             let last = try #require(hourly.lastIndex { $0 > 0 })
+     |                        `- warning: no calls to throwing functions occur within 'try' expression
+ 905 |             let series = ["hours_24": scale(24, 1), "days_7": scale(28, 6), "days_30": scale(30, 24)]
+ 906 |             return ["repository_id": id, "series": series, "last_activity_at": end - (hourly.count - last) * 3600]
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/loo-796-keep-reading-copying/swift/LoopflowTests/TerminalFeedbackTests.swift:138:13: warning: no calls to throwing functions occur within 'try' expression
+136 |         let command = NSEvent.ModifierFlags.command.union(.init(rawValue: UInt(NX_DEVICELCMDKEYMASK)))
+137 |         func mouse(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+138 |             try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+139 |                                            windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+140 |                                            clickCount: 1, pressure: 1))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/loo-796-keep-reading-copying/swift/LoopflowTests/TerminalFeedbackTests.swift:143:13: warning: no calls to throwing functions occur within 'try' expression
+141 |         }
+142 |         func modifiers(_ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+143 |             try #require(NSEvent.keyEvent(with: .flagsChanged, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+144 |                                           windowNumber: window.windowNumber, context: nil, characters: "",
+145 |                                           charactersIgnoringModifiers: "", isARepeat: false, keyCode: 0x37))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/loo-796-keep-reading-copying/swift/LoopflowTests/TerminalFeedbackTests.swift:216:13: warning: no calls to throwing functions occur within 'try' expression
+214 |         let command = NSEvent.ModifierFlags.command.union(.init(rawValue: UInt(NX_DEVICELCMDKEYMASK)))
+215 |         func mouse(_ type: NSEvent.EventType, _ flags: NSEvent.ModifierFlags = []) throws -> NSEvent {
+216 |             try #require(NSEvent.mouseEvent(with: type, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+217 |                                            windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+218 |                                            clickCount: 1, pressure: 1))
+
+/Users/jack/.lf/workspaces/loopflow-306e2db2/loo-796-keep-reading-copying/swift/LoopflowTests/TerminalFeedbackTests.swift:221:13: warning: no calls to throwing functions occur within 'try' expression
+219 |         }
+220 |         func modifiers(_ flags: NSEvent.ModifierFlags) throws -> NSEvent {
+221 |             try #require(NSEvent.keyEvent(with: .flagsChanged, location: point, modifierFlags: flags, timestamp: 0,
+    |             `- warning: no calls to throwing functions occur within 'try' expression
+222 |                                           windowNumber: window.windowNumber, context: nil, characters: "",
+223 |                                           charactersIgnoringModifiers: "", isARepeat: false, keyCode: 0x37))
+Build complete! (6.16s)
+Test Suite 'Selected tests' started at 2026-12-26 11:46:37.826.
+Test Suite 'LoopflowSwiftPackageTests.xctest' started at 2026-12-26 11:46:37.826.
+Test Suite 'LoopflowSwiftPackageTests.xctest' passed at 2026-12-26 11:46:37.826.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.000) seconds
+Test Suite 'Selected tests' passed at 2026-12-26 11:46:37.827.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.001) seconds
+◇ Test run started.
+↳ Testing Library Version: 1501
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite SessionTranscriptStoreTests started.
+◇ Test knownRejectionRestoresDraftAndDoesNotOfferResend() started.
+◇ Test onlyUnavailableChatCatchesUpAfterReconnectOrSleep() started.
+◇ Test remoteWakeRetryKeepsTheHeldMessageAndFirstLiveTailSendsItOnce() started.
+◇ Test chatModeAndReadingPlaceSurviveReloadAndLastHostDeactivation() started.
+◇ Test ambiguousSteerReusesTheOriginalRequestOnlyOnExplicitResend(failure:) started.
+◇ Test coveredHostsPublishOnlyTheNewestTailWithoutReconnecting(linkLost:) started.
+◇ Test loadsEarlierContinuationsAndUTF8ChunksThroughTheRegistryQuery() started.
+◇ Test onlyTheEightNewestSavedSteersAreWatchedUntilDismissedOrHidden() started.
+◇ Test expiredCursorRebasesOnceRatherThanRetryingIt(chunk:) started.
+◇ Test resolvingTheLocalMachineClearsWakingWithoutLosingAHeldDraft() started.
+◇ Test sessionLiveTailJoinsTheCanonicalPageInEitherOrder(previewFirst:) started.
+◇ Test tailSettlesToolsInPlaceAndPreservesLastGoodReadingAcrossFailures() started.
+◇ Test terminalFollowsModelChangesWithoutOpeningTheLiveTail() started.
+◇ Test case passing 1 argument failure → "undecodable" to ambiguousSteerReusesTheOriginalRequestOnlyOnExplicitResend(failure:) started.
+◇ Test case passing 1 argument failure → "outcome_unknown" to ambiguousSteerReusesTheOriginalRequestOnlyOnExplicitResend(failure:) started.
+◇ Test case passing 1 argument linkLost → false to coveredHostsPublishOnlyTheNewestTailWithoutReconnecting(linkLost:) started.
+◇ Test case passing 1 argument failure → "unknown_code" to ambiguousSteerReusesTheOriginalRequestOnlyOnExplicitResend(failure:) started.
+◇ Test case passing 1 argument chunk → false to expiredCursorRebasesOnceRatherThanRetryingIt(chunk:) started.
+◇ Test case passing 1 argument failure → "link_lost" to ambiguousSteerReusesTheOriginalRequestOnlyOnExplicitResend(failure:) started.
+◇ Test case passing 1 argument linkLost → true to coveredHostsPublishOnlyTheNewestTailWithoutReconnecting(linkLost:) started.
+◇ Test headlessSteerKeepsDeliveryAfterTheTranscriptEndsUnreadable(machine:) started.
+◇ Test case passing 1 argument previewFirst → false to sessionLiveTailJoinsTheCanonicalPageInEitherOrder(previewFirst:) started.
+◇ Test missingPlaceAndCorruptFileHaveDifferentRecovery() started.
+◇ Test case passing 1 argument chunk → true to expiredCursorRebasesOnceRatherThanRetryingIt(chunk:) started.
+◇ Test case passing 1 argument machine → nil to headlessSteerKeepsDeliveryAfterTheTranscriptEndsUnreadable(machine:) started.
+◇ Test case passing 1 argument machine → "peer" to headlessSteerKeepsDeliveryAfterTheTranscriptEndsUnreadable(machine:) started.
+◇ Test case passing 1 argument previewFirst → true to sessionLiveTailJoinsTheCanonicalPageInEitherOrder(previewFirst:) started.
+✔ Test resolvingTheLocalMachineClearsWakingWithoutLosingAHeldDraft() passed after 0.008 seconds.
+✔ Test missingPlaceAndCorruptFileHaveDifferentRecovery() passed after 0.012 seconds.
+✔ Test expiredCursorRebasesOnceRatherThanRetryingIt(chunk:) with 2 test cases passed after 0.014 seconds.
+✔ Test chatModeAndReadingPlaceSurviveReloadAndLastHostDeactivation() passed after 0.016 seconds.
+✔ Test terminalFollowsModelChangesWithoutOpeningTheLiveTail() passed after 0.019 seconds.
+✔ Test knownRejectionRestoresDraftAndDoesNotOfferResend() passed after 0.019 seconds.
+✔ Test loadsEarlierContinuationsAndUTF8ChunksThroughTheRegistryQuery() passed after 0.021 seconds.
+✔ Test remoteWakeRetryKeepsTheHeldMessageAndFirstLiveTailSendsItOnce() passed after 0.033 seconds.
+✔ Test headlessSteerKeepsDeliveryAfterTheTranscriptEndsUnreadable(machine:) with 2 test cases passed after 0.033 seconds.
+✔ Test coveredHostsPublishOnlyTheNewestTailWithoutReconnecting(linkLost:) with 2 test cases passed after 0.058 seconds.
+✔ Test onlyTheEightNewestSavedSteersAreWatchedUntilDismissedOrHidden() passed after 0.078 seconds.
+✔ Test tailSettlesToolsInPlaceAndPreservesLastGoodReadingAcrossFailures() passed after 0.091 seconds.
+✔ Test onlyUnavailableChatCatchesUpAfterReconnectOrSleep() passed after 0.091 seconds.
+✔ Test ambiguousSteerReusesTheOriginalRequestOnlyOnExplicitResend(failure:) with 4 test cases passed after 0.091 seconds.
+✔ Test sessionLiveTailJoinsTheCanonicalPageInEitherOrder(previewFirst:) with 2 test cases passed after 0.111 seconds.
+✔ Suite SessionTranscriptStoreTests passed after 0.111 seconds.
+✔ Test run with 15 tests in 1 suite passed after 0.111 seconds.

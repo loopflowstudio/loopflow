@@ -1,0 +1,348 @@
+[0/1] Planning build
+Building for debugging...
+[0/4] Write swift-version--58304C5D6DBC2206.txt
+Build complete! (0.79s)
+Test Suite 'Selected tests' started at 2026-12-26 11:45:58.219.
+Test Suite 'LoopflowSwiftPackageTests.xctest' started at 2026-12-26 11:45:58.219.
+Test Suite 'LoopflowSwiftPackageTests.xctest' passed at 2026-12-26 11:45:58.219.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.000) seconds
+Test Suite 'Selected tests' passed at 2026-12-26 11:45:58.219.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.001) seconds
+◇ Test run started.
+↳ Testing Library Version: 1501
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite WorkShellDockTests started.
+◇ Suite WorkCompanionTests started.
+◇ Suite "Embedded terminal input" started.
+◇ Test shellKeepsItsScreenUntilExplicitReplacement(ended:) started.
+◇ Test newShellReplacesOnlyTheEndedTabAndPersistsItsReplacement() started.
+◇ Test shellChoosesAndSwitchesWorkspaceWithoutChangingCompanion() started.
+◇ Test narrowWorkWindowParksTheMeasuredShellWithoutAnotherLaunch() started.
+◇ Test toggleRevealsAParkedTabAndHidesAVisibleDock() started.
+◇ Test hideAndReopenReuseThePendingTabAndCloseWaitsForAcknowledgement() started.
+◇ Suite WorkDesktopTests started.
+◇ Test exactWorkspaceAndBootstrapTravelOnlyOnTheirOwnArguments() started.
+◇ Suite ServerClientTests started.
+◇ Test failedReloadKeepsTheSelectedDiffAndWholeFile() started.
+◇ Suite SessionConnectionProofTests started.
+◇ Test case passing 1 argument ended → true to shellKeepsItsScreenUntilExplicitReplacement(ended:) started.
+◇ Test case passing 1 argument ended → false to shellKeepsItsScreenUntilExplicitReplacement(ended:) started.
+◇ Test turnJumpReadsBothTheListAndPatchAtTheOriginalOIDs() started.
+◇ Test compiledPagesKeepTheirOrderAndRemoteHTMLNeverGetsALocalBase() started.
+◇ Test folderRetriesTheFailedPageAndRetainsVisibleRows() started.
+◇ Test treePaginatesAndOnlyRefreshesOpenDirectoriesOnReconnect() started.
+◇ Suite LiveWorkTransportTests started.
+◇ Test changesChoosesMachinesAndRefusesSiblingRepositories() started.
+◇ Suite SessionChatViewTests started.
+◇ Test modeShortcutsAndPinnedTurnsStayInOneVisit() started.
+◇ Test cachedChangesKeepOneNoticeAndRefreshOnRecovery() started.
+◇ Test workflowHistoryKeepsThePageWhenReturningFromAnEarlierRun() started.
+◇ Test choosingAWorkspaceKeepsTheCheckpointPage() started.
+◇ Test latePageCannotOverwriteANewerTree() started.
+◇ Test "text and block selection replace each other, and copy follows the one shown" started.
+◇ Test "typing from restored Kitty scrollback returns to the live viewport" started.
+◇ Test wholeFileFollowsTheSelectedSideAndReviewNotesReanchor() started.
+◇ Test pageRefreshKeepsRenderedHTML() started.
+◇ Suite SessionTranscriptStoreTests started.
+◇ Test switchingPagesDetachesHiddenTerminalsButKeepsPaneLayout() started.
+◇ Test remoteFileLinkBrowsesUntilTheWorkspaceIsBound() started.
+◇ Test nativeEditorCompletesAtTheCaretAndOnlySendsOnPlainEnter() started.
+◇ Test sessionAndChatResumeAfterServerReplacement() started.
+◇ Test requestReplyCodeAndEditorShareTheSameRail(density:width:) started.
+◇ Test growingReplyFollowsLatestAndLeavesADetachedReaderInPlace() started.
+◇ Test mountedTerminalKeepsItsSurfaceAndFocusThroughFleetLoss() started.
+◇ Test savedPlacePaintsTheReaderInsteadOfTheTailUnlessANewerHandoffWins(newerHandoff:) started.
+◇ Test cachedPaintUpgradesToTheLiveTreeAndFollowsWorkOpen() started.
+◇ Test floatingFindLeavesTheTranscriptViewportInPlace() started.
+◇ Test runningShellOffersCancelAndKeepsTheCommandDraft() started.
+◇ Test savedActivityUpdatesTwoOpenTranscriptsAndKeepsTheirDrafts() started.
+◇ Test reconnectKeepsTheChatReaderAndFocusedDraft() started.
+◇ Test "A mounted Session keeps selected scrollback through server replacement, shared input and exit" started.
+◇ Test disclosureHoldsItsTopEdge(_:following:) started.
+◇ Test toolRowsOnlyDisclosePayloadAndFailuresShowTheirOutputInline() started.
+◇ Test loadingEmptyFactsAndReadFailureSayDifferentThings() started.
+◇ Test batchCompleteAndUndoReopenWorkWithACheckout() started.
+◇ Test nativeAgentSelectionCitesOnlyTheSelectedTextAndItsSource() started.
+◇ Test wakingChatShowsTheCachedReplyOrEmptyCanvasAndOffersRetryAfterThirtySeconds(cached:) started.
+◇ Test nativeComposerContinuesMarkdownAndRevealsMarkersWhileEditing() started.
+◇ Test failedDiffRefreshKeepsThePreviousCardUntilRetry() started.
+◇ Test nativePasteStripsRichTextBeforeApplyingComposerStyles() started.
+◇ Test disconnectedWatchResumesItsBaselineAndNewestConfirmation() started.
+◇ Test insertMenuOffersLocalShellOnlyWhenAvailableAndKeepsThePlaceholderShort() started.
+◇ Test composerHandoffSavesTheVisibleItemAndDraftStripTransfersText() started.
+◇ Test restoringStashKeepsTheQuoteChipAndItsRemoveAction() started.
+◇ Test sessionLiveTailIsInsideTheTranscriptAndFollowsTheRunningTurn() started.
+◇ Test waitingAndPagingInvokeTheirOwnHostActions() started.
+◇ Test restingComposerFitsTwoRowsAndGrowsUpToFiveLines(density:) started.
+◇ Test terminalRoundTripRestoresTheExactChatOffset() started.
+◇ Test "Paused and exited terminals keep keyboard scroll, selection and copy without writing input" started.
+◇ Test keepsSteerReceiptVerbatimAndShowsUnconfirmedActions() started.
+◇ Test pastedAndDroppedImagesSendCheckoutPathsInOrder() started.
+◇ Test toolChipOpensItsTargetWithoutExpandingAndDisclosureShowsPayload(web:) started.
+◇ Test shellRunAttachesWithoutSteeringAndUnavailableRunDoesNothing() started.
+◇ Test findMakesCollapsedReadOutputVisibleAndClosingRestoresTheRows() started.
+◇ Test interactiveComposerShowsTheAgentAndDisablesThePickerOffline() started.
+◇ Test nativePasteAttachesLargeTextUnlessRawWasRequested() started.
+◇ Test linksRouteThroughTheViewAndCodeUsesTheHostClipboard() started.
+◇ Test busyEnterAndOptionEnterUseTheTwoModesAndShowFeedbackBeforeTheReceipt(preference:) started.
+◇ Test staleReadingRetainsRowsAndDraftButCannotSteer() started.
+◇ Test sessionLiveTailPacesOnlyGrowthAndRespectsReduceMotion() started.
+◇ Test groupedDisclosesThoughtAndCommandSummaryWhileShowingTheRunningCommand() started.
+◇ Test continuityRulesUseExactAnchorsAtEveryActivityLevelAndHandoffWinsTheScroll() started.
+◇ Test case passing 1 argument newerHandoff → false to savedPlacePaintsTheReaderInsteadOfTheTailUnlessANewerHandoffWins(newerHandoff:) started.
+◇ Test case passing 1 argument flags → 7 to "typing from restored Kitty scrollback returns to the live viewport" started.
+◇ Test case passing 1 argument newerHandoff → true to savedPlacePaintsTheReaderInsteadOfTheTailUnlessANewerHandoffWins(newerHandoff:) started.
+◇ Test case passing 1 argument flags → 5 to "typing from restored Kitty scrollback returns to the live viewport" started.
+◇ Test case passing 2 arguments density → .compact, width → 940.0 to requestReplyCodeAndEditorShareTheSameRail(density:width:) started.
+◇ Test case passing 2 arguments density → .comfortable, width → 680.0 to requestReplyCodeAndEditorShareTheSameRail(density:width:) started.
+◇ Test case passing 2 arguments density → .compact, width → 680.0 to requestReplyCodeAndEditorShareTheSameRail(density:width:) started.
+◇ Test turnHoverKeepsItsSlotAndClearsWhenTheTranscriptScrolls() started.
+◇ Test turnEndAndFinalReplyAppearInTheSameFrame() started.
+◇ Test groupedReadsAreLazyAndFailuresStayOpenInEssential() started.
+◇ Test case passing 2 arguments disclosure → .tool, following → true to disclosureHoldsItsTopEdge(_:following:) started.
+◇ Test case passing 2 arguments disclosure → .reads, following → false to disclosureHoldsItsTopEdge(_:following:) started.
+◇ Test case passing 2 arguments disclosure → .reads, following → true to disclosureHoldsItsTopEdge(_:following:) started.
+◇ Test case passing 2 arguments disclosure → .preview, following → false to disclosureHoldsItsTopEdge(_:following:) started.
+◇ Test case passing 2 arguments disclosure → .thought, following → false to disclosureHoldsItsTopEdge(_:following:) started.
+◇ Test case passing 2 arguments disclosure → .preview, following → true to disclosureHoldsItsTopEdge(_:following:) started.
+◇ Test case passing 2 arguments disclosure → .tool, following → false to disclosureHoldsItsTopEdge(_:following:) started.
+◇ Test case passing 2 arguments disclosure → .thought, following → true to disclosureHoldsItsTopEdge(_:following:) started.
+◇ Test case passing 1 argument cached → false to wakingChatShowsTheCachedReplyOrEmptyCanvasAndOffersRetryAfterThirtySeconds(cached:) started.
+◇ Test toolPagingExtendsThePayloadBesideItsButton() started.
+◇ Test case passing 1 argument density → .comfortable to restingComposerFitsTwoRowsAndGrowsUpToFiveLines(density:) started.
+◇ Test loadedChatRemount() started.
+◇ Test case passing 1 argument density → .compact to restingComposerFitsTwoRowsAndGrowsUpToFiveLines(density:) started.
+◇ Test findAndFocusReturnFromInsideAnExpandedDiff() started.
+◇ Test case passing 1 argument web → false to toolChipOpensItsTargetWithoutExpandingAndDisclosureShowsPayload(web:) started.
+◇ Test headlessChatSteersUntilEndedAndKeepsReceipts() started.
+◇ Test case passing 1 argument web → true to toolChipOpensItsTargetWithoutExpandingAndDisclosureShowsPayload(web:) started.
+◇ Test case passing 1 argument cached → true to wakingChatShowsTheCachedReplyOrEmptyCanvasAndOffersRetryAfterThirtySeconds(cached:) started.
+◇ Test sessionLiveTailJoinsTheCanonicalPageInEitherOrder(previewFirst:) started.
+◇ Test expiredCursorRebasesOnceRatherThanRetryingIt(chunk:) started.
+◇ Test remoteWakeRetryKeepsTheHeldMessageAndFirstLiveTailSendsItOnce() started.
+◇ Test knownRejectionRestoresDraftAndDoesNotOfferResend() started.
+◇ Test coveredHostsPublishOnlyTheNewestTailWithoutReconnecting(linkLost:) started.
+◇ Test headlessSteerKeepsDeliveryAfterTheTranscriptEndsUnreadable(machine:) started.
+◇ Test loadsEarlierContinuationsAndUTF8ChunksThroughTheRegistryQuery() started.
+◇ Test onlyTheEightNewestSavedSteersAreWatchedUntilDismissedOrHidden() started.
+◇ Test terminalFollowsModelChangesWithoutOpeningTheLiveTail() started.
+◇ Test tailSettlesToolsInPlaceAndPreservesLastGoodReadingAcrossFailures() started.
+◇ Test resolvingTheLocalMachineClearsWakingWithoutLosingAHeldDraft() started.
+◇ Test ambiguousSteerReusesTheOriginalRequestOnlyOnExplicitResend(failure:) started.
+◇ Test case passing 1 argument previewFirst → false to sessionLiveTailJoinsTheCanonicalPageInEitherOrder(previewFirst:) started.
+◇ Test case passing 1 argument preference → .afterTurn to busyEnterAndOptionEnterUseTheTwoModesAndShowFeedbackBeforeTheReceipt(preference:) started.
+◇ Test chatModeAndReadingPlaceSurviveReloadAndLastHostDeactivation() started.
+◇ Test case passing 1 argument preference → .immediate to busyEnterAndOptionEnterUseTheTwoModesAndShowFeedbackBeforeTheReceipt(preference:) started.
+◇ Test case passing 1 argument chunk → true to expiredCursorRebasesOnceRatherThanRetryingIt(chunk:) started.
+◇ Test case passing 2 arguments density → .comfortable, width → 940.0 to requestReplyCodeAndEditorShareTheSameRail(density:width:) started.
+◇ Test case passing 1 argument machine → nil to headlessSteerKeepsDeliveryAfterTheTranscriptEndsUnreadable(machine:) started.
+◇ Test case passing 1 argument failure → "outcome_unknown" to ambiguousSteerReusesTheOriginalRequestOnlyOnExplicitResend(failure:) started.
+◇ Test case passing 1 argument failure → "unknown_code" to ambiguousSteerReusesTheOriginalRequestOnlyOnExplicitResend(failure:) started.
+◇ Test case passing 1 argument failure → "undecodable" to ambiguousSteerReusesTheOriginalRequestOnlyOnExplicitResend(failure:) started.
+◇ Test case passing 1 argument failure → "link_lost" to ambiguousSteerReusesTheOriginalRequestOnlyOnExplicitResend(failure:) started.
+◇ Test latestOffersToCatchUpWithoutRecountingOlderRows() started.
+◇ Test missingPlaceAndCorruptFileHaveDifferentRecovery() started.
+◇ Test case passing 1 argument machine → "peer" to headlessSteerKeepsDeliveryAfterTheTranscriptEndsUnreadable(machine:) started.
+◇ Test case passing 1 argument chunk → false to expiredCursorRebasesOnceRatherThanRetryingIt(chunk:) started.
+◇ Test case passing 1 argument linkLost → true to coveredHostsPublishOnlyTheNewestTailWithoutReconnecting(linkLost:) started.
+◇ Test case passing 1 argument linkLost → false to coveredHostsPublishOnlyTheNewestTailWithoutReconnecting(linkLost:) started.
+◇ Test onlyUnavailableChatCatchesUpAfterReconnectOrSleep() started.
+◇ Test case passing 1 argument previewFirst → true to sessionLiveTailJoinsTheCanonicalPageInEitherOrder(previewFirst:) started.
+✔ Test disconnectedWatchResumesItsBaselineAndNewestConfirmation() passed after 0.151 seconds.
+◇ Test disconnectedWatchKeepsItsQueuedBaselineUntilTheConsumerReadsIt() started.
+✔ Test growingReplyFollowsLatestAndLeavesADetachedReaderInPlace() passed after 0.637 seconds.
+✔ Test floatingFindLeavesTheTranscriptViewportInPlace() passed after 0.824 seconds.
+✔ Test disconnectedWatchKeepsItsQueuedBaselineUntilTheConsumerReadsIt() passed after 0.721 seconds.
+✔ Suite ServerClientTests passed after 0.873 seconds.
+✔ Test savedActivityUpdatesTwoOpenTranscriptsAndKeepsTheirDrafts() passed after 0.909 seconds.
+✔ Test reconnectKeepsTheChatReaderAndFocusedDraft() passed after 1.190 seconds.
+✔ Test nativeComposerContinuesMarkdownAndRevealsMarkersWhileEditing() passed after 1.648 seconds.
+✔ Test nativeAgentSelectionCitesOnlyTheSelectedTextAndItsSource() passed after 2.454 seconds.
+✔ Test disclosureHoldsItsTopEdge(_:following:) with 8 test cases passed after 2.912 seconds.
+✔ Test restingComposerFitsTwoRowsAndGrowsUpToFiveLines(density:) with 2 test cases passed after 2.970 seconds.
+✔ Test toolChipOpensItsTargetWithoutExpandingAndDisclosureShowsPayload(web:) with 2 test cases passed after 3.400 seconds.
+✔ Test turnHoverKeepsItsSlotAndClearsWhenTheTranscriptScrolls() passed after 3.754 seconds.
+✔ Test requestReplyCodeAndEditorShareTheSameRail(density:width:) with 4 test cases passed after 3.961 seconds.
+✔ Test keepsSteerReceiptVerbatimAndShowsUnconfirmedActions() passed after 4.278 seconds.
+✔ Test resolvingTheLocalMachineClearsWakingWithoutLosingAHeldDraft() passed after 4.280 seconds.
+✔ Test turnEndAndFinalReplyAppearInTheSameFrame() passed after 4.508 seconds.
+✔ Test wholeFileFollowsTheSelectedSideAndReviewNotesReanchor() passed after 4.544 seconds.
+✘ Test "text and block selection replace each other, and copy follows the one shown" recorded an issue at GhosttyTerminalInputTests.swift:605:9: Expectation failed: blocks().allSatisfy { !$0.selected }
+✘ Test "text and block selection replace each other, and copy follows the one shown" recorded an issue at GhosttyTerminalInputTests.swift:609:9: Expectation failed: blocks().allSatisfy { !$0.selected }
+✘ Test "typing from restored Kitty scrollback returns to the live viewport" recorded an issue with 1 argument flags → 7 at GhosttyTerminalInputTests.swift:796:38: Expectation failed: (ContinuousClock.now → Instant(_value: 844401.779095041 seconds)) < (deadline → Instant(_value: 844400.912965583 seconds))
+↳ Connection ServerConnectionReading(generation: 0, state: LoopflowMac.ServerConnectionReading.State.connecting, nativeReady: false, message: nil), screen history-67
+  history-68
+  history-69
+  history-70
+  history-71
+  history-72
+  history-73
+  history-74
+  history-75
+  history-76
+  history-77
+  history-78
+  history-79
+  history-80
+  ready
+✔ Test savedPlacePaintsTheReaderInsteadOfTheTailUnlessANewerHandoffWins(newerHandoff:) with 2 test cases passed after 4.724 seconds.
+✘ Test "typing from restored Kitty scrollback returns to the live viewport" recorded an issue with 1 argument flags → 5 at GhosttyTerminalInputTests.swift:796:38: Expectation failed: (ContinuousClock.now → Instant(_value: 844401.872304666 seconds)) < (deadline → Instant(_value: 844400.9697910411 seconds))
+↳ Connection ServerConnectionReading(generation: 0, state: LoopflowMac.ServerConnectionReading.State.connecting, nativeReady: false, message: nil), screen history-67
+  history-68
+  history-69
+  history-70
+  history-71
+  history-72
+  history-73
+  history-74
+  history-75
+  history-76
+  history-77
+  history-78
+  history-79
+  history-80
+  ready
+✘ Test "typing from restored Kitty scrollback returns to the live viewport" with 2 test cases failed after 4.761 seconds with 2 issues.
+✔ Test findMakesCollapsedReadOutputVisibleAndClosingRestoresTheRows() passed after 6.150 seconds.
+✔ Test shellRunAttachesWithoutSteeringAndUnavailableRunDoesNothing() passed after 7.002 seconds.
+✘ Test continuityRulesUseExactAnchorsAtEveryActivityLevelAndHandoffWinsTheScroll() recorded an issue at SessionChatViewTests.swift:630:29: Expectation failed: (ContinuousClock.now → Instant(_value: 844404.1398560411 seconds)) < (deadline → Instant(_value: 844403.670045583 seconds))
+↳ Timed out: both seats available 
+✘ Test continuityRulesUseExactAnchorsAtEveryActivityLevelAndHandoffWinsTheScroll() failed after 7.002 seconds with 1 issue.
+✘ Test sessionLiveTailJoinsTheCanonicalPageInEitherOrder(previewFirst:) recorded an issue with 1 argument previewFirst → false at Fixtures.swift:74:25: Issue recorded
+↳ condition did not hold in time
+✘ Test sessionLiveTailJoinsTheCanonicalPageInEitherOrder(previewFirst:) recorded an issue with 1 argument previewFirst → false at SessionTranscriptStoreTests.swift:11:6: Caught error: CancellationError()
+✘ Test findAndFocusReturnFromInsideAnExpandedDiff() recorded an issue at SessionChatViewTests.swift:1557:29: Expectation failed: (ContinuousClock.now → Instant(_value: 844404.707328541 seconds)) < (deadline → Instant(_value: 844404.001089958 seconds))
+↳ Timed out: Find scrolls to the passage above the patch 
+✘ Test findAndFocusReturnFromInsideAnExpandedDiff() failed after 7.574 seconds with 1 issue.
+✘ Test expiredCursorRebasesOnceRatherThanRetryingIt(chunk:) recorded an issue with 1 argument chunk → true at Fixtures.swift:74:25: Issue recorded
+↳ condition did not hold in time
+✘ Test expiredCursorRebasesOnceRatherThanRetryingIt(chunk:) recorded an issue with 1 argument chunk → true at SessionTranscriptStoreTests.swift:414:6: Caught error: CancellationError()
+✘ Test knownRejectionRestoresDraftAndDoesNotOfferResend() recorded an issue at Fixtures.swift:74:25: Issue recorded
+↳ condition did not hold in time
+✘ Test knownRejectionRestoresDraftAndDoesNotOfferResend() recorded an issue at SessionTranscriptStoreTests.swift:620:6: Caught error: CancellationError()
+✘ Test knownRejectionRestoresDraftAndDoesNotOfferResend() failed after 7.620 seconds with 2 issues.
+✘ Test headlessSteerKeepsDeliveryAfterTheTranscriptEndsUnreadable(machine:) recorded an issue with 1 argument machine → nil at Fixtures.swift:74:25: Issue recorded
+↳ condition did not hold in time
+✘ Test terminalFollowsModelChangesWithoutOpeningTheLiveTail() recorded an issue at Fixtures.swift:74:25: Issue recorded
+↳ condition did not hold in time
+✘ Test headlessSteerKeepsDeliveryAfterTheTranscriptEndsUnreadable(machine:) recorded an issue with 1 argument machine → nil at SessionTranscriptStoreTests.swift:574:6: Caught error: CancellationError()
+✘ Test tailSettlesToolsInPlaceAndPreservesLastGoodReadingAcrossFailures() recorded an issue at Fixtures.swift:74:25: Issue recorded
+↳ condition did not hold in time
+✘ Test terminalFollowsModelChangesWithoutOpeningTheLiveTail() recorded an issue at SessionTranscriptStoreTests.swift:73:6: Caught error: CancellationError()
+✘ Test tailSettlesToolsInPlaceAndPreservesLastGoodReadingAcrossFailures() recorded an issue at SessionTranscriptStoreTests.swift:307:6: Caught error: CancellationError()
+✘ Test terminalFollowsModelChangesWithoutOpeningTheLiveTail() failed after 7.656 seconds with 2 issues.
+✘ Test tailSettlesToolsInPlaceAndPreservesLastGoodReadingAcrossFailures() failed after 7.656 seconds with 2 issues.
+✔ Test headlessChatSteersUntilEndedAndKeepsReceipts() passed after 7.790 seconds.
+✘ Test ambiguousSteerReusesTheOriginalRequestOnlyOnExplicitResend(failure:) recorded an issue with 1 argument failure → "outcome_unknown" at Fixtures.swift:74:25: Issue recorded
+↳ condition did not hold in time
+✘ Test ambiguousSteerReusesTheOriginalRequestOnlyOnExplicitResend(failure:) recorded an issue with 1 argument failure → "undecodable" at Fixtures.swift:74:25: Issue recorded
+↳ condition did not hold in time
+✘ Test ambiguousSteerReusesTheOriginalRequestOnlyOnExplicitResend(failure:) recorded an issue with 1 argument failure → "unknown_code" at Fixtures.swift:74:25: Issue recorded
+↳ condition did not hold in time
+✘ Test ambiguousSteerReusesTheOriginalRequestOnlyOnExplicitResend(failure:) recorded an issue with 1 argument failure → "outcome_unknown" at SessionTranscriptStoreTests.swift:448:6: Caught error: CancellationError()
+✘ Test ambiguousSteerReusesTheOriginalRequestOnlyOnExplicitResend(failure:) recorded an issue with 1 argument failure → "undecodable" at SessionTranscriptStoreTests.swift:448:6: Caught error: CancellationError()
+✘ Test ambiguousSteerReusesTheOriginalRequestOnlyOnExplicitResend(failure:) recorded an issue with 1 argument failure → "unknown_code" at SessionTranscriptStoreTests.swift:448:6: Caught error: CancellationError()
+✘ Test ambiguousSteerReusesTheOriginalRequestOnlyOnExplicitResend(failure:) recorded an issue with 1 argument failure → "link_lost" at Fixtures.swift:74:25: Issue recorded
+↳ condition did not hold in time
+✘ Test loadsEarlierContinuationsAndUTF8ChunksThroughTheRegistryQuery() recorded an issue at Fixtures.swift:74:25: Issue recorded
+↳ condition did not hold in time
+✘ Test ambiguousSteerReusesTheOriginalRequestOnlyOnExplicitResend(failure:) recorded an issue with 1 argument failure → "link_lost" at SessionTranscriptStoreTests.swift:448:6: Caught error: CancellationError()
+✘ Test loadsEarlierContinuationsAndUTF8ChunksThroughTheRegistryQuery() recorded an issue at SessionTranscriptStoreTests.swift:372:6: Caught error: CancellationError()
+✘ Test ambiguousSteerReusesTheOriginalRequestOnlyOnExplicitResend(failure:) with 4 test cases failed after 7.926 seconds with 8 issues.
+✘ Test loadsEarlierContinuationsAndUTF8ChunksThroughTheRegistryQuery() failed after 7.926 seconds with 2 issues.
+✔ Test terminalRoundTripRestoresTheExactChatOffset() passed after 7.968 seconds.
+✘ Test headlessSteerKeepsDeliveryAfterTheTranscriptEndsUnreadable(machine:) recorded an issue with 1 argument machine → "peer" at Fixtures.swift:74:25: Issue recorded
+↳ condition did not hold in time
+✘ Test onlyTheEightNewestSavedSteersAreWatchedUntilDismissedOrHidden() recorded an issue at Fixtures.swift:74:25: Issue recorded
+↳ condition did not hold in time
+✘ Test headlessSteerKeepsDeliveryAfterTheTranscriptEndsUnreadable(machine:) recorded an issue with 1 argument machine → "peer" at SessionTranscriptStoreTests.swift:574:6: Caught error: CancellationError()
+✘ Test expiredCursorRebasesOnceRatherThanRetryingIt(chunk:) recorded an issue with 1 argument chunk → false at Fixtures.swift:74:25: Issue recorded
+↳ condition did not hold in time
+✘ Test onlyTheEightNewestSavedSteersAreWatchedUntilDismissedOrHidden() recorded an issue at SessionTranscriptStoreTests.swift:535:6: Caught error: CancellationError()
+✘ Test coveredHostsPublishOnlyTheNewestTailWithoutReconnecting(linkLost:) recorded an issue with 1 argument linkLost → true at Fixtures.swift:74:25: Issue recorded
+↳ condition did not hold in time
+✘ Test headlessSteerKeepsDeliveryAfterTheTranscriptEndsUnreadable(machine:) with 2 test cases failed after 7.989 seconds with 4 issues.
+✘ Test expiredCursorRebasesOnceRatherThanRetryingIt(chunk:) recorded an issue with 1 argument chunk → false at SessionTranscriptStoreTests.swift:414:6: Caught error: CancellationError()
+✘ Test coveredHostsPublishOnlyTheNewestTailWithoutReconnecting(linkLost:) recorded an issue with 1 argument linkLost → false at Fixtures.swift:74:25: Issue recorded
+↳ condition did not hold in time
+✘ Test coveredHostsPublishOnlyTheNewestTailWithoutReconnecting(linkLost:) recorded an issue with 1 argument linkLost → true at SessionTranscriptStoreTests.swift:262:6: Caught error: CancellationError()
+✘ Test onlyTheEightNewestSavedSteersAreWatchedUntilDismissedOrHidden() failed after 7.989 seconds with 2 issues.
+✘ Test expiredCursorRebasesOnceRatherThanRetryingIt(chunk:) with 2 test cases failed after 7.989 seconds with 4 issues.
+✘ Test onlyUnavailableChatCatchesUpAfterReconnectOrSleep() recorded an issue at Fixtures.swift:74:25: Issue recorded
+↳ condition did not hold in time
+✘ Test coveredHostsPublishOnlyTheNewestTailWithoutReconnecting(linkLost:) recorded an issue with 1 argument linkLost → false at SessionTranscriptStoreTests.swift:262:6: Caught error: CancellationError()
+✘ Test onlyUnavailableChatCatchesUpAfterReconnectOrSleep() recorded an issue at SessionTranscriptStoreTests.swift:225:6: Caught error: CancellationError()
+✘ Test sessionLiveTailJoinsTheCanonicalPageInEitherOrder(previewFirst:) recorded an issue with 1 argument previewFirst → true at Fixtures.swift:74:25: Issue recorded
+↳ condition did not hold in time
+✘ Test coveredHostsPublishOnlyTheNewestTailWithoutReconnecting(linkLost:) with 2 test cases failed after 7.989 seconds with 4 issues.
+✘ Test onlyUnavailableChatCatchesUpAfterReconnectOrSleep() failed after 7.988 seconds with 2 issues.
+✘ Test sessionLiveTailJoinsTheCanonicalPageInEitherOrder(previewFirst:) recorded an issue with 1 argument previewFirst → true at SessionTranscriptStoreTests.swift:11:6: Caught error: CancellationError()
+✘ Test sessionLiveTailJoinsTheCanonicalPageInEitherOrder(previewFirst:) with 2 test cases failed after 7.989 seconds with 4 issues.
+✔ Test changesChoosesMachinesAndRefusesSiblingRepositories() passed after 8.061 seconds.
+✔ Test choosingAWorkspaceKeepsTheCheckpointPage() passed after 8.062 seconds.
+✔ Test exactWorkspaceAndBootstrapTravelOnlyOnTheirOwnArguments() passed after 8.062 seconds.
+✔ Test compiledPagesKeepTheirOrderAndRemoteHTMLNeverGetsALocalBase() passed after 8.062 seconds.
+✔ Test switchingPagesDetachesHiddenTerminalsButKeepsPaneLayout() passed after 8.062 seconds.
+✘ Test "text and block selection replace each other, and copy follows the one shown" failed after 8.109 seconds with 2 issues.
+✘ Test pageRefreshKeepsRenderedHTML() recorded an issue at OffscreenSnapshotHarnessTests.swift:28:29: Expectation failed: (ContinuousClock.now → Instant(_value: 844405.260833708 seconds)) < (deadline → Instant(_value: 844402.534247375 seconds))
+↳ Timed out: window shows Rendered review 
+✘ Test pageRefreshKeepsRenderedHTML() failed after 8.124 seconds with 1 issue.
+✔ Test loadingEmptyFactsAndReadFailureSayDifferentThings() passed after 8.157 seconds.
+✔ Test toolRowsOnlyDisclosePayloadAndFailuresShowTheirOutputInline() passed after 8.157 seconds.
+✔ Test insertMenuOffersLocalShellOnlyWhenAvailableAndKeepsThePlaceholderShort() passed after 8.181 seconds.
+✔ Test sessionLiveTailIsInsideTheTranscriptAndFollowsTheRunningTurn() passed after 8.181 seconds.
+✔ Test waitingAndPagingInvokeTheirOwnHostActions() passed after 8.180 seconds.
+✔ Test wakingChatShowsTheCachedReplyOrEmptyCanvasAndOffersRetryAfterThirtySeconds(cached:) with 2 test cases passed after 8.181 seconds.
+✘ Test pastedAndDroppedImagesSendCheckoutPathsInOrder() recorded an issue at SessionChatViewTests.swift:1557:29: Expectation failed: (ContinuousClock.now → Instant(_value: 844405.325732083 seconds)) < (deadline → Instant(_value: 844403.3840775 seconds))
+↳ Timed out: ready to send three images 
+✘ Test pastedAndDroppedImagesSendCheckoutPathsInOrder() failed after 8.190 seconds with 1 issue.
+✔ Test nativePasteStripsRichTextBeforeApplyingComposerStyles() passed after 8.193 seconds.
+✔ Test interactiveComposerShowsTheAgentAndDisablesThePickerOffline() passed after 8.192 seconds.
+✔ Test nativePasteAttachesLargeTextUnlessRawWasRequested() passed after 8.192 seconds.
+✔ Test runningShellOffersCancelAndKeepsTheCommandDraft() passed after 8.214 seconds.
+✔ Test groupedDisclosesThoughtAndCommandSummaryWhileShowingTheRunningCommand() passed after 8.273 seconds.
+✔ Test staleReadingRetainsRowsAndDraftButCannotSteer() passed after 8.273 seconds.
+✔ Test groupedReadsAreLazyAndFailuresStayOpenInEssential() passed after 8.273 seconds.
+✔ Test sessionLiveTailPacesOnlyGrowthAndRespectsReduceMotion() passed after 8.273 seconds.
+✔ Test loadedChatRemount() passed after 8.273 seconds.
+✔ Test toolPagingExtendsThePayloadBesideItsButton() passed after 8.274 seconds.
+✔ Test linksRouteThroughTheViewAndCodeUsesTheHostClipboard() passed after 8.274 seconds.
+✔ Test restoringStashKeepsTheQuoteChipAndItsRemoveAction() passed after 8.315 seconds.
+✔ Test missingPlaceAndCorruptFileHaveDifferentRecovery() passed after 8.313 seconds.
+✔ Test latestOffersToCatchUpWithoutRecountingOlderRows() passed after 8.313 seconds.
+✔ Test nativeEditorCompletesAtTheCaretAndOnlySendsOnPlainEnter() passed after 8.366 seconds.
+✔ Test failedDiffRefreshKeepsThePreviousCardUntilRetry() passed after 8.386 seconds.
+✔ Test latePageCannotOverwriteANewerTree() passed after 8.921 seconds.
+✔ Test treePaginatesAndOnlyRefreshesOpenDirectoriesOnReconnect() passed after 8.921 seconds.
+✔ Test busyEnterAndOptionEnterUseTheTwoModesAndShowFeedbackBeforeTheReceipt(preference:) with 2 test cases passed after 8.939 seconds.
+✔ Test remoteWakeRetryKeepsTheHeldMessageAndFirstLiveTailSendsItOnce() passed after 8.970 seconds.
+✔ Test chatModeAndReadingPlaceSurviveReloadAndLastHostDeactivation() passed after 8.971 seconds.
+✘ Suite SessionTranscriptStoreTests failed after 8.974 seconds with 36 issues.
+✔ Test composerHandoffSavesTheVisibleItemAndDraftStripTransfersText() passed after 9.013 seconds.
+✘ Suite SessionChatViewTests failed after 9.014 seconds with 3 issues.
+✔ Test "Paused and exited terminals keep keyboard scroll, selection and copy without writing input" passed after 9.043 seconds.
+✘ Suite "Embedded terminal input" failed after 9.044 seconds with 4 issues.
+✔ Test workflowHistoryKeepsThePageWhenReturningFromAnEarlierRun() passed after 9.109 seconds.
+✔ Test modeShortcutsAndPinnedTurnsStayInOneVisit() passed after 10.052 seconds.
+✔ Test toggleRevealsAParkedTabAndHidesAVisibleDock() passed after 10.053 seconds.
+✔ Test mountedTerminalKeepsItsSurfaceAndFocusThroughFleetLoss() passed after 10.079 seconds.
+✔ Suite WorkDesktopTests passed after 10.079 seconds.
+✔ Test newShellReplacesOnlyTheEndedTabAndPersistsItsReplacement() passed after 10.096 seconds.
+✔ Test shellChoosesAndSwitchesWorkspaceWithoutChangingCompanion() passed after 10.096 seconds.
+✔ Test narrowWorkWindowParksTheMeasuredShellWithoutAnotherLaunch() passed after 10.131 seconds.
+✔ Test turnJumpReadsBothTheListAndPatchAtTheOriginalOIDs() passed after 10.132 seconds.
+✔ Test hideAndReopenReuseThePendingTabAndCloseWaitsForAcknowledgement() passed after 10.227 seconds.
+✔ Test remoteFileLinkBrowsesUntilTheWorkspaceIsBound() passed after 10.228 seconds.
+✔ Test folderRetriesTheFailedPageAndRetainsVisibleRows() passed after 10.230 seconds.
+✔ Test cachedChangesKeepOneNoticeAndRefreshOnRecovery() passed after 10.610 seconds.
+✔ Test shellKeepsItsScreenUntilExplicitReplacement(ended:) with 2 test cases passed after 10.611 seconds.
+✔ Suite WorkShellDockTests passed after 10.611 seconds.
+✔ Test failedReloadKeepsTheSelectedDiffAndWholeFile() passed after 10.611 seconds.
+✘ Suite WorkCompanionTests failed after 10.611 seconds with 1 issue.
+✔ Test batchCompleteAndUndoReopenWorkWithACheckout() passed after 10.623 seconds.
+✔ Test cachedPaintUpgradesToTheLiveTreeAndFollowsWorkOpen() passed after 10.950 seconds.
+✔ Test sessionAndChatResumeAfterServerReplacement() passed after 13.110 seconds.
+✔ Suite LiveWorkTransportTests passed after 13.110 seconds.
+✔ Test "A mounted Session keeps selected scrollback through server replacement, shared input and exit" passed after 14.553 seconds.
+✔ Suite SessionConnectionProofTests passed after 14.553 seconds.
+✘ Test run with 91 tests in 9 suites failed after 14.554 seconds with 44 issues.

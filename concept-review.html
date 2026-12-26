@@ -1078,29 +1078,46 @@ button.lf-btn-quiet[aria-pressed="true"] {
 <main class="lf-page">
 <h1>Concept review: "is this build already installed?"</h1>
 
-<p>Area: <code>lf install</code> on the dev stream, for one Mac that follows green main on a five-minute LaunchAgent, with Loopflow.app installed. Plan review; no code on the branch yet. The plan in <code>.lf/scratch/plan.md</code> has been rewritten to the recommendation below.</p>
+<p>Area: <code>lf install</code> on the dev stream and <code>--revision</code>, for one Mac that follows green main on a five-minute LaunchAgent with Loopflow.app installed. Built review of <code>05c9952da</code> (docs <code>46b87e061</code>).</p>
 
 <h2>Verdict</h2>
 
-<p>The outcome is right and small. The first plan reached it by teaching <code>published.rs</code> a second way to decide what is installed: plist revision keys, a new target enum, its own settled-checker, a migration-ledger probe, and an in-place repair tier. The Machine already writes that answer down, and the promotion owner already has the predicate. The plan now asks the record.</p>
+<p>The code matches the model the plan settled on. The Machine's installation record answers "is revision R installed?", the file that owns settlement asks it, and <code>published.rs</code> only passes the resolved <code>headSha</code> and the activation targets. All four review targets hold. Nothing found blocks the outcome; one new below-bar note joins the deferred list.</p>
 
 <h2>Domain vs code</h2>
 
 <table>
 <thead><tr><th>Domain concept</th><th>Where the code holds it</th><th>Fit</th></tr></thead>
 <tbody>
-<tr><td>The build this Machine is on</td><td><code>ActiveInstall.selection</code> in <code>~/.lf-machine/install/active.json</code>, with <code>artifact_set.source_revision</code></td><td>Matches. On the live Machine it holds the full 40-character SHA, the same string <code>gh run list</code> returns as <code>headSha</code>.</td></tr>
-<tr><td>The build the dev stream is at</td><td><code>main_run</code> in <code>published.rs</code></td><td>Matches.</td></tr>
-<tr><td>"Already installed"</td><td><code>active_install_matches_candidate</code> in <code>install.rs</code></td><td><strong>Mismatch.</strong> It can only be asked with the candidate's bytes in hand, so the caller downloads 150 MB to learn the answer is yes.</td></tr>
-<tr><td>"Already installed" for a release tag</td><td><code>is_current</code> + <code>has_release_app</code> in <code>published.rs</code>: probes files, runs preflight, then re-promotes</td><td>A second definition, by necessity today: the record carries no release tag. Left alone.</td></tr>
-<tr><td>Repairing a damaged install</td><td>Promotion (<code>promote_from_installation</code>)</td><td>Matches. One owner; every non-settled state already ends there.</td></tr>
+<tr><td>The build this Machine is on</td><td><code>ActiveInstall.selection.artifact_set.source_revision</code>, read by <code>published_revision_is_active</code></td><td>Matches. One identity source; no plist key, no compiled-in revision, no file probe.</td></tr>
+<tr><td>The build the dev stream is at</td><td><code>main_run</code></td><td>Matches, unchanged.</td></tr>
+<tr><td>"Already installed and still active"</td><td><code>published_selection_is_active</code> in <code>install.rs</code></td><td>Matches. Promotion's <code>active_install_matches_candidate</code> and the stream check both call it; promotion adds only what needs bytes (identity, content digest, artifact and bundle verification).</td></tr>
+<tr><td>"Already installed" for a release tag</td><td><code>is_current</code> + <code>has_release_app</code></td><td>Still a second definition, because the record carries no release tag. Untouched, as planned.</td></tr>
+<tr><td>Repairing a damaged install</td><td>Promotion</td><td>Matches. Every state the check cannot vouch for, including a read error, falls through to download and promote.</td></tr>
 </tbody>
 </table>
 
-<h2>The biggest mismatch</h2>
+<h2>Review targets</h2>
 
-<p>From <code>~/.lf/logs/refresh.log</code>, one no-op tick as it runs today. The fourth line is promotion answering the question after both downloads finished:</p>
+<table>
+<thead><tr><th>Target</th><th>Status</th><th>Evidence</th></tr></thead>
+<tbody>
+<tr><td>A no-op tick spawns nothing but <code>gh run list</code></td><td>Met</td><td><code>main_skips_only_a_settled_and_linked_revision</code> records every <code>gh</code> call: two calls for two no-ops (dev and pinned), both <code>run list</code>. <code>main_build</code> returns before <code>download_main_cli</code>, <code>read_binary_preflight</code> and <code>promote_build</code>; <code>install</code> skips <code>schedule_after_install</code> when nothing updated.</td></tr>
+<tr><td>"Already installed" is decided in one place</td><td>Met</td><td><code>published.rs</code> production code calls <code>installation::root</code> and <code>super::published_revision_is_active</code> and nothing else from the record. Only its tests write records.</td></tr>
+<tr><td>Promotion and the new predicate share one helper</td><td>Met</td><td>The source, store, receipt, gate, link and <code>Concerto.app</code> checks left <code>active_install_matches_candidate</code> for <code>published_selection_is_active</code>. The new app-role-presence comparison is equivalent for promotion: a record with an app and a candidate without one (or the reverse) already failed the content digest.</td></tr>
+<tr><td><code>is_current</code>, <code>has_release_app</code>, <code>install_release_tag</code> unchanged</td><td>Met</td><td>No hunk of the branch diff touches them.</td></tr>
+</tbody>
+</table>
 
+<p>Test run after the commit (<code>.lf/scratch/install-test.log</code>): <code>cargo test -p loopflow --lib lf::commands::install</code>, 64 passed, 0 failed, including the three new tests and the private-Home pin test.</p>
+
+<h2>The mismatch, closed</h2>
+
+<div class="lf-before-after">
+  <div class="lf-before-after-pane">
+    <div class="lf-before-after-label">Before</div>
+    
+<h3>main: download, then learn the answer</h3>
 <pre>Checking the dev stream…
 Downloading lf-aarch64-apple-darwin…
 Downloading Loopflow-dmg…
@@ -1108,285 +1125,196 @@ build b0af86ad1 on v0.16.1 is already installed (store /Users/jack/.lf/loopflow.
 main: b0af86ad121f4167c918fa8fa61ed56a1c6a2acd
 installed: /Users/jack/.local/bin/lf
 Installation already scheduled: /Users/jack/Library/LaunchAgents/com.loopflow.refresh.plist</pre>
-
-<p>The log holds 53 of these against 33 real promotions.</p>
-
-<p>The predicate that printed that line. Only the digest comparison and the bundle verification need bytes; everything else reads the record, the receipts, the gate and one symlink:</p>
-
-<div class="lf-codeblock" data-path="rust/loopflow/src/lf/commands/install.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow/src/lf/commands/install.rs</span><span class="lf-codeblock-range">:2328-2389</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="2328"><td class="lf-ln lf-ln-single">2328</td><td>fn active_install_matches_candidate(</td></tr>
-<tr class="lf-code-row" data-line="2329"><td class="lf-ln lf-ln-single">2329</td><td>    root: &amp;Path,</td></tr>
-<tr class="lf-code-row" data-line="2330"><td class="lf-ln lf-ln-single">2330</td><td>    active: &amp;loopflow_execution::installation::ActiveInstall,</td></tr>
-<tr class="lf-code-row" data-line="2331"><td class="lf-ln lf-ln-single">2331</td><td>    artifacts: &amp;PromotionArtifacts&lt;&#39;_&gt;,</td></tr>
-<tr class="lf-code-row" data-line="2332"><td class="lf-ln lf-ln-single">2332</td><td>    candidate_binary: &amp;Path,</td></tr>
-<tr class="lf-code-row" data-line="2333"><td class="lf-ln lf-ln-single">2333</td><td>    candidate: &amp;CandidateIdentity,</td></tr>
-<tr class="lf-code-row" data-line="2334"><td class="lf-ln lf-ln-single">2334</td><td>    store: &amp;Path,</td></tr>
-<tr class="lf-code-row" data-line="2335"><td class="lf-ln lf-ln-single">2335</td><td>) -&gt; Result&lt;bool&gt; {</td></tr>
-<tr class="lf-code-row" data-line="2336"><td class="lf-ln lf-ln-single">2336</td><td>    if active.selection.source != loopflow_execution::installation::InstallSource::Published</td></tr>
-<tr class="lf-code-row" data-line="2337"><td class="lf-ln lf-ln-single">2337</td><td>        || active.selection.store != store</td></tr>
-<tr class="lf-code-row" data-line="2338"><td class="lf-ln lf-ln-single">2338</td><td>    {</td></tr>
-<tr class="lf-code-row" data-line="2339"><td class="lf-ln lf-ln-single">2339</td><td>        return Ok(false);</td></tr>
-<tr class="lf-code-row" data-line="2340"><td class="lf-ln lf-ln-single">2340</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="2341"><td class="lf-ln lf-ln-single">2341</td><td>    if !active_selection_has_settled_receipt(root, &amp;active.selection)? {</td></tr>
-<tr class="lf-code-row" data-line="2342"><td class="lf-ln lf-ln-single">2342</td><td>        return Ok(false);</td></tr>
-<tr class="lf-code-row" data-line="2343"><td class="lf-ln lf-ln-single">2343</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="2344"><td class="lf-ln lf-ln-single">2344</td><td>    let set = &amp;active.selection.artifact_set;</td></tr>
-<tr class="lf-code-row" data-line="2345"><td class="lf-ln lf-ln-single">2345</td><td>    if set.source_revision != candidate.source_revision</td></tr>
-<tr class="lf-code-row" data-line="2346"><td class="lf-ln lf-ln-single">2346</td><td>        || set.source_identity != candidate.source_identity</td></tr>
-<tr class="lf-code-row" data-line="2347"><td class="lf-ln lf-ln-single">2347</td><td>    {</td></tr>
-<tr class="lf-code-row" data-line="2348"><td class="lf-ln lf-ln-single">2348</td><td>        return Ok(false);</td></tr>
-<tr class="lf-code-row" data-line="2349"><td class="lf-ln lf-ln-single">2349</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="2350"><td class="lf-ln lf-ln-single">2350</td><td>    let digest = installation::artifact_set_sha256(candidate_binary, None, artifacts.app_source)?;</td></tr>
-<tr class="lf-code-row" data-line="2351"><td class="lf-ln lf-ln-single">2351</td><td>    if set.content_sha256 != digest {</td></tr>
-<tr class="lf-code-row" data-line="2352"><td class="lf-ln lf-ln-single">2352</td><td>        return Ok(false);</td></tr>
-<tr class="lf-code-row" data-line="2353"><td class="lf-ln lf-ln-single">2353</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="2354"><td class="lf-ln lf-ln-single">2354</td><td>    set.verify(&amp;required_installation_artifact_roles(</td></tr>
-<tr class="lf-code-row" data-line="2355"><td class="lf-ln lf-ln-single">2355</td><td>        artifacts.app_source.is_some(),</td></tr>
-<tr class="lf-code-row" data-line="2356"><td class="lf-ln lf-ln-single">2356</td><td>    ))?;</td></tr>
-<tr class="lf-code-row" data-line="2357"><td class="lf-ln lf-ln-single">2357</td><td>    let activation = loopflow_execution::installation::ActivationTargets {</td></tr>
-<tr class="lf-code-row" data-line="2358"><td class="lf-ln lf-ln-single">2358</td><td>        cli: artifacts.cli_target.to_path_buf(),</td></tr>
-<tr class="lf-code-row" data-line="2359"><td class="lf-ln lf-ln-single">2359</td><td>        daemon: None,</td></tr>
-<tr class="lf-code-row" data-line="2360"><td class="lf-ln lf-ln-single">2360</td><td>        app: artifacts.app_target.map(Path::to_path_buf),</td></tr>
-<tr class="lf-code-row" data-line="2361"><td class="lf-ln lf-ln-single">2361</td><td>        legacy_app: artifacts.legacy_app_target.map(Path::to_path_buf),</td></tr>
-<tr class="lf-code-row" data-line="2362"><td class="lf-ln lf-ln-single">2362</td><td>    };</td></tr>
-<tr class="lf-code-row" data-line="2363"><td class="lf-ln lf-ln-single">2363</td><td>    let cli = set</td></tr>
-<tr class="lf-code-row" data-line="2364"><td class="lf-ln lf-ln-single">2364</td><td>        .artifact(&amp;loopflow_execution::installation::ArtifactRole::Cli)</td></tr>
-<tr class="lf-code-row" data-line="2365"><td class="lf-ln lf-ln-single">2365</td><td>        .expect(&quot;verified artifact set has a CLI&quot;);</td></tr>
-<tr class="lf-code-row" data-line="2366"><td class="lf-ln lf-ln-single">2366</td><td>    let gate = loopflow_execution::installation::entry_gate_path(</td></tr>
-<tr class="lf-code-row" data-line="2367"><td class="lf-ln lf-ln-single">2367</td><td>        root,</td></tr>
-<tr class="lf-code-row" data-line="2368"><td class="lf-ln lf-ln-single">2368</td><td>        &amp;loopflow_execution::installation::ArtifactRole::Cli,</td></tr>
-<tr class="lf-code-row" data-line="2369"><td class="lf-ln lf-ln-single">2369</td><td>    )?;</td></tr>
-<tr class="lf-code-row" data-line="2370"><td class="lf-ln lf-ln-single">2370</td><td>    if !gate.is_file() || verify_cli_target(&amp;cli.path, &amp;activation).is_err() {</td></tr>
-<tr class="lf-code-row" data-line="2371"><td class="lf-ln lf-ln-single">2371</td><td>        return Ok(false);</td></tr>
-<tr class="lf-code-row" data-line="2372"><td class="lf-ln lf-ln-single">2372</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="2373"><td class="lf-ln lf-ln-single">2373</td><td>    if let Some(app) = artifacts.app_target {</td></tr>
-<tr class="lf-code-row" data-line="2374"><td class="lf-ln lf-ln-single">2374</td><td>        if verify_selected_app_bundle(app, set).is_err() {</td></tr>
-<tr class="lf-code-row" data-line="2375"><td class="lf-ln lf-ln-single">2375</td><td>            return Ok(false);</td></tr>
-<tr class="lf-code-row" data-line="2376"><td class="lf-ln lf-ln-single">2376</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="2377"><td class="lf-ln lf-ln-single">2377</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="2378"><td class="lf-ln lf-ln-single">2378</td><td>    if let Some(legacy_app) = artifacts.legacy_app_target {</td></tr>
-<tr class="lf-code-row" data-line="2379"><td class="lf-ln lf-ln-single">2379</td><td>        match fs::symlink_metadata(legacy_app) {</td></tr>
-<tr class="lf-code-row" data-line="2380"><td class="lf-ln lf-ln-single">2380</td><td>            Ok(_) =&gt; return Ok(false),</td></tr>
-<tr class="lf-code-row" data-line="2381"><td class="lf-ln lf-ln-single">2381</td><td>            Err(error) if error.kind() == std::io::ErrorKind::NotFound =&gt; {}</td></tr>
-<tr class="lf-code-row" data-line="2382"><td class="lf-ln lf-ln-single">2382</td><td>            Err(error) =&gt; {</td></tr>
-<tr class="lf-code-row" data-line="2383"><td class="lf-ln lf-ln-single">2383</td><td>                return Err(error)</td></tr>
-<tr class="lf-code-row" data-line="2384"><td class="lf-ln lf-ln-single">2384</td><td>                    .with_context(|| format!(&quot;inspect legacy app {}&quot;, legacy_app.display()))</td></tr>
-<tr class="lf-code-row" data-line="2385"><td class="lf-ln lf-ln-single">2385</td><td>            }</td></tr>
-<tr class="lf-code-row" data-line="2386"><td class="lf-ln lf-ln-single">2386</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="2387"><td class="lf-ln lf-ln-single">2387</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="2388"><td class="lf-ln lf-ln-single">2388</td><td>    Ok(true)</td></tr>
-<tr class="lf-code-row" data-line="2389"><td class="lf-ln lf-ln-single">2389</td><td>}</td></tr>
+<div class="lf-codeblock" data-path="rust/loopflow/src/lf/commands/install/published.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow/src/lf/commands/install/published.rs</span><span class="lf-codeblock-range">:339-348 at base</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-old-line="339"><td class="lf-ln lf-ln-single">339</td><td>/// Install a green main build using the Machine&#39;s `gh` login.</td></tr>
+<tr class="lf-code-row" data-old-line="340"><td class="lf-ln lf-ln-single">340</td><td>fn main_build(pin: Option&lt;&amp;str&gt;, directory: &amp;Path, private: bool) -&gt; Result&lt;()&gt; {</td></tr>
+<tr class="lf-code-row" data-old-line="341"><td class="lf-ln lf-ln-single">341</td><td>    let target = package_target(std::env::consts::OS, std::env::consts::ARCH)</td></tr>
+<tr class="lf-code-row" data-old-line="342"><td class="lf-ln lf-ln-single">342</td><td>        .ok_or_else(|| anyhow!(&quot;no main package is built for this platform&quot;))?;</td></tr>
+<tr class="lf-code-row" data-old-line="343"><td class="lf-ln lf-ln-single">343</td><td>    let (run, revision) = main_run(pin)?;</td></tr>
+<tr class="lf-code-row" data-old-line="344"><td class="lf-ln lf-ln-single">344</td><td>    let temporary = tempfile::tempdir()?;</td></tr>
+<tr class="lf-code-row" data-old-line="345"><td class="lf-ln lf-ln-single">345</td><td>    let candidate = download_main_cli(run, target, temporary.path())?;</td></tr>
+<tr class="lf-code-row" data-old-line="346"><td class="lf-ln lf-ln-single">346</td><td>    // Check the artifact itself, not just the workflow run&#39;s commit metadata.</td></tr>
+<tr class="lf-code-row" data-old-line="347"><td class="lf-ln lf-ln-single">347</td><td>    if pin.is_some() || !private {</td></tr>
+<tr class="lf-code-row" data-old-line="348"><td class="lf-ln lf-ln-single">348</td><td>        let preflight = super::read_binary_preflight(&amp;candidate)?;</td></tr>
 </tbody></table></div></div>
-
-<p>And the caller, which downloads before it can ask:</p>
-
-<div class="lf-codeblock" data-path="rust/loopflow/src/lf/commands/install/published.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow/src/lf/commands/install/published.rs</span><span class="lf-codeblock-range">:340-376</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="340"><td class="lf-ln lf-ln-single">340</td><td>fn main_build(pin: Option&lt;&amp;str&gt;, directory: &amp;Path, private: bool) -&gt; Result&lt;()&gt; {</td></tr>
-<tr class="lf-code-row" data-line="341"><td class="lf-ln lf-ln-single">341</td><td>    let target = package_target(std::env::consts::OS, std::env::consts::ARCH)</td></tr>
-<tr class="lf-code-row" data-line="342"><td class="lf-ln lf-ln-single">342</td><td>        .ok_or_else(|| anyhow!(&quot;no main package is built for this platform&quot;))?;</td></tr>
-<tr class="lf-code-row" data-line="343"><td class="lf-ln lf-ln-single">343</td><td>    let (run, revision) = main_run(pin)?;</td></tr>
-<tr class="lf-code-row" data-line="344"><td class="lf-ln lf-ln-single">344</td><td>    let temporary = tempfile::tempdir()?;</td></tr>
-<tr class="lf-code-row" data-line="345"><td class="lf-ln lf-ln-single">345</td><td>    let candidate = download_main_cli(run, target, temporary.path())?;</td></tr>
-<tr class="lf-code-row" data-line="346"><td class="lf-ln lf-ln-single">346</td><td>    // Check the artifact itself, not just the workflow run&#39;s commit metadata.</td></tr>
-<tr class="lf-code-row" data-line="347"><td class="lf-ln lf-ln-single">347</td><td>    if pin.is_some() || !private {</td></tr>
-<tr class="lf-code-row" data-line="348"><td class="lf-ln lf-ln-single">348</td><td>        let preflight = super::read_binary_preflight(&amp;candidate)?;</td></tr>
-<tr class="lf-code-row" data-line="349"><td class="lf-ln lf-ln-single">349</td><td>        if let Some(pin) = pin {</td></tr>
-<tr class="lf-code-row" data-line="350"><td class="lf-ln lf-ln-single">350</td><td>            require_revision(&amp;preflight.candidate.source_revision, pin)?;</td></tr>
-<tr class="lf-code-row" data-line="351"><td class="lf-ln lf-ln-single">351</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="352"><td class="lf-ln lf-ln-single">352</td><td>        if !private {</td></tr>
-<tr class="lf-code-row" data-line="353"><td class="lf-ln lf-ln-single">353</td><td>            preflight.require_promotable()?;</td></tr>
-<tr class="lf-code-row" data-line="354"><td class="lf-ln lf-ln-single">354</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="355"><td class="lf-ln lf-ln-single">355</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="356"><td class="lf-ln lf-ln-single">356</td><td>    if private {</td></tr>
-<tr class="lf-code-row" data-line="357"><td class="lf-ln lf-ln-single">357</td><td>        println!(&quot;main: {revision}&quot;);</td></tr>
-<tr class="lf-code-row" data-line="358"><td class="lf-ln lf-ln-single">358</td><td>        return super::install_private_cli(&amp;candidate, &amp;directory.join(&quot;lf&quot;));</td></tr>
-<tr class="lf-code-row" data-line="359"><td class="lf-ln lf-ln-single">359</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="360"><td class="lf-ln lf-ln-single">360</td><td>    let app = app_destination(&amp;directory.join(&quot;lf&quot;));</td></tr>
-<tr class="lf-code-row" data-line="361"><td class="lf-ln lf-ln-single">361</td><td>    // Mounted until promotion has copied the app out of it.</td></tr>
-<tr class="lf-code-row" data-line="362"><td class="lf-ln lf-ln-single">362</td><td>    let image = app</td></tr>
-<tr class="lf-code-row" data-line="363"><td class="lf-ln lf-ln-single">363</td><td>        .as_ref()</td></tr>
-<tr class="lf-code-row" data-line="364"><td class="lf-ln lf-ln-single">364</td><td>        .map(|_| {</td></tr>
-<tr class="lf-code-row" data-line="365"><td class="lf-ln lf-ln-single">365</td><td>            let dmg = download_main_dmg(run, temporary.path())?;</td></tr>
-<tr class="lf-code-row" data-line="366"><td class="lf-ln lf-ln-single">366</td><td>            DiskImage::mount(&amp;dmg, &amp;temporary.path().join(&quot;mount&quot;))</td></tr>
-<tr class="lf-code-row" data-line="367"><td class="lf-ln lf-ln-single">367</td><td>        })</td></tr>
-<tr class="lf-code-row" data-line="368"><td class="lf-ln lf-ln-single">368</td><td>        .transpose()?;</td></tr>
-<tr class="lf-code-row" data-line="369"><td class="lf-ln lf-ln-single">369</td><td>    let source = image.as_ref().map(DiskImage::app);</td></tr>
-<tr class="lf-code-row" data-line="370"><td class="lf-ln lf-ln-single">370</td><td>    promote_build(&amp;candidate, directory, source.as_deref().zip(app.as_deref()))?;</td></tr>
-<tr class="lf-code-row" data-line="371"><td class="lf-ln lf-ln-single">371</td><td>    println!(</td></tr>
-<tr class="lf-code-row" data-line="372"><td class="lf-ln lf-ln-single">372</td><td>        &quot;main: {revision}\ninstalled: {}&quot;,</td></tr>
-<tr class="lf-code-row" data-line="373"><td class="lf-ln lf-ln-single">373</td><td>        directory.join(&quot;lf&quot;).display()</td></tr>
-<tr class="lf-code-row" data-line="374"><td class="lf-ln lf-ln-single">374</td><td>    );</td></tr>
-<tr class="lf-code-row" data-line="375"><td class="lf-ln lf-ln-single">375</td><td>    Ok(())</td></tr>
-<tr class="lf-code-row" data-line="376"><td class="lf-ln lf-ln-single">376</td><td>}</td></tr>
-</tbody></table></div></div>
-
-<div class="lf-before-after">
-  <div class="lf-before-after-pane">
-    <div class="lf-before-after-label">Before</div>
-    
-<h3>First plan: a second checker in <code>published.rs</code></h3>
-<ul>
-<li>New <code>InstalledTarget { Release, Revision }</code> threaded through <code>is_current</code>.</li>
-<li><code>has_release_app</code> becomes <code>has_installed_app</code>, reading <code>LoopflowSourceRevision</code> from <code>Info.plist</code>.</li>
-<li>New <code>is_settled_main_install</code> restating promotion's checks: record, receipt, gate, link, app, <code>Concerto.app</code>.</li>
-<li>New <code>store_frontier_is_current</code>, with a preflight-subprocess fallback when another binary invokes it.</li>
-<li>Three outcomes: settled (nothing), files match but unsettled (promote in place), else download.</li>
-<li>Release-path functions reshaped to share the enum.</li>
-</ul>
-<p>Three identity sources for one build: the record, the plist, the compiled-in revision.</p>
 
   </div>
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">After</div>
     
-<h3>Now: ask the record, in the file that owns it</h3>
-<ul>
-<li><code>install.rs</code> splits the byte-free half of <code>active_install_matches_candidate</code> into a helper and adds one function on it, roughly <code>settled_published_revision() -> Option&lt;String&gt;</code>.</li>
-<li><code>main_build</code> compares that with <code>headSha</code> after <code>main_run</code>. Equal: print one line, return <code>Ok(false)</code>.</li>
-<li>Two outcomes: settled on this revision (nothing), else today's download and promote, which already repairs every other state.</li>
-<li><code>is_current</code>, <code>has_release_app</code>, <code>install_release_tag</code> untouched.</li>
-</ul>
-<p>One identity source. What the log shows per no-op tick:</p>
+<h3>branch: ask the record first</h3>
 <pre>Checking the dev stream…
 main: b0af86ad121f4167c918fa8fa61ed56a1c6a2acd is already installed.</pre>
+<div class="lf-codeblock" data-path="rust/loopflow/src/lf/commands/install/published.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow/src/lf/commands/install/published.rs</span><span class="lf-codeblock-range">:342-363</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="342"><td class="lf-ln lf-ln-single">342</td><td>/// Install a green main build using the Machine&#39;s `gh` login.</td></tr>
+<tr class="lf-code-row" data-line="343"><td class="lf-ln lf-ln-single">343</td><td>fn main_build(pin: Option&lt;&amp;str&gt;, directory: &amp;Path, machine_root: Option&lt;&amp;Path&gt;) -&gt; Result&lt;bool&gt; {</td></tr>
+<tr class="lf-code-row" data-line="344"><td class="lf-ln lf-ln-single">344</td><td>    let target = package_target(std::env::consts::OS, std::env::consts::ARCH)</td></tr>
+<tr class="lf-code-row" data-line="345"><td class="lf-ln lf-ln-single">345</td><td>        .ok_or_else(|| anyhow!(&quot;no main package is built for this platform&quot;))?;</td></tr>
+<tr class="lf-code-row" data-line="346"><td class="lf-ln lf-ln-single">346</td><td>    let (run, revision) = main_run(pin)?;</td></tr>
+<tr class="lf-code-row" data-line="347"><td class="lf-ln lf-ln-single">347</td><td>    let cli = directory.join(&quot;lf&quot;);</td></tr>
+<tr class="lf-code-row" data-line="348"><td class="lf-ln lf-ln-single">348</td><td>    let app = if let Some(root) = machine_root {</td></tr>
+<tr class="lf-code-row" data-line="349"><td class="lf-ln lf-ln-single">349</td><td>        let app = app_destination(&amp;cli);</td></tr>
+<tr class="lf-code-row" data-line="350"><td class="lf-ln lf-ln-single">350</td><td>        let activation = installation::ActivationTargets {</td></tr>
+<tr class="lf-code-row" data-line="351"><td class="lf-ln lf-ln-single">351</td><td>            cli: cli.clone(),</td></tr>
+<tr class="lf-code-row" data-line="352"><td class="lf-ln lf-ln-single">352</td><td>            daemon: None,</td></tr>
+<tr class="lf-code-row" data-line="353"><td class="lf-ln lf-ln-single">353</td><td>            legacy_app: app.as_deref().map(legacy_app_target),</td></tr>
+<tr class="lf-code-row" data-line="354"><td class="lf-ln lf-ln-single">354</td><td>            app,</td></tr>
+<tr class="lf-code-row" data-line="355"><td class="lf-ln lf-ln-single">355</td><td>        };</td></tr>
+<tr class="lf-code-row" data-line="356"><td class="lf-ln lf-ln-single">356</td><td>        if super::published_revision_is_active(root, &amp;revision, &amp;activation) {</td></tr>
+<tr class="lf-code-row" data-line="357"><td class="lf-ln lf-ln-single">357</td><td>            println!(&quot;main: {revision} is already installed.&quot;);</td></tr>
+<tr class="lf-code-row" data-line="358"><td class="lf-ln lf-ln-single">358</td><td>            return Ok(false);</td></tr>
+<tr class="lf-code-row" data-line="359"><td class="lf-ln lf-ln-single">359</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="360"><td class="lf-ln lf-ln-single">360</td><td>        activation.app</td></tr>
+<tr class="lf-code-row" data-line="361"><td class="lf-ln lf-ln-single">361</td><td>    } else {</td></tr>
+<tr class="lf-code-row" data-line="362"><td class="lf-ln lf-ln-single">362</td><td>        None</td></tr>
+<tr class="lf-code-row" data-line="363"><td class="lf-ln lf-ln-single">363</td><td>    };</td></tr>
+</tbody></table></div></div>
 
   </div>
 </div>
 
 
-<h2>Following one build through</h2>
+<p>The owner of the answer, and promotion built on top of it:</p>
 
-<ol>
-<li>Green main at R. Tick: <code>gh run list</code> returns R; record says Q. Download, verify, promote. Promotion writes the record with R and a settled receipt, relinks <code>~/.local/bin/lf</code> to the app's helper.</li>
-<li>Next tick, five minutes later: <code>gh run list</code> returns R; record says R, settled, link intact. One line, done.</li>
-<li>A development build is promoted from a checkout: the record's source becomes <code>development</code>. Next tick: not a published R, so download and promote, as today.</li>
-<li>A switch is interrupted: <code>recover_switch</code> runs first, as today. If the state is still <code>Switching</code>, the record does not answer and the tick takes the download path.</li>
-<li><code>lf install --revision R</code> typed on the same Machine: same check, same one line.</li>
-</ol>
-
-<h2>Review targets</h2>
-
-<p>None were recorded before this pass. The plan now carries four for the built review: a no-op tick spawns only <code>gh run list</code>; <code>published.rs</code> reads no installation metadata itself; promotion's predicate and the new one share a helper; the release-tag functions stay byte-identical to main.</p>
+<div class="lf-codeblock" data-path="rust/loopflow/src/lf/commands/install.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow/src/lf/commands/install.rs</span><span class="lf-codeblock-range">:2336-2422</span></span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -2325,24 +2336,72 @@ fn active_selection_has_settled_receipt(</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="2325" data-line="2336"><td class="lf-ln lf-ln-old">2325</td><td class="lf-ln lf-ln-new">2336</td><td class="lf-sign"> </td><td>    Ok(false)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="2326" data-line="2337"><td class="lf-ln lf-ln-old">2326</td><td class="lf-ln lf-ln-new">2337</td><td class="lf-sign"> </td><td>}</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="2327" data-line="2338"><td class="lf-ln lf-ln-old">2327</td><td class="lf-ln lf-ln-new">2338</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="2339"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">2339</td><td class="lf-sign">+</td><td>/// Only promotion verifies artifact bytes. A stream check can skip fetching</td></tr>
+<tr class="lf-add lf-code-row" data-line="2340"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">2340</td><td class="lf-sign">+</td><td>/// them when the requested revision is already settled and still linked.</td></tr>
+<tr class="lf-add lf-code-row" data-line="2341"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">2341</td><td class="lf-sign">+</td><td>fn published_revision_is_active(</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="2329" data-line="2342"><td class="lf-ln lf-ln-old">2329</td><td class="lf-ln lf-ln-new">2342</td><td class="lf-sign"> </td><td>    root: &amp;Path,</td></tr>
+<tr class="lf-add lf-code-row" data-line="2343"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">2343</td><td class="lf-sign">+</td><td>    revision: &amp;str,</td></tr>
+<tr class="lf-add lf-code-row" data-line="2344"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">2344</td><td class="lf-sign">+</td><td>    activation: &amp;installation::ActivationTargets,</td></tr>
+<tr class="lf-add lf-code-row" data-line="2345"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">2345</td><td class="lf-sign">+</td><td>) -&gt; bool {</td></tr>
+<tr class="lf-add lf-code-row" data-line="2346"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">2346</td><td class="lf-sign">+</td><td>    let Ok(installation::InstallationState::Settled(active)) = installation::read_state(root)</td></tr>
+<tr class="lf-add lf-code-row" data-line="2347"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">2347</td><td class="lf-sign">+</td><td>    else {</td></tr>
+<tr class="lf-add lf-code-row" data-line="2348"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">2348</td><td class="lf-sign">+</td><td>        return false;</td></tr>
+<tr class="lf-add lf-code-row" data-line="2349"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">2349</td><td class="lf-sign">+</td><td>    };</td></tr>
+<tr class="lf-add lf-code-row" data-line="2350"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">2350</td><td class="lf-sign">+</td><td>    active.selection.artifact_set.source_revision == revision</td></tr>
+<tr class="lf-add lf-code-row" data-line="2351"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">2351</td><td class="lf-sign">+</td><td>        &amp;&amp; published_selection_is_active(</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="4">Revision is compared before the receipts are scanned, so a tick on a different revision never parses the receipts directory.</td></tr>
+<tr class="lf-add lf-code-row" data-line="2352"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">2352</td><td class="lf-sign">+</td><td>            root,</td></tr>
+<tr class="lf-add lf-code-row" data-line="2353"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">2353</td><td class="lf-sign">+</td><td>            &amp;active.selection,</td></tr>
+<tr class="lf-add lf-code-row" data-line="2354"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">2354</td><td class="lf-sign">+</td><td>            activation,</td></tr>
+<tr class="lf-add lf-code-row" data-line="2355"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">2355</td><td class="lf-sign">+</td><td>            &amp;store::production_database_path(),</td></tr>
+<tr class="lf-add lf-code-row" data-line="2356"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">2356</td><td class="lf-sign">+</td><td>        )</td></tr>
+<tr class="lf-add lf-code-row" data-line="2357"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">2357</td><td class="lf-sign">+</td><td>        .unwrap_or(false)</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="4">Any error while reading receipts or the gate reads as "not known installed" and downloads. Promotion then reports the real problem.</td></tr>
+<tr class="lf-add lf-code-row" data-line="2358"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">2358</td><td class="lf-sign">+</td><td>}</td></tr>
+<tr class="lf-add lf-code-row" data-line="2359"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">2359</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="2360"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">2360</td><td class="lf-sign">+</td><td>fn published_selection_is_active(</td></tr>
+<tr class="lf-add lf-code-row" data-line="2361"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">2361</td><td class="lf-sign">+</td><td>    root: &amp;Path,</td></tr>
+<tr class="lf-add lf-code-row" data-line="2362"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">2362</td><td class="lf-sign">+</td><td>    selection: &amp;installation::InstallSelection,</td></tr>
+<tr class="lf-add lf-code-row" data-line="2363"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">2363</td><td class="lf-sign">+</td><td>    activation: &amp;installation::ActivationTargets,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="2334" data-line="2364"><td class="lf-ln lf-ln-old">2334</td><td class="lf-ln lf-ln-new">2364</td><td class="lf-sign"> </td><td>    store: &amp;Path,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="2335" data-line="2365"><td class="lf-ln lf-ln-old">2335</td><td class="lf-ln lf-ln-new">2365</td><td class="lf-sign"> </td><td>) -&gt; Result&lt;bool&gt; {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="2336"><td class="lf-ln lf-ln-old">2336</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    if active.selection.source != loopflow_execution::installation::InstallSource::Published</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="2337"><td class="lf-ln lf-ln-old">2337</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        || active.selection.store != store</td></tr>
+<tr class="lf-add lf-code-row" data-line="2366"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">2366</td><td class="lf-sign">+</td><td>    let set = &amp;selection.artifact_set;</td></tr>
+<tr class="lf-add lf-code-row" data-line="2367"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">2367</td><td class="lf-sign">+</td><td>    if selection.source != installation::InstallSource::Published</td></tr>
+<tr class="lf-add lf-code-row" data-line="2368"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">2368</td><td class="lf-sign">+</td><td>        || selection.store != store</td></tr>
+<tr class="lf-add lf-code-row" data-line="2369"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">2369</td><td class="lf-sign">+</td><td>        || !active_selection_has_settled_receipt(root, selection)?</td></tr>
+<tr class="lf-add lf-code-row" data-line="2370"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">2370</td><td class="lf-sign">+</td><td>        || set.artifact(&amp;ArtifactRole::App).is_some() != activation.app.is_some()</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="2338" data-line="2371"><td class="lf-ln lf-ln-old">2338</td><td class="lf-ln lf-ln-new">2371</td><td class="lf-sign"> </td><td>    {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="2339" data-line="2372"><td class="lf-ln lf-ln-old">2339</td><td class="lf-ln lf-ln-new">2372</td><td class="lf-sign"> </td><td>        return Ok(false);</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="2340" data-line="2373"><td class="lf-ln lf-ln-old">2340</td><td class="lf-ln lf-ln-new">2373</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="2341"><td class="lf-ln lf-ln-old">2341</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    if !active_selection_has_settled_receipt(root, &amp;active.selection)? {</td></tr>
+<tr class="lf-add lf-code-row" data-line="2374"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">2374</td><td class="lf-sign">+</td><td>    let cli = set</td></tr>
+<tr class="lf-add lf-code-row" data-line="2375"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">2375</td><td class="lf-sign">+</td><td>        .artifact(&amp;ArtifactRole::Cli)</td></tr>
+<tr class="lf-add lf-code-row" data-line="2376"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">2376</td><td class="lf-sign">+</td><td>        .expect(&quot;validated installation has a CLI&quot;);</td></tr>
+<tr class="lf-add lf-code-row" data-line="2377"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">2377</td><td class="lf-sign">+</td><td>    let gate = installation::entry_gate_path(root, &amp;ArtifactRole::Cli)?;</td></tr>
+<tr class="lf-add lf-code-row" data-line="2378"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">2378</td><td class="lf-sign">+</td><td>    if !gate.is_file() || verify_cli_target(&amp;cli.path, activation).is_err() {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="2342" data-line="2379"><td class="lf-ln lf-ln-old">2342</td><td class="lf-ln lf-ln-new">2379</td><td class="lf-sign"> </td><td>        return Ok(false);</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="2343" data-line="2380"><td class="lf-ln lf-ln-old">2343</td><td class="lf-ln lf-ln-new">2380</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-add lf-code-row" data-line="2381"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">2381</td><td class="lf-sign">+</td><td>    if let Some(legacy_app) = &amp;activation.legacy_app {</td></tr>
+<tr class="lf-add lf-code-row" data-line="2382"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">2382</td><td class="lf-sign">+</td><td>        match fs::symlink_metadata(legacy_app) {</td></tr>
+<tr class="lf-add lf-code-row" data-line="2383"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">2383</td><td class="lf-sign">+</td><td>            Ok(_) =&gt; return Ok(false),</td></tr>
+<tr class="lf-add lf-code-row" data-line="2384"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">2384</td><td class="lf-sign">+</td><td>            Err(error) if error.kind() == std::io::ErrorKind::NotFound =&gt; {}</td></tr>
+<tr class="lf-add lf-code-row" data-line="2385"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">2385</td><td class="lf-sign">+</td><td>            Err(error) =&gt; {</td></tr>
+<tr class="lf-add lf-code-row" data-line="2386"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">2386</td><td class="lf-sign">+</td><td>                return Err(error)</td></tr>
+<tr class="lf-add lf-code-row" data-line="2387"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">2387</td><td class="lf-sign">+</td><td>                    .with_context(|| format!(&quot;inspect legacy app {}&quot;, legacy_app.display()))</td></tr>
+<tr class="lf-add lf-code-row" data-line="2388"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">2388</td><td class="lf-sign">+</td><td>            }</td></tr>
+<tr class="lf-add lf-code-row" data-line="2389"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">2389</td><td class="lf-sign">+</td><td>        }</td></tr>
+<tr class="lf-add lf-code-row" data-line="2390"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">2390</td><td class="lf-sign">+</td><td>    }</td></tr>
+<tr class="lf-add lf-code-row" data-line="2391"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">2391</td><td class="lf-sign">+</td><td>    Ok(true)</td></tr>
+<tr class="lf-add lf-code-row" data-line="2392"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">2392</td><td class="lf-sign">+</td><td>}</td></tr>
+<tr class="lf-add lf-code-row" data-line="2393"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">2393</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="2394"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">2394</td><td class="lf-sign">+</td><td>fn active_install_matches_candidate(</td></tr>
+<tr class="lf-add lf-code-row" data-line="2395"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">2395</td><td class="lf-sign">+</td><td>    root: &amp;Path,</td></tr>
+<tr class="lf-add lf-code-row" data-line="2396"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">2396</td><td class="lf-sign">+</td><td>    active: &amp;loopflow_execution::installation::ActiveInstall,</td></tr>
+<tr class="lf-add lf-code-row" data-line="2397"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">2397</td><td class="lf-sign">+</td><td>    artifacts: &amp;PromotionArtifacts&lt;&#39;_&gt;,</td></tr>
+<tr class="lf-add lf-code-row" data-line="2398"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">2398</td><td class="lf-sign">+</td><td>    candidate_binary: &amp;Path,</td></tr>
+<tr class="lf-add lf-code-row" data-line="2399"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">2399</td><td class="lf-sign">+</td><td>    candidate: &amp;CandidateIdentity,</td></tr>
+<tr class="lf-add lf-code-row" data-line="2400"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">2400</td><td class="lf-sign">+</td><td>    store: &amp;Path,</td></tr>
+<tr class="lf-add lf-code-row" data-line="2401"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">2401</td><td class="lf-sign">+</td><td>) -&gt; Result&lt;bool&gt; {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="2344" data-line="2402"><td class="lf-ln lf-ln-old">2344</td><td class="lf-ln lf-ln-new">2402</td><td class="lf-sign"> </td><td>    let set = &amp;active.selection.artifact_set;</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="2345"><td class="lf-ln lf-ln-old">2345</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    if set.source_revision != candidate.source_revision</td></tr>
+<tr class="lf-add lf-code-row" data-line="2403"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">2403</td><td class="lf-sign">+</td><td>    if !published_selection_is_active(root, &amp;active.selection, &amp;artifacts.activation(), store)?</td></tr>
+<tr class="lf-add lf-code-row" data-line="2404"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">2404</td><td class="lf-sign">+</td><td>        || set.source_revision != candidate.source_revision</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="2346" data-line="2405"><td class="lf-ln lf-ln-old">2346</td><td class="lf-ln lf-ln-new">2405</td><td class="lf-sign"> </td><td>        || set.source_identity != candidate.source_identity</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="2347" data-line="2406"><td class="lf-ln lf-ln-old">2347</td><td class="lf-ln lf-ln-new">2406</td><td class="lf-sign"> </td><td>    {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="2348" data-line="2407"><td class="lf-ln lf-ln-old">2348</td><td class="lf-ln lf-ln-new">2407</td><td class="lf-sign"> </td><td>        return Ok(false);</td></tr>
+<tr class="lf-hunk"><td colspan="4">@@ -2354,37 +2413,11 @@ fn active_install_matches_candidate(</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="2354" data-line="2413"><td class="lf-ln lf-ln-old">2354</td><td class="lf-ln lf-ln-new">2413</td><td class="lf-sign"> </td><td>    set.verify(&amp;required_installation_artifact_roles(</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="2355" data-line="2414"><td class="lf-ln lf-ln-old">2355</td><td class="lf-ln lf-ln-new">2414</td><td class="lf-sign"> </td><td>        artifacts.app_source.is_some(),</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="2356" data-line="2415"><td class="lf-ln lf-ln-old">2356</td><td class="lf-ln lf-ln-new">2415</td><td class="lf-sign"> </td><td>    ))?;</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="2357"><td class="lf-ln lf-ln-old">2357</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    let activation = loopflow_execution::installation::ActivationTargets {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="2358"><td class="lf-ln lf-ln-old">2358</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        cli: artifacts.cli_target.to_path_buf(),</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="2359"><td class="lf-ln lf-ln-old">2359</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        daemon: None,</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="2360"><td class="lf-ln lf-ln-old">2360</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        app: artifacts.app_target.map(Path::to_path_buf),</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="2361"><td class="lf-ln lf-ln-old">2361</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        legacy_app: artifacts.legacy_app_target.map(Path::to_path_buf),</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="2362"><td class="lf-ln lf-ln-old">2362</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    };</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="2363"><td class="lf-ln lf-ln-old">2363</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    let cli = set</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="2364"><td class="lf-ln lf-ln-old">2364</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        .artifact(&amp;loopflow_execution::installation::ArtifactRole::Cli)</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="2365"><td class="lf-ln lf-ln-old">2365</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        .expect(&quot;verified artifact set has a CLI&quot;);</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="2366"><td class="lf-ln lf-ln-old">2366</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    let gate = loopflow_execution::installation::entry_gate_path(</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="2367"><td class="lf-ln lf-ln-old">2367</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        root,</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="2368"><td class="lf-ln lf-ln-old">2368</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        &amp;loopflow_execution::installation::ArtifactRole::Cli,</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="2369"><td class="lf-ln lf-ln-old">2369</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    )?;</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="2370"><td class="lf-ln lf-ln-old">2370</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    if !gate.is_file() || verify_cli_target(&amp;cli.path, &amp;activation).is_err() {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="2371"><td class="lf-ln lf-ln-old">2371</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        return Ok(false);</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="2372"><td class="lf-ln lf-ln-old">2372</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="2373" data-line="2416"><td class="lf-ln lf-ln-old">2373</td><td class="lf-ln lf-ln-new">2416</td><td class="lf-sign"> </td><td>    if let Some(app) = artifacts.app_target {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="2374" data-line="2417"><td class="lf-ln lf-ln-old">2374</td><td class="lf-ln lf-ln-new">2417</td><td class="lf-sign"> </td><td>        if verify_selected_app_bundle(app, set).is_err() {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="2375" data-line="2418"><td class="lf-ln lf-ln-old">2375</td><td class="lf-ln lf-ln-new">2418</td><td class="lf-sign"> </td><td>            return Ok(false);</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="2376" data-line="2419"><td class="lf-ln lf-ln-old">2376</td><td class="lf-ln lf-ln-new">2419</td><td class="lf-sign"> </td><td>        }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="2377" data-line="2420"><td class="lf-ln lf-ln-old">2377</td><td class="lf-ln lf-ln-new">2420</td><td class="lf-sign"> </td><td>    }</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="2378"><td class="lf-ln lf-ln-old">2378</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    if let Some(legacy_app) = artifacts.legacy_app_target {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="2379"><td class="lf-ln lf-ln-old">2379</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        match fs::symlink_metadata(legacy_app) {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="2380"><td class="lf-ln lf-ln-old">2380</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            Ok(_) =&gt; return Ok(false),</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="2381"><td class="lf-ln lf-ln-old">2381</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            Err(error) if error.kind() == std::io::ErrorKind::NotFound =&gt; {}</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="2382"><td class="lf-ln lf-ln-old">2382</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            Err(error) =&gt; {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="2383"><td class="lf-ln lf-ln-old">2383</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                return Err(error)</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="2384"><td class="lf-ln lf-ln-old">2384</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                    .with_context(|| format!(&quot;inspect legacy app {}&quot;, legacy_app.display()))</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="2385"><td class="lf-ln lf-ln-old">2385</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            }</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="2386"><td class="lf-ln lf-ln-old">2386</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        }</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="2387"><td class="lf-ln lf-ln-old">2387</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="2388" data-line="2421"><td class="lf-ln lf-ln-old">2388</td><td class="lf-ln lf-ln-new">2421</td><td class="lf-sign"> </td><td>    Ok(true)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="2389" data-line="2422"><td class="lf-ln lf-ln-old">2389</td><td class="lf-ln lf-ln-new">2422</td><td class="lf-sign"> </td><td>}</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="2390" data-line="2423"><td class="lf-ln lf-ln-old">2390</td><td class="lf-ln lf-ln-new">2423</td><td class="lf-sign"> </td><td></td></tr>
+</tbody></table></div></div>
 
 <h2>Findings</h2>
 
-<div class="lf-decision" data-decision-id="f1">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">Second settled-checker, target enum and plist revision read</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
-  </div>
-  <div class="lf-decision-body">
-<p><em>This work.</em> Applied to the plan. <code>InstalledTarget</code>, <code>has_installed_app</code>, <code>is_settled_main_install</code> are gone from the noun inventory; the record answers revision identity and <code>install.rs</code> owns the predicate.</p>
-</div>
-  <div data-choice="f1" data-label="Second settled-checker, target enum and plist revision read">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
+<p>None meets the bar for another pass. All are separate outcomes or notes, recorded under <code>## Deferred findings</code> in the plan for <code>ship-review</code>.</p>
 
-
-<div class="lf-decision" data-decision-id="f2">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">In-place repair tier on the dev path</span>
-    <span class="lf-decision-rec">Recommended: Drop</span>
-  </div>
-  <div class="lf-decision-body">
-<p><em>This work, removed from scope.</em> It saved a download only when the files match R but the record is unsettled. Nothing in <code>refresh.log</code> shows that state, and today's download-and-promote already repairs it. It was also what required the enum and plist read.</p>
-</div>
-  <div data-choice="f2" data-label="In-place repair tier on the dev path">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-
-<div class="lf-decision" data-decision-id="f3">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">Migration-ledger check before skipping</span>
-    <span class="lf-decision-rec">Recommended: Drop</span>
-  </div>
-  <div class="lf-decision-body">
-<p><em>Challenged constraint, noted for ship-review.</em> The first plan failed closed to a download when the store's frontier disagreed. With R installed, downloading R again is not the remedy. One behaviour does change: today a tick that finds pending migrations re-runs a switch for the same build; after this it waits for the next green main. A settled record means promotion already advanced the store, so reaching that state needs a restored backup or a foreign writer. No case in hand.</p>
-</div>
-  <div data-choice="f3" data-label="Migration-ledger check before skipping">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-
-<div class="lf-decision" data-decision-id="f4">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">The no-op no longer re-hashes the app bundle</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
-  </div>
-  <div class="lf-decision-body">
-<p><em>This work, accepted trade.</em> Today every tick verifies the 128 MB bundle tree inside promotion. The no-op trusts the record and the public link, both written only under the promotion lock. A bundle altered in place with its link intact is repaired at the next green build, not within five minutes. Recorded under Boundaries in the plan.</p>
-</div>
-  <div data-choice="f4" data-label="The no-op no longer re-hashes the app bundle">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-
-<div class="lf-decision" data-decision-id="f5">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">Schedule is not re-ensured on a no-op</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
-  </div>
-  <div class="lf-decision-body">
-<p><em>This work, simplest option taken.</em> Someone on dev whose LaunchAgent was removed, typing <code>lf install</code> on an up-to-date Machine, sees "already installed" and gets no schedule until the next green build. Same as <code>install_release</code> keeping a newer build today. Alternative if it bites: skip scheduling only when the schedule file exists.</p>
-</div>
-  <div data-choice="f5" data-label="Schedule is not re-ensured on a no-op">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-
-<div class="lf-decision" data-decision-id="f6">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">Release streams keep their own definition of current</span>
-    <span class="lf-decision-rec">Recommended: File Task</span>
-  </div>
-  <div class="lf-decision-body">
-<p><em>Separate outcome, small.</em> preview and stable no-ops still run two preflights and a promotion (about five seconds, daily). They could ask the record too if <code>ArtifactSet</code> carried its release tag. Cost: one field on a persisted record plus its readers. Not worth it at a daily cadence unless the two definitions drift.</p>
-</div>
-  <div data-choice="f6" data-label="Release streams keep their own definition of current">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-
-<div class="lf-decision" data-decision-id="f7">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">Receipts accumulate and are parsed in full</span>
-    <span class="lf-decision-rec">Recommended: File Task</span>
-  </div>
-  <div class="lf-decision-body">
-<p><em>Separate outcome, note.</em> 194 receipts, 1.7 MB, all parsed by <code>active_selection_has_settled_receipt</code>. Now on the five-minute path. Milliseconds today. Prune on settle, or let <code>active.json</code> name its receipt.</p>
-</div>
-  <div data-choice="f7" data-label="Receipts accumulate and are parsed in full">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
+<ul>
+<li><strong>New, note.</strong> A no-op tick no longer runs <code>converge_release_app</code>. Superseded app copies that were retained because the old app was still running used to be cleaned within five minutes of it exiting; they now wait for the next promotion. Disk only (about 130 MB per retained copy), bounded by the next green main build. Separate outcome if it matters: the scheduled cleanup job is the natural owner. Small.</li>
+<li><strong>Carried, note.</strong> <code>lf install dev</code> typed on a Machine that is on another stream but already on main's head revision records the stream and leaves the schedule as it was. Same shape as "schedule not re-ensured on a no-op"; matches <code>install_release</code> keeping a newer build.</li>
+<li><strong>Carried, separate outcomes.</strong> Store frontier and bundle tree are not re-checked on a no-op; release streams still pay about five seconds per no-op; two "already installed" sentences; receipts accumulate and are parsed in full on a matching tick.</li>
+</ul>
 
 <h2>Open questions</h2>
 
-<p>None block. Nothing here is irreversible: no schema, wire shape, flag or file changes. The one naming choice left to the implement pass is the new function's name.</p>
+<p>None that cannot be undone. The trust boundary of the no-op (record and link, no re-hash) is stated in the plan and in <code>release/README.md</code>, and a single revert restores the old tick.</p>
+
+<h2>Deferred to CI</h2>
+
+<p>Workspace-wide clippy and the Linux build of the non-macOS path (<code>app_destination</code> returns <code>None</code>, so the CLI-only branch of the check is what runs there; the CLI-only test covers it on macOS).</p>
 </main>
-<script type="application/json" id="lf-page">{"directory":"/Users/jack/.lf/workspaces/loopflow-306e2db2/592e38-skip-downloading-dev","work":{"kind":"task","issue":"592e38"},"steer":{"kind":"work","work_id":"592e384f-fd8e-8827-a51d-23c76c667700"},"operations":[],"base":"6687ac88e1f5d41a76e7b92976b1e562e8496fbb","head":"6687ac88e","path":".lf/scratch/concept-review.html","build_id":"0338a15ff6991ba5","controls":[{"kind":"choice","id":"f1","label":"Second settled-checker, target enum and plist revision read","reference":"`.lf/scratch/concept-review.html` § Second settled-checker, target enum and plist revision read: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"In-place repair tier on the dev path","reference":"`.lf/scratch/concept-review.html` § In-place repair tier on the dev path: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f3","label":"Migration-ledger check before skipping","reference":"`.lf/scratch/concept-review.html` § Migration-ledger check before skipping: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f4","label":"The no-op no longer re-hashes the app bundle","reference":"`.lf/scratch/concept-review.html` § The no-op no longer re-hashes the app bundle: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f5","label":"Schedule is not re-ensured on a no-op","reference":"`.lf/scratch/concept-review.html` § Schedule is not re-ensured on a no-op: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f6","label":"Release streams keep their own definition of current","reference":"`.lf/scratch/concept-review.html` § Release streams keep their own definition of current: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f7","label":"Receipts accumulate and are parsed in full","reference":"`.lf/scratch/concept-review.html` § Receipts accumulate and are parsed in full: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":37,"min_revision":37}}</script>
+<script type="application/json" id="lf-page">{"directory":"/Users/jack/.lf/workspaces/loopflow-306e2db2/592e38-skip-downloading-dev","work":{"kind":"task","issue":"592e38"},"steer":{"kind":"work","work_id":"592e384f-fd8e-8827-a51d-23c76c667700"},"operations":[],"base":"6687ac88e1f5d41a76e7b92976b1e562e8496fbb","head":"05c9952da","path":".lf/scratch/concept-review.html","build_id":"acaa0e0c519ef7c3","controls":[],"protocol":{"revision":37,"min_revision":37}}</script>
 <script>
 (function () {
   "use strict";

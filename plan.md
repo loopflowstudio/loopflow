@@ -93,10 +93,7 @@ No SQLite tables, columns, migrations, wire DTOs, CLI flags, config keys or file
 
 ## Review targets
 
-- A no-op dev tick spawns no subprocess other than `gh run list` (stub `gh` fails on `run download`; no `install promote`, no `install preflight`).
-- "Already installed" is decided in one place: `published.rs` contains no reader of `active.json`, receipts, gates, `Info.plist` revision keys, or the migration ledger.
-- `active_install_matches_candidate` and the new predicate share one helper; neither restates the other's checks.
-- `is_current`, `has_release_app` and `install_release_tag` are byte-identical to `main`.
+All four targets from pass 1 held in the built review of `05c9952da` (evidence in `.lf/scratch/concept-review.page.html`; 64 install tests green in `.lf/scratch/install-test.log`). None open.
 
 ## Deferred findings
 
@@ -106,3 +103,5 @@ No SQLite tables, columns, migrations, wire DTOs, CLI flags, config keys or file
 - **Release streams still pay ~5s on a no-op** (`is_current` → `promote_build`). They could ask the record too if `ArtifactSet` knew its release tag or the tag were resolved to a SHA. Separate outcome; daily cadence makes it cheap to leave.
 - **Two "already installed" sentences** remain: promotion's `build b0af86ad1 on v0.16.1 is already installed (store …)` and the new `main: <sha> is already installed.` Could print the record's `build_label` to make them one sentence.
 - **Receipts accumulate** (194 files, parsed in full on every check). Separate outcome: prune on settle, or have `active.json` reference its receipt.
+- **Superseded app copies wait for the next promotion.** A no-op tick no longer runs `converge_release_app`, so copies retained while the old app was running are cleaned at the next green main build instead of within five minutes of it exiting. Disk only. If it matters, the scheduled cleanup job is the owner.
+- **`lf install dev` on a Machine already at main's head** records the stream and leaves the schedule untouched (same shape as the schedule finding above).

@@ -67,8 +67,9 @@ public enum PortfolioChange: Encodable, Equatable, Sendable {
     case manual
     case add(paths: [String])
     case remove(path: String)
+    case relocate(repository: WorkId, path: String)
 
-    private enum CodingKeys: String, CodingKey { case action, path, paths }
+    private enum CodingKeys: String, CodingKey { case action, path, paths, repository }
 
     public func encode(to encoder: Encoder) throws {
         var fields = encoder.container(keyedBy: CodingKeys.self)
@@ -83,6 +84,10 @@ public enum PortfolioChange: Encodable, Equatable, Sendable {
             try fields.encode(paths, forKey: .paths)
         case .remove(let path):
             try fields.encode("remove", forKey: .action)
+            try fields.encode(path, forKey: .path)
+        case .relocate(let repository, let path):
+            try fields.encode("relocate", forKey: .action)
+            try fields.encode(repository, forKey: .repository)
             try fields.encode(path, forKey: .path)
         }
     }

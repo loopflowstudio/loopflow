@@ -6,14 +6,35 @@ import os
 struct PreparedQuery: Sendable {
     let raw: String
     let asciiNeedle: [UInt8]?
+    private let idPrefix: [UInt8]
 
     init(_ raw: String, locale: Locale = .current) {
         self.raw = raw
-        if !raw.isEmpty, Self.supportsASCIIFastPath(locale: locale) {
-            self.asciiNeedle = Self.asciiLowercasedBytes(of: raw)
-        } else {
-            self.asciiNeedle = nil
+        let bytes = Self.asciiLowercasedBytes(of: raw)
+        asciiNeedle = !raw.isEmpty && Self.supportsASCIIFastPath(locale: locale) ? bytes : nil
+        // IDs use ASCII even where prose needs localized collation.
+        let term = bytes ?? []
+        let key = term.starts(with: "lf-".utf8) ? term.dropFirst(3) : Self.withoutKind(term)
+        idPrefix = key.filter { $0 != UInt8(ascii: "-") }
+    }
+
+    private static let kindPrefixes = ["task_", "repo_", "proj_"].map(\.utf8)
+
+    private static func withoutKind<Bytes: Collection>(_ bytes: Bytes) -> Bytes.SubSequence
+    where Bytes.Element == UInt8 {
+        for prefix in kindPrefixes {
+            if bytes.starts(with: prefix, by: { asciiLowercased($0) == $1 }) {
+                return bytes.dropFirst(prefix.count)
+            }
         }
+        return bytes[...]
+    }
+
+    func matches(_ id: WorkId) -> Bool {
+        guard !idPrefix.isEmpty else { return false }
+        return Self.withoutKind(id.rawValue.utf8).lazy
+            .filter { $0 != UInt8(ascii: "-") }
+            .starts(with: idPrefix, by: { Self.asciiLowercased($0) == $1 })
     }
 
     func matches(_ haystack: String) -> Bool {
@@ -153,7 +174,6 @@ struct WorkSearchIndex: Sendable {
     fileprivate struct Slot: Sendable {
         let titleRange: Range<Int>?
         let shortNameRange: Range<Int>?
-        let idRange: Range<Int>?
         let identifierRange: Range<Int>?
     }
 
@@ -182,7 +202,7 @@ struct WorkSearchIndex: Sendable {
             let slot = slots[work.id]
             if matches(work.title, range: slot?.titleRange) { return .name }
             if let name = work.shortName, matches(name, range: slot?.shortNameRange) { return .name }
-            if matches(work.id.rawValue, range: slot?.idRange) { return .identity }
+            if query.matches(work.id) { return .identity }
             if let identifier = work.tracker?.identifier, matches(identifier, range: slot?.identifierRange) {
                 return .identity
             }
@@ -194,14 +214,13 @@ struct WorkSearchIndex: Sendable {
     private let slots: [WorkId: Slot]
 
     init(works: [Work]) {
-        var buffer = ASCIISearchBuffer(minimumCapacity: works.count * 96)
+        var buffer = ASCIISearchBuffer(minimumCapacity: works.count * 60)
         var slots: [WorkId: Slot] = [:]
         slots.reserveCapacity(works.count)
         for work in works where slots[work.id] == nil {
             slots[work.id] = Slot(
                 titleRange: buffer.append(work.title),
                 shortNameRange: work.shortName.flatMap { buffer.append($0) },
-                idRange: buffer.append(work.id.rawValue),
                 identifierRange: work.tracker?.identifier.flatMap { buffer.append($0) }
             )
         }
@@ -420,8 +439,8 @@ struct WorkTreeProjection: Sendable {
     private(set) var unreportedDetail: String?
 
     private(set) var rollups: [WorkId: Rollup] = [:]
-    private var registrations: [WorkId: [Report<RepositoryRegistration>]] = [:]
-    private var setAside: Set<WorkId> = []
+    private(set) var registrations: [WorkId: [Report<RepositoryRegistration>]] = [:]
+    private var setAside: Set<WorkId>?
     private let childIds: [WorkId: [WorkId]]
     private(set) var states: [WorkId: [Report<WorkExecution>]] = [:]
     private(set) var liveRunPositions: Set<RunPosition> = []
@@ -729,9 +748,30 @@ struct WorkTreeProjection: Sendable {
         workingWorkCount = forest.working
     }
 
+    private func wouldSetAside(removing report: Report<RepositoryRegistration>) -> Bool {
+        let id = report.value.repositoryId
+        guard setAside != nil, topLevelIds.contains(id), report.value.standing == .current,
+              let records = registrations[id] else { return false }
+        let current = records.filter { $0.value.standing == .current }
+        guard current.count == 1, current.first?.machine == report.machine,
+              current.first?.value == report.value else { return false }
+
+        // Cached execution and execution on ended Work still hold the card.
+        return !subtree(id).contains { child in
+            states[child]?.contains { report in
+                let work = report.value
+                return work.attended || !work.sessions.isEmpty || !work.workspaces.isEmpty
+                    || work.primaryRun != nil || work.status != .idle
+            } == true
+        }
+    }
+
     // A pending Attend is evidence even before a Machine reports the write.
-    private func setAsideIDs(attended: Set<WorkId>) -> Set<WorkId> {
-        var hidden = setAside
+    func setAsideIDs(attended: Set<WorkId>, removing report: Report<RepositoryRegistration>? = nil) -> Set<WorkId> {
+        var hidden = setAside ?? []
+        if let report, wouldSetAside(removing: report) {
+            hidden.insert(report.value.repositoryId)
+        }
         guard !hidden.isEmpty else { return hidden }
         for id in attended where attendedOwners[id] == nil {
             hidden.remove(id)

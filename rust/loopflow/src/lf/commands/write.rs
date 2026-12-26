@@ -170,7 +170,8 @@ macro_rules! address_of {
                     .map(WorkId::as_str),
                 Some(machine),
             ),
-            Write::WorkspaceCommit { machine, .. }
+            Write::PortfolioSet { machine, .. }
+            | Write::WorkspaceCommit { machine, .. }
             | Write::WorkspaceSync { machine, .. }
             | Write::WorkspaceFileSave { machine, .. } => (None, Some(machine)),
             Write::WorkClaim { work_id } | Write::WorkUnassign { work_id } => {
@@ -811,8 +812,12 @@ writes! {
 
     /// Change Machine-local repository membership and register explicit checkouts.
     #[serde(rename = "portfolio.set")]
-    PortfolioSet { change: loopflow_execution::portfolio::PortfolioCommand } => loopflow_execution::portfolio::Portfolio;
-    { change } => loopflow_execution::portfolio::change(change, directory)?,
+    PortfolioSet {
+        change: loopflow_execution::portfolio::PortfolioCommand,
+        #[serde(deserialize_with = "Option::deserialize")]
+        machine: Option<MachineId>,
+    } => loopflow_execution::portfolio::Portfolio;
+    { change, .. } => loopflow_execution::portfolio::change(change, directory)?,
 
     /// `lf config set <key> <value> <destination flags> --json`: declare a
     /// setting at the destination. The value is YAML.
@@ -1165,8 +1170,8 @@ impl Write {
             remote.forward(context, save)
         };
         send().map_err(|error: anyhow::Error| {
-            if recovering
-                && Error::refused(&error, ErrorCode::Unavailable).code == ErrorCode::Unavailable
+            let refusal = Error::refused(&error, ErrorCode::Unavailable);
+            if recovering && refusal.code == ErrorCode::Unavailable && !refusal.is_agent_selection()
             {
                 super::work_route::creation_outcome_unknown(&dispatch.destination, &error).into()
             } else {

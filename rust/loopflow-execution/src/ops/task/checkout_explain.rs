@@ -171,7 +171,7 @@ async fn read_checkout(
             }
         }
     } else {
-        let branch = store.sqlite.task_issue_branch(&task.id)?;
+        let branch = options.checkout_branch(&repo, &store.sqlite, &task, None)?;
         let (plan, _) = match super::plan_task_placement(
             &store.sqlite,
             &repo,

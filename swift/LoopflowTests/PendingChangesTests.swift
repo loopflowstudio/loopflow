@@ -378,6 +378,19 @@ struct PendingChangesTests {
         await machine.answer(at(6))
     }
 
+    @Test func unassignClearsLocalControlsUntilRefreshed() async {
+        let changes = changes()
+        var row = MobileTaskRow(id: work, identifier: "LOO-2", title: "Second", owner: "Laptop", unread: "Offline")
+        row.auto = true
+        row.attended = true
+        let submit = changes.make(.workUnassign(work: work), subject: row.title, verb: "unassigned", notices: notices)
+        let preview = changes.apply(to: [row], readAt: at(4))[0]
+        #expect(!preview.owned && !preview.auto && !preview.attended)
+        #expect(preview.owner == nil && preview.status == nil)
+        await machine.answer(at(6))
+        await submit.value
+    }
+
     @Test func forgetDuringBackoffStopsRetryAndUndo() async {
         let changes = changes()
         let submit = complete(changes)

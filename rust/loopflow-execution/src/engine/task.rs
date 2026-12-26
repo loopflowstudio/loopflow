@@ -177,7 +177,7 @@ pub fn auto_on(
                 decision: None,
                 reason: None,
             };
-            run(directory, issue, &request, environment)
+            run(directory, issue, &request, environment).map_err(Error::after_write)
         }
         Some(Settled::Ended(task)) => Ok(TaskRun::Ended {
             issue: task.identifier,

@@ -60,59 +60,61 @@ extension MobileReadyTests {
                 requestID: UUID().uuidString, location: location
             ).result.decode(WorkAttendance.self).execution
             #expect(open.attended && open.status != .waiting)
-            try await withThrowingTaskGroup(of: Void.self) { group in
-                group.addTask { await feed.follow(client) }
-                defer { group.cancelAll() }
-                try await awaitWorkChange { feed.reports[machine]?.stateReach.isLive == true }
-                #expect(feed.reports[machine]?.state?.works.isEmpty == true)
+            _ = try await fixture.run([
+                "work", "admit", work.rawValue, "proof", "--from", "review", "--request-id", UUID().uuidString, "--json",
+            ])
+            let works = try await client.query.works()
+            #expect(works.first { $0.id == work }?.title == "Phone review")
+            // Admission has committed the first stop before it returns.
+            feed.apply(try await client.query.machineStates())
+            let target = try #require(feed.readyTarget(for: work))
+            #expect(target.machine == machine && feed.canReply(to: target))
+            await feed.answer("continue", at: target)
+            #expect(feed.receipts.isEmpty && notices.current != nil && feed.canReply(to: target))
+            #expect(try await client.checkpointOutcome(target) == .waiting)
+            await feed.answer("continue", at: target)
+            #expect(feed.receipt(for: target)?.state == .unconfirmed("continue"))
+            let winning = try #require(results.compactMap { result -> CheckpointAnswer? in
+                if case .accepted(let answer) = result { return answer }
+                return nil
+            }.first)
+            #expect(results.contains(.alreadyAnswered(answer: winning)))
+            #expect(winning.answeredBy == .person && winning.answeredFrom == machine)
+            #expect(winning.generation == target.id.generation && winning.runStepId == target.id.runStepId)
+            feed.invalidate()
 
-                _ = try await fixture.run([
-                    "work", "admit", work.rawValue, "proof", "--from", "review", "--request-id", UUID().uuidString, "--json",
-                ])
-                try await awaitWorkChange {
-                    feed.titles[work] == "Phone review"
-                        && feed.reports[machine]?.state?.works.contains { $0.workId == work && $0.status == .waiting } == true
+            let recoveryNotices = NoticeCenter()
+            let restored = MobileReadyFeed(cache: cache, notices: recoveryNotices, connected: { true }, submit: { _, _, _ in
+                Issue.record("Recovery must never send an answer")
+                throw CancellationError()
+            }, read: { saved in
+                #expect(saved.id == target.id)
+                let outcome = try await client.checkpointOutcome(saved)
+                guard case .answered = outcome else {
+                    throw RegistryQueryError("The accepted checkpoint answer was missing on readback.")
                 }
-                let target = try #require(feed.readyTarget(for: work))
-                #expect(target.machine == machine && feed.canReply(to: target))
-                await feed.answer("continue", at: target)
-                #expect(feed.receipts.isEmpty && notices.current != nil && feed.canReply(to: target))
-                #expect(try await client.checkpointOutcome(target) == .waiting)
-                await feed.answer("continue", at: target)
-                #expect(feed.receipt(for: target)?.state == .unconfirmed("continue"))
-                let winning = try #require(results.compactMap { result -> CheckpointAnswer? in
-                    if case .accepted(let answer) = result { return answer }
-                    return nil
-                }.first)
-                #expect(results.contains(.alreadyAnswered(answer: winning)))
-                #expect(winning.answeredBy == .person && winning.answeredFrom == machine)
-                #expect(winning.generation == target.id.generation && winning.runStepId == target.id.runStepId)
-                feed.invalidate()
-                group.cancelAll()
-
-                let restored = MobileReadyFeed(cache: cache, notices: notices, connected: { true }, submit: { _, _, _ in
-                    Issue.record("Recovery must never send an answer")
-                    throw CancellationError()
-                }, read: { saved in
-                    #expect(saved.id == target.id)
-                    return try await client.checkpointOutcome(saved)
-                })
-                let receipt = try #require(restored.receipt(for: target))
-                #expect(receipt.target.checkpoint == target.checkpoint)
-                let observation = Task { await restored.follow(client) }
-                defer { observation.cancel() }
-                try await awaitWorkChange {
-                    restored.readyTarget(for: work).map { $0.id != target.id } == true && !receipt.isPending
-                }
-                #expect(receipt.state == .recorded(winning))
-                let next = try #require(restored.readyTarget(for: work))
-                #expect(restored.canReply(to: next) && !restored.canReply(to: target))
-                await restored.answer("continue", at: target)
-                #expect(try await client.checkpointOutcome(next) == .waiting)
-                let run = try await client.query.runShow(target.checkpoint.runId, work: work, machine: machine)
-                #expect(run.steps.map(\.name) == ["review", "verify"])
-                #expect(writes == 2)
+                return outcome
+            })
+            let receipt = try #require(restored.receipt(for: target))
+            #expect(receipt.target.checkpoint == target.checkpoint)
+            // The reply starts a carrier that still has to reach the next stop.
+            let watch = client.observe(.machinesState(status: [.waiting]))
+            defer { watch.cancel() }
+            for try await reading in watch.updates {
+                let fleet = try reading.decode(SubscriptionFrame<FleetState>.self)
+                if let state = fleet.body { restored.apply(state.machines) }
+                if let stop = restored.readyTarget(for: work), stop.id != target.id { break }
             }
+            let next = try #require(restored.readyTarget(for: work))
+            try #require(next.id != target.id)
+            try await awaitWorkChange { !receipt.isPending || recoveryNotices.current != nil }
+            #expect(receipt.state == .recorded(winning))
+            #expect(restored.canReply(to: next) && !restored.canReply(to: target))
+            await restored.answer("continue", at: target)
+            #expect(try await client.checkpointOutcome(next) == .waiting)
+            let run = try await client.query.runShow(target.checkpoint.runId, work: work, machine: machine)
+            #expect(run.steps.map(\.name) == ["review", "verify"])
+            #expect(writes == 2)
         } catch {
             await server.stop()
             throw error

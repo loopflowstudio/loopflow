@@ -978,16 +978,15 @@ fn a_merged_parent_stays_open_until_it_is_completed_with_its_children() {
     assert_eq!(state(&kept), "abandoned");
     assert_eq!(state(&unstarted_child), "abandoned");
 
-    // Reopening restores `started` planning state for a done parent and an
-    // abandoned child alike.
+    // The unclaimed parent and child return to unstarted planning on reopen.
     let reopened = json(lf(&["task", "reopen", &parent, "--json"]));
-    assert_eq!(reopened["state"], "started");
+    assert_eq!(reopened["state"], "unstarted");
     assert_eq!(
         json(lf(&["task", "status", &parent, "--json"]))["pr"]["phase"],
         "merged"
     );
     let reopened = json(lf(&["task", "reopen", &reviewing, "--json"]));
-    assert_eq!(reopened["state"], "started");
+    assert_eq!(reopened["state"], "unstarted");
     assert_ne!(state(&reviewing), "abandoned");
 
     // A Task with no PR whose Graph reached `end` stands the same way.

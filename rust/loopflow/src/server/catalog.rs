@@ -299,7 +299,7 @@ pub(crate) const CATALOG: &[OperationSpec] = &[
         .replay(Replay::Body),
     write("flow.run"),
     write("skill.run"),
-    write("portfolio.set"),
+    write("portfolio.set").runs(OnMachine).resident(),
     write("config.set"),
     write("config.unset"),
     write("config.edit").replay(Replay::Body),

@@ -14,7 +14,7 @@ to one. `uv run python scripts/due_removals.py` prints when each may drop.
 
 ## Task graph
 
-- `runs`: run_id, task_id, workspace_id, is_primary, graph, step, run_start, lf_process_id, updated_at, run_pid, run_os_started_at, run_died_at, restarts, restarted_at, continuing_from, replaced_at, ended_at
+- `runs`: run_id, task_id, workspace_id, is_primary, graph, step, run_start, lf_process_id, updated_at, run_pid, run_os_started_at, run_died_at, restarts, restarted_at, continuing_from, replaced_at, ended_at, released_on_unassign
 - `task_graphs` — **leaving → LOO-1274, single_writer_run_session_steer_move**: task_id, graph, step, run_start, lf_process_id, updated_at, run_pid, run_os_started_at, restarts, restarted_at, run_died_at, run_id, breakpoint, continuing_from
 
 ## Wave
@@ -57,7 +57,7 @@ to one. `uv run python scripts/due_removals.py` prints when each may drop.
 ## PR landing
 
 - `ci_incidents`: identity, landing_id, task_id, ~~pr_id~~ (leaving → LOO-1273, workspace_delivery), repo, pr_number, failed_head_sha, failure_set_json, provider_completed_at, poll_observed_at, webhook_received_at, claimed_landing_generation, responded_at, green_at, merged_at, blocked_at, blocked_reason, created_at, updated_at, repaired_head_sha, repair_lf_process_id, repair_session_id, repair_retries, repair_finished_at, repair_error, repair_conclusion, repair_started_at, repair_pid, repair_os_started_at, pull_request_id
-- `pr_landings`: id, repo, pr_number, worktree, branch, task_id, requested_head_sha, observed_head_sha, merge_commit, ~~after_merge~~ (leaving → LOO-996, task_parent), ~~next_slug~~ (leaving → LOO-996, task_parent), state, generation, supervisor_placement, supervisor_machine_id, supervisor_process_id, supervisor_heartbeat_at, blocked_reason, created_at, updated_at, retired_supervisor_json, workspace_id, superseded_at
+- `pr_landings`: id, repo, pr_number, worktree, branch, task_id, requested_head_sha, observed_head_sha, merge_commit, ~~after_merge~~ (leaving → LOO-996, task_parent), ~~next_slug~~ (leaving → LOO-996, task_parent), state, generation, supervisor_placement, supervisor_machine_id, supervisor_process_id, supervisor_heartbeat_at, blocked_reason, created_at, updated_at, retired_supervisor_json, workspace_id, superseded_at, repair_waiting_on, repair_waiting_since
 
 ## Workspace
 
@@ -90,7 +90,7 @@ to one. `uv run python scripts/due_removals.py` prints when each may drop.
 - `plan_refs` — **leaving → LOO-1187, work_plan_carrier**: repo, machine_id, tip
 - `plan_stamps` — **leaving → LOO-1187, work_plan_carrier**: owner_id, field, at, machine_id
 - `plan_unsent`: repo, owner_table, owner_id, field
-- `repository_plans`: id, repo, selected
+- `repository_plans`: id, repo, selected, removed_at
 - `usage_daily_rollups`: machine_id, day, work_id, skill, agent, turn_count, priced_turns, metered_turns, input_tokens, cached_input_tokens, cache_write_tokens, output_tokens, reasoning_tokens, cost_usd, updated_at, routed_turns, fallback_turns, history_generation
 - `usage_hourly_rollups`: machine_id, hour, work_id, skill, agent, turn_count, priced_turns, metered_turns, input_tokens, cached_input_tokens, cache_write_tokens, output_tokens, reasoning_tokens, cost_usd, routed_turns, fallback_turns, history_generation, updated_at
 

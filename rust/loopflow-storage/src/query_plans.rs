@@ -727,6 +727,28 @@ mod tests {
     }
 
     #[test]
+    fn landing_repair_reads_seek_by_checkout_and_pr() {
+        let (_home, store, task, _viewer) = fixture();
+        let traced = statements(&store, || {
+            for task in [None, Some(&task)] {
+                store
+                    .task_and_checkout_open_work(task, Some(std::path::Path::new("/repo")))
+                    .unwrap();
+            }
+            store.pr_session_repairs("repo", 1).unwrap();
+            store.pr_repair_lifetimes("repo", 1).unwrap();
+            store
+                .repair_landing_for_caller(
+                    &loopflow_model::id::LfProcessId::new(),
+                    &"session".into(),
+                )
+                .unwrap();
+        });
+        let scans = growing_scans(&store, &traced);
+        assert!(scans.is_empty(), "{}", scans.join("\n"));
+    }
+
+    #[test]
     fn task_workspace_selectors_resolve_by_index() {
         let (_home, store, task, _viewer) = fixture();
         let repository = store.task(&task).unwrap().unwrap().repository_id;

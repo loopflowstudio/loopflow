@@ -33,20 +33,58 @@ https://github.com/acme/app/pull/1972
 Pull request merged; Task completion can proceed.
 ```
 
-The watcher checks GitHub every 15 seconds. It launches `ci-fix` for a failed
-required check or a merge request GitHub evicted. The watch ends when the
-PR merges and Task settlement finishes, or when the PR closes.
+The watcher checks GitHub every 15 seconds. When a required check fails,
+GitHub requires integration, or a merge request leaves the queue, the watcher
+checks who holds the checkout.
+
+- A Flow Run, batch Session, or unresolved Process makes repair wait, even
+  with an idle chat open. The clock keeps counting across changes of blocker
+  until repair starts, a Session takes over, or the failure clears.
+- If only interactive Sessions remain, the watcher sends one `after_turn`
+  steer per incident to the Task's primary conversation if present. Otherwise
+  it chooses the most recently opened chat, including in unbound checkouts.
+  The steer waits for the current turn to end. With no unsent terminal
+  draft, `lf server` can wake an idle Session.
+- If nobody holds the checkout, the watcher launches a detached `ci-fix`.
+  This includes the next check after the last chat closes without a fix.
+
+If the Session running `lf land` receives the repair, the command exits non-zero and prints
+the failed head and checks. The landing stays in `Watching`. Fix and test,
+then run `lf commit` and `lf land` again to resume watching. If a separate
+watcher sent the steer, it keeps watching. Run `lf commit` and
+`lf land --no-wait` to re-arm the same landing.
+
+```text
+$ lf work show LOO-12
+PR #1972 repair waiting 4 min on Graph run 4a1bc152-6e3d-4cc7-8fdb-68a6aaf0b692.
+
+$ lf land
+PR #1972: handed repair to Session session_21fe…
+```
+
+To inspect the queued instructions, run
+`lf session steers <session-id> --json` and read `items[].steer.text`.
+The message names the failed head and checks and asks the conversation to
+verify the failure still applies before editing. When the incident settles,
+Loopflow retracts any unclaimed repair steer.
+
+Handed-off and deferred landings also appear on `lf land` stderr,
+`lf machine state` (including unbound checkouts), `lf worktree ls --json`,
+Loopflow Desktop, and Loopflow Mobile, showing which Session owns the repair or
+which Process it has waited on and for how long. The watch ends when the PR
+merges and Task settlement finishes, or when the PR closes.
 
 Press `Ctrl+C` to stop watching and keep the merge request. Run `lf land`
 again from the same checkout to resume. If you push a different
 head and run `lf land` again, the old watcher stops and the new attempt
-watches the same PR. An admitted `ci-fix` re-arms its existing attempt.
+watches the same PR. An admitted `ci-fix` or the holding conversation owning
+an incident re-arms its existing landing.
 A new Workspace at the same path cannot repair the old Workspace's landing.
 
 With `--no-wait`, the last line identifies the armed head.
 
 ```text
-PR #1972 armed for auto-merge at a1b2c3d; nothing is watching. Run `lf land` to watch and repair CI.
+PR #1972 armed for auto-merge at a1b2c3d. No new watcher started. Run `lf land` to watch and repair CI.
 ```
 
 `lf land` records the cause, stops watching, and exits with code `3` when
@@ -72,15 +110,19 @@ new head, passing or pending checks, or a repair that opens a Session clears
 the count. A different failure starts a new count at one.
 
 GitHub request errors, including timeouts, rate limits and server errors,
-retry without changing the count. After merge, the watcher keeps retrying
+retry without changing the count. Waiting on live work in the checkout or a
+holding conversation closing without pushing a fix never counts toward the
+three-failure limit. After merge, the watcher keeps retrying
 Task settlement. Elapsed time alone never ends the watch.
 
 If a Task's Run dies unexpectedly, the Machine server starts it again within
 a minute, up to five times. Exit code `3` leaves the Run waiting.
 Failed repair attempts back off from 1 to 30 minutes. Set
 `automation: {retries: 1}` in `.lf/config.yaml` to cap startup retries per
-repair. To stop repairs on one Task, use
-`lf work unassign LOO-12`. Inspect past repairs with `lf repo ci --since 7d`.
+repair. To prevent new detached repairs on a Task, use
+[`lf work unassign LOO-12`](work.md#unassign-a-task). Unassigning pushes the
+branch, removes the local checkout, and returns the Task to unstarted.
+Inspect past repairs with `lf repo ci --since 7d`.
 
 Auto-merge uses the repository's allowed merge method (squash, then merge,
 then rebase). Set `merge_method` in `.lf/config.yaml` to prefer one. GitHub
@@ -133,7 +175,7 @@ conflicts, verifies the result, and pushes. Running
 also push.
 
 Loopflow skips drafts, PRs that are only `BEHIND`, and Tasks that are paused,
-closed, or unassigned on this Machine. The checkout must be clean, including
+closed, or unassigned (which have no local checkout). The checkout must be clean, including
 untracked files, with no unpushed commits. The Task conversation must be
 idle and no other Session or Flow Run can be working in the checkout.
 Uncertain activity blocks the merge. Re-sync leaves arming unchanged and
@@ -152,8 +194,10 @@ pending (waits for next turn):
   then run `lf sync --continue` and `lf commit` to push.
 ```
 
-To opt out, convert the PR to a draft (`gh pr ready --undo`) or unassign
-the Task (`lf work unassign LOO-12`).
+To opt out while keeping your checkout, convert the PR to a draft
+(`gh pr ready --undo`) or pause the Run (`lf run pause <RUN_ID>`). To hand the
+Task back to unstarted (pushing its branch and removing the local checkout),
+[unassign it](work.md#unassign-a-task) (`lf work unassign LOO-12`).
 
 ### Working notes
 
@@ -176,13 +220,13 @@ to every linked worktree. Git keeps tracking existing files, and top-level
 Agents, `lf page show`, and Desktop’s Open & Scratch
 rail show the working notes. Recent edits postpone stale checkout pruning.
 
-- **Local snapshot on prune.** When `lf worktree prune` removes a checkout on a
-  named branch, it snapshots untracked regular files under `.lf/scratch/` to
+- **Local snapshot.** Before removing a named checkout, `lf worktree prune`
+  and `lf work unassign` save untracked regular files under `.lf/scratch/` to
   `refs/lf/pruned-scratch/<branch>` in the local clone before removing the
   worktree. This requires no setting or push. Detached checkouts pruned with
   `--all` skip note saving. If saving fails (for example, a
   symlinked `.lf/scratch/`, an unreadable note, or more than 2,000 entries),
-  prune retains the worktree and reports the failure (`lf worktree rm --force
+  Loopflow retains the worktree and reports the failure (`lf worktree rm --force
   <branch>` discards it).
 - **Backup on `origin`.** Backup starts off. Use `lf set --local scratch.backup true`
   for a clone and its linked worktrees, or `lf set --global scratch.backup true`
@@ -190,8 +234,8 @@ rail show the working notes. Recent edits postpone stale checkout pruning.
   Task branch from its checkout snapshots untracked `.lf/scratch/` files to
   `refs/lf/scratch/<branch>` on `origin`.
   This covers a push through `lf commit`, `lf sync`, `lf publish`, `lf submit`,
-  `lf land`, or a Task move checkpoint. The backup leaves the index, working
-  tree, and PR diff untouched.
+  `lf land`, a Task move checkpoint, or `lf work unassign`. The backup leaves
+  the index, working tree, and PR diff untouched.
 - **Restore and cleanup.** `lf worktree create` (for a named branch or
   `--work <ID>`) restores notes into an empty `.lf/scratch/` and leaves
   existing notes and tracked files untouched. A new standalone branch uses
@@ -638,7 +682,7 @@ Asana, Doppler and OpenCode. See [Native authentication](subscriptions.md).
 |---|---|
 | `lf publish` | Push, create or update a ready PR with Task copy, targeting the stack parent (no sync) |
 | `lf submit` | Sync with base, publish the exact head, and mark ready for a person to merge |
-| `lf land [--no-wait]` | Sync, arm exact-head auto-merge, watch CI and run `ci-fix` until merged (`--no-wait` arms and returns) |
+| `lf land [--no-wait]` | Sync, arm exact-head auto-merge, watch CI and repair failures until merged (`--no-wait` arms and returns) |
 | `lf work update <WORK> --auto on\|off [--reason TEXT]` | Set or hold [auto](orchestration.md#auto) on a Work (`off` also disarms auto-merge; `lf run` starts the Run) |
 | `lf repo ci [--since 7d]` | Report CI failures and automated repairs |
 | `lf release-run`, `lf release-notes <version>` | Run your repository's release workflow or draft `release/v<version>/NOTES.md` |

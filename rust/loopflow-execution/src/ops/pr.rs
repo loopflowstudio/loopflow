@@ -512,6 +512,32 @@ pub fn current_pr(repo: &Path) -> OpsResult<Option<PrInfo>> {
     Ok(find_open_branch_pr(repo, &branch)?.map(|pr| pr_info(&branch, &pr)))
 }
 
+pub(super) fn open_pr_head(repo: &Path, number: u32) -> Option<String> {
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Head {
+        state: String,
+        head_ref_name: String,
+        is_cross_repository: bool,
+    }
+    let output = crate::observe::github(
+        repo,
+        &[
+            "pr",
+            "view",
+            &number.to_string(),
+            "--json",
+            "state,headRefName,isCrossRepository",
+        ],
+    )
+    .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let head: Head = serde_json::from_slice(&output.stdout).ok()?;
+    (head.state == "OPEN" && !head.is_cross_repository).then_some(head.head_ref_name)
+}
+
 pub(crate) fn branch_pr(repo: &Path, branch: &str) -> OpsResult<Option<PrInfo>> {
     if !command_exists("gh") {
         return Ok(None);

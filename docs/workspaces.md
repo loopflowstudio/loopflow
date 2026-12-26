@@ -126,6 +126,9 @@ tab, splits follow that shell's current `cd` directory. After detaching with
   after ~15 minutes.
   [Abandoning Work](work.md#end-work) retires the Workspace immediately
   when checkout cleanup succeeds, even if no PR was opened.
+  [Unassigning a Task](work.md#unassign-a-task) commits and pushes its branch
+  first, then removes the local worktree and local branch while keeping the
+  remote branch and any open PR intact.
   If a finished Task's checkout is already missing, the next retirement pass
   releases its Workspace even during the grace period.
   Task and conversation history always remain.

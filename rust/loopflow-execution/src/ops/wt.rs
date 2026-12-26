@@ -7,8 +7,8 @@ use crate::git::worktrees::{
     github_repo_nwo, list_porcelain, main_repo_root, sibling_worktree_name,
 };
 use crate::git::{
-    acquire_worktree_lease, delete_local_branch, get_default_branch, is_clean, ref_exists, ref_tip,
-    worktree_remove_owned,
+    acquire_worktree_lease, delete_local_branch_at, get_default_branch, is_clean, ref_exists,
+    ref_tip, worktree_remove_owned,
 };
 use crate::ops::{OpsError, OpsResult, Progress};
 
@@ -155,6 +155,20 @@ pub(crate) fn prepare_delete(
     })
 }
 
+/// Retire only a checkout whose exact local tip is already on origin.
+pub(crate) fn release_checkout(repo: &Path, branch: &str, checkout: &Path) -> OpsResult<()> {
+    let mut deletion = prepare_delete(repo, branch, false)?;
+    deletion.require_checkout(branch, checkout)?;
+    if deletion.local_head.is_some() && deletion.local_head != deletion.remote_head {
+        return Err(OpsError::Message(format!(
+            "origin/{branch} does not match the local head; retained checkout"
+        )));
+    }
+    deletion.remote_head = None;
+    deletion.scratch = None;
+    apply_delete(deletion, &super::NullProgress)
+}
+
 /// Delete exactly the branch copies observed at these heads, with no checkout.
 /// A `None` copy is left alone; a copy that moved is retained.
 pub(crate) fn branch_copies_at(
@@ -242,8 +256,10 @@ pub(crate) fn apply_delete(deletion: BranchDeletion, progress: &impl Progress) -
         )?;
     }
     // A branch absent when observed and created since is new work.
-    if local_head.is_some() && ref_exists(&repo, &format!("refs/heads/{branch}"))? {
-        delete_local_branch(&repo, &branch)?;
+    if let Some(head) = local_head {
+        if ref_exists(&repo, &format!("refs/heads/{branch}"))? {
+            delete_local_branch_at(&repo, &branch, &head)?;
+        }
     }
     if let Some(scratch) = scratch {
         scratch.delete(&repo);

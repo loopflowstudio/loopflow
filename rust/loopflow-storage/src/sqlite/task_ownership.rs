@@ -1163,7 +1163,21 @@ impl SqliteStore {
         Ok(Some(inserted))
     }
 
-    /// End your claim. An unowned Task is already unclaimed and writes nothing.
+    /// Fence existing watches before pushing. The release transaction also
+    /// fences any watch registered while the checkout was being removed.
+    pub fn stop_task_landings(&self, task: &TaskId) -> StoreResult<()> {
+        let conn = self.conn.lock().expect("store mutex poisoned");
+        stop_landings_in(&conn, task)
+    }
+
+    pub fn check_unassign(&self, task: &TaskId, me: &OwnershipFacts) -> StoreResult<()> {
+        let mut conn = self.conn.lock().expect("store mutex poisoned");
+        let snapshot = conn.savepoint()?;
+        my_claim_in(&snapshot, task, me)?;
+        super::task_pause::require_settled_in(&snapshot, task)
+    }
+
+    /// Release local execution even for a claim ended on an older build.
     pub fn unassign_task_prepared(
         &self,
         task: &TaskId,
@@ -1175,8 +1189,13 @@ impl SqliteStore {
             return Ok(None);
         }
         let claim = my_claim_in(&tx, task, me)?;
-        super::task_pause::clear_in(&tx, task)?;
+        super::task_pause::require_settled_in(&tx, task)?;
+        if super::work_moves::move_in_flight_in(&tx, task)?.is_some() {
+            return Err(StoreError::InvalidAuthority("Task move in flight".into()));
+        }
+        release_execution_in(&tx, task)?;
         let Some((local, holder)) = claim else {
+            assign_task_owner_in(&tx, task, None)?;
             tx.commit()?;
             return Ok(Some(None));
         };
@@ -1205,6 +1224,52 @@ impl SqliteStore {
         tx.commit()?;
         Ok(())
     }
+}
+
+fn stop_landings_in(tx: &Connection, task: &TaskId) -> StoreResult<()> {
+    tx.execute(
+        "UPDATE pr_landings SET superseded_at=unixepoch(),generation=generation+1
+         WHERE workspace_id IN (SELECT id FROM workspaces WHERE work_id=?1 AND ended_at IS NULL)
+           AND superseded_at IS NULL AND state IN ('watching','repairing','blocked')",
+        [task.as_str()],
+    )?;
+    Ok(())
+}
+
+fn release_execution_in(tx: &Connection, task: &TaskId) -> StoreResult<()> {
+    let id = [task.as_str()];
+    // A terminated carrier may have exited before recording its final step.
+    let open = super::task_work::task_open_graph_pairs("?1");
+    tx.execute(&format!(
+        "UPDATE run_steps SET ended_at=unixepoch(),pid=NULL,os_started_at=NULL,error='Task unassigned'
+         WHERE graph_lf_process_id IN (SELECT graph FROM ({open})) AND ended_at IS NULL"), id)?;
+    tx.execute(&format!(
+        "UPDATE run_attempts SET ended_at=unixepoch(),pid=NULL,os_started_at=NULL,error='Task unassigned'
+         WHERE lf_process_id IN (SELECT graph FROM ({open}))"), id)?;
+    super::runs::close_stop_in(tx, task)?;
+    tx.execute(
+        "UPDATE runs SET replaced_at=coalesce(replaced_at,unixepoch()), released_on_unassign=1
+         WHERE rowid=(SELECT rowid FROM runs WHERE task_id=?1 AND is_primary=1 ORDER BY rowid DESC LIMIT 1)
+           AND released_on_unassign=0", id)?;
+    stop_landings_in(tx, task)?;
+    super::workspaces::release_task_workspace_in(tx, task)?;
+    tx.execute("DELETE FROM task_auto WHERE task_id=?1", id)?;
+    tx.execute("DELETE FROM task_primary_sessions WHERE task_id=?1", id)?;
+    tx.execute("DELETE FROM task_retirements WHERE task_id=?1", id)?;
+    tx.execute("DELETE FROM work_local WHERE work_id=?1", id)?;
+    tx.execute(
+        "UPDATE agent_sessions SET completed_at=unixepoch()
+         WHERE task_id=?1 AND primary_scope IS NULL AND completed_at IS NULL",
+        id,
+    )?;
+    if tx.query_row(
+        "SELECT planning_state IS 'started' FROM tasks WHERE id=?1",
+        id,
+        |r| r.get::<_, bool>(0),
+    )? {
+        super::task_state::decide_in(tx, task, "unstarted")?;
+    }
+    Ok(())
 }
 
 fn assign_task_owner_in(

@@ -99,15 +99,13 @@ and the Machine confirms under the creation lock that the receipt is absent,
 it returns a refusal with the cause. The client can stop retrying. If the
 receipt exists or the check fails, the outcome may still be unknown.
 
-When `work.create` with `run: true` cannot select an agent, the refusal has
-`code: "unavailable"` and `data.reason: "agent_selection"`. Offer the installed
-harnesses from `harness.catalog`. After a choice, save `default_agent` with
-`config.set` (`personal_global`) and retry immediately with a new creation ID.
-If no choices are available, show the Machine’s message.
+A pre-filing refusal for `work.create` with `run: true` can signal a
+[missing default agent](#missing-default-agent).
 
 Before forwarding `run.admit`, the gateway records the destination Machine.
 Retries and `creation.get` lookups go to that Machine even if the Work moves.
-If the original Machine is unreachable, the gateway reports an unknown outcome.
+The gateway preserves an `agent_selection` refusal even on retry. If the
+original Machine is unreachable, the gateway reports an unknown outcome.
 
 Run `lf server receipt <request-id> --json` on the gateway to inspect a receipt
 without retrying. Pass `--origin-machine <id>` to query one Machine directly.
@@ -251,14 +249,14 @@ $ lf work diff LOO-12 src/retry.rs --json
 | `machines.state` | Returns [`FleetState`](#machine-routing). The `status` filter (`waiting`, `working`, `stopped`, `idle`) applies to execution in `machines` and leaves `set_aside` intact. `lf machine state --json` passes `status: null` and `lf ready --json` passes `status: ["waiting"]`. |
 | `machine.{state,ls,doctor}` | `machine.state` returns local `MachineState` with `observed_at`, `read_at` (the `planning` revision read in the snapshot), `works`, `unbound_workspaces`, `unbound_sessions`, `provider_limits`, `disk` (`null` when healthy, or `{ condition: "warning" | "unknown", sentence }`), and `repositories` (each registered checkout's `repository_id`, `path`, `standing` — `current`, `earlier_id`, `not_selected`, `checkout_missing`, or `temporary` — and verbatim `sentence`). A `status` filter retains matching `works`, clears both unbound lists, and passes active provider waits, `disk`, and `repositories` through. `machine.ls` lists registered Machines; `machine.doctor` runs the ledger self-audit. |
 | `machine.file_access` | Returns [file access for a new holder](security.md#macos-file-access-tcc) on this Mac (`{ subject, full_disk, sentence, warning, settings_url }`) or `null` off macOS. |
-| `run.{admit,continue,ls,show,pause,answer}` | `run.continue` (`{ work_id, flow, from, agent, machine }`, what `lf run <ID> --from` does) continues the Work's primary Run or starts one; `run.admit` refuses while a primary Run stands. `run.admit` admits a primary Run (`{ creation_id, work_id, machine, flow, from, agent, approve }`) without client `directory`; `run.ls` lists Runs (for a `work_id`, an explicit `machine`, or this Machine); `run.show` (`{ run_id, work_id, machine }`) returns a Run with `status`, its named or frozen ephemeral Flow, and steps carrying `session_id`, `exit_code`, `error`, and typed `stop` (`checkpoint` or `external_wait`); `run.pause` holds or stops a Work's Run (`work_id`); `run.answer` atomically answers a waiting checkpoint (`{ work_id, machine, run_step_id, generation, value, session_id }`, where `generation` is required-nullable (`u64` or `null`; Desktop and Mobile always send the observed `UInt64`)). |
+| `run.{admit,continue,ls,show,pause,answer}` | `run.continue` (`{ work_id, flow, from, agent, machine }`, what `lf run <ID> --from` does) continues the Work's primary Run or starts one; `run.admit` refuses while a primary Run stands. `run.admit` admits a primary Run (`{ creation_id, work_id, machine, flow, from, agent, approve }`) without client `directory`. Both check [agent selection](#missing-default-agent) before admission. `run.ls` lists Runs (for a `work_id`, an explicit `machine`, or this Machine); `run.show` (`{ run_id, work_id, machine }`) returns a Run with `status`, its named or frozen ephemeral Flow, and steps carrying `session_id`, `exit_code`, `error`, and typed `stop` (`checkpoint` or `external_wait`); `run.pause` holds or stops a Work's Run (`work_id`); `run.answer` atomically answers a waiting checkpoint (`{ work_id, machine, run_step_id, generation, value, session_id }`, where `generation` is required-nullable (`u64` or `null`; Desktop and Mobile always send the observed `UInt64`)). |
 | `checkpoint.get` | Read-only check for an exact `(run_step_id, generation)` with `work_id` and pinned `machine`. Returns `waiting`, `answered` (with the winning `CheckpointAnswer`), `stale`, or `not_found`. |
 | `steer.{send,preview,get,retract}` | `steer.send` sends an `immediate` or `after_turn` steer to a Work or Session. Set `work_id` to the Session's Work for routing, or `null` for a Work target. A `machine` pin on either `steer.preview` or `steer.send` selects that Machine, including the gateway itself. On the first attempt, an unpinned remote Task can fall back locally if the connection fails to open (`reached: "shared" \| "here"`, `runs_on`). An unreachable pinned Machine returns `unavailable` before dispatch. [Retry a steer after a lost reply](#retry-a-steer-after-a-lost-reply). `steer.get` (`{ steer_id, work_id, machine }`) reads or subscribes to delivery status. `steer.retract` takes the same fields and retracts before any Session claims it. |
 | `session.*` | Every Session-addressed operation carries `{ session_id, work_id, machine }` inline (`work_id` and `machine` required-nullable). Includes `session.ls` (bounded, optional `work_id`, `headless`, `finished`), `session.show` (subscribable), `session.open`, `session.attach`, `session.restart` (`{ session_id, work_id, machine, agent, fresh_thread, confirm_restart, creation_id }`), `session.{rename,bind}` (typed IDs, no `directory`), and `session.{transcript,transcript.chunk,live_tail,turn_diffs,turn_fork,continuity,draft.set,draft.claim,reading.handoff,image.save,steers}`. |
-| `skill.*`, `flow.*` | `skill.{ls,show,customize,run}` and `flow.{ls,show,customize,run}` inspect, customize, and run Skills and Flows. |
+| `skill.*`, `flow.*` | `skill.{ls,show,customize,run}` and `flow.{ls,show,customize,run}` inspect, customize, and run Skills and Flows. Both check [agent selection](#missing-default-agent) before launch. Flow compilation errors return `invalid`. |
 | `config.*` | `config.{catalog,show,get,set,unset,explain,edit,theme,scope,preview,promote}`. Explain, scope, and promote accept `work_id`. Shared `.lf/config.yaml` is read-only, including for previews. `config.scope` reports `editable` per file and `can_promote` per slot. `config.promote` moves a Wave override to the repository section of `.lf/config.local.yaml` and previews a single `path` and `patch`. |
 | `memory.*`, `repo.*`, `usage.*` | `memory.{ls,add,edit,retire,promote,budget}`, `repo.{tracker,ci,path}`, `usage.report`, and [`usage.repositories`](#repository-usage-and-portfolio). |
-| `portfolio.{get,set}` | Read or change [repository membership](#repository-usage-and-portfolio) on this Machine. |
+| `portfolio.{get,set}` | Read [repository membership](#repository-usage-and-portfolio) on this Machine (`portfolio.get`), or change membership and relocate or forget checkouts on this Machine or a connected peer (`portfolio.set`). |
 | `server.{status,diagnostics}`, `server.mobile.{status,configure}`, `creation.get` | Server readiness, local-socket runtime counters, local-socket phone access settings, and creation receipt lookup (`creation_id`, `work_id`, `machine`), returning `CreationReceipt` (`kind: "work.create" \| "run.admit" \| "session.new"`) or `null` when absent. |
 | `harness.catalog` | Installed harnesses (`claude`, `codex`, `agy`, `opencode`, `pi`), each harness's `model_switch` capability (`live_model_switch` or `restart_required`), discovered models, and any per-harness `models_error`, cached on the owning Machine. Takes nullable `work_id` and `machine` selectors (`refresh: false \| true`). |
 
@@ -426,6 +424,35 @@ peer reply and stops. Check the Task or Session before sending again.
   "revisions": { "planning": 13 }
 }
 ```
+
+### Missing default agent
+
+Without an agent preference, the owning Machine can choose automatically
+only when exactly one supported harness is installed. Otherwise, a Skill
+that needs an agent causes `skill.run`, `flow.run`, `run.continue`, or
+`run.admit` to refuse before creating a Workspace, Run, receipt, or checkout.
+
+```json
+{
+  "type": "error",
+  "id": "run-1",
+  "code": "unavailable",
+  "message": "No agent selected. Use `-a <harness>` for this command or `lf set --global default_agent <harness>` to save a preference (claude, codex, opencode, pi, agy). Without a preference, exactly one supported harness must be installed.",
+  "data": { "reason": "agent_selection" },
+  "revisions": null
+}
+```
+
+Offer the installed harnesses from `harness.catalog`. Pass `agent` on the
+request or save `default_agent` with `config.set` (`personal_global`) and
+retry. For `work.create`, save the preference first. Use a new `creation_id`
+for `work.create` and `run.admit`. If no choices are available, show the
+Machine’s message.
+
+A Flow checks only Skills reachable from its starting step, including
+routers, possible branches, loop targets, and steps beyond checkpoints.
+A Skill or occurrence can supply its own agent. Runs that immediately park
+or end and replays with an existing receipt skip the check.
 
 ### Machine routing
 
@@ -668,26 +695,44 @@ count gives `hourly_missing`. Machines with no rollups ever report
 `never_reported`. All others report `complete`. Use `machine.ls` for names and
 local identity. `sync_error` covers this Machine's Personal Hub connection.
 
-`portfolio.get` reads `~/.lf/config.yaml` and checkout layouts without opening
-SQLite. Both portfolio operations return `explicitly_added` on every checkout.
-When true, `remove` clears its saved membership. A checkout also found through
-folder discovery stays listed with `explicitly_added` set to false.
+`portfolio.get` reads `~/.lf/config.yaml` and checkout layouts on this Machine
+without opening SQLite. Both portfolio operations return the target Machine's
+`Portfolio`, with `explicitly_added` on every checkout.
 
-Use an envelope `idempotency_key` to retry `portfolio.set`. The
-`change` object takes one of four actions.
+`portfolio.set` requires `change` and `machine`. Send `"machine": null` for this
+Machine or a Machine ID to target a connected peer over the resident link.
+Paths refer to the target Machine. Reuse the envelope `idempotency_key` on
+retry. Keep the local portfolio cache intact after a peer write and read the
+peer's registrations from `machines.state` as its `planning` revision advances.
 
-| Action | Fields |
-| --- | --- |
-| `folder` | `path` (string or explicit `null` to reuse the saved folder) |
-| `manual` | None |
-| `add` | `paths` (array of checkout paths) |
-| `remove` | `path` (one explicit membership) |
+| `change.action` | Other fields in `change` | Effect on the target Machine |
+| --- | --- | --- |
+| `folder` | `path` (string or explicit `null` to reuse the saved folder) | Switches to folder mode and scans for authored Waves. |
+| `manual` | None | Switches to the saved list in `portfolio.paths`. |
+| `add` | `paths` (array of checkout paths) | Saves each main checkout explicitly. A matching Git locator reconnects a moved checkout and replaces its old entry. |
+| `remove` | `path` | Drops explicit membership. If the checkout is missing, also marks its registration as removed, retaining its ID and Work history. |
+| `relocate` | `repository` (repository ID), `path` | Reconnects the named repository, even at its original path after removal. Repairs Git worktrees on a move and replaces an explicit path or adds it in manual mode. |
 
-See the [add request](../rust/loopflow-execution/tests/fixtures/dto/server/portfolio_set.json)
-and [response](../rust/loopflow-execution/tests/fixtures/dto/server/portfolio_set_answer.json).
-Adding a linked worktree registers its main checkout. Subdirectories and
-non-repositories are rejected. See [Repository portfolio](config.md#repository-portfolio)
-for discovery, Wave import, and how empty checkouts appear in `work.ls`.
+Both `add` and `relocate` resolve linked worktrees to the main checkout and
+reject subdirectories and non-repositories. A copy cannot replace a checkout
+whose original Git directory still selects that ID. Relocation also fails if
+the ID is unknown on the target Machine or the destination belongs to another
+repository.
+
+A live checkout requires `explicitly_added: true` for `remove`. Folder discovery
+can still return it with `explicitly_added: false`. A missing checkout can be
+removed in either mode. Neither `relocate` nor missing-path `remove` creates a
+`portfolio:` section if absent.
+
+In `machine.state`, a forgotten checkout reports `not_selected` with
+`Removed from this Machine's portfolio (<path>).` A deleted temporary checkout
+reports `temporary` with `Temporary checkout at <path> is gone.` Neither
+counts as `checkout_missing`.
+
+See the [peer relocation request](../rust/loopflow-execution/tests/fixtures/dto/server/portfolio_set_relocate.json),
+[local add request](../rust/loopflow-execution/tests/fixtures/dto/server/portfolio_set.json)
+and [response](../rust/loopflow-execution/tests/fixtures/dto/server/portfolio_set_answer.json),
+and [repository portfolio settings](config.md#repository-portfolio).
 
 ## Restart the server
 

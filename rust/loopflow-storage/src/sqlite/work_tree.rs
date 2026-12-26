@@ -290,6 +290,18 @@ impl SqliteStore {
         };
         let address = named_address();
         let area = crate::work::ancestry::nearest_area("w.id");
+        let text = query.text.unwrap_or_default();
+        let lower = text.to_lowercase();
+        let id_prefix = text.is_ascii().then(|| {
+            ["task_", "repo_", "proj_", "lf-"]
+                .into_iter()
+                .find_map(|prefix| lower.strip_prefix(prefix))
+                .unwrap_or(&lower)
+                .replace('-', "")
+        });
+        let id_body = "CASE WHEN lower(substr(w.id,1,5)) IN ('repo_','proj_','task_')
+                            THEN substr(w.id,6) ELSE w.id END";
+        // Unlinked issue identifiers repeat the ID in synthetic labels like lf-<hex> and work:<id>.
         let sql = format!(
             "{} SELECT {WORK_COLUMNS},{LIST_COLUMNS},{area},{address} AS named_address,
                     w.abandoned_at IS NOT NULL AS abandoned,
@@ -306,8 +318,9 @@ impl SqliteStore {
              AND w.id<>w.repository_id AND w.planning_deleted_at IS NULL
              AND (NOT ?3 OR w.short_name IS NOT NULL)
              AND (NOT ?4 OR EXISTS(SELECT 1 FROM work_local p WHERE p.work_id=w.id AND p.open_at IS NOT NULL))
-             AND (?6='' OR instr(lower(w.issue_title),?6) OR instr(lower(w.issue_identifier),?6)
-                OR instr(lower(w.short_name),?6) OR instr(lower(w.id),?6))
+             AND (?6='' OR instr(lower(w.issue_title),?6) OR instr(lower(w.short_name),?6)
+                OR (w.external_issue_id IS NOT NULL AND instr(lower(w.issue_identifier),?6))
+                OR (?12<>'' AND instr(replace(lower({id_body}),'-',''),?12)=1))
              {project_filter} {closed}",
             crate::work::ancestry::subtree("?1"),
         );
@@ -320,7 +333,7 @@ impl SqliteStore {
                     query.named,
                     query.pinned,
                     query.project,
-                    query.text.unwrap_or_default().to_lowercase(),
+                    lower,
                     after,
                     query.since,
                     query.closed.then_some(query.state).flatten(),
@@ -328,6 +341,7 @@ impl SqliteStore {
                         i64::try_from(query.limit.saturating_add(1)).unwrap_or(i64::MAX)
                     ),
                     query.depth,
+                    id_prefix,
                 ],
                 |row| {
                     Ok((
@@ -636,4 +650,62 @@ pub(super) fn work_links_in(
         links.entry(id).or_default().push(link);
     }
     Ok(links)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::work::task::NewTask;
+
+    #[test]
+    fn work_list_searches_ids_by_prefix_and_tracker_identifiers_anywhere() {
+        let (_dir, store, tracked, pr) = crate::test_fixture::task();
+        store.seed_task(&tracked, &pr, None).unwrap();
+        let finds = |term: &str, id: &str| {
+            store
+                .work_list(
+                    "/repo",
+                    &WorkListQuery {
+                        text: Some(term),
+                        ..Default::default()
+                    },
+                )
+                .unwrap()
+                .iter()
+                .any(|row| row.work.id.as_str() == id)
+        };
+
+        let cases: HashMap<WorkId, HashMap<String, bool>> = serde_json::from_str(include_str!(
+            "../../../../tests/fixtures/work_id_search.json"
+        ))
+        .unwrap();
+        for (id, terms) in cases {
+            store
+                .create_task(&NewTask {
+                    id: TaskId::from_raw(id.as_str()),
+                    repository_id: tracked.repository_id.clone(),
+                    project_id: None,
+                    parent_task_id: None,
+                    title: "Queue".into(),
+                    description: String::new(),
+                    due_date: None,
+                })
+                .unwrap();
+            for (term, expected) in terms {
+                assert_eq!(finds(&term, id.as_str()), expected, "{term:?} in {id}");
+            }
+        }
+
+        assert!(finds("obe-1", tracked.id.as_str()));
+        assert!(finds("xecu", tracked.id.as_str()));
+
+        // Migrated Areas use a second synthetic identifier format.
+        let area = tracked.wave_id.unwrap();
+        store.conn.lock().unwrap().execute(
+            "UPDATE tasks SET issue_identifier='work:' || id, external_issue_id=NULL WHERE id=?1",
+            [area.as_str()],
+        ).unwrap();
+        assert!(!finds("work:", area.as_str()));
+        assert!(finds("rob", area.as_str()));
+    }
 }

@@ -178,10 +178,11 @@ beside your conversation.
 
 - **Portfolio (`M`).** Switch between **Projects** and **All records**,
   filter by status (**All**, **Waiting**, **Working**, **Stopped**, **Idle**),
-  or search by title, short name, tracker identifier or Work ID. **⌘K** and
-  Work pickers search the same fields. In **Portfolio** and pickers, a title
-  or short name match also includes descendants. When space is tight, the
-  filters share one menu.
+  or search. **Portfolio**, **⌘K**, and Work pickers match any part of a
+  title, short name, or tracker identifier and only the start of a Work ID,
+  just like [`lf work ls`](work.md#see-where-everything-stands). In **Portfolio**
+  and pickers, a title or short name match also includes descendants.
+  When space is tight, the filters share one menu.
 
   ```text
   [ Projects | All records ]   All  Waiting 2  Working 1  Stopped  Idle   [ Search … ]
@@ -231,8 +232,9 @@ beside your conversation.
     current checkout or execution in its subtree (attended or held Work,
     live or dormant Sessions, live Workspaces, or an unended primary Run).
     Open plans alone do not keep a missing or temporary checkout visible.
-    Unreadable checkouts stay current unless excluded by manual membership
-    or superseded by another ID.
+    Unreadable checkouts stay current unless removed, excluded by manual
+    membership, or superseded by another ID. Deleted temporary checkouts
+    report `temporary`.
     If a Machine has no live or cached reading, every repository stays
     visible and the footer names each missing Machine.
     Switch to **All records** or click **N set aside** in the sidebar footer
@@ -900,24 +902,48 @@ title to open that Work or **Show N more** to see rows beyond the first four.
 offline. **Steer instead** opens the Work window. Use **Run again** for a
 failed Run or **Continue** for an interrupted Run.
 
-#### Manage repositories on this Mac
+#### Fix or remove a missing checkout
 
-In **Setup**, reveal the checkout in Finder or open its tracker configuration
-in **Settings**. Without a local checkout you can still see the configured
-tracker. **Default agent** and **New Runs start on** save personal overrides
-for the repository's Work, including when it inherits a repository default.
+Suppose you rename `~/src/payments` to `~/src/payments-api`. Open
+**Go → Repositories** and look for the old path.
 
-- **Add repo** registers one or more main checkouts, including empty ones.
+- If the card is visible, open **Setup → Checkouts**. Each Machine that
+  reports a checkout has its own row, with this Mac first.
+- If the repository is set aside, find **1 checkout is missing on this Mac.**
+  in the footer and choose **Fix or remove**. The footer groups missing
+  checkouts by Machine. **Show N more** reveals up to four more at a time.
+  Deleted temporary checkouts don't count.
+
+Choose **Locate…** and select `~/src/payments-api`. On a connected peer,
+enter the new path on that Machine and choose **Move**. Loopflow reconnects
+the checkout to its Work history. If the original checkout is still there
+or another repository owns the destination, the row explains the conflict.
+For an offline Machine, the last report stays visible with actions disabled.
+
+If the checkout is gone for good, choose **Remove** on its row. Only that
+Machine stops reporting it as missing. Files and Work history stay.
+**N set aside** opens **Portfolio → All records** with each Machine's reason.
+
+#### Manage checkouts on this Mac
+
+- **Add repo** registers one or more checkouts, including empty ones. Adding
+  a moved checkout with its original Git locator reconnects it, even after
+  **Remove**.
 - **Scan** imports authored Waves from the [portfolio folder](config.md#repository-portfolio).
-  Option-click to change folders. Choose **Add them** in the footer to
-  register the other untracked checkouts it finds.
-- **Use a manual list** saves the displayed local checkouts before switching
-  modes. **Remove from Loopflow** then removes an explicit entry and keeps
-  its files and Work history. **Show every repository again** restores folder mode.
-- **N set aside** opens **Portfolio → All records** to inspect missing,
-  temporary or excluded checkouts. A repository stays visible while any
-  Machine has a current checkout, a Machine reading is missing, or live or
-  cached activity keeps it in Projects.
+  Option-click to change folders. If the footer lists `payments-api` as
+  untracked, **Add them** reconnects it and adds every other checkout listed.
+- In **Setup → Checkouts**, use the folder button to reveal the local checkout
+  in Finder. **Use a manual list** saves the displayed local checkouts and
+  switches off folder discovery. Choose **Remove from this Mac** to drop an
+  entry from that list. **Show every repository again** restores folder mode.
+- Before you confirm removal, Loopflow tells you whether the card stays in
+  Repositories or is set aside. A current checkout on another Machine,
+  live or cached activity, or a missing Machine report keeps the card visible.
+
+**Default agent** and **New Runs start on** save personal overrides for the
+repository's Work. **Tracker** shows the configured tracker even without a
+local checkout. With a local checkout, choose **Open in Settings** to edit
+the tracker or **Connect Linear** to set one up.
 
 ### Settings
 
@@ -983,13 +1009,25 @@ inherit **Squash** again.
   values arrive.
   Settings and the CLI share the same [configuration files](config.md).
 
-**Appearance** selects themes, sets **Interface density** (**Compact** by
-default, or **Comfortable** for roomier strips, padding, and controls at the
-same text size; also in the **View** menu), adjusts **Content size**
-(`11–20 pt`, default `13 pt`) and **Code size** (`11–18 pt`, default `12 pt`)
-independently across transcripts, Work pages, Markdown blocks, and code views
-(keeping pane headings larger than content text and chrome sized to density),
-or opens the color editor.
+**Appearance** selects built-in or personal themes, imports Ghostty themes, sets
+**Interface density** (**Compact** by default, or **Comfortable** for roomier
+strips, padding, and controls at the same text size; also in the **View** menu),
+adjusts **Content size** (`11–20 pt`, default `13 pt`) and **Code size**
+(`11–18 pt`, default `12 pt`) independently across transcripts, Work pages,
+Markdown blocks, and code views (keeping pane headings larger than content text
+and chrome sized to density), or opens the color editor.
+
+Under **Yours**, choose **Import file…** to preview a Ghostty theme. Try
+`/Applications/Ghostty.app/Contents/Resources/ghostty/themes/Catppuccin Latte`.
+The window changes color immediately. Under the theme name, the editor lists
+any text colors it adjusted for contrast. **Apply** saves the complete theme to
+`~/.lf/themes/<name>`. **Cancel** restores the previous theme.
+
+Files in `~/.lf/themes` and `~/.config/ghostty/themes` appear as cards
+automatically. Selecting a card applies the same repairs silently. See the
+[Themes README](../swift/LoopflowDesign/Themes/README.md) for file syntax
+and color mapping rules.
+
 **Shortcuts** lets you record and reset keys for Desktop and repository actions.
 Built-in app and editor shortcuts appear alongside them. Custom bindings are
 saved by action name so they survive default-key updates. When two actions

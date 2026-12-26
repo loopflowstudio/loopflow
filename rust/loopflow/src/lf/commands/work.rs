@@ -108,6 +108,11 @@ pub fn show(directory: &Path, address: &str, json: bool, subscribe: bool) -> Res
         }
         for workspace in state.workspaces {
             println!("  Workspace {} · {}", workspace.branch, workspace.path);
+            if let Some(landing) = workspace.landing {
+                if !landing.state.is_terminal() && !state.sentence.contains(&landing.sentence) {
+                    println!("  {}", landing.sentence);
+                }
+            }
             if let Some(pr) = workspace.pull_request {
                 if let (Some(number), Some(url)) = (pr.number, pr.url) {
                     println!("  PR #{number} · {} · {url}", pr.phase.as_str());

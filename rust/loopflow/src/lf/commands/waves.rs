@@ -2064,11 +2064,6 @@ async fn snapshot_task_detail(
             owner: NextMoveOwner::User,
             reason: reason.clone(),
         }
-    } else if unassigned(&runtime) {
-        NextMove {
-            owner: NextMoveOwner::User,
-            reason: "Unassigned; nothing moves it until `lf work claim` or `lf run`".into(),
-        }
     } else if let Some((_, review)) = &breakpoint {
         NextMove {
             owner: NextMoveOwner::User,
@@ -2607,13 +2602,6 @@ fn work_status_is_terminal(status: &WorkStatus) -> bool {
     matches!(status, WorkStatus::Done | WorkStatus::Abandoned)
 }
 
-/// A started Task nobody owns: nothing moves it until someone claims it.
-fn unassigned(runtime: &TaskRuntimeSnapshot) -> bool {
-    runtime.owner.is_none()
-        && !runtime.status.is_terminal()
-        && runtime.status != TaskState::Unstarted
-}
-
 /// `lf task show`: what the Task pane shows, from the same reading as
 /// `lf task status`.
 pub fn show_task_pane(issue: &str, subscribe: bool) -> Result<()> {
@@ -2889,30 +2877,8 @@ mod tests {
         report_states(2, &[State::Done, State::Working]);
         let owned_working = read(&store, "owned_working").await;
         check_order(&owned_working);
-        db.execute_batch(include_str!(
-            "../../../tests/fixtures/task_concepts_unassigned.sql"
-        ))
-        .unwrap();
-        let working = read(&store, "unassigned_working").await;
-        let task = working["tasks"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|row| row["task"]["id"] == active)
-            .unwrap();
-        assert_eq!(task["task"]["id"], active);
-        assert_eq!(task["lifecycle"], "active");
-        assert_eq!(task["section"], "backlog");
-        assert_eq!(task["runtime"]["owner"], serde_json::Value::Null);
-        assert!(task["selection_states"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|s| s == "busy"));
-        db.execute("INSERT INTO task_ownership(id,task_id,kind,person,machine_id,at,ordered_at,writer_machine_id,written_here)
-            VALUES('own_55555555555555555555555555555555',?1,'recorded',NULL,NULL,3,3000,(SELECT id FROM machines WHERE is_local=1),1)", [active]).unwrap();
         report_states(3, &[State::Blocked, State::Working]);
-        let available = read(&store, "reclaimed_available_and_busy").await;
+        let available = read(&store, "owned_available_and_busy").await;
         let states: std::collections::BTreeSet<SelectionState> =
             serde_json::from_value(available["tasks"][1]["selection_states"].clone()).unwrap();
         assert!(states.contains(&SelectionState::Available));
@@ -2937,8 +2903,7 @@ mod tests {
                 .unwrap();
             assert_eq!(row["working_group"], group);
         }
-        let fixture =
-            serde_json::json!([initial, owned_available, owned_working, working, available]);
+        let fixture = serde_json::json!([initial, owned_available, owned_working, available]);
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../tests/fixtures/dto/task_concepts.json");
         if std::env::var_os("UPDATE_TASK_CONCEPT_FIXTURE").is_some() {

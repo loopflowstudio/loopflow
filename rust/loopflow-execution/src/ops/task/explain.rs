@@ -144,10 +144,7 @@ async fn read_task_run(
             "Future checkout is previewed from the last fetch; launch may fetch newer definitions"
                 .into(),
         );
-        let branch = options
-            .branch
-            .clone()
-            .or(store.sqlite.task_issue_branch(&task.id)?);
+        let branch = options.checkout_branch(&repo, &store.sqlite, &task, None)?;
         let (plan, slug) = workspace::plan_task_placement(
             &store.sqlite,
             &repo,
@@ -172,7 +169,7 @@ async fn read_task_run(
         }
     };
     let (graph, take_up) = match &choice.graph {
-        SelectedGraph::TakeUp(graph) => (graph, true),
+        SelectedGraph::TakeUp(graph, _) => (graph, true),
         SelectedGraph::Continue(row) => (&row.graph, false),
     };
     let name = graph.name.clone();

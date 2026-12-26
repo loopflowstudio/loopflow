@@ -94,7 +94,9 @@ pub fn outside_git(cwd: &Path, name: Option<&str>, message: Option<&str>, cli: &
         prompt::render_user_context(config.user.name.as_deref()),
         who.into(),
     ];
-    let (agent, _) = config.resolve_agents()?;
+    let (agent, _) = config
+        .resolve_agents()
+        .map_err(loopflow_execution::engine::Error::preflight)?;
     let mut launch = AgentConfig::new(agent);
     launch.cwd = Some(cwd.to_owned());
     launch.system_prompt = system
@@ -329,6 +331,38 @@ pub fn implicit_binding(cli: &Cli) -> Result<Option<loopflow_execution::ops::Wor
     })
 }
 
+fn launch_wave(wave: Option<&str>, cli: &Cli) -> Option<String> {
+    wave.map(str::to_owned).or_else(|| {
+        cli.resume
+            .is_none()
+            .then(loopflow_execution::work::wave::context::resolve_ambient_wave_name)
+            .flatten()
+    })
+}
+
+/// Check the settings of the worker before releasing a detached launcher.
+pub fn check_launch_agents(
+    cli: &Cli,
+    repo: &Path,
+    binding: Option<&loopflow_execution::ops::WorkBinding>,
+    skills: &[&Skill],
+) -> Result<()> {
+    use loopflow_model::durable::WorkRef;
+    if skills.is_empty() {
+        return Ok(());
+    }
+    let wave = binding.map_or(cli.wave.as_deref(), |work| work.wave_name.as_deref());
+    let wave = launch_wave(wave, cli);
+    let work = match binding.map(|binding| &binding.work) {
+        Some(WorkRef::Task(id)) => Some(id.as_str()),
+        _ => cli.task.as_deref().or(wave.as_deref()),
+    };
+    let cwd = binding.map_or(repo, |binding| binding.cwd.as_path());
+    let settings = loopflow_execution::config::resolved(Some(cwd), work)?;
+    settings.config.require_agents(skills)?;
+    Ok(())
+}
+
 pub(crate) fn bound_message(
     binding: &loopflow_execution::ops::WorkBinding,
     message: Option<&str>,
@@ -517,12 +551,7 @@ fn build_prompt_at(
     loopflow_execution::agent_input_timing::record("prompt_begin", subject);
     let task_input = prepare_task_input(cli)?;
     let task_message = task_input.as_ref().map(|(_, seed)| seed.message.clone());
-    let wave = cli.wave.clone().or_else(|| {
-        cli.resume
-            .is_none()
-            .then(loopflow_execution::work::wave::context::resolve_ambient_wave_name)
-            .flatten()
-    });
+    let wave = launch_wave(cli.wave.as_deref(), cli);
     let config_start = Instant::now();
     let settings_work = task_input
         .as_ref()

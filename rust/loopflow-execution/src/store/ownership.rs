@@ -372,3 +372,10 @@ pub(crate) fn apply_tracker_event(
 
 #[cfg(test)]
 mod tests;
+
+impl super::Store {
+    pub async fn task_owned(&self, task: &TaskId) -> StoreResult<bool> {
+        let task = task.clone();
+        super::run_sqlite(&self.sqlite, move |store| store.task_owned(&task)).await
+    }
+}

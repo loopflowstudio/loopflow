@@ -842,13 +842,14 @@ tabs in the viewing multiplexer. `lf page show` opens pages in the browser.
 In a Session TUI or Shell pane, **⌘C** copies the terminal's selection
 (text or a Shell command block) to this Mac, even while the terminal is
 paused, reconnecting, or ended. **Shift-drag** selects text in the terminal
-even when a program captures the mouse. While a terminal is paused or ended,
-keyboard reading bindings (`⇧PageUp`, `⇧PageDown`, `⌘Home`, `⌘End`, **⌘A**
-Select All, **⌘F** Find, **⌘E** Use Selection for Find) and **⌘-click** links
-keep working while typed keys, paste, and IME input are discarded so nothing is
-queued or replayed to the PTY.
+even when a program captures the mouse.
 
-If the terminal has no selection, Desktop forwards **⌘C** to programs that
+While a terminal is paused or ended, `⇧PageUp` and `⇧PageDown` scroll by a
+page or extend an active selection. **⌘Home**, **⌘End**, **⌘A** Select All,
+**⌘F** Find, **⌘E** Use Selection for Find, and **⌘-click** links keep working.
+Desktop discards typing, paste, and IME input so nothing replays on reconnect.
+
+When input is live and nothing is selected, Desktop forwards **⌘C** to programs that
 capture the mouse and use the Kitty keyboard protocol. In Codex, drag across
 a reply and press **⌘C**. Codex confirms with `Copied N chars to host`.
 Desktop ignores personal Ghostty `super+c` bindings and skips forwarding if

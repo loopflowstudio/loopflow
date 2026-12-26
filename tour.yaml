@@ -1,0 +1,17 @@
+at: 386da84f0cecf4f77595bf7babfe4be2a9ef6f59
+first:
+  - path: docs/orchestration.md
+    why: States the auto-off rule
+  - path: rust/loopflow-execution/src/ops/task/auto.rs
+    why: Auto state and landing hold
+  - path: rust/loopflow-execution/src/ops/run/checkpoint.rs
+    why: Checkpoint taken satisfies the hold
+  - path: rust/loopflow-execution/src/engine/task.rs
+    why: Run start and landing logic
+  - path: rust/loopflow/tests/work/task_graph_launch_tests.rs
+    why: End-to-end auto_off_ tests
+hide:
+  - path: tests/goldens/
+    why: Regenerated prompt snapshots
+  - path: tests/fixtures/dto/
+    why: Wire fixtures following outlook removal

@@ -2325,8 +2325,8 @@ using lf open's ordinary host selection. Preview and --quote open nothing."
         /// Parent Work selector, or `none` for the repository root
         #[arg(long, value_name = "WORK")]
         parent: Option<String>,
-        /// `on`: continue past breakpoints and merge. `off`: wait at the next
-        /// breakpoint or before merging, and disarm auto-merge Loopflow armed
+        /// `on`: continue past checkpoints and merge. `off`: require taking a
+        /// checkpoint before merging, and disarm auto-merge Loopflow armed
         #[arg(long, value_name = "on|off")]
         auto: Option<AutoSwitch>,
         /// Why auto changed, saved as a comment on the Work

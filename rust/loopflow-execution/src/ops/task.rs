@@ -779,7 +779,7 @@ pub(crate) async fn task_work_status(store: &Store, task: &Task) -> OpsResult<Wo
 pub enum TaskRunStart {
     /// A run of the Task's Graph from this step; the caller starts it as
     /// `lf --work ISSUE flow run`. With `merges`, the run may merge the PR:
-    /// Auto is on, or no breakpoint lies ahead, and nobody turned auto off.
+    /// it reaches a merging step without stopping, and auto off is not holding landing.
     Run {
         step: String,
         merges: bool,

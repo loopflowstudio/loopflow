@@ -13,3 +13,5 @@ Updated during kickoff on 2026-12-25 after code and runtime probes. Questions 3,
 5. **A terminal whose relay dies without reporting `ended` keeps its screen** under `"Terminal disconnected."` with Reattach / reopen, the same as a reported end (concept review, 2026-12-25). Previously such exits freed the surface and showed a text excerpt. Reversible in `GhosttyMetalView.handleSurfaceClose`.
 
 6. **Desktop persistent line watches signal an outage in-band only**; `SessionTranscriptStore.reconnecting` is deleted rather than guarded. Rests on the ordering test in Pass 1; if it fails, keep the handler with the idempotence guard.
+
+7. Pass 2 follows docs/sessions.md for Session exits. Keep the screen and use the existing Chat switch to leave. There is no Session reopen action, and executing a fresh Session open could restart a provider. Shell gets New shell or Reattach. Rust supplies shell-specific status messages. Treat only an owner-specific not-found as ended, since a missing peer route does not establish an exit.

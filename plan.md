@@ -20,7 +20,7 @@ And the Rust relay check:
 
 ```bash
 env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') \
-  cargo test -p loopflow --test transport_tests shell_reconnect < /dev/null
+  cargo test -p loopflow --test transport_tests --test integration -- shell_reconnect a_resumed_relay_keeps_focus open_remote_workspace < /dev/null
 ```
 
 ### Interactive demo (Dev build + fixture server)
@@ -67,7 +67,7 @@ No new SQLite tables, migrations, wire DTOs, or domain types.
 | `GhosttyMetalView` (`serverConnection`, `connectionBar`, `handleSurfaceClose`, keyboard gates) | `GhosttyTerminalView.swift` | **survives** (reshaped) | Opens `ServerConnection` for both `.session` and `.shell`. **One lifetime rule: a surface lives until deliberate release** (leave the page, switch to Chat, Close shell, New shell, reopen, `detaching`). Every child exit, reported `ended` or not, keeps the screen; the existing `connectionBar` shows the relay's `ended` message or `"Terminal disconnected."` with one trailing action supplied by the pane. Permits Ghostty bindings when `!connectionAcceptsInput` under `toggle_readonly` without triggering interaction side effects or dismissing exited surfaces. |
 | `GhosttySurfacePool.hasSurface` | `GhosttyTerminalView.swift` | **survives** (reshaped) | Pure getter: a surface exists. No reaping side effect, no ended-vs-crashed branch. `hasRunningRelays` stays the liveness question for Quit. |
 | Companion `Reading` presenter | `Loopflow/Views/` (new, one small view) | **added** | The six companion panes each re-derive "callout above retained value; empty state only when `value == nil`". One view over `Reading<T>` owns that rule so a pane cannot blank on a failed reload by accident. |
-| `relay::view` & `connection::Status::connect` | `rust/.../transport/{relay,connection}.rs` | **survives** (reshaped) | Generalized with a reconnect connector closure and `requires_native_ready: bool` so local Session, remote Session (`conversation.rs`), and Desktop Shell (`server.rs`) share one reconnect loop. |
+| `relay::view` & `connection::Status::connect` | `rust/.../transport/{relay,connection}.rs` | **survives** (reshaped) | Generalized with `connection::Connector` so local Session, remote Session (`conversation.rs`), and Desktop Shell (`server.rs`) share one reconnect loop. |
 | `WorkChangesView`, `WorkSourceView`, `WorkFilesView`, `CompanionPages`, `WorkWorkflowView`, `WorkStore.runReads` | `Work*.swift`, `CompanionPages.swift`, `WorkflowHistory.swift` | **survives** (reshaped) | Preserve `Reading.value` across failed reloads (never reset to `.loading` once loaded, use `reading.failed(...)`, keep `runReads` while cached) and show `InlineCallout` above retained content. |
 | `SessionChatModel`, `SessionChatView`, `SessionContinuityController`, `WorkSessionHeader.viewers` | `Loopflow/`, `WorkSessionDeckView.swift` | **survives** | Existing chat stale banner, continuity draft notice, and `"Sized by … · N views"` stay as the canonical UI; verified across reconnect. |
 
@@ -75,9 +75,9 @@ No new SQLite tables, migrations, wire DTOs, or domain types.
 
 | Surface | Canonical source of truth | Absent / error meaning |
 |---|---|---|
-| Local Session TUI (`lf session resume`) | Held terminal in `terminal_holder` via `Registry`; `LF_SERVER_STATUS` reports connection + `native_ready` (`requires_native_ready: true`). | Server loss → `reconnecting` (8 backoffs) → `unavailable` + Retry; `Tag::Close` → `ended`; a relay that exits without reporting → `"Terminal disconnected."` + reopen. Either way the screen is kept until Chat switch / leave. Never starts a replacement provider. |
-| Remote Session TUI (`lf open --machine … --session … --here`) | Remote `terminal_holder` via local server's `session_ticket` + `redeem_terminal`; `requires_native_ready: true`. | Local server or peer loss → `reconnecting` via `session_ticket` (never `session_open`) → `unavailable` + Retry; `NotFound` → `ended`. |
-| Desktop Shell (`lf server shell`) | Held shell terminal in `terminal_holder` via `WorkspaceShellAttach` + `redeem_terminal`; `requires_native_ready: false` (ready on `Reply::Attached`). | Initial launch passes `--bootstrap` once (`WorkspaceShellStart`). Reconnect runs `WorkspaceShellAttach` only (never `WorkspaceShellStart`). `NotFound` → `ended` ("Shell ended" + "New shell", final screen kept). A relay that dies without reporting keeps its screen under `"Terminal disconnected."` + "Reattach". |
+| Local Session TUI (`lf session resume`) | Held terminal in `terminal_holder` via `Registry`; `LF_SERVER_STATUS` reports connection + `native_ready`. | Server loss → `reconnecting` (8 backoffs) → `unavailable` + Retry; `Tag::Close` → `ended`; a relay that exits without reporting → `"Terminal disconnected."`. Either way the screen is kept until Chat switch / leave. Never starts a replacement provider. |
+| Remote Session TUI (`lf open --machine … --session … --here`) | Remote `terminal_holder` via local server's `session_ticket` + `redeem_terminal`; waits for native readiness. | Local server or peer loss → `reconnecting` via `session_ticket` (never `session_open`) → `unavailable` + Retry; `NotFound` → `ended`. |
+| Desktop Shell (`lf server shell`) | Held shell terminal in `terminal_holder` via `WorkspaceShellAttach` + `redeem_terminal`; ready on `Reply::Attached`. | Initial launch passes `--bootstrap` once (`WorkspaceShellStart`). Reconnect runs `WorkspaceShellAttach` only (never `WorkspaceShellStart`). `NotFound` → `ended` ("Shell ended" + "New shell", final screen kept). A relay that dies without reporting keeps its screen under `"Terminal disconnected."` + "Reattach". |
 | Chat vs Work Session launches | `transport::session_kind` keeps `LaunchKind::WorkSession` whenever `LF_SERVER_STATUS` or `LF_VIEWER_STREAM` is set; CLI chat launches (`LF_SERVER_STATUS` unset) keep their direct terminal behavior untouched. | No change to CLI chat vs work session routing. |
 | Session Chat & Continuity | `SessionTranscriptStore` & `SessionContinuityController` over persistent `ServerClient.subscribe` (`SubscriptionFrame<T>`). | `Reading.failed` keeps `value`, shows `"As of …"` + Retry; clears automatically on reconnect. Draft stays in `SessionChatModel` (in memory). |
 | Session inventory & viewers | `WorkStore.projection` (`observeFleet`, `observeWorkTree`) + `WorkPage.readings` (`observeSession`, persistent). | Cached fleet marks `status.cachedAt != nil`, which disables starting new TUI/actions without dropping open surfaces or `readings[address]`. |
@@ -114,25 +114,10 @@ Explicitly excluded (follow-up / unowned):
 
 Pass 1 complete at `a698a27e7` — mounted Workspace TUI retains surface and focus, Desktop watches recover Session and Chat with a draft across private server replacement, and Mobile reconnect tests pass. Persistent streams deliver one outage per distinct reason before the fresh reading. The terminal tests in `WorkDesktopTerminalTests.swift` extend `WorkDesktopTests`.
 
-### Pass 2 — Rust + Swift: Shell & remote Session relays reconnect cleanly and keep ended screens readable
-- **Rust (`rust/loopflow-execution/src/transport/{connection,relay}.rs`, `rust/loopflow/src/lf/commands/{server,open/conversation}.rs`):**
-  - Generalize `connection::Status::connect` and `relay::view` with a reconnect connector (`FnMut() -> Result<UnixStream>`) and `requires_native_ready: bool`.
-  - Local Session (`attach_with_terminal`): unchanged (`registry::connect` + provider transition, `requires_native_ready: true`).
-  - Desktop Shell (`server.rs::shell`): when `LF_SERVER_STATUS` is set, reconnect via `WorkspaceShellAttach` + `redeem_terminal` (never re-running `WorkspaceShellStart`), `requires_native_ready: false` (marks ready on `Reply::Attached`). On `NotFound`, publish `status.ended(Some("Shell ended"))` and exit.
-  - Remote Session (`conversation.rs::RoutedTerminal::relay`): when `LF_SERVER_STATUS` is set, reconnect via `session_ticket` + `redeem_terminal` (never `session_open`), `requires_native_ready: true`. On `NotFound`, publish `status.ended(None)`.
-- **Swift (`GhosttyTerminalView.swift`, `WorkShellDock.swift`, `DesktopTerminalFixtures.swift`):**
-  - Open `ServerConnection` in `GhosttyMetalView.createSurface` for `.shell` as well as `.session`; delete dock-owned `ServerConnection` and `LF_SERVER_STATUS` env plumbing.
-  - Add one trailing action slot in `GhosttyMetalView.connectionBar`, supplied by the pane, shown whenever the child has exited: Shell → `"New shell"` after `ended`, `"Reattach"` otherwise; Session → its existing reopen.
-  - `GhosttyMetalView.handleSurfaceClose()` keeps the surface on every child exit (only the `detaching` branch frees), stays focusable (`acceptsFirstResponder` stays `true` while `connectionAcceptsInput` is `false` and `GhosttySurfacePool.inputView` still rejects input on an exited child), and shows the relay's `ended` message or `"Terminal disconnected."`. `GhosttySurfacePool.hasSurface(_:)` becomes a pure getter. Delete `.ghosttySurfaceClosed`, the screen excerpt read, and `GhosttySurfacePool.discard`.
-  - Update `WorkShellDockView` to read `deck.surfaces.connectionReading(for: terminal)` and keep `GhosttyTerminalView` mounted whenever `deck.surfaces.hasSurface(terminal)` (using `StateView` only when no surface exists).
-  - Update raw `.shell` test fixtures (`WorkFixtureTransport.shellAttachment`, `GhosttyTerminalInputTests`, `GhosttyModifierInputTests`, `TerminalFeedbackTests`) to send the 1-line `connected` status handshake just like `echoingSessionRelay` does for `.session`.
-- **Verify (fail-first):**
-  - Rust `transport_tests`: `lf server shell` with `LF_SERVER_STATUS` reconnects across server stop/restart without restarting the shell process, and reports `ended` when the shell exits.
-  - `WorkShellDockTests`: `reconnecting`, `unavailable`, `ended`, and a relay killed without reporting all keep the terminal view mounted with its screen readable; `"New shell"` replaces only the ended tab and frees the old surface; `"Reattach"` replaces the dead surface with a new viewer of the same shell.
+Pass 2 complete at `37c3034c9` and `9307c8ad6` — Shell and remote Session tickets reconnect to the same owner, and Ghostty retains exited screens. Four Rust tests and focused native Swift checks passed, including both Kitty modes and block copy. The exited key bypass is gone. Session exit stays actionless as documented. Shell offers Reattach on relay or status loss and New shell on confirmed end. Use `ServerConnectionTests.Relay(path:)` for controlled readings. Ghostty copy feedback requires a visible surface even in offscreen tests.
 
 ### Pass 3 — Paused/ended keyboard reading & Companion/File panes keep last good content
 - `GhosttyMetalView.performKeyEquivalent` & `keyDown`:
-  - Remove `|| exited` dismissal bypass in `keyDown`.
   - While `!connectionAcceptsInput`, allow `event.hasGhosttyBinding(in: surface)` to dispatch to `ghostty_surface_key` (protected by Ghostty's `toggle_readonly` PTY-write gate) without running `beginResponseObservation`, `programStatus.receive(.interaction)`, `clearBlockSelection`, or IME `interpretKeyEvents`. Keep text, IME, paste, `Clear`, and plain keys refused.
 - Companion & File panes: first add one small view over `Reading<T>` (callout + Retry above retained value; `StateView` only when `value == nil`) and render every pane below through it.
   - `WorkChangesView`: never reset `changes`/`patch` to `.loading` when `value` exists (for matching `path`); use `changes.failed(...)` / `patch.failed(...)`; render `InlineCallout` + Retry above retained `value`; keep `attempt` in `load(path)`'s task id so Refresh reloads the selected diff without blanking it.
@@ -167,7 +152,6 @@ For `ship-review`; none blocks this PR.
 - **`ServerWatchRetry.afterBaseline` has only Mobile callers after this PR** (`RemoteMobileClient.observe`, `RegistryQuery.served`). Collapsing to one persistent policy deletes the enum, `LineSubscription.onReconnect`, and `SessionLiveTailController`'s reconnect hook. Separate outcome: touches Mobile's renderer path, which the brief keeps unchanged.
 - **"Control held elsewhere" is a menu line** (`"Sized by … · N views"` in the pane options menu). Correct for a holder where every viewer types; whether it should be visible without opening a menu is a product call.
 - **`WorkPage.readings` holds bare `Session`, not `Reading<Session>`**; Session-pane staleness comes from the fleet report's `cachedAt`. Rename only.
-- **`requires_native_ready: bool`** is a caller-supplied fact because the holder cannot say "never has a native client". Goes away if the attach reply ever carries the terminal kind.
 - Note (speculative): `ServerSubscription` ends even a persistent stream when its 8-slot buffer drops an update during an outage.
 
 ## Docs
@@ -178,10 +162,3 @@ Edited in place before implementation:
 - `docs/sessions.md`
 - `docs/server.md`
 - `docs/troubleshooting.md`
-
-### Open questions from writing docs
-
-1. **Session TUI trailing action after relay exit (`ended` vs `"Terminal disconnected."`) and lost status socket (`"Connection status unavailable. Input paused."`):** Pass 2 specifies *"Session → its existing reopen"* for `GhosttyMetalView.connectionBar`'s trailing action slot, and the source-of-truth table lists `"Terminal disconnected." + reopen`. In `swift/LoopflowMac/`, however, `WorkSessionDeckView` has no existing reopen action (and the old `"Refresh session"` menu item was removed with the legacy repository window). Two choices to settle before Pass 2:
-   - When a Session TUI's relay exits unexpectedly (`"Terminal disconnected."`) or loses its status socket (`"Connection status unavailable. Input paused."`), should the bar show a **Reattach** button (minting a fresh viewer of the same Session without restarting the provider, matching Shell's **Reattach**)?
-   - When a Session TUI ends cleanly (`"Session ended."`), should the bar stay actionless (read/copy, then switch to **Chat** or leave the pane) or offer a button such as **Start again** / **Reopen** (matching iOS `TerminalView`'s `"Start it again"`)?
-2. **Shell fallback wording on `unavailable`:** `ServerConnectionReading.title` currently defaults `.unavailable` with `message == nil` to `"Session unavailable. Input paused; last screen may be stale."` Once `GhosttyMetalView` shares `ServerConnection` with `.shell`, should the Rust shell relay always supply a shell-specific message (e.g. `"Shell unavailable. Input paused; last screen may be stale."`) or should `ServerConnectionReading` format the fallback per terminal kind?

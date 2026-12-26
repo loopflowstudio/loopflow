@@ -403,6 +403,40 @@ struct SessionChatViewTests {
         _ = try view.inspect().find(text: "This Session ended with no recorded messages.")
     }
 
+    @Test func reconnectKeepsTheChatReaderAndFocusedDraft() async throws {
+        let model = SessionChatModel()
+        let rows = (1...75).map { item($0, .message(body: ChatText("Reading passage \($0)"))) }
+        let reading = Reading.available(ChatTranscript(source: .read, turns: rows.map { turn([$0]) }))
+        model.apply(reading, receivedAt: .now)
+        model.cite("Reading passage 1", source: rows[0].key)
+        model.draft = "Check @Sources/Transport.swift"
+        let window = host(SessionChatView(model: model, actions: actions()))
+        defer { window.contentView = nil }
+        try await settle(window, "live tail") { model.lastVisibleKey == rows.last?.key }
+        let editor = try #require(descendants(window.contentView, NSTextView.self).first {
+            SessionChatModel.isComposerResponder($0) && $0.isEditable
+        })
+        try #require(window.makeFirstResponder(editor))
+        try #require(model.scrollTranscript(for: .pageUp, in: window))
+        try await settle(window, "reading earlier rows") {
+            model.lastVisibleKey != nil && model.lastVisibleKey != rows.last?.key
+        }
+        let scroll = try #require(model.transcriptScroll.scrollView(in: window))
+        let offset = scroll.contentView.bounds.origin
+        let revision = model.timelineRevision
+        for frame in [reading.failed("Offline"), reading] {
+            _ = window.measureFrame { model.apply(frame, receivedAt: frame.current == nil ? nil : .now) }
+            #expect(model.timelineRevision == revision)
+            #expect(scroll.contentView.bounds.origin == offset)
+            #expect(window.firstResponder === editor)
+            #expect(model.composerDraft.attachments == [.quote(text: "Reading passage 1", source: rows[0].key)])
+            if frame.failure != nil {
+                editor.insertText(" again", replacementRange: NSRange(location: editor.string.utf16.count, length: 0))
+            }
+            #expect(model.draft == "Check @Sources/Transport.swift again")
+        }
+    }
+
     @Test func staleReadingRetainsRowsAndDraftButCannotSteer() throws {
         let model = SessionChatModel()
         model.draft = "keep this draft"

@@ -785,19 +785,33 @@ readiness and prints status JSON with the new `instance` ID, with or without
 
 ## Updates and disabled background access
 
+```text
+$ lf install
+3 live lf process(es) keep their binary through this install: 2 on Loopflow.app lf (0.17.0+a1b2c3d); 1 on lf-e4f5a6b (0.17.0+e4f5a6b)
+this install raises the store reader floor to work_owned_project_actions; listed older lf processes hand off at their next wake
+```
+
 `lf install` updates the Machine without ending compatible held conversations
-or running Flows. Existing agents keep their build. New conversations use the
-updated build. The supervisor runs `lf server run`.
+or running Flows. Scheduled updates (`com.loopflow.refresh` / cron) and typed
+`lf install` follow the same path and never wait for older `lf` processes to
+exit. Existing agents keep their build until their next hand-off or restart;
+new conversations use the updated build. The supervisor runs `lf server run`.
 
 An additive update restarts the server after migrating the store. An update
-that changes the planning protocol stops the server and prevents supervisor
-restarts before migration. Desktop shows **Reconnecting…** during the cutover.
-If the server was running, promotion waits for the selected build to answer
-and read the store. An inactive server stays off until needed.
+that changes the planning protocol or raises the store's minimum reader floor
+(`-- breaks:` or contract migrations) names the floor before promoting, stops
+the server, and prevents supervisor restarts before migration. Desktop shows
+**Reconnecting…** during the cutover while `lf holder run` keeps held terminals
+running. If the server was running, promotion waits for the selected build to
+answer and read the store. An inactive server stays off until needed.
 
 - If migration fails before commit, promotion restores the prior installation
   and resumes its server if it was running.
 - If the update is interrupted, run `lf install` to finish recovery.
+- If a running server ever meets a store whose reader floor it cannot satisfy
+  (for example, after an interrupted update), it leaves held agents running
+  and steers queued, logs a message naming `lf install server`, and stops
+  itself rather than killing live conversations.
 - If replacement startup fails after commit, the new build stays selected.
   Inspect `lf server status`, then run `lf install server` to retry.
 

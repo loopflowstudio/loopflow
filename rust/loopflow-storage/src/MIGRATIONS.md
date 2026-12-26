@@ -35,4 +35,6 @@ For example, a contract with `-- expand: retire_step6_remnants` can drop `dashbo
 
 Plain readers, including unmigrated opens, check only reader floors. Pooled readers repeat that check when the ledger changes. Validated readers and writers also check the schema and pending migrations.
 
+`lf install` fences `lf server` before applying any migration that sets a `reader_floor` (both `-- breaks:` and `-- expand:` contracts), then starts the new server after commit. Long-lived `lf` processes (`lf server` and direct `agy` chats) check `reader_floor` before stopping a live provider: an `agy` chat hands off to the installed `lf` on wake (or leaves `agy` running if no newer build is installed), and an unfenced stale `lf server` leaves held agents running, keeps steers queued, and stops with a log line naming `lf install server`.
+
 `lf doctor --json` reports refusals in `store.migration_error`. Promotion rejects a candidate behind the store even after an additive upgrade.

@@ -33,13 +33,13 @@ const ENDING: Duration = Duration::from_secs(1);
 
 /// Start the Machine's single store-watching thread for recovery and steer/Task
 /// update wakes. It runs as long as the server.
-pub(super) fn start(terminals: Option<Arc<Registry>>, stop: CancellationToken) {
+pub(super) fn start(hosted: Arc<super::HostedSessions>, stop: CancellationToken) {
     let path = loopflow_execution::store::default_db_path();
     let changes = loopflow_storage::changes::StoreChanges::watch(&path);
     let spawned = std::thread::Builder::new()
         .name("recovery-wake".into())
         .spawn(move || {
-            loopflow_execution::journal::request::isolate(|| watch(path, changes, terminals, stop));
+            loopflow_execution::journal::request::isolate(|| watch(path, changes, hosted, stop));
         });
     if let Err(error) = spawned {
         tracing::warn!(
@@ -52,9 +52,10 @@ pub(super) fn start(terminals: Option<Arc<Registry>>, stop: CancellationToken) {
 fn watch(
     path: std::path::PathBuf,
     mut changes: loopflow_storage::changes::StoreChanges,
-    terminals: Option<Arc<Registry>>,
+    hosted: Arc<super::HostedSessions>,
     stop: CancellationToken,
 ) {
+    let terminals = hosted.terminals();
     let mut recovery = Watcher::default();
     let mut idle = super::idle_shutdown::Watcher::default();
     let mut wake = super::wake::Watcher::new(loopflow_execution::store::lf_home_dir());
@@ -62,17 +63,17 @@ fn watch(
         if path.exists() {
             let pass = (|| -> Result<()> {
                 let store = loopflow_execution::store::open_sqlite(&path)?;
-                if let Some(terminals) = terminals.as_deref() {
+                if let Some(terminals) = terminals {
                     recovery.read_with(&store, terminals)?;
                 }
-                wake.read(&store, terminals.as_deref())?;
-                if let Some(terminals) = terminals.as_deref() {
+                wake.read(&store, terminals)?;
+                if let Some(terminals) = terminals {
                     idle.read(&store, terminals);
                 }
                 Ok(())
             })();
             if let Err(error) = pass {
-                if super::stop_if_stale(&stop, &error) {
+                if hosted.stop_if_stale(&error) {
                     return;
                 }
                 tracing::warn!(%error, "recovery/wake pass failed");

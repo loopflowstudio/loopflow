@@ -21,11 +21,20 @@ use loopflow_storage::sqlite::SqliteStore;
 #[derive(Debug, Default)]
 pub(crate) struct HostedSessions {
     pub(super) terminals: Option<Arc<Registry>>,
+    pub(super) stale: tokio::sync::Notify,
     pub(crate) continuity: super::continuity::SessionContinuityStore,
     pub(super) live_tail: Arc<super::live_tail::LiveTailStore>,
 }
 
 impl HostedSessions {
+    pub(super) fn stop_if_stale(&self, error: &anyhow::Error) -> bool {
+        if !super::reader_floor_unmet(error) {
+            return false;
+        }
+        self.stale.notify_one();
+        true
+    }
+
     pub(crate) fn terminals(&self) -> Option<&Registry> {
         self.terminals.as_deref()
     }
@@ -68,14 +77,8 @@ pub(super) fn start(
     progress: &(dyn Fn(String) + Sync),
 ) -> Result<TerminalId> {
     let _launch = session::lock_session_process(&start.session)?;
-    start_locked(
-        &open_launch_store()?,
-        terminals,
-        start,
-        progress,
-        None,
-        None,
-    )
+    let store = open_launch_store()?;
+    start_locked(&store, terminals, start, progress, None, None)
 }
 
 pub(crate) fn switch_agent(

@@ -236,9 +236,9 @@ server keeps speaking to it. Installed files and already-running processes can
 therefore report different builds during an update. The switch retains prior
 published artifacts for [installation recovery](../docs/dev/machines.md#one-main-machine).
 
-A planning protocol change or a migration that raises the store's minimum reader
-floor stops the Machine server before migration and holds both Machine locks
-until the candidate is selected. Additive updates restart the server after
+If the planning protocol changes or a migration sets a reader floor,
+`lf install` stops the server before migration and holds both Machine locks
+until it selects the candidate. Additive updates restart the server after
 migration. See [server updates and recovery](../docs/server.md#updates-and-disabled-background-access).
 
 Installation schedules `lf install` daily with launchd or cron, keeping any

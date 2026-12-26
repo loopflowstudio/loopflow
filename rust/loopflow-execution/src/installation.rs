@@ -396,16 +396,19 @@ pub fn pending_server_upgrade(store: &Path) -> Result<Option<ServerUpgrade>> {
     if !path_exists(store)? {
         return Ok(None);
     }
-    let connection = rusqlite::Connection::open_with_flags(
+    let mut connection = rusqlite::Connection::open_with_flags(
         store,
         OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
     )?;
-    let snapshot = connection.unchecked_transaction()?;
+    let snapshot = connection.savepoint()?;
     let Some(epoch) = migrations::store_planning_epoch(&snapshot)? else {
         return Ok(None);
     };
     let target_planning_epoch = migrations::catalog_planning_epoch();
-    let floor = migrations::pending_reader_floor(&migrations::build(), &snapshot)?;
+    let floor = migrations::pending_install_migrations(&snapshot)?
+        .iter()
+        .rev()
+        .find_map(migrations::Migration::reader_floor);
     Ok(
         (epoch < target_planning_epoch || floor.is_some()).then(|| ServerUpgrade {
             target_planning_epoch,

@@ -172,28 +172,18 @@ start in a holder on the new build, and each old holder exits a minute after
 its last conversation ends. While the server is away, the holder buffers the
 newest 2 MiB of output per conversation.
 
-Schema-floor upgrades (`-- breaks:` or contract migrations that raise the
-store's minimum reader floor) keep both held work sessions and direct
-Antigravity chats alive:
+Some updates require a newer build of `lf` to read the database. When an
+update sets this reader floor, the [server stops before migration](server.md#updates-and-disabled-background-access).
+The holder keeps the agent running and pending steers stay queued.
 
-- **Held work sessions:** `lf install` stops the prior server before migrating
-  and starts the updated server after commit, while `lf holder run` keeps every
-  held agent running. If an older server still meets a raised reader floor
-  (for example, after an interrupted install), it leaves running agents
-  untouched and steers queued, records no start failure, and stops itself with
-  a log line naming `lf install server`.
-- **Direct Antigravity chats (`lf -a agy`, `lf --work …`):** on the next steer
-  wake after a floor-raising install, the older `lf` parent stops `agy`
-  cleanly, leaves the steer queued in SQLite, and hands the terminal directly
-  to the installed `lf` (`lf session resume <id>`), which resumes the same
-  thread with the steer and records no start failure. On additive updates, the
-  chat cycles in place without handing off. If the installed `lf` is still the
-  same older build, the chat leaves `agy` running with a warning instead of
-  stopping it.
+In a direct Antigravity chat (`lf -a agy`), the next steer wakes the same
+thread. If the chat's `lf` can no longer read the store, it hands the terminal
+and queued steer to the installed `lf` with `lf session resume <id>`. If it
+cannot verify a different build, it warns and leaves `agy` running.
 
 | Event | Running agents | Open views |
 |---|---|---|
-| `lf install` (additive or schema-floor), `lf server restart`, or server crash | Keep running (direct `agy` chats hand off to the installed `lf` on next steer wake after a floor raise) | Pause, then catch up from buffered output |
+| `lf install`, `lf server restart`, or server crash | Keep running | Pause, then catch up from buffered output |
 | Agent process killed | That agent ends; attended manual Task conversations restart automatically | Report exit, then reconnect |
 | Holder killed or reboot | End; attended manual Task conversations and recoverable Runs restart automatically | Close / reconnect |
 

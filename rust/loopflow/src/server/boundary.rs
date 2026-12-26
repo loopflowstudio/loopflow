@@ -272,7 +272,7 @@ fn reset_draft(
 pub(super) fn after(
     after: After,
     terminals: Option<Arc<Registry>>,
-    stop: &tokio_util::sync::CancellationToken,
+    hosted: &super::HostedSessions,
 ) {
     let session = match &after {
         After::TurnEnd(ended) => ended
@@ -293,7 +293,7 @@ pub(super) fn after(
         }
     });
     if let Err(error) = ran {
-        if super::stop_if_stale(stop, &error) {
+        if hosted.stop_if_stale(&error) {
             return;
         }
         tracing::warn!(?session, error = %format!("{error:#}"), "boundary follow-up failed");

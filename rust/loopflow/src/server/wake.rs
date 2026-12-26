@@ -1148,6 +1148,7 @@ mod tests {
                 }
                 WakeRace::Upgrade => {
                     use crate::server::boundary::{self, After};
+                    use futures_util::FutureExt;
                     assert_eq!(
                         registry.cycle_readiness(&terminal, child.pid).unwrap(),
                         loopflow_execution::transport::registry::CycleReadiness::Ready
@@ -1167,13 +1168,13 @@ mod tests {
                     )
                     .unwrap_err();
                     assert!(crate::server::reader_floor_unmet(&error), "{error:#}");
-                    let stop = tokio_util::sync::CancellationToken::new();
+                    let hosted = crate::server::HostedSessions::default();
                     boundary::after(
                         After::Reachable(session.clone()),
                         Some(registry.clone()),
-                        &stop,
+                        &hosted,
                     );
-                    assert!(stop.is_cancelled());
+                    assert!(hosted.stale.notified().now_or_never().is_some());
                     assert!(store.has_steers_to_wake(session, false).unwrap());
                 }
             }

@@ -1089,7 +1089,7 @@ fn insert_applied_migration(
         )?;
     }
     // Additive rows default to NULL. All marked migrations follow the column addition.
-    if let Some(floor) = super::migration_catalog::reader_floor(migration.version, migration.sql) {
+    if let Some(floor) = migration.reader_floor() {
         conn.execute(
             "UPDATE schema_migrations SET reader_floor = ?1 WHERE version = ?2",
             (floor, migration.version),
@@ -1430,19 +1430,6 @@ pub fn pending_install_migrations(
         )));
     }
     Ok(pending)
-}
-
-/// Last reader requirement this promotion would record, even if the tail is additive.
-pub fn pending_reader_floor(
-    build: &MigrationBuild,
-    conn: &rusqlite::Connection,
-) -> StoreResult<Option<&'static str>> {
-    _read_snapshot(conn, |conn| {
-        Ok(pending_install_migrations(build, conn)?
-            .iter()
-            .rev()
-            .find_map(|m| super::migration_catalog::reader_floor(m.version, m.sql)))
-    })
 }
 
 /// One row, however many tables: every open asks this, so it never lists them.

@@ -596,43 +596,28 @@ const CHAT_WAKE_GRACE: std::time::Duration = std::time::Duration::from_secs(10);
 pub(super) struct ChatWake {
     listener: UnixListener,
     directory: tempfile::TempDir,
+    pending: Option<ChatWakeRequest>,
 }
 
-pub(super) struct ChatOpening {
-    pub thread: Option<AgentSessionId>,
-    pub steers: crate::steer::ClaimedSteers,
-    reply: Option<UnixStream>,
-}
-
-impl ChatOpening {
-    pub fn started(&self) {
-        if let Some(mut reply) = self.reply.as_ref() {
-            let _ = reply.write_all(b"started\n");
-            let _ = reply.shutdown(std::net::Shutdown::Write);
-        }
-    }
-}
-
+#[derive(Debug)]
 pub(super) enum ChatWakeTarget {
-    Cycle(ChatOpening),
-    Resume {
-        cli: PathBuf,
-        reply: Option<UnixStream>,
+    Cycle {
+        thread: Option<AgentSessionId>,
+        steers: crate::steer::ClaimedSteers,
     },
+    Resume(PathBuf),
 }
 
-pub(super) struct ChatWakeRequest {
-    pub target: ChatWakeTarget,
+#[derive(Debug)]
+struct ChatWakeRequest {
+    target: ChatWakeTarget,
+    reply: Option<UnixStream>,
     kill_at: Option<Instant>,
 }
 
 impl ChatWakeRequest {
-    pub fn cycling(&mut self) {
-        let reply = match &mut self.target {
-            ChatWakeTarget::Cycle(opening) => &mut opening.reply,
-            ChatWakeTarget::Resume { reply, .. } => reply,
-        };
-        if let Some(mut reply) = reply.take() {
+    fn cycling(&mut self) {
+        if let Some(mut reply) = self.reply.take() {
             let _ = reply.write_all(b"cycling\n");
         }
     }
@@ -659,7 +644,30 @@ impl ChatWake {
         Ok(Self {
             listener,
             directory,
+            pending: None,
         })
+    }
+
+    pub fn target(&self) -> Option<&ChatWakeTarget> {
+        self.pending.as_ref().map(|request| &request.target)
+    }
+
+    pub fn started(&mut self, owner: &Recording) {
+        let Some(request) = self.pending.take() else {
+            return;
+        };
+        let _ = owner
+            .store
+            .record_start_failure(&owner.session.as_str().into(), None);
+        if let Some(mut reply) = request.reply {
+            let _ = reply.write_all(b"started\n");
+        }
+    }
+
+    pub fn cycling(&mut self) {
+        if let Some(request) = &mut self.pending {
+            request.cycling();
+        }
     }
 
     pub fn publish(&self, owner: &Recording) -> Result<crate::steer::SteerAdapter> {
@@ -674,14 +682,13 @@ impl ChatWake {
     }
 
     pub fn poll(
-        &self,
+        &mut self,
         owner: &Recording,
         adapter: &crate::steer::SteerAdapter,
         cwd: &Path,
         child: u32,
-        replacement: &mut Option<ChatWakeRequest>,
     ) -> Result<()> {
-        if let Some(request) = replacement {
+        if let Some(request) = &mut self.pending {
             request.expire(child, Instant::now());
         }
         let mut reply = match self.listener.accept() {
@@ -689,7 +696,7 @@ impl ChatWake {
             Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => return Ok(()),
             Err(error) => return Err(error.into()),
         };
-        if replacement.is_some() {
+        if self.pending.is_some() {
             reply.write_all(b"cycling\n")?;
             return Ok(());
         }
@@ -706,11 +713,7 @@ impl ChatWake {
                     return Ok(());
                 };
                 crate::agent::validate_terminal_turn(&steers.text)?;
-                ChatWakeTarget::Cycle(ChatOpening {
-                    thread,
-                    steers,
-                    reply: Some(reply),
-                })
+                ChatWakeTarget::Cycle { thread, steers }
             }
             Err(error @ crate::store::StoreError::ReaderFloorUnmet { .. }) => {
                 let cli = crate::os_process::resolve_lf_binary()?;
@@ -730,10 +733,7 @@ impl ChatWake {
                 {
                     return Ok(());
                 }
-                ChatWakeTarget::Resume {
-                    cli,
-                    reply: Some(reply),
-                }
+                ChatWakeTarget::Resume(cli)
             }
             Err(error) => return Err(error.into()),
         };
@@ -741,8 +741,9 @@ impl ChatWake {
         if unsafe { libc::kill(child as libc::pid_t, libc::SIGTERM) } < 0 {
             return Err(std::io::Error::last_os_error().into());
         }
-        *replacement = Some(ChatWakeRequest {
+        self.pending = Some(ChatWakeRequest {
             target,
+            reply: Some(reply),
             kill_at: Some(Instant::now() + 2 * CHAT_WAKE_GRACE),
         });
         Ok(())

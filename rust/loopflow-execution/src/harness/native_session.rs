@@ -7,7 +7,7 @@ use std::fs::File;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 
-use super::antigravity::{ChatWake, ChatWakeRequest};
+use super::antigravity::{ChatWake, ChatWakeTarget};
 use super::provider_launch::LaunchContext;
 use super::{Launch, Start};
 use crate::agent::missing_agent_message;
@@ -683,11 +683,11 @@ fn run_client(
     launch: &Launch<'_>,
     client: Prepared,
     context: &LaunchContext,
-    mut launch_lock: Option<File>,
+    launch_lock: Option<File>,
     capture: Option<&LfProcessRuntime>,
     progress: &mut crate::startup::Startup,
 ) -> Result<NativeOutcome> {
-    let wake = if launch.harness.kind() == loopflow_harness::HarnessKind::Antigravity
+    let mut wake = if launch.harness.kind() == loopflow_harness::HarnessKind::Antigravity
         && launch.kind == LaunchKind::Chat
         && launch.config.conversation_context.is_some()
         && context.steers.is_none()
@@ -700,56 +700,61 @@ fn run_client(
     } else {
         None
     };
-    let Some(wake) = wake else {
-        return run_provider(launch, client, &context.home, launch_lock, progress, None)
-            .map(|(outcome, _)| outcome);
-    };
-    let mut initial = Some(client);
+    let mut result = run_provider(
+        launch,
+        client,
+        &context.home,
+        launch_lock,
+        progress,
+        wake.as_mut(),
+    );
+    let Some(mut wake) = wake else { return result };
     let mut owner = launch.recording.clone();
     let mut config = launch.config.clone();
-    let mut opening: Option<ChatWakeRequest> = None;
-    let result = loop {
-        let next = Launch {
-            config: &config,
-            recording: &owner,
-            start: opening.as_ref().map_or(launch.start, |request| {
-                Start::from_thread(request.thread.as_ref())
-            }),
-            ..*launch
-        };
-        let client = match initial.take().map_or_else(
-            || {
-                let mut context = LaunchContext::current(&context.cwd);
-                context.steers = opening.as_ref().map(|request| request.steers.clone());
-                prepare_terminal_client(&next, &context)
-            },
-            Ok,
-        ) {
-            Ok(client) => client,
-            Err(error) => break Err(error),
-        };
-        let answer = run_provider(
-            &next,
-            client,
-            &context.home,
-            launch_lock.take(),
-            progress,
-            Some((&wake, opening.as_ref())),
-        );
-        let (status, request) = match answer {
-            Ok((status, Some(request))) => (status, request),
-            Ok((status, None)) => break Ok(status),
-            Err(error) => break Err(error),
+    while let Ok(status) = &result {
+        if status.interrupted || crate::agent::interrupted() {
+            break;
+        }
+        let (thread, steers) = match wake.target() {
+            None => break,
+            Some(ChatWakeTarget::Resume(cli)) => {
+                let mut command = std::process::Command::new(cli);
+                command
+                    .current_dir(&context.cwd)
+                    .args(["session", "resume", &owner.session]);
+                // The server holds the launch lock until it gets this reply.
+                wake.cycling();
+                drop(wake);
+                return Err(command.exec().into());
+            }
+            Some(ChatWakeTarget::Cycle { thread, steers }) => (thread.clone(), steers.clone()),
         };
         if let Err(error) = replace_chat_provider(&mut owner, &mut config, capture) {
             let _ = owner
                 .store
                 .record_start_failure(&owner.session.as_str().into(), Some(&format!("{error:#}")));
             tracing::warn!(%error, session = %owner.session, "Antigravity chat could not reopen for its steer");
-            break Ok(status);
+            break;
         }
-        opening = Some(request);
-    };
+        let mut next_context = LaunchContext::current(&context.cwd);
+        next_context.steers = Some(steers);
+        let next = Launch {
+            config: &config,
+            recording: &owner,
+            start: Start::from_thread(thread.as_ref()),
+            ..*launch
+        };
+        result = prepare_terminal_client(&next, &next_context).and_then(|client| {
+            run_provider(
+                &next,
+                client,
+                &context.home,
+                None,
+                progress,
+                Some(&mut wake),
+            )
+        });
+    }
     if owner.attachment != launch.recording.attachment {
         let outcome = result
             .as_ref()
@@ -799,9 +804,8 @@ fn run_provider(
     home: &Path,
     launch_lock: Option<File>,
     progress: &mut crate::startup::Startup,
-    wake: Option<(&ChatWake, Option<&ChatWakeRequest>)>,
-) -> Result<(NativeOutcome, Option<ChatWakeRequest>)> {
-    let (wake, opening) = wake.map_or((None, None), |(wake, opening)| (Some(wake), opening));
+    wake: Option<&mut ChatWake>,
+) -> Result<NativeOutcome> {
     let environment = &launch.config.env;
     let program = launch.harness.kind().as_str();
     let cwd = client.launch.cwd.clone();
@@ -884,20 +888,13 @@ fn run_provider(
     }
     drop(launch_lock);
     let pid = child.id();
-    let wake = wake.and_then(|wake| match wake.publish(attachment) {
-        Ok(adapter) => Some((wake, adapter)),
-        Err(error) => {
+    let mut wake = wake.and_then(|wake| {
+        let adapter = wake.publish(attachment).inspect_err(|error| {
             tracing::warn!(%error, "Antigravity chat wake socket unrecorded");
-            None
-        }
+        });
+        wake.started(attachment);
+        Some((wake, adapter.ok()?))
     });
-    if let Some(opening) = opening {
-        let _ = attachment
-            .store
-            .record_start_failure(&attachment.session.as_str().into(), None);
-        opening.started();
-    }
-    let mut replacement: Option<ChatWakeRequest> = None;
     // A client's conversation can move to another attachment; this client then
     // stops, so only one writes to it.
     let client_pid = owned.is_none().then_some(pid);
@@ -909,8 +906,8 @@ fn run_provider(
         if let Some(title) = &mut client.title {
             title.refresh();
         }
-        if let Some((wake, adapter)) = &wake {
-            if let Err(error) = wake.poll(attachment, adapter, &cwd, pid, &mut replacement) {
+        if let Some((wake, adapter)) = &mut wake {
+            if let Err(error) = wake.poll(attachment, adapter, &cwd, pid) {
                 tracing::warn!(%error, "Antigravity chat wake could not start");
             }
         }
@@ -932,17 +929,25 @@ fn run_provider(
         }
     };
     // An armed wake sent SIGTERM itself. Other terminal signals still end the chat.
-    let wake_signal = replacement.as_ref().map(|_| libc::SIGTERM);
+    let replacement = wake.and_then(|(wake, _)| wake.target());
+    let wake_signal = replacement.map(|_| libc::SIGTERM);
     let interrupted = (foreground.is_some() || wake_signal.is_some())
         && crate::os_process::foreground::interrupted(&status, wake_signal);
-    let outcome = observe_exit(Some(attachment), owned.is_none(), status, interrupted);
+    // Leave the incompatible ledger untouched. The new process image
+    // observes the old child's death under the attachment fence.
+    let handoff = matches!(replacement, Some(ChatWakeTarget::Resume(_)));
+    let outcome = observe_exit(
+        (!handoff).then_some(attachment),
+        owned.is_none(),
+        status,
+        interrupted,
+    );
     if let (Some(path), Some(capture_dir)) = (&reported_thread, capture_dir.as_deref()) {
         if let Err(error) = record_reported_thread(path, capture_dir) {
             tracing::warn!(%error, "{program} reported no conversation; it cannot be resumed");
         }
     }
-    let replacement = replacement.filter(|_| !outcome.interrupted && !crate::agent::interrupted());
-    Ok((outcome, replacement))
+    Ok(outcome)
 }
 
 /// Record the thread a bare launch's start hook reported as the conversation

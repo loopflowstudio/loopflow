@@ -926,13 +926,25 @@ mod landing_tests {
         let graph = CapturedGraph::load("post-land", repo.path())
             .unwrap()
             .unwrap();
-        let off = Some(AutoState::Off);
+        let off = Some(&loopflow_storage::sqlite::Auto {
+            state: AutoState::Off,
+            at: 42,
+            by: loopflow_storage::process::Starter::Person { name: None },
+        });
         for (step, ships) in [("reflect", false), ("land", false), ("qa", true)] {
             let cursor = graph.find(step).unwrap().cursor();
             assert_eq!(
                 graph.ships_before_review("start", Some(&cursor), off, command_merges),
                 ships,
                 "{step}"
+            );
+        }
+        let mut cursor = graph.find("land").unwrap().cursor();
+        for (reviewed, ships) in [(41, false), (42, true)] {
+            cursor.reviewed_off_at = Some(reviewed);
+            assert_eq!(
+                graph.ships_before_review("start", Some(&cursor), off, command_merges),
+                ships
             );
         }
         assert!(!graph.ships_before_review("land", None, off, command_merges));

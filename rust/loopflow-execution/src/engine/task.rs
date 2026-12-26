@@ -1,12 +1,10 @@
 //! The `task` namespace's core loop: run, auto, steer, report, wait and
 //! interrupt a Task, and claim or unassign it.
 //!
-//! A run and an auto on outlive the request that starts them. From a terminal the
-//! `lf` process is their carrier; a served request has none, so [`run`] and
-//! [`auto_on`] start the same command detached ([`super::launch`]) and return the
-//! result it reports, the value its CLI spelling prints with `--json`. Each
-//! runs here: the caller sends a Task another Machine runs to that Machine,
-//! whose server starts it with the `environment` the sender carried.
+//! In a terminal, `lf` carries the Run. For a served request, [`run`] starts
+//! the command detached on the Task's Machine with the caller's environment
+//! and returns the same result the CLI prints with `--json`. [`auto_on`]
+//! calls [`run`] only when the Task needs a new carrier.
 
 use super::steer::{SteerDelivery, SteerReached, SteerReceipt};
 use std::path::{Path, PathBuf};
@@ -157,63 +155,27 @@ pub fn admit(
     launch::start_with(checkout.as_path(), &args, environment)
 }
 
-/// `work.auto`: turn auto on and start the Task's run detached. A live run
-/// carries on and a finished one stays finished; either way this returns the Task's Run status.
-pub fn auto_on(
-    directory: &Path,
-    issue: &str,
-    environment: &[(String, String)],
-    merges: fn(&[String]) -> bool,
-) -> Result<TaskRun> {
-    use crate::ops::task::auto::Settled;
-    let settled = crate::ops::task::auto::on_before_run(issue, merges)
+/// Turn auto on and start the Task detached unless its Run is live or finished.
+pub fn auto_on(directory: &Path, issue: &str, environment: &[(String, String)]) -> Result<()> {
+    let should_start = crate::ops::task::auto::on_before_run(issue)
         .map_err(written)?
         .ok_or_else(|| missing(issue))?;
-    match settled {
-        None => {
-            let request = TaskRunRequest {
-                graph: None,
-                from: None,
-                agent: None,
-                approve: false,
-                at_arrival: None,
-                decision: None,
-                reason: None,
-            };
-            run(directory, issue, &request, environment).map_err(Error::after_write)
-        }
-        Some(Settled::Ended(task)) => Ok(TaskRun::Ended {
-            issue: task.identifier,
-        }),
-        Some(Settled::Running {
-            task,
-            run,
-            merges,
-            graph_process,
-        }) => {
-            let store = crate::runtime::block_on(crate::store::open_existing_store())
-                .map_err(written)?
-                .ok_or_else(|| missing(issue))?;
-            let run_id = store
-                .sqlite
-                .run_id_for_attempt(&graph_process)
-                .map_err(written)?
-                .ok_or_else(|| missing(issue))?;
-            let log = crate::process::launch_log::graph_log_path(graph_process.as_str());
-            Ok(TaskRun::Running {
-                issue: task.identifier,
-                run,
-                merges,
-                run_id,
-                graph_process,
-                log: Some(log),
-            })
-        }
+    if should_start {
+        let request = TaskRunRequest {
+            graph: None,
+            from: None,
+            agent: None,
+            approve: false,
+            at_arrival: None,
+            decision: None,
+            reason: None,
+        };
+        run(directory, issue, &request, environment).map_err(Error::after_write)?;
     }
+    Ok(())
 }
 
-/// `work.auto`: turn the Task's auto setting off. Nothing is killed: the run waits at its next breakpoint or
-/// merging step until `work.auto` turns auto on again.
+/// Turn auto off and require a checkpoint review before merging.
 pub fn auto_off(issue: &str, reason: Option<&str>) -> Result<AutoOff> {
     let (issue, was_on) = crate::ops::task::auto::off(issue, reason)
         .map_err(written)?

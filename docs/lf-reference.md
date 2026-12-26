@@ -197,10 +197,12 @@ For a primary Run you can also use `lf run <work>` or jump with
 `lf run <work> --from <step>`. Use `--reason` to steer a retry.
 `@N`, `--generation`, and `--decision` apply only to waiting checkpoints.
 
-To allow or hold automatic checkpoint continuation and merge, use
+To control automatic checkpoint continuation and merge, use
 `lf work update <work> --auto on|off [--reason TEXT]` (`--auto on` writes the
-mark without starting a Run; `--auto off` also disarms any auto-merge armed on
-GitHub, and `lf run pause <run-id>` disarms without writing a hold mark).
+mark without starting a Run; `--auto off` disarms any auto-merge armed on GitHub
+and requires taking a checkpoint yourself before merging — without one, the Run
+waits before `land` until `--auto on` or `lf run <work> --from <checkpoint>`.
+`lf run pause <run-id>` disarms auto-merge without writing an auto-off mark).
 
 ## Waiting inbox (`lf ready`) and Machines (`lf machine`)
 
@@ -263,7 +265,7 @@ lf config show|get|set|unset|explain|catalog|user
 lf repo [--bind <ID> | --relocate <ID>]      # inspect or bind this checkout's repository identity
 lf repo path|tracker|ci                      # checkout path, hub/tracker status, and CI repair summary
 lf repo survival [--since D] [--ref REF]     # merged-PR line survival at 7/30/90d, fates, and per-Flow medians
-lf repo tracker claim [<TEAM> | --create <NAME> --key <KEY>]  # claim or create a Linear Team for this repo
+lf repo tracker connect [<PROVIDER>] [<TEAM> | --create <NAME> --key <KEY>]  # connect Linear or Asana (--create is Linear-only)
 lf repo reconcile --db <COPY> --peer-db <PEER> --from <ID> --to <ID> [--backup <PATH>] [--dry-run]
                   [--preserve-spoke-abandonment <WORK_ID> | --reoffer-spoke-fields <HUB_BACKUP> [--confirm-spoke-cancellation <WORK_ID>]]
 ```

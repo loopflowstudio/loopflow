@@ -779,20 +779,13 @@ pub(crate) async fn task_work_status(store: &Store, task: &Task) -> OpsResult<Wo
 pub enum TaskRunStart {
     /// A run of the Task's Graph from this step; the caller starts it as
     /// `lf --work ISSUE flow run`. With `merges`, the run may merge the PR:
-    /// Auto is on, or no breakpoint lies ahead, and nobody turned auto off.
+    /// it reaches a merging step without stopping, and auto off is not holding landing.
     Run {
         step: String,
         merges: bool,
         interrupt_cursor: i64,
     },
     Waiting(String),
-    /// A person asked for auto while the Task's run was live: auto is on, and
-    /// that run carries on.
-    Live {
-        run: String,
-        merges: bool,
-        graph_process: loopflow_model::id::LfProcessId,
-    },
     /// Nothing remained: the Task reached `end`.
     Ended,
 }
@@ -1060,7 +1053,7 @@ pub(super) fn select_task_run<'a>(
 ) -> OpsResult<TaskRunSelection> {
     let saved =
         crate::store::task_work::task_graph_row(&store.sqlite, &task.id).map_err(task_error)?;
-    select_task_run_at(store, task, definitions, options, merges, saved)
+    select_task_run_at(store, task, definitions, options, merges, saved, None)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1071,6 +1064,7 @@ pub(super) fn select_task_run_at<'a>(
     options: &TaskProcessOptions,
     merges: fn(&[String]) -> bool,
     current: Option<crate::store::task_work::TaskGraphRow>,
+    answerer: Option<loopflow_model::contract::CheckpointParty>,
 ) -> OpsResult<TaskRunSelection> {
     use crate::task_graph::{END, START};
     let issue = &task.identifier;
@@ -1167,7 +1161,15 @@ pub(super) fn select_task_run_at<'a>(
                 None => return Err(task_error("saved cursor is outside its captured graph")),
             }
         }
-        (None, None, Some(arrival)) => continue_from_breakpoint(graph, arrival, options, reason)?,
+        (None, None, Some(arrival)) => {
+            use loopflow_model::contract::CheckpointParty;
+            let off = row.and_then(|row| row.auto.as_ref()).filter(|mark| mark.state == loopflow_storage::sqlite::AutoState::Off);
+            let reviewed = match (off, answerer) {
+                (Some(mark), Some(by)) if by == CheckpointParty::Person || by == store.sqlite.checkpoint_addressee(&task.id).map_err(task_error)? => Some(mark.at),
+                _ => None,
+            };
+            continue_from_breakpoint(graph, arrival, options, reason, reviewed)?
+        }
         (None, None, None) if step == START => graph.find(START).map(RunStart::from),
         (None, None, None) if step == END => {
             return Err(task_error(format!(
@@ -1197,11 +1199,12 @@ fn continue_from_breakpoint(
     arrival: &crate::store::task_work::BreakpointArrival,
     options: &TaskProcessOptions,
     reason: Option<&str>,
+    reviewed: Option<i64>,
 ) -> OpsResult<Option<RunStart>> {
     let cursor = arrival
         .cursor
         .clone()
-        .continue_from_breakpoint(&graph.steps, options.decision, reason)
+        .continue_from_breakpoint(&graph.steps, options.decision, reason, reviewed)
         .map_err(task_error)?;
     Ok(graph
         .place_of(&cursor)

@@ -11,7 +11,7 @@
 //! an isolated snapshot, resolves every placed open Work's
 //! executable lifecycle, and renders a verdict. `promote` consumes that verdict
 //! under the installation promotion lock, retains the prior build for recovery,
-//! and fences the prior server before the store crosses a planning epoch.
+//! and fences the prior server before a planning epoch or reader floor change.
 //!
 //! Promotion uses the runtime's migration catalogue and also refuses a store
 //! with migrations the candidate has yet to learn.
@@ -2463,7 +2463,7 @@ fn hold_installation(store: &Path) -> Result<EpochFence> {
 fn plan_switch_fence(receipt: &mut SwitchReceipt, hold: bool) -> Result<Option<EpochFence>> {
     let store = &receipt.target.store;
     let held = hold.then(|| hold_installation(store)).transpose()?;
-    let Some(target_planning_epoch) = installation::pending_planning_epoch(store)? else {
+    let Some(upgrade) = installation::pending_server_upgrade(store)? else {
         return Ok(held);
     };
     let fence = match held {
@@ -2471,7 +2471,7 @@ fn plan_switch_fence(receipt: &mut SwitchReceipt, hold: bool) -> Result<Option<E
         None => lock_switch_server(store)?,
     };
     receipt.server_fence = Some(ServerFence {
-        target_planning_epoch,
+        upgrade,
         // Never restore an older executable that may ignore the marker.
         was_running: !hold && fence.was_running()?,
     });
@@ -2685,11 +2685,10 @@ fn advance_switch_store(root: &Path, receipt: &mut SwitchReceipt, verdict: &Verd
 fn advance_installation(
     root: &Path,
     switch: &mut SwitchReceipt,
-    hold: bool,
+    fence: Option<EpochFence>,
     in_place: bool,
     verdict: &Verdict,
 ) -> Result<Option<EpochFence>> {
-    let fence = plan_switch_fence(switch, hold)?;
     installation::write_switch(root, switch)?;
     if !in_place {
         if let Err(error) = quiesce_switch_app(root, switch) {
@@ -2697,7 +2696,8 @@ fn advance_installation(
         }
     }
     if switch.server_fence.is_some() {
-        let fence = fence.context("planning epoch change requires a server fence")?;
+        let fence =
+            fence.context("a planning epoch or reader floor change requires a server fence")?;
         return advance_fenced_store(root, switch, fence, fenced_switch_verdict).map(Some);
     }
     advance_switch_store(root, switch, verdict)?;
@@ -3146,7 +3146,6 @@ fn promote_from_installation(
     {
         println!("this install advances the store from {applied_frontier} to {latest_known}");
     }
-    crate::lf::commands::binaries::report_before_promote();
     let switch_id = format!("switch-{}", Uuid::new_v4().simple());
     let prepared = prepare_artifacts(&artifacts, candidate_binary, &preview)?;
     let target_set = installation_artifact_set(
@@ -3197,8 +3196,21 @@ fn promote_from_installation(
         disposable_store_owned: false,
         server_fence: None,
     };
+    // Probe live binaries before taking the server install lock.
+    let live = crate::lf::commands::binaries::inventory()
+        .inspect_err(|error| eprintln!("warning: could not list live lf processes ({error:#})"))
+        .ok();
+    let fence = plan_switch_fence(&mut switch, hold)?;
+    let floor = switch
+        .server_fence
+        .as_ref()
+        .and_then(|fence| fence.upgrade.target_reader_floor.as_deref());
+    print!(
+        "{}",
+        crate::lf::commands::binaries::promotion_report(live.as_ref(), floor)
+    );
     let in_place = artifacts.app_source.is_some() && artifacts.app_source == artifacts.app_target;
-    let fence = advance_installation(&root, &mut switch, hold, in_place, &preview.verdict)?;
+    let fence = advance_installation(&root, &mut switch, fence, in_place, &preview.verdict)?;
     activate_switch_targets(&root, &mut switch, prepared.staged_app.as_deref())?;
     finish_switch(
         &root,

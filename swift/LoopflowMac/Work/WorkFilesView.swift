@@ -13,6 +13,7 @@ final class WorkFilesTreeStore {
     private(set) var generation = 0
     private(set) var failure: String?
     private var revision: TaskFilesRevision?
+    private var failedCursors: [String: String] = [:]
 
     init(files: WorkspaceAddress, query: RegistryQuery) {
         self.files = files
@@ -38,17 +39,24 @@ final class WorkFilesTreeStore {
             var entries = cursor == nil ? [] : listings[path]?.value?.entries ?? []
             var seen = Set(entries.map(\.path))
             entries += page.entries.filter { seen.insert($0.path).inserted }
+            failedCursors[path] = nil
             listings[path] = .available(TaskDirectory(path: path, entries: entries, nextCursor: page.nextCursor))
         } catch {
             guard !Task.isCancelled, request == generation else { return }
+            failedCursors[path] = cursor
             listings[path] = (listings[path] ?? .loading).failed(error.localizedDescription)
         }
+    }
+
+    func retry(_ path: String) async {
+        await load(path, cursor: failedCursors[path])
     }
 
     func refresh() async {
         generation += 1
         let request = generation
         loading.removeAll()
+        failedCursors.removeAll()
         listings = listings.filter { expanded.contains($0.key) }
         for path in expanded.sorted() {
             guard request == generation, !Task.isCancelled else { return }
@@ -86,6 +94,8 @@ struct WorkFilesView: View {
     @State private var tree: WorkFilesTreeStore
     @State private var term = ""
     @State private var results: Reading<TaskFileInventory> = .loading
+    @State private var searchAttempt = 0
+    @State private var watchAttempt = 0
     @FocusState private var searching: Bool
 
     init(store: WorkStore, companion: WorkCompanionStore, files: WorkspaceAddress, query: RegistryQuery, bound: Bool) {
@@ -101,7 +111,14 @@ struct WorkFilesView: View {
         VStack(alignment: .leading, spacing: Spacing.sm) {
             if !bound {
                 MetaLine([.init("Opening files and following edits require a bound Work.")])
-            } else if let failure = tree.failure { InlineCallout("Live updates unavailable", machine: failure) }
+            } else if let failure = tree.failure {
+                InlineCallout("Live updates unavailable", machine: failure) {
+                    Button("Retry") {
+                        if store.isLive(files.machine) { watchAttempt += 1 }
+                        else { store.retryFleet() }
+                    }
+                }
+            }
             if bound, case .file(_, _, let path, let line, let revision) = companion.target {
                 HStack {
                     RexIconButton("chevron.left", "Browse files") {
@@ -112,7 +129,7 @@ struct WorkFilesView: View {
                 }
                 WorkSourceView(files: files, query: query, path: path, line: line, revision: revision,
                                generation: revision == nil ? tree.generation : 0)
-                    .id(path)
+                    .id(path).id(revision)
             } else {
                 InputField("Find a file", text: $term, leadingIcon: "magnifyingglass", focus: $searching) {
                     if bound, let path = results.current?.paths.first, !term.isEmpty { open(path) }
@@ -120,54 +137,57 @@ struct WorkFilesView: View {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 0) {
                         if term.isEmpty { directory("", depth: 0) }
-                        else if let inventory = results.value {
-                            ForEach(inventory.paths, id: \.self) { path in
-                                row(.init(path: path, kind: .file), depth: 0, title: path)
+                        else {
+                            ReadingView(results, loading: "Searching…", unavailable: "Search unavailable",
+                                        retry: { searchAttempt += 1 }) { inventory in
+                                ForEach(inventory.paths, id: \.self) { path in
+                                    row(.init(path: path, kind: .file), depth: 0, title: path)
+                                }
+                                if inventory.paths.isEmpty { StateView("No matching files") }
+                                if inventory.truncated { MetaLine([.init("Refine your search for more matches")]) }
                             }
-                            if inventory.paths.isEmpty { StateView("No matching files") }
-                            if inventory.truncated { MetaLine([.init("Refine your search for more matches")]) }
-                        } else if let error = results.failure {
-                            StateView("Search unavailable", sentence: error) { Button("Retry") { Task { await search() } } }
-                        } else { StateView("Searching…") }
+                        }
                     }
                 }
                 .task { if tree.listings[""] == nil { await tree.load("") } }
-                .task(id: Search(term: term, generation: tree.generation)) { await search() }
+                .onChange(of: term) { results = .loading }
+                .task(id: Search(term: term, generation: tree.generation, attempt: searchAttempt)) { await search() }
                 .onChange(of: companion.searchRequest, initial: true) { _, request in
                     if request > 0 { searching = true }
                 }
             }
         }
         .padding(Spacing.sm)
-        .task(id: bound && store.isLive(files.machine)) {
+        .task(id: bound && store.isLive(files.machine) ? watchAttempt : nil) {
             guard bound else { return }
             if store.isLive(files.machine) { await tree.follow(store.transport) }
-            else { await tree.receive(.unavailable(lastGood: nil, reason: "Machine offline")) }
+            else { await tree.receive(.unavailable(lastGood: nil, reason: store.machineFreshness(files.machine))) }
         }
     }
 
     private struct Search: Equatable {
         let term: String
         let generation: Int
+        let attempt: Int
     }
 
     private func search() async {
         let text = term
-        results = .loading
         guard !text.isEmpty else { return }
         do {
             try await Task.sleep(for: .milliseconds(150))
             let found = try await query.workspaceFind(files.workspace, machine: files.machine, query: text, limit: 100)
             if !Task.isCancelled && term == text { results = .available(found) }
         } catch {
-            if !Task.isCancelled && term == text { results = .loading.failed(error.localizedDescription) }
+            if !Task.isCancelled && term == text { results = results.failed(error.localizedDescription) }
         }
     }
 
     private func directory(_ path: String, depth: Int) -> AnyView {
         let listing = tree.listings[path]
-        return AnyView(Group {
-            if let page = listing?.value {
+        return AnyView(
+            ReadingView(listing ?? .loading, loading: "Reading folder…", unavailable: "Folder unavailable",
+                        retry: { Task { await tree.retry(path) } }) { page in
                 ForEach(page.entries) { entry in
                     row(entry, depth: depth, title: (entry.path as NSString).lastPathComponent)
                     if tree.expanded.contains(entry.path) { directory(entry.path, depth: depth + 1) }
@@ -178,12 +198,7 @@ struct WorkFilesView: View {
                         .buttonStyle(LoopflowButtonStyle(.quiet)).disabled(tree.loading.contains(path))
                 }
             }
-            if let failure = listing?.failure {
-                StateView("Folder unavailable", sentence: failure) {
-                    Button("Retry") { Task { await tree.load(path, cursor: listing?.value?.nextCursor) } }
-                }
-            } else if listing == nil { MetaLine([.init("Reading folder…")]) }
-        })
+        )
     }
 
     private func row(_ entry: TaskFileEntry, depth: Int, title: String) -> some View {
@@ -214,9 +229,8 @@ struct WorkSourceView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: Spacing.sm) {
-            if let error = reading.failure {
-                StateView("File unavailable", sentence: error) { Button("Retry") { attempt += 1 } }
-            } else if let snapshot = reading.value {
+            ReadingView(reading, loading: "Reading file…", unavailable: "File unavailable",
+                        retry: { attempt += 1 }) { snapshot in
                 ForEach(snapshot.recoveries.filter(\.changed)) { recovery in
                     InlineCallout(recovery.message, machine: recovery.directory)
                 }
@@ -224,7 +238,7 @@ struct WorkSourceView: View {
                 else if let source = snapshot.content, !source.isEmpty {
                     CodeSurface(source: source, path: path, line: line)
                 } else { StateView(snapshot.content == nil ? "No readable text" : "This file is empty") }
-            } else { StateView("Reading file…") }
+            }
         }
         .task(id: [attempt, generation]) {
             do {
@@ -232,7 +246,7 @@ struct WorkSourceView: View {
                                                           at: revision, maxBytes: 1_048_576)
                 if !Task.isCancelled { reading = .available(value) }
             } catch {
-                if !Task.isCancelled { reading = .loading.failed(error.localizedDescription) }
+                if !Task.isCancelled { reading = reading.failed(error.localizedDescription) }
             }
         }
     }

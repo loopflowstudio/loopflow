@@ -10,7 +10,7 @@ struct DesktopPreferences: Codable, Equatable {
     var sidebarCollapsed = false
     var sidebarFilter = WorkSidebarFilter()
     var expandedWork: Set<WorkId>?
-    var portfolioScope = PortfolioScope.projects
+    var portfolioScope = PortfolioScope.repositories
     private var legacyCollapsed: Set<WorkId> = []
 
     mutating func seedExpansion(in projection: WorkTreeProjection) {
@@ -38,7 +38,7 @@ struct DesktopPreferences: Codable, Equatable {
         sidebarCollapsed = try fields.decodeIfPresent(Bool.self, forKey: .sidebarCollapsed) ?? false
         sidebarFilter = try fields.decodeIfPresent(WorkSidebarFilter.self, forKey: .sidebarFilter) ?? .init()
         expandedWork = try fields.decodeIfPresent(Set<WorkId>.self, forKey: .expandedWork)
-        portfolioScope = try fields.decodeIfPresent(PortfolioScope.self, forKey: .portfolioScope) ?? .projects
+        portfolioScope = try fields.decodeIfPresent(PortfolioScope.self, forKey: .portfolioScope) ?? .repositories
         if expandedWork == nil {
             legacyCollapsed = try legacy.decodeIfPresent(Set<WorkId>.self, forKey: .collapsedWork) ?? []
         }

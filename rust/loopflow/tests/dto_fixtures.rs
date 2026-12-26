@@ -318,6 +318,32 @@ fn assert_required_keys<T: serde::Serialize + serde::de::DeserializeOwned>(
 }
 
 #[test]
+fn tracker_connect_requires_the_key_even_for_asana() {
+    use loopflow_execution::ops::tracker::TrackerConnectResult;
+    let fixture: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../tests/fixtures/dto/tracker_connect.json"
+    ))
+    .unwrap();
+    for provider in ["linear", "asana"] {
+        let wire = &fixture[provider];
+        let result: TrackerConnectResult = serde_json::from_value(wire.clone()).unwrap();
+        assert_eq!(serde_json::to_value(&result).unwrap(), *wire);
+        assert_required_keys(
+            &result,
+            &[
+                "tracker",
+                "team_id",
+                "team_name",
+                "key",
+                "repository",
+                "configured",
+                "config_yaml",
+            ],
+        );
+    }
+}
+
+#[test]
 fn task_files_share_exact_bases_rename_paths_and_lossless_revisions() {
     #[derive(serde::Serialize, serde::Deserialize)]
     struct Files {
@@ -547,22 +573,17 @@ fn task_status_preserves_canonical_work_and_tracker_state() {
 }
 
 #[test]
-fn a_died_run_carries_where_it_died_and_the_conversations_outlook() {
-    use loopflow_execution::ops::session::SessionOutlookKind;
+fn a_died_run_carries_where_it_died_and_how_to_restart() {
     use loopflow_execution::ops::task_execution::TaskExecutionSnapshot;
     let json = include_str!("../../../tests/fixtures/dto/task_execution_died.json");
     let execution: TaskExecutionSnapshot = serde_json::from_str(json).unwrap();
     let value: serde_json::Value = serde_json::from_str(json).unwrap();
     assert_eq!(serde_json::to_value(&execution).unwrap(), value);
     assert_eq!(execution.died.as_ref().unwrap().at_step, "implement");
-    let outlook = execution.outlook.as_ref().unwrap();
-    assert_eq!(outlook.kind, SessionOutlookKind::WaitingForYou);
-    assert_eq!(outlook.command.as_deref(), Some("lf run LOO-12"));
-    for key in ["died", "outlook"] {
-        let mut missing = value.clone();
-        missing.as_object_mut().unwrap().remove(key);
-        assert!(serde_json::from_value::<TaskExecutionSnapshot>(missing).is_err());
-    }
+    assert!(execution.reason.contains("`lf run LOO-12`"));
+    let mut missing = value;
+    missing.as_object_mut().unwrap().remove("died");
+    assert!(serde_json::from_value::<TaskExecutionSnapshot>(missing).is_err());
 }
 
 #[test]

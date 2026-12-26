@@ -176,7 +176,7 @@ its existing conversation without changing attendance or starting a Session
 or Run. Use **Companion** to review changes, read files and follow the workflow
 beside your conversation.
 
-- **Portfolio (`M`).** Switch between **Projects** and **All records**,
+- **Portfolio (`M`).** Switch between **Repositories** and **All records**,
   filter by status (**All**, **Waiting**, **Working**, **Stopped**, **Idle**),
   or search. **Portfolio**, **⌘K**, and Work pickers match any part of a
   title, short name, or tracker identifier and only the start of a Work ID,
@@ -185,7 +185,7 @@ beside your conversation.
   When space is tight, the filters share one menu.
 
   ```text
-  [ Projects | All records ]   All  Waiting 2  Working 1  Stopped  Idle   [ Search … ]
+  [ Repositories | All records ]   All  Waiting 2  Working 1  Stopped  Idle   [ Search … ]
 
   Work                            Open  Waiting  Working  Stopped  State
   ────────────────────────────────────────────────────────────────────────────────────
@@ -226,11 +226,11 @@ beside your conversation.
     a local unbound Session can be bound to Work from its Page. Provider limits
     appear above the table. Machines reporting an identical limit share one
     callout with their names and any cached reading times.
-  - **Projects vs. All records.** Desktop, Mobile, and `lf work ls --all`
+  - **Repositories vs. All records.** Desktop, Mobile, and `lf work ls --all`
     share the [server's set-aside list](server.md#machine-routing).
-    A registered repository stays in **Projects** if any Machine reports a
-    current checkout or execution in its subtree (attended or held Work,
-    live or dormant Sessions, live Workspaces, or an unended primary Run).
+    The **Repositories** scope keeps a repository visible if any Machine
+    reports a current checkout or execution in its subtree (attended or held
+    Work, live or dormant Sessions, live Workspaces, or an unended primary Run).
     Open plans alone do not keep a missing or temporary checkout visible.
     Unreadable checkouts stay current unless removed, excluded by manual
     membership, or superseded by another ID. Deleted temporary checkouts
@@ -238,18 +238,20 @@ beside your conversation.
     If a Machine has no live or cached reading, every repository stays
     visible and the footer names each missing Machine.
     Switch to **All records** or click **N set aside** in the sidebar footer
-    to see each Machine's reason. Hover a clipped reason to read it in full.
-    Searching in **Projects** with zero matches
+    to see each Machine's reason, such as
+    `Not in the manual list (/src/other). · Desk`. Hover a clipped reason
+    to read it in full.
+    Searching in **Repositories** with zero matches
     offers a one-click jump (**N matches in set-aside records**) when set-aside
-    records match. Your **Projects │ All records** scope persists in window
-    preferences without entering Back/Forward history.
+    records match. Desktop saves your scope in window preferences without
+    adding a Back/Forward history entry.
 - **Sidebar tree and quiet status.** The sidebar renders the same recursive
   project tree (`project → area → Work → nested Work`, unwrapping `My Work`) in
   a narrow layout below **Search** (**⌘K**), **Portfolio** (`M`), and the
   filter chips. Expansion and selection are shared with **Portfolio**, so
   expanding a branch in either keeps it open in both, and opening any Work
   reveals its ancestors in the tree without altering attendance. The sidebar
-  always lists **Projects**; set-aside records stay in **Portfolio → All
+  always lists **Repositories**; set-aside records stay in **Portfolio → All
   records**. Each row is single-line with its short name (plus any project
   disambiguator) and carries no trailing status words when healthy. Attended
   rows show a quiet trailing bell icon; hover or keyboard focus reveals a bell
@@ -318,7 +320,7 @@ beside your conversation.
     and Work IDs come first, ahead of recent visits and commands, before
     Desktop limits the list to 80 results. Type `LOO-12` and press **Return**
     to open `LOO-12` even when `LOO-120` also matches.
-  - **⌘K** skips repositories and Work set aside by **Projects**, even when
+  - **⌘K** skips set-aside repositories and Work, even when
     Portfolio shows **All records**. Recent visits stay in **⌘K** and **⌃Tab**.
     You can still find `My Work` and ended Work under current projects.
   - Choose **N matches in set-aside records** to open **Portfolio → All
@@ -391,7 +393,8 @@ beside your conversation.
   **⌘J** brings Shell forward in a narrow or zoomed window. When Shell is
   visible, **⌘J** hides it and keeps it running. Closing the last tab removes
   the dock. Desktop remembers tabs per Workspace. **New shell** replaces
-  an ended tab in place.
+  an ended tab in place. To reconnect to a running shell after losing its
+  viewer, choose **Reattach**.
 - **Session panes.** At rest, a Work shows one primary Session pane in
   [**Chat**](#chat-and-tui-in-a-session-pane) beside **Companion** (never
   auto-stacking multiple chats). Only the focused pane lifts onto the lit stage
@@ -399,10 +402,11 @@ beside your conversation.
   to switch or choose **Open beside** to split a second Session horizontally.
   The pane header holds the **Chat │ TUI** switch and `…` for **Activity**,
   **Live tail**, viewer details, and opening a terminal in Ghostty, Herdr, or
-  Rex. Use **Zoom** (**⇧⌘↩**) to expand one pane across the canvas. Switching Work
-  or returning to **Chat** detaches the Session viewer. Desktop retries a
-  transient attachment failure once. Quitting Desktop leaves Sessions on their
-  Machines so they enter
+  Rex. When another viewer joins, `Sized by … · N views` shows who sets the
+  terminal size. Focus Desktop’s terminal to set it here again.
+  Use **Zoom** (**⇧⌘↩**) to expand one pane across the
+  canvas. Switching Work or returning to **Chat** detaches the Session viewer.
+  Quitting Desktop leaves Sessions on their Machines so they enter
   [idle shutdown](sessions.md#idle-shutdown-and-resident-cap) once unviewed and
   idle.
 - **Answer and Steer.** One Checkpoint card owns answering across Chat,
@@ -651,7 +655,7 @@ Each completed reference stays editable at the caret and travels as typed.
 - **Complete a reference.** `@` searches files in a local or remote Task checkout
   with the same ranking as **⌘P**. `#` searches Work and pull requests in
   repository windows. In the primary Desktop window, it searches tracked
-  Work (skipping repositories and Work set aside from **Projects**, matching
+  Work (skipping set-aside repositories and Work, matching
   **⌘K**) and the Session checkout’s pull request. `$` searches Skills in a local
   checkout. You can type any reference by hand. Use `↑` and `↓` to choose,
   `Tab` or `Enter` to accept, and `Esc`
@@ -798,7 +802,7 @@ ends.
 | Ended headless Session | **Ended · read-only** footer, with `This Session ended with no recorded messages.` if the ended transcript is empty; prior receipts stay visible |
 | Transcript source missing or expired | **N recorded turns** with the Machine's reason |
 | Transcript unreadable while the Machine answers | Last good rows with **Retry**. The composer stays available while active |
-| Stream disconnects or Machine unreachable | Last good rows stay visible with their time and the live tail clears. The draft is kept and **Retry** reconnects. Steering is disabled. A recorded **Ended** state stays visible |
+| Stream disconnects or Machine unreachable | **As of** marks the last good rows. The live tail clears and steering pauses. You can keep editing your draft. Desktop reconnects automatically or you can click **Retry**. A recorded **Ended** state stays visible |
 | Returned after disconnect or Mac sleep | One quiet catch-up hairline summarizing new turns, commands, edits, and failures (silent if nothing landed) |
 | Opening a Session on another Machine (before first live reading) | The cached transcript appears under **Waking Machine…**. With no cache, the notice appears in the empty canvas. **Hold** queues one message to send on the first live reading. **Cancel** returns the text and attachments to the composer. After 30 seconds, **Machine is still waking** offers **Try again** and keeps the message held. If the read fails, the message returns to the composer and the stale notice offers **Retry**. Pasting or dropping an image during the wait asks you to wait for the Machine to wake |
 | Task runs on another Machine | Live transcript, cached instant open, live tail, paging, `@file` completion, image paste and drop (up to 20 MiB), steers, drafts, and reading handoffs follow the Task to its Machine. Use **⌘J** for a remote Workspace shell. **TUI** stays one toggle away for interactive Sessions |
@@ -829,10 +833,15 @@ tabs in the viewing multiplexer. `lf page show` opens pages in the browser.
 
 In a Session TUI or Shell pane, **⌘C** copies the terminal's selection
 (text or a Shell command block) to this Mac, even while the terminal is
-paused or reconnecting. **Shift-drag** selects text in the terminal even
-when a program captures the mouse.
+paused, reconnecting, or ended. **Shift-drag** selects text in the terminal
+even when a program captures the mouse.
 
-If the terminal has no selection, Desktop forwards **⌘C** to programs that
+While a terminal is paused or ended, `⇧PageUp` and `⇧PageDown` scroll by a
+page or extend an active selection. **⌘Home**, **⌘End**, **⌘A** Select All,
+**⌘F** Find, **⌘E** Use Selection for Find, and **⌘-click** links keep working.
+Desktop discards typing, paste, and IME input so nothing replays on reconnect.
+
+When input is live and nothing is selected, Desktop forwards **⌘C** to programs that
 capture the mouse and use the Kitty keyboard protocol. In Codex, drag across
 a reply and press **⌘C**. Codex confirms with `Copied N chars to host`.
 Desktop ignores personal Ghostty `super+c` bindings and skips forwarding if
@@ -841,6 +850,23 @@ a modifier remap changes the shortcut, so Copy never sends `Ctrl+C`.
 **For Sessions on another Machine**, programs that don't send OSC 52 can
 confirm a copy without updating this Mac's clipboard. Use **Shift-drag**
 then **⌘C** to copy directly to this Mac.
+
+### Keep reading through a reconnect
+
+If the server restarts or a Machine goes offline, Desktop keeps your selected
+Work, Session, **Chat** or **TUI** mode, and keyboard focus.
+
+- **TUI** and **Shell** show **Reconnecting…** over the current screen. You
+  can keep reading and copying. When the same terminal reconnects, buffered
+  output arrives without moving your place in scrollback or clearing your
+  selection.
+- **Chat** keeps your transcript visible. You can edit your draft, including
+  quotes and file references, while you wait to send it.
+- **Changes**, **Files**, **Workflow**, and **Pages** keep the last content
+  they loaded. If a refresh fails, use **Retry** above the content.
+
+If automatic retries stop or the process exits, see
+[Desktop reconnect](sessions.md#name-bind-and-desktop-reconnect).
 
 ### Changes show at once
 
@@ -870,9 +896,9 @@ edits retry lost links up to a 60-second wall-clock cap before surfacing
 ### Repositories
 
 Choose **Go → Repositories** or search for **Open Repositories** in **⌘K**.
-The window shows the same repositories as **Portfolio → Projects**. It opens
-on the repository with the most measured tokens in the last 24 hours, or the
-first in display order if none were measured.
+The window lists the same repositories as **Portfolio → Repositories**.
+It opens on the repository with the most measured tokens in the last 24 hours,
+or the first in display order if none were measured.
 
 Click a card or use **↑** and **↓** then **Return** to swap repositories.
 Cards show 30-day totals and move above the graph in narrow windows. Each
@@ -904,21 +930,28 @@ failed Run or **Continue** for an interrupted Run.
 
 #### Fix or remove a missing checkout
 
-Suppose you rename `~/src/payments` to `~/src/payments-api`. Open
-**Go → Repositories** and look for the old path.
+Suppose you rename `~/src/payments` to `~/src/payments-api` on this Mac or a
+connected peer. Open **Go → Repositories** and look for the old path.
 
 - If the card is visible, open **Setup → Checkouts**. Each Machine that
   reports a checkout has its own row, with this Mac first.
-- If the repository is set aside, find **1 checkout is missing on this Mac.**
-  in the footer and choose **Fix or remove**. The footer groups missing
-  checkouts by Machine. **Show N more** reveals up to four more at a time.
-  Deleted temporary checkouts don't count.
+- If the repository is set aside, find the missing notice in the footer (for
+  example, **1 checkout is missing on this Mac.**) and choose **Fix or
+  remove**. The footer groups missing checkouts by Machine. **Show N more**
+  reveals up to four more at a time. Deleted temporary checkouts don't count.
 
-Choose **Locate…** and select `~/src/payments-api`. On a connected peer,
-enter the new path on that Machine and choose **Move**. Loopflow reconnects
-the checkout to its Work history. If the original checkout is still there
-or another repository owns the destination, the row explains the conflict.
-For an offline Machine, the last report stays visible with actions disabled.
+Loopflow checks non-hidden folders directly inside that Machine's
+[portfolio folder](config.md#repository-portfolio) (`repo_root`, default
+`~/src`) for the checkout's Git locator. When the row reads
+`Checkout missing at …/payments. Found at …/payments-api.`, choose
+**Reconnect** to reattach the checkout to its repository ID and Work history.
+If several folders match, choose **Reconnect** beside the path you want.
+
+If the new path isn't listed, choose **Locate…** and select the folder.
+On a connected peer, enter the path on that Machine and choose **Move**.
+If the original checkout is still there or another repository owns the
+destination, the row explains the conflict. For an offline Machine, the last
+report stays visible with actions disabled.
 
 If the checkout is gone for good, choose **Remove** on its row. Only that
 Machine stops reporting it as missing. Files and Work history stay.
@@ -933,8 +966,9 @@ in the error message. Starting a Run never clones a repository.
   a moved checkout with its original Git locator reconnects it, even after
   **Remove**.
 - **Scan** imports authored Waves from the [portfolio folder](config.md#repository-portfolio).
-  Option-click to change folders. If the footer lists `payments-api` as
-  untracked, **Add them** reconnects it and adds every other checkout listed.
+  Option-click to change folders. **Add them** registers all untracked
+  checkouts in the footer. Matches for missing checkouts appear only on
+  their **Reconnect** rows.
 - In **Setup → Checkouts**, use the folder button to reveal the local checkout
   in Finder. **Use a manual list** saves the displayed local checkouts and
   switches off folder discovery. Choose **Remove from this Mac** to drop an

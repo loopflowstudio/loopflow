@@ -429,6 +429,7 @@ fn validate_frontier(
              run this build with a private LF_HOME",
             pending.version
         ),
+        Err(error @ StoreError::ReaderFloorUnmet { .. }) => return Err(error),
         Err(error) if shared => return Err(error),
         Err(error) => format!(
             "{error}\nDatabase: {path}\nA private LF_HOME is disposable: start a fresh one; \
@@ -739,6 +740,12 @@ fn read_provider_account(row: &rusqlite::Row) -> StoreResult<ProviderAccount> {
 }
 
 impl SqliteStore {
+    /// Check a live connection before interrupting a provider that will need to reopen it.
+    pub fn check_reader_floor(&self) -> StoreResult<()> {
+        let conn = self.conn.lock().expect("store mutex poisoned");
+        super::migration_runner::check_reader_floor(&conn)
+    }
+
     /// Revalidate a connection after a child executable may have upgraded it.
     pub fn validate_current_schema(
         &self,

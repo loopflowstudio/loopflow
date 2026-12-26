@@ -1032,12 +1032,15 @@ fn parse_hook_harness(name: &str) -> Result<loopflow_harness::HarnessKind, Strin
 
 #[derive(Subcommand, Debug)]
 pub enum TrackerCommand {
-    /// Claim an existing Linear Team for this Git origin, or create one
-    Claim {
-        /// Existing Team ID or key. Defaults to the configured Team
+    /// Verify an Asana team or claim a Linear Team and print repository config
+    Connect {
+        /// linear or asana. Defaults to the configured tracker
+        #[arg(value_parser = loopflow_storage::planning_sync::TrackerKind::parse)]
+        provider: Option<loopflow_storage::planning_sync::TrackerKind>,
+        /// Linear key or ID, or Asana team URL or GID. Defaults to the configured team
         #[arg(conflicts_with = "create")]
         team: Option<String>,
-        /// Create a new Team with this name
+        /// Create a new Linear Team with this name
         #[arg(long, value_name = "NAME", requires = "key")]
         create: Option<String>,
         /// Issue prefix for the new Team
@@ -2225,8 +2228,8 @@ a `graph` setting from Work, or use `code`. At a breakpoint the preceding step i
 proposal or use --decision and --reason to choose another loop pass. A run that fails starts again at the \
 step that failed. Use --from to rerun an earlier step. `-i` keeps the run in this terminal. \
 Workers run headless and the Task conversation presents their results at breakpoints. \
-A run that reaches a merging step, as `-b` does, may merge the PR \
-unless someone turned auto off; then it waits at the landing step until `lf work update <WORK> --auto on`. `-b` turns \
+A run that reaches a merging step, as `-b` does, may merge the PR. \
+With auto off, landing waits until you take a checkpoint after the last off mark or turn auto on. `-b` turns \
 no auto on: a run carried again after it dies stops at its next breakpoint. Add --open to open its primary conversation locally when the launch returns, \
 using lf open's ordinary host selection. Preview and --quote open nothing."
     )]
@@ -2351,8 +2354,8 @@ using lf open's ordinary host selection. Preview and --quote open nothing."
         /// Parent Work selector, or `none` for the repository root
         #[arg(long, value_name = "WORK")]
         parent: Option<String>,
-        /// `on`: continue past breakpoints and merge. `off`: wait at the next
-        /// breakpoint or before merging, and disarm auto-merge Loopflow armed
+        /// `on`: continue past checkpoints and merge. `off`: require taking a
+        /// checkpoint before merging, and disarm auto-merge Loopflow armed
         #[arg(long, value_name = "on|off")]
         auto: Option<AutoSwitch>,
         /// Why auto changed, saved as a comment on the Work
@@ -3381,7 +3384,7 @@ mod tests {
     }
 
     #[test]
-    fn tracker_claim_is_a_mutation_and_excludes_status_options() {
+    fn tracker_connect_is_a_mutation_and_excludes_status_options() {
         let parse = |args: &[&str]| {
             Cli::try_parse_from(
                 ["lf", "repo", "tracker"]
@@ -3391,18 +3394,22 @@ mod tests {
         };
         assert!(!parse(&[]).unwrap().command.unwrap().changes_work());
         for args in [
-            &["claim"][..],
-            &["claim", "loo", "--json"],
-            &["claim", "--create", "App", "--key", "APP"],
+            &["connect"][..],
+            &["connect", "linear", "loo", "--json"],
+            &["connect", "asana", "123"],
+            &["connect", "linear", "--create", "App", "--key", "APP"],
         ] {
             assert!(parse(args).unwrap().command.unwrap().changes_work());
         }
         for args in [
-            &["claim", "--key", "APP"][..],
-            &["claim", "--create", "App"],
-            &["claim", "LOO", "--create", "App", "--key", "APP"],
-            &["--requests", "claim"],
-            &["--subscribe", "claim", "--json"],
+            &["connect", "--key", "APP"][..],
+            &["connect", "linear", "--create", "App"],
+            &["connect", "unknown"],
+            &[
+                "connect", "linear", "LOO", "--create", "App", "--key", "APP",
+            ],
+            &["--requests", "connect"],
+            &["--subscribe", "connect", "--json"],
         ] {
             assert!(parse(args).is_err(), "{args:?}");
         }

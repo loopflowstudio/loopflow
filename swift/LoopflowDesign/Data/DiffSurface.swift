@@ -42,7 +42,8 @@ public struct DiffSurface: View {
                                     Text(verbatim: row.old == nil ? "+ " : row.new == nil ? "− " : "  ")
                                         .foregroundStyle(row.old == nil ? palette.success : palette.failure)
                                 }
-                                Text(verbatim: row.text).foregroundStyle(row.isHunk ? palette.textSecondary : palette.text)
+                                Text(verbatim: row.text).textSelection(.enabled)
+                                    .foregroundStyle(row.isHunk ? palette.textSecondary : palette.text)
                             }
                             .fixedSize()
                             .frame(minWidth: viewport.size.width, alignment: .leading)

@@ -5393,7 +5393,7 @@
       "type": "object"
     },
     "PortfolioCommand": {
-      "description": "Folder discovery registers authored Waves. In manual mode, unlisted\ncheckouts are outside this Machine's portfolio.\nServed as the `portfolio.set` write's `change`, tagged by `action`.",
+      "description": "Folder discovery registers authored Waves. In manual mode, checkouts\noutside the manual list report `not_selected`.\nServed as the `portfolio.set` write's `change`, tagged by `action`.",
       "oneOf": [
         {
           "additionalProperties": false,
@@ -7319,30 +7319,37 @@
             },
             "repositories": [
               {
+                "found_at": [],
                 "path": "/src/app",
                 "repository_id": "repo_00000000000000000000000000000002",
                 "sentence": "Checkout at /src/app.",
                 "standing": "current"
               },
               {
+                "found_at": [],
                 "path": "/src/app",
                 "repository_id": "repo_00000000000000000000000000000003",
                 "sentence": "Earlier ID at /src/app. Checkout selects repo_00000000000000000000000000000002.",
                 "standing": "earlier_id"
               },
               {
+                "found_at": [],
                 "path": "/src/other",
                 "repository_id": "repo_00000000000000000000000000000004",
-                "sentence": "Not in this Machine's portfolio (/src/other).",
+                "sentence": "Not in the manual list (/src/other).",
                 "standing": "not_selected"
               },
               {
+                "found_at": [
+                  "/src/new"
+                ],
                 "path": "/src/old",
                 "repository_id": "repo_00000000000000000000000000000005",
-                "sentence": "Checkout missing at /src/old.",
+                "sentence": "Checkout missing at /src/old. Found at /src/new.",
                 "standing": "checkout_missing"
               },
               {
+                "found_at": [],
                 "path": "/tmp/demo",
                 "repository_id": "repo_00000000000000000000000000000006",
                 "sentence": "Temporary checkout at /tmp/demo.",
@@ -9968,6 +9975,13 @@
     "RepositoryRegistration": {
       "additionalProperties": false,
       "properties": {
+        "found_at": {
+          "description": "Canonical checkouts whose Git locator matches this missing registration.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
         "path": {
           "type": "string"
         },
@@ -9985,6 +9999,7 @@
         "repository_id",
         "path",
         "standing",
+        "found_at",
         "sentence"
       ],
       "type": "object"
@@ -13980,7 +13995,7 @@
       "type": "object"
     },
     "SetAside": {
-      "description": "The fleet's conclusion about which repositories Projects leaves out.\nA missing Machine reading is unknown, never an empty list.",
+      "description": "The fleet sets aside repositories when no Machine reports a current\ncheckout or execution under them.\nA missing Machine reading is unknown, never an empty list.",
       "oneOf": [
         {
           "additionalProperties": false,
@@ -21399,8 +21414,8 @@
     }
   ],
   "title": "Loopflow server protocol",
-  "x-min-revision": 37,
-  "x-revision": 37,
+  "x-min-revision": 38,
+  "x-revision": 38,
   "x-terminal-close": {
     "payload": {
       "$ref": "#/$defs/Close"

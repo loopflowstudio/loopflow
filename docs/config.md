@@ -451,7 +451,7 @@ on the repository or a Work inside it.
 | Setting | CLI flag | Config key |
 |---|---|---|
 | Harness / model | `-a claude:opus` | `agent: claude:opus` · `default_agent` · `agents` |
-| Tracker | — | `tracker: {linear: {team: "<id>"}}` or `{asana: {team: "<gid>"}}`; the [hub](work.md#share-the-plan-with-your-team) exchanges the plan with it; without one, the plan travels only between your Machines |
+| Tracker | — | `repo.tracker.<provider>.team` (`linear` or `asana`, via [`lf repo tracker connect`](work.md#linear-or-asana-two-way-sync)); the [hub](work.md#share-the-plan-with-your-team) exchanges the plan with it; without one, the plan travels only between your Machines |
 | Run mode | `-i` (interactive) / `-b` (headless) | Interactive on direct TTY; headless in Flows |
 | Include docs | `--docs README.md,docs/` | `context: {docs: [README.md, docs/]}` |
 | Changed file paths | — | `context: {diff_files: true}` |
@@ -464,7 +464,7 @@ on the repository or a Work inside it.
 | Permission prompts | `--yolo` (skip) | `yolo: false` (ask when attended; default skips) |
 | Flow build job cap | — | `machine.jobs: 4` (overrides automatic core sharing across Flow steps) |
 | Machine public name | — | `machine.public: laptop` (Machine-local in `~/.lf/config.yaml`; unset keeps this Machine private) |
-| Repository portfolio | — | Set `portfolio` and `repo_root` in this Machine's `~/.lf/config.yaml`. `folder` discovers Waves under `repo_root` (default `~/src`) without excluding other checkouts. `manual` marks unlisted checkouts `not_selected` here. Desktop keeps projects with activity or a current checkout on any Machine in **Projects**. |
+| Repository portfolio | — | Set `portfolio` and `repo_root` in this Machine's `~/.lf/config.yaml`. `folder` discovers Waves under `repo_root` (default `~/src`) without excluding other checkouts. `manual` marks unlisted checkouts `not_selected` on this Machine. Portfolio's **Repositories** scope includes repositories with activity or a current checkout on any Machine. |
 | Workspaces directory | — | `workspaces_dir: /path/to/workspaces` (Machine-local in `~/.lf/config.yaml`; defaults to `~/.lf/workspaces`) |
 | Idle Session shutdown | — | `session.idle_shutdown_seconds: 1800` (`0` disables; Machine-local in `~/.lf/config.yaml`) |
 | Resident Session cap | — | `session.max_resident: 12` (`null` uncapped; Machine-local in `~/.lf/config.yaml`) |
@@ -781,8 +781,8 @@ lf config get --global portfolio
 #   - /Volumes/work/payments
 ```
 
-`portfolio` and `repo_root` live in `~/.lf/config.yaml` and control which main
-checkouts belong to this Machine's portfolio. Manage them in Desktop's
+`portfolio` and `repo_root` in `~/.lf/config.yaml` control which main checkouts
+this Machine discovers or selects. Manage them in Desktop's
 [Go → Repositories](surfaces.md#repositories) window or through
 [`portfolio.get` and `portfolio.set`](server.md#repository-usage-and-portfolio).
 
@@ -794,15 +794,17 @@ checkouts belong to this Machine's portfolio. Manage them in Desktop's
   those Waves. Discovery leaves other checkouts untouched.
 - **Manual mode** includes only the checkouts in `portfolio.paths`. In Desktop,
   **Use a manual list** saves the displayed local checkouts before switching.
+  Unlisted checkouts report `Not in the manual list (<path>).`
 - **Explicit membership** works in either mode. Adding a path through
   `lf config set --global portfolio` or `portfolio.set` resolves linked
   worktrees to the main checkout and registers its plan and authored Waves.
   Even an empty checkout appears in `lf work ls --all` and `portfolio.get`
   without starting a Session or Run.
-- **Moving a checkout** keeps its Work history. **Locate…** replaces the
-  old entry in `portfolio.paths` if one exists. In folder mode a checkout
-  found only by discovery stays outside the explicit list. **Add repo**
-  reconnects a moved checkout by its Git locator and saves the new path.
+- **Moving a checkout** keeps its Work history. In either mode, Desktop
+  offers **Reconnect** when the Machine finds the checkout's Git locator
+  directly under `repo_root`. **Reconnect** and **Locate…** update an existing
+  entry in `portfolio.paths` and add one only in manual mode. **Add repo**
+  always saves the new path explicitly.
 - **Removal** drops the explicit entry. Folder discovery can still list a
   live checkout. Removing a missing checkout also records that choice in
   the Machine's local store so the missing notice clears. Neither locating

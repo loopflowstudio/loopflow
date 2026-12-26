@@ -236,9 +236,10 @@ server keeps speaking to it. Installed files and already-running processes can
 therefore report different builds during an update. The switch retains prior
 published artifacts for [installation recovery](../docs/dev/machines.md#one-main-machine).
 
-A planning protocol change stops the Machine server before migration and holds
-both Machine locks until the candidate is selected. Additive updates restart
-the server after migration. See [server updates and recovery](../docs/server.md#updates-and-disabled-background-access).
+If the planning protocol changes or a migration sets a reader floor,
+`lf install` stops the server before migration and holds both Machine locks
+until it selects the candidate. Additive updates restart the server after
+migration. See [server updates and recovery](../docs/server.md#updates-and-disabled-background-access).
 
 For a main Machine with a settled installation, `lf install --hold` or
 `install.sh --hold` (also `LF_INSTALL_HOLD=1`) stops the previous server

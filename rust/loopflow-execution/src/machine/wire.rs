@@ -19,9 +19,9 @@ pub use loopflow_storage::sqlite::Revisions;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-/// Revision 37 returns fleet-wide repository visibility alongside Machine readings.
-pub const REVISION: u32 = 37;
-pub const MIN_REVISION: u32 = 37;
+/// Revision 38 reports moved checkout paths on repository registrations.
+pub const REVISION: u32 = 38;
+pub const MIN_REVISION: u32 = 38;
 
 pub fn compatible_revision(revision: u32, min_revision: u32) -> Option<u32> {
     let selected = REVISION.min(revision);

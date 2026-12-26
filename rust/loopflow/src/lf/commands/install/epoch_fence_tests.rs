@@ -18,6 +18,7 @@ use std::process::{Child, Stdio};
 use std::time::{Duration, Instant};
 
 const PERSONAL_PLAN_BOUNDARY: &str = "personal_root_key_settings_usage_rollups";
+const READER_BOUNDARY: &str = "work_owned_project_actions";
 
 const SERVER: &str = r#"
 import fcntl, json, os, socket, sqlite3, threading
@@ -259,7 +260,32 @@ fn apply() -> serde_json::Value {
 
 #[test]
 fn the_old_build_is_stopped_before_v3_validation_and_migration() {
-    let mut fixture = Rehearsal::new(PERSONAL_PLAN_BOUNDARY);
+    assert_fenced_cutover(&mut Rehearsal::new(PERSONAL_PLAN_BOUNDARY));
+}
+
+#[test]
+fn a_reader_floor_alone_stops_the_old_server_and_starts_the_selected_build() {
+    let mut fixture = Rehearsal::new(READER_BOUNDARY);
+    let store = &fixture.receipt.target.store;
+    let conn = rusqlite::Connection::open(store).unwrap();
+    assert_eq!(
+        migrations::store_planning_epoch(&conn).unwrap(),
+        Some(PLAN_PROTOCOL_VERSION)
+    );
+    assert_fenced_cutover(&mut fixture);
+    let upgrade = &fixture.receipt.server_fence.as_ref().unwrap().upgrade;
+    assert_eq!(upgrade.target_planning_epoch, PLAN_PROTOCOL_VERSION);
+
+    // A later additive migration must not hide the floor recorded by the rewrite.
+    let floor: String = conn.query_row(
+        "SELECT reader_floor FROM schema_migrations WHERE reader_floor IS NOT NULL ORDER BY rowid DESC LIMIT 1",
+        [],
+        |row| row.get(0),
+    ).unwrap();
+    assert_eq!(upgrade.target_reader_floor, Some(floor));
+}
+
+fn assert_fenced_cutover(fixture: &mut Rehearsal) {
     let mut old = fixture.start(&fixture.receipt.coordinator.sha256);
     let mut reader = fixture.connect();
     let mut writer = fixture.connect();
@@ -278,7 +304,7 @@ fn the_old_build_is_stopped_before_v3_validation_and_migration() {
     })
     .unwrap();
     assert_eq!(
-        installation::pending_planning_epoch(&fixture.receipt.target.store).unwrap(),
+        installation::pending_server_upgrade(&fixture.receipt.target.store).unwrap(),
         None
     );
     assert!(reader.query(changes()).is_err());
@@ -314,7 +340,7 @@ fn the_old_build_is_stopped_before_v3_validation_and_migration() {
 }
 
 #[test]
-fn a_same_epoch_update_does_not_fence_the_server() {
+fn a_current_store_does_not_fence_the_server() {
     let mut fixture = Rehearsal::new(PERSONAL_PLAN_BOUNDARY);
     store::opening::open_for_promotion(&fixture.receipt.target.store).unwrap();
     let _old = fixture.start(&fixture.receipt.coordinator.sha256);
@@ -332,7 +358,16 @@ fn a_same_epoch_update_does_not_fence_the_server() {
 
 #[test]
 fn migration_failure_restores_the_prior_service() {
-    let mut fixture = Rehearsal::new("unify_work_tree");
+    assert_restored_after_failure("unify_work_tree");
+}
+
+#[test]
+fn failed_reader_floor_migration_restores_the_prior_service() {
+    assert_restored_after_failure(READER_BOUNDARY);
+}
+
+fn assert_restored_after_failure(before: &str) {
+    let mut fixture = Rehearsal::new(before);
     let mut old = fixture.start(&fixture.receipt.coordinator.sha256);
     let fence = fixture.stage();
     let root = &fixture.root;
@@ -357,8 +392,10 @@ fn migration_failure_restores_the_prior_service() {
     );
     assert_eq!(restored.query(changes()).unwrap().result, 0);
     assert_eq!(
-        installation::pending_planning_epoch(&fixture.receipt.target.store).unwrap(),
-        Some(PLAN_PROTOCOL_VERSION)
+        installation::pending_server_upgrade(&fixture.receipt.target.store)
+            .unwrap()
+            .as_ref(),
+        fixture.receipt.server_fence.as_ref().map(|f| &f.upgrade)
     );
     assert_eq!(fixture.selected(), *fixture.receipt.prior.as_ref().unwrap());
 }
@@ -380,7 +417,16 @@ fn pre_advance_recovery_clears_the_receipt() {
 
 #[test]
 fn recovery_after_sqlite_commit_never_restores_the_old_selection() {
-    let mut fixture = Rehearsal::new("unify_work_tree");
+    assert_recovery_after_commit("unify_work_tree");
+}
+
+#[test]
+fn recovery_after_a_reader_floor_commit_never_restores_the_old_selection() {
+    assert_recovery_after_commit(READER_BOUNDARY);
+}
+
+fn assert_recovery_after_commit(before: &str) {
+    let mut fixture = Rehearsal::new(before);
     let _old = fixture.start(&fixture.receipt.coordinator.sha256);
     let fence = fixture.stage();
     let root = &fixture.root;
@@ -465,10 +511,11 @@ exit 23
         installation::artifact_set_sha256(&switch.candidate.path, None, None).unwrap();
     switch.target_published_fallback = Some(switch.target.artifact_set.clone());
 
+    let fence = plan_switch_fence(switch, true).unwrap();
     let error = advance_installation(
         &fixture.root,
         switch,
-        true,
+        fence,
         false,
         &Verdict::PromoteAndMigrate,
     )

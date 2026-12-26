@@ -145,9 +145,10 @@ lf server status   # readiness, socket, build, and connection error
 lf doctor          # installation and store health
 ```
 
-- **Reconnecting… / Session unavailable**: agents run in a separate
-  `lf holder run` process, so they keep working while the server restarts. Keep
-  the pane open. If it stays paused, see [Desktop reconnect](sessions.md#name-bind-and-desktop-reconnect).
+- **Reconnecting…** means Desktop is trying to reach the same terminal.
+  Keep the pane open. If you see **Session unavailable** or **Shell unavailable**,
+  click **Retry connection**. See [Desktop reconnect](sessions.md#name-bind-and-desktop-reconnect)
+  for other messages.
 - **Disabled background access**: re-enable Loopflow in macOS System Settings
   (or the Linux user service).
 - **This Loopflow (…) can't read what the server (…) sent**: the app and the
@@ -298,13 +299,14 @@ lf run ls --work <ID>
 
 ## Checkout missing or removed
 
-If a Run reports `Checkout missing at <path>` or `Removed from this Machine's
-portfolio`, reconnect the repository on the Machine that runs the Work.
+If a Run reports `Checkout missing at <path>` or `Removed from Repositories
+(<path>)`, reconnect the repository on the Machine that runs the Work.
 Open [Go → Repositories](surfaces.md#fix-or-remove-a-missing-checkout) or
 use the repository ID printed in the error.
 
-- For a moved checkout, choose **Locate…** or run `lf repo --relocate <repo-id>`
-  inside the moved folder.
+- For a moved checkout, choose **Reconnect** when Loopflow found it inside
+  the portfolio folder, choose **Locate…** for a path elsewhere, or run
+  `lf repo --relocate <repo-id>` inside the moved folder.
 - For a removed checkout, choose **Add repo** or run `lf repo --relocate <repo-id>`
   inside the checkout. Restoring the folder alone leaves it removed.
 - For a deleted checkout, run the suggested `git clone` command if available.

@@ -9,14 +9,16 @@ use loopflow_model::contract::{
     RunState, RunStatus, SessionStatus, UnixSeconds, WorkExecution, WorkExecutionStatus,
 };
 use loopflow_model::delivery::PrLandingState;
-use loopflow_model::durable::TaskId;
+use loopflow_model::durable::{MachineId, TaskId};
 use loopflow_model::id::WorkId;
 use loopflow_model::session::{SessionAvailability, SessionState};
 use loopflow_storage::address::TemporaryRoots;
 use loopflow_storage::sqlite::machine_state::{ProviderWait, WorkFacts, WorkspaceFacts};
 use loopflow_storage::sqlite::{Revisions, SqliteStore};
 
+use crate::repository::location;
 use crate::store::{session_projection, ProcessIdentityEvidence};
+use crate::{observe, portfolio};
 
 /// This Machine's Works, Workspaces and Sessions, from its store.
 pub fn machine() -> anyhow::Result<MachineState> {
@@ -82,63 +84,136 @@ pub fn machine_state(store: &SqliteStore) -> anyhow::Result<MachineState> {
     })
 }
 
-fn repository_registrations(
+pub(crate) fn repository_registrations(
     store: &SqliteStore,
     home: &Path,
 ) -> anyhow::Result<Vec<RepositoryRegistration>> {
+    use RegistrationStanding::*;
     let plans = store.repository_plan_facts()?;
-    let manual = crate::portfolio::manual_paths(home);
-    let roots = TemporaryRoots::new(|path| crate::observe::try_canonicalize(path).ok().flatten());
-    Ok(plans
+    let config = crate::config::files::read(&home.join("config.yaml")).ok();
+    let manual = config.as_ref().and_then(portfolio::manual_paths);
+    let roots = TemporaryRoots::new(|path| observe::try_canonicalize(path).ok().flatten());
+    let mut registered = BTreeSet::new();
+    let mut rows: Vec<_> = plans
         .into_iter()
         .map(|plan| {
             let path = plan.path;
             let (standing, sentence) = match plan.selected_instead {
                 Some(id) => (
-                    RegistrationStanding::EarlierId,
+                    EarlierId,
                     format!("Earlier ID at {path}. Checkout selects {id}."),
                 ),
-                None if plan.removed_at.is_some() => (
-                    RegistrationStanding::NotSelected,
-                    crate::repository::location::removed_sentence(&path),
-                ),
-                None => checkout_standing(&path, manual.as_ref(), &roots),
+                None if plan.removed_at.is_some() => {
+                    (NotSelected, location::removed_sentence(&path))
+                }
+                None => {
+                    let resolved = observe::try_canonicalize(Path::new(&path));
+                    registered.insert(PathBuf::from(&path));
+                    if let Ok(Some(canonical)) = &resolved {
+                        registered.insert(canonical.clone());
+                    }
+                    checkout_standing(&path, resolved, manual.as_ref(), &roots)
+                }
             };
             RepositoryRegistration {
                 repository_id: plan.id,
                 path,
                 standing,
+                found_at: Vec::new(),
                 sentence,
             }
         })
-        .collect())
+        .collect();
+    if !rows.iter().any(|row| row.standing == CheckoutMissing) {
+        return Ok(rows);
+    }
+    let entries = config
+        .as_ref()
+        .and_then(|config| portfolio::discovery_root(config, home).ok())
+        .and_then(|root| portfolio::discovery_entries(&root).ok());
+    if let (Some(entries), Ok(machine)) = (entries, store.saved_local_machine()) {
+        find_moved_checkouts(&mut rows, registered, entries, &machine.id);
+    }
+    Ok(rows)
+}
+
+fn find_moved_checkouts(
+    rows: &mut [RepositoryRegistration],
+    mut seen: BTreeSet<PathBuf>,
+    entries: impl Iterator<Item = PathBuf>,
+    machine: &MachineId,
+) {
+    // The Git locator may still name an earlier ID at the same saved path.
+    let mut addresses = HashMap::new();
+    for row in rows.iter() {
+        addresses.insert(row.repository_id.as_str(), row.path.as_str());
+        // Forgotten registrations skipped the standing check.
+        if seen.insert(PathBuf::from(&row.path)) {
+            seen.extend(
+                observe::try_canonicalize(Path::new(&row.path))
+                    .ok()
+                    .flatten(),
+            );
+        }
+    }
+    let mut found = HashMap::<String, Vec<String>>::new();
+    for entry in entries {
+        if seen.contains(&entry) {
+            continue;
+        }
+        let Ok(Some(path)) = observe::try_canonicalize(&entry) else {
+            continue;
+        };
+        if !seen.insert(path.clone()) {
+            continue;
+        }
+        let Some(&source) =
+            location::observed_locator(&path, machine).and_then(|id| addresses.get(id.as_str()))
+        else {
+            continue;
+        };
+        if let Ok(path) = path.into_os_string().into_string() {
+            found.entry(source.to_owned()).or_default().push(path);
+        }
+    }
+    for row in rows
+        .iter_mut()
+        .filter(|row| row.standing == RegistrationStanding::CheckoutMissing)
+    {
+        let Some(paths) = found.get(&row.path) else {
+            continue;
+        };
+        row.found_at.clone_from(paths);
+        row.found_at.sort_unstable();
+        match row.found_at.as_slice() {
+            [] => {}
+            [only] => row.sentence.push_str(&format!(" Found at {only}.")),
+            [others @ .., last] => row
+                .sentence
+                .push_str(&format!(" Found at {} and {last}.", others.join(", "))),
+        }
+    }
 }
 
 fn checkout_standing(
     path: &str,
+    resolved: std::io::Result<Option<PathBuf>>,
     manual: Option<&BTreeSet<PathBuf>>,
     temp_roots: &TemporaryRoots,
 ) -> (RegistrationStanding, String) {
     use RegistrationStanding::*;
     let raw = Path::new(path);
-    let resolved = crate::observe::try_canonicalize(raw);
     if let Some(paths) = manual {
         let canonical = resolved.as_ref().ok().and_then(Option::as_deref);
         if !paths.contains(raw) && !canonical.is_some_and(|path| paths.contains(path)) {
-            return (
-                NotSelected,
-                format!("Not in this Machine's portfolio ({path})."),
-            );
+            return (NotSelected, format!("Not in the manual list ({path})."));
         }
     }
     match resolved {
         Ok(None) if temp_roots.contains(raw) => {
             (Temporary, format!("Temporary checkout at {path} is gone."))
         }
-        Ok(None) => (
-            CheckoutMissing,
-            crate::repository::location::missing_sentence(path),
-        ),
+        Ok(None) => (CheckoutMissing, location::missing_sentence(path)),
         Err(_) => (Current, format!("Checkout unreadable at {path}.")),
         Ok(Some(canonical)) if temp_roots.contains(raw) || temp_roots.contains(&canonical) => {
             (Temporary, format!("Temporary checkout at {path}."))
@@ -441,19 +516,123 @@ mod tests {
                 .unwrap()
         };
         assert_eq!(read().standing, CheckoutMissing);
-        assert!(store.remove_registration(path).unwrap());
-        assert_eq!(read().standing, NotSelected);
         let config = home.path().join("config.yaml");
         std::fs::write(&config, "portfolio: {mode: manual, paths: []}").unwrap();
+        let unlisted = read();
+        assert_eq!(unlisted.standing, NotSelected);
         assert_eq!(
-            read().sentence,
-            format!("Removed from this Machine's portfolio ({path}).")
+            unlisted.sentence,
+            format!("Not in the manual list ({path}).")
+        );
+
+        assert!(store.remove_registration(path).unwrap());
+        let removed = read();
+        assert_eq!(removed.standing, NotSelected);
+        assert_eq!(
+            removed.sentence,
+            format!("Removed from Repositories ({path}).")
         );
         std::fs::remove_file(config).unwrap();
         std::fs::create_dir(&missing).unwrap();
         assert_eq!(read().standing, NotSelected);
         store.relocate_repository(&id, path).unwrap();
         assert_eq!(read().standing, Current);
+    }
+
+    #[test]
+    fn missing_registrations_observe_only_unregistered_main_checkouts_without_git() {
+        use loopflow_model::contract::RegistrationStanding::CheckoutMissing;
+        use loopflow_model::durable::RepositoryId;
+        use loopflow_storage::test_fixture::{open, persistent_home, repository};
+        use std::{fs, os::unix::fs::symlink, sync::Arc};
+
+        let Some(fixture) = persistent_home() else {
+            return;
+        };
+        let home = fixture.path().canonicalize().unwrap();
+        let root = home.join("src");
+        fs::create_dir(&root).unwrap();
+        fs::write(
+            home.join("config.yaml"),
+            format!("repo_root: {}", root.display()),
+        )
+        .unwrap();
+        let store = open(&home.join("state.db")).unwrap();
+        let machine = store.saved_local_machine().unwrap().id;
+        let old = root.join("old");
+        let id = repository(&store, old.to_str().unwrap());
+        let checkout = |name: &str, value: &str| {
+            let path = root.join(name);
+            let dir = location::locator_directory(&path.join(".git"), &machine);
+            fs::create_dir_all(&dir).unwrap();
+            fs::write(dir.join("loopflow-repository"), value).unwrap();
+            path
+        };
+        let registered = checkout("registered", id.as_str());
+        let alias = root.join("registered-alias");
+        symlink(&registered, &alias).unwrap();
+        repository(&store, alias.to_str().unwrap());
+        symlink("loop", root.join("loop")).unwrap();
+        checkout(".hidden", id.as_str());
+        checkout("nested/child", id.as_str());
+        checkout("bad", "garbage");
+        checkout("large", &format!("{:<140}", id.as_str()));
+        checkout("unrelated", RepositoryId::new().as_str());
+        let linked = root.join("linked");
+        fs::create_dir(&linked).unwrap();
+        fs::write(
+            linked.join(".git"),
+            "gitdir: ../registered/.git/worktrees/linked",
+        )
+        .unwrap();
+
+        let cache = Arc::new(observe::Cache::default());
+        let read = || {
+            cache.capture(|| {
+                let before = observe::thread_spawns();
+                let rows = repository_registrations(&store, &home).unwrap();
+                assert_eq!(observe::thread_spawns(), before);
+                let row = rows
+                    .into_iter()
+                    .find(|row| row.standing == CheckoutMissing)
+                    .unwrap();
+                assert_eq!(row.repository_id.as_str(), id.as_str());
+                row
+            })
+        };
+        let (initial, dependencies) = read();
+        assert!(initial.found_at.is_empty());
+        let a = checkout("alpha", id.as_str());
+        let b = checkout("beta", id.as_str());
+        symlink(&a, root.join("alias")).unwrap();
+        cache.refresh_all();
+        assert!(dependencies.changed());
+        let (copies, dependencies) = read();
+        assert_eq!(copies.found_at, [a.to_str().unwrap(), b.to_str().unwrap()]);
+        assert_eq!(
+            copies.sentence,
+            format!(
+                "Checkout missing at {}. Found at {} and {}.",
+                old.display(),
+                a.display(),
+                b.display()
+            )
+        );
+
+        let c = root.join("gamma");
+        fs::rename(&b, &c).unwrap();
+        cache.refresh_all();
+        assert!(dependencies.changed());
+        let (renamed, dependencies) = read();
+        assert_eq!(renamed.found_at, [a.to_str().unwrap(), c.to_str().unwrap()]);
+        checkout("gamma", "invalid");
+        cache.refresh_all();
+        assert!(dependencies.changed());
+        assert_eq!(read().0.found_at, [a.to_str().unwrap()]);
+        fs::create_dir(&old).unwrap();
+        repository(&store, root.join("other").to_str().unwrap());
+        let rows = repository_registrations(&store, &home).unwrap();
+        assert!(rows.iter().all(|row| row.found_at.is_empty()));
     }
 
     #[test]
@@ -518,23 +697,22 @@ mod tests {
         std::os::unix::fs::symlink(&checkout, &alias).unwrap();
         let path = alias.to_str().unwrap();
         let canonical = checkout.canonicalize().unwrap();
+        let standing = |manual, roots: TemporaryRoots| {
+            checkout_standing(path, observe::try_canonicalize(&alias), manual, &roots)
+        };
         let manual = BTreeSet::from([canonical.clone()]);
         assert_eq!(
-            checkout_standing(path, Some(&manual), &TemporaryRoots::new(|_| None)).0,
+            standing(Some(&manual), TemporaryRoots::new(|_| None)).0,
             Current
         );
         let roots = TemporaryRoots::new(|_| Some(canonical));
-        assert_eq!(checkout_standing(path, None, &roots).0, Temporary);
+        assert_eq!(standing(None, roots).0, Temporary);
 
         // A symlink loop returns an error even when tests run as root.
         std::fs::remove_file(&alias).unwrap();
         std::os::unix::fs::symlink(&alias, &alias).unwrap();
         assert_eq!(
-            checkout_standing(
-                path,
-                None,
-                &TemporaryRoots::new(|_| Some(home.path().into()))
-            ),
+            standing(None, TemporaryRoots::new(|_| Some(home.path().into()))),
             (Current, format!("Checkout unreadable at {path}."))
         );
     }

@@ -3,7 +3,7 @@
 
 use crate::ops::error::OpsResult;
 use crate::ops::recovery::{server_start, DownConversation, ServerStart};
-use crate::ops::session::{clock, left_reason, SessionOutlook, SessionOutlookKind};
+use crate::ops::session::{clock, left_reason};
 use loopflow_model::id::LfProcessId;
 use loopflow_storage::work::task::Task;
 
@@ -71,7 +71,7 @@ impl DiedRun {
 
     /// What happens next to the run, and the sentence that says it in this
     /// Machine's local time: "Run died 12:01 at implement · starting again".
-    pub fn outlook(&self, issue: &str, now: i64, start: ServerStart) -> (SessionOutlook, String) {
+    pub fn reason(&self, issue: &str, now: i64, start: ServerStart) -> String {
         let died = match self.at {
             Some(at) => format!("Run died {} at {}", clock(at), self.at_step),
             None => format!("Run died at {}", self.at_step),
@@ -85,13 +85,7 @@ impl DiedRun {
                     Some(at) if at > now => format!("starts again {}", clock(at)),
                     _ => "starting again".to_string(),
                 };
-                let outlook = SessionOutlook {
-                    kind: SessionOutlookKind::ComingBack,
-                    at: at.and_then(loopflow_harness::transcript::rfc3339),
-                    reason: None,
-                    command: None,
-                };
-                (outlook, format!("{died} · {again}"))
+                format!("{died} · {again}")
             }
             ServerStart::Left(left) => {
                 let reason = left_reason(left, self.restarts.count, true);
@@ -99,14 +93,7 @@ impl DiedRun {
                 let why = reason
                     .as_deref()
                     .map_or(String::new(), |reason| format!(" · {reason}"));
-                let line = format!("{died}{why}; `{command}` starts it again");
-                let outlook = SessionOutlook {
-                    kind: SessionOutlookKind::WaitingForYou,
-                    at: None,
-                    reason,
-                    command: Some(command),
-                };
-                (outlook, line)
+                format!("{died}{why}; `{command}` starts it again")
             }
         }
     }
@@ -229,7 +216,7 @@ async fn continuable(
 #[cfg(test)]
 mod tests {
     use crate::ops::recovery::ServerStart;
-    use crate::ops::session::{clock, SessionOutlookKind};
+    use crate::ops::session::clock;
     use loopflow_model::id::LfProcessId;
     use loopflow_storage::sqlite::task_work::TaskRunRestarts;
 
@@ -245,15 +232,13 @@ mod tests {
         }
     }
 
-    fn read(run: &super::DiedRun, now: i64, server: bool) -> (SessionOutlookKind, String) {
+    fn read(run: &super::DiedRun, now: i64, server: bool) -> String {
         let start = run.server_start(true, || true, || server);
-        let (outlook, line) = run.outlook("LOO-1", now, start);
-        (outlook.kind, line)
+        run.reason("LOO-1", now, start)
     }
 
     #[test]
     fn a_died_run_starts_again_at_once_then_later_then_waits_for_a_person() {
-        use SessionOutlookKind::{ComingBack, WaitingForYou};
         let first = died(0, None, Some(100));
         assert_eq!(
             first.server_start(true, || true, || true),
@@ -261,10 +246,7 @@ mod tests {
         );
         assert_eq!(
             read(&first, 100, true),
-            (
-                ComingBack,
-                format!("Run died {} at implement · starting again", clock(100))
-            )
+            format!("Run died {} at implement · starting again", clock(100))
         );
         let later = died(3, Some(100), None);
         assert_eq!(
@@ -273,42 +255,30 @@ mod tests {
         );
         assert_eq!(
             read(&later, 100, true),
-            (
-                ComingBack,
-                format!("Run died at implement · starts again {}", clock(220))
-            )
+            format!("Run died at implement · starts again {}", clock(220))
         );
         assert_eq!(
             read(&died(5, Some(100), None), 100, true),
-            (
-                WaitingForYou,
-                "Run died at implement · started 5 times; `lf run LOO-1` starts it again"
-                    .to_string()
-            )
+            "Run died at implement · started 5 times; `lf run LOO-1` starts it again"
         );
     }
 
     #[test]
     fn a_died_run_promises_no_start_this_machine_will_not_make() {
-        use SessionOutlookKind::WaitingForYou;
         let run = died(0, None, None);
         assert_eq!(
             read(&run, 100, false),
-            (
-                WaitingForYou,
-                "Run died at implement · no server runs here to start it; `lf run LOO-1` starts it again"
-                    .to_string()
-            )
+            "Run died at implement · no server runs here to start it; `lf run LOO-1` starts it again"
         );
         let unclaimed = run.server_start(true, || false, || true);
         assert_eq!(
-            run.outlook("LOO-1", 100, unclaimed).0.reason.as_deref(),
-            Some("its Task is not claimed on this Machine")
+            run.reason("LOO-1", 100, unclaimed),
+            "Run died at implement · its Task is not claimed on this Machine; `lf run LOO-1` starts it again"
         );
         let elsewhere = run.server_start(false, || true, || true);
         assert_eq!(
-            run.outlook("LOO-1", 100, elsewhere).0.reason.as_deref(),
-            Some("its Task is not checked out here")
+            run.reason("LOO-1", 100, elsewhere),
+            "Run died at implement · its Task is not checked out here; `lf run LOO-1` starts it again"
         );
     }
 }

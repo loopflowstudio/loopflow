@@ -1,0 +1,8 @@
+at: efa0b1b01cd6088e5e506a785bcb42e4ad8e423a
+first:
+  - path: swift/Loopflow/Models/ProgramStatus.swift
+    why: The single status enum Task rows now use
+  - path: swift/LoopflowDesign/Signals/StatusDot.swift
+    why: Replaces StatusMark
+  - path: swift/Loopflow/Design/TaskRow.swift
+    why: Row rendering folded onto one enum

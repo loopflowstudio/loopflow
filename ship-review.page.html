@@ -1,0 +1,160 @@
+<h1>Ship review: Align Portfolio scope and standing copy with Repositories (76ee0a)</h1>
+
+<p>Task <code>76ee0a</code> · <a href="https://github.com/loopflowstudio/loopflow/pull/2271">PR #2271</a> · <code>692ff200d</code>. Pure vocabulary alignment following PR #2236 (which named the repository window <strong>Repositories</strong>): <strong>Portfolio</strong> now means only the Desktop view of all Work (<code>M</code>), <strong>Repositories</strong> names the active repository set in both <strong>Go → Repositories</strong> and Portfolio's scope switch, and both <code>not_selected</code> standing sentences name the cause in the Repositories window's words without saying <code>"this Machine's portfolio"</code>. No wire keys, RPCs, or SQLite tables changed.</p>
+
+<h2>What changes for the person</h2>
+
+<lf-component name="before-after">
+  <div slot="before">
+    <p>Before (<code>origin/main</code>)</p>
+    <pre>Portfolio scope switch:  Projects │ All records
+Manual-mode exclusion:   Not in this Machine's portfolio (/src/other).
+Removed registration:    Removed from this Machine's portfolio (/src/other).</pre>
+  </div>
+  <div slot="after">
+    <p>After (<code>692ff200d</code>)</p>
+    <pre>Portfolio scope switch:  Repositories │ All records
+Manual-mode exclusion:   Not in the manual list (/src/other).
+Removed registration:    Removed from Repositories (/src/other).</pre>
+  </div>
+</lf-component>
+
+<p>Real output from an isolated two-checkout manual-mode Machine (<code>lf work ls --all</code>):</p>
+<pre>My Work · saved plan
+  repo_4c4ac906b0d34a24b67630863b2cd6ae · included
+
+Set aside (1)
+  repo_a90e8a435b5e42fbbd3351bb66816bd6 — Not in the manual list (~/other). (Jacks-MacBook-Pro-2)</pre>
+
+<p>Try it on a Machine with more than one registered checkout:</p>
+<pre>lf config set --global portfolio '{mode: manual, paths: [~/src/loopflow]}' &amp;&amp; lf work ls --all</pre>
+
+<h3>Rendered Desktop screenshots (Dark, Light, Terracotta)</h3>
+
+<p>Inspected the current rendered QA PNGs in <code>.lf/scratch/screenshots/</code> across <strong>Loopflow Dark</strong>, <strong>Loopflow Light</strong>, and <strong>Terracotta</strong> at both narrow and wide viewports:</p>
+<ul>
+  <li><strong>Pane alignment &amp; fit:</strong> the top sidebar control aligns with the outliner control row; widening the leading segment from <code>Projects</code> to <code>Repositories</code> fits unclipped at narrow and wide widths without crowding the filter <code>InputField</code>.</li>
+  <li><strong><code>LoopflowDesign/</code> controls:</strong> reuses existing compact <code>SegmentedSwitch</code>, <code>FilterChip</code>, <code>InputField</code>, and <code>MetaLine</code> only—zero added chrome, borders, pills, or accent bars.</li>
+  <li><strong>Hierarchy:</strong> the outliner <code>DataTable</code> dominates while the control row stays quiet; healthy/idle rows stay neutral across all three themes, and <strong>All records</strong> renders <code>Not in the manual list (/src/other). · Desk</code> and <code>Checkout missing at /tmp/1. · Desk</code> cleanly in the State column.</li>
+  <li><strong>No leaked internal IDs or host paths:</strong> no raw host paths or unexpected internal IDs leak into chrome (only the fixture's intentional <code>000000</code>/<code>old1</code> disambiguators and synthetic <code>/src/other</code>, <code>/tmp/*</code> paths appear in fixture rows).</li>
+</ul>
+
+<figure>
+  <a href="screenshots/desktop-portfolio-all-records-narrow-loopflow-dark.png">
+    <img src="screenshots/desktop-portfolio-all-records-narrow-loopflow-dark.png" alt="Portfolio All records narrow in Loopflow Dark" style="max-width:100%;height:auto;border-radius:6px;">
+  </a>
+  <figcaption>Loopflow Dark · narrow · All records — <code>Repositories │ All records</code> fits unclipped; <code>archive 2</code> shows <code>Not in the manual list (/src/other). · Desk</code>.</figcaption>
+</figure>
+
+<figure>
+  <a href="screenshots/desktop-portfolio-all-records-wide-loopflow-light.png">
+    <img src="screenshots/desktop-portfolio-all-records-wide-loopflow-light.png" alt="Portfolio All records wide in Loopflow Light" style="max-width:100%;height:auto;border-radius:6px;">
+  </a>
+  <figcaption>Loopflow Light · wide · All records — full column hierarchy with neutral rows and verbatim Machine sentences.</figcaption>
+</figure>
+
+<figure>
+  <a href="screenshots/desktop-portfolio-narrow-loopflow-light.png">
+    <img src="screenshots/desktop-portfolio-narrow-loopflow-light.png" alt="Portfolio Repositories scope narrow in Loopflow Light" style="max-width:100%;height:auto;border-radius:6px;">
+  </a>
+  <figcaption>Loopflow Light · narrow · Repositories — default scope hides set-aside records; sidebar footer reads <code>4 set aside</code>.</figcaption>
+</figure>
+
+<figure>
+  <a href="screenshots/desktop-portfolio-narrow-terracotta.png">
+    <img src="screenshots/desktop-portfolio-narrow-terracotta.png" alt="Portfolio Repositories scope narrow in Terracotta" style="max-width:100%;height:auto;border-radius:6px;">
+  </a>
+  <figcaption>Terracotta · narrow · Repositories — non-default bundled theme preserves control contrast, alignment, and input width.</figcaption>
+</figure>
+
+<figure>
+  <a href="screenshots/desktop-portfolio-all-records-wide-terracotta.png">
+    <img src="screenshots/desktop-portfolio-all-records-wide-terracotta.png" alt="Portfolio All records wide in Terracotta" style="max-width:100%;height:auto;border-radius:6px;">
+  </a>
+  <figcaption>Terracotta · wide · All records — set-aside State column sentences stay legible and aligned.</figcaption>
+</figure>
+
+<h2>How it works</h2>
+
+<p>Desktop's scope control and preference enum move to <code>Repositories</code> while keeping the stored preference token compatible, and the Repositories window builds its rows directly from the same default-scope query so the two surfaces cannot drift:</p>
+
+<lf-diff path="swift/LoopflowMac/Work/WorkOutlinerView.swift" lines="95-104">
+  <lf-note line="99">First segment changes from <code>"Projects"</code> to <code>"Repositories"</code>; no change to <code>ViewThatFits</code> or control chrome.</lf-note>
+</lf-diff>
+
+<lf-diff path="swift/LoopflowMac/Work/WorkTreeProjection.swift" lines="281-292">
+  <lf-note line="284">Raw value stays <code>"projects"</code> so existing <code>desktop-preferences.json</code> files decode without resetting saved layouts.</lf-note>
+</lf-diff>
+
+<lf-diff path="swift/LoopflowMac/Repositories/RepositoriesStore.swift" lines="46-61">
+  <lf-note line="57"><strong>Go → Repositories</strong> reads <code>portfolioRows</code> at the default <code>.repositories</code> scope directly, sharing one source of truth with Portfolio.</lf-note>
+</lf-diff>
+
+<p>Both <code>not_selected</code> sentences are emitted on the reporting Machine and rendered verbatim by Desktop (<code>· &lt;Machine&gt;</code>), <code>lf work ls --all</code>, and <code>engine::Error::checkout_missing</code>:</p>
+
+<lf-diff path="rust/loopflow-execution/src/ops/machine_state.rs" lines="122-133">
+  <lf-note line="128">Manual-mode exclusion drops <code>"this Machine's portfolio"</code> so the sentence reads true under any Machine label.</lf-note>
+</lf-diff>
+
+<lf-diff path="rust/loopflow-execution/src/repository/location.rs" lines="149-157">
+  <lf-note line="154">Removed registrations match the Repositories window's name and still flow into <code>checkout_missing</code> refusals.</lf-note>
+</lf-diff>
+
+<h3>Contracts and formats future work builds on</h3>
+
+<table>
+  <tr><th>Surface</th><th>Contract at HEAD</th><th>Change</th></tr>
+  <tr><td><code>MachineState.repositories[].sentence</code></td><td>Verbatim per-Machine reason paired with <code>standing: "not_selected"</code></td><td>Text updated in Rust, schema docstrings, and DTO fixtures; wire shape and enum values unchanged.</td></tr>
+  <tr><td><code>FleetState.set_aside</code></td><td><code>known { repositories }</code> | <code>unknown { sentence }</code></td><td>Doc comment decoupled from the old Desktop label; behavior unchanged.</td></tr>
+  <tr><td><code>DesktopPreferences.portfolioScope</code></td><td><code>PortfolioScope.repositories</code> (raw <code>"projects"</code>) | <code>.allRecords</code></td><td>Swift case renamed; persisted JSON key and raw value unchanged.</td></tr>
+  <tr><td>SQLite &amp; RPCs</td><td><code>portfolio.get</code> / <code>portfolio.set</code>, <code>portfolio</code> config key</td><td>Untouched; zero migrations or schema edits.</td></tr>
+</table>
+
+<h2>Trade-offs &amp; security</h2>
+
+<ul>
+  <li><strong>Pinning raw value <code>"projects"</code> in <code>PortfolioScope</code>:</strong> <code>DesktopPreferencesStore.load</code> deletes <code>desktop-preferences.json</code> on any decode error. Renaming the raw value would wipe every saved window layout once; pinning it keeps upgrades seamless at the cost of one stale stored string until preferences next change shape.</li>
+  <li><strong>Dropping <code>"this Machine's"</code> from standing sentences:</strong> <code>lf work ls --all</code> groups several Machines under one sentence and Desktop appends <code>· &lt;Machine&gt;</code>, so <code>"this"</code> pointed at the wrong Machine for remote readers. Keeping <code>"this Machine's"</code> would read slightly smoother only in the local <code>checkout_missing</code> error.</li>
+  <li><strong><code>Repositories │ All records</code> vs. <code>Show set aside</code>:</strong> matching <strong>Go → Repositories</strong> gives one word for the active repository set. The trade-off is that <em>Repositories</em> names both a window and a scope, and any non-repository top-level row (such as synthetic <code>Notes</code> in the fixture) sits under a segment titled <code>Repositories</code>.</li>
+  <li><strong>Mixed-version fleets:</strong> because <code>sentence</code> is rendered verbatim without client rewriting, peers on older builds keep showing <code>"this Machine's portfolio"</code> until they upgrade.</li>
+  <li><strong>Security &amp; architecture reviews:</strong> touches no credentials, Modal/Daytona forwarding, telemetry, outbound data, mobile/Tailscale auth, install/release publishing, or wire/schema contracts. Neither <code>lf security-review</code> nor <code>lf tech-review</code> is needed.</li>
+</ul>
+
+<h2>Outside findings</h2>
+
+<lf-component name="decision" id="f1" title="1. `portfolio` still names the repository list in config, RPCs, and Rust" recommendation="File Task">
+  <p>User-facing copy now reserves <strong>Portfolio</strong> for the Desktop view of all Work, but <code>~/.lf/config.yaml</code> (<code>portfolio</code>), RPCs (<code>portfolio.get</code> / <code>portfolio.set</code>), Rust <code>Portfolio*</code> types, and the <code>docs/config.md</code> heading ("Repository portfolio") still use <code>portfolio</code> for the repository list. Renaming to <code>repositories</code> must be staged (accept both config keys/RPCs across a release, then drop the old names) — one medium PR plus a later contract step.</p>
+  <div data-choice="f1" data-label="1. Rename portfolio config/RPC/types to repositories">
+    <button data-value="file">File Task</button>
+    <button data-value="drop">Drop</button>
+  </div>
+  <p><button data-lf='{"kind":"work.create","title":"Rename portfolio config key, RPCs, and types to repositories","request":"Stage renaming the ~/.lf/config.yaml `portfolio` key, `portfolio.get`/`portfolio.set` RPCs, Rust `Portfolio*` types, and docs/config.md heading to `repositories` so `portfolio` only means the Desktop Work view. Accept both keys/RPCs first, then drop the legacy names in a follow-up contract step."}'>File Task now</button></p>
+</lf-component>
+
+<lf-component name="decision" id="f2" title="2. Top-level &quot;project&quot; in the sidebar tree and docs means repository" recommendation="File Task">
+  <p>The sidebar tree and docs still use <code>project → area → Work</code>, <code>projectCatalog</code>, and <code>projectLabels</code> to mean repository roots, colliding with the Project a Task belongs to (<code>proj_…</code>). Pure vocabulary cleanup across docs, Swift identifiers, and snapshots; independent of the staged config/RPC rename above.</p>
+  <div data-choice="f2" data-label="2. Rename sidebar tree project vocabulary to repository">
+    <button data-value="file">File Task</button>
+    <button data-value="drop">Drop</button>
+  </div>
+  <p><button data-lf='{"kind":"work.create","title":"Align sidebar tree project vocabulary with repository","request":"Replace top-level `project` naming in sidebar tree docs (`project -> area -> Work`) and Swift helpers (`projectCatalog`, `projectLabels`) with `repository` so it does not collide with tracker/Work Projects (`proj_...`)."}'>File Task now</button></p>
+</lf-component>
+
+<h3>Dropped</h3>
+<ul>
+  <li><strong>Remove <code>= "projects"</code> raw value on <code>PortfolioScope.repositories</code>:</strong> dropped to avoid resetting saved Desktop layouts; remove whenever <code>desktop-preferences.json</code> next changes shape.</li>
+  <li><strong>Replace <code>Repositories │ All records</code> with a single <code>Show set aside</code> toggle:</strong> dropped for now because the segment label follows the Task's recorded direction and stays trivially reversible.</li>
+</ul>
+
+<h3>Open questions</h3>
+
+<div data-choice="q3" data-label="3. Headless naming calls (scope label &amp; standing sentences)">
+  <p><strong>3.</strong> The original 8b8381 ship-review text for Q2→2b was gone, so these strings were chosen headless: <code>Repositories │ All records</code>, <code>Not in the manual list (&lt;path&gt;).</code>, and <code>Removed from Repositories (&lt;path&gt;).</code> Do any non-repository top-level rows live in your real store where <code>Repositories</code> would mislead, or should any of the three strings change before merge?</p>
+  <button data-value="3a">3a. Ship as written</button>
+  <button data-value="3b">3b. Switch to a Show set aside toggle instead of Repositories │ All records</button>
+  <button data-value="3c">3c. Keep &quot;this Machine's&quot; in the standing sentences</button>
+</div>
+
+<div data-question="q4" data-label="Notes on wording or follow-ups">
+  <textarea placeholder="Any wording tweaks or notes on f1 / f2..."></textarea>
+</div>

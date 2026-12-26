@@ -35,4 +35,6 @@ For example, a contract with `-- expand: retire_step6_remnants` can drop `dashbo
 
 Plain readers, including unmigrated opens, check only reader floors. Pooled readers repeat that check when the ledger changes. Validated readers and writers also check the schema and pending migrations.
 
+Before applying any migration that sets a `reader_floor`, [`lf install` fences the server](../../../docs/server.md#updates-and-disabled-background-access). The server and direct `agy` chats recheck the floor before stopping a live provider.
+
 `lf doctor --json` reports refusals in `store.migration_error`. Promotion rejects a candidate behind the store even after an additive upgrade.

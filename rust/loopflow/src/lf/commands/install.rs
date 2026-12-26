@@ -11,7 +11,7 @@
 //! an isolated snapshot, resolves every placed open Work's
 //! executable lifecycle, and renders a verdict. `promote` consumes that verdict
 //! under the installation promotion lock, retains the prior build for recovery,
-//! and fences the prior server before the store crosses a planning epoch.
+//! and fences the prior server before a planning epoch or reader floor change.
 //!
 //! Promotion uses the runtime's migration catalogue and also refuses a store
 //! with migrations the candidate has yet to learn.
@@ -2439,13 +2439,12 @@ fn lock_switch_server(store: &Path) -> Result<EpochFence> {
 }
 
 fn plan_switch_fence(receipt: &mut SwitchReceipt) -> Result<Option<EpochFence>> {
-    let Some(target_planning_epoch) = installation::pending_planning_epoch(&receipt.target.store)?
-    else {
+    let Some(upgrade) = installation::pending_server_upgrade(&receipt.target.store)? else {
         return Ok(None);
     };
     let fence = lock_switch_server(&receipt.target.store)?;
     receipt.server_fence = Some(ServerFence {
-        target_planning_epoch,
+        upgrade,
         was_running: fence.was_running()?,
     });
     receipt.recovery_owner = installation::RecoveryOwner::Candidate;
@@ -3092,7 +3091,6 @@ fn promote_from_installation(
     {
         println!("this install advances the store from {applied_frontier} to {latest_known}");
     }
-    crate::lf::commands::binaries::report_before_promote();
     let switch_id = format!("switch-{}", Uuid::new_v4().simple());
     let prepared = prepare_artifacts(&artifacts, candidate_binary, &preview)?;
     let target_set = installation_artifact_set(
@@ -3143,7 +3141,19 @@ fn promote_from_installation(
         disposable_store_owned: false,
         server_fence: None,
     };
+    // Probe live binaries before taking the server install lock.
+    let live = crate::lf::commands::binaries::inventory()
+        .inspect_err(|error| eprintln!("warning: could not list live lf processes ({error:#})"))
+        .ok();
     let fence = plan_switch_fence(&mut switch)?;
+    let floor = switch
+        .server_fence
+        .as_ref()
+        .and_then(|fence| fence.upgrade.target_reader_floor.as_deref());
+    print!(
+        "{}",
+        crate::lf::commands::binaries::promotion_report(live.as_ref(), floor)
+    );
     loopflow_execution::installation::write_switch(&root, &switch)?;
     let in_place = artifacts.app_source.is_some() && artifacts.app_source == artifacts.app_target;
     if !in_place {

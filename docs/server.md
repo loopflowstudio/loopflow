@@ -809,19 +809,30 @@ readiness and prints status JSON with the new `instance` ID, with or without
 
 ## Updates and disabled background access
 
-`lf install` updates the Machine without ending compatible held conversations
-or running Flows. Existing agents keep their build. New conversations use the
-updated build. The supervisor runs `lf server run`.
+```text
+$ lf install
+3 live lf process(es) keep their binary through this install: 2 on Loopflow.app lf (0.17.0+a1b2c3d); 1 on lf-e4f5a6b (0.17.0+e4f5a6b)
+this install raises the store reader floor to work_owned_project_actions. Direct agy chats that support handoff switch to the installed lf on their next steer.
+```
 
-An additive update restarts the server after migrating the store. An update
-that changes the planning protocol stops the server and prevents supervisor
-restarts before migration. Desktop shows **Reconnecting…** during the cutover.
-If the server was running, promotion waits for the selected build to answer
-and read the store. An inactive server stays off until needed.
+`lf install` and scheduled updates follow the same steps. Existing agents and
+running Flows keep their builds. Updates proceed while older processes run.
+New conversations use the updated build.
+
+An additive update restarts the server after migration. If the planning
+protocol changes or a migration sets a reader floor, `lf install` stops the
+server and blocks supervisor restarts before migration. It prints the new
+floor when one is set. Desktop shows **Reconnecting…** while `lf holder run`
+keeps held terminals running. If the server was running, promotion waits for
+the selected build to answer and read the store. An inactive server stays off
+until needed. The supervisor runs `lf server run`.
 
 - If migration fails before commit, promotion restores the prior installation
   and resumes its server if it was running.
 - If the update is interrupted, run `lf install` to finish recovery.
+- If a running server encounters a reader floor it cannot satisfy, it stops
+  and logs a prompt to run `lf install server`. Held agents keep running and
+  steers stay queued.
 - If replacement startup fails after commit, the new build stays selected.
   Inspect `lf server status`, then run `lf install server` to retry.
 

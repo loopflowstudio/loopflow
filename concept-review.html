@@ -1078,166 +1078,150 @@ button.lf-btn-quiet[aria-pressed="true"] {
 <main class="lf-page">
 <h1>Concept review: connecting a repository to its tracker team</h1>
 
-<p>Area: the first contact between one repository and its Linear or Asana team, for a setup of one plan hub Machine with a tracker credential and coworkers who stay in the tracker. This is a plan review. No code exists on the branch yet; <code>HEAD</code> is the base commit. The fixes below are already applied to <code>.lf/scratch/plan.md</code>.</p>
+<p>Area: the first contact between one repository and its Linear or Asana team, for a setup of one plan hub Machine with a tracker credential and coworkers who stay in the tracker. This is a built review of <code>4fe8fdcd2</code>. The domain and the code now agree; nothing found blocks the outcome. Decision: <strong>advance</strong>.</p>
+
+<p>Checked here: <code>cargo test -p loopflow --test integration machine_credentials::tracker_connect</code> ran the real <code>lf</code> binary against local stand-ins for both trackers, 2 passed. Affected suites and the Swift fixture test are left to gate and CI.</p>
 
 <h2>Domain and code concepts</h2>
 
 <table>
-  <thead><tr><th>Domain concept</th><th>Where it lives</th><th>Match</th></tr></thead>
+  <thead><tr><th>Domain concept</th><th>Where it lives at HEAD</th><th>Match</th></tr></thead>
   <tbody>
-    <tr><td>The binding: this repository uses that team</td><td>One committed line in <code>.lf/config.yaml</code>, read-only to <code>lf</code></td><td>Matches, for both trackers. Nothing in a store mirrors it.</td></tr>
-    <tr><td>First contact: check the credential and team, hand back the line to commit</td><td><code>lf repo tracker claim</code>, Linear only; Asana is refused</td><td>Mismatch the Task names. The plan's <code>connect</code> fixes it.</td></tr>
-    <tr><td>What first contact does to the tracker</td><td>Linear writes a marker in the Team description. Asana needs nothing.</td><td>The kickoff plan printed "Connected" for both, before any binding exists. Fixed in the plan.</td></tr>
-    <tr><td>How a person names the team</td><td>Linear: key or ID. Asana config already accepts a URL or GID.</td><td>The kickoff plan added name lookup and team creation for Asana only. Cut from the plan.</td></tr>
-    <tr><td>The repository's name in the tracker</td><td>Linear: <code>owner/repo</code> marker. Asana: team project named by <code>repository_name</code>.</td><td>The kickoff plan put <code>RepoId</code> in the Asana result. Fixed in the plan.</td></tr>
+    <tr><td>The binding: this repository uses that team</td><td>One committed line in <code>.lf/config.yaml</code>, read-only to <code>lf</code></td><td>Matches. The test asserts the file stays absent or byte-identical after every connect.</td></tr>
+    <tr><td>First contact: check the credential and team, hand back the line to commit</td><td><code>lf repo tracker connect [linear|asana]</code> → <code>ops::tracker::connect_team</code></td><td>Matches. One verb, one entry point, one result type. <code>claim</code> and its DTO are gone with their fixture.</td></tr>
+    <tr><td>What first contact does to the tracker</td><td>Linear writes its marker. Asana sends one <code>GET /teams/{gid}?opt_fields=gid,name</code>.</td><td>Matches. The Asana test pins the full request list: five reads, nothing else.</td></tr>
+    <tr><td>How a person names the team</td><td>Linear: key or ID. Asana: URL or numeric GID through <code>asana::team_gid</code>.</td><td>Matches. A committed URL equals its GID. A name or a URL with no GID is refused before any request.</td></tr>
+    <tr><td>The repository's name in the tracker</td><td><code>repository</code>: Linear's <code>owner/repo</code>, Asana's team project name</td><td>Matches. The Asana fixture reads <code>"repo"</code>, never a <code>RepoId</code>.</td></tr>
+    <tr><td>Which tracker a result describes</td><td><code>TrackerConnectResult.tracker</code></td><td>Small mismatch: the CLI picks its sentence from <code>key</code> being present, not from <code>tracker</code>. See finding 1.</td></tr>
   </tbody>
 </table>
 
-<h2>Biggest mismatch: the Asana side grew past what Linear offers</h2>
+<h2>Review targets</h2>
 
-<p>The kickoff plan let Asana connect by team name and create teams. Each needs a list of the account's workspaces, a filter to organizations, and a paginated walk of every team in each organization, plus errors for ambiguous names, accounts without an organization, and accounts with several. Linear's selector, as it stands today, matches a key or an ID and nothing else:</p>
+<p><code>plan.md</code> carries no <code>## Review targets</code> section and this pass adds none: no finding reaches that bar.</p>
 
-<div class="lf-codeblock" data-path="rust/loopflow-execution/src/linear/mod.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/linear/mod.rs</span><span class="lf-codeblock-range">:575-582</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="575"><td class="lf-ln lf-ln-single">575</td><td>            team</td></tr>
-<tr class="lf-code-row" data-line="576"><td class="lf-ln lf-ln-single">576</td><td>        } else {</td></tr>
-<tr class="lf-code-row" data-line="577"><td class="lf-ln lf-ln-single">577</td><td>            teams</td></tr>
-<tr class="lf-code-row" data-line="578"><td class="lf-ln lf-ln-single">578</td><td>                .iter()</td></tr>
-<tr class="lf-code-row" data-line="579"><td class="lf-ln lf-ln-single">579</td><td>                .find(|t| t.id == selector || t.key.eq_ignore_ascii_case(selector))</td></tr>
-<tr class="lf-code-row" data-line="580"><td class="lf-ln lf-ln-single">580</td><td>                .ok_or_else(|| {</td></tr>
-<tr class="lf-code-row" data-line="581"><td class="lf-ln lf-ln-single">581</td><td>                    LinearError::Message(format!(&quot;no Linear Team with ID or key {selector:?}&quot;))</td></tr>
-<tr class="lf-code-row" data-line="582"><td class="lf-ln lf-ln-single">582</td><td>                })?</td></tr>
-</tbody></table></div></div>
+<h2>The change, and the one place the code still says it sideways</h2>
 
-<p>Asana has no team key. Its short handle is the team's address, and the client already reads a GID out of one:</p>
-
-<div class="lf-codeblock" data-path="rust/loopflow-execution/src/asana/mod.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/asana/mod.rs</span><span class="lf-codeblock-range">:624-636</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="624"><td class="lf-ln lf-ln-single">624</td><td>/// An Asana team gid, bare or read from a team URL</td></tr>
-<tr class="lf-code-row" data-line="625"><td class="lf-ln lf-ln-single">625</td><td>/// (`https://app.asana.com/0/team/&lt;gid&gt;/…` or `…/team/&lt;gid&gt;`).</td></tr>
-<tr class="lf-code-row" data-line="626"><td class="lf-ln lf-ln-single">626</td><td>pub(crate) fn team_gid(raw: &amp;str) -&gt; String {</td></tr>
-<tr class="lf-code-row" data-line="627"><td class="lf-ln lf-ln-single">627</td><td>    let segments: Vec&lt;&amp;str&gt; = raw.trim().split([&#39;/&#39;, &#39;?&#39;, &#39;#&#39;]).collect();</td></tr>
-<tr class="lf-code-row" data-line="628"><td class="lf-ln lf-ln-single">628</td><td>    let numeric =</td></tr>
-<tr class="lf-code-row" data-line="629"><td class="lf-ln lf-ln-single">629</td><td>        |segment: &amp;str| !segment.is_empty() &amp;&amp; segment.bytes().all(|b| b.is_ascii_digit());</td></tr>
-<tr class="lf-code-row" data-line="630"><td class="lf-ln lf-ln-single">630</td><td>    segments</td></tr>
-<tr class="lf-code-row" data-line="631"><td class="lf-ln lf-ln-single">631</td><td>        .iter()</td></tr>
-<tr class="lf-code-row" data-line="632"><td class="lf-ln lf-ln-single">632</td><td>        .position(|segment| *segment == &quot;team&quot;)</td></tr>
-<tr class="lf-code-row" data-line="633"><td class="lf-ln lf-ln-single">633</td><td>        .and_then(|team| segments.get(team + 1).copied().filter(|gid| numeric(gid)))</td></tr>
-<tr class="lf-code-row" data-line="634"><td class="lf-ln lf-ln-single">634</td><td>        .or_else(|| segments.iter().rev().copied().find(|gid| numeric(gid)))</td></tr>
-<tr class="lf-code-row" data-line="635"><td class="lf-ln lf-ln-single">635</td><td>        .map_or_else(|| raw.trim().to_string(), str::to_string)</td></tr>
-<tr class="lf-code-row" data-line="636"><td class="lf-ln lf-ln-single">636</td><td>}</td></tr>
-</tbody></table></div></div>
+<p>On <code>main</code> the first-contact command knew one tracker and refused the other. At HEAD both arrive through the same function, and the difference between them is two match arms:</p>
 
 <div class="lf-before-after">
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">Before</div>
     
-    <h4>Kickoff plan (proposed, not built)</h4>
-    <pre>lf repo tracker connect asana &lt;gid | url | name&gt;
-lf repo tracker connect asana --create &lt;NAME&gt;
-
-GET  /teams/{gid}
-GET  /workspaces                  (filter is_organization)
-GET  /workspaces/{org}/teams      (every page, every org)
-POST /teams
-
-AsanaTeam { gid, name, organization }
-AsanaWorkspace { gid, name, is_organization }
-errors: ambiguous name, no organization,
-        several organizations, duplicate name</pre>
+    <h4>main: Linear only, Asana refused</h4>
+    <div class="lf-codeblock" data-path="rust/loopflow-execution/src/ops/linear.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/ops/linear.rs</span><span class="lf-codeblock-range">:553-566 at base</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-old-line="553"><td class="lf-ln lf-ln-single">553</td><td>async fn claim_team_async(</td></tr>
+<tr class="lf-code-row" data-old-line="554"><td class="lf-ln lf-ln-single">554</td><td>    repo: &amp;Path,</td></tr>
+<tr class="lf-code-row" data-old-line="555"><td class="lf-ln lf-ln-single">555</td><td>    repo_id: &amp;RepoId,</td></tr>
+<tr class="lf-code-row" data-old-line="556"><td class="lf-ln lf-ln-single">556</td><td>    claim: TeamClaim&lt;&#39;_&gt;,</td></tr>
+<tr class="lf-code-row" data-old-line="557"><td class="lf-ln lf-ln-single">557</td><td>) -&gt; OpsResult&lt;(LinearTeamClaimResult, LinearClient)&gt; {</td></tr>
+<tr class="lf-code-row" data-old-line="558"><td class="lf-ln lf-ln-single">558</td><td>    use crate::config::TrackerConfig;</td></tr>
+<tr class="lf-code-row" data-old-line="559"><td class="lf-ln lf-ln-single">559</td><td>    let configured = match repository_tracker(repo)? {</td></tr>
+<tr class="lf-code-row" data-old-line="560"><td class="lf-ln lf-ln-single">560</td><td>        Some(TrackerConfig::Asana { .. }) =&gt; return Err(OpsError::Message(</td></tr>
+<tr class="lf-code-row" data-old-line="561"><td class="lf-ln lf-ln-single">561</td><td>            &quot;Asana teams do not require claiming. Commit tracker.asana.team in .lf/config.yaml.&quot;</td></tr>
+<tr class="lf-code-row" data-old-line="562"><td class="lf-ln lf-ln-single">562</td><td>                .into(),</td></tr>
+<tr class="lf-code-row" data-old-line="563"><td class="lf-ln lf-ln-single">563</td><td>        )),</td></tr>
+<tr class="lf-code-row" data-old-line="564"><td class="lf-ln lf-ln-single">564</td><td>        Some(TrackerConfig::Linear { team }) =&gt; team.filter(|id| !id.trim().is_empty()),</td></tr>
+<tr class="lf-code-row" data-old-line="565"><td class="lf-ln lf-ln-single">565</td><td>        _ =&gt; None,</td></tr>
+<tr class="lf-code-row" data-old-line="566"><td class="lf-ln lf-ln-single">566</td><td>    };</td></tr>
+</tbody></table></div></div>
   
   </div>
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">After</div>
     
-    <h4>Plan after this review (proposed)</h4>
-    <pre>lf repo tracker connect asana &lt;url | gid&gt;
-
-GET  /teams/{gid}
-
-AsanaTeam { gid, name }
-errors: no numeric GID in the selector (local),
-        no Asana team with GID …
---create with asana: refused locally,
-  "create the team in Asana and pass its URL"</pre>
+    <h4>HEAD: one entry point, two arms</h4>
+    <div class="lf-codeblock" data-path="rust/loopflow-execution/src/ops/tracker.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/ops/tracker.rs</span><span class="lf-codeblock-range">:95-136</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="95"><td class="lf-ln lf-ln-single">95</td><td>    let (team_id, team_name, key, repository) = match tracker {</td></tr>
+<tr class="lf-code-row" data-line="96"><td class="lf-ln lf-ln-single">96</td><td>        TrackerKind::Linear =&gt; {</td></tr>
+<tr class="lf-code-row" data-line="97"><td class="lf-ln lf-ln-single">97</td><td>            let repository = super::linear::repository_id(repo)?;</td></tr>
+<tr class="lf-code-row" data-line="98"><td class="lf-ln lf-ln-single">98</td><td>            let (binding, _) =</td></tr>
+<tr class="lf-code-row" data-line="99"><td class="lf-ln lf-ln-single">99</td><td>                super::linear::claim_team_async(repo, &amp;repository, team, request).await?;</td></tr>
+<tr class="lf-code-row" data-line="100"><td class="lf-ln lf-ln-single">100</td><td>            (</td></tr>
+<tr class="lf-code-row" data-line="101"><td class="lf-ln lf-ln-single">101</td><td>                binding.id,</td></tr>
+<tr class="lf-code-row" data-line="102"><td class="lf-ln lf-ln-single">102</td><td>                binding.name,</td></tr>
+<tr class="lf-code-row" data-line="103"><td class="lf-ln lf-ln-single">103</td><td>                Some(binding.key),</td></tr>
+<tr class="lf-code-row" data-line="104"><td class="lf-ln lf-ln-single">104</td><td>                repository.to_string(),</td></tr>
+<tr class="lf-code-row" data-line="105"><td class="lf-ln lf-ln-single">105</td><td>            )</td></tr>
+<tr class="lf-code-row" data-line="106"><td class="lf-ln lf-ln-single">106</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="107"><td class="lf-ln lf-ln-single">107</td><td>        TrackerKind::Asana =&gt; {</td></tr>
+<tr class="lf-code-row" data-line="108"><td class="lf-ln lf-ln-single">108</td><td>            let TeamConnect::Existing(selector) = request else {</td></tr>
+<tr class="lf-code-row" data-line="109"><td class="lf-ln lf-ln-single">109</td><td>                return Err(message(</td></tr>
+<tr class="lf-code-row" data-line="110"><td class="lf-ln lf-ln-single">110</td><td>                    &quot;--create is Linear-only. Create the team in Asana and pass its URL or GID.&quot;,</td></tr>
+<tr class="lf-code-row" data-line="111"><td class="lf-ln lf-ln-single">111</td><td>                ));</td></tr>
+<tr class="lf-code-row" data-line="112"><td class="lf-ln lf-ln-single">112</td><td>            };</td></tr>
+<tr class="lf-code-row" data-line="113"><td class="lf-ln lf-ln-single">113</td><td>            let gid = crate::asana::team_gid(selector.or(team.as_deref()).unwrap_or_default());</td></tr>
+<tr class="lf-code-row" data-line="114"><td class="lf-ln lf-ln-single">114</td><td>            if gid.is_empty() || !gid.bytes().all(|b| b.is_ascii_digit()) {</td></tr>
+<tr class="lf-code-row" data-line="115"><td class="lf-ln lf-ln-single">115</td><td>                return Err(message(</td></tr>
+<tr class="lf-code-row" data-line="116"><td class="lf-ln lf-ln-single">116</td><td>                    &quot;Pass a numeric Asana team GID or open the team in Asana and copy its URL.&quot;,</td></tr>
+<tr class="lf-code-row" data-line="117"><td class="lf-ln lf-ln-single">117</td><td>                ));</td></tr>
+<tr class="lf-code-row" data-line="118"><td class="lf-ln lf-ln-single">118</td><td>            }</td></tr>
+<tr class="lf-code-row" data-line="119"><td class="lf-ln lf-ln-single">119</td><td>            if let Some(bound) = team</td></tr>
+<tr class="lf-code-row" data-line="120"><td class="lf-ln lf-ln-single">120</td><td>                .map(|id| crate::asana::team_gid(&amp;id))</td></tr>
+<tr class="lf-code-row" data-line="121"><td class="lf-ln lf-ln-single">121</td><td>                .filter(|id| *id != gid)</td></tr>
+<tr class="lf-code-row" data-line="122"><td class="lf-ln lf-ln-single">122</td><td>            {</td></tr>
+<tr class="lf-code-row" data-line="123"><td class="lf-ln lf-ln-single">123</td><td>                return Err(message(format!(&quot;This repository is already bound to Asana team {bound}. Edit .lf/config.yaml in Git to switch.&quot;)));</td></tr>
+<tr class="lf-code-row" data-line="124"><td class="lf-ln lf-ln-single">124</td><td>            }</td></tr>
+<tr class="lf-code-row" data-line="125"><td class="lf-ln lf-ln-single">125</td><td>            let store = super::planning_sync::planning_store().await?;</td></tr>
+<tr class="lf-code-row" data-line="126"><td class="lf-ln lf-ln-single">126</td><td>            require_authority(&amp;store, repo)?;</td></tr>
+<tr class="lf-code-row" data-line="127"><td class="lf-ln lf-ln-single">127</td><td>            let token =</td></tr>
+<tr class="lf-code-row" data-line="128"><td class="lf-ln lf-ln-single">128</td><td>                super::linear::resolve_planning_token(crate::provider_auth::Provider::Asana)</td></tr>
+<tr class="lf-code-row" data-line="129"><td class="lf-ln lf-ln-single">129</td><td>                    .await?;</td></tr>
+<tr class="lf-code-row" data-line="130"><td class="lf-ln lf-ln-single">130</td><td>            let repository = repository_name(repo);</td></tr>
+<tr class="lf-code-row" data-line="131"><td class="lf-ln lf-ln-single">131</td><td>            let binding = AsanaClient::new(token, &amp;gid, repository.clone())</td></tr>
+<tr class="lf-code-row" data-line="132"><td class="lf-ln lf-ln-single">132</td><td>                .read_team()</td></tr>
+<tr class="lf-code-row" data-line="133"><td class="lf-ln lf-ln-single">133</td><td>                .await?;</td></tr>
+<tr class="lf-code-row" data-line="134"><td class="lf-ln lf-ln-single">134</td><td>            (binding.gid, binding.name, None, repository)</td></tr>
+<tr class="lf-code-row" data-line="135"><td class="lf-ln lf-ln-single">135</td><td>        }</td></tr>
+<tr class="lf-code-row" data-line="136"><td class="lf-ln lf-ln-single">136</td><td>        _ =&gt; return Err(message(&quot;Unsupported tracker&quot;)),</td></tr>
+</tbody></table></div></div>
   
   </div>
 </div>
 
 
-<p>Connecting an existing Asana team becomes one read. Name lookup and creation move to Deferred findings as a separate outcome, about the size of this change again.</p>
+<p>The remaining sideways spot is in the CLI. The result names its tracker, and the printer asks a different question:</p>
 
-<h2>Second mismatch: "Connected" before anything is bound</h2>
-
-<p>Today's command says what it did. The marker is written, so "Claimed" is true even when the config line is not yet committed:</p>
-
-<div class="lf-codeblock" data-path="rust/loopflow/src/lf/commands/tracker.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow/src/lf/commands/tracker.rs</span><span class="lf-codeblock-range">:36-46</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="36"><td class="lf-ln lf-ln-single">36</td><td>        println!(</td></tr>
-<tr class="lf-code-row" data-line="37"><td class="lf-ln lf-ln-single">37</td><td>            &quot;Claimed Linear Team {} ({}) for {}.&quot;,</td></tr>
-<tr class="lf-code-row" data-line="38"><td class="lf-ln lf-ln-single">38</td><td>            result.key, result.team_id, result.repository</td></tr>
-<tr class="lf-code-row" data-line="39"><td class="lf-ln lf-ln-single">39</td><td>        );</td></tr>
-<tr class="lf-code-row" data-line="40"><td class="lf-ln lf-ln-single">40</td><td>        if !result.configured {</td></tr>
-<tr class="lf-code-row" data-line="41"><td class="lf-ln lf-ln-single">41</td><td>            println!(</td></tr>
-<tr class="lf-code-row" data-line="42"><td class="lf-ln lf-ln-single">42</td><td>                &quot;Add to .lf/config.yaml and commit in Git:\n\n{}&quot;,</td></tr>
-<tr class="lf-code-row" data-line="43"><td class="lf-ln lf-ln-single">43</td><td>                result.config_yaml</td></tr>
-<tr class="lf-code-row" data-line="44"><td class="lf-ln lf-ln-single">44</td><td>            );</td></tr>
-<tr class="lf-code-row" data-line="45"><td class="lf-ln lf-ln-single">45</td><td>        }</td></tr>
-<tr class="lf-code-row" data-line="46"><td class="lf-ln lf-ln-single">46</td><td>    }</td></tr>
+<div class="lf-codeblock" data-path="rust/loopflow/src/lf/commands/tracker.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow/src/lf/commands/tracker.rs</span><span class="lf-codeblock-range">:38-52</span></span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -18,25 +18,36 @@ use loopflow_model::durable::{Machine, MachineId, RepositoryId};</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="33" data-line="38"><td class="lf-ln lf-ln-old">33</td><td class="lf-ln lf-ln-new">38</td><td class="lf-sign"> </td><td>    if json {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="34" data-line="39"><td class="lf-ln lf-ln-old">34</td><td class="lf-ln lf-ln-new">39</td><td class="lf-sign"> </td><td>        println!(&quot;{}&quot;, serde_json::to_string(&amp;result)?);</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="35" data-line="40"><td class="lf-ln lf-ln-old">35</td><td class="lf-ln lf-ln-new">40</td><td class="lf-sign"> </td><td>    } else {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="38"><td class="lf-ln lf-ln-old">38</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            result.key, result.team_id, result.repository</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="39"><td class="lf-ln lf-ln-old">39</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        );</td></tr>
+<tr class="lf-add lf-code-row" data-line="41"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">41</td><td class="lf-sign">+</td><td>        match result.key {</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="4"><code>key</code> is "does this tracker have team keys", used here as "is this Linear". Matching on <code>result.tracker</code> says what is meant and fails to compile when a third tracker arrives.</td></tr>
+<tr class="lf-add lf-code-row" data-line="42"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">42</td><td class="lf-sign">+</td><td>            Some(key) =&gt; println!(</td></tr>
+<tr class="lf-add lf-code-row" data-line="43"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">43</td><td class="lf-sign">+</td><td>                &quot;Claimed Linear Team {key} ({}) for {}.&quot;,</td></tr>
+<tr class="lf-add lf-code-row" data-line="44"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">44</td><td class="lf-sign">+</td><td>                result.team_id, result.repository</td></tr>
+<tr class="lf-add lf-code-row" data-line="45"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">45</td><td class="lf-sign">+</td><td>            ),</td></tr>
+<tr class="lf-add lf-code-row" data-line="46"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">46</td><td class="lf-sign">+</td><td>            None =&gt; println!(</td></tr>
+<tr class="lf-add lf-code-row" data-line="47"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">47</td><td class="lf-sign">+</td><td>                &quot;Found Asana team {} ({}).\nTasks sync to its project {:?}.&quot;,</td></tr>
+<tr class="lf-add lf-code-row" data-line="48"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">48</td><td class="lf-sign">+</td><td>                result.team_name, result.team_id, result.repository</td></tr>
+<tr class="lf-add lf-code-row" data-line="49"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">49</td><td class="lf-sign">+</td><td>            ),</td></tr>
+<tr class="lf-add lf-code-row" data-line="50"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">50</td><td class="lf-sign">+</td><td>        }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="40" data-line="51"><td class="lf-ln lf-ln-old">40</td><td class="lf-ln lf-ln-new">51</td><td class="lf-sign"> </td><td>        if !result.configured {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="41" data-line="52"><td class="lf-ln lf-ln-old">41</td><td class="lf-ln lf-ln-new">52</td><td class="lf-sign"> </td><td>            println!(</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="42" data-line="53"><td class="lf-ln lf-ln-old">42</td><td class="lf-ln lf-ln-new">53</td><td class="lf-sign"> </td><td>                &quot;Add to .lf/config.yaml and commit in Git:\n\n{}&quot;,</td></tr>
 </tbody></table></div></div>
 
-<p>The kickoff plan changed both trackers to <code>Connected … for &lt;REPO&gt;.</code> For Asana with <code>configured: false</code> that sentence would be false: the command read one team and nothing syncs until the YAML is committed. The plan now keeps Linear's sentence unchanged and gives Asana its own:</p>
-
-<pre>$ lf repo tracker connect asana https://app.asana.com/0/team/1200123
-Found Asana team Design (1200123). Tasks sync to its project "app".
-Add to .lf/config.yaml and commit in Git:
-
-repo:
-  tracker:
-    asana:
-      team: "1200123"</pre>
-
-<h2>Third mismatch: one <code>repository</code> field, two identities</h2>
-
-<p>The kickoff plan filled <code>repository</code> with <code>RepoId</code> when an origin exists and the directory name otherwise. Asana sync never uses <code>RepoId</code>. It names the team project with this, and passes it to the client:</p>
-
-<div class="lf-codeblock" data-path="rust/loopflow-execution/src/ops/tracker.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/ops/tracker.rs</span><span class="lf-codeblock-range">:308-318</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="308"><td class="lf-ln lf-ln-single">308</td><td>/// The repository&#39;s name, which names its Asana team project: the origin&#39;s</td></tr>
-<tr class="lf-code-row" data-line="309"><td class="lf-ln lf-ln-single">309</td><td>/// repository name, else the main checkout&#39;s directory.</td></tr>
-<tr class="lf-code-row" data-line="310"><td class="lf-ln lf-ln-single">310</td><td>fn repository_name(repo: &amp;Path) -&gt; String {</td></tr>
-<tr class="lf-code-row" data-line="311"><td class="lf-ln lf-ln-single">311</td><td>    if let Ok(id) = crate::repository::RepoId::discover(repo) {</td></tr>
-<tr class="lf-code-row" data-line="312"><td class="lf-ln lf-ln-single">312</td><td>        return id.name().to_string();</td></tr>
-<tr class="lf-code-row" data-line="313"><td class="lf-ln lf-ln-single">313</td><td>    }</td></tr>
-<tr class="lf-code-row" data-line="314"><td class="lf-ln lf-ln-single">314</td><td>    let main = crate::git::worktrees::main_repo_root(repo).unwrap_or_else(|_| repo.to_path_buf());</td></tr>
-<tr class="lf-code-row" data-line="315"><td class="lf-ln lf-ln-single">315</td><td>    main.file_name()</td></tr>
-<tr class="lf-code-row" data-line="316"><td class="lf-ln lf-ln-single">316</td><td>        .map(|name| name.to_string_lossy().into_owned())</td></tr>
-<tr class="lf-code-row" data-line="317"><td class="lf-ln lf-ln-single">317</td><td>        .unwrap_or_else(|| &quot;loopflow&quot;.into())</td></tr>
-<tr class="lf-code-row" data-line="318"><td class="lf-ln lf-ln-single">318</td><td>}</td></tr>
-</tbody></table></div></div>
-
-<p>A result reading <code>acme/app</code> beside a project called <code>app</code> would describe something Asana never sees. The plan now defines <code>repository</code> as the repository's name in that tracker: Linear's marker value, Asana's team project name.</p>
-
-<h2>Review targets</h2>
-
-<p><code>plan.md</code> had no <code>## Review targets</code> section, and none is added: nothing is built to hold to one.</p>
+<p>It prints the right sentence for both trackers today. It is a one-line change for <code>ship-review</code>, not a reason to loop.</p>
 
 <h2>Noun inventory verdicts</h2>
 
-<ul>
-  <li><strong>Deleted from the plan:</strong> <code>AsanaWorkspace</code>, the <code>organization</code> field on <code>AsanaTeam</code>, team-name lookup, Asana <code>--create</code>.</li>
-  <li><strong>Survives with one meaning:</strong> <code>repository</code> in <code>TrackerConnectResult</code>.</li>
-  <li><strong>Survives, unchanged verdict:</strong> <code>TrackerKind</code> as the provider argument, <code>LF_TEST_MACHINE_ASANA_URL</code>, the single <code>TrackerConnectResult</code> with a required-nullable <code>key</code>.</li>
-  <li><strong>Collapsed as planned:</strong> <code>claim</code> → <code>connect</code>, the Linear-only result, entry point and YAML printer into their <code>ops::tracker</code> equivalents.</li>
-</ul>
+<p>Every row in the plan's table holds at HEAD. <code>claim</code>, <code>LinearTeamClaimResult</code>, <code>TeamClaim</code>, <code>ops::linear::claim_team</code>, <code>ops::linear::team_config</code> and <code>linear_team_claim.json</code> have no remaining references. <code>AsanaTeam</code> has two fields. No workspace listing, name lookup or Asana create was built. No column, flag or mode was added to keep an old noun alive.</p>
 
 <h2>Findings and open questions</h2>
 
-<div class="lf-decision" data-decision-id="f1">
+<div class="lf-decision" data-decision-id="b1">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">1. Asana takes a URL or GID only (this work, applied to the plan)</span>
+    <span class="lf-decision-title">1. CLI sentence branches on key, not tracker (this work, one line, deferred)</span>
     <span class="lf-decision-rec">Recommended: Fix here</span>
   </div>
   <div class="lf-decision-body">
-  <p>Reversible. Cuts two API surfaces and four error families from a step done once per repository. Someone who knows only the team's name opens it in Asana and copies the address.</p>
+  <p>Shown above. Below the bar for another pass; listed for <code>ship-review</code>.</p>
 </div>
-  <div data-choice="f1" data-label="1. Asana takes a URL or GID only (this work, applied to the plan)">
+  <div data-choice="b1" data-label="1. CLI sentence branches on key, not tracker (this work, one line, deferred)">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1245,63 +1229,30 @@ repo:
 </div>
 
 
-<div class="lf-decision" data-decision-id="f2">
+<div class="lf-decision" data-decision-id="b2">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">2. Sentences say what happened (this work, applied to the plan)</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
-  </div>
-  <div class="lf-decision-body">
-  <p>Linear keeps <code>Claimed Linear Team …</code>. Asana prints <code>Found Asana team …</code>. Neither says "Connected" while <code>configured</code> is false.</p>
-</div>
-  <div data-choice="f2" data-label="2. Sentences say what happened (this work, applied to the plan)">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-
-<div class="lf-decision" data-decision-id="f3">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">3. Asana repository is the team project name (this work, applied to the plan)</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
-  </div>
-  <div class="lf-decision-body">
-  <p>Also drops the plan's origin-or-fallback branch: Asana connect needs no Git origin, the same as Asana sync.</p>
-</div>
-  <div data-choice="f3" data-label="3. Asana repository is the team project name (this work, applied to the plan)">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-
-<div class="lf-decision" data-decision-id="f4">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">4. Small correctness items folded into the plan (this work)</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
-  </div>
-  <div class="lf-decision-body">
-  <p>A team URL in <code>.lf/config.yaml</code> must compare equal to its GID. An unknown GID must not surface the client's default <code>Asana task is unavailable</code>. The <code>/teams/{gid}</code> read must not send task <code>opt_fields</code>.</p>
-</div>
-  <div data-choice="f4" data-label="4. Small correctness items folded into the plan (this work)">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-
-<div class="lf-decision" data-decision-id="f5">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">5. Setup still ends in a hand edit (challenged constraint, separate outcome)</span>
+    <span class="lf-decision-title">2. team_gid no longer guesses (note)</span>
     <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-  <p>The Task asked for the hand-edit to disappear. Since #2238 <code>lf</code> never writes <code>.lf/config.yaml</code>, so both trackers end by pasting a printed block. The outcome delivered is one path, with one paste. Removing the paste means reopening the read-only rule, which is larger than this Task and recorded direction says to keep.</p>
+  <p>The shared parser used to fall back to the last numeric segment of any address. It now reads only the segment after <code>/team/</code>, so <code>…/0/team/Design</code> is refused instead of resolving to team <code>0</code>. Sync uses the same function, so a committed address with a GID but no <code>/team/</code> segment would stop resolving. No such team address was found: both forms Asana serves carry <code>/team/</code>, both are tested, and the fallback never had a test.</p>
+  <div class="lf-codeblock" data-path="rust/loopflow-execution/src/asana/mod.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/asana/mod.rs</span><span class="lf-codeblock-range">:648-660</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -624,15 +649,14 @@ impl From&lt;AsanaFailure&gt; for TrackerError {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="624" data-line="649"><td class="lf-ln lf-ln-old">624</td><td class="lf-ln lf-ln-new">649</td><td class="lf-sign"> </td><td>/// An Asana team gid, bare or read from a team URL</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="625" data-line="650"><td class="lf-ln lf-ln-old">625</td><td class="lf-ln lf-ln-new">650</td><td class="lf-sign"> </td><td>/// (`https://app.asana.com/0/team/&lt;gid&gt;/…` or `…/team/&lt;gid&gt;`).</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="626" data-line="651"><td class="lf-ln lf-ln-old">626</td><td class="lf-ln lf-ln-new">651</td><td class="lf-sign"> </td><td>pub(crate) fn team_gid(raw: &amp;str) -&gt; String {</td></tr>
+<tr class="lf-add lf-code-row" data-line="652"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">652</td><td class="lf-sign">+</td><td>    let raw = raw.trim();</td></tr>
+<tr class="lf-add lf-code-row" data-line="653"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">653</td><td class="lf-sign">+</td><td>    let mut path = raw.split([&#39;?&#39;, &#39;#&#39;]).next().unwrap_or_default().split(&#39;/&#39;);</td></tr>
+<tr class="lf-add lf-code-row" data-line="654"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">654</td><td class="lf-sign">+</td><td>    // A workspace ID or URL version before /team/ is never the team.</td></tr>
+<tr class="lf-add lf-code-row" data-line="655"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">655</td><td class="lf-sign">+</td><td>    path.find(|part| *part == &quot;team&quot;)</td></tr>
+<tr class="lf-add lf-code-row" data-line="656"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">656</td><td class="lf-sign">+</td><td>        .and_then(|_| path.next())</td></tr>
+<tr class="lf-add lf-code-row" data-line="657"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">657</td><td class="lf-sign">+</td><td>        .filter(|gid| !gid.is_empty() &amp;&amp; gid.bytes().all(|b| b.is_ascii_digit()))</td></tr>
+<tr class="lf-add lf-code-row" data-line="658"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">658</td><td class="lf-sign">+</td><td>        .unwrap_or(raw)</td></tr>
+<tr class="lf-add lf-code-row" data-line="659"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">659</td><td class="lf-sign">+</td><td>        .to_string()</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="636" data-line="660"><td class="lf-ln lf-ln-old">636</td><td class="lf-ln lf-ln-new">660</td><td class="lf-sign"> </td><td>}</td></tr>
+</tbody></table></div></div>
 </div>
-  <div data-choice="f5" data-label="5. Setup still ends in a hand edit (challenged constraint, separate outcome)">
+  <div data-choice="b2" data-label="2. team_gid no longer guesses (note)">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1309,24 +1260,56 @@ repo:
 </div>
 
 
-<div class="lf-decision" data-decision-id="f6">
+<div class="lf-decision" data-decision-id="b3">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">6. ops::linear::connect is a second connect (separate outcome, small)</span>
+    <span class="lf-decision-title">3. Leaving out the provider reads the team as a tracker (note)</span>
+    <span class="lf-decision-rec">Recommended: Drop</span>
+  </div>
+  <div class="lf-decision-body">
+  <p><code>lf repo tracker connect LOO</code> fails in argument parsing with <code>unknown tracker LOO</code>. Correct, and the usage line follows it. A hint naming <code>linear</code> and <code>asana</code> would be friendlier; nobody has hit it.</p>
+</div>
+  <div data-choice="b3" data-label="3. Leaving out the provider reads the team as a tracker (note)">
+    <button type="button" data-value="Fix here">Fix here</button>
+    <button type="button" data-value="File Task">File Task</button>
+    <button type="button" data-value="Drop">Drop</button>
+  </div>
+</div>
+
+
+<div class="lf-decision" data-decision-id="b4">
+  <div class="lf-decision-head">
+    <span class="lf-decision-title">4. Setup still ends in a hand edit (challenged constraint, separate outcome)</span>
+    <span class="lf-decision-rec">Recommended: Drop</span>
+  </div>
+  <div class="lf-decision-body">
+  <p>Unchanged from the plan review. The Task asked for the hand edit to disappear; <code>lf</code> never writes <code>.lf/config.yaml</code>, so both trackers end by pasting a printed block. Delivered: one path with one paste. Zero pastes means reopening the read-only rule.</p>
+</div>
+  <div data-choice="b4" data-label="4. Setup still ends in a hand edit (challenged constraint, separate outcome)">
+    <button type="button" data-value="Fix here">Fix here</button>
+    <button type="button" data-value="File Task">File Task</button>
+    <button type="button" data-value="Drop">Drop</button>
+  </div>
+</div>
+
+
+<div class="lf-decision" data-decision-id="b5">
+  <div class="lf-decision-head">
+    <span class="lf-decision-title">5. ops::linear::connect is a second connect (separate outcome, small)</span>
     <span class="lf-decision-rec">Recommended: File Task</span>
   </div>
   <div class="lf-decision-body">
-  <p>The retired Wave connect survives as a public function that only <code>ops/linear/task_planning_tests.rs</code> calls. After this change it sits beside <code>ops::tracker::connect_team</code> under nearly the same name.</p>
-  <div class="lf-codeblock" data-path="rust/loopflow-execution/src/ops/linear.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/ops/linear.rs</span><span class="lf-codeblock-range">:602-608</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="602"><td class="lf-ln lf-ln-single">602</td><td>pub fn connect(</td></tr>
-<tr class="lf-code-row" data-line="603"><td class="lf-ln lf-ln-single">603</td><td>    repo: &amp;Path,</td></tr>
-<tr class="lf-code-row" data-line="604"><td class="lf-ln lf-ln-single">604</td><td>    options: &amp;LinearInitOptions,</td></tr>
-<tr class="lf-code-row" data-line="605"><td class="lf-ln lf-ln-single">605</td><td>    progress: &amp;impl Progress,</td></tr>
-<tr class="lf-code-row" data-line="606"><td class="lf-ln lf-ln-single">606</td><td>) -&gt; OpsResult&lt;LinearInitResult&gt; {</td></tr>
-<tr class="lf-code-row" data-line="607"><td class="lf-ln lf-ln-single">607</td><td>    block_on_linear(connect_async(repo, options, progress))</td></tr>
-<tr class="lf-code-row" data-line="608"><td class="lf-ln lf-ln-single">608</td><td>}</td></tr>
+  <p>The retired Wave connect survives as a public function only <code>task_planning_tests.rs</code> calls, now beside <code>ops::tracker::connect_team</code>.</p>
+  <div class="lf-codeblock" data-path="rust/loopflow-execution/src/ops/linear.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/ops/linear.rs</span><span class="lf-codeblock-range">:554-560</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="554"><td class="lf-ln lf-ln-single">554</td><td>pub fn connect(</td></tr>
+<tr class="lf-code-row" data-line="555"><td class="lf-ln lf-ln-single">555</td><td>    repo: &amp;Path,</td></tr>
+<tr class="lf-code-row" data-line="556"><td class="lf-ln lf-ln-single">556</td><td>    options: &amp;LinearInitOptions,</td></tr>
+<tr class="lf-code-row" data-line="557"><td class="lf-ln lf-ln-single">557</td><td>    progress: &amp;impl Progress,</td></tr>
+<tr class="lf-code-row" data-line="558"><td class="lf-ln lf-ln-single">558</td><td>) -&gt; OpsResult&lt;LinearInitResult&gt; {</td></tr>
+<tr class="lf-code-row" data-line="559"><td class="lf-ln lf-ln-single">559</td><td>    block_on_linear(connect_async(repo, options, progress))</td></tr>
+<tr class="lf-code-row" data-line="560"><td class="lf-ln lf-ln-single">560</td><td>}</td></tr>
 </tbody></table></div></div>
 </div>
-  <div data-choice="f6" data-label="6. ops::linear::connect is a second connect (separate outcome, small)">
+  <div data-choice="b5" data-label="5. ops::linear::connect is a second connect (separate outcome, small)">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1334,15 +1317,15 @@ repo:
 </div>
 
 
-<div class="lf-decision" data-decision-id="f7">
+<div class="lf-decision" data-decision-id="b6">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">7. Asana team by name and --create (separate outcome, about this change again)</span>
+    <span class="lf-decision-title">6. Asana team by name and --create (separate outcome, about this change again)</span>
     <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
   <p>File it only if people ask for <code>connect asana Engineering</code>.</p>
 </div>
-  <div data-choice="f7" data-label="7. Asana team by name and --create (separate outcome, about this change again)">
+  <div data-choice="b6" data-label="6. Asana team by name and --create (separate outcome, about this change again)">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1350,15 +1333,15 @@ repo:
 </div>
 
 
-<div class="lf-decision" data-decision-id="f8">
+<div class="lf-decision" data-decision-id="b7">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">8. Duplicate team projects fail at first sync, not at connect (note)</span>
+    <span class="lf-decision-title">7. Duplicate team projects fail at first sync, not at connect (note)</span>
     <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-  <p>Speculative. Connect could list the team's projects and report several named after the repository. More behavior, unasked.</p>
+  <p>Speculative. More behavior, unasked.</p>
 </div>
-  <div data-choice="f8" data-label="8. Duplicate team projects fail at first sync, not at connect (note)">
+  <div data-choice="b7" data-label="7. Duplicate team projects fail at first sync, not at connect (note)">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1368,7 +1351,7 @@ repo:
 
 <p>No irreversible choice is open. The command and its JSON are unreleased, so every name here can still change.</p>
 </main>
-<script type="application/json" id="lf-page">{"directory":"/Users/jack/.lf/workspaces/loopflow-306e2db2/loo-956-connect-asana-through","work":{"kind":"task","issue":"LOO-956"},"steer":{"kind":"work","work_id":"task_ef791a9e44ae40bf868be065d2cf9f74"},"operations":[],"base":"34b6c2b63bca0a42d8f95709d4ebea98ceaef320","head":"34b6c2b63","path":".lf/scratch/concept-review.html","build_id":"85174abdd7c8ce82","controls":[{"kind":"choice","id":"f1","label":"1. Asana takes a URL or GID only (this work, applied to the plan)","reference":"`.lf/scratch/concept-review.html` § 1. Asana takes a URL or GID only (this work, applied to the plan): ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"2. Sentences say what happened (this work, applied to the plan)","reference":"`.lf/scratch/concept-review.html` § 2. Sentences say what happened (this work, applied to the plan): ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f3","label":"3. Asana repository is the team project name (this work, applied to the plan)","reference":"`.lf/scratch/concept-review.html` § 3. Asana repository is the team project name (this work, applied to the plan): ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f4","label":"4. Small correctness items folded into the plan (this work)","reference":"`.lf/scratch/concept-review.html` § 4. Small correctness items folded into the plan (this work): ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f5","label":"5. Setup still ends in a hand edit (challenged constraint, separate outcome)","reference":"`.lf/scratch/concept-review.html` § 5. Setup still ends in a hand edit (challenged constraint, separate outcome): ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f6","label":"6. ops::linear::connect is a second connect (separate outcome, small)","reference":"`.lf/scratch/concept-review.html` § 6. ops::linear::connect is a second connect (separate outcome, small): ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f7","label":"7. Asana team by name and --create (separate outcome, about this change again)","reference":"`.lf/scratch/concept-review.html` § 7. Asana team by name and --create (separate outcome, about this change again): ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f8","label":"8. Duplicate team projects fail at first sync, not at connect (note)","reference":"`.lf/scratch/concept-review.html` § 8. Duplicate team projects fail at first sync, not at connect (note): ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":37,"min_revision":37}}</script>
+<script type="application/json" id="lf-page">{"directory":"/Users/jack/.lf/workspaces/loopflow-306e2db2/loo-956-connect-asana-through","work":{"kind":"task","issue":"LOO-956"},"steer":{"kind":"work","work_id":"task_ef791a9e44ae40bf868be065d2cf9f74"},"operations":[],"base":"34b6c2b63bca0a42d8f95709d4ebea98ceaef320","head":"4fe8fdcd2","path":".lf/scratch/concept-review.html","build_id":"cc80e56e1395ca4f","controls":[{"kind":"choice","id":"b1","label":"1. CLI sentence branches on key, not tracker (this work, one line, deferred)","reference":"`.lf/scratch/concept-review.html` § 1. CLI sentence branches on key, not tracker (this work, one line, deferred): ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"b2","label":"2. team_gid no longer guesses (note)","reference":"`.lf/scratch/concept-review.html` § 2. team_gid no longer guesses (note): ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"b3","label":"3. Leaving out the provider reads the team as a tracker (note)","reference":"`.lf/scratch/concept-review.html` § 3. Leaving out the provider reads the team as a tracker (note): ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"b4","label":"4. Setup still ends in a hand edit (challenged constraint, separate outcome)","reference":"`.lf/scratch/concept-review.html` § 4. Setup still ends in a hand edit (challenged constraint, separate outcome): ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"b5","label":"5. ops::linear::connect is a second connect (separate outcome, small)","reference":"`.lf/scratch/concept-review.html` § 5. ops::linear::connect is a second connect (separate outcome, small): ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"b6","label":"6. Asana team by name and --create (separate outcome, about this change again)","reference":"`.lf/scratch/concept-review.html` § 6. Asana team by name and --create (separate outcome, about this change again): ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"b7","label":"7. Duplicate team projects fail at first sync, not at connect (note)","reference":"`.lf/scratch/concept-review.html` § 7. Duplicate team projects fail at first sync, not at connect (note): ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":37,"min_revision":37}}</script>
 <script>
 (function () {
   "use strict";

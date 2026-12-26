@@ -105,18 +105,20 @@ impl WorkLink {
     }
 }
 
-const LIST_COLUMNS: &str = "COALESCE(w.issue_identifier,w.id),
+const LIST_COLUMNS: &str = "w.issue_identifier,
     w.issue_description,w.planning_state,COALESCE(w.abandoned_at,unixepoch(w.planning_completed_at)),
     EXISTS(SELECT 1 FROM work_local p WHERE p.work_id=w.id AND p.open_at IS NOT NULL),w.abandon_reason,
     CASE WHEN w.id=w.repository_id THEN w.repository_id END";
 
-fn work_row(row: &Row<'_>) -> rusqlite::Result<WorkRow> {
+fn work_row(row: &Row<'_>, identifier: String) -> rusqlite::Result<WorkRow> {
     Ok(WorkRow {
         id: row.get(0)?,
         parent_id: row.get(1)?,
         short_name: row.get(2)?,
-        identifier: row.get(4)?,
-        title: row.get(3)?,
+        title: row
+            .get::<_, Option<String>>(3)?
+            .unwrap_or_else(|| identifier.clone()),
+        identifier,
         description: row.get(5)?,
         status: row.get(6)?,
         ended_at: row.get(7)?,
@@ -213,22 +215,32 @@ fn named_address() -> String {
     let path = crate::work::ancestry::work_path("w.id");
     format!(
         "CASE WHEN w.id=w.repository_id THEN 'repository'
-              WHEN w.short_name IS NOT NULL THEN {path} END"
+              WHEN w.id='{}' THEN 'My Work'
+              WHEN w.short_name IS NOT NULL THEN {path} END",
+        WorkId::PERSONAL_ROOT_ID
     )
 }
 
 fn at(conn: &Connection, id: &WorkId) -> StoreResult<Option<WorkRow>> {
     let area = crate::work::ancestry::nearest_area("w.id");
-    let mut work = conn
-        .prepare_cached(&format!(
-            "SELECT {WORK_COLUMNS},{LIST_COLUMNS},{area} FROM tasks w WHERE w.id=?1"
-        ))?
-        .query_row([id], work_row)
-        .optional()?;
-    if let Some(work) = &mut work {
-        work.identifier = label(conn, id)?;
-    }
-    Ok(work)
+    let address = named_address();
+    let mut statement = conn.prepare_cached(&format!(
+        "SELECT {WORK_COLUMNS},{LIST_COLUMNS},{area},{address} FROM tasks w WHERE w.id=?1"
+    ))?;
+    let mut rows = statement.query([id])?;
+    rows.next()?.map(|row| read_work(conn, row)).transpose()
+}
+
+fn read_work(conn: &Connection, row: &Row<'_>) -> StoreResult<WorkRow> {
+    let identifier = match row.get::<_, Option<String>>(12)? {
+        Some(address) => address,
+        None => super::children::shorten_task_label(
+            conn,
+            &TaskId::from_raw(row.get::<_, String>(0)?),
+            row.get(4)?,
+        )?,
+    };
+    Ok(work_row(row, identifier)?)
 }
 
 pub(super) fn project_binding(
@@ -301,7 +313,6 @@ impl SqliteStore {
         });
         let id_body = "CASE WHEN lower(substr(w.id,1,5)) IN ('repo_','proj_','task_')
                             THEN substr(w.id,6) ELSE w.id END";
-        // Unlinked issue identifiers repeat the ID in synthetic labels like lf-<hex> and work:<id>.
         let sql = format!(
             "{} SELECT {WORK_COLUMNS},{LIST_COLUMNS},{area},{address} AS named_address,
                     w.abandoned_at IS NOT NULL AS abandoned,
@@ -309,7 +320,7 @@ impl SqliteStore {
                         (NOT {parent_open} OR (?3 AND parent.short_name IS NULL)) AS context_parent,
                     NOT {parent_open} AS ended_parent,
                     COALESCE(parent.short_name,parent.issue_identifier) AS parent_label,
-                    COALESCE(parent.issue_title,parent.issue_identifier) AS parent_title,
+                    COALESCE(parent.issue_title,parent.short_name,parent.issue_identifier) AS parent_title,
                     w.planning_pull_request,
                     EXISTS(SELECT 1 FROM work_local p WHERE p.work_id=w.id AND p.paused_at IS NOT NULL) AS held
              FROM subtree b CROSS JOIN tasks w ON w.id=b.id
@@ -319,14 +330,14 @@ impl SqliteStore {
              AND (NOT ?3 OR w.short_name IS NOT NULL)
              AND (NOT ?4 OR EXISTS(SELECT 1 FROM work_local p WHERE p.work_id=w.id AND p.open_at IS NOT NULL))
              AND (?6='' OR instr(lower(w.issue_title),?6) OR instr(lower(w.short_name),?6)
-                OR (w.external_issue_id IS NOT NULL AND instr(lower(w.issue_identifier),?6))
+                OR instr(lower(w.issue_identifier),?6)
                 OR (?12<>'' AND instr(replace(lower({id_body}),'-',''),?12)=1))
              {project_filter} {closed}",
             crate::work::ancestry::subtree("?1"),
         );
         let mut statement = conn.prepare_cached(&sql)?;
         let rows = statement
-            .query_map(
+            .query_and_then(
                 params![
                     root,
                     query.scope.is_some(),
@@ -344,25 +355,35 @@ impl SqliteStore {
                     id_prefix,
                 ],
                 |row| {
+                    let work = read_work(&conn, row)?;
+                    let parent = if let (true, Some(id)) =
+                        (row.get::<_, bool>("context_parent")?, &work.parent_id)
+                    {
+                        let label = super::children::shorten_task_label(
+                            &conn,
+                            &TaskId::from_raw(id.as_str()),
+                            row.get("parent_label")?,
+                        )?;
+                        Some(ContextParent {
+                            title: row
+                                .get::<_, Option<String>>("parent_title")?
+                                .unwrap_or_else(|| label.clone()),
+                            label,
+                            ended: row.get("ended_parent")?,
+                        })
+                    } else {
+                        None
+                    };
                     Ok((
-                        work_row(row)?,
-                        row.get::<_, Option<String>>("named_address")?,
+                        work,
                         row.get::<_, bool>("abandoned")?,
-                        if row.get::<_, bool>("context_parent")? {
-                            Some(ContextParent {
-                                label: row.get("parent_label")?,
-                                title: row.get("parent_title")?,
-                                ended: row.get("ended_parent")?,
-                            })
-                        } else {
-                            None
-                        },
+                        parent,
                         row.get::<_, Option<String>>("planning_pull_request")?,
                         row.get::<_, bool>("held")?,
                     ))
                 },
             )?
-            .collect::<rusqlite::Result<Vec<_>>>()?;
+            .collect::<StoreResult<Vec<_>>>()?;
         if rows.is_empty() {
             return Ok(Vec::new());
         }
@@ -373,38 +394,24 @@ impl SqliteStore {
         let (local, mut owners) = super::task_ownership::ownerships_in(&conn, &ids)?;
         rows.into_iter()
             .zip(ids)
-            .map(
-                |((mut work, address, abandoned, mut context_parent, pr, held), id)| {
-                    work.identifier = match address {
-                        Some(address) => address,
-                        None => super::children::shorten_task_label(&conn, &id, work.identifier)?,
-                    };
-                    if let (Some(parent), Some(parent_id)) = (&mut context_parent, &work.parent_id)
-                    {
-                        parent.label = super::children::shorten_task_label(
-                            &conn,
-                            &TaskId::from_raw(parent_id.as_str()),
-                            std::mem::take(&mut parent.label),
-                        )?;
-                    }
-                    let ownership = owners.remove(&id);
-                    Ok(ListedWork {
-                        work,
-                        closed: query.closed.then_some(if abandoned {
-                            TaskState::Abandoned
-                        } else {
-                            TaskState::Done
-                        }),
-                        context_parent,
-                        held,
-                        runs_on: ownership
-                            .as_ref()
-                            .and_then(|ownership| ownership.runs_on(&local)),
-                        owner: ownership.and_then(|ownership| ownership.owner),
-                        pr: pr.map(|pr| serde_json::from_str(&pr)).transpose()?,
-                    })
-                },
-            )
+            .map(|((work, abandoned, context_parent, pr, held), id)| {
+                let ownership = owners.remove(&id);
+                Ok(ListedWork {
+                    work,
+                    closed: query.closed.then_some(if abandoned {
+                        TaskState::Abandoned
+                    } else {
+                        TaskState::Done
+                    }),
+                    context_parent,
+                    held,
+                    runs_on: ownership
+                        .as_ref()
+                        .and_then(|ownership| ownership.runs_on(&local)),
+                    owner: ownership.and_then(|ownership| ownership.owner),
+                    pr: pr.map(|pr| serde_json::from_str(&pr)).transpose()?,
+                })
+            })
             .collect()
     }
 
@@ -612,11 +619,11 @@ pub(super) fn work_rows_in(
          FROM json_each(?1) ids CROSS JOIN tasks w ON w.id=ids.value"
     ))?;
     let rows = statement.query_map([ids], |record| {
-        let mut work = work_row(record)?;
-        work.identifier = record
+        let id: WorkId = record.get(0)?;
+        let identifier = record
             .get::<_, Option<String>>(12)?
-            .unwrap_or_else(|| identifiers[work.id.as_str()].to_owned());
-        Ok((work.id.clone(), work))
+            .unwrap_or_else(|| identifiers[id.as_str()].to_owned());
+        Ok((id, work_row(record, identifier)?))
     })?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
@@ -656,6 +663,83 @@ pub(super) fn work_links_in(
 mod tests {
     use super::*;
     use crate::work::task::NewTask;
+
+    #[test]
+    fn unlinked_tasks_share_short_labels_across_work_and_session_reads() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = crate::test_fixture::open(&dir.path().join("db")).unwrap();
+        let repo = "/repo";
+        let repository_id = crate::test_fixture::repository(&store, repo);
+        let id = TaskId::from_raw("639e1319-b28b-42a1-9d97-ede612e870a2");
+        let task = store
+            .create_task(&NewTask {
+                id: id.clone(),
+                repository_id,
+                project_id: None,
+                parent_task_id: None,
+                title: "Queue".into(),
+                description: String::new(),
+                due_date: None,
+            })
+            .unwrap();
+        assert_eq!(task.identifier, "639e13");
+        let session = crate::test_fixture::unpublished_conversation(Some(id.clone()), None, 1);
+        store.create_session_prepared(session, None).unwrap();
+        for selector in ["639e13", "lf-639e13"] {
+            let filter = crate::session::SessionFilter {
+                task: Some(selector.into()),
+                headless: true,
+                ..Default::default()
+            };
+            assert_eq!(
+                store
+                    .projected_sessions(&filter, None, 1, "[]")
+                    .unwrap()
+                    .unwrap()
+                    .len(),
+                1
+            );
+            let detail = store
+                .work_detail(Some(repo), None, selector)
+                .unwrap()
+                .unwrap();
+            assert_eq!(detail.work.id.as_str(), id.as_str());
+        }
+        let conn = store.conn.lock().unwrap();
+        assert_eq!(
+            conn.query_row("SELECT count(issue_identifier) FROM tasks", [], |r| r
+                .get::<_, i64>(0))
+                .unwrap(),
+            0
+        );
+        conn.execute(
+            "UPDATE tasks SET issue_title=NULL WHERE id=?1",
+            [id.as_str()],
+        )
+        .unwrap();
+        conn.execute("INSERT INTO tasks(id,repository_id,created_at) SELECT 'task_639e1320000000000000000000000000',repository_id,1 FROM tasks WHERE id=?1", [id.as_str()]).unwrap();
+        drop(conn);
+        let short = "639e131";
+        assert_eq!(store.work_label(&id).unwrap(), short);
+        let task = store.task(&id).unwrap().unwrap();
+        assert_eq!(task.identifier, short);
+        assert_eq!(task.title, short);
+        assert!(store
+            .work_identities()
+            .unwrap()
+            .iter()
+            .any(|identity| identity.work.as_str() == id.as_str() && identity.subject == short));
+        let detail = store.work_detail(Some(repo), None, short).unwrap().unwrap();
+        assert_eq!(detail.work.title, short);
+        let list = store.work_list(repo, &WorkListQuery::default()).unwrap();
+        let row = &list
+            .iter()
+            .find(|row| row.work.id == detail.work.id)
+            .unwrap()
+            .work;
+        assert_eq!(row.identifier, short);
+        assert_eq!(row.title, short);
+    }
 
     #[test]
     fn work_list_searches_ids_by_prefix_and_tracker_identifiers_anywhere() {
@@ -699,13 +783,7 @@ mod tests {
         assert!(finds("obe-1", tracked.id.as_str()));
         assert!(finds("xecu", tracked.id.as_str()));
 
-        // Migrated Areas use a second synthetic identifier format.
         let area = tracked.wave_id.unwrap();
-        store.conn.lock().unwrap().execute(
-            "UPDATE tasks SET issue_identifier='work:' || id, external_issue_id=NULL WHERE id=?1",
-            [area.as_str()],
-        ).unwrap();
-        assert!(!finds("work:", area.as_str()));
         assert!(finds("rob", area.as_str()));
     }
 }

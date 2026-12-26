@@ -248,12 +248,13 @@ impl SqliteStore {
             {
                 continue;
             }
-            let (identifier, title): (String, String) = tx.query_row(
-                "SELECT coalesce(issue_identifier,id),coalesce(issue_title,'') FROM tasks WHERE id=?1",
-                params![checkpoint.work_id],
-                |row| Ok((row.get(0)?, row.get(1)?)),
-            )?;
             let work = checkpoint.work_id.as_ref().expect("primary Run has Work");
+            let identifier = super::work_tree::label(&tx, work)?;
+            let title: String = tx.query_row(
+                "SELECT coalesce(issue_title,'') FROM tasks WHERE id=?1",
+                params![work],
+                |row| row.get(0),
+            )?;
             let target =
                 checkpoint_step_in(&tx, CheckpointScope::Work(work), checkpoint.generation)?
                     .reply_target(&checkpoint.run_step_id, &identifier);

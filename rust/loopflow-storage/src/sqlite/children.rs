@@ -182,7 +182,7 @@ pub(super) fn create_task_in(
 
         revision: 0,
         tracker_id: None,
-        identifier: format!("lf-{}", work_hex(input.id.as_str())),
+        identifier: String::new(),
         title: input.title.clone(),
         description: input.description.clone(),
         tracker_synced_at: None,
@@ -1490,7 +1490,7 @@ fn insert_task_row(conn: &Connection, task: &Task) -> StoreResult<()> {
                 Edit::TaskProject(task.project_id.as_ref().map(ToString::to_string)),
                 Edit::TaskParent(task.parent_task_id.as_ref().map(ToString::to_string)),
                 Edit::TaskLinearId(task.tracker_id.as_ref().map(|id| id.as_str().to_owned())),
-                Edit::TaskIdentifier(task.identifier.clone()),
+                Edit::TaskIdentifier(task.tracker_id.as_ref().map(|_| task.identifier.clone())),
                 Edit::TaskTitle(Some(task.title.clone())),
                 Edit::TaskDescription(
                     (!task.description.is_empty()).then(|| task.description.clone()),
@@ -1577,7 +1577,7 @@ pub(super) const TASK_VISIBLE: &str =
 /// Present locally known Linear identity, otherwise the shortest unique local hex prefix.
 pub(super) fn short_task_id(conn: &Connection, id: &TaskId) -> StoreResult<Option<String>> {
     let mut query = conn.prepare_cached("SELECT issue_identifier FROM tasks WHERE id=?1")?;
-    let identifier: Option<String> = query
+    let identifier: Option<Option<String>> = query
         .query_row([id.as_str()], |row| row.get(0))
         .optional()?;
     identifier
@@ -1588,12 +1588,14 @@ pub(super) fn short_task_id(conn: &Connection, id: &TaskId) -> StoreResult<Optio
 pub(super) fn shorten_task_label(
     conn: &Connection,
     id: &TaskId,
-    identifier: String,
+    identifier: Option<String>,
 ) -> StoreResult<String> {
-    let hex = work_hex(id.as_str());
-    if hex.len() < 6 || identifier != format!("lf-{hex}") {
-        return Ok(identifier);
+    if let Some(key) = identifier {
+        return Ok(key);
     }
+    let Some(hex) = shortenable_hex(id.as_str()) else {
+        return Ok(id.to_string());
+    };
     // Both Work ID spellings share the same prefix space.
     let prefix = &hex[..6];
     let legacy = format!("task_{prefix}");
@@ -1615,6 +1617,11 @@ fn work_hex(id: &str) -> String {
         .to_ascii_lowercase()
 }
 
+fn shortenable_hex(id: &str) -> Option<String> {
+    let hex = work_hex(id);
+    (hex.len() >= 6 && hex.bytes().all(|b| b.is_ascii_hexdigit())).then_some(hex)
+}
+
 /// The local hex prefix, six characters or more, that tells `hex` apart from
 /// every other Task sharing its first six.
 fn shortest_unique_prefix(hex: &str, others: &[String]) -> String {
@@ -1634,7 +1641,7 @@ fn shortest_unique_prefix(hex: &str, others: &[String]) -> String {
 /// Every Task's short identifier, read in one statement for list reads.
 #[derive(Debug)]
 pub(super) struct TaskIdentifiers {
-    issue_identifiers: HashMap<String, String>,
+    issue_identifiers: HashMap<String, Option<String>>,
     by_prefix: HashMap<String, Vec<String>>,
 }
 
@@ -1644,13 +1651,12 @@ impl TaskIdentifiers {
             conn.prepare_cached("SELECT id,issue_identifier FROM tasks WHERE id<>repository_id")?;
         let rows = statement
             .query_map([], |row| {
-                Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+                Ok((row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?))
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
         let mut by_prefix = HashMap::<String, Vec<String>>::new();
         for (id, _) in &rows {
-            let hex = work_hex(id);
-            if hex.len() >= 6 {
+            if let Some(hex) = shortenable_hex(id) {
                 by_prefix.entry(hex[..6].to_string()).or_default().push(hex);
             }
         }
@@ -1662,11 +1668,12 @@ impl TaskIdentifiers {
 
     /// What `short_task_id` answers for `id`, without another statement.
     pub(super) fn short(&self, id: &TaskId) -> Option<String> {
-        let hex = work_hex(id.as_str());
-        let identifier = self.issue_identifiers.get(id.as_str())?;
-        if hex.len() < 6 || *identifier != format!("lf-{hex}") {
-            return Some(identifier.clone());
+        if let Some(key) = self.issue_identifiers.get(id.as_str())? {
+            return Some(key.clone());
         }
+        let Some(hex) = shortenable_hex(id.as_str()) else {
+            return Some(id.to_string());
+        };
         let others: Vec<String> = self
             .by_prefix
             .get(&hex[..6])
@@ -1925,8 +1932,10 @@ fn map_task_columns(
         tracker_id: row
             .get::<_, Option<String>>(1)?
             .map(LinearIssueId::from_raw),
+        title: row
+            .get::<_, Option<String>>(2)?
+            .unwrap_or_else(|| identifier.clone()),
         identifier,
-        title: row.get(2)?,
         description: row.get(3)?,
         tracker_synced_at: row.get(9)?,
 

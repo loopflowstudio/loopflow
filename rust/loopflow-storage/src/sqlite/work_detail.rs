@@ -131,7 +131,7 @@ pub(super) fn registry_exists(path: &Path) -> StoreResult<bool> {
 
 /// The stable planning fields in both the full tree and repository list.
 pub(super) const WORK_COLUMNS: &str =
-    "w.id,w.parent_task_id,w.short_name,COALESCE(w.issue_title,w.issue_identifier,w.id)";
+    "w.id,w.parent_task_id,w.short_name,COALESCE(w.issue_title,w.short_name,w.issue_identifier)";
 
 // A retirement from the tracker is an abandonment when no explicit end is stored.
 const WORK_FACETS: &str = "w.id IS w.sync_channel,w.remote_url,
@@ -192,7 +192,7 @@ struct WorkEntity {
     id: WorkId,
     parent_id: Option<WorkId>,
     short_name: Option<String>,
-    title: String,
+    title: Option<String>,
     repository: Option<Repository>,
     ended: Option<WorkEnd>,
     rank: u32,
@@ -225,12 +225,17 @@ impl WorkEntity {
     }
 }
 
-fn project_work(entity: WorkEntity, links: Vec<WorkLink>, owner: Option<TaskOwner>) -> Work {
+fn project_work(
+    entity: WorkEntity,
+    title: String,
+    links: Vec<WorkLink>,
+    owner: Option<TaskOwner>,
+) -> Work {
     let mut work = Work {
         id: entity.id,
         parent_id: entity.parent_id,
         short_name: entity.short_name,
-        title: entity.title,
+        title,
         repository: entity.repository,
         tracker: None,
         doc: None,
@@ -297,14 +302,18 @@ fn project_works(conn: &Connection, entities: Vec<WorkEntity>) -> StoreResult<Ve
         .map(|entity| TaskId::from_raw(entity.id.as_str()))
         .collect();
     let mut owners = super::task_ownership::planning_owners(conn, &task_ids)?;
-    Ok(entities
+    entities
         .into_iter()
         .zip(task_ids)
-        .map(|(entity, task_id)| {
+        .map(|(mut entity, task_id)| {
+            let title = match entity.title.take() {
+                Some(title) => title,
+                None => super::children::shorten_task_label(conn, &task_id, None)?,
+            };
             let links = links.remove(&entity.id).unwrap_or_default();
-            project_work(entity, links, owners.remove(&task_id))
+            Ok(project_work(entity, title, links, owners.remove(&task_id)))
         })
-        .collect())
+        .collect()
 }
 
 fn direct_modalities(conn: &Connection, ids: &str) -> StoreResult<HashMap<WorkId, Vec<WorkLink>>> {
@@ -568,8 +577,8 @@ mod tests {
         {
             let conn = store.conn.lock().unwrap();
             conn.execute(
-                "INSERT INTO tasks(id,parent_task_id,issue_identifier,issue_title,short_name,created_at)
-                 VALUES(?1,?2,'studio','Studio','studio',1)",
+                "INSERT INTO tasks(id,parent_task_id,issue_title,short_name,created_at)
+                 VALUES(?1,?2,'Studio','studio',1)",
                 params![org, personal],
             )
             .unwrap();
@@ -619,6 +628,25 @@ mod tests {
         let detail = work_detail(&path, REPO, None, "area/leaf")
             .unwrap()
             .unwrap();
+        for (id, label) in [
+            (&personal, "My Work"),
+            (&root, "repository"),
+            (&area, "area"),
+        ] {
+            assert_eq!(store.work_by_id(id).unwrap().unwrap().identifier, label);
+        }
+        assert_eq!(
+            store
+                .conn
+                .lock()
+                .unwrap()
+                .query_row("SELECT count(issue_identifier) FROM tasks", [], |row| row
+                    .get::<_, i64>(
+                    0
+                ))
+                .unwrap(),
+            0
+        );
         assert_eq!(
             store.work_by_id(&leaf).unwrap().unwrap().identifier,
             "area/leaf"

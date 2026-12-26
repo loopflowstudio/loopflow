@@ -1562,7 +1562,7 @@ mod tests {
             let observe = |id: &WorkId, project: Option<&str>, at| {
                 let mut issue = inventory().items.remove(0);
                 issue.id = id.to_string();
-                issue.identifier = format!("FIX-{id}");
+                issue.identifier = (tracker == Linear).then(|| format!("FIX-{id}"));
                 issue.state = Some("unstarted".into());
                 issue.project_id = project.map(str::to_owned);
                 super::accept_linear_issue_in(&store, repo, &issue, None, at, tracker).unwrap();
@@ -1581,6 +1581,21 @@ mod tests {
             };
             let root = WorkId::parse(root.as_str()).unwrap();
             let outer = file(&root);
+            let keys = store
+                .conn
+                .lock()
+                .unwrap()
+                .query_row(
+                    "SELECT t.issue_identifier, i.identifier, l.external_identifier
+                 FROM tasks t JOIN work_links l ON l.work_id=t.id
+                 JOIN tracker_items i ON i.id=l.external_id AND i.tracker=l.provider
+                 WHERE t.id=?1",
+                    [&outer],
+                    |row| Ok([row.get::<_, Option<String>>(0)?, row.get(1)?, row.get(2)?]),
+                )
+                .unwrap();
+            let key = (tracker == Linear).then(|| format!("FIX-{outer}"));
+            assert_eq!(keys.each_ref().map(Option::as_deref), [key.as_deref(); 3]);
             let sibling = file(&root);
             store
                 .update_work(
@@ -1733,7 +1748,7 @@ mod tests {
             );
             let parent = TrackerItem {
                 id: "parent".into(),
-                identifier: "FIX-parent".into(),
+                identifier: Some("FIX-parent".into()),
                 project_id: Some(platform_remote.id.clone()),
                 parent_id: None,
                 ..issue.clone()
@@ -1866,7 +1881,7 @@ mod tests {
             .map(|(rank, task)| {
                 let mut item = inventory().items.remove(0);
                 item.id = task.to_string();
-                item.identifier = format!("FIX-{rank}");
+                item.identifier = Some(format!("FIX-{rank}"));
                 item.project_id = Some(board.project.id.clone());
                 item.rank = rank as u32;
                 item.state = Some("unstarted".into());
@@ -2286,7 +2301,7 @@ mod tests {
             let item = TrackerItem {
                 revision: None,
                 id: id.into(),
-                identifier: format!("FIX-{id}"),
+                identifier: Some(format!("FIX-{id}")),
                 branch_name: None,
                 url: None,
                 name: id.into(),

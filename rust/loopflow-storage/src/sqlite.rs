@@ -948,34 +948,33 @@ impl SqliteStore {
              UNION ALL
              SELECT 1, id, wave_id, project_slug, external_project_id FROM projects
              UNION ALL
-             SELECT 2, id, project_id, issue_identifier, external_issue_id FROM tasks
+             SELECT 2, id, project_id, NULL, external_issue_id FROM tasks
              WHERE id<>repository_id AND short_name IS NULL
              ORDER BY kind",
         )?;
-        let rows = statement.query_map([], |row| {
-            let kind = match row.get::<_, u8>(0)? {
-                0 => "wave",
-                1 => "project",
-                2 => "task",
+        let identifiers = children::TaskIdentifiers::read(&conn)?;
+        let rows = statement.query_and_then([], |row| {
+            let work: WorkId = row.get(1)?;
+            let (kind, subject) = match row.get::<_, u8>(0)? {
+                0 => ("wave", row.get(3)?),
+                1 => ("project", row.get(3)?),
+                2 => (
+                    "task",
+                    identifiers
+                        .short(&TaskId::from_raw(work.as_str()))
+                        .ok_or(StoreError::NotFound)?,
+                ),
                 _ => unreachable!("identity query selects only Wave, Project, and Task"),
             };
             Ok(WorkIdentity {
-                work: row.get(1)?,
+                work,
                 parent: row.get(2)?,
                 kind,
-                subject: row.get(3)?,
+                subject,
                 external_id: row.get(4)?,
             })
         })?;
-        let mut identities = rows.collect::<rusqlite::Result<Vec<_>>>()?;
-        for identity in &mut identities {
-            if identity.kind == "task" {
-                let id = TaskId::from_raw(identity.work.as_str());
-                identity.subject =
-                    children::short_task_id(&conn, &id)?.ok_or(StoreError::NotFound)?;
-            }
-        }
-        Ok(identities)
+        rows.collect()
     }
 
     #[cfg(any(test, feature = "test-support"))]

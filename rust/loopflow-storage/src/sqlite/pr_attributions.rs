@@ -41,7 +41,7 @@ impl SqliteStore {
                     SELECT json_extract(planning_pull_request,'$.number'),NULL,id,0
                     FROM tasks WHERE sync_channel=?1 AND planning_pull_request IS NOT NULL
                  )
-                 SELECT e.number,e.sha,t.issue_identifier,
+                 SELECT e.number,e.sha,t.id,t.issue_identifier,
                     (SELECT json_extract(r.graph,'$.name') FROM runs r
                      WHERE r.task_id=t.id AND r.is_primary=1
                      ORDER BY r.updated_at DESC,r.run_id DESC LIMIT 1)
@@ -52,8 +52,15 @@ impl SqliteStore {
             while let Some(row) = rows.next()? {
                 let pr = MergedPrAttribution {
                     number: row.get(0)?,
-                    task: row.get(2)?,
-                    flow: row.get(3)?,
+                    task: match row.get::<_, Option<String>>(2)? {
+                        Some(id) => Some(super::children::shorten_task_label(
+                            &snapshot,
+                            &loopflow_model::durable::TaskId::from_raw(id),
+                            row.get(3)?,
+                        )?),
+                        None => None,
+                    },
+                    flow: row.get(4)?,
                 };
                 if let Some(sha) = row.get::<_, Option<String>>(1)? {
                     result.by_sha.entry(sha).or_insert_with(|| pr.clone());
@@ -82,7 +89,7 @@ mod tests {
             let conn = store.conn.lock().unwrap();
             conn.execute(
                 "INSERT INTO tasks(id,repository_id,issue_identifier,created_at,planning_pull_request)
-                 VALUES(?1,?2,?1,1,'{\"number\":9,\"phase\":\"merged\"}')",
+                 VALUES(?1,?2,NULL,1,'{\"number\":9,\"phase\":\"merged\"}')",
                 [name, id.as_str()],
             ).unwrap();
         }
@@ -99,6 +106,7 @@ mod tests {
             .unwrap();
         let traced = statements(&store, || {
             let one = store.merged_pr_attributions("/one").unwrap();
+            assert_eq!(one.by_number[&9].task.as_deref(), Some("ONE"));
             assert_eq!(one.runs_since, Some(10));
             assert_eq!(one.by_number[&9].flow.as_deref(), Some("latest"));
         });

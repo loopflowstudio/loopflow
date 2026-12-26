@@ -669,7 +669,6 @@ impl SqliteStore {
         orphan: (Option<&AgentSessionId>, Option<&str>),
         scope: (Option<&str>, Option<&str>, Option<&str>),
     ) -> StoreResult<Vec<crate::session::Turn>> {
-        let task = scope.2.map(loopflow_model::id::WorkSelector::parse);
         let conn = self.history_conn();
         let mut query = conn.prepare(&format!(
             "SELECT {} FROM history.turns t
@@ -680,7 +679,7 @@ impl SqliteStore {
              AND (?5 IS NULL OR t.wave_id IN (SELECT id FROM wave_addresses WHERE id=?8 OR slug=?5))
              AND (?6 IS NULL OR t.task_id IN (SELECT tk.id FROM projects p CROSS JOIN tasks tk ON tk.project_id=p.id
                  WHERE p.id=?9 OR p.project_slug=?6 OR p.external_project_id=?10))
-             AND (?7 IS NULL OR t.task_id IN (SELECT id FROM tasks WHERE id=?11 OR issue_identifier=?12 OR external_issue_id=?13))
+             AND (?7 IS NULL OR t.task_id=?7)
              ORDER BY t.id",
             super::turns::turn_columns("t")
         ))?;
@@ -698,9 +697,6 @@ impl SqliteStore {
                     .1
                     .map(|project| loopflow_model::id::canonical_prefixed(project, "proj_")),
                 scope.1.map(loopflow_model::id::canonical_uuid),
-                task.as_ref().map(|task| task.id()),
-                task.as_ref().map(|task| &task.external_identifier),
-                task.as_ref().map(|task| &task.external_id),
             ],
             super::turns::read_turn,
         )?;
@@ -716,19 +712,18 @@ impl SqliteStore {
         scope: (Option<&str>, Option<&str>, Option<&str>),
         origin: Option<&loopflow_model::durable::MachineId>,
     ) -> StoreResult<Vec<SessionEvent>> {
-        let task = scope.2.map(loopflow_model::id::WorkSelector::parse);
         let conn = self.history_conn();
         // A copy keeps its origin's rows in the shape `history.session_history` has.
         let source = match origin {
             None => "(SELECT seq,session_id,receipt_key,kind,lf_process_id,task_id,wave_id,observed_at,payload
-                 FROM history.session_history WHERE ?15 IS NULL)",
+                 FROM history.session_history WHERE ?12 IS NULL)",
             Some(_) => {
                 "(SELECT json_extract(row,'$.seq') AS seq,json_extract(row,'$.session_id') AS session_id,
                     json_extract(row,'$.receipt_key') AS receipt_key,json_extract(row,'$.kind') AS kind,
                     json_extract(row,'$.lf_process_id') AS lf_process_id,json_extract(row,'$.task_id') AS task_id,
                     json_extract(row,'$.wave_id') AS wave_id,json_extract(row,'$.observed_at') AS observed_at,
                     json_extract(row,'$.payload') AS payload
-                 FROM machine_records WHERE origin_machine_id=?15 AND kind='history'
+                 FROM machine_records WHERE origin_machine_id=?12 AND kind='history'
                     AND json_extract(row,'$.session_id')=?8)"
             }
         };
@@ -744,7 +739,7 @@ impl SqliteStore {
                  (?5 IS NULL OR e.wave_id IN (SELECT id FROM wave_addresses WHERE id=?9 OR slug=?5))
                  AND (?6 IS NULL OR e.task_id IN (SELECT t.id FROM projects p CROSS JOIN tasks t ON t.project_id=p.id
                          WHERE p.id=?10 OR p.project_slug=?6 OR p.external_project_id=?11))
-                 AND (?7 IS NULL OR e.task_id IN (SELECT id FROM tasks WHERE id=?12 OR issue_identifier=?13 OR external_issue_id=?14))))
+                 AND (?7 IS NULL OR e.task_id=?7)))
              ORDER BY e.seq LIMIT ?3"
         ))?;
         let rows = query.query_map(
@@ -762,9 +757,6 @@ impl SqliteStore {
                     .1
                     .map(|project| loopflow_model::id::canonical_prefixed(project, "proj_")),
                 scope.1.map(loopflow_model::id::canonical_uuid),
-                task.as_ref().map(|task| task.id()),
-                task.as_ref().map(|task| &task.external_identifier),
-                task.as_ref().map(|task| &task.external_id),
                 origin.map(|origin| origin.as_str()),
             ],
             |row| {

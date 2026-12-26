@@ -1346,7 +1346,7 @@ impl SqliteStore {
                 ))?
                 .query_row(
                     params![id.as_str(), tracker.as_str()],
-                    |row| row.get::<_, String>(0),
+                    |row| row.get::<_, Option<String>>(0),
                 )
                 .optional()?;
             return pending

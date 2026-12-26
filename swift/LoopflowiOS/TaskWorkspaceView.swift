@@ -616,8 +616,8 @@ struct TaskWorkspaceView: View {
             TaskFileView(client: client, task: task, path: path, line: line)
         case .reviewPage(let path):
             TaskFileView(client: client, task: task, path: path, comments: reviewComments, openDeepLink: openDeepLink)
-        case .diff(let path, _):
-            TaskDiffView(client: client, task: task, path: path, machine: workspace?.machineId)
+        case .diff(let path, let line):
+            TaskDiffView(client: client, task: task, path: path, line: line, sheet: sheet, machine: workspace?.machineId)
         case .directory(let path):
             TaskFilesTreeView(tree: files, path: path, open: sheet.push)
         case .headlessSessions:
@@ -858,9 +858,18 @@ struct TaskDiffView: View {
     let client: RemoteMobileClient
     let task: MobileTask
     let path: String
+    let line: Int?
+    let sheet: MobileSheetStack
+    let machine: String?
     @Environment(\.theme) private var theme
-    var machine: String?
-    @State private var diff = Loaded<TaskDiffSnapshot>.loading
+    @State private var diff = Loaded<Patch>.loading
+
+    private struct Patch {
+        let rows: [(text: Substring, kind: PatchLineKind)]
+        let target: Int?
+        let binary: Bool
+        let truncated: Bool
+    }
 
     var body: some View {
         Group {
@@ -873,22 +882,27 @@ struct TaskDiffView: View {
             case .value(let diff) where diff.binary:
                 StateView("Binary file")
             case .value(let diff):
-                CodeScroll {
-                    LazyVStack(alignment: .leading, spacing: 0) {
-                        let lines = Self.lines(diff.patch)
-                        ForEach(lines.indices, id: \.self) { index in
-                            Text(lines[index].text.isEmpty ? " " : String(lines[index].text))
-                                .font(Typography.mono)
-                                .foregroundStyle(theme.palette.text)
-                                .padding(.horizontal, Spacing.md)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .background(tint(lines[index].kind))
+                ScrollViewReader { proxy in
+                    CodeScroll {
+                        LazyVStack(alignment: .leading, spacing: 0) {
+                            ForEach(diff.rows.indices, id: \.self) { index in
+                                let row = diff.rows[index]
+                                Text(verbatim: row.text.isEmpty ? " " : String(row.text))
+                                    .font(Typography.mono)
+                                    .foregroundStyle(theme.palette.text)
+                                    .padding(.horizontal, Spacing.md)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .background(tint(row.kind))
+                            }
+                            if diff.truncated {
+                                Text("The rest of this diff is too long to show.")
+                                    .font(Typography.meta)
+                                    .foregroundStyle(theme.palette.textSecondary)
+                                    .padding(Spacing.md)
+                            }
                         }
-                        if diff.truncated {
-                            Text("The rest of this diff is too long to show.")
-                                .font(Typography.meta)
-                                .foregroundStyle(theme.palette.textSecondary)
-                                .padding(Spacing.md)
+                        .task {
+                            if let target = diff.target { proxy.scrollTo(target, anchor: .topLeading) }
                         }
                     }
                 }
@@ -900,16 +914,46 @@ struct TaskDiffView: View {
     }
 
     private func load() async {
-        do { diff = .value(try await client.query.workDiff(work: WorkId(task.id), path: path, machine: machine)) } catch {
+        do {
+            let snapshot = try await client.query.workDiff(work: WorkId(task.id), path: path, machine: machine)
+            guard !Task.isCancelled else { return }
+            let rows = snapshot.binary ? [] : Self.lines(snapshot.patch)
+            let target = line.flatMap { Self.rowIndex(forNewLine: $0, in: rows) }
+            if let line, target == nil {
+                sheet.replace(.diff(path: path, line: line), with: .file(path: path, line: line))
+                return
+            }
+            diff = .value(Patch(rows: rows, target: target, binary: snapshot.binary, truncated: snapshot.truncated))
+        } catch {
             diff = .failed(machineConnectionMessage(error))
         }
     }
 
     static func lines(_ patch: String) -> [(text: Substring, kind: PatchLineKind)] {
         var inHunk = false
-        return patch.split(separator: "\n", omittingEmptySubsequences: false).map {
+        // Git delimits rows with LF. Swift treats CRLF as one character.
+        return patch.split(omittingEmptySubsequences: false, whereSeparator: { $0 == "\n" || $0 == "\r\n" }).map {
             ($0, PatchLineKind.next($0, inHunk: &inHunk))
         }
+    }
+
+    static func rowIndex(forNewLine line: Int, in rows: [(text: Substring, kind: PatchLineKind)]) -> Int? {
+        var next = 0
+        for (index, row) in rows.enumerated() {
+            switch row.kind {
+            case .hunk:
+                next = ReviewDiff.hunkSpan(String(row.text)).new
+                if next > line { return nil }
+            case .added, .context:
+                // Git's no-newline marker and the final empty split consume no line.
+                guard row.text.first == "+" || row.text.first == " " else { continue }
+                if next == line { return index }
+                next += 1
+            default:
+                continue
+            }
+        }
+        return nil
     }
 
     private func tint(_ kind: PatchLineKind) -> Color {

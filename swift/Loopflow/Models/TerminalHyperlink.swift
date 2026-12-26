@@ -5,12 +5,6 @@ public enum TerminalHyperlink: Equatable, Sendable {
         public let path: String
         public let host: String?
         public let lines: ClosedRange<Int>?
-
-        public init(path: String, host: String?, lines: ClosedRange<Int>?) {
-            self.path = path
-            self.host = host
-            self.lines = lines
-        }
     }
 
     case defaultApp(URL)

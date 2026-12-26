@@ -220,7 +220,8 @@ final class GhosttySurfaceView: UIView {
     }
 
     private func open() {
-        guard let app = GhosttyRuntime.shared.app else { return }
+        // UIKit can lay out a dismantled view during a sheet transition.
+        guard handle.view != nil, let app = GhosttyRuntime.shared.app else { return }
         var config = ghostty_surface_config_new()
         config.userdata = Unmanaged.passUnretained(handle).toOpaque()
         config.platform_tag = GHOSTTY_PLATFORM_IOS
@@ -245,11 +246,16 @@ final class GhosttySurfaceView: UIView {
 
     /// Frees the terminal. Ghostty stops its threads before this returns.
     func close() {
+        handle.view = nil
         held?.timer.invalidate()
         held = nil
         guard let surface else { return }
         self.surface = nil
         ghostty_surface_free(surface)
+    }
+
+    deinit {
+        MainActor.assumeIsolated { close() }
     }
 
     func prepareFrame() { if let surface { ghostty_surface_draw(surface) } }

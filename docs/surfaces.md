@@ -1231,29 +1231,20 @@ steering and switching Work preserve the terminal grid on your Machine.
   Scrolling keeps it dismissed. Returning to Chat, leaving the terminal’s
   panel, opening a file sheet, opening Overview, switching Work, or
   backgrounding the app closes the terminal link.
-- **Tap links in a terminal.** In a raw Session terminal or **Companion →
-  Shell**, tap a printed URL or OSC 8 hyperlink without sending anything to the
-  running program. For example, tap a PR URL printed by an agent: a Notice
-  appears naming the destination (such as
-  `github.com/loopflowstudio/loopflow/pull/2252`) with **Open link**, and
-  tapping **Open link** opens it outside Loopflow. Tap an OSC 8 or absolute
-  file link inside the Task’s checkout—such as `file:///…/AGENTS.md#L12`—and
-  the file sheet opens `AGENTS.md` at line 12 directly.
+- **Tap links in a terminal.** In a raw Session or **Companion → Shell**,
+  tap a printed URL or an OSC 8 hyperlink. The tap sends nothing to the
+  running program.
 
-  | Link | Does |
+  | Link | What happens |
   |---|---|
-  | `https://…`, `http://…`, `mailto:…` | Posts a Notice naming the destination (ASCII host, optional port, and path, or email address) with **Open link**; that second tap opens it outside Loopflow |
-  | A `loopflow://` link | Resolves on the paired Machine and opens the target Work, Session, or file reference |
-  | A file inside the Task’s checkout with `#L<n>` (absolute path or `file://…`) | Opens the file sheet at that line |
-  | A file inside the Task’s checkout without a line | Opens the file sheet (showing the diff if the file has changes) |
-  | A file outside the Task’s checkout (or with no Workspace yet) | Posts a Notice saying the file reference is outside the Workspace |
-  | Another URL scheme, such as `slack://…`, or a malformed link | Posts a Notice refusing it (naming the target URL for external schemes) |
+  | Web or email | Check the host, port and path or email address in the Notice. Tap **Open link** to leave Loopflow. |
+  | `loopflow://…` | The paired Machine resolves the link and Loopflow opens the Work, Session or file. |
+  | Absolute path or `file://…` inside the Task’s checkout | Opens the file sheet. A suffix like `#L12` jumps to line 12. Without a line, changed files open in the diff. |
+  | File outside the checkout, missing Workspace, malformed link or other app scheme | A Notice explains why the link can’t open. |
 
-  Links work in full-screen TUIs that capture mouse clicks, except while a
-  program tracks every mouse move (DEC mode 1003), where taps stay inactive so
-  no movement reaches the program. Opening a file sheet or switching Work
-  closes the raw terminal. Tapping outside a link keeps its usual behavior
-  (focusing the terminal only when a hardware keyboard is connected).
+  Links work when a program captures clicks. They pause while it tracks
+  every mouse move (DEC mode 1003). A tap that misses a link focuses the
+  terminal only with a hardware keyboard connected.
 - **Recover a terminal reply.** If you switch apps just after sending from
   **Reply**, the command may already have run. If delivery is uncertain,
   open that Work’s **Chat** to see the full text and its original Session or

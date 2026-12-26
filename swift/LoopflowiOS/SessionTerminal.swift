@@ -75,9 +75,7 @@ struct SessionTerminal: UIViewControllerRepresentable {
     func makeUIViewController(context: Context) -> SessionTerminalController {
         let controller = SessionTerminalController(link: link)
         actions.controller = controller
-        controller.onLink = openLink
-        controller.hardwareKeyboardConnected = context.environment.hardwareKeyboardConnected
-        controller.apply(context.environment.theme)
+        updateUIViewController(controller, context: context)
         controller.loadViewIfNeeded()
         return controller
     }

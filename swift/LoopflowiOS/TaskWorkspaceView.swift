@@ -558,15 +558,21 @@ struct TaskWorkspaceView: View {
     }
 
     private func openTerminalLink(_ link: TerminalHyperlink) {
-        switch HyperlinkDestination(link, checkout: workspace?.worktree) {
-        case .file(let path, let line):
-            sheet.present(line == nil ? .fileReference(path: path) : .file(path: path, line: line))
+        switch link {
+        case .file(let file):
+            guard let page = MobileSheetStack.Page(fileReference: file.path, checkout: workspace?.worktree,
+                                                  line: file.lines?.lowerBound) else {
+                feed.notices.post(Notice(Notice.outsideWorkspace, key: "terminal-link"))
+                return
+            }
+            sheet.present(page)
         case .work(let url):
             openDeepLink(url)
-        case .leave(let url):
-            feed.notices.post(Notice(HyperlinkDestination.shown(url), key: "terminal-link",
-                                     action: .init("Open link") { [openURL] in openURL(url) }))
-        case .refuse(let reason):
+        case .defaultApp(let url):
+            feed.notices.post(Notice(terminalLink: url) { [openURL] in openURL($0) })
+        case .externalScheme(let url):
+            feed.notices.post(Notice(TerminalHyperlink.externalSchemeMessage(for: url), key: "terminal-link"))
+        case .refused(let reason):
             feed.notices.post(Notice(reason, key: "terminal-link"))
         }
     }
@@ -578,9 +584,9 @@ struct TaskWorkspaceView: View {
             machine: row?.owner ?? workspace?.machineId, checkout: workspace?.worktree,
             directory: { details.wrappedValue.repositoryPath ?? initialDirectory },
             pullRequest: row?.workspace?.workspace.pullRequest?.url.flatMap(URL.init(string:)),
-            openFile: { path in
-                if inSheet { sheet.push(.fileReference(path: path)) }
-                else { sheet.present(.fileReference(path: path)) }
+            openFile: { page in
+                if inSheet { sheet.push(page) }
+                else { sheet.present(page) }
             }, openDeepLink: openDeepLink, reviewComments: reviewComments,
             readPage: { path, maxBytes in
                 try await client.file(task: task.id, path: path, maxBytes: maxBytes)

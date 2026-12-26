@@ -1,6 +1,6 @@
 #if os(macOS)
 import Foundation
-import Loopflow
+@testable import Loopflow
 import Synchronization
 import Testing
 @testable import LoopflowMac

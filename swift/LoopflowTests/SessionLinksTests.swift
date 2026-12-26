@@ -1,0 +1,35 @@
+import Foundation
+import Loopflow
+import LoopflowMobile
+import Testing
+
+struct SessionLinksTests {
+    @Test func filesStayInTheTaskCheckout() {
+        typealias Page = MobileSheetStack.Page
+        #expect(Page(fileReference: "/work/task/doc set/guide", checkout: "/work/task/", line: 12)
+                == .file(path: "doc set/guide", line: 12))
+        #expect(Page(fileReference: "/work/task/./src/file", checkout: "/work/task") == .fileReference(path: "src/file"))
+        #expect(Page(fileReference: "src/./file", checkout: nil) == .fileReference(path: "src/file"))
+        #expect(Page(fileReference: "/work/task-old/file", checkout: "/work/task") == nil)
+        #expect(Page(fileReference: "/work/task/file", checkout: nil) == nil)
+        #expect(Page(fileReference: "../file", checkout: "/work") == nil)
+        #expect(Page(fileReference: "~/file", checkout: "/work") == nil)
+    }
+
+    @Test(arguments: [
+        ("https://github.com/team/repo/pull/42?tab=files#L1", "github.com/team/repo/pull/42"),
+        ("http://localhost:8080/", "localhost:8080"),
+        ("https://xn--bcher-kva.example/", "xn--bcher-kva.example"),
+        ("mailto:team@example.com?subject=Review", "team@example.com"),
+    ])
+    @MainActor
+    func confirmationNamesTheDestinationAndKeepsTheFullURL(_ target: String, _ name: String) throws {
+        let url = try #require(URL(string: target))
+        var opened: URL?
+        let notice = Notice(terminalLink: url) { opened = $0 }
+        #expect(notice.text == name)
+        #expect(opened == nil)
+        notice.action?.perform()
+        #expect(opened == url)
+    }
+}

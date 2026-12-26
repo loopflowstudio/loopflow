@@ -14,7 +14,7 @@ struct SessionChatContainerView: View {
     let directory: () -> String?
     let pullRequest: URL?
     private var link: PendingChanges.Link { feed.pendingChanges.link }
-    let openFile: (String) -> Void
+    let openFile: (MobileSheetStack.Page) -> Void
     var openDeepLink: ((URL) -> Void)?
     var reviewComments: ReviewComments?
     var readPage: ((String, UInt64) async throws -> TaskFileSnapshot)?
@@ -102,11 +102,11 @@ struct SessionChatContainerView: View {
     private func openReference(_ reference: MarkdownReference) {
         switch reference {
         case .file(let path, _):
-            guard let relative = HyperlinkDestination.relativePath(path, checkout: checkout) else {
-                feed.notices.post(Notice(HyperlinkDestination.outsideWorkspace, key: "session-reference"))
+            guard let page = MobileSheetStack.Page(fileReference: path, checkout: checkout) else {
+                feed.notices.post(Notice(Notice.outsideWorkspace, key: "session-reference"))
                 return
             }
-            openFile(relative)
+            openFile(page)
         case .pullRequest(let number):
             guard let url = Self.pullRequestURL(number, from: pullRequest) else {
                 feed.notices.post(Notice("GitHub repository unknown for PR #\(number).", key: "session-reference"))

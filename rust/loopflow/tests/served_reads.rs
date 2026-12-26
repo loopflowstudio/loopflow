@@ -285,6 +285,21 @@ fn machines_state_keeps_stale_checkouts_set_aside_after_restart() {
     };
     let server = MachineServer::start_with_path(lf, &laptop, &path);
     let peer_server = MachineServer::start(lf, &mini);
+    // Socket readiness precedes the server's asynchronous identity read.
+    let peer_socket = loopflow_execution::machine::socket_path_at(&mini).unwrap();
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    loop {
+        let connection = Connection::open_at(&peer_socket).unwrap();
+        if let Some(machine) = &connection.welcome().machine {
+            assert_eq!(machine["id"], peer.as_str());
+            break;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "Mini never identified itself"
+        );
+        std::thread::sleep(Duration::from_millis(10));
+    }
     let known = json!({"state":"known", "repositories":[stale]});
     let live = cli(&["machine", "state", "--json"]);
     assert_eq!(live["set_aside"], known);

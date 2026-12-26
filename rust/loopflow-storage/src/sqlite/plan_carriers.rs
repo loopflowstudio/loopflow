@@ -1259,45 +1259,35 @@ fn owner_belongs_elsewhere(
     table: &str,
     id: &str,
 ) -> StoreResult<bool> {
-    use std::borrow::Cow;
-
-    // A new attachment has no local owner yet. incoming_fields checks its
-    // proposed Work reference separately, including on an owner change.
-    let target: Cow<'_, str> = match table {
-        "tasks" | "work_links" => Cow::Borrowed(id),
-        "work_settings" => Cow::Owned(work_records::setting_target(id)?.0.to_string()),
+    // New attachments have no local owner. incoming_fields also checks the
+    // proposed Work reference, including when an attachment changes owners.
+    let sql = match table {
+        "tasks" => "SELECT repository_id FROM tasks WHERE id=?1",
+        "work_links" => "SELECT repo_id FROM work_links WHERE id=?1",
         "task_comments" => {
-            let Some(task) = conn
-                .prepare_cached("SELECT task_id FROM task_comments WHERE id=?1")?
-                .query_row([id], |row| row.get(0))
-                .optional()?
-            else {
-                return Ok(false);
-            };
-            Cow::Owned(task)
+            "SELECT t.repository_id FROM task_comments c
+            JOIN tasks t ON t.id=c.task_id WHERE c.id=?1"
+        }
+        "work_settings" => {
+            let (owner, _) = work_records::setting_target(id)?;
+            return owner_belongs_elsewhere(conn, repo, "tasks", owner.as_str());
         }
         "work_memories" => {
             let memory: Option<(String, Option<String>)> = conn
                 .prepare_cached("SELECT repo,owner_id FROM work_memories WHERE id=?1")?
                 .query_row([id], |row| Ok((row.get(0)?, row.get(1)?)))
                 .optional()?;
-            match memory {
-                None => return Ok(false),
-                Some((path, _)) if path != repo => return Ok(true),
-                Some((_, None)) => return Ok(false),
-                Some((_, Some(task))) => Cow::Owned(task),
-            }
+            return match memory {
+                Some((path, _)) if path != repo => Ok(true),
+                Some((_, Some(task))) => owner_belongs_elsewhere(conn, repo, "tasks", &task),
+                _ => Ok(false),
+            };
         }
         _ => return Ok(owner_repo(conn, table, id)?.is_some_and(|held| held != repo)),
     };
-    let sql = if table == "work_links" {
-        "SELECT repo_id FROM work_links WHERE id=?1"
-    } else {
-        "SELECT repository_id FROM tasks WHERE id=?1"
-    };
     let held: Option<Option<String>> = conn
         .prepare_cached(sql)?
-        .query_row([target.as_ref()], |row| row.get(0))
+        .query_row([id], |row| row.get(0))
         .optional()?;
     let selected = super::repositories::repository_id_in(conn, repo)?;
     Ok(held.is_some_and(|held| {
@@ -2212,6 +2202,9 @@ mod tests {
         use loopflow_model::id::WorkId;
         use loopflow_model::plan::LinkBinding;
 
+        const RETAINED_COMMENT: &str = "1204429107704617";
+        const SELECTED_COMMENT: &str = "1204429107704618";
+
         let dir = tempfile::tempdir().unwrap();
         let store = machine(&dir, "local");
         let create = |name: &str, comment: &str| {
@@ -2252,7 +2245,7 @@ mod tests {
             assert!(upload(&store, REPO, vec![link]).unwrap().is_empty());
             (task, note)
         };
-        let (old, old_note) = create("retained", "1204429107704617");
+        let (old, old_note) = create("retained", RETAINED_COMMENT);
         let root = fixture_repository().as_str().parse().unwrap();
         let root_note = store.add_memory(&root, "repository", "cli").unwrap();
         let selected = RepositoryId::new();
@@ -2265,7 +2258,7 @@ mod tests {
                 None
             )
             .unwrap());
-        let (current, note) = create("selected", "1204429107704618");
+        let (current, note) = create("selected", SELECTED_COMMENT);
         let scope = SyncScope::repository(selected.clone());
         let page = store
             .plan_records_since(REPO, &scope, 0, usize::MAX)
@@ -2279,7 +2272,7 @@ mod tests {
         };
         assert!(!ids(Work).contains(old.as_str()));
         assert!(ids(Work).contains(current.as_str()));
-        assert_eq!(ids(Comment), BTreeSet::from(["1204429107704618"]));
+        assert_eq!(ids(Comment), BTreeSet::from([SELECTED_COMMENT]));
         assert_eq!(
             ids(WorkMemory),
             BTreeSet::from([note.as_str(), root_note.as_str()])
@@ -2324,7 +2317,7 @@ mod tests {
         // Valid references cannot authorize overwriting a retained record by ID.
         let mut edits = Vec::new();
         for (from, to) in [
-            ("1204429107704618", "1204429107704617"),
+            (SELECTED_COMMENT, RETAINED_COMMENT),
             (note.as_str(), old_note.as_str()),
         ] {
             let mut edit = page.records.iter().find(|r| r.id == from).unwrap().clone();

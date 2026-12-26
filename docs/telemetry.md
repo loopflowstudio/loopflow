@@ -135,6 +135,85 @@ end time and reason. Use `lf run ls --work <ID> --json` for the saved Runs and
 for cross-Machine Hub rollups). Each run in Session usage also carries
 `skill_version` (SHA-256 of the skill text).
 
+### PR line survival
+
+Measure how much landed source code survives 7, 30, and 90 days after merge,
+grouped by the Flow that produced it:
+
+```text
+$ lf repo survival --since 120d
+as of 2026-12-25 (HEAD @ 4a1bc15)
+42 PRs of 49 first-parent commits; 7 direct or not recorded as PRs on this Machine
+Flow known for 34 of 42 PRs (Runs recorded here since 2026-10-15)
+
+MEDIAN BY FLOW
+FLOW                       PRS       7D        30D        90D
+code                        26   84% (22)   71% (14)    — (0)
+feature                      8   91% (7)    78% (5)     — (0)
+(no Run on this Machine)     5   80% (5)    64% (4)   58% (2)
+(no Task)                    3   76% (3)    62% (3)   55% (1)
+
+PR     MERGED      TASK     FLOW       ADDED   EXCL    7D   30D   90D  FATE
+#1972  2026-12-21  LOO-12   code         140     18     —     —     —  —
+#1968  2026-12-16  LOO-11   feature      210      0   94%     —     —  built_on (7d)
+#1951  2026-11-20  LOO-09   code          85    120  100%    0%     —  reverted (30d, #1954)
+#1920  2026-09-18  LOO-04   —             64      0   81%   67%   61%  untouched (90d)
+…
+
+Excluded non-source added lines: 1,420 total (910 lockfile · 280 generated · 160 golden · 70 fixture)
+```
+
+`lf repo survival [--since D] [--ref REF] [--json]` is strictly read-only. It
+walks full first-parent Git history of `--ref` (default `HEAD`) in one pass and
+never writes to Git, SQLite, or the checkout. When run on a feature or Task
+branch, pass `--ref origin/main` to measure landed history without unmerged
+branch commits.
+
+- **Horizons and `as_of`.** Survival shares at 7, 30, and 90 days are measured
+  from each PR's merge timestamp against `as_of` (the tip commit's timestamp,
+  not the wall clock), so output depends only on the ref. Horizons not yet
+  reached print `—` (`null` in JSON) and stay out of that horizon's median. PRs
+  with `0` added source lines also report `—` (`null`) for survival and fate
+  while remaining in the table with their excluded-line counts.
+- **PR identification and direct commits.** Squash merges ending in `(#N)`,
+  merge commits starting with `Merge pull request #N`, and commits whose SHA
+  matches `pull_requests.merge_commit` in `~/.lf/loopflow.db` are reported as
+  PRs. Other first-parent commits still update line ownership so edits, moves,
+  and reverts they introduce stay accurate, and are counted as direct commits
+  in the header.
+- **Moves, reverts, and fates.** Whole-file renames and intra-commit block/line
+  moves preserve original PR ownership without inflating the moving PR's added
+  lines. Reverts are detected by file-scoped inverse diffs rather than commit
+  messages, catching silent reverts that never mention "revert". Each PR's fate
+  is evaluated at its longest reached horizon (`90d` → `30d` → `7d`, reported
+  as `fate_horizon_days`, or `null` if reverted before 7 days):
+  - `reverted`: inverse-diff reverted by a later commit up to that horizon (or
+    up to the tip if younger than 7 days).
+  - `rewritten`: surviving share `< 50%`.
+  - `built_on`: surviving share `>= 50%` with later non-move source additions in
+    a file created by the PR or within ±10 lines of a surviving line it owns.
+  - `untouched`: surviving share `>= 50%` with no such follow-on additions.
+- **Excluded non-source lines.** Lockfiles, generated/vendored files (paths,
+  binary files, `.gitattributes` `linguist-generated`/`linguist-vendored`, and
+  first-10-lines generated headers), golden/snapshot files, and
+  `fixture`/`fixtures`/`testdata` directories are excluded from survival shares
+  and counted separately in `EXCL` and the footer (`excluded` in JSON).
+- **Flow attribution and reconciliation.** When `~/.lf/loopflow.db` exists and
+  the repository is registered, Loopflow opens it read-only and joins each PR
+  to its Task and that Task's latest primary Run Flow (`runs.graph`). Synced
+  Tasks with no local Run group under `(no Run on this Machine)`; unmatched PRs
+  group under `(no Task)`. Every PR in `pull_requests` belongs to one `by_flow`
+  row, and each horizon reports `{median, prs}` over PRs in that row that
+  reached the horizon with `added_lines > 0`.
+- **Windowing, JSON, and absent states.** `--since` accepts a relative window
+  (`7d`, `24h`, `30m`, anchored to `as_of`) or an RFC3339 timestamp; it filters
+  reported PRs, commit counts, and Flow medians while still walking full
+  first-parent history so survival shares match an unfiltered run. `--json`
+  emits the structured `SurvivalReport`. Shallow clones warn on stderr and set
+  `shallow_clone: true`. Without `~/.lf/loopflow.db` or on an unregistered
+  repository, the command succeeds with all PRs under `(no Task)`. Outside Git
+  or with an unknown `--ref`, it exits non-zero.
+
 ## Conversation history and transcripts
 
 ```bash
@@ -323,6 +402,7 @@ for the files and worktrees covered by `--prune`.
 | `lf usage [TARGET] --context` / `--weekly` / `--binds` | Input breakdown by source / weekly context & latency trend / bind attribution |
 | `lf usage --parent SESSION` | Usage of child runs issued by one Session |
 | `lf memory budget [--work SELECTOR]` | Active memory and scratch against authoring budgets |
+| `lf repo survival [--since D] [--ref REF]` | Merged-PR source line survival at 7, 30, and 90 days, fates, and per-Flow medians |
 | `lf session ls --finished [--work SELECTOR] [--since D] [--limit N]` | Newest-first finished Sessions |
 | `lf [--work TASK] session transcript ID [--before TOKEN \| --more TOKEN] [--subscribe]` | Bounded recent turns, backward paging, chunked field reads, and live tail stream (routes to the Task's Machine when `--work` is given) |
 | `lf session show ID` | Inspect a live, dormant, finished, or copied Session (`--final`, `--input`, `--context`, `--transcript`, `--instructions`) |

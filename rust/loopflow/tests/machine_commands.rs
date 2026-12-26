@@ -3884,6 +3884,55 @@ fn moving_from_an_unregistered_machine_names_the_owner_and_recovery_commands() {
 }
 
 #[test]
+fn machine_list_resolves_stored_and_local_defaults_and_reports_missing_machines() {
+    let fixture = preview_machines();
+    let plan = SharedPlan::new(&fixture);
+    let repo = plan.local_path.to_str().unwrap();
+    loopflow_execution::test_support::seed_wave_project(&plan.local, repo, "owners").unwrap();
+    let set = |args: &[&str]| {
+        let mut command = vec!["--cwd", repo, "--work", "owners", "config", "set"];
+        command.extend_from_slice(args);
+        assert_success(&fixture.run(&command));
+    };
+    let list = || {
+        let output = fixture.run(&["machine", "ls"]);
+        assert_success(&output);
+        String::from_utf8(output.stdout).unwrap()
+    };
+    let missing = loopflow_execution::durable::MachineId::new();
+    set(&["machine.tasks", "mini"]);
+    set(&["machine.session", missing.as_str()]);
+    let text = list();
+    assert!(text.contains("  Wave owners Tasks"), "{text}");
+    assert!(
+        text.contains(&format!(
+            "Unregistered defaults\n  Wave owners Session  {missing}"
+        )),
+        "{text}"
+    );
+    let listed = fixture.json(&["machine", "ls", "--json"]);
+    let machines = listed.as_array().unwrap();
+    assert_eq!(machines.len(), 2);
+    let mini = machines.iter().find(|m| m["label"] == "mini").unwrap();
+    assert_eq!(mini["defaults"][0]["machine_id"], mini["id"]);
+    assert_eq!(mini["defaults"][0]["setting"], "tasks");
+    assert!(!listed.to_string().contains(missing.as_str()));
+    set(&["--local", "machine.tasks", missing.as_str()]);
+    let text = list();
+    assert!(
+        text.contains(&format!("  Wave owners Tasks  {missing}")),
+        "{text}"
+    );
+    assert_eq!(text.matches("Wave owners Tasks").count(), 1);
+    set(&["--local", "machine.tasks", "mini"]);
+    let filtered = fixture.run(&["machine", "ls", "mini"]);
+    assert_success(&filtered);
+    let text = String::from_utf8(filtered.stdout).unwrap();
+    assert!(text.contains("  Wave owners Tasks"), "{text}");
+    assert!(!text.contains("Unregistered defaults"));
+}
+
+#[test]
 fn set_machine_changes_local_preferences_without_copying_or_moving_work() {
     use loopflow_execution::durable::MachineSetting;
     let fixture = preview_machines();

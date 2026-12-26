@@ -19,32 +19,34 @@ fn preference_error(error: anyhow::Error) -> StoreError {
     StoreError::InvalidData(error.to_string())
 }
 
-fn machine_at_in(
-    home: &std::path::Path,
-    scope: &ScopeAddress,
-    setting: MachineSetting,
-) -> StoreResult<Option<MachineId>> {
-    Ok(crate::config::placement::read_at(home, Some(scope))
-        .map_err(preference_error)?
-        .get("machine")
-        .cloned()
-        .map(serde_yaml_ng::from_value::<crate::config::placement::Placement>)
-        .transpose()
-        .map_err(|error| preference_error(error.into()))?
-        .and_then(|placement| match setting {
-            MachineSetting::Tasks => placement.tasks,
-            MachineSetting::Session => placement.session,
-        })
-        .map(MachineId::from_raw))
-}
-
-fn capacity_at_in(home: &std::path::Path, scope: &ScopeAddress) -> StoreResult<Option<String>> {
-    Ok(crate::config::placement::read_at(home, Some(scope))
-        .map_err(preference_error)?
-        .get("machine")
-        .and_then(|value| value.get("capacity"))
-        .and_then(serde_yaml_ng::Value::as_str)
-        .map(str::to_owned))
+fn scope_defaults(
+    store: &SqliteStore,
+) -> StoreResult<Vec<(ScopeAddress, crate::config::placement::Placement)>> {
+    use crate::config::placement::{read_at, Placement};
+    let home = store.home_dir()?;
+    let mut defaults = Vec::new();
+    for (scope, stored) in store.scope_placements()? {
+        let mut placement = stored
+            .map(serde_json::from_value::<Placement>)
+            .transpose()
+            .map_err(|error| preference_error(error.into()))?
+            .unwrap_or_default();
+        if let Some(value) = read_at(&home, Some(&scope))
+            .map_err(preference_error)?
+            .get("machine")
+        {
+            let local: Placement = serde_yaml_ng::from_value(value.clone())
+                .map_err(|error| preference_error(error.into()))?;
+            // A pool and a Tasks Machine select the same destination.
+            if local.tasks.is_some() || local.capacity.is_some() {
+                placement.tasks = local.tasks;
+                placement.capacity = local.capacity;
+            }
+            placement.session = local.session.or(placement.session);
+        }
+        defaults.push((scope, placement));
+    }
+    Ok(defaults)
 }
 
 fn resolved_placement(
@@ -268,16 +270,12 @@ pub fn task_capacity(store: &SqliteStore, task: &TaskId) -> StoreResult<Option<S
 
 /// Every scope whose new Tasks take a machine from a pool or on-demand.
 pub fn capacity_defaults(store: &SqliteStore) -> StoreResult<Vec<CapacityDefault>> {
-    let scopes = store.scope_addresses()?;
-    let home = store.home_dir()?;
     let mut defaults = Vec::new();
-    for saved in scopes {
-        let scope = saved.scope.clone();
-        let name = saved.name.clone();
-        if let Some(capacity) = capacity_at_in(&home, &saved)? {
+    for (saved, placement) in scope_defaults(store)? {
+        if let Some(capacity) = placement.capacity {
             defaults.push(CapacityDefault {
-                scope,
-                name,
+                scope: saved.scope,
+                name: saved.name,
                 capacity,
             });
         }
@@ -286,19 +284,20 @@ pub fn capacity_defaults(store: &SqliteStore) -> StoreResult<Vec<CapacityDefault
 }
 
 pub fn machine_defaults(store: &SqliteStore) -> StoreResult<Vec<MachineDefault>> {
-    let scopes = store.scope_addresses()?;
     let home = store.home_dir()?;
     let mut defaults = Vec::new();
-    for saved in scopes {
-        let scope = saved.scope.clone();
-        let name = saved.name.clone();
-        for setting in [MachineSetting::Tasks, MachineSetting::Session] {
-            if let Some(machine_id) = machine_at_in(&home, &saved, setting)? {
+    for (saved, placement) in scope_defaults(store)? {
+        for (setting, reference) in [
+            (MachineSetting::Tasks, placement.tasks),
+            (MachineSetting::Session, placement.session),
+        ] {
+            if let Some(reference) = reference {
                 defaults.push(MachineDefault {
-                    scope: scope.clone(),
-                    name: name.clone(),
+                    scope: saved.scope.clone(),
+                    name: saved.name.clone(),
                     setting,
-                    machine_id,
+                    machine_id: crate::config::placement::machine_id(&home, &reference)
+                        .map_err(preference_error)?,
                 });
             }
         }

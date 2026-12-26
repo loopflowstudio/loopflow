@@ -28,6 +28,20 @@ pub struct WorkMachine {
     pub value: Option<serde_json::Value>,
 }
 
+fn apply_machine_setting(
+    machine: &mut Option<serde_json::Value>,
+    key: &str,
+    json: &str,
+) -> StoreResult<()> {
+    let value = serde_json::from_str(json)?;
+    if let Some(path) = key.strip_prefix("machine.") {
+        super::work_records::insert_leaf(machine.get_or_insert_default(), path, value);
+    } else {
+        *machine = Some(value);
+    }
+    Ok(())
+}
+
 fn work_machines_in(conn: &Connection, id: Option<&str>) -> StoreResult<Vec<WorkMachine>> {
     let id = id.unwrap_or(WorkId::PERSONAL_ROOT_ID);
     let mut query = conn.prepare_cached(&format!(
@@ -57,16 +71,8 @@ fn work_machines_in(conn: &Connection, id: Option<&str>) -> StoreResult<Vec<Work
             });
         }
         if let Some(key) = row.get::<_, Option<String>>(2)? {
-            let value = serde_json::from_str(&row.get::<_, String>(3)?)?;
-            let machine = &mut machines
-                .last_mut()
-                .expect("the declaration has an owner")
-                .value;
-            if let Some(path) = key.strip_prefix("machine.") {
-                super::work_records::insert_leaf(machine.get_or_insert_default(), path, value);
-            } else {
-                *machine = Some(value);
-            }
+            let work = machines.last_mut().expect("the declaration has an owner");
+            apply_machine_setting(&mut work.value, &key, &row.get::<_, String>(3)?)?;
         }
     }
     Ok(machines)
@@ -270,40 +276,48 @@ impl SqliteStore {
         address_in(&conn, scope)
     }
 
-    pub fn scope_addresses(&self) -> StoreResult<Vec<ScopeAddress>> {
-        let mut conn = self.conn.lock().expect("store mutex poisoned");
-        let snapshot = conn.savepoint()?;
-        let mut query =
-            snapshot.prepare_cached("SELECT id,repo FROM repository_plans WHERE selected=1")?;
-        let mut out = query
-            .query_map([], |row| {
-                Ok(ScopeAddress {
-                    scope: DefaultScope::Repository(RepositoryId::from_raw(
-                        row.get::<_, String>(0)?,
-                    )),
-                    repo: row.get(1)?,
-                    name: row.get(1)?,
-                })
-            })?
-            .collect::<Result<Vec<_>, _>>()?;
-        let mut query = snapshot
-            .prepare_cached("SELECT id,repo,slug FROM wave_addresses WHERE retired_at IS NULL")?;
-        for row in query.query_map([], |row| {
-            Ok((
-                row.get::<_, String>(0)?,
-                row.get::<_, String>(1)?,
-                row.get::<_, String>(2)?,
-            ))
-        })? {
-            let (id, repo, name) = row?;
-            out.push(ScopeAddress {
-                scope: DefaultScope::Wave(
-                    WaveId::parse(&id)
-                        .map_err(|error| StoreError::InvalidData(error.to_string()))?,
-                ),
-                repo,
-                name,
-            });
+    /// Direct declarations only. Inherited defaults belong under their declaring scope.
+    pub fn scope_placements(&self) -> StoreResult<Vec<(ScopeAddress, Option<serde_json::Value>)>> {
+        let conn = self.conn.lock().expect("store mutex poisoned");
+        let mut query = conn.prepare_cached(
+            "WITH scopes(id,repo,name,wave) AS (
+                SELECT id,repo,repo,0 FROM repository_plans WHERE selected=1
+                UNION ALL
+                SELECT id,repo,slug,1 FROM wave_addresses WHERE retired_at IS NULL
+             )
+             SELECT p.id,p.repo,p.name,p.wave,s.key,s.value_json FROM scopes p
+             LEFT JOIN work_settings s ON s.work_id=p.id AND s.key>='machine' AND s.key<'machine/'
+                AND (s.key='machine' OR s.key GLOB 'machine.*') AND s.cleared_at IS NULL
+             ORDER BY p.wave,p.id,s.key",
+        )?;
+        let mut rows = query.query([])?;
+        let mut out = Vec::new();
+        let mut previous = None;
+        while let Some(row) = rows.next()? {
+            let id: String = row.get(0)?;
+            if previous.as_ref() != Some(&id) {
+                let scope = if row.get::<_, bool>(3)? {
+                    DefaultScope::Wave(
+                        WaveId::parse(&id)
+                            .map_err(|error| StoreError::InvalidData(error.to_string()))?,
+                    )
+                } else {
+                    DefaultScope::Repository(RepositoryId::from_raw(&id))
+                };
+                out.push((
+                    ScopeAddress {
+                        scope,
+                        repo: row.get(1)?,
+                        name: row.get(2)?,
+                    },
+                    None,
+                ));
+                previous = Some(id);
+            }
+            if let Some(key) = row.get::<_, Option<String>>(4)? {
+                let (_, machine) = out.last_mut().expect("the declaration has a scope");
+                apply_machine_setting(machine, &key, &row.get::<_, String>(5)?)?;
+            }
         }
         Ok(out)
     }

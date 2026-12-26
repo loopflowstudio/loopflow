@@ -463,11 +463,10 @@ import) leaves no half-placed Task on the destination; retrying
 If the destination removed the repository from its portfolio, arrival restores
 the checkout at the saved path or clones from the supplied origin and reattaches
 it. If a registered checkout is missing, the move stops and shows the relocation
-command so you can reconnect a moved folder. If the Task is owned on a Machine
-that is not registered here, `lf work move` stops naming that Machine and points
-to `lf machine add` (to register it and transfer its checkout) or
-`lf work claim <ID>` (to take ownership locally without transferring the old
-checkout).
+command so you can reconnect a moved folder. If the owning Machine is unregistered here,
+`lf work move` stops and names that Machine. Register it with `lf machine add`
+and retry the move to transfer its checkout, or run `lf work claim <ID>` to
+take ownership locally without transferring the old checkout.
 
 The source settles only after receiving that exact arrival receipt: if the reply
 is lost after send, the source stays fenced (`sent, arrival unknown`), and

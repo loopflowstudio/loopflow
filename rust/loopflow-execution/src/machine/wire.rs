@@ -890,8 +890,6 @@ mod tests {
         let raw = include_str!("../../tests/fixtures/dto/server/error_checkout_missing.json");
         let expected: serde_json::Value = serde_json::from_str(raw).unwrap();
         assert_eq!(serde_json::to_value(refusal).unwrap(), expected);
-        let decoded: ServerMessage = serde_json::from_str(raw).unwrap();
-        assert_eq!(serde_json::to_value(decoded).unwrap(), expected);
     }
 
     #[test]
@@ -907,6 +905,7 @@ mod tests {
             include_str!("../../tests/fixtures/dto/server/reading.json"),
             include_str!("../../tests/fixtures/dto/server/error.json"),
             include_str!("../../tests/fixtures/dto/server/error_agent_selection.json"),
+            include_str!("../../tests/fixtures/dto/server/error_checkout_missing.json"),
             include_str!("../../tests/fixtures/dto/server/error_written.json"),
             include_str!("../../tests/fixtures/dto/server/not_found.json"),
             include_str!("../../tests/fixtures/dto/server/remote.json"),

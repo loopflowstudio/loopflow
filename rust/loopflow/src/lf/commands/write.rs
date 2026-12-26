@@ -18,6 +18,7 @@ use loopflow_execution::engine::task;
 use loopflow_execution::engine::{launch, Error, ErrorCode};
 use loopflow_execution::machine::client::{Connection, PeerScope, RequestError, Response};
 use loopflow_execution::machine::wire::{Secrets, Selection, Sender};
+use loopflow_execution::repository::location;
 use loopflow_model::contract::{
     CheckpointReplyRequest, CheckpointReplyResult, RunAdmitRequest, RunAdmitResult, SteerTarget,
     WorkAttendance,
@@ -1277,11 +1278,9 @@ fn parent_scope(parent: &WorkId) -> anyhow::Result<ParentScope> {
     let store = loopflow_execution::machine::task::read_registry()?.ok_or_else(missing)?;
     let checkout = |path: &str| -> anyhow::Result<PathBuf> {
         let id = store.repository_id(path)?.ok_or_else(missing)?;
-        Ok(
-            loopflow_execution::repository::location::require_checkout(&store, &id)?
-                .as_path()
-                .to_owned(),
-        )
+        Ok(location::require_checkout(&store, &id)?
+            .as_path()
+            .to_owned())
     };
     Ok(match store.steer_owner(parent)?.ok_or_else(missing)? {
         SteerOwner::Repository(path) => ParentScope {
@@ -1298,7 +1297,7 @@ fn parent_scope(parent: &WorkId) -> anyhow::Result<ParentScope> {
             }
         }
         SteerOwner::Task(id) => ParentScope {
-            directory: super::work::work_checkout(&store, &id)?,
+            directory: location::task_checkout(&store, &id)?.as_path().to_owned(),
             wave: None,
             parent: Some(parent.to_string()),
         },
@@ -1371,7 +1370,7 @@ fn answer_target(
         },
     };
     let directory = match (task, registry) {
-        (Some(task), Some(store)) => super::work::work_checkout(&store, &task)?,
+        (Some(task), Some(store)) => location::task_checkout(&store, &task)?.as_path().to_owned(),
         _ => std::env::current_dir()?,
     };
     Ok((generation, directory))

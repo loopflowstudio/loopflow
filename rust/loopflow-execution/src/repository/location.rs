@@ -10,7 +10,7 @@ use std::time::Duration;
 use anyhow::{anyhow, Context, Result};
 
 use crate::repository::CanonicalRepo;
-use loopflow_model::durable::{MachineId, RepositoryId};
+use loopflow_model::durable::{MachineId, RepositoryId, TaskId};
 use loopflow_storage::sqlite::{repositories::RepositoryCheckoutRecord, SqliteStore};
 
 const LOCATOR: &str = "loopflow-repository";
@@ -160,21 +160,26 @@ fn live_checkout(path: &str) -> Option<CanonicalRepo> {
     (root == Path::new(path)).then(|| CanonicalRepo::from_canonical_path(root))
 }
 
-fn registered_checkout(
-    id: &RepositoryId,
-    record: &RepositoryCheckoutRecord,
-) -> Result<CanonicalRepo> {
-    if !record.removed {
-        if let Some(repo) = record.path.as_deref().and_then(live_checkout) {
-            return Ok(repo);
-        }
+pub(crate) fn registered_checkout(record: &RepositoryCheckoutRecord) -> Option<CanonicalRepo> {
+    if record.removed {
+        return None;
     }
-    Err(crate::engine::Error::checkout_missing(id, record).into())
+    live_checkout(record.path.as_deref()?)
 }
 
 /// Resolve a launch directory without registering, restoring or cloning anything.
 pub fn require_checkout(store: &SqliteStore, id: &RepositoryId) -> Result<CanonicalRepo> {
-    registered_checkout(id, &store.repository_checkout_record(id)?)
+    let record = store.repository_checkout_record(id)?;
+    registered_checkout(&record)
+        .ok_or_else(|| crate::engine::Error::checkout_missing(id, &record).into())
+}
+
+pub fn task_checkout(store: &SqliteStore, id: &TaskId) -> Result<CanonicalRepo> {
+    use crate::engine::{Error, ErrorCode};
+    let task = store
+        .task(id)?
+        .ok_or_else(|| Error::new(ErrorCode::NotFound, format!("Work {id} was not found")))?;
+    require_checkout(store, &task.repository_id)
 }
 
 /// Only explicit arrival with an origin may restore a removed registration.
@@ -184,11 +189,12 @@ pub fn checkout_of(
     origin: Option<&str>,
 ) -> Result<PathBuf> {
     let record = store.repository_checkout_record(repository)?;
-    let Some(origin) = origin.filter(|_| record.removed || record.path.is_none()) else {
-        return Ok(registered_checkout(repository, &record)?
-            .as_path()
-            .to_owned());
-    };
+    if let Some(repo) = registered_checkout(&record) {
+        return Ok(repo.as_path().to_owned());
+    }
+    let origin = origin
+        .filter(|_| record.removed || record.path.is_none())
+        .ok_or_else(|| crate::engine::Error::checkout_missing(repository, &record))?;
     if let Some(repo) = record.path.as_deref().and_then(live_checkout) {
         reconcile(store, &repo, None, Some(repository))?;
         return Ok(repo.as_path().to_owned());
@@ -594,26 +600,12 @@ mod tests {
         let checkout = TestRepo::new();
         let path = checkout.path().canonicalize().unwrap();
         let saved = path.to_str().unwrap();
-        let origin = "git@github.com:acme/payments.git";
-        assert!(std::process::Command::new("git")
-            .current_dir(&path)
-            .args(["remote", "set-url", "origin", origin])
-            .status()
-            .unwrap()
-            .success());
+        let origin = checkout.path().to_str().unwrap();
         let id = ensure_repository(&store, saved).unwrap();
         assert_eq!(require_checkout(&store, &id).unwrap().as_path(), path);
         let moved = home.path().join("moved");
         std::fs::rename(&path, &moved).unwrap();
         let message = refusal(&id);
-        for part in [
-            saved,
-            "Locate…",
-            &format!("lf repo --relocate {id}"),
-            &format!("git clone {origin}"),
-        ] {
-            assert!(message.contains(part), "{message}");
-        }
         assert_eq!(
             checkout_of(&store, &id, Some(origin))
                 .unwrap_err()

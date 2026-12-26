@@ -9,6 +9,7 @@ use anyhow::{anyhow, bail, Context, Result};
 use super::{
     lock_session_process, publish_prepared_input, session_not_found, surface, SessionRecord,
 };
+use crate::repository::location;
 use crate::session::{conversation, LfSession, PrimaryScope, WorkSource};
 use crate::store::SharedStore;
 use loopflow_model::durable::{TaskId, WorkStatus};
@@ -35,13 +36,6 @@ pub fn named_work(
         .ok_or_else(|| anyhow!("named Work {selector:?} is unavailable"))
 }
 
-fn work_repository(store: &SqliteStore, id: &WorkId) -> Result<crate::repository::CanonicalRepo> {
-    let task = store
-        .task(&TaskId::from_raw(id.as_str()))?
-        .ok_or_else(|| anyhow!("Work {id} is unavailable"))?;
-    crate::repository::location::require_checkout(store, &task.repository_id)
-}
-
 /// Find or admit the ongoing conversation for named Work or the repository.
 pub async fn ensure(
     store: &SharedStore,
@@ -53,7 +47,7 @@ pub async fn ensure(
         None => None,
     };
     let repo = match &work {
-        Some(work) => work_repository(&store.sqlite, &work.id)?,
+        Some(work) => location::task_checkout(&store.sqlite, &TaskId::from_raw(work.id.as_str()))?,
         None => crate::repository::discover(cwd)?,
     };
     let scope = match &work {
@@ -315,11 +309,8 @@ async fn leave_gone_directory(store: &SharedStore, session: LfSession) -> Result
 pub fn replacement_directory(store: &SqliteStore, session: &LfSession) -> Result<Option<PathBuf>> {
     if let Some(id) = &session.task_id {
         if let Some(task) = store.task(id)? {
-            return match crate::repository::location::require_checkout(store, &task.repository_id) {
-                Ok(repo) => Ok(Some(repo.as_path().to_owned())),
-                Err(error) if error.is::<crate::engine::Error>() => Ok(None),
-                Err(error) => Err(error),
-            };
+            let record = store.repository_checkout_record(&task.repository_id)?;
+            return Ok(location::registered_checkout(&record).map(|repo| repo.as_path().to_owned()));
         }
     }
     let recorded = match (session.repo.clone(), &session.wave_id) {
@@ -345,7 +336,11 @@ async fn admit_scope_workspace(store: &SharedStore, session: LfSession) -> Resul
         PrimaryScope::Repository(_) | PrimaryScope::Named(_) => {
             let repo = match &scope {
                 PrimaryScope::Repository(repo) => repo.as_path().to_path_buf(),
-                PrimaryScope::Named(id) => work_repository(&store.sqlite, id)?.as_path().to_owned(),
+                PrimaryScope::Named(id) => {
+                    location::task_checkout(&store.sqlite, &TaskId::from_raw(id.as_str()))?
+                        .as_path()
+                        .to_owned()
+                }
                 _ => unreachable!(),
             };
             let segment = scope_segment(&scope)?;

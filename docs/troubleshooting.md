@@ -298,28 +298,20 @@ lf run ls --work <ID>
 
 ## Checkout missing or removed
 
-```text
-$ lf run LOO-12
-Checkout missing at /Users/you/src/payments. Choose Locate… in Repositories or run `lf repo --relocate repo_30115cfb3a8ecb51494082029703a1fa` from the checkout. To clone it, run `git clone git@github.com:acme/payments.git` and then `lf repo --relocate repo_30115cfb3a8ecb51494082029703a1fa` from the new checkout.
-```
+If a Run reports `Checkout missing at <path>` or `Removed from this Machine's
+portfolio`, reconnect the repository on the Machine that runs the Work.
+Open [Go → Repositories](surfaces.md#fix-or-remove-a-missing-checkout) or
+use the repository ID printed in the error.
 
-When a repository's checkout was moved, deleted, or removed from this Machine's
-portfolio, starting or continuing a Run (`lf run`, `lf work admit`,
-`lf work update --auto on`, or Desktop's Run controls) refuses before creating
-a Workspace, Run, receipt, or `auto` mark. Loopflow never clones automatically
-during Run admission.
+- For a moved checkout, choose **Locate…** or run `lf repo --relocate <repo-id>`
+  inside the moved folder.
+- For a removed checkout, choose **Add repo** or run `lf repo --relocate <repo-id>`
+  inside the checkout. Restoring the folder alone leaves it removed.
+- For a deleted checkout, run the suggested `git clone` command if available.
+  Enter the clone and run `lf repo --relocate <repo-id>`. Use
+  `lf repo --bind <repo-id>` if this Machine never registered the repository.
 
-- **Checkout moved:** choose **Locate…** in Desktop's
-  [Go → Repositories](surfaces.md#fix-or-remove-a-missing-checkout) or run
-  `lf repo --relocate <repo-id>` inside the moved checkout, then run `lf run`
-  again.
-- **Checkout deleted:** run the printed `git clone <remote_url>` command, enter
-  the new clone, and run `lf repo --relocate <repo-id>` (or
-  `lf repo --bind <repo-id>` if this Machine never registered that repository).
-- **Removed from this Machine's portfolio:** recreating a folder at the old
-  path does not clear the removal mark. Reconnect an existing checkout with
-  **Add repo** in Repositories or `lf repo --relocate <repo-id>`, or clone
-  from the remote URL and run `lf repo --relocate <repo-id>`.
+Retry the Run after reconnecting.
 
 See [Missing or removed checkout](server.md#missing-or-removed-checkout) for
 the server wire error and receipt rules.

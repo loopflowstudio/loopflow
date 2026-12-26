@@ -440,11 +440,12 @@ ownership, Workspace placement, Run, steers, pause/`auto` state, and its arrival
 receipt together, so an interruption mid-receive (such as a failed transcript
 import) leaves no half-placed Task on the destination; retrying
 `lf work move LOO-12 --to mini` reuses the staged worktree and completes once.
-If the destination previously removed that repository from its portfolio,
-arrival reuses a live checkout still at the saved path (clearing the removal
-mark) or clones from its origin and reattaches it; if the checkout is simply
-missing (not removed), the move refuses with the relocation command instead of
-cloning beside a moved folder.
+
+If the destination removed the repository from its portfolio, arrival restores
+the checkout at the saved path or clones from the supplied origin and reattaches
+it. If a registered checkout is missing, the move stops and shows the relocation
+command so you can reconnect a moved folder.
+
 The source settles only after receiving that exact arrival receipt: if the reply
 is lost after send, the source stays fenced (`sent, arrival unknown`), and
 retrying the same move settles the source from the stored receipt without

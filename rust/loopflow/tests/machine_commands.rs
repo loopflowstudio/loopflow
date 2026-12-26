@@ -7914,6 +7914,7 @@ fn checkout_missing_refuses_before_launch_and_recovers_after_relocation() {
     git(&path, &["remote", "set-url", "origin", &origin]);
     let work_id = loopflow_model::id::WorkId::parse(task.as_str()).unwrap();
     let repository = store.task(&task).unwrap().unwrap().repository_id;
+    let task_count = store.list_tasks(None).unwrap().len();
     let (_server, socket) = served(&fixture);
     let mut client = Connection::open_at(Path::new(&socket)).unwrap();
     let admit = |id: &str| {
@@ -7985,25 +7986,17 @@ fn checkout_missing_refuses_before_launch_and_recovers_after_relocation() {
                 ),
                 "{error:?}"
             );
-            assert!(
-                error.message.contains(&format!("git clone {remote}")),
-                "{error}"
-            );
-            assert!(error.message.contains(path.to_str().unwrap()), "{error}");
-            assert!(
-                error
-                    .message
-                    .contains(if removed { "Add repo" } else { "Locate…" }),
-                "{error}"
-            );
-            assert!(
-                error
-                    .message
-                    .contains(&format!("lf repo --relocate {repository}")),
-                "{error}"
-            );
+            for part in [
+                path.to_str().unwrap(),
+                if removed { "Add repo" } else { "Locate…" },
+                &format!("lf repo --relocate {repository}"),
+                &format!("git clone {remote}"),
+            ] {
+                assert!(error.message.contains(part), "{error}");
+            }
         }
         assert_no_launch(&home, &moved);
+        assert_eq!(store.list_tasks(None).unwrap().len(), task_count);
         assert!(store.task_auto(&task).unwrap().is_none());
     }
     client

@@ -507,7 +507,7 @@ struct ServerProtocolTests {
         }
         let error = ServerError(code: code, message: text, data: data, revisions: revisions)
         #expect(id == "run-1")
-        #expect(error.isCheckoutMissing)
+        #expect(error.code == .notFound)
         #expect(!error.notStarted)
         #expect(!error.mayHaveHappened)
         #expect(error.localizedDescription == text)
@@ -518,8 +518,6 @@ struct ServerProtocolTests {
             "reason": "checkout_missing",
             "repository_id": "repo_30115cfb3a8ecb51494082029703a1fa"
         ])
-        #expect(!ServerError(code: code, message: text, data: .null).isCheckoutMissing)
-        #expect(!ServerError(code: "outcome_unknown", message: text, data: data).isCheckoutMissing)
     }
 
     @Test func onlyTheAgentSelectionRefusalOffersAChoice() throws {

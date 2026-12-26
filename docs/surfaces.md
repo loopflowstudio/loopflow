@@ -924,13 +924,8 @@ If the checkout is gone for good, choose **Remove** on its row. Only that
 Machine stops reporting it as missing. Files and Work history stay.
 **N set aside** opens **Portfolio → All records** with each Machine's reason.
 
-Starting or continuing a Run for a missing or removed checkout refuses before
-writing a Workspace, Run, receipt, or `auto` mark and shows the reconnection
-command (**Locate…** or **Add repo**, `lf repo --relocate <id>`, and
-`git clone <remote_url>` when saved). Run admission never clones automatically;
-explicitly moving Work onto a Machine whose registration was removed reuses a
-live checkout at the saved path or clones it, while a missing (unremoved)
-checkout still refuses so Loopflow never clones beside a moved folder.
+If a Run stops at checkout selection, follow the [reconnection instructions](troubleshooting.md#checkout-missing-or-removed)
+in the error message. Starting a Run never clones a repository.
 
 #### Manage checkouts on this Mac
 

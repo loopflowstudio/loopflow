@@ -199,6 +199,14 @@ impl Error {
         {
             return task::missing(issue);
         }
+        if let Some(held @ StoreError::TaskHeld { holder, .. }) = error
+            .chain()
+            .find_map(|cause| cause.downcast_ref::<StoreError>())
+        {
+            return Self::conflict(held.to_string()).with(serde_json::json!({
+                "reason": "held_by_another", "owner": holder
+            }));
+        }
         let code = error.chain().find_map(|cause| {
             if let Some(store) = cause.downcast_ref::<StoreError>() {
                 return match store {

@@ -168,9 +168,8 @@ pub(in crate::ops) async fn admit(
         let running = recover(sqlite, receipt, &task, &ids)?;
         (task, ids, running, false, None)
     } else {
-        let ownership = crate::store::ownership::acquire(sqlite, sqlite.task_scope(&task.id)?)?;
         let opts = TaskProcessOptions::default();
-        task::validate_task_target(store, repo, &task, &opts, false).await?;
+        let ownership = task::validate_task_target(store, repo, &task, &opts, false).await?;
         let placement = if task.worktree.is_none() {
             Some(
                 crate::ops::workspace::prepare_new_checkout(store, repo, &task, &opts, None)
@@ -324,6 +323,7 @@ fn recover(
         )
         .into());
     }
+    let ownership = crate::store::ownership::acquire(sqlite, sqlite.task_scope(&task.id)?)?;
     let (id, begun) = carrier()?;
     if !sqlite.reattach_admitted_run(
         &task.id,
@@ -331,6 +331,7 @@ fn recover(
         &ids.run_id,
         &old.id,
         (&id, &begun),
+        &ownership,
     )? {
         return Err(replaced().into());
     }

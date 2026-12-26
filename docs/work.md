@@ -138,9 +138,11 @@ delivery state. Each reader still has its own ID and sentence in
 until it has a Session.
 Read the thread with `lf work show LOO-12 --json`.
 
-`lf work claim LOO-12` takes ownership without starting a Run; `lf run`
-claims and starts. To jump into the conversation directly, run
-`lf resume LOO-12` ([Sessions](sessions.md)).
+`lf work claim LOO-12` takes ownership without starting a Run. `lf run`
+claims an unowned Task or continues a Task you already hold. If a teammate
+holds the Task, you need to
+[take it over explicitly](#take-over-a-teammates-task). To jump into the
+conversation directly, run `lf resume LOO-12` ([Sessions](sessions.md)).
 
 ### Pause a Task
 
@@ -524,6 +526,28 @@ lf machine hub sync                # ask the local server to exchange the plan w
 lf work claim LOO-12               # claim ownership; previous owner's Sessions are notified
 lf work unassign LOO-12            # push branch, remove checkout, clear ownership; history stays intact
 ```
+
+### Take over a teammate's Task
+
+If a teammate has claimed the Task in Loopflow, `lf run` stops before
+creating a checkout, enabling Auto, or allocating a pool or rental Machine.
+To take over, claim the Task and retry.
+
+```console
+$ lf run LOO-12
+Error: LOO-12 is held by Ada on mini; run `lf work claim LOO-12` to take it over
+$ lf work claim LOO-12
+$ lf run LOO-12
+```
+
+The previous owner's Sessions receive a steer. Their live Run continues
+and their work stays in their checkout. They can move or unassign their
+local claim, but must reclaim the Task before starting or continuing a Run.
+
+Checkout, `lf session bind`, and `lf work update --auto on` also require
+an explicit takeover. You can still read and steer the Task. Work you hold
+on another Machine still routes there over SSH. A Linear or Asana assignment
+alone doesn't count as a Loopflow claim.
 
 ### Through a hub Machine
 

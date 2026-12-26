@@ -485,6 +485,10 @@ fn another_persons_claim_never_routes_work_to_their_machine() {
     );
     assert!(crate::store::ownership::unassign_task(&pair.laptop.store, task).is_err());
     assert!(crate::store::ownership::move_claim(&pair.laptop.store, task, &mini).is_err());
+    let refused =
+        crate::store::ownership::check_execution_ownership(&pair.laptop.store, task).unwrap_err();
+    assert!(refused.to_string().contains(mini.as_str()));
+
     // Claiming writes here; the later claim wins.
     crate::store::ownership::claim_task(&pair.laptop.store, task)
         .unwrap()
@@ -496,6 +500,26 @@ fn another_persons_claim_never_routes_work_to_their_machine() {
         .superseded_by
         .unwrap();
     assert_eq!(later.machine.id, Some(laptop));
+    crate::store::ownership::check_execution_ownership(&pair.laptop.store, task).unwrap();
+    assert!(matches!(
+        crate::store::ownership::check_execution_ownership(&pair.mini.store, task),
+        Err(crate::store::StoreError::TaskHeld { .. })
+    ));
+
+    // When the new holder lets go, Kim can execute again.
+    crate::store::ownership::unassign_task(&pair.laptop.store, task).unwrap();
+    pair.exchange();
+    crate::store::ownership::check_execution_ownership(&pair.mini.store, task).unwrap();
+
+    // A later takeover still lets Kim move her local claim to another Machine.
+    crate::store::ownership::claim_task(&pair.laptop.store, task)
+        .unwrap()
+        .unwrap();
+    pair.to_mini();
+    let target = MachineId::new();
+    let moved = crate::store::ownership::begin_task_move(&pair.mini.store, task, &target).unwrap();
+    assert_eq!(moved.machine_id, Some(target));
+    assert_eq!(moved.person_key.as_deref(), Some("kim@example.com"));
 }
 
 #[test]

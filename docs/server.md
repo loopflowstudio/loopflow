@@ -758,9 +758,10 @@ can still return it with `explicitly_added: false`. A missing checkout can be
 removed in either mode. Neither `relocate` nor missing-path `remove` creates a
 `portfolio:` section if absent.
 
-In `machine.state`, a forgotten checkout reports `not_selected` with
-`Removed from this Machine's portfolio (<path>).` A deleted temporary checkout
-reports `temporary` with `Temporary checkout at <path> is gone.` Neither
+In `machine.state`, a checkout excluded in manual mode reports `not_selected`
+with `Not in the manual list (<path>).`, and a forgotten checkout reports
+`not_selected` with `Removed from Repositories (<path>).` A deleted temporary
+checkout reports `temporary` with `Temporary checkout at <path> is gone.` None
 counts as `standing: "checkout_missing"` in `machine.state`, though starting a
 Run against a removed registration still refuses with a
 [`checkout_missing` error](#missing-or-removed-checkout).

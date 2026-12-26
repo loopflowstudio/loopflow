@@ -464,7 +464,7 @@ on the repository or a Work inside it.
 | Permission prompts | `--yolo` (skip) | `yolo: false` (ask when attended; default skips) |
 | Flow build job cap | — | `machine.jobs: 4` (overrides automatic core sharing across Flow steps) |
 | Machine public name | — | `machine.public: laptop` (Machine-local in `~/.lf/config.yaml`; unset keeps this Machine private) |
-| Repository portfolio | — | Set `portfolio` and `repo_root` in this Machine's `~/.lf/config.yaml`. `folder` discovers Waves under `repo_root` (default `~/src`) without excluding other checkouts. `manual` marks unlisted checkouts `not_selected` here. Desktop keeps projects with activity or a current checkout on any Machine in **Projects**. |
+| Repository portfolio | — | Set `portfolio` and `repo_root` in this Machine's `~/.lf/config.yaml`. `folder` discovers Waves under `repo_root` (default `~/src`) without excluding other checkouts. `manual` marks unlisted checkouts `not_selected` (`Not in the manual list (<path>).`). Desktop keeps projects with activity or a current checkout on any Machine in Portfolio's **Repositories** scope. |
 | Workspaces directory | — | `workspaces_dir: /path/to/workspaces` (Machine-local in `~/.lf/config.yaml`; defaults to `~/.lf/workspaces`) |
 | Idle Session shutdown | — | `session.idle_shutdown_seconds: 1800` (`0` disables; Machine-local in `~/.lf/config.yaml`) |
 | Resident Session cap | — | `session.max_resident: 12` (`null` uncapped; Machine-local in `~/.lf/config.yaml`) |
@@ -782,7 +782,7 @@ lf config get --global portfolio
 ```
 
 `portfolio` and `repo_root` live in `~/.lf/config.yaml` and control which main
-checkouts belong to this Machine's portfolio. Manage them in Desktop's
+checkouts appear in **Repositories** on this Machine. Manage them in Desktop's
 [Go → Repositories](surfaces.md#repositories) window or through
 [`portfolio.get` and `portfolio.set`](server.md#repository-usage-and-portfolio).
 
@@ -792,7 +792,8 @@ checkouts belong to this Machine's portfolio. Manage them in Desktop's
   the folder error. Setting the portfolio or repository root registers
   discovered checkouts with authored Waves under `.lf/wave/` and imports
   those Waves. Discovery leaves other checkouts untouched.
-- **Manual mode** includes only the checkouts in `portfolio.paths`. In Desktop,
+- **Manual mode** includes only the checkouts in `portfolio.paths`; unlisted
+  checkouts report `Not in the manual list (<path>).`. In Desktop,
   **Use a manual list** saves the displayed local checkouts before switching.
 - **Explicit membership** works in either mode. Adding a path through
   `lf config set --global portfolio` or `portfolio.set` resolves linked

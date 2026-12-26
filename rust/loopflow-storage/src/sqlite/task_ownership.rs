@@ -361,6 +361,14 @@ impl Reading {
     }
 }
 
+pub(super) fn check_execution_in(
+    conn: &Connection,
+    task: &TaskId,
+    me: &OwnershipFacts,
+) -> StoreResult<()> {
+    reading_in(conn, task)?.check_execution(conn, task, me)
+}
+
 fn require_mine_in(
     conn: &Connection,
     task: &TaskId,
@@ -1083,7 +1091,7 @@ impl SqliteStore {
     pub fn check_execution_ownership(&self, task: &TaskId, me: &OwnershipFacts) -> StoreResult<()> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let snapshot = conn.savepoint()?;
-        reading_in(&snapshot, task)?.check_execution(&snapshot, task, me)
+        check_execution_in(&snapshot, task, me)
     }
 
     pub fn claim_task_prepared(

@@ -139,8 +139,8 @@ until it has a Session.
 Read the thread with `lf work show LOO-12 --json`.
 
 `lf work claim LOO-12` takes ownership without starting a Run. `lf run`
-claims an unowned Task and starts, or continues a Task you already hold;
-if a teammate holds the Task, it refuses until you
+claims an unowned Task or continues a Task you already hold. If a teammate
+holds the Task, you need to
 [take it over explicitly](#take-over-a-teammates-task). To jump into the
 conversation directly, run `lf resume LOO-12` ([Sessions](sessions.md)).
 
@@ -529,8 +529,10 @@ lf work unassign LOO-12            # push branch, remove checkout, clear ownersh
 
 ### Take over a teammate's Task
 
-Running a Task another person currently holds refuses without claiming it,
-creating a checkout, setting Auto, or allocating a pool or rental Machine:
+When a teammate holds a Task, `lf run` names the holder and stops. It
+leaves ownership and Auto unchanged, creates no checkout, and allocates
+no pool or rental Machine.
+Use `lf work claim` to take over, then retry the Run.
 
 ```console
 $ lf run LOO-12
@@ -546,8 +548,8 @@ $ lf run LOO-12
 
 The refusal names the holder (display name or Git `user.email`, plus their
 Machine's [`machine.public`](config.md#remote-work) name or ID) and applies to
-every command that implicitly claims or places a Task: `lf run` (including
-`--pool` and `--rent`), `lf worktree create --work`, `lf session bind`, and
+`lf run` (including `--pool` and `--rent`), `lf work checkout`,
+`lf worktree create --work`, `lf session bind`, and
 `lf work update --auto on`. Reading (`lf work ls`, `lf work show`) and
 steering (`lf steer`) remain available without claiming.
 
@@ -557,8 +559,8 @@ steering (`lf steer`) remain available without claiming.
   is still refused.
 - **On the previous owner's Machine:** `lf work claim` notifies their
   Sessions with a steer. Their live Run is not cancelled and its work stays in
-  their checkout, but starting or continuing a Run there now refuses until
-  they explicitly run `lf work claim LOO-12` again. `lf work unassign LOO-12`
+  their checkout, and they need to run `lf work claim LOO-12` again before
+  starting or continuing a Run there. `lf work unassign LOO-12`
   and `lf work move LOO-12 --to <machine>` still work there to end that
   Machine's claim.
 - **Scope:** this guard checks Loopflow ownership claims, not issues assigned

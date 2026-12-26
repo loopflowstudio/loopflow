@@ -92,6 +92,7 @@ fn mark_on(issue: &str, reason: Option<&str>) -> OpsResult<Option<(SharedStore, 
         let Some(task) = store.get_task_by_issue(issue).await.map_err(task_error)? else {
             return Ok(None);
         };
+        super::check_execution_ownership(&store, &task)?;
         set(&store, &task, AutoState::On, caller(&store, &task)?, false)?;
         if let Some(reason) = reason.map(str::trim).filter(|reason| !reason.is_empty()) {
             super::append_task_comment_async(&store, &task, reason, true).await?;

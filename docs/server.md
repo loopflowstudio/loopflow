@@ -505,8 +505,9 @@ writing a claim, Workspace, Run, receipt, or Auto mark.
 }
 ```
 
-Nothing changes on refusal. Call `work.claim` to take over ownership, then
-retry (using the same or a new `creation_id` for `run.admit`).
+Call `work.claim` to take over ownership, then retry. A refused admission
+leaves its `creation_id` available for reuse. Replaying a completed
+`run.admit` returns the recorded result without starting another Run.
 
 ### Machine routing
 

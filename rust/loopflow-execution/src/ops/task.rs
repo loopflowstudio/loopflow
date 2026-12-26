@@ -470,6 +470,18 @@ fn comparison_context(issue: &str, base: &str) -> OpsResult<(TaskCheckout, Strin
     Ok((checkout, base))
 }
 
+fn check_execution_ownership(
+    store: &SharedStore,
+    task: &Task,
+) -> OpsResult<loopflow_storage::sqlite::task_ownership::OwnershipFacts> {
+    crate::store::ownership::check_execution_ownership(&store.sqlite, &task.id)
+        .map_err(ownership_error)
+}
+
+fn ownership_error(error: crate::store::StoreError) -> OpsError {
+    crate::engine::Error::written(&error.into()).into()
+}
+
 pub(super) fn task_error(message: impl std::fmt::Display) -> OpsError {
     OpsError::Message(message.to_string())
 }
@@ -859,7 +871,7 @@ pub fn task_place(
         } else {
             pause::admit_run(&store.sqlite, &task)?
         };
-        validate_task_target(&store, &main, &task, &options, fetched).await?;
+        let ownership = validate_task_target(&store, &main, &task, &options, fetched).await?;
         let had_checkout = task
             .worktree
             .as_ref()
@@ -875,6 +887,7 @@ pub fn task_place(
             &store,
             &main,
             task,
+            &ownership,
             placement.as_ref(),
             revision.as_deref(),
             &options,
@@ -1423,7 +1436,8 @@ pub(super) async fn validate_task_target(
     task: &Task,
     options: &TaskProcessOptions,
     fetched: bool,
-) -> OpsResult<()> {
+) -> OpsResult<loopflow_storage::sqlite::task_ownership::OwnershipFacts> {
+    let ownership = check_execution_ownership(store, task)?;
     let destination = store
         .task_execution_route(&task.id)
         .await
@@ -1452,7 +1466,8 @@ pub(super) async fn validate_task_target(
     }
     validate_task_preparation(store, task).await?;
     options.validate_directive((!fetched).then_some(task))?;
-    options.validate_workspace_name(task)
+    options.validate_workspace_name(task)?;
+    Ok(ownership)
 }
 
 async fn validate_task_preparation(store: &SharedStore, task: &Task) -> OpsResult<()> {
@@ -1877,7 +1892,7 @@ async fn place_prepared_task(
             acquisition,
         )
         .await
-        .map_err(task_error)?;
+        .map_err(ownership_error)?;
     if let Some(direction) = options.directive.as_deref().map(str::trim) {
         append_task_comment(store, &task, direction, true)?;
     }

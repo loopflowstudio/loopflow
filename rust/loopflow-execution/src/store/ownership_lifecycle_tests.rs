@@ -523,6 +523,16 @@ fn another_persons_claim_never_routes_work_to_their_machine() {
     crate::store::ownership::unassign_task(&pair.laptop.store, task).unwrap();
     pair.exchange();
     crate::store::ownership::check_execution_ownership(&pair.mini.store, task).unwrap();
+
+    // A later takeover still lets Kim move her local claim to another Machine.
+    crate::store::ownership::claim_task(&pair.laptop.store, task)
+        .unwrap()
+        .unwrap();
+    pair.to_mini();
+    let target = MachineId::new();
+    let moved = crate::store::ownership::begin_task_move(&pair.mini.store, task, &target).unwrap();
+    assert_eq!(moved.machine_id, Some(target));
+    assert_eq!(moved.person_key.as_deref(), Some("kim@example.com"));
 }
 
 #[test]

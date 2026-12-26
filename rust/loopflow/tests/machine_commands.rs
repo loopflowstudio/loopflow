@@ -3556,6 +3556,147 @@ fn the_later_change_shows_on_both_machines_through_the_hub() {
     assert!(git(bare, &["for-each-ref", "refs/loopflow/plan"]).is_empty());
 }
 
+#[test]
+fn teammate_held_task_refuses_run_until_claimed() {
+    use loopflow::lf::commands::write::Write;
+    use loopflow::server::wire::Operation;
+    use loopflow_execution::engine::{Error, ErrorCode};
+    use loopflow_execution::machine::client::Connection;
+    use loopflow_model::contract::RunAdmitRequest;
+
+    let fixture = preview_machines();
+    let plan = SharedPlan::cloned(&fixture);
+    let repo = &plan._repos[0];
+    repo.create_file(".lf/graphs/demo.yaml", "- cmd: machine id\n");
+    repo.stage_all();
+    repo.commit("Report the executing Machine");
+    repo.push();
+    for (path, name, email) in [
+        (&plan.remote_path, "Ada", "ada@test.com"),
+        (&plan.local_path, "Grace", "grace@test.com"),
+    ] {
+        git(path, &["config", "user.name", name]);
+        git(path, &["config", "user.email", email]);
+    }
+    let home = fixture.root.path().join("local");
+    let mini = fixture.root.path().join("remote/store");
+    let ada = |args: &[&str]| {
+        fixture
+            .command(args)
+            .env("HOME", &mini)
+            .env("LF_HOME", &mini)
+            .current_dir(&plan.remote_path)
+            .output()
+            .unwrap()
+    };
+    let grace = |args: &[&str]| {
+        fixture
+            .command(args)
+            .current_dir(&plan.local_path)
+            .output()
+            .unwrap()
+    };
+    let task = plan.task();
+    let id = task.as_str();
+    assert_success(&ada(&["work", "claim", id]));
+    plan.exchange();
+    let before = plan.local.saved_task_ownership(&task).unwrap();
+    let work_id = loopflow_model::id::WorkId::parse(id).unwrap();
+    let (_server, socket) = served(&fixture);
+    let mut client = Connection::open_at(Path::new(&socket)).unwrap();
+    for write in [
+        Write::RunAdmit(RunAdmitRequest {
+            creation_id: "held".into(),
+            work_id: work_id.clone(),
+            machine: None,
+            flow: None,
+            from: None,
+            agent: None,
+            approve: false,
+        }),
+        Write::RunContinue {
+            work_id: work_id.clone(),
+            flow: None,
+            from: None,
+            agent: None,
+            machine: None,
+        },
+        Write::WorkAuto {
+            work_id,
+            auto: true,
+            reason: None,
+            machine: None,
+        },
+    ] {
+        let error = client
+            .request(Operation::Write(write))
+            .unwrap_err()
+            .downcast::<Error>()
+            .unwrap();
+        assert_eq!(error.code, ErrorCode::Conflict, "{error:?}");
+        let data = error.data.unwrap();
+        assert_eq!(data["reason"], "held_by_another");
+        assert_eq!(data["owner"]["person_key"], "ada@test.com");
+    }
+    let short = &id.trim_start_matches("task_")[..6];
+    let claim = format!("lf work claim {short}");
+    for args in [
+        &["-b", "task", "run", id][..],
+        &["run", id, "--request-id", "held"],
+        &["run", id, "--pool", "lab"],
+        &["run", id, "--rent", "lab"],
+        &["task", "checkout", id],
+        &["work", "update", id, "--auto", "on"],
+    ] {
+        let output = grace(args);
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        assert!(
+            !output.status.success() && stderr.contains("Ada on mini") && stderr.contains(&claim),
+            "{args:?}: {stderr}"
+        );
+    }
+    for action in ["run", "checkout"] {
+        let output = grace(&["task", action, id, "--explain", "--json"]);
+        let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert!(
+            report["impediments"].to_string().contains(&claim),
+            "{report}"
+        );
+    }
+    assert_no_launch(&home, &plan.local_path);
+    assert!(plan.local.task_auto(&task).unwrap().is_none());
+    assert_eq!(plan.local.saved_task_ownership(&task).unwrap(), before);
+    assert!(plan
+        .remote
+        .saved_task_ownership(&task)
+        .unwrap()
+        .1
+        .superseded_by
+        .is_none());
+    assert_success(&grace(&["work", "claim", short]));
+    plan.exchange();
+    let output = ada(&["-b", "task", "run", id]);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        !output.status.success() && stderr.contains("Grace on") && stderr.contains(&claim),
+        "{stderr}"
+    );
+    assert!(plan
+        .remote
+        .task_steers(&task)
+        .unwrap()
+        .iter()
+        .any(|s| s.text.contains("lf work claim ") && !s.text.contains("Keep going")));
+    let ran = grace(&["-b", "task", "run", id, "demo"]);
+    assert_success(&ran);
+    let laptop = plan.local.saved_local_machine().unwrap().id;
+    assert!(String::from_utf8_lossy(&ran.stdout)
+        .lines()
+        .any(|line| line == laptop.as_str()));
+    assert!(plan.local.task(&task).unwrap().unwrap().worktree.is_some());
+    assert_success(&ada(&["work", "unassign", id]));
+}
+
 /// Two people claim one Task before either Machine has seen the other's
 /// claim. The first claim holds on both; the other Machine's run is stopped.
 #[test]

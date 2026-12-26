@@ -20,6 +20,7 @@ pub(in crate::ops) async fn continue_run(
     store: &SharedStore,
     main: &Path,
     task: Task,
+    ownership: &loopflow_storage::sqlite::task_ownership::OwnershipFacts,
     placement: Option<&TaskPlacement>,
     revision: Option<&str>,
     opts: &TaskProcessOptions,
@@ -72,11 +73,6 @@ pub(in crate::ops) async fn continue_run(
         from,
         by: by.as_ref(),
     });
-    let ownership = crate::store::ownership::acquire(
-        sqlite,
-        sqlite.task_scope(&task.id).map_err(task::task_error)?,
-    )
-    .map_err(task::task_error)?;
     sqlite
         .admit_workspace_and_run(PreparedRunAdmission {
             task: &task.id,
@@ -87,7 +83,7 @@ pub(in crate::ops) async fn continue_run(
                 arrival: arrival.as_ref(),
                 answer,
             },
-            ownership: &ownership,
+            ownership,
             placement: placement.map(|p| (p.plan.worktree_path.as_path(), p.pr(&task.id))),
             graph: &graph,
             initial: &initial,

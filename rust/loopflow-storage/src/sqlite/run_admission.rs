@@ -359,12 +359,14 @@ impl SqliteStore {
         run: &RunId,
         old: &LfProcessId,
         (new, started): (&LfProcessId, &ExecutionStart),
+        ownership: &OwnershipFacts,
     ) -> StoreResult<bool> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
         if registered_in(&tx, task, old)? {
             return Ok(false);
         }
+        super::task_ownership::check_execution_in(&tx, task, ownership)?;
         let changed = tx.execute(
             "UPDATE runs SET lf_process_id=?4,run_pid=?5,run_os_started_at=?6,run_died_at=NULL,updated_at=?7
              WHERE task_id=?1 AND run_id=?2 AND lf_process_id=?3 AND replaced_at IS NULL",
@@ -930,16 +932,24 @@ mod tests {
                 auto: None,
             })
             .unwrap();
-        let attach = |old, new| {
+        let attach = |old, new, ownership| {
             store.reattach_admitted_run(
                 &task.id,
                 &launch.request_id,
                 &ids.run_id,
                 old,
                 (new, &start),
+                ownership,
             )
         };
-        assert!(attach(&old, &new).unwrap());
+        let mut teammate = fixture::ownership(&store, store.task_scope(&task.id).unwrap());
+        teammate.person.id = None;
+        teammate.person.key = Some("grace@example.com".into());
+        assert!(matches!(
+            attach(&old, &new, &teammate),
+            Err(StoreError::TaskHeld { .. })
+        ));
+        assert!(attach(&old, &new, &me).unwrap());
         let record = |attempt, carrier| {
             store.record_graph(
                 attempt,
@@ -963,7 +973,7 @@ mod tests {
         record(&attempt, &new).unwrap();
         assert!(store.admission_carrier_registered(&task.id, &new).unwrap());
         assert!(
-            !attach(&new, &old).unwrap(),
+            !attach(&new, &old, &me).unwrap(),
             "registration is durable without a Process row"
         );
         let traced = statements(&store, || {

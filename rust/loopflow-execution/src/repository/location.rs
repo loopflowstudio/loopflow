@@ -167,7 +167,7 @@ pub(crate) fn missing_sentence(path: &str) -> String {
 }
 
 pub(crate) fn removed_sentence(path: &str) -> String {
-    format!("Removed from this Machine's portfolio ({path}).")
+    format!("Removed from Repositories ({path}).")
 }
 
 fn live_checkout(path: &str) -> Option<CanonicalRepo> {
@@ -634,7 +634,7 @@ mod tests {
         assert_eq!(refusal(&id), message);
         assert!(store.remove_registration(saved).unwrap());
         let removed = refusal(&id);
-        assert!(removed.contains("Removed from this Machine's portfolio"));
+        assert!(removed.contains("Removed from Repositories"));
         assert!(removed.contains("Add repo"));
         std::fs::remove_dir(&path).unwrap();
         assert_eq!(refusal(&id), removed);

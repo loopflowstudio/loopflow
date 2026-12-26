@@ -72,7 +72,8 @@ impl FleetState {
     }
 }
 
-/// The fleet's conclusion about which repositories Projects leaves out.
+/// The fleet sets aside repositories when no Machine reports a current
+/// checkout or execution under them.
 /// A missing Machine reading is unknown, never an empty list.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "state", rename_all = "snake_case", deny_unknown_fields)]

@@ -97,12 +97,12 @@ extension RepositoriesTests {
         #expect(UsageWindow.days30.shade(in: series) == 0...1)
     }
 
-    @Test func portfolioProjectsAndMonthTurnsReconcileEvenWhenTheBusiestIsSetAside() throws {
+    @Test func portfolioRepositoriesAndMonthTurnsReconcileEvenWhenTheBusiestIsSetAside() throws {
         let tree = try PortfolioFixture(largeCatalog: false).tree
         let series = try PortfolioFixture.usage()
         let stage = RepositoryStage(usage: series, portfolio: nil, projection: tree, attended: [], localMachine: "desk")
-        let projects = tree.portfolioRows(.init()).filter(\.work.isRepository)
-        #expect(Set(stage.seats.map(\.id)) == Set(projects.map(\.id)))
+        let repositories = tree.portfolioRows(.init()).filter(\.work.isRepository)
+        #expect(Set(stage.seats.map(\.id)) == Set(repositories.map(\.id)))
         #expect(stage.seats.map(\.title).prefix(3) == ["local (first)", "studio", "api (north/api)"])
         #expect(stage.seats[1].activity.waiting == 1)
         #expect(stage.seats[1].activity.stopped == 1)

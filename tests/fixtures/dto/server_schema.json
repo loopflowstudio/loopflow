@@ -5393,7 +5393,7 @@
       "type": "object"
     },
     "PortfolioCommand": {
-      "description": "Folder discovery registers authored Waves. In manual mode, unlisted\ncheckouts are outside this Machine's portfolio.\nServed as the `portfolio.set` write's `change`, tagged by `action`.",
+      "description": "Folder discovery registers authored Waves. In manual mode, checkouts\noutside the manual list report `not_selected`.\nServed as the `portfolio.set` write's `change`, tagged by `action`.",
       "oneOf": [
         {
           "additionalProperties": false,
@@ -7336,7 +7336,7 @@
                 "found_at": [],
                 "path": "/src/other",
                 "repository_id": "repo_00000000000000000000000000000004",
-                "sentence": "Not in this Machine's portfolio (/src/other).",
+                "sentence": "Not in the manual list (/src/other).",
                 "standing": "not_selected"
               },
               {
@@ -13995,7 +13995,7 @@
       "type": "object"
     },
     "SetAside": {
-      "description": "The fleet's conclusion about which repositories Projects leaves out.\nA missing Machine reading is unknown, never an empty list.",
+      "description": "The fleet sets aside repositories when no Machine reports a current\ncheckout or execution under them.\nA missing Machine reading is unknown, never an empty list.",
       "oneOf": [
         {
           "additionalProperties": false,

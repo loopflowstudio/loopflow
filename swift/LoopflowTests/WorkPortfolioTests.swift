@@ -204,21 +204,23 @@ struct WorkPortfolioTests {
         #expect(tokens(attended: [WorkId("task_old1")]) == ["#LOO-12", "#LOO-913"])
     }
 
-    @Test func projectsShowReasonsInAllRecordsAndRestorePendingAttendance() throws {
+    @Test func allRecordsShowsSetAsideReasonsAndPendingAttendanceRestoresVisibility() throws {
         let fixture = try PortfolioFixture()
         let tree = fixture.tree
         #expect(tree.unreportedDetail == nil)
         #expect(tree.setAsideCount(attended: []) == 34)
-        let projects = tree.portfolioRows(.init())
-        #expect(projects.map(\.work.displayName) == ["studio", "api", "api", "local", "local", "offline", "test", "Notes"])
-        #expect(projects.allSatisfy { $0.depth == 0 })
-        #expect(projects.compactMap(\.disambiguator) == ["north/api", "south/api", "first", "second"])
+        let visible = tree.portfolioRows(.init())
+        #expect(visible.map(\.work.displayName) == ["studio", "api", "api", "local", "local", "offline", "test", "Notes"])
+        #expect(visible.allSatisfy { $0.depth == 0 })
+        #expect(visible.compactMap(\.disambiguator) == ["north/api", "south/api", "first", "second"])
         let all = tree.portfolioRows(.init(scope: .allRecords))
         #expect(all.count == 42)
+        let unlisted = try #require(all.first { $0.id == WorkId("repo_temp2") })
+        #expect(unlisted.state(in: tree, narrow: false) == "Not in the manual list (/src/other). · Desk")
         let earlier = all.filter { $0.work.displayName == "studio" }
         #expect(Set(earlier.compactMap(\.disambiguator)).count == 5)
         for row in earlier.dropFirst() {
-            #expect(row.setAside.first?.value.sentence == "Earlier ID at /src/app. Checkout selects \(projects[0].id.rawValue).")
+            #expect(row.setAside.first?.value.sentence == "Earlier ID at /src/app. Checkout selects \(visible[0].id.rawValue).")
         }
         let search = PortfolioQuery(search: "Orphan plan")
         #expect(tree.portfolioRows(search).isEmpty)
@@ -323,7 +325,7 @@ struct WorkPortfolioTests {
         #expect(store.canvas == .portfolio)
         #expect(!store.portfolioQuery.filtered)
         #expect(store.portfolioQuery.scope == .allRecords)
-        #expect(store.sidebarQuery.scope == .projects)
+        #expect(store.sidebarQuery.scope == .repositories)
         #expect(store.attendedWork == [leaf.id])
         await store.flushPreferences()
         #expect(DesktopPreferencesStore.load(from: directory).sidebarFilter.attendedOnly)
@@ -347,11 +349,12 @@ struct WorkPortfolioTests {
         #expect(store.attendanceHelp(WorkId("failed")) == store.attendanceHelp(area))
     }
 
-    @Test func expansionSeedsOnceAndRespectsLegacyCollapsedBranches() throws {
+    @Test func legacyPreferencesPreserveScopeAndSeedExpansionOnce() throws {
         let fixture = try PortfolioFixture(attended: true)
         let decoder = JSONDecoder()
-        let saved = Data(#"{"collapsedWork":["repo_00000000000000000000000000000002"]}"#.utf8)
+        let saved = Data(#"{"portfolioScope":"projects","collapsedWork":["repo_00000000000000000000000000000002"]}"#.utf8)
         var preferences = try decoder.decode(DesktopPreferences.self, from: saved)
+        #expect(preferences.portfolioScope == .repositories)
         preferences.seedExpansion(in: WorkTreeProjection(works: fixture.list.works, machines: [:]))
         #expect(preferences.expandedWork == nil)
         preferences.seedExpansion(in: fixture.tree)
@@ -386,6 +389,9 @@ struct PortfolioFixture {
         state["disk"] = NSNull()
         state["unbound_workspaces"] = []
         state["unbound_sessions"] = []
+        let registrations = try #require(state["repositories"] as? [Fields])
+        let earlier = try #require(registrations.first { $0["standing"] as? String == "earlier_id" })
+        let unlisted = try #require(registrations.first { $0["standing"] as? String == "not_selected" })
         var records: [Fields] = []
         func add(_ id: String, _ title: String, to parent: String) {
             var item = nodes[0]
@@ -394,36 +400,41 @@ struct PortfolioFixture {
             item["title"] = title
             nodes.append(item)
         }
-        func project(_ id: String, _ name: String, _ path: String, _ standing: String, remote: String? = nil) {
+        func project(_ id: String, _ name: String, _ registration: Fields, remote: String? = nil) {
             add(id, name, to: root)
             nodes[nodes.count - 1]["repository"] = ["remote_url": remote as Any? ?? NSNull()]
+            var record = registration
+            record["repository_id"] = id
+            records.append(record)
+        }
+        func checkout(_ path: String, _ standing: String = "current") -> Fields {
             let sentence = switch standing {
-            case "earlier_id": "Earlier ID at \(path). Checkout selects \(studio)."
             case "checkout_missing": "Checkout missing at \(path)."
             case "temporary": "Temporary checkout at \(path)."
             default: "Checkout at \(path)."
             }
-            records.append(["repository_id": id, "path": path, "found_at": [], "standing": standing, "sentence": sentence])
+            return ["path": path, "found_at": [], "standing": standing, "sentence": sentence]
         }
         nodes[3]["title"] = "Launch sequence" + String(repeating: "x", count: 285)
         nodes[3]["parent_id"] = "intermediate"
         add("intermediate", "Sprint", to: area)
         add("working", "Stream build logs", to: area)
         add("failed", "Verify release notes", to: area)
-        project("repo_101", "api", "/src/api", "current", remote: "git@example.com:north/api.git")
-        project("repo_102", "api", "/src/api", "current", remote: "https://example.com/south/api.git")
-        project("repo_one", "local", "/first/local", "current")
-        project("repo_two", "local", "/second/local", "current")
-        project("repo_offline", "offline", "/src/offline", "checkout_missing")
+        project("repo_101", "api", checkout("/src/api"), remote: "git@example.com:north/api.git")
+        project("repo_102", "api", checkout("/src/api"), remote: "https://example.com/south/api.git")
+        project("repo_one", "local", checkout("/first/local"))
+        project("repo_two", "local", checkout("/second/local"))
+        project("repo_offline", "offline", checkout("/src/offline", "checkout_missing"))
         add("stale", "Held reading", to: "repo_offline")
-        project("repo_test", "test", "/tmp/test", "temporary")
+        project("repo_test", "test", checkout("/tmp/test", "temporary"))
         add("notes", "Notes", to: root)
         add("outside", "Outside studio", to: "notes")
         var hidden: [WorkId] = []
         for i in 1...(largeCatalog ? 30 : 3) {
-            hidden.append(WorkId("repo_temp\(i)"))
-            project("repo_temp\(i)", "archive \(i)", "/tmp/\(i)", "checkout_missing")
-            add("task_old\(i)", "Orphan plan \(i)", to: "repo_temp\(i)")
+            let id = "repo_temp\(i)"
+            hidden.append(WorkId(id))
+            project(id, "archive \(i)", i == 2 ? unlisted : checkout("/tmp/\(i)", "checkout_missing"))
+            add("task_old\(i)", "Orphan plan \(i)", to: id)
             if i == 1 {
                 nodes[nodes.count - 1]["tracker"] = [
                     "provider": "linear", "kind": "issue", "external_id": "issue-913",
@@ -433,7 +444,7 @@ struct PortfolioFixture {
         }
         for i in 1...(largeCatalog ? 4 : 1) {
             hidden.append(WorkId("repo_old\(i)"))
-            project("repo_old\(i)", "studio", "/src/app", "earlier_id")
+            project("repo_old\(i)", "studio", earlier)
         }
         setAside = .known(repositories: hidden)
         while largeCatalog && nodes.count < 3000 { add("plan\(nodes.count)", "Planned work", to: area) }

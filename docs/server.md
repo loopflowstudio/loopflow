@@ -780,11 +780,16 @@ paths in sorted order in `found_at` and includes them in `sentence`.
 To reconnect, send a matching path to `portfolio.set` with
 `change.action: "relocate"`. Reading Machine state never moves a registration.
 
-A forgotten checkout reports `not_selected`
-and `Removed from this Machine's portfolio (<path>).` A deleted temporary checkout
-reports `temporary` with `Temporary checkout at <path> is gone.` Neither
-counts as `standing: "checkout_missing"` in `machine.state`, though starting a
-Run against a removed registration still refuses with a
+In `machine.state`, `sentence` explains manual exclusions, forgotten checkouts,
+and deleted temporary checkouts.
+
+| Checkout | `standing` | `sentence` |
+|---|---|---|
+| Excluded in manual mode | `not_selected` | `Not in the manual list (<path>).` |
+| Forgotten | `not_selected` | `Removed from Repositories (<path>).` |
+| Deleted temporary checkout | `temporary` | `Temporary checkout at <path> is gone.` |
+
+Starting a Run against a removed registration still returns a
 [`checkout_missing` error](#missing-or-removed-checkout).
 
 See the [peer relocation request](../rust/loopflow-execution/tests/fixtures/dto/server/portfolio_set_relocate.json),

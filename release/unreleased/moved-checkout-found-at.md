@@ -2,7 +2,7 @@
 
 Update Loopflow Desktop, Loopflow Mobile, the CLI, and connected Machine
 servers together to protocol revision 38. `machine.state` now includes required
-`found_at` candidate paths on each repository registration, so older clients
+`found_at` paths on each repository registration, so older clients
 and servers report a version mismatch until updated.
 
 When a tracked checkout is renamed or moved inside a Machine's portfolio folder

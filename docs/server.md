@@ -468,8 +468,8 @@ Admission never clones.
 The [refusal](../rust/loopflow-execution/tests/fixtures/dto/server/error_checkout_missing.json)
 has code `not_found`, `data.reason` set to `checkout_missing`, and
 `data.repository_id`. Display the message for [recovery instructions](troubleshooting.md#checkout-missing-or-removed).
-Use `machine.state` for the saved path, standing, and any `found_at` candidate
-paths, and `work.show` for the remote URL.
+Use `machine.state` for the saved path, standing, and any `found_at` paths,
+and `work.show` for the remote URL.
 
 After a refusal, reconnect the checkout and retry with a new `creation_id`.
 If a retry of `run.admit` already has a receipt and the checkout is unusable,

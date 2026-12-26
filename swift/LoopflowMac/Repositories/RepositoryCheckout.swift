@@ -42,12 +42,12 @@ struct RepositoryCheckout: View {
                 .onAppear { editing = true }
                 .disabled(disabled)
             } else if missing && report.value.foundAt.count > 1 {
-                ForEach(report.value.foundAt, id: \.self) { candidate in
+                ForEach(report.value.foundAt, id: \.self) { foundPath in
                     HStack(spacing: Spacing.xs) {
-                        Text(verbatim: candidate).font(Typography.mono).textSelection(.enabled)
+                        Text(verbatim: foundPath).font(Typography.mono).textSelection(.enabled)
                         Spacer(minLength: 0)
-                        Button("Reconnect") { relocate(candidate) }
-                            .accessibilityLabel(Text(verbatim: "Reconnect \(candidate)"))
+                        Button("Reconnect") { relocate(foundPath) }
+                            .accessibilityLabel(Text(verbatim: "Reconnect \(foundPath)"))
                             .disabled(disabled)
                     }
                 }
@@ -75,8 +75,8 @@ struct RepositoryCheckout: View {
                 Button("Move") { relocate(path) }.disabled(path.isEmpty)
             }
         } else if missing {
-            if report.value.foundAt.count == 1, let candidate = report.value.foundAt.first {
-                Button("Reconnect") { relocate(candidate) }
+            if report.value.foundAt.count == 1, let foundPath = report.value.foundAt.first {
+                Button("Reconnect") { relocate(foundPath) }
             }
             Button("Locate…") { locate() }
             Button(removeLabel) { action = .remove }

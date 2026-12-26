@@ -1,4 +1,6 @@
 import json
+import sqlite3
+from contextlib import closing
 from pathlib import Path
 
 import pytest
@@ -111,27 +113,102 @@ def test_trimmed_memory_keeps_both_ends_and_small_memory_is_not_an_arm():
     assert "trim-memory" in applicable_arms(manifest)
 
 
-def _shown(transcript_turns: list | None):
-    """Stand in for `lf session show`: one Session, its usage and its transcript."""
-    command = {"type": "command", "command": ["/bin/zsh -c 'cargo test && lf graph advance'"]}
+def _page(*items: dict, older: str | None = None, kind: str = "read") -> dict:
+    content = {"kind": kind}
+    if kind == "read":
+        content["turns"] = [{"items": [{"content": item} for item in items]}] if items else []
+    return {"conversation": {"window": {"older": older}, "content": content}}
 
-    def history(_directory: Path, _lf: str, selector: str, *args: str):
-        if args == ("--history", "--json"):
+
+def _shell(text: str, more: str | None = None) -> dict:
+    return {
+        "kind": "tool",
+        "effect": "runs",
+        "input": {"text": text, "more": more},
+        "subject": None,
+    }
+
+
+def _shown(page: dict | None, **cursors: dict):
+    def history(_directory: Path, _lf: str, command: str, selector: str, *args: str):
+        assert selector == "ses_1"
+        if command == "show" and args == ("--input", "run_ab", "--history", "--json"):
             return {"session_id": "ses_1", "usage": {"cost_usd": 1.5}, "providers": [{}]}
-        if args == ("--transcript", "--json"):
-            turns = [{"items": [command]}] if transcript_turns is None else transcript_turns
-            return {"conversations": [{"turns": turns}]}
+        if command == "transcript":
+            assert args[0] == "--json"
+            if len(args) == 1:
+                return page
+            response = cursors.get(args[2])
+            if response:
+                assert args[1] == ("--before" if "conversation" in response else "--more")
+            return response
+        assert command == "show" and args[-1] == "--final"
         return "Done."
 
     return history
 
 
+def test_commands_walk_older_pages_and_cut_shell_inputs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    newest = _page(_shell('{"cmd":["echo",', "cut"), older="old")
+    older = _page(
+        _shell('{"CommandLine":"pwd"}'),
+        {"kind": "tool", "effect": "reads"},
+        {
+            "kind": "tool",
+            "effect": "runs",
+            "input": None,
+            "subject": {"kind": "command", "text": "ls"},
+        },
+    )
+    chunk = {"text": '"two words"]}', "more": None}
+    monkeypatch.setattr(context_ablation, "_history", _shown(newest, old=older, cut=chunk))
+    assert context_ablation._commands(tmp_path, "lf", "ses_1") == ["pwd", "ls", "echo 'two words'"]
+
+
+@pytest.mark.parametrize(
+    "page",
+    [
+        None,
+        {"conversation": None},
+        _page(kind="unreadable"),
+        _page(_shell('{"command":"pwd"}'), older="missing"),
+        _page(_shell("partial", "missing")),
+        _page(older="loop"),
+    ],
+)
+def test_incomplete_walk_is_unavailable(page, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(context_ablation, "_history", _shown(page, loop=page))
+    assert context_ablation._commands(tmp_path, "lf", "ses_1") is None
+
+
+def test_empty_transcript_has_zero_commands(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(context_ablation, "_history", _shown(_page()))
+    assert context_ablation._commands(tmp_path, "lf", "ses_1") == []
+
+
+def _capture(home: Path) -> Path:
+    directory = home / "runs" / "ab" / "run_ab"
+    directory.mkdir(parents=True)
+    with closing(sqlite3.connect(home / "loopflow.db")) as store:
+        store.execute("CREATE TABLE session_inputs(receipt_key TEXT UNIQUE, session_id TEXT)")
+        store.execute("INSERT INTO session_inputs VALUES ('run_ab', 'ses_1')")
+        store.commit()
+    return directory
+
+
 def test_census_weighs_sources_and_keeps_missing_usage_absent(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
-    monkeypatch.setattr(context_ablation, "_history", _shown(None))
-    directory = tmp_path / "runs" / "ab" / "run_ab"
-    directory.mkdir(parents=True)
+    monkeypatch.setattr(
+        context_ablation,
+        "_history",
+        _shown(
+            _page(_shell(json.dumps({"command": "/bin/zsh -c 'cargo test && lf graph advance'"})))
+        ),
+    )
+    directory = _capture(tmp_path)
     manifest = _manifest()
     task = manifest["launch"]["task_prompt"]
     (directory / "manifest.json").write_text(json.dumps(manifest))
@@ -163,9 +240,8 @@ def test_census_weighs_sources_and_keeps_missing_usage_absent(
 def test_expired_transcript_reports_commands_unknown(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
-    monkeypatch.setattr(context_ablation, "_history", _shown([]))
-    directory = tmp_path / "runs" / "ab" / "run_ab"
-    directory.mkdir(parents=True)
+    monkeypatch.setattr(context_ablation, "_history", _shown(_page(kind="facts_only")))
+    directory = _capture(tmp_path)
     (directory / "manifest.json").write_text(json.dumps(_manifest()))
 
     turn = observe(directory)

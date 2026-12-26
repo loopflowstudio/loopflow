@@ -83,7 +83,7 @@ fn session_cli_uses_one_truthful_resolution_contract() {
     assert!(!help.contains("decline"));
     assert!(!help.contains("send-back"));
 
-    for flag in ["--resume", "--events"] {
+    for flag in ["--resume", "--events", "--transcript"] {
         let removed = run(home.path(), &["session", "show", "historical-input", flag]);
         assert_eq!(removed.status.code(), Some(2));
         assert!(String::from_utf8_lossy(&removed.stderr)

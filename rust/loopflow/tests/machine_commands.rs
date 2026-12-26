@@ -12971,6 +12971,9 @@ fn a_lost_rentals_transcript_and_usage_survive_on_its_collecting_machine() {
     assert!(history["events"]
         .to_string()
         .contains("waiting for the count"));
+    let summary = fixture.run(&["session", "show", id, "--history"]);
+    assert_success(&summary);
+    assert!(String::from_utf8_lossy(&summary.stdout).contains("Count the marbles"));
     let text = fixture.run(&["session", "transcript", id]);
     assert_success(&text);
     assert!(String::from_utf8_lossy(&text.stdout).contains("Count the marbles"));

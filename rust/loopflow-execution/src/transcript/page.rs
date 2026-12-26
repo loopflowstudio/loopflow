@@ -21,7 +21,7 @@ use loopflow_model::id::AgentSessionId;
 use loopflow_storage::session::LfSession;
 use loopflow_storage::sqlite::{CurrentConversation, SqliteStore};
 
-use super::{locate, session::gone, Gap, Located, ThreadFacts, TurnFacts};
+use super::{gone, locate, Gap, Located, ThreadFacts, TurnFacts};
 use crate::engine::{Error, ErrorCode};
 use crate::observe::{self, TranscriptProblem};
 use crate::ops::session::{

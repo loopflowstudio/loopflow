@@ -14,6 +14,7 @@ import subprocess
 import time
 import uuid
 from collections import Counter, defaultdict
+from contextlib import closing
 from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable
@@ -111,33 +112,89 @@ def _record(captures: Path, capture: str) -> Path:
     return captures / capture.removeprefix("run_")[:2] / capture
 
 
+def _capture_session(directory: Path) -> str | None:
+    # A record lives at <home>/runs/<ab>/<capture>. Only the store links it to a Session.
+    database = directory.parents[2] / "loopflow.db"
+    if not database.is_file():
+        return None
+    with closing(sqlite3.connect(f"{database.resolve().as_uri()}?mode=ro", uri=True)) as store:
+        row = store.execute(
+            "SELECT session_id FROM session_inputs WHERE receipt_key = ?", (directory.name,)
+        ).fetchone()
+    return row[0] if row else None
+
+
 def _history(directory: Path, lf: str, *args: str) -> Any:
-    """`lf session show` JSON or text for a record, read from the Machine that holds it."""
+    """`lf session` JSON or text for a record, read from the Machine that holds it."""
     environment = {name: value for name, value in os.environ.items() if not name.startswith("LF_")}
-    # A record lives at <home>/runs/<ab>/<capture>.
     environment["LF_HOME"] = str(directory.parents[2])
-    shown = subprocess.run(
-        [lf, "session", "show", *args], env=environment, capture_output=True, text=True
-    )
+    shown = subprocess.run([lf, "session", *args], env=environment, capture_output=True, text=True)
     if shown.returncode != 0:
         return None
     return json.loads(shown.stdout) if "--json" in args else shown.stdout.strip() or None
 
 
-def _commands(transcript: dict[str, Any] | None) -> list[str] | None:
-    """Shell commands the provider transcript kept; None once the provider removed it."""
-    if transcript is None:
-        return None
-    conversations = transcript["conversations"]
-    if not any(conversation["turns"] for conversation in conversations):
-        return None
-    return [
-        " ".join(item["command"])
-        for conversation in conversations
-        for turn in conversation["turns"]
-        for item in turn["items"]
-        if item["type"] == "command"
-    ]
+def _command_line(text: str, subject: dict[str, str] | None) -> str | None:
+    try:
+        value = json.loads(text)
+        if isinstance(value, str):
+            value = json.loads(value)
+    except json.JSONDecodeError:
+        value = None
+    if isinstance(value, dict):
+        for key in ("command", "cmd", "CommandLine"):
+            line = value.get(key)
+            if isinstance(line, str):
+                return line
+            if isinstance(line, list) and all(isinstance(word, str) for word in line):
+                return shlex.join(line)
+    return subject["text"] if subject and subject["kind"] == "command" else None
+
+
+def _commands(directory: Path, lf: str, session: str) -> list[str] | None:
+    """Keep page order chronological and discard partial walks if a cursor expires."""
+
+    def fetch(*args: str) -> Any:
+        return _history(directory, lf, "transcript", session, "--json", *args)
+
+    def input_text(chunk: dict[str, Any] | None) -> str | None:
+        parts = []
+        seen: set[str] = set()
+        while chunk:
+            parts.append(chunk["text"])
+            if (more := chunk["more"]) is None:
+                break
+            if more in seen or (chunk := fetch("--more", more)) is None:
+                return None
+            seen.add(more)
+        return "".join(parts)
+
+    pages: list[list[str]] = []
+    seen: set[str] = set()
+    page = fetch()
+    while page and (conversation := page["conversation"]):
+        content = conversation["content"]
+        if content["kind"] == "read":
+            commands = []
+            for turn in content["turns"]:
+                for item in turn["items"]:
+                    tool = item["content"]
+                    if tool["kind"] != "tool" or tool["effect"] != "runs":
+                        continue
+                    text = input_text(tool["input"])
+                    if text is None:
+                        return None
+                    if (line := _command_line(text, tool["subject"])) is not None:
+                        commands.append(line)
+            pages.append(commands)
+        older = conversation["window"]["older"]
+        if older is None:
+            return [line for commands in reversed(pages) for line in commands] if pages else None
+        if older in seen:
+            return None
+        seen.add(older)
+        page = fetch("--before", older)
+    return None
 
 
 def observe(directory: Path, lf: str = "lf") -> dict[str, Any]:
@@ -145,13 +202,18 @@ def observe(directory: Path, lf: str = "lf") -> dict[str, Any]:
     manifest = json.loads((directory / "manifest.json").read_text())
     terminal = directory / "terminal.json"
     receipt = json.loads(terminal.read_text()) if terminal.exists() else None
-    snapshot = _history(directory, lf, directory.name, "--history", "--json")
+    session = _capture_session(directory)
+    snapshot = (
+        _history(directory, lf, "show", session, "--input", directory.name, "--history", "--json")
+        if session
+        else None
+    )
     usage = snapshot["usage"] if snapshot else {}
-    session = snapshot["session_id"] if snapshot else None
-    transcript = _history(directory, lf, session, "--transcript", "--json") if session else None
-    commands = _commands(transcript)
+    commands = _commands(directory, lf, session) if session else None
     final = (
-        _history(directory, lf, session, "--input", directory.name, "--final") if session else None
+        _history(directory, lf, "show", session, "--input", directory.name, "--final")
+        if session
+        else None
     )
     checks = []
     for command in commands or []:

@@ -458,7 +458,7 @@ fn work_step2_single_writer_acceptance() {
             .unwrap();
         assert!(!page.more);
         assert!(replica
-            .import_hub_records(to, &scope, &page.records, page.seq, &names, peer)
+            .import_hub_records(to, &scope, &page.records, page.seq, &names, peer, None)
             .unwrap()
             .is_empty());
     };

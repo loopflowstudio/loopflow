@@ -562,7 +562,16 @@ fn move_in(
     me: &OwnershipFacts,
 ) -> StoreResult<TaskOwnershipEntry> {
     let (local, person) = match my_claim_in(conn, task, me)? {
-        Some((local, holder)) => (local, holder.into()),
+        Some((local, holder)) => {
+            let mut person = Person::from(holder);
+            // A claim can predate the first successful Linear viewer lookup.
+            if linear_viewer(person.id.as_deref()).is_none()
+                && linear_viewer(me.person.id.as_deref()).is_some()
+            {
+                person.id.clone_from(&me.person.id);
+            }
+            (local, person)
+        }
         None => {
             let person = me.claimant()?.clone();
             if me.planning_connected {

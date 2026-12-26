@@ -1,0 +1,11 @@
+<h1>LOO-663 QA</h1>
+<p>Ran the headless acceptance check at HEAD (2fdfe2473).</p>
+<ul>
+<li>check_migrations.py: passes (rewrite_adoption_project_ids.sql listed as unmerged).</li>
+<li>loopflow-storage rewrite_adoption_project_ids: 1 passed.</li>
+<li>loopflow-execution connect_and_sync_upgraded_older_lf_store (Linear and Asana): 2 passed.</li>
+</ul>
+<h2>Not reached</h2>
+<p>The always-on Machine's store was not read, so whether any live store holds placeholder rows is unknown. Full suites and clippy are left to CI.</p>
+<h2>Still broken</h2>
+<p>Nothing found.</p>

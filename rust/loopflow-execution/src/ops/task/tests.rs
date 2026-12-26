@@ -2338,7 +2338,6 @@ async fn stacking_is_idempotent_and_preserves_history() {
     let current = store.get_task(&fixture.task.id).await.unwrap().unwrap();
     let mut next_task = parent_task.clone();
     next_task.id = TaskId::new();
-    next_task.identifier = "STACK-3".into();
     next_task.tracker_id = None;
     next_task.branch = "test/next-parent".into();
     next_task.workspace_slug = "next-parent".into();
@@ -2349,11 +2348,11 @@ async fn stacking_is_idempotent_and_preserves_history() {
     next.branch = next_task.branch.clone();
     next.slug = next_task.workspace_slug.clone();
     store.seed_task(&next_task, &next).await.unwrap();
-    let selected = super::select_stack_parent(store, &current, "STACK-3")
+    let selected = super::select_stack_parent(store, &current, next_task.id.as_str())
         .await
         .unwrap()
         .pr
-        .expect("STACK-3 has a PR record");
+        .expect("the next stack parent has a PR record");
     store
         .stack_task_placement(&current, &selected.id, "new-parent-fork")
         .await

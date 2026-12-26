@@ -1,0 +1,136 @@
+<h1>Ship review: LOO-663, repair older-lf adoption Project IDs</h1>
+
+<p><strong>PR #2266</strong> at <code>2fdfe2473</code> over <code>b84678e4f</code>. One forward data-repair SQLite migration (<code>rewrite_adoption_project_ids.sql</code>), one storage upgrade &amp; Hub convergence test, and two upgraded-store tracker tests (Linear and Asana). Zero production Rust or schema DDL changes.</p>
+
+<h2>What changes for the person</h2>
+
+<p>A store upgraded from <code>lf 0.12.29</code> could carry temporary <code>project_adoption_&lt;wave&gt;_&lt;linear_id&gt;</code> Project rows. Later, <code>unify_work_tree.sql</code> minted <code>work_links.id = 'link_' || projects.id</code>, producing <code>link_project_adoption_…</code>. Because <code>WorkLinkId::parse</code> rejects that spelling inside <code>plan_carriers::decode_page</code>, one such link stops the entire repository's Hub exchange in both directions with a carrier <code>error</code> (never reaching <code>not_taken</code>), and <code>save_project_link</code> keeps minting invalid link IDs for any unlinked placeholder Project.</p>
+
+<ul>
+  <li><strong>On upgrade:</strong> <code>rewrite_adoption_project_ids</code> rewrites placeholder <code>projects.id</code> rows to canonical <code>proj_&lt;wave_hex&gt;</code> (matching <code>ProjectId::for_wave</code> for the Wave's held Project), updates all 14 referencing tables plus typed <code>tracker_actions</code> JSON destinations, renames derived <code>work_links.id</code> rows to <code>link_proj_&lt;wave_hex&gt;</code>, re-queues them at a fresh Hub sequence, and clears only frozen <code>plan_outgoing.page</code> payloads that contain a placeholder link ID.</li>
+  <li><strong>Clean stores:</strong> every update keys on the temporary rewrite tables, which stay empty when no placeholder exists — zero writes to <code>plan_outgoing</code>, <code>plan_changes</code>, <code>plan_unsent</code>, or <code>store_revisions</code>.</li>
+  <li><strong>Stale Project revisions &amp; CLI surface:</strong> conflict rejection on matching revisions was already removed in PR #1898 (<code>5fa278608</code>) via <code>(revision, observed_at)</code> ordering in <code>put_project</code>, and <code>lf wave connect</code> stays retired in favor of <code>lf repo tracker claim</code>, <code>lf work link add</code>, and <code>lf work link sync</code>. This branch pins regression tests proving both Linear and Asana refresh Project facts at an unchanged revision on an upgraded store.</li>
+</ul>
+
+<p>Check any Machine's live store for affected rows:</p>
+<pre>sqlite3 ~/.lf/loopflow.db "SELECT 'projects', count(*) FROM projects WHERE id LIKE 'project_adoption_%' UNION ALL SELECT 'work_links', count(*) FROM work_links WHERE id LIKE 'link_project_adoption_%'"</pre>
+
+<p>Run the failing-before / convergence storage proof and both upgraded-store tracker tests locally:</p>
+<pre>cargo test -p loopflow-storage --lib rewrite_adoption_project_ids &amp;&amp; \
+cargo test -p loopflow-execution --lib connect_and_sync_upgraded_older_lf_store</pre>
+
+<p>Observed failure before the migration vs. clean exchange after (from <code>rewrite_adoption_project_ids</code> in <code>plan_carriers.rs</code>):</p>
+<pre># Before migration (withheld): Hub rejects whole upload page in decode_page
+Err(InvalidRecord("WorkLink link_project_adoption_11111111-2222-4333-8444-555555555555_second ..."))
+
+# After migration: carrier error is None, unsent == 0, peer + spoke + Hub hold identical WorkLinkId set</pre>
+
+<h2>How it works</h2>
+
+<p>The migration restores one invariant: every <code>work_links.id</code> is derived from a <code>WorkId</code>-shaped owner ID (<code>proj_&lt;32hex&gt;</code>, <code>task_&lt;32hex&gt;</code>, or bare UUID). Foreign keys are off during migration execution and validated at commit by <code>migration_runner</code>, so IDs update in place without deleting and re-inserting rows. Click a stage to inspect its diff and callouts.</p>
+
+<div class="lf-split">
+  <div class="lf-sticky">
+    <lf-map group="stage">
+      <lf-node key="projects" title="Project IDs" kicker="SQL migration" delta="15 tables + JSON" diff="added">Rewrites held placeholder <code>projects.id</code> to <code>proj_&lt;wave_hex&gt;</code> and updates referencing columns.</lf-node>
+      <lf-node key="links" title="Work links" kicker="SQL migration" delta="owner-derived" diff="added">Joins <code>adoption_project_rewrites</code> to rename <code>link_project_adoption_*</code>.</lf-node>
+      <lf-node key="hub" title="Hub queue" kicker="SQL + storage test" delta="re-seq &amp; null bad page" diff="changed">Re-sequences repaired links, drops stale Project queue entries, and clears rejected pages.</lf-node>
+      <lf-node key="tracker" title="Linear &amp; Asana" kicker="execution tests" delta="2 upgraded-store tests" diff="added">Pins same-revision Project refresh on connect, link, and sync.</lf-node>
+      <lf-tier label="Repair">projects links</lf-tier>
+      <lf-tier label="Exchange &amp; verify">tracker hub</lf-tier>
+      <lf-edge from="projects" to="links"/>
+      <lf-edge from="links" to="hub"/>
+      <lf-edge from="projects" to="tracker"/>
+    </lf-map>
+  </div>
+
+  <div>
+    <section data-panel="stage:projects">
+      <h3>1. Rewrite placeholder Project IDs and typed references</h3>
+      <p>The Wave's held placeholder (same <code>ORDER BY created_at, id LIMIT 1</code> selection as <code>held_wave_project_in</code>) deterministically becomes <code>proj_&lt;wave_hex&gt;</code> when the Wave ID is a UUID and that ID is free; any secondary placeholder takes a random 32-hex ID. All 14 referencing columns update in place, and <code>tracker_actions</code> JSON is updated only at typed <code>task_project</code>/<code>wave_project</code> fields so prose and provider IDs stay untouched.</p>
+      <lf-diff path="rust/loopflow-storage/src/migrations/rewrite_adoption_project_ids.sql" lines="1-15">
+        <lf-note line="9">Matches <code>ProjectId::for_wave</code> for UUID Waves so independent Machines compute the same held Project ID.</lf-note>
+      </lf-diff>
+      <lf-diff path="rust/loopflow-storage/src/migrations/rewrite_adoption_project_ids.sql" lines="47-65">
+        <lf-note line="52">Filters on <code>json_extract(f.value, '$.field') IN ('task_project','wave_project')</code> so task titles or descriptions containing the string are never altered.</lf-note>
+      </lf-diff>
+    </section>
+
+    <section data-panel="stage:links">
+      <h3>2. Derive repaired WorkLink IDs from the owner rewrite</h3>
+      <p>Each <code>link_project_adoption_*</code> row looks up its owner in <code>adoption_project_rewrites</code> via <code>substr(l.id, 6)</code> and takes <code>'link_' || r.new_id</code> — the exact ID <code>save_project_link</code> and <code>unify_work_tree.sql</code> would have produced. Missing owners or collisions fall back to a fresh <code>link_proj_&lt;32hex&gt;</code> so the migration never aborts.</p>
+      <lf-diff path="rust/loopflow-storage/src/migrations/rewrite_adoption_project_ids.sql" lines="67-76">
+        <lf-note line="70">One derivation rule: the link follows its owner's new ID instead of parsing a Wave UUID back out of the old string.</lf-note>
+      </lf-diff>
+    </section>
+
+    <section data-panel="stage:hub">
+      <h3>3. Repair Hub queue and discard only undecodable frozen pages</h3>
+      <p>Repaired links get a fresh <code>plan_changes</code> sequence so Hubs with advanced cursors still pull them, and a whole-record <code>plan_unsent</code> entry wherever a <code>hub</code> carrier exists. Only a <code>plan_outgoing.page</code> whose <code>$.records</code> array actually contains a <code>work_link</code> with a placeholder ID is set to <code>NULL</code> — untouched pages stay frozen so unacknowledged valid edits are never re-sent under a new sequence.</p>
+      <lf-diff path="rust/loopflow-storage/src/migrations/rewrite_adoption_project_ids.sql" lines="78-97">
+        <lf-note line="91"><code>json_each(page, '$.records')</code> ensures prose mentioning <code>link_project_adoption_</code> inside another record does not wipe a valid frozen page.</lf-note>
+      </lf-diff>
+      <lf-diff path="rust/loopflow-storage/src/sqlite/plan_carriers.rs" lines="2090-2175">
+        <lf-note line="2092">Failing-before proof: with the migration withheld, uploading the staged page fails on <code>WorkLink link_project_adoption_</code>.</lf-note>
+        <lf-note line="2138">Preserves unrelated frozen upload (<code>other</code>) byte-for-byte while clearing the broken repo's page.</lf-note>
+        <lf-note line="2165">Convergence proof: a second identically seeded store migrated independently produces the exact same 3 <code>WorkLinkId</code>s as both spoke and Hub.</lf-note>
+      </lf-diff>
+    </section>
+
+    <section data-panel="stage:tracker">
+      <h3>4. Verify Linear and Asana same-revision refresh on an upgraded store</h3>
+      <p>Both tests seed a store before <code>0.12.29.001_release.sql</code> via shared <code>seed_adoption_projects</code>, upgrade through <code>HEAD</code>, and assert that connecting, re-linking, and syncing refresh <code>tracker_projects</code> facts without a provider revision bump.</p>
+      <lf-diff path="rust/loopflow-execution/src/ops/linear/task_planning_tests.rs" lines="1985-2017">
+        <lf-note line="1992">Confirms <code>connect</code>, <code>link_work_project</code>, and <code>task_sync</code> each replace stored name/summary/description while <code>updatedAt</code> stays pinned at <code>2026-10-10T12:00:00Z</code>.</lf-note>
+      </lf-diff>
+      <lf-diff path="rust/loopflow-execution/src/ops/linear/asana_planning_tests.rs" lines="1434-1466">
+        <lf-note line="1440">Exercises the same upgraded store on Asana: linking the same gid twice at unchanged <code>modified_at</code> updates <code>tracker_projects</code> and <code>task_sync</code> keeps the binding.</lf-note>
+      </lf-diff>
+    </section>
+  </div>
+</div>
+
+<h3>Contracts &amp; surfaces future work builds on</h3>
+<ul>
+  <li><strong>No DDL or wire change:</strong> <code>SCHEMA.md</code>, <code>ProjectId</code>, <code>WorkLinkId</code>, and Hub carrier JSON are unchanged. Both temporary tables are dropped before the migration commits.</li>
+  <li><strong>Fixture helper:</strong> <code>loopflow_storage::test_fixture::seed_adoption_projects</code> seeds a realistic <code>0.12.29</code> store (including chapter-receipt Projects and two snapshot Projects collapsed by <code>remove_chapters</code>) for future upgrade regression tests.</li>
+  <li><strong>Irreversible once merged:</strong> the SQL migration file becomes immutable on <code>origin/main</code>, and repaired link IDs published to a Hub stay there. Deterministic <code>link_proj_&lt;wave_hex&gt;</code> derivation ensures spokes converge on the same ID.</li>
+</ul>
+
+<h2>Trade-offs &amp; security</h2>
+
+<ul>
+  <li><strong>Convert both <code>projects.id</code> and <code>work_links.id</code> (chosen) vs. <code>work_links</code> only (passed over):</strong> rewriting only <code>work_links</code> and the Hub queue touches 3 tables instead of 15, but <code>save_project_link</code> derives a Project's first link ID from <code>projects.id</code>, so leaving placeholder Project IDs leaves an active producer of invalid links. Decoupling link IDs from <code>projects.id</code> belongs with retiring the <code>projects</code> mirror.</li>
+  <li><strong>One-time migration (chosen) vs. widening <code>WorkLinkId::parse</code> / lazy runtime conversion (passed over):</strong> keeps parsers strict and avoids permanent special-casing for a <code>0.12.29</code> bug, while healing poisoned rows before the next Hub sync even if a Wave is never manually touched.</li>
+  <li><strong>Link ID from owner rewrite (chosen) vs. parsing Wave UUID from the link ID string (passed over):</strong> keeps one derivation rule. Only a Hub built during the one-day window between PR #2101 and PR #2107 could hold a placeholder link without its Project row; that narrow case takes a random fallback ID.</li>
+  <li><strong>Selective <code>plan_outgoing.page = NULL</code> (chosen) vs. clearing all queued pages (passed over):</strong> erasing an unacknowledged valid page can overwrite a newer Hub edit on resend (the invariant guarded by <code>check_pending_plan_sync</code>). Only pages containing a <code>link_project_adoption_*</code> work link — which the Hub cannot have decoded — are cleared.</li>
+  <li><strong>Security &amp; architecture reviews:</strong> local SQLite data repair plus unit tests only; no auth, credentials, network, outbound data, schema DDL, or public API/wire changes. Neither <code>lf security-review</code> nor <code>lf tech-review</code> is needed.</li>
+</ul>
+
+<h2>Fixed here</h2>
+
+<ul>
+  <li>Fixed <code>.lf/scratch/tour.yaml</code>: corrected the migration path from <code>rust/loopflow-storage/migrations/rewrite_adoption_project_ids.sql</code> to <code>rust/loopflow-storage/src/migrations/rewrite_adoption_project_ids.sql</code> and listed all six changed files in reading order. No tracked repository files needed changes, so PR #2266 was not republished.</li>
+</ul>
+
+<h2>Outside findings</h2>
+
+<lf-component name="decision" id="f1" title="1. decode_page fails a whole Hub sync page on one malformed record ID" recommendation="File Task">
+  <p>This migration removes the one known producer of invalid link IDs, but any future bad record ID in a Hub page still fails <code>plan_carriers::decode_page</code> for the entire page and halts repository sync in both directions with a carrier <code>error</code>. Quarantining a single malformed record as <code>not_taken</code> (naming the record) would bound the blast radius. Separate outcome (~1 day; changes Hub sync protocol behavior).</p>
+  <button data-lf='{"kind":"work.create","title":"Quarantine single malformed Hub sync records as not_taken instead of failing the whole page"}'>File Task</button>
+</lf-component>
+
+<div data-choice="always-on-check" data-label="2. Always-on Hub store check">
+  <p><strong>2. Check the always-on Machine's store before or after merge?</strong> This Machine's live store holds 0 placeholder rows, and the always-on Machine was not read from this checkout. The migration is a no-op on a clean store, so shipping without checking is safe, or you can run the <code>sqlite3</code> query above on the always-on Hub to confirm whether live data is waiting on this repair.</p>
+  <button data-value="skip-check">Skip manual check (rely on no-op migration)</button>
+  <button data-value="check-always-on">Run read-only query on always-on Hub before merge</button>
+</div>
+
+<h3>Dropped (no action)</h3>
+<ul>
+  <li><strong>Orphaned placeholder link without its Project row:</strong> requires a Hub built in the one-day window between PR #2101 and PR #2107; falls back safely to a random <code>link_proj_</code> ID rather than adding a second string-parsing rule.</li>
+  <li><strong>Historical Session rows in <code>machine_records</code>:</strong> keep stale <code>project_id</code> labels, but history lookups also match <code>project_slug</code> and <code>external_project_id</code> and never mint <code>work_links</code>.</li>
+  <li><strong>Non-UUID Wave IDs:</strong> SQL cannot compute <code>ProjectId::for_wave</code>'s UUIDv5, so two Machines would diverge on random IDs; no store with a non-UUID Wave and a <code>0.12.29</code> placeholder is known.</li>
+  <li><strong>Stop deriving link IDs from <code>projects.id</code>:</strong> belongs with retiring the <code>projects</code> mirror, not this migration.</li>
+  <li><strong>Task brief wording (<code>lf wave connect --all</code>):</strong> already settled in PR #2266's title and description, which state the outcome in current Hub sync and <code>lf work link</code> terms.</li>
+</ul>

@@ -1,8 +1,14 @@
 at: 2fdfe2473c4ac0ab681e6c73fc071885983a6fdb
 first:
-  - path: rust/loopflow-storage/migrations/rewrite_adoption_project_ids.sql
-    why: Rewrites placeholder Project and link IDs
-  - path: rust/loopflow-storage/src/sqlite/plan_carriers.rs
-    why: Hub page decode tests on repaired IDs
+  - path: rust/loopflow-storage/src/migrations/rewrite_adoption_project_ids.sql
+    why: Rewrites placeholder Project and link IDs in place
   - path: rust/loopflow-storage/src/test_fixture.rs
-    why: Older-store fixture
+    why: Seeds 0.12.29 store through released migrations
+  - path: rust/loopflow-storage/src/sqlite/plan_carriers.rs
+    why: Proves Hub failure before and convergence after repair
+  - path: rust/loopflow-execution/src/ops/linear/test_fixture.rs
+    why: Shared upgraded-store harness for tracker tests
+  - path: rust/loopflow-execution/src/ops/linear/task_planning_tests.rs
+    why: Linear connect, link, and sync on upgraded store
+  - path: rust/loopflow-execution/src/ops/linear/asana_planning_tests.rs
+    why: Asana link and sync on upgraded store

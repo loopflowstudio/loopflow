@@ -924,6 +924,9 @@ If the checkout is gone for good, choose **Remove** on its row. Only that
 Machine stops reporting it as missing. Files and Work history stay.
 **N set aside** opens **Portfolio → All records** with each Machine's reason.
 
+If a Run stops at checkout selection, follow the [reconnection instructions](troubleshooting.md#checkout-missing-or-removed)
+in the error message. Starting a Run never clones a repository.
+
 #### Manage checkouts on this Mac
 
 - **Add repo** registers one or more checkouts, including empty ones. Adding

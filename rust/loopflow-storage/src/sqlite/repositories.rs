@@ -11,6 +11,14 @@ use loopflow_model::plan::PlanField;
 
 use super::SqliteStore;
 
+/// The plan can carry a clone URL before this Machine has a registration.
+#[derive(Debug)]
+pub struct RepositoryCheckoutRecord {
+    pub path: Option<String>,
+    pub removed: bool,
+    pub remote_url: Option<String>,
+}
+
 /// Saved execution destination; configuration explains an unclaimed destination above SQL.
 #[derive(Debug)]
 pub struct SavedTaskRoute {
@@ -448,6 +456,28 @@ impl SqliteStore {
             .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
             .collect::<Result<_, _>>()?;
         Ok(repos)
+    }
+
+    pub fn repository_checkout_record(
+        &self,
+        id: &RepositoryId,
+    ) -> StoreResult<RepositoryCheckoutRecord> {
+        let conn = self.conn.lock().expect("store mutex poisoned");
+        conn.query_row(
+            "SELECT r.repo, r.removed_at IS NOT NULL, t.remote_url
+             FROM (SELECT ?1 AS id) key
+             LEFT JOIN repository_plans r ON r.id=key.id
+             LEFT JOIN tasks t ON t.id=key.id",
+            [id.as_str()],
+            |row| {
+                Ok(RepositoryCheckoutRecord {
+                    path: row.get(0)?,
+                    removed: row.get(1)?,
+                    remote_url: row.get(2)?,
+                })
+            },
+        )
+        .map_err(Into::into)
     }
 
     pub fn repository_path(&self, id: &RepositoryId) -> StoreResult<Option<String>> {

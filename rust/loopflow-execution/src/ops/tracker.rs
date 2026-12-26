@@ -16,8 +16,9 @@ use crate::store::Store;
 use loopflow_model::id::{WaveId, WorkId};
 use loopflow_model::plan::{Disposition, ProjectStatus, WorkValue};
 use loopflow_storage::planning::rules::Observed;
-use loopflow_storage::planning::{StateHistory, TrackerEvent, TrackerItem, TrackerProject};
+use loopflow_storage::planning::{TrackerEvent, TrackerItem, TrackerProject};
 use loopflow_storage::planning_sync::TrackerKind;
+use loopflow_storage::sqlite::linear_events::IssueRead;
 use loopflow_storage::sqlite::tracker_actions::{ActionKind, TrackerAction};
 use loopflow_storage::sqlite::work_tree::WorkRow;
 
@@ -703,7 +704,15 @@ pub(crate) async fn ingest_task(
     project: Option<&TrackerProject>,
     observed_at: i64,
 ) -> OpsResult<()> {
-    ingest_task_readback(store, repo, issue, project, observed_at, None).await
+    ingest_task_readback(
+        store,
+        repo,
+        issue,
+        project,
+        observed_at,
+        IssueRead::Snapshot,
+    )
+    .await
 }
 
 pub(crate) async fn ingest_task_readback(
@@ -712,7 +721,7 @@ pub(crate) async fn ingest_task_readback(
     issue: &TrackerItem,
     project: Option<&TrackerProject>,
     observed_at: i64,
-    state_history: Option<(String, StateHistory)>,
+    read: IssueRead,
 ) -> OpsResult<()> {
     let team = repository_scope(repo)?;
     if issue.team_id.as_deref() != Some(team.as_str()) {
@@ -732,9 +741,7 @@ pub(crate) async fn ingest_task_readback(
             project.as_ref(),
             observed_at,
             tracker,
-            state_history
-                .as_ref()
-                .map(|(id, history)| (id.as_str(), *history)),
+            read,
         )
     })
     .await

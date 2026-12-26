@@ -105,6 +105,16 @@ pub fn bind_repository(store: &SqliteStore, path: &str, id: &RepositoryId) {
 
 /// One exchange over the same outbox and cursor the SSH carrier uses.
 pub fn exchange(local: &SqliteStore, local_repo: &str, hub: &SqliteStore, hub_repo: &str) {
+    exchange_with_tracker(local, local_repo, hub, hub_repo, None)
+}
+
+pub fn exchange_with_tracker(
+    local: &SqliteStore,
+    local_repo: &str,
+    hub: &SqliteStore,
+    hub_repo: &str,
+    tracker: Option<crate::planning_sync::TrackerKind>,
+) {
     use crate::sqlite::plan_carriers::NotTaken;
     let scope = local.plan_scope(local_repo).unwrap().unwrap();
     let held = local.select_carrier(local_repo, &scope, "hub").unwrap();
@@ -120,6 +130,7 @@ pub fn exchange(local: &SqliteStore, local_repo: &str, hub: &SqliteStore, hub_re
                 page.seq,
                 &Default::default(),
                 &held.peer,
+                tracker,
             )
             .unwrap()
     };
@@ -148,7 +159,7 @@ pub fn exchange(local: &SqliteStore, local_repo: &str, hub: &SqliteStore, hub_re
         .unwrap()
     {
         skipped = hub
-            .receive_plan_upload(hub_repo, &request, &Default::default(), None)
+            .receive_plan_upload(hub_repo, &request, &Default::default(), tracker)
             .unwrap();
         local
             .acknowledge_plan_upload(
@@ -241,6 +252,17 @@ impl SqliteStore {
     ) -> StoreResult<()> {
         edit(self, project.as_str(), values)
     }
+}
+
+pub fn set_assignee(store: &SqliteStore, task: &TaskId, assignee: Option<&str>) {
+    edit(
+        store,
+        task.as_str(),
+        &[loopflow_model::plan::WorkValue::TaskAssignee(
+            assignee.map(str::to_owned),
+        )],
+    )
+    .unwrap();
 }
 
 pub fn edit(

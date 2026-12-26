@@ -1,6 +1,8 @@
+use loopflow_model::durable::TaskId;
 use rusqlite::{params, OptionalExtension, TransactionBehavior};
 
 use super::SqliteStore;
+use crate::planning_sync::TrackerKind;
 use crate::StoreResult;
 
 #[derive(Debug, PartialEq, Eq)]
@@ -119,12 +121,38 @@ impl SqliteStore {
             .is_some_and(|through| now - through.unix_timestamp() < fresh_for))
     }
 
-    pub fn finish_scope_check(&self, scope: &str, through: &str) -> StoreResult<()> {
-        let conn = self.conn.lock().expect("store mutex poisoned");
-        conn.execute(
+    pub fn finish_scope_check(
+        &self,
+        scope: &str,
+        through: &str,
+        linear_repos: &[&str],
+    ) -> StoreResult<()> {
+        let mut conn = self.conn.lock().expect("store mutex poisoned");
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        // A viewer can become known on an empty delta. Wait for all takeover
+        // comments before revisiting claims in the checked Team.
+        if !linear_repos.is_empty() {
+            let mut query = tx.prepare_cached(
+                "SELECT DISTINCT o.task_id FROM task_ownership o
+                 JOIN tasks t ON t.id=o.task_id JOIN repository_plans r ON r.id=t.repository_id
+                 WHERE o.machine_id=(SELECT id FROM machines WHERE is_local=1)
+                   AND r.selected=1 AND r.repo IN (SELECT value FROM json_each(?1))
+                   AND t.external_issue_id IS NOT NULL AND t.planning_state IS NOT 'completed'
+                   AND t.abandoned_at IS NULL AND t.planning_deleted_at IS NULL",
+            )?;
+            let tasks = query
+                .query_map(
+                    [super::children::ids_json(linear_repos.iter().copied())],
+                    |row| Ok(TaskId::from_raw(row.get::<_, String>(0)?)),
+                )?
+                .collect::<rusqlite::Result<Vec<_>>>()?;
+            super::task_ownership::reassert_in(&tx, &tasks, true, Some(TrackerKind::Linear))?;
+        }
+        tx.execute(
             "UPDATE planning_scope_checks SET synced_through=?2 WHERE scope=?1",
             params![scope, through],
         )?;
+        tx.commit()?;
         Ok(())
     }
 }
@@ -146,7 +174,7 @@ mod tests {
         // Begun but unfinished: nothing local answers yet.
         assert!(!store.linear_team_current("team", start, 10).unwrap());
         store
-            .finish_scope_check("team", "2026-10-29T00:00:00Z")
+            .finish_scope_check("team", "2026-10-29T00:00:00Z", &[])
             .unwrap();
         assert!(store.linear_team_current("team", start + 9, 10).unwrap());
         assert!(!store.linear_team_current("team", start + 10, 10).unwrap());

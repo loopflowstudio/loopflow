@@ -11,6 +11,7 @@ use anyhow::{anyhow, bail, Context, Result};
 
 pub mod packet;
 
+use crate::durable::TaskExecutionSource;
 use crate::session::LfSession;
 use crate::store::SharedStore;
 use loopflow_model::durable::{Machine, MachineId, RepositoryId, TaskOwnership};
@@ -190,6 +191,17 @@ async fn relay_task(
     let route = store.task_execution_route(&task.id).await?;
     let name = &task.identifier;
     let place = describe(target.as_ref());
+    if route.source != TaskExecutionSource::Owner {
+        let ownership = crate::store::ownership::task_ownership(&store.sqlite, &task.id)?;
+        if let Some(machine) = ownership.owner_elsewhere(&local) {
+            if crate::store::machines::registered_machine(&store.sqlite, machine)?.is_none() {
+                bail!(
+                    "{name} is owned on Machine {}, which is not registered here. Register it with `lf machine add` to transfer its checkout, or run `lf work claim {name}` to take ownership without the checkout.",
+                    machine.name()
+                );
+            }
+        }
+    }
     // Already claimed for `to` here: a move that did not arrive. The Machine
     // it leaves carries on leaving, or delivers it again as it was sent.
     let resending = route.machine_id == to;

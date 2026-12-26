@@ -12,6 +12,7 @@ use std::collections::{HashMap, HashSet};
 
 use rusqlite::{params, Connection, TransactionBehavior};
 
+use crate::planning_sync::TrackerKind;
 use crate::{StoreError, StoreResult};
 use loopflow_model::comment::{TaskComment, TaskCommentAuthor};
 use loopflow_model::durable::{
@@ -214,20 +215,12 @@ fn read_log(rows: &[TaskOwnershipEntry], local: &MachineId) -> Reading {
         .as_ref()
         .and_then(|holder| holder.machine.id.as_ref())
         == Some(local);
-    let later_claim = rows[index + 1..]
-        .iter()
-        .rev()
-        .find(|row| row.kind == OwnershipKind::Claim && !written_here(row));
-    let superseded_by = match later_claim {
-        Some(claim) if !global_is_local => global.clone().or_else(|| holder_after(claim)),
-        _ => None,
-    };
     Reading {
+        reassert: global.is_none(),
+        superseded_by: global.clone().filter(|_| !global_is_local),
         shared: global,
-        reassert: !global_is_local && superseded_by.is_none(),
         owner,
         writer: rows[index].writer_machine_id.clone(),
-        superseded_by,
     }
 }
 
@@ -239,7 +232,6 @@ pub(super) fn local_machine_in(conn: &Connection) -> StoreResult<MachineId> {
 }
 
 /// The `people` id of the person this Machine belongs to, once known.
-#[cfg(test)]
 fn local_person_in(conn: &Connection) -> StoreResult<Option<String>> {
     Ok(conn.query_row(
         "SELECT person_id FROM machines WHERE is_local=1",
@@ -569,21 +561,35 @@ fn move_in(
     target: &MachineId,
     me: &OwnershipFacts,
 ) -> StoreResult<TaskOwnershipEntry> {
-    let (local, person) = match my_claim_in(conn, task, me)? {
-        Some((local, holder)) => (local, holder.into()),
+    let person = match my_claim_in(conn, task, me)? {
+        Some((local, holder)) => {
+            if holder.machine.id.as_ref() == Some(target) {
+                return Err(StoreError::InvalidData(if *target == local {
+                    format!("Task {task} is already on this Machine")
+                } else {
+                    format!(
+                        "Task {task} is already on Machine {}",
+                        holder.machine.name()
+                    )
+                }));
+            }
+            let mut person = Person::from(holder);
+            // A claim can predate the first successful Linear viewer lookup.
+            if linear_viewer(person.id.as_deref()).is_none()
+                && linear_viewer(me.person.id.as_deref()).is_some()
+            {
+                person.id.clone_from(&me.person.id);
+            }
+            person
+        }
         None => {
             let person = me.claimant()?.clone();
             if me.planning_connected {
                 start_claimed_task(conn, task)?;
             }
-            (me.scope.placement.local_machine.clone(), person)
+            person
         }
     };
-    if *target == local {
-        return Err(StoreError::InvalidData(format!(
-            "Task {task} is already on this Machine"
-        )));
-    }
     append_in(
         conn,
         task,
@@ -937,26 +943,48 @@ fn notify_superseded_in(
     Ok(())
 }
 
-/// After an inbound observation: an open local claim that the tracker order no
-/// longer shows, for a reason other than a later claim, is claimed again.
+fn linear_viewer(person: Option<&str>) -> Option<&str> {
+    person?.strip_prefix("linear:").filter(|id| !id.is_empty())
+}
+
+/// Read each log once after inbound writes, including any ownership markers.
 pub(super) fn reassert_in(
     conn: &Connection,
-    task: &TaskId,
+    tasks: &[TaskId],
     planning_connected: bool,
-) -> StoreResult<Option<TaskOwnershipEntry>> {
-    let reading = reading_in(conn, task)?;
-    let (true, Some(holder)) = (reading.reassert, reading.owner) else {
-        return Ok(None);
-    };
-    append_in(
-        conn,
-        task,
-        OwnershipKind::Claim,
-        holder.into(),
-        &local_machine_in(conn)?,
-        planning_connected,
-    )
-    .map(Some)
+    tracker: Option<TrackerKind>,
+) -> StoreResult<()> {
+    if tasks.is_empty() {
+        return Ok(());
+    }
+    let local = local_machine_in(conn)?;
+    let person = local_person_in(conn)?;
+    for (task, log) in logs_in(conn, tasks)? {
+        let reading = read_log(&log, &local);
+        if !reading.claimed_here(&local) {
+            continue;
+        }
+        let holder = reading.owner.expect("a local claim has a holder");
+        if reading.reassert {
+            append_in(
+                conn,
+                &task,
+                OwnershipKind::Claim,
+                holder.clone().into(),
+                &local,
+                planning_connected,
+            )?;
+        }
+        if tracker != Some(TrackerKind::Linear) {
+            continue;
+        }
+        if let Some(viewer) =
+            linear_viewer(holder.person_id.as_deref()).or_else(|| linear_viewer(person.as_deref()))
+        {
+            assign_task_owner_in(conn, &task, Some(viewer))?;
+        }
+    }
+    Ok(())
 }
 
 /// Repository evidence for the complete held set, acquired without configuration.
@@ -1068,6 +1096,29 @@ impl SqliteStore {
             "UPDATE machines SET person_id=?1 WHERE is_local=1 AND person_id IS NOT ?1
              AND EXISTS(SELECT 1 FROM people WHERE id=?1)",
             [id],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub fn needs_linear_viewer(&self) -> StoreResult<bool> {
+        let mut conn = self.conn.lock().expect("store mutex poisoned");
+        let tx = conn.savepoint()?;
+        if linear_viewer(local_person_in(&tx)?.as_deref()).is_some() {
+            return Ok(false);
+        }
+        let local = local_machine_in(&tx)?;
+        Ok(!held_in(&tx, &local)?.is_empty())
+    }
+
+    pub fn assert_linear_assignee(&self, task: &TaskId) -> StoreResult<()> {
+        let mut conn = self.conn.lock().expect("store mutex poisoned");
+        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        reassert_in(
+            &tx,
+            std::slice::from_ref(task),
+            true,
+            Some(TrackerKind::Linear),
         )?;
         tx.commit()?;
         Ok(())
@@ -1283,15 +1334,6 @@ impl SqliteStore {
         tx.commit()?;
         Ok(Some(Some(entry)))
     }
-
-    /// Queue the claiming person, or nobody, as Linear assignee unless Linear already shows it.
-    pub fn assign_task_owner(&self, task: &TaskId, assignee: Option<&str>) -> StoreResult<()> {
-        let mut conn = self.conn.lock().expect("store mutex poisoned");
-        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        assign_task_owner_in(&tx, task, assignee)?;
-        tx.commit()?;
-        Ok(())
-    }
 }
 
 fn stop_landings_in(tx: &Connection, task: &TaskId) -> StoreResult<()> {
@@ -1345,12 +1387,16 @@ fn assign_task_owner_in(
     task: &TaskId,
     assignee: Option<&str>,
 ) -> StoreResult<()> {
-    let current: Option<String> = conn.query_row(
-        "SELECT planning_assignee FROM tasks WHERE id=?1",
-        [task.as_str()],
-        |row| row.get(0),
-    )?;
-    if current.as_deref() != assignee {
+    // Unassign can clear a closed Task. Only open Tasks restore an assignee.
+    let change: bool = conn
+        .prepare_cached(
+            "SELECT planning_assignee IS NOT ?2 AND
+                (?2 IS NULL OR (planning_state IS NOT 'completed'
+                 AND abandoned_at IS NULL AND planning_deleted_at IS NULL))
+             FROM tasks WHERE id=?1",
+        )?
+        .query_row(params![task.as_str(), assignee], |row| row.get(0))?;
+    if change {
         super::planning_write::local(
             conn,
             &crate::work::edit::WorkEdit::for_target(
@@ -1451,10 +1497,12 @@ mod tests {
         let (laptop, mini) = (MachineId::new(), MachineId::new());
         let mut rows = vec![
             row(OwnershipKind::Claim, "Jack", &laptop, &laptop),
+            row(OwnershipKind::Claim, "Kim", &mini, &mini),
             row(OwnershipKind::Unassign, "Kim", &mini, &mini),
         ];
         let reading = read_log(&rows, &laptop);
         assert_eq!(reading.owner, holder("Jack", &laptop));
+        assert_eq!(reading.superseded_by, None);
         assert!(reading.reassert);
         // The move: the same person's claim naming mini, written here.
         rows.push(row(OwnershipKind::Claim, "Jack", &mini, &laptop));
@@ -1463,6 +1511,43 @@ mod tests {
         assert_eq!(read_log(&rows, &mini).owner, holder("Jack", &mini));
         rows.push(row(OwnershipKind::Unassign, "Jack", &mini, &mini));
         assert_eq!(read_log(&rows, &laptop).owner, None);
+    }
+
+    #[test]
+    fn only_open_linear_tasks_restore_the_claimants_assignee() {
+        use crate::planning_sync::TrackerKind::{Asana, Linear};
+
+        let (_dir, store, task) = store_with_unowned_task();
+        store.record_local_person("linear:claimant", None).unwrap();
+        let me = crate::test_fixture::ownership(&store, store.task_scope(&task).unwrap());
+        store.claim_task_prepared(&task, &me).unwrap().unwrap();
+        store.record_local_person("linear:viewer", None).unwrap();
+        let mut conn = store.conn.lock().unwrap();
+        for (tracker, state, expected) in [
+            (None, "planning_state=NULL", None),
+            (Some(Asana), "planning_state=NULL", None),
+            (Some(Linear), "planning_state='completed'", None),
+            (Some(Linear), "abandoned_at=1", None),
+            (Some(Linear), "planning_deleted_at=1", None),
+            (Some(Linear), "planning_state='started'", Some("claimant")),
+        ] {
+            let tx = conn.savepoint().unwrap();
+            tx.execute(
+                &format!("UPDATE tasks SET {state} WHERE id=?1"),
+                [task.as_str()],
+            )
+            .unwrap();
+            super::reassert_in(&tx, std::slice::from_ref(&task), tracker.is_some(), tracker)
+                .unwrap();
+            let assignee: Option<String> = tx
+                .query_row(
+                    "SELECT planning_assignee FROM tasks WHERE id=?1",
+                    [task.as_str()],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            assert_eq!(assignee.as_deref(), expected, "{tracker:?} {state}");
+        }
     }
 
     #[test]

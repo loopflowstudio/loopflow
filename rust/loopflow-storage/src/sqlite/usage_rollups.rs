@@ -1001,7 +1001,8 @@ mod tests {
                 &SyncScope::personal_root(),
                 &page,
                 &MachineNames::new(),
-                hub_id.as_str()
+                hub_id.as_str(),
+                None
             )
             .unwrap()
             .is_empty());

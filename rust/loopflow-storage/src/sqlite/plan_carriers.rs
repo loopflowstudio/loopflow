@@ -1014,6 +1014,7 @@ impl SqliteStore {
     }
 
     /// Import a complete reading on a spoke, saving the cursor with its fields.
+    #[allow(clippy::too_many_arguments)]
     pub fn import_hub_records(
         &self,
         repo: &str,
@@ -1022,6 +1023,7 @@ impl SqliteStore {
         seq: i64,
         names: &MachineNames,
         hub: &str,
+        tracker: Option<TrackerKind>,
     ) -> StoreResult<Vec<NotTakenRecord>> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let mut tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -1031,7 +1033,7 @@ impl SqliteStore {
         if held.seen_seq.is_some_and(|seen| seen > seq) {
             return Ok(Vec::new());
         }
-        let skipped = import_hub_page(&mut tx, repo, &held, &records, seq, true, names)?;
+        let skipped = import_hub_page(&mut tx, repo, &held, &records, seq, true, names, tracker)?;
         tx.commit()?;
         Ok(skipped)
     }
@@ -1045,6 +1047,7 @@ impl SqliteStore {
         page: &PlanChangesResponse,
         names: &MachineNames,
         hub: &str,
+        tracker: Option<TrackerKind>,
     ) -> StoreResult<Vec<NotTakenRecord>> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let mut tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -1057,7 +1060,9 @@ impl SqliteStore {
         {
             return Ok(Vec::new());
         }
-        let skipped = import_hub_page(&mut tx, repo, &held, &records, page.seq, !page.more, names)?;
+        let skipped = import_hub_page(
+            &mut tx, repo, &held, &records, page.seq, !page.more, names, tracker,
+        )?;
         if skipped.is_empty() {
             tx.commit()?;
         }
@@ -1130,6 +1135,7 @@ fn decode_page(records: &[PlanRecord]) -> StoreResult<Vec<DecodedPlanRecord<'_>>
         .collect()
 }
 
+#[allow(clippy::too_many_arguments)]
 fn import_hub_page(
     tx: &mut rusqlite::Transaction<'_>,
     repo: &str,
@@ -1138,6 +1144,7 @@ fn import_hub_page(
     seq: i64,
     final_page: bool,
     names: &MachineNames,
+    tracker: Option<TrackerKind>,
 ) -> StoreResult<Vec<NotTakenRecord>> {
     let fields = if held.bootstrapped {
         ImportFields::KeepUnsent
@@ -1163,7 +1170,7 @@ fn import_hub_page(
         )?;
         ImportFields::All
     };
-    let skipped = apply_changes(tx, repo, records, fields, Arrival::Hub, names)?;
+    let skipped = apply_changes(tx, repo, records, fields, Arrival::Hub(tracker), names)?;
     if !held.bootstrapped {
         let refused: BTreeSet<_> = skipped
             .iter()
@@ -1217,7 +1224,7 @@ fn import_hub_page(
 
 #[derive(Clone, Copy)]
 enum Arrival<'a> {
-    Hub,
+    Hub(Option<TrackerKind>),
     Spoke {
         sender: &'a MachineId,
         tracker: Option<TrackerKind>,
@@ -1225,9 +1232,15 @@ enum Arrival<'a> {
 }
 
 impl Arrival<'_> {
+    fn tracker(self) -> Option<TrackerKind> {
+        match self {
+            Self::Hub(tracker) | Self::Spoke { tracker, .. } => tracker,
+        }
+    }
+
     fn origin(self) -> WriteOrigin {
         match self {
-            Self::Hub => WriteOrigin::Hub,
+            Self::Hub(_) => WriteOrigin::Hub,
             Self::Spoke { tracker, .. } => WriteOrigin::Spoke(tracker),
         }
     }
@@ -1243,12 +1256,14 @@ fn apply_changes(
 ) -> StoreResult<Vec<NotTakenRecord>> {
     let arriving = new_comments(tx, records)?;
     let (written, skipped) = apply_each(tx, repo, records, fields, arrival)?;
-    comments_arrived(
+    let mut touched = written.assignees;
+    comments_arrived(tx, &written.comments, &arriving, names, &mut touched)?;
+    // A takeover in this same page must win before we restore an assignee.
+    super::task_ownership::reassert_in(
         tx,
-        &written,
-        &arriving,
-        names,
+        &touched,
         matches!(arrival.origin(), WriteOrigin::Spoke(Some(_))),
+        arrival.tracker(),
     )?;
     Ok(skipped)
 }
@@ -1349,15 +1364,21 @@ fn incoming_fields(
     Ok(fields)
 }
 
+#[derive(Default)]
+struct Applied {
+    comments: Vec<WorkEdit>,
+    assignees: Vec<TaskId>,
+}
+
 fn apply_records(
     conn: &Connection,
     repo: &str,
     records: &[&DecodedPlanRecord<'_>],
     import: ImportFields,
     arrival: Arrival<'_>,
-) -> StoreResult<Vec<WorkEdit>> {
+) -> StoreResult<Applied> {
     let origin = arrival.origin();
-    let mut comments = Vec::new();
+    let mut applied = Applied::default();
     let mut rank_changes = BTreeSet::new();
     let mut created = Vec::new();
     for record in records {
@@ -1385,6 +1406,13 @@ fn apply_records(
                         rank_changes.insert(id);
                     }
                 }
+                if arrival.tracker() == Some(TrackerKind::Linear)
+                    && fields
+                        .iter()
+                        .any(|field| matches!(field, PlanField::Assignee(_)))
+                {
+                    applied.assignees.push(TaskId::from_raw(id));
+                }
                 if work_records::apply_work(conn, repo, id, &fields, origin)?.is_none() {
                     created.push(id);
                 }
@@ -1406,7 +1434,7 @@ fn apply_records(
                     )?
                     .query_row([key.machine.as_str()], |row| row.get(0))?;
                 match arrival {
-                    Arrival::Hub if local => continue,
+                    Arrival::Hub(_) if local => continue,
                     Arrival::Spoke { sender, .. } if local || sender != &key.machine => {
                         return Err(StoreError::InvalidAuthority(
                             "only the originating Machine can upload its usage rollups".into(),
@@ -1419,7 +1447,7 @@ fn apply_records(
             PlanRecordId::WorkMemory(_) => {
                 work_records::apply_memory(conn, repo, id, &fields, origin)?
             }
-            PlanRecordId::Comment(_) => comments.extend(work_records::apply_comment(
+            PlanRecordId::Comment(_) => applied.comments.extend(work_records::apply_comment(
                 conn, repo, id, &fields, origin,
             )?),
             _ => return Err(StoreError::InvalidData("unsupported plan record ID".into())),
@@ -1439,7 +1467,7 @@ fn apply_records(
     for id in projects.values() {
         super::planning_order::send_local_order_in(conn, id)?;
     }
-    Ok(comments)
+    Ok(applied)
 }
 
 /// Order dependencies carried in this page, retaining arrival order where possible.
@@ -1506,7 +1534,7 @@ fn apply_each(
     records: &[DecodedPlanRecord<'_>],
     fields: ImportFields,
     arrival: Arrival<'_>,
-) -> StoreResult<(Vec<WorkEdit>, Vec<NotTakenRecord>)> {
+) -> StoreResult<(Applied, Vec<NotTakenRecord>)> {
     let ordered = dependencies_first(records);
     let together = tx.savepoint()?;
     if let Ok(written) = apply_records(&together, repo, &ordered, fields, arrival) {
@@ -1514,13 +1542,14 @@ fn apply_each(
         return Ok((written, Vec::new()));
     }
     drop(together);
-    let (mut written, mut skipped) = (Vec::new(), Vec::new());
+    let (mut written, mut skipped) = (Applied::default(), Vec::new());
     for record in ordered {
         let one = tx.savepoint()?;
         match apply_records(&one, repo, &[record], fields, arrival) {
             Ok(edits) => {
                 one.commit()?;
-                written.extend(edits);
+                written.comments.extend(edits.comments);
+                written.assignees.extend(edits.assignees);
             }
             Err(error) => {
                 drop(one);
@@ -1565,14 +1594,14 @@ fn comments_arrived(
     edits: &[WorkEdit],
     arriving: &BTreeSet<&str>,
     names: &MachineNames,
-    tracker_connected: bool,
+    touched: &mut Vec<TaskId>,
 ) -> StoreResult<()> {
     let comments = edits
         .iter()
         .filter(|edit| matches!(edit.change, WorkValue::CommentContent(_)))
         .map(|edit| edit.target.as_str())
         .collect::<BTreeSet<_>>();
-    let mut touched = Vec::<TaskId>::new();
+
     for id in comments {
         let (task, body, author, created_at): (String, String, String, Option<String>) = tx
             .query_row(
@@ -1597,12 +1626,7 @@ fn comments_arrived(
             };
             super::task_comments::comment_steer_in(tx, &task, &comment)?;
         }
-        if !touched.contains(&task) {
-            touched.push(task);
-        }
-    }
-    for task in &touched {
-        super::task_ownership::reassert_in(tx, task, tracker_connected)?;
+        touched.push(task);
     }
     Ok(())
 }
@@ -1693,6 +1717,7 @@ mod tests {
                 1,
                 &names,
                 hub,
+                None,
             )
             .unwrap();
         let (upload, _) = store
@@ -1787,6 +1812,7 @@ mod tests {
                     page.seq,
                     &names,
                     hub,
+                    None,
                 )
                 .map(drop),
             store
@@ -1796,6 +1822,7 @@ mod tests {
                     &page,
                     &names,
                     hub,
+                    None,
                 )
                 .map(drop),
             store
@@ -1851,6 +1878,7 @@ mod tests {
                 page.seq + 1,
                 &names,
                 "hub",
+                None,
             )
             .unwrap();
         let (mut upload, _) = store
@@ -1878,6 +1906,7 @@ mod tests {
                 &page,
                 &names,
                 "hub",
+                None,
             ),
             store.receive_plan_upload(REPO, &upload, &names, None),
         ] {
@@ -1906,6 +1935,7 @@ mod tests {
                 1,
                 &names,
                 "hub",
+                None,
             )
             .unwrap();
         let (upload, _) = store
@@ -1989,6 +2019,7 @@ mod tests {
                     page.seq,
                     &names,
                     "hub",
+                    None,
                 ),
                 store.apply_replica_page(
                     REPO,
@@ -1996,6 +2027,7 @@ mod tests {
                     &page,
                     &names,
                     "hub",
+                    None,
                 ),
                 store.receive_plan_upload(REPO, &request, &names, None),
                 store.receive_plan_upload(
@@ -2298,6 +2330,7 @@ mod tests {
                 page.seq,
                 &Default::default(),
                 hub.as_str(),
+                None,
             )
             .unwrap();
         assert!(skipped.is_empty(), "{skipped:?}");
@@ -2566,6 +2599,7 @@ mod tests {
                     0,
                     &Default::default(),
                     &held.peer,
+                    None,
                 )
                 .unwrap();
 
@@ -2878,7 +2912,8 @@ mod tests {
                     &SyncScope::repository(fixture_repository()),
                     page,
                     &Default::default(),
-                    hub_id.as_str()
+                    hub_id.as_str(),
+                    None
                 )
                 .unwrap()
                 .is_empty());
@@ -2938,6 +2973,7 @@ mod tests {
                 5,
                 &Default::default(),
                 hub,
+                None,
             )
             .unwrap();
         task(&spoke, "queued before replay");
@@ -2964,7 +3000,8 @@ mod tests {
                 &SyncScope::repository(fixture_repository()),
                 &last,
                 &Default::default(),
-                "another hub"
+                "another hub",
+                None
             )
             .is_err());
         assert!(spoke
@@ -2974,7 +3011,8 @@ mod tests {
                 &[],
                 last.seq,
                 &Default::default(),
-                "another hub"
+                "another hub",
+                None
             )
             .is_err());
         assert!(matches!(
@@ -2994,7 +3032,8 @@ mod tests {
                 &SyncScope::repository(fixture_repository()),
                 &last,
                 &Default::default(),
-                hub
+                hub,
+                None
             )
             .unwrap()
             .is_empty());
@@ -3095,6 +3134,7 @@ mod tests {
                 page.seq,
                 &Default::default(),
                 hub_id.as_str(),
+                None,
             )
             .unwrap();
         assert_eq!(refused.len(), 1, "{refused:?}");
@@ -3111,6 +3151,7 @@ mod tests {
                 page.seq,
                 &Default::default(),
                 hub_id.as_str(),
+                None,
             )
             .unwrap();
         assert!(refused.is_empty());
@@ -3133,6 +3174,108 @@ mod tests {
     fn owner(store: &SqliteStore, task: &TaskId) -> Option<loopflow_model::durable::MachineId> {
         let (_, ownership) = store.saved_task_ownership(task).unwrap();
         ownership.owner.and_then(|owner| owner.machine.id)
+    }
+
+    fn assignee(store: &SqliteStore, task: &TaskId) -> Option<String> {
+        store
+            .conn
+            .lock()
+            .unwrap()
+            .query_row(
+                "SELECT planning_assignee FROM tasks WHERE id=?1",
+                [task.as_str()],
+                |row| row.get(0),
+            )
+            .unwrap()
+    }
+
+    #[test]
+    fn moved_linear_assignee_returns_on_the_next_upload_and_unassign_survives_retry() {
+        let dir = tempfile::tempdir().unwrap();
+        let (laptop, hub) = (machine(&dir, "laptop"), machine(&dir, "hub"));
+        let (_, task) = task(&hub, "move after connecting Linear");
+        let tracker = Some(TrackerKind::Linear);
+        let sync =
+            || crate::test_fixture::exchange_with_tracker(&laptop, REPO, &hub, REPO, tracker);
+        hub.record_local_person("journal:old", None).unwrap();
+        claim(&hub, &task);
+        hub.record_local_person("linear:lee", None).unwrap();
+        hub.assert_linear_assignee(&task).unwrap();
+        sync();
+        let facts = |store: &SqliteStore| {
+            crate::test_fixture::ownership(store, store.task_scope(&task).unwrap())
+        };
+        let target = facts(&laptop).scope.placement.local_machine;
+        let moved = hub
+            .move_claim_prepared(&task, &target, &facts(&hub))
+            .unwrap()
+            .unwrap();
+        assert_eq!(moved.person_id.as_deref(), Some("linear:lee"));
+        sync();
+        assert!(laptop.task_claimed_here(&task).unwrap());
+        for lost_reply in [false, true] {
+            crate::test_fixture::set_assignee(&hub, &task, None);
+            sync();
+            assert_eq!(assignee(&hub, &task), None);
+            assert_eq!(assignee(&laptop, &task).as_deref(), Some("lee"));
+            assert_eq!(unsent(&laptop), 1);
+            if lost_reply {
+                let sent = stage_upload(&laptop);
+                assert!(hub
+                    .receive_plan_upload(REPO, &sent, &Default::default(), tracker)
+                    .unwrap()
+                    .is_empty());
+                assert_eq!(assignee(&hub, &task).as_deref(), Some("lee"));
+                laptop
+                    .unassign_task_prepared(&task, &facts(&laptop))
+                    .unwrap()
+                    .unwrap()
+                    .unwrap();
+                assert_eq!(stage_upload(&laptop), sent);
+                sync();
+                assert_eq!(assignee(&laptop, &task), None);
+            }
+            sync();
+            assert_eq!(
+                assignee(&hub, &task).as_deref(),
+                (!lost_reply).then_some("lee")
+            );
+            assert_eq!(unsent(&laptop), 0);
+        }
+    }
+
+    #[test]
+    fn hub_restores_linear_assignee_unless_the_upload_also_transfers_ownership() {
+        let dir = tempfile::tempdir().unwrap();
+        let (laptop, hub) = (machine(&dir, "laptop"), machine(&dir, "hub"));
+        let (_, task) = task(&hub, "transfer");
+        let sync = || {
+            crate::test_fixture::exchange_with_tracker(
+                &laptop,
+                REPO,
+                &hub,
+                REPO,
+                Some(TrackerKind::Linear),
+            )
+        };
+        hub.record_local_person("linear:lee", None).unwrap();
+        laptop.record_local_person("journal:other", None).unwrap();
+        claim(&hub, &task);
+        hub.assert_linear_assignee(&task).unwrap();
+        sync();
+        crate::test_fixture::set_assignee(&laptop, &task, None);
+        sync();
+        assert_eq!(assignee(&hub, &task).as_deref(), Some("lee"));
+        claim(&laptop, &task);
+        crate::test_fixture::set_assignee(&laptop, &task, None);
+        sync();
+        assert!(laptop.task_claimed_here(&task).unwrap());
+        assert!(!hub.task_claimed_here(&task).unwrap());
+        assert_eq!(assignee(&hub, &task), None);
+        crate::test_fixture::set_assignee(&hub, &task, Some("other"));
+        sync();
+        assert_eq!(assignee(&laptop, &task).as_deref(), Some("other"));
+        assert_eq!(unsent(&laptop), 0);
     }
 
     fn interrupted(store: &SqliteStore, task: &TaskId) -> bool {
@@ -3471,6 +3614,7 @@ mod tests {
                 0,
                 &Default::default(),
                 &carrier.peer,
+                None,
             )
             .unwrap();
         crate::test_fixture::edit(
@@ -3697,6 +3841,7 @@ mod tests {
                 0,
                 &Default::default(),
                 "hub",
+                None,
             )
             .unwrap();
         for (channel, id) in [
@@ -3846,6 +3991,7 @@ mod tests {
                 page.seq,
                 &Default::default(),
                 "hub",
+                None,
             )
             .unwrap();
         assert_eq!(title(&laptop, &task), "edited again");
@@ -4187,6 +4333,7 @@ mod tests {
                     page.seq,
                     &Default::default(),
                     "hub",
+                    None,
                 )
                 .unwrap()
         };
@@ -4274,6 +4421,7 @@ mod tests {
                 &wave_page,
                 &Default::default(),
                 "hub",
+                None,
             )
             .unwrap();
         assert!(refused.is_empty(), "{refused:?}");

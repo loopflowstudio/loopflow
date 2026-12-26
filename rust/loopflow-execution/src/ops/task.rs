@@ -3068,6 +3068,18 @@ pub fn task_sync(repo: &Path, issue: &str) -> OpsResult<String> {
             if area {
                 return Ok(format!("{}: refreshed planning", task.identifier));
             }
+        } else if tracker == loopflow_storage::planning_sync::TrackerKind::Linear {
+            // A held issue can need a new assignee write even with an empty queue.
+            let (local, ownership) = store
+                .sqlite
+                .saved_task_ownership(&task.id)
+                .map_err(task_error)?;
+            if ownership
+                .owner
+                .is_some_and(|holder| holder.machine.id == Some(local))
+            {
+                super::tracker_events::try_check_scope(&store, &repo, 0).await;
+            }
         }
         sync_tracked_task(&store, &repo, &task, tracker).await
     })

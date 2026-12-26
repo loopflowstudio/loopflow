@@ -251,7 +251,7 @@ impl Store {
         task_id: &TaskId,
         event: loopflow_storage::planning::TrackerEvent,
         observed_at: OffsetDateTime,
-        planning_connected: bool,
+        tracker: Option<loopflow_storage::planning_sync::TrackerKind>,
     ) -> StoreResult<TrackerEventOutcome> {
         let task_id = task_id.clone();
         run_sqlite(&self.sqlite, move |store| {
@@ -260,7 +260,7 @@ impl Store {
                 &task_id,
                 &event,
                 observed_at,
-                planning_connected,
+                tracker,
             )
         })
         .await

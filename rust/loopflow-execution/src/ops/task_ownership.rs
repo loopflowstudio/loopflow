@@ -153,11 +153,27 @@ pub(crate) async fn assert_assignee(
     {
         return;
     }
-    match store.task_claimed_here(task) {
+    ensure_linear_viewer(store, repository, until).await;
+    if let Err(error) = store.assert_linear_assignee(task) {
+        tracing::warn!(%task, %error, "Linear assignee was not queued");
+    }
+}
+
+pub(super) async fn refresh_linear_viewer(store: &SqliteStore, repository: &Path) {
+    ensure_linear_viewer(
+        store,
+        repository,
+        Instant::now() + std::time::Duration::from_secs(5),
+    )
+    .await;
+}
+
+async fn ensure_linear_viewer(store: &SqliteStore, repository: &Path, until: Instant) {
+    match store.needs_linear_viewer() {
         Ok(true) => {}
         Ok(false) => return,
         Err(error) => {
-            tracing::warn!(%task, %error, "ownership unreadable; Linear assignee unchanged");
+            tracing::warn!(%error, "could not check Linear identity");
             return;
         }
     }
@@ -179,9 +195,6 @@ pub(crate) async fn assert_assignee(
                 store.record_local_person(&format!("linear:{viewer}"), name.as_deref())
             {
                 tracing::warn!(%error, "the Linear viewer was not recorded as this Machine's person");
-            }
-            if let Err(error) = store.assign_task_owner(task, Some(viewer.as_str())) {
-                tracing::warn!(%task, %error, "Linear assignee was not queued");
             }
         }
         Err(error) => {

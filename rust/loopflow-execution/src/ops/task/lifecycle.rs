@@ -299,7 +299,9 @@ pub fn task_repository(directory: &Path, selector: Option<&str>) -> OpsResult<st
         .map_err(task_error)?;
     if let Some(selector) = selector {
         let retained = block_on_task(async {
-            let store = task_store().await?;
+            let Some(store) = super::existing_task_store().await? else {
+                return Ok(None);
+            };
             let Some(task) = resolve_task(&store, scope.as_deref(), selector).await? else {
                 return Ok(None);
             };

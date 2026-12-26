@@ -363,6 +363,25 @@ fn mirrored(runtime: &tokio::runtime::Runtime, state: &Shared, id: &str) -> Valu
 }
 
 #[test]
+fn fresh_home_sync_reports_unsaved_asana_task() {
+    with_asana(|_, fixture, repo, _| {
+        let error = crate::ops::task::task_sync(repo, "123").unwrap_err();
+        assert!(
+            error
+                .to_string()
+                .contains("Asana Tasks are not fetched yet"),
+            "{error}"
+        );
+        assert!(fixture
+            .store
+            .sqlite
+            .work_at(repo.to_str().unwrap(), "123")
+            .unwrap()
+            .is_none());
+    });
+}
+
+#[test]
 fn asana_task_create_mirrors_task_under_its_loopflow_identity() {
     with_asana(|runtime, _fixture, repo, state| {
         let saved = crate::ops::task::task_create(

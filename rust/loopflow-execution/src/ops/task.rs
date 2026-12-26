@@ -480,16 +480,21 @@ pub(super) fn block_on_task<T>(
     crate::runtime::block_on(future)
 }
 
-pub(super) async fn task_store() -> OpsResult<SharedStore> {
+async fn existing_task_store() -> OpsResult<Option<SharedStore>> {
     #[cfg(any(test, feature = "test-support"))]
     if let Ok(store) = super::linear::LINEAR_TEST_CONTEXT.try_with(|context| context.store.clone())
     {
-        return Ok(store);
+        return Ok(Some(store));
     }
-    open_existing_store()
+    Ok(open_existing_store()
         .await
         .map_err(task_error)?
-        .map(Arc::new)
+        .map(Arc::new))
+}
+
+pub(super) async fn task_store() -> OpsResult<SharedStore> {
+    existing_task_store()
+        .await?
         .ok_or_else(|| task_error("no Loopflow registry on this machine; run `lf doctor`"))
 }
 
@@ -1298,6 +1303,10 @@ pub(crate) async fn stage_moved_task_checkout(
     })
 }
 
+fn task_not_found(issue: &str) -> OpsError {
+    task_error(format!("Task {issue:?} not found"))
+}
+
 /// Fetch a Task this Machine has not saved from the repository's tracker.
 /// The fetch imports the record once; the stored Task owns every later read
 /// and write, including while the tracker is unavailable.
@@ -1317,7 +1326,7 @@ pub(crate) async fn fetch_from_tracker(
         Some(crate::config::TrackerConfig::Asana { .. }) => Err(task_error(format!(
             "Task {issue:?} not saved on this Machine; Asana Tasks are not fetched yet"
         ))),
-        _ => Err(task_error(format!("Task {issue:?} not found"))),
+        _ => Err(task_not_found(issue)),
     }
 }
 
@@ -2989,16 +2998,26 @@ fn sync_hub_plan(store: &Store, repo: &Path) -> OpsResult<()> {
 /// and Asana look for every sent action and resend what the tracker lacks.
 pub fn task_sync(repo: &Path, issue: &str) -> OpsResult<String> {
     block_on_task(async move {
-        let store = task_store().await?;
-        let repository = crate::git::worktrees::main_repo_root(repo).map_err(task_error)?;
-        let repo = repository.to_string_lossy();
-        let tracker = super::tracker::local_tracker(&store.sqlite, &repository);
-        let work = store
-            .sqlite
-            .work_at(&repo, issue)
-            .map_err(task_error)?
-            .ok_or_else(|| task_error(format!("Work {issue} is unavailable")))?;
-        let Some(tracker) = tracker else {
+        let repository = crate::repository::discover(repo).map_err(task_error)?;
+        let root = repository.as_path();
+        let Some(store) = existing_task_store().await? else {
+            let tracker = super::tracker::configured_tracker(root)
+                .map_err(task_error)?
+                .ok_or_else(|| task_not_found(issue))?;
+            let provider = tracker.as_str().parse().map_err(task_error)?;
+            return Err(super::linear::missing_credential(provider));
+        };
+
+        let repo = root.to_string_lossy();
+        let lookup = || store.sqlite.work_at(&repo, issue).map_err(task_error);
+        let work = match lookup()? {
+            Some(work) => work,
+            None => {
+                fetch_from_tracker(root, issue, super::linear::LinearRefresh::Force).await?;
+                lookup()?.ok_or_else(|| task_not_found(issue))?
+            }
+        };
+        let Some(tracker) = super::tracker::local_tracker(&store.sqlite, root) else {
             return Ok(format!("{}: nothing unsent", work.identifier));
         };
         let id = work.id;

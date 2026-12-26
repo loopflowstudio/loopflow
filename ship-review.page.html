@@ -1,0 +1,157 @@
+<h1>LOO-1087 ship review: remove Done status collision between program exit-0 and completed Tasks</h1>
+
+<p>PR <a href="https://github.com/loopflowstudio/loopflow/pull/2276">#2276</a> at <code>2be884f5d</code> against base <code>804718aae</code>. Recommendation: <strong>advance</strong>. Terminal exit-0 (<code>ProgramStatusState.done</code>) has no status word, tone, or row state anywhere in Swift; <strong>Done</strong> belongs only to completed Tasks, Run status (<code>Waiting / Working / Stopped / Idle</code>) is the sole row vocabulary, and the only terminal claim rendered in UI is a blocked prompt in <code>SessionChatView</code>.</p>
+
+<h2>What changes for the person</h2>
+
+<ul>
+<li><strong>Session Chat banner (Desktop):</strong> When a terminal program emits OSC 7501 <code>state=blocked</code>, the <strong>Waiting in terminal</strong> banner drops the redundant <code>Blocked · </code> prefix and reads directly as <code>Permission · Allow the tests to run?</code> (or <code>Open the terminal to respond.</code> when a blocked report carries no kind, progress, or visible message). Non-blocked claims — including exit-0 (<code>done</code>) — never show a banner or row word.</li>
+<li><strong>Settings → Appearance (Desktop):</strong> <code>ThemeCard</code> swatch labels change from <code>Busy / Blocked / Error</code> to <code>Working / Waiting / Failed</code> to match Run status wording.</li>
+<li><strong>Task rows &amp; Session grid (Mobile):</strong> <code>TaskRow</code> renders only Run execution state, pending creation state, or <code>Unavailable</code>; <code>SessionOverviewGridView</code> drops unreachable play/checkmark/pause glyphs and keeps warning, failure, or a plain circle.</li>
+</ul>
+
+<p>Verify no dead program-status display vocabulary remains in Swift or regenerate the rendered screenshots locally:</p>
+<pre><code>! rg -n '"Finished"|"Busy"|"Available"' swift/Loopflow swift/LoopflowDesign swift/LoopflowMac swift/LoopflowiOS swift/LoopflowMobile
+uv run python scripts/loopflow-dev.py screenshots</code></pre>
+
+<h3>Rendered UI verification (Loopflow Dark, Loopflow Light, Terracotta)</h3>
+
+<p>Inspected <code>desktop-chat-terminal-prompt</code>, <code>mobile-task-rows-compact</code>, <code>desktop-settings-window</code>, and <code>desktop-work-wide</code> across <strong>Loopflow Dark</strong>, <strong>Loopflow Light</strong>, and <strong>Terracotta</strong> (plus accessibility text sizes for Mobile pending rows):</p>
+<ul>
+<li><strong>Pane alignment &amp; gutters:</strong> Desktop sidebar first control aligns with the top-row pane stage with clean <code>6 pt</code> gutters; Settings sidebar and Appearance pane sit cleanly on <code>desk</code> / <code>stage</code> across all three themes.</li>
+<li><strong>Control styling from <code>LoopflowDesign</code>:</strong> <code>Open TUI</code> neutral button, <code>StatusDot</code> hollow/filled marks, <code>TaskRow</code> typography/warning ink, and <code>ThemeCard</code> swatches match token contrast with zero left accent stripes or pill chrome.</li>
+<li><strong>Hierarchy &amp; copy hygiene:</strong> Banner title leads with <code>Waiting in terminal</code> above <code>Permission · Allow the tests to run?</code>; <code>ThemeCard</code> previews read <code>Working  Waiting  Failed</code>; Mobile rows show <code>LOO-1 Working Auto</code>, <code>LOO-2 Waiting</code>, and <code>LOO-3 Unavailable</code> with zero leaked internal IDs or raw file paths.</li>
+</ul>
+
+<p>
+  <button type="button" data-show="theme:dark">Loopflow Dark</button>
+  <button type="button" data-show="theme:light">Loopflow Light</button>
+  <button type="button" data-show="theme:terracotta">Terracotta</button>
+</p>
+
+<section data-panel="theme:dark">
+  <p><strong>Loopflow Dark</strong> — <a href="screenshots/desktop-chat-terminal-prompt-loopflow-dark.png">Chat banner</a> · <a href="screenshots/mobile-task-rows-compact-loopflow-dark.png">Mobile rows</a> · <a href="screenshots/desktop-settings-window-loopflow-dark.png">Theme cards</a> · <a href="screenshots/desktop-work-wide-loopflow-dark.png">Desktop Work</a></p>
+  <figure>
+    <img src="screenshots/desktop-chat-terminal-prompt-loopflow-dark.png" alt="Desktop Chat Waiting in terminal banner in Loopflow Dark" width="420">
+    <img src="screenshots/mobile-task-rows-compact-loopflow-dark.png" alt="Mobile Task rows in Loopflow Dark" width="210">
+    <figcaption>Left: Chat banner reads <code>Permission · Allow the tests to run?</code> without a <code>Blocked · </code> prefix. Right: Mobile rows show Run status only.</figcaption>
+  </figure>
+  <figure>
+    <img src="screenshots/desktop-settings-window-loopflow-dark.png" alt="Desktop Settings Appearance ThemeCard swatches in Loopflow Dark" width="420">
+    <img src="screenshots/desktop-work-wide-loopflow-dark.png" alt="Desktop Work window with StatusDot in Loopflow Dark" width="420">
+    <figcaption>Left: <code>ThemeCard</code> swatches read <code>Working  Waiting  Failed</code>. Right: Desktop Work sidebar uses hollow <code>StatusDot</code> beside <code>Resume after sleep</code>.</figcaption>
+  </figure>
+</section>
+
+<section data-panel="theme:light">
+  <p><strong>Loopflow Light</strong> — <a href="screenshots/desktop-chat-terminal-prompt-loopflow-light.png">Chat banner</a> · <a href="screenshots/mobile-task-rows-compact-loopflow-light.png">Mobile rows</a> · <a href="screenshots/desktop-settings-window-loopflow-light.png">Theme cards</a> · <a href="screenshots/desktop-work-wide-loopflow-light.png">Desktop Work</a></p>
+  <figure>
+    <img src="screenshots/desktop-chat-terminal-prompt-loopflow-light.png" alt="Desktop Chat Waiting in terminal banner in Loopflow Light" width="420">
+    <img src="screenshots/mobile-task-rows-compact-loopflow-light.png" alt="Mobile Task rows in Loopflow Light" width="210">
+    <figcaption>Loopflow Light: banner contrast, warning amber on <code>LOO-2 Waiting</code>, and neutral secondary ink on <code>Working</code> / <code>Unavailable</code>.</figcaption>
+  </figure>
+  <figure>
+    <img src="screenshots/desktop-settings-window-loopflow-light.png" alt="Desktop Settings Appearance ThemeCard swatches in Loopflow Light" width="420">
+    <img src="screenshots/desktop-work-wide-loopflow-light.png" alt="Desktop Work window with StatusDot in Loopflow Light" width="420">
+    <figcaption>Loopflow Light: <code>ThemeCard</code> swatches and full Desktop Work layout alignment.</figcaption>
+  </figure>
+</section>
+
+<section data-panel="theme:terracotta">
+  <p><strong>Terracotta</strong> — <a href="screenshots/desktop-chat-terminal-prompt-terracotta.png">Chat banner</a> · <a href="screenshots/mobile-task-rows-compact-terracotta.png">Mobile rows</a> · <a href="screenshots/desktop-settings-window-terracotta.png">Theme cards</a> · <a href="screenshots/desktop-work-wide-terracotta.png">Desktop Work</a></p>
+  <figure>
+    <img src="screenshots/desktop-chat-terminal-prompt-terracotta.png" alt="Desktop Chat Waiting in terminal banner in Terracotta" width="420">
+    <img src="screenshots/mobile-task-rows-compact-terracotta.png" alt="Mobile Task rows in Terracotta" width="210">
+    <figcaption>Terracotta: warm palette contrast on the terminal prompt banner and Mobile Task rows.</figcaption>
+  </figure>
+  <figure>
+    <img src="screenshots/desktop-settings-window-terracotta.png" alt="Desktop Settings Appearance ThemeCard swatches in Terracotta" width="420">
+    <img src="screenshots/desktop-work-wide-terracotta.png" alt="Desktop Work window with StatusDot in Terracotta" width="420">
+    <figcaption>Terracotta: Appearance swatch cards and Desktop Work pane framing.</figcaption>
+  </figure>
+</section>
+
+<h2>How it works</h2>
+
+<p><code>ProgramStatusState</code> is reduced to its six wire cases, and <code>ProgramStatusRecords.blockedPrompt</code> replaces the multi-state <code>summary</code> / <code>displayText</code> / <code>label</code> chain. <code>WorkSessionDeckStore.waitingInTerminal(for:)</code> reads that single property.</p>
+
+<lf-diff path="swift/Loopflow/Models/ProgramStatus.swift" lines="50-70">
+  <lf-note line="55">Only newest <code>.blocked</code> records reach UI; <code>.done</code>, <code>.working</code>, <code>.idle</code>, <code>.error</code>, and <code>.clear</code> return <code>nil</code>.</lf-note>
+  <lf-note line="61">Unicode format and control scalars are stripped from untrusted OSC 7501 text before checking emptiness or joining.</lf-note>
+  <lf-note line="66">Bare blocked reports keep a visible fallback so the banner and Open TUI action still appear.</lf-note>
+</lf-diff>
+
+<lf-diff path="swift/LoopflowMac/Work/WorkSessionDeckView.swift" lines="100-108"></lf-diff>
+
+<p>On Mobile, <code>TaskRowStatus</code> collapses from a struct with a <code>Source</code> tag and five constructors (including dead <code>.program</code>, <code>.lifecycle</code>, and <code>.unread</code>) into a three-case enum, and <code>TaskRow</code> drops unused Desktop-only parameters.</p>
+
+<lf-diff path="swift/Loopflow/Design/TaskRow.swift" lines="1-36">
+  <lf-note line="5">Sole source for Task rows: Rust <code>WorkExecutionStatus</code>, pending creation state, or an unread Machine explanation.</lf-note>
+</lf-diff>
+
+<p>With <code>StatusMark(status:)</code> gone, the <code>StatusMark</code> phrase view had no remaining callers and was deleted along with <code>WorkTone.running</code>, <code>WorkTone.done</code>, <code>WorkTone.isQuiet</code>, <code>TaskState</code>, <code>SessionRecord.statusLabel</code>, and <code>SessionAvailability.label</code>. <code>StatusDot</code> is now the sole status mark in <code>LoopflowDesign</code>, and <code>ThemeCard</code> swatches match Run status wording.</p>
+
+<lf-file path="swift/LoopflowDesign/Signals/StatusDot.swift" lines="1-31"></lf-file>
+
+<lf-diff path="swift/LoopflowMac/Views/ThemeChooser.swift" lines="186-196"></lf-diff>
+
+<h3>Contracts future work builds on</h3>
+
+<table>
+<thead><tr><th>Type / surface</th><th>Current contract</th><th>Wire / schema impact</th></tr></thead>
+<tbody>
+<tr><td><code>ProgramStatusState</code></td><td>Wire-only 6-case enum (<code>idle / working / done / blocked / error / clear</code>). No Swift display words or tones.</td><td>Unchanged (OSC 7501).</td></tr>
+<tr><td><code>ProgramStatusRecords.blockedPrompt</code></td><td>Single <code>String?</code> for <code>SessionChatView</code>'s Waiting in terminal banner.</td><td>Client-only derived property.</td></tr>
+<tr><td><code>TaskRowStatus</code></td><td>3-case enum: <code>.execution</code>, <code>.pending</code>, <code>.unavailable</code>. Used by Mobile rows.</td><td>Client-only; reads <code>WorkExecution</code>.</td></tr>
+<tr><td><code>StatusDot</code> &amp; <code>WorkTone</code></td><td><code>StatusDot</code> is the only status mark; <code>WorkTone</code> keeps <code>available / warning / failure / stopped / neutral</code>.</td><td>None.</td></tr>
+</tbody>
+</table>
+
+<h2>Trade-offs &amp; security</h2>
+
+<ul>
+<li><strong>Delete vs. relabel:</strong> <code>ProgramStatusState.done.label</code> had already been renamed to <code>"Finished"</code> in an earlier PR, but <code>"Finished"</code> collided with Rust's Run action sentence (<code>Finished; complete the Task</code>) and kept a dead row vocabulary alive. Deleting the Swift display mappings prevents regression.</li>
+<li><strong>Bare blocked fallback sentence:</strong> Kept <code>"Open the terminal to respond."</code> above <strong>Open TUI</strong> so <code>blockedPrompt</code> stays a plain <code>String?</code>. A sentence-less banner is a clean, reversible alternative if bare blocked reports feel repetitive.</li>
+<li><strong>OSC 7501 reducer retention &amp; wire mirror:</strong> <code>ProgramStatusReducer</code> continues holding <code>.done</code> / <code>.error</code> until interaction (while <code>.exit</code> / <code>.prompt</code> clear <code>.blocked</code>), and <code>SessionRecord.programStatus</code> stays on the wire for external hosts implementing Rex Program Status 0.2.</li>
+<li><strong>Security &amp; review scope:</strong> Terminal escape sequences are untrusted subprocess output; <code>blockedPrompt</code> strips Unicode format and control scalars and renders via <code>Text(verbatim:)</code> (covered in <code>ProgramStatusTests</code>). Neither <code>lf security-review</code> nor <code>lf tech-review</code> is needed — no auth, secrets, outbound data, schema, or wire contract changes.</li>
+</ul>
+
+<h2>Fixed here</h2>
+
+<ul>
+<li>Restored the <code>**Status marks:**</code> bold lead-in on <code>DESIGN.md:142</code> (<code>2be884f5d</code>) to match sibling bullets in the Signals list.</li>
+<li>Updated <code>.lf/scratch/tour.yaml</code> to <code>2be884f5d</code> with an accurate reading order and refreshed PR #2276 title and body via <code>lf publish</code> so the PR accurately reflects verified Swift tests, screenshots, and scope.</li>
+</ul>
+
+<h2>Outside findings</h2>
+
+<lf-component name="decision" id="f1" title="1. Unify Desktop and Mobile Run status wording on WorkExecution" recommendation="File Task">
+  <p>A failed stopped Run reads <strong>Failed</strong> on Desktop (<code>WorkOutlinerView.swift:25</code>) and <strong>Stopped</strong> in failure ink on Mobile (<code>TaskRowStatus.word</code>); an idle Run is blank on Desktop and <strong>Idle</strong> on Mobile. Both read the same Rust <code>WorkExecution</code>, and <code>ThemeCard</code> now also says <strong>Failed</strong>. Moving the shared word onto <code>WorkExecution</code> in Rust (wire field, Swift mirror, DTO fixture) lets both apps delete their local mappings.</p>
+  <lf-file path="swift/LoopflowMac/Work/WorkOutlinerView.swift" lines="21-28"></lf-file>
+  <p><button type="button" data-lf='{"kind":"work.create","title":"Unify Desktop and Mobile Run status wording on WorkExecution","parent_id":"task_6dbd3b69ae1843ce9b6490696b1af255"}'>File Task under LOO-1149</button></p>
+  <div data-choice="q1" data-label="1. Desktop vs Mobile Run status wording">
+    <p>How should a failed stopped Run read across Desktop and Mobile?</p>
+    <button type="button" data-value="1a">1a. File Task: standardize on Failed (and blank/Idle decision in Rust)</button>
+    <button type="button" data-value="1b">1b. File Task: standardize on Stopped in failure ink</button>
+    <button type="button" data-value="1c">1c. Drop: keep the current Desktop/Mobile split</button>
+  </div>
+</lf-component>
+
+<lf-component name="decision" id="f2" title="2. Retire CLI SelectionState Available/Busy and align docs/surfaces.md (LOO-1149)" recommendation="File Task">
+  <p>Two CLI/doc twins of the retired Swift vocabulary remain under parent <code>LOO-1149</code>: <code>rust/loopflow-execution/src/store/selections.rs</code> still maps <code>SelectionState::{Available, Busy, Blocked, Error}</code> (used by <code>waves.rs</code> filters), and <code>docs/surfaces.md:1447-1450</code> still says typing dismisses finished and error reports that no Desktop surface renders. Retiring them changes <code>lf</code> filter behavior and clarifies what OSC 7501 promises a person.</p>
+  <p><button type="button" data-lf='{"kind":"work.create","title":"Retire CLI SelectionState Available/Busy and align OSC 7501 surface docs","parent_id":"task_6dbd3b69ae1843ce9b6490696b1af255"}'>File bundled Task under LOO-1149</button></p>
+  <div data-choice="q2" data-label="2. CLI SelectionState and OSC 7501 docs">
+    <p>How should the remaining CLI vocabulary and OSC 7501 surface docs be handled?</p>
+    <button type="button" data-value="2a">2a. File one bundled Task under LOO-1149</button>
+    <button type="button" data-value="2b">2b. Leave tracked on LOO-1149 without a separate child Task</button>
+    <button type="button" data-value="2c">2c. Drop</button>
+  </div>
+</lf-component>
+
+<h3>Dropped (no action)</h3>
+<ul>
+<li><strong>Bare blocked fallback wording:</strong> <code>"Open the terminal to respond."</code> above <strong>Open TUI</strong> is reversible and keeps <code>blockedPrompt</code> a plain <code>String?</code>.</li>
+<li><strong>Remote-Machine blocked banner:</strong> <code>SessionRecord.programStatus</code> has no Swift reader yet; no observed cross-Machine prompt case warrants wiring it now.</li>
+<li><strong>Mobile refused-creation hint duplication:</strong> Refused creation rows show the reason below the row and as the status word's accessibility hint; harmless.</li>
+<li><strong>Dual OSC 7501 reducers:</strong> Swift <code>ProgramStatusReducer</code> and Rust <code>loopflow-terminal</code> serve separate transports; retaining <code>.done</code> / <code>.error</code> until interaction stays for external hosts.</li>
+</ul>

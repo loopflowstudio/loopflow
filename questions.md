@@ -111,3 +111,7 @@ Use a copied debug CLI and disposable private homes. Run the two shell checklist
 ## Publication after sync with b104404262
 
 Use the shared-plan upgrade procedure from #2203 before stopping the original pair. The held server refuses plan sync and config declarations. Run the settings source checks after resume. Distinguish unexpected launches after the switch from the requested restart in C.2.2.
+
+## Sync onto 455993f73
+
+Treat `lf server restart` under a hold as a replacement in the same mode. The new instance skips the login-shell and file-access probes and the PR resync worker. Exact release and revision installs pass the hold to the selected candidate's promotion. Main's lazy history creation applies to normal starts too.

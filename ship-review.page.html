@@ -1,18 +1,25 @@
 <h1>Verify both stores before either Machine resumes</h1>
-<p><a href="https://github.com/loopflowstudio/loopflow/pull/2192">PR #2192</a> · <code>c9f9ace4dd</code> against <code>3c1def20e6</code> · <strong>Advance to review with auto off.</strong></p>
-<p>A held server can report <code>ready</code>. It answers local verification reads while recovery, retention, tracker delivery and Hub sync stay off across restarts. <strong>The first resume ends paired rollback.</strong> Workers can send requests before the new server reports readiness. Restoring two local backups cannot undo a delivery.</p>
+<p><a href="https://github.com/loopflowstudio/loopflow/pull/2192">PR #2192</a> · <code>ec3ab42137</code> against <code>b104404262</code> · <strong>Advance to review with auto off.</strong></p>
+<p>In the first 95 seconds of an earlier unheld rehearsal, mini-heart attempted 722 queued tracker actions. The laptop tried to restart Runs. Neither needed a client request. A verification hold lets you inspect the migrated store through two server starts while recovery, retention, tracker delivery and Hub sync stay off.</p>
+<p><strong>Keep both Machines held until both pass verification and the writer checks.</strong> Wait for explicit approval. The first resume ends paired rollback. Workers can send requests before the new server reports readiness, and restoring local files cannot undo a delivery.</p>
 
 <h2>How to recognize a hold</h2>
-<p>On an already held test home, run <code>lf machine doctor --json | jq -r '.checks[] | [.name,.status] | @tsv'</code>. Expect <code>store</code> to be <code>ok</code> and <code>verification-hold</code> to be <code>warn</code>. Doctor reads the home directly. Check the actual listener too. The disposable fixture returned this refusal.</p>
+<p>A held server can report <code>ready</code>. On a held disposable home, check the marker and the store with this command.</p>
+<pre>lf machine doctor --json | jq -r '.checks[] | [.name,.status] | @tsv'</pre>
+<p>Expect <code>store</code> to be <code>ok</code> and <code>verification-hold</code> to be <code>warn</code>. The disposable fixture returned this refusal.</p>
 <pre>$ lf ready --subscribe --json
 Error: This Machine is held for store verification. Run `lf server resume` to start it.</pre>
-<p>Leave the hold in place. For cutover use the bounded subscription probe in <a href="https://github.com/loopflowstudio/loopflow/blob/c9f9ace4dd/docs/dev/cutover-verification.md#confirm-the-hold-without-writing">C.2.2</a>. It checks the digest and revision and closes on an unexpected reply. There is no test write.</p>
+<p>The CLI can refuse a command locally. To test the listener itself, use the bounded subscription probe in <a href="https://github.com/loopflowstudio/loopflow/blob/ec3ab42137b1df34359809be8389e3dd64ad2648/docs/dev/cutover-verification.md#confirm-the-hold-without-writing">C.2.2</a>. It checks the digest and revision and closes on an unexpected reply. It never submits a write.</p>
+<details><summary>What the socket must return</summary>
+<lf-file path="docs/dev/cutover-verification.md" lines="383-390">
+<lf-note line="389">The candidate must refuse this subscription with both the expected code and the recovery command.</lf-note>
+</lf-file></details>
 <table>
 <thead><tr><th>Action</th><th>What happens</th></tr></thead>
 <tbody>
 <tr><td><code>lf server hold</code></td><td>A running server is replaced. A stopped server stays down. A stale socket alone cannot trigger a start. Repeating the hold keeps the instance.</td></tr>
 <tr><td><code>lf install --hold</code> or <code>lf install promote --hold</code></td><td>Drain the server and place the marker before migration. Start from a settled install. Failure after placement leaves the Machine held and Desktop closed. Private installs reject the flag.</td></tr>
-<tr><td>While held</td><td>Work, Session and Machine lists remain readable. Peers appear unreachable with reason <code>held for store verification</code>. Writes, subscriptions, peer operations, harness discovery and plan sync are refused.</td></tr>
+<tr><td>While held</td><td>One-shot Work, unfinished Session and Machine lists remain readable. Peers appear unreachable with reason <code>held for store verification</code>. Writes, subscriptions, peer operations, harness discovery and plan sync are refused.</td></tr>
 <tr><td><code>lf server resume</code></td><td>Remove the hold and ensure normal service, even from stopped. A second resume preserves an already running normal instance.</td></tr>
 </tbody>
 </table>
@@ -31,10 +38,10 @@ Error: This Machine is held for store verification. Run `lf server resume` to st
 <div>
 <section data-panel="path:install">
 <h3>Call the reviewed candidate directly</h3>
-<p>The released <code>a9c2ac935</code> installer used its embedded script for stable and preview. Dev chose a main build. The fixture showed that all three passed <code>LF_INSTALL_HOLD=1</code> along. None pinned the candidate. Only a supporting build honors the variable. Other install subcommands reject an explicit <code>--hold</code> and ignore the inherited variable.</p>
-<lf-file path="docs/dev/cutover-verification.md" lines="170-183">
-<lf-note line="170">Read the protocol from this build. Compare the listening server against this revision and the staged executable digest.</lf-note>
-<lf-note line="175">On macOS the server runs the matching app helper. Linux uses the staged CLI.</lf-note>
+<p>The released <code>a9c2ac935</code> installer used its embedded script for stable and preview. Dev chose a main build. In the fixture, all three passed <code>LF_INSTALL_HOLD=1</code> to the candidate. None pinned the candidate. Only a supporting build honors the variable. A supporting CLI accepts the flag for stream updates and promotion. Other install subcommands reject an explicit <code>--hold</code> and ignore the inherited variable.</p>
+<lf-file path="docs/dev/cutover-verification.md" lines="176-189">
+<lf-note line="176">Read the protocol from this build. Compare the listening server against this revision and the staged executable digest.</lf-note>
+<lf-note line="181">On macOS the server runs the matching app helper. Linux uses the staged CLI.</lf-note>
 </lf-file>
 <details><summary>How the released handoff reaches the candidate</summary>
 <lf-diff path="rust/loopflow/src/lf/mod.rs" lines="207-228">
@@ -42,14 +49,14 @@ Error: This Machine is held for store verification. Run `lf server resume` to st
 </lf-diff></details>
 </section>
 <section data-panel="path:hold">
-<h3>The Machine home remembers the decision</h3>
-<p>A one-time no-start flag would leave gaps for launchd, systemd, Desktop or a peer connection to start a normal server. The installer holds registration and admission while it drains the server and selects the build. The marker beside <code>loopflow.db</code> survives a reboot.</p>
-<lf-diff path="rust/loopflow/src/lf/commands/install.rs" lines="2415-2429">
-<lf-note line="2417">Take the requested hold even when the planning epoch stays the same.</lf-note>
-<lf-note line="2428">An older executable could ignore the marker if restarted during recovery.</lf-note>
+<h3>The hold persists across restarts</h3>
+<p>A one-time no-start flag would leave gaps for launchd, systemd, Desktop or a peer connection to start a normal server. The installer holds registration and admission while it drains the server and selects the build. The <code>verification-hold</code> file beside <code>loopflow.db</code> records <code>held_at</code> as an RFC 3339 timestamp in JSON. It survives a reboot.</p>
+<lf-diff path="rust/loopflow/src/lf/commands/install.rs" lines="2442-2456">
+<lf-note line="2444">Take the requested hold even when the planning epoch stays the same.</lf-note>
+<lf-note line="2455">An older executable could ignore the marker if restarted during recovery.</lf-note>
 </lf-diff>
 <lf-file path="rust/loopflow-execution/src/installation/server.rs" lines="25-43">
-<lf-note line="34">Presence controls startup. Doctor reports a broken timestamp without releasing the hold.</lf-note>
+<lf-note line="34">Presence controls startup. Doctor fails on a truncated marker while startup still honors the hold.</lf-note>
 </lf-file>
 <details><summary>Failure during migration</summary>
 <lf-file path="rust/loopflow/src/lf/commands/install/epoch_fence_tests.rs" lines="452-458"></lf-file>
@@ -59,11 +66,11 @@ Error: This Machine is held for store verification. Run `lf server resume` to st
 </section>
 <section data-panel="path:boot">
 <h3>Choose the mode before touching the socket</h3>
-<p>Only the owner can use the local Unix socket. Held startup skips shell capture, transcript watching, terminal adoption, maintenance, public name changes and browser and mobile listeners. No recovery, tracker watch or Hub exchange starts.</p>
+<p>The local Unix socket has mode <code>0600</code>. Held startup skips shell capture, transcript watching, terminal adoption, maintenance, public name changes and browser and mobile listeners. No recovery, tracker watch or Hub exchange starts.</p>
 <lf-file path="rust/loopflow/src/server/service.rs" lines="364-377" changes="inline">
 <lf-note line="372">Only normal startup takes a login environment snapshot.</lf-note>
 </lf-file>
-<lf-diff path="rust/loopflow/src/server/service.rs" lines="390-411">
+<lf-diff path="rust/loopflow/src/server/service.rs" lines="385-411">
 <lf-note line="409">The held branch constructs the server without a terminal registry or sync worker.</lf-note>
 </lf-diff>
 </section>
@@ -78,10 +85,10 @@ Error: This Machine is held for store verification. Run `lf server resume` to st
 </lf-diff>
 <details><summary>Which requests qualify</summary>
 <lf-file path="rust/loopflow/src/server/service.rs" lines="922-949">
-<lf-note line="938">Only unfinished Session inventory qualifies.</lf-note>
+<lf-note line="939">Only unfinished Session inventory qualifies.</lf-note>
 </lf-file></details>
 <lf-diff path="rust/loopflow/src/lf/commands/doctor.rs" lines="446-455">
-<lf-note line="450">The concept review caught a false success on a private home. A held reader cannot finish a pending migration.</lf-note>
+<lf-note line="450">Doctor fails when a held private home still needs a migration. Ordinary private reads can advance it.</lf-note>
 </lf-diff>
 </section>
 <section data-panel="path:history">
@@ -99,36 +106,59 @@ Error: This Machine is held for store verification. Run `lf server resume` to st
 <h3>Two starts, two different kinds of evidence</h3>
 <p>The seeded test watched SQLite data versions for both files across cold starts, checked version 6 history byte for byte and probed for SSH and login shell calls. It removed synthetic Runs and tracker actions before testing resume. The normal instance accepted a rename.</p>
 <lf-file path="rust/loopflow/tests/served_reads.rs" lines="3936-3951">
-<lf-note line="3944">Resume proves that normal writes return. This fixture deliberately avoids real recovery and delivery.</lf-note>
+<lf-note line="3951">Resume proves that normal writes return. This fixture deliberately avoids real recovery and delivery.</lf-note>
 </lf-file>
-<p>Separately, a synthetic 158 → 166 replay kept the pending tracker action and converted the creation receipt. Doctor failed at 165 and named the missing migration. At 166 two held starts preserved the database hash and left history absent. Deliberately changing a receipt, action or Work edge broke the comparison or integrity checks.</p>
-<pre>166|fresh_reopened_checkpoint_generation
-broken_parent_paths|0
-broken_successor_paths|0
-duplicate_standing_primary_runs|0
-unmigrated_task_create_receipts|0
-Snapshot comparison passed</pre>
+<p>Separately, a synthetic 158 → 166 replay kept the pending tracker action and converted the creation receipt. At 165, Doctor failed and named the missing migration, <code>fresh_reopened_checkpoint_generation</code>. At 166 two held starts preserved the database hash and left history absent. Deliberately changing a receipt, action or Work edge broke the comparison or integrity checks.</p>
+<p>The replay on the published branch used protocol 36. Read the revision from each staged candidate. The hash below covers the synthetic store only.</p>
+<pre>receipts [('work.create',)]
+queued actions (1,)
+{'kind': 'unreachable', 'last_seen_at': 1, 'reason': 'held for store verification'}
+158 to 166 held through two starts, same hashes {'loopflow.db': '023a7ff4e6eef1'}</pre>
 </section>
 </div>
 </div>
 
 <h2>What still has to happen on both Machines</h2>
-<p>In the earlier unheld rehearsal, mini-heart attempted 722 tracker actions in the first 95 seconds. The laptop tried to restart Runs. Those observations explain the hold. Collect fresh counts on the day. A recorded PID alone cannot tell which Runs will restart.</p>
 <ol>
-<li><strong>Before promotion</strong>, freeze launches, drain writers and verify <a href="https://github.com/loopflowstudio/loopflow/blob/c9f9ace4dd/docs/dev/cutover-rollback.md">paired rollback bundles</a> including history. Record open Sessions, Runs, checkpoints, terminals, pending deliveries and history version. Check <code>machine.public</code> because a missing key clears the stored name on normal boot.</li>
-<li><strong>While held</strong>, use <code>lf install server</code> if the selected server is down. Complete the <a href="https://github.com/loopflowstudio/loopflow/blob/c9f9ace4dd/docs/dev/cutover-writers.md#5-verify-the-promoted-build-under-the-hold">writer inventory</a> and <a href="https://github.com/loopflowstudio/loopflow/blob/c9f9ace4dd/docs/dev/cutover-verification.md#3-held-verification-pass-c22">store verification</a> on each Machine. Compare receipts and deliveries against the snapshot, check the ledger and repeat the reads after a restart. Compare both databases and nonempty WAL files to the post-promotion baseline. Both Machines had history. Unexpected missing or empty history stops the cutover even if Work lists succeed.</li>
-<li><strong>Only after both pass and approval is given</strong>, resume the Hub first, then the spoke. Check the changed instance, digest and revision on each. Require <code>store</code>, <code>lf-binaries</code> and <code>strays</code> to report <code>ok</code> with no hold warning. Verify convergence before reopening Desktop.</li>
+<li><strong>Before either stops</strong>, record the installed builds and schedules. Pause edits and <a href="https://github.com/loopflowstudio/loopflow/blob/ec3ab42137b1df34359809be8389e3dd64ad2648/docs/work.md#before-upgrading-a-shared-plan">finish shared plan uploads</a> on the original builds, including spokes and rentals. The Hub cannot identify a sender that missed a reply. If pairing or sync is uncertain, preserve both stores and stop. The held server refuses sync.</li>
+<li><strong>Before promotion</strong>, freeze launches, drain writers and verify <a href="https://github.com/loopflowstudio/loopflow/blob/ec3ab42137b1df34359809be8389e3dd64ad2648/docs/dev/cutover-rollback.md">paired rollback bundles</a> including history. Collect <a href="https://github.com/loopflowstudio/loopflow/blob/ec3ab42137b1df34359809be8389e3dd64ad2648/docs/dev/cutover-verification.md#read-day-of-counts">day-of counts</a> of open Sessions, Runs, checkpoints, terminals and pending deliveries. Record the history version. Preserve <code>machine.public</code> because a missing key clears the stored name on normal boot.</li>
+<li><strong>After promotion</strong>, stop on an unexpected launch. Take a baseline of both databases and nonempty WAL files. Use <code>lf install server</code> under the hold if down. Complete the <a href="https://github.com/loopflowstudio/loopflow/blob/ec3ab42137b1df34359809be8389e3dd64ad2648/docs/dev/cutover-writers.md#5-verify-the-promoted-build-under-the-hold">writer inventory</a> and <a href="https://github.com/loopflowstudio/loopflow/blob/ec3ab42137b1df34359809be8389e3dd64ad2648/docs/dev/cutover-verification.md#3-held-verification-pass-c22">C.2.2</a> on each Machine. Check the ledger against the candidate, compare deliveries and receipts in both directions, and repeat the day-of counts. Both Machines had history. Missing or empty history stops this cutover even if Work lists succeed.</li>
+<li><strong>During the requested restart</strong>, a supervisor may replace the verified process. In the writer shell require a different instance with the staged digest, socket and revision. Repeat Doctor and the inventory. In the original shell repeat the socket probe and reads, stop the verified server and compare hashes against the original baseline.</li>
+<li><strong>After approval</strong>, resume the Hub first, then the spoke. Check the new instance on each. Require <code>store</code>, <code>lf-binaries</code> and <code>strays</code> to report <code>ok</code> with no hold warning. Check settings sources and convergence before reopening Desktop. Keep schedules frozen through retirement of both bundles.</li>
 </ol>
-<p><strong>Recovery can run with auto off.</strong> After resume the watcher checks changes and wakes at least once a minute. Eligible dead carriers can restart immediately, with retries backing off from one to 30 minutes and stopping after five attempts without progress. Checkpoints stay parked. Dead agents can leave interactive Sessions open. Attended manual Work can restart a lost conversation. Quitting intentionally keeps it down.</p>
-<p><strong>Save unsent text before draining.</strong> A server restart clears the in-memory Session draft, reading handoff and claim marker. Recovery never replays uncertain keystrokes. This review did not exercise Desktop draft restoration.</p>
+<details><summary>How the writer shell rejects a missed restart</summary>
+<lf-file path="docs/dev/cutover-verification.md" lines="405-418">
+<lf-note line="407">QA confirmed that reusing the old instance fails this check.</lf-note>
+<lf-note line="418">Keep the baseline in the original shell across both starts.</lf-note>
+</lf-file></details>
+
+<h2>What resume can change</h2>
+<p><strong>Recovery can run with auto off.</strong> The watcher checks store changes and wakes at least once a minute after resume. A recorded PID alone cannot establish restart eligibility. Eligible dead carriers can restart immediately, with retries backing off from one to 30 minutes and stopping after five attempts without progress. Checkpoints stay parked. Dead agents can leave interactive Sessions open. Attended manual Work can restart a lost conversation. Quitting intentionally keeps it down.</p>
+<p><strong>Save unsent text before draining.</strong> A server restart clears the in-memory Session draft, reading handoff and claim marker. This review did not exercise Desktop draft restoration.</p>
 <details><summary>Where the server stores a shared draft</summary>
 <lf-file path="rust/loopflow/src/server/README.md" lines="211-215"></lf-file>
 </details>
 
-<h2>Security and evidence limits</h2>
-<p>Older builds, installers and direct SQLite writers can bypass the marker. Held Doctor skips external diagnostics, including process inspection. Match open database handles and processes manually. Keep schedules frozen. A failure before resume calls for the paired restore procedure.</p>
-<p>Consider <code>lf security-review</code> for installer handoff and outbound access after resume. An <code>lf arch-map</code> of startup, admission and store readers would help the Step 6 review. The feature leaves wire compatibility intact, so existing clients can see a ready server while their requests fail.</p>
-<p>QA used disposable homes, synthetic data and stubbed installers. After syncing the independent history reader, the CLI walks were repeated at the published revision. Concurrent reads preserved hashes through missing, empty and populated version 6 history. The real-size migrated CLI rehearsal, supervisor restarts and paired recovery remain with <a href="https://linear.app/loopflow/issue/LOO-1279/step-6-coordinated-minor-version-cutover-rehearsal-laptop-mini-heart">Step 6 · LOO-1279</a>. No live install, promotion, service change or cutover took place.</p>
+<h2>What the fixtures established</h2>
+<p>Concept review flagged conflicting restart instructions. The published writer guide now separates the immediate freeze check from the requested restart. QA ran both shell checklists on disposable homes with a private owner-lock scan. The candidate server on a synthetic store stayed idle for the original 95-second window with no observed commit. A separate concurrent read exercise preserved hashes across absent, empty and initialized version 6 history.</p>
+<p>Two CI failures came from fixtures observing startup too early. Both changes keep the original production behavior.</p>
+<details><summary>Hub publication waits for identity on first connection and reconnect</summary>
+<p>A server can answer status before its greeting includes the Machine identity. The publication tests now wait for that identity. Both publication scenarios passed locally on the synced branch.</p>
+<lf-diff path="rust/loopflow/tests/machine_commands.rs" lines="2764-2767">
+<lf-note line="2767">Use the same identity check again after restarting mini.</lf-note>
+</lf-diff>
+<lf-file path="rust/loopflow/tests/machine_commands.rs" lines="9648-9656"></lf-file>
+</details>
+<details><summary>Simulator scrollback waits for the renderer to match the grid</summary>
+<p>The offscreen terminal reported 12 visible rows for a 38-row layout. The test now draws frames and waits for the scrollbar before sending text. The five-second deadline stays in place. Only the test fixture changed. It compiled locally. CI owns execution of both revised scrollback tests.</p>
+<lf-diff path="swift/LoopflowiOSTests/SessionTerminalTests.swift" lines="165-180">
+<lf-note line="177">The visible row count must agree with the fitted grid before input starts.</lf-note>
+</lf-diff>
+</details>
+
+<h2>Security and limits</h2>
+<p>Older builds, installers and direct SQLite writers can bypass the marker. Held Doctor skips external diagnostics. Inspect open handles and processes manually. Consider <code>lf security-review</code> for installer handoff, local socket admission and outbound traffic after resume. An <code>lf arch-map</code> of startup and store access would help coordinate the Step 6 review.</p>
+<p>Install tests used stubs. No live installation, promotion, service change or cutover took place. The real-size migrated CLI rehearsal, full process inventories and paired recovery belong to <a href="https://linear.app/loopflow/issue/LOO-1279/step-6-coordinated-minor-version-cutover-rehearsal-laptop-mini-heart">Step 6 · LOO-1279</a>. Keep the existing cutover work open for those checks.</p>
 
 <h2>Proposed follow-ups</h2>
 <lf-component name="decision" id="ordinary-upgrades" title="1. Protect ordinary upgrades when the planning epoch stays the same" recommendation="File Task">

@@ -1076,20 +1076,35 @@ button.lf-btn-quiet[aria-pressed="true"] {
 <body>
 <main class="lf-page">
 <h1>Verify both stores before either Machine resumes</h1>
-<p><a href="https://github.com/loopflowstudio/loopflow/pull/2192">PR #2192</a> · <code>c9f9ace4dd</code> against <code>3c1def20e6</code> · <strong>Advance to review with auto off.</strong></p>
-<p>A held server can report <code>ready</code>. It answers local verification reads while recovery, retention, tracker delivery and Hub sync stay off across restarts. <strong>The first resume ends paired rollback.</strong> Workers can send requests before the new server reports readiness. Restoring two local backups cannot undo a delivery.</p>
+<p><a href="https://github.com/loopflowstudio/loopflow/pull/2192">PR #2192</a> · <code>ec3ab42137</code> against <code>b104404262</code> · <strong>Advance to review with auto off.</strong></p>
+<p>In the first 95 seconds of an earlier unheld rehearsal, mini-heart attempted 722 queued tracker actions. The laptop tried to restart Runs. Neither needed a client request. A verification hold lets you inspect the migrated store through two server starts while recovery, retention, tracker delivery and Hub sync stay off.</p>
+<p><strong>Keep both Machines held until both pass verification and the writer checks.</strong> Wait for explicit approval. The first resume ends paired rollback. Workers can send requests before the new server reports readiness, and restoring local files cannot undo a delivery.</p>
 
 <h2>How to recognize a hold</h2>
-<p>On an already held test home, run <code>lf machine doctor --json | jq -r '.checks[] | [.name,.status] | @tsv'</code>. Expect <code>store</code> to be <code>ok</code> and <code>verification-hold</code> to be <code>warn</code>. Doctor reads the home directly. Check the actual listener too. The disposable fixture returned this refusal.</p>
+<p>A held server can report <code>ready</code>. On a held disposable home, check the marker and the store with this command.</p>
+<pre>lf machine doctor --json | jq -r '.checks[] | [.name,.status] | @tsv'</pre>
+<p>Expect <code>store</code> to be <code>ok</code> and <code>verification-hold</code> to be <code>warn</code>. The disposable fixture returned this refusal.</p>
 <pre>$ lf ready --subscribe --json
 Error: This Machine is held for store verification. Run `lf server resume` to start it.</pre>
-<p>Leave the hold in place. For cutover use the bounded subscription probe in <a href="https://github.com/loopflowstudio/loopflow/blob/c9f9ace4dd/docs/dev/cutover-verification.md#confirm-the-hold-without-writing">C.2.2</a>. It checks the digest and revision and closes on an unexpected reply. There is no test write.</p>
+<p>The CLI can refuse a command locally. To test the listener itself, use the bounded subscription probe in <a href="https://github.com/loopflowstudio/loopflow/blob/ec3ab42137b1df34359809be8389e3dd64ad2648/docs/dev/cutover-verification.md#confirm-the-hold-without-writing">C.2.2</a>. It checks the digest and revision and closes on an unexpected reply. It never submits a write.</p>
+<details><summary>What the socket must return</summary>
+<div class="lf-codeblock" data-path="docs/dev/cutover-verification.md"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">docs/dev/cutover-verification.md</span><span class="lf-codeblock-range">:383-390</span></span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="383"><td class="lf-ln lf-ln-single">383</td><td>    welcome = ask(type=&quot;hello&quot;, revision=revision, min_revision=revision,</td></tr>
+<tr class="lf-code-row" data-line="384"><td class="lf-ln lf-ln-single">384</td><td>                  client=dict(kind=&quot;cli&quot;, platform=sys.platform, name=&quot;verify&quot;, version=&quot;1&quot;))</td></tr>
+<tr class="lf-code-row" data-line="385"><td class="lf-ln lf-ln-single">385</td><td>    if (welcome.get(&quot;type&quot;), welcome.get(&quot;revision&quot;), welcome.get(&quot;executable_sha256&quot;)) != (&quot;welcome&quot;, revision, digest):</td></tr>
+<tr class="lf-code-row" data-line="386"><td class="lf-ln lf-ln-single">386</td><td>        raise SystemExit(&quot;Unexpected server&quot;)</td></tr>
+<tr class="lf-code-row" data-line="387"><td class="lf-ln lf-ln-single">387</td><td>    reply = ask(type=&quot;subscribe&quot;, id=&quot;check&quot;, resume=None,</td></tr>
+<tr class="lf-code-row" data-line="388"><td class="lf-ln lf-ln-single">388</td><td>                operation=dict(kind=&quot;machines.state&quot;, status=None))</td></tr>
+<tr class="lf-code-row" data-line="389"><td class="lf-ln lf-ln-single">389</td><td>    if reply.get(&quot;code&quot;) != &quot;unavailable&quot; or &quot;lf server resume&quot; not in reply.get(&quot;message&quot;, &quot;&quot;):</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="2">The candidate must refuse this subscription with both the expected code and the recovery command.</td></tr>
+<tr class="lf-code-row" data-line="390"><td class="lf-ln lf-ln-single">390</td><td>        raise SystemExit(&quot;Verification hold not confirmed&quot;)</td></tr>
+</tbody></table></div></div></details>
 <table>
 <thead><tr><th>Action</th><th>What happens</th></tr></thead>
 <tbody>
 <tr><td><code>lf server hold</code></td><td>A running server is replaced. A stopped server stays down. A stale socket alone cannot trigger a start. Repeating the hold keeps the instance.</td></tr>
 <tr><td><code>lf install --hold</code> or <code>lf install promote --hold</code></td><td>Drain the server and place the marker before migration. Start from a settled install. Failure after placement leaves the Machine held and Desktop closed. Private installs reject the flag.</td></tr>
-<tr><td>While held</td><td>Work, Session and Machine lists remain readable. Peers appear unreachable with reason <code>held for store verification</code>. Writes, subscriptions, peer operations, harness discovery and plan sync are refused.</td></tr>
+<tr><td>While held</td><td>One-shot Work, unfinished Session and Machine lists remain readable. Peers appear unreachable with reason <code>held for store verification</code>. Writes, subscriptions, peer operations, harness discovery and plan sync are refused.</td></tr>
 <tr><td><code>lf server resume</code></td><td>Remove the hold and ensure normal service, even from stopped. A second resume preserves an already running normal instance.</td></tr>
 </tbody>
 </table>
@@ -1108,24 +1123,24 @@ Error: This Machine is held for store verification. Run `lf server resume` to st
 <div>
 <section data-panel="path:install">
 <h3>Call the reviewed candidate directly</h3>
-<p>The released <code>a9c2ac935</code> installer used its embedded script for stable and preview. Dev chose a main build. The fixture showed that all three passed <code>LF_INSTALL_HOLD=1</code> along. None pinned the candidate. Only a supporting build honors the variable. Other install subcommands reject an explicit <code>--hold</code> and ignore the inherited variable.</p>
-<div class="lf-codeblock" data-path="docs/dev/cutover-verification.md"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">docs/dev/cutover-verification.md</span><span class="lf-codeblock-range">:170-183</span></span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="170"><td class="lf-ln lf-ln-single">170</td><td>revision=$(&quot;$CANDIDATE&quot; server describe --json | jq -er &#39;.&quot;x-revision&quot;&#39;)</td></tr>
+<p>The released <code>a9c2ac935</code> installer used its embedded script for stable and preview. Dev chose a main build. In the fixture, all three passed <code>LF_INSTALL_HOLD=1</code> to the candidate. None pinned the candidate. Only a supporting build honors the variable. A supporting CLI accepts the flag for stream updates and promotion. Other install subcommands reject an explicit <code>--hold</code> and ignore the inherited variable.</p>
+<div class="lf-codeblock" data-path="docs/dev/cutover-verification.md"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">docs/dev/cutover-verification.md</span><span class="lf-codeblock-range">:176-189</span></span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="176"><td class="lf-ln lf-ln-single">176</td><td>revision=$(&quot;$CANDIDATE&quot; server describe --json | jq -er &#39;.&quot;x-revision&quot;&#39;)</td></tr>
 <tr class="lf-line-note" data-notes><td colspan="2">Read the protocol from this build. Compare the listening server against this revision and the staged executable digest.</td></tr>
-<tr class="lf-code-row" data-line="171"><td class="lf-ln lf-ln-single">171</td><td>set -- install promote --hold --cli-target &quot;$CLI_TARGET&quot; --sync-skills</td></tr>
-<tr class="lf-code-row" data-line="172"><td class="lf-ln lf-ln-single">172</td><td>expected_server=&quot;$CANDIDATE&quot;</td></tr>
-<tr class="lf-code-row" data-line="173"><td class="lf-ln lf-ln-single">173</td><td>if [ &quot;$(uname -s)&quot; = Darwin ]; then</td></tr>
-<tr class="lf-code-row" data-line="174"><td class="lf-ln lf-ln-single">174</td><td>  : &quot;${CANDIDATE_APP:?}&quot; &quot;${APP_TARGET:?}&quot;</td></tr>
-<tr class="lf-code-row" data-line="175"><td class="lf-ln lf-ln-single">175</td><td>  expected_server=&quot;$CANDIDATE_APP/Contents/MacOS/lf&quot;</td></tr>
+<tr class="lf-code-row" data-line="177"><td class="lf-ln lf-ln-single">177</td><td>set -- install promote --hold --cli-target &quot;$CLI_TARGET&quot; --sync-skills</td></tr>
+<tr class="lf-code-row" data-line="178"><td class="lf-ln lf-ln-single">178</td><td>expected_server=&quot;$CANDIDATE&quot;</td></tr>
+<tr class="lf-code-row" data-line="179"><td class="lf-ln lf-ln-single">179</td><td>if [ &quot;$(uname -s)&quot; = Darwin ]; then</td></tr>
+<tr class="lf-code-row" data-line="180"><td class="lf-ln lf-ln-single">180</td><td>  : &quot;${CANDIDATE_APP:?}&quot; &quot;${APP_TARGET:?}&quot;</td></tr>
+<tr class="lf-code-row" data-line="181"><td class="lf-ln lf-ln-single">181</td><td>  expected_server=&quot;$CANDIDATE_APP/Contents/MacOS/lf&quot;</td></tr>
 <tr class="lf-line-note" data-notes><td colspan="2">On macOS the server runs the matching app helper. Linux uses the staged CLI.</td></tr>
-<tr class="lf-code-row" data-line="176"><td class="lf-ln lf-ln-single">176</td><td>  set -- &quot;$@&quot; --app-source &quot;$CANDIDATE_APP&quot; --app-target &quot;$APP_TARGET&quot;</td></tr>
-<tr class="lf-code-row" data-line="177"><td class="lf-ln lf-ln-single">177</td><td>fi</td></tr>
-<tr class="lf-code-row" data-line="178"><td class="lf-ln lf-ln-single">178</td><td>digest=$(shasum -a 256 &quot;$expected_server&quot; | awk &#39;{print $1}&#39;)</td></tr>
-<tr class="lf-code-row" data-line="179"><td class="lf-ln lf-ln-single">179</td><td>test -n &quot;$digest&quot;</td></tr>
-<tr class="lf-code-row" data-line="180"><td class="lf-ln lf-ln-single">180</td><td>&quot;$CANDIDATE&quot; &quot;$@&quot;</td></tr>
-<tr class="lf-code-row" data-line="181"><td class="lf-ln lf-ln-single">181</td><td>test -f &quot;$HOME/.lf/verification-hold&quot;</td></tr>
-<tr class="lf-code-row" data-line="182"><td class="lf-ln lf-ln-single">182</td><td>test &quot;$(command -v lf)&quot; = &quot;$CLI_TARGET&quot;</td></tr>
-<tr class="lf-code-row" data-line="183"><td class="lf-ln lf-ln-single">183</td><td>lf machine doctor</td></tr>
+<tr class="lf-code-row" data-line="182"><td class="lf-ln lf-ln-single">182</td><td>  set -- &quot;$@&quot; --app-source &quot;$CANDIDATE_APP&quot; --app-target &quot;$APP_TARGET&quot;</td></tr>
+<tr class="lf-code-row" data-line="183"><td class="lf-ln lf-ln-single">183</td><td>fi</td></tr>
+<tr class="lf-code-row" data-line="184"><td class="lf-ln lf-ln-single">184</td><td>digest=$(shasum -a 256 &quot;$expected_server&quot; | awk &#39;{print $1}&#39;)</td></tr>
+<tr class="lf-code-row" data-line="185"><td class="lf-ln lf-ln-single">185</td><td>test -n &quot;$digest&quot;</td></tr>
+<tr class="lf-code-row" data-line="186"><td class="lf-ln lf-ln-single">186</td><td>&quot;$CANDIDATE&quot; &quot;$@&quot;</td></tr>
+<tr class="lf-code-row" data-line="187"><td class="lf-ln lf-ln-single">187</td><td>test -f &quot;$HOME/.lf/verification-hold&quot;</td></tr>
+<tr class="lf-code-row" data-line="188"><td class="lf-ln lf-ln-single">188</td><td>test &quot;$(command -v lf)&quot; = &quot;$CLI_TARGET&quot;</td></tr>
+<tr class="lf-code-row" data-line="189"><td class="lf-ln lf-ln-single">189</td><td>lf machine doctor</td></tr>
 </tbody></table></div></div>
 <details><summary>How the released handoff reaches the candidate</summary>
 <div class="lf-codeblock" data-path="rust/loopflow/src/lf/mod.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow/src/lf/mod.rs</span><span class="lf-codeblock-range">:207-228</span></span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
@@ -1159,27 +1174,27 @@ Error: This Machine is held for store verification. Run `lf server resume` to st
 </tbody></table></div></div></details>
 </section>
 <section data-panel="path:hold">
-<h3>The Machine home remembers the decision</h3>
-<p>A one-time no-start flag would leave gaps for launchd, systemd, Desktop or a peer connection to start a normal server. The installer holds registration and admission while it drains the server and selects the build. The marker beside <code>loopflow.db</code> survives a reboot.</p>
-<div class="lf-codeblock" data-path="rust/loopflow/src/lf/commands/install.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow/src/lf/commands/install.rs</span><span class="lf-codeblock-range">:2415-2429</span></span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-hunk"><td colspan="4">@@ -2382,19 +2397,35 @@ fn advance_fenced_store(</td></tr>
-<tr class="lf-add lf-code-row" data-line="2415"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">2415</td><td class="lf-sign">+</td><td>fn plan_switch_fence(receipt: &amp;mut SwitchReceipt, hold: bool) -&gt; Result&lt;Option&lt;EpochFence&gt;&gt; {</td></tr>
-<tr class="lf-add lf-code-row" data-line="2416"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">2416</td><td class="lf-sign">+</td><td>    let store = &amp;receipt.target.store;</td></tr>
-<tr class="lf-add lf-code-row" data-line="2417"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">2417</td><td class="lf-sign">+</td><td>    let held = hold.then(|| hold_installation(store)).transpose()?;</td></tr>
+<h3>The hold persists across restarts</h3>
+<p>A one-time no-start flag would leave gaps for launchd, systemd, Desktop or a peer connection to start a normal server. The installer holds registration and admission while it drains the server and selects the build. The <code>verification-hold</code> file beside <code>loopflow.db</code> records <code>held_at</code> as an RFC 3339 timestamp in JSON. It survives a reboot.</p>
+<div class="lf-codeblock" data-path="rust/loopflow/src/lf/commands/install.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow/src/lf/commands/install.rs</span><span class="lf-codeblock-range">:2442-2456</span></span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -2409,19 +2424,35 @@ fn advance_fenced_store(</td></tr>
+<tr class="lf-add lf-code-row" data-line="2442"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">2442</td><td class="lf-sign">+</td><td>fn plan_switch_fence(receipt: &amp;mut SwitchReceipt, hold: bool) -&gt; Result&lt;Option&lt;EpochFence&gt;&gt; {</td></tr>
+<tr class="lf-add lf-code-row" data-line="2443"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">2443</td><td class="lf-sign">+</td><td>    let store = &amp;receipt.target.store;</td></tr>
+<tr class="lf-add lf-code-row" data-line="2444"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">2444</td><td class="lf-sign">+</td><td>    let held = hold.then(|| hold_installation(store)).transpose()?;</td></tr>
 <tr class="lf-line-note" data-notes><td colspan="4">Take the requested hold even when the planning epoch stays the same.</td></tr>
-<tr class="lf-add lf-code-row" data-line="2418"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">2418</td><td class="lf-sign">+</td><td>    let Some(target_planning_epoch) = installation::pending_planning_epoch(store)? else {</td></tr>
-<tr class="lf-add lf-code-row" data-line="2419"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">2419</td><td class="lf-sign">+</td><td>        return Ok(held);</td></tr>
-<tr class="lf-add lf-code-row" data-line="2420"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">2420</td><td class="lf-sign">+</td><td>    };</td></tr>
-<tr class="lf-add lf-code-row" data-line="2421"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">2421</td><td class="lf-sign">+</td><td>    let fence = match held {</td></tr>
-<tr class="lf-add lf-code-row" data-line="2422"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">2422</td><td class="lf-sign">+</td><td>        Some(fence) =&gt; fence,</td></tr>
-<tr class="lf-add lf-code-row" data-line="2423"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">2423</td><td class="lf-sign">+</td><td>        None =&gt; lock_switch_server(store)?,</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="2393" data-line="2424"><td class="lf-ln lf-ln-old">2393</td><td class="lf-ln lf-ln-new">2424</td><td class="lf-sign"> </td><td>    };</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="2395" data-line="2425"><td class="lf-ln lf-ln-old">2395</td><td class="lf-ln lf-ln-new">2425</td><td class="lf-sign"> </td><td>    receipt.server_fence = Some(ServerFence {</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="2396" data-line="2426"><td class="lf-ln lf-ln-old">2396</td><td class="lf-ln lf-ln-new">2426</td><td class="lf-sign"> </td><td>        target_planning_epoch,</td></tr>
-<tr class="lf-add lf-code-row" data-line="2427"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">2427</td><td class="lf-sign">+</td><td>        // Never restore an older executable that may ignore the marker.</td></tr>
-<tr class="lf-add lf-code-row" data-line="2428"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">2428</td><td class="lf-sign">+</td><td>        was_running: !hold &amp;&amp; fence.was_running()?,</td></tr>
+<tr class="lf-add lf-code-row" data-line="2445"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">2445</td><td class="lf-sign">+</td><td>    let Some(target_planning_epoch) = installation::pending_planning_epoch(store)? else {</td></tr>
+<tr class="lf-add lf-code-row" data-line="2446"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">2446</td><td class="lf-sign">+</td><td>        return Ok(held);</td></tr>
+<tr class="lf-add lf-code-row" data-line="2447"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">2447</td><td class="lf-sign">+</td><td>    };</td></tr>
+<tr class="lf-add lf-code-row" data-line="2448"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">2448</td><td class="lf-sign">+</td><td>    let fence = match held {</td></tr>
+<tr class="lf-add lf-code-row" data-line="2449"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">2449</td><td class="lf-sign">+</td><td>        Some(fence) =&gt; fence,</td></tr>
+<tr class="lf-add lf-code-row" data-line="2450"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">2450</td><td class="lf-sign">+</td><td>        None =&gt; lock_switch_server(store)?,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="2420" data-line="2451"><td class="lf-ln lf-ln-old">2420</td><td class="lf-ln lf-ln-new">2451</td><td class="lf-sign"> </td><td>    };</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="2422" data-line="2452"><td class="lf-ln lf-ln-old">2422</td><td class="lf-ln lf-ln-new">2452</td><td class="lf-sign"> </td><td>    receipt.server_fence = Some(ServerFence {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="2423" data-line="2453"><td class="lf-ln lf-ln-old">2423</td><td class="lf-ln lf-ln-new">2453</td><td class="lf-sign"> </td><td>        target_planning_epoch,</td></tr>
+<tr class="lf-add lf-code-row" data-line="2454"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">2454</td><td class="lf-sign">+</td><td>        // Never restore an older executable that may ignore the marker.</td></tr>
+<tr class="lf-add lf-code-row" data-line="2455"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">2455</td><td class="lf-sign">+</td><td>        was_running: !hold &amp;&amp; fence.was_running()?,</td></tr>
 <tr class="lf-line-note" data-notes><td colspan="4">An older executable could ignore the marker if restarted during recovery.</td></tr>
-<tr class="lf-ctx lf-code-row" data-old-line="2398" data-line="2429"><td class="lf-ln lf-ln-old">2398</td><td class="lf-ln lf-ln-new">2429</td><td class="lf-sign"> </td><td>    });</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="2425" data-line="2456"><td class="lf-ln lf-ln-old">2425</td><td class="lf-ln lf-ln-new">2456</td><td class="lf-sign"> </td><td>    });</td></tr>
 </tbody></table></div></div>
 <div class="lf-codeblock" data-path="rust/loopflow-execution/src/installation/server.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-execution/src/installation/server.rs</span><span class="lf-codeblock-range">:25-43</span></span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
 <tr class="lf-code-row" data-line="25"><td class="lf-ln lf-ln-single">25</td><td>#[derive(Debug, Clone, Copy, PartialEq, Eq)]</td></tr>
@@ -1192,7 +1207,7 @@ Error: This Machine is held for store verification. Run `lf server resume` to st
 <tr class="lf-code-row" data-line="32"><td class="lf-ln lf-ln-single">32</td><td>pub fn start_mode(home: &amp;Path) -&gt; Result&lt;StartMode&gt; {</td></tr>
 <tr class="lf-code-row" data-line="33"><td class="lf-ln lf-ln-single">33</td><td>    match fs::symlink_metadata(home.join(HOLD)) {</td></tr>
 <tr class="lf-code-row" data-line="34"><td class="lf-ln lf-ln-single">34</td><td>        Ok(_) =&gt; Ok(StartMode::Held),</td></tr>
-<tr class="lf-line-note" data-notes><td colspan="2">Presence controls startup. Doctor reports a broken timestamp without releasing the hold.</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="2">Presence controls startup. Doctor fails on a truncated marker while startup still honors the hold.</td></tr>
 <tr class="lf-code-row" data-line="35"><td class="lf-ln lf-ln-single">35</td><td>        Err(error) if error.kind() == io::ErrorKind::NotFound =&gt; Ok(StartMode::Normal),</td></tr>
 <tr class="lf-code-row" data-line="36"><td class="lf-ln lf-ln-single">36</td><td>        Err(error) =&gt; Err(error).context(&quot;check Machine verification hold&quot;),</td></tr>
 <tr class="lf-code-row" data-line="37"><td class="lf-ln lf-ln-single">37</td><td>    }</td></tr>
@@ -1225,7 +1240,7 @@ Error: This Machine is held for store verification. Run `lf server resume` to st
 </section>
 <section data-panel="path:boot">
 <h3>Choose the mode before touching the socket</h3>
-<p>Only the owner can use the local Unix socket. Held startup skips shell capture, transcript watching, terminal adoption, maintenance, public name changes and browser and mobile listeners. No recovery, tracker watch or Hub exchange starts.</p>
+<p>The local Unix socket has mode <code>0600</code>. Held startup skips shell capture, transcript watching, terminal adoption, maintenance, public name changes and browser and mobile listeners. No recovery, tracker watch or Hub exchange starts.</p>
 <div class="lf-codeblock" data-path="rust/loopflow/src/server/service.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow/src/server/service.rs</span><span class="lf-codeblock-range">:364-377</span></span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
 <tr class="lf-code-row" data-line="364"><td class="lf-ln lf-ln-single">364</td><td>    // Check under the admission lock, before touching the socket or store.</td></tr>
 <tr class="lf-code-row" data-line="365"><td class="lf-ln lf-ln-single">365</td><td>    loopflow_execution::installation::authorize_server_start(&amp;executable_sha256)?;</td></tr>
@@ -1246,8 +1261,17 @@ Error: This Machine is held for store verification. Run `lf server resume` to st
 <tr class="lf-code-row" data-line="376"><td class="lf-ln lf-ln-single">376</td><td>    let listener = UnixListener::bind(&amp;path)?;</td></tr>
 <tr class="lf-code-row" data-line="377"><td class="lf-ln lf-ln-single">377</td><td>    std::fs::set_permissions(&amp;path, std::fs::Permissions::from_mode(0o600))?;</td></tr>
 </tbody></table></div></div>
-<div class="lf-codeblock" data-path="rust/loopflow/src/server/service.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow/src/server/service.rs</span><span class="lf-codeblock-range">:390-411</span></span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<div class="lf-codeblock" data-path="rust/loopflow/src/server/service.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow/src/server/service.rs</span><span class="lf-codeblock-range">:385-411</span></span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
 <tr class="lf-hunk"><td colspan="4">@@ -365,54 +377,69 @@ pub(super) async fn run(</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="385"><td class="lf-ln lf-ln-old">385</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    let terminals = match Registry::open(&amp;executable_sha256, environment) {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="386"><td class="lf-ln lf-ln-old">386</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        Ok(terminals) =&gt; Some(terminals),</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="387"><td class="lf-ln lf-ln-old">387</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        Err(error) =&gt; {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="388"><td class="lf-ln lf-ln-old">388</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            tracing::error!(%instance, %error, &quot;Held terminals are not hosted by this server&quot;);</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="389"><td class="lf-ln lf-ln-old">389</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>            None</td></tr>
+<tr class="lf-add lf-code-row" data-line="385"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">385</td><td class="lf-sign">+</td><td>        super::maintenance::start();</td></tr>
+<tr class="lf-add lf-code-row" data-line="386"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">386</td><td class="lf-sign">+</td><td>        // Covers a hand-edited file, and a `config set` that ran before the store existed.</td></tr>
+<tr class="lf-add lf-code-row" data-line="387"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">387</td><td class="lf-sign">+</td><td>        if let Err(error) = loopflow_execution::store::copy_public_name() {</td></tr>
+<tr class="lf-add lf-code-row" data-line="388"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">388</td><td class="lf-sign">+</td><td>            tracing::warn!(%error, &quot;machine.public was not copied into the store&quot;);</td></tr>
 <tr class="lf-ctx lf-code-row" data-old-line="390" data-line="389"><td class="lf-ln lf-ln-old">390</td><td class="lf-ln lf-ln-new">389</td><td class="lf-sign"> </td><td>        }</td></tr>
 <tr class="lf-add lf-code-row" data-line="390"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">390</td><td class="lf-sign">+</td><td>        tokio::spawn(loopflow_execution::ops::tracker_events::watch_owned_work(</td></tr>
 <tr class="lf-add lf-code-row" data-line="391"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">391</td><td class="lf-sign">+</td><td>            None,</td></tr>
@@ -1331,8 +1355,8 @@ Error: This Machine is held for store verification. Run `lf server resume` to st
 <tr class="lf-code-row" data-line="936"><td class="lf-ln lf-ln-single">936</td><td>                    | Read::MachineDoctor {}</td></tr>
 <tr class="lf-code-row" data-line="937"><td class="lf-ln lf-ln-single">937</td><td>                    | Read::WorkspaceList { .. }</td></tr>
 <tr class="lf-code-row" data-line="938"><td class="lf-ln lf-ln-single">938</td><td>                    | Read::SessionInventory {</td></tr>
-<tr class="lf-line-note" data-notes><td colspan="2">Only unfinished Session inventory qualifies.</td></tr>
 <tr class="lf-code-row" data-line="939"><td class="lf-ln lf-ln-single">939</td><td>                        finished: false,</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="2">Only unfinished Session inventory qualifies.</td></tr>
 <tr class="lf-code-row" data-line="940"><td class="lf-ln lf-ln-single">940</td><td>                        ..</td></tr>
 <tr class="lf-code-row" data-line="941"><td class="lf-ln lf-ln-single">941</td><td>                    }</td></tr>
 <tr class="lf-code-row" data-line="942"><td class="lf-ln lf-ln-single">942</td><td>                    | Read::ConfigShow { .. }</td></tr>
@@ -1351,7 +1375,7 @@ Error: This Machine is held for store verification. Run `lf server resume` to st
 <tr class="lf-add lf-code-row" data-line="448"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">448</td><td class="lf-sign">+</td><td>            };</td></tr>
 <tr class="lf-add lf-code-row" data-line="449"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">449</td><td class="lf-sign">+</td><td>            let home = path.parent().expect(&quot;database has a directory&quot;);</td></tr>
 <tr class="lf-add lf-code-row" data-line="450"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">450</td><td class="lf-sign">+</td><td>            if start_mode(home)? == StartMode::Held {</td></tr>
-<tr class="lf-line-note" data-notes><td colspan="4">The concept review caught a false success on a private home. A held reader cannot finish a pending migration.</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="4">Doctor fails when a held private home still needs a migration. Ordinary private reads can advance it.</td></tr>
 <tr class="lf-add lf-code-row" data-line="451"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">451</td><td class="lf-sign">+</td><td>                anyhow::bail!(</td></tr>
 <tr class="lf-add lf-code-row" data-line="452"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">452</td><td class="lf-sign">+</td><td>                    &quot;selected database needs migration {} before read-only verification&quot;,</td></tr>
 <tr class="lf-add lf-code-row" data-line="453"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">453</td><td class="lf-sign">+</td><td>                    pending.version</td></tr>
@@ -1407,7 +1431,6 @@ Error: This Machine is held for store verification. Run `lf server resume` to st
 <tr class="lf-code-row" data-line="3942"><td class="lf-ln lf-ln-single">3942</td><td>    }</td></tr>
 <tr class="lf-code-row" data-line="3943"><td class="lf-ln lf-ln-single">3943</td><td>    // Keep the normal boot isolated from recovery and outbound delivery.</td></tr>
 <tr class="lf-code-row" data-line="3944"><td class="lf-ln lf-ln-single">3944</td><td>    rusqlite::Connection::open(&amp;db)</td></tr>
-<tr class="lf-line-note" data-notes><td colspan="2">Resume proves that normal writes return. This fixture deliberately avoids real recovery and delivery.</td></tr>
 <tr class="lf-code-row" data-line="3945"><td class="lf-ln lf-ln-single">3945</td><td>        .unwrap()</td></tr>
 <tr class="lf-code-row" data-line="3946"><td class="lf-ln lf-ln-single">3946</td><td>        .execute_batch(&quot;DELETE FROM runs; DELETE FROM tracker_actions;&quot;)</td></tr>
 <tr class="lf-code-row" data-line="3947"><td class="lf-ln lf-ln-single">3947</td><td>        .unwrap();</td></tr>
@@ -1415,27 +1438,49 @@ Error: This Machine is held for store verification. Run `lf server resume` to st
 <tr class="lf-code-row" data-line="3949"><td class="lf-ln lf-ln-single">3949</td><td>    assert!(!home.join(&quot;verification-hold&quot;).exists());</td></tr>
 <tr class="lf-code-row" data-line="3950"><td class="lf-ln lf-ln-single">3950</td><td>    assert_ne!(status().unwrap().instance, last);</td></tr>
 <tr class="lf-code-row" data-line="3951"><td class="lf-ln lf-ln-single">3951</td><td>    Connection::open().unwrap().request(rename()).unwrap();</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="2">Resume proves that normal writes return. This fixture deliberately avoids real recovery and delivery.</td></tr>
 </tbody></table></div></div>
-<p>Separately, a synthetic 158 → 166 replay kept the pending tracker action and converted the creation receipt. Doctor failed at 165 and named the missing migration. At 166 two held starts preserved the database hash and left history absent. Deliberately changing a receipt, action or Work edge broke the comparison or integrity checks.</p>
-<pre>166|fresh_reopened_checkpoint_generation
-broken_parent_paths|0
-broken_successor_paths|0
-duplicate_standing_primary_runs|0
-unmigrated_task_create_receipts|0
-Snapshot comparison passed</pre>
+<p>Separately, a synthetic 158 → 166 replay kept the pending tracker action and converted the creation receipt. At 165, Doctor failed and named the missing migration, <code>fresh_reopened_checkpoint_generation</code>. At 166 two held starts preserved the database hash and left history absent. Deliberately changing a receipt, action or Work edge broke the comparison or integrity checks.</p>
+<p>The replay on the published branch used protocol 36. Read the revision from each staged candidate. The hash below covers the synthetic store only.</p>
+<pre>receipts [('work.create',)]
+queued actions (1,)
+{'kind': 'unreachable', 'last_seen_at': 1, 'reason': 'held for store verification'}
+158 to 166 held through two starts, same hashes {'loopflow.db': '023a7ff4e6eef1'}</pre>
 </section>
 </div>
 </div>
 
 <h2>What still has to happen on both Machines</h2>
-<p>In the earlier unheld rehearsal, mini-heart attempted 722 tracker actions in the first 95 seconds. The laptop tried to restart Runs. Those observations explain the hold. Collect fresh counts on the day. A recorded PID alone cannot tell which Runs will restart.</p>
 <ol>
-<li><strong>Before promotion</strong>, freeze launches, drain writers and verify <a href="https://github.com/loopflowstudio/loopflow/blob/c9f9ace4dd/docs/dev/cutover-rollback.md">paired rollback bundles</a> including history. Record open Sessions, Runs, checkpoints, terminals, pending deliveries and history version. Check <code>machine.public</code> because a missing key clears the stored name on normal boot.</li>
-<li><strong>While held</strong>, use <code>lf install server</code> if the selected server is down. Complete the <a href="https://github.com/loopflowstudio/loopflow/blob/c9f9ace4dd/docs/dev/cutover-writers.md#5-verify-the-promoted-build-under-the-hold">writer inventory</a> and <a href="https://github.com/loopflowstudio/loopflow/blob/c9f9ace4dd/docs/dev/cutover-verification.md#3-held-verification-pass-c22">store verification</a> on each Machine. Compare receipts and deliveries against the snapshot, check the ledger and repeat the reads after a restart. Compare both databases and nonempty WAL files to the post-promotion baseline. Both Machines had history. Unexpected missing or empty history stops the cutover even if Work lists succeed.</li>
-<li><strong>Only after both pass and approval is given</strong>, resume the Hub first, then the spoke. Check the changed instance, digest and revision on each. Require <code>store</code>, <code>lf-binaries</code> and <code>strays</code> to report <code>ok</code> with no hold warning. Verify convergence before reopening Desktop.</li>
+<li><strong>Before either stops</strong>, record the installed builds and schedules. Pause edits and <a href="https://github.com/loopflowstudio/loopflow/blob/ec3ab42137b1df34359809be8389e3dd64ad2648/docs/work.md#before-upgrading-a-shared-plan">finish shared plan uploads</a> on the original builds, including spokes and rentals. The Hub cannot identify a sender that missed a reply. If pairing or sync is uncertain, preserve both stores and stop. The held server refuses sync.</li>
+<li><strong>Before promotion</strong>, freeze launches, drain writers and verify <a href="https://github.com/loopflowstudio/loopflow/blob/ec3ab42137b1df34359809be8389e3dd64ad2648/docs/dev/cutover-rollback.md">paired rollback bundles</a> including history. Collect <a href="https://github.com/loopflowstudio/loopflow/blob/ec3ab42137b1df34359809be8389e3dd64ad2648/docs/dev/cutover-verification.md#read-day-of-counts">day-of counts</a> of open Sessions, Runs, checkpoints, terminals and pending deliveries. Record the history version. Preserve <code>machine.public</code> because a missing key clears the stored name on normal boot.</li>
+<li><strong>After promotion</strong>, stop on an unexpected launch. Take a baseline of both databases and nonempty WAL files. Use <code>lf install server</code> under the hold if down. Complete the <a href="https://github.com/loopflowstudio/loopflow/blob/ec3ab42137b1df34359809be8389e3dd64ad2648/docs/dev/cutover-writers.md#5-verify-the-promoted-build-under-the-hold">writer inventory</a> and <a href="https://github.com/loopflowstudio/loopflow/blob/ec3ab42137b1df34359809be8389e3dd64ad2648/docs/dev/cutover-verification.md#3-held-verification-pass-c22">C.2.2</a> on each Machine. Check the ledger against the candidate, compare deliveries and receipts in both directions, and repeat the day-of counts. Both Machines had history. Missing or empty history stops this cutover even if Work lists succeed.</li>
+<li><strong>During the requested restart</strong>, a supervisor may replace the verified process. In the writer shell require a different instance with the staged digest, socket and revision. Repeat Doctor and the inventory. In the original shell repeat the socket probe and reads, stop the verified server and compare hashes against the original baseline.</li>
+<li><strong>After approval</strong>, resume the Hub first, then the spoke. Check the new instance on each. Require <code>store</code>, <code>lf-binaries</code> and <code>strays</code> to report <code>ok</code> with no hold warning. Check settings sources and convergence before reopening Desktop. Keep schedules frozen through retirement of both bundles.</li>
 </ol>
-<p><strong>Recovery can run with auto off.</strong> After resume the watcher checks changes and wakes at least once a minute. Eligible dead carriers can restart immediately, with retries backing off from one to 30 minutes and stopping after five attempts without progress. Checkpoints stay parked. Dead agents can leave interactive Sessions open. Attended manual Work can restart a lost conversation. Quitting intentionally keeps it down.</p>
-<p><strong>Save unsent text before draining.</strong> A server restart clears the in-memory Session draft, reading handoff and claim marker. Recovery never replays uncertain keystrokes. This review did not exercise Desktop draft restoration.</p>
+<details><summary>How the writer shell rejects a missed restart</summary>
+<div class="lf-codeblock" data-path="docs/dev/cutover-verification.md"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">docs/dev/cutover-verification.md</span><span class="lf-codeblock-range">:405-418</span></span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="405"><td class="lf-ln lf-ln-single">405</td><td>previous=${held_instance:?}</td></tr>
+<tr class="lf-code-row" data-line="406"><td class="lf-ln lf-ln-single">406</td><td>held_instance=$(candidate_instance) &amp;&amp;</td></tr>
+<tr class="lf-code-row" data-line="407"><td class="lf-ln lf-ln-single">407</td><td>  test &quot;$held_instance&quot; != &quot;$previous&quot; &amp;&amp;</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="2">QA confirmed that reusing the old instance fails this check.</td></tr>
+<tr class="lf-code-row" data-line="408"><td class="lf-ln lf-ln-single">408</td><td>  cutover_doctor held &amp;&amp;</td></tr>
+<tr class="lf-code-row" data-line="409"><td class="lf-ln lf-ln-single">409</td><td>  cutover_inventory</td></tr>
+<tr class="lf-code-row" data-line="410"><td class="lf-ln lf-ln-single">410</td><td>```</td></tr>
+<tr class="lf-code-row" data-line="411"><td class="lf-ln lf-ln-single">411</td><td></td></tr>
+<tr class="lf-code-row" data-line="412"><td class="lf-ln lf-ln-single">412</td><td>Require the chain to exit zero. In the original verification shell, repeat</td></tr>
+<tr class="lf-code-row" data-line="413"><td class="lf-ln lf-ln-single">413</td><td>the subscription probe and read checks. Stop the verified instance and</td></tr>
+<tr class="lf-code-row" data-line="414"><td class="lf-ln lf-ln-single">414</td><td>compare hashes without resetting `baseline`.</td></tr>
+<tr class="lf-code-row" data-line="415"><td class="lf-ln lf-ln-single">415</td><td></td></tr>
+<tr class="lf-code-row" data-line="416"><td class="lf-ln lf-ln-single">416</td><td>```bash</td></tr>
+<tr class="lf-code-row" data-line="417"><td class="lf-ln lf-ln-single">417</td><td>after=$(store_hashes)</td></tr>
+<tr class="lf-code-row" data-line="418"><td class="lf-ln lf-ln-single">418</td><td>test &quot;$baseline&quot; = &quot;$after&quot;</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="2">Keep the baseline in the original shell across both starts.</td></tr>
+</tbody></table></div></div></details>
+
+<h2>What resume can change</h2>
+<p><strong>Recovery can run with auto off.</strong> The watcher checks store changes and wakes at least once a minute after resume. A recorded PID alone cannot establish restart eligibility. Eligible dead carriers can restart immediately, with retries backing off from one to 30 minutes and stopping after five attempts without progress. Checkpoints stay parked. Dead agents can leave interactive Sessions open. Attended manual Work can restart a lost conversation. Quitting intentionally keeps it down.</p>
+<p><strong>Save unsent text before draining.</strong> A server restart clears the in-memory Session draft, reading handoff and claim marker. This review did not exercise Desktop draft restoration.</p>
 <details><summary>Where the server stores a shared draft</summary>
 <div class="lf-codeblock" data-path="rust/loopflow/src/server/README.md"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow/src/server/README.md</span><span class="lf-codeblock-range">:211-215</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
 <tr class="lf-code-row" data-line="211"><td class="lf-ln lf-ln-single">211</td><td>On transfer, the Machine publishes the outgoing revision as</td></tr>
@@ -1446,10 +1491,73 @@ Snapshot comparison passed</pre>
 </tbody></table></div></div>
 </details>
 
-<h2>Security and evidence limits</h2>
-<p>Older builds, installers and direct SQLite writers can bypass the marker. Held Doctor skips external diagnostics, including process inspection. Match open database handles and processes manually. Keep schedules frozen. A failure before resume calls for the paired restore procedure.</p>
-<p>Consider <code>lf security-review</code> for installer handoff and outbound access after resume. An <code>lf arch-map</code> of startup, admission and store readers would help the Step 6 review. The feature leaves wire compatibility intact, so existing clients can see a ready server while their requests fail.</p>
-<p>QA used disposable homes, synthetic data and stubbed installers. After syncing the independent history reader, the CLI walks were repeated at the published revision. Concurrent reads preserved hashes through missing, empty and populated version 6 history. The real-size migrated CLI rehearsal, supervisor restarts and paired recovery remain with <a href="https://linear.app/loopflow/issue/LOO-1279/step-6-coordinated-minor-version-cutover-rehearsal-laptop-mini-heart">Step 6 · LOO-1279</a>. No live install, promotion, service change or cutover took place.</p>
+<h2>What the fixtures established</h2>
+<p>Concept review flagged conflicting restart instructions. The published writer guide now separates the immediate freeze check from the requested restart. QA ran both shell checklists on disposable homes with a private owner-lock scan. The candidate server on a synthetic store stayed idle for the original 95-second window with no observed commit. A separate concurrent read exercise preserved hashes across absent, empty and initialized version 6 history.</p>
+<p>Two CI failures came from fixtures observing startup too early. Both changes keep the original production behavior.</p>
+<details><summary>Hub publication waits for identity on first connection and reconnect</summary>
+<p>A server can answer status before its greeting includes the Machine identity. The publication tests now wait for that identity. Both publication scenarios passed locally on the synced branch.</p>
+<div class="lf-codeblock" data-path="rust/loopflow/tests/machine_commands.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow/tests/machine_commands.rs</span><span class="lf-codeblock-range">:2764-2767</span></span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -2765,7 +2764,7 @@ fn a_published_pull_request_reaches_the_laptop_through_the_hub() {</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="2765" data-line="2764"><td class="lf-ln lf-ln-old">2765</td><td class="lf-ln lf-ln-new">2764</td><td class="lf-sign"> </td><td>    plan.remote.settle_task_pr(&amp;pr).unwrap();</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="2766" data-line="2765"><td class="lf-ln lf-ln-old">2766</td><td class="lf-ln lf-ln-new">2765</td><td class="lf-sign"> </td><td>    shown(&quot;open&quot;);</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="2767" data-line="2766"><td class="lf-ln lf-ln-old">2767</td><td class="lf-ln lf-ln-new">2766</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="2767"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">2767</td><td class="lf-sign">+</td><td>    let _mini = served_mini(&amp;fixture);</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="4">Use the same identity check again after restarting mini.</td></tr>
+</tbody></table></div></div>
+<div class="lf-codeblock" data-path="rust/loopflow/tests/machine_commands.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow/tests/machine_commands.rs</span><span class="lf-codeblock-range">:9648-9656</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="9648"><td class="lf-ln lf-ln-single">9648</td><td>    // The server answers status and hellos before its background identity read finishes.</td></tr>
+<tr class="lf-code-row" data-line="9649"><td class="lf-ln lf-ln-single">9649</td><td>    // Peer verification rejects a welcome whose `machine` is still null.</td></tr>
+<tr class="lf-code-row" data-line="9650"><td class="lf-ln lf-ln-single">9650</td><td>    loop {</td></tr>
+<tr class="lf-code-row" data-line="9651"><td class="lf-ln lf-ln-single">9651</td><td>        if Connection::open_at(&amp;socket)</td></tr>
+<tr class="lf-code-row" data-line="9652"><td class="lf-ln lf-ln-single">9652</td><td>            .ok()</td></tr>
+<tr class="lf-code-row" data-line="9653"><td class="lf-ln lf-ln-single">9653</td><td>            .is_some_and(|connection| connection.welcome().machine.is_some())</td></tr>
+<tr class="lf-code-row" data-line="9654"><td class="lf-ln lf-ln-single">9654</td><td>        {</td></tr>
+<tr class="lf-code-row" data-line="9655"><td class="lf-ln lf-ln-single">9655</td><td>            return server;</td></tr>
+<tr class="lf-code-row" data-line="9656"><td class="lf-ln lf-ln-single">9656</td><td>        }</td></tr>
+</tbody></table></div></div>
+</details>
+<details><summary>Simulator scrollback waits for the renderer to match the grid</summary>
+<p>The offscreen terminal reported 12 visible rows for a 38-row layout. The test now draws frames and waits for the scrollbar before sending text. The five-second deadline stays in place. Only the test fixture changed. It compiled locally. CI owns execution of both revised scrollback tests.</p>
+<div class="lf-codeblock" data-path="swift/LoopflowiOSTests/SessionTerminalTests.swift"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">swift/LoopflowiOSTests/SessionTerminalTests.swift</span><span class="lf-codeblock-range">:165-180</span></span><button type="button" class="lf-btn-quiet" data-notes-toggle>Hide line notes</button></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -162,29 +162,44 @@ final class SessionTerminalTests: XCTestCase {</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="165"><td class="lf-ln lf-ln-old">165</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>    func testEarlierLinesStayPutWhileOutputArrives() {</td></tr>
+<tr class="lf-add lf-code-row" data-line="165"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">165</td><td class="lf-sign">+</td><td>    private func waitForScroll(_ message: String, until ready: () -&gt; Bool) async throws {</td></tr>
+<tr class="lf-add lf-code-row" data-line="166"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">166</td><td class="lf-sign">+</td><td>        try await waitUntil(&quot;\(message) (\(scroll), grid rows \(String(describing: grid?.rows)))&quot;) {</td></tr>
+<tr class="lf-add lf-code-row" data-line="167"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">167</td><td class="lf-sign">+</td><td>            if ready() { return true }</td></tr>
+<tr class="lf-add lf-code-row" data-line="168"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">168</td><td class="lf-sign">+</td><td>            // Ghostty publishes the scrollbar on draw. The fixture is offscreen.</td></tr>
+<tr class="lf-add lf-code-row" data-line="169"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">169</td><td class="lf-sign">+</td><td>            terminal.prepareFrame()</td></tr>
+<tr class="lf-add lf-code-row" data-line="170"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">170</td><td class="lf-sign">+</td><td>            return false</td></tr>
+<tr class="lf-add lf-code-row" data-line="171"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">171</td><td class="lf-sign">+</td><td>        }</td></tr>
+<tr class="lf-add lf-code-row" data-line="172"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">172</td><td class="lf-sign">+</td><td>    }</td></tr>
+<tr class="lf-add lf-code-row" data-line="173"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">173</td><td class="lf-sign">+</td><td></td></tr>
+<tr class="lf-add lf-code-row" data-line="174"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">174</td><td class="lf-sign">+</td><td>    private func fillScrollback() async throws {</td></tr>
+<tr class="lf-add lf-code-row" data-line="175"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">175</td><td class="lf-sign">+</td><td>        // Layout reports the new grid while the renderer can still be using its initial size.</td></tr>
+<tr class="lf-add lf-code-row" data-line="176"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">176</td><td class="lf-sign">+</td><td>        let rows = try XCTUnwrap(grid).rows</td></tr>
+<tr class="lf-add lf-code-row" data-line="177"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">177</td><td class="lf-sign">+</td><td>        try await waitForScroll(&quot;renderer did not reach the fitted grid&quot;) { scroll.visible == rows &amp;&amp; rows &gt; 0 }</td></tr>
+<tr class="lf-line-note" data-notes><td colspan="4">The visible row count must agree with the fitted grid before input starts.</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="166" data-line="178"><td class="lf-ln lf-ln-old">166</td><td class="lf-ln lf-ln-new">178</td><td class="lf-sign"> </td><td>        feed((1...300).map { &quot;line \($0)\r\n&quot; }.joined())</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="167"><td class="lf-ln lf-ln-old">167</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        wait(&quot;no scrollback reported&quot;) { scroll.total &gt; scroll.visible }</td></tr>
+<tr class="lf-add lf-code-row" data-line="179"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">179</td><td class="lf-sign">+</td><td>        try await waitForScroll(&quot;no scrollback reported&quot;) { scroll.total &gt; scroll.visible }</td></tr>
+<tr class="lf-add lf-code-row" data-line="180"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">180</td><td class="lf-sign">+</td><td>    }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="168" data-line="184"><td class="lf-ln lf-ln-old">168</td><td class="lf-ln lf-ln-new">184</td><td class="lf-sign"> </td><td>        XCTAssertFalse(scroll.readingEarlier)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="169" data-line="185"><td class="lf-ln lf-ln-old">169</td><td class="lf-ln lf-ln-new">185</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="170" data-line="186"><td class="lf-ln lf-ln-old">170</td><td class="lf-ln lf-ln-new">186</td><td class="lf-sign"> </td><td>        terminal.scroll(toRow: 40)</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="171"><td class="lf-ln lf-ln-old">171</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        wait(&quot;did not scroll up&quot;) { scroll.offset == 40 }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="172" data-line="188"><td class="lf-ln lf-ln-old">172</td><td class="lf-ln lf-ln-new">188</td><td class="lf-sign"> </td><td>        XCTAssertTrue(scroll.readingEarlier)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="173" data-line="189"><td class="lf-ln lf-ln-old">173</td><td class="lf-ln lf-ln-new">189</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="174" data-line="190"><td class="lf-ln lf-ln-old">174</td><td class="lf-ln lf-ln-new">190</td><td class="lf-sign"> </td><td>        let before = scroll.total</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="175" data-line="191"><td class="lf-ln lf-ln-old">175</td><td class="lf-ln lf-ln-new">191</td><td class="lf-sign"> </td><td>        feed((301...400).map { &quot;line \($0)\r\n&quot; }.joined())</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="176"><td class="lf-ln lf-ln-old">176</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        wait(&quot;new output was not counted&quot;) { scroll.total &gt; before }</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="177" data-line="193"><td class="lf-ln lf-ln-old">177</td><td class="lf-ln lf-ln-new">193</td><td class="lf-sign"> </td><td>        XCTAssertEqual(scroll.offset, 40)</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="178" data-line="194"><td class="lf-ln lf-ln-old">178</td><td class="lf-ln lf-ln-new">194</td><td class="lf-sign"> </td><td></td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="179" data-line="195"><td class="lf-ln lf-ln-old">179</td><td class="lf-ln lf-ln-new">195</td><td class="lf-sign"> </td><td>        terminal.scrollToLatest()</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="180"><td class="lf-ln lf-ln-old">180</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>        wait(&quot;Latest did not return to the end&quot;) { !scroll.readingEarlier }</td></tr>
+</tbody></table></div></div>
+</details>
+
+<h2>Security and limits</h2>
+<p>Older builds, installers and direct SQLite writers can bypass the marker. Held Doctor skips external diagnostics. Inspect open handles and processes manually. Consider <code>lf security-review</code> for installer handoff, local socket admission and outbound traffic after resume. An <code>lf arch-map</code> of startup and store access would help coordinate the Step 6 review.</p>
+<p>Install tests used stubs. No live installation, promotion, service change or cutover took place. The real-size migrated CLI rehearsal, full process inventories and paired recovery belong to <a href="https://linear.app/loopflow/issue/LOO-1279/step-6-coordinated-minor-version-cutover-rehearsal-laptop-mini-heart">Step 6 · LOO-1279</a>. Keep the existing cutover work open for those checks.</p>
 
 <h2>Proposed follow-ups</h2>
 <div class="lf-decision" data-decision-id="ordinary-upgrades">
@@ -1513,7 +1621,7 @@ Snapshot comparison passed</pre>
   </div>
 </div>
 </main>
-<script type="application/json" id="lf-page">{"directory":"/Users/jack/.lf/workspaces/loopflow-306e2db2/a7874d-a-migrated-store","work":{"kind":"task","issue":"a7874d"},"steer":{"kind":"work","work_id":"a7874d10-a7f6-8266-817d-b3c86c667700"},"operations":[{"creation_id":"__LF_CREATION_ID__","flow":null,"kind":"work.create","parent_id":"repo_30115cfb3a8ecb51494082029703a1fa","request":null,"run":false,"session_id":null,"title":"Prevent old server writes during ordinary same-epoch upgrades and verify interrupted switches on macOS and Linux"}],"base":"3c1def20e6c5cd2b4b47119e2f1079e31aae7072","head":"c9f9ace4dd","path":".lf/scratch/ship-review.html","build_id":"a3ad98a87dfe0e16","controls":[{"kind":"choice","id":"ordinary-upgrades","label":"1. Protect ordinary upgrades when the planning epoch stays the same","reference":"`.lf/scratch/ship-review.html` § 1. Protect ordinary upgrades when the planning epoch stays the same: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"admission","label":"2. Merge the CLI and socket admission rules","reference":"`.lf/scratch/ship-review.html` § 2. Merge the CLI and socket admission rules: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"active-clients","label":"3. Support live agent hooks and Desktop retries during verification","reference":"`.lf/scratch/ship-review.html` § 3. Support live agent hooks and Desktop retries during verification: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"holder-socket","label":"4. Remove a leftover terminal socket after normal shutdown","reference":"`.lf/scratch/ship-review.html` § 4. Remove a leftover terminal socket after normal shutdown: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":35,"min_revision":35}}</script>
+<script type="application/json" id="lf-page">{"directory":"/Users/jack/.lf/workspaces/loopflow-306e2db2/a7874d-a-migrated-store","work":{"kind":"task","issue":"a7874d"},"steer":{"kind":"work","work_id":"a7874d10-a7f6-8266-817d-b3c86c667700"},"operations":[{"creation_id":"__LF_CREATION_ID__","flow":null,"kind":"work.create","parent_id":"repo_30115cfb3a8ecb51494082029703a1fa","request":null,"run":false,"session_id":null,"title":"Prevent old server writes during ordinary same-epoch upgrades and verify interrupted switches on macOS and Linux"}],"base":"b1044042626d9ab1dbee3ef163c6f5527d67602a","head":"ec3ab42137","path":".lf/scratch/ship-review.html","build_id":"d7052969200d9188","controls":[{"kind":"choice","id":"ordinary-upgrades","label":"1. Protect ordinary upgrades when the planning epoch stays the same","reference":"`.lf/scratch/ship-review.html` § 1. Protect ordinary upgrades when the planning epoch stays the same: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"admission","label":"2. Merge the CLI and socket admission rules","reference":"`.lf/scratch/ship-review.html` § 2. Merge the CLI and socket admission rules: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"active-clients","label":"3. Support live agent hooks and Desktop retries during verification","reference":"`.lf/scratch/ship-review.html` § 3. Support live agent hooks and Desktop retries during verification: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"holder-socket","label":"4. Remove a leftover terminal socket after normal shutdown","reference":"`.lf/scratch/ship-review.html` § 4. Remove a leftover terminal socket after normal shutdown: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":35,"min_revision":35}}</script>
 <script>
 (function () {
   "use strict";

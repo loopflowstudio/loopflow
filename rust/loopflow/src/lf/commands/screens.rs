@@ -271,7 +271,18 @@ pub fn task_detail(directory: &Path, issue: &str) -> Result<TaskDetail> {
 
 pub fn session_card(id: &str) -> Result<SessionCard> {
     let session = match loopflow_execution::store::read_existing_registry()?.map(Arc::new) {
-        Some(store) => loopflow_execution::ops::session::listed(&store, id)?,
+        Some(store) => {
+            let mut session = loopflow_execution::ops::session::listed(&store, id)?;
+            if let Some(record) = session.as_mut().filter(|record| !record.raw) {
+                loopflow_execution::runtime::block_on(
+                    loopflow_execution::ops::session::associate_workspaces(
+                        &store,
+                        std::slice::from_mut(record),
+                    ),
+                )?;
+            }
+            session
+        }
         None => None,
     };
     let session = session.ok_or_else(|| {

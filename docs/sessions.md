@@ -305,7 +305,7 @@ on the `ws:` line and `status: running · checkout missing` (also in
 `lf session ls` and `--json`), and the agent is notified once instead of
 failing hooks ([A live Session lost its checkout](troubleshooting.md#a-live-session-lost-its-checkout)).
 
-This works for raw conversations too. Loopflow reads the tail of each provider's
+Turn status also covers raw conversations. Loopflow reads the tail of each provider's
 own transcript read-only (`~/.claude/projects`, `~/.codex/sessions`,
 `~/.pi/agent/sessions`, `~/.local/share/opencode/opencode.db`), so even plain
 `claude`, `codex`, `pi`, or `opencode` sessions you started outside `lf` appear

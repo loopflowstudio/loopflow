@@ -7,7 +7,7 @@ pub use resume_explanation::{SessionResumeAction, SessionResumeExplanation, Sess
 
 mod turns;
 mod workspace;
-pub use workspace::SessionWorkspace;
+pub use workspace::{associate as associate_workspaces, SessionWorkspace};
 
 use std::collections::BTreeMap;
 use std::fs::{self, File};

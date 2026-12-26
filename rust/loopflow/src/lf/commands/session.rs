@@ -77,7 +77,11 @@ fn show(id: &str, json: bool) -> anyhow::Result<()> {
         );
     }
     if let Some(workspace) = &session.workspace {
-        println!("ws: {}", workspace.worktree.display());
+        let path = workspace.worktree.display();
+        match &workspace.unavailable {
+            Some(reason) => println!("ws: {path} (unavailable: {reason})"),
+            None => println!("ws: {path}"),
+        }
     }
     if let Some(status) = &session.status_line {
         println!("status: {status}");
@@ -992,13 +996,15 @@ fn print_sessions(
                 line.push_str(&format!("  {}", turn.describe(now)));
             }
             println!("{line}");
-            // A stopped Session says why it is down and what brings it back.
-            if let Some(status) = session
-                .status_line
-                .as_ref()
-                .filter(|_| session.outlook.is_some())
+            if session.outlook.is_some()
+                || session
+                    .workspace
+                    .as_ref()
+                    .is_some_and(|ws| ws.unavailable.is_some())
             {
-                println!("  {status}");
+                if let Some(status) = &session.status_line {
+                    println!("  {status}");
+                }
             }
             if let Some(action) = session.action {
                 println!("  {} — {}", action.label, action.help);

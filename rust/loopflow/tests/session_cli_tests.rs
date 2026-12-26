@@ -2777,3 +2777,72 @@ fn a_hung_up_bare_provider_exits_lf_with_its_own_status() {
     assert_eq!(resumed, Some(129), "resume: {output}");
     assert!(ended().1, "resume recorded a failure: {output}");
 }
+
+#[test]
+fn live_session_reports_missing_checkout() {
+    let home = tempfile::tempdir().unwrap();
+    let repo = loopflow_test_support::TestRepo::new();
+    let lf = |args: &[&str]| lf_in(home.path(), repo.path(), args, None);
+    let task = json(lf(&["task", "create", "--title", "Check paths", "--json"]));
+    let task_id = task["task"]["id"].as_str().unwrap();
+    let db = rusqlite::Connection::open(home.path().join("loopflow.db")).unwrap();
+    let pid = std::process::id();
+    let started = loopflow_execution::process::os_process::process_started_at(pid)
+        .unwrap()
+        .unwrap();
+    for (name, owner) in [("standalone", None), ("bound", Some(task_id))] {
+        let path = repo.create_named_worktree(name).canonicalize().unwrap();
+        let (id, ..) = prepare_conversation(home.path(), &path, "claude", name);
+        if let Some(task) = owner {
+            db.execute(
+                "INSERT INTO workspaces(work_id,path,branch,base_commit,slug,repo_id)
+                        SELECT id,?2,'bound','base','bound',repository_id FROM tasks WHERE id=?1",
+                rusqlite::params![task, path.to_str()],
+            )
+            .unwrap();
+        }
+        db.execute(
+            "UPDATE agent_sessions SET task_id=?2, agent_process_id=?5, attachment_token=?5,
+                   agent_started_at=unixepoch(),agent_pid=?3,agent_os_started_at=?4 WHERE id=?1",
+            rusqlite::params![
+                id,
+                owner,
+                pid,
+                started,
+                loopflow_model::id::AgentProcessId::new()
+            ],
+        )
+        .unwrap();
+        let card = || json(lf(&["session", "show", &id, "--json"]))["session"].clone();
+        assert_eq!(card()["status_line"], "running");
+        std::fs::remove_dir_all(&path).unwrap();
+        let shown = lf(&["session", "show", &id]);
+        assert!(
+            shown.contains(&format!(
+                "ws: {} (unavailable: Checkout is missing on disk)",
+                path.display()
+            )),
+            "{shown}"
+        );
+        assert!(
+            shown.contains("status: running · checkout missing"),
+            "{shown}"
+        );
+        assert!(lf(&["session", "ls", "--all"]).contains("running · checkout missing"));
+        let rows = json(lf(&["session", "ls", "--all", "--json"]));
+        let row = rows
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["id"] == id)
+            .unwrap();
+        for session in [&card(), row] {
+            assert_eq!(session["status_line"], "running · checkout missing");
+            assert_eq!(
+                session["workspace"]["unavailable"],
+                "Checkout is missing on disk"
+            );
+            assert_eq!(session["workspace"]["task_id"], serde_json::json!(owner));
+        }
+    }
+}

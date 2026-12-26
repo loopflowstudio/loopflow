@@ -538,7 +538,10 @@ fn claim_for(store: &SqliteStore, task: &Task, to: &MachineId) -> Result<TaskOwn
 /// running and the recorded step Processes it started. Each is signalled
 /// only once its pid is proven to be that recorded Process. Returns the
 /// stopped Graph, if one was running.
-async fn stop_graphs(store: &SharedStore, task: &Task) -> Result<Option<StoppedGraph>> {
+pub(in crate::ops) async fn stop_graphs(
+    store: &SharedStore,
+    task: &Task,
+) -> Result<Option<StoppedGraph>> {
     let is_live = |pid: u32, birth: i64| {
         crate::process::os_process::process_identity_evidence(pid, birth)
             == ProcessIdentityEvidence::Live
@@ -546,12 +549,7 @@ async fn stop_graphs(store: &SharedStore, task: &Task) -> Result<Option<StoppedG
     let live = |run: &Execution| {
         crate::process::RecordedProcess::from(run).evidence() == ProcessIdentityEvidence::Live
     };
-    let graphs: Vec<_> = store
-        .sqlite
-        .task_graphs(&task.id)?
-        .into_iter()
-        .filter(|graph| live(&graph.run))
-        .collect();
+    let graphs: Vec<_> = store.sqlite.open_task_graphs(&task.id)?;
     let mut step = graphs.iter().find_map(|graph| {
         graph
             .latest()
@@ -617,7 +615,7 @@ async fn stop_graphs(store: &SharedStore, task: &Task) -> Result<Option<StoppedG
         }
         if std::time::Instant::now() >= deadline {
             bail!(
-                "{}'s Graph did not stop ({}); nothing moved",
+                "{}'s Graph did not stop ({})",
                 task.identifier,
                 running.join(", ")
             );
@@ -630,6 +628,15 @@ fn refuse_mid_operation(root: &Path, name: &str) -> Result<()> {
     if let Some(state) = crate::git::intervention_state(root)? {
         bail!("{name}'s worktree is mid-{state}; finish or abort the {state}, then move it");
     }
+    Ok(())
+}
+
+pub(in crate::ops) fn push_checkpoint(root: &Path, branch: &str, message: &str) -> Result<()> {
+    crate::git::stage_all(root)?;
+    if crate::git::has_staged_changes(root, &|_| {})? {
+        crate::git::commit(root, message, &|_| {})?;
+    }
+    crate::git::push_with_upstream(root, "origin", branch)?;
     Ok(())
 }
 
@@ -646,20 +653,13 @@ fn checkpoint(
         anyhow!("{name}'s worktree has no branch checked out; check one out, then move it")
     })?;
     crate::git::scratch::exclude(root)?;
-    let clean = crate::git::is_clean(root)?;
     if branch == crate::git::get_default_branch(root)? {
         anyhow::ensure!(
-            clean,
+            crate::git::is_clean(root)?,
             "{name}'s checkout has uncommitted work on {branch}; move it to a branch first"
         );
     } else {
-        if !clean {
-            crate::git::stage_all(root)?;
-            if crate::git::has_staged_changes(root, &|_| {})? {
-                crate::git::commit(root, &format!("Move {name} to {to}"), &|_| {})?;
-            }
-        }
-        crate::git::push_with_upstream(root, "origin", &branch)
+        push_checkpoint(root, &branch, &format!("Move {name} to {to}"))
             .with_context(|| format!("push {branch} before moving {name}"))?;
         crate::git::scratch::back_up(root);
     }

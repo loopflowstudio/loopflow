@@ -48,7 +48,6 @@ pub mod placement;
 mod planning_reads;
 pub use loopflow_storage::planning_sync;
 mod pr_landings;
-mod task_started;
 pub use loopflow_storage::recording_gap;
 pub use loopflow_storage::records;
 pub mod file_retention;
@@ -1176,7 +1175,8 @@ mod tests {
                     .unwrap();
             }
             let record = store.sqlite.task(&task.id).unwrap().unwrap();
-            assert_eq!(record.state.as_deref(), Some("started"));
+            // Reopening preserves the graph, but without a claim planning is unstarted.
+            assert_eq!(record.state.as_deref(), Some("unstarted"));
             assert_eq!(record.completed_at, None);
             assert_eq!(record.assignee, None);
             assert_eq!(record.rank, 0);
@@ -1834,7 +1834,6 @@ mod tests {
             &[("commit -m work", Some("succeeded"))],
             None,
         );
-        assert!(store.task_begun(&task.id).await.unwrap());
         let graphs = store.sqlite.task_graphs(&task.id).unwrap();
         assert_eq!(graphs.len(), 1);
 

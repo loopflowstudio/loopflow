@@ -3431,15 +3431,10 @@ subprocess.run(['{}','sync','--continue'],check=True,stdout=subprocess.DEVNULL)"
     }
 
     #[test]
-    fn skips_unclaimed_paused_and_armed_locally() {
-        use loopflow_execution::store::ownership;
-
+    fn skips_paused_and_armed_locally() {
         let fixture = Fixture::new("");
         let task = &fixture.task.task.id;
         let db = loopflow_execution::store::open_sqlite(&fixture.task.database).unwrap();
-        ownership::unassign_task(&db, task).unwrap();
-        fixture.run("skipped");
-        ownership::claim_task(&db, task).unwrap();
         fixture.request_merge(PrMergeMode::Auto);
         let mut pr = db.active_task_pr(task).unwrap().unwrap();
         fixture.run("skipped");

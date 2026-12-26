@@ -2221,7 +2221,7 @@ using lf open's ordinary host selection. Preview and --quote open nothing."
         #[arg(value_name = "WORK")]
         issue: String,
     },
-    /// Clear the Work owner and tracker assignee
+    /// Push the branch, remove the local checkout, and release the Work back to unstarted
     Unassign {
         #[arg(value_name = "WORK")]
         issue: String,

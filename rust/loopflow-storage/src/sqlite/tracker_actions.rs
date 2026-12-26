@@ -1593,6 +1593,29 @@ mod tests {
     }
 
     #[test]
+    fn unassign_queues_unstarted_for_a_bound_task() {
+        let (_dir, store) = store();
+        let task = task(&store, true);
+        let me = crate::test_fixture::ownership(&store, store.task_scope(&task).unwrap());
+        store.claim_task_prepared(&task, &me).unwrap().unwrap();
+        store.conn.lock().unwrap().execute(
+            "UPDATE tasks SET planning_state='started',planning_branch_name='tracker-name' WHERE id=?1",
+            [task.as_str()],
+        ).unwrap();
+        store.unassign_task_prepared(&task, &me).unwrap().unwrap();
+        assert_eq!(
+            store.task_issue_branch(&task).unwrap().suggested.as_deref(),
+            Some("tracker-name")
+        );
+        let actions = store.tracker_actions_for(&ActionOwner::Task(task)).unwrap();
+        assert!(
+            actions.iter().any(|action| action.kind == ActionKind::State
+                && action.value["value"]["planning_state"] == "unstarted"),
+            "{actions:?}"
+        );
+    }
+
+    #[test]
     fn an_owner_no_tracker_carries_enqueues_nothing() {
         let (_dir, store) = store();
         let task = task(&store, false);

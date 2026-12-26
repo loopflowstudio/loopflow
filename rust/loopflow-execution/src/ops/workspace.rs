@@ -172,15 +172,7 @@ pub(super) async fn prepare_new_checkout(
     options: &TaskProcessOptions,
     source: Option<&remote::TaskSource>,
 ) -> OpsResult<TaskPlacement> {
-    // A retained provider branch is placement metadata, not another Task.
-    let branch = options
-        .branch
-        .clone()
-        .or(source.map(|source| source.branch.clone()))
-        .or(store
-            .sqlite
-            .task_issue_branch(&task.id)
-            .map_err(task_error)?);
+    let branch = options.checkout_branch(main, &store.sqlite, task, source)?;
     prepare_task_placement(store, main, task, branch.as_deref(), options).await
 }
 

@@ -119,8 +119,10 @@ If a Task's Run dies unexpectedly, the Machine server starts it again within
 a minute, up to five times. Exit code `3` leaves the Run waiting.
 Failed repair attempts back off from 1 to 30 minutes. Set
 `automation: {retries: 1}` in `.lf/config.yaml` to cap startup retries per
-repair. To prevent new detached repairs on one Task, use
-`lf work unassign LOO-12`. Inspect past repairs with `lf repo ci --since 7d`.
+repair. To prevent new detached repairs on a Task, use
+[`lf work unassign LOO-12`](work.md#unassign-a-task). Unassigning pushes the
+branch, removes the local checkout, and returns the Task to unstarted.
+Inspect past repairs with `lf repo ci --since 7d`.
 
 Auto-merge uses the repository's allowed merge method (squash, then merge,
 then rebase). Set `merge_method` in `.lf/config.yaml` to prefer one. GitHub
@@ -173,7 +175,7 @@ conflicts, verifies the result, and pushes. Running
 also push.
 
 Loopflow skips drafts, PRs that are only `BEHIND`, and Tasks that are paused,
-closed, or unassigned on this Machine. The checkout must be clean, including
+closed, or unassigned (which have no local checkout). The checkout must be clean, including
 untracked files, with no unpushed commits. The Task conversation must be
 idle and no other Session or Flow Run can be working in the checkout.
 Uncertain activity blocks the merge. Re-sync leaves arming unchanged and
@@ -192,8 +194,10 @@ pending (waits for next turn):
   then run `lf sync --continue` and `lf commit` to push.
 ```
 
-To opt out, convert the PR to a draft (`gh pr ready --undo`) or unassign
-the Task (`lf work unassign LOO-12`).
+To opt out while keeping your checkout, convert the PR to a draft
+(`gh pr ready --undo`) or pause the Run (`lf run pause <RUN_ID>`). To hand the
+Task back to unstarted (pushing its branch and removing the local checkout),
+[unassign it](work.md#unassign-a-task) (`lf work unassign LOO-12`).
 
 ### Working notes
 
@@ -216,13 +220,13 @@ to every linked worktree. Git keeps tracking existing files, and top-level
 Agents, `lf page show`, and Desktop’s Open & Scratch
 rail show the working notes. Recent edits postpone stale checkout pruning.
 
-- **Local snapshot on prune.** When `lf worktree prune` removes a checkout on a
-  named branch, it snapshots untracked regular files under `.lf/scratch/` to
+- **Local snapshot.** Before removing a named checkout, `lf worktree prune`
+  and `lf work unassign` save untracked regular files under `.lf/scratch/` to
   `refs/lf/pruned-scratch/<branch>` in the local clone before removing the
   worktree. This requires no setting or push. Detached checkouts pruned with
   `--all` skip note saving. If saving fails (for example, a
   symlinked `.lf/scratch/`, an unreadable note, or more than 2,000 entries),
-  prune retains the worktree and reports the failure (`lf worktree rm --force
+  Loopflow retains the worktree and reports the failure (`lf worktree rm --force
   <branch>` discards it).
 - **Backup on `origin`.** Backup starts off. Use `lf set --local scratch.backup true`
   for a clone and its linked worktrees, or `lf set --global scratch.backup true`
@@ -230,8 +234,8 @@ rail show the working notes. Recent edits postpone stale checkout pruning.
   Task branch from its checkout snapshots untracked `.lf/scratch/` files to
   `refs/lf/scratch/<branch>` on `origin`.
   This covers a push through `lf commit`, `lf sync`, `lf publish`, `lf submit`,
-  `lf land`, or a Task move checkpoint. The backup leaves the index, working
-  tree, and PR diff untouched.
+  `lf land`, a Task move checkpoint, or `lf work unassign`. The backup leaves
+  the index, working tree, and PR diff untouched.
 - **Restore and cleanup.** `lf worktree create` (for a named branch or
   `--work <ID>`) restores notes into an empty `.lf/scratch/` and leaves
   existing notes and tracked files untouched. A new standalone branch uses

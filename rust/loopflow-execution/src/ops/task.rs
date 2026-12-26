@@ -54,6 +54,7 @@ pub mod auto;
 mod file_save;
 pub mod pause;
 pub mod run_recovery;
+pub(super) mod unassign;
 pub use directory::{task_files, TaskDirectory, TaskFileEntry, TaskFileKind};
 pub use file_save::{task_save, TaskFileRecovery, TaskFileSave};
 
@@ -124,6 +125,31 @@ pub struct TaskProcessOptions {
 }
 
 impl TaskProcessOptions {
+    pub(super) fn checkout_branch(
+        &self,
+        repo: &Path,
+        store: &SqliteStore,
+        task: &Task,
+        source: Option<&remote::TaskSource>,
+    ) -> OpsResult<Option<String>> {
+        if let Some(branch) = self.branch.as_ref().or(source.map(|source| &source.branch)) {
+            return Ok(Some(branch.clone()));
+        }
+        if self.name.is_some() {
+            return Ok(None);
+        }
+        let branch = store.task_issue_branch(&task.id).map_err(task_error)?;
+        Ok(branch
+            .released
+            .or_else(|| {
+                branch
+                    .lookup
+                    .filter(|_| !self.from_last_fetch)
+                    .and_then(|number| super::pr::open_pr_head(repo, number))
+            })
+            .or(branch.suggested))
+    }
+
     pub(super) fn validate_directive(&self, existing: Option<&Task>) -> OpsResult<()> {
         if let Some(text) = &self.directive {
             if text.trim().is_empty() {

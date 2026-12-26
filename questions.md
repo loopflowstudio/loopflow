@@ -1,0 +1,8 @@
+# LOO-653 Assumptions (Headless Kickoff)
+
+1. **Scope after PRs #1976, #2042, and #2049:** Both `lf ship` and multi-route stage workflows (`demo` with `pursue`/`deliver`) were deleted and replaced by Task `auto` + compiled Flows with standalone checkpoints and loop verdicts. Rather than reintroducing stage routes, this plan pins loop-checkpoint Auto continuation with a regression test and fixes the surviving failure explicitly cited in the brief (LOO-604: a Task at `end` with an open PR retrying completion instead of taking up `deliver`).
+2. **Gating `deliver` at `end` on `AutoState::On` + `PrPhase::Open` + `graph.name != "deliver"`:**
+   - Passed over: triggering `deliver` on bare `lf run` or `lf -b run` without `auto: on` (would surprise callers who chose `pursue` specifically to stop at a published PR and breaks `end_is_retained_while_the_tasks_pr_blocks_completion`).
+   - Passed over: adding a `deliver_attempted` column or two-tier approval (`ship_lands`, reverted in PR #1741). Checking `row.graph.name != "deliver"` guarantees one-shot termination with zero schema changes.
+3. **Clearing `work_local.completion_request` on `admit_in(..., replace: true)`:** When a Task at `end` takes up a replacement Flow (such as `deliver`), clearing the superseded completion request in the same transaction keeps status accurate while the new Flow runs; `arrive_in` writes a fresh completion request when the new Flow finishes at `end`.
+4. **Keeping CLI `lf work update --auto on` as mark-only:** `docs/orchestration.md` intentionally distinguishes Desktop/Mobile `work.auto` (toggles Auto and starts/continues the Run) from CLI `lf work update --auto on` (writes the mark; `lf run` starts/continues). Both paths now share `deliver_at_end` cleanly.

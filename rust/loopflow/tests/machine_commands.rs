@@ -6462,9 +6462,11 @@ fn wait_for_parked_breakpoint(
 #[test]
 fn moved_run_resumes_once_after_interrupted_placement_and_lost_reply() {
     use loopflow_execution::ops::work_move::packet::Move;
+    use loopflow_execution::process::os_process::carrier_evidence;
     use loopflow_execution::store::{machines, ownership};
     use loopflow_model::durable::{Author, TaskId, WorkRef};
     use loopflow_storage::address::CanonicalRepo;
+    use loopflow_storage::records::ProcessIdentityEvidence;
     use loopflow_storage::sqlite::work_moves::MoveStage;
     use loopflow_storage::sqlite::SqliteStore;
     use loopflow_storage::steer::SteerDeliveryMode::Immediate;
@@ -6475,7 +6477,6 @@ fn moved_run_resumes_once_after_interrupted_placement_and_lost_reply() {
     let lf = env!("CARGO_BIN_EXE_lf");
     let local_home = fixture.root.path().join("local");
     let remote_home = fixture.root.path().join("remote/store");
-    let local_db = local_home.join("loopflow.db");
     let remote_db_path = remote_home.join("loopflow.db");
     let _laptop = loopflow_test_support::MachineServer::start(lf, &local_home);
     let _mini = loopflow_test_support::MachineServer::start(lf, &remote_home);
@@ -6578,7 +6579,10 @@ fn moved_run_resumes_once_after_interrupted_placement_and_lost_reply() {
         "laptop Run outlived its stop during move"
     );
     assert!(!failed_placement.status.success());
-    assert!(live_graph(&local_db, &task).is_none());
+    // The source carrier record can retain its PID until recovery clears it.
+    if let Some((_, carrier)) = plan.local.task_graph_row(&task).unwrap().unwrap().run {
+        assert_eq!(carrier_evidence(&carrier), ProcessIdentityEvidence::Dead);
+    }
 
     let sent = plan.local.task_move_in_flight(&task).unwrap().unwrap();
     let MoveStage::Sent { packet } = &sent.stage else {

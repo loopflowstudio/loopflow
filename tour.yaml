@@ -1,0 +1,11 @@
+at: 692ff200dd6e885bbbdbd5675bfb31c0be733a55
+first:
+  - path: docs/surfaces.md
+    why: Naming rule: Portfolio vs Repositories
+  - path: rust/loopflow-execution/src/ops/machine_state.rs
+    why: Standing sentences reworded
+  - path: swift/LoopflowMac/Work/WorkTreeProjection.swift
+    why: Scope renamed to Repositories
+hide:
+  - path: tests/fixtures/dto/
+    why: Fixture text follows the sentences

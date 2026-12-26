@@ -1,10 +1,8 @@
 import SwiftUI
 
-/// Shared tones for status marks, chips, and callouts.
+/// Shared tones for status dots, chips, and callouts.
 public enum WorkTone: Sendable {
     case available, warning, failure, stopped, neutral
-
-    public var isQuiet: Bool { self == .available || self == .stopped || self == .neutral }
 
     public func ink(in palette: LoopflowPalette) -> Color {
         switch self {

@@ -115,25 +115,17 @@ struct WorkPaletteTests {
         #expect(palette.available != palette.warning, "availability is not a warning")
     }
 
-    @Test("Available stays quiet in a theme with vivid availability ink")
+    @Test("Idle stays quiet in a theme with vivid availability ink")
     @MainActor
-    func quietAvailability() throws {
+    func quietIdleRow() throws {
         let contents = "background=171924\nforeground=CAD2EF\nloopflow-available-ink=#FF8CF0"
         let palette = try ThemeFile.parse(Data(contents.utf8), name: "Vivid").theme.palette
         #expect(palette.available != palette.textSecondary)
-        #expect(WorkTone.available.ink(in: palette) == palette.textSecondary)
-
-        let available = try StatusMark("Available", tone: .available).environment(\.palette, palette).inspect()
-        #expect(try available.find(text: "Available").attributes().foregroundColor() == palette.textSecondary)
         let row = try TaskRow(id: "task", title: "Draft", identifier: nil, status: .execution(.idle, sentence: nil))
             .environment(\.palette, palette).inspect()
         #expect(try row.find(text: "Idle").attributes().foregroundColor() == palette.textSecondary)
-        let waiting = try StatusMark("Waiting", tone: .warning).inspect()
-        let lens = try StatusMark(nil, tone: .neutral, detail: "Inactive").inspect()
-        for (view, expected) in [(available, 0), (row, 0), (waiting, 1), (lens, 1)] {
-            let dots = view.findAll(ViewType.Shape.self) { (try? $0.fixedWidth()) == Spacing.sm }.count
-            #expect(dots == expected)
-        }
+        let dots = row.findAll(ViewType.Shape.self) { (try? $0.fixedWidth()) == Spacing.sm }
+        #expect(dots.isEmpty)
     }
 
     @Test("Status chip colors follow the supplied palette, independently of native appearance")
@@ -158,20 +150,17 @@ struct WorkPaletteTests {
         #expect(palette.selectionEdge != palette.failure)
         #expect(palette.keyboardFocus != palette.selectionEdge)
         #expect(palette.keyboardFocus != palette.failure)
-        for (tone, label) in [(WorkTone.warning, "Waiting"), (.failure, "Failed"), (.stopped, "Stopped")] {
-            for focused in [false, true] {
-                let view = StatusMark(label, tone: tone)
-                    .keyboardFocusRing(focused)
-                    .modifier(AppAppearance(appearance: appearance))
-                let inspected = try view.inspect()
-                #expect(try inspected.environment(\.palette).keyboardFocus == palette.keyboardFocus)
-                #expect(try inspected.find(text: label).string() == label)
-                let shapes = inspected.findAll(ViewType.Shape.self)
-                let ring = try #require(shapes.first { (try? $0.opacity()) != nil })
-                #expect(try ring.opacity() == (focused ? 1 : 0))
-                #expect(try ring.strokeStyle().lineWidth == 2)
-                #expect(!ring.allowsHitTesting())
-            }
+        for focused in [false, true] {
+            let row = TaskRow(id: "task", title: "Draft", identifier: nil, status: .execution(.waiting, sentence: nil))
+                .keyboardFocusRing(focused)
+                .modifier(AppAppearance(appearance: appearance))
+            let inspected = try row.inspect()
+            #expect(try inspected.environment(\.palette).keyboardFocus == palette.keyboardFocus)
+            #expect(try inspected.find(text: "Waiting").attributes().foregroundColor() == palette.warning)
+            let ring = try inspected.find(ViewType.Shape.self) { (try? $0.strokeStyle()) != nil }
+            #expect(try ring.opacity() == (focused ? 1 : 0))
+            #expect(try ring.strokeStyle().lineWidth == 2)
+            #expect(!ring.allowsHitTesting())
         }
     }
 

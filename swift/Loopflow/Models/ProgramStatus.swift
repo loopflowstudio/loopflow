@@ -29,25 +29,6 @@ public struct ProgramStatusReport: Codable, Sendable, Hashable {
         self.msg = msg
     }
 
-    public var ask: String? {
-        guard state == .blocked else { return nil }
-        var parts: [String] = []
-        if let kind { parts.append(kind.rawValue.capitalized) }
-        if let progress { parts.append("\(progress)%") }
-        if let msg {
-            let text = Self.displaySafe(msg).trimmingCharacters(in: .whitespacesAndNewlines)
-            if !text.isEmpty { parts.append(text) }
-        }
-        return parts.isEmpty ? "Open the terminal to respond." : parts.joined(separator: " · ")
-    }
-
-    /// Strip invisible formatting only at presentation; preserve the reported bytes.
-    private static func displaySafe(_ text: String) -> String {
-        String(text.unicodeScalars.filter {
-            $0.properties.generalCategory != .format && !CharacterSet.controlCharacters.contains($0)
-        })
-    }
-
     public func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
         try c.encode(state, forKey: .state)
@@ -70,8 +51,19 @@ public struct ProgramStatusRecords: Codable, Sendable, Hashable {
         self.records = records
     }
 
-    public var blocked: ProgramStatusReport? {
-        records.last { $0.state == .blocked }
+    public var blockedPrompt: String? {
+        guard let report = records.last(where: { $0.state == .blocked }) else { return nil }
+        var parts: [String] = []
+        if let kind = report.kind { parts.append(kind.rawValue.capitalized) }
+        if let progress = report.progress { parts.append("\(progress)%") }
+        if let msg = report.msg {
+            // Strip invisible formatting only for display, preserving the reported bytes.
+            let text = String(msg.unicodeScalars.filter {
+                $0.properties.generalCategory != .format && !CharacterSet.controlCharacters.contains($0)
+            }).trimmingCharacters(in: .whitespacesAndNewlines)
+            if !text.isEmpty { parts.append(text) }
+        }
+        return parts.isEmpty ? "Open the terminal to respond." : parts.joined(separator: " · ")
     }
 }
 

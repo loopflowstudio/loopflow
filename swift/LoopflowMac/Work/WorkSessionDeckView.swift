@@ -101,7 +101,7 @@ final class WorkSessionDeckStore {
     }
 
     func waitingInTerminal(for address: WorkTreeProjection.SessionAddress) -> String? {
-        statusSurfaces[address]?.snapshot.blocked?.ask
+        statusSurfaces[address]?.snapshot.blockedPrompt
     }
 
     func trackProgramStatus(_ surface: ProgramStatusSurface, for address: WorkTreeProjection.SessionAddress) {

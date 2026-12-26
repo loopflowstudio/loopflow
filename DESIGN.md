@@ -139,7 +139,7 @@ Signals render inside the declared slot of the smallest scope containing their c
 - **Checkpoints:** `CheckpointCard` in `.interactive` mode (docked above the Session `Composer` with a `1 pt` top hairline and zero left stripe; neutral ordered options, `1…9` `KeycapButton`s on Mac, `"Steer instead"`, and honest held/stale/submitting/unconfirmed/answered states) and `.pointer` mode (compact one-row jump affordance in `WaitingPopover`, `Brief`, `Run`, and the TUI footer).
 - **Retained-content read / provider notices:** `InlineCallout` (three-part error anatomy: sentence in tone ink + optional verbatim selectable `mono` machine error + optional action button on `CornerRadius.container` with `1 pt` border and zero left stripe).
 - **Pane / empty / failed body:** `StateView` (left-aligned `Atkinson` `lede` title, one sentence, optional selectable verbatim `mono` `machine:` bytes at 52ch measure, concrete next-step buttons, plus `.compact` form — zero serif, zero centered icon over title).
-- **Status marks:** `StatusDot` (`6 pt` mark inside an `8 pt` slot: `.filled(WorkTone)` for Waiting/failed, `.hollow` `1.5 pt` neutral stroke for Working, `.muted` for non-failed Stopped, `.none` for Idle) and `StatusMark` (phrase plus optional dot). A standalone dot needs a name alongside it and an accessible status label.
+- `StatusDot` draws a 6 pt mark inside an 8 pt slot. Waiting and failed runs use a filled dot, Working a hollow circle with a 1.5 pt neutral stroke, and Stopped a muted dot unless the run failed. Idle leaves the slot empty. A standalone dot needs a name alongside it and an accessible status label.
 
 ### Data (`swift/LoopflowDesign/Data/`)
 

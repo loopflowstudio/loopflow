@@ -22,6 +22,7 @@ struct TaskWorkspaceView: View {
     @State private var reviewComments = ReviewComments()
     @Environment(\.theme) private var theme
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.openURL) private var openURL
     @State private var confirmingAbandon = false
     @State private var retryDetails = 0
     @State private var brief = Loaded<WorkDetail>.loading
@@ -473,7 +474,7 @@ struct TaskWorkspaceView: View {
             }
 
             if let raw {
-                TerminalView(link: raw, replyTitle: replyTitle) {
+                TerminalView(link: raw, replyTitle: replyTitle, openLink: openTerminalLink) {
                     deck.mode = .changes
                     showPanel(.companion)
                 }
@@ -548,11 +549,31 @@ struct TaskWorkspaceView: View {
             } else { StateView("No Workspace yet") }
         case .shell:
             if deck.resting == .companion, let link = terminal.link {
-                TerminalView(link: link, replyTitle: replyTitle) {
+                TerminalView(link: link, replyTitle: replyTitle, openLink: openTerminalLink) {
                     terminal.close()
                     deck.mode = .changes
                 }
             }
+        }
+    }
+
+    private func openTerminalLink(_ link: TerminalHyperlink) {
+        switch link {
+        case .file(let file):
+            guard let page = MobileSheetStack.Page(fileReference: file.path, checkout: workspace?.worktree,
+                                                  line: file.lines?.lowerBound) else {
+                feed.notices.post(Notice(Notice.outsideWorkspace, key: "terminal-link"))
+                return
+            }
+            sheet.present(page)
+        case .work(let url):
+            openDeepLink(url)
+        case .defaultApp(let url):
+            feed.notices.post(Notice(terminalLink: url) { [openURL] in openURL($0) })
+        case .externalScheme(let url):
+            feed.notices.post(Notice(TerminalHyperlink.externalSchemeMessage(for: url), key: "terminal-link"))
+        case .refused(let reason):
+            feed.notices.post(Notice(reason, key: "terminal-link"))
         }
     }
 
@@ -563,9 +584,9 @@ struct TaskWorkspaceView: View {
             machine: row?.owner ?? workspace?.machineId, checkout: workspace?.worktree,
             directory: { details.wrappedValue.repositoryPath ?? initialDirectory },
             pullRequest: row?.workspace?.workspace.pullRequest?.url.flatMap(URL.init(string:)),
-            openFile: { path in
-                if inSheet { sheet.push(.fileReference(path: path)) }
-                else { sheet.present(.fileReference(path: path)) }
+            openFile: { page in
+                if inSheet { sheet.push(page) }
+                else { sheet.present(page) }
             }, openDeepLink: openDeepLink, reviewComments: reviewComments,
             readPage: { path, maxBytes in
                 try await client.file(task: task.id, path: path, maxBytes: maxBytes)

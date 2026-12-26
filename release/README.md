@@ -164,16 +164,32 @@ curl -fsSL https://loopflow.studio/install.sh | sh -s -- --channel preview
 ```
 
 A stream flag saves the choice in the Home's `config.yaml` when installation
-succeeds or `lf install` keeps a newer build. Subsequent installs and scheduled
-updates follow the recorded stream. `install.sh` follows stable or preview.
-A fresh install defaults to stable.
+succeeds or `lf install` keeps the installed build. Subsequent installs and
+scheduled updates follow the recorded stream. `install.sh` follows stable or
+preview. A fresh install defaults to stable.
 
 On stable and preview, `Loopflow.app` checks its stream's appcast through
 Sparkle. The release workflow signs the DMG with `SPARKLE_ED_PRIVATE_KEY` and
 verifies the signature against `SUPublicEDKey` from the release commit.
 The first launch after an update runs `lf install adopt` to migrate the store
-and link the CLI into the bundle. On dev, `lf install --dev` downloads the
-signed, notarized app from the CI run and reopens it if it was running.
+and link the CLI into the bundle.
+
+On dev (and `lf install --revision <sha>`), `lf install` checks the resolved
+`Packages (main)` commit against the main Machine's settled installation record
+before downloading artifacts. When that revision is already installed and
+active, it skips downloading, promotion, and schedule updates:
+
+```console
+$ lf install
+Checking the dev stream…
+main: b0af86ad121f4167c918fa8fa61ed56a1c6a2acd is already installed.
+```
+
+When the resolved build differs—or the installation record is missing,
+unsettled, or inactive—`lf install` downloads the CLI and (on macOS) the signed,
+notarized app from the CI run, promotes them, and reopens `Loopflow.app` if it
+was running. Private Homes (`LF_HOME` or an alternate `HOME`) always download
+directly.
 
 ## Installing and local builds
 
@@ -220,9 +236,9 @@ updates with the CLI. A direct switch can reuse an installed bundle only when
 its helper matches the downloaded build. Updates follow the app reached by the public
 `lf` entry, preserving custom locations through ordinary and scheduled updates.
 `LF_APPLICATIONS_DIR` supplies an explicit destination; `/Applications` is the
-default for initial setup. Freshness checks the public link, bundled helper
-identity, and store compatibility, as well as the app's release version. A
-matching version string alone is insufficient.
+default for initial setup. On release streams, freshness checks the public link,
+bundled helper identity, and store compatibility, as well as the app's release
+version. A matching version string alone is insufficient.
 
 `lf install` on stable or preview keeps a newer installed build and prints
 both versions. An explicit `install.sh --version <X>` on the main Machine can

@@ -169,9 +169,10 @@ extension PaletteDefinition {
         for tone in tones {
             check("status text", tone.inkRGB, on: tone.fillRGB)
         }
-        for fill in [diffAdded, diffRemoved] {
-            check("diff text", text, on: fill)
-            check("diff text", textSecondary, on: fill)
+        for (name, fill) in [("Added", diffAdded), ("Removed", diffRemoved)] {
+            if text.contrast(fill) < 4.5 || textSecondary.contrast(fill) < 4.5 {
+                errors.append("App diff text requires 4.5:1 contrast on \(name) (\(fill.css)).")
+            }
         }
         for paint in [selectionFill] where !(0...1).contains(paint.opacity) {
             errors.append("App paint opacity must be between 0 and 1.")

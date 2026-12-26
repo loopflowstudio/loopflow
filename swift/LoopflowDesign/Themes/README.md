@@ -74,26 +74,24 @@ key and omits it on export.
 
 ## Diff highlights
 
-`loopflow-diff-added` and `loopflow-diff-removed` are opaque fills behind
-changed words in diffs, separate from `loopflow-success-*` and
-`loopflow-failure-*`. Changed lines paint a 45% wash of the same fill, diff
-text stays in `loopflow-text`, and `+`/`−` markers (plus diff-card line
-numbers) use `loopflow-text-secondary`.
+`loopflow-diff-added` and `loopflow-diff-removed` tint changed lines at 45%
+opacity. In chat, changed words use the full, opaque fill. Selecting a line
+replaces the line tint and keeps the word highlights. Diff text stays in
+`loopflow-text`. Gutter markers and diff-card line numbers use
+`loopflow-text-secondary`.
 
-To tint added diffs blue in a personal theme without changing green status
-marks, set `loopflow-diff-added` in `~/.lf/themes/<name>` (or under **Diffs**
-in Desktop’s theme editor):
+In Loopflow Light, set **Diffs → Added** to `#b8d4f0` in Desktop’s theme
+editor to make additions blue while keeping status marks green. You can
+also set these colors in `~/.lf/themes/<name>`.
 
 ```text
 loopflow-diff-added = #b8d4f0
 loopflow-diff-removed = #fcc1ba
 ```
 
-Added words highlight in `#b8d4f0`, added lines take a 45% wash of it, and
-success status marks stay in `loopflow-success-*`. Both `loopflow-text` and
-`loopflow-text-secondary` must hold at least 4.5:1 contrast on each diff fill;
-otherwise the editor reports `App diff text requires 4.5:1 contrast` and
-disables **Apply**.
+Both `loopflow-text` and `loopflow-text-secondary` must hold at least 4.5:1
+contrast on each diff fill. Otherwise the editor names the fill to change
+and disables **Apply**.
 
 When a file omits either key (including Ghostty imports and older personal
 themes), Desktop derives it from ANSI 2 (`diff-added`) or ANSI 1

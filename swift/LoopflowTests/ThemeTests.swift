@@ -201,12 +201,17 @@ struct ThemeTests {
         try store.importTheme("background=ffffff\nforeground=000000\nloopflow-diff-added=#808080")
         #expect(store.selectedTheme.palette.definition.diffAdded.hex == 0x808080)
         #expect(!store.canApply)
-        #expect(store.draftErrors.contains { $0.contains("App diff text requires 4.5:1 contrast") })
+        #expect(store.draftErrors.count == 1)
+        #expect(store.draftErrors.first?.contains("App diff text requires 4.5:1 contrast on Added") == true)
         let before = store.selectedTheme.palette.definition
         store.editTheme { palette, _ in palette.diffAdded = ThemeRGB(0xB8D4F0) }
         #expect(store.canApply)
         #expect(store.effectiveTheme.palette.definition.successTone == before.successTone)
         #expect(store.effectiveTheme.palette.definition.diffRemoved == before.diffRemoved)
+        store.editTheme { palette, _ in palette.diffRemoved = palette.text }
+        #expect(!store.canApply)
+        #expect(store.draftErrors.count == 1)
+        #expect(store.draftErrors.first?.contains("contrast on Removed") == true)
     }
 
     @Test func ghosttyMappingUsesAnsiForAccentAndTones() throws {

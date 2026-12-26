@@ -1,107 +1,63 @@
 <h1>Concept review: tracker keys and Work labels</h1>
-<p>Area: how one Machine's store names a piece of Work — the tracker key in <code>tasks.issue_identifier</code>, <code>tracker_items.identifier</code> and <code>work_links.external_identifier</code>, and the label people type and read (<code>lf work show e39420</code>). Setup served: one laptop and one always-on Machine syncing through the Hub, Linear as the tracker, Asana newly connectable. This is a plan review; no code exists on the branch yet. The plan in <code>.lf/scratch/plan.md</code> has been edited in place with every fix marked <em>this work</em> below.</p>
+<p>Area: how a Work gets its tracker key and its display label, on one laptop and one always-on Machine sharing a Hub, with Linear linked and no Asana links today. Built review at <code data-no-check>e65f80d77</code>, pass 1.</p>
+
+<h2>Verdict</h2>
+<p><strong>Advance.</strong> The stored column now means one thing: a tracker key or <code>NULL</code>. Labels are derived in one place. No finding blocks the outcome; three wait for <code>ship-review</code>.</p>
 
 <h2>Domain vs code concepts</h2>
 <table>
-  <thead><tr><th>Domain concept</th><th>Code today</th><th>Plan, after this review</th></tr></thead>
-  <tbody>
-    <tr><td><strong>Tracker key</strong> — the short ticket name a tracker issues (<code>LOO-123</code>). Exists only when the Work is linked to a tracker that issues keys.</td><td>Always present. Unlinked and Asana Work store a made-up one: <code>lf-&lt;hex&gt;</code>, <code>work:&lt;id&gt;</code>, the row's own <code>id</code>, or <code>'My Work'</code>.</td><td>Matches. <code>NULL</code> / <code>None</code> is the only spelling of "no key".</td></tr>
-    <tr><td><strong>Work label</strong> — what a person reads and types: the key, a named path, or the shortest unique hex prefix.</td><td>Derived at read time already, but triggered by recognising the stored <code>lf-&lt;hex&gt;</code> placeholder.</td><td>Matches. Triggered by absence of a key.</td></tr>
-    <tr><td><strong>Selector</strong> — any spelling that finds a Work.</td><td><code>children::task_candidates_in</code> owns it; four session and history statements re-spell part of it and lean on the stored placeholder to match <code>lf-&lt;hex&gt;</code>.</td><td>One owner: resolve once, filter by ID.</td></tr>
-    <tr><td><strong>Tracker link</strong> — which external item a Work is.</td><td><code>work_links</code> holds it; <code>project_link</code> projects four of its fields onto <code>tasks</code>, and a second statement copies the key back.</td><td>Unchanged. Two writers remain — separate outcome.</td></tr>
-  </tbody>
+<tr><th>Domain concept</th><th>Code</th><th>Match</th></tr>
+<tr><td>Tracker key (<code>LOO-123</code>)</td><td><code>tasks.issue_identifier</code>, <code>tracker_items.identifier</code>, <code>work_links.external_identifier</code>, <code>TrackerItem.identifier: Option&lt;String&gt;</code></td><td>Yes. Present only with a Linear link. Linear reads reject a blank key instead of substituting the issue ID.</td></tr>
+<tr><td>No key</td><td><code>NULL</code> / <code>None</code></td><td>Yes in storage and on the provider type. One leftover: the pre-insert <code>Task</code> in <code>create_task_in</code> carries <code>identifier: String::new()</code> (finding 1).</td></tr>
+<tr><td>Work label</td><td><code>work_tree::label</code>, <code>children::shorten_task_label</code>, <code>TaskIdentifiers::short</code></td><td>Yes. The <code>lf-&lt;hex&gt;</code> sentinel comparison is gone from both derivations; the checkpoint steer, PR attribution, pending sync and <code>work_identities</code> all go through them.</td></tr>
+<tr><td>Work selector</td><td><code>children::resolve_task_id_in</code></td><td>Yes. Four Session and history filters that re-spelled <code>id=? OR issue_identifier=? OR external_issue_id=?</code> now filter by a resolved ID.</td></tr>
+<tr><td>Key travels between Machines</td><td><code>PlanField::ExternalIdentifier</code> on <code>work_links</code></td><td>Yes. <code>WorkValue::TaskIdentifier</code> maps to no synced field, so its <code>Option</code> change stays on one Machine.</td></tr>
 </table>
 
-<h2>What the live store says</h2>
-<p>Read-only counts from <code>~/.lf/loopflow.db</code> on 2026-12-26, 2,679 <code>tasks</code> rows:</p>
-<table>
-  <thead><tr><th>Stored <code>issue_identifier</code></th><th>Linked to a tracker</th><th>Rows</th></tr></thead>
-  <tbody>
-    <tr><td>Real Linear key</td><td>yes</td><td>2,104</td></tr>
-    <tr><td><code>lf-&lt;hex(id)&gt;</code></td><td>no</td><td>525</td></tr>
-    <tr><td><code>work:&lt;id&gt;</code> (named Areas)</td><td>no</td><td>33</td></tr>
-    <tr><td>equal to <code>id</code> (repository roots)</td><td>no</td><td>16</td></tr>
-    <tr><td><code>My Work</code></td><td>no</td><td>1</td></tr>
-  </tbody>
-</table>
-<p>No unlinked row holds a real key, no linked row holds a placeholder, and there are no Asana rows in <code>tasks</code>, <code>tracker_items</code> or <code>work_links</code>. The domain rule holds exactly: a key exists when the link does.</p>
+<h2>Outcome check</h2>
+<p>The plan has no <code>## Review targets</code>; the outcome's acceptance check stands in.</p>
+<ul>
+<li><strong>Met</strong> — storage tests for the migration, label reads, search, trigger coverage, PR attribution, planning writes and tracker observations (run here, all pass).</li>
+<li><strong>Met</strong> — <code>scripts/check_migrations.py</code> and <code>scripts/schema_page.py --check</code> exit 0.</li>
+<li><strong>Met</strong> — a fresh store holds zero non-null keys for <code>My Work</code>, the repository root, an Area and an unlinked Task, and <code>639e13</code> / <code>lf-639e13</code> resolve for Work detail and the Session filter (<code>unlinked_tasks_share_short_labels_across_work_and_session_reads</code>).</li>
+<li><strong>Met by fixture, not by a live provider</strong> — an Asana observation leaves all three key columns <code>NULL</code> and a Linear one fills all three (<code>linear_events</code> test). No Asana account was exercised.</li>
+<li><strong>Deferred to CI</strong> — workspace-wide clippy, the full execution and CLI suites, Swift builds. Pass 3 recorded nine execution and three CLI tests passing; not rerun here.</li>
+</ul>
 
-<h2>Review targets</h2>
-<p><code>plan.md</code> had no <code>## Review targets</code> section; nothing to mark. Since no code exists, fixes went straight into the plan and none were added as targets.</p>
-
-<h2>Biggest mismatch: "no key" would still have had four spellings</h2>
-<p>The plan removed the stored placeholder but kept recognising it in three other places: a <code>lf-&lt;hex&gt;</code> comparison in the label readers, an empty string on <code>Task.identifier</code> before insert, and placeholder-shape matching in the migration (written partly so test fixtures with made-up keys would survive an upgrade). Each is the retired concept under a new name.</p>
-
+<h2>Biggest mismatch that was fixed</h2>
 <lf-component name="before-after">
-  <div slot="before">
-    <p>Today: the reader decides by recognising the placeholder.</p>
-    <lf-file path="rust/loopflow-storage/src/sqlite/children.rs" lines="1588-1596"></lf-file>
-    <p>And the writer that manufactures it when a link goes away:</p>
-    <lf-file path="rust/loopflow-storage/src/sqlite/work_records.rs" lines="1342-1345"></lf-file>
-  </div>
-  <div slot="after">
-    <p>Proposed, not yet written:</p>
-    <pre><code>pub(super) fn shorten_task_label(
-    conn: &amp;Connection,
-    id: &amp;TaskId,
-    key: Option&lt;String&gt;,
-) -&gt; StoreResult&lt;String&gt; {
-    if let Some(key) = key {
-        return Ok(key);
-    }
-    // shortest unique hex prefix, as now
-}</code></pre>
-    <pre><code>UPDATE tasks AS w SET external_issue_id=l.external_id,
-       issue_identifier=l.external_identifier, …</code></pre>
-    <pre><code>-- migration, by rule rather than by shape
-UPDATE tasks SET issue_identifier=NULL
- WHERE external_issue_id IS NULL;</code></pre>
-  </div>
+<div slot="before">
+<p>The label derivation asked whether the stored value looked like a placeholder.</p>
+<lf-file path="rust/loopflow-storage/src/sqlite/children.rs" lines="1588-1600" rev="base"></lf-file>
+</div>
+<div slot="after">
+<p>A key is a key. Absence derives.</p>
+<lf-file path="rust/loopflow-storage/src/sqlite/children.rs" lines="1588-1600"></lf-file>
+</div>
 </lf-component>
-
-<p>The Asana generator that goes with it:</p>
-<lf-file path="rust/loopflow-storage/src/planning.rs" lines="128-134"></lf-file>
+<lf-diff path="rust/loopflow-storage/src/sqlite/work_records.rs" lines="1340-1346"></lf-diff>
 
 <h2>Findings</h2>
 
-<lf-component name="decision" id="f1" title="1. Delete the read-time lf-&lt;hex&gt; test" recommendation="Fix here">
-  <p><em>This work.</em> <code>shorten_task_label</code> and <code>TaskIdentifiers::short</code> take <code>Option&lt;String&gt;</code>: a key is returned, absence derives the prefix. The plan had kept the comparison for records from older peers; none exist. Applied to <code>plan.md</code>.</p>
+<lf-component name="decision" id="f1" title="1. create_task_in builds a Task with a blank label" recommendation="Drop">
+<p><em>Separate outcome, small.</em> <code>Task.identifier</code> is a derived label, but the pre-insert struct needs a value before one can be derived, so it carries <code>""</code>. <code>insert_task_row</code> then decides the key from <code>tracker_id</code>. In production that is always <code>None</code>; the <code>Some</code> branch serves only the test seeders. Nothing a person sees depends on it because <code>create_task_in</code> re-reads through <code>task_on</code>. The clean shape is <code>insert_task_row</code> taking the key as its own argument. About 30 lines across the seeders.</p>
+<lf-file path="rust/loopflow-storage/src/sqlite/children.rs" lines="1490-1494"></lf-file>
 </lf-component>
 
-<lf-component name="decision" id="f2" title="2. Migration clears by rule, not by placeholder shape" recommendation="Fix here">
-  <p><em>This work. Irreversible data rewrite.</em> <code>NULL</code> where <code>external_issue_id IS NULL</code>, and on every Asana row. On the live store this touches exactly the 575 placeholder rows. A store where an unlinked row somehow held a real key would lose it; none was found. Fixture stores with made-up keys on unlinked rows (<code>STOP-1</code>, <code>PROOF-1</code>) get hex labels after upgrade, so those assertions change instead of the migration. Applied to <code>plan.md</code>; recorded in <code>questions.md</code> item 4.</p>
+<lf-component name="decision" id="f2" title="2. The key still has two homes" recommendation="File Task">
+<p><em>Separate outcome, large.</em> <code>project_link</code> copies the key from <code>work_links</code> onto <code>tasks</code>, and <code>save_issue_link</code> copies it back. With placeholders gone the column is a pure cache of <code>work_links.external_identifier</code>. Dropping it is a staged column removal over 20+ read sites and belongs with the other three projected link columns. Already in the plan's deferred findings; unchanged.</p>
 </lf-component>
 
-<lf-component name="decision" id="f3" title="3. No empty-string stand-in on Task.identifier" recommendation="Fix here">
-  <p><em>This work.</em> The plan had <code>insert_task_row</code> emit a key when <code>task.identifier</code> was non-empty, and the Linear conversion do the same. Key presence now comes from <code>task.tracker_id</code>; Linear always passes <code>Some</code>. Applied to <code>plan.md</code>.</p>
+<lf-component name="decision" id="f3" title="3. Stored tracker observations no longer canonicalize the key on read" recommendation="Drop">
+<p><em>Note.</em> <code>TrackerItem.identifier</code> dropped <code>deserialize_task_identifier</code> for a plain optional read. Linear's wire types still canonicalize before a <code>TrackerItem</code> exists, so a key reaches storage in canonical case. Only hand-written or older serialized items would differ. No case seen.</p>
 </lf-component>
 
-<lf-component name="decision" id="f4" title="4. Selector matching has one owner" recommendation="Fix here">
-  <p><em>This work.</em> The plan added a prefix range seek to four statements in <code>sessions.rs</code>, <code>session_events.rs</code> and <code>machine_records.rs</code> so <code>lf session ls --task lf-&lt;hex&gt;</code> keeps working once the placeholder is gone. <code>task_candidates_in</code> already does this. The plan now says: check whether each filter already receives a resolved ID, otherwise resolve once and filter by ID. I did not confirm which callers pre-resolve; that check is the first step for the implement pass.</p>
-  <lf-file path="rust/loopflow-storage/src/sqlite/sessions.rs" lines="583-595"></lf-file>
-</lf-component>
+<h2>Irreversible choice</h2>
+<p>The <code>-- breaks:</code> reader floor stays as recorded in <code>questions.md</code> item 3. After upgrade an older <code>lf</code> reports <code>store.migration_error</code> instead of reading; rollback needs the backup named in <code>release/unreleased/nullable-issue-identifier.md</code>. It costs no extra downgrade path if it ships in the same release as <code>work_owned_project_actions.sql</code>. <code>ship-review</code> should confirm that ordering.</p>
 
-<lf-component name="decision" id="f5" title="5. One -- breaks: migration instead of the brief's staged rollout" recommendation="Fix here">
-  <p><em>This work. Cannot be undone once shipped; challenges the brief.</em> Kept as planned. After upgrading, an older <code>lf</code> still running reports <code>store.migration_error</code> rather than reading, and rollback needs the pre-upgrade database backup. The staged form would keep older builds working but write placeholders for 30 more days and need a second Task.</p>
-  <p>What tips it: PR #2238's migration is unreleased and already sets a reader floor, so shipping in the same release loses no further downgrade path. If #2238 releases first, this is a second fail-closed upgrade. Two migrations of 173 carry <code>-- breaks:</code> today.</p>
-  <div data-choice="q5" data-label="5. Migration rollout">
-    <button data-value="a">5a. Keep one -- breaks: migration (recommended)</button>
-    <button data-value="b">5b. Stage it: nullable now, stop writing in a second Task</button>
-  </div>
-</lf-component>
-
-<lf-component name="decision" id="f6" title="6. Drop tasks.issue_identifier entirely" recommendation="File Task">
-  <p><em>Separate outcome; cost: a staged column drop across 20+ read sites.</em> The noun-inventory test — can the column go? — says not alone. <code>project_link</code> writes four link fields onto <code>tasks</code> together, and the link-saving statement copies the key back onto <code>work_links</code>, so the key has two writers. Removing one of four would split the projection. It survives here as a nullable cache with distinct behaviour: one indexed lookup for list reads.</p>
-</lf-component>
-
-<lf-component name="decision" id="f7" title="7. Older peer syncing an Asana link" recommendation="Drop">
-  <p><em>Note, speculative.</em> A Machine on an older build could sync an Asana link with <code>lf-&lt;32hex&gt;</code> as its key, and this build would display it. No Asana link exists. The plan's <code>project_link</code> strip for this case was removed; if a record appears, clear it where the link is received.</p>
-</lf-component>
-
-<h2>Held as planned</h2>
+<h2>Notes</h2>
 <ul>
-  <li><code>tracker_items.identifier</code> becomes nullable in the same migration. Asana issues no keys, the tables hold no Asana rows yet, and Asana connection landed in #2268, so this is the cheapest moment.</li>
-  <li><code>WorkValue::TaskIdentifier(Option&lt;String&gt;)</code> matches its sibling <code>TaskLinearId(Option&lt;String&gt;)</code>.</li>
-  <li>Wire DTOs and Swift are untouched: <code>Work.tracker.identifier</code> is already optional and the label fields stay non-null.</li>
-  <li><code>WorkSelector::parse</code> keeps accepting <code>lf-&lt;hex&gt;</code> so pasted references resolve.</li>
+<li>An ambiguous short prefix passed to <code>lf session ls --task</code> now errors with the candidate list instead of returning no Sessions. This matches <code>lf work show</code>.</li>
+<li>An older peer syncing an Asana link would show <code>lf-&lt;32hex&gt;</code> as the key. No Asana link exists.</li>
+<li><code>task_candidates_in</code> shows the full ID as the title of an untitled unlinked Task in the ambiguity message. No such Task exists in the live store.</li>
 </ul>

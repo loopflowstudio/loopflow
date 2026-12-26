@@ -1077,110 +1077,108 @@ button.lf-btn-quiet[aria-pressed="true"] {
 <body>
 <main class="lf-page">
 <h1>Concept review: tracker keys and Work labels</h1>
-<p>Area: how one Machine's store names a piece of Work — the tracker key in <code>tasks.issue_identifier</code>, <code>tracker_items.identifier</code> and <code>work_links.external_identifier</code>, and the label people type and read (<code>lf work show e39420</code>). Setup served: one laptop and one always-on Machine syncing through the Hub, Linear as the tracker, Asana newly connectable. This is a plan review; no code exists on the branch yet. The plan in <code>.lf/scratch/plan.md</code> has been edited in place with every fix marked <em>this work</em> below.</p>
+<p>Area: how a Work gets its tracker key and its display label, on one laptop and one always-on Machine sharing a Hub, with Linear linked and no Asana links today. Built review at <code data-no-check>e65f80d77</code>, pass 1.</p>
+
+<h2>Verdict</h2>
+<p><strong>Advance.</strong> The stored column now means one thing: a tracker key or <code>NULL</code>. Labels are derived in one place. No finding blocks the outcome; three wait for <code>ship-review</code>.</p>
 
 <h2>Domain vs code concepts</h2>
 <table>
-  <thead><tr><th>Domain concept</th><th>Code today</th><th>Plan, after this review</th></tr></thead>
-  <tbody>
-    <tr><td><strong>Tracker key</strong> — the short ticket name a tracker issues (<code>LOO-123</code>). Exists only when the Work is linked to a tracker that issues keys.</td><td>Always present. Unlinked and Asana Work store a made-up one: <code>lf-&lt;hex&gt;</code>, <code>work:&lt;id&gt;</code>, the row's own <code>id</code>, or <code>'My Work'</code>.</td><td>Matches. <code>NULL</code> / <code>None</code> is the only spelling of "no key".</td></tr>
-    <tr><td><strong>Work label</strong> — what a person reads and types: the key, a named path, or the shortest unique hex prefix.</td><td>Derived at read time already, but triggered by recognising the stored <code>lf-&lt;hex&gt;</code> placeholder.</td><td>Matches. Triggered by absence of a key.</td></tr>
-    <tr><td><strong>Selector</strong> — any spelling that finds a Work.</td><td><code>children::task_candidates_in</code> owns it; four session and history statements re-spell part of it and lean on the stored placeholder to match <code>lf-&lt;hex&gt;</code>.</td><td>One owner: resolve once, filter by ID.</td></tr>
-    <tr><td><strong>Tracker link</strong> — which external item a Work is.</td><td><code>work_links</code> holds it; <code>project_link</code> projects four of its fields onto <code>tasks</code>, and a second statement copies the key back.</td><td>Unchanged. Two writers remain — separate outcome.</td></tr>
-  </tbody>
+<tr><th>Domain concept</th><th>Code</th><th>Match</th></tr>
+<tr><td>Tracker key (<code>LOO-123</code>)</td><td><code>tasks.issue_identifier</code>, <code>tracker_items.identifier</code>, <code>work_links.external_identifier</code>, <code>TrackerItem.identifier: Option&lt;String&gt;</code></td><td>Yes. Present only with a Linear link. Linear reads reject a blank key instead of substituting the issue ID.</td></tr>
+<tr><td>No key</td><td><code>NULL</code> / <code>None</code></td><td>Yes in storage and on the provider type. One leftover: the pre-insert <code>Task</code> in <code>create_task_in</code> carries <code>identifier: String::new()</code> (finding 1).</td></tr>
+<tr><td>Work label</td><td><code>work_tree::label</code>, <code>children::shorten_task_label</code>, <code>TaskIdentifiers::short</code></td><td>Yes. The <code>lf-&lt;hex&gt;</code> sentinel comparison is gone from both derivations; the checkpoint steer, PR attribution, pending sync and <code>work_identities</code> all go through them.</td></tr>
+<tr><td>Work selector</td><td><code>children::resolve_task_id_in</code></td><td>Yes. Four Session and history filters that re-spelled <code>id=? OR issue_identifier=? OR external_issue_id=?</code> now filter by a resolved ID.</td></tr>
+<tr><td>Key travels between Machines</td><td><code>PlanField::ExternalIdentifier</code> on <code>work_links</code></td><td>Yes. <code>WorkValue::TaskIdentifier</code> maps to no synced field, so its <code>Option</code> change stays on one Machine.</td></tr>
 </table>
 
-<h2>What the live store says</h2>
-<p>Read-only counts from <code>~/.lf/loopflow.db</code> on 2026-12-26, 2,679 <code>tasks</code> rows:</p>
-<table>
-  <thead><tr><th>Stored <code>issue_identifier</code></th><th>Linked to a tracker</th><th>Rows</th></tr></thead>
-  <tbody>
-    <tr><td>Real Linear key</td><td>yes</td><td>2,104</td></tr>
-    <tr><td><code>lf-&lt;hex(id)&gt;</code></td><td>no</td><td>525</td></tr>
-    <tr><td><code>work:&lt;id&gt;</code> (named Areas)</td><td>no</td><td>33</td></tr>
-    <tr><td>equal to <code>id</code> (repository roots)</td><td>no</td><td>16</td></tr>
-    <tr><td><code>My Work</code></td><td>no</td><td>1</td></tr>
-  </tbody>
-</table>
-<p>No unlinked row holds a real key, no linked row holds a placeholder, and there are no Asana rows in <code>tasks</code>, <code>tracker_items</code> or <code>work_links</code>. The domain rule holds exactly: a key exists when the link does.</p>
+<h2>Outcome check</h2>
+<p>The plan has no <code>## Review targets</code>; the outcome's acceptance check stands in.</p>
+<ul>
+<li><strong>Met</strong> — storage tests for the migration, label reads, search, trigger coverage, PR attribution, planning writes and tracker observations (run here, all pass).</li>
+<li><strong>Met</strong> — <code>scripts/check_migrations.py</code> and <code>scripts/schema_page.py --check</code> exit 0.</li>
+<li><strong>Met</strong> — a fresh store holds zero non-null keys for <code>My Work</code>, the repository root, an Area and an unlinked Task, and <code>639e13</code> / <code>lf-639e13</code> resolve for Work detail and the Session filter (<code>unlinked_tasks_share_short_labels_across_work_and_session_reads</code>).</li>
+<li><strong>Met by fixture, not by a live provider</strong> — an Asana observation leaves all three key columns <code>NULL</code> and a Linear one fills all three (<code>linear_events</code> test). No Asana account was exercised.</li>
+<li><strong>Deferred to CI</strong> — workspace-wide clippy, the full execution and CLI suites, Swift builds. Pass 3 recorded nine execution and three CLI tests passing; not rerun here.</li>
+</ul>
 
-<h2>Review targets</h2>
-<p><code>plan.md</code> had no <code>## Review targets</code> section; nothing to mark. Since no code exists, fixes went straight into the plan and none were added as targets.</p>
-
-<h2>Biggest mismatch: "no key" would still have had four spellings</h2>
-<p>The plan removed the stored placeholder but kept recognising it in three other places: a <code>lf-&lt;hex&gt;</code> comparison in the label readers, an empty string on <code>Task.identifier</code> before insert, and placeholder-shape matching in the migration (written partly so test fixtures with made-up keys would survive an upgrade). Each is the retired concept under a new name.</p>
-
+<h2>Biggest mismatch that was fixed</h2>
 <div class="lf-before-after">
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">Before</div>
     
-    <p>Today: the reader decides by recognising the placeholder.</p>
-    <div class="lf-codeblock" data-path="rust/loopflow-storage/src/sqlite/children.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-storage/src/sqlite/children.rs</span><span class="lf-codeblock-range">:1588-1596</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="1588"><td class="lf-ln lf-ln-single">1588</td><td>pub(super) fn shorten_task_label(</td></tr>
-<tr class="lf-code-row" data-line="1589"><td class="lf-ln lf-ln-single">1589</td><td>    conn: &amp;Connection,</td></tr>
-<tr class="lf-code-row" data-line="1590"><td class="lf-ln lf-ln-single">1590</td><td>    id: &amp;TaskId,</td></tr>
-<tr class="lf-code-row" data-line="1591"><td class="lf-ln lf-ln-single">1591</td><td>    identifier: String,</td></tr>
-<tr class="lf-code-row" data-line="1592"><td class="lf-ln lf-ln-single">1592</td><td>) -&gt; StoreResult&lt;String&gt; {</td></tr>
-<tr class="lf-code-row" data-line="1593"><td class="lf-ln lf-ln-single">1593</td><td>    let hex = work_hex(id.as_str());</td></tr>
-<tr class="lf-code-row" data-line="1594"><td class="lf-ln lf-ln-single">1594</td><td>    if hex.len() &lt; 6 || identifier != format!(&quot;lf-{hex}&quot;) {</td></tr>
-<tr class="lf-code-row" data-line="1595"><td class="lf-ln lf-ln-single">1595</td><td>        return Ok(identifier);</td></tr>
-<tr class="lf-code-row" data-line="1596"><td class="lf-ln lf-ln-single">1596</td><td>    }</td></tr>
+<p>The label derivation asked whether the stored value looked like a placeholder.</p>
+<div class="lf-codeblock" data-path="rust/loopflow-storage/src/sqlite/children.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-storage/src/sqlite/children.rs</span><span class="lf-codeblock-range">:1588-1600 at base</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-old-line="1588"><td class="lf-ln lf-ln-single">1588</td><td>pub(super) fn shorten_task_label(</td></tr>
+<tr class="lf-code-row" data-old-line="1589"><td class="lf-ln lf-ln-single">1589</td><td>    conn: &amp;Connection,</td></tr>
+<tr class="lf-code-row" data-old-line="1590"><td class="lf-ln lf-ln-single">1590</td><td>    id: &amp;TaskId,</td></tr>
+<tr class="lf-code-row" data-old-line="1591"><td class="lf-ln lf-ln-single">1591</td><td>    identifier: String,</td></tr>
+<tr class="lf-code-row" data-old-line="1592"><td class="lf-ln lf-ln-single">1592</td><td>) -&gt; StoreResult&lt;String&gt; {</td></tr>
+<tr class="lf-code-row" data-old-line="1593"><td class="lf-ln lf-ln-single">1593</td><td>    let hex = work_hex(id.as_str());</td></tr>
+<tr class="lf-code-row" data-old-line="1594"><td class="lf-ln lf-ln-single">1594</td><td>    if hex.len() &lt; 6 || identifier != format!(&quot;lf-{hex}&quot;) {</td></tr>
+<tr class="lf-code-row" data-old-line="1595"><td class="lf-ln lf-ln-single">1595</td><td>        return Ok(identifier);</td></tr>
+<tr class="lf-code-row" data-old-line="1596"><td class="lf-ln lf-ln-single">1596</td><td>    }</td></tr>
+<tr class="lf-code-row" data-old-line="1597"><td class="lf-ln lf-ln-single">1597</td><td>    // Both Work ID spellings share the same prefix space.</td></tr>
+<tr class="lf-code-row" data-old-line="1598"><td class="lf-ln lf-ln-single">1598</td><td>    let prefix = &amp;hex[..6];</td></tr>
+<tr class="lf-code-row" data-old-line="1599"><td class="lf-ln lf-ln-single">1599</td><td>    let legacy = format!(&quot;task_{prefix}&quot;);</td></tr>
+<tr class="lf-code-row" data-old-line="1600"><td class="lf-ln lf-ln-single">1600</td><td>    let mut query = conn.prepare_cached(</td></tr>
 </tbody></table></div></div>
-    <p>And the writer that manufactures it when a link goes away:</p>
-    <div class="lf-codeblock" data-path="rust/loopflow-storage/src/sqlite/work_records.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-storage/src/sqlite/work_records.rs</span><span class="lf-codeblock-range">:1342-1345</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="1342"><td class="lf-ln lf-ln-single">1342</td><td>                &quot;UPDATE tasks AS w SET external_issue_id=l.external_id,</td></tr>
-<tr class="lf-code-row" data-line="1343"><td class="lf-ln lf-ln-single">1343</td><td>                        issue_identifier=COALESCE(l.external_identifier,&#39;lf-&#39; || replace(</td></tr>
-<tr class="lf-code-row" data-line="1344"><td class="lf-ln lf-ln-single">1344</td><td>                            CASE WHEN w.id LIKE &#39;task_%&#39; THEN substr(w.id,6) ELSE w.id END,&#39;-&#39;,&#39;&#39;)),</td></tr>
-<tr class="lf-code-row" data-line="1345"><td class="lf-ln lf-ln-single">1345</td><td>                        planning_url=l.external_url,planning_team_id=l.external_scope_id</td></tr>
-</tbody></table></div></div>
-  
+
   </div>
   <div class="lf-before-after-pane">
     <div class="lf-before-after-label">After</div>
     
-    <p>Proposed, not yet written:</p>
-    <pre><code>pub(super) fn shorten_task_label(
-    conn: &amp;Connection,
-    id: &amp;TaskId,
-    key: Option&lt;String&gt;,
-) -&gt; StoreResult&lt;String&gt; {
-    if let Some(key) = key {
-        return Ok(key);
-    }
-    // shortest unique hex prefix, as now
-}</code></pre>
-    <pre><code>UPDATE tasks AS w SET external_issue_id=l.external_id,
-       issue_identifier=l.external_identifier, …</code></pre>
-    <pre><code>-- migration, by rule rather than by shape
-UPDATE tasks SET issue_identifier=NULL
- WHERE external_issue_id IS NULL;</code></pre>
-  
+<p>A key is a key. Absence derives.</p>
+<div class="lf-codeblock" data-path="rust/loopflow-storage/src/sqlite/children.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-storage/src/sqlite/children.rs</span><span class="lf-codeblock-range">:1588-1600</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="1588"><td class="lf-ln lf-ln-single">1588</td><td>pub(super) fn shorten_task_label(</td></tr>
+<tr class="lf-code-row" data-line="1589"><td class="lf-ln lf-ln-single">1589</td><td>    conn: &amp;Connection,</td></tr>
+<tr class="lf-code-row" data-line="1590"><td class="lf-ln lf-ln-single">1590</td><td>    id: &amp;TaskId,</td></tr>
+<tr class="lf-code-row" data-line="1591"><td class="lf-ln lf-ln-single">1591</td><td>    identifier: Option&lt;String&gt;,</td></tr>
+<tr class="lf-code-row" data-line="1592"><td class="lf-ln lf-ln-single">1592</td><td>) -&gt; StoreResult&lt;String&gt; {</td></tr>
+<tr class="lf-code-row" data-line="1593"><td class="lf-ln lf-ln-single">1593</td><td>    if let Some(key) = identifier {</td></tr>
+<tr class="lf-code-row" data-line="1594"><td class="lf-ln lf-ln-single">1594</td><td>        return Ok(key);</td></tr>
+<tr class="lf-code-row" data-line="1595"><td class="lf-ln lf-ln-single">1595</td><td>    }</td></tr>
+<tr class="lf-code-row" data-line="1596"><td class="lf-ln lf-ln-single">1596</td><td>    let Some(hex) = shortenable_hex(id.as_str()) else {</td></tr>
+<tr class="lf-code-row" data-line="1597"><td class="lf-ln lf-ln-single">1597</td><td>        return Ok(id.to_string());</td></tr>
+<tr class="lf-code-row" data-line="1598"><td class="lf-ln lf-ln-single">1598</td><td>    };</td></tr>
+<tr class="lf-code-row" data-line="1599"><td class="lf-ln lf-ln-single">1599</td><td>    // Both Work ID spellings share the same prefix space.</td></tr>
+<tr class="lf-code-row" data-line="1600"><td class="lf-ln lf-ln-single">1600</td><td>    let prefix = &amp;hex[..6];</td></tr>
+</tbody></table></div></div>
+
   </div>
 </div>
 
-
-<p>The Asana generator that goes with it:</p>
-<div class="lf-codeblock" data-path="rust/loopflow-storage/src/planning.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-storage/src/planning.rs</span><span class="lf-codeblock-range">:128-134</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="128"><td class="lf-ln lf-ln-single">128</td><td>/// Asana has no short identifiers; their Tasks keep the local</td></tr>
-<tr class="lf-code-row" data-line="129"><td class="lf-ln lf-ln-single">129</td><td>/// `lf-` identifier Loopflow assigned.</td></tr>
-<tr class="lf-code-row" data-line="130"><td class="lf-ln lf-ln-single">130</td><td>pub fn local_identifier(id: &amp;str) -&gt; String {</td></tr>
-<tr class="lf-code-row" data-line="131"><td class="lf-ln lf-ln-single">131</td><td>    uuid::Uuid::parse_str(id)</td></tr>
-<tr class="lf-code-row" data-line="132"><td class="lf-ln lf-ln-single">132</td><td>        .map(|uuid| format!(&quot;lf-{}&quot;, uuid.simple()))</td></tr>
-<tr class="lf-code-row" data-line="133"><td class="lf-ln lf-ln-single">133</td><td>        .unwrap_or_else(|_| id.to_string())</td></tr>
-<tr class="lf-code-row" data-line="134"><td class="lf-ln lf-ln-single">134</td><td>}</td></tr>
+<div class="lf-codeblock" data-path="rust/loopflow-storage/src/sqlite/work_records.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-storage/src/sqlite/work_records.rs</span><span class="lf-codeblock-range">:1340-1346</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-hunk"><td colspan="4">@@ -1340,8 +1340,7 @@ pub(super) fn project_link(</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1340" data-line="1340"><td class="lf-ln lf-ln-old">1340</td><td class="lf-ln lf-ln-new">1340</td><td class="lf-sign"> </td><td>            let previous = super::children::short_task_id(conn, &amp;task)?;</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1341" data-line="1341"><td class="lf-ln lf-ln-old">1341</td><td class="lf-ln lf-ln-new">1341</td><td class="lf-sign"> </td><td>            conn.prepare_cached(</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1342" data-line="1342"><td class="lf-ln lf-ln-old">1342</td><td class="lf-ln lf-ln-new">1342</td><td class="lf-sign"> </td><td>                &quot;UPDATE tasks AS w SET external_issue_id=l.external_id,</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1343"><td class="lf-ln lf-ln-old">1343</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                        issue_identifier=COALESCE(l.external_identifier,&#39;lf-&#39; || replace(</td></tr>
+<tr class="lf-del lf-code-row" data-old-line="1344"><td class="lf-ln lf-ln-old">1344</td><td class="lf-ln lf-ln-new"></td><td class="lf-sign">-</td><td>                            CASE WHEN w.id LIKE &#39;task_%&#39; THEN substr(w.id,6) ELSE w.id END,&#39;-&#39;,&#39;&#39;)),</td></tr>
+<tr class="lf-add lf-code-row" data-line="1343"><td class="lf-ln lf-ln-old"></td><td class="lf-ln lf-ln-new">1343</td><td class="lf-sign">+</td><td>                        issue_identifier=l.external_identifier,</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1345" data-line="1344"><td class="lf-ln lf-ln-old">1345</td><td class="lf-ln lf-ln-new">1344</td><td class="lf-sign"> </td><td>                        planning_url=l.external_url,planning_team_id=l.external_scope_id</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1346" data-line="1345"><td class="lf-ln lf-ln-old">1346</td><td class="lf-ln lf-ln-new">1345</td><td class="lf-sign"> </td><td>                 FROM (SELECT 1) LEFT JOIN work_links l ON l.work_id=?1 AND l.domain=&#39;tracker&#39;</td></tr>
+<tr class="lf-ctx lf-code-row" data-old-line="1347" data-line="1346"><td class="lf-ln lf-ln-old">1347</td><td class="lf-ln lf-ln-new">1346</td><td class="lf-sign"> </td><td>                    AND l.provider=?2 AND l.external_kind=?3 AND l.unlinked_at IS NULL</td></tr>
 </tbody></table></div></div>
 
 <h2>Findings</h2>
 
 <div class="lf-decision" data-decision-id="f1">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">1. Delete the read-time lf-&lt;hex&gt; test</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
+    <span class="lf-decision-title">1. create_task_in builds a Task with a blank label</span>
+    <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-  <p><em>This work.</em> <code>shorten_task_label</code> and <code>TaskIdentifiers::short</code> take <code>Option&lt;String&gt;</code>: a key is returned, absence derives the prefix. The plan had kept the comparison for records from older peers; none exist. Applied to <code>plan.md</code>.</p>
+<p><em>Separate outcome, small.</em> <code>Task.identifier</code> is a derived label, but the pre-insert struct needs a value before one can be derived, so it carries <code>""</code>. <code>insert_task_row</code> then decides the key from <code>tracker_id</code>. In production that is always <code>None</code>; the <code>Some</code> branch serves only the test seeders. Nothing a person sees depends on it because <code>create_task_in</code> re-reads through <code>task_on</code>. The clean shape is <code>insert_task_row</code> taking the key as its own argument. About 30 lines across the seeders.</p>
+<div class="lf-codeblock" data-path="rust/loopflow-storage/src/sqlite/children.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-storage/src/sqlite/children.rs</span><span class="lf-codeblock-range">:1490-1494</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
+<tr class="lf-code-row" data-line="1490"><td class="lf-ln lf-ln-single">1490</td><td>                Edit::TaskProject(task.project_id.as_ref().map(ToString::to_string)),</td></tr>
+<tr class="lf-code-row" data-line="1491"><td class="lf-ln lf-ln-single">1491</td><td>                Edit::TaskParent(task.parent_task_id.as_ref().map(ToString::to_string)),</td></tr>
+<tr class="lf-code-row" data-line="1492"><td class="lf-ln lf-ln-single">1492</td><td>                Edit::TaskLinearId(task.tracker_id.as_ref().map(|id| id.as_str().to_owned())),</td></tr>
+<tr class="lf-code-row" data-line="1493"><td class="lf-ln lf-ln-single">1493</td><td>                Edit::TaskIdentifier(task.tracker_id.as_ref().map(|_| task.identifier.clone())),</td></tr>
+<tr class="lf-code-row" data-line="1494"><td class="lf-ln lf-ln-single">1494</td><td>                Edit::TaskTitle(Some(task.title.clone())),</td></tr>
+</tbody></table></div></div>
 </div>
-  <div data-choice="f1" data-label="1. Delete the read-time lf-&lt;hex&gt; test">
+  <div data-choice="f1" data-label="1. create_task_in builds a Task with a blank label">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1190,13 +1188,13 @@ UPDATE tasks SET issue_identifier=NULL
 
 <div class="lf-decision" data-decision-id="f2">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">2. Migration clears by rule, not by placeholder shape</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
+    <span class="lf-decision-title">2. The key still has two homes</span>
+    <span class="lf-decision-rec">Recommended: File Task</span>
   </div>
   <div class="lf-decision-body">
-  <p><em>This work. Irreversible data rewrite.</em> <code>NULL</code> where <code>external_issue_id IS NULL</code>, and on every Asana row. On the live store this touches exactly the 575 placeholder rows. A store where an unlinked row somehow held a real key would lose it; none was found. Fixture stores with made-up keys on unlinked rows (<code>STOP-1</code>, <code>PROOF-1</code>) get hex labels after upgrade, so those assertions change instead of the migration. Applied to <code>plan.md</code>; recorded in <code>questions.md</code> item 4.</p>
+<p><em>Separate outcome, large.</em> <code>project_link</code> copies the key from <code>work_links</code> onto <code>tasks</code>, and <code>save_issue_link</code> copies it back. With placeholders gone the column is a pure cache of <code>work_links.external_identifier</code>. Dropping it is a staged column removal over 20+ read sites and belongs with the other three projected link columns. Already in the plan's deferred findings; unchanged.</p>
 </div>
-  <div data-choice="f2" data-label="2. Migration clears by rule, not by placeholder shape">
+  <div data-choice="f2" data-label="2. The key still has two homes">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1206,97 +1204,13 @@ UPDATE tasks SET issue_identifier=NULL
 
 <div class="lf-decision" data-decision-id="f3">
   <div class="lf-decision-head">
-    <span class="lf-decision-title">3. No empty-string stand-in on Task.identifier</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
-  </div>
-  <div class="lf-decision-body">
-  <p><em>This work.</em> The plan had <code>insert_task_row</code> emit a key when <code>task.identifier</code> was non-empty, and the Linear conversion do the same. Key presence now comes from <code>task.tracker_id</code>; Linear always passes <code>Some</code>. Applied to <code>plan.md</code>.</p>
-</div>
-  <div data-choice="f3" data-label="3. No empty-string stand-in on Task.identifier">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-
-<div class="lf-decision" data-decision-id="f4">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">4. Selector matching has one owner</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
-  </div>
-  <div class="lf-decision-body">
-  <p><em>This work.</em> The plan added a prefix range seek to four statements in <code>sessions.rs</code>, <code>session_events.rs</code> and <code>machine_records.rs</code> so <code>lf session ls --task lf-&lt;hex&gt;</code> keeps working once the placeholder is gone. <code>task_candidates_in</code> already does this. The plan now says: check whether each filter already receives a resolved ID, otherwise resolve once and filter by ID. I did not confirm which callers pre-resolve; that check is the first step for the implement pass.</p>
-  <div class="lf-codeblock" data-path="rust/loopflow-storage/src/sqlite/sessions.rs"><div class="lf-codeblock-header"><span class="lf-codeblock-name"><span class="lf-codeblock-path">rust/loopflow-storage/src/sqlite/sessions.rs</span><span class="lf-codeblock-range">:583-595</span></span></div><div class="lf-codeblock-scroll"><table class="lf-code-table"><tbody>
-<tr class="lf-code-row" data-line="583"><td class="lf-ln lf-ln-single">583</td><td>    if let Some(task) = &amp;filter.task {</td></tr>
-<tr class="lf-code-row" data-line="584"><td class="lf-ln lf-ln-single">584</td><td>        let selector = loopflow_model::id::WorkSelector::parse(task);</td></tr>
-<tr class="lf-code-row" data-line="585"><td class="lf-ln lf-ln-single">585</td><td>        let id = bind(Value::Text(selector.id().to_owned()));</td></tr>
-<tr class="lf-code-row" data-line="586"><td class="lf-ln lf-ln-single">586</td><td>        let external = bind(Value::Text(selector.external_id));</td></tr>
-<tr class="lf-code-row" data-line="587"><td class="lf-ln lf-ln-single">587</td><td>        let ticket = bind(Value::Text(selector.external_identifier));</td></tr>
-<tr class="lf-code-row" data-line="588"><td class="lf-ln lf-ln-single">588</td><td>        sql.push_str(&amp;format!(</td></tr>
-<tr class="lf-code-row" data-line="589"><td class="lf-ln lf-ln-single">589</td><td>            &quot; AND {} AND s.task_id IN (</td></tr>
-<tr class="lf-code-row" data-line="590"><td class="lf-ln lf-ln-single">590</td><td>                SELECT id FROM tasks WHERE id={id}</td></tr>
-<tr class="lf-code-row" data-line="591"><td class="lf-ln lf-ln-single">591</td><td>                UNION ALL</td></tr>
-<tr class="lf-code-row" data-line="592"><td class="lf-ln lf-ln-single">592</td><td>                SELECT id FROM tasks WHERE (external_issue_id={external} OR issue_identifier={ticket})</td></tr>
-<tr class="lf-code-row" data-line="593"><td class="lf-ln lf-ln-single">593</td><td>                    AND NOT EXISTS(SELECT 1 FROM tasks WHERE id={id})</td></tr>
-<tr class="lf-code-row" data-line="594"><td class="lf-ln lf-ln-single">594</td><td>            )&quot;,</td></tr>
-<tr class="lf-code-row" data-line="595"><td class="lf-ln lf-ln-single">595</td><td>            super::task_work::counts_for_task(&quot;s&quot;)</td></tr>
-</tbody></table></div></div>
-</div>
-  <div data-choice="f4" data-label="4. Selector matching has one owner">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-
-<div class="lf-decision" data-decision-id="f5">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">5. One -- breaks: migration instead of the brief&#39;s staged rollout</span>
-    <span class="lf-decision-rec">Recommended: Fix here</span>
-  </div>
-  <div class="lf-decision-body">
-  <p><em>This work. Cannot be undone once shipped; challenges the brief.</em> Kept as planned. After upgrading, an older <code>lf</code> still running reports <code>store.migration_error</code> rather than reading, and rollback needs the pre-upgrade database backup. The staged form would keep older builds working but write placeholders for 30 more days and need a second Task.</p>
-  <p>What tips it: PR #2238's migration is unreleased and already sets a reader floor, so shipping in the same release loses no further downgrade path. If #2238 releases first, this is a second fail-closed upgrade. Two migrations of 173 carry <code>-- breaks:</code> today.</p>
-  <div data-choice="q5" data-label="5. Migration rollout">
-    <button data-value="a">5a. Keep one -- breaks: migration (recommended)</button>
-    <button data-value="b">5b. Stage it: nullable now, stop writing in a second Task</button>
-  </div>
-</div>
-  <div data-choice="f5" data-label="5. One -- breaks: migration instead of the brief&#39;s staged rollout">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-
-<div class="lf-decision" data-decision-id="f6">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">6. Drop tasks.issue_identifier entirely</span>
-    <span class="lf-decision-rec">Recommended: File Task</span>
-  </div>
-  <div class="lf-decision-body">
-  <p><em>Separate outcome; cost: a staged column drop across 20+ read sites.</em> The noun-inventory test — can the column go? — says not alone. <code>project_link</code> writes four link fields onto <code>tasks</code> together, and the link-saving statement copies the key back onto <code>work_links</code>, so the key has two writers. Removing one of four would split the projection. It survives here as a nullable cache with distinct behaviour: one indexed lookup for list reads.</p>
-</div>
-  <div data-choice="f6" data-label="6. Drop tasks.issue_identifier entirely">
-    <button type="button" data-value="Fix here">Fix here</button>
-    <button type="button" data-value="File Task">File Task</button>
-    <button type="button" data-value="Drop">Drop</button>
-  </div>
-</div>
-
-
-<div class="lf-decision" data-decision-id="f7">
-  <div class="lf-decision-head">
-    <span class="lf-decision-title">7. Older peer syncing an Asana link</span>
+    <span class="lf-decision-title">3. Stored tracker observations no longer canonicalize the key on read</span>
     <span class="lf-decision-rec">Recommended: Drop</span>
   </div>
   <div class="lf-decision-body">
-  <p><em>Note, speculative.</em> A Machine on an older build could sync an Asana link with <code>lf-&lt;32hex&gt;</code> as its key, and this build would display it. No Asana link exists. The plan's <code>project_link</code> strip for this case was removed; if a record appears, clear it where the link is received.</p>
+<p><em>Note.</em> <code>TrackerItem.identifier</code> dropped <code>deserialize_task_identifier</code> for a plain optional read. Linear's wire types still canonicalize before a <code>TrackerItem</code> exists, so a key reaches storage in canonical case. Only hand-written or older serialized items would differ. No case seen.</p>
 </div>
-  <div data-choice="f7" data-label="7. Older peer syncing an Asana link">
+  <div data-choice="f3" data-label="3. Stored tracker observations no longer canonicalize the key on read">
     <button type="button" data-value="Fix here">Fix here</button>
     <button type="button" data-value="File Task">File Task</button>
     <button type="button" data-value="Drop">Drop</button>
@@ -1304,15 +1218,17 @@ UPDATE tasks SET issue_identifier=NULL
 </div>
 
 
-<h2>Held as planned</h2>
+<h2>Irreversible choice</h2>
+<p>The <code>-- breaks:</code> reader floor stays as recorded in <code>questions.md</code> item 3. After upgrade an older <code>lf</code> reports <code>store.migration_error</code> instead of reading; rollback needs the backup named in <code>release/unreleased/nullable-issue-identifier.md</code>. It costs no extra downgrade path if it ships in the same release as <code>work_owned_project_actions.sql</code>. <code>ship-review</code> should confirm that ordering.</p>
+
+<h2>Notes</h2>
 <ul>
-  <li><code>tracker_items.identifier</code> becomes nullable in the same migration. Asana issues no keys, the tables hold no Asana rows yet, and Asana connection landed in #2268, so this is the cheapest moment.</li>
-  <li><code>WorkValue::TaskIdentifier(Option&lt;String&gt;)</code> matches its sibling <code>TaskLinearId(Option&lt;String&gt;)</code>.</li>
-  <li>Wire DTOs and Swift are untouched: <code>Work.tracker.identifier</code> is already optional and the label fields stay non-null.</li>
-  <li><code>WorkSelector::parse</code> keeps accepting <code>lf-&lt;hex&gt;</code> so pasted references resolve.</li>
+<li>An ambiguous short prefix passed to <code>lf session ls --task</code> now errors with the candidate list instead of returning no Sessions. This matches <code>lf work show</code>.</li>
+<li>An older peer syncing an Asana link would show <code>lf-&lt;32hex&gt;</code> as the key. No Asana link exists.</li>
+<li><code>task_candidates_in</code> shows the full ID as the title of an untitled unlinked Task in the ambiguity message. No such Task exists in the live store.</li>
 </ul>
 </main>
-<script type="application/json" id="lf-page">{"directory":"/Users/jack/.lf/workspaces/loopflow-306e2db2/e39420-stop-storing-synthetic","work":{"kind":"task","issue":"e39420"},"steer":{"kind":"work","work_id":"e39420e4-9fd4-8dbd-a1bc-61ef6c667700"},"operations":[],"base":"54d73b2d34ce2ff3015dd183887ca965a4089fd2","head":"54d73b2d3","path":".lf/scratch/concept-review.html","build_id":"f4193b1dda36a67c","controls":[{"kind":"choice","id":"f1","label":"1. Delete the read-time lf-\u003chex> test","reference":"`.lf/scratch/concept-review.html` § 1. Delete the read-time lf-\u003chex> test: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"2. Migration clears by rule, not by placeholder shape","reference":"`.lf/scratch/concept-review.html` § 2. Migration clears by rule, not by placeholder shape: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f3","label":"3. No empty-string stand-in on Task.identifier","reference":"`.lf/scratch/concept-review.html` § 3. No empty-string stand-in on Task.identifier: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f4","label":"4. Selector matching has one owner","reference":"`.lf/scratch/concept-review.html` § 4. Selector matching has one owner: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"q5","label":"5. Migration rollout","reference":"`.lf/scratch/concept-review.html` § 5. Migration rollout: ","options":[{"value":"a","label":"5a. Keep one -- breaks: migration (recommended)","reply":"a"},{"value":"b","label":"5b. Stage it: nullable now, stop writing in a second Task","reply":"b"}]},{"kind":"choice","id":"f5","label":"5. One -- breaks: migration instead of the brief's staged rollout","reference":"`.lf/scratch/concept-review.html` § 5. One -- breaks: migration instead of the brief's staged rollout: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f6","label":"6. Drop tasks.issue_identifier entirely","reference":"`.lf/scratch/concept-review.html` § 6. Drop tasks.issue_identifier entirely: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f7","label":"7. Older peer syncing an Asana link","reference":"`.lf/scratch/concept-review.html` § 7. Older peer syncing an Asana link: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":37,"min_revision":37}}</script>
+<script type="application/json" id="lf-page">{"directory":"/Users/jack/.lf/workspaces/loopflow-306e2db2/e39420-stop-storing-synthetic","work":{"kind":"task","issue":"e39420"},"steer":{"kind":"work","work_id":"e39420e4-9fd4-8dbd-a1bc-61ef6c667700"},"operations":[],"base":"main","head":"e65f80d77","path":".lf/scratch/concept-review.html","build_id":"5e2a002b2707829b","controls":[{"kind":"choice","id":"f1","label":"1. create_task_in builds a Task with a blank label","reference":"`.lf/scratch/concept-review.html` § 1. create_task_in builds a Task with a blank label: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f2","label":"2. The key still has two homes","reference":"`.lf/scratch/concept-review.html` § 2. The key still has two homes: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]},{"kind":"choice","id":"f3","label":"3. Stored tracker observations no longer canonicalize the key on read","reference":"`.lf/scratch/concept-review.html` § 3. Stored tracker observations no longer canonicalize the key on read: ","options":[{"value":"Fix here","label":"Fix here","reply":"Fix here"},{"value":"File Task","label":"File Task","reply":"File Task"},{"value":"Drop","label":"Drop","reply":"Drop"}]}],"protocol":{"revision":37,"min_revision":37}}</script>
 <script>
 (function () {
   "use strict";

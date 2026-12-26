@@ -30,3 +30,5 @@
 7. Use the derived Task label for a missing issue_title in map_task_columns too. The fresh-store test reproduced InvalidColumnType on an untitled Task. The built-in personal root has no short_name, so named_address selects My Work by WorkId::PERSONAL_ROOT_ID.
 
 8. Reject blank Linear keys on issue reads and team moves at deserialization. Both responses require a key. For Asana team mismatch diagnostics use the external ID since there is no ticket key.
+
+9. Use ALTER COLUMN DROP NOT NULL in place of table rebuilds. Rust bundles SQLite 3.53.2 and managed Python here uses 3.53.1. Migration replay now needs SQLite 3.53 or newer. The existing tracker_items update trigger propagates NULL to pm_items.

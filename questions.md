@@ -23,3 +23,7 @@ Concept review (plan pass) replaced choices 1-3 below. Each is reversible; the p
 
 5. **0.16.0 withdrawal backfill in `task_auto.sql`**:
    - Left untouched: `task_auto.sql` is an immutable committed migration on `origin/main`, `task_ship_events` is marked `-- leaving → LOO-971` (new reads forbidden by `check_migrations.py`), and a migrated `off` now costs one taken checkpoint rather than an `--auto on`.
+
+6. Pass 1 stores the off mark the checkpoint satisfied (`reviewed_off_at`), not a second wall-clock reading. `now_unix()` truncates to seconds, so comparing the two could silently land when off was said after review in that same second. Keep successive auto marks strictly increasing on write, including an on/off round trip. In a burst, the displayed set time can run ahead by a second per change. Moves copy the mark unchanged.
+7. The CLI wait sentence includes both commands because `work update` alone does not resume a parked Run. Use “to review and continue” after the literal checkpoint name.
+8. An exact-generation reply uses `run.answer`, which carries a party but no batch mode. Reject `-b` there rather than silently recording a personal review. `lf -b run <WORK>` retains its batch behavior.

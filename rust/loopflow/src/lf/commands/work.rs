@@ -808,6 +808,23 @@ pub(crate) fn change_project_link(
     })
 }
 
+pub(super) fn work_checkout(
+    store: &loopflow_storage::sqlite::SqliteStore,
+    id: &loopflow_model::durable::TaskId,
+) -> Result<std::path::PathBuf> {
+    let task = store.task(id)?.ok_or_else(|| {
+        loopflow_execution::engine::Error::new(
+            loopflow_execution::engine::ErrorCode::NotFound,
+            format!("Work {id} was not found"),
+        )
+    })?;
+    Ok(
+        loopflow_execution::repository::location::require_checkout(store, &task.repository_id)?
+            .as_path()
+            .to_owned(),
+    )
+}
+
 /// `run.continue` on the Machine that runs the Task.
 pub(super) fn continue_run(
     work: &WorkId,
@@ -816,11 +833,7 @@ pub(super) fn continue_run(
 ) -> Result<loopflow_execution::engine::task::TaskRun> {
     let store = block_on(super::session::open_shared_store())?;
     let id = loopflow_model::durable::TaskId::from_raw(work.as_str());
-    let saved = store
-        .sqlite
-        .task(&id)?
-        .with_context(|| format!("Work {work} was not found"))?;
-    let repo = loopflow_execution::ops::task::repository_for_task(&store, &saved)?;
+    let repo = work_checkout(&store.sqlite, &id)?;
     Ok(loopflow_execution::engine::task::run(
         &repo,
         work.as_str(),
@@ -846,9 +859,7 @@ pub(super) fn set_auto(
         .task_auto(&id)?
         .is_some_and(|mark| mark.state == AutoState::On);
     if auto {
-        let missing = || format!("Work {work} was not found");
-        let saved = store.sqlite.task(&id)?.with_context(missing)?;
-        let repo = loopflow_execution::ops::task::repository_for_task(&store, &saved)?;
+        let repo = work_checkout(&store.sqlite, &id)?;
         task::auto_on(
             &repo,
             work.as_str(),

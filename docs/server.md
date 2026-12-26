@@ -462,8 +462,8 @@ Starting or continuing a Run requires a live, unremoved Git main checkout on
 the owning Machine. When that checkout is missing on disk, removed from the
 Machine's portfolio, or absent on that Machine, `run.admit`, `run.continue`,
 `work.auto` (`auto: true`), `run.answer` (when a waiting checkpoint exists),
-`work.create`, and CLI launch commands (`lf run`, `lf work admit`, and
-`lf --repository <id> …`) refuse before writing a Workspace, Run, receipt, or
+`work.create`, and CLI launch commands (`lf run` and
+`lf work admit`) refuse before writing a Workspace, Run, receipt, or
 `auto` mark and before spawning a detached carrier. Run admission never clones
 automatically.
 

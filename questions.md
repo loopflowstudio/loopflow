@@ -21,3 +21,5 @@
 7. **Bare blocked sentence vs. no sentence.**
    Kept question 2's fallback sentence rather than a sentence-less banner; reversible, listed under `## Deferred findings` in `plan.md`.
 
+
+8. The offscreen catalog contains Work windows. The shared TaskRow fixture lives in mobile-task-rows, and desktop-chat had no prompt. Added a terminal-prompt viewport to exercise the actual permission banner across themes. Whitespace-only messages use the same response hint as empty prompts after filtering.

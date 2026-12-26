@@ -110,15 +110,7 @@ Migration-only pieces: none.
 
 ## Passes
 
-1. **Delete program display vocabulary & reshape callers (Mac + iOS).**
-   - Replace `label`/`summaryOrder`/`displayText`/`summary`/`app(for:)` in `swift/Loopflow/Models/ProgramStatus.swift` with `blocked` and `ask` (handling bare `.blocked` and invisible-only `msg`).
-   - Repoint `WorkSessionDeckStore.waitingInTerminal(for:)` (`swift/LoopflowMac/Work/WorkSessionDeckView.swift`).
-   - Delete `swift/Loopflow/Design/StatusMark+ProgramStatus.swift`; simplify `swift/Loopflow/Design/TaskRow.swift`; delete `TaskState` in `swift/Loopflow/Models/WorkStatus.swift`; delete `statusLabel` and `SessionAvailability.label`.
-   - Delete `WorkTone.running` and `WorkTone.done` in `swift/LoopflowDesign/Tokens/WorkTone.swift`, drop their dead arms in `swift/LoopflowiOS/SessionOverviewGridView.swift`, and update `ThemeCard` words in `swift/LoopflowMac/Views/ThemeChooser.swift`. (The `DESIGN.md` and `swift/README.md` edits are already applied.)
-2. **Update tests, verify Mac + iOS + boundaries, and inspect screenshots.**
-   - Update `ProgramStatusTests`, `OwnerStreamTests`, `WorkPaletteTests`, `DTOFixtureTests`, and `WorkDesktopTests`.
-   - Run the Desktop test suite (`ProgramStatusTests`, `OwnerStreamTests`, `WorkPaletteTests`, `DesignDisciplineTests`, `DesignRatchetTests`, `DTOFixtureTests`, `WorkDesktopTests`), iOS Simulator tests (`TaskFeedTests`, `SessionTerminalTests`), and `scripts/check_swift_multiplatform_boundaries.py`.
-   - Render and inspect `screenshots --catalog` and `screenshots` across `Loopflow Dark`, `Loopflow Light`, and `Terracotta` (Task rows, Chat banner, and Settings → Appearance theme cards).
+1–2. Built and verified in `92e440134` (docs `e0ac04d80`). The 94 Desktop and 32 Simulator tests, boundary check and acceptance searches passed. Inspected the Work catalog, `mobile-task-rows-compact`, `desktop-settings-window` and new `desktop-chat-terminal-prompt` captures under `.lf/scratch/screenshots/` in Dark, Light and Terracotta.
 
 ## Visual Intent
 

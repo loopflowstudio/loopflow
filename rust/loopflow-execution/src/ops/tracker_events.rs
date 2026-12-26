@@ -157,6 +157,7 @@ async fn check_scope(store: &Store, repository: &str, fresh_for: i64) -> OpsResu
     let tracker = super::tracker::queued_tracker(repo)
         .ok_or_else(|| message("tracker configuration changed during refresh"))?;
     let mut project_repos = HashMap::new();
+    let mut linear_repos = Vec::new();
     let repositories = store.sqlite.tracked_repositories().map_err(message)?;
     for path in std::iter::once(repository).chain(
         repositories
@@ -165,6 +166,9 @@ async fn check_scope(store: &Store, repository: &str, fresh_for: i64) -> OpsResu
             .filter(|path| *path != repository),
     ) {
         if same_scope(Path::new(path)) {
+            if tracker == loopflow_storage::planning_sync::TrackerKind::Linear {
+                linear_repos.push(path);
+            }
             let (open, closed) = store.sqlite.tracked_issue_ids(path).map_err(message)?;
             live.extend(open);
             finished.extend(closed);
@@ -235,7 +239,7 @@ async fn check_scope(store: &Store, repository: &str, fresh_for: i64) -> OpsResu
     }
     store
         .sqlite
-        .finish_scope_check(&scope, &watermark)
+        .finish_scope_check(&scope, &watermark, &linear_repos)
         .map_err(message)?;
     Ok(changed)
 }

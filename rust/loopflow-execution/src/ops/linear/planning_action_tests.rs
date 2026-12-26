@@ -484,6 +484,14 @@ fn owner_restores_linear_assignee_after_remote_unassign_and_later_claimant_unass
                 refresh_repository(store, repo, Scope::All).await;
                 assert_eq!(state.lock().await.field_writes, writes);
             }
+            {
+                let mut provider = state.lock().await;
+                provider.issues[0]["assignee"] = json!(null);
+                mark_issue_updated(&mut provider.issues[0]);
+            }
+            fixture.force_wave_inventory(Path::new(repo)).await.unwrap();
+            deliver(store, Path::new(repo), task).await;
+            assert_eq!(state.lock().await.issues[0]["assignee"]["id"], "lee");
             let other = MachineId::new();
             entry.machine_id = Some(other.clone());
             entry.writer_machine_id = Some(other);
@@ -531,6 +539,11 @@ fn owner_restores_linear_assignee_on_task_sync_after_an_offline_claim() {
     with_planning_task(|runtime, fixture, repo, task, state| {
         crate::ops::linear::test_fixture::commit_planning_repo(repo);
         let store = &fixture.store;
+        runtime.block_on(crate::ops::tracker_events::try_check_scope(
+            store,
+            repo.to_str().unwrap(),
+            0,
+        ));
         crate::store::ownership::claim_task(&store.sqlite, &task.id).unwrap();
         runtime.block_on(async {
             state.lock().await.field_outage = true;
@@ -538,7 +551,12 @@ fn owner_restores_linear_assignee_on_task_sync_after_an_offline_claim() {
             let mut provider = state.lock().await;
             assert!(provider.issues[0]["assignee"].is_null());
             provider.field_outage = false;
-            mark_issue_updated(&mut provider.issues[0]);
+            // The claim predates the next Team window. No issue or comment
+            // changes will trigger restoration when the viewer comes back.
+            provider.issues[0]["updatedAt"] = serde_json::json!("2026-09-29T12:00:00.123Z");
+            for comment in &mut provider.comments {
+                comment["updatedAt"] = serde_json::json!("2026-09-29T12:00:00.123Z");
+            }
         });
         crate::ops::task::task_sync(repo, task.id.as_str()).unwrap();
         assert_eq!(

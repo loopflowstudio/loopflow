@@ -3200,7 +3200,7 @@ mod tests {
         hub.record_local_person("journal:old", None).unwrap();
         claim(&hub, &task);
         hub.record_local_person("linear:lee", None).unwrap();
-        hub.assign_task_owner(&task, Some("lee")).unwrap();
+        hub.assert_linear_assignee(&task).unwrap();
         sync();
         let facts = |store: &SqliteStore| {
             crate::test_fixture::ownership(store, store.task_scope(&task).unwrap())
@@ -3214,7 +3214,7 @@ mod tests {
         sync();
         assert!(laptop.task_claimed_here(&task).unwrap());
         for lost_reply in [false, true] {
-            hub.assign_task_owner(&task, None).unwrap();
+            crate::test_fixture::set_assignee(&hub, &task, None);
             sync();
             assert_eq!(assignee(&hub, &task), None);
             assert_eq!(assignee(&laptop, &task).as_deref(), Some("lee"));
@@ -3261,18 +3261,18 @@ mod tests {
         hub.record_local_person("linear:lee", None).unwrap();
         laptop.record_local_person("journal:other", None).unwrap();
         claim(&hub, &task);
-        hub.assign_task_owner(&task, Some("lee")).unwrap();
+        hub.assert_linear_assignee(&task).unwrap();
         sync();
-        laptop.assign_task_owner(&task, None).unwrap();
+        crate::test_fixture::set_assignee(&laptop, &task, None);
         sync();
         assert_eq!(assignee(&hub, &task).as_deref(), Some("lee"));
         claim(&laptop, &task);
-        laptop.assign_task_owner(&task, None).unwrap();
+        crate::test_fixture::set_assignee(&laptop, &task, None);
         sync();
         assert!(laptop.task_claimed_here(&task).unwrap());
         assert!(!hub.task_claimed_here(&task).unwrap());
         assert_eq!(assignee(&hub, &task), None);
-        hub.assign_task_owner(&task, Some("other")).unwrap();
+        crate::test_fixture::set_assignee(&hub, &task, Some("other"));
         sync();
         assert_eq!(assignee(&laptop, &task).as_deref(), Some("other"));
         assert_eq!(unsent(&laptop), 0);

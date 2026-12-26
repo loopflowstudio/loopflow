@@ -970,18 +970,13 @@ pub(super) fn reassert_in(
                 planning_connected,
             )?;
         }
-        if tracker == Some(TrackerKind::Linear) {
-            if let Some(viewer) = linear_viewer(holder.person_id.as_deref())
-                .or_else(|| linear_viewer(person.as_deref()))
-            {
-                let open: bool = conn.query_row(
-                    "SELECT planning_state IS NOT 'completed'
-                     AND abandoned_at IS NULL AND planning_deleted_at IS NULL FROM tasks WHERE id=?1",
-                    [task.as_str()], |row| row.get(0))?;
-                if open {
-                    assign_task_owner_in(conn, &task, Some(viewer))?;
-                }
-            }
+        if tracker != Some(TrackerKind::Linear) {
+            continue;
+        }
+        if let Some(viewer) =
+            linear_viewer(holder.person_id.as_deref()).or_else(|| linear_viewer(person.as_deref()))
+        {
+            assign_task_owner_in(conn, &task, Some(viewer))?;
         }
     }
     Ok(())
@@ -1334,15 +1329,6 @@ impl SqliteStore {
         tx.commit()?;
         Ok(Some(Some(entry)))
     }
-
-    /// Queue the claiming person, or nobody, as Linear assignee unless Linear already shows it.
-    pub fn assign_task_owner(&self, task: &TaskId, assignee: Option<&str>) -> StoreResult<()> {
-        let mut conn = self.conn.lock().expect("store mutex poisoned");
-        let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        assign_task_owner_in(&tx, task, assignee)?;
-        tx.commit()?;
-        Ok(())
-    }
 }
 
 fn stop_landings_in(tx: &Connection, task: &TaskId) -> StoreResult<()> {
@@ -1396,12 +1382,16 @@ fn assign_task_owner_in(
     task: &TaskId,
     assignee: Option<&str>,
 ) -> StoreResult<()> {
-    let current: Option<String> = conn.query_row(
-        "SELECT planning_assignee FROM tasks WHERE id=?1",
-        [task.as_str()],
-        |row| row.get(0),
-    )?;
-    if current.as_deref() != assignee {
+    // Unassign can clear a closed Task. Only open Tasks restore an assignee.
+    let change: bool = conn
+        .prepare_cached(
+            "SELECT planning_assignee IS NOT ?2 AND
+                (?2 IS NULL OR (planning_state IS NOT 'completed'
+                 AND abandoned_at IS NULL AND planning_deleted_at IS NULL))
+             FROM tasks WHERE id=?1",
+        )?
+        .query_row(params![task.as_str(), assignee], |row| row.get(0))?;
+    if change {
         super::planning_write::local(
             conn,
             &crate::work::edit::WorkEdit::for_target(

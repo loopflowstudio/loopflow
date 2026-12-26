@@ -283,7 +283,7 @@ fn a_failed_placement_restores_the_previous_owner_on_both_machines() {
         let mini = machines::local_machine(remote).unwrap().id;
         machines::add_machine(local, &mini, "mini", "mini").unwrap();
         pair.exchange();
-        local.assign_task_owner(task, Some("assignee")).unwrap();
+        loopflow_storage::test_fixture::set_assignee(local, task, Some("assignee"));
         if claimed {
             ownership::claim_task(local, task).unwrap().unwrap();
         }

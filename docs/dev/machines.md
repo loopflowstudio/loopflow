@@ -5,7 +5,7 @@
 - A Machine is one OS user + one data directory (`LF_HOME`); its identity is stable while its SSH route is mutable.
 - Reads are local by default with no implicit fan-out; peer observation grants no routing or execution authority.
 - Wave→Machine placement is personal (never committed to the repo), selects future placement only, and never moves existing Tasks.
-- Another Machine's ownership claim never locally cancels this Machine's open claim (report `superseded_by` and steer); when the later claimant unassigns, `superseded_by` clears and this Machine re-asserts its claim (and its Linear assignee on open Linear Tasks where the claim's person is known to Linear).
+- A later claim sets `superseded_by` and steers local Sessions. The local claim stays open. When the later claimant unassigns, this Machine clears `superseded_by` and reclaims the Task.
 - Task execution never knows a Machine is rented; hard deadlines rely on provider TTL or on-host guardian, never the laptop. Owned machines are never deleted.
 
 ## One main Machine

@@ -254,6 +254,17 @@ impl SqliteStore {
     }
 }
 
+pub fn set_assignee(store: &SqliteStore, task: &TaskId, assignee: Option<&str>) {
+    edit(
+        store,
+        task.as_str(),
+        &[loopflow_model::plan::WorkValue::TaskAssignee(
+            assignee.map(str::to_owned),
+        )],
+    )
+    .unwrap();
+}
+
 pub fn edit(
     store: &SqliteStore,
     target: &str,

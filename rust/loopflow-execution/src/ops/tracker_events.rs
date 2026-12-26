@@ -18,6 +18,8 @@ use super::tracker::{drain::Scope, message};
 use super::OpsResult;
 use crate::store::{SharedStore, Store};
 use loopflow_model::durable::TaskId;
+use loopflow_storage::planning_sync::TrackerKind;
+use loopflow_storage::sqlite::linear_events::IssueRead;
 use loopflow_storage::sqlite::planning_scope_checks::ScopeCheck;
 use loopflow_storage::work::task::Task;
 
@@ -51,7 +53,7 @@ pub(crate) async fn refresh_task_comments(store: &SharedStore, task: &Task) -> O
             .map_err(message)?;
         return Ok(());
     }
-    if tracker == Some(loopflow_storage::planning_sync::TrackerKind::Linear) {
+    if tracker == Some(TrackerKind::Linear) {
         super::task_ownership::refresh_linear_viewer(&store.sqlite, &repository).await;
     }
     let mut event = client.fetch_issue(issue.as_str()).await.map_err(message)?;
@@ -120,12 +122,10 @@ pub(crate) async fn check_repository(store: &Store, repository: &str) -> OpsResu
 
 /// `check_repository` unless a check started within `fresh_for` seconds.
 async fn check_scope(store: &Store, repository: &str, fresh_for: i64) -> OpsResult<bool> {
-    let planning_connected =
-        super::tracker::local_tracker(&store.sqlite, Path::new(repository)).is_some();
-    if !planning_connected {
+    let repo = Path::new(repository);
+    if super::tracker::local_tracker(&store.sqlite, repo).is_none() {
         return Ok(false);
     }
-    let repo = Path::new(repository);
     let scope = super::tracker::delta_scope(repo)?;
     let key = format!("{:x}", Sha256::digest(scope.as_bytes()));
     let path = store
@@ -166,7 +166,7 @@ async fn check_scope(store: &Store, repository: &str, fresh_for: i64) -> OpsResu
             .filter(|path| *path != repository),
     ) {
         if same_scope(Path::new(path)) {
-            if tracker == loopflow_storage::planning_sync::TrackerKind::Linear {
+            if tracker == TrackerKind::Linear {
                 linear_repos.push(path);
             }
             let (open, closed) = store.sqlite.tracked_issue_ids(path).map_err(message)?;
@@ -189,7 +189,7 @@ async fn check_scope(store: &Store, repository: &str, fresh_for: i64) -> OpsResu
         .changes(&scope, since.as_deref(), &through, &live, &finished)
         .await
         .map_err(message)?;
-    if tracker == loopflow_storage::planning_sync::TrackerKind::Linear {
+    if tracker == TrackerKind::Linear {
         super::task_ownership::refresh_linear_viewer(&store.sqlite, repo).await;
     }
     let changed = !changes.is_empty();
@@ -221,11 +221,11 @@ async fn check_scope(store: &Store, repository: &str, fresh_for: i64) -> OpsResu
         };
         super::tracker::ingest_task_readback(
             store,
-            std::path::Path::new(&owner),
+            Path::new(&owner),
             &issue,
             project.as_ref(),
             now.unix_timestamp(),
-            loopflow_storage::sqlite::linear_events::IssueRead::TeamDelta,
+            IssueRead::TeamDelta,
         )
         .await?;
         if let Some(task) = store.get_task_by_issue(&issue.id).await.map_err(message)? {
@@ -247,9 +247,7 @@ async fn check_scope(store: &Store, repository: &str, fresh_for: i64) -> OpsResu
 /// Seconds a finished scope delta answers reads. Linear's stretches as its
 /// shared budget falls; Asana keeps the healthy window.
 fn fresh_for(repository: &str) -> i64 {
-    if crate::ops::tracker::queued_tracker(std::path::Path::new(repository))
-        == Some(loopflow_storage::planning_sync::TrackerKind::Linear)
-    {
+    if super::tracker::queued_tracker(Path::new(repository)) == Some(TrackerKind::Linear) {
         crate::linear::delta_fresh_secs()
     } else {
         crate::linear::HEALTHY_FRESH_SECS
@@ -356,7 +354,7 @@ pub(crate) async fn check_owned_work(
 /// state is current enough to answer in place of a per-item read.
 pub(crate) async fn team_current(store: &Store, repository: &str) -> bool {
     if super::tracker::local_tracker(&store.sqlite, Path::new(repository))
-        != Some(loopflow_storage::planning_sync::TrackerKind::Linear)
+        != Some(TrackerKind::Linear)
     {
         return false;
     }

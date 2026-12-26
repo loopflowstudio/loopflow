@@ -543,9 +543,8 @@ $ lf run LOO-12
 The previous owner's Sessions receive a steer. Their live Run continues
 and their work stays in their checkout. They can move or unassign their
 local claim, but must reclaim the Task before starting or continuing a Run.
-If the new claimant later runs `lf work unassign LOO-12`, the previous owner's
-Machine clears the superseding claim, re-claims the Task in the shared log, and
-restores its Linear assignee on the next sync.
+If you later run `lf work unassign LOO-12` and the previous owner's claim
+is still open, their Machine reclaims the Task on the next sync.
 
 Checkout, `lf session bind`, and `lf work update --auto on` also require
 an explicit takeover. You can still read and steer the Task. Work you hold
@@ -1042,7 +1041,7 @@ tracker:
 | Leaves a comment | Delivers it to the Task's agents as a steer |
 | Completes, cancels, or reopens it | Updates the Task to match |
 | Makes it a sub-issue of another (Linear) | Lists it as that Task's child |
-| Clears or changes the assignee on an open Linear Task you hold | Restores your Linear assignee on the next sync while your open claim stands |
+| Clears or changes the assignee on an open Linear Task you hold | Restores your assignment on sync if Loopflow knows your Linear identity |
 
 | You in Loopflow… | Coworkers see… |
 |---|---|
@@ -1053,30 +1052,16 @@ tracker:
 | Unassign the Task (`lf work unassign`) | Assignee clears; issue moves to unstarted (Linear) while keeping its branch and PR |
 | Open, land, or abandon its PR | One linked PR on the issue, updated as its state changes |
 
-While a Machine holds an open, unsuperseded claim on an open Linear Task, any
-Linear refresh or hub plan sync that sees the Linear assignee cleared or
-reassigned queues that claim's Linear assignee back to Linear:
+To let someone else assign the issue in Linear, first [release your claim](#unassign-a-task)
+with `lf work unassign LOO-12`. This stops the Run and removes the local
+checkout. Loopflow also stops restoring your Linear assignment when someone
+takes over or the Task is completed, abandoned, or deleted.
 
-```text
-# On the hub after someone clears LOO-12's assignee in Linear:
-$ lf work link sync billing        # refreshes from Linear and restores your assignee
-billing: refreshed planning
-$ lf repo tracker
-Tracker: linear. 0 open · 0 recently retired.
-```
-
-- Applies wherever the claim's person is known to Linear: every claim made on
-  the tracker-carrying Machine (the hub) and any claim moved from it to a spoke.
-  A claim made directly on a spoke carries only a local person ID and is not
-  shown as a Linear assignee until the Task is claimed on, or moved from, the
-  hub.
-- On a spoke holding a moved claim, a restored assignee (like a re-appended
-  claim) queues locally when pulled and uploads on the spoke's next hub
-  exchange (`lf machine hub sync` or background sync).
-- Closed, abandoned, or deleted Tasks, superseded claims, and Asana
-  repositories never re-assert an assignee. If a superseding claimant later
-  unassigns, the earlier owning Machine re-claims the Task and restores its
-  Linear assignee automatically.
+The hub learns your Linear identity when it connects to Linear. A claim moved
+from the hub to a spoke keeps that identity. The spoke queues the correction
+when it receives the change and uploads it on the next `lf machine hub sync`
+or background exchange. A claim made directly on a spoke with only a local
+identity leaves the Linear assignee alone.
 
 Link a [tracker Project](#tracker-links) to place descendant Work there. A
 Work's own issue belongs to the closest Project linked on a strict ancestor,

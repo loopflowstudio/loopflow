@@ -132,8 +132,6 @@ private struct SessionOverviewTile: View {
 
     private func glyph(_ tone: WorkTone?) -> String {
         switch tone {
-        case .running: "play.circle"
-        case .done: "checkmark.circle"
         case .available: "pause.circle"
         case .warning: "exclamationmark.circle"
         case .failure: "xmark.circle"

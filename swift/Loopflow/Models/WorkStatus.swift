@@ -43,23 +43,6 @@ public enum WorkStatus: Codable, Sendable, Hashable {
     }
 }
 
-/// A Task's state, derived in Rust from its checkout, stage and a running
-/// Graph. The auto setting and a Session's available/busy are separate axes.
-public enum TaskState: String, Codable, Sendable, Hashable {
-    /// No checkout yet.
-    case unstarted
-    /// A checkout, no Graph running, not at a stage.
-    case idle
-    /// At an interactive stage, in its Task Session.
-    case active
-    /// A Graph runs for it.
-    case moving
-    case done
-    case abandoned
-
-    public var label: String { rawValue.replacingOccurrences(of: "_", with: " ") }
-}
-
 public struct WorkReference: Codable, Sendable, Hashable {
     public enum Kind: String, Codable, Sendable, Hashable {
         case repository

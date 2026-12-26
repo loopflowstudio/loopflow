@@ -2,22 +2,6 @@ import Foundation
 
 public enum ProgramStatusState: String, Codable, Sendable, Hashable {
     case idle, working, done, blocked, error, clear
-
-    /// Conversation activity wording; wire values remain the program's claims.
-    public var label: String {
-        switch self {
-        case .idle: "Available"
-        case .working: "Busy"
-        case .done: "Finished"
-        case .blocked: "Blocked"
-        case .error: "Error"
-        case .clear: "Clear"
-        }
-    }
-
-    /// Attention order for summaries within a terminal or across Sessions.
-    /// Clear removes records; it is never a summary state.
-    public static let summaryOrder: [Self] = [.blocked, .error, .working, .idle, .done]
 }
 
 public enum ProgramStatusKind: String, Codable, Sendable, Hashable {
@@ -45,16 +29,20 @@ public struct ProgramStatusReport: Codable, Sendable, Hashable {
         self.msg = msg
     }
 
-    public var displayText: String {
-        var parts = [state.label]
-        if state == .blocked, let kind { parts.append(kind.rawValue.capitalized) }
+    public var ask: String? {
+        guard state == .blocked else { return nil }
+        var parts: [String] = []
+        if let kind { parts.append(kind.rawValue.capitalized) }
         if let progress { parts.append("\(progress)%") }
-        if let msg, !msg.isEmpty { parts.append(Self.displaySafe(msg)) }
-        return parts.joined(separator: " · ")
+        if let msg {
+            let text = Self.displaySafe(msg).trimmingCharacters(in: .whitespacesAndNewlines)
+            if !text.isEmpty { parts.append(text) }
+        }
+        return parts.isEmpty ? "Open the terminal to respond." : parts.joined(separator: " · ")
     }
 
     /// Strip invisible formatting only at presentation; preserve the reported bytes.
-    public static func displaySafe(_ text: String) -> String {
+    private static func displaySafe(_ text: String) -> String {
         String(text.unicodeScalars.filter {
             $0.properties.generalCategory != .format && !CharacterSet.controlCharacters.contains($0)
         })
@@ -82,22 +70,8 @@ public struct ProgramStatusRecords: Codable, Sendable, Hashable {
         self.records = records
     }
 
-    public var summary: ProgramStatusReport? {
-        for state in ProgramStatusState.summaryOrder {
-            if let report = records.last(where: { $0.state == state }) { return report }
-        }
-        return nil
-    }
-
-    public func app(for report: ProgramStatusReport) -> String? {
-        if let app = report.app { return app }
-        var path = (report.id ?? "").split(separator: "/").map(String.init)
-        while !path.isEmpty {
-            path.removeLast()
-            let parent = path.joined(separator: "/")
-            if let app = records.last(where: { ($0.id ?? "") == parent })?.app { return app }
-        }
-        return nil
+    public var blocked: ProgramStatusReport? {
+        records.last { $0.state == .blocked }
     }
 }
 

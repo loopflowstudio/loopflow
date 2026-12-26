@@ -673,7 +673,7 @@ struct WorkDesktopTests {
             let status = ProgramStatusSurface()
             defer { status.close() }
             let prompt = ProgramStatusReport(state: .blocked, id: nil, kind: .question, progress: nil,
-                                             app: nil, title: nil, msg: "Approve this command?")
+                                             app: nil, title: nil, msg: "**Approve** this command?")
             _ = deck.panes(for: selection, sessions: [address])
             deck.trackProgramStatus(status, for: address)
             #expect(work != reply)
@@ -692,7 +692,7 @@ struct WorkDesktopTests {
             }) {
                 window.layoutIfNeeded()
                 host.displayIfNeeded()
-                return host.axElement("Waiting in terminal") != nil && host.axElement(prompt.displayText) != nil
+                return host.axElement("Waiting in terminal") != nil && host.axElement("Question · **Approve** this command?") != nil
             }
             #expect(store.projection.waitingItems(for: work).isEmpty)
             store.navigate(to: .init(place: .work(reply)))

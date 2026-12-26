@@ -187,9 +187,9 @@ struct ThemeCard: View {
         VStack(alignment: .leading, spacing: Spacing.sm) {
             Text(theme.name).font(Typography.textStrong).foregroundStyle(palette.emphasisInk).lineLimit(1)
             HStack(spacing: Spacing.sm) {
-                Text("Busy").foregroundStyle(palette.working)
-                Text("Blocked").foregroundStyle(palette.warning)
-                Text("Error").foregroundStyle(palette.failure)
+                Text("Working").foregroundStyle(palette.working)
+                Text("Waiting").foregroundStyle(palette.warning)
+                Text("Failed").foregroundStyle(palette.failure)
             }
             .font(Typography.meta)
             HStack(spacing: Spacing.xxs) {

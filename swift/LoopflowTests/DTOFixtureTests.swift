@@ -301,9 +301,9 @@ struct DTOFixtureTests {
         #expect(page.entries.count == 1)
         #expect(page.entries[0].agentProcessId == AgentProcessId(rawValue: "44444444-4444-4444-8444-444444444444"))
         #expect(page.entries[0].account == "work")
-        #expect(page.entries[0].programStatus?.summary?.state == .blocked)
-        #expect(page.entries[0].programStatus?.summary?.kind == .question)
-        #expect(page.entries[0].programStatus?.summary?.msg == "Use **literal** text?")
+        #expect(page.entries[0].programStatus?.blocked?.state == .blocked)
+        #expect(page.entries[0].programStatus?.blocked?.kind == .question)
+        #expect(page.entries[0].programStatus?.blocked?.msg == "Use **literal** text?")
         #expect(page.next == nil)
         #expect(throws: (any Error).self) {
             try JSONDecoder().decode(SessionPage.self, from: Data(#"{"next":null}"#.utf8))
@@ -518,7 +518,6 @@ struct DTOFixtureTests {
         #expect(session.availability == .available)
         #expect(session.titleSource == .generated)
         #expect(session.action?.label == "Open here")
-        #expect(session.statusLabel == "Available")
         #expect(session.openArgv.suffix(3) == [
             "session", "resume", "task_00000000000000000000000000000001:task-design:review_kickoff:0"
         ])

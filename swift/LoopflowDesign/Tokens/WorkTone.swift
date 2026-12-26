@@ -1,8 +1,8 @@
 import SwiftUI
 
-/// Tone shared by plan chips, Session state, status dots, and Graph nodes.
+/// Shared tones for status marks, chips, and callouts.
 public enum WorkTone: Sendable {
-    case running, done, available, warning, failure, stopped, neutral
+    case available, warning, failure, stopped, neutral
 
     public var isQuiet: Bool { self == .available || self == .stopped || self == .neutral }
 
@@ -16,8 +16,6 @@ public enum WorkTone: Sendable {
 
     private func style(in palette: LoopflowPalette) -> ThemeTone {
         switch self {
-        case .running: palette.workingTone
-        case .done: palette.successTone
         case .available: palette.availableTone
         case .warning: palette.warningTone
         case .failure: palette.failureTone

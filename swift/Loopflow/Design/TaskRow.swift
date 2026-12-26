@@ -1,39 +1,14 @@
 import LoopflowDesign
 import SwiftUI
 
-/// A Task row's status, in the one vocabulary every surface prints:
-/// `ProgramStatusState.label` for what the conversation reports and
-/// `TaskState.label` for the lifecycle.
 public struct TaskRowStatus: Equatable, Sendable {
-    public enum Source: Sendable { case program, condition, lifecycle }
-
-    public let source: Source
-    /// Nil draws an info mark that carries `detail`.
-    public let word: String?
+    public let word: String
     /// Nil sets the word in the row's secondary ink.
     public let tone: WorkTone?
     /// What a tooltip or VoiceOver reads.
     public let detail: String?
-    /// What a blocked conversation is asking, in its own words.
-    public let ask: String?
-    private var reason: String?
-
-    /// What the Task needs, with the program's own words first.
-    public var line: String? { ask ?? reason }
-
-    /// What the Task's conversation reports. `inferred` marks a word taken
-    /// from the Session's availability when no program reported.
-    public static func program(_ state: ProgramStatusState, kind: ProgramStatusKind? = nil, progress: UInt8? = nil,
-                               inferred: Bool = false, detail: String? = nil, ask: String? = nil) -> TaskRowStatus {
-        let facts = [state.label, kind?.rawValue.capitalized, progress.map { "\($0)%" }, inferred ? "inferred" : nil]
-        return TaskRowStatus(source: .program, word: facts.compactMap { $0 }.joined(separator: " · "),
-                      tone: state.workTone, detail: detail, ask: ask)
-    }
-
-    /// The Task's lifecycle, when no conversation reports.
-    public static func lifecycle(_ state: TaskState) -> TaskRowStatus {
-        TaskRowStatus(source: .lifecycle, word: state.label.capitalized, tone: nil, detail: nil, ask: nil)
-    }
+    /// A pending creation can also show its explanation below the status.
+    public let line: String?
 
     /// What the Machine running the Task says of it.
     public static func execution(_ status: WorkExecutionStatus, failed: Bool = false, sentence: String?) -> TaskRowStatus {
@@ -42,29 +17,20 @@ public struct TaskRowStatus: Equatable, Sendable {
         case .stopped where failed: .failure
         case .working, .stopped, .idle: nil
         }
-        return TaskRowStatus(source: .condition, word: status.rawValue.capitalized,
-                             tone: tone, detail: sentence, ask: nil)
+        return TaskRowStatus(word: status.rawValue.capitalized, tone: tone, detail: sentence, line: nil)
     }
 
     public static func pending(_ word: String, tone: WorkTone? = nil, detail: String? = nil) -> TaskRowStatus {
-        TaskRowStatus(source: .condition, word: word, tone: tone, detail: detail, ask: nil, reason: detail)
+        TaskRowStatus(word: word, tone: tone, detail: detail, line: detail)
     }
 
     /// The Task's reading says it cannot be opened; `reasons` say why.
     public static func unavailable(_ reasons: [String]) -> TaskRowStatus {
-        TaskRowStatus(source: .program, word: "Unavailable", tone: nil, detail: reasons.joined(separator: "\n"), ask: nil)
-    }
-
-    /// The status could not be read; `reason` says why.
-    public static func unread(_ reason: String) -> TaskRowStatus {
-        TaskRowStatus(source: .program, word: nil, tone: nil, detail: reason, ask: nil)
+        TaskRowStatus(word: "Unavailable", tone: nil, detail: reasons.joined(separator: "\n"), line: nil)
     }
 }
 
-/// The one Task row: the title in full, then the ID and the status word (what
-/// its conversation reports, else its condition or lifecycle). A Task that needs
-/// someone adds one line saying why. No stripe, no border, no summary; selection is the
-/// host's fill.
+/// The full title, then the ID and Run status. Selection uses the host's fill.
 public struct TaskRow<Trailing: View>: View {
     let id: String
     let title: String
@@ -155,26 +121,14 @@ public struct TaskRow<Trailing: View>: View {
         }
     }
 
-    @ViewBuilder private func word(_ status: TaskRowStatus) -> some View {
-        let detail = status.detail ?? ""
-        if let word = status.word {
-            switch status.source {
-            case .lifecycle:
-                Text(verbatim: word).accessibilityIdentifier("work-task-lifecycle-\(id)")
-            case .program, .condition:
-                Text(verbatim: word)
-                    .fontWeight(selected && status.tone != nil ? .semibold : nil)
-                    .foregroundStyle(selected ? palette.workSelectedText : status.tone?.ink(in: palette) ?? secondary)
-                    .help(Text(verbatim: detail))
-                    .accessibilityHint(Text(verbatim: detail))
-                    .accessibilityIdentifier(status.source == .condition ? "work-task-condition-\(id)" : "work-program-status-\(id)")
-            }
-        } else {
-            Image(systemName: "info.circle")
-                .help(Text(verbatim: detail))
-                .accessibilityLabel(Text(verbatim: detail))
-                .accessibilityIdentifier("work-program-status-unavailable-\(id)")
-        }
+    private func word(_ status: TaskRowStatus) -> some View {
+        let detail = Text(verbatim: status.detail ?? "")
+        return Text(verbatim: status.word)
+            .fontWeight(selected && status.tone != nil ? .semibold : nil)
+            .foregroundStyle(selected ? palette.workSelectedText : status.tone?.ink(in: palette) ?? secondary)
+            .help(detail)
+            .accessibilityHint(detail)
+            .accessibilityIdentifier("work-task-condition-\(id)")
     }
 
     @ViewBuilder private var identifierText: some View {
@@ -219,18 +173,5 @@ public struct WorkLinkStyle: ButtonStyle {
             .underline(hovering || focused)
             .keyboardFocusRing(focused, cornerRadius: CornerRadius.control)
             .onHover { hovering = $0 }
-    }
-}
-
-extension ProgramStatusState {
-    public var workTone: WorkTone {
-        switch self {
-        case .working: .running
-        case .blocked: .warning
-        case .error: .failure
-        case .done: .done
-        case .idle: .available
-        case .clear: .neutral
-        }
     }
 }

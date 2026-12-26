@@ -1,0 +1,11 @@
+at: 23d727373d4d071cc5f37109d0d26c0792635db1
+first:
+  - path: docs/work.md
+    why: the one setup path for both trackers
+  - path: rust/loopflow-execution/src/ops/tracker.rs
+    why: connect logic
+  - path: rust/loopflow/src/lf/commands/tracker.rs
+    why: CLI command
+hide:
+  - path: tests/fixtures/dto/
+    why: pinned wire shapes

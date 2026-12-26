@@ -107,11 +107,13 @@ public struct RepositoryRegistration: Codable, Equatable, Sendable {
     public let repositoryId: WorkId
     public let path: String
     public let standing: RegistrationStanding
+    public let foundAt: [String]
     public let sentence: String
 
     private enum CodingKeys: String, CodingKey, CaseIterable {
         case repositoryId = "repository_id"
         case path, standing, sentence
+        case foundAt = "found_at"
     }
 
     public init(from decoder: Decoder) throws {
@@ -119,6 +121,7 @@ public struct RepositoryRegistration: Codable, Equatable, Sendable {
         repositoryId = try fields.decode(WorkId.self, forKey: .repositoryId)
         path = try fields.decode(String.self, forKey: .path)
         standing = try fields.decode(RegistrationStanding.self, forKey: .standing)
+        foundAt = try fields.decode([String].self, forKey: .foundAt)
         sentence = try fields.decode(String.self, forKey: .sentence)
     }
 }

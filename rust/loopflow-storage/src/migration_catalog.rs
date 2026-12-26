@@ -84,6 +84,10 @@ pub struct Migration {
 }
 
 impl Migration {
+    pub fn reader_floor(&self) -> Option<&'static str> {
+        reader_floor(self.version, self.sql)
+    }
+
     pub fn version(&self) -> String {
         self.version.to_string()
     }

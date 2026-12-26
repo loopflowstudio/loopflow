@@ -14,5 +14,5 @@
 - `~/.lf-machine/install` and `~/.lf/promotion.lock` paths are pinned because released entry gates and cron jobs depend on them.
 - macOS uses `.Loopflow.app.noindex` to prevent Spotlight duplicate display names.
 - Promotion refuses candidates whose migrations lag `~/.lf/loopflow.db`; `open_sqlite` tolerates additive supersets.
-- The planning epoch is `PLAN_PROTOCOL_VERSION`. When pending migrations cross an epoch, promotion fences the prior server before the store advances (`server_fence` in `switch.json`, holding `machine.install-lock` and `machine.lock`), commits the candidate selection before starting the replacement server, and never revives the prior server once the store has crossed.
+- Before a migration crosses a planning epoch (`PLAN_PROTOCOL_VERSION`) or sets `schema_migrations.reader_floor`, promotion stops the prior server and holds `machine.install-lock` and `machine.lock`. The `server_fence` in `switch.json` records the target epoch and any `target_reader_floor`. Once the store advances, only the candidate can start, after selection commits.
 - If a promotion from v0.16.1 stops after the migration commits but before selection commits, run `lf install` to recover before starting the server. That prior release cannot read the fence in the receipt, so the receipt alone cannot block it from starting.

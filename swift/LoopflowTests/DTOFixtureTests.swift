@@ -178,24 +178,53 @@ struct DTOFixtureTests {
         }
     }
 
-    @Test func linearTeamClaimRoundTrips() throws {
-        struct Claim: Codable {
+    @Test func trackerConnectRoundTrips() throws {
+        struct Connection: Codable {
+            let tracker: String
             let teamId: String
-            let key: String
+            let teamName: String
+            let key: String?
             let repository: String
             let configured: Bool
             let configYaml: String
 
             enum CodingKeys: String, CodingKey {
+                case tracker, key, repository, configured
                 case teamId = "team_id"
-                case key, repository, configured
+                case teamName = "team_name"
                 case configYaml = "config_yaml"
             }
+
+            init(from decoder: Decoder) throws {
+                let fields = try decoder.container(keyedBy: CodingKeys.self)
+                tracker = try fields.decode(String.self, forKey: .tracker)
+                teamId = try fields.decode(String.self, forKey: .teamId)
+                teamName = try fields.decode(String.self, forKey: .teamName)
+                key = try fields.decode(String?.self, forKey: .key)
+                repository = try fields.decode(String.self, forKey: .repository)
+                configured = try fields.decode(Bool.self, forKey: .configured)
+                configYaml = try fields.decode(String.self, forKey: .configYaml)
+            }
+
+            func encode(to encoder: Encoder) throws {
+                var fields = encoder.container(keyedBy: CodingKeys.self)
+                try fields.encode(tracker, forKey: .tracker)
+                try fields.encode(teamId, forKey: .teamId)
+                try fields.encode(teamName, forKey: .teamName)
+                try fields.encode(key, forKey: .key)
+                try fields.encode(repository, forKey: .repository)
+                try fields.encode(configured, forKey: .configured)
+                try fields.encode(configYaml, forKey: .configYaml)
+            }
         }
-        let wire = try loadFixture("linear_team_claim.json")
-        let claim = try roundTrip(Claim.self, wire)
-        #expect(claim.configYaml.contains(claim.teamId))
-        try requireKeys(Claim.self, in: wire, Array(wire.keys))
+        let fixture = try loadFixture("tracker_connect.json")
+        for provider in ["linear", "asana"] {
+            let wire = try #require(fixture[provider] as? [String: Any])
+            let result = try roundTrip(Connection.self, wire)
+            #expect(result.tracker == provider)
+            #expect(result.configYaml.contains(result.teamId))
+            try requireKeys(Connection.self, in: wire, Array(wire.keys))
+        }
     }
 
     @Test func providerTransitionRoundTrips() throws {

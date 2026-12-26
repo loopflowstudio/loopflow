@@ -334,6 +334,7 @@ writes! {
                 agent: None,
                 approve: false,
             },
+            crate::lf::navigation::command_merges,
         )?;
         super::task_create::answer(creation_id, created.receipt, created.session)?
     },

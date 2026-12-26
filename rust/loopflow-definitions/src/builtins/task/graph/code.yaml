@@ -3,6 +3,7 @@ steps:
 - flow: plan
 - loop:
     - flow: build
+    - review-and-publish
     - step: ship-review
     - checkpoint
 - flow: deliver

@@ -1913,7 +1913,7 @@ mod tests {
         let graph = load_graph("review", tmp.path()).unwrap();
         let steps = compile_graph(&graph, tmp.path()).unwrap();
         assert_eq!(
-            crate::task_graph::WorkflowOutline::of(&steps).breakpoints,
+            crate::task_graph::WorkflowOutline::of(&steps, |_| None).breakpoints,
             ["review", "after-explore"]
         );
     }
@@ -1930,18 +1930,18 @@ mod tests {
         };
         let steps = compile("- breakpoint\n- explore\n").unwrap();
         assert_eq!(
-            crate::task_graph::WorkflowOutline::of(&steps).breakpoints,
+            crate::task_graph::WorkflowOutline::of(&steps, |_| None).breakpoints,
             ["breakpoint"]
         );
         let steps = compile("- explore\n- breakpoint\n- breakpoint: after-explore\n").unwrap();
         assert_eq!(
-            crate::task_graph::WorkflowOutline::of(&steps).breakpoints,
+            crate::task_graph::WorkflowOutline::of(&steps, |_| None).breakpoints,
             ["after-explore#2", "after-explore"]
         );
         // `--from` takes the name as one shell word.
         let steps = compile("- cmd: land --wait-and-fix\n- breakpoint\n").unwrap();
         assert_eq!(
-            crate::task_graph::WorkflowOutline::of(&steps).breakpoints,
+            crate::task_graph::WorkflowOutline::of(&steps, |_| None).breakpoints,
             ["after-land-wait-and-fix"]
         );
         for body in [
@@ -1987,6 +1987,7 @@ mod tests {
             name: "duplicate".into(),
             steps,
             ephemeral: false,
+            leaves_work_open: false,
         };
         assert_eq!(
             captured

@@ -3020,6 +3020,14 @@
         }
       ]
     },
+    "GraphDelivery": {
+      "description": "Highest delivery step reachable on any path, in increasing order.",
+      "enum": [
+        "publish",
+        "land"
+      ],
+      "type": "string"
+    },
     "GraphNode": {
       "properties": {
         "id": {
@@ -18719,6 +18727,16 @@
           },
           "type": "array"
         },
+        "delivery": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GraphDelivery"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "sentence": {
           "description": "\"You take part at after-explore and after-ship-review.\" or \"Runs on its own.\"",
           "type": "string"
@@ -18735,6 +18753,7 @@
         }
       },
       "required": [
+        "delivery",
         "start",
         "steps",
         "breakpoints",

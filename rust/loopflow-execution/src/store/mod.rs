@@ -1110,6 +1110,7 @@ mod tests {
                     },
                 )],
                 ephemeral: false,
+                leaves_work_open: false,
             };
             crate::store::task_work::take_up_task_graph(&store.sqlite, &task.id, &definition)
                 .unwrap();

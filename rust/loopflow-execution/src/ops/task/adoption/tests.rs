@@ -109,6 +109,7 @@ impl Table {
                 agent: None,
                 approve: false,
             },
+            crate::task_graph::tests::test_merges,
         )
         .map(|created| created.receipt.task)
     }
@@ -130,6 +131,7 @@ impl Table {
                 agent: None,
                 approve: false,
             },
+            crate::task_graph::tests::test_merges,
         )
         .map(|created| created.receipt.task)
     }
@@ -287,6 +289,7 @@ fn adopting_a_checkout_skips_a_conversation_bound_to_another_task() {
         None,
         None,
         creation::identity(WORK_CREATE_KIND, "adopt-research", &research, true).unwrap(),
+        crate::task_graph::tests::test_merges,
     )
     .unwrap();
     assert_eq!(task.worktree.as_ref(), Some(&research));

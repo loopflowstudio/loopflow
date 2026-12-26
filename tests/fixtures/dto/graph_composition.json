@@ -194,6 +194,7 @@
     ]
   },
   "workflow": {
+    "delivery": null,
     "steps": [
       {
         "name": "review",

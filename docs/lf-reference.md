@@ -92,7 +92,7 @@ lf skill ls                                          # list repository, personal
 lf skill show qa                                     # inspect resolved source and instructions
 lf skill customize qa [--full]                       # extend (or copy with --full) into .lf/skills/
 lf skill run qa "focus on retries"                   # run a Skill explicitly (bare `lf qa` also works)
-lf flow ls                                           # list repository (.lf/flows/) and builtin Flows
+lf flow ls                                           # list Flows with delivery tags (`publishes`, `lands`)
 lf flow show code                                    # inspect a Flow definition
 lf flow customize feature                            # copy builtin into .lf/flows/feature.yaml
 lf flow run code                                     # run a Flow explicitly (bare `lf code` also works)
@@ -100,7 +100,8 @@ lf flow run code                                     # run a Flow explicitly (ba
 
 `lf skill` and `lf flow` share the exact same four verbs (`ls`, `show`,
 `customize`, `run`); bare `lf <name> [message]` still runs any Skill or Flow
-directly.
+directly. `lf flow ls` marks Flows that publish or land (`workflow.delivery` is
+`"publish"`, `"land"`, or `null` in `--json`).
 
 ## Unified `[TARGET]` and cross-cutting commands
 

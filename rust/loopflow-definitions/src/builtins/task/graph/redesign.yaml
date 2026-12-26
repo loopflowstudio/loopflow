@@ -3,3 +3,4 @@ steps:
 - step: design
 - checkpoint
 - flow: pursue
+- review-and-publish

@@ -64,7 +64,8 @@ In a conversation with no Task, handle questions, reading, and small fixes direc
 For a Task that needs a one-off sequence, write a YAML list of steps to
 `.lf/scratch/flow.yaml` and start it with `lf run <ID> --flow .lf/scratch/flow.yaml`. Reaching the end
 of that draft ends the Run and leaves the Work open. A named primary Flow
-still requests Work completion when it reaches the end.
+requests Work completion at the end only if it includes `land` or ends at a
+checkpoint. Other Flows, including `pursue`, leave the Work open.
 The Run captures the definition at admission, so there is no need to commit
 the file. Put `- checkpoint` after a step when its result needs review.
 `- checkpoint: approve` names a stop and runs no Skill. `lf run <ID>` continues it;

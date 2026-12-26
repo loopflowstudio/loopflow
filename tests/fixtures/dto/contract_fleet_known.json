@@ -13,6 +13,7 @@
               "repository_id": "repo_00000000000000000000000000000005",
               "path": "/src/old",
               "standing": "checkout_missing",
+              "found_at": [],
               "sentence": "Checkout missing at /src/old."
             }
           ],

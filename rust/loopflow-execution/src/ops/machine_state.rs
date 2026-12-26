@@ -16,6 +16,7 @@ use loopflow_storage::address::TemporaryRoots;
 use loopflow_storage::sqlite::machine_state::{ProviderWait, WorkFacts, WorkspaceFacts};
 use loopflow_storage::sqlite::{Revisions, SqliteStore};
 
+use crate::repository::location;
 use crate::store::{session_projection, ProcessIdentityEvidence};
 
 /// This Machine's Works, Workspaces and Sessions, from its store.
@@ -82,14 +83,15 @@ pub fn machine_state(store: &SqliteStore) -> anyhow::Result<MachineState> {
     })
 }
 
-fn repository_registrations(
+pub(crate) fn repository_registrations(
     store: &SqliteStore,
     home: &Path,
 ) -> anyhow::Result<Vec<RepositoryRegistration>> {
     let plans = store.repository_plan_facts()?;
-    let manual = crate::portfolio::manual_paths(home);
+    let config = crate::config::files::read(&home.join("config.yaml")).ok();
+    let manual = config.as_ref().and_then(crate::portfolio::manual_paths);
     let roots = TemporaryRoots::new(|path| crate::observe::try_canonicalize(path).ok().flatten());
-    Ok(plans
+    let mut rows: Vec<_> = plans
         .into_iter()
         .map(|plan| {
             let path = plan.path;
@@ -100,7 +102,7 @@ fn repository_registrations(
                 ),
                 None if plan.removed_at.is_some() => (
                     RegistrationStanding::NotSelected,
-                    crate::repository::location::removed_sentence(&path),
+                    location::removed_sentence(&path),
                 ),
                 None => checkout_standing(&path, manual.as_ref(), &roots),
             };
@@ -108,10 +110,31 @@ fn repository_registrations(
                 repository_id: plan.id,
                 path,
                 standing,
+                found_at: Vec::new(),
                 sentence,
             }
         })
-        .collect())
+        .collect();
+    let missing =
+        |row: &RepositoryRegistration| row.standing == RegistrationStanding::CheckoutMissing;
+    if !rows.iter().any(missing) {
+        return Ok(rows);
+    }
+    let entries = config
+        .as_ref()
+        .and_then(|config| crate::portfolio::discovery_root(config, home).ok())
+        .and_then(|root| crate::portfolio::discovery_entries(&root).ok());
+    let (Some(entries), Ok(machine)) = (entries, store.saved_local_machine()) else {
+        return Ok(rows);
+    };
+    let found = location::moved_checkouts(entries, &machine.id, &rows);
+    for row in rows.iter_mut().filter(|row| missing(row)) {
+        if let Some(paths) = found.get(&row.path) {
+            row.found_at = paths.iter().cloned().collect();
+            row.sentence = location::missing_sentence(&row.path, &row.found_at);
+        }
+    }
+    Ok(rows)
 }
 
 fn checkout_standing(
@@ -135,10 +158,7 @@ fn checkout_standing(
         Ok(None) if temp_roots.contains(raw) => {
             (Temporary, format!("Temporary checkout at {path} is gone."))
         }
-        Ok(None) => (
-            CheckoutMissing,
-            crate::repository::location::missing_sentence(path),
-        ),
+        Ok(None) => (CheckoutMissing, location::missing_sentence(path, &[])),
         Err(_) => (Current, format!("Checkout unreadable at {path}.")),
         Ok(Some(canonical)) if temp_roots.contains(raw) || temp_roots.contains(&canonical) => {
             (Temporary, format!("Temporary checkout at {path}."))

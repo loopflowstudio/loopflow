@@ -403,7 +403,7 @@ struct PortfolioFixture {
             case "temporary": "Temporary checkout at \(path)."
             default: "Checkout at \(path)."
             }
-            records.append(["repository_id": id, "path": path, "standing": standing, "sentence": sentence])
+            records.append(["repository_id": id, "path": path, "found_at": [], "standing": standing, "sentence": sentence])
         }
         nodes[3]["title"] = "Launch sequence" + String(repeating: "x", count: 285)
         nodes[3]["parent_id"] = "intermediate"
@@ -467,9 +467,9 @@ struct PortfolioFixture {
             return report
         }
         records.append(["repository_id": studio, "path": "/src/app",
-                        "standing": studioSelected ? "current" : "not_selected",
+                        "found_at": [], "standing": studioSelected ? "current" : "not_selected",
                         "sentence": studioSelected ? "Checkout at /src/app." : "Excluded."])
-        var away = try machine("Away", [["repository_id": "repo_test", "path": "/src/test", "standing": "current",
+        var away = try machine("Away", [["repository_id": "repo_test", "path": "/src/test", "found_at": [], "standing": "current",
                                         "sentence": "Checkout at /src/test."]], [execution("stale", "working")])
         away.stateReach = .unreachable(lastSeenAt: nil, reason: "Offline")
         var working = execution("working", "working")

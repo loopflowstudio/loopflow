@@ -46,6 +46,8 @@ pub struct RepositoryRegistration {
     pub repository_id: WorkId,
     pub path: String,
     pub standing: RegistrationStanding,
+    /// Canonical checkouts whose Git locator matches this missing registration.
+    pub found_at: Vec<String>,
     pub sentence: String,
 }
 

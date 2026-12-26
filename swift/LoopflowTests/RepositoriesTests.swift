@@ -342,7 +342,7 @@ extension PortfolioFixture {
         let list = WorkList(works: works, revisions: sample.list.revisions)
         func record(_ id: String, _ path: String, _ standing: RegistrationStanding) -> Fields {
             let sentence = standing == .checkoutMissing ? "Checkout missing at \(path)." : "Checkout at \(path)."
-            return ["repository_id": id, "path": path, "standing": standing.rawValue, "sentence": sentence]
+            return ["repository_id": id, "path": path, "found_at": [], "standing": standing.rawValue, "sentence": sentence]
         }
         func machine(_ name: String, _ records: [Fields]) throws -> MachineReport {
             var fields = try loadFixture("contract_machine_state.json")

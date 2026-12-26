@@ -7319,30 +7319,37 @@
             },
             "repositories": [
               {
+                "found_at": [],
                 "path": "/src/app",
                 "repository_id": "repo_00000000000000000000000000000002",
                 "sentence": "Checkout at /src/app.",
                 "standing": "current"
               },
               {
+                "found_at": [],
                 "path": "/src/app",
                 "repository_id": "repo_00000000000000000000000000000003",
                 "sentence": "Earlier ID at /src/app. Checkout selects repo_00000000000000000000000000000002.",
                 "standing": "earlier_id"
               },
               {
+                "found_at": [],
                 "path": "/src/other",
                 "repository_id": "repo_00000000000000000000000000000004",
                 "sentence": "Not in this Machine's portfolio (/src/other).",
                 "standing": "not_selected"
               },
               {
+                "found_at": [
+                  "/src/new"
+                ],
                 "path": "/src/old",
                 "repository_id": "repo_00000000000000000000000000000005",
-                "sentence": "Checkout missing at /src/old.",
+                "sentence": "Checkout missing at /src/old. Found at /src/new.",
                 "standing": "checkout_missing"
               },
               {
+                "found_at": [],
                 "path": "/tmp/demo",
                 "repository_id": "repo_00000000000000000000000000000006",
                 "sentence": "Temporary checkout at /tmp/demo.",
@@ -9968,6 +9975,13 @@
     "RepositoryRegistration": {
       "additionalProperties": false,
       "properties": {
+        "found_at": {
+          "description": "Canonical checkouts whose Git locator matches this missing registration.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
         "path": {
           "type": "string"
         },
@@ -9985,6 +9999,7 @@
         "repository_id",
         "path",
         "standing",
+        "found_at",
         "sentence"
       ],
       "type": "object"
@@ -21399,8 +21414,8 @@
     }
   ],
   "title": "Loopflow server protocol",
-  "x-min-revision": 37,
-  "x-revision": 37,
+  "x-min-revision": 38,
+  "x-revision": 38,
   "x-terminal-close": {
     "payload": {
       "$ref": "#/$defs/Close"

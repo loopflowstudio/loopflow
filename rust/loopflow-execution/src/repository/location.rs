@@ -1,6 +1,7 @@
 //! A Git common directory carries a locator for its existing planning identity.
 //! Ordinary clones do not copy it; remotes and directory names never identify Work.
 
+use std::collections::{BTreeSet, HashMap};
 use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -9,7 +10,9 @@ use std::time::Duration;
 
 use anyhow::{anyhow, Context, Result};
 
+use crate::observe;
 use crate::repository::CanonicalRepo;
+use loopflow_model::contract::RepositoryRegistration;
 use loopflow_model::durable::{MachineId, RepositoryId, TaskId};
 use loopflow_storage::sqlite::{repositories::RepositoryCheckoutRecord, SqliteStore};
 
@@ -146,8 +149,68 @@ fn without_http_credentials(origin: &str) -> Option<String> {
     Some(origin.to_owned())
 }
 
-pub(crate) fn missing_sentence(path: &str) -> String {
-    format!("Checkout missing at {path}.")
+/// A copied Git directory can still carry an earlier ID for the same checkout.
+/// Group by the saved address, without invoking Git or registering anything.
+pub(crate) fn moved_checkouts(
+    entries: impl Iterator<Item = PathBuf>,
+    machine: &MachineId,
+    registrations: &[RepositoryRegistration],
+) -> HashMap<String, BTreeSet<String>> {
+    let mut found = HashMap::<String, BTreeSet<String>>::new();
+    let mut seen = BTreeSet::new();
+    let mut addresses = HashMap::new();
+    for row in registrations {
+        addresses.insert(row.repository_id.as_str(), row.path.as_str());
+        let path = Path::new(&row.path);
+        if seen.insert(path.to_owned()) {
+            seen.extend(observe::try_canonicalize(path).ok().flatten());
+        }
+    }
+    for entry in entries {
+        if seen.contains(&entry) {
+            continue;
+        }
+        let Ok(Some(path)) = observe::try_canonicalize(&entry) else {
+            continue;
+        };
+        if !seen.insert(path.clone()) {
+            continue;
+        }
+        let git = path.join(".git");
+        if !observe::is_dir(&git) {
+            continue;
+        }
+        let locator = locator_directory(&git, machine).join(LOCATOR);
+        let Some(&source) = observed_locator(&locator).and_then(|id| addresses.get(id.as_str()))
+        else {
+            continue;
+        };
+        if let Ok(path) = path.into_os_string().into_string() {
+            found.entry(source.to_owned()).or_default().insert(path);
+        }
+    }
+    found
+}
+
+fn observed_locator(path: &Path) -> Option<RepositoryId> {
+    const LIMIT: usize = 128;
+    if !observe::is_file(path) {
+        return None;
+    }
+    let (size, bytes) = observe::file_bytes(path, LIMIT).ok()?;
+    if size > LIMIT as u64 {
+        return None;
+    }
+    RepositoryId::parse(std::str::from_utf8(&bytes).ok()?.trim()).ok()
+}
+
+pub(crate) fn missing_sentence(path: &str, found_at: &[String]) -> String {
+    let missing = format!("Checkout missing at {path}.");
+    match found_at {
+        [] => missing,
+        [only] => format!("{missing} Found at {only}."),
+        [others @ .., last] => format!("{missing} Found at {} and {last}.", others.join(", ")),
+    }
 }
 
 pub(crate) fn removed_sentence(path: &str) -> String {
@@ -430,13 +493,16 @@ fn reconcile_locked(
         });
     }
     if let Some(id) = relocate.or(locator.as_ref()).filter(|_| bind.is_none()) {
-        if relocate.is_some() && locator.as_ref().is_some_and(|other| other != id) {
-            return Err(anyhow!(
-                "this Git directory already retains {}; no Work was moved",
-                locator.expect("checked locator")
-            ));
-        }
         if let Some(source) = store.repository_path(id)? {
+            let at_source = |other: &RepositoryId| -> Result<bool> {
+                Ok(other == id || store.repository_path(other)?.as_ref() == Some(&source))
+            };
+            if let Some(other) = &locator {
+                anyhow::ensure!(
+                    at_source(other)?,
+                    "this Git directory already retains {other}; no Work was moved"
+                );
+            }
             if source != destination {
                 if let Ok(current) = crate::repository::discover(Path::new(&source)) {
                     if current != *repo {
@@ -446,7 +512,7 @@ fn reconcile_locked(
                                 .map(|common| read_locator(&locator_directory(&common, machine)))
                                 .transpose()?
                                 .flatten();
-                        if source_locator.as_ref() == Some(id) {
+                        if source_locator.as_ref().map(at_source).transpose()? == Some(true) {
                             return Err(anyhow!("repository {id} still locates the Git directory at {source}; a copy cannot replace its retained Work"));
                         }
                         if source_locator.is_none() && relocate.is_none() {
@@ -572,6 +638,107 @@ mod tests {
 
     use loopflow_model::durable::RepositoryId;
     use loopflow_test_support::TestRepo;
+
+    #[test]
+    fn missing_registrations_observe_only_unregistered_main_checkouts_without_git() {
+        use crate::observe;
+        use crate::ops::machine_state::repository_registrations;
+        use loopflow_model::contract::RegistrationStanding::CheckoutMissing;
+        use loopflow_storage::test_fixture::{open, persistent_home, repository};
+        use std::{fs, os::unix::fs::symlink, sync::Arc};
+
+        let Some(fixture) = persistent_home() else {
+            return;
+        };
+        let home = fixture.path().canonicalize().unwrap();
+        let root = home.join("src");
+        fs::create_dir(&root).unwrap();
+        fs::write(
+            home.join("config.yaml"),
+            format!("repo_root: {}", root.display()),
+        )
+        .unwrap();
+        let store = open(&home.join("state.db")).unwrap();
+        let machine = store.saved_local_machine().unwrap().id;
+        let old = root.join("old");
+        let id = repository(&store, old.to_str().unwrap());
+        for name in ["gone", "elsewhere"] {
+            repository(&store, root.join(name).to_str().unwrap());
+        }
+        let checkout = |name: &str, value: &str| {
+            let path = root.join(name);
+            let dir = super::locator_directory(&path.join(".git"), &machine);
+            fs::create_dir_all(&dir).unwrap();
+            fs::write(dir.join(super::LOCATOR), value).unwrap();
+            path
+        };
+        let registered = checkout("registered", id.as_str());
+        repository(&store, registered.to_str().unwrap());
+        symlink(&registered, root.join("registered-alias")).unwrap();
+        symlink("loop", root.join("loop")).unwrap();
+        checkout(".hidden", id.as_str());
+        checkout("nested/child", id.as_str());
+        checkout("bad", "garbage");
+        checkout("large", &format!("{:<140}", id.as_str()));
+        checkout("unrelated", RepositoryId::new().as_str());
+        let linked = root.join("linked");
+        fs::create_dir(&linked).unwrap();
+        fs::write(
+            linked.join(".git"),
+            "gitdir: ../registered/.git/worktrees/linked",
+        )
+        .unwrap();
+
+        let cache = Arc::new(observe::Cache::default());
+        let read = || {
+            cache.capture(|| {
+                let before = observe::thread_spawns();
+                let rows = repository_registrations(&store, &home).unwrap();
+                assert_eq!(observe::thread_spawns(), before);
+                assert_eq!(
+                    rows.iter()
+                        .filter(|row| row.standing == CheckoutMissing)
+                        .count(),
+                    3
+                );
+                assert!(rows.iter().all(
+                    |row| row.repository_id.as_str() == id.as_str() || row.found_at.is_empty()
+                ));
+                rows.into_iter()
+                    .find(|row| row.repository_id.as_str() == id.as_str())
+                    .unwrap()
+            })
+        };
+        let (initial, dependencies) = read();
+        assert!(initial.found_at.is_empty());
+        let a = checkout("alpha", id.as_str());
+        let b = checkout("beta", id.as_str());
+        symlink(&a, root.join("alias")).unwrap();
+        cache.refresh_all();
+        assert!(dependencies.changed());
+        let (copies, dependencies) = read();
+        assert_eq!(copies.found_at, [a.to_str().unwrap(), b.to_str().unwrap()]);
+        assert_eq!(
+            copies.sentence,
+            format!(
+                "Checkout missing at {}. Found at {} and {}.",
+                old.display(),
+                a.display(),
+                b.display()
+            )
+        );
+
+        let c = root.join("gamma");
+        fs::rename(&b, &c).unwrap();
+        cache.refresh_all();
+        assert!(dependencies.changed());
+        let (renamed, dependencies) = read();
+        assert_eq!(renamed.found_at, [a.to_str().unwrap(), c.to_str().unwrap()]);
+        checkout("gamma", "invalid");
+        cache.refresh_all();
+        assert!(dependencies.changed());
+        assert_eq!(read().0.found_at, [a.to_str().unwrap()]);
+    }
 
     #[test]
     fn checkout_missing_distinguishes_absent_moved_and_removed() {

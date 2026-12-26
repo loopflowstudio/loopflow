@@ -992,6 +992,22 @@ mod tests {
                 .any(|step| step.contains("SEARCH u USING PRIMARY KEY (repo=?)")),
             "{plan:?}"
         );
+        let bootstrap = &*crate::sqlite::plan_carriers::BOOTSTRAP_RECORDS;
+        let plan = conn
+            .prepare(&format!("EXPLAIN QUERY PLAN {bootstrap}"))
+            .unwrap()
+            .query_map(["r"], |row| row.get::<_, String>(3))
+            .unwrap()
+            .collect::<Result<Vec<_>, _>>()
+            .unwrap();
+        assert!(
+            plan.iter().any(|step| step.contains("plan_changes_repo")),
+            "{plan:?}"
+        );
+        assert!(
+            !plan.iter().any(|step| step.starts_with("SCAN ")),
+            "{plan:?}"
+        );
         for (sql, index) in [
             (
                 "SELECT field FROM plan_unsent WHERE repo='r' AND owner_table='tasks' AND owner_id='t'",

@@ -1701,7 +1701,7 @@ mod fixture_tests {
              INSERT INTO waves VALUES ('00000000-0000-0000-0000-000000000001', 'product', 1, NULL);
              INSERT INTO projects VALUES ('proj_00000000000040008000000000000002', '00000000-0000-0000-0000-000000000001', 'desktop', 'linear-project', 2);
              INSERT INTO tasks VALUES ('task_00000000000040008000000000000003', 'proj_00000000000040008000000000000002', 'LOO-293', 'linear-issue', 3, 'root', NULL);
-             INSERT INTO tasks VALUES ('task_abcdef10000000000000000000000001', NULL, 'lf-abcdef10000000000000000000000001', NULL, 4, 'root', NULL);",
+             INSERT INTO tasks VALUES ('task_abcdef10000000000000000000000001', NULL, NULL, NULL, 4, 'root', NULL);",
         ).unwrap();
         let directory = tempfile::tempdir().unwrap();
         let reference = crate::test_fixture::open(&directory.path().join("reference.db")).unwrap();

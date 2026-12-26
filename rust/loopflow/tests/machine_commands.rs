@@ -5649,7 +5649,8 @@ fn mini_starts_nothing_for_a_task_that_moved_back() {
     let fixture = preview_machines();
     let lf = env!("CARGO_BIN_EXE_lf");
     let local_home = fixture.root.path().join("local");
-    let remote_home = fixture.root.path().join("remote/store");
+    let remote_user_home = fixture.root.path().join("remote");
+    let remote_home = remote_user_home.join("store");
     let _laptop = loopflow_test_support::MachineServer::start_with_path(
         lf,
         &local_home,
@@ -5658,7 +5659,13 @@ fn mini_starts_nothing_for_a_task_that_moved_back() {
             fixture.root.path().join("bin").display()
         ),
     );
-    let _mini = loopflow_test_support::MachineServer::start(lf, &remote_home);
+    // The SSH command and the server run as the same Git user on mini.
+    let _mini = loopflow_test_support::MachineServer::start_with_env(
+        lf,
+        &remote_home,
+        "/usr/bin:/bin",
+        &[("HOME", remote_user_home.as_os_str())],
+    );
     let _ended = EndRecorded(vec![local_home.clone(), remote_home.clone()]);
     let (repo, task, identifier) = hub_plan_task(&fixture);
     fs::create_dir_all(repo.path().join(".lf/graphs")).unwrap();

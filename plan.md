@@ -28,7 +28,7 @@ When a Task with `auto: on` stands at `end` of a Flow other than `deliver` and h
 **Headless acceptance check:**
 ```bash
 env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') \
-  cargo test -p loopflow --test integration work::task_graph_launch_tests::auto_on_at_end_delivers_open_pr_once_and_does_not_loop < /dev/null
+  LOOPFLOW_TEST_LF="$PWD/target/debug/lf" cargo test -p loopflow --lib task_graph_launch_tests::auto_on_at_ -- --test-threads=1 < /dev/null
 ```
 Proves end-to-end with fixture `gh` and agent stand-ins:
 1. A Task finishes a PR-publishing Flow without `land` (`pursue`-shaped) at `end` with an open PR and `completion_pending` set.
@@ -97,20 +97,7 @@ Migration-only pieces: **none** (zero schema, migration, or wire DTO changes).
 
 ## Passes
 
-Single end-to-end pass (small, self-contained change across 4 code files + docs + tests):
-
-1. **Core selection & atomic completion clearing:**
-   - Add `deliver_at_end` in `rust/loopflow-execution/src/ops/task.rs` and wire it into `select_task_run_at` (loading `"deliver"` via `definitions.load("deliver", "")?` as `SelectedGraph::TakeUp`).
-   - Update `ops::task::auto::on_before_run` in `rust/loopflow-execution/src/ops/task/auto.rs` to refresh cached PR observation at `END` and return `Ok(Some(None))` when `deliver_at_end` holds.
-   - Clear stale pending completion via `super::work_local::clear_completion_in(tx, task)?` in `admit_in` (`rust/loopflow-storage/src/sqlite/runs.rs`) when `replace == true`.
-2. **Unit & integration tests + docs:**
-   - Unit tests in `rust/loopflow-execution/src/ops/task/tests.rs` covering `select_task_run_at` / `deliver_at_end` (open PR + auto on → `TakeUp("deliver")`; auto off/unset → error; `deliver` already at `end` → error; merged/no/working PR → error; explicit `--from` / `<graph>` overrides `deliver`).
-   - Storage unit test verifying `admit_in(..., replace: true)` clears `task_completion_pending`.
-   - Integration tests in `rust/loopflow/tests/work/task_graph_launch_tests.rs`:
-     - `auto_on_at_end_delivers_open_pr_once_and_does_not_loop` (covers both `work.auto(auto: true)` and CLI `--auto on` + `lf run`, cached merged PR completing without `deliver`, and `deliver` ending with PR still open not looping).
-     - Loop checkpoint under Auto: `auto_on_runs_workers_through_their_breakpoints`, `a_waited_auto_on_accepts_the_last_review_without_replaying_its_worker`, and `an_auto_run_blocked_at_verification_waits_there_without_building_again` already pin Auto crossing breakpoints and holding on `blocked`. Read them first and add `auto_on_at_loop_checkpoint_iterates_and_advances_to_deliver` only for the arm they leave unpinned (an `iterate` verdict returning to `build`, then `advance` into `deliver`); do not restate what they cover.
-   - Docs updated in place: `docs/orchestration.md`, `docs/work.md`, `docs/server.md` (verify against final behavior after implementation).
-   - Run focused Cargo tests (`loopflow-storage`, `loopflow-execution`, and the new/existing `task_graph_launch_tests`) plus `cargo fmt --check`.
+143f2803f completed the Auto delivery, admission, completion, docs and checkpoint slice. Focused storage, selection and CLI/served tests passed, including a simulated merge during reflect. Use the corrected --lib target above.
 
 ## Deferred findings
 
@@ -121,3 +108,7 @@ For `ship-review`; none blocks this pass.
 - **`row.graph.name != "deliver"` guards a state `land` should not produce** (`deliver` at `end` with the PR still open; `land` stays until the merge). It is a name comparison standing in for "this Flow already tried to land"; `graph.reaches_landing(start, true, merges)` is the structural form if a custom landing Flow ever needs the same stop. Demo step 4 needs a fixture to reach that state at all. Note only.
 - **`lf run <ID> --from <step>` from `end` keeps the old completion request** (it continues the row; `admit_in(replace: true)` is not on that path), so a hand merge mid-run completes the Task under a live Run. Same rule as consumer 3, different door. Separate outcome, small: clear where a Run starts from an ended row.
 - **The Task title names deleted nouns** (`lf ship`, "a stage with more than one route"). The PR title should describe what ships: turning Auto on at `end` delivers the open PR.
+
+## Implementation findings
+
+The planned integration target selected zero tests. The fixture module is compiled by rust/loopflow/src/lib.rs. Build the debug lf binary before running the corrected filter above. The Auto compare-and-set used a reading taken after selection. TaskRunSelection now carries the reading used to choose the Flow through to admission. The explanation reports the selected Flow and starting step, with no merges field in this checkout.

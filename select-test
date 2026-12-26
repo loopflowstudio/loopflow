@@ -1,0 +1,59 @@
+#[tokio::test]
+async fn auto_delivery_requires_an_open_pr_and_respects_explicit_starts() {
+    use loopflow_storage::sqlite::{Auto, AutoState};
+    use super::TaskProcessOptions;
+
+    let repo = loopflow_test_support::TestRepo::new();
+    let checkout = repo.path().canonicalize().unwrap();
+    let fx = task_fixture_at("END-1", checkout.clone()).await;
+    let db = &fx.store.sqlite;
+    let id = &fx.task.id;
+    let graph = crate::task_graph::CapturedGraph::load("research", &checkout).unwrap().unwrap();
+    crate::store::task_work::take_up_task_graph(db, id, &graph).unwrap();
+    assert!(db.end_task_graph(id, None, None).unwrap());
+    let select = |options| super::select_task_run(
+        &fx.store, &fx.task,
+        || Ok(super::definitions::DefinitionRoot::Checkout(&checkout)),
+        &options, |_| false,
+    );
+    let ended = || {
+        let error = select(TaskProcessOptions::default()).unwrap_err();
+        assert!(error.to_string().contains("end of graph research"), "{error}");
+    };
+    let mark = |state| db.set_task_auto(id, &Auto {
+        state, at: 1, by: loopflow_storage::process::Starter::Person { name: None },
+    }, false).unwrap();
+    let mut pr = db.active_task_pr(id).unwrap().unwrap();
+    pr.publication = Some(PrPublication {
+        requested_at: time::OffsetDateTime::now_utc(),
+        presentation: None,
+        github: Some(GithubPr {
+            number: 1,
+            url: "https://github.com/example/repo/pull/1".into(),
+            head_sha: None,
+        }),
+        merge: None,
+    });
+    db.update_task_pr(&pr).unwrap();
+    ended();
+    mark(AutoState::Off);
+    ended();
+    mark(AutoState::On);
+    assert_eq!(select(TaskProcessOptions::default()).unwrap().graph.graph().name, "deliver");
+    let restart = select(TaskProcessOptions {from: Some("research".into()), ..Default::default()}).unwrap();
+    assert_eq!(restart.graph.graph().name, "research");
+    let named = select(TaskProcessOptions {graph: Some("pursue".into()), ..Default::default()}).unwrap();
+    assert_eq!(named.graph.graph().name, "pursue");
+
+    pr.merge_commit = Some(repo.head_sha());
+    db.update_task_pr(&pr).unwrap();
+    ended();
+    pr.merge_commit = None;
+    pr.publication = None;
+    db.update_task_pr(&pr).unwrap();
+    ended();
+    pr.abandoned_at = Some(time::OffsetDateTime::now_utc());
+    db.update_task_pr(&pr).unwrap();
+    ended();
+}
+

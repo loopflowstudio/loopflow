@@ -1,0 +1,35 @@
+   Compiling serde_core v1.0.229
+   Compiling hashbrown v0.17.1
+   Compiling tokio v1.50.0
+   Compiling tracing v0.1.44
+   Compiling serde_json v1.0.151
+   Compiling hashlink v0.12.0
+   Compiling rusqlite v0.40.2
+   Compiling tokio-util v0.7.19
+   Compiling h2 v0.4.13
+   Compiling num-traits v0.2.19
+   Compiling loopflow-storage v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/loo-653-lf-ship-can/rust/loopflow-storage)
+   Compiling hyper v1.8.1
+   Compiling hyper-util v0.1.20
+   Compiling tower v0.5.3
+   Compiling tokio-rustls v0.26.4
+   Compiling loopflow-definitions v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/loo-653-lf-ship-can/rust/loopflow-definitions)
+   Compiling hyper-rustls v0.27.7
+   Compiling tower-http v0.6.11
+   Compiling loopflow-execution v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/loo-653-lf-ship-can/rust/loopflow-execution)
+   Compiling tracing-subscriber v0.3.23
+   Compiling tokio-tungstenite v0.30.0
+   Compiling loopflow v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/loo-653-lf-ship-can/rust/loopflow)
+   Compiling serde v1.0.229
+   Compiling deranged v0.5.8
+   Compiling serde_yaml_ng v0.10.0
+   Compiling schemars v1.2.2
+   Compiling time v0.3.55
+   Compiling reqwest v0.13.5
+   Compiling chrono v0.4.45
+   Compiling loopflow-model v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/loo-653-lf-ship-can/rust/loopflow-model)
+   Compiling serde_urlencoded v0.7.1
+   Compiling secrecy v0.8.0
+   Compiling loopflow-terminal v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/loo-653-lf-ship-can/rust/loopflow-terminal)
+   Compiling loopflow-harness v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/loo-653-lf-ship-can/rust/loopflow-harness)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 1m 09s

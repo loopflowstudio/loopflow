@@ -1,0 +1,68 @@
+   Compiling syn v3.0.3
+   Compiling stable_deref_trait v1.2.1
+   Compiling tokio-util v0.7.19
+   Compiling rustls v0.23.37
+   Compiling yoke v0.8.1
+   Compiling zerovec v0.11.5
+   Compiling zerotrie v0.2.3
+   Compiling tinystr v0.8.2
+   Compiling potential_utf v0.1.4
+   Compiling serde_derive v1.0.229
+   Compiling ref-cast-impl v1.0.27
+   Compiling icu_locale_core v2.1.1
+   Compiling futures-macro v0.3.34
+   Compiling icu_provider v2.1.1
+   Compiling icu_collections v2.1.1
+   Compiling ref-cast v1.0.27
+   Compiling thiserror-impl v2.0.21
+   Compiling futures-util v0.3.34
+   Compiling serde_derive_internals v0.30.0
+   Compiling schemars_derive v1.2.2
+   Compiling icu_normalizer v2.1.1
+   Compiling thiserror v2.0.21
+   Compiling icu_properties v2.1.2
+   Compiling h2 v0.4.13
+   Compiling idna_adapter v1.2.1
+   Compiling idna v1.1.0
+   Compiling serde v1.0.229
+   Compiling tower v0.5.3
+   Compiling hyper v1.8.1
+   Compiling tokio-rustls v0.26.4
+   Compiling url v2.5.8
+   Compiling hyper-util v0.1.20
+   Compiling clap_derive v4.6.7
+   Compiling hyper-rustls v0.27.7
+   Compiling tower-http v0.6.11
+   Compiling schemars v1.2.2
+   Compiling loopflow-storage v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/loo-653-lf-ship-can/rust/loopflow-storage)
+   Compiling ahash v0.8.12
+   Compiling fluent-uri v0.4.1
+   Compiling clap v4.6.7
+   Compiling referencing v0.60.2
+   Compiling loopflow-model v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/loo-653-lf-ship-can/rust/loopflow-model)
+   Compiling jsonschema-value v0.60.2
+   Compiling serde_urlencoded v0.7.1
+   Compiling serde_yaml_ng v0.10.0
+   Compiling email_address v0.2.9
+   Compiling tungstenite v0.30.0
+   Compiling rustls-platform-verifier v0.6.2
+   Compiling loopflow-execution v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/loo-653-lf-ship-can/rust/loopflow-execution)
+   Compiling axum v0.8.9
+   Compiling jsonschema v0.60.2
+   Compiling chrono v0.4.45
+   Compiling reqwest v0.13.5
+   Compiling loopflow-definitions v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/loo-653-lf-ship-can/rust/loopflow-definitions)
+   Compiling loopflow-terminal v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/loo-653-lf-ship-can/rust/loopflow-terminal)
+   Compiling loopflow-harness v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/loo-653-lf-ship-can/rust/loopflow-harness)
+   Compiling tokio-tungstenite v0.30.0
+   Compiling loopflow-test-support v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/loo-653-lf-ship-can/rust/loopflow-test-support)
+   Compiling secrecy v0.8.0
+   Compiling async-trait v0.1.92
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1m 36s
+     Running unittests src/lib.rs (target/debug/deps/loopflow_execution-5afd9929298f359a)
+
+running 1 test
+test ops::task::tests::auto_delivery_requires_an_open_pr_and_respects_explicit_starts ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1979 filtered out; finished in 0.32s
+

@@ -1,0 +1,67 @@
+fn published_at_end(task: &GraphTask) {
+    task.task_run_ok(&["run", "INF-123", "findings"]);
+    support::set_fixture_github_origin(&task.repo);
+    task.publish(false);
+    let error = refusal(task.run(&["run", "INF-123"]));
+    assert!(error.contains("pull request has not merged"), "{error}");
+    assert_eq!(task.graph()["position"], at("end"));
+}
+
+#[test]
+fn auto_on_at_end_delivers_open_pr_once_and_does_not_loop() {
+    for served in [false, true] {
+        let task = stand_in_task_with_gh(support::OPEN_GITHUB_PRS);
+        published_at_end(&task);
+        let pending = || task.registered.store.sqlite
+            .task_completion_pending(&task.registered.task.id).unwrap().is_some();
+        assert!(pending());
+        let first = task.primary_run_id();
+        let hold = task.home.path().join("hold");
+        fs::write(&hold, "").unwrap();
+        if served {
+            let result = task.served_auto_on();
+            assert_eq!(result["execution"]["status"], "working", "{result}");
+        } else {
+            task.auto_on();
+            task.ok(&["run", "INF-123"]);
+        }
+        wait_for("deliver to start reflect", || !stand_ins(&task).is_empty());
+        let cleared = !pending();
+        // Simulate the PR merging while reflect runs. Land should see the merge.
+        task.publish(true);
+        fs::remove_file(hold).unwrap();
+        assert!(cleared);
+        assert_ne!(first, task.primary_run_id());
+        assert!(stand_ins(&task)[0].contains("lf:skill:reflect"));
+        wait_for("deliver to complete the Task", || task.state() == "done");
+        assert_eq!(task.graph()["position"], at("end"));
+    }
+}
+
+#[test]
+fn auto_on_at_end_settles_a_merged_pr_without_another_run() {
+    let task = GraphTask::with_tools(&[("gh", support::OPEN_GITHUB_PRS)]);
+    published_at_end(&task);
+    let first = task.primary_run_id();
+    task.publish(true);
+    task.served_auto_on();
+    assert_eq!(task.state(), "done");
+    assert_eq!(first, task.primary_run_id());
+}
+
+#[test]
+fn auto_on_at_end_does_not_repeat_deliver_with_an_open_pr() {
+    let task = GraphTask::with_tools(&[("gh", support::OPEN_GITHUB_PRS)]);
+    task.repo.create_file(".lf/graphs/deliver.yaml", "- graph: proof\n");
+    task.repo.stage_all();
+    task.repo.commit("Leave the PR open after deliver");
+    published_at_end(&task);
+    task.auto_on();
+    let ran = task.task_run(&["-b", "run", "INF-123"]);
+    assert!(ran.text.contains("pull request has not merged"), "{}", ran.text);
+    let first = task.primary_run_id();
+    let error = refusal(task.run(&["run", "INF-123"]));
+    assert!(error.contains("end of graph deliver"), "{error}");
+    assert_eq!(first, task.primary_run_id());
+}
+

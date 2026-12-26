@@ -1,0 +1,31 @@
+   Compiling loopflow-definitions v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/loo-653-lf-ship-can/rust/loopflow-definitions)
+   Compiling loopflow v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/loo-653-lf-ship-can/rust/loopflow)
+   Compiling loopflow-execution v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/loo-653-lf-ship-can/rust/loopflow-execution)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 28.60s
+     Running unittests src/lib.rs (target/debug/deps/loopflow-fe4fb2aebcede722)
+
+running 6 tests
+test task_graph_launch_tests::an_auto_run_blocked_at_verification_waits_there_without_building_again ... ok
+test task_graph_launch_tests::auto_on_at_end_delivers_open_pr_once_and_does_not_loop ... ok
+test task_graph_launch_tests::auto_on_at_end_does_not_repeat_deliver_with_an_open_pr ... ok
+test task_graph_launch_tests::auto_on_at_end_settles_a_merged_pr_without_another_run ... ok
+test task_graph_launch_tests::auto_on_at_loop_checkpoint_iterates_and_advances_to_deliver ... FAILED
+test task_graph_launch_tests::end_is_retained_while_the_tasks_pr_blocks_completion ... ok
+
+failures:
+
+---- task_graph_launch_tests::auto_on_at_loop_checkpoint_iterates_and_advances_to_deliver stdout ----
+
+thread 'task_graph_launch_tests::auto_on_at_loop_checkpoint_iterates_and_advances_to_deliver' (146677123) panicked at rust/loopflow/src/../tests/work/task_graph_launch_tests.rs:5199:9:
+assertion `left == right` failed: [Object {"error": Null, "execution_ordinal": Number(1), "exit_code": Number(0), "id": String("step_13df49339c42de83c7508936837871af"), "name": String("sync --plan"), "session_id": Null, "state": String("succeeded"), "stop": Null}, Object {"error": Null, "execution_ordinal": Number(2), "exit_code": Number(0), "id": String("step_04cc2f6168d9f0dbd373f900569ecdc5"), "name": String("research"), "session_id": String("session_a81d57fe5a934478b43e1e1f195e5ed8"), "state": String("succeeded"), "stop": Null}, Object {"error": Null, "execution_ordinal": Number(3), "exit_code": Null, "id": String("step_a4367ff48f6b77c0b7b926d88f3f1282"), "name": String("check"), "session_id": Null, "state": String("succeeded"), "stop": Object {"addressee": Object {"kind": String("person")}, "answer": Object {"answered_at": Number(1798270336), "answered_by": Object {"kind": String("person")}, "answered_from": String("home_00add08122aa16ff6bbe8588e9ef2f2c"), "answered_value": String("continue"), "generation": Number(1), "run_step_id": String("step_a4367ff48f6b77c0b7b926d88f3f1282")}, "generation": Number(1), "kind": String("checkpoint"), "options": Array [Object {"label": String("Continue"), "value": String("continue")}], "page_path": Null, "question": String("check"), "run_id": String("run_8b326d08009951661386dd1f93d97678"), "run_step_id": String("step_a4367ff48f6b77c0b7b926d88f3f1282"), "stop_id": String("stop_a4367ff48f6b77c0b7b926d88f3f1282"), "work_id": String("task_cefaa57ad84745f7af25639be8ac09ec")}}, Object {"error": Null, "execution_ordinal": Number(4), "exit_code": Number(0), "id": String("step_d052fb63816ef668a7aa9a2c687cf123"), "name": String("sync --plan · pass 2"), "session_id": Null, "state": String("succeeded"), "stop": Null}, Object {"error": Null, "execution_ordinal": Number(5), "exit_code": Number(0), "id": String("step_50a40b8a7e6231b9308f0551103d3077"), "name": String("research · pass 2"), "session_id": String("session_dd40d666b7c048ba9e0622b29bf02135"), "state": String("succeeded"), "stop": Null}, Object {"error": Null, "execution_ordinal": Number(6), "exit_code": Number(0), "id": String("step_e817499c8c9b25b91709f11c4bc0a489"), "name": String("sync --plan · pass 2"), "session_id": Null, "state": String("succeeded"), "stop": Null}]
+  left: String("sync --plan · pass 2")
+ right: "task sync --plan"
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+
+failures:
+    task_graph_launch_tests::auto_on_at_loop_checkpoint_iterates_and_advances_to_deliver
+
+test result: FAILED. 5 passed; 1 failed; 0 ignored; 0 measured; 734 filtered out; finished in 44.58s
+
+error: test failed, to rerun pass `-p loopflow --lib`

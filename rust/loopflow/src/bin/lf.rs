@@ -449,11 +449,21 @@ fn execute_target(
     binding: Option<&loopflow_execution::ops::WorkBinding>,
     launch_lock: Option<std::fs::File>,
 ) -> anyhow::Result<()> {
+    use loopflow::lf::commands::run;
     use loopflow_execution::definition::Target;
+    use loopflow_execution::engine::Error;
 
+    let repo_root = loopflow_execution::repo::working_directory().map_err(Error::preflight)?;
+    let checkout = if binding.is_none() {
+        run::implicit_binding(cli).map_err(Error::preflight)?
+    } else {
+        None
+    };
+    let binding = binding.or(checkout.as_ref());
     match target {
         Target::Skill(skill) => {
-            let repo_root = loopflow_execution::repo::working_directory()?;
+            run::check_launch_agents(cli, &repo_root, binding, &[&skill])
+                .map_err(Error::preflight)?;
             let name = skill.name.as_str();
             let mut selected = cli.process_options();
             selected.resolved_invocation.get_or_insert_with(|| {
@@ -466,28 +476,14 @@ fn execute_target(
             with_runtime(&repo_root, args, || {
                 loopflow_execution::engine::skill::carry(name)?;
                 with_skill_runtime(&repo_root, name, || {
-                    let shared = binding.is_some()
-                        || loopflow::lf::commands::run::implicit_binding(cli)?.is_some();
                     match binding {
-                        Some(binding) => loopflow::lf::commands::run::run_bound(
-                            kind,
-                            Some(name),
-                            message,
-                            cli,
-                            binding,
-                            launch_lock,
-                        )?,
-                        None => loopflow::lf::commands::run::run(
-                            kind,
-                            &repo_root,
-                            Some(name),
-                            message,
-                            cli,
-                            launch_lock,
-                        )?,
+                        Some(binding) => {
+                            run::run_bound(kind, Some(name), message, cli, binding, launch_lock)?
+                        }
+                        None => run::run(kind, &repo_root, Some(name), message, cli, launch_lock)?,
                     }
                     // Shared contributions leave checkpoint composition to the caller.
-                    if !shared
+                    if binding.is_none()
                         && !loopflow_execution::journal::has_caller()
                         && loopflow_execution::repo::discover_repo_root(&repo_root)?.is_some()
                     {
@@ -502,10 +498,17 @@ fn execute_target(
         }
         composed => {
             let graph = composed.into_graph();
-            let repo_root = loopflow_execution::repo::working_directory()?;
+            let items = loopflow_execution::graph::compile_graph(&graph, &repo_root)
+                .map_err(Error::preflight)?;
+            let skills =
+                loopflow_execution::task_graph::reachable_skills(&items, &Default::default());
+            run::check_launch_agents(cli, &repo_root, binding, &skills)
+                .map_err(Error::preflight)?;
             with_runtime(&repo_root, args, || {
                 loopflow_execution::engine::graph::carry(&graph.name)?;
-                loopflow::lf::commands::graph::run(&graph, message, cli, &repo_root, binding)
+                loopflow::lf::commands::graph::run(
+                    &graph, &items, message, cli, &repo_root, binding,
+                )
             })
         }
     }
@@ -886,6 +889,12 @@ fn dispatch_repository(
         RepoCommand::Path { id: None } => in_directory_runtime(args, |_| {
             loopflow::lf::commands::work_route::identity(None, None, true, false)
         }),
+        RepoCommand::Survival { since, git_ref } => loopflow::lf::commands::survival::run(
+            &std::env::current_dir()?,
+            git_ref,
+            since.as_deref(),
+            json,
+        ),
         RepoCommand::Ci { since, wave, repo } => {
             loopflow::lf::commands::ci::run(since, wave.as_deref(), repo.as_deref(), json)
         }
@@ -1674,6 +1683,10 @@ fn run() -> anyhow::Result<()> {
             &cli.command,
             Some(
                 Commands::Memory { .. }
+                    | Commands::Repo {
+                        cmd: Some(loopflow::lf::RepoCommand::Survival { .. }),
+                        ..
+                    }
                     | Commands::Task {
                         cmd: TaskCommand::Show { .. } | TaskCommand::List(_)
                     }
@@ -1800,6 +1813,10 @@ fn run() -> anyhow::Result<()> {
     {
         let cwd = std::env::current_dir()?;
         if loopflow_execution::repo::discover_repo_root(&cwd)?.is_none() {
+            // Outside Git we return before dispatch_here takes the launch report.
+            if matches!(cli.command, Some(Commands::Skill { .. })) {
+                loopflow_execution::engine::launch::expect();
+            }
             // No inherited execution receipt belongs to this conversation.
             std::env::remove_var(journal::LF_EXECUTION_ID_ENV);
             let invocation = definition_invocation(&cli)?;
@@ -2776,7 +2793,15 @@ fn dispatch_launch(
     binding: Option<&loopflow_execution::ops::WorkBinding>,
     launch_lock: Option<std::fs::File>,
 ) -> anyhow::Result<()> {
-    match resolve_cli_target(cli)? {
+    let target = resolve_cli_target(cli).map_err(|error| {
+        // finish_command prints lookup errors as usage and reports NotFound.
+        if missing_target(&error) || error.is::<clap::Error>() {
+            error
+        } else {
+            loopflow_execution::engine::Error::preflight(error).into()
+        }
+    })?;
+    match target {
         Some((target, message)) => execute_target(
             kind,
             target,
@@ -2986,6 +3011,17 @@ fn execute_command(
     }
 }
 
+fn missing_target(error: &anyhow::Error) -> bool {
+    matches!(
+        error.downcast_ref::<loopflow_execution::error::LoadError>(),
+        Some(
+            loopflow_execution::error::LoadError::TargetNotFound(_)
+                | loopflow_execution::error::LoadError::SkillNotFound(_)
+                | loopflow_execution::error::LoadError::GraphNotFound(_)
+        )
+    )
+}
+
 fn finish_command<T>(result: anyhow::Result<T>) -> anyhow::Result<T> {
     if let Err(error) = &result {
         if let Some(error) = error.downcast_ref::<clap::Error>() {
@@ -2993,14 +3029,7 @@ fn finish_command<T>(result: anyhow::Result<T>) -> anyhow::Result<T> {
             let _ = error.print();
             return Err(loopflow_execution::process::CommandExit(code).into());
         }
-        if matches!(
-            error.downcast_ref::<loopflow_execution::error::LoadError>(),
-            Some(
-                loopflow_execution::error::LoadError::TargetNotFound(_)
-                    | loopflow_execution::error::LoadError::SkillNotFound(_)
-                    | loopflow_execution::error::LoadError::GraphNotFound(_)
-            )
-        ) {
+        if missing_target(error) {
             // A server waiting on this launch gets the refusal, not the exit status.
             loopflow_execution::engine::launch::report::<()>(Err(
                 &loopflow_execution::engine::Error::new(

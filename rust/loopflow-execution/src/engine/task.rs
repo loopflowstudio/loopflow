@@ -111,7 +111,6 @@ pub fn run(
 /// Start the request's own carrier. Its report is sent after the Graph
 /// registers, or after the admission reaches a stop without launching.
 pub fn admit(
-    directory: &Path,
     request: &loopflow_model::contract::RunAdmitRequest,
     environment: &[(String, String)],
 ) -> Result<loopflow_model::contract::RunAdmitResult> {
@@ -127,6 +126,10 @@ pub fn admit(
         ..
     } = request;
     super::creation::validate_id(request_id)?;
+    let store = crate::machine::task::read_registry()
+        .map_err(written)?
+        .ok_or_else(|| missing(work_id.as_str()))?;
+    let (_, checkout, _) = crate::ops::run::admission_target(&store, request).map_err(written)?;
     let mut args = Vec::new();
     if *approve {
         args.push("-b".into());
@@ -151,7 +154,7 @@ pub fn admit(
         Some(FlowSelector::Inline { .. }) | None => {}
         Some(_) => return Err(Error::new(ErrorCode::Invalid, "Unsupported Flow selector")),
     }
-    launch::start_with(directory, &args, environment)
+    launch::start_with(checkout.as_path(), &args, environment)
 }
 
 /// `work.auto`: turn auto on and start the Task's run detached. A live run
@@ -177,7 +180,7 @@ pub fn auto_on(
                 decision: None,
                 reason: None,
             };
-            run(directory, issue, &request, environment)
+            run(directory, issue, &request, environment).map_err(Error::after_write)
         }
         Some(Settled::Ended(task)) => Ok(TaskRun::Ended {
             issue: task.identifier,

@@ -77,6 +77,15 @@ fn prepare(
     ))
 }
 
+pub fn check_execution_ownership(
+    store: &SqliteStore,
+    task: &TaskId,
+) -> StoreResult<OwnershipFacts> {
+    let facts = acquire(store, store.task_scope(task)?)?;
+    store.check_execution_ownership(task, &facts)?;
+    Ok(facts)
+}
+
 pub fn claim_task(store: &SqliteStore, task: &TaskId) -> StoreResult<Option<TaskOwnershipEntry>> {
     loop {
         let scope = store.task_scope(task)?;
@@ -372,3 +381,10 @@ pub(crate) fn apply_tracker_event(
 
 #[cfg(test)]
 mod tests;
+
+impl super::Store {
+    pub async fn task_owned(&self, task: &TaskId) -> StoreResult<bool> {
+        let task = task.clone();
+        super::run_sqlite(&self.sqlite, move |store| store.task_owned(&task)).await
+    }
+}

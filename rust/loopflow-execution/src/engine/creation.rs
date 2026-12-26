@@ -247,7 +247,8 @@ pub fn create(id: &str, mut input: TaskCreation) -> Result<Created> {
         args.push("--json".into());
         let launched: super::task::TaskRun = step("launch_graph", || {
             super::launch::start_creation(&input.directory, &args, id)
-        })?;
+        })
+        .map_err(Error::after_write)?;
         store
             .sqlite
             .record_creation_launch(id, &serde_json::to_value(launched)?)?;
@@ -267,9 +268,8 @@ pub fn create(id: &str, mut input: TaskCreation) -> Result<Created> {
 }
 
 fn refused_before_filing(error: OpsError) -> Error {
-    if let OpsError::Load(reason @ LoadError::AgentSelection) = error {
-        return Error::new(ErrorCode::Unavailable, reason.to_string())
-            .with(serde_json::json!({"reason": "agent_selection"}));
+    if let OpsError::Load(LoadError::AgentSelection) = error {
+        return Error::agent_selection();
     }
     let error = anyhow::Error::from(error);
     let written = Error::written(&error);

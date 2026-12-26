@@ -56,31 +56,18 @@ fn carrier() -> Result<(LfProcessId, ExecutionStart)> {
     Ok(carrier)
 }
 
-/// Admit a Run for retained Work, or recover the one this exact request committed.
-/// Unlike the legacy continue command, admission never advances a primary Run.
-pub(in crate::ops) async fn admit(
-    store: &crate::store::SharedStore,
+/// Resolve the same target before launching a carrier and under its creation lock.
+/// Without the checkout we cannot verify the fingerprint of a saved request.
+pub(crate) fn admission_target(
+    sqlite: &SqliteStore,
     request: &RunAdmitRequest,
-    merges: fn(&[String]) -> bool,
-) -> Result<Admission> {
-    let RunAdmitRequest {
-        creation_id: request_id,
-        work_id,
-        flow,
-        from,
-        agent,
-        approve,
-        ..
-    } = request;
-    let (graph, yaml) = match flow {
-        Some(FlowSelector::Named { name }) => (Some(name), None),
-        Some(FlowSelector::Inline { yaml }) => (None, Some(yaml)),
-        None => (None, None),
-        Some(_) => return Err(Error::new(ErrorCode::Invalid, "Unsupported Flow selector").into()),
-    };
-    creation::validate_id(request_id)?;
-    let lock = creation::lock(request_id)?;
-    let sqlite = &store.sqlite;
+) -> Result<(
+    Task,
+    crate::repository::CanonicalRepo,
+    Option<CreationReceipt>,
+)> {
+    let request_id = &request.creation_id;
+    let work_id = &request.work_id;
     let receipt = sqlite.creation_receipt(request_id)?;
     if receipt.as_ref().is_some_and(|r| r.kind != KIND) {
         return Err(Error::conflict(format!(
@@ -106,16 +93,40 @@ pub(in crate::ops) async fn admit(
             );
         }
     };
-    // The checkout is this Machine's own for the Work's repository.
-    let checkout = sqlite
-        .repository_path(&task.repository_id)?
-        .ok_or_else(|| {
-            Error::new(
-                ErrorCode::NotFound,
-                format!("Work {work_id} has no checkout on this Machine"),
-            )
+    let checkout = crate::repository::location::require_checkout(sqlite, &task.repository_id)
+        .map_err(|error| match &receipt {
+            Some(receipt) => Error::new(ErrorCode::OutcomeUnknown, &receipt.explanation).into(),
+            None => error,
         })?;
-    let repo = &crate::git::worktrees::main_repo_root(Path::new(&checkout))?.canonicalize()?;
+    Ok((task, checkout, receipt))
+}
+
+/// Admit a Run for retained Work, or recover the one this exact request committed.
+/// Unlike the legacy continue command, admission never advances a primary Run.
+pub(in crate::ops) async fn admit(
+    store: &crate::store::SharedStore,
+    request: &RunAdmitRequest,
+    merges: fn(&[String]) -> bool,
+) -> Result<Admission> {
+    let RunAdmitRequest {
+        creation_id: request_id,
+        flow,
+        from,
+        agent,
+        approve,
+        ..
+    } = request;
+    let (graph, yaml) = match flow {
+        Some(FlowSelector::Named { name }) => (Some(name), None),
+        Some(FlowSelector::Inline { yaml }) => (None, Some(yaml)),
+        None => (None, None),
+        Some(_) => return Err(Error::new(ErrorCode::Invalid, "Unsupported Flow selector").into()),
+    };
+    creation::validate_id(request_id)?;
+    let lock = creation::lock(request_id)?;
+    let sqlite = &store.sqlite;
+    let (task, checkout, receipt) = admission_target(sqlite, request)?;
+    let repo = checkout.as_path();
     // Keep the stored fingerprint of admissions made before the wire shape changed.
     let identity = creation::identity(
         KIND,
@@ -157,9 +168,8 @@ pub(in crate::ops) async fn admit(
         let running = recover(sqlite, receipt, &task, &ids)?;
         (task, ids, running, false, None)
     } else {
-        let ownership = crate::store::ownership::acquire(sqlite, sqlite.task_scope(&task.id)?)?;
         let opts = TaskProcessOptions::default();
-        task::validate_task_target(store, repo, &task, &opts, false).await?;
+        let ownership = task::validate_task_target(store, repo, &task, &opts, false).await?;
         let placement = if task.worktree.is_none() {
             Some(
                 crate::ops::workspace::prepare_new_checkout(store, repo, &task, &opts, None)
@@ -190,10 +200,21 @@ pub(in crate::ops) async fn admit(
             None,
         )
         .map_err(|error| Error::refused(&error.into(), ErrorCode::Invalid))?;
-        let configured = selection.configured_auto.as_ref();
+        let configured = selection.graph.configured_auto();
         let saved_auto = sqlite.task_auto(&task.id)?;
-        let auto = saved_auto.as_ref().or(configured).map(|mark| mark.state);
+        let auto = saved_auto
+            .as_ref()
+            .or(configured.as_ref())
+            .map(|mark| mark.state);
         let initial = initial_run(&selection, auto, merges)?;
+        validate_agents(
+            &selection,
+            &initial,
+            repo,
+            &task,
+            placement.as_ref(),
+            revision.as_deref(),
+        )?;
         let saved_graph = serde_json::to_string(selection.graph.graph())?;
         let ids = sqlite.admit_workspace_and_run(PreparedRunAdmission {
             task: &task.id,
@@ -205,7 +226,7 @@ pub(in crate::ops) async fn admit(
             graph: &saved_graph,
             initial: &initial,
             expected_auto: saved_auto.as_ref().map(|mark| mark.state),
-            auto: configured.map(|mark| (mark, true)),
+            auto: configured.as_ref().map(|mark| (mark, true)),
         })?;
         let task = sqlite
             .task(&task.id)?
@@ -302,6 +323,7 @@ fn recover(
         )
         .into());
     }
+    let ownership = crate::store::ownership::acquire(sqlite, sqlite.task_scope(&task.id)?)?;
     let (id, begun) = carrier()?;
     if !sqlite.reattach_admitted_run(
         &task.id,
@@ -309,6 +331,7 @@ fn recover(
         &ids.run_id,
         &old.id,
         (&id, &begun),
+        &ownership,
     )? {
         return Err(replaced().into());
     }
@@ -390,6 +413,36 @@ pub(in crate::ops) fn primary_state(
             format!("{} stopped at {}.", graph.graph.name, graph.step),
         )
     })
+}
+
+pub(super) fn validate_agents(
+    selection: &task::TaskRunSelection,
+    initial: &InitialRun,
+    repo: &Path,
+    task: &Task,
+    placement: Option<&workspace::TaskPlacement>,
+    revision: Option<&str>,
+) -> Result<(), Error> {
+    let (InitialRun::Carried { .. }, Some(start)) = (initial, &selection.start) else {
+        return Ok(());
+    };
+    let skills = crate::task_graph::reachable_skills(&selection.graph.graph().steps, &start.place);
+    if skills.is_empty() {
+        return Ok(());
+    }
+    let settings = match &selection.graph {
+        task::SelectedGraph::TakeUp(_, settings) => settings.clone(),
+        task::SelectedGraph::Continue(_) => {
+            let definitions = DefinitionRoot::for_task(repo, task, placement, revision)
+                .map_err(Error::preflight)?;
+            crate::config::resolved_for_task(definitions.path(), repo, Some(task.id.as_str()))
+                .map_err(Error::preflight)?
+        }
+    };
+    settings
+        .config
+        .require_agents(&skills)
+        .map_err(Error::preflight)
 }
 
 pub(super) fn initial_run(

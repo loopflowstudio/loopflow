@@ -18,6 +18,7 @@ use loopflow_execution::engine::task;
 use loopflow_execution::engine::{launch, Error, ErrorCode};
 use loopflow_execution::machine::client::{Connection, PeerScope, RequestError, Response};
 use loopflow_execution::machine::wire::{Secrets, Selection, Sender};
+use loopflow_execution::repository::location;
 use loopflow_model::contract::{
     CheckpointReplyRequest, CheckpointReplyResult, RunAdmitRequest, RunAdmitResult, SteerTarget,
     WorkAttendance,
@@ -377,7 +378,7 @@ writes! {
     #[serde(rename = "run.admit")]
     RunAdmit(RunAdmitRequest) => RunAdmitResult;
     (request) => {
-        task::admit(&work_repository(&request.work_id)?, request, environment)?
+        task::admit(request, environment)?
     },
 
     /// Answer a waiting checkpoint once, by its step and optional generation:
@@ -1170,8 +1171,8 @@ impl Write {
             remote.forward(context, save)
         };
         send().map_err(|error: anyhow::Error| {
-            if recovering
-                && Error::refused(&error, ErrorCode::Unavailable).code == ErrorCode::Unavailable
+            let refusal = Error::refused(&error, ErrorCode::Unavailable);
+            if recovering && refusal.code == ErrorCode::Unavailable && !refusal.is_agent_selection()
             {
                 super::work_route::creation_outcome_unknown(&dispatch.destination, &error).into()
             } else {
@@ -1275,37 +1276,46 @@ fn parent_scope(parent: &WorkId) -> anyhow::Result<ParentScope> {
         )
     };
     let store = loopflow_execution::machine::task::read_registry()?.ok_or_else(missing)?;
+    let checkout = |path: &str| -> anyhow::Result<PathBuf> {
+        let id = store.repository_id(path)?.ok_or_else(missing)?;
+        Ok(location::require_checkout(&store, &id)?
+            .as_path()
+            .to_owned())
+    };
     Ok(match store.steer_owner(parent)?.ok_or_else(missing)? {
         SteerOwner::Repository(path) => ParentScope {
-            directory: path.into(),
+            directory: checkout(&path)?,
             wave: None,
             parent: None,
         },
         SteerOwner::Wave(id) => {
             let wave = store.get_wave(&id)?.ok_or_else(missing)?;
             ParentScope {
-                directory: wave.repo().to_string().into(),
+                directory: checkout(wave.repo())?,
                 wave: Some(wave.slug().to_string()),
                 parent: None,
             }
         }
-        SteerOwner::Task(_) => ParentScope {
-            directory: work_repository(parent)?,
+        SteerOwner::Task(id) => ParentScope {
+            directory: location::task_checkout(&store, &id)?.as_path().to_owned(),
             wave: None,
             parent: Some(parent.to_string()),
         },
     })
 }
 
-/// The repository checkout here of the Work an ID names.
 fn work_repository(work: &WorkId) -> anyhow::Result<PathBuf> {
-    work_checkout(&TaskId::from_raw(work.as_str()))?.ok_or_else(|| {
+    let missing = || {
         Error::new(
             ErrorCode::NotFound,
-            format!("Work {work} has no checkout on this Machine"),
+            format!("Work {work} was not found on this Machine"),
         )
-        .into()
-    })
+    };
+    let store = loopflow_execution::machine::task::read_registry()?.ok_or_else(missing)?;
+    Ok(store
+        .work_repository_path(Some(&TaskId::from_raw(work.as_str())), None)?
+        .ok_or_else(missing)?
+        .into())
 }
 
 fn complete(
@@ -1344,7 +1354,8 @@ fn answer_target(
 ) -> anyhow::Result<(u64, PathBuf)> {
     use loopflow_storage::{sqlite::runs::CheckpointReading, StoreError};
 
-    let reading = match loopflow_execution::machine::task::read_registry()? {
+    let registry = loopflow_execution::machine::task::read_registry()?;
+    let reading = match &registry {
         Some(store) => store.checkpoint(&reply.run_step_id, reply.generation, work),
         None => Err(StoreError::NotFound),
     };
@@ -1358,21 +1369,11 @@ fn answer_target(
             None => return Err(Error::written(&error.into()).into()),
         },
     };
-    let directory = match task.map(|task| work_checkout(&task)).transpose()? {
-        Some(Some(path)) => path,
+    let directory = match (task, registry) {
+        (Some(task), Some(store)) => location::task_checkout(&store, &task)?.as_path().to_owned(),
         _ => std::env::current_dir()?,
     };
     Ok((generation, directory))
-}
-
-/// This Machine's checkout of the repository a Task belongs to.
-fn work_checkout(task: &TaskId) -> anyhow::Result<Option<PathBuf>> {
-    let Some(store) = loopflow_execution::machine::task::read_registry()? else {
-        return Ok(None);
-    };
-    Ok(store
-        .work_repository_path(Some(task), None)?
-        .map(PathBuf::from))
 }
 
 fn carry_checkpoint_reply(

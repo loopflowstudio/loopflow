@@ -239,7 +239,7 @@ reply=$(printf '%s' "$payload" | {command} "$1" --harness agy)
 if [ -n "$reply" ]; then printf '%s\n' "$reply"; else echo '{{}}'; fi
 exit 0
 "#,
-        gate = context.steer_gate(),
+        gate = context.steer_gate(false),
         command = context.hook_command()?,
     ))
 }
@@ -1145,7 +1145,7 @@ mod tests {
             r#"{"injectSteps":[]}"#
         );
         // A check newer than every steer: lf stays unstarted and the reply is empty.
-        std::fs::write(home.join("seen"), "").unwrap();
+        std::fs::write(home.join("seen"), format!("{}\n", home.display())).unwrap();
         assert_eq!(run_hook(home, block, "tool", inside), "{}");
         assert_eq!(calls().lines().count(), 1, "{}", calls());
         // A prompt and a turn end always start lf.

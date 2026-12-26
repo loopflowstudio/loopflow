@@ -352,7 +352,7 @@ fn owner_label(owner: &GitOperationOwner, now: u64) -> String {
     )
 }
 
-fn held_for(secs: u64) -> String {
+pub(super) fn held_for(secs: u64) -> String {
     match secs {
         0..=59 => format!("{secs} s"),
         60..=7199 => format!("{} min", secs / 60),

@@ -289,8 +289,7 @@ async fn require_known_prs(repo: &Path, pr: Option<&TaskPr>, issue: &str) -> Ops
     Ok(())
 }
 
-/// Resolve placed Task operations through retained Wave ownership, even after
-/// their checkout is gone. Unplaced planning work uses the caller's repository.
+/// Resolve a saved Task to its main checkout. Unplaced Work uses the caller’s repository.
 pub fn task_repository(directory: &Path, selector: Option<&str>) -> OpsResult<std::path::PathBuf> {
     let current = crate::repo::discover_repo_root(directory).map_err(task_error)?;
     let scope = current
@@ -300,14 +299,18 @@ pub fn task_repository(directory: &Path, selector: Option<&str>) -> OpsResult<st
         .map_err(task_error)?;
     if let Some(selector) = selector {
         let retained = block_on_task(async {
-            let store = task_store().await?;
+            let Some(store) = super::existing_task_store().await? else {
+                return Ok(None);
+            };
             let Some(task) = resolve_task(&store, scope.as_deref(), selector).await? else {
                 return Ok(None);
             };
-            Ok(Some(repository_for_task(&store, &task)?))
+            crate::repository::location::require_checkout(&store.sqlite, &task.repository_id)
+                .map(Some)
+                .map_err(task_error)
         })?;
         if let Some(repo) = retained {
-            return main_repo_root(&repo).map_err(Into::into);
+            return Ok(repo.as_path().to_owned());
         }
     }
     current.ok_or_else(|| task_error("unplaced Work needs a repository. Run from its repository."))

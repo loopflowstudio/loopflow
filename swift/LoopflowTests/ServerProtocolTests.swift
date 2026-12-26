@@ -500,6 +500,26 @@ struct ServerProtocolTests {
         #expect(ServerError(code: "throttled", message: "later", data: .null).code == nil)
     }
 
+    @Test func checkoutMissingPreservesRepositoryAndGuidance() throws {
+        guard case .error(let id, let code, let text, let data, let revisions) = try message("error_checkout_missing") else {
+            Issue.record("Missing checkout refusal")
+            return
+        }
+        let error = ServerError(code: code, message: text, data: data, revisions: revisions)
+        #expect(id == "run-1")
+        #expect(error.code == .notFound)
+        #expect(!error.notStarted)
+        #expect(!error.mayHaveHappened)
+        #expect(error.localizedDescription == text)
+        #expect(error.revisions == nil)
+        let encoded = try JSONEncoder().encode(error.data)
+        let fields = try JSONDecoder().decode([String: String].self, from: encoded)
+        #expect(fields == [
+            "reason": "checkout_missing",
+            "repository_id": "repo_30115cfb3a8ecb51494082029703a1fa"
+        ])
+    }
+
     @Test func onlyTheAgentSelectionRefusalOffersAChoice() throws {
         guard case .error(let id, let code, let text, let data, let revisions) = try message("error_agent_selection") else {
             Issue.record("Missing agent selection error")

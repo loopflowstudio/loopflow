@@ -114,7 +114,7 @@ fn conversation_closes(store: &SqliteStore, task: &TaskId) -> OpsResult<Vec<(Ter
             }
             _ => {}
         }
-        if unsettled_work(store, task)?.is_some() {
+        if unsettled_work(store, task, None)?.is_some() {
             return Ok(Vec::new());
         }
     }
@@ -211,7 +211,7 @@ async fn advance(store: &SharedStore, task: &Task) -> OpsResult<()> {
         .is_dir()
         .then(|| super::lock_task_pr_mutation(checkout))
         .transpose()?;
-    if let Some(reason) = unsettled_work(&store.sqlite, &task.id)? {
+    if let Some(reason) = unsettled_work(&store.sqlite, &task.id, Some(checkout))? {
         store
             .sqlite
             .retirement_progress(&intent, &intent.phase, Some(&reason))
@@ -306,7 +306,11 @@ async fn prepare_deletion(
     )
 }
 
-fn unsettled_work(store: &SqliteStore, task: &TaskId) -> OpsResult<Option<String>> {
+fn unsettled_work(
+    store: &SqliteStore,
+    task: &TaskId,
+    checkout: Option<&Path>,
+) -> OpsResult<Option<String>> {
     // Work running in one of the Task's shells or conversation terminals ends
     // when that terminal does.
     let mut terminals: HashSet<_> = crate::desktop::shells::hosts(store, task)
@@ -314,6 +318,7 @@ fn unsettled_work(store: &SqliteStore, task: &TaskId) -> OpsResult<Option<String
         .into_iter()
         .map(|(terminal, _)| terminal)
         .collect();
+    let mut closing = Vec::new();
     for terminal in store.task_session_terminals(task).map_err(task_error)? {
         if store
             .terminal_retention(&terminal)
@@ -323,6 +328,9 @@ fn unsettled_work(store: &SqliteStore, task: &TaskId) -> OpsResult<Option<String
             return Ok(Some(
                 "Requested work or a pending request still holds this Task".into(),
             ));
+        }
+        if checkout.is_some() {
+            closing.extend(store.terminal_session(&terminal).map_err(task_error)?);
         }
         terminals.insert(terminal);
     }
@@ -336,6 +344,11 @@ fn unsettled_work(store: &SqliteStore, task: &TaskId) -> OpsResult<Option<String
                 "{} still has live or unresolved work",
                 work.label()
             )));
+        }
+    }
+    if let Some(path) = checkout {
+        if let Err(error) = crate::git::worktrees::require_no_running_session(path, &closing) {
+            return Ok(Some(error.to_string()));
         }
     }
     Ok(None)

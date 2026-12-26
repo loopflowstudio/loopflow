@@ -684,6 +684,7 @@ mod tests {
         answer(&store, &tool).unwrap();
         let followed = ContextDelivery::load(&delivery).unwrap();
         assert_eq!(followed.repo, moved);
+        assert!(followed.missing_checkout_notice().is_none());
         assert_eq!(followed.skill_file, Some(moved.join("active.md")));
     }
 

@@ -359,12 +359,14 @@ impl SqliteStore {
         run: &RunId,
         old: &LfProcessId,
         (new, started): (&LfProcessId, &ExecutionStart),
+        ownership: &OwnershipFacts,
     ) -> StoreResult<bool> {
         let mut conn = self.conn.lock().expect("store mutex poisoned");
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
         if registered_in(&tx, task, old)? {
             return Ok(false);
         }
+        super::task_ownership::check_execution_in(&tx, task, ownership)?;
         let changed = tx.execute(
             "UPDATE runs SET lf_process_id=?4,run_pid=?5,run_os_started_at=?6,run_died_at=NULL,updated_at=?7
              WHERE task_id=?1 AND run_id=?2 AND lf_process_id=?3 AND replaced_at IS NULL",
@@ -572,6 +574,50 @@ mod tests {
                 .disposition,
             RecoveryDisposition::Inspect
         );
+    }
+
+    #[test]
+    fn run_admission_requires_explicit_takeover_even_on_the_same_machine() {
+        let (_home, store, task) = fixture::store_with_task();
+        let mut me = fixture::ownership(&store, store.task_scope(&task).unwrap());
+        me.person.id = None;
+        me.person.key = None;
+        assert!(matches!(
+            store.check_execution_ownership(&task, &me),
+            Err(StoreError::TaskHeld { .. })
+        ));
+        me.person.name = Some("Grace".into());
+        me.person.key = Some("grace@example.com".into());
+        let admit = || {
+            store.admit_workspace_and_run(PreparedRunAdmission {
+                task: &task,
+                primary: PrimaryRun::Refuse(&identity("takeover")),
+                ownership: &me,
+                placement: None,
+                graph: GRAPH,
+                initial: &InitialRun::At("review".into()),
+                expected_auto: None,
+                auto: None,
+            })
+        };
+        let refusal = admit().unwrap_err();
+        assert!(refusal
+            .to_string()
+            .contains("PROBE-1 is held by Fixture on "));
+        assert!(refusal.to_string().contains("lf work claim PROBE-1"));
+        assert_eq!(store.saved_task_ownership(&task).unwrap().1.log.len(), 1);
+        assert!(store.task_graph_row(&task).unwrap().is_none());
+        assert!(store.creation_receipt("takeover").unwrap().is_none());
+
+        let claim = store
+            .claim_task_prepared(&task, &me)
+            .unwrap()
+            .unwrap()
+            .unwrap();
+        assert_eq!(claim.person_key, me.person.key);
+        admit().unwrap();
+        assert_eq!(store.saved_task_ownership(&task).unwrap().1.log.len(), 2);
+        assert!(store.creation_receipt("takeover").unwrap().is_some());
     }
 
     #[test]
@@ -886,16 +932,24 @@ mod tests {
                 auto: None,
             })
             .unwrap();
-        let attach = |old, new| {
+        let attach = |old, new, ownership| {
             store.reattach_admitted_run(
                 &task.id,
                 &launch.request_id,
                 &ids.run_id,
                 old,
                 (new, &start),
+                ownership,
             )
         };
-        assert!(attach(&old, &new).unwrap());
+        let mut teammate = fixture::ownership(&store, store.task_scope(&task.id).unwrap());
+        teammate.person.id = None;
+        teammate.person.key = Some("grace@example.com".into());
+        assert!(matches!(
+            attach(&old, &new, &teammate),
+            Err(StoreError::TaskHeld { .. })
+        ));
+        assert!(attach(&old, &new, &me).unwrap());
         let record = |attempt, carrier| {
             store.record_graph(
                 attempt,
@@ -919,7 +973,7 @@ mod tests {
         record(&attempt, &new).unwrap();
         assert!(store.admission_carrier_registered(&task.id, &new).unwrap());
         assert!(
-            !attach(&new, &old).unwrap(),
+            !attach(&new, &old, &me).unwrap(),
             "registration is durable without a Process row"
         );
         let traced = statements(&store, || {

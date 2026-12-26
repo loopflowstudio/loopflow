@@ -287,7 +287,7 @@ async fn planning_token(provider: Provider, renew: bool) -> OpsResult<ProviderTo
     .map_err(|_| credential_deadline(provider))?
 }
 
-fn missing_credential(provider: Provider) -> OpsError {
+pub(super) fn missing_credential(provider: Provider) -> OpsError {
     OpsError::Message(format!(
         "No {} credential found. Run `doppler run -- lf machine auth login {provider}`.",
         provider.display_name()

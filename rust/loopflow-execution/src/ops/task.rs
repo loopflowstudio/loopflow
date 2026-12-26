@@ -54,6 +54,7 @@ pub mod auto;
 mod file_save;
 pub mod pause;
 pub mod run_recovery;
+pub(super) mod unassign;
 pub use directory::{task_files, TaskDirectory, TaskFileEntry, TaskFileKind};
 pub use file_save::{task_save, TaskFileRecovery, TaskFileSave};
 
@@ -124,6 +125,31 @@ pub struct TaskProcessOptions {
 }
 
 impl TaskProcessOptions {
+    pub(super) fn checkout_branch(
+        &self,
+        repo: &Path,
+        store: &SqliteStore,
+        task: &Task,
+        source: Option<&remote::TaskSource>,
+    ) -> OpsResult<Option<String>> {
+        if let Some(branch) = self.branch.as_ref().or(source.map(|source| &source.branch)) {
+            return Ok(Some(branch.clone()));
+        }
+        if self.name.is_some() {
+            return Ok(None);
+        }
+        let branch = store.task_issue_branch(&task.id).map_err(task_error)?;
+        Ok(branch
+            .released
+            .or_else(|| {
+                branch
+                    .lookup
+                    .filter(|_| !self.from_last_fetch)
+                    .and_then(|number| super::pr::open_pr_head(repo, number))
+            })
+            .or(branch.suggested))
+    }
+
     pub(super) fn validate_directive(&self, existing: Option<&Task>) -> OpsResult<()> {
         if let Some(text) = &self.directive {
             if text.trim().is_empty() {
@@ -444,6 +470,23 @@ fn comparison_context(issue: &str, base: &str) -> OpsResult<(TaskCheckout, Strin
     Ok((checkout, base))
 }
 
+fn check_execution_ownership(
+    store: &SharedStore,
+    task: &Task,
+) -> OpsResult<loopflow_storage::sqlite::task_ownership::OwnershipFacts> {
+    crate::store::ownership::check_execution_ownership(&store.sqlite, &task.id)
+        .map_err(ownership_error)
+}
+
+fn ownership_error(error: crate::store::StoreError) -> OpsError {
+    match error {
+        crate::store::StoreError::TaskHeld { .. } => {
+            crate::engine::Error::written(&error.into()).into()
+        }
+        other => task_error(other),
+    }
+}
+
 pub(super) fn task_error(message: impl std::fmt::Display) -> OpsError {
     OpsError::Message(message.to_string())
 }
@@ -454,16 +497,21 @@ pub(super) fn block_on_task<T>(
     crate::runtime::block_on(future)
 }
 
-pub(super) async fn task_store() -> OpsResult<SharedStore> {
+async fn existing_task_store() -> OpsResult<Option<SharedStore>> {
     #[cfg(any(test, feature = "test-support"))]
     if let Ok(store) = super::linear::LINEAR_TEST_CONTEXT.try_with(|context| context.store.clone())
     {
-        return Ok(store);
+        return Ok(Some(store));
     }
-    open_existing_store()
+    Ok(open_existing_store()
         .await
         .map_err(task_error)?
-        .map(Arc::new)
+        .map(Arc::new))
+}
+
+pub(super) async fn task_store() -> OpsResult<SharedStore> {
+    existing_task_store()
+        .await?
         .ok_or_else(|| task_error("no Loopflow registry on this machine; run `lf doctor`"))
 }
 
@@ -828,7 +876,7 @@ pub fn task_place(
         } else {
             pause::admit_run(&store.sqlite, &task)?
         };
-        validate_task_target(&store, &main, &task, &options, fetched).await?;
+        let ownership = validate_task_target(&store, &main, &task, &options, fetched).await?;
         let had_checkout = task
             .worktree
             .as_ref()
@@ -844,6 +892,7 @@ pub fn task_place(
             &store,
             &main,
             task,
+            &ownership,
             placement.as_ref(),
             revision.as_deref(),
             &options,
@@ -933,21 +982,30 @@ impl TaskRunMode {
 #[derive(Debug)]
 pub(super) struct TaskRunSelection {
     pub(super) graph: SelectedGraph,
-    pub(super) configured_auto: Option<loopflow_storage::sqlite::Auto>,
     /// Where the run begins; `None` when nothing remains before `end`.
     pub(super) start: Option<RunStart>,
 }
 
 #[derive(Debug)]
 pub(super) enum SelectedGraph {
-    TakeUp(crate::task_graph::CapturedGraph),
+    TakeUp(
+        crate::task_graph::CapturedGraph,
+        Arc<crate::config::settings::ResolvedSettings>,
+    ),
     Continue(Box<crate::store::task_work::TaskGraphRow>),
 }
 
 impl SelectedGraph {
+    pub(super) fn configured_auto(&self) -> Option<loopflow_storage::sqlite::Auto> {
+        match self {
+            Self::TakeUp(_, settings) => auto::configured_mark(settings),
+            Self::Continue(_) => None,
+        }
+    }
+
     pub(super) fn graph(&self) -> &crate::task_graph::CapturedGraph {
         match self {
-            Self::TakeUp(graph) => graph,
+            Self::TakeUp(graph, _) => graph,
             Self::Continue(row) => &row.graph,
         }
     }
@@ -1033,8 +1091,8 @@ pub(super) fn select_task_run_at<'a>(
     let row = current.filter(|row| {
         options.flow.is_none() && requested.is_none_or(|name| row.graph.name == name)
     });
-    let (selected, configured_auto) = match row {
-        Some(row) => (SelectedGraph::Continue(Box::new(row)), None),
+    let selected = match row {
+        Some(row) => SelectedGraph::Continue(Box::new(row)),
         None => {
             let definitions = definitions()?;
             let repo = repository_for_task(store, task)?;
@@ -1050,13 +1108,12 @@ pub(super) fn select_task_run_at<'a>(
                 }
             };
             let resolved = resolved.map_or_else(config, Ok)?;
-            let configured_auto = auto::configured_mark(&resolved);
-            (SelectedGraph::TakeUp(graph), configured_auto)
+            SelectedGraph::TakeUp(graph, resolved)
         }
     };
     let (graph, row) = match &selected {
         SelectedGraph::Continue(row) => (&row.graph, Some(row.as_ref())),
-        SelectedGraph::TakeUp(graph) => (graph, None),
+        SelectedGraph::TakeUp(graph, _) => (graph, None),
     };
     let step = row.map_or(START, |row| row.step.as_str());
     let parked = row.and_then(|row| row.breakpoint.as_ref());
@@ -1132,7 +1189,6 @@ pub(super) fn select_task_run_at<'a>(
     Ok(TaskRunSelection {
         graph: selected,
         start,
-        configured_auto,
     })
 }
 
@@ -1265,6 +1321,10 @@ pub(crate) async fn stage_moved_task_checkout(
     })
 }
 
+fn task_not_found(issue: &str) -> OpsError {
+    task_error(format!("Task {issue:?} not found"))
+}
+
 /// Fetch a Task this Machine has not saved from the repository's tracker.
 /// The fetch imports the record once; the stored Task owns every later read
 /// and write, including while the tracker is unavailable.
@@ -1284,7 +1344,7 @@ pub(crate) async fn fetch_from_tracker(
         Some(crate::config::TrackerConfig::Asana { .. }) => Err(task_error(format!(
             "Task {issue:?} not saved on this Machine; Asana Tasks are not fetched yet"
         ))),
-        _ => Err(task_error(format!("Task {issue:?} not found"))),
+        _ => Err(task_not_found(issue)),
     }
 }
 
@@ -1381,7 +1441,8 @@ pub(super) async fn validate_task_target(
     task: &Task,
     options: &TaskProcessOptions,
     fetched: bool,
-) -> OpsResult<()> {
+) -> OpsResult<loopflow_storage::sqlite::task_ownership::OwnershipFacts> {
+    let ownership = check_execution_ownership(store, task)?;
     let destination = store
         .task_execution_route(&task.id)
         .await
@@ -1410,7 +1471,8 @@ pub(super) async fn validate_task_target(
     }
     validate_task_preparation(store, task).await?;
     options.validate_directive((!fetched).then_some(task))?;
-    options.validate_workspace_name(task)
+    options.validate_workspace_name(task)?;
+    Ok(ownership)
 }
 
 async fn validate_task_preparation(store: &SharedStore, task: &Task) -> OpsResult<()> {
@@ -1835,7 +1897,7 @@ async fn place_prepared_task(
             acquisition,
         )
         .await
-        .map_err(task_error)?;
+        .map_err(ownership_error)?;
     if let Some(direction) = options.directive.as_deref().map(str::trim) {
         append_task_comment(store, &task, direction, true)?;
     }
@@ -2956,16 +3018,26 @@ fn sync_hub_plan(store: &Store, repo: &Path) -> OpsResult<()> {
 /// and Asana look for every sent action and resend what the tracker lacks.
 pub fn task_sync(repo: &Path, issue: &str) -> OpsResult<String> {
     block_on_task(async move {
-        let store = task_store().await?;
-        let repository = crate::git::worktrees::main_repo_root(repo).map_err(task_error)?;
-        let repo = repository.to_string_lossy();
-        let tracker = super::tracker::local_tracker(&store.sqlite, &repository);
-        let work = store
-            .sqlite
-            .work_at(&repo, issue)
-            .map_err(task_error)?
-            .ok_or_else(|| task_error(format!("Work {issue} is unavailable")))?;
-        let Some(tracker) = tracker else {
+        let repository = crate::repository::discover(repo).map_err(task_error)?;
+        let root = repository.as_path();
+        let Some(store) = existing_task_store().await? else {
+            let tracker = super::tracker::configured_tracker(root)
+                .map_err(task_error)?
+                .ok_or_else(|| task_not_found(issue))?;
+            let provider = tracker.as_str().parse().map_err(task_error)?;
+            return Err(super::linear::missing_credential(provider));
+        };
+
+        let repo = root.to_string_lossy();
+        let lookup = || store.sqlite.work_at(&repo, issue).map_err(task_error);
+        let work = match lookup()? {
+            Some(work) => work,
+            None => {
+                fetch_from_tracker(root, issue, super::linear::LinearRefresh::Force).await?;
+                lookup()?.ok_or_else(|| task_not_found(issue))?
+            }
+        };
+        let Some(tracker) = super::tracker::local_tracker(&store.sqlite, root) else {
             return Ok(format!("{}: nothing unsent", work.identifier));
         };
         let id = work.id;

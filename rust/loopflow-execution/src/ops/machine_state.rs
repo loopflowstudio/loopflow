@@ -100,7 +100,7 @@ fn repository_registrations(
                 ),
                 None if plan.removed_at.is_some() => (
                     RegistrationStanding::NotSelected,
-                    format!("Removed from this Machine's portfolio ({path})."),
+                    crate::repository::location::removed_sentence(&path),
                 ),
                 None => checkout_standing(&path, manual.as_ref(), &roots),
             };
@@ -135,7 +135,10 @@ fn checkout_standing(
         Ok(None) if temp_roots.contains(raw) => {
             (Temporary, format!("Temporary checkout at {path} is gone."))
         }
-        Ok(None) => (CheckoutMissing, format!("Checkout missing at {path}.")),
+        Ok(None) => (
+            CheckoutMissing,
+            crate::repository::location::missing_sentence(path),
+        ),
         Err(_) => (Current, format!("Checkout unreadable at {path}.")),
         Ok(Some(canonical)) if temp_roots.contains(raw) || temp_roots.contains(&canonical) => {
             (Temporary, format!("Temporary checkout at {path}."))
@@ -283,11 +286,13 @@ fn work_execution(facts: WorkFacts, sessions: Vec<SessionStatus>) -> anyhow::Res
             ))
         })
         .transpose()?;
-    let workspaces = facts
-        .workspaces
-        .into_iter()
-        .map(super::workspace::project)
-        .collect::<anyhow::Result<Vec<_>>>()?;
+    let mut repair = None;
+    let mut workspaces = Vec::with_capacity(facts.workspaces.len());
+    for facts in facts.workspaces {
+        let (workspace, sentence) = super::workspace::project_with_repair(facts)?;
+        repair = repair.or(sentence);
+        workspaces.push(workspace);
+    }
     let person_checkpoint = facts.checkpoints.iter().find(|checkpoint| {
         checkpoint.addressee == CheckpointParty::Person && checkpoint.answer.is_none()
     });
@@ -320,12 +325,13 @@ fn work_execution(facts: WorkFacts, sessions: Vec<SessionStatus>) -> anyhow::Res
             }
         ),
         (false, None, Some(landing)) => format!("Landing blocked: {}", landing.sentence),
-        (false, None, None) => match (&primary_run, workspaces.first()) {
-            (Some((_, sentence)), _) => sentence.clone(),
-            (None, Some(workspace)) => format!("Checked out at {}.", workspace.path),
-            (None, None) if !sessions.is_empty() => "A Session is here.".into(),
-            (None, None) if facts.open => "Attending here with nothing running.".into(),
-            (None, None) => "Idle here.".into(),
+        (false, None, None) => match (repair, &primary_run, workspaces.first()) {
+            (Some(sentence), _, _) => sentence,
+            (_, Some((_, sentence)), _) => sentence.clone(),
+            (_, None, Some(workspace)) => format!("Checked out at {}.", workspace.path),
+            (_, None, None) if !sessions.is_empty() => "A Session is here.".into(),
+            (_, None, None) if facts.open => "Attending here with nothing running.".into(),
+            (_, None, None) => "Idle here.".into(),
         },
     };
     Ok(WorkExecution {
@@ -991,7 +997,8 @@ mod tests {
         );
 
         conn.execute(
-            "UPDATE pr_landings SET state='watching',blocked_reason=NULL WHERE workspace_id=?1",
+            "UPDATE pr_landings SET state='watching',blocked_reason=NULL,
+                repair_waiting_on='Graph run example',repair_waiting_since=unixepoch() WHERE workspace_id=?1",
             [workspace.as_str()],
         )
         .unwrap();

@@ -856,6 +856,20 @@ pub(super) fn validate_task_pr(pr: &TaskPr) -> StoreResult<()> {
         .map_err(|error| StoreError::InvalidData(error.to_string()))
 }
 
+pub(super) fn release_task_workspace_in(tx: &Connection, task: &TaskId) -> StoreResult<()> {
+    let id = [task.as_str()];
+    tx.execute(
+        "UPDATE workspaces SET ended_at=unixepoch() WHERE work_id=?1 AND ended_at IS NULL",
+        id,
+    )?;
+    tx.execute(
+        "UPDATE pull_requests SET historical=1 WHERE task_id=?1 AND historical=0
+         AND workspace_id IS NOT NULL AND merge_commit IS NULL AND abandoned_at IS NULL",
+        id,
+    )?;
+    Ok(())
+}
+
 pub(super) fn archive_abandoned_prs(conn: &Connection, task: &TaskId) -> StoreResult<()> {
     conn.execute(
         "UPDATE pull_requests SET historical=1

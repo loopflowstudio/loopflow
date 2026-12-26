@@ -120,12 +120,23 @@ tab, splits follow that shell's current `cd` directory. After detaching with
   It does not inherit your terminal's `PATH`, so a tool reachable only through
   shell startup files (nvm, mise, asdf or pyenv shims) is missing there unless
   it is also in one of those directories.
-- **Finished Task worktrees.** Keeping a Conversation pane open preserves a
-  completed Task's worktree. Once the Task is done and no Conversation pane is
-  open, Loopflow deletes the merged worktree (and any uncommitted files in it)
-  after ~15 minutes.
+- **Running Sessions hold their worktree.** Stop the named Session or close
+  its held terminal before removing the checkout. Even `--force` respects
+  [running Sessions](troubleshooting.md#which-checkouts-stay).
+
+  ```text
+  $ lf worktree rm --force spike
+  Session session_675c is running in this worktree; stop it before removing
+  ```
+
+- **Finished Task worktrees.** About 15 minutes after completion, Loopflow
+  deletes the merged worktree and any uncommitted files once no running
+  Session or held terminal uses it. Other processes do not delay retirement.
   [Abandoning Work](work.md#end-work) retires the Workspace immediately
   when checkout cleanup succeeds, even if no PR was opened.
+  [Unassigning a Task](work.md#unassign-a-task) commits and pushes its branch
+  first, then removes the local worktree and local branch while keeping the
+  remote branch and any open PR intact.
   If a finished Task's checkout is already missing, the next retirement pass
   releases its Workspace even during the grace period.
   Task and conversation history always remain.

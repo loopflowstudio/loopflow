@@ -26,7 +26,6 @@ pub mod durable;
 mod graph_inventory;
 pub mod linear_events;
 mod linear_issue_state;
-mod task_started;
 
 mod machine_records;
 pub mod plan_carriers;
@@ -34,6 +33,7 @@ pub mod planning_order;
 pub mod planning_scope_checks;
 mod planning_sync;
 pub mod planning_write;
+pub mod pr_attributions;
 mod pr_landings;
 mod processes;
 pub mod usage_rollups;

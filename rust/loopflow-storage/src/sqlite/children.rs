@@ -345,6 +345,13 @@ fn admit_in(
     Ok((graph, session))
 }
 
+#[derive(Debug)]
+pub struct TaskBranch {
+    pub suggested: Option<String>,
+    pub released: Option<String>,
+    pub lookup: Option<u32>,
+}
+
 impl SqliteStore {
     /// Apply the placement transaction's admission rule before preparing Git work.
     pub fn validate_task_planning(&self, task: &Task) -> StoreResult<()> {
@@ -700,8 +707,8 @@ impl SqliteStore {
                 [id.as_str()],
             )?;
             super::work_local::clear_completion_in(&tx, id)?;
-            // Ended Workspaces still count as prior work.
-            let target = if has_prior_work(&tx, id)? {
+            // A released claim leaves history, but no execution to resume.
+            let target = if super::task_ownership::owned_in(&tx, id)? {
                 "started"
             } else {
                 "unstarted"
@@ -752,12 +759,27 @@ impl SqliteStore {
         )?)
     }
 
-    pub fn task_issue_branch(&self, id: &TaskId) -> StoreResult<Option<String>> {
+    pub fn task_issue_branch(&self, id: &TaskId) -> StoreResult<TaskBranch> {
         let conn = self.conn.lock().expect("store mutex poisoned");
+        // A fresh --name checkout may have no PR row. Only reuse the
+        // published head if the latest Workspace still used that branch.
         Ok(conn.query_row(
-            "SELECT planning_branch_name FROM tasks WHERE id=?1",
+            "SELECT t.planning_branch_name,
+                    CASE WHEN json_extract(t.planning_pull_request,'$.phase')='open'
+                         AND p.merge_commit IS NULL AND p.abandoned_at IS NULL
+                         AND p.branch=w.branch THEN p.branch END,
+                    CASE WHEN p.id IS NULL AND json_extract(t.planning_pull_request,'$.phase')='open'
+                         THEN json_extract(t.planning_pull_request,'$.number') END
+             FROM tasks t
+             LEFT JOIN workspaces w ON w.rowid=(
+                 SELECT rowid FROM workspaces WHERE work_id=?1 ORDER BY rowid DESC LIMIT 1)
+             LEFT JOIN pull_requests p ON p.id=(
+                 SELECT id FROM pull_requests WHERE task_id=?1
+                   AND github_number=json_extract(t.planning_pull_request,'$.number')
+                 ORDER BY sequence DESC LIMIT 1)
+             WHERE t.id=?1",
             [id.as_str()],
-            |row| row.get(0),
+            |row| Ok(TaskBranch { suggested: row.get(0)?, released: row.get(1)?, lookup: row.get(2)? }),
         )?)
     }
 
@@ -2274,24 +2296,6 @@ fn parked_step(conn: &Connection, task: &TaskId) -> StoreResult<Option<String>> 
             |row| row.get(0),
         )
         .optional()?)
-}
-
-fn has_prior_work(conn: &Connection, task: &TaskId) -> StoreResult<bool> {
-    if super::task_started::task_begun_in(conn, task)? {
-        return Ok(true);
-    }
-    Ok(conn.query_row(
-        "SELECT EXISTS(SELECT 1 FROM pull_requests WHERE task_id=?1)
-            OR EXISTS(SELECT 1 FROM run_attempts WHERE task_id=?1)
-            OR EXISTS(SELECT 1 FROM workspaces WHERE work_id=?1)
-            OR EXISTS(SELECT 1 FROM agent_sessions WHERE task_id=?1)
-            OR COALESCE((
-                SELECT step<>'start' OR lf_process_id IS NOT NULL
-                FROM runs WHERE task_id=?1 AND is_primary=1 ORDER BY rowid DESC LIMIT 1
-            ), 0)",
-        [task.as_str()],
-        |row| row.get(0),
-    )?)
 }
 
 pub(super) fn tasks_in(conn: &Connection, wave_id: Option<&WaveId>) -> StoreResult<Vec<Task>> {

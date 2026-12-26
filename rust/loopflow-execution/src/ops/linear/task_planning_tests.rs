@@ -31,6 +31,42 @@ fn add_unsaved_issue(provider: &mut PlanningState) -> &'static str {
     "FIX-2"
 }
 
+#[test]
+fn fresh_home_sync_saves_an_unsaved_linear_issue() {
+    let _lock = crate::journal::test_env_lock();
+    let _restore = PlanningEnvironment::isolate();
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let fixture = runtime.block_on(Fixture::new());
+    std::env::set_var("LF_HOME", fixture.directory.path());
+    let repo = fixture.unregistered_repo();
+    runtime.block_on(fixture.seed(now() + 86_400));
+    let state = Arc::new(tokio::sync::Mutex::new(PlanningState::default()));
+    runtime.block_on(state.lock()).issues.push(json!({
+        "id":"issue-1","identifier":"FIX-1","title":"First sync",
+        "description":"","url":null,"prioritySortOrder":0.0,
+        "updatedAt":"2026-10-01T00:00:00Z","sortOrder":0.0,
+        "state":{"type":"unstarted"},"team":{"id":"team-1"},
+        "completedAt":null,"dueDate":null,"assignee":null,"parent":null,"project":null
+    }));
+    let (url, server) = runtime.block_on(serve(state));
+    LINEAR_TEST_CONTEXT.sync_scope(fixture.context(&url), || {
+        let path = repo.to_str().unwrap();
+        assert!(fixture.store.sqlite.repository_id(path).unwrap().is_none());
+        assert_eq!(
+            task::task_sync(&repo, "FIX-1").unwrap(),
+            "FIX-1: nothing open"
+        );
+        let saved = fixture
+            .store
+            .sqlite
+            .work_at(path, "FIX-1")
+            .unwrap()
+            .unwrap();
+        assert_eq!(saved.identifier, "FIX-1");
+    });
+    server.abort();
+}
+
 fn proof_admission(work_id: WorkId) -> RunAdmitRequest {
     RunAdmitRequest {
         creation_id: "import-run".into(),

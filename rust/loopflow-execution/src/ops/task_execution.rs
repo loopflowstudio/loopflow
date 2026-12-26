@@ -486,16 +486,41 @@ fn work_evidence(store: &SqliteStore, work: &OpenWork) -> ProcessIdentityEvidenc
     }
 }
 
+/// Unassign must neither stop its caller nor evict unrelated checkout work.
+pub(super) fn work_to_unassign(db: &SqliteStore, task: &Task) -> OpsResult<Vec<OpenWork>> {
+    let id = &task.id;
+    if let Some(caller) = crate::journal::caller_session_id() {
+        if db.session_task(caller.as_str()).map_err(error)?.as_ref() == Some(id) {
+            return Err(error("Unassign from outside this Task's Session"));
+        }
+    }
+    let work = db.task_open_work(id).map_err(error)?;
+    let caller = OwnWork::of_caller(db)?;
+    if work.iter().any(|item| caller.contains(item)) {
+        return Err(error("Unassign from outside this Task's execution"));
+    }
+    if let Some(checkout) = task.worktree.as_deref() {
+        let all = db
+            .task_and_checkout_open_work(Some(id), Some(checkout))
+            .map_err(error)?;
+        let unrelated = all.iter().filter(|item| !work.contains(item));
+        if let Some((item, _)) = unresolved(db, unrelated).first() {
+            return Err(error(format!("{} is using the checkout", item.label())));
+        }
+    }
+    Ok(work)
+}
+
 /// What the caller runs as and under: this lf, the lf it inherited, the
 /// agent conversation that issued it and the Graph runs those are steps of.
-struct OwnWork {
+pub(super) struct OwnWork {
     processes: HashSet<LfProcessId>,
     graphs: HashSet<LfProcessId>,
     session: Option<LfSessionId>,
 }
 
 impl OwnWork {
-    fn of_caller(store: &SqliteStore) -> OpsResult<Self> {
+    pub(super) fn of_caller(store: &SqliteStore) -> OpsResult<Self> {
         let caller = crate::journal::agent_caller();
         let processes: HashSet<_> = [
             crate::journal::current_lf_process_id(),
@@ -516,6 +541,14 @@ impl OwnWork {
             graphs,
             session: caller.map(|caller| caller.session_id),
         })
+    }
+
+    // A foreground land can give the turn back to its conversation.
+    // A batch step and the Graph waiting on it cannot take that handoff.
+    pub(super) fn holds_checkout(&self, work: &OpenWork) -> bool {
+        matches!(work, OpenWork::Session { id, interactive: true, .. }
+            if self.session.as_ref() == Some(id))
+            || !self.contains(work)
     }
 
     fn contains(&self, work: &OpenWork) -> bool {

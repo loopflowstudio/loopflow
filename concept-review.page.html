@@ -1,0 +1,90 @@
+<h1>LOO-653 concept review: what Auto does at <code>end</code> with an open PR</h1>
+
+<p>Area: how a Task's Run picks its next Flow and how arrival at <code>end</code> requests completion, for one person running Tasks through <code>pursue</code> unattended on a Machine and then turning Auto on (Desktop toggle, or <code>lf work update &lt;ID&gt; --auto on</code> and <code>lf run &lt;ID&gt;</code>) to ship the PR. This is a plan review: no code exists on the branch yet. The plan was edited in place; nothing blocks <code>implement</code>.</p>
+
+<p><strong>Read first:</strong> the brief carries a note dated 2026-10-27 that this Task was to be looked at before anything is built, and not launched. This Run started on 2026-12-25. Nothing I can read says the note was lifted. Only <code>.lf/scratch/</code> was touched here.</p>
+
+<h2>Domain vs code concepts</h2>
+
+<table>
+<thead><tr><th>Domain concept</th><th>In code at HEAD</th><th>Verdict</th></tr></thead>
+<tbody>
+<tr><td>Auto: the one approval to cross checkpoints and merge</td><td><code>task_auto</code> row, <code>AutoState::{On, Off}</code></td><td>Matches. The plan adds no second tier.</td></tr>
+<tr><td>"This Task still has something to deliver"</td><td><code>pull_requests</code> via <code>active_task_pr</code>, <code>PrPhase::Open</code></td><td>Matches. The plan reads it, adds nothing.</td></tr>
+<tr><td>Which Flow an unnamed <code>lf run</code> takes up</td><td>Only "no primary Run, so the configured default" (<code>load_default</code>)</td><td><strong>Mismatch.</strong> An ended Run with an open PR has an obvious next Flow, and the code refuses instead.</td></tr>
+<tr><td>A Flow's end vs the Work's end</td><td><code>complete_work_at_end</code> requests completion for every named Flow, including <code>pursue</code>, which by its own description stops at a published PR</td><td>Mismatch, kept. The request is refused on the spot, but it is also what completes the Task when a merge is observed later.</td></tr>
+<tr><td>A completion request belongs to the Run standing at <code>end</code></td><td><code>work_local.completion_request</code> is per Work and outlives the Run that asked</td><td>Mismatch. The plan fixes the replace path; <code>--from</code> from <code>end</code> is left (deferred).</td></tr>
+<tr><td><code>lf ship</code>, stage routes, two-tier approval</td><td>Deleted in #1976, #2042, #1741</td><td>Matches. Half of the brief describes code that no longer exists.</td></tr>
+</tbody>
+</table>
+
+<h2>Biggest mismatch and recommendation</h2>
+
+<p>At <code>end</code> of <code>pursue</code> the two doors a person has both lead to the same refusal. Turning Auto on retries completion:</p>
+
+<lf-file path="rust/loopflow-execution/src/ops/task/auto.rs" lines="150-156"></lf-file>
+
+<p>and <code>lf run &lt;ID&gt;</code> refuses with a hint to name a Flow by hand:</p>
+
+<lf-file path="rust/loopflow-execution/src/ops/task.rs" lines="1154-1160"></lf-file>
+
+<lf-component name="before-after">
+<div slot="before">
+<p><strong>Today</strong></p>
+<pre>$ lf work update LOO-604 --auto on
+$ lf run LOO-604
+Error: Task LOO-604 is at the end of graph pursue;
+`lf run LOO-604 --from &lt;step&gt;` runs part of it again,
+`lf run LOO-604 &lt;graph&gt;` takes up another.</pre>
+<p>Desktop Auto toggle: "Task LOO-604 cannot complete: its pull request has not merged; merge it or abandon the Task".</p>
+</div>
+<div slot="after">
+<p><strong>Proposed (plan)</strong></p>
+<pre>$ lf work update LOO-604 --auto on
+$ lf run LOO-604
+graph: deliver   merges: true
+reflect → land → end, Task done</pre>
+<p>Desktop Auto toggle does the same in one action. With Auto off or unset, or no open PR, nothing changes.</p>
+</div>
+</lf-component>
+
+<p><strong>Recommendation: build the plan, with the choice placed in the one existing chooser.</strong> The right way to read the change is that <code>end</code> of a Flow that published without landing is an unwritten checkpoint ("PR is up; deliver?"), and Auto is what crosses checkpoints. That makes it a third case of an existing decision, not a new mechanism:</p>
+
+<lf-file path="rust/loopflow-execution/src/ops/task.rs" lines="1074-1095"></lf-file>
+
+<p>The <code>(None, None)</code> arm is the only place a Flow is picked without a name. The plan now says <code>deliver</code> is picked there, beside <code>load_default</code>, with the ended row dropped by the existing filter. <code>explain</code> and <code>work.auto</code> get it for free.</p>
+
+<h2>What I changed in the plan</h2>
+
+<ol>
+<li><strong>One chooser.</strong> Consumer 2 and the noun inventory now pin the <code>deliver</code> choice to the unnamed arm of <code>select_task_run_at</code>.</li>
+<li><strong>Clearing the completion request on replace is required, and now says why.</strong> The plan called it stale status. The real reason: a pending request is what completes a Task when a merge is observed, so the request left by <code>pursue</code> would complete the Task the moment <code>land</code> merges, with the <code>deliver</code> Run still live. I first leaned towards cutting this item as scope; reading the merge-settlement path reversed that.
+<lf-file path="rust/loopflow-execution/src/ops/task/delivery.rs" lines="938-954"></lf-file>
+Its cost is recorded too: if <code>deliver</code> fails at <code>land</code> and the PR is merged by hand, the Task stays open until <code>lf run</code> or <code>lf task complete</code>, the same as a failed <code>code</code> Run today.</li>
+<li><strong>The loop-checkpoint test is trimmed to what is unpinned.</strong> Three existing tests already cover Auto crossing breakpoints and holding on <code>blocked</code>; the new one adds only the <code>iterate</code>-then-<code>advance</code> arm.</li>
+</ol>
+
+<h2>Findings and open questions</h2>
+
+<lf-component name="decision" id="f1" title="1. Configuration-set Auto will merge on a plain lf run" recommendation="Fix here">
+<p><em>This work. The one choice with a consequence that cannot be undone per instance.</em> In a repository with <code>auto: on</code> in configuration, <code>lf run &lt;ID&gt;</code> on a Task that ended <code>pursue</code> now merges a PR nobody reviewed; today it refuses. The plan treats a configured mark like a person's <code>--auto on</code>, which keeps one kind of "on" and matches what <code>code</code> does under the same configuration, and <code>lf run</code> prints <code>merges:</code> first. The alternative is to require a mark set by a person or Session, which makes two kinds of "on" and is what the <code>ship_lands</code> revert rejected. Default taken: one kind of on. Recorded as question 5.</p>
+</lf-component>
+
+<lf-component name="decision" id="f2" title="2. Auto already on when pursue arrives at end" recommendation="File Task">
+<p><em>Separate outcome; small in Rust plus a Desktop pass.</em> Arrival still stops at the PR and shows the unmerged-PR refusal. In Desktop the Auto control is already on in that state, so the way forward is the CLI or off-then-on. Either arrival continues into <code>deliver</code> in the same carrier, or Desktop offers "Deliver" at <code>end</code>. Kept out because <code>pursue</code> means "stop at a published PR".</p>
+</lf-component>
+
+<lf-component name="decision" id="f3" title="3. --from from end keeps the old completion request" recommendation="File Task">
+<p><em>Separate outcome; small.</em> <code>lf run &lt;ID&gt; --from &lt;step&gt;</code> continues the ended row, so it never passes <code>admit_in(replace: true)</code>. A hand merge mid-run then completes the Task under a live Run. Same rule as the replace fix, different door.</p>
+</lf-component>
+
+<lf-component name="decision" id="f4" title="4. The deliver-by-name stop guards a state land should not produce" recommendation="Drop">
+<p><em>Note.</em> <code>row.graph.name != "deliver"</code> stops a second take-up when <code>deliver</code> sits at <code>end</code> with the PR open, which needs a fixture to reach because <code>land</code> stays until the merge. I did not confirm that <code>land</code> can never exit cleanly unmerged, so the guard stays. <code>reaches_landing</code> is the structural form if a custom landing Flow ever needs the same stop.</p>
+</lf-component>
+
+<lf-component name="decision" id="f5" title="5. The Task title names deleted nouns" recommendation="Fix here">
+<p><em>This work, at publish.</em> "lf ship" and "a stage with more than one route" no longer exist. The PR title should say what ships: turning Auto on at <code>end</code> delivers the open PR.</p>
+</lf-component>
+
+<h2>Loop decision</h2>
+<p><code>advance</code>. The plan's concepts hold against HEAD, the edits above are applied, and the remaining items are deferred or recorded as assumptions.</p>

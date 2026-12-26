@@ -17,3 +17,5 @@ Assumptions taken headless; each is reversible before implementation.
 7. **Wire name.** The field is `found_at`, not the Task title's `candidates`, so it matches the sentence (`Found at …`). Rename freely until revision 38 is released.
 
 8. **Discovery settings.** Read config once for manual membership and discovery so both use the same observed file. A hand-written relative `repo_root` has no request directory in `machine.state`, so it resolves from `LF_HOME`. Portfolio writes already save an absolute path. Check that locators are regular files before reading to avoid opening pipes during discovery.
+
+9. **Compression boundary.** Keep ownership of the registration match and the “Found at” suffix in machine state. Run refusals still use the plain missing-checkout sentence. All missing rows at one saved address share the match, including multiple retained IDs with no selected ID.

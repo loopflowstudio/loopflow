@@ -1,0 +1,19 @@
+   Compiling loopflow-storage v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/a21d45-report-moved-checkout/rust/loopflow-storage)
+   Compiling loopflow-definitions v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/a21d45-report-moved-checkout/rust/loopflow-definitions)
+   Compiling loopflow-execution v0.0.0 (/Users/jack/.lf/workspaces/loopflow-306e2db2/a21d45-report-moved-checkout/rust/loopflow-execution)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 2m 03s
+     Running unittests src/lib.rs (target/debug/deps/loopflow_execution-d234f6254ba133b4)
+
+running 9 tests
+test ops::machine_state::tests::checkout_standing_needs_positive_evidence_to_hide_an_existing_path ... ok
+test ops::machine_state::tests::forgotten_locator_takes_precedence_over_manual_membership_until_restored ... ok
+test ops::machine_state::tests::registration_observes_manual_membership_and_symlink_changes ... ok
+test ops::machine_state::tests::missing_registrations_observe_only_unregistered_main_checkouts_without_git ... ok
+test portfolio::tests::a_live_source_refuses_both_a_copied_locator_and_an_explicit_move ... ok
+test portfolio::tests::locate_rejects_an_unknown_id_or_a_checkout_with_its_own_work ... ok
+test repository::location::tests::checkout_missing_distinguishes_absent_moved_and_removed ... ok
+test portfolio::tests::reconnect_uses_the_reported_path_and_preserves_the_selected_identity ... ok
+test portfolio::tests::portfolio_modes_share_root_and_preserve_manual_membership ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 1988 filtered out; finished in 0.84s
+

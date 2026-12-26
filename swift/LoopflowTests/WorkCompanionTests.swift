@@ -163,14 +163,145 @@ struct WorkCompanionTests {
         }
     }
 
+    @Test func folderRetriesTheFailedPageAndRetainsVisibleRows() async throws {
+        let outage = CheckoutOutage()
+        let query = Fixture.query { try await outage.read($0) }
+        try await WorkWindowSnapshotFixture.use { fixture in
+            let store = try #require(fixture.page)
+            let window = mount(WorkFilesView(store: store, companion: WorkCompanionStore(),
+                                             files: files, query: query, bound: false))
+            defer { window.contentView = nil }
+            let host = try #require(window.contentView)
+            try await host.waitForAX("README.md")
+            await outage.fail(.folder)
+            try await host.pressAX("Show more")
+            try await host.waitForAX("Folder unavailable")
+            #expect(host.axElement("README.md") != nil)
+            await outage.fail(nil)
+            try await host.pressAX("Retry")
+            try await host.waitForAX("Package.swift")
+        }
+        let tree = WorkFilesTreeStore(files: files, query: query)
+        await tree.load("")
+        await outage.fail(.folder)
+        await tree.refresh()
+        #expect(tree.listings[""]?.failure != nil)
+        await outage.fail(nil)
+        await tree.retry("")
+        #expect(tree.listings[""]?.current?.nextCursor == "next")
+    }
+
+    @Test func cachedChangesKeepOneNoticeAndRefreshOnRecovery() async throws {
+        try await WorkWindowSnapshotFixture.use { fixture in
+            let store = try #require(fixture.page)
+            let transport = try #require(store.transport as? WorkFixtureTransport)
+            let place = store.canvas
+            let machine = try #require(store.projection.checkouts(for: place).first?.machine)
+            let state = try #require(store.machines[machine]?.state)
+            let outage = CheckoutOutage()
+            let query = Fixture.query { try await outage.read($0) }
+            store.navigate(to: .init(place: place, target: .changes(machineId: machine)))
+            let window = mount(WorkDetailView(store: store, selection: place, deck: WorkSessionDeckStore(query: query)))
+            defer { window.contentView = nil }
+            let host = try #require(window.contentView)
+            let line = "func reconnect(to machine: Machine) async throws -> Connection {"
+            try await host.waitForAX(line)
+            await outage.fail(.patch)
+            try await host.pressAX("Refresh changes")
+            try await host.waitForAX("Diff unavailable")
+            await transport.disconnect(machine)
+            try await host.waitForAX("Changes unavailable")
+            #expect(host.axElement("Diff unavailable") == nil)
+            #expect(host.axElement(line) != nil)
+            await outage.fail(nil)
+            await transport.publishState(.live(value: state), to: machine)
+            try await eventually("Changes and its patch recovered together") {
+                window.layoutIfNeeded()
+                return host.axElement("Changes unavailable") == nil && host.axElement("Diff unavailable") == nil
+                    && host.axElement(line) != nil
+            }
+        }
+    }
+
+    @Test func failedReloadKeepsTheSelectedDiffAndWholeFile() async throws {
+        try await WorkWindowSnapshotFixture.use { fixture in
+            let store = try #require(fixture.page)
+            let place = store.canvas
+            let checkout = try #require(store.projection.checkouts(for: place).first)
+            let outage = CheckoutOutage()
+            let query = Fixture.query { try await outage.read($0) }
+            store.navigate(to: .init(place: place, target: .changes(machineId: checkout.machine)))
+            let view = WorkDetailView(store: store, selection: place, deck: WorkSessionDeckStore(query: query))
+            let window = mount(view)
+            defer { window.contentView = nil }
+            let host = try #require(window.contentView)
+            let line = "func reconnect(to machine: Machine) async throws -> Connection {"
+            try await host.waitForAX(line)
+            await outage.fail(.patch)
+            try await host.pressAX("Refresh changes")
+            try await host.waitForAX("Diff unavailable")
+            #expect(host.axElement(line) != nil)
+            await outage.fail(.changes)
+            try await host.pressAX("Retry")
+            try await host.waitForAX("Changes unavailable")
+            #expect(host.axElement(line) != nil)
+            try await host.pressAX("Whole file")
+            try await host.waitForAX("Back to diff")
+            try await host.waitForAX(line)
+            await outage.fail(.file)
+            try await host.pressAX("Refresh changes")
+            try await host.waitForAX("File unavailable")
+            #expect(host.axElement(line) != nil)
+            await outage.fail(nil)
+            try await host.pressAX("Retry")
+            try await eventually("source recovers") {
+                window.layoutIfNeeded()
+                return host.axElement("File unavailable") == nil && host.axElement(line) != nil
+            }
+        }
+    }
+
+    @Test func pageRefreshKeepsRenderedHTML() async throws {
+        let outage = CheckoutOutage()
+        let query = Fixture.query(stage: .kickoff) { try await outage.read($0) }
+        let window = mount(CompanionPages(query: query, address: files, checkpoints: [],
+            requested: .constant(nil)) { _, html in
+            Text(html.contains("Resume after sleep") ? "Rendered review" : "Unexpected page")
+        })
+        defer { window.contentView = nil }
+        let host = try #require(window.contentView)
+        try await host.waitForAX("Rendered review")
+        await outage.fail(.file)
+        try await host.pressAX("Refresh pages")
+        try await host.waitForAX("Page unavailable")
+        #expect(host.axElement("Rendered review") != nil)
+        await outage.fail(nil)
+        try await host.pressAX("Retry")
+        try await eventually("page recovers") {
+            window.layoutIfNeeded()
+            return host.axElement("Page unavailable") == nil && host.axElement("Rendered review") != nil
+        }
+    }
+
+    private func mount(_ view: some View) -> NSWindow {
+        NSApplication.shared.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+        let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 650, height: 760),
+                              styleMask: .borderless, backing: .buffered, defer: false)
+        window.contentView = NSHostingView(rootView: view)
+        return window
+    }
+
     @Test func workflowHistoryKeepsThePageWhenReturningFromAnEarlierRun() async throws {
         let primary = RunId(rawValue: "run_00000000000000000000000000000001")
         let earlier = RunId(rawValue: "run_00000000000000000000000000000002")
+        let outage = CheckoutOutage()
         let query = RegistryQuery(serve: { read in
+            try await outage.read(read)
             switch read {
             case .runLs(work: Fixture.work, machine: Fixture.machine, after: nil, limit: 20):
                 return ReadOutput("""
-                {"entries":[{"run_id":"\(primary.rawValue)","state":"waiting","sentence":"Duplicate primary"}],
+                {"entries":[{"run_id":"\(primary.rawValue)","state":"waiting","sentence":"Duplicate primary"},
+                            {"run_id":"run_00000000000000000000000000000003","state":"ended","sentence":"Previous run"}],
                  "next":"\(primary.rawValue)"}
                 """)
             case .runLs(work: Fixture.work, machine: Fixture.machine, after: primary, limit: 20):
@@ -181,14 +312,17 @@ struct WorkCompanionTests {
             default: throw RegistryQueryError("Unexpected history read \(read)")
             }
         })
-        NSApplication.shared.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
-        let host = NSHostingView(rootView: WorkflowHistory(query: query, work: Fixture.work,
+        let window = mount(WorkflowHistory(query: query, work: Fixture.work,
             machine: Fixture.machine, primary: primary) { Text("Current") } steps: { Text(verbatim: "Details for \($0.status.id.rawValue)") })
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 500, height: 650),
-                              styleMask: .borderless, backing: .buffered, defer: false)
-        window.contentView = host
         defer { window.contentView = nil }
+        let host = try #require(window.contentView)
+        try await host.waitForAX("Previous run")
+        await outage.fail(.history)
         try await host.pressAX("Show more")
+        try await host.waitForAX("History unavailable")
+        #expect(host.axElement("Previous run") != nil)
+        await outage.fail(nil)
+        try await host.pressAX("Retry")
         #expect(host.axElement("Duplicate primary") == nil)
         try await host.pressAX("The one-off Flow finished.")
         try await host.waitForAX("Details for \(earlier.rawValue)")
@@ -234,6 +368,20 @@ struct WorkCompanionTests {
         #expect(TaskFileInventory.compiledPages([path, "plan.md", "raw.page.html", path, "../outside.html", "b.html"]) == [path, "b.html"])
         #expect(WorkPagesView.baseURL(machine: "remote", local: "here", directory: "/repo", path: path) == nil)
         #expect(WorkPagesView.baseURL(machine: "here", local: "here", directory: "/repo", path: path)?.isFileURL == true)
+    }
+}
+
+private actor CheckoutOutage {
+    enum Request { case changes, patch, file, folder, history }
+    private var failed: Request?
+    func fail(_ request: Request?) { failed = request }
+    func read(_ read: ServedRead) throws {
+        switch (failed, read) {
+        case (.changes, .workChanges), (.patch, .workDiff), (.file, .workspaceFileRead),
+             (.folder, .workspaceFilesLs), (.history, .runLs):
+            throw RegistryQueryError("Offline")
+        default: break
+        }
     }
 }
 

@@ -226,15 +226,10 @@ struct SessionTranscriptStoreTests {
         let (live, frames) = AsyncThrowingStream<Data, any Error>.makeStream()
         let (waking, afterWake) = AsyncThrowingStream<Data, any Error>.makeStream()
         let subscriptions = Mutex(0)
-        let reconnect = Mutex<(@Sendable () async -> Void)?>(nil)
-        let checkpoint = Mutex<Int?>(nil)
         let store = makeStore(registry(subscribe: { _ in
             let index = subscriptions.withLock { $0 += 1; return $0 }
             return LineSubscription(lines: index == 1 ? live : waking,
-                                    checkpoint: { number in checkpoint.withLock { $0 = number } },
-                                    cancel: {}, unreadable: { nil }, onReconnect: { notify in
-                reconnect.withLock { $0 = notify }
-            })
+                                    checkpoint: { _ in }, cancel: {}, unreadable: { nil })
         }))
         let host = UUID()
         store.activate(host)
@@ -247,13 +242,10 @@ struct SessionTranscriptStoreTests {
         #expect(store.model.lastSeenKey == key(1))
         #expect(store.model.catchUpDigest == nil)
 
-        let recovered = try frame(page(items: [message(2, "Live"), message(3, "Reconnected")]), answers: 1)
-        let notify = try #require(reconnect.withLock { $0 })
-        await notify()
-        #expect(checkpoint.withLock { $0 } == 1)
-        #expect(store.model.reading.current == nil)
-        frames.yield(try frame(page(items: [message(99, "Queued before reconnect")])))
-        frames.yield(recovered)
+        frames.yield(outage)
+        try await eventually { store.model.reading.current == nil }
+        #expect(store.model.latestKey == key(2))
+        frames.yield(try frame(page(items: [message(2, "Live"), message(3, "Reconnected")])))
         try await eventually { store.model.reading.current != nil }
         #expect(store.model.catchUpDigest?.anchor == key(2))
         #expect(store.model.catchUpDigest?.label.hasSuffix("1 transcript item arrived.") == true)
@@ -292,7 +284,7 @@ struct SessionTranscriptStoreTests {
         frames.yield(try frame(page(items: [message(1, "Read"), message(2, "Intermediate")])))
         frames.yield(try frame(page(items: [message(1, "Read"), message(3, "Newest")])))
         if linkLost {
-            frames.yield(Data(#"{"answers":null,"unavailable":"Machine unreachable","body":null,"read_at":null}"#.utf8))
+            frames.yield(outage)
         }
         // The stream asks for another line only after applying or parking each
         // preceding frame. No timing assumption about transcript decoding.
@@ -360,7 +352,7 @@ struct SessionTranscriptStoreTests {
         #expect(store.model.receivedAt == readAt)
         #expect(store.model.canSubmit)
 
-        frames.yield(Data(#"{"answers":null,"unavailable":"Machine unreachable","body":null,"read_at":null}"#.utf8))
+        frames.yield(outage)
         try await eventually { store.model.reading.failure == "Machine unreachable" }
         #expect(store.model.reading.value == settled)
         #expect(store.model.receivedAt == readAt)
@@ -462,12 +454,10 @@ struct SessionTranscriptStoreTests {
         let reading = try loadSteerReading()
         let delivered = try reading.decode(Steer.self)
         let operations = Mutex<[String]>([])
-        let reconnect = Mutex<(@Sendable () async -> Void)?>(nil)
         let deliveryClosed = Mutex(false)
         let query = registry(subscribe: { read in
             if read == .sessionTranscript(id: Self.session, task: Self.task, before: nil) {
-                return LineSubscription(lines: stream, checkpoint: { _ in }, cancel: {}, unreadable: { nil },
-                                        onReconnect: { notify in reconnect.withLock { $0 = notify } })
+                return LineSubscription(lines: stream, checkpoint: { _ in }, cancel: {}, unreadable: { nil })
             }
             #expect(read == .steerGet(steer: receipt.steerID, task: Self.task))
             return LineSubscription(lines: delivery, checkpoint: { _ in }, cancel: {
@@ -511,10 +501,10 @@ struct SessionTranscriptStoreTests {
         }
         #expect(store.model.draft.isEmpty)
         store.model.draft = "Next, check the third case"
-        let notify = try #require(reconnect.withLock { $0 })
-        await notify()
+        frames.yield(outage)
+        try await eventually { store.model.reading.current == nil }
         #expect(!store.model.canResend(submission))
-        frames.yield(try frame(page(items: [message(2, "After the lost reply")]), answers: 1))
+        frames.yield(try frame(page(items: [message(2, "After the lost reply")])))
         try await eventually { store.model.reading.current?.turns.first?.items.first?.key == key(2) }
         #expect(operations.withLock { $0 } == [submission.id])
 
@@ -677,8 +667,12 @@ struct SessionTranscriptStoreTests {
         return RegistryQuery(serve: serve, change: change, subscribeRead: transcriptReads)
     }
 
-    private func frame(_ body: Data, answers: Int? = nil) -> Data {
-        Data("{\"answers\":\(answers.map(String.init) ?? "null"),\"unavailable\":null,\"body\":\(String(decoding: body, as: UTF8.self)),\"read_at\":null}".utf8)
+    private var outage: Data {
+        Data(#"{"answers":null,"unavailable":"Machine unreachable","body":null,"read_at":null}"#.utf8)
+    }
+
+    private func frame(_ body: Data) -> Data {
+        Data("{\"answers\":null,\"unavailable\":null,\"body\":\(String(decoding: body, as: UTF8.self)),\"read_at\":null}".utf8)
     }
 
     private func page(gen: String = "gen", thread: String = "thread", older: String? = nil,

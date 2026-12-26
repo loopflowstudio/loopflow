@@ -47,7 +47,7 @@ struct WorkCanvasIdentityTests {
         func canvas(_ layout: CanvasLayout) -> some View {
             WorkCanvasHost(mountedPanes: [id], frames: layout.frames[.shell].map { [id: $0] } ?? [:],
                            dividers: layout.dividers, resize: { _, _ in }) { _, visible in
-                GhosttyTerminalView(workingDirectory: NSTemporaryDirectory(), argv: ["/bin/cat"],
+                GhosttyTerminalView(attachment: echoingAttachment,
                                     terminal: id, surfacePool: pool, isFocused: visible)
             }
         }

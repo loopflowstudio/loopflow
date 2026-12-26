@@ -41,6 +41,22 @@ struct ServerConnectionTests {
         #expect(connection.reading.state == .ended)
     }
 
+    @Test func relayExitAllowsOnlyItsFinalReasonThrough() async throws {
+        let connection = ServerConnection()
+        defer { connection.stop() }
+        var states: [ServerConnectionReading.State] = []
+        try connection.start { states.append($0.state) }
+        let relay = try Relay(connection)
+        connection.relayExited()
+        #expect(connection.reading.title == "Terminal disconnected.")
+        #expect(!connection.canRetry)
+        try relay.publish(generation: 1, state: "connected")
+        try relay.publish(generation: 1, state: "ended", nativeReady: false)
+        try await wait { connection.reading.state == .ended }
+        #expect(states == [.connecting, .unavailable, .ended])
+        #expect(connection.reading.title == "Session ended.")
+    }
+
     @Test func openingWaitsForNativeReadinessAndRecoversInPlace() async throws {
         let connection = ServerConnection()
         defer { connection.stop() }
@@ -83,6 +99,23 @@ struct ServerConnectionTests {
         try relay?.publish(generation: 2, state: "connected")
         try await wait { connection.reading.acceptsInput }
         #expect(connection.reading.generation == 2)
+    }
+
+    @Test func replacementSocketMustOfferRetryBeforeReceivingIt() async throws {
+        let connection = ServerConnection()
+        defer { connection.stop() }
+        try connection.start { _ in }
+        let first = try Relay(connection)
+        try first.publish(generation: 1, state: "unavailable")
+        try await wait { connection.canRetry }
+        let next = try Relay(connection)
+        try await wait { connection.reading.title == "Connection status unavailable. Input paused." }
+        #expect(!connection.canRetry)
+        connection.retry()
+        try next.publish(generation: 2, state: "connected")
+        try await wait { connection.reading.acceptsInput }
+        #expect(try next.pendingAction() == nil)
+        withExtendedLifetime(first) {}
     }
 
     @Test func fragmentedReadingsWaitAndMalformedReadingsRevokeInput() async throws {
@@ -140,13 +173,14 @@ struct ServerConnectionTests {
         }
     }
 
-    private final class Relay {
+    final class Relay {
         let fd: Int32
-        @MainActor init(_ connection: ServerConnection) throws {
+        @MainActor convenience init(_ connection: ServerConnection) throws { try self.init(path: connection.path) }
+        init(path: String) throws {
             fd = socket(AF_UNIX, SOCK_STREAM, 0)
             var address = sockaddr_un()
             address.sun_family = sa_family_t(AF_UNIX)
-            withUnsafeMutableBytes(of: &address.sun_path) { $0.copyBytes(from: connection.path.utf8) }
+            withUnsafeMutableBytes(of: &address.sun_path) { $0.copyBytes(from: path.utf8) }
             let result = withUnsafePointer(to: &address) {
                 $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
                     Darwin.connect(fd, $0, socklen_t(MemoryLayout<sockaddr_un>.size))

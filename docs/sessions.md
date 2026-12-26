@@ -161,9 +161,11 @@ lf resume LOO-12                   # terminal 1: agent is mid-turn
 lf install                         # terminal 2: upgrade lf
 ```
 
-The agent keeps streaming. Your terminal pauses briefly (Desktop shows
-**Reconnecting…**) while `lf install` swaps the server, then continues right
-where it left off with everything printed in the meantime. Nothing is resent.
+The agent keeps streaming. Your terminal pauses briefly (Desktop **TUI** and
+**Shell** panes show **Reconnecting…** over the current screen) while
+`lf install` swaps the server, then continues right where it left off with
+everything printed in the meantime—preserving scrollback position, selection,
+and focus. Nothing is resent.
 
 This works because work sessions run inside a separate `lf holder run` process
 beside the server. `lf install` restarts the server and never restarts a
@@ -624,22 +626,21 @@ Switching back to **Chat** detaches Desktop's terminal viewer while keeping your
 draft intact so an idle provider can shut down on schedule
 ([Chat and TUI in a Session pane](surfaces.md#chat-and-tui-in-a-session-pane)).
 
-While a repository window connects, an empty pane shows a spinner after a short
-delay. Refreshing a pane with saved output keeps the scrollback visible and
-shows progress in the strip. You can type when the provider is ready.
-
-If the connection drops, the last screen stays visible. The message over the
-terminal tells you how to continue.
+An empty pane shows a spinner after a short delay. An open **TUI** or
+**Shell** keeps its screen, selection, and focus through a connection loss.
+You can still [scroll, find, and copy](surfaces.md#copy-in-terminal-panes).
+The bar disappears when the terminal is live again.
 
 | Message | What to do |
 |---|---|
-| **Reconnecting…** | Leave the pane open. If the provider is still running, your draft survives and buffered output catches up. |
-| **Session unavailable** or a relay error | Click **Retry connection** to reconnect through the relay. |
-| **Connection status unavailable** | Open the pane title menu and click **Refresh session** to reopen the viewer. |
-| **Session ended** or a specific close reason | Read the reason. Open the pane title menu and use **Refresh session** to reopen the conversation. |
+| **Reconnecting…** | Leave the pane open. Desktop catches up on buffered output automatically. |
+| **Session unavailable** or **Shell unavailable** | Click **Retry connection** to try the same terminal again. |
+| **Session ended.** or **Shell ended** | Copy what you need from the final screen. Switch to **Chat** or leave the Session pane to release it. In Shell, **New shell** replaces only the ended tab. |
+| **Terminal disconnected.** or **Connection status unavailable** | The process may still be running. In Shell, click **Reattach**. In a Session, switch to **Chat** or use **Open in…**. |
 
-Retry and refresh leave Flows running and never replay keystrokes.
-See [Connect clients](server.md) for server recovery.
+Retry and reattach leave running Flows and providers untouched and never replay
+keystrokes. See [Keep reading through a reconnect](surfaces.md#keep-reading-through-a-reconnect)
+for Chat and Companion panes.
 
 Interactive Sessions keep provider auth or capacity refusals visible and never
 auto-retry; resolve the login or switch harnesses with `-a` on `lf resume`.

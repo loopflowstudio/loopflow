@@ -5,13 +5,54 @@ use std::os::fd::{AsRawFd, FromRawFd};
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
 use std::process::Stdio;
-use std::sync::mpsc;
+use std::sync::{mpsc, Arc};
 use std::time::{Duration, Instant};
 
 use anyhow::Result;
+use loopflow_model::id::{LfSessionId, TerminalId};
+use loopflow_storage::sqlite::provider_transitions::{ProviderTransition, TransitionKind};
 use serde::{Deserialize, Serialize};
 
 const MAX_ATTEMPTS: u32 = 8;
+
+/// A new ticket can only attach the original owner. None confirms its exit.
+type Attach = Arc<dyn Fn() -> Result<Option<UnixStream>> + Send + Sync>;
+
+#[derive(Clone)]
+pub(super) enum Connector {
+    Local(TerminalId, LfSessionId),
+    Remote(Attach),
+    Shell(Attach),
+}
+
+impl Connector {
+    fn attach(&self) -> Result<Option<(UnixStream, Option<ProviderTransition>)>> {
+        match self {
+            Self::Local(terminal, session) => {
+                let socket = super::registry::connect(terminal)?;
+                Ok(Some((socket, current_transition(session))))
+            }
+            Self::Remote(attach) | Self::Shell(attach) => {
+                Ok(attach()?.map(|socket| (socket, None)))
+            }
+        }
+    }
+
+    pub fn shell(&self) -> bool {
+        matches!(self, Self::Shell(_))
+    }
+}
+
+// Presentation cannot prevent the terminal from reconnecting.
+fn current_transition(session: &LfSessionId) -> Option<ProviderTransition> {
+    let store = crate::store::read_existing_registry().ok()??;
+    let current = store.sqlite.session_attachment(session.as_str()).ok()??;
+    store
+        .sqlite
+        .provider_transition(session.as_str())
+        .ok()?
+        .filter(|transition| transition.to_agent_process == current.agent_process_id)
+}
 
 #[derive(Debug)]
 pub struct Status {
@@ -32,7 +73,7 @@ struct Reading {
     state: &'static str,
     native_ready: bool,
     message: Option<String>,
-    transition: Option<loopflow_storage::sqlite::provider_transitions::ProviderTransition>,
+    transition: Option<ProviderTransition>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -189,7 +230,8 @@ impl Status {
         self.publish("connecting", Some(message));
     }
 
-    pub fn connected(&mut self) {
+    pub fn connected(&mut self, shell: bool) {
+        self.reading.native_ready = shell;
         self.connected_once = true;
         self.attempts = 0;
         self.publish("connected", None);
@@ -212,10 +254,9 @@ impl Status {
 
     /// Returns the bridge and whether it is a recovery: connection failure
     /// consumed the first attempt.
-    pub fn connect(
+    pub(super) fn connect(
         &mut self,
-        terminal: &loopflow_model::id::TerminalId,
-        session: &loopflow_model::id::LfSessionId,
+        connector: &Connector,
         initial: bool,
         input: &mut super::RelayInput,
     ) -> Result<Option<(UnixStream, bool)>> {
@@ -263,67 +304,54 @@ impl Status {
                         return Ok(None);
                     }
                 }
-                let (terminal, session) = (terminal.clone(), session.clone());
+                let route = connector.clone();
                 let (send, receive) = mpsc::sync_channel(1);
                 std::thread::spawn(move || {
-                    let result = super::registry::connect(&terminal);
-                    // Presentation cannot prevent the terminal from reconnecting.
-                    let transition = crate::store::read_existing_registry()
-                        .ok()
-                        .flatten()
-                        .and_then(|store| {
-                            let current = store
-                                .sqlite
-                                .session_attachment(session.as_str())
-                                .ok()
-                                .flatten()?;
-                            store
-                                .sqlite
-                                .provider_transition(session.as_str())
-                                .ok()
-                                .flatten()
-                                .filter(|transition| {
-                                    transition.to_agent_process == current.agent_process_id
-                                })
-                        });
-                    let _ = send.send((result, transition));
+                    let _ = send.send(route.attach());
                 });
-                loop {
+                let result = loop {
                     if !self.wait(Duration::from_millis(50))? {
                         return Ok(None);
                     }
                     match receive.try_recv() {
-                        Ok((Ok(socket), mut transition)) => {
-                            if let Some(next) = transition.as_mut() {
-                                if self.reading.transition.as_ref().is_some_and(|old| {
-                                    old.to_agent_process == next.to_agent_process
-                                        && old.to_provider_session == next.to_provider_session
-                                }) {
-                                    next.kind = loopflow_storage::sqlite::provider_transitions::TransitionKind::Retained;
-                                }
-                            }
-                            self.reading.transition = transition;
-                            return Ok(Some((socket, recovered)));
-                        }
-                        Ok((Err(error), _)) => {
-                            recovered = true;
-                            reason = error.to_string();
-                            break;
-                        }
-                        Err(mpsc::TryRecvError::Empty) => {}
+                        Ok(result) => break result,
+                        Err(mpsc::TryRecvError::Empty) => continue,
                         Err(mpsc::TryRecvError::Disconnected) => {
-                            recovered = true;
-                            reason = "Connection worker stopped".into();
-                            break;
+                            break Err(anyhow::anyhow!("Connection worker stopped"));
                         }
                     }
+                };
+                let (socket, mut transition) = match result {
+                    Ok(Some(attached)) => attached,
+                    Ok(None) => {
+                        self.ended(connector.shell().then_some("Shell ended"));
+                        return Ok(None);
+                    }
+                    Err(error) => {
+                        recovered = true;
+                        reason = error.to_string();
+                        continue;
+                    }
+                };
+                if let (Some(old), Some(next)) = (&self.reading.transition, &mut transition) {
+                    if old.to_agent_process == next.to_agent_process
+                        && old.to_provider_session == next.to_provider_session
+                    {
+                        next.kind = TransitionKind::Retained;
+                    }
                 }
+                self.reading.transition = transition;
+                return Ok(Some((socket, recovered)));
             }
             let setup = setup_error
                 .as_ref()
                 .map(|error| format!("Initial setup failed: {error}. "))
                 .unwrap_or_default();
-            let message = format!("Session unavailable. Last screen is stale. {setup}{reason}. Check the selected Loopflow installation and Background Items, then Retry. Retry only reconnects. No provider was restarted.");
+            let message = if connector.shell() {
+                format!("Shell unavailable. Last screen is stale. {reason}. Retry only reconnects.")
+            } else {
+                format!("Session unavailable. Last screen is stale. {setup}{reason}. Check the selected Loopflow installation and Background Items, then Retry. Retry only reconnects. No provider was restarted.")
+            };
             self.publish("unavailable", Some(&message));
             loop {
                 if !self.wait(Duration::from_millis(100))? {

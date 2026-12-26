@@ -393,7 +393,8 @@ beside your conversation.
   **⌘J** brings Shell forward in a narrow or zoomed window. When Shell is
   visible, **⌘J** hides it and keeps it running. Closing the last tab removes
   the dock. Desktop remembers tabs per Workspace. **New shell** replaces
-  an ended tab in place.
+  an ended tab in place. To reconnect to a running shell after losing its
+  viewer, choose **Reattach**.
 - **Session panes.** At rest, a Work shows one primary Session pane in
   [**Chat**](#chat-and-tui-in-a-session-pane) beside **Companion** (never
   auto-stacking multiple chats). Only the focused pane lifts onto the lit stage
@@ -401,10 +402,11 @@ beside your conversation.
   to switch or choose **Open beside** to split a second Session horizontally.
   The pane header holds the **Chat │ TUI** switch and `…` for **Activity**,
   **Live tail**, viewer details, and opening a terminal in Ghostty, Herdr, or
-  Rex. Use **Zoom** (**⇧⌘↩**) to expand one pane across the canvas. Switching Work
-  or returning to **Chat** detaches the Session viewer. Desktop retries a
-  transient attachment failure once. Quitting Desktop leaves Sessions on their
-  Machines so they enter
+  Rex. When another viewer joins, `Sized by … · N views` shows who sets the
+  terminal size. Focus Desktop’s terminal to set it here again.
+  Use **Zoom** (**⇧⌘↩**) to expand one pane across the
+  canvas. Switching Work or returning to **Chat** detaches the Session viewer.
+  Quitting Desktop leaves Sessions on their Machines so they enter
   [idle shutdown](sessions.md#idle-shutdown-and-resident-cap) once unviewed and
   idle.
 - **Answer and Steer.** One Checkpoint card owns answering across Chat,
@@ -800,7 +802,7 @@ ends.
 | Ended headless Session | **Ended · read-only** footer, with `This Session ended with no recorded messages.` if the ended transcript is empty; prior receipts stay visible |
 | Transcript source missing or expired | **N recorded turns** with the Machine's reason |
 | Transcript unreadable while the Machine answers | Last good rows with **Retry**. The composer stays available while active |
-| Stream disconnects or Machine unreachable | Last good rows stay visible with their time and the live tail clears. The draft is kept and **Retry** reconnects. Steering is disabled. A recorded **Ended** state stays visible |
+| Stream disconnects or Machine unreachable | **As of** marks the last good rows. The live tail clears and steering pauses. You can keep editing your draft. Desktop reconnects automatically or you can click **Retry**. A recorded **Ended** state stays visible |
 | Returned after disconnect or Mac sleep | One quiet catch-up hairline summarizing new turns, commands, edits, and failures (silent if nothing landed) |
 | Opening a Session on another Machine (before first live reading) | The cached transcript appears under **Waking Machine…**. With no cache, the notice appears in the empty canvas. **Hold** queues one message to send on the first live reading. **Cancel** returns the text and attachments to the composer. After 30 seconds, **Machine is still waking** offers **Try again** and keeps the message held. If the read fails, the message returns to the composer and the stale notice offers **Retry**. Pasting or dropping an image during the wait asks you to wait for the Machine to wake |
 | Task runs on another Machine | Live transcript, cached instant open, live tail, paging, `@file` completion, image paste and drop (up to 20 MiB), steers, drafts, and reading handoffs follow the Task to its Machine. Use **⌘J** for a remote Workspace shell. **TUI** stays one toggle away for interactive Sessions |
@@ -831,10 +833,15 @@ tabs in the viewing multiplexer. `lf page show` opens pages in the browser.
 
 In a Session TUI or Shell pane, **⌘C** copies the terminal's selection
 (text or a Shell command block) to this Mac, even while the terminal is
-paused or reconnecting. **Shift-drag** selects text in the terminal even
-when a program captures the mouse.
+paused, reconnecting, or ended. **Shift-drag** selects text in the terminal
+even when a program captures the mouse.
 
-If the terminal has no selection, Desktop forwards **⌘C** to programs that
+While a terminal is paused or ended, `⇧PageUp` and `⇧PageDown` scroll by a
+page or extend an active selection. **⌘Home**, **⌘End**, **⌘A** Select All,
+**⌘F** Find, **⌘E** Use Selection for Find, and **⌘-click** links keep working.
+Desktop discards typing, paste, and IME input so nothing replays on reconnect.
+
+When input is live and nothing is selected, Desktop forwards **⌘C** to programs that
 capture the mouse and use the Kitty keyboard protocol. In Codex, drag across
 a reply and press **⌘C**. Codex confirms with `Copied N chars to host`.
 Desktop ignores personal Ghostty `super+c` bindings and skips forwarding if
@@ -843,6 +850,23 @@ a modifier remap changes the shortcut, so Copy never sends `Ctrl+C`.
 **For Sessions on another Machine**, programs that don't send OSC 52 can
 confirm a copy without updating this Mac's clipboard. Use **Shift-drag**
 then **⌘C** to copy directly to this Mac.
+
+### Keep reading through a reconnect
+
+If the server restarts or a Machine goes offline, Desktop keeps your selected
+Work, Session, **Chat** or **TUI** mode, and keyboard focus.
+
+- **TUI** and **Shell** show **Reconnecting…** over the current screen. You
+  can keep reading and copying. When the same terminal reconnects, buffered
+  output arrives without moving your place in scrollback or clearing your
+  selection.
+- **Chat** keeps your transcript visible. You can edit your draft, including
+  quotes and file references, while you wait to send it.
+- **Changes**, **Files**, **Workflow**, and **Pages** keep the last content
+  they loaded. If a refresh fails, use **Retry** above the content.
+
+If automatic retries stop or the process exits, see
+[Desktop reconnect](sessions.md#name-bind-and-desktop-reconnect).
 
 ### Changes show at once
 

@@ -1291,7 +1291,7 @@ fn parent_scope(parent: &WorkId) -> anyhow::Result<ParentScope> {
         SteerOwner::Wave(id) => {
             let wave = store.get_wave(&id)?.ok_or_else(missing)?;
             ParentScope {
-                directory: checkout(&wave.repo().to_string())?,
+                directory: checkout(wave.repo())?,
                 wave: Some(wave.slug().to_string()),
                 parent: None,
             }

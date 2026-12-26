@@ -79,10 +79,6 @@ def mix(a, b, amount):
     return hexs(tuple(x * (1 - amount) + y * amount for x, y in zip(rgb(a), rgb(b))))
 
 
-def over(fg, alpha, bg):
-    return mix(bg, fg, alpha)
-
-
 def ok(L, C, h):
     """OKLCH to sRGB hex, clipped to the gamut."""
     a, b = C * math.cos(math.radians(h)), C * math.sin(math.radians(h))
@@ -255,8 +251,8 @@ def generate(spec, dark):
     opacity = 0.12 if dark else 0.13
     grounds = ladder + [desk]
     text = readable(ok(*spec["text"]), grounds, dark, ratio)
-    selection = [over(text, opacity, base) for base in (desk, stage)]
-    insets = [over(text, amount, stage) for amount in (0.05, 0.085)]
+    selection = [mix(base, text, opacity) for base in (desk, stage)]
+    insets = [mix(stage, text, amount) for amount in (0.05, 0.085)]
 
     tL, tC, th = spec["text"]
     secondary = readable(ok(spec.get("secondary_L", 0.82 if dark else 0.40), tC * 0.8, th),
@@ -307,6 +303,18 @@ def generate(spec, dark):
         "work-selected-fill": selected, "work-selected-text": sel_text, "work-selected-secondary-text": sel_secondary,
         "selection-fill": text,
     }
+
+    def diff_fill(seed):
+        highlight = stage
+        for percent in range(1, 101):
+            candidate = mix(stage, seed, percent / 100)
+            if min(cr(text, candidate), cr(secondary, candidate)) < ratio + 0.02:
+                break
+            highlight = candidate
+            if cr(stage, highlight) >= 1.8:
+                break
+        return highlight
+
     for status, hue_name in STATUS_HUE.items():
         c = spec["status_c"] * (2.4 if spec.get("loud") == status else 1)
         if status == "working":
@@ -319,18 +327,10 @@ def generate(spec, dark):
             if cr(tone, tint) >= ratio + 0.02:
                 break
         roles[status + "-ink"], roles[status + "-fill"] = tone, tint
-
-        # Share the hue seed, but fit the opaque highlight to the diff's own inks.
-        if status in ("success", "failure"):
-            highlight = stage
-            for percent in range(1, 101):
-                candidate = mix(stage, seed, percent / 100)
-                if min(cr(text, candidate), cr(secondary, candidate)) < ratio + 0.02:
-                    break
-                highlight = candidate
-                if cr(stage, highlight) >= 1.8:
-                    break
-            roles["diff-added" if status == "success" else "diff-removed"] = highlight
+        if status == "success":
+            roles["diff-added"] = diff_fill(seed)
+        elif status == "failure":
+            roles["diff-removed"] = diff_fill(seed)
     roles["stopped-ink"] = secondary
     roles["stopped-fill"] = mix(bg, secondary, 0.1)
 

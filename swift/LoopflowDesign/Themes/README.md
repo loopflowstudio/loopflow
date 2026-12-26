@@ -60,9 +60,9 @@ the editor explains why and disables **Apply**.
 ## Derived app roles
 
 `GhosttyThemeMapping` uses ANSI 4 for action, focus, and a muted Working color,
-3 for Waiting, 1 for failure and removed diffs, 2 for success and added diffs,
-and 5 for Available. Available status text uses secondary text with no dot. The
-ready bell uses `loopflow-available-ink`.
+3 for Waiting, 1 for failure, 2 for success, and 5 for Available. Available
+status text uses secondary text with no dot. The ready bell uses
+`loopflow-available-ink`.
 
 Selected Work rows mix the stage toward white or black, targeting 3:1 contrast
 with the focus ring and 1.25:1 with the surrounding surface. Body text also
@@ -74,29 +74,20 @@ key and omits it on export.
 
 ## Diff highlights
 
-`loopflow-diff-added` and `loopflow-diff-removed` tint changed lines at 45%
-opacity. In chat, changed words use the full, opaque fill. Selecting a line
-replaces the line tint and keeps the word highlights. Diff text stays in
-`loopflow-text`. Gutter markers and diff-card line numbers use
-`loopflow-text-secondary`.
-
-In Loopflow Light, set **Diffs → Added** to `#b8d4f0` in Desktop’s theme
-editor to make additions blue while keeping status marks green. You can
-also set these colors in `~/.lf/themes/<name>`.
+In Loopflow Light, set **Diffs → Added** to `#b8d4f0` to turn additions
+blue while keeping status marks green. You can also set the fills in
+`~/.lf/themes/<name>`.
 
 ```text
 loopflow-diff-added = #b8d4f0
 loopflow-diff-removed = #fcc1ba
 ```
 
-Both `loopflow-text` and `loopflow-text-secondary` must hold at least 4.5:1
-contrast on each diff fill. Otherwise the editor names the fill to change
-and disables **Apply**.
+Changed lines use 45% opacity. In chat, changed words keep the opaque fill
+even when selection replaces the line tint. Body text (`loopflow-text`) and
+gutter markers (`loopflow-text-secondary`) both need 4.5:1 contrast on each
+fill. The editor names any failing fill and disables **Apply**.
 
-When a file omits either key (including Ghostty imports and older personal
-themes), Desktop derives it from ANSI 2 (`diff-added`) or ANSI 1
-(`diff-removed`), walking from the stage toward a muted seed up to 1.5:1
-contrast against the stage while keeping `loopflow-text` and
-`loopflow-text-secondary` at 4.5:1 or higher. Ghostty imports may adjust
-derived app text to make room for the fills; explicit `loopflow-text` and
-`loopflow-text-secondary` values stay as written.
+For missing keys, including in older themes, Desktop tints the stage toward
+muted ANSI 2 for additions or ANSI 1 for removals. It targets 1.5:1 against
+the stage while preserving text contrast. Only derived app text can move.

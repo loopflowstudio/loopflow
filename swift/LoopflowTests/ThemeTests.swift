@@ -135,14 +135,6 @@ struct ThemeTests {
             #expect(palette.accentHover != palette.accentPressed)
             if theme.isDark { #expect(palette.surfaceElement.luminance > palette.background.luminance) }
             checkCatalogueContrast(theme)
-            let minimum = theme.name.hasPrefix("Contrast") ? 7.0 : 4.5
-            for fill in [palette.diffAdded, palette.diffRemoved] {
-                let line = palette.stage.mixed(with: fill, amount: PaletteDefinition.diffLineOpacity)
-                #expect(fill.contrast(palette.stage) >= 1.5, "\(theme.name)")
-                #expect(fill.contrast(line) >= 1.25, "\(theme.name)")
-                #expect(palette.text.contrast(fill) >= minimum, "\(theme.name)")
-                #expect(palette.textSecondary.contrast(fill) >= minimum, "\(theme.name)")
-            }
         }
     }
 
@@ -199,11 +191,11 @@ struct ThemeTests {
     @Test func explicitDiffFillBlocksApplyUntilBothInksRead() throws {
         let store = AppearanceStore(paths: .temporary(), systemDark: false)
         try store.importTheme("background=ffffff\nforeground=000000\nloopflow-diff-added=#808080")
-        #expect(store.selectedTheme.palette.definition.diffAdded.hex == 0x808080)
+        let before = store.selectedTheme.palette.definition
+        #expect(before.diffAdded.hex == 0x808080)
         #expect(!store.canApply)
         #expect(store.draftErrors.count == 1)
         #expect(store.draftErrors.first?.contains("App diff text requires 4.5:1 contrast on Added") == true)
-        let before = store.selectedTheme.palette.definition
         store.editTheme { palette, _ in palette.diffAdded = ThemeRGB(0xB8D4F0) }
         #expect(store.canApply)
         #expect(store.effectiveTheme.palette.definition.successTone == before.successTone)

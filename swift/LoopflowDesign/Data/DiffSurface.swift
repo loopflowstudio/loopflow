@@ -66,8 +66,8 @@ public struct DiffSurface: View {
     private func fill(_ row: Row, selected: Bool) -> Color {
         if selected { return palette.selectionFill }
         if row.isHunk { return palette.codeWell }
-        if row.old == nil { return palette.diffAddedLine }
-        if row.new == nil { return palette.diffRemovedLine }
+        if row.old == nil { return palette.diffAdded.line }
+        if row.new == nil { return palette.diffRemoved.line }
         return .clear
     }
 }

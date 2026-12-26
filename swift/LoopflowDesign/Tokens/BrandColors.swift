@@ -51,6 +51,11 @@ public struct ThemeTone: Equatable, Sendable {
     public var text: Color { ink }
 }
 
+public struct DiffHighlight: Sendable {
+    public let word: Color
+    public var line: Color { word.opacity(0.45) }
+}
+
 /// SwiftUI projection of a complete theme. Aliases deliberately share one role.
 public struct LoopflowPalette: Sendable {
     public let definition: PaletteDefinition
@@ -90,10 +95,8 @@ public struct LoopflowPalette: Sendable {
     public var failureTone: ThemeTone { definition.failureTone }
     public var successTone: ThemeTone { definition.successTone }
     public var stoppedTone: ThemeTone { definition.stoppedTone }
-    public var diffAdded: Color { definition.diffAdded.color }
-    public var diffRemoved: Color { definition.diffRemoved.color }
-    public var diffAddedLine: Color { diffAdded.opacity(PaletteDefinition.diffLineOpacity) }
-    public var diffRemovedLine: Color { diffRemoved.opacity(PaletteDefinition.diffLineOpacity) }
+    public var diffAdded: DiffHighlight { DiffHighlight(word: definition.diffAdded.color) }
+    public var diffRemoved: DiffHighlight { DiffHighlight(word: definition.diffRemoved.color) }
     public var working: Color { workingTone.ink }
     public var warning: Color { warningTone.ink }
     /// A conversation available for you to work in; never a warning.
@@ -127,7 +130,6 @@ extension PaletteDefinition {
     public var stage: ThemeRGB { isDark ? background : surface }
     public var stageUnfocused: ThemeRGB { stage.mixed(with: desk, amount: 0.5) }
     public static let selectedLineOpacity = 0.24
-    public static let diffLineOpacity = 0.45
     static let wellOpacity = 0.05
     static let requestOpacity = 0.085
 

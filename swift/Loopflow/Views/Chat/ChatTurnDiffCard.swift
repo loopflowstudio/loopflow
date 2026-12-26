@@ -257,29 +257,29 @@ struct ChatTurnDiffFile: View {
     }
 
     private func lineLabel(_ line: ReviewLine, segments: [ReviewSegment]?, selected: Bool) -> some View {
-        let (marker, wordFill, lineFill): (String, Color?, Color) = switch line.kind {
-        case .added: ("+", palette.diffAdded, palette.diffAddedLine)
-        case .removed: ("−", palette.diffRemoved, palette.diffRemovedLine)
-        case .context: (" ", nil, .clear)
+        let (marker, highlight): (String, DiffHighlight?) = switch line.kind {
+        case .added: ("+", palette.diffAdded)
+        case .removed: ("−", palette.diffRemoved)
+        case .context: (" ", nil)
         }
+        let fill = selected ? palette.keyboardFocus.opacity(PaletteDefinition.selectedLineOpacity) : highlight?.line ?? .clear
         return HStack(alignment: .firstTextBaseline, spacing: Spacing.xs) {
             Text(verbatim: line.old.map(String.init) ?? "").frame(minWidth: 28, alignment: .trailing)
             Text(verbatim: line.new.map(String.init) ?? "").frame(minWidth: 28, alignment: .trailing)
             Text(verbatim: marker)
                 .accessibilityHidden(true)
-            Text(colored(line, segments: segments, wordFill: wordFill))
+            Text(highlightedText(line, segments: segments, wordFill: highlight?.word))
                 .foregroundStyle(palette.text)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
         .font(Typography.mono)
         .foregroundStyle(palette.textSecondary)
         .padding(.vertical, Spacing.xxs)
-        .background(selected ? palette.keyboardFocus.opacity(PaletteDefinition.selectedLineOpacity) : lineFill,
-                    in: RoundedRectangle(cornerRadius: CornerRadius.row))
+        .background(fill, in: RoundedRectangle(cornerRadius: CornerRadius.row))
         .contentShape(Rectangle())
     }
 
-    private func colored(_ line: ReviewLine, segments: [ReviewSegment]?, wordFill: Color?) -> AttributedString {
+    private func highlightedText(_ line: ReviewLine, segments: [ReviewSegment]?, wordFill: Color?) -> AttributedString {
         if let cut = line.cut { return AttributedString(cut.shown + " …") }
         guard let segments, let wordFill else { return AttributedString(line.text.isEmpty ? " " : line.text) }
         var text = AttributedString()

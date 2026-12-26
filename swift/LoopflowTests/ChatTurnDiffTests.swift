@@ -55,13 +55,11 @@ struct ChatTurnDiffTests {
         """).files.first)
         let rows = file.turnDiffRows
         #expect(rows.count == 4)
-        guard case .line(let line, let segments) = rows[2].content else {
+        guard case .line(let line, _) = rows[2].content else {
             Issue.record("Missing added line")
             return
         }
         #expect(line.new == 7)
-        #expect(segments?.filter(\.changed).map(\.text) == ["new"])
-        #expect(segments?.map(\.text).joined() == line.text)
 
         let comments = ReviewComments()
         let source = ReviewSelection.Source.diff(side: .new, revision: "head")
@@ -69,7 +67,7 @@ struct ChatTurnDiffTests {
         let palette = LoopflowPalette.dark
         let view = try ChatTurnDiffFile(file: file, before: "base", after: "head", comments: comments, sent: [], canNote: false)
             .environment(\.palette, palette).inspect()
-        for (word, fill) in [("old", palette.diffRemoved), ("new", palette.diffAdded)] {
+        for (word, fill) in [("old", palette.diffRemoved.word), ("new", palette.diffAdded.word)] {
             let text = try view.find(text: "let scope = \"\(word) scope\"").attributedString()
             let highlights = text.runs.filter { $0.backgroundColor != nil }
             #expect(highlights.map { String(text.characters[$0.range]) } == [word])

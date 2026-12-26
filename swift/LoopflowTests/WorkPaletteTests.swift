@@ -11,7 +11,8 @@ struct WorkPaletteTests {
     @Test("Text and indicators retain contrast on actual composited surfaces", arguments: ThemeDefinition.builtins.map(\.id) + ["171924/CAD2EF", "FFF4DF/34291F", "330909/FFEEDD", "747474/FFFFFF", "888888/000000"])
     func contrast(theme: String) throws {
         let definition: ThemeDefinition
-        if let builtin = ThemeDefinition.builtins.first(where: { $0.id == theme }) { definition = builtin }
+        let builtin = ThemeDefinition.builtins.first { $0.id == theme }
+        if let builtin { definition = builtin }
         else {
             let pair = theme.split(separator: "/")
             definition = try ThemeFile.parse(Data("background=\(pair[0])\nforeground=\(pair[1])".utf8), name: theme).theme
@@ -53,16 +54,22 @@ struct WorkPaletteTests {
         }
         let stage = rgb(palette.stage, environment)
         let well = composite(rgb(palette.codeWell, environment), over: stage)
-        for (word, line) in [(palette.diffAdded, palette.diffAddedLine), (palette.diffRemoved, palette.diffRemovedLine)] {
-            let fill = rgb(word, environment)
-            #expect(fill[3] == 1)
+        let minimum = theme.hasPrefix("Contrast") ? 7.0 : 4.5
+        for highlight in [palette.diffAdded, palette.diffRemoved] {
+            let word = rgb(highlight.word, environment)
+            let line = rgb(highlight.line, environment)
+            let wash = composite(line, over: stage)
+            let cardWash = composite(line, over: well)
+            #expect(word[3] == 1)
+            if builtin != nil {
+                #expect(ratio(word, stage) >= 1.5, "\(theme): word on stage")
+                #expect(ratio(word, wash) >= 1.25, "\(theme): word on changed line")
+            }
             for ink in [palette.text, palette.textSecondary] {
                 let foreground = rgb(ink, environment)
-                #expect(ratio(foreground, fill) >= 4.5, "\(theme): \(ink) on highlighted word")
-                for base in [stage, well] {
-                    let wash = composite(rgb(line, environment), over: base)
-                    #expect(ratio(foreground, wash) >= 4.5, "\(theme): \(ink) on changed line")
-                }
+                #expect(ratio(foreground, word) >= minimum, "\(theme): \(ink) on highlighted word")
+                #expect(ratio(foreground, wash) >= 4.5, "\(theme): \(ink) on changed line")
+                #expect(ratio(foreground, cardWash) >= 4.5, "\(theme): \(ink) on diff card")
             }
         }
         for tint in [palette.commandBarBase, palette.requestTint, palette.codeWell] {

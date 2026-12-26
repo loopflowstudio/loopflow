@@ -69,15 +69,15 @@ enum GhosttyThemeMapping {
         // missing fills to the final inks after applying any explicit colors.
         let diffAdded = diffFill(seed: indexed[2], stage: stage, inks: [textEnd])
         let diffRemoved = diffFill(seed: indexed[1], stage: stage, inks: [textEnd])
-        let diffFills = [diffAdded, diffRemoved]
+        let textGrounds = grounds + [diffAdded, diffRemoved]
         let foreground = quiet(ink, retaining: 0.15)
         let overlays = stageGrounds.map { $0.mixed(with: textEnd, amount: opacity) }
-        let text = foreground.readable(on: grounds + overlays + [selectedLine] + diffFills, dark: lightInk)
+        let text = foreground.readable(on: textGrounds + overlays + [selectedLine], dark: lightInk)
         let selected = stageGrounds.map { $0.mixed(with: text, amount: opacity) }
         let insets = [PaletteDefinition.wellOpacity, PaletteDefinition.requestOpacity].map {
             stage.mixed(with: text, amount: $0)
         }
-        let secondary = foreground.mixed(with: background, amount: 0.22).readable(on: grounds + selected + diffFills, dark: lightInk)
+        let secondary = foreground.mixed(with: background, amount: 0.22).readable(on: textGrounds + selected, dark: lightInk)
         let tertiary = foreground.mixed(with: background, amount: 0.38).readable(on: grounds + insets, dark: lightInk)
         // A solid control needs its own ramp; readable accent text is not its fill.
         let accentText = ThemeRGB(0xFAF8F5)

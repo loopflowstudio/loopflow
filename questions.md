@@ -15,3 +15,5 @@ Updated during kickoff on 2026-12-25 after code and runtime probes. Questions 3,
 6. **Desktop persistent line watches signal an outage in-band only**; `SessionTranscriptStore.reconnecting` is deleted rather than guarded. Rests on the ordering test in Pass 1; if it fails, keep the handler with the idempotence guard.
 
 7. Pass 2 follows docs/sessions.md for Session exits. Keep the screen and use the existing Chat switch to leave. There is no Session reopen action, and executing a fresh Session open could restart a provider. Shell gets New shell or Reattach. Rust supplies shell-specific status messages. Treat only an owner-specific not-found as ended, since a missing peer route does not establish an exit.
+
+8. With no selection, Shift–Page Up/Down scrolls while input is paused. With a selection it keeps Ghostty's existing adjust_selection binding. Connected key routing stays unchanged.

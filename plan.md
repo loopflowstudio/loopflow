@@ -116,19 +116,7 @@ Pass 1 complete at `a698a27e7` — mounted Workspace TUI retains surface and foc
 
 Pass 2 complete at `37c3034c9` and `9307c8ad6` — Shell and remote Session tickets reconnect to the same owner, and Ghostty retains exited screens. Four Rust tests and focused native Swift checks passed, including both Kitty modes and block copy. The exited key bypass is gone. Session exit stays actionless as documented. Shell offers Reattach on relay or status loss and New shell on confirmed end. Use `ServerConnectionTests.Relay(path:)` for controlled readings. Ghostty copy feedback requires a visible surface even in offscreen tests.
 
-### Pass 3 — Paused/ended keyboard reading & Companion/File panes keep last good content
-- `GhosttyMetalView.performKeyEquivalent` & `keyDown`:
-  - While `!connectionAcceptsInput`, allow `event.hasGhosttyBinding(in: surface)` to dispatch to `ghostty_surface_key` (protected by Ghostty's `toggle_readonly` PTY-write gate) without running `beginResponseObservation`, `programStatus.receive(.interaction)`, `clearBlockSelection`, or IME `interpretKeyEvents`. Keep text, IME, paste, `Clear`, and plain keys refused.
-- Companion & File panes: first add one small view over `Reading<T>` (callout + Retry above retained value; `StateView` only when `value == nil`) and render every pane below through it.
-  - `WorkChangesView`: never reset `changes`/`patch` to `.loading` when `value` exists (for matching `path`); use `changes.failed(...)` / `patch.failed(...)`; render `InlineCallout` + Retry above retained `value`; keep `attempt` in `load(path)`'s task id so Refresh reloads the selected diff without blanking it.
-  - `WorkSourceView`: use `reading.failed(...)`; render `InlineCallout` + Retry above retained `snapshot`.
-  - `WorkFilesView`: in `directory`, render `InlineCallout` + Retry when `listing?.value != nil && listing?.failure != nil` (keeping `StateView` only when `value == nil`); in `search`, preserve `results.value` on same-term refresh failure.
-  - `CompanionPages` (`PageReader`): pass `attempt` as a prop rather than `.id(attempt)` so `PageReader` keeps `@State private var page`, use `page.failed(...)`, and render `InlineCallout` + Retry above retained `html`.
-  - `WorkWorkflowView` & `WorkStore.runReads` & `WorkflowHistory`: retain `runReads` while `position` stays reported by cached Machine states (evict only when replaced or absent from all reports); preserve `prior` / `page` values on failed retry under `InlineCallout`.
-- **Verify (fail-first):**
-  - `GhosttyTerminalInputTests`: while paused (`reconnecting`/`unavailable`) and when `ended`, `super+home`/`shift+page_up` scrolls, `super+a` selects, `⌘C` copies, while `alt+arrow_left`/`super+arrow_left`/`super+backspace`/plain keys write 0 bytes to the PTY.
-  - `WorkCompanionTests`: failed reloads in Changes, Diff, Source, Files directory, Pages, and Workflow keep their rendered content visible under `InlineCallout` with Retry.
-  - `SessionChatViewTests`: across `failed` → `available` with an unchanged tail, scroll target, composer text, attachments, and focus are identical with no row identity churn.
+Pass 3 complete at `311fc4967`, `c562c1d78`, `dcd04d589`, `5ebe1e5f1` — paused and exited keyboard reading, focused Chat edits, retained Companion panes and cached Runs passed focused Swift tests. Shift–Page Up/Down extends an active selection, so use ⌘Home for scrolling without extending it. Both Kitty modes and block copy passed on this checkout. See `WorkCompanionTests.cachedChangesKeepOneNoticeAndRefreshOnRecovery` for a stale Changes scene.
 
 ### Pass 4 — Composed proof, native checks, and visual catalog verification
 - Extend `SessionConnectionProofTests`:

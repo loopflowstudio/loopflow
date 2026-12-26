@@ -135,9 +135,7 @@ Probing `scripts/check_migrations.py` and `rust/loopflow-storage/src/MIGRATIONS.
 
 1. **Done c35f8bc9c** — migration and upgrade test pass, including the required nullable pm_items mirror, old reader refusal, trigger coverage, check_migrations and schema_page. Upgrade note already in ee713b2b2. Use cargo test --lib -- <filter> <filter> for multiple filters.
 2. **Done 77376cb94** — optional model and storage keys, derived labels including work_identities, session resolution, and fresh-store tests passed. Next pass must remove the empty Linear identifier → self.id fallback in linear/mod.rs:1855 as well as the Asana helper. Execution still references the deleted export.
-3. **Execution providers (Asana & Linear) + test & fixture verification**
-   - Update `asana/mod.rs`, `linear/mod.rs`, `ops/linear.rs`, `ops/tracker.rs`, and affected tests (`history_tests.rs`, `asana_planning_tests.rs`, `work_tree.rs`, `reconcile_repository/tests.rs`, etc.).
-   - Run focused `loopflow-storage`, `loopflow-execution`, and `loopflow` tests covering planning, Asana/Linear sync, session history, survival attribution, and repository reconciliation.
+3. **Done b28efd440 and e65f80d77** — provider reads, team moves, history, survival and CLI fixtures. Nine execution and three CLI tests passed. Fresh CLI store held four NULL keys and resolved bc0b8c and lf-bc0b8c. Provider fixtures cover the linked cases separately.
 
 ## Deferred findings
 

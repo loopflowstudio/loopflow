@@ -980,71 +980,40 @@ can replay a refusal once. The next exchange retries the pending edit.
 
 ### Linear or Asana (two-way sync)
 
-Coworkers do not need to install `lf`: they keep working in Linear or Asana,
-and changes stay synchronized both ways.
-
-Sign in to your tracker on the repository's plan hub, then run
-`lf repo tracker connect` to check your credential, resolve the team, and
-print the `repo.tracker.<provider>.team` block for `.lf/config.yaml`:
+Coworkers can keep working in Linear or Asana without installing `lf`.
+On the repository's plan hub, sign in and connect one team.
 
 ```bash
-lf machine auth login linear                    # or: lf machine auth login asana
+# Linear Team key or ID
+lf machine auth login linear
+lf repo tracker connect linear LOO
+
+# Or an Asana team URL or numeric GID
+lf machine auth login asana
+lf repo tracker connect asana https://app.asana.com/0/team/1200123/overview
 ```
 
-```text
-$ lf repo tracker connect linear LOO
-Claimed Linear Team LOO (9b4f2e10-3a6c-4d1e-8f2a-1c5e7b9d0a4f) for acme/app.
-Add to .lf/config.yaml and commit in Git:
+Merge the printed `repo.tracker.<provider>.team` block into `.lf/config.yaml`
+and commit it to start sync. `lf` leaves the file untouched. Existing
+`tracker.<provider>.team` and `planning: {provider: …, team: …}` entries
+still work. To switch teams or trackers, change the binding in Git.
 
-repo:
-  tracker:
-    linear:
-      team: "9b4f2e10-3a6c-4d1e-8f2a-1c5e7b9d0a4f"
+Run `lf repo tracker connect` without arguments to check the configured team.
+Add `--json` for the team ID, name, and YAML snippet.
 
-$ lf repo tracker connect asana https://app.asana.com/0/team/1200123/overview
-Found Asana team Design (1200123).
-Tasks sync to its project "app".
-Add to .lf/config.yaml and commit in Git:
+**Linear** claims the Team for your Git `origin` by writing
+`<!-- loopflow-repository: owner/repo -->` in its description. Repeating
+the claim is a no-op. If another repository owns the Team, `lf` names it.
+To transfer ownership after renaming `origin`, update the marker in Linear.
 
-repo:
-  tracker:
-    asana:
-      team: "1200123"
-```
+A mistyped key or ID fails. To create a Team, run
+`lf repo tracker connect linear --create "App" --key APP`. This requires
+an unbound repository and an unused name and key.
 
-```bash
-lf repo tracker connect                                     # verify the tracker team already set in .lf/config.yaml
-lf repo tracker connect linear LOO                          # claim an existing unmarked Linear Team by key or ID
-lf repo tracker connect linear --create "App" --key APP     # create a new claimed Linear Team
-lf repo tracker connect asana 1200123                       # verify an Asana team by URL or numeric GID
-lf repo tracker connect linear LOO --json                   # JSON with team ID, name, and YAML snippet
-```
-
-`lf repo tracker connect` never edits `.lf/config.yaml` (the shared config
-file stays read-only to `lf`): merge the printed block into `.lf/config.yaml`
-and commit it in Git. Nothing syncs until that binding is committed. If you
-already use `tracker.<provider>.team` or `planning: {provider: …, team: …}`,
-keep that spelling.
-
-- **One binding per repository.** To switch trackers or teams, edit
-  `.lf/config.yaml` in Git. Connect rejects a different tracker or Asana team
-  locally. For Linear it reads the team list to check a key against the
-  configured ID before writing a marker.
-- **Linear:** each repository claims one Linear Team (1:1) by writing a
-  `<!-- loopflow-repository: owner/repo -->` marker in that Team's description
-  (using the repository's Git `origin`). Connecting an existing Team never
-  creates one — a mistyped key or ID fails instead of adding a Team.
-  `--create <NAME> --key <KEY>` requires both values and refuses if a Team is
-  already bound or if the name or key already exists. Repeating for the same
-  repository is a no-op; if another repository owns the Team (for example
-  after renaming `origin`), the command refuses and names the owner so you can
-  update the marker in Linear.
-- **Asana:** pass the team's URL (copied from Asana) or numeric GID. The
-  command verifies the team with one read, writes no marker to the team, and
-  needs no Git `origin`; Tasks sync to the team project named after the
-  repository (found or created on first sync). A team URL committed in
-  `.lf/config.yaml` matches its numeric GID. `--create` is Linear-only —
-  create the team in Asana first, then pass its URL or GID.
+**Asana** checks the team with one read. A team URL and its GID identify
+the same team. Create the team in Asana first. No marker or Git `origin`
+is required. On first sync, `lf` finds or creates the team project named
+after the repository.
 
 | A coworker in Linear or Asana… | Loopflow… |
 |---|---|

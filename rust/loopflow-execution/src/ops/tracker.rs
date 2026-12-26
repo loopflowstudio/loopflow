@@ -25,7 +25,7 @@ use loopflow_storage::sqlite::work_tree::WorkRow;
 use super::{OpsError, OpsResult};
 use serde::{Deserialize, Serialize};
 
-pub(super) fn repository_tracker(repo: &Path) -> OpsResult<Option<crate::config::TrackerConfig>> {
+pub(super) fn repository_tracker(repo: &Path) -> OpsResult<Option<TrackerConfig>> {
     // The team is repository identity even when a personal preference selects
     // another synchronization transport. Connecting must retain that binding.
     let transport = crate::config::load_repo_config(repo)
@@ -63,15 +63,7 @@ pub(super) fn team_config(tracker: TrackerKind, team_id: &str) -> String {
     )
 }
 
-pub fn connect_team(
-    repo: &Path,
-    provider: Option<TrackerKind>,
-    request: TeamConnect<'_>,
-) -> OpsResult<TrackerConnectResult> {
-    crate::runtime::block_on(connect_team_async(repo, provider, request))
-}
-
-pub(super) async fn connect_team_async(
+pub async fn connect_team(
     repo: &Path,
     provider: Option<TrackerKind>,
     request: TeamConnect<'_>,
@@ -110,17 +102,22 @@ pub(super) async fn connect_team_async(
                     "--create is Linear-only. Create the team in Asana and pass its URL or GID.",
                 ));
             };
-            let gid = crate::asana::team_gid(selector.or(team.as_deref()).unwrap_or_default());
-            if gid.is_empty() || !gid.bytes().all(|b| b.is_ascii_digit()) {
-                return Err(message(
-                    "Pass a numeric Asana team GID or open the team in Asana and copy its URL.",
-                ));
-            }
+            let gid = selector
+                .or(team.as_deref())
+                .and_then(crate::asana::numeric_team_gid)
+                .ok_or_else(|| {
+                    message(
+                        "Pass a numeric Asana team GID or open the team in Asana and copy its URL.",
+                    )
+                })?;
             if let Some(bound) = team
-                .map(|id| crate::asana::team_gid(&id))
-                .filter(|id| *id != gid)
+                .as_deref()
+                .map(crate::asana::team_gid)
+                .filter(|id| id != gid)
             {
-                return Err(message(format!("This repository is already bound to Asana team {bound}. Edit .lf/config.yaml in Git to switch.")));
+                return Err(message(format!(
+                    "This repository is already bound to Asana team {bound}. Edit .lf/config.yaml in Git to switch."
+                )));
             }
             let store = super::planning_sync::planning_store().await?;
             require_authority(&store, repo)?;
@@ -128,7 +125,7 @@ pub(super) async fn connect_team_async(
                 super::linear::resolve_planning_token(crate::provider_auth::Provider::Asana)
                     .await?;
             let repository = repository_name(repo);
-            let binding = AsanaClient::new(token, &gid, repository.clone())
+            let binding = AsanaClient::new(token, gid, repository.clone())
                 .read_team()
                 .await?;
             (binding.gid, binding.name, None, repository)

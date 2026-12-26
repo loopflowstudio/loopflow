@@ -1819,9 +1819,8 @@ mod tests {
                         assert!(error.contains("repo.tracker.linear.team"), "{error}");
                         assert!(requests.lock().await.is_empty());
 
-                        use crate::ops::tracker::connect_team_async;
-                        let connect =
-                            |claim| connect_team_async(&repo, Some(TrackerKind::Linear), claim);
+                        use crate::ops::tracker::connect_team;
+                        let connect = |claim| connect_team(&repo, Some(TrackerKind::Linear), claim);
                         let first = connect(TeamConnect::Create {
                             name: "Fixture",
                             key: "FIX",

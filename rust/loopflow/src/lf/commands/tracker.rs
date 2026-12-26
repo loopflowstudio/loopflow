@@ -34,7 +34,8 @@ pub fn connect(directory: &Path, command: &crate::lf::TrackerCommand, json: bool
         None => TeamConnect::Existing(team.as_deref()),
     };
     let repo = loopflow_execution::repository::discover(directory)?;
-    let result = connect_team(repo.as_path(), *provider, request)?;
+    let result =
+        loopflow_execution::runtime::block_on(connect_team(repo.as_path(), *provider, request))?;
     if json {
         println!("{}", serde_json::to_string(&result)?);
     } else {

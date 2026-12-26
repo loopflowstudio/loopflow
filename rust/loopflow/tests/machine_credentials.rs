@@ -19,6 +19,13 @@ use std::process::{Command, Output, Stdio};
 use std::sync::Arc;
 use tokio::sync::Mutex;
 
+async fn serve(app: Router) -> (String, tokio::task::JoinHandle<()>) {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    (url, server)
+}
+
 fn command(home: &Path) -> Command {
     let mut command = Command::new(env!("CARGO_BIN_EXE_lf"));
     command
@@ -124,12 +131,10 @@ async fn headless_linear_credentials_publish_and_recover_without_keychain() {
         stand_in(home, name, script);
     }
     let state = Arc::new(Mutex::new(PlanningState::default()));
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let url = format!("http://{}", listener.local_addr().unwrap());
     let app = Router::new()
         .route("/", post(authenticated_graphql))
         .with_state(state.clone());
-    let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let (url, server) = serve(app).await;
 
     let cli = || {
         let mut cli = command(home);
@@ -280,9 +285,7 @@ async fn tracker_connect_linear_uses_the_hub_and_leaves_repository_config_to_git
             ),
         )
         .with_state(notes.clone());
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let url = format!("http://{}", listener.local_addr().unwrap());
-    let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let (url, server) = serve(app).await;
     let cli = || {
         let mut cli = command(home);
         cli.current_dir(&repo)
@@ -361,9 +364,7 @@ async fn tracker_connect_asana_reads_only_the_selected_team() {
                 },
             )
             .with_state(requests.clone());
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let url = format!("http://{}", listener.local_addr().unwrap());
-    let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let (url, server) = serve(app).await;
     let run = |args: &[&str]| {
         command(home)
             .current_dir(&repo)

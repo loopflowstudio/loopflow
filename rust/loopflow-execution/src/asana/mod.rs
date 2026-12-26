@@ -649,14 +649,22 @@ impl From<AsanaFailure> for TrackerError {
 /// An Asana team gid, bare or read from a team URL
 /// (`https://app.asana.com/0/team/<gid>/…` or `…/team/<gid>`).
 pub(crate) fn team_gid(raw: &str) -> String {
+    numeric_team_gid(raw)
+        .unwrap_or_else(|| raw.trim())
+        .to_owned()
+}
+
+pub(crate) fn numeric_team_gid(raw: &str) -> Option<&str> {
     let raw = raw.trim();
-    let mut path = raw.split(['?', '#']).next().unwrap_or_default().split('/');
     // A workspace ID or URL version before /team/ is never the team.
-    path.find(|part| *part == "team")
-        .and_then(|_| path.next())
-        .filter(|gid| !gid.is_empty() && gid.bytes().all(|b| b.is_ascii_digit()))
-        .unwrap_or(raw)
-        .to_string()
+    let gid = if raw.contains('/') {
+        let mut path = raw.split(['?', '#']).next()?.split('/');
+        path.find(|part| *part == "team")?;
+        path.next()?
+    } else {
+        raw
+    };
+    (!gid.is_empty() && gid.bytes().all(|b| b.is_ascii_digit())).then_some(gid)
 }
 
 /// The Loopflow identity of a task first created in Asana.

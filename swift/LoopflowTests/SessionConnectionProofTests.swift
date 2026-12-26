@@ -47,10 +47,6 @@ struct SessionConnectionProofTests {
             let restore = preservePasteboard(.general)
             defer { restore() }
             let incarnation = view.programStatus.incarnation
-            @MainActor func press(_ text: String, _ code: UInt16) throws {
-                let event = try terminalKeyEvent(text, code, .command, windowNumber: window.windowNumber)
-                if !view.performKeyEquivalent(with: event) { view.keyDown(with: event) }
-            }
             @MainActor func checkReading(_ viewport: String, selection: String) throws {
                 #expect(view.surface == surface)
                 #expect(view.programStatus.incarnation == incarnation)
@@ -59,11 +55,11 @@ struct SessionConnectionProofTests {
                 #expect(terminalViewport(view) == viewport)
                 #expect(view.selectionForFind == selection)
                 NSPasteboard.general.clearContents()
-                try press("c", 8)
+                try view.press("c", 8, .command)
                 #expect(NSPasteboard.general.string(forType: .string) == selection)
             }
 
-            try press("\u{f72c}", 116)
+            try view.press("\u{f72c}", 116, .command)
             let middle = terminalViewport(view)
             try #require(!middle.contains("received:before") && middle.hasPrefix("history-"))
             try view.selectCells(row: 4, from: 0, through: 10.4)
@@ -72,7 +68,7 @@ struct SessionConnectionProofTests {
             await server.stop()
             try await waitForTerminal(view) { !view.connectionAcceptsInput }
             try checkReading(middle, selection: selected)
-            try press("\u{f729}", 115)
+            try view.press("\u{f729}", 115, .command)
             let top = terminalViewport(view)
             try #require(top.contains("history-001\n") && top != middle)
             try type("discarded\r", into: view)
@@ -117,11 +113,11 @@ struct SessionConnectionProofTests {
             #expect(try String(contentsOf: lf.cwd.appendingPathComponent("answers"), encoding: .utf8) == "before\nshared\nafter\n")
             #expect(try String(contentsOf: lf.cwd.appendingPathComponent("launches"), encoding: .utf8).split(separator: "\n").count == 1)
             try type("quit\r", into: view)
-            try await waitForTerminal(view) { view.childExited && view.connectionReading?.state == .ended }
-            #expect(view.connectionReading?.title == "Session ended.")
+            try await waitForTerminal(view) { view.childExited && view.connectionReading.state == .ended }
+            #expect(view.connectionReading.title == "Session ended.")
             #expect(!view.connectionBar.isHidden)
             #expect(terminalViewport(view).contains("received:after"))
-            try press("\u{f729}", 115)
+            try view.press("\u{f729}", 115, .command)
             try view.selectCells(row: 4, from: 0, through: 10.4)
             let finalSelection = try #require(top.components(separatedBy: "\n").dropFirst(4).first)
             try checkReading(top, selection: finalSelection)

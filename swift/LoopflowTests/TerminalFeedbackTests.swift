@@ -28,7 +28,7 @@ struct TerminalFeedbackTests {
         let view = pool.view(for: terminal)
         defer { pool.release(terminal) }
         view.workingDirectory = NSTemporaryDirectory()
-        view.command = connectedRelay("/bin/sh -c " + shellEscape(script))
+        view.command = connectedRelay(script)
         view.setFrameSize(CGSize(width: 320, height: 360))
         view.createSurface(manager: manager)
         // Offscreen surfaces do not get display callbacks. Draw them here so
@@ -300,11 +300,8 @@ struct TerminalFeedbackTests {
         let view = GhosttyMetalView(terminal: .shell("feedback-proof", workspaceId: .init(rawValue: "ws_fixture"), machineId: "fixture"))
         view.workingDirectory = NSTemporaryDirectory()
         let fixture = ProcessInfo.processInfo.environment["LOOPFLOW_TERMINAL_FEEDBACK_INPUT"]
-        let command = fixture.flatMap {
-            buildGhosttyShellCommand(argv: ["/bin/sh", "-c", "cat \"$1\"; exec /bin/cat", "feedback", $0], env: [:])
-        }
-            ?? "/bin/sh -c 'printf \"error alpha\\nerror 界 é\\nfeedback-ready\\n\"; exec /bin/cat'"
-        view.command = connectedRelay(command)
+        let script = fixture.map { "cat \(shellEscape($0))" } ?? #"printf "error alpha\nerror 界 é\nfeedback-ready\n""#
+        view.command = connectedRelay(script + "; exec /bin/cat")
         let mount = GhosttyTerminalMount(terminal: view)
         let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 800, height: 480),
                               styleMask: [.titled], backing: .buffered, defer: false)

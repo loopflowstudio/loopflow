@@ -168,7 +168,7 @@ struct WorkShellDockTests {
             try #require(window.makeFirstResponder(view))
             for state in ["reconnecting", "unavailable"] {
                 try relay.publish(generation: 2, state: state, nativeReady: false)
-                try await waitForTerminal(view) { view.connectionReading?.state.rawValue == state }
+                try await waitForTerminal(view) { view.connectionReading.state.rawValue == state }
                 host.layoutSubtreeIfNeeded()
                 #expect(view.surface == surface && view.superview === mount)
                 #expect(!view.connectionAcceptsInput && window.firstResponder === view)
@@ -181,7 +181,7 @@ struct WorkShellDockTests {
             // A broken status socket cannot carry Retry. The same relay may
             // reconnect with fresh status before anyone clicks Reattach.
             relay = try ServerConnectionTests.Relay(path: socket)
-            try await waitForTerminal(view) { view.connectionReading?.state == .unavailable }
+            try await waitForTerminal(view) { view.connectionReading.state == .unavailable }
             #expect(!view.retryConnection.isHidden && view.retryConnection.title == "Reattach")
             try relay.publish(generation: 3, state: "connected")
             try await waitForTerminal(view) { view.connectionAcceptsInput }
@@ -192,7 +192,7 @@ struct WorkShellDockTests {
             try Data().write(to: finish)
             try await waitForTerminal(view) {
                 host.layoutSubtreeIfNeeded()
-                return view.childExited && (!ended || view.connectionReading?.state == .ended)
+                return view.childExited && (!ended || view.connectionReading.state == .ended)
             }
             host.layoutSubtreeIfNeeded()
             #expect(view.surface == surface && view.superview === mount && pool.hasSurface(id))

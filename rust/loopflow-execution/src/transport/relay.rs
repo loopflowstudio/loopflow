@@ -245,7 +245,12 @@ pub(super) fn attach_with_terminal(
 ) -> Result<()> {
     let mut route = None;
     let socket = if let Some(mut status) = connection::Status::from_env() {
-        let connector = Connector::Local(id.clone(), bridged_session(session)?.clone());
+        let connector = Connector::Local(
+            id.clone(),
+            session
+                .context("A server-bridged terminal relay names its Session (`--session`)")?
+                .clone(),
+        );
         let Some((socket, recovering)) = status.connect(&connector, true, input)? else {
             return Ok(());
         };
@@ -414,12 +419,6 @@ struct RelayRoute {
     connector: Connector,
     /// The first connection already failed once; attach as a recovery.
     recovering: bool,
-}
-
-/// The server attaches by Session; only Desktop's Session panes bridge through
-/// it, and they always name theirs.
-fn bridged_session(session: Option<&LfSessionId>) -> Result<&LfSessionId> {
-    session.context("A server-bridged terminal relay names its Session (`--session`)")
 }
 
 fn record_viewer_placement(terminal: &TerminalId) {
@@ -796,10 +795,8 @@ fn view(
             }
             bail!("Held terminal stopped answering; outcome is unknown, no provider was restarted and no input was replayed");
         }
-        if let Some(route) = &mut route {
-            if route.status.closed() {
-                return Ok(());
-            }
+        if route.as_ref().is_some_and(|route| route.status.closed()) {
+            return Ok(());
         }
         if fds[1].revents != 0 {
             let mut bytes = [0; 8192];

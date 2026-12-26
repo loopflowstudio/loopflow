@@ -776,8 +776,8 @@ private struct WorkSessionPane: View {
     private func terminal() -> some View {
         VStack(spacing: 0) {
             if let attachment {
-                GhosttyTerminalView(workingDirectory: attachment.workingDirectory, argv: attachment.argv,
-                    terminal: address.terminal, surfacePool: deck.surfaces, isFocused: terminalFocused,
+                GhosttyTerminalView(attachment: attachment, terminal: address.terminal, surfacePool: deck.surfaces,
+                    isFocused: terminalFocused,
                     onSurfaceCreated: {
                         Task {
                             if let status = deck.surfaces.programStatus(for: address.terminal) {

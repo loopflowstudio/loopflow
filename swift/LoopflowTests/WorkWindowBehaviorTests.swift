@@ -89,7 +89,7 @@ struct WorkWindowBehaviorTests {
             WorkCanvasHost(mountedPanes: [.conversation, .shell], frames: layout.frames,
                            dividers: layout.dividers, resize: { _, _ in }) { slot, _ in
                 if let terminal = terminals[slot] {
-                    GhosttyTerminalView(workingDirectory: NSTemporaryDirectory(), argv: ["/bin/cat"],
+                    GhosttyTerminalView(attachment: echoingAttachment,
                                         terminal: terminal, surfacePool: pool)
                 }
             }

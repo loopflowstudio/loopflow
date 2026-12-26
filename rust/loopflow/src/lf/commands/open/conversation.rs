@@ -10,9 +10,11 @@ use super::{
     conversation_view, fallback_text, focus_destination, open_desktop, route, workspace, OpenArgs,
     OpenHost, OpenReceipt, OpenRoute, OpenStatus, Opening, Resolved,
 };
-use loopflow_execution::machine::client::Connection;
+use crate::lf::commands::server::missing_resource;
+use loopflow_execution::machine::client::{self, Connection};
 use loopflow_execution::ops::session::{existing_connection, select_connection, SessionTarget};
-use loopflow_model::id::LfSessionId;
+use loopflow_model::durable::MachineId;
+use loopflow_model::id::{LfSessionId, TerminalId, WorkId};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Mode {
@@ -115,7 +117,7 @@ fn present(target: &mut Resolved, args: &OpenArgs, focus_new: bool) -> Result<Op
             routed.session.as_str(),
             fallback_text(&target.fallback_argv()),
         );
-        routed.relay(target, &returns)?;
+        routed.relay(&returns)?;
         return Ok(target.receipt(Some(host), None, OpenStatus::Usable, None));
     }
     if routed && mode == Mode::Tab {
@@ -218,7 +220,9 @@ fn open_tab(
 struct RoutedTerminal {
     socket: UnixStream,
     session: LfSessionId,
-    terminal_id: loopflow_model::id::TerminalId,
+    terminal_id: TerminalId,
+    work: Option<WorkId>,
+    machine: Option<MachineId>,
     started: bool,
 }
 
@@ -226,93 +230,61 @@ impl RoutedTerminal {
     /// Relay this terminal, and when a started continuation ended because
     /// another terminal won the Session's launch lock, join that running
     /// terminal as a local relay does.
-    fn relay(
-        self,
-        target: &Resolved,
-        returns: &loopflow_execution::transport::ReturnCommand,
-    ) -> Result<()> {
-        use loopflow_execution::engine::{Error, ErrorCode};
+    fn relay(self, returns: &loopflow_execution::transport::ReturnCommand) -> Result<()> {
         use loopflow_execution::transport::{relay_socket, TicketView};
-        let session = self.session.clone();
+        let target = TicketView::Session(returns);
+        let ticket = move |client: &mut Connection, terminal| {
+            client.session_ticket(
+                &self.session,
+                terminal,
+                self.work.as_ref(),
+                self.machine.as_ref(),
+            )
+        };
+        let retry_ticket = ticket.clone();
         let owner = self.terminal_id.clone();
-        let work = target
-            .task
-            .as_ref()
-            .map(|task| loopflow_model::id::WorkId::parse(task.id.as_str()))
-            .transpose()?;
-        let machine = target.url.machine.clone();
         let reconnect = move || {
             let socket = loopflow_execution::machine::socket_path()?;
             let mut client = Connection::open_at(&socket)?;
-            client.set_read_timeout(Some(loopflow_execution::machine::client::HANDSHAKE))?;
-            let issued = match client.session_ticket(
-                &session,
-                Some(owner.clone()),
-                work.as_ref(),
-                machine.as_ref(),
-            ) {
-                Err(error)
-                    if error.downcast_ref::<Error>().is_some_and(|e| {
-                        e.code == ErrorCode::NotFound
-                            && e.data
-                                .as_ref()
-                                .and_then(|data| data["terminal_id"].as_str())
-                                == Some(owner.as_str())
-                    }) =>
-                {
+            client.set_read_timeout(Some(client::HANDSHAKE))?;
+            let issued = match retry_ticket(&mut client, Some(owner.clone())) {
+                Err(error) if missing_resource(&error, "terminal_id", owner.as_str()).is_some() => {
                     return Ok(None)
                 }
                 answer => answer?,
             };
-            loopflow_execution::machine::client::redeem_terminal(&socket, issued).map(Some)
+            client::redeem_terminal(&socket, issued).map(Some)
         };
-        relay_socket(self.socket, TicketView::Session(returns), reconnect.clone())?;
+        relay_socket(self.socket, target, reconnect.clone())?;
         if !self.started || std::env::var_os("LF_SERVER_STATUS").is_some() {
             return Ok(());
         }
-        let Some(socket) = follow_running_terminal(target, &self.session, &self.terminal_id) else {
+        let follow = || {
+            let socket = loopflow_execution::machine::socket_path().ok()?;
+            let mut client = Connection::open_at(&socket).ok()?;
+            let issued = ticket(&mut client, None).ok()?;
+            if issued.terminal_id == self.terminal_id {
+                return None;
+            }
+            client::redeem_terminal(&socket, issued).ok()
+        };
+        let Some(socket) = follow() else {
             return Ok(());
         };
-        relay_socket(socket, TicketView::Session(returns), reconnect)
+        relay_socket(socket, target, reconnect)
     }
-}
-
-fn follow_running_terminal(
-    target: &Resolved,
-    session: &LfSessionId,
-    ended: &loopflow_model::id::TerminalId,
-) -> Option<UnixStream> {
-    let socket = loopflow_execution::machine::socket_path().ok()?;
-    let mut client = Connection::open_at(&socket).ok()?;
-    let task = target.task.as_ref().map(|task| task.id.as_str());
-    let work = task
-        .map(loopflow_model::id::WorkId::parse)
-        .transpose()
-        .ok()?;
-    let machine = target.url.machine.as_ref();
-    let issued = client
-        .session_ticket(session, None, work.as_ref(), machine)
-        .ok()?;
-    if issued.terminal_id == *ended {
-        return None;
-    }
-    loopflow_execution::machine::client::redeem_terminal(&socket, issued).ok()
 }
 
 /// Select the conversation on the owner. A missing running terminal, or an
 /// `--agent` on another harness than the Session's, calls for a continuation;
 /// a peer outage leaves the Session alone.
 fn routed_terminal(target: &Resolved) -> Result<RoutedTerminal> {
-    use loopflow_execution::engine::{Error, ErrorCode};
-    use loopflow_execution::machine::{
-        client,
-        wire::{ServerOperation, SessionStarted},
-    };
+    use loopflow_execution::machine::wire::{ServerOperation, SessionStarted};
 
     let socket = loopflow_execution::machine::socket_path()?;
     let mut client = Connection::open_at(&socket)?;
     let task = target.task.as_ref().map(|task| task.id.as_str());
-    let work = task.map(loopflow_model::id::WorkId::parse).transpose()?;
+    let work = task.map(WorkId::parse).transpose()?;
     let machine = target.url.machine.as_ref();
     let agent = loopflow_execution::config::agent_override();
     let (session, provider) = match task {
@@ -356,13 +328,7 @@ fn routed_terminal(target: &Resolved) -> Result<RoutedTerminal> {
         (open(&mut client)?, true)
     } else {
         match client.session_ticket(&session, None, work.as_ref(), machine) {
-            Err(error)
-                if error.downcast_ref::<Error>().is_some_and(|e| {
-                    e.code == ErrorCode::NotFound
-                        && e.data.as_ref().and_then(|data| data["session"].as_str())
-                            == Some(session.as_str())
-                }) =>
-            {
+            Err(error) if missing_resource(&error, "session", session.as_str()).is_some() => {
                 (open(&mut client)?, true)
             }
             answer => (answer?, false),
@@ -373,6 +339,8 @@ fn routed_terminal(target: &Resolved) -> Result<RoutedTerminal> {
         socket: client::redeem_terminal(&socket, issued)?,
         session,
         terminal_id,
+        work,
+        machine: machine.cloned(),
         started,
     })
 }

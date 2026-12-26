@@ -61,7 +61,7 @@ struct GhosttyTerminalMountTests {
         func advance(_ phase: Int) throws {
             try Data().write(to: directory.appendingPathComponent(String(phase)))
         }
-        try await wait { terminal.connectionReading?.state == .connected }
+        try await wait { terminal.connectionReading.state == .connected }
         #expect(try String(contentsOf: directory.appendingPathComponent("initial-focus"), encoding: .utf8) == "0")
         #expect(!terminal.connectionAcceptsInput)
         window.makeFirstResponder(nil)
@@ -71,7 +71,7 @@ struct GhosttyTerminalMountTests {
         terminal.searchBar.open(needle: "draft")
         let editor = window.firstResponder
         try advance(2)
-        try await wait { terminal.connectionReading?.state == .reconnecting }
+        try await wait { terminal.connectionReading.state == .reconnecting }
         try advance(3)
         try await wait { terminal.connectionAcceptsInput }
         #expect(window.firstResponder === editor)
@@ -110,7 +110,7 @@ struct GhosttyTerminalMountTests {
         defer { replacement.destroySurface() }
         try #require(replacement.surface != nil)
         try await waitForTerminal(replacement, timeout: .seconds(5)) {
-            replacement.connectionReading?.acceptsInput == true
+            replacement.connectionAcceptsInput
         }
         try #require(window.firstResponder === replacement)
 
@@ -162,8 +162,7 @@ struct GhosttyTerminalMountTests {
         let identity = TerminalIdentity.shell("off-window-proof", workspaceId: .init(rawValue: "ws_fixture"), machineId: fixtureMachineId)
         let terminal = pool.view(for: identity)
         let content = GhosttyTerminalView(
-            workingDirectory: NSTemporaryDirectory(), argv: ["/bin/sh", "-c", echoingRelayScript], env: [:],
-            terminal: identity, surfacePool: pool, isFocused: true
+            attachment: echoingAttachment, terminal: identity, surfacePool: pool, isFocused: true
         )
         let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 600, height: 400),
                               styleMask: [.titled], backing: .buffered, defer: false)
@@ -201,8 +200,7 @@ struct GhosttyTerminalMountTests {
         let terminal = pool.view(for: identity)
         // A split can propose a fractional width that AppKit aligns to a pixel.
         let content = GhosttyTerminalView(
-            workingDirectory: terminalTemporaryDirectory().path, argv: ["/bin/sh", "-c", echoingRelayScript], env: [:],
-            terminal: identity, surfacePool: pool
+            attachment: echoingAttachment, terminal: identity, surfacePool: pool
         )
         .padding(.trailing, 0.1)
         let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 600, height: 400),
@@ -468,8 +466,8 @@ struct GhosttyTerminalInputTests {
         let view = GhosttyMetalView(terminal: .shell("visibility-proof", workspaceId: .init(rawValue: "ws_fixture"), machineId: fixtureMachineId),
                                    frame: CGRect(x: 0, y: 0, width: 400, height: 200))
         view.workingDirectory = directory.path
-        view.command = connectedRelay("/bin/sh -c " + shellEscape(
-            "stty raw -echo; printf '\\033[?2033hvisibility-ready'; exec /bin/cat > " + shellEscape(reports.path)))
+        view.command = connectedRelay(
+            "stty raw -echo; printf '\\033[?2033hvisibility-ready'; exec /bin/cat > " + shellEscape(reports.path))
         defer { view.destroySurface() }
         view.createSurface(manager: manager)
         let surface = try #require(view.surface)
@@ -541,7 +539,7 @@ struct GhosttyTerminalInputTests {
         view.workingDirectory = NSTemporaryDirectory()
         // Feed known OSC 133 boundaries through a real PTY and Ghostty parser:
         // a command that succeeded, one that failed, and the live prompt.
-        view.command = connectedRelay(#"/bin/sh -c 'printf "\033]133;A\007$ \033]133;B\007echo alpha\r\n\033]133;C\007alpha\r\n\033]133;D;0\007\033]133;A\007$ \033]133;B\007sdl\r\n\033]133;C\007command not found: sdl\r\n\033]133;D;127\007\033]133;A\007$ \033]133;B\007ready"; exec /bin/cat'"#)
+        view.command = connectedRelay(#"printf "\033]133;A\007$ \033]133;B\007echo alpha\r\n\033]133;C\007alpha\r\n\033]133;D;0\007\033]133;A\007$ \033]133;B\007sdl\r\n\033]133;C\007command not found: sdl\r\n\033]133;D;127\007\033]133;A\007$ \033]133;B\007ready"; exec /bin/cat"#)
         view.createSurface(manager: manager)
         defer { view.destroySurface() }
         let surface = try #require(view.surface)
@@ -747,37 +745,32 @@ struct GhosttyTerminalInputTests {
         try await waitForTerminal(view) { view.connectionAcceptsInput }
         try #require(window.makeFirstResponder(view))
 
-        func press(_ text: String, _ code: UInt16, _ modifiers: NSEvent.ModifierFlags = []) throws {
-            let event = try terminalKeyEvent(text, code, modifiers, windowNumber: window.windowNumber)
-            if !view.performKeyEquivalent(with: event) { view.keyDown(with: event) }
-        }
-
         for state in ["reconnecting", "unavailable"] {
             try relay.publish(generation: 2, state: state, nativeReady: false)
-            try await waitForTerminal(view) { view.connectionReading?.state.rawValue == state }
-            try press("\u{f702}", 123, .option)
-            try press("\u{f702}", 123, .command)
-            try press("\u{7f}", 51, .command)
-            try press("z", 6)
-            try press("\u{f72c}", 116, .shift)
+            try await waitForTerminal(view) { view.connectionReading.state.rawValue == state }
+            try view.press("\u{f702}", 123, .option)
+            try view.press("\u{f702}", 123, .command)
+            try view.press("\u{7f}", 51, .command)
+            try view.press("z", 6)
+            try view.press("\u{f72c}", 116, .shift)
             #expect(!terminalViewport(view).contains("history-80"))
-            try press("\u{f72b}", 119, .command)
+            try view.press("\u{f72b}", 119, .command)
             #expect(terminalViewport(view).contains("history-80"))
         }
 
         func copyHistory() throws {
-            try press("\u{f729}", 115, .command)
+            try view.press("\u{f729}", 115, .command)
             #expect(terminalViewport(view).hasPrefix("history-1\n"))
             NSPasteboard.general.clearContents()
-            try press("a", 0, .command)
-            try press("c", 8, .command)
+            try view.press("a", 0, .command)
+            try view.press("c", 8, .command)
             #expect(NSPasteboard.general.string(forType: .string)?.contains("history-80") == true)
         }
         try copyHistory()
         try relay.publish(generation: 2, state: "connected")
         try await waitForTerminal(view) { view.connectionAcceptsInput }
         // The first byte the child ever receives must be the live keystroke.
-        try press("x", 7)
+        try view.press("x", 7)
         try await waitForTerminal(view) { view.childExited }
         #expect(try Data(contentsOf: directory.appendingPathComponent("input")) == Data("x".utf8))
         try copyHistory()
@@ -795,8 +788,8 @@ struct GhosttyTerminalInputTests {
         let view = GhosttyMetalView(terminal: .shell("keyboard-restore", workspaceId: .init(rawValue: "ws_fixture"), machineId: fixtureMachineId))
         window.contentView = view
         view.workingDirectory = NSTemporaryDirectory()
-        view.command = connectedRelay("/bin/sh -c " + shellEscape(
-            "for n in $(seq 1 80); do echo history-$n; done; printf '\\033[<65535u\\033[=\(flags);1uready\\n'; exec /bin/cat"))
+        view.command = connectedRelay(
+            "for n in $(seq 1 80); do echo history-$n; done; printf '\\033[<65535u\\033[=\(flags);1uready\\n'; exec /bin/cat")
         view.createSurface(manager: manager)
         defer { view.destroySurface(); window.contentView = nil }
         let surface = try #require(view.surface)

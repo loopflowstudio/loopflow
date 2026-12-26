@@ -182,6 +182,18 @@ pub fn run(command: &ServerCommand, json: bool) -> anyhow::Result<()> {
     }
 }
 
+/// A missing route says nothing about whether the named terminal is still running.
+pub(super) fn missing_resource<'a>(
+    error: &'a anyhow::Error,
+    key: &str,
+    id: &str,
+) -> Option<&'a serde_json::Value> {
+    use loopflow_execution::engine::{Error, ErrorCode};
+    let refusal = error.downcast_ref::<Error>()?;
+    let data = refusal.data.as_ref()?;
+    (refusal.code == ErrorCode::NotFound && data[key].as_str() == Some(id)).then_some(data)
+}
+
 fn shell(
     workspace: &loopflow_model::id::WorkspaceId,
     machine: &loopflow_model::durable::MachineId,
@@ -189,8 +201,10 @@ fn shell(
     bootstrap: Option<&str>,
 ) -> Result<()> {
     use anyhow::Context;
-    use loopflow_execution::engine::{Error, ErrorCode};
-    use loopflow_execution::machine::{client, wire::ServerOperation};
+    use loopflow_execution::machine::{
+        client,
+        wire::{ServerOperation, SessionAttached},
+    };
     use loopflow_execution::transport;
 
     let socket = loopflow_execution::machine::socket_path()?;
@@ -213,31 +227,19 @@ fn shell(
         machine: Some(machine.clone()),
         shell_id: id.to_owned(),
     };
-    let ticket = move |server: &mut Connection| -> Result<loopflow_execution::machine::wire::SessionAttached> {
+    let ticket = move |server: &mut Connection| -> Result<SessionAttached> {
         serde_json::from_value(server.query(&attach)?.result)
             .context("Loopflow server answered workspace.shell.attach without a ticket")
-    };
-    let ended = move |error: &anyhow::Error| {
-        error.downcast_ref::<Error>().is_some_and(|e| {
-            e.code == ErrorCode::NotFound
-                && e.data.as_ref().and_then(|data| data["shell_id"].as_str()) == Some(name.as_str())
-        })
     };
     let issued = match ticket(&mut server) {
         Ok(issued) => issued,
         Err(error) => {
-            if ended(&error) {
-                let ended = error.downcast_ref::<Error>().expect("shell refusal");
+            if let Some(data) = missing_resource(&error, "shell_id", &name) {
                 transport::report_shell_ended();
-                if let Some(terminal) = ended
-                    .data
-                    .as_ref()
-                    .and_then(|data| serde_json::from_value(data["terminal_id"].clone()).ok())
-                {
+                if let Ok(terminal) = serde_json::from_value(data["terminal_id"].clone()) {
                     transport::shell_history(&terminal)?;
                 }
             }
-
             return Err(error);
         }
     };
@@ -249,7 +251,9 @@ fn shell(
             let mut server = Connection::open_at(&socket)?;
             server.set_read_timeout(Some(client::HANDSHAKE))?;
             let next = match ticket(&mut server) {
-                Err(error) if ended(&error) => return Ok(None),
+                Err(error) if missing_resource(&error, "shell_id", &name).is_some() => {
+                    return Ok(None)
+                }
                 answer => answer?,
             };
             if next.terminal_id != owner {

@@ -52,10 +52,7 @@ struct WorkWorkflowView: View {
                 }
             } else { StateView(reading == nil ? "Workflow unavailable" : "Reading workflow…") }
         }
-        .task(id: position) { await store.readRun(at: position) }
-        .onChange(of: store.isLive(machine)) { _, live in
-            if live { Task { await store.readRun(at: position) } }
-        }
+        .task(id: store.isLive(machine) ? position : nil) { await store.readRun(at: position) }
     }
 
     @ViewBuilder private func steps(_ run: Run, machine: String) -> some View {

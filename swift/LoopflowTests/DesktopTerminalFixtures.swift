@@ -30,7 +30,7 @@ func terminalKeyEvent(_ text: String, _ code: UInt16, _ flags: NSEvent.ModifierF
 func connectedRelayScript(_ command: String) -> String {
     #"""
     exec 3>&1
-    { printf '%s\n' '{"generation":1,"state":"connected","native_ready":true,"message":null}'; \#(command) >&3; } | /usr/bin/nc -U "$LF_SERVER_STATUS"
+    { printf '%s\n' '{"generation":1,"state":"connected","native_ready":true,"message":null}'; ( \#(command) ) >&3; } | /usr/bin/nc -U "$LF_SERVER_STATUS"
     """#
 }
 let echoingRelayScript = connectedRelayScript("/bin/cat")
@@ -41,6 +41,11 @@ import Loopflow
 @testable import LoopflowMac
 
 extension GhosttyMetalView {
+    func press(_ text: String, _ code: UInt16, _ modifiers: NSEvent.ModifierFlags = []) throws {
+        let event = try terminalKeyEvent(text, code, modifiers, windowNumber: try #require(window).windowNumber)
+        if !performKeyEquivalent(with: event) { keyDown(with: event) }
+    }
+
     func selectCells(row: UInt16, from column: CGFloat, through end: CGFloat? = nil) throws {
         let window = try #require(self.window)
         let surface = try #require(self.surface)
@@ -72,7 +77,16 @@ extension GhosttyMetalView {
     }
 }
 
-let echoingRelay = buildGhosttyShellCommand(argv: ["/bin/sh", "-c", echoingRelayScript], env: [:])
+func buildGhosttyShellCommand(argv: [String], env: [String: String]) -> String? {
+    guard !argv.isEmpty else { return nil }
+    let assignments = env.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }
+    let command = assignments.isEmpty ? argv : ["env"] + assignments + argv
+    return command.map(shellEscape).joined(separator: " ")
+}
+
+let echoingAttachment = WorkTerminalAttachment(workingDirectory: terminalTemporaryDirectory().path,
+                                               executable: "/bin/sh", arguments: ["-c", echoingRelayScript])
+let echoingRelay = buildGhosttyShellCommand(argv: echoingAttachment.argv, env: [:])
 
 @MainActor
 func connectedRelay(_ command: String) -> String? {

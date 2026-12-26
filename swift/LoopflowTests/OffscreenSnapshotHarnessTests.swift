@@ -434,11 +434,11 @@ struct OffscreenSnapshotHarnessTests {
                 try relay.write(ServerConnectionTests.Relay.reading(generation: 2, state: "ended",
                     nativeReady: false, message: "Shell ended"))
                 try FileManager.default.removeItem(at: socket)
-                try await waitForTerminal(view) { view.childExited && view.connectionReading?.state == .ended }
+                try await waitForTerminal(view) { view.childExited && view.connectionReading.state == .ended }
                 try #require(!view.retryConnection.isHidden && view.retryConnection.title == "New shell")
             } else {
                 try relay.publish(generation: 2, state: "reconnecting", nativeReady: false)
-                try await waitForTerminal(view) { view.connectionReading?.state == .reconnecting }
+                try await waitForTerminal(view) { view.connectionReading.state == .reconnecting }
             }
             host.layoutSubtreeIfNeeded()
             try #require(!view.connectionBar.isHidden && view.connectionBar.frame.height > 0)

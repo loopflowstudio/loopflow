@@ -145,12 +145,10 @@ lf server status   # readiness, socket, build, and connection error
 lf doctor          # installation and store health
 ```
 
-- If you see **Reconnecting…**, **Session unavailable**, or **Shell unavailable**,
-  keep the pane open. Agents and Desktop shells keep running in a separate
-  `lf holder run` process while the server restarts. Terminal screens, Chat
-  drafts, and Companion panes stay readable and copyable. The notice clears
-  when the connection returns. If a terminal stays paused, see
-  [Desktop reconnect](sessions.md#name-bind-and-desktop-reconnect).
+- **Reconnecting…** means Desktop is trying to reach the same terminal.
+  Keep the pane open. If you see **Session unavailable** or **Shell unavailable**,
+  click **Retry connection**. See [Desktop reconnect](sessions.md#name-bind-and-desktop-reconnect)
+  for other messages.
 - **Disabled background access**: re-enable Loopflow in macOS System Settings
   (or the Linux user service).
 - **This Loopflow (…) can't read what the server (…) sent**: the app and the

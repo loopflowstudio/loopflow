@@ -626,29 +626,21 @@ Switching back to **Chat** detaches Desktop's terminal viewer while keeping your
 draft intact so an idle provider can shut down on schedule
 ([Chat and TUI in a Session pane](surfaces.md#chat-and-tui-in-a-session-pane)).
 
-While a pane connects, an empty pane shows a spinner after a short delay.
-A server restart, cached Machine report, or second viewer never unmounts an
-open **TUI** or **Shell** pane, switches it back to **Chat**, or steals focus.
-Opening the same Session from another terminal (`lf resume`) keeps Desktop
-connected and readable, updates `Sized by … · N views` in the pane's `…` menu,
-and focusing Desktop's terminal retakes size ownership.
-
-If the connection drops or the process exits, the last screen stays visible,
-scrollable (`⇧PageUp`, `⌘Home`), selectable (**⌘A** or drag), searchable
-(**⌘F**), and copyable (**⌘C**), while typed keys are discarded until the
-connection accepts input again. A one-line bar over the terminal reports its
-state (and disappears when healthy):
+An empty pane shows a spinner after a short delay. An open **TUI** or
+**Shell** keeps its screen, selection, and focus through a connection loss.
+You can still [scroll, find, and copy](surfaces.md#copy-in-terminal-panes).
+The bar disappears when the terminal is live again.
 
 | Message | What to do |
 |---|---|
-| **Reconnecting…** | Leave the pane open. Local and remote Sessions and Desktop Shells reconnect automatically; buffered output catches up while keeping your viewport row, selection, and focus. |
-| **Session unavailable** / **Shell unavailable** | Click **Retry connection** to reconnect through the relay without restarting the process or replaying input. |
-| **Session ended.** / **Shell ended** (or a specific close reason) | Read or copy what you need from the final screen. In Shell, click **New shell** in the bar to replace that tab; in a Session, switch to **Chat** or leave the pane to release it. |
-| **Terminal disconnected.** or **Connection status unavailable** | The relay or status channel dropped while the underlying process may still be running. The last screen stays readable; click **Reattach** in Shell (or switch to **Chat** / **Open in…** for a Session) without restarting a running provider. |
+| **Reconnecting…** | Leave the pane open. Desktop catches up on buffered output automatically. |
+| **Session unavailable** or **Shell unavailable** | Click **Retry connection** to try the same terminal again. |
+| **Session ended.** or **Shell ended** | Copy what you need from the final screen. Switch to **Chat** or leave the Session pane to release it. In Shell, **New shell** replaces only the ended tab. |
+| **Terminal disconnected.** or **Connection status unavailable** | The process may still be running. In Shell, click **Reattach**. In a Session, switch to **Chat** or use **Open in…**. |
 
 Retry and reattach leave running Flows and providers untouched and never replay
 keystrokes. See [Keep reading through a reconnect](surfaces.md#keep-reading-through-a-reconnect)
-and [Connect clients](server.md) for server recovery across all Desktop panes.
+for Chat and Companion panes.
 
 Interactive Sessions keep provider auth or capacity refusals visible and never
 auto-retry; resolve the login or switch harnesses with `-a` on `lf resume`.

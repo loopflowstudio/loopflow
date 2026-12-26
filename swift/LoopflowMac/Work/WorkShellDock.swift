@@ -177,8 +177,7 @@ struct WorkShellDockView: View {
                         Button("New shell") { dock.add(in: store) }
                     }
                 } else if let attachment {
-                    GhosttyTerminalView(workingDirectory: attachment.workingDirectory, argv: attachment.argv,
-                        terminal: terminal, surfacePool: deck.surfaces,
+                    GhosttyTerminalView(attachment: attachment, terminal: terminal, surfacePool: deck.surfaces,
                         isFocused: focused && visible,
                         onSurfaceCreated: { dock.launched(id) },
                         onSurfaceFailed: { message in Task { failure = message } },

@@ -11,6 +11,26 @@ import Loopflow
 
 typealias TerminalLinkAction = @MainActor (TerminalHyperlink) async -> Void
 
+@MainActor
+struct GhosttyTerminalView {
+    let attachment: WorkTerminalAttachment
+    let terminal: TerminalIdentity
+    let surfacePool: GhosttySurfacePool
+    var isFocused = false
+    var onSurfaceCreated: () -> Void = {}
+    var onSurfaceFailed: (String) -> Void = { _ in }
+    var recoveryAction: (title: String, perform: () -> Void)?
+    var onFocus: () -> Void = {}
+    var onOpenLink: TerminalLinkAction = { _ in }
+
+    #if GHOSTTY_ENABLED
+    @Environment(\.isEnabled) var isEnabled
+    @ObservedObject var manager = GhosttyManager.shared
+    #else
+    @Environment(\.theme) var theme
+    #endif
+}
+
 #if GHOSTTY_ENABLED
 import GhosttyKit
 
@@ -56,66 +76,9 @@ enum GhosttyTerminalShortcut {
     }
 }
 
-struct GhosttyTerminalView: NSViewRepresentable {
-    @Environment(\.isEnabled) private var isEnabled
-    let repository: String?
-    let workingDirectory: String
-    let argv: [String]
-    let env: [String: String]
-    let terminal: TerminalIdentity
-    let surfacePool: GhosttySurfacePool?
-    let isFocused: Bool
-    let onSurfaceCreated: () -> Void
-    let onSurfaceFailed: (String) -> Void
-    let recoveryAction: (title: String, perform: () -> Void)?
-    let onFocus: () -> Void
-    let onOpenLink: TerminalLinkAction
-    @ObservedObject var manager: GhosttyManager
-
-    init(
-        repository: String? = nil,
-        workingDirectory: String,
-        argv: [String] = [],
-        env: [String: String] = [:],
-        terminal: TerminalIdentity,
-        surfacePool: GhosttySurfacePool? = nil,
-        isFocused: Bool = false,
-        onSurfaceCreated: @escaping () -> Void = {},
-        onSurfaceFailed: @escaping (String) -> Void = { _ in },
-        recoveryAction: (title: String, perform: () -> Void)? = nil,
-        onFocus: @escaping () -> Void = {},
-        onOpenLink: @escaping TerminalLinkAction = { _ in },
-        manager: GhosttyManager = .shared
-    ) {
-        self.repository = repository
-        self.workingDirectory = workingDirectory
-        self.argv = argv
-        self.env = env
-        self.terminal = terminal
-        self.surfacePool = surfacePool
-        self.isFocused = isFocused
-        self.onSurfaceCreated = onSurfaceCreated
-        self.onSurfaceFailed = onSurfaceFailed
-        self.recoveryAction = recoveryAction
-        self.onFocus = onFocus
-        self.onOpenLink = onOpenLink
-        self.manager = manager
-    }
-
-    private var shellCommand: String? {
-        let command = buildGhosttyShellCommand(argv: argv, env: env)
-        // An attachment with no command must never become a local login shell.
-        if case .shell = terminal { return command ?? "/usr/bin/false" }
-        return command
-    }
-
+extension GhosttyTerminalView: NSViewRepresentable {
     func makeNSView(context: Context) -> GhosttyTerminalMount {
-        let view: GhosttyMetalView
-        if let surfacePool {
-            view = surfacePool.view(for: terminal)
-        } else {
-            view = GhosttyMetalView(terminal: terminal)
-        }
+        let view = surfacePool.view(for: terminal)
         if case .uninitialized = manager.state {
             manager.initialize()
         }
@@ -128,10 +91,9 @@ struct GhosttyTerminalView: NSViewRepresentable {
         let nsView = mount.terminal
         nsView.recordMountLifecycle("update focused=\(isFocused) enabled=\(isEnabled)", host: mount)
         let enabled = isEnabled
-        let command = shellCommand
+        let command = attachment.argv.map(shellEscape).joined(separator: " ")
         mount.configure = { nsView in
-            nsView.measurementRepository = repository
-            nsView.workingDirectory = workingDirectory
+            nsView.workingDirectory = attachment.workingDirectory
             nsView.command = command
             nsView.onSurfaceCreated = onSurfaceCreated
             nsView.onSurfaceFailed = onSurfaceFailed
@@ -489,8 +451,6 @@ final class GhosttyMetalView: NSView, @preconcurrency NSTextInputClient {
         guard let hoveredLink else { return mouseShapeCursor }
         return hoveredLink.refusal == nil ? .pointingHand : .operationNotAllowed
     }
-    /// Typed into the surface when it starts (`lf desktop run` before the tab is drawn).
-    var measurementRepository: String?
     private let measurementOwner = UUID()
     private var responseObservation: ResponseVisibility?
     private var measuredSession: SessionRecord?
@@ -554,8 +514,8 @@ final class GhosttyMetalView: NSView, @preconcurrency NSTextInputClient {
     private var inputEnabled = true
     private let serverConnection = ServerConnection()
     private var connectionReadonly = false
-    var connectionReading: ServerConnectionReading? { serverConnection.reading }
-    var connectionAcceptsInput: Bool { !childExited && (command == nil || serverConnection.reading.acceptsInput) }
+    var connectionReading: ServerConnectionReading { serverConnection.reading }
+    var connectionAcceptsInput: Bool { !childExited && (command == nil || connectionReading.acceptsInput) }
     var recoveryAction: (title: String, perform: () -> Void)? {
         didSet {
             if needsNewViewer, surface != nil { updateConnectionAction() }
@@ -587,7 +547,7 @@ final class GhosttyMetalView: NSView, @preconcurrency NSTextInputClient {
     }
 
     private var needsNewViewer: Bool {
-        childExited || (serverConnection.reading.state == .unavailable && !serverConnection.canRetry)
+        childExited || (connectionReading.state == .unavailable && !serverConnection.canRetry)
     }
 
     @objc private func retryServerConnection() {
@@ -596,8 +556,9 @@ final class GhosttyMetalView: NSView, @preconcurrency NSTextInputClient {
     }
 
     private func updateConnectionAction() {
-        retryConnection.title = needsNewViewer ? (recoveryAction?.title ?? "") : "Retry connection"
-        retryConnection.isHidden = needsNewViewer ? recoveryAction == nil : !serverConnection.canRetry
+        let title = serverConnection.canRetry ? "Retry connection" : (needsNewViewer ? recoveryAction?.title : nil)
+        retryConnection.title = title ?? ""
+        retryConnection.isHidden = title == nil
         superview?.needsLayout = true
     }
 
@@ -724,7 +685,7 @@ final class GhosttyMetalView: NSView, @preconcurrency NSTextInputClient {
         pendingInput = nil
         // Ghostty replaces the view's backing layer with its own IOSurfaceLayer.
         layer?.backgroundColor = theme.terminal.background.nsColor.cgColor
-        if command != nil { showConnection(serverConnection.reading) }
+        if command != nil { showConnection(connectionReading) }
         syncSurfaceGeometry()
         installCommandBlockOverlay()
         ghostty_surface_set_command_block_chrome(surface, isShellPane, -1)
@@ -1170,7 +1131,7 @@ final class GhosttyMetalView: NSView, @preconcurrency NSTextInputClient {
             ids = [id, session]
         }
         if Perf.isPending(.coldStart) {
-            Perf.launchVisible(repository: measurementRepository, liveSessions: nil, window: window)
+            Perf.launchVisible(repository: nil, liveSessions: nil, window: window)
         }
         for id in ids {
             Perf.terminalReady(session: id, window: window) { [weak self] in
@@ -1185,7 +1146,7 @@ final class GhosttyMetalView: NSView, @preconcurrency NSTextInputClient {
               let record = measuredSession, record.provider == "codex",
               let before = readViewport() else { return }
         Perf.userAction(.firstWord, scenario: "send_to_response_observed", id: record.id,
-                        repository: measurementRepository, liveSessions: nil, owner: measurementOwner) {
+                        repository: nil, liveSessions: nil, owner: measurementOwner) {
             if CGPreflightScreenCaptureAccess() {
                 responseObservation = ResponseVisibility(previous: record.preview, before: before,
                     submittedAt: Int64(Date().timeIntervalSince1970))
@@ -2001,51 +1962,7 @@ final class GhosttySurfacePool {
     func focus(_ id: TerminalIdentity) {}
 }
 
-struct GhosttyTerminalView: View {
-    let repository: String?
-    let workingDirectory: String
-    let argv: [String]
-    let env: [String: String]
-    let terminal: TerminalIdentity
-    let surfacePool: GhosttySurfacePool?
-    let isFocused: Bool
-    let onSurfaceCreated: () -> Void
-    let onSurfaceFailed: (String) -> Void
-    let recoveryAction: (title: String, perform: () -> Void)?
-    let onFocus: () -> Void
-    @ObservedObject var manager: GhosttyManager
-
-    init(
-        repository: String? = nil,
-        workingDirectory: String,
-        argv: [String] = [],
-        env: [String: String] = [:],
-        terminal: TerminalIdentity,
-        surfacePool: GhosttySurfacePool? = nil,
-        isFocused: Bool = false,
-        onSurfaceCreated: @escaping () -> Void = {},
-        onSurfaceFailed: @escaping (String) -> Void = { _ in },
-        recoveryAction: (title: String, perform: () -> Void)? = nil,
-        onFocus: @escaping () -> Void = {},
-        onOpenLink: @escaping TerminalLinkAction = { _ in },
-        manager: GhosttyManager = .shared
-    ) {
-        self.repository = repository
-        self.workingDirectory = workingDirectory
-        self.argv = argv
-        self.env = env
-        self.terminal = terminal
-        self.surfacePool = surfacePool
-        self.isFocused = isFocused
-        self.onSurfaceCreated = onSurfaceCreated
-        self.onSurfaceFailed = onSurfaceFailed
-        self.recoveryAction = recoveryAction
-        self.onFocus = onFocus
-        self.manager = manager
-    }
-
-    @Environment(\.theme) private var theme
-
+extension GhosttyTerminalView: View {
     var body: some View {
         VStack {
             Image(systemName: "terminal")
@@ -2123,22 +2040,6 @@ let ghosttyDropTypes: [NSPasteboard.PasteboardType] = [
 func ghosttyAcceptsDrop(_ types: [NSPasteboard.PasteboardType]?) -> Bool {
     guard let types else { return false }
     return !Set(types).isDisjoint(with: ghosttyDropTypes)
-}
-
-func buildGhosttyShellCommand(argv: [String], env: [String: String]) -> String? {
-    let command = argv.map(shellEscape).joined(separator: " ")
-    guard !command.isEmpty else { return nil }
-
-    let envPrefix = env
-        .sorted { $0.key < $1.key }
-        .map { key, value in "\(key)=\(shellEscape(value))" }
-        .joined(separator: " ")
-
-    if envPrefix.isEmpty {
-        return command
-    }
-
-    return ["env", envPrefix, command].joined(separator: " ")
 }
 
 func shellEscape(_ value: String) -> String {

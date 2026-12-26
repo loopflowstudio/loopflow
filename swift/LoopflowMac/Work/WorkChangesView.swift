@@ -82,11 +82,6 @@ struct WorkChangesView: View {
     @State private var attempt = 0
     @FocusState private var navigating: Bool
 
-    private struct PatchRequest: Equatable {
-        let path: String
-        let attempt: Int
-    }
-
     private var selectedPatch: Reading<CompanionPatch> {
         if let value = patch.value, value.snapshot.path != companion.diff.path { return .loading }
         return patch
@@ -111,7 +106,8 @@ struct WorkChangesView: View {
                     toolbar(snapshot.files)
                     if let path = companion.diff.path {
                         preview(path)
-                            .task(id: PatchRequest(path: path, attempt: attempt)) { await load(path) }
+                            .task(id: attempt) { await load(path) }
+                            .id(path)
                     }
                 }
             }

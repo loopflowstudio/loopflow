@@ -1172,7 +1172,7 @@ pub(crate) mod tests {
             "Stopped in build at implement. `lf run` starts it again."
         );
         let merge_wait = read("land", None, None);
-        assert_eq!(merge_wait.current_step, Some(4));
+        assert_eq!(merge_wait.current_step, Some(5));
         assert_eq!(merge_wait.sentence, "Waiting at land.");
         assert_eq!(merge_wait.waiting_step(), None);
 
@@ -1191,7 +1191,7 @@ pub(crate) mod tests {
             None,
             test_merges,
         );
-        assert_eq!(parked.current_step, Some(3));
+        assert_eq!(parked.current_step, Some(4));
         assert_eq!(parked.control.action, super::WorkflowAction::Continue);
         assert_eq!(parked.sentence, "At breakpoint after-ship-review.");
         assert_eq!(parked.waiting_step(), Some("after-ship-review"));

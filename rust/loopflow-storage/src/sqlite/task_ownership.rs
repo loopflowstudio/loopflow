@@ -562,11 +562,16 @@ fn move_in(
     me: &OwnershipFacts,
 ) -> StoreResult<TaskOwnershipEntry> {
     let person = match my_claim_in(conn, task, me)? {
-        Some((_, holder)) => {
+        Some((local, holder)) => {
             if holder.machine.id.as_ref() == Some(target) {
-                return Err(StoreError::InvalidData(format!(
-                    "Task {task} is already on Machine {target}"
-                )));
+                return Err(StoreError::InvalidData(if *target == local {
+                    format!("Task {task} is already on this Machine")
+                } else {
+                    format!(
+                        "Task {task} is already on Machine {}",
+                        holder.machine.name()
+                    )
+                }));
             }
             let mut person = Person::from(holder);
             // A claim can predate the first successful Linear viewer lookup.

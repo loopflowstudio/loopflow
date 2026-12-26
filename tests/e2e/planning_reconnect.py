@@ -100,6 +100,8 @@ class Handler(BaseHTTPRequestHandler):
                     ]
                 ),
             }
+        elif "query Viewer" in query:
+            data = {"viewer": {"id": "fixture-person"}}
         elif "query ListTeams" in query:
             data = {
                 "teams": _page(
@@ -484,8 +486,9 @@ def main() -> None:
         "url": None,
         "updatedAt": "2026-10-08T12:00:00Z",
         "sortOrder": 1,
-        "parent":None,"prioritySortOrder": 1,
-        "assignee": None,
+        "parent": None,
+        "prioritySortOrder": 1,
+        "assignee": {"id": "fixture-person"},
         "completedAt": None,
         "dueDate": None,
         "state": {"type": "unstarted"},
@@ -493,9 +496,19 @@ def main() -> None:
         "project": project,
     }
     other = copy.deepcopy(issue)
-    other.update(id=str(uuid.uuid4()), identifier="INF-124", title="Outgoing unplaced work")
+    other.update(
+        id=str(uuid.uuid4()),
+        identifier="INF-124",
+        title="Outgoing unplaced work",
+        assignee=None,
+    )
     remote = copy.deepcopy(issue)
-    remote.update(id=str(uuid.uuid4()), identifier="INF-125", title="Incoming unplaced work")
+    remote.update(
+        id=str(uuid.uuid4()),
+        identifier="INF-125",
+        title="Incoming unplaced work",
+        assignee=None,
+    )
     bin_dir = root / "bin"
     bin_dir.mkdir()
     provider = bin_dir / "claude"

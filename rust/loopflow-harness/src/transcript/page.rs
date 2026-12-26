@@ -1,6 +1,8 @@
 //! One provider conversation, read in bounded pages. Execution owns the
 //! Session's thread order and the facts available when its provider is gone.
 
+mod copied;
+pub use copied::{read_turns, read_turns_chunk};
 mod file;
 mod sqlite;
 
@@ -81,6 +83,7 @@ enum Seal {
     File(u64, u64),
     /// Newest sequence at issue time and the identity of that message.
     OpenCode(Option<(u64, u64)>),
+    Copied,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
@@ -197,7 +200,7 @@ fn key(source: SourceStamp, position: Position) -> TranscriptItemKey {
         source_gen: format!("gen_{:016x}", source.generation),
         record_locator: match source.seal {
             Seal::File(..) => format!("{}:{}", record.number, record.bytes),
-            Seal::OpenCode(_) => record.number.to_string(),
+            Seal::Copied | Seal::OpenCode(_) => record.number.to_string(),
         },
         part_ordinal: position.part,
     }
@@ -237,23 +240,38 @@ fn normalized_chunk(
             .flat_map(|turn| turn.turn.items)
             .find(|item| item.position == position)
             .and_then(|item| item.item);
-        match (field, item) {
-            (Field::Body, Some(TurnItem::Request(request))) => request.text,
-            (
-                Field::Body,
-                Some(TurnItem::Agent(
-                    ConversationItem::Message { text, .. } | ConversationItem::Thought { text, .. },
-                )),
-            ) => text,
-            (
-                Field::Input,
-                Some(TurnItem::Agent(ConversationItem::Tool {
-                    input: Some(input), ..
-                })),
-            ) => as_text(&input),
-            _ => return Err(CursorExpired.into()),
-        }
+        item_text(field, item)?
     };
+    text_chunk(&text, cursor, field, offset)
+}
+
+fn item_text(field: Field, item: Option<TurnItem>) -> Result<String> {
+    Ok(match (field, item) {
+        (Field::Body, Some(TurnItem::Request(request))) => request.text,
+        (
+            Field::Body,
+            Some(TurnItem::Agent(
+                ConversationItem::Message { text, .. } | ConversationItem::Thought { text, .. },
+            )),
+        ) => text,
+        (
+            Field::Input,
+            Some(TurnItem::Agent(ConversationItem::Tool {
+                input: Some(input), ..
+            })),
+        ) => as_text(&input),
+        (
+            Field::Output,
+            Some(TurnItem::Agent(ConversationItem::Tool {
+                output: Some(output),
+                ..
+            })),
+        ) => output,
+        _ => return Err(CursorExpired.into()),
+    })
+}
+
+fn text_chunk(text: &str, cursor: Cursor, field: Field, offset: usize) -> Result<TranscriptText> {
     let fragment = text
         .get(offset..)
         .filter(|s| !s.is_empty())

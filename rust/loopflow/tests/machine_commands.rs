@@ -12971,7 +12971,7 @@ fn a_lost_rentals_transcript_and_usage_survive_on_its_collecting_machine() {
     assert!(history["events"]
         .to_string()
         .contains("waiting for the count"));
-    let text = fixture.run(&["session", "show", id, "--transcript"]);
+    let text = fixture.run(&["session", "transcript", id]);
     assert_success(&text);
     assert!(String::from_utf8_lossy(&text.stdout).contains("Count the marbles"));
     let search = |options: &[&str]| {
@@ -13135,9 +13135,13 @@ fn a_lost_rentals_transcript_and_usage_survive_on_its_collecting_machine() {
     assert!(String::from_utf8_lossy(&ended.stdout).contains("Returned mini"));
     assert_eq!(local.rental(&rental).unwrap().state, RentalState::Ended);
     assert_eq!(usage()["usage"], before["usage"]);
-    let transcript = fixture.json(&["session", "show", id, "--transcript", "--json"]);
-    assert_eq!(transcript["turns"].as_array().unwrap().len(), 1);
-    assert_eq!(transcript["origin_machine_id"], origin.as_str());
+    let transcript = fixture.json(&["session", "transcript", id, "--json"]);
+    assert_eq!(transcript["session_id"], id);
+    let content = &transcript["conversation"]["content"];
+    assert_eq!(content["kind"], "read");
+    assert_eq!(content["turns"].as_array().unwrap().len(), 1);
+    let item = &content["turns"][0]["items"][0]["content"];
+    assert_eq!(item["body"]["text"], request);
 
     // Continuing the provider thread locally re-observes the first turn's
     // transcript. Its dispatch, Work and usage were recorded on the rental.

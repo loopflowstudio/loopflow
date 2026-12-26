@@ -561,3 +561,97 @@ fn a_bare_pi_thread_recovers_when_its_first_file_appears_without_a_hint() {
     let (written, _held) = cache.capture(|| page(&store, None));
     assert_eq!(turns(&written)[0].items.len(), 2);
 }
+
+#[test]
+fn copied_pages_follow_threads_and_expire_on_recollection() {
+    use crate::machine_records::{Record, RecordKind};
+    use loopflow_model::durable::MachineId;
+    let home = tempfile::tempdir().unwrap();
+    let store = crate::store::opening::open_ephemeral(&home.path().join("loopflow.db")).unwrap();
+    let origin = MachineId::new();
+    store.register_machine(&origin).unwrap();
+    let import = |kind, key: &str, row| {
+        store
+            .import_records(
+                &origin,
+                &[Record {
+                    kind,
+                    key: key.into(),
+                    row,
+                }],
+            )
+            .unwrap()
+    };
+    import(
+        RecordKind::Session,
+        SESSION,
+        json!({"id":SESSION,"interactive":0,"title":"Collected","skill":"implement","provider":"pi","model":"test","completed_at":55}),
+    );
+    let empty = session_transcript_page(&store, SESSION, None).unwrap();
+    assert!(empty.conversation.is_none());
+    assert_eq!(empty.session.skill.as_deref(), Some("implement"));
+    assert_eq!(empty.session.ended_at, Some(UnixSeconds(55)));
+    for id in 0..=PAGE_ITEMS {
+        import(
+            RecordKind::Turn,
+            &id.to_string(),
+            json!({"session_id":SESSION,"id":id,"thread":"old","turn":id.to_string(),"provider":"pi","ended_at":12}),
+        );
+    }
+    let facts = page(&store, None);
+    assert!(
+        matches!(facts.content,TranscriptContent::FactsOnly{facts,..} if facts.len()==PAGE_ITEMS)
+    );
+    let first = page(&store, facts.window.older.as_deref());
+    assert!(
+        matches!(first.content,TranscriptContent::FactsOnly{facts,..} if facts.len()==1 && facts[0].settled_at==Some(UnixSeconds(12)))
+    );
+    let path = home.path().join("pi.jsonl");
+    pi_turn(&path, &"x".repeat(5000));
+    let turn = loopflow_harness::transcript::read(HarnessKind::Pi, &Source::File(path))
+        .unwrap()
+        .remove(0);
+    for i in 0..=PAGE_ITEMS / 2 + 1 {
+        import(
+            RecordKind::Transcript,
+            &i.to_string(),
+            json!({"session_id":SESSION,"thread":if i==0{"old"}else{"new"},"thread_position":usize::from(i!=0),"position":i,"harness":"pi","turn":turn}),
+        );
+    }
+    let tail = page(&store, None);
+    assert_eq!(tail.agent_session_id.as_str(), "new");
+    let TranscriptItemContent::Request { body, .. } = &turns(&tail)[0].items[0].content else {
+        panic!("expected request")
+    };
+    let more = body.more.as_deref().unwrap();
+    let chunk = session_transcript_chunk(&store, SESSION, more).unwrap();
+    assert_eq!(body.text.len() + chunk.text.len(), 5000);
+    let middle = page(&store, Some(tail.window.older.as_deref().unwrap()));
+    assert_eq!(middle.agent_session_id.as_str(), "new");
+    assert_eq!(turns(&middle).len(), 1);
+    let old = page(&store, Some(middle.window.older.as_deref().unwrap()));
+    assert_eq!(old.agent_session_id.as_str(), "old");
+    assert!(old.window.older.is_none());
+    store
+        .conn
+        .lock()
+        .unwrap()
+        .execute(
+            "UPDATE machine_records SET observed_at=observed_at+1 WHERE kind='session'",
+            [],
+        )
+        .unwrap();
+    for before in [&tail.window.older, &middle.window.older] {
+        assert!(session_transcript_page(&store, SESSION, before.as_deref())
+            .unwrap_err()
+            .is::<CursorExpired>());
+    }
+    assert!(session_transcript_chunk(&store, SESSION, more)
+        .unwrap_err()
+        .is::<CursorExpired>());
+    store.test_session(SESSION, &crate::session_record::new_artifact_key());
+    assert!(session_transcript_page(&store, SESSION, None)
+        .unwrap()
+        .conversation
+        .is_none());
+}

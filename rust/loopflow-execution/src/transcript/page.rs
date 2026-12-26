@@ -1,5 +1,7 @@
 //! The bounded read composes a provider page with the Session's thread order
-//! and recorded turn facts. The legacy transcript export keeps its own shape.
+//! and recorded turn facts.
+
+mod copied;
 
 use std::hash::{DefaultHasher, Hash, Hasher};
 
@@ -31,7 +33,7 @@ use crate::store::session_projection::session_summary;
 /// The live preview uses the same bounded provider tail and recorded end as
 /// the canonical page. It needs neither older threads nor the encoded page.
 pub fn session_running_turn(store: &SqliteStore, id: &str) -> Result<Option<TranscriptTurn>> {
-    let session = Session::read(store, id)?;
+    let session = Session::read(store, id)?.ok_or_else(|| missing(id))?;
     let Some(active) = &session.active else {
         return Ok(None);
     };
@@ -49,7 +51,7 @@ pub fn session_running_turn(store: &SqliteStore, id: &str) -> Result<Option<Tran
     };
     session.apply_recorded_end(&conversation, &mut turn, page.window.trailing_partial)?;
     let generation = conversation.source_gen(&page.window.source_gen, epoch);
-    conversation.canonicalize_turn(&mut turn, &generation, epoch);
+    canonicalize_turn(conversation.key, &mut turn, &generation, epoch);
     Ok((turn.state == TranscriptTurnState::Running).then_some(turn))
 }
 
@@ -58,14 +60,25 @@ pub fn session_transcript_page(
     id: &str,
     before: Option<&str>,
 ) -> Result<SessionTranscriptPage> {
-    let session = Session::read(store, id)?;
-    let page = if let Some(before) = before {
+    let page = match Session::read(store, id)? {
+        Some(session) => local_page(session, before)?,
+        None => copied::page(store, id, before)?,
+    };
+    ensure!(
+        serde_json::to_vec(&page)?.len() <= PAGE_BYTES,
+        "transcript page exceeds the encoded byte budget"
+    );
+    Ok(page)
+}
+
+fn local_page(session: Session<'_>, before: Option<&str>) -> Result<SessionTranscriptPage> {
+    if let Some(before) = before {
         let (key, cursor) = Cursor::parse(before)?;
         let threads = session.threads()?;
         let (thread, earlier) = session.pick(&threads, key)?;
         let reading = session.conversation(thread.harness.as_deref(), &thread.thread)?;
         let page = reading.read(cursor)?;
-        session.assemble(&reading, page, Some(thread), earlier)?
+        session.assemble(&reading, page, Some(thread), earlier)
     } else if let Some(active) = &session.active {
         let reading = session.conversation(Some(&active.provider), &active.thread)?;
         let tail = reading.read(Cursor::Tail)?;
@@ -81,23 +94,18 @@ pub fn session_transcript_page(
             let (thread, earlier) = session.pick(&threads, reading.key)?;
             (Some(thread), earlier)
         };
-        session.assemble(&reading, tail, thread, earlier)?
+        session.assemble(&reading, tail, thread, earlier)
     } else {
         let threads = session.threads()?;
         if let Some((thread, earlier)) = threads.split_last() {
             let reading = session.conversation(thread.harness.as_deref(), &thread.thread)?;
             let tail = reading.read(Cursor::Tail)?;
             let earlier = earlier.last().map(|thread| session.thread_key(thread));
-            session.assemble(&reading, tail, Some(thread), earlier)?
+            session.assemble(&reading, tail, Some(thread), earlier)
         } else {
-            session.page(None)?
+            session.page(None)
         }
-    };
-    ensure!(
-        serde_json::to_vec(&page)?.len() <= PAGE_BYTES,
-        "transcript page exceeds the encoded byte budget"
-    );
-    Ok(page)
+    }
 }
 
 pub fn session_transcript_chunk(
@@ -105,10 +113,12 @@ pub fn session_transcript_chunk(
     id: &str,
     more: &str,
 ) -> Result<TranscriptItemChunk> {
-    let session = Session::read(store, id)?;
     let (key, cursor) = Cursor::parse(more)?;
     let Cursor::Provider { epoch, token } = cursor else {
         return Err(CursorExpired.into());
+    };
+    let Some(session) = Session::read(store, id)? else {
+        return copied::chunk(store, id, key, epoch, token);
     };
     let conversation = match &session.active {
         Some(active) if session.key(Some(&active.provider), &active.thread) == key => {
@@ -128,7 +138,7 @@ pub fn session_transcript_chunk(
             error
         }
     })?;
-    conversation.wrap(&mut chunk.more, epoch);
+    wrap(conversation.key, &mut chunk.more, epoch);
     Ok(chunk)
 }
 
@@ -139,17 +149,16 @@ struct Session<'a> {
 }
 
 impl<'a> Session<'a> {
-    fn read(store: &'a SqliteStore, id: &str) -> Result<Self> {
-        let session = store.session(id)?.ok_or_else(|| {
-            Error::new(ErrorCode::NotFound, format!("Session {id} was not found"))
-                .with(serde_json::json!({ "id": id }))
-        })?;
+    fn read(store: &'a SqliteStore, id: &str) -> Result<Option<Self>> {
+        let Some(session) = store.session(id)? else {
+            return Ok(None);
+        };
         let active = store.current_conversation(session.id.as_str())?;
-        Ok(Self {
+        Ok(Some(Self {
             store,
             record: session,
             active,
-        })
+        }))
     }
 
     fn page(&self, conversation: Option<TranscriptConversation>) -> Result<SessionTranscriptPage> {
@@ -273,10 +282,10 @@ impl<'a> Session<'a> {
                 }
                 let retention = conversation.retention(window.last_written_at.map(|at| at.0));
                 window.source_gen = conversation.source_gen(&window.source_gen, epoch);
-                conversation.wrap(&mut window.older, epoch);
+                wrap(conversation.key, &mut window.older, epoch);
                 window.older = window.older.or(previous);
                 for turn in &mut turns {
-                    conversation.canonicalize_turn(turn, &window.source_gen, epoch);
+                    canonicalize_turn(conversation.key, turn, &window.source_gen, epoch);
                 }
                 if let Some(turn) = turns.last_mut() {
                     self.apply_recorded_end(conversation, turn, window.trailing_partial)?;
@@ -397,26 +406,6 @@ struct Conversation {
 }
 
 impl Conversation {
-    fn canonicalize_turn(&self, turn: &mut TranscriptTurn, generation: &str, epoch: u64) {
-        if let Some(key) = &mut turn.key {
-            generation.clone_into(&mut key.source_gen);
-        }
-        for item in &mut turn.items {
-            generation.clone_into(&mut item.key.source_gen);
-            match &mut item.content {
-                TranscriptItemContent::Request { body, .. }
-                | TranscriptItemContent::Message { body, .. }
-                | TranscriptItemContent::Thought { body } => self.wrap(&mut body.more, epoch),
-                TranscriptItemContent::Tool { input, output, .. } => {
-                    for body in input.iter_mut().chain(output.iter_mut()) {
-                        self.wrap(&mut body.more, epoch);
-                    }
-                }
-                _ => {}
-            }
-        }
-    }
-
     fn source_gen(&self, generation: &str, epoch: u64) -> String {
         format!("gen_{:016x}", digest((self.key, generation, epoch)))
     }
@@ -497,11 +486,36 @@ impl Conversation {
             expires_after: expires_after.map(UnixSeconds),
         }
     }
+}
 
-    fn wrap(&self, more: &mut Option<String>, epoch: u64) {
-        if let Some(raw) = more {
-            *raw = Cursor::Provider { epoch, token: raw }.token(self.key);
+fn missing(id: &str) -> Error {
+    Error::new(ErrorCode::NotFound, format!("Session {id} was not found"))
+        .with(serde_json::json!({ "id": id }))
+}
+
+fn canonicalize_turn(thread_key: u64, turn: &mut TranscriptTurn, generation: &str, epoch: u64) {
+    if let Some(key) = &mut turn.key {
+        generation.clone_into(&mut key.source_gen);
+    }
+    for item in &mut turn.items {
+        generation.clone_into(&mut item.key.source_gen);
+        match &mut item.content {
+            TranscriptItemContent::Request { body, .. }
+            | TranscriptItemContent::Message { body, .. }
+            | TranscriptItemContent::Thought { body } => wrap(thread_key, &mut body.more, epoch),
+            TranscriptItemContent::Tool { input, output, .. } => {
+                for body in input.iter_mut().chain(output.iter_mut()) {
+                    wrap(thread_key, &mut body.more, epoch);
+                }
+            }
+            _ => {}
         }
+    }
+}
+
+fn wrap(thread_key: u64, more: &mut Option<String>, epoch: u64) {
+    if let Some(raw) = more {
+        *raw = Cursor::Provider { epoch, token: raw }.token(thread_key);
     }
 }
 

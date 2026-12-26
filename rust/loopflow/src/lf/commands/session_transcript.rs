@@ -91,7 +91,10 @@ pub(super) fn subscribe(id: String, transport: Transport) -> Result<Option<Subsc
     // through the normal unavailable frame so the stream can recover.
     match read_existing_registry() {
         Ok(None) => return Err(missing(&id).into()),
-        Ok(Some(store)) if matches!(store.sqlite.session(&id), Ok(None)) => {
+        Ok(Some(store))
+            if matches!(store.sqlite.session(&id), Ok(None))
+                && matches!(store.sqlite.copied_session_origins(&id), Ok(origins) if origins.is_empty()) =>
+        {
             return Err(missing(&id).into());
         }
         _ => {}
@@ -116,7 +119,11 @@ fn missing(id: &str) -> Error {
         .with(serde_json::json!({ "id": id }))
 }
 
-fn render(out: &mut impl Write, page: &SessionTranscriptPage, task: Option<&str>) -> Result<()> {
+pub(super) fn render(
+    out: &mut impl Write,
+    page: &SessionTranscriptPage,
+    task: Option<&str>,
+) -> Result<()> {
     if !page.session.interactive {
         let session = &page.session;
         if let Some(skill) = session

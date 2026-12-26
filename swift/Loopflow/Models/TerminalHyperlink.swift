@@ -18,48 +18,62 @@ public enum TerminalHyperlink: Equatable, Sendable {
             self = .refused("Invalid terminal link.")
             return
         }
-        // A slashless name like AGENTS.md:12 would otherwise parse as an app scheme.
-        let raw = target.split(separator: "#", maxSplits: 1, omittingEmptySubsequences: false)
-        var path = raw[0]
-        let last = Self.takeNumberSuffix(from: &path)
-        let first = Self.takeNumberSuffix(from: &path)
+        self = Self.rawFileLink(target) ?? Self.urlLink(target)
+    }
+
+    // A slashless name like AGENTS.md:12 would otherwise parse as an app scheme.
+    private static func rawFileLink(_ target: String) -> Self? {
+        let parts = target.split(separator: "#", maxSplits: 1, omittingEmptySubsequences: false)
+        var path = parts[0]
+        func takeNumberSuffix() -> Substring? {
+            guard let colon = path.lastIndex(of: ":") else { return nil }
+            let digits = path[path.index(after: colon)...]
+            guard !digits.isEmpty, digits.utf8.allSatisfy({ (48...57).contains($0) }) else { return nil }
+            path = path[..<colon]
+            return digits
+        }
+
+        var line = takeNumberSuffix()
+        var column: Substring?
+        if line != nil, let preceding = takeNumberSuffix() {
+            column = line
+            line = preceding
+        }
         let absolute = path.hasPrefix("/") && !path.hasPrefix("//")
         let relative = !path.hasPrefix("/") && !path.hasPrefix("~") && !path.contains(":")
             && (path.contains("/") || path.contains("."))
-        if absolute || relative {
-            self = Self.fileLink(path: String(path), host: nil, fragment: raw.dropFirst().first.map(String.init),
-                                 line: first ?? last, column: first == nil ? nil : last)
-            return
-        }
+        guard absolute || relative else { return nil }
+        return fileLink(path: String(path), host: nil, fragment: parts.dropFirst().first.map(String.init),
+                        line: line, column: column)
+    }
+
+    private static func urlLink(_ target: String) -> Self {
         guard let decoded = target.removingPercentEncoding, !Self.hasUnsafeCharacters(decoded),
               !target.contains("\\"),
               let url = URL(string: target, encodingInvalidCharacters: false),
               let parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
               let scheme = parts.scheme?.lowercased() else {
-            self = .refused("Invalid terminal link.")
-            return
+            return .refused("Invalid terminal link.")
         }
         switch scheme {
         case "http", "https":
             guard let host = parts.host, !host.isEmpty, parts.user == nil, parts.password == nil else {
-                self = .refused("Invalid web link.")
-                return
+                return .refused("Invalid web link.")
             }
-            self = .defaultApp(url)
+            return .defaultApp(url)
         case "mailto":
-            self = parts.host == nil && !parts.path.isEmpty ? .defaultApp(url) : .refused("Invalid mail link.")
+            return parts.host == nil && !parts.path.isEmpty ? .defaultApp(url) : .refused("Invalid mail link.")
         case "file":
             guard target.dropFirst("file:".count).hasPrefix("//"), parts.user == nil,
                   parts.password == nil, parts.port == nil, parts.query == nil,
                   parts.path.hasPrefix("/"), !parts.path.hasPrefix("//") else {
-                self = .refused("Invalid file link.")
-                return
+                return .refused("Invalid file link.")
             }
-            self = Self.fileLink(path: parts.path, host: parts.host, fragment: parts.fragment)
+            return Self.fileLink(path: parts.path, host: parts.host, fragment: parts.fragment)
         case "loopflow":
-            self = .work(url)
+            return .work(url)
         default:
-            self = .externalScheme(url)
+            return .externalScheme(url)
         }
     }
 
@@ -84,14 +98,6 @@ public enum TerminalHyperlink: Equatable, Sendable {
                 || $0.properties.isBidiControl
                 || $0.value == 0x2028 || $0.value == 0x2029
         }
-    }
-
-    private static func takeNumberSuffix(from path: inout Substring) -> Substring? {
-        guard let colon = path.lastIndex(of: ":") else { return nil }
-        let digits = path[path.index(after: colon)...]
-        guard !digits.isEmpty, digits.utf8.allSatisfy({ (48...57).contains($0) }) else { return nil }
-        path = path[..<colon]
-        return digits
     }
 
     private static func fileLink(path: String, host: String?, fragment: String?,

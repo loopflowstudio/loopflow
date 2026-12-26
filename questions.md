@@ -20,3 +20,5 @@
 
 7. **`repository` in the JSON is the repository's name in that tracker.**
    Linear: marker value `owner/repo`. Asana: team project name from `repository_name(repo)`, never `RepoId`, which would print `acme/app` for a project called `app`.
+
+8. Linear config stores only the stable ID. Keep the existing ListTeams read to verify a supplied key against that ID before any write. Asana selectors and provider conflicts are resolved locally.

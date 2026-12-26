@@ -27,7 +27,7 @@ Neither sentence says "Connected" while `configured` is false: nothing syncs unt
 
 ```bash
 env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') \
-  cargo test -p loopflow --test machine_credentials tracker_connect < /dev/null
+  cargo test -p loopflow --test integration machine_credentials::tracker_connect < /dev/null
 ```
 
 This runs the real `lf` binary against local HTTP stand-ins for both trackers (`LF_TEST_MACHINE_LINEAR_URL` / `LF_TEST_MACHINE_ASANA_URL`), proving:
@@ -98,18 +98,7 @@ Excluded: removing Linear's Team marker (LOO-980); making `.lf/config.yaml` writ
 
 ## Passes
 
-### Pass 1 — `ops::tracker::connect_team`
-- `asana/mod.rs`: `LF_TEST_MACHINE_ASANA_URL` in `AsanaClient::new` under `test-support`; a team read by GID; the `/teams/{gid}` `opt_fields` case.
-- `linear::TeamBinding` gains `name` (already in `ListTeams`); Linear hints name `connect`.
-- `ops/tracker.rs`: `TeamConnect`, `TrackerConnectResult`, `team_config`, `connect_team`, replacing the Linear-only trio.
-- Unit tests: GID and URL selectors, URL-in-config equals GID, unknown GID message, cross-tracker and cross-team refusal with zero requests, fixture round-trip.
-
-### Pass 2 — CLI, fixtures, docs
-- `TrackerCommand::Connect` and `commands::tracker::connect`, wired in `bin/lf.rs`.
-- `tests/fixtures/dto/tracker_connect.json` and the Swift test.
-- `rust/loopflow/tests/machine_credentials.rs` `tracker_connect_*` against both stand-ins.
-- Docs (edited in `write-docs`): `docs/work.md`, `docs/lf-reference.md`, `docs/config.md`.
-- Focused tests, `cargo fmt --check`, `scripts/check_repo_rules.py`, `scripts/check_architecture.py`.
+Passes 1 and 2 built in 4fe8fdcd2. Both CLI tests and the Rust and isolated Swift wire fixtures passed. Linear key matching requires ListTeams before rejecting a mismatch. The integration test target is corrected above.
 
 ## Deferred findings
 
@@ -119,3 +108,4 @@ For `ship-review`. None blocks this work.
 2. **`ops::linear::connect` is a second "connect"** (separate outcome, small). The retired Wave connect survives as a `pub` function only `task_planning_tests.rs` calls, beside the new `ops::tracker::connect_team`. Rename or fold it into the test module.
 3. **Setup still ends in a hand edit** (challenged constraint, not this work). The Task asked for the hand-edit to disappear; the read-only `.lf/config.yaml` rule (#2238) means both trackers now end with pasting a YAML block. One path, but not zero edits. Changing that means revisiting the rule.
 4. **Asana first-sync failure is not checked at connect** (note). A team holding several projects named after the repository still fails at first sync, not here. Connect could list `/teams/{gid}/projects` and report it; more behavior, unasked.
+

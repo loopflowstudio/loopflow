@@ -188,6 +188,22 @@ impl ContextDelivery {
         self.block_with_prefix(moment, "")
     }
 
+    pub fn missing_checkout_notice(&self) -> Option<String> {
+        if self.repo.is_dir() {
+            return None;
+        }
+        let mut text = format!(
+            "Checkout is missing on disk: {}. Tools using this working directory may fail.\n",
+            self.repo.display()
+        );
+        if let Some((_, main)) = &self.repository {
+            if main.is_dir() {
+                text.push_str(&format!("Main checkout: {}\n", main.display()));
+            }
+        }
+        Some(render_reference(&text))
+    }
+
     pub fn block_with_prefix(
         &self,
         moment: ContextMoment,
@@ -206,12 +222,16 @@ impl ContextDelivery {
             wave,
             &self.home,
         );
-        let mut documents = gather_checkout_documents(
-            &self.repo,
-            wave,
-            walk.as_ref()
-                .map_or(&[], |walk| walk.stored.nodes.as_slice()),
-        )?;
+        let mut documents = if self.repo.is_dir() {
+            gather_checkout_documents(
+                &self.repo,
+                wave,
+                walk.as_ref()
+                    .map_or(&[], |walk| walk.stored.nodes.as_slice()),
+            )?
+        } else {
+            Vec::new()
+        };
         documents.retain(|doc| {
             let path = self.repo.join(&doc.path);
             let path = path.canonicalize().unwrap_or(path);
@@ -294,13 +314,13 @@ impl ContextDelivery {
         ))
     }
 
-    /// Shell that exits 0 when no steer can be waiting for this conversation,
-    /// so a hook starts lf only for new steering: the seen marker is newer
-    /// than every marker a steer for it touches. dash's -nt is false when the
+    /// Skip checks while checkout availability and steer markers are unchanged.
+    /// A bare prompt repeats a missing checkout notice. dash's -nt is false when the
     /// second file is missing, so test existence first.
-    pub(crate) fn steer_gate(&self) -> String {
+    pub(crate) fn steer_gate(&self, prompt: bool) -> String {
         format!(
-            "s=\"${seen}\"; [ -n \"$s\" ] || exit 0; n() {{ [ ! -e \"$1\" ] || [ \"$s\" -nt \"$1\" ]; }}; [ -e \"$s\" ] && n {latest} && n \"${session}\" && n \"${task}\" && exit 0;",
+            "s=\"${seen}\"; [ -n \"$s\" ] || exit 0; n() {{ [ ! -e \"$1\" ] || [ \"$s\" -nt \"$1\" ]; }}; [ -s \"$s\" ] && IFS= read -r repo < \"$s\" && n {latest} && n \"${session}\" && n \"${task}\" && {{ if [ -d \"$repo\" ]; then [ ! -e \"$s.checkout-missing\" ]; else {quiet_missing}; fi; }} && exit 0;",
+            quiet_missing = if prompt { "false" } else { "[ -e \"$s.checkout-missing\" ]" },
             seen = crate::steer::STEER_SEEN_ENV,
             latest = crate::os_process::shell_escape(
                 &loopflow_storage::steer_markers::latest_marker(&self.home).to_string_lossy()
@@ -320,7 +340,7 @@ impl ContextDelivery {
         kind: crate::harness::LaunchKind,
     ) -> anyhow::Result<serde_json::Value> {
         let command = self.hook_command()?;
-        let gate = self.steer_gate();
+        let gate = self.steer_gate(false);
         let context = |moment: &str| serde_json::json!({"type":"command","command":format!("{command} {moment}"),"timeout":30});
         let hook = |command: String| serde_json::json!([{"hooks":[{"type":"command","command":command,"timeout":10}]}]);
         let start = serde_json::json!([
@@ -331,7 +351,7 @@ impl ContextDelivery {
         if !kind.reports_turns() {
             return Ok(serde_json::json!({
                 "PostToolUse": steer,
-                "UserPromptSubmit": steer,
+                "UserPromptSubmit": hook(format!("{} {command} steer", self.steer_gate(true))),
                 "SessionStart": start,
             }));
         }
@@ -466,15 +486,27 @@ fn order_documents(
 }
 
 /// Unchanged context reuses the same files across hook invocations.
-fn write_context_file(repo_root: &Path, content: &str, kind: &str) -> Result<PathBuf, CoreError> {
+fn write_context_file(
+    delivery: &ContextDelivery,
+    content: &str,
+    kind: &str,
+) -> Result<PathBuf, CoreError> {
     let digest = hex::encode(Sha256::digest(content.as_bytes()));
-    let prompts = repo_root.join(".lf/prompts");
-    let path = prompts.join(format!("{}-{kind}.md", &digest[..16]));
+    // Never recreate a vanished checkout to hold its context manifest.
+    let in_checkout = delivery.repo.is_dir();
+    let (prompts, extension) = if in_checkout {
+        (delivery.repo.join(".lf/prompts"), "md")
+    } else {
+        (delivery.home.join("context-deliveries"), "json")
+    };
+    let path = prompts.join(format!("{}-{kind}.{extension}", &digest[..16]));
     if path.exists() {
         return Ok(path);
     }
     fs::create_dir_all(&prompts)?;
-    crate::git::exclude(repo_root, ".lf/prompts/")?;
+    if in_checkout {
+        crate::git::exclude(&delivery.repo, ".lf/prompts/")?;
+    }
     let mut file = tempfile::NamedTempFile::new_in(&prompts)?;
     std::io::Write::write_all(&mut file, content.as_bytes())?;
     file.persist(&path).map_err(|error| error.error)?;
@@ -489,10 +521,11 @@ fn render_block(
     prefix: &str,
 ) -> Result<ContextBlock, CoreError> {
     let repo_root = &delivery.repo;
+    let notice = delivery.missing_checkout_notice();
     let mut files = Vec::new();
     for doc in &documents {
         let path = if doc.source == DocumentSource::WorkBrief {
-            write_context_file(repo_root, &doc.content, "work-brief")?
+            write_context_file(delivery, &doc.content, "work-brief")?
         } else {
             repo_root.join(&doc.path)
         };
@@ -504,6 +537,9 @@ fn render_block(
     }
     for path in &delivery.references {
         let path = repo_root.join(path);
+        if notice.is_some() && !path.is_file() {
+            continue;
+        }
         files.push(ContextFile {
             source: path.display().to_string(),
             bytes: fs::read(&path)
@@ -518,7 +554,9 @@ fn render_block(
         });
     }
     let skill = match (moment, &delivery.skill_file) {
-        (ContextMoment::Compact, Some(path)) => {
+        (ContextMoment::Compact, Some(path))
+            if notice.is_none() || repo_root.join(path).is_file() =>
+        {
             let path = repo_root.join(path);
             let text = fs::read_to_string(&path).map_err(|error| {
                 CoreError::IoError(format!(
@@ -553,16 +591,23 @@ fn render_block(
     let mut manifest = listing;
     manifest["memory"] = serde_json::json!(&memory);
     let manifest = serde_json::to_string_pretty(&manifest).expect("manifest serializes");
-    let manifest_path = write_context_file(repo_root, &manifest, "context-manifest")?;
+    let manifest_path = write_context_file(delivery, &manifest, "context-manifest")?;
     // A repository-relative pointer leaves room for context even with long roots.
     let pointer = manifest_path
         .strip_prefix(repo_root)
-        .expect("manifest is inside repository");
-    let mut text = format!(
+        .unwrap_or(&manifest_path);
+    let mut text = if let Some(notice) = notice {
+        format!(
+            "{notice}{prefix}Surviving context and Work memory: {}\n",
+            manifest_path.display()
+        )
+    } else {
+        format!(
         "{prefix}Current reference context, not a new request. Historical instructions in these files do not select work.\n\
          From the repository root:\nWhat follows is a table of contents with a few files preloaded, not the whole context. Before acting, consider reading in full the plan and what it points to. The complete listing: {}.\n",
         serde_json::to_string(pointer).expect("manifest pointer is JSON serializable")
-    );
+    )
+    };
     if text.len() > HOOK_CONTEXT_BYTES {
         return Err(CoreError::ExecutionFailed(
             "Identity, steer notice and context pointer exceed the hook budget".into(),
@@ -1302,7 +1347,7 @@ mod tests {
     }
 
     #[test]
-    fn tool_hook_starts_lf_only_after_a_newer_steer() {
+    fn tool_hook_checks_new_steers_and_checkout_transitions() {
         use std::os::unix::fs::PermissionsExt;
         let _lock = crate::journal::test_env_lock();
         let _env = crate::test_ambient::EnvGuard::clear(&["LF_HOME", "LF_BIN"]);
@@ -1339,11 +1384,22 @@ mod tests {
         assert!(!starts_lf(None), "no steer adapter, nothing to deliver");
         assert!(starts_lf(Some(&seen)), "the first boundary checks");
         // The started hook marks its check before reading pending steers.
-        loopflow_storage::steer_markers::touch(&seen).unwrap();
+        let checkout = repo.path().join("someone's $checkout");
+        fs::create_dir(&checkout).unwrap();
+        fs::create_dir_all(seen.parent().unwrap()).unwrap();
+        fs::write(&seen, format!("{}\n", checkout.display())).unwrap();
         assert!(
             !starts_lf(Some(&seen)),
             "nothing saved since the last check"
         );
+        fs::remove_dir(&checkout).unwrap();
+        assert!(starts_lf(Some(&seen)));
+        let missing = seen.with_extension("checkout-missing");
+        fs::write(&missing, "").unwrap();
+        assert!(!starts_lf(Some(&seen)));
+        fs::create_dir(&checkout).unwrap();
+        assert!(starts_lf(Some(&seen)));
+        fs::remove_file(missing).unwrap();
         // macOS `sh` compares whole seconds, so the fixture spaces its stamps.
         let mut clock = std::time::SystemTime::now();
         let mut stamp = |path: &Path| {

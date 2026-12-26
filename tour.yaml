@@ -1,11 +1,19 @@
-at: 23d727373d4d071cc5f37109d0d26c0792635db1
+at: a41e3d877ad9e00850e4703eea22b2446112732c
 first:
   - path: docs/work.md
     why: the one setup path for both trackers
   - path: rust/loopflow-execution/src/ops/tracker.rs
-    why: connect logic
+    why: unified connect_team entry point and wire DTO
+  - path: rust/loopflow-execution/src/asana/mod.rs
+    why: read_team and numeric_team_gid validation
+  - path: rust/loopflow/src/lf/mod.rs
+    why: CLI subcommand and argument shape
   - path: rust/loopflow/src/lf/commands/tracker.rs
-    why: CLI command
+    why: CLI dispatch and Linear/Asana output
+  - path: rust/loopflow-execution/src/ops/linear.rs
+    why: Linear claim collapsed into shared connect
+  - path: rust/loopflow/tests/machine_credentials.rs
+    why: real-binary tests against fake Linear and Asana servers
 hide:
   - path: tests/fixtures/dto/
-    why: pinned wire shapes
+    why: pinned wire shapes verified by Rust and Swift tests

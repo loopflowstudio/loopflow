@@ -303,8 +303,9 @@ portfolio`, reconnect the repository on the Machine that runs the Work.
 Open [Go → Repositories](surfaces.md#fix-or-remove-a-missing-checkout) or
 use the repository ID printed in the error.
 
-- For a moved checkout, choose **Locate…** or run `lf repo --relocate <repo-id>`
-  inside the moved folder.
+- For a moved checkout, choose **Reconnect** when Loopflow found it inside
+  the portfolio folder, choose **Locate…** for a path elsewhere, or run
+  `lf repo --relocate <repo-id>` inside the moved folder.
 - For a removed checkout, choose **Add repo** or run `lf repo --relocate <repo-id>`
   inside the checkout. Restoring the folder alone leaves it removed.
 - For a deleted checkout, run the suggested `git clone` command if available.

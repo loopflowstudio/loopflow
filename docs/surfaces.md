@@ -904,21 +904,31 @@ failed Run or **Continue** for an interrupted Run.
 
 #### Fix or remove a missing checkout
 
-Suppose you rename `~/src/payments` to `~/src/payments-api`. Open
-**Go → Repositories** and look for the old path.
+Suppose you rename `~/src/payments` to `~/src/payments-api` on this Mac or a
+connected peer. Open **Go → Repositories** and look for the old path.
 
 - If the card is visible, open **Setup → Checkouts**. Each Machine that
   reports a checkout has its own row, with this Mac first.
-- If the repository is set aside, find **1 checkout is missing on this Mac.**
-  in the footer and choose **Fix or remove**. The footer groups missing
-  checkouts by Machine. **Show N more** reveals up to four more at a time.
-  Deleted temporary checkouts don't count.
+- If the repository is set aside, find the missing notice in the footer (for
+  example, **1 checkout is missing on this Mac.**) and choose **Fix or
+  remove**. The footer groups missing checkouts by Machine. **Show N more**
+  reveals up to four more at a time. Deleted temporary checkouts don't count.
 
-Choose **Locate…** and select `~/src/payments-api`. On a connected peer,
-enter the new path on that Machine and choose **Move**. Loopflow reconnects
-the checkout to its Work history. If the original checkout is still there
-or another repository owns the destination, the row explains the conflict.
-For an offline Machine, the last report stays visible with actions disabled.
+When the moved folder stays directly inside that Machine's
+[portfolio folder](config.md#repository-portfolio) (`repo_root`, default
+`~/src`) with its Git locator intact, the row reads
+`Checkout missing at …/payments. Found at …/payments-api.` and offers
+**Reconnect**. One click reattaches the checkout to its repository ID and Work
+history—on this Mac or a connected peer—without opening a folder picker or
+typing a path. If more than one folder inside the portfolio folder matches the
+same locator, each path gets its own **Reconnect** button.
+
+When a checkout moved outside the portfolio folder or lost its Git locator,
+choose **Locate…** and select the new folder (on a connected peer, enter the
+new path on that Machine and choose **Move**). If the original checkout is
+still there or another repository owns the destination, the row explains the
+conflict. For an offline Machine, the last report stays visible with actions
+disabled.
 
 If the checkout is gone for good, choose **Remove** on its row. Only that
 Machine stops reporting it as missing. Files and Work history stay.
@@ -933,8 +943,9 @@ in the error message. Starting a Run never clones a repository.
   a moved checkout with its original Git locator reconnects it, even after
   **Remove**.
 - **Scan** imports authored Waves from the [portfolio folder](config.md#repository-portfolio).
-  Option-click to change folders. If the footer lists `payments-api` as
-  untracked, **Add them** reconnects it and adds every other checkout listed.
+  Option-click to change folders. **Add them** registers every untracked
+  checkout listed in the footer; moved checkouts that match a missing
+  registration stay on their missing row for **Reconnect** instead.
 - In **Setup → Checkouts**, use the folder button to reveal the local checkout
   in Finder. **Use a manual list** saves the displayed local checkouts and
   switches off folder discovery. Choose **Remove from this Mac** to drop an

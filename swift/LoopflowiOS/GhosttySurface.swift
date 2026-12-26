@@ -34,6 +34,8 @@ final class GhosttyRuntime {
         window-padding-y = 0
         window-padding-balance = false
         confirm-close-surface = false
+        link-previews = true
+        mouse-shift-capture = never
         \(theme.ghosttyOverlay)
         """
     }
@@ -91,6 +93,10 @@ final class GhosttyRuntime {
             return MainActor.assumeIsolated {
                 guard let view = GhosttyRuntime.view(ghostty_surface_userdata(surface)) else { return false }
                 switch action.tag {
+                case GHOSTTY_ACTION_MOUSE_OVER_LINK:
+                    let link = action.action.mouse_over_link
+                    view.hoveredLink = TerminalHyperlink.copyTarget(link.url, count: link.len)
+                    return true
                 case GHOSTTY_ACTION_SCROLLBAR:
                     let bar = action.action.scrollbar
                     view.onScroll?(.init(total: Int(bar.total), offset: Int(bar.offset), visible: Int(bar.len)))
@@ -214,7 +220,8 @@ final class GhosttySurfaceView: UIView {
     }
 
     private func open() {
-        guard let app = GhosttyRuntime.shared.app else { return }
+        // UIKit can lay out a dismantled view during a sheet transition.
+        guard handle.view != nil, let app = GhosttyRuntime.shared.app else { return }
         var config = ghostty_surface_config_new()
         config.userdata = Unmanaged.passUnretained(handle).toOpaque()
         config.platform_tag = GHOSTTY_PLATFORM_IOS
@@ -239,11 +246,16 @@ final class GhosttySurfaceView: UIView {
 
     /// Frees the terminal. Ghostty stops its threads before this returns.
     func close() {
+        handle.view = nil
         held?.timer.invalidate()
         held = nil
         guard let surface else { return }
         self.surface = nil
         ghostty_surface_free(surface)
+    }
+
+    deinit {
+        MainActor.assumeIsolated { close() }
     }
 
     func prepareFrame() { if let surface { ghostty_surface_draw(surface) } }
@@ -257,6 +269,22 @@ final class GhosttySurfaceView: UIView {
         bytes.withUnsafeBytes { buffer in
             ghostty_surface_process_output(surface, buffer.bindMemory(to: CChar.self).baseAddress, UInt(buffer.count))
         }
+    }
+
+    fileprivate var hoveredLink: String?
+
+    /// Ghostty reports the link synchronously on hover. Never send a click.
+    func linkTarget(at point: CGPoint) -> String? {
+        // In any-motion mode even a buttonless Shift-hover writes to the program.
+        guard let surface, !ghostty_surface_mode(surface, 1003, false) else { return nil }
+        let mods = Self.mods(ghostty_surface_mouse_captured(surface) ? [.command, .shift] : .command)
+        // Leave first so even a repeated tap crosses a cell boundary.
+        ghostty_surface_mouse_pos(surface, -1, -1, mods)
+        hoveredLink = nil
+        ghostty_surface_mouse_pos(surface, point.x, point.y, mods)
+        let target = hoveredLink
+        ghostty_surface_mouse_pos(surface, -1, -1, GHOSTTY_MODS_NONE)
+        return target
     }
 
     /// Whether the program asked for pastes to arrive bracketed.

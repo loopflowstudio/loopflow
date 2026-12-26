@@ -1256,8 +1256,22 @@ steering and switching Work preserve the terminal grid on your Machine.
   flight, the phone fetches a fresh ticket and retries attach once without
   starting the Session or replaying input. Drag down to dismiss the keyboard.
   Scrolling keeps it dismissed. Returning to Chat, leaving the terminal’s
-  panel, opening Overview, switching Work, or backgrounding the app closes
-  the terminal link.
+  panel, opening a file sheet, opening Overview, switching Work, or
+  backgrounding the app closes the terminal link.
+- **Tap links in a terminal.** In a raw Session or **Companion → Shell**,
+  tap a printed URL or an OSC 8 hyperlink. The tap sends nothing to the
+  running program.
+
+  | Link | What happens |
+  |---|---|
+  | Web or email | Check the host, port and path or email address in the Notice. Tap **Open link** to leave Loopflow. |
+  | `loopflow://…` | The paired Machine resolves the link and Loopflow opens the Work, Session or file. |
+  | Absolute path or `file://…` inside the Task’s checkout | Opens the file sheet. A suffix like `#L12` jumps to line 12. Without a line, changed files open in the diff. |
+  | File outside the checkout, missing Workspace, malformed link or other app scheme | A Notice explains why the link can’t open. |
+
+  Links work when a program captures clicks. They pause while it tracks
+  every mouse move (DEC mode 1003). A tap that misses a link focuses the
+  terminal only with a hardware keyboard connected.
 - **Recover a terminal reply.** If you switch apps just after sending from
   **Reply**, the command may already have run. If delivery is uncertain,
   open that Work’s **Chat** to see the full text and its original Session or

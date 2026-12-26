@@ -317,7 +317,7 @@ actor HeldServer: ServerCarrier {
             } else {
                 heldWrites.append(try XCTUnwrap(id))
             }
-        case "request" where kind == "session.attach" && terminalTicket:
+        case "request" where terminalTicket && ["session.attach", "workspace.shell.attach"].contains(kind):
             answer(id, result: ["ticket": "fixture-attachment", "expires_in_ms": 60_000])
         case "request" where kind == "work.link.resolve":
             let url = try XCTUnwrap(operation?["url"] as? String)
@@ -359,12 +359,32 @@ actor HeldServer: ServerCarrier {
         case "request" where kind == "workspace.file.read":
             let path = try XCTUnwrap(operation?["path"] as? String)
             fileReads.append(path)
-            let content = path == "study.html" ? """
+            let content = switch path {
+            case "AGENTS.md":
+                """
+                # Session input study
+
+                ## Scope
+
+                Keep drafts on the phone.
+                Confirm delivery on the Machine.
+
+                ## Checks
+
+                1. Write a reply.
+                2. Send it once.
+                3. Reconnect the phone.
+                4. Check for duplicate replies.
+                """
+            case "study.html":
+                """
                 <!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">
                 <style>body{font:17px/1.5 system-ui;margin:16px;color:#282422;background:#fffdfa}h1{font-size:21px}</style>
                 <h1>Draft recovery</h1><p>A reply stays on the phone until the Machine confirms delivery.</p>
                 <p>Reconnect after sending a reply. Verify the transcript contains one copy.</p>
-                """ : "First line\nRequested line\nThird line"
+                """
+            default: "First line\nRequested line\nThird line"
+            }
             answer(id, result: [
                 "issue_identifier": "LOO-1", "task_id": "task_fixture_1", "path": path,
                 "state": "text", "content": content, "revision": "revision", "size_bytes": content.utf8.count,

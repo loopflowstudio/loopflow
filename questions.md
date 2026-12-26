@@ -23,3 +23,5 @@ Updated during kickoff on 2026-12-25 after code and runtime probes. Questions 3,
 10. Compression keeps automatic Desktop recovery pinned to the original owner. Only the ordinary CLI may follow a different running terminal after losing a launch race. Keep Mobile's separate watch policy.
 
 - CI repair uses the SDK's explicit IOSurface-to-IOSurfaceRef bridge. A focused Core Image capture on local Xcode 26.2 verifies the conversion. The macOS CI runner will verify the full Swift target.
+
+- CI repair for #2269 keeps the private `lf` server fixture for the real recovery reading. The test controls when the status probe reports readiness so it can observe the outage before releasing recovery.

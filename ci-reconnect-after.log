@@ -1,0 +1,17 @@
+[0/1] Planning build
+Test Suite 'Selected tests' started at 2026-12-26 13:19:53.849.
+Test Suite 'LoopflowSwiftPackageTests.xctest' started at 2026-12-26 13:19:53.850.
+Test Suite 'LoopflowSwiftPackageTests.xctest' passed at 2026-12-26 13:19:53.850.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.000) seconds
+Test Suite 'Selected tests' passed at 2026-12-26 13:19:53.850.
+	 Executed 0 tests, with 0 failures (0 unexpected) in 0.000 (0.001) seconds
+◇ Test run started.
+↳ Testing Library Version: 1501
+↳ Target Platform: arm64e-apple-macos14.0
+◇ Suite ServerClientTests started.
+◇ Test failedSetupDoesNotRegisterOnWorkRefresh(unreadyReply:) started.
+◇ Test case passing 1 argument unreadyReply → false to failedSetupDoesNotRegisterOnWorkRefresh(unreadyReply:) started.
+◇ Test case passing 1 argument unreadyReply → true to failedSetupDoesNotRegisterOnWorkRefresh(unreadyReply:) started.
+✔ Test failedSetupDoesNotRegisterOnWorkRefresh(unreadyReply:) with 2 test cases passed after 15.379 seconds.
+✔ Suite ServerClientTests passed after 15.379 seconds.
+✔ Test run with 1 test in 1 suite passed after 15.380 seconds.

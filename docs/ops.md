@@ -387,6 +387,7 @@ rental. See [Connect clients](server.md) for server lifecycle and phone access.
 
 ```bash
 lf machine add mini                              # register an SSH host; offers to install lf
+lf machine ls                                    # registered Machines, defaults, held Tasks, and this Machine
 lf machine ls --check mini                       # check reachability and compare builds
 lf machine update mini                           # update mini to this Machine's exact build
 lf machine auth login codex mini                 # approve here; mini keeps its own login
@@ -409,8 +410,26 @@ changes, shells and Sessions from mini through your local server. `lf work show`
 the saved plan and execution on the Machine answering. `lf machine state` and
 `lf ready` read this Machine and every live registered Machine together
 (including mini's Runs, Sessions, and checkpoints), and `lf attend` and
-`lf run` forward straight to the Machine running the Work. `lf machine rm mini`
-forgets the connection without stopping work running there.
+`lf run` forward straight to the Machine running the Work. `lf machine rm mini` forgets the connection without stopping work running there.
+
+`lf machine ls` shows each registered Machine and this Machine alongside its hub
+marker, held Tasks, and configured `machine.tasks` / `machine.session` defaults
+(merging stored Work settings with `.lf/config.local.yaml` and resolving Machine
+labels as well as IDs). When a default names a Machine not registered here, text
+output lists it under `Unregistered defaults` (`lf machine ls --json` returns
+only registered and local Machines):
+
+```text
+$ lf machine ls
+mini  mini  home_11111111111111111111111111111111
+  hub
+  Wave product Tasks
+  LOO-12 since Nov 18 14:02
+laptop (this machine)  local  home_22222222222222222222222222222222
+  repository app Session
+Unregistered defaults
+  Wave billing Tasks  home_99999999999999999999999999999999
+```
 
 ```text
 $ lf work move LOO-12 --to mini
@@ -444,7 +463,11 @@ import) leaves no half-placed Task on the destination; retrying
 If the destination removed the repository from its portfolio, arrival restores
 the checkout at the saved path or clones from the supplied origin and reattaches
 it. If a registered checkout is missing, the move stops and shows the relocation
-command so you can reconnect a moved folder.
+command so you can reconnect a moved folder. If the Task is owned on a Machine
+that is not registered here, `lf work move` stops naming that Machine and points
+to `lf machine add` (to register it and transfer its checkout) or
+`lf work claim <ID>` (to take ownership locally without transferring the old
+checkout).
 
 The source settles only after receiving that exact arrival receipt: if the reply
 is lost after send, the source stays fenced (`sent, arrival unknown`), and

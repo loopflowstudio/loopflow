@@ -217,7 +217,7 @@ ambiguous. Remote replies use `<run-id>@<n>`. Pass `--json` or
 plus the fleet's unfiltered `set_aside` conclusion).
 
 ```bash
-lf machine ls                                # saved Machines plus local Machine marked `(this machine)`
+lf machine ls                                # saved Machines, defaults (including unregistered), held Tasks, and `(this machine)`
 lf machine ls --check [mini]                 # probe reachability and installed `lf` version over SSH
 lf machine update mini                       # install this build on an added Machine
 lf machine add mini --label build-box        # rename a saved label in place (no SSH needed)

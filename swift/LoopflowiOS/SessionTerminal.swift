@@ -70,10 +70,12 @@ final class TerminalActions {
 struct SessionTerminal: UIViewControllerRepresentable {
     let link: TerminalLink
     let actions: TerminalActions
+    let openLink: (TerminalHyperlink) -> Void
 
     func makeUIViewController(context: Context) -> SessionTerminalController {
         let controller = SessionTerminalController(link: link)
         actions.controller = controller
+        controller.onLink = openLink
         controller.hardwareKeyboardConnected = context.environment.hardwareKeyboardConnected
         controller.apply(context.environment.theme)
         controller.loadViewIfNeeded()
@@ -81,6 +83,7 @@ struct SessionTerminal: UIViewControllerRepresentable {
     }
 
     func updateUIViewController(_ controller: SessionTerminalController, context: Context) {
+        controller.onLink = openLink
         controller.hardwareKeyboardConnected = context.environment.hardwareKeyboardConnected
         controller.apply(context.environment.theme)
     }
@@ -98,6 +101,7 @@ struct SessionTerminal: UIViewControllerRepresentable {
 final class SessionTerminalController: UIViewController, UIScrollViewDelegate {
     let link: TerminalLink
     let terminal = GhosttySurfaceView(frame: .zero)
+    var onLink: ((TerminalHyperlink) -> Void)?
     var hardwareKeyboardConnected = false {
         didSet {
             if !hardwareKeyboardConnected && terminal.isFirstResponder { terminal.resignFirstResponder() }
@@ -137,7 +141,7 @@ final class SessionTerminalController: UIViewController, UIScrollViewDelegate {
         scroller.showsHorizontalScrollIndicator = false
         scroller.alwaysBounceVertical = true
         scroller.keyboardDismissMode = .interactive
-        let tap = UITapGestureRecognizer(target: self, action: #selector(focusTerminal))
+        let tap = UITapGestureRecognizer(target: self, action: #selector(tapped(_:)))
         tap.require(toFail: scroller.panGestureRecognizer)
         scroller.addGestureRecognizer(tap)
 
@@ -197,9 +201,18 @@ final class SessionTerminalController: UIViewController, UIScrollViewDelegate {
 
     func press(_ key: DesktopKey) { terminal.press(usage: key.usage) }
 
-    @objc func focusTerminal() {
-        guard !fingerScrolling, hardwareKeyboardConnected else { return }
-        terminal.becomeFirstResponder()
+    @objc func tapped(_ tap: UITapGestureRecognizer) {
+        guard !fingerScrolling else { return }
+        // Ghostty draws the visible rows in place. Only the scroller's bounds move.
+        let point = tap.location(in: terminal)
+        let row = terminal.rowHeight
+        for dy in row > 0 ? [0, -row, row] : [0] {
+            let probe = CGPoint(x: point.x, y: point.y + dy)
+            guard terminal.bounds.contains(probe), let target = terminal.linkTarget(at: probe) else { continue }
+            onLink?(TerminalHyperlink(target: target))
+            return
+        }
+        if hardwareKeyboardConnected { terminal.becomeFirstResponder() }
     }
 
     private func render(_ bytes: Data, reset: Bool) {

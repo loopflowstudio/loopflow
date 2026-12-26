@@ -73,7 +73,21 @@ final class SessionTerminalTests: XCTestCase {
         XCTAssertTrue(carrier.closed)
     }
 
-    func testTerminalTapCannotFocusWithoutAHardwareKeyboard() async throws {
+    private final class Tap: UITapGestureRecognizer {
+        var point = CGPoint.zero
+        override func location(in view: UIView?) -> CGPoint {
+            view?.convert(point, from: nil) ?? point
+        }
+    }
+
+    private func tap(_ controller: SessionTerminalController, row: Int) {
+        let terminal = controller.terminal
+        let tap = Tap()
+        tap.point = terminal.convert(CGPoint(x: 10, y: (CGFloat(row) + 0.5) * terminal.rowHeight), to: nil)
+        controller.tapped(tap)
+    }
+
+    func testTerminalTapResolvesVisibleLinksBeforeFocusing() async throws {
         let (_, client, task) = try await remoteTask()
         let controller = SessionTerminalController(link: TerminalLink(client: client, task: task, target: .shell))
         let window = UIWindow(frame: UIScreen.main.bounds)
@@ -83,13 +97,87 @@ final class SessionTerminalTests: XCTestCase {
         controller.loadViewIfNeeded()
         let scroll = try XCTUnwrap(controller.view.subviews.compactMap { $0 as? UIScrollView }.first)
         XCTAssertEqual(scroll.keyboardDismissMode, .interactive)
-        controller.focusTerminal()
+        controller.view.layoutIfNeeded()
+        tap(controller, row: 0)
         XCTAssertFalse(controller.terminal.isFirstResponder)
         controller.hardwareKeyboardConnected = true
-        controller.focusTerminal()
+        var links: [TerminalHyperlink] = []
+        controller.onLink = { links.append($0) }
+        controller.terminal.feed(Data((0..<200).map { "https://example.org/\($0)\r\n\r\n" }.joined().utf8))
+        try await until { scroll.contentOffset.y > 0 }
+        controller.terminal.scroll(toRow: 40)
+        try await until { abs(scroll.contentOffset.y - 40 * controller.terminal.rowHeight) < 1 }
+        tap(controller, row: 2)
+        tap(controller, row: 3)
+        XCTAssertEqual(links, Array(repeating: .init(target: "https://example.org/21"), count: 2))
+        XCTAssertFalse(controller.terminal.isFirstResponder)
+        controller.terminal.feed(Data("\u{1b}c".utf8))
+        tap(controller, row: 0)
         XCTAssertTrue(controller.terminal.isFirstResponder)
         controller.hardwareKeyboardConnected = false
         XCTAssertFalse(controller.terminal.isFirstResponder)
+    }
+
+    func testTerminalLinkNoticeAndFileSheet() async throws {
+        let terracotta = try XCTUnwrap(ThemeDefinition.builtins.first { $0.name == "Terracotta" })
+        for theme in [ThemeDefinition.light, .dark, terracotta] {
+            for scene in ["notice", "file"] {
+                let carrier = HeldTerminal()
+                let server = try HeldServer(machineID: "home_\(UUID().uuidString.lowercased())", terminalTicket: true)
+                let client = server.client(openTerminal: { _, _ in carrier })
+                let feed = TaskFeed(client: client)
+                defer { try? feed.forget() }
+                await feed.start()
+                try await until { feed.loaded }
+                let task = MobileTask(try XCTUnwrap(feed.shownRepositories().first?.tasks.first))
+                let root = MobileDeckView(feed: feed, machineTheme: MachineTheme(), onForget: {}, onChangeAddress: {})
+                root.deck.select(task)
+                let workspace = try root.inspect().find(TaskWorkspaceView.self).actualView()
+                if scene == "file" {
+                    root.deck.rest(on: .companion)
+                    workspace.terminal.open(.shell, client: client, task: task)
+                } else {
+                    workspace.terminal.open(.session(try XCTUnwrap(task.primarySession)), client: client, task: task)
+                }
+                defer { workspace.terminal.close() }
+                var opened: URL?
+                let view = root.environment(\.scenePhase, .active).environment(\.theme, theme)
+                    .environment(\.colorScheme, theme.colorScheme).environment(\.palette, theme.palette)
+                    .environment(\.openURL, OpenURLAction { opened = $0; return .handled })
+                try await capture(view, name: "terminal-\(scene)-\(theme.name)", width: 375) { window in
+                    try await self.until { carrier.waiting }
+                    try carrier.attach()
+                    try await self.until { workspace.terminal.link?.state == .live }
+                    let surface = try XCTUnwrap(window.firstView(GhosttySurfaceView.self))
+                    let controller = try XCTUnwrap(surface.superview?.next as? SessionTerminalController)
+                    let pr = "github.com/loopflowstudio/loopflow/pull/2252"
+                    let url = "https://\(pr)?tab=files"
+                    let file = "file:///checkout/loo-1/AGENTS.md#L12"
+                    let output = "\u{1b}[5;1HPull request published\r\n\(url)"
+                        + "\u{1b}[9;1H\u{1b}]8;;\(file)\u{7}guide\u{1b}]8;;\u{7}"
+                    surface.feed(Data(output.utf8))
+                    surface.prepareFrame()
+                    if scene == "notice" {
+                        self.tap(controller, row: 5)
+                        let notice = try XCTUnwrap(feed.notices.current)
+                        XCTAssertEqual(notice.text, pr)
+                        XCTAssertEqual(notice.action?.title, "Open link")
+                        XCTAssertNil(opened)
+                        notice.action?.perform()
+                        XCTAssertEqual(opened?.absoluteString, url)
+                    } else {
+                        self.tap(controller, row: 8)
+                        XCTAssertEqual(workspace.sheet.top, .file(path: "AGENTS.md", line: 12))
+                        try await self.until { workspace.terminal.link == nil }
+                    }
+                    try await Task.sleep(for: .milliseconds(500))
+                }
+                if scene == "file" {
+                    let reads = await server.fileReads
+                    XCTAssertTrue(reads.contains("AGENTS.md"))
+                }
+            }
+        }
     }
 
     func testOpeningSheetWhileReplyStallsLeavesOriginalInChat() async throws {
@@ -140,7 +228,8 @@ final class SessionTerminalTests: XCTestCase {
         try await until { carrier.waiting }
         try carrier.attach()
         try await until { link.state == .live }
-        let view = TerminalView(link: link, replyTitle: { _ in MetaText("Session") }, showChanges: {})
+        let view = TerminalView(link: link, replyTitle: { _ in MetaText("Session") },
+                                openLink: { _ in }, showChanges: {})
         let text = "Check the changed files"
         try view.inspect().find(ViewType.TextField.self).setInput(text)
         // No controller is mounted yet. The button must leave the field alone.
@@ -272,6 +361,41 @@ final class SessionTerminalTests: XCTestCase {
         XCTAssertEqual(grid.rows, Int(size.height_px / size.cell_height_px))
         XCTAssertGreaterThan(grid.columns, 20)
         XCTAssertGreaterThan(grid.rows, 10)
+    }
+
+    private func target(row: Int) -> String? {
+        terminal.linkTarget(at: CGPoint(x: 10, y: (CGFloat(row) + 0.5) * terminal.rowHeight))
+    }
+
+    private func assertProbeSentNothing() {
+        // Writes arrive asynchronously. Wait for a key sent after the probe.
+        terminal.press(usage: DesktopKey.enter.usage)
+        wait("Return never arrived") { written.last == 13 }
+        XCTAssertEqual(String(decoding: written, as: UTF8.self), "\r")
+    }
+
+    func testRepeatedAndWrappedTerminalLinks() throws {
+        let file = "file:///checkout/AGENTS.md#L12"
+        let wrapped = "https://example.com/" + String(repeating: "x", count: try XCTUnwrap(grid).columns)
+        feed("\u{1b}]8;;\(file)\u{7}guide\u{1b}]8;;\u{7}\r\nhttps://example.org\r\n\(wrapped)")
+        XCTAssertEqual(target(row: 0), file)
+        XCTAssertEqual(target(row: 0), file)
+        XCTAssertEqual(target(row: 1), "https://example.org")
+        XCTAssertEqual(target(row: 3), wrapped)
+        XCTAssertNil(target(row: 4))
+        assertProbeSentNothing()
+    }
+
+    func testLinkUnderButtonTracking() {
+        feed("\u{1b}[?1002h\u{1b}[?1006hhttps://example.org")
+        XCTAssertEqual(target(row: 0), "https://example.org")
+        assertProbeSentNothing()
+    }
+
+    func testAnyMotionTrackingSkipsLinkProbe() {
+        feed("\u{1b}[?1003h\u{1b}[?1006hhttps://example.org")
+        XCTAssertNil(target(row: 0))
+        assertProbeSentNothing()
     }
 
     func testAnswersTheProgramStatusQuery() {

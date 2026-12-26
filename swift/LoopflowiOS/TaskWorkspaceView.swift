@@ -22,6 +22,7 @@ struct TaskWorkspaceView: View {
     @State private var reviewComments = ReviewComments()
     @Environment(\.theme) private var theme
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.openURL) private var openURL
     @State private var confirmingAbandon = false
     @State private var retryDetails = 0
     @State private var brief = Loaded<WorkDetail>.loading
@@ -473,7 +474,7 @@ struct TaskWorkspaceView: View {
             }
 
             if let raw {
-                TerminalView(link: raw, replyTitle: replyTitle) {
+                TerminalView(link: raw, replyTitle: replyTitle, openLink: openTerminalLink) {
                     deck.mode = .changes
                     showPanel(.companion)
                 }
@@ -548,11 +549,25 @@ struct TaskWorkspaceView: View {
             } else { StateView("No Workspace yet") }
         case .shell:
             if deck.resting == .companion, let link = terminal.link {
-                TerminalView(link: link, replyTitle: replyTitle) {
+                TerminalView(link: link, replyTitle: replyTitle, openLink: openTerminalLink) {
                     terminal.close()
                     deck.mode = .changes
                 }
             }
+        }
+    }
+
+    private func openTerminalLink(_ link: TerminalHyperlink) {
+        switch HyperlinkDestination(link, checkout: workspace?.worktree) {
+        case .file(let path, let line):
+            sheet.present(line == nil ? .fileReference(path: path) : .file(path: path, line: line))
+        case .work(let url):
+            openDeepLink(url)
+        case .leave(let url):
+            feed.notices.post(Notice(HyperlinkDestination.shown(url), key: "terminal-link",
+                                     action: .init("Open link") { [openURL] in openURL(url) }))
+        case .refuse(let reason):
+            feed.notices.post(Notice(reason, key: "terminal-link"))
         }
     }
 

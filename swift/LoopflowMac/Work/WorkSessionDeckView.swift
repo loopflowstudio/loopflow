@@ -878,7 +878,7 @@ extension WorkStore {
         case .defaultApp(let url):
             if !NSWorkspace.shared.open(url) { notices.post(Notice("No app could open the link.")) }
         case .externalScheme(let url):
-            notices.post(Notice("Terminal links cannot start apps. Open it yourself: \(url.absoluteString)"))
+            notices.post(Notice(TerminalHyperlink.externalSchemeMessage(for: url)))
         case .work(let url):
             openDeepLink(url, using: query)
         case .file(let file):

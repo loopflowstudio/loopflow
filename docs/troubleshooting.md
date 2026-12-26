@@ -296,6 +296,26 @@ lf work show <ID> --json
 lf run ls --work <ID>
 ```
 
+## Checkout missing or removed
+
+If a Run reports `Checkout missing at <path>` or `Removed from this Machine's
+portfolio`, reconnect the repository on the Machine that runs the Work.
+Open [Go → Repositories](surfaces.md#fix-or-remove-a-missing-checkout) or
+use the repository ID printed in the error.
+
+- For a moved checkout, choose **Locate…** or run `lf repo --relocate <repo-id>`
+  inside the moved folder.
+- For a removed checkout, choose **Add repo** or run `lf repo --relocate <repo-id>`
+  inside the checkout. Restoring the folder alone leaves it removed.
+- For a deleted checkout, run the suggested `git clone` command if available.
+  Enter the clone and run `lf repo --relocate <repo-id>`. Use
+  `lf repo --bind <repo-id>` if this Machine never registered the repository.
+
+Retry the Run after reconnecting.
+
+See [Missing or removed checkout](server.md#missing-or-removed-checkout) for
+the server wire error and receipt rules.
+
 ## Temporary-directory checkout refused
 
 If you see `refusing to register temporary checkout`, Loopflow has kept a

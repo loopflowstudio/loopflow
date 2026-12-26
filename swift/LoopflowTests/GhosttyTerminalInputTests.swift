@@ -743,6 +743,74 @@ struct GhosttyTerminalInputTests {
         }
     }
 
+    @Test("Paused and exited terminals keep keyboard scroll, selection and copy without writing input")
+    @MainActor
+    func pausedReadingBindings() async throws {
+        _ = NSApplication.shared
+        let manager = GhosttyManager.shared
+        manager.initialize()
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 600, height: 300),
+                              styleMask: [.titled], backing: .buffered, defer: false)
+        let view = GhosttyMetalView(terminal: .session("paused", machineId: fixtureMachineId))
+        window.contentView = view
+        view.workingDirectory = directory.path
+        view.command = "/bin/sh -c " + shellEscape("""
+            stty raw -echo
+            printf '%s' "$LF_SERVER_STATUS" > socket
+            for n in $(seq 1 80); do printf 'history-%s\\r\\n' "$n"; done
+            exec /bin/dd bs=1 count=1 of=input 2>/dev/null
+            """)
+        view.createSurface(manager: manager)
+        defer { view.destroySurface(); window.contentView = nil }
+        let restore = preservePasteboard(.general)
+        defer { restore() }
+        try await waitForTerminal(view) { terminalViewport(view).contains("history-80") }
+        let socket = try String(contentsOf: directory.appendingPathComponent("socket"), encoding: .utf8)
+        let relay = try ServerConnectionTests.Relay(path: socket)
+        try relay.publish(generation: 1, state: "connected")
+        try await waitForTerminal(view) { view.connectionAcceptsInput }
+        try #require(window.makeFirstResponder(view))
+
+        func press(_ text: String, _ code: UInt16, _ modifiers: NSEvent.ModifierFlags = []) throws {
+            let event = try terminalKeyEvent(text, code, modifiers, windowNumber: window.windowNumber)
+            if !view.performKeyEquivalent(with: event) { view.keyDown(with: event) }
+        }
+
+        for state in ["reconnecting", "unavailable"] {
+            try relay.publish(generation: 2, state: state, nativeReady: false)
+            try await waitForTerminal(view) { view.connectionReading?.state.rawValue == state }
+            try press("\u{f702}", 123, .option)
+            try press("\u{f702}", 123, .command)
+            try press("\u{7f}", 51, .command)
+            try press("z", 6)
+            try press("\u{f72c}", 116, .shift)
+            #expect(!terminalViewport(view).contains("history-80"))
+            try press("\u{f72b}", 119, .command)
+            #expect(terminalViewport(view).contains("history-80"))
+        }
+
+        func copyHistory() throws {
+            try press("\u{f729}", 115, .command)
+            #expect(terminalViewport(view).hasPrefix("history-1\n"))
+            NSPasteboard.general.clearContents()
+            try press("a", 0, .command)
+            try press("c", 8, .command)
+            #expect(NSPasteboard.general.string(forType: .string)?.contains("history-80") == true)
+        }
+        try copyHistory()
+        try relay.publish(generation: 2, state: "connected")
+        try await waitForTerminal(view) { view.connectionAcceptsInput }
+        // The first byte the child ever receives must be the live keystroke.
+        try press("x", 7)
+        try await waitForTerminal(view) { view.childExited }
+        #expect(try Data(contentsOf: directory.appendingPathComponent("input")) == Data("x".utf8))
+        try copyHistory()
+        #expect(window.firstResponder === view)
+    }
+
     @Test("typing from restored Kitty scrollback returns to the live viewport", arguments: [5, 7])
     @MainActor
     func typingAfterKeyboardRestore(flags: Int) async throws {

@@ -1285,16 +1285,12 @@ final class GhosttyMetalView: NSView, @preconcurrency NSTextInputClient {
                 return true
             }
             // Preserve Ghostty bindings when there is no selection.
-            if connectionAcceptsInput, event.hasGhosttyBinding(in: surface) {
-                keyDown(with: event)
-                return true
-            }
-            return false
+            break
         case nil:
             break
         }
 
-        guard connectionAcceptsInput else { return false }
+        guard connectionAcceptsInput else { return performReadingBinding(event, in: surface) }
         let controlReturn = mods.contains(.control) && !mods.contains(.command) && characters == "\r"
         let controlSlash = mods.intersection(shortcutModifiers) == .control && characters == "/"
         if controlReturn || controlSlash || event.hasGhosttyBinding(in: surface)
@@ -1318,9 +1314,28 @@ final class GhosttyMetalView: NSView, @preconcurrency NSTextInputClient {
         return false
     }
 
+    // Keep Ghostty's bindings under toggle_readonly, without starting an
+    // interaction, clearing a selection or feeding AppKit's input method.
+    private func performReadingBinding(_ event: NSEvent, in surface: ghostty_surface_t) -> Bool {
+        if event.modifierFlags.intersection(shortcutModifiers) == .shift,
+           !ghostty_surface_has_selection(surface) {
+            // With a selection, Ghostty uses these keys to extend it.
+            switch event.keyCode {
+            case 116: return performBinding("scroll_page_up")
+            case 121: return performBinding("scroll_page_down")
+            default: break
+            }
+        }
+        guard event.hasGhosttyBinding(in: surface) else { return false }
+        return ghostty_surface_key(surface, event.ghosttyKey())
+    }
+
     override func keyDown(with event: NSEvent) {
         pendingCommandTimestamp = nil
-        guard connectionAcceptsInput else { return }
+        guard connectionAcceptsInput else {
+            if let surface { _ = performReadingBinding(event, in: surface) }
+            return
+        }
         guard let surface else {
             super.keyDown(with: event)
             return

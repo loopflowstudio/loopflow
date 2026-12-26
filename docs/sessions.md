@@ -174,14 +174,23 @@ start in a holder on the new build, and each old holder exits a minute after
 its last conversation ends. While the server is away, the holder buffers the
 newest 2 MiB of output per conversation.
 
+Some updates require a newer build of `lf` to read the database. When an
+update sets this reader floor, the [server stops before migration](server.md#updates-and-disabled-background-access).
+The holder keeps the agent running and pending steers stay queued.
+
+In a direct Antigravity chat (`lf -a agy`), the next steer wakes the same
+thread. If the chat's `lf` can no longer read the store, it hands the terminal
+and queued steer to the installed `lf` with `lf session resume <id>`. If it
+cannot verify a different build, it warns and leaves `agy` running.
+
 | Event | Running agents | Open views |
 |---|---|---|
 | `lf install`, `lf server restart`, or server crash | Keep running | Pause, then catch up from buffered output |
 | Agent process killed | That agent ends; attended manual Task conversations restart automatically | Report exit, then reconnect |
 | Holder killed or reboot | End; attended manual Task conversations and recoverable Runs restart automatically | Close / reconnect |
 
-To move a long-running conversation onto a newer `lf` build, quit its agent and
-run `lf resume`.
+To move a long-running conversation onto a newer `lf` build immediately, quit
+its agent and run `lf resume`.
 
 ## Idle shutdown and resident cap
 

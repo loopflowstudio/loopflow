@@ -390,8 +390,8 @@ pub(super) async fn run(
             None
         }
     };
-    super::recovery::start(terminals.clone());
     let server = Server::new(instance.clone(), executable_sha256, terminals);
+    super::recovery::start(server.hosted.clone(), server.stop.clone());
     let plan = match super::plan_sync::start(server.stop.clone()) {
         Ok(handle) => Some(handle),
         Err(error) => {
@@ -442,13 +442,18 @@ pub(super) async fn run(
         }
     };
     tracing::info!(%instance, socket = %path.display(), "Loopflow server ready");
+    let shutdown = || {
+        let deadline = tokio::time::Instant::now() + SHUTDOWN_DRAIN;
+        server.stop.cancel();
+        server.sessions.close();
+        ShutdownReason::Terminated { deadline }
+    };
     let reason = tokio::select! {
         biased;
-        _ = terminate.recv() => {
-            let deadline = tokio::time::Instant::now() + SHUTDOWN_DRAIN;
-            server.stop.cancel();
-            server.sessions.close();
-            ShutdownReason::Terminated { deadline }
+        _ = terminate.recv() => shutdown(),
+        _ = server.hosted.stale.notified() => {
+            tracing::warn!("Server cannot read the upgraded store. Held terminals keep running. Run `lf install server` to start the installed build.");
+            shutdown()
         },
         reason = lifetime => reason,
         result = &mut remote => {
@@ -1242,10 +1247,10 @@ pub(super) async fn session<C: Carrier>(
                 Operation::Server(operation @ ServerOperation::SessionOpen { .. }),
                 _,
             ) => {
-                let (request_id, outgoing, terminals, uploaded_reservation) = (
+                let (request_id, outgoing, hosted, uploaded_reservation) = (
                     id.clone(),
                     outgoing.clone(),
-                    terminals.clone(),
+                    hosted.clone(),
                     uploaded_reservation.take(),
                 );
                 // SSH peers enter through the same-user socket too.
@@ -1293,7 +1298,7 @@ pub(super) async fn session<C: Carrier>(
                                     settings,
                                     placement: placement.filter(|_| local_placement),
                                 };
-                                start_session(request_id, terminals, session_starts, start, report)
+                                start_session(request_id, hosted, session_starts, start, report)
                                     .await
                             }
                             Ok(Placement::Here(_)) => {
@@ -1548,12 +1553,12 @@ async fn reserve_answer(
 
 async fn start_session(
     id: String,
-    terminals: Option<Arc<Registry>>,
+    hosted: Arc<super::HostedSessions>,
     session_starts: Arc<Semaphore>,
     start: super::session_runtime::Start,
     progress: impl Fn(String) + Send + Sync + 'static,
 ) -> ServerMessage {
-    let Some(terminals) = terminals else {
+    let Some(terminals) = hosted.terminals.clone() else {
         return ServerMessage::error(Some(id), no_held_terminals());
     };
     let permit = session_starts
@@ -1574,6 +1579,7 @@ async fn start_session(
             revisions: None,
         },
         Ok(Err(error)) => {
+            hosted.stop_if_stale(&error);
             ServerMessage::error(Some(id), Error::refused(&error, ErrorCode::Unavailable))
         }
         Err(join) => ServerMessage::error(
@@ -2213,7 +2219,9 @@ async fn request(
     let answer = match operation {
         Operation::Server(ServerOperation::SessionBoundary(boundary)) => {
             let local_terminals = local_authority.and_then(|_| hosted.terminals.clone());
-            Answer::read(session_boundary(boundary, reservation.clone(), local_terminals).await)
+            Answer::read(
+                session_boundary(boundary, reservation.clone(), local_terminals, hosted).await,
+            )
         }
         operation => {
             operate(
@@ -3079,6 +3087,7 @@ async fn session_boundary(
     boundary: super::wire::SessionBoundary,
     reservation: Arc<Reservation>,
     terminals: Option<Arc<Registry>>,
+    hosted: Arc<super::HostedSessions>,
 ) -> Result<serde_json::Value, Error> {
     let at_boundary = terminals.clone();
     let (answer, after) = tokio::task::spawn_blocking(move || {
@@ -3092,11 +3101,14 @@ async fn session_boundary(
     })
     .await
     .map_err(unavailable)?
+    .inspect_err(|error| {
+        hosted.stop_if_stale(error);
+    })
     .map_err(unavailable)?;
     if let Some(after) = after {
         tokio::task::spawn_blocking(move || {
             loopflow_execution::journal::request::isolate(|| {
-                super::boundary::after(after, terminals)
+                super::boundary::after(after, terminals, &hosted)
             })
         });
     }

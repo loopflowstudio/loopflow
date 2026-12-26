@@ -41,7 +41,7 @@ pub(crate) fn resume_session_attachment(
     let canonical = loopflow_model::id::canonical_session(session);
     let session = canonical.as_str();
     let resume = store.begin_session_resume(session)?;
-    let previous = prepare_resume(store, &resume, close)?;
+    let previous = prepare_resume(store, &resume, Some(process), close)?;
     resume.claim_attachment(process, previous, start, caller)
 }
 
@@ -57,7 +57,7 @@ pub(crate) fn claim_session_input(
     let caller = crate::store::sessions::session_caller()?;
     let _admission = crate::store::admission::lock_session_checkouts(store, &next)?;
     let resume = store.begin_session_transfer(&next.id, expected)?;
-    let previous = prepare_resume(store, &resume, close)?;
+    let previous = prepare_resume(store, &resume, None, close)?;
     let start = current_start(process);
     resume.claim_input(next, process, previous, start.as_ref(), &caller)
 }
@@ -132,12 +132,12 @@ pub(crate) fn settle_agent_process(
     Ok(true)
 }
 
-/// Observe and close while the saved attachment remains fenced. A live or
-/// unknown holder cannot be taken over, and a previous agent with no observed
-/// exit is never left running beside the new one.
+/// An exec preserves both pid and OS start. Only that same holder can
+/// resume while live, and the previous provider must still have exited.
 fn prepare_resume(
     store: &SqliteStore,
     resume: &SessionTransfer<'_>,
+    resumer: Option<&LfProcessId>,
     close: impl FnOnce() -> StoreResult<bool>,
 ) -> StoreResult<PreviousAgentDisposition> {
     if let Some(attachment) = resume.attachment() {
@@ -145,8 +145,11 @@ fn prepare_resume(
             .agent_state(&attachment.agent_process_id)?
             .and_then(|agent| agent.holder);
         if let Some(holder) = holder {
-            if crate::process::RecordedProcess::from(&holder).evidence()
-                != crate::store::ProcessIdentityEvidence::Dead
+            let same_holder = holder.os_started_at.is_some()
+                && resumer.and_then(crate::journal::current_holder) == Some(holder);
+            if !same_holder
+                && crate::process::RecordedProcess::from(&holder).evidence()
+                    != crate::store::ProcessIdentityEvidence::Dead
             {
                 return Err(StoreError::InvalidAuthority(
                     "Conversation already has an attached LfProcess; connect to it".into(),

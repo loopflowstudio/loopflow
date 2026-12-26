@@ -139,10 +139,15 @@ fn a_breaking_rewrite_refuses_opens_and_running_graph_revalidation() {
     let newer = upgrade(&path, test_fixture::BREAKING_REWRITE);
 
     for error in [
+        running.check_reader_floor().unwrap_err(),
         running.validate_current_schema(&build).unwrap_err(),
         open(&path, &shared.home, Forbidden).unwrap_err(),
         open(&path, &shared.home, Authorized).unwrap_err(),
     ] {
+        assert!(
+            matches!(&error, crate::store::StoreError::ReaderFloorUnmet { floor, .. } if floor == &newer),
+            "{error}"
+        );
         let message = error.to_string();
         assert!(
             message.contains(&newer) && message.contains("lf install"),
@@ -173,6 +178,7 @@ fn assert_running_reader_survives(sql: &'static str) {
 
     upgrade(&path, sql);
 
+    running.check_reader_floor().unwrap();
     running
         .validate_current_schema(&test_fixture::build())
         .expect("a newer migration keeps the running reader valid");

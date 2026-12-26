@@ -1089,7 +1089,7 @@ fn insert_applied_migration(
         )?;
     }
     // Additive rows default to NULL. All marked migrations follow the column addition.
-    if let Some(floor) = super::migration_catalog::reader_floor(migration.version, migration.sql) {
+    if let Some(floor) = migration.reader_floor() {
         conn.execute(
             "UPDATE schema_migrations SET reader_floor = ?1 WHERE version = ?2",
             (floor, migration.version),
@@ -1140,11 +1140,13 @@ fn refuse_unmet_reader_floor(
             .map(|b| format!("lf {}", b.version))
             .unwrap_or_else(|| "This build".to_owned());
         let latest = set.last().map_or("none", |m| m.version);
-        return Err(StoreError::InvalidData(format!(
-            "this Loopflow database requires a build that knows migration `{floor}` \
-             (imposed by `{version}`, store head `{head}`{migrated}). \
-             {current} knows through `{latest}`. Keep loopflow.db and run `lf install`."
-        )));
+        return Err(StoreError::ReaderFloorUnmet {
+            floor,
+            detail: format!(
+                "(imposed by `{version}`, store head `{head}`{migrated}). \
+                 {current} knows through `{latest}`. Keep loopflow.db and run `lf install`."
+            ),
+        });
     }
     Ok(())
 }

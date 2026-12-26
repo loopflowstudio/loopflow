@@ -90,6 +90,22 @@ pub fn short_revision(revision: &str) -> &str {
     revision.get(..9).unwrap_or(revision)
 }
 
+/// `lf --version` exits during argument parsing in every released lf, before it
+/// opens a store or records a Process.
+pub fn binary_version(path: &Path) -> Option<String> {
+    const VERSION_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
+    let mut command = std::process::Command::new(path);
+    command.arg("--version").env_clear();
+    if let Some(home) = std::env::var_os("HOME") {
+        command.env("HOME", home);
+    }
+    let output = crate::os_process::bounded_output(&mut command, VERSION_TIMEOUT).ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    parse_version(String::from_utf8_lossy(&output.stdout).trim()).map(str::to_owned)
+}
+
 /// Only the first word of `lf --version` after `lf` names the build.
 /// A development build may append a label in parentheses.
 pub fn parse_version(output: &str) -> Option<&str> {

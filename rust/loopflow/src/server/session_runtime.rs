@@ -21,11 +21,20 @@ use loopflow_storage::sqlite::SqliteStore;
 #[derive(Debug, Default)]
 pub(crate) struct HostedSessions {
     pub(super) terminals: Option<Arc<Registry>>,
+    pub(super) stale: tokio::sync::Notify,
     pub(crate) continuity: super::continuity::SessionContinuityStore,
     pub(super) live_tail: Arc<super::live_tail::LiveTailStore>,
 }
 
 impl HostedSessions {
+    pub(super) fn stop_if_stale(&self, error: &anyhow::Error) -> bool {
+        if !super::reader_floor_unmet(error) {
+            return false;
+        }
+        self.stale.notify_one();
+        true
+    }
+
     pub(crate) fn terminals(&self) -> Option<&Registry> {
         self.terminals.as_deref()
     }
@@ -68,7 +77,8 @@ pub(super) fn start(
     progress: &(dyn Fn(String) + Sync),
 ) -> Result<TerminalId> {
     let _launch = session::lock_session_process(&start.session)?;
-    start_locked(terminals, start, progress, None, None)
+    let store = open_launch_store()?;
+    start_locked(&store, terminals, start, progress, None, None)
 }
 
 pub(crate) fn switch_agent(
@@ -101,6 +111,7 @@ fn restart(
     agent: &str,
 ) -> Result<()> {
     let terminals = terminals.context("The Machine's terminal holder is unavailable")?;
+    store.sqlite.check_reader_floor()?;
     let remember = || Ok(store.sqlite.record_session_move(id, agent)?);
     let kept = match store.sqlite.session_terminal(id)? {
         Some(terminal) => Some(terminals.end_for_switch(&terminal, remember)?),
@@ -114,7 +125,7 @@ fn restart(
     start.settings = Some(serde_yaml_ng::to_string(
         &std::collections::BTreeMap::from([("agent", agent)]),
     )?);
-    start_locked(terminals, start, &|_| {}, kept, None)?;
+    start_locked(store, terminals, start, &|_| {}, kept, None)?;
     Ok(())
 }
 
@@ -151,6 +162,10 @@ pub(super) fn wake(
     {
         return Ok(false);
     }
+    // Validate both the watcher and the launch connection before claiming
+    // input or asking the holder to end its live child.
+    store.check_reader_floor()?;
+    let launch_store = open_launch_store()?;
     let continuation = cold.and_then(|cold| cold.prepare(store, &snapshot));
     if continuation.is_none() && !restarts_to_wake {
         return Ok(false);
@@ -169,6 +184,7 @@ pub(super) fn wake(
             uuid::Uuid::new_v4()
         );
         start_locked(
+            &launch_store,
             terminals,
             Start::new(session, request),
             &|_| {},
@@ -190,14 +206,24 @@ pub(super) fn wake(
             if !Error::is_outcome_unknown(&error) {
                 store.release_launch_steers(&adapter.session, &ids, claimed_at)?;
             }
-            store.record_wake_failure(adapter, &format!("{error:#}"))?;
+            if !super::reader_floor_unmet(&error) {
+                store.record_wake_failure(adapter, &format!("{error:#}"))?;
+            }
             return Err(error);
         }
     }
     Ok(true)
 }
 
+fn open_launch_store() -> Result<SharedStore> {
+    Ok(Arc::new(
+        loopflow_execution::runtime::block_on(loopflow_execution::store::open_existing_store())?
+            .context("Machine registry is unavailable")?,
+    ))
+}
+
 fn start_locked(
+    store: &SharedStore,
     terminals: &Registry,
     start: Start,
     progress: &(dyn Fn(String) + Sync),
@@ -210,10 +236,6 @@ fn start_locked(
     if let Some(terminal) = terminals.pending_terminal(&start.session, None) {
         return Err(loopflow_execution::transport::registry::waiting(&terminal).into());
     }
-    let store = Arc::new(
-        loopflow_execution::runtime::block_on(loopflow_execution::store::open_existing_store())?
-            .context("Machine registry is unavailable")?,
-    );
     let snapshot = store.sqlite.session(&start.session)?.ok_or_else(|| {
         loopflow_execution::engine::Error::new(
             loopflow_execution::engine::ErrorCode::NotFound,
@@ -267,7 +289,7 @@ fn start_locked(
     };
     let rolls_over = continuation.is_some();
     let input = loopflow_execution::runtime::block_on(session::prepare_held_input(
-        &store,
+        store,
         snapshot,
         &start.request,
         agent.as_deref(),
@@ -305,7 +327,7 @@ fn start_locked(
                             None => None,
                         };
                         let (config, capture) = crate::lf::commands::run::prepare_held_first_turn(
-                            &store,
+                            store,
                             &session,
                             opening.as_deref(),
                         )?;
@@ -346,6 +368,9 @@ fn start_locked(
         )
     });
     if let Err(error) = &started {
+        if super::reader_floor_unmet(error) {
+            return started;
+        }
         if let Err(record) = store
             .sqlite
             .record_start_failure(&start.session, Some(&format!("{error:#}")))

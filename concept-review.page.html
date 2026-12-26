@@ -1,0 +1,133 @@
+<h1>Concept review: connecting a repository to its tracker team</h1>
+
+<p>Area: the first contact between one repository and its Linear or Asana team, for a setup of one plan hub Machine with a tracker credential and coworkers who stay in the tracker. This is a plan review. No code exists on the branch yet; <code>HEAD</code> is the base commit. The fixes below are already applied to <code>.lf/scratch/plan.md</code>.</p>
+
+<h2>Domain and code concepts</h2>
+
+<table>
+  <thead><tr><th>Domain concept</th><th>Where it lives</th><th>Match</th></tr></thead>
+  <tbody>
+    <tr><td>The binding: this repository uses that team</td><td>One committed line in <code>.lf/config.yaml</code>, read-only to <code>lf</code></td><td>Matches, for both trackers. Nothing in a store mirrors it.</td></tr>
+    <tr><td>First contact: check the credential and team, hand back the line to commit</td><td><code>lf repo tracker claim</code>, Linear only; Asana is refused</td><td>Mismatch the Task names. The plan's <code>connect</code> fixes it.</td></tr>
+    <tr><td>What first contact does to the tracker</td><td>Linear writes a marker in the Team description. Asana needs nothing.</td><td>The kickoff plan printed "Connected" for both, before any binding exists. Fixed in the plan.</td></tr>
+    <tr><td>How a person names the team</td><td>Linear: key or ID. Asana config already accepts a URL or GID.</td><td>The kickoff plan added name lookup and team creation for Asana only. Cut from the plan.</td></tr>
+    <tr><td>The repository's name in the tracker</td><td>Linear: <code>owner/repo</code> marker. Asana: team project named by <code>repository_name</code>.</td><td>The kickoff plan put <code>RepoId</code> in the Asana result. Fixed in the plan.</td></tr>
+  </tbody>
+</table>
+
+<h2>Biggest mismatch: the Asana side grew past what Linear offers</h2>
+
+<p>The kickoff plan let Asana connect by team name and create teams. Each needs a list of the account's workspaces, a filter to organizations, and a paginated walk of every team in each organization, plus errors for ambiguous names, accounts without an organization, and accounts with several. Linear's selector, as it stands today, matches a key or an ID and nothing else:</p>
+
+<lf-file path="rust/loopflow-execution/src/linear/mod.rs" lines="575-582"></lf-file>
+
+<p>Asana has no team key. Its short handle is the team's address, and the client already reads a GID out of one:</p>
+
+<lf-file path="rust/loopflow-execution/src/asana/mod.rs" lines="624-636"></lf-file>
+
+<lf-component name="before-after">
+  <div slot="before">
+    <h4>Kickoff plan (proposed, not built)</h4>
+    <pre>lf repo tracker connect asana &lt;gid | url | name&gt;
+lf repo tracker connect asana --create &lt;NAME&gt;
+
+GET  /teams/{gid}
+GET  /workspaces                  (filter is_organization)
+GET  /workspaces/{org}/teams      (every page, every org)
+POST /teams
+
+AsanaTeam { gid, name, organization }
+AsanaWorkspace { gid, name, is_organization }
+errors: ambiguous name, no organization,
+        several organizations, duplicate name</pre>
+  </div>
+  <div slot="after">
+    <h4>Plan after this review (proposed)</h4>
+    <pre>lf repo tracker connect asana &lt;url | gid&gt;
+
+GET  /teams/{gid}
+
+AsanaTeam { gid, name }
+errors: no numeric GID in the selector (local),
+        no Asana team with GID …
+--create with asana: refused locally,
+  "create the team in Asana and pass its URL"</pre>
+  </div>
+</lf-component>
+
+<p>Connecting an existing Asana team becomes one read. Name lookup and creation move to Deferred findings as a separate outcome, about the size of this change again.</p>
+
+<h2>Second mismatch: "Connected" before anything is bound</h2>
+
+<p>Today's command says what it did. The marker is written, so "Claimed" is true even when the config line is not yet committed:</p>
+
+<lf-file path="rust/loopflow/src/lf/commands/tracker.rs" lines="36-46"></lf-file>
+
+<p>The kickoff plan changed both trackers to <code>Connected … for &lt;REPO&gt;.</code> For Asana with <code>configured: false</code> that sentence would be false: the command read one team and nothing syncs until the YAML is committed. The plan now keeps Linear's sentence unchanged and gives Asana its own:</p>
+
+<pre>$ lf repo tracker connect asana https://app.asana.com/0/team/1200123
+Found Asana team Design (1200123). Tasks sync to its project "app".
+Add to .lf/config.yaml and commit in Git:
+
+repo:
+  tracker:
+    asana:
+      team: "1200123"</pre>
+
+<h2>Third mismatch: one <code>repository</code> field, two identities</h2>
+
+<p>The kickoff plan filled <code>repository</code> with <code>RepoId</code> when an origin exists and the directory name otherwise. Asana sync never uses <code>RepoId</code>. It names the team project with this, and passes it to the client:</p>
+
+<lf-file path="rust/loopflow-execution/src/ops/tracker.rs" lines="308-318"></lf-file>
+
+<p>A result reading <code>acme/app</code> beside a project called <code>app</code> would describe something Asana never sees. The plan now defines <code>repository</code> as the repository's name in that tracker: Linear's marker value, Asana's team project name.</p>
+
+<h2>Review targets</h2>
+
+<p><code>plan.md</code> had no <code>## Review targets</code> section, and none is added: nothing is built to hold to one.</p>
+
+<h2>Noun inventory verdicts</h2>
+
+<ul>
+  <li><strong>Deleted from the plan:</strong> <code>AsanaWorkspace</code>, the <code>organization</code> field on <code>AsanaTeam</code>, team-name lookup, Asana <code>--create</code>.</li>
+  <li><strong>Survives with one meaning:</strong> <code>repository</code> in <code>TrackerConnectResult</code>.</li>
+  <li><strong>Survives, unchanged verdict:</strong> <code>TrackerKind</code> as the provider argument, <code>LF_TEST_MACHINE_ASANA_URL</code>, the single <code>TrackerConnectResult</code> with a required-nullable <code>key</code>.</li>
+  <li><strong>Collapsed as planned:</strong> <code>claim</code> → <code>connect</code>, the Linear-only result, entry point and YAML printer into their <code>ops::tracker</code> equivalents.</li>
+</ul>
+
+<h2>Findings and open questions</h2>
+
+<lf-component name="decision" id="f1" title="1. Asana takes a URL or GID only (this work, applied to the plan)" recommendation="Fix here">
+  <p>Reversible. Cuts two API surfaces and four error families from a step done once per repository. Someone who knows only the team's name opens it in Asana and copies the address.</p>
+</lf-component>
+
+<lf-component name="decision" id="f2" title="2. Sentences say what happened (this work, applied to the plan)" recommendation="Fix here">
+  <p>Linear keeps <code>Claimed Linear Team …</code>. Asana prints <code>Found Asana team …</code>. Neither says "Connected" while <code>configured</code> is false.</p>
+</lf-component>
+
+<lf-component name="decision" id="f3" title="3. Asana repository is the team project name (this work, applied to the plan)" recommendation="Fix here">
+  <p>Also drops the plan's origin-or-fallback branch: Asana connect needs no Git origin, the same as Asana sync.</p>
+</lf-component>
+
+<lf-component name="decision" id="f4" title="4. Small correctness items folded into the plan (this work)" recommendation="Fix here">
+  <p>A team URL in <code>.lf/config.yaml</code> must compare equal to its GID. An unknown GID must not surface the client's default <code>Asana task is unavailable</code>. The <code>/teams/{gid}</code> read must not send task <code>opt_fields</code>.</p>
+</lf-component>
+
+<lf-component name="decision" id="f5" title="5. Setup still ends in a hand edit (challenged constraint, separate outcome)" recommendation="Drop">
+  <p>The Task asked for the hand-edit to disappear. Since #2238 <code>lf</code> never writes <code>.lf/config.yaml</code>, so both trackers end by pasting a printed block. The outcome delivered is one path, with one paste. Removing the paste means reopening the read-only rule, which is larger than this Task and recorded direction says to keep.</p>
+</lf-component>
+
+<lf-component name="decision" id="f6" title="6. ops::linear::connect is a second connect (separate outcome, small)" recommendation="File Task">
+  <p>The retired Wave connect survives as a public function that only <code>ops/linear/task_planning_tests.rs</code> calls. After this change it sits beside <code>ops::tracker::connect_team</code> under nearly the same name.</p>
+  <lf-file path="rust/loopflow-execution/src/ops/linear.rs" lines="602-608"></lf-file>
+</lf-component>
+
+<lf-component name="decision" id="f7" title="7. Asana team by name and --create (separate outcome, about this change again)" recommendation="Drop">
+  <p>File it only if people ask for <code>connect asana Engineering</code>.</p>
+</lf-component>
+
+<lf-component name="decision" id="f8" title="8. Duplicate team projects fail at first sync, not at connect (note)" recommendation="Drop">
+  <p>Speculative. Connect could list the team's projects and report several named after the repository. More behavior, unasked.</p>
+</lf-component>
+
+<p>No irreversible choice is open. The command and its JSON are unreleased, so every name here can still change.</p>

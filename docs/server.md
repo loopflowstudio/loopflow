@@ -72,14 +72,11 @@ disk or on GitHub.
 - **Checkpoint replies.** After a link loss during `run.answer`, Desktop and
   Mobile mark the reply as unconfirmed and use `checkpoint.get` to check what
   was recorded. Automatic recovery only reads the original checkpoint.
-- **Conversations.** Agents run in a **holder** process beside the server, not
-  inside it. Agents keep running through server restarts and connection drops.
-  Desktop shows **Reconnecting…** and pauses input. The pane catches up from
-  buffered output once reconnected. Selection, copy, Find, and scrollback stay
-  usable throughout. Click **Retry connection** if automatic
-  retries stop, or **Refresh session** in the pane title menu if the status
-  connection is lost; neither restarts the agent or replays uncertain
-  keystrokes.
+- **Desktop panes.** Agents and shells run in a separate **holder** process.
+  When the server restarts, Desktop reconnects to the same terminal and
+  catches up on buffered output. It discards keystrokes typed during the
+  outage. You can [keep reading and drafting](surfaces.md#keep-reading-through-a-reconnect)
+  while you wait.
 - **Closing Desktop.** Quitting Desktop leaves the server, holders, and running
   Flows untouched. After a logout or reboot, the server automatically restarts
   active Task work sessions and runs

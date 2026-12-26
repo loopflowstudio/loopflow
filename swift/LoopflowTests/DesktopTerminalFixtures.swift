@@ -26,14 +26,72 @@ func terminalKeyEvent(_ text: String, _ code: UInt16, _ flags: NSEvent.ModifierF
         isARepeat: repeating, keyCode: code))
 }
 
+// Keep the status socket open for the lifetime of the fixture command.
+func connectedRelayScript(_ command: String) -> String {
+    #"""
+    exec 3>&1
+    { printf '%s\n' '{"generation":1,"state":"connected","native_ready":true,"message":null}'; ( \#(command) ) >&3; } | /usr/bin/nc -U "$LF_SERVER_STATUS"
+    """#
+}
+let echoingRelayScript = connectedRelayScript("/bin/cat")
+
 #if canImport(GhosttyKit)
+import GhosttyKit
 import Loopflow
 @testable import LoopflowMac
 
-// The Session relay keeps its status connection open while echoing terminal input.
-let echoingSessionRelay = buildGhosttyShellCommand(argv: ["/bin/sh", "-c", #"""
-    { printf '%s\n' '{"generation":1,"state":"connected","native_ready":true,"message":null}'; /bin/cat >/dev/tty; } | /usr/bin/nc -U "$LF_SERVER_STATUS"
-    """#], env: [:])
+extension GhosttyMetalView {
+    func press(_ text: String, _ code: UInt16, _ modifiers: NSEvent.ModifierFlags = []) throws {
+        let event = try terminalKeyEvent(text, code, modifiers, windowNumber: try #require(window).windowNumber)
+        if !performKeyEquivalent(with: event) { keyDown(with: event) }
+    }
+
+    func selectCells(row: UInt16, from column: CGFloat, through end: CGFloat? = nil) throws {
+        let window = try #require(self.window)
+        let surface = try #require(self.surface)
+        func point(row: UInt16, column: CGFloat) -> CGPoint {
+            let size = ghostty_surface_size(surface)
+            let scale = window.backingScaleFactor
+            return CGPoint(
+                x: GhosttyTerminalPadding.x + (column + 0.5) * CGFloat(size.cell_width_px) / scale,
+                y: bounds.height - GhosttyTerminalPadding.y
+                    - (CGFloat(row) + 0.5) * CGFloat(size.cell_height_px) / scale
+            )
+        }
+        func mouse(_ type: NSEvent.EventType, _ point: CGPoint) throws {
+            let event = try #require(NSEvent.mouseEvent(
+                with: type, location: convert(point, to: nil), modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: window.windowNumber, context: nil,
+                eventNumber: 1, clickCount: 1, pressure: 1
+            ))
+            switch type {
+            case .leftMouseDown: mouseDown(with: event)
+            case .leftMouseDragged: mouseDragged(with: event)
+            default: mouseUp(with: event)
+            }
+        }
+        try mouse(.leftMouseDown, point(row: row, column: column))
+        if let end { try mouse(.leftMouseDragged, point(row: row, column: end)) }
+        try mouse(.leftMouseUp, point(row: row, column: end ?? column))
+    }
+}
+
+func buildGhosttyShellCommand(argv: [String], env: [String: String]) -> String? {
+    guard !argv.isEmpty else { return nil }
+    let assignments = env.sorted { $0.key < $1.key }.map { "\($0.key)=\($0.value)" }
+    let command = assignments.isEmpty ? argv : ["env"] + assignments + argv
+    return command.map(shellEscape).joined(separator: " ")
+}
+
+let echoingAttachment = WorkTerminalAttachment(workingDirectory: terminalTemporaryDirectory().path,
+                                               executable: "/bin/sh", arguments: ["-c", echoingRelayScript])
+let echoingRelay = buildGhosttyShellCommand(argv: echoingAttachment.argv, env: [:])
+
+@MainActor
+func connectedRelay(_ command: String) -> String? {
+    buildGhosttyShellCommand(argv: ["/bin/sh", "-c", connectedRelayScript(command)], env: [:])
+}
 
 @MainActor
 func terminalViewport(_ view: GhosttyMetalView) -> String {

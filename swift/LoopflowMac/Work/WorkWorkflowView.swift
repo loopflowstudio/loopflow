@@ -24,9 +24,11 @@ struct WorkWorkflowView: View {
             }
             if let active {
                 let report = reports.first { $0.machine == active }
-                if let report, report.cachedAt != nil { InlineCallout(workEvidence(report)) }
+                if let report, report.cachedAt != nil {
+                    InlineCallout(workEvidence(report)) { Button("Retry") { store.retryFleet() } }
+                }
                 let primary = report?.value.primaryRun
-                WorkflowHistory(query: query, work: work, machine: active, primary: primary?.id) {
+                WorkflowHistory(query: query, work: work, machine: active, primary: primary?.id, cachedAt: report?.cachedAt) {
                     if let primary { current(primary, on: active) }
                 } steps: { run in
                     steps(run, machine: active)
@@ -50,7 +52,7 @@ struct WorkWorkflowView: View {
                 }
             } else { StateView(reading == nil ? "Workflow unavailable" : "Reading workflow…") }
         }
-        .task(id: position) { await store.readRun(at: position) }
+        .task(id: store.isLive(machine) ? position : nil) { await store.readRun(at: position) }
     }
 
     @ViewBuilder private func steps(_ run: Run, machine: String) -> some View {

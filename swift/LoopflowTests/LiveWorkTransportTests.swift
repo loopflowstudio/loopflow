@@ -6,6 +6,39 @@ import Testing
 
 @MainActor
 struct LiveWorkTransportTests {
+    #if canImport(GhosttyKit)
+    @Test(.timeLimit(.minutes(1)))
+    func sessionAndChatResumeAfterServerReplacement() async throws {
+        try await withPreparedSession(provider: "#!/bin/sh\necho 2.1.302\n") { lf, server, record in
+            let location = server.location()
+            let transport = LiveWorkTransport(location: location)
+            let machine = try await ServerClient.machineID(location: location)
+            var sessions = transport.observeSession(record.id, on: machine).makeAsyncIterator()
+            #expect(try await sessions.next()?.status.id == record.id)
+            let key = SessionTranscriptKey(machineId: nil, sessionId: record.id, task: nil)
+            let chat = SessionTranscriptStore(key: key, query: lf.query(server))
+            let host = UUID()
+            chat.activate(host)
+            defer { chat.deactivate(host) }
+            try await eventually("initial transcript", showing: { chat.model.reading.failure ?? "" }) {
+                chat.model.reading.current != nil
+            }
+            await server.stop()
+            try await eventually("failed reopen after server stop", showing: { chat.model.reading.failure ?? "" }) {
+                chat.model.reading.failure == "Loopflow server socket is unavailable"
+            }
+            #expect(chat.model.reading.value != nil)
+            chat.model.draft = "Keep this thought"
+            _ = try await server.status()
+            try await eventually("automatic transcript recovery", showing: { chat.model.reading.failure ?? "" }) {
+                chat.model.reading.current != nil
+            }
+            #expect(try await sessions.next()?.status.id == record.id)
+            #expect(chat.model.draft == "Keep this thought")
+        }
+    }
+    #endif
+
     @Test(.timeLimit(.minutes(1)))
     func batchCompleteAndUndoReopenWorkWithACheckout() async throws {
         let fixture = try WorkCLIFixture()

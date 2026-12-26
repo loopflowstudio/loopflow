@@ -310,6 +310,15 @@ struct WorkDesktopTests {
             await store.readRun(at: waiting)
             #expect(await fixture.runReadCount == 1)
 
+            let state = try #require(store.machines[machine]?.state)
+            await fixture.disconnect(machine)
+            try await awaitWorkChange { !store.isLive(machine) }
+            #expect(store.runReading(at: waiting)?.value?.status == waiting.status)
+            await fixture.publishState(.live(value: state), to: machine)
+            try await awaitWorkChange { store.isLive(machine) }
+            await store.readRun(at: waiting)
+            #expect(await fixture.runReadCount == 1)
+
             await store.answerCheckpoint("hold", at: checkpoint)
             try await awaitWorkChange {
                 store.projection.states[work]?.first { $0.machine == machine }?.value.primaryRun?.state == .ended

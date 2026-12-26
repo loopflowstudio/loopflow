@@ -28,7 +28,8 @@ struct WorkPagesView: View {
     var body: some View {
         let checkpoints = store.projection.states[work]?.first { $0.machine == files.machine }?.value.checkpoints ?? []
         if let workspace = store.projection.workspace(files.place)?.value {
-            CompanionPages(query: query, address: files, checkpoints: checkpoints, requested: requested) { path, html in
+            CompanionPages(query: query, address: files, checkpoints: checkpoints, requested: requested,
+                           offline: store.isLive(files.machine) ? nil : store.machineFreshness(files.machine)) { path, html in
                 let base = Self.baseURL(machine: files.machine, local: store.localMachineId,
                                         directory: workspace.path, path: path)
                 let bridge = html.contains(ReviewPageBridge.stamp)

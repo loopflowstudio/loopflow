@@ -6,6 +6,7 @@ public struct CompanionPages<Content: View>: View {
     private let query: RegistryQuery
     private let address: WorkspaceAddress
     private let checkpoints: [Checkpoint]
+    private let offline: String?
     @Binding private var requested: String?
     private let message: (any Error) -> String
     private let content: (String, String) -> Content
@@ -13,11 +14,13 @@ public struct CompanionPages<Content: View>: View {
     @State private var attempt = 0
 
     public init(query: RegistryQuery, address: WorkspaceAddress, checkpoints: [Checkpoint],
-                requested: Binding<String?>, message: @escaping (any Error) -> String = { $0.localizedDescription },
+                requested: Binding<String?>, offline: String? = nil,
+                message: @escaping (any Error) -> String = { $0.localizedDescription },
                 @ViewBuilder content: @escaping (_ path: String, _ html: String) -> Content) {
         self.query = query
         self.address = address
         self.checkpoints = checkpoints
+        self.offline = offline
         _requested = requested
         self.message = message
         self.content = content
@@ -49,13 +52,16 @@ public struct CompanionPages<Content: View>: View {
                     RexIconButton("arrow.clockwise", "Refresh pages") { attempt += 1 }
                 }
                 #endif
-                if let failure = discovery.failure { InlineCallout("Page list unavailable", detail: failure) }
-                PageReader(query: query, address: address, path: path, message: message, content: content)
-                    .id(path).id(attempt)
+                PageReader(query: query, address: address, path: path, message: message, content: content,
+                           attempt: $attempt, listFailure: offline ?? discovery.failure)
+                    .id(path)
             } else if let failure = discovery.failure {
                 StateView("Pages unavailable", sentence: failure) { Button("Retry") { attempt += 1 } }
             } else if discovery.isLoading { StateView("Finding pages…") }
             else { StateView("No compiled pages") { Button("Refresh") { attempt += 1 } } }
+        }
+        .onChange(of: offline) { _, reason in
+            if reason == nil { attempt += 1 }
         }
         .task(id: attempt) {
             do {
@@ -82,15 +88,15 @@ private struct PageReader<Content: View>: View {
     let message: (any Error) -> String
     let content: (String, String) -> Content
     @State private var page: Reading<String> = .loading
-    @State private var attempt = 0
+    @Binding var attempt: Int
+    let listFailure: String?
 
     var body: some View {
-        Group {
-            if let html = page.value {
-                content(path, html)
-            } else if let failure = page.failure {
-                StateView("Page unavailable", sentence: failure) { Button("Retry") { attempt += 1 } }
-            } else { StateView("Reading page…") }
+        let reading = listFailure.map { page.failed($0) } ?? page
+        ReadingView(reading, loading: "Reading page…",
+                    unavailable: listFailure == nil || page.failure != nil ? "Page unavailable" : "Page list unavailable",
+                    retry: { attempt += 1 }) { html in
+            content(path, html)
         }
         .task(id: attempt) {
             do {
@@ -102,7 +108,7 @@ private struct PageReader<Content: View>: View {
                 }
                 page = .available(html)
             } catch {
-                if !Task.isCancelled { page = .loading.failed(message(error)) }
+                if !Task.isCancelled { page = page.failed(message(error)) }
             }
         }
     }

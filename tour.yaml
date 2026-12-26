@@ -1,0 +1,22 @@
+at: 112ebeb9374a7907e555a4ff3bff2654162a37a0
+first:
+  - path: docs/surfaces.md
+    why: the one rule for every pane through reconnect
+  - path: docs/sessions.md
+  - path: docs/server.md
+  - path: docs/troubleshooting.md
+  - path: rust/loopflow-execution/src/transport/connection.rs
+    why: shared reconnect loop and Connector
+  - path: rust/loopflow-execution/src/transport/relay.rs
+  - path: rust/loopflow/src/lf/commands/open/conversation.rs
+  - path: rust/loopflow/src/lf/commands/server.rs
+  - path: swift/LoopflowMac/Services/ServerConnection.swift
+    why: ordering of child exit vs status socket
+  - path: swift/LoopflowDesign/Services/Ghostty/GhosttyTerminalView.swift
+    why: surface lives until deliberate release
+  - path: swift/LoopflowMac/Work/LiveWorkTransport.swift
+    why: Desktop watches go persistent
+  - path: swift/Loopflow/Views/ReadingView.swift
+    why: retained value under a callout
+  - path: swift/LoopflowMac/Work/
+  - path: swift/Loopflow/Views/

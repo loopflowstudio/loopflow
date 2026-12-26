@@ -9,6 +9,7 @@ use std::time::Duration;
 
 use anyhow::{anyhow, Context, Result};
 
+use crate::observe;
 use crate::repository::CanonicalRepo;
 use loopflow_model::durable::{MachineId, RepositoryId, TaskId};
 use loopflow_storage::sqlite::{repositories::RepositoryCheckoutRecord, SqliteStore};
@@ -144,6 +145,21 @@ fn without_http_credentials(origin: &str) -> Option<String> {
         return Some(url.into());
     }
     Some(origin.to_owned())
+}
+
+/// Discovery checks main checkouts only. Linked worktrees have a .git file.
+pub(crate) fn observed_locator(checkout: &Path, machine: &MachineId) -> Option<RepositoryId> {
+    const LIMIT: usize = 128;
+    let git = checkout.join(".git");
+    let path = locator_directory(&git, machine).join(LOCATOR);
+    if !observe::is_dir(&git) || !observe::is_file(&path) {
+        return None;
+    }
+    let (size, bytes) = observe::file_bytes(&path, LIMIT).ok()?;
+    if size > LIMIT as u64 {
+        return None;
+    }
+    RepositoryId::parse(std::str::from_utf8(&bytes).ok()?.trim()).ok()
 }
 
 pub(crate) fn missing_sentence(path: &str) -> String {
@@ -430,13 +446,16 @@ fn reconcile_locked(
         });
     }
     if let Some(id) = relocate.or(locator.as_ref()).filter(|_| bind.is_none()) {
-        if relocate.is_some() && locator.as_ref().is_some_and(|other| other != id) {
-            return Err(anyhow!(
-                "this Git directory already retains {}; no Work was moved",
-                locator.expect("checked locator")
-            ));
-        }
         if let Some(source) = store.repository_path(id)? {
+            let at_source = |other: &RepositoryId| -> Result<bool> {
+                Ok(other == id || store.repository_path(other)?.as_ref() == Some(&source))
+            };
+            if let Some(other) = &locator {
+                anyhow::ensure!(
+                    at_source(other)?,
+                    "this Git directory already retains {other}; no Work was moved"
+                );
+            }
             if source != destination {
                 if let Ok(current) = crate::repository::discover(Path::new(&source)) {
                     if current != *repo {
@@ -446,11 +465,10 @@ fn reconcile_locked(
                                 .map(|common| read_locator(&locator_directory(&common, machine)))
                                 .transpose()?
                                 .flatten();
-                        if source_locator.as_ref() == Some(id) {
-                            return Err(anyhow!("repository {id} still locates the Git directory at {source}; a copy cannot replace its retained Work"));
-                        }
-                        if source_locator.is_none() && relocate.is_none() {
-                            return Err(anyhow!("the old address {source} is occupied without a Git locator; for a verified move, run `lf repo --relocate {id}` from its new location"));
+                        match source_locator {
+                            Some(other) if at_source(&other)? => return Err(anyhow!("repository {id} still locates the Git directory at {source}; a copy cannot replace its retained Work")),
+                            None if relocate.is_none() => return Err(anyhow!("the old address {source} is occupied without a Git locator; for a verified move, run `lf repo --relocate {id}` from its new location")),
+                            _ => {}
                         }
                     }
                 }

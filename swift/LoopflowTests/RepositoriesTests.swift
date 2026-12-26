@@ -332,7 +332,7 @@ extension RepositoriesTests {
 extension PortfolioFixture {
     // No execution holds these cards. Only the reported checkouts decide visibility.
     static func checkouts(local: RegistrationStanding, peer: RegistrationStanding?,
-                          desk: String = "desk") throws -> DesktopSnapshotCache.Snapshot {
+                          desk: String = "desk", foundAt: [String] = []) throws -> DesktopSnapshotCache.Snapshot {
         typealias Fields = [String: Any]
         let sample = try PortfolioFixture(largeCatalog: false)
         let studio = sample.list.works[1].id.rawValue
@@ -341,8 +341,10 @@ extension PortfolioFixture {
         let works = sample.list.works.filter { $0.parentId == nil || ids.contains($0.id.rawValue) }
         let list = WorkList(works: works, revisions: sample.list.revisions)
         func record(_ id: String, _ path: String, _ standing: RegistrationStanding) -> Fields {
-            let sentence = standing == .checkoutMissing ? "Checkout missing at \(path)." : "Checkout at \(path)."
-            return ["repository_id": id, "path": path, "standing": standing.rawValue, "sentence": sentence]
+            let paths = id == studio && standing == .checkoutMissing ? foundAt : []
+            var sentence = standing == .checkoutMissing ? "Checkout missing at \(path)." : "Checkout at \(path)."
+            if !paths.isEmpty { sentence += " Found at \(paths.joined(separator: " and "))." }
+            return ["repository_id": id, "path": path, "found_at": paths, "standing": standing.rawValue, "sentence": sentence]
         }
         func machine(_ name: String, _ records: [Fields]) throws -> MachineReport {
             var fields = try loadFixture("contract_machine_state.json")
@@ -403,6 +405,16 @@ extension RepositoriesTests {
                 "This repository stays set aside. Files and Work history stay.")
     }
 
+    @MainActor private func mountCheckout(_ store: RepositoriesStore, _ report: CheckoutReport) -> (NSWindow, NSView) {
+        NSApplication.shared.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
+        let row = RepositoryCheckout(store: store, title: report.label, report: report)
+        let host = NSHostingView(rootView: row)
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 480, height: 280),
+                              styleMask: .borderless, backing: .buffered, defer: false)
+        window.contentView = host
+        return (window, host)
+    }
+
     @MainActor @Test func peerRecoveryKeepsLocalMembershipAndRefusalsStayWithTheRow() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -423,12 +435,7 @@ extension RepositoriesTests {
         try await store.change(relocate, on: away)
         #expect(store.portfolio.current == local)
         await transport.onPortfolioWrite { throw RegistryQueryError("Checkout still exists") }
-        NSApplication.shared.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
-        let row = RepositoryCheckout(store: store, title: away.label, report: away)
-        let host = NSHostingView(rootView: row)
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 480, height: 280),
-                              styleMask: .borderless, backing: .buffered, defer: false)
-        window.contentView = host
+        let (window, host) = mountCheckout(store, away)
         defer { window.contentView = nil }
         try await host.pressAX("Remove")
         try await host.waitForAX("This card stays in Repositories. Files and Work history stay.")
@@ -441,8 +448,55 @@ extension RepositoriesTests {
         #expect(writes.map(\.change) == [relocate, .remove(path: "/work/app")])
     }
 
+    @MainActor @Test(arguments: [
+        ("desk", ["/src/moved"], "/src/moved"),
+        ("away", ["/work/moved"], "/work/moved"),
+        ("away", ["/work/copy", "/work/moved"], "/work/copy"),
+        ("away", ["/work/copy", "/work/moved"], "/work/moved"),
+    ])
+    func reconnectUsesTheChosenPathOnTheReportingMachine(machine: String, paths: [String], chosen: String) async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let transport = try WorkFixtureTransport()
+        let local = machine == "desk"
+        let snapshot = try PortfolioFixture.checkouts(local: local ? .checkoutMissing : .current,
+                                                     peer: local ? .current : .checkoutMissing, foundAt: paths)
+        let work = WorkStore(transport: transport, directory: directory, snapshot: snapshot, localMachineId: "desk")
+        let store = RepositoriesStore(work: work)
+        let seat = try #require(store.stage(try PortfolioFixture.usage()).seats.first)
+        let report = try #require(seat.registrations.first { $0.machine == machine })
+        await transport.onPortfolioWrite { throw RegistryQueryError("Checkout still exists") }
+        let (window, host) = mountCheckout(store, report)
+        defer { window.contentView = nil }
+        try await host.pressAX(paths.count == 1 ? "Reconnect" : "Reconnect \(chosen)")
+        try await host.waitForAX("Checkout still exists")
+        #expect(store.curationError == nil)
+        let writes = await transport.portfolioChanges
+        #expect(writes.map(\.machine) == [local ? nil : machine])
+        #expect(writes.map(\.change) == [.relocate(repository: seat.id, path: chosen)])
+    }
+
+    @Test func discoveryLeavesLocalMovesOnTheirRecoveryRowAndIgnoresPeerMatches() throws {
+        let snapshot = try PortfolioFixture.checkouts(local: .checkoutMissing, peer: .current,
+                                                     foundAt: ["/src/copy", "/src/moved"])
+        let projection = WorkTreeProjection(works: try #require(snapshot.work).works, machines: snapshot.machines)
+        let portfolio = try JSONDecoder().decode(Portfolio.self, from: Data("""
+        {"configured":true,"mode":"folder","root":"/src","error":null,"repos":[
+          {"path":"/src/copy","explicitly_added":false,"error":null},
+          {"path":"/src/moved","explicitly_added":false,"error":null},
+          {"path":"/src/new","explicitly_added":false,"error":null}]}
+        """.utf8))
+        let usage = try PortfolioFixture.usage()
+        func untracked(on machine: String) -> [String] {
+            RepositoryStage(usage: usage, portfolio: portfolio, projection: projection,
+                            attended: [], localMachine: machine).untracked
+        }
+        #expect(untracked(on: "desk") == ["/src/new"])
+        #expect(untracked(on: "away") == ["/src/copy", "/src/moved", "/src/new"])
+    }
+
     @MainActor @Test func cachedMissingCheckoutShowsItsSentenceAndRejectsAStaleAction() async throws {
-        var snapshot = try PortfolioFixture.checkouts(local: .current, peer: .checkoutMissing)
+        var snapshot = try PortfolioFixture.checkouts(local: .current, peer: .checkoutMissing, foundAt: ["/work/moved"])
         let repository = try #require(snapshot.machines["away"]?.state?.repositories.first?.repositoryId)
         let live = WorkTreeProjection(works: try #require(snapshot.work).works, machines: snapshot.machines)
         snapshot.machines["away"]?.stateReach = .unreachable(lastSeenAt: nil, reason: "Offline")
@@ -456,7 +510,8 @@ extension RepositoriesTests {
         let seat = try #require(stage.seats.first { $0.id == repository })
         let setup = RepositorySetup(store: store, seat: seat, stage: stage, refresh: 0, navigation: .constant(.init()))
         let view = try setup.inspect()
-        #expect((try? view.find(text: "Checkout missing at /work/app.")) != nil)
+        #expect((try? view.find(text: "Checkout missing at /work/app. Found at /work/moved.")) != nil)
+        #expect(try view.find(button: "Reconnect").isDisabled())
         #expect(try view.find(button: "Locate…").isDisabled())
         #expect(try view.find(button: "Remove").isDisabled())
         let stale = try #require(live.registrations[repository]?.first { $0.machine == "away" })

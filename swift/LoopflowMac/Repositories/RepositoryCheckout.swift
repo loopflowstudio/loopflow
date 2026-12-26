@@ -17,6 +17,7 @@ struct RepositoryCheckout: View {
 
     private var local: Bool { report.machine == store.work.localMachineId }
     private var missing: Bool { report.value.standing == .checkoutMissing }
+    private var disabled: Bool { store.changing || report.cachedAt != nil }
     private var removeLabel: String { missing ? "Remove" : "Remove from this Mac" }
 
     var body: some View {
@@ -24,7 +25,7 @@ struct RepositoryCheckout: View {
             HStack(spacing: Spacing.xs) {
                 MetaText(title)
                 Spacer(minLength: 0)
-                controls.disabled(store.changing || report.cachedAt != nil)
+                controls.disabled(disabled)
             }
             if report.value.standing == .current && report.cachedAt == nil {
                 Text(verbatim: report.value.path).font(Typography.mono).textSelection(.enabled)
@@ -39,7 +40,17 @@ struct RepositoryCheckout: View {
                     if !path.isEmpty { relocate(path) }
                 }
                 .onAppear { editing = true }
-                .disabled(store.changing || report.cachedAt != nil)
+                .disabled(disabled)
+            } else if missing && report.value.foundAt.count > 1 {
+                ForEach(report.value.foundAt, id: \.self) { foundPath in
+                    HStack(spacing: Spacing.xs) {
+                        Text(verbatim: foundPath).font(Typography.mono).textSelection(.enabled)
+                        Spacer(minLength: 0)
+                        Button("Reconnect") { relocate(foundPath) }
+                            .accessibilityLabel(Text(verbatim: "Reconnect \(foundPath)"))
+                            .disabled(disabled)
+                    }
+                }
             }
             if let failure {
                 InlineCallout("Couldn’t update checkout", machine: failure) {
@@ -64,6 +75,9 @@ struct RepositoryCheckout: View {
                 Button("Move") { relocate(path) }.disabled(path.isEmpty)
             }
         } else if missing {
+            if report.value.foundAt.count == 1, let foundPath = report.value.foundAt.first {
+                Button("Reconnect") { relocate(foundPath) }
+            }
             Button("Locate…") { locate() }
             Button(removeLabel) { action = .remove }
         } else if local && report.value.standing == .current {

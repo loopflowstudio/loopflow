@@ -10,30 +10,35 @@
         "repository_id": "repo_00000000000000000000000000000002",
         "path": "/src/app",
         "standing": "current",
+        "found_at": [],
         "sentence": "Checkout at /src/app."
       },
       {
         "repository_id": "repo_00000000000000000000000000000003",
         "path": "/src/app",
         "standing": "earlier_id",
+        "found_at": [],
         "sentence": "Earlier ID at /src/app. Checkout selects repo_00000000000000000000000000000002."
       },
       {
         "repository_id": "repo_00000000000000000000000000000004",
         "path": "/src/other",
         "standing": "not_selected",
+        "found_at": [],
         "sentence": "Not in the manual list (/src/other)."
       },
       {
         "repository_id": "repo_00000000000000000000000000000005",
         "path": "/src/old",
         "standing": "checkout_missing",
-        "sentence": "Checkout missing at /src/old."
+        "found_at": ["/src/new"],
+        "sentence": "Checkout missing at /src/old. Found at /src/new."
       },
       {
         "repository_id": "repo_00000000000000000000000000000006",
         "path": "/tmp/demo",
         "standing": "temporary",
+        "found_at": [],
         "sentence": "Temporary checkout at /tmp/demo."
       }
     ],

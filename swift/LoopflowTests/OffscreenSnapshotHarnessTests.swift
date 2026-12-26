@@ -52,6 +52,8 @@ struct OffscreenSnapshotHarnessTests {
         case repositories = "LoopflowMac.RepositoriesWindowView"
         case checkoutLocal = "LoopflowMac.RepositoriesWindowView · Missing on this Mac"
         case checkoutPeer = "LoopflowMac.RepositoriesWindowView · Locate on peer"
+        case checkoutReconnect = "LoopflowMac.RepositoriesWindowView · Reconnect on peer"
+        case checkoutCandidates = "LoopflowMac.RepositoriesWindowView · Multiple matches on peer"
         case checkoutShared = "LoopflowMac.RepositoriesWindowView · Remove shared checkout"
         case checkoutLast = "LoopflowMac.RepositoriesWindowView · Remove last checkout"
         case repositoriesEmpty = "LoopflowMac.RepositoriesWindowView · Empty"
@@ -119,12 +121,15 @@ struct OffscreenSnapshotHarnessTests {
             }
         }
 
-        var checkout: (local: RegistrationStanding, peer: RegistrationStanding?, press: String, visible: String)? {
+        var checkout: (local: RegistrationStanding, peer: RegistrationStanding?, foundAt: [String],
+                       press: String?, visible: String)? {
             switch scene {
-            case .checkoutLocal: (.checkoutMissing, .current, "Fix or remove", "Show 1 more")
-            case .checkoutPeer: (.current, .checkoutMissing, "Locate…", "Move")
-            case .checkoutShared: (.current, .current, "Remove from this Mac", "This card stays in Repositories. Files and Work history stay.")
-            case .checkoutLast: (.current, nil, "Remove from this Mac", "This card will be set aside. Files and Work history stay.")
+            case .checkoutLocal: (.checkoutMissing, .current, [], "Fix or remove", "Show 1 more")
+            case .checkoutPeer: (.current, .checkoutMissing, [], "Locate…", "Move")
+            case .checkoutReconnect: (.current, .checkoutMissing, ["/work/studio"], nil, "Reconnect")
+            case .checkoutCandidates: (.current, .checkoutMissing, ["/work/app-copy", "/work/studio"], nil, "Reconnect /work/studio")
+            case .checkoutShared: (.current, .current, [], "Remove from this Mac", "This card stays in Repositories. Files and Work history stay.")
+            case .checkoutLast: (.current, nil, [], "Remove from this Mac", "This card will be set aside. Files and Work history stay.")
             default: nil
             }
         }
@@ -135,6 +140,8 @@ struct OffscreenSnapshotHarnessTests {
             desktop(.repositoriesEmpty, "repositories-empty"),
             desktop(.checkoutLocal, "repositories-missing"),
             desktop(.checkoutPeer, "repositories-locate"),
+            desktop(.checkoutReconnect, "repositories-reconnect"),
+            desktop(.checkoutCandidates, "repositories-candidates"),
             desktop(.checkoutShared, "repositories-shared"),
             desktop(.checkoutLast, "repositories-last"),
         ]
@@ -229,7 +236,7 @@ struct OffscreenSnapshotHarnessTests {
         for surface in surfaces {
             try await WorkWindowSnapshotFixture.use(includePage: surface.stage != nil, stage: surface.stage) { fixture in
                 if let checkout = surface.checkout {
-                    try await fixture.seedCheckouts(local: checkout.local, peer: checkout.peer)
+                    try await fixture.seedCheckouts(local: checkout.local, peer: checkout.peer, foundAt: checkout.foundAt)
                 }
                 switch surface.scene {
                 case .repositories, .repositoriesEmpty:
@@ -813,10 +820,10 @@ final class WorkWindowSnapshotFixture {
         }),
         transcripts: SessionTranscriptRegistry(directory: directory))
 
-    fileprivate func seedCheckouts(local: RegistrationStanding, peer: RegistrationStanding?) async throws {
+    fileprivate func seedCheckouts(local: RegistrationStanding, peer: RegistrationStanding?, foundAt: [String]) async throws {
         let transport = try WorkFixtureTransport()
         let desk = await transport.localMachine()
-        let snapshot = try PortfolioFixture.checkouts(local: local, peer: peer, desk: desk)
+        let snapshot = try PortfolioFixture.checkouts(local: local, peer: peer, desk: desk, foundAt: foundAt)
         let work = WorkStore(transport: transport, directory: directory, snapshot: snapshot, localMachineId: desk)
         let store = RepositoriesStore(work: work)
         repositories = store

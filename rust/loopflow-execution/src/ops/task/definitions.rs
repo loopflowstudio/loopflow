@@ -64,7 +64,7 @@ impl<'a> DefinitionRoot<'a> {
         Ok(Self::Revision { tree, checkout })
     }
 
-    pub(super) fn path(&self) -> &Path {
+    pub(in crate::ops) fn path(&self) -> &Path {
         match self {
             Self::Checkout(path) => path,
             Self::Revision { tree, .. } => tree.path(),

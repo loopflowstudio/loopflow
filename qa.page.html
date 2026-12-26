@@ -1,0 +1,17 @@
+<h1>QA: auto off (LOO-1010)</h1>
+<p>Drove the real <code>lf</code> binary through the fixture CLI tests (<code>task_graph_launch_tests::auto_</code>, 13 tests, all passed in 182 s). No Swift surface changed, so no screenshots apply.</p>
+<h2>Scenarios that held</h2>
+<ul>
+<li>Auto off, parked at <code>review</code>, person runs <code>lf run</code>: Run lands, auto stays off.</li>
+<li>Auto on, then off during <code>demo</code>: Run waits at <code>land</code>.</li>
+<li>Off said after a person's own review: waits at <code>land</code>.</li>
+<li>Non-addressee agent Session's <code>lf run</code>, and a Flow with no checkpoint: wait at <code>land</code>.</li>
+<li>Auto on at a live carrier before Graph registration: no second Run, no 30 s poll.</li>
+<li>Fenced answer survives pause and resume; headless relaunch keeps off.</li>
+</ul>
+<h2>Fixes made</h2><p>None needed.</p>
+<h2>Not reached</h2><p>Desktop/Mobile "continue" as the checkpoint taker (no UI change; same <code>run.answer</code> path as the CLI).</p>
+<h2>Still open (see plan.md Deferred findings)</h2>
+<ol><li>An agent Session's plain <code>lf run</code> at a person's checkpoint counts as a stand-in.</li>
+<li><code>-b</code> at a parked checkpoint is recorded as a person's answer in <code>lf run show</code>.</li>
+<li>Config <code>auto: on</code> reconciliation is out of scope.</li></ol>

@@ -3399,7 +3399,6 @@ mod tests {
             step: None,
             captured: None,
             died: None,
-            outlook: None,
         });
         let none = None;
         let missing = LocalProgressEvidenceState::Missing;
@@ -3432,7 +3431,6 @@ mod tests {
                 step: None,
                 captured: None,
                 died: None,
-                outlook: None,
             };
             assert!(unresolved(
                 TaskState::Done,
@@ -3576,7 +3574,6 @@ mod tests {
             step: None,
             captured: None,
             died: None,
-            outlook: None,
         };
         for (dirty, execution, released_state, released_reason) in [
             (
@@ -3672,7 +3669,6 @@ mod tests {
                 step: None,
                 captured: None,
                 died: None,
-                outlook: None,
             };
             let actions = TaskActionEvidence {
                 hold_reason: None,
@@ -3771,7 +3767,6 @@ mod tests {
             step: None,
             captured: None,
             died: None,
-            outlook: None,
         };
         for (status, reason) in [
             (TaskState::Done, "Task is complete"),

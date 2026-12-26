@@ -3,6 +3,5 @@
   "reason": "Worker liveness is unknown; inspect its Session before recovery",
   "step": null,
   "captured": 12,
-  "died": null,
-  "outlook": null
+  "died": null
 }

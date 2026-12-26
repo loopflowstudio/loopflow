@@ -1528,6 +1528,31 @@ fn unplaced_issue(
 }
 
 #[test]
+fn unplaced_task_shows_auto_in_status_and_work_show() {
+    let fixture = GraphTask::new();
+    let task = unplaced_issue(&fixture, None);
+    let issue = task.identifier.as_str();
+    for state in ["on", "off"] {
+        let update = fixture.run(&["work", "update", issue, "--auto", state]);
+        assert!(update.status.success(), "{update:?}");
+        for (args, prefix) in [
+            (["task", "status", issue], "Not checked out on "),
+            (["work", "show", issue], "No live execution recorded here."),
+        ] {
+            let output = fixture.run(&args);
+            assert!(output.status.success(), "{output:?}");
+            let text = String::from_utf8_lossy(&output.stdout);
+            let auto = format!("auto: {state} by ");
+            assert!(
+                text.lines()
+                    .any(|line| line.contains(prefix) && line.contains(&auto)),
+                "{text}"
+            );
+        }
+    }
+}
+
+#[test]
 fn checkout_leaves_graph_selection_to_the_first_run() {
     let fixture = GraphTask::new();
     let task = unplaced_issue(&fixture, None);
@@ -4899,7 +4924,9 @@ fn a_task_run_whose_carrier_died_is_carried_again_and_gives_up_after_five() {
     let deadline = Instant::now() + Duration::from_secs(30);
     let execution = loop {
         let execution = task.status()["execution"].clone();
-        if execution["outlook"]["kind"] == "waiting_for_you" || Instant::now() > deadline {
+        if (execution["state"] == "blocked" && !execution["died"].is_null())
+            || Instant::now() > deadline
+        {
             break execution;
         }
         std::thread::sleep(Duration::from_millis(200));
@@ -4914,8 +4941,6 @@ fn a_task_run_whose_carrier_died_is_carried_again_and_gives_up_after_five() {
     );
     assert_eq!(execution["state"], "blocked");
     assert_eq!(execution["died"]["at_step"], "demo");
-    assert_eq!(execution["outlook"]["reason"], "started 5 times");
-    assert_eq!(execution["outlook"]["command"], "lf run INF-123");
     std::thread::sleep(Duration::from_secs(2));
     assert_eq!(
         support::recorded_graphs(task.home.path()).len(),

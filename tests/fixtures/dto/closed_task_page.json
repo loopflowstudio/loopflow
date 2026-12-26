@@ -343,8 +343,7 @@
         "reason": "Waiting for your review at demo",
         "step": null,
         "captured": null,
-        "died": null,
-        "outlook": null
+        "died": null
       },
       "run_control": {
         "held": false,

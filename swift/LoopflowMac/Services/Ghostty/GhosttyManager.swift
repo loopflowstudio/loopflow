@@ -304,7 +304,7 @@ final class GhosttyManager: ObservableObject {
             switch action.tag {
             case GHOSTTY_ACTION_OPEN_URL:
                 let request = action.action.open_url
-                let target = copyLinkTarget(request.url, count: Int(request.len))
+                let target = TerminalHyperlink.copyTarget(request.url, count: Int(request.len))
                 let link = TerminalHyperlink(target: target)
                 Task { @MainActor [weak view] in await view?.openLink(link) }
                 return true
@@ -313,7 +313,7 @@ final class GhosttyManager: ObservableObject {
                 return true
             case GHOSTTY_ACTION_MOUSE_OVER_LINK:
                 let request = action.action.mouse_over_link
-                let target = copyLinkTarget(request.url, count: request.len)
+                let target = TerminalHyperlink.copyTarget(request.url, count: request.len)
                 MainActor.assumeIsolated { view.showLinkTarget(target) }
                 return true
             case GHOSTTY_ACTION_SCROLLBAR:
@@ -510,12 +510,6 @@ final class GhosttyManager: ObservableObject {
         for (_, config) in themeConfigs.values { ghostty_config_free(config) }
         if let baseline { ghostty_config_free(baseline) }
     }
-}
-
-private func copyLinkTarget(_ bytes: UnsafePointer<CChar>?, count: Int) -> String? {
-    guard let bytes, count > 0 else { return nil }
-    // Keep an invalid target distinct from Ghostty clearing the hover.
-    return String(validating: UnsafeRawBufferPointer(start: bytes, count: count), as: UTF8.self) ?? ""
 }
 
 private func withOptionalCString<Result>(_ text: String?, _ body: (UnsafePointer<CChar>?) -> Result) -> Result {

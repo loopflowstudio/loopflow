@@ -74,6 +74,7 @@ struct MobileDeckView: View {
             // Float below the Work header, clear of the composer and bottom tabs.
             .overlay(alignment: deck.resting == .list ? .bottom : .top) {
                 NoticeView(center: feed.notices)
+                    .padding(.horizontal, Spacing.md)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.top, deck.resting == .list ? 0 : HitTarget.touch)
             }

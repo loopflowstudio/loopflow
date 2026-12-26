@@ -228,11 +228,9 @@ beside your conversation.
     callout with their names and any cached reading times.
   - **Repositories vs. All records.** Desktop, Mobile, and `lf work ls --all`
     share the [server's set-aside list](server.md#machine-routing).
-    The **Repositories** scope lists the same set as
-    [Go → Repositories](#repositories): a registered repository stays visible
-    if any Machine reports a current checkout or execution in its subtree
-    (attended or held Work, live or dormant Sessions, live Workspaces, or an
-    unended primary Run).
+    The **Repositories** scope keeps a repository visible if any Machine
+    reports a current checkout or execution in its subtree (attended or held
+    Work, live or dormant Sessions, live Workspaces, or an unended primary Run).
     Open plans alone do not keep a missing or temporary checkout visible.
     Unreadable checkouts stay current unless removed, excluded by manual
     membership, or superseded by another ID. Deleted temporary checkouts
@@ -240,14 +238,13 @@ beside your conversation.
     If a Machine has no live or cached reading, every repository stays
     visible and the footer names each missing Machine.
     Switch to **All records** or click **N set aside** in the sidebar footer
-    to see each Machine's reason (for example,
-    `Not in the manual list (~/src/other) · Laptop` or
-    `Removed from Repositories (~/src/old) · Laptop`). Hover a clipped reason
+    to see each Machine's reason, such as
+    `Not in the manual list (/src/other). · Desk`. Hover a clipped reason
     to read it in full.
     Searching in **Repositories** with zero matches
     offers a one-click jump (**N matches in set-aside records**) when set-aside
-    records match. Your **Repositories │ All records** scope persists in window
-    preferences without entering Back/Forward history.
+    records match. Desktop saves your scope in window preferences without
+    adding a Back/Forward history entry.
 - **Sidebar tree and quiet status.** The sidebar renders the same recursive
   project tree (`project → area → Work → nested Work`, unwrapping `My Work`) in
   a narrow layout below **Search** (**⌘K**), **Portfolio** (`M`), and the
@@ -875,9 +872,9 @@ edits retry lost links up to a 60-second wall-clock cap before surfacing
 ### Repositories
 
 Choose **Go → Repositories** or search for **Open Repositories** in **⌘K**.
-The window lists the same set as Portfolio's **Repositories** scope. It opens
-on the repository with the most measured tokens in the last 24 hours, or the
-first in display order if none were measured.
+The window lists the same repositories as **Portfolio → Repositories**.
+It opens on the repository with the most measured tokens in the last 24 hours,
+or the first in display order if none were measured.
 
 Click a card or use **↑** and **↓** then **Return** to swap repositories.
 Cards show 30-day totals and move above the graph in narrow windows. Each

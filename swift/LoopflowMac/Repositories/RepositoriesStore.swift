@@ -46,7 +46,6 @@ struct RepositoryStage {
 
     init(usage: RepositoryUsageSeries, portfolio: Portfolio?, projection: WorkTreeProjection,
          attended: Set<WorkId>, localMachine: String?, order: [WorkId] = [], selected: WorkId? = nil) {
-        let projects = projection.portfolioRows(.init(attended: attended))
         let local = localMachine.flatMap { projection.machines[$0]?.state?.repositories }
         func localFirst<T>(_ lhs: WorkTreeProjection.Report<T>, _ rhs: WorkTreeProjection.Report<T>) -> Bool {
             if lhs.machine == localMachine { return rhs.machine != localMachine }
@@ -55,7 +54,7 @@ struct RepositoryStage {
         }
         let explicit = Set(portfolio?.repos.filter(\.explicitlyAdded).map(\.path) ?? [])
         var remaining = Dictionary(uniqueKeysWithValues: usage.repositories.map { ($0.repositoryId, $0) })
-        var rows = projects.filter(\.work.isRepository).map { row in
+        var rows = projection.portfolioRows(.init(attended: attended)).filter(\.work.isRepository).map { row in
             let records = (projection.registrations[row.id] ?? []).sorted(by: localFirst)
             let checkout = records.first { $0.machine == localMachine && $0.value.standing == .current }?.value.path
             let title = row.work.displayName + (row.disambiguator.map { " (\($0))" } ?? "")
@@ -85,7 +84,7 @@ struct RepositoryStage {
             untracked = []
         }
 
-        // Keep existing slots through live updates. New projects follow the settled cards.
+        // Keep existing slots through live updates. New repositories follow the settled cards.
         let positions = Dictionary(uniqueKeysWithValues: order.enumerated().map { ($1, $0) })
         rows.sort { a, b in
             if positions[a.id] != positions[b.id] {

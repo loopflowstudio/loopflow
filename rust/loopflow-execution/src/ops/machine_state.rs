@@ -438,12 +438,20 @@ mod tests {
                 .unwrap()
         };
         assert_eq!(read().standing, CheckoutMissing);
-        assert!(store.remove_registration(path).unwrap());
-        assert_eq!(read().standing, NotSelected);
         let config = home.path().join("config.yaml");
         std::fs::write(&config, "portfolio: {mode: manual, paths: []}").unwrap();
+        let unlisted = read();
+        assert_eq!(unlisted.standing, NotSelected);
         assert_eq!(
-            read().sentence,
+            unlisted.sentence,
+            format!("Not in the manual list ({path}).")
+        );
+
+        assert!(store.remove_registration(path).unwrap());
+        let removed = read();
+        assert_eq!(removed.standing, NotSelected);
+        assert_eq!(
+            removed.sentence,
             format!("Removed from Repositories ({path}).")
         );
         std::fs::remove_file(config).unwrap();
@@ -470,16 +478,10 @@ mod tests {
         symlink(&checkout, &alias).unwrap();
         repository(&store, checkout.to_str().unwrap());
         let cache = std::sync::Arc::new(crate::observe::Cache::default());
-        let read = || {
-            cache.capture(|| {
-                repository_registrations(&store, home.path())
-                    .unwrap()
-                    .pop()
-                    .unwrap()
-            })
-        };
+        let read =
+            || cache.capture(|| repository_registrations(&store, home.path()).unwrap()[0].standing);
         let (initial, dependencies) = read();
-        assert_eq!(initial.standing, Current);
+        assert_eq!(initial, Current);
 
         std::fs::write(
             &config,
@@ -492,26 +494,21 @@ mod tests {
         cache.refresh_all();
         assert!(dependencies.changed());
         let (included, dependencies) = read();
-        assert_eq!(included.standing, Current);
+        assert_eq!(included, Current);
         std::fs::remove_file(&alias).unwrap();
         symlink(home.path(), &alias).unwrap();
         cache.refresh_all();
         assert!(dependencies.changed());
-        let excluded = read().0;
-        assert_eq!(excluded.standing, NotSelected);
-        assert_eq!(
-            excluded.sentence,
-            format!("Not in the manual list ({}).", checkout.display())
-        );
+        assert_eq!(read().0, NotSelected);
 
         for mode in ["folder", "invalid"] {
             std::fs::write(&config, format!("portfolio: {{mode: {mode}, paths: []}}")).unwrap();
             cache.refresh_all();
-            assert_eq!(read().0.standing, Current);
+            assert_eq!(read().0, Current);
         }
         std::fs::remove_dir(&checkout).unwrap();
         cache.refresh_all();
-        assert_eq!(read().0.standing, CheckoutMissing);
+        assert_eq!(read().0, CheckoutMissing);
     }
 
     #[test]

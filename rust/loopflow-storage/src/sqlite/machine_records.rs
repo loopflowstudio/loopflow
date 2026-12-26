@@ -104,12 +104,10 @@ fn copied_rows<T: DeserializeOwned>(
     kind: RecordKind,
     session: &str,
 ) -> StoreResult<Vec<T>> {
-    let mut stmt = conn.prepare_cached(if kind == RecordKind::Session {
-        "SELECT row FROM machine_records WHERE origin_machine_id=?1 AND kind=?2 AND key=?3"
-    } else {
+    let mut stmt = conn.prepare_cached(
         "SELECT row FROM machine_records WHERE origin_machine_id=?1 AND kind=?2
-        AND json_extract(row,'$.session_id')=?3"
-    })?;
+        AND json_extract(row,'$.session_id')=?3",
+    )?;
     let rows = stmt.query_map(params![origin.as_str(), kind.as_str(), session], |row| {
         row.get::<_, String>(0)
     })?;
@@ -235,12 +233,21 @@ impl SqliteStore {
     }
 
     pub fn copied_cursor(&self, origin: &MachineId) -> StoreResult<Option<CopyCursor>> {
+        self.copied_record(origin, RecordKind::Checkpoint, "export")
+    }
+
+    pub fn copied_record<T: DeserializeOwned>(
+        &self,
+        origin: &MachineId,
+        kind: RecordKind,
+        key: &str,
+    ) -> StoreResult<Option<T>> {
         let conn = self.conn.lock().expect("store mutex poisoned");
         let row: Option<String> = conn
             .query_row(
                 "SELECT row FROM machine_records
-            WHERE origin_machine_id=?1 AND kind='checkpoint' AND key='export'",
-                [origin.as_str()],
+                 WHERE origin_machine_id=?1 AND kind=?2 AND key=?3",
+                params![origin.as_str(), kind.as_str(), key],
                 |row| row.get(0),
             )
             .optional()?;

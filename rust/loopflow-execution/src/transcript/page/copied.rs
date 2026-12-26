@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, HashMap};
 
-use super::{canonicalize_turn, digest, label, missing, page_facts, wrap, Cursor};
+use super::{canonicalize_page, digest, label, missing, page_facts, wrap, Cursor};
 use crate::machine_records::{CopiedHistory, RecordKind, TranscriptTurn as CollectedTurn};
 use crate::observe;
 use crate::transcript::TurnFacts;
@@ -109,9 +109,8 @@ pub(super) fn page(
 ) -> Result<SessionTranscriptPage> {
     let history = crate::store::machines::copied_history(store, id)?.ok_or_else(|| missing(id))?;
     let session = &history.session;
-    let meta = store
-        .copied_session_rows::<Metadata>(&session.origin, RecordKind::Session, id)?
-        .pop()
+    let meta: Metadata = store
+        .copied_record(&session.origin, RecordKind::Session, id)?
         .ok_or_else(|| missing(id))?;
     let mut page = SessionTranscriptPage {
         session_id: id.into(),
@@ -126,28 +125,24 @@ pub(super) fn page(
         },
         conversation: None,
     };
-    let mut threads = threads(store, &history)?;
-    let cursor = if let Some(token) = before {
-        let (key, cursor) = Cursor::parse(token)?;
-        let index = threads
-            .iter()
-            .position(|t| t.key == key)
-            .ok_or(CursorExpired)?;
-        threads.truncate(index + 1);
-        cursor
-    } else {
-        Cursor::Tail
+    let mut threads = threads(store, &history)?.into_iter().rev();
+    let (selected, cursor) = match before {
+        Some(token) => {
+            let (key, cursor) = Cursor::parse(token)?;
+            (threads.find(|t| t.key == key).ok_or(CursorExpired)?, cursor)
+        }
+        None => match threads.next() {
+            Some(thread) => (thread, Cursor::Tail),
+            None => return Ok(page),
+        },
     };
-    let Some(Thread {
+    let Thread {
         key,
         thread,
         harness,
         content,
-    }) = threads.pop()
-    else {
-        return Ok(page);
-    };
-    let previous = threads.last().map(|t| Cursor::Tail.token(t.key));
+    } = selected;
+    let previous = threads.next().map(|t| Cursor::Tail.token(t.key));
     let conversation = |window, content| TranscriptConversation {
         harness,
         agent_session_id: thread,
@@ -172,11 +167,7 @@ pub(super) fn page(
                 mut turns,
             } = read_turns(turns, key, &observe::transcript_request(before))?;
             window.last_written_at = written;
-            wrap(key, &mut window.older, 0);
-            window.older = window.older.or(previous);
-            for turn in &mut turns {
-                canonicalize_turn(key, turn, &window.source_gen, 0);
-            }
+            canonicalize_page(key, 0, previous, &mut window, &mut turns);
             page.conversation = Some(conversation(window, TranscriptContent::Read { turns }));
         }
         Content::Facts(turns) => {

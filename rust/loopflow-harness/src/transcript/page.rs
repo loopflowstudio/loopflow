@@ -107,6 +107,14 @@ impl Cursor {
         format!("v1:{}", BASE64_URL_SAFE_NO_PAD.encode(encoded))
     }
 
+    fn before(token: &str) -> Result<Self, CursorExpired> {
+        let cursor = Self::parse(token)?;
+        match cursor.kind {
+            CursorKind::Before => Ok(cursor),
+            _ => Err(CursorExpired),
+        }
+    }
+
     fn parse(token: &str) -> Result<Self, CursorExpired> {
         let token = token
             .strip_prefix("v1:")
@@ -124,10 +132,7 @@ pub fn read_page(
     source: &Source,
     request: &PageRequest<'_>,
 ) -> Result<RawTranscriptPage> {
-    let before = request.before.map(Cursor::parse).transpose()?;
-    if before.is_some_and(|cursor| !matches!(cursor.kind, CursorKind::Before)) {
-        return Err(CursorExpired.into());
-    }
+    let before = request.before.map(Cursor::before).transpose()?;
     match source {
         Source::File(path) => file::read_page(harness, path, before, request),
         Source::OpenCode { store, id } => sqlite::read_page(store, id, before, request),
@@ -138,6 +143,16 @@ pub fn read_chunk(
     harness: HarnessKind,
     source: &Source,
     more: &str,
+) -> Result<TranscriptItemChunk> {
+    chunk(more, |cursor, field, offset| match source {
+        Source::File(path) => file::read_chunk(harness, path, cursor, field, offset),
+        Source::OpenCode { store, id } => sqlite::read_chunk(store, id, cursor, field, offset),
+    })
+}
+
+fn chunk(
+    more: &str,
+    read: impl FnOnce(Cursor, Field, usize) -> Result<TranscriptText>,
 ) -> Result<TranscriptItemChunk> {
     let cursor = Cursor::parse(more)?;
     let CursorKind::More { field, offset } = cursor.kind else {
@@ -150,10 +165,7 @@ pub fn read_chunk(
         text,
         total_bytes,
         more,
-    } = match source {
-        Source::File(path) => file::read_chunk(harness, path, cursor, field, offset)?,
-        Source::OpenCode { store, id } => sqlite::read_chunk(store, id, cursor, field, offset)?,
-    };
+    } = read(cursor, field, offset)?;
     Ok(TranscriptItemChunk {
         offset: offset as u64,
         text,
@@ -239,33 +251,34 @@ fn normalized_chunk(
             .into_iter()
             .flat_map(|turn| turn.turn.items)
             .find(|item| item.position == position)
-            .and_then(|item| item.item);
+            .and_then(|item| item.item)
+            .ok_or(CursorExpired)?;
         item_text(field, item)?
     };
     text_chunk(&text, cursor, field, offset)
 }
 
-fn item_text(field: Field, item: Option<TurnItem>) -> Result<String> {
+fn item_text(field: Field, item: TurnItem) -> Result<String> {
     Ok(match (field, item) {
-        (Field::Body, Some(TurnItem::Request(request))) => request.text,
+        (Field::Body, TurnItem::Request(request)) => request.text,
         (
             Field::Body,
-            Some(TurnItem::Agent(
+            TurnItem::Agent(
                 ConversationItem::Message { text, .. } | ConversationItem::Thought { text, .. },
-            )),
+            ),
         ) => text,
         (
             Field::Input,
-            Some(TurnItem::Agent(ConversationItem::Tool {
+            TurnItem::Agent(ConversationItem::Tool {
                 input: Some(input), ..
-            })),
+            }),
         ) => as_text(&input),
         (
             Field::Output,
-            Some(TurnItem::Agent(ConversationItem::Tool {
+            TurnItem::Agent(ConversationItem::Tool {
                 output: Some(output),
                 ..
-            })),
+            }),
         ) => output,
         _ => return Err(CursorExpired.into()),
     })

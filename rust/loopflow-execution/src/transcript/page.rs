@@ -282,11 +282,7 @@ impl<'a> Session<'a> {
                 }
                 let retention = conversation.retention(window.last_written_at.map(|at| at.0));
                 window.source_gen = conversation.source_gen(&window.source_gen, epoch);
-                wrap(conversation.key, &mut window.older, epoch);
-                window.older = window.older.or(previous);
-                for turn in &mut turns {
-                    canonicalize_turn(conversation.key, turn, &window.source_gen, epoch);
-                }
+                canonicalize_page(conversation.key, epoch, previous, &mut window, &mut turns);
                 if let Some(turn) = turns.last_mut() {
                     self.apply_recorded_end(conversation, turn, window.trailing_partial)?;
                 }
@@ -491,6 +487,20 @@ impl Conversation {
 fn missing(id: &str) -> Error {
     Error::new(ErrorCode::NotFound, format!("Session {id} was not found"))
         .with(serde_json::json!({ "id": id }))
+}
+
+fn canonicalize_page(
+    key: u64,
+    epoch: u64,
+    previous: Option<String>,
+    window: &mut TranscriptWindow,
+    turns: &mut [TranscriptTurn],
+) {
+    wrap(key, &mut window.older, epoch);
+    window.older = window.older.take().or(previous);
+    for turn in turns {
+        canonicalize_turn(key, turn, &window.source_gen, epoch);
+    }
 }
 
 fn canonicalize_turn(thread_key: u64, turn: &mut TranscriptTurn, generation: &str, epoch: u64) {

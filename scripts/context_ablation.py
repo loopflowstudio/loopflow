@@ -176,16 +176,15 @@ def _commands(directory: Path, lf: str, session: str) -> list[str] | None:
         content = conversation["content"]
         if content["kind"] == "read":
             commands = []
-            for turn in content["turns"]:
-                for item in turn["items"]:
-                    tool = item["content"]
-                    if tool["kind"] != "tool" or tool["effect"] != "runs":
-                        continue
-                    text = input_text(tool["input"])
-                    if text is None:
-                        return None
-                    if (line := _command_line(text, tool["subject"])) is not None:
-                        commands.append(line)
+            items = (item["content"] for turn in content["turns"] for item in turn["items"])
+            for tool in items:
+                if tool["kind"] != "tool" or tool["effect"] != "runs":
+                    continue
+                text = input_text(tool["input"])
+                if text is None:
+                    return None
+                if (line := _command_line(text, tool["subject"])) is not None:
+                    commands.append(line)
             pages.append(commands)
         older = conversation["window"]["older"]
         if older is None:
@@ -202,19 +201,13 @@ def observe(directory: Path, lf: str = "lf") -> dict[str, Any]:
     manifest = json.loads((directory / "manifest.json").read_text())
     terminal = directory / "terminal.json"
     receipt = json.loads(terminal.read_text()) if terminal.exists() else None
-    session = _capture_session(directory)
-    snapshot = (
-        _history(directory, lf, "show", session, "--input", directory.name, "--history", "--json")
-        if session
-        else None
-    )
+    snapshot = commands = final = None
+    if session := _capture_session(directory):
+        show = ("show", session, "--input", directory.name)
+        snapshot = _history(directory, lf, *show, "--history", "--json")
+        commands = _commands(directory, lf, session)
+        final = _history(directory, lf, *show, "--final")
     usage = snapshot["usage"] if snapshot else {}
-    commands = _commands(directory, lf, session) if session else None
-    final = (
-        _history(directory, lf, "show", session, "--input", directory.name, "--final")
-        if session
-        else None
-    )
     checks = []
     for command in commands or []:
         try:

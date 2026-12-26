@@ -10,6 +10,7 @@ export default {
     // then reused; a block lf could not render is tried again next request.
     let refresh = "start";
     let block;
+    let missing = checkoutMissing();
     // A work session runs the conversation lf named; any other launch owns
     // the first one that prompts.
     let owner = spec.wake ?? undefined;
@@ -79,7 +80,7 @@ export default {
     // An interactive Session records its first request and turn end, so
     // the server knows when it is idle.
     let turn = false;
-    const lf = { env: { ...process.env, LF_HOME: spec.delivery.home }, cwd: spec.delivery.repo };
+    const lf = { env: { ...process.env, LF_HOME: spec.home }, cwd: spec.home };
     // The block comes from checkout files, rendered without the launch's
     // capability; the Session's news is read apart from it.
     const { LF_PROVIDER_CONTEXT: _, LF_BARE_STEER: __, ...renderEnv } = lf.env;
@@ -99,6 +100,13 @@ export default {
       const callback = { session_id: input.sessionID, hook_event_name: "OpenCodeMessagesTransform",
         adapter_invocation_id: randomUUID() };
       await server?.boundary(refresh ?? "tool", callback);
+      // Refresh the cached block on deletion and restoration. Keep transient
+      // checkout notices out of the accumulated steer history.
+      const nowMissing = checkoutMissing();
+      if (missing !== nowMissing) {
+        missing = nowMissing;
+        refresh ??= "start";
+      }
       if (server && spec.wake && !turn) {
         turn = true;
         await server.boundary("tool", { session_id: owner, hook_event_name: "UserPromptSubmit" },

@@ -119,6 +119,7 @@ pub(crate) fn prepare_delete(
         ));
     }
     if let Some((path, _)) = &worktree {
+        crate::git::worktrees::require_no_running_session(path, &[])?;
         if path.try_exists()? && !force && !is_clean(path)? {
             return Err(OpsError::Message(
                 "worktree has uncommitted changes; use --force to discard them".into(),
@@ -233,6 +234,9 @@ pub(crate) fn apply_delete(deletion: BranchDeletion, progress: &impl Progress) -
         }
     }
     if let Some(head) = remote_head {
+        if let Some(path) = &worktree {
+            crate::git::worktrees::require_no_running_session(path, &[])?;
+        }
         retarget_dependents(&repo, &branch, progress)?;
         progress.status("Deleting remote branch...");
         // A changed remote is new work, not permission to delete it on this retry.
@@ -247,6 +251,8 @@ pub(crate) fn apply_delete(deletion: BranchDeletion, progress: &impl Progress) -
         )?;
     }
     if let Some(path) = worktree {
+        // A Session can start during the push without taking the worktree lease.
+        crate::git::worktrees::require_no_running_session(&path, &[])?;
         progress.status("Removing worktree...");
         worktree_remove_owned(
             &repo,

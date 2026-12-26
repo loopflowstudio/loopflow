@@ -985,6 +985,15 @@ pub fn listed(store: &SharedStore, id: &str) -> Result<Option<SessionRecord>> {
     Ok(Some(session))
 }
 
+/// Resolve checkout ownership once for a single card, as list does for a page.
+pub async fn card(store: &SharedStore, id: &str) -> Result<Option<SessionRecord>> {
+    let mut session = listed(store, id)?;
+    if let Some(record) = session.as_mut().filter(|record| !record.raw) {
+        workspace::associate(store, std::slice::from_mut(record)).await?;
+    }
+    Ok(session)
+}
+
 /// Whether `session` uses the `--on` harness, and its model when one is named.
 fn runs_on(on: &crate::config::Agent, session: &crate::session::SessionSummary) -> bool {
     session.provider.as_deref() == Some(on.harness.as_str())

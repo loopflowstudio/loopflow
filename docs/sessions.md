@@ -35,7 +35,7 @@ support (`desktop`, `rex`, `cmux`, `herdr`, `tmux`, `terminal`).
 | Missing for this scope | Starts a new one |
 | Running in a held terminal (shown or hidden) | Attaches another view here; existing views stay open |
 | Ended or crashed | Continues the provider thread it saved (paints last screen while reopening), or starts again from its first request |
-| Recorded in a directory that is gone (a done Task's retired checkout) | Continues it in the repository's main checkout |
+| Stopped, in a directory that is gone (a done Task's retired checkout or deleted worktree) | Continues it in the repository's main checkout |
 | Running in an unshared terminal (`lf <skill>` elsewhere) | Takes it over: ends the other client and continues here |
 
 While the server prepares a work session—creating a checkout, taking over an
@@ -299,9 +299,10 @@ session_675c…   detached  LOO-472     CI under five          last turn ended 3
 ```
 
 `detached` means a held conversation is running with no terminal currently
-showing it; `lf resume` reattaches.
+showing it; `lf resume` reattaches. If you see `running · checkout missing`,
+see [A live Session lost its checkout](troubleshooting.md#a-live-session-lost-its-checkout).
 
-This works for raw conversations too. Loopflow reads the tail of each provider's
+Turn status also covers raw conversations. Loopflow reads the tail of each provider's
 own transcript read-only (`~/.claude/projects`, `~/.codex/sessions`,
 `~/.pi/agent/sessions`, `~/.local/share/opencode/opencode.db`), so even plain
 `claude`, `codex`, `pi`, or `opencode` sessions you started outside `lf` appear

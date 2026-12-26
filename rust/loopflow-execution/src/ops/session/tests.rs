@@ -772,6 +772,45 @@ fn summary_in(state: super::SessionState, interactive: bool) -> crate::session::
     summary
 }
 
+#[tokio::test]
+async fn missing_checkout_warns_live_sessions_and_preserves_stopped_status() {
+    use super::SessionState::{Active, Closed, Detached};
+    let home = SessionHome::new();
+    let store = home.store().await;
+    let missing = home.home.path().join("gone");
+    let mut restarted = summary_in(Active, true);
+    restarted.primary_scope = Some("task".into());
+    restarted.starts_since_turn = 3;
+    restarted.last_started_at = Some(2_000);
+    let mut sessions = [
+        surfaced(&summary_in(Detached, true)),
+        surfaced(&summary_in(Active, false)),
+        surfaced(&summary_in(Closed, true)),
+        surfaced(&restarted),
+    ];
+    sessions[0].primary_scope = Some("wave".into());
+    sessions[1].primary_scope = Some("repository".into());
+    let stopped = sessions[2].status_line.clone();
+    for session in &mut sessions {
+        session.cwd = missing.display().to_string();
+    }
+    super::workspace::associate(&store, &mut sessions)
+        .await
+        .unwrap();
+    for session in &sessions {
+        let workspace = session.workspace.as_ref().unwrap();
+        assert_eq!(workspace.worktree, missing);
+        assert_eq!(
+            workspace.unavailable.as_deref(),
+            Some("Checkout is missing on disk")
+        );
+    }
+    assert_eq!(line(&sessions[0]), "running · checkout missing");
+    assert_eq!(line(&sessions[1]), "running · checkout missing");
+    assert_eq!(sessions[2].status_line, stopped);
+    assert!(line(&sessions[3]).ends_with(", attempt 3) · checkout missing"));
+}
+
 #[test]
 fn session_metadata_keeps_unknown_position_visible() {
     let mut summary = summary_fixture();

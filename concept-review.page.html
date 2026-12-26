@@ -1,0 +1,97 @@
+<h1>Concept review: a moved checkout, found by its Machine</h1>
+
+<p>Area: how a Machine tracks where a repository's checkout lives, from <code>mv</code> to reattached Work. Setup: one laptop running Desktop and one always-on peer (<code>mini</code>) that nobody types on. This is a plan review. The branch has no code yet, so everything below is judged against <code>.lf/scratch/plan.md</code> and the code on <code>main</code>.</p>
+
+<p><strong>Verdict: the plan's model holds.</strong> One new fact rides on the registration it concerns, there is no new standing, no new write, and no store change. Three things were corrected in the plan: the wire name, the cost claim, and the acceptance demo. Nothing blocks implementation.</p>
+
+<h2>Domain vs code concepts</h2>
+
+<table>
+<thead><tr><th>Domain concept</th><th>Code</th><th>Match?</th></tr></thead>
+<tbody>
+<tr><td>A checkout's identity is the locator inside its Git directory, never its folder name.</td><td><code>.git/loopflow/&lt;machine&gt;/loopflow-repository</code>, read by <code>location::read_locator</code></td><td>Matches. The plan's scan reads the same file and nothing else.</td></tr>
+<tr><td>A registration is missing, and the Machine can see where it went.</td><td>Planned: <code>standing: checkout_missing</code> plus a list of paths on the same row</td><td>Matches. "Moved" stays derived (missing and a non-empty list). No new enum case.</td></tr>
+<tr><td>Reattaching is one write.</td><td><code>portfolio.set</code> <code>relocate</code>, used by <strong>Locate…</strong> and now <strong>Reconnect</strong></td><td>Matches. Two buttons, one write.</td></tr>
+<tr><td>A folder in the portfolio folder that Loopflow isn't tracking.</td><td>Desktop <code>RepositoryStage.untracked</code> (this Mac only) and the planned found paths (every Machine)</td><td><strong>Split.</strong> See the biggest mismatch.</td></tr>
+<tr><td>The locator is proof that a checkout moved.</td><td><code>reconnect_current</code> acts on it silently from the CLI; the plan makes the server wait for a click</td><td><strong>Two treatments of one fact.</strong> Held open as finding 4.</td></tr>
+<tr><td>"Missing"</td><td><code>checkout_standing</code>: the path does not exist. <code>require_checkout</code>: the path is not a main checkout.</td><td><strong>Two definitions.</strong> Finding 5, separate outcome.</td></tr>
+</tbody>
+</table>
+
+<h2>Biggest mismatch: one folder, two nouns</h2>
+
+<p>Rename <code>~/src/payments</code> to <code>~/src/payments-api</code> on this Mac today and the footer of <strong>Go → Repositories</strong> describes that one folder twice: <em>1 checkout is missing on this Mac</em> with <strong>Locate…</strong>, and <em>1 checkout in ~/src is not tracked: payments-api</em> with <strong>Add them</strong>. <strong>Add them</strong> does reconnect it, because <code>add</code> follows the locator. It also pins the folder as an explicit entry, which a rename never asked for.</p>
+
+<lf-component name="before-after">
+<div slot="before">
+<p><strong>Today.</strong> Desktop decides what "untracked" means, from the local portfolio alone. A peer has no equivalent, so a peer row gets a typed path field.</p>
+<lf-file path="swift/LoopflowMac/Repositories/RepositoriesStore.swift" lines="79-86"></lf-file>
+<lf-file path="rust/loopflow-model/src/contract/machine_state.rs" lines="43-50"></lf-file>
+</div>
+<div slot="after">
+<p><strong>Proposed (not written yet).</strong> The Machine that owns the disk decides. A folder whose locator names a missing registration belongs to that registration. Everything else stays untracked.</p>
+<pre><code>pub struct RepositoryRegistration {
+    pub repository_id: WorkId,
+    pub path: String,
+    pub standing: RegistrationStanding,
+    pub sentence: String,   // "Checkout missing at P. Found at N."
+    pub found_at: Vec&lt;String&gt;,
+}</code></pre>
+<pre><code>// RepositoryStage: a found folder is not also untracked
+let known = Set(local.map(\.path)).union(local.flatMap(\.foundAt))</code></pre>
+<p>Local row and peer row then read the same and offer the same <strong>Reconnect</strong>.</p>
+</div>
+</lf-component>
+
+<p>The plan already had this shape. The one change is the field's name. The plan called it <code>candidates</code> while the sentence beside it says <code>Found at</code>. A candidate is a guess, and this is a locator match, the same proof the CLI accepts without asking. The plan now uses <code>found_at</code> everywhere. A wire name is cheapest to change before revision 38 ships.</p>
+
+<h2>Findings</h2>
+
+<lf-component name="decision" id="f1" title="1. Wire field renamed candidates → found_at" recommendation="Fix here">
+<p><em>This work. Applied to the plan.</em> The field, the Swift mirror (<code>foundAt</code>), the fixtures and the release note use one word that matches the sentence. Reversible until revision 38 is released.</p>
+</lf-component>
+
+<lf-component name="decision" id="f2" title="2. The plan's 'healthy Machine scans nothing' describes neither real Machine" recommendation="Fix here">
+<p><em>This work. Applied to the plan.</em> The plan's latency case rested on skipping the scan when no registration is missing. Read from <code>lf machine state --json</code> on this fleet today:</p>
+<pre><code>checkout_missing 11    current 22    earlier_id 14    temporary 49
+Jacks-MacBook-Pro-2 repos=80    mini repos=16
+~/src: 71 folders, 13 with a .git directory</code></pre>
+<p>Missing rows are permanent here: deleted QA repos, removed <code>etude.*</code> worktrees, old demos. So the scan runs on every recompute, and every create or rename in <code>~/src</code> invalidates <code>machine.state</code>. That is affordable: one directory read and a few dozen stats, no Git subprocess. The plan now states the scan as the normal path and bounds it. The skip stays as a one-line guard, without the test that tried to prove zero reads.</p>
+</lf-component>
+
+<lf-component name="decision" id="f3" title="3. The only real rename on this Machine gets no Reconnect, correctly" recommendation="Drop">
+<p><em>Note. No change.</em> <code>~/src/cadenza</code> was renamed to <code>~/src/kata</code> before locators existed. Followed through:</p>
+<pre><code>checkout_missing  repo_f837a94a…  /Users/jack/src/cadenza
+current           repo_a6496fc1…  /Users/jack/src/kata
+kata locator →    repo_a6496fc1…</code></pre>
+<p>The renamed folder took a new identity, so its locator names <code>kata</code>, and the plan's rule skips folders that are already registered. <strong>Remove</strong> is the right action for that row. None of today's 11 missing rows would show <strong>Found at</strong>. The feature helps moves from now on, and the plan's demo now says to make a fresh rename.</p>
+</lf-component>
+
+<lf-component name="decision" id="f4" title="4. The CLI reconnects silently; the server will wait for a click" recommendation="File Task">
+<p><em>Separate outcome, only if wanted. Cost: a server-side writer that does not exist today.</em> Running a Work command inside the moved folder already reattaches it with no prompt:</p>
+<lf-file path="rust/loopflow-execution/src/repository/location.rs" lines="511-513"></lf-file>
+<p>The same proof seen by the server becomes a button. The plan keeps the click for two recorded reasons: a served read must not write, and relocation repairs Git worktrees and can edit the portfolio list, which is a lot to do unasked on a Machine nobody is watching. If the server ever reconciles on its own, <code>found_at</code> and <strong>Reconnect</strong> can both be deleted. Left open on purpose.</p>
+</lf-component>
+
+<lf-component name="decision" id="f5" title="5. 'Missing' has two definitions" recommendation="File Task">
+<p><em>Separate outcome. Cost: small, but it touches Remove as well as the standing.</em> <code>machine.state</code> calls a registration missing when its path does not exist. Run start refuses when the path is not a main checkout.</p>
+<lf-file path="rust/loopflow-execution/src/ops/machine_state.rs" lines="134-147"></lf-file>
+<p>If anything recreates the old folder after a move (an editor or build tool writing <code>payments/target</code>), the row reads <code>Checkout at …/payments.</code>, shows no <strong>Found at</strong> and no <strong>Reconnect</strong>, and Runs still refuse. The existing test <code>checkout_missing_distinguishes_absent_moved_and_removed</code> creates exactly that empty folder and expects the refusal. I have not seen it happen on a real Machine. <strong>Remove</strong> uses the path-exists rule too, so fixing only the standing would leave a row that cannot be removed.</p>
+</lf-component>
+
+<lf-component name="decision" id="f6" title="6. Relocate refuses a checkout whose locator holds an earlier ID" recommendation="Fix here">
+<p><em>This work. Already in the plan; confirmed by reading, not by running.</em> <strong>Reconnect</strong> sends the selected ID. If the Git directory's locator still holds an earlier ID for the same path, this check refuses:</p>
+<lf-file path="rust/loopflow-execution/src/repository/location.rs" lines="432-438"></lf-file>
+<p>This fleet has 14 <code>earlier_id</code> rows, four of them on <code>~/src/loopflow</code>, so the case is real. Without the fix the scan would advertise a path that the button then rejects. <strong>Locate…</strong> hits the same refusal today.</p>
+</lf-component>
+
+<h2>Notes (speculative; no action)</h2>
+<ul>
+<li><strong>Moves outside the portfolio folder</strong> keep <strong>Locate…</strong>. The plan avoids scanning a missing path's parent to stay clear of macOS privacy prompts. That reason is weaker than stated, since <code>machine.state</code> already stats the registered path under that parent on every read, and a Linux peer has no such prompts. No real case found: every missing path on this fleet is under <code>~/src</code> or <code>~/.lf/demos</code>.</li>
+<li><strong>Two or more found paths</strong> get one row each with its own <strong>Reconnect</strong>. This needs a copy plus a move (<code>cp -R payments payments-bak &amp;&amp; mv payments payments-api</code>). The list has to be on the wire either way. If the row layout gets fiddly, fall back to <strong>Locate…</strong> with the paths selectable in the sentence.</li>
+<li><strong>A planted locator.</strong> An unpacked archive in <code>~/src</code> could carry a locator naming a missing registration and would be offered for <strong>Reconnect</strong>. It needs the Machine ID, the repository ID, a missing row and a click, and the full path is shown before the click. <strong>Locate…</strong> accepts the same evidence today.</li>
+<li><strong>CLI.</strong> <code>lf work ls --all</code> will print <code>Found at …</code> with no command beside it. Running any Work command in that folder reconnects it. Naming that in the Run-start refusal is already a listed follow-up.</li>
+</ul>
+
+<h2>Open questions</h2>
+<p>None that cannot be undone. The six assumptions in <code>.lf/scratch/questions.md</code> stand, with the field name updated in place.</p>

@@ -2,14 +2,16 @@
 
 Assumptions taken headless; each is reversible before implementation.
 
-1. **Keep the click, or reconnect automatically?** When exactly one candidate exists and the old path is gone, the evidence is the same one `lf` already acts on when a command runs inside the moved checkout (`reconnect_current`). The plan keeps a click because a served read must not write and the Task asks for one-click Reconnect. A server-side sweep that reconnects unambiguous moves would remove the row entirely.
+1. **Keep the click, or reconnect automatically?** Kept the click: a served read (`machine.state`) must not write, and the Task asks for one-click **Reconnect** while `portfolio.set` `relocate` retains write authority.
 
-2. **Scan scope.** Only `repo_root`. A rename outside the portfolio folder still needs **Locate…**. Scanning the old path's parent was set aside for the privacy-prompt risk under `~`; an allowlisted variant (parent only when it is not the home directory) is possible.
+2. **Scan scope.** Only immediate non-hidden children of `repo_root` (default `~/src`), in both folder and manual modes. Moves outside `repo_root` keep **Locate…**. Scanning the missing path's parent was passed over to avoid statting `~/Documents` / `~/Desktop` and triggering macOS TCC privacy prompts from the server.
 
-3. **Protocol revision 38.** The plan bumps it so an old peer reads `incompatible`. #2248 changed `portfolio.set` without a bump and relied on the release note alone; if that is the preferred pattern, drop the bump.
+3. **Protocol revision 38.** Committed to bumping `REVISION` and `MIN_REVISION` from 37 to 38 (matching #2243 / `a8bf9d672`). Because `RepositoryRegistration` uses `deny_unknown_fields` / `contractFields`, a bump ensures un-updated peers report `incompatible` with the upgrade sentence instead of a raw JSON decode error.
 
-4. **Sentence wording.** `Checkout missing at X. Found at Y.` is draft copy. It also flows into the Run-start refusal only if the follow-up is taken.
+4. **Sentence wording.** `Checkout missing at <old>. Found at <new>.` (two: `Found at A and B.`; three+: `Found at A, B and C.`, matching `task_graph.rs`). Run-start `checkout_missing` refusals stay unchanged in this PR (follow-up).
 
-5. **Several candidates.** Drafted as one line per path, each with **Reconnect**. This only happens when a Git directory was copied; a single **Reconnect** that is hidden in that case (leaving **Locate…**) is simpler if the case is too rare to draw.
+5. **Multiple candidates.** Rendered as one `Typography.mono` line per canonical path, each with a trailing **Reconnect** button (hidden while **Locate…** or **Remove** is open). Simpler alternative (hiding **Reconnect** when >1 candidate and falling back to **Locate…**) was passed over because the Machine already knows the exact paths and copies are rare enough that inline rows stay quiet.
 
-6. **Removed registrations.** A checkout forgotten with **Remove** reports no candidates, on the reading that forgetting was deliberate. **Add repo** still restores it.
+6. **Removed registrations.** A checkout forgotten with **Remove** reports `standing: "not_selected"` and `found_at: []` because forgetting was deliberate; **Add repo** still reconnects it.
+
+7. **Wire name.** The field is `found_at`, not the Task title's `candidates`, so it matches the sentence (`Found at …`). Rename freely until revision 38 is released.

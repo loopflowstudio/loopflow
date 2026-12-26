@@ -7,7 +7,7 @@ Unlinked Work (Tasks, Areas/Waves, Repository roots, `My Work`) and Asana Tasks 
 **Headless acceptance check:**
 ```bash
 env $(env | grep '^LF_' | cut -d= -f1 | sed 's/^/-u /') \
-  cargo test -p loopflow-storage --lib \
+  cargo test -p loopflow-storage --lib -- \
   migration_runner::tests::nullable_issue_identifier \
   sqlite::work_tree::tests::work_list_searches_ids_by_prefix_and_tracker_identifiers_anywhere \
   sqlite::revisions::tests::planning_update_triggers_compare_every_column < /dev/null
@@ -113,7 +113,7 @@ Probing `scripts/check_migrations.py` and `rust/loopflow-storage/src/MIGRATIONS.
 
 ## Boundaries & security
 
-- **Query-plan / scale limits**: `tasks` rebuild runs once inside `BEGIN EXCLUSIVE` with `PRAGMA foreign_keys = OFF` and `PRAGMA legacy_alter_table = ON`, preserving `rowid`, every column, all 20 indexes (including `idx_tasks_issue_identifier`), and all triggers (verified by `planning_update_triggers_compare_every_column`). `tracker_items` rebuild preserves its 3 indexes and 4 triggers. Read-time label derivation in `work_detail::planning_tree` adds 0 extra queries for titled/named/linked Work and only a bounded primary-key prefix range seek (`id >= prefix AND id < prefix||'~'`) for untitled unlinked Work; `pr_attributions` stays scan-free (`growing_scans` empty).
+- **Query-plan / scale limits**: `tasks` rebuild runs once inside `BEGIN EXCLUSIVE` with `PRAGMA foreign_keys = OFF` and `PRAGMA legacy_alter_table = ON`, preserving `rowid`, every column, all 20 indexes (including `idx_tasks_issue_identifier`), and all triggers (verified by `planning_update_triggers_compare_every_column`). `tracker_items` rebuild preserves its 3 indexes and 8 triggers, including the bidirectional pm_items mirror (also rebuilt). Read-time label derivation in `work_detail::planning_tree` adds 0 extra queries for titled/named/linked Work and only a bounded primary-key prefix range seek (`id >= prefix AND id < prefix||'~'`) for untitled unlinked Work; `pr_attributions` stays scan-free (`growing_scans` empty).
 - **Recovery / downgrade**: `-- breaks:` records `reader_floor = 'nullable_issue_identifier'`. Older binaries refuse to open an upgraded store with `store.migration_error` rather than crashing mid-read on `NULL`. Upgrade note advises keeping a pre-upgrade backup of `~/.lf/loopflow.db` if rollback is needed.
 - **Security review**: Not needed — purely local SQLite schema/display-label cleanup; touches no auth, secrets, credentials, sandboxing, or outbound network data.
 
@@ -133,15 +133,12 @@ Probing `scripts/check_migrations.py` and `rust/loopflow-storage/src/MIGRATIONS.
 
 ## Passes
 
-1. **Migration + schema & trigger integrity (proves migration safety first)**
-   - Run `uv run python scripts/new_migration.py nullable_issue_identifier`.
-   - Rebuild `tasks` (`issue_identifier TEXT`) and `tracker_items` (`identifier TEXT COLLATE NOCASE`), recreate every index and trigger verbatim (except `store_revision_repository_plans_insert` omitting `issue_identifier`), clear synthetic placeholders across `tasks`, `tracker_items`, and `work_links`, and add `-- breaks:` header + `release/unreleased/nullable-issue-identifier.md`.
-   - Verify immediately with `uv run python scripts/check_migrations.py`, `uv run python scripts/schema_page.py --check`, and `cargo test -p loopflow-storage --lib sqlite::revisions::tests::planning_update_triggers_compare_every_column`.
+1. **Done c35f8bc9c** — migration and upgrade test pass, including the required nullable pm_items mirror, old reader refusal, trigger coverage, check_migrations and schema_page. Upgrade note already in ee713b2b2. Use cargo test --lib -- <filter> <filter> for multiple filters.
 2. **Model & storage write/read cutover**
    - Change `WorkValue::TaskIdentifier(Option<String>)` (`loopflow-model`) and `TrackerItem.identifier: Option<String>` (`loopflow-storage/src/planning.rs`); delete `planning::local_identifier`.
    - Update all storage writers (`work_records.rs`, `children.rs`, `planning_write.rs`, `linear_events.rs`) to stop writing synthetic placeholders.
    - Update all storage readers (`children.rs`, `work_detail.rs`, `work_tree.rs`, `tracker_actions.rs`, `pr_attributions.rs`, `runs.rs`, `sessions.rs`, `session_events.rs`, `machine_records.rs`, `reconcile_repository/checks.rs`) to handle `NULL` and derive display labels at read time.
-   - Add migration & storage unit tests covering: upgrading a pre-migration store containing `My Work`, repo roots, `'work:' || id` Areas, `'lf-' || hex` Tasks, Asana Tasks, and Linear Tasks (`LOO-1`); asserting afterwards that no row has `issue_identifier IS NOT NULL AND external_issue_id IS NULL` and no Asana row keeps a key; verifying `reader_floor` blocks older builds; verifying `work_list`, `work_detail`, `merged_pr_attributions`, `pending_sync`, and `reconcile_repository` with `NULL` `issue_identifier`.
+   - Migration test already covers `My Work`, repo roots, `'work:' || id` Areas, `'lf-' || hex` Tasks, Asana Tasks, and Linear Tasks (`LOO-1`); asserting afterwards that no row has `issue_identifier IS NOT NULL AND external_issue_id IS NULL` and no Asana row keeps a key; verifying `reader_floor` blocks older builds; verifying `work_list`, `work_detail`, `merged_pr_attributions`, `pending_sync`, and `reconcile_repository` with `NULL` `issue_identifier`.
 3. **Execution providers (Asana & Linear) + test & fixture verification**
    - Update `asana/mod.rs`, `linear/mod.rs`, `ops/linear.rs`, `ops/tracker.rs`, and affected tests (`history_tests.rs`, `asana_planning_tests.rs`, `work_tree.rs`, `reconcile_repository/tests.rs`, etc.).
    - Run focused `loopflow-storage`, `loopflow-execution`, and `loopflow` tests covering planning, Asana/Linear sync, session history, survival attribution, and repository reconciliation.

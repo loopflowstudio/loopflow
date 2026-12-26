@@ -24,3 +24,5 @@
 
 5. **No guard for an older peer syncing an Asana `lf-<hex>` link.** No such record exists; listed under `## Deferred findings` in `plan.md`.
 
+
+6. Rebuild the legacy pm_items mirror alongside tracker_items. The live schema's mirror_tracker_items_insert and mirror_tracker_items_update send NEW.identifier to pm_items.identifier, which rejects NULL. Keeping both sides nullable preserves bidirectional mirroring for Asana. No table or trigger retires.

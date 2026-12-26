@@ -77,6 +77,11 @@ fn prepare(
     ))
 }
 
+pub fn check_execution_ownership(store: &SqliteStore, task: &TaskId) -> StoreResult<()> {
+    let facts = acquire(store, store.task_scope(task)?)?;
+    store.check_execution_ownership(task, &facts)
+}
+
 pub fn claim_task(store: &SqliteStore, task: &TaskId) -> StoreResult<Option<TaskOwnershipEntry>> {
     loop {
         let scope = store.task_scope(task)?;

@@ -147,6 +147,8 @@ fn holder_after(entry: &TaskOwnershipEntry) -> Option<TaskOwner> {
 /// This Machine's reading of the ordered log.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Reading {
+    /// The shared holder can differ from an open local claim after takeover.
+    shared: Option<TaskOwner>,
     owner: Option<TaskOwner>,
     writer: Option<MachineId>,
     superseded_by: Option<TaskOwner>,
@@ -200,6 +202,7 @@ fn read_log(rows: &[TaskOwnershipEntry], local: &MachineId) -> Reading {
     }
     let Some(index) = local_claim else {
         return Reading {
+            shared: global.clone(),
             owner: global,
             writer: rows.last().and_then(|row| row.writer_machine_id.clone()),
             superseded_by: None,
@@ -220,6 +223,7 @@ fn read_log(rows: &[TaskOwnershipEntry], local: &MachineId) -> Reading {
         _ => None,
     };
     Reading {
+        shared: global,
         reassert: !global_is_local && superseded_by.is_none(),
         owner,
         writer: rows[index].writer_machine_id.clone(),
@@ -331,9 +335,47 @@ pub(super) fn owned_in(conn: &Connection, task: &TaskId) -> StoreResult<bool> {
 /// Whether this Machine holds the Task by a claim nobody has claimed after.
 fn claimed_here_in(conn: &Connection, task: &TaskId) -> StoreResult<bool> {
     let local = local_machine_in(conn)?;
-    let reading = reading_in(conn, task)?;
-    Ok(reading.superseded_by.is_none()
-        && reading.owner.and_then(|holder| holder.machine.id) == Some(local))
+    Ok(read_log(&log_in(conn, task)?, &local).claimed_here(&local))
+}
+
+impl Reading {
+    fn claimed_here(&self, local: &MachineId) -> bool {
+        self.superseded_by.is_none()
+            && self
+                .owner
+                .as_ref()
+                .and_then(|owner| owner.machine.id.as_ref())
+                == Some(local)
+    }
+
+    fn check_execution(
+        &self,
+        conn: &Connection,
+        task: &TaskId,
+        me: &OwnershipFacts,
+    ) -> StoreResult<()> {
+        if let Some(holder) = self.shared.as_ref().or(self.owner.as_ref()) {
+            require_mine_in(conn, task, me, holder)?;
+        }
+        Ok(())
+    }
+}
+
+fn require_mine_in(
+    conn: &Connection,
+    task: &TaskId,
+    me: &OwnershipFacts,
+    holder: &TaskOwner,
+) -> StoreResult<()> {
+    if is_mine_in(conn, me, holder)? {
+        return Ok(());
+    }
+    let mut holder = holder.clone();
+    label_owner(&mut holder, &me.declared_machines);
+    Err(StoreError::TaskHeld {
+        identifier: super::children::short_task_id(conn, task)?.unwrap_or_else(|| task.to_string()),
+        holder: Box::new(holder),
+    })
 }
 
 /// This Machine, or one registered with `lf machine add`.
@@ -505,13 +547,10 @@ fn my_claim_in(
     let reading = reading_in(conn, task)?;
     match reading.owner {
         None => Ok(None),
-        Some(holder) if !is_mine_in(conn, me, &holder)? => {
-            Err(StoreError::InvalidAuthority(format!(
-                "Task {task} is claimed by {}; claim it to take it over",
-                holder.person.as_deref().unwrap_or("someone else")
-            )))
+        Some(holder) => {
+            require_mine_in(conn, task, me, &holder)?;
+            Ok(Some((local, holder)))
         }
-        Some(holder) => Ok(Some((local, holder))),
     }
 }
 
@@ -697,9 +736,19 @@ pub(super) fn claim_in(
     conn: &Connection,
     task: &TaskId,
     me: &OwnershipFacts,
+    allow_takeover: bool,
 ) -> StoreResult<Option<TaskOwnershipEntry>> {
     let local = require_writer_in(conn, task, me)?;
-    if claimed_here_in(conn, task)? {
+    let reading = read_log(&log_in(conn, task)?, &local);
+    if !allow_takeover {
+        reading.check_execution(conn, task, me)?;
+    }
+    if reading.claimed_here(&local)
+        && reading
+            .owner
+            .as_ref()
+            .is_some_and(|owner| holds(&me.person, owner, |machine| machine == &local))
+    {
         return Ok(None);
     }
     append_in(
@@ -835,9 +884,9 @@ fn notify_superseded_in(
             label_owner(&mut owner, machine_names);
             label_owner(&mut later, machine_names);
             let text = format!(
-                "Also claimed later by {later}. {owner} still owns this Task on this Machine and \
-                 nothing was cancelled. Keep going, or run `lf task unassign` or \
-                 `lf work move <task> --to <machine>` to end this claim."
+                "Also claimed later by {later}. Nothing was cancelled for {owner}. Work stays in \
+                 this checkout. Run `lf work claim {task}` before starting or continuing a Run here, \
+                 or use `lf work unassign {task}` or `lf work move {task} --to <machine>` to end this claim."
             );
             (text, false)
         }
@@ -1031,6 +1080,12 @@ impl SqliteStore {
         claimed_here_in(&snapshot, task)
     }
 
+    pub fn check_execution_ownership(&self, task: &TaskId, me: &OwnershipFacts) -> StoreResult<()> {
+        let mut conn = self.conn.lock().expect("store mutex poisoned");
+        let snapshot = conn.savepoint()?;
+        reading_in(&snapshot, task)?.check_execution(&snapshot, task, me)
+    }
+
     pub fn claim_task_prepared(
         &self,
         task: &TaskId,
@@ -1042,7 +1097,7 @@ impl SqliteStore {
             return Ok(None);
         }
         super::children::task_on(&tx, task)?.ok_or(StoreError::NotFound)?;
-        let entry = claim_in(&tx, task, me)?;
+        let entry = claim_in(&tx, task, me, true)?;
         tx.commit()?;
         Ok(Some(entry))
     }
@@ -1340,6 +1395,24 @@ mod tests {
     }
 
     #[test]
+    fn a_lost_concurrent_claim_does_not_authorize_execution() {
+        let (_dir, store, task) = store_with_unowned_task();
+        let me = crate::test_fixture::ownership(&store, store.task_scope(&task).unwrap());
+        let mini = MachineId::new();
+        let local = &me.owning_machine;
+        let mut first = row(OwnershipKind::Claim, "Ada", &mini, &mini);
+        first.person_key = Some("ada@example.com".into());
+        let mut unseen = row(OwnershipKind::Claim, "Fixture", local, local);
+        unseen.seen = Some(unseen.id.clone());
+        let reading = read_log(&[first, unseen], local);
+        let conn = store.conn.lock().unwrap();
+        assert!(matches!(
+            reading.check_execution(&conn, &task, &me),
+            Err(crate::StoreError::TaskHeld { holder, .. }) if holder.who() == "Ada"
+        ));
+    }
+
+    #[test]
     fn a_later_claim_wins_elsewhere_but_never_displaces_the_local_claim() {
         let (laptop, mini) = (MachineId::new(), MachineId::new());
         let rows = [
@@ -1349,6 +1422,7 @@ mod tests {
         assert_eq!(
             read_log(&rows, &laptop),
             Reading {
+                shared: holder("Kim", &mini),
                 owner: holder("Jack", &laptop),
                 writer: Some(laptop.clone()),
                 superseded_by: holder("Kim", &mini),

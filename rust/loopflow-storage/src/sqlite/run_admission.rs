@@ -223,7 +223,7 @@ impl SqliteStore {
             |row| row.get(0),
         )?;
         if placed {
-            super::task_ownership::claim_in(&tx, task, ownership)?;
+            super::task_ownership::claim_in(&tx, task, ownership, false)?;
         } else {
             let (path, pr) = placement.ok_or(StoreError::NotFound)?;
             super::children::place_task_in(&tx, task, path, &pr.slug, &pr, ownership)?;
@@ -572,6 +572,50 @@ mod tests {
                 .disposition,
             RecoveryDisposition::Inspect
         );
+    }
+
+    #[test]
+    fn run_admission_requires_explicit_takeover_even_on_the_same_machine() {
+        let (_home, store, task) = fixture::store_with_task();
+        let mut me = fixture::ownership(&store, store.task_scope(&task).unwrap());
+        me.person.id = None;
+        me.person.key = None;
+        assert!(matches!(
+            store.check_execution_ownership(&task, &me),
+            Err(StoreError::TaskHeld { .. })
+        ));
+        me.person.name = Some("Grace".into());
+        me.person.key = Some("grace@example.com".into());
+        let admit = || {
+            store.admit_workspace_and_run(PreparedRunAdmission {
+                task: &task,
+                primary: PrimaryRun::Refuse(&identity("takeover")),
+                ownership: &me,
+                placement: None,
+                graph: GRAPH,
+                initial: &InitialRun::At("review".into()),
+                expected_auto: None,
+                auto: None,
+            })
+        };
+        let refusal = admit().unwrap_err();
+        assert!(refusal
+            .to_string()
+            .contains("PROBE-1 is held by Fixture on "));
+        assert!(refusal.to_string().contains("lf work claim PROBE-1"));
+        assert_eq!(store.saved_task_ownership(&task).unwrap().1.log.len(), 1);
+        assert!(store.task_graph_row(&task).unwrap().is_none());
+        assert!(store.creation_receipt("takeover").unwrap().is_none());
+
+        let claim = store
+            .claim_task_prepared(&task, &me)
+            .unwrap()
+            .unwrap()
+            .unwrap();
+        assert_eq!(claim.person_key, me.person.key);
+        admit().unwrap();
+        assert_eq!(store.saved_task_ownership(&task).unwrap().1.log.len(), 2);
+        assert!(store.creation_receipt("takeover").unwrap().is_some());
     }
 
     #[test]

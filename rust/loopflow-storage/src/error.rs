@@ -27,6 +27,11 @@ pub enum StoreError {
     PlanEpochMismatch { store: u32, build: u32 },
     #[error("competing planning {effect} receipts")]
     PlanningReceiptConflict { effect: &'static str },
+    #[error("{identifier} is held by {holder}; run `lf work claim {identifier}` to take it over")]
+    TaskHeld {
+        identifier: String,
+        holder: Box<loopflow_model::durable::TaskOwner>,
+    },
     #[error("invalid control authority: {0}")]
     InvalidAuthority(String),
 }

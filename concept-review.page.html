@@ -1,0 +1,117 @@
+<h1>Concept review: "is this build already installed?"</h1>
+
+<p>Area: <code>lf install</code> on the dev stream, for one Mac that follows green main on a five-minute LaunchAgent, with Loopflow.app installed. Plan review; no code on the branch yet. The plan in <code>.lf/scratch/plan.md</code> has been rewritten to the recommendation below.</p>
+
+<h2>Verdict</h2>
+
+<p>The outcome is right and small. The first plan reached it by teaching <code>published.rs</code> a second way to decide what is installed: plist revision keys, a new target enum, its own settled-checker, a migration-ledger probe, and an in-place repair tier. The Machine already writes that answer down, and the promotion owner already has the predicate. The plan now asks the record.</p>
+
+<h2>Domain vs code</h2>
+
+<table>
+<thead><tr><th>Domain concept</th><th>Where the code holds it</th><th>Fit</th></tr></thead>
+<tbody>
+<tr><td>The build this Machine is on</td><td><code>ActiveInstall.selection</code> in <code>~/.lf-machine/install/active.json</code>, with <code>artifact_set.source_revision</code></td><td>Matches. On the live Machine it holds the full 40-character SHA, the same string <code>gh run list</code> returns as <code>headSha</code>.</td></tr>
+<tr><td>The build the dev stream is at</td><td><code>main_run</code> in <code>published.rs</code></td><td>Matches.</td></tr>
+<tr><td>"Already installed"</td><td><code>active_install_matches_candidate</code> in <code>install.rs</code></td><td><strong>Mismatch.</strong> It can only be asked with the candidate's bytes in hand, so the caller downloads 150 MB to learn the answer is yes.</td></tr>
+<tr><td>"Already installed" for a release tag</td><td><code>is_current</code> + <code>has_release_app</code> in <code>published.rs</code>: probes files, runs preflight, then re-promotes</td><td>A second definition, by necessity today: the record carries no release tag. Left alone.</td></tr>
+<tr><td>Repairing a damaged install</td><td>Promotion (<code>promote_from_installation</code>)</td><td>Matches. One owner; every non-settled state already ends there.</td></tr>
+</tbody>
+</table>
+
+<h2>The biggest mismatch</h2>
+
+<p>From <code>~/.lf/logs/refresh.log</code>, one no-op tick as it runs today. The fourth line is promotion answering the question after both downloads finished:</p>
+
+<pre>Checking the dev stream…
+Downloading lf-aarch64-apple-darwin…
+Downloading Loopflow-dmg…
+build b0af86ad1 on v0.16.1 is already installed (store /Users/jack/.lf/loopflow.db)
+main: b0af86ad121f4167c918fa8fa61ed56a1c6a2acd
+installed: /Users/jack/.local/bin/lf
+Installation already scheduled: /Users/jack/Library/LaunchAgents/com.loopflow.refresh.plist</pre>
+
+<p>The log holds 53 of these against 33 real promotions.</p>
+
+<p>The predicate that printed that line. Only the digest comparison and the bundle verification need bytes; everything else reads the record, the receipts, the gate and one symlink:</p>
+
+<lf-file path="rust/loopflow/src/lf/commands/install.rs" lines="2328-2389"></lf-file>
+
+<p>And the caller, which downloads before it can ask:</p>
+
+<lf-file path="rust/loopflow/src/lf/commands/install/published.rs" lines="340-376"></lf-file>
+
+<lf-component name="before-after">
+<div slot="before">
+<h3>First plan: a second checker in <code>published.rs</code></h3>
+<ul>
+<li>New <code>InstalledTarget { Release, Revision }</code> threaded through <code>is_current</code>.</li>
+<li><code>has_release_app</code> becomes <code>has_installed_app</code>, reading <code>LoopflowSourceRevision</code> from <code>Info.plist</code>.</li>
+<li>New <code>is_settled_main_install</code> restating promotion's checks: record, receipt, gate, link, app, <code>Concerto.app</code>.</li>
+<li>New <code>store_frontier_is_current</code>, with a preflight-subprocess fallback when another binary invokes it.</li>
+<li>Three outcomes: settled (nothing), files match but unsettled (promote in place), else download.</li>
+<li>Release-path functions reshaped to share the enum.</li>
+</ul>
+<p>Three identity sources for one build: the record, the plist, the compiled-in revision.</p>
+</div>
+<div slot="after">
+<h3>Now: ask the record, in the file that owns it</h3>
+<ul>
+<li><code>install.rs</code> splits the byte-free half of <code>active_install_matches_candidate</code> into a helper and adds one function on it, roughly <code>settled_published_revision() -> Option&lt;String&gt;</code>.</li>
+<li><code>main_build</code> compares that with <code>headSha</code> after <code>main_run</code>. Equal: print one line, return <code>Ok(false)</code>.</li>
+<li>Two outcomes: settled on this revision (nothing), else today's download and promote, which already repairs every other state.</li>
+<li><code>is_current</code>, <code>has_release_app</code>, <code>install_release_tag</code> untouched.</li>
+</ul>
+<p>One identity source. What the log shows per no-op tick:</p>
+<pre>Checking the dev stream…
+main: b0af86ad121f4167c918fa8fa61ed56a1c6a2acd is already installed.</pre>
+</div>
+</lf-component>
+
+<h2>Following one build through</h2>
+
+<ol>
+<li>Green main at R. Tick: <code>gh run list</code> returns R; record says Q. Download, verify, promote. Promotion writes the record with R and a settled receipt, relinks <code>~/.local/bin/lf</code> to the app's helper.</li>
+<li>Next tick, five minutes later: <code>gh run list</code> returns R; record says R, settled, link intact. One line, done.</li>
+<li>A development build is promoted from a checkout: the record's source becomes <code>development</code>. Next tick: not a published R, so download and promote, as today.</li>
+<li>A switch is interrupted: <code>recover_switch</code> runs first, as today. If the state is still <code>Switching</code>, the record does not answer and the tick takes the download path.</li>
+<li><code>lf install --revision R</code> typed on the same Machine: same check, same one line.</li>
+</ol>
+
+<h2>Review targets</h2>
+
+<p>None were recorded before this pass. The plan now carries four for the built review: a no-op tick spawns only <code>gh run list</code>; <code>published.rs</code> reads no installation metadata itself; promotion's predicate and the new one share a helper; the release-tag functions stay byte-identical to main.</p>
+
+<h2>Findings</h2>
+
+<lf-component name="decision" id="f1" title="Second settled-checker, target enum and plist revision read" recommendation="Fix here">
+<p><em>This work.</em> Applied to the plan. <code>InstalledTarget</code>, <code>has_installed_app</code>, <code>is_settled_main_install</code> are gone from the noun inventory; the record answers revision identity and <code>install.rs</code> owns the predicate.</p>
+</lf-component>
+
+<lf-component name="decision" id="f2" title="In-place repair tier on the dev path" recommendation="Drop">
+<p><em>This work, removed from scope.</em> It saved a download only when the files match R but the record is unsettled. Nothing in <code>refresh.log</code> shows that state, and today's download-and-promote already repairs it. It was also what required the enum and plist read.</p>
+</lf-component>
+
+<lf-component name="decision" id="f3" title="Migration-ledger check before skipping" recommendation="Drop">
+<p><em>Challenged constraint, noted for ship-review.</em> The first plan failed closed to a download when the store's frontier disagreed. With R installed, downloading R again is not the remedy. One behaviour does change: today a tick that finds pending migrations re-runs a switch for the same build; after this it waits for the next green main. A settled record means promotion already advanced the store, so reaching that state needs a restored backup or a foreign writer. No case in hand.</p>
+</lf-component>
+
+<lf-component name="decision" id="f4" title="The no-op no longer re-hashes the app bundle" recommendation="Fix here">
+<p><em>This work, accepted trade.</em> Today every tick verifies the 128 MB bundle tree inside promotion. The no-op trusts the record and the public link, both written only under the promotion lock. A bundle altered in place with its link intact is repaired at the next green build, not within five minutes. Recorded under Boundaries in the plan.</p>
+</lf-component>
+
+<lf-component name="decision" id="f5" title="Schedule is not re-ensured on a no-op" recommendation="Fix here">
+<p><em>This work, simplest option taken.</em> Someone on dev whose LaunchAgent was removed, typing <code>lf install</code> on an up-to-date Machine, sees "already installed" and gets no schedule until the next green build. Same as <code>install_release</code> keeping a newer build today. Alternative if it bites: skip scheduling only when the schedule file exists.</p>
+</lf-component>
+
+<lf-component name="decision" id="f6" title="Release streams keep their own definition of current" recommendation="File Task">
+<p><em>Separate outcome, small.</em> preview and stable no-ops still run two preflights and a promotion (about five seconds, daily). They could ask the record too if <code>ArtifactSet</code> carried its release tag. Cost: one field on a persisted record plus its readers. Not worth it at a daily cadence unless the two definitions drift.</p>
+</lf-component>
+
+<lf-component name="decision" id="f7" title="Receipts accumulate and are parsed in full" recommendation="File Task">
+<p><em>Separate outcome, note.</em> 194 receipts, 1.7 MB, all parsed by <code>active_selection_has_settled_receipt</code>. Now on the five-minute path. Milliseconds today. Prune on settle, or let <code>active.json</code> name its receipt.</p>
+</lf-component>
+
+<h2>Open questions</h2>
+
+<p>None block. Nothing here is irreversible: no schema, wire shape, flag or file changes. The one naming choice left to the implement pass is the new function's name.</p>

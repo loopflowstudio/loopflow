@@ -250,8 +250,7 @@
       "reason": "Worker is running realign",
       "step": null,
       "captured": null,
-      "died": null,
-      "outlook": null
+      "died": null
     },
     "run_control": {
       "held": false,
@@ -547,8 +546,7 @@
       "reason": "Worker is running realign",
       "step": null,
       "captured": null,
-      "died": null,
-      "outlook": null
+      "died": null
     },
     "run_control": {
       "held": false,
@@ -842,8 +840,7 @@
       "reason": "Worker is running realign",
       "step": null,
       "captured": null,
-      "died": null,
-      "outlook": null
+      "died": null
     },
     "run_control": {
       "held": false,
@@ -954,8 +951,7 @@
       "reason": "No active execution",
       "step": null,
       "captured": null,
-      "died": null,
-      "outlook": null
+      "died": null
     },
     "run_control": {
       "held": false,
@@ -1040,8 +1036,7 @@
       "reason": "No active execution",
       "step": null,
       "captured": null,
-      "died": null,
-      "outlook": null
+      "died": null
     },
     "run_control": {
       "held": false,
@@ -1309,8 +1304,7 @@
       "reason": "Worker is running realign",
       "step": null,
       "captured": null,
-      "died": null,
-      "outlook": null
+      "died": null
     },
     "run_control": {
       "held": false,
@@ -1606,8 +1600,7 @@
       "reason": "Worker is running realign",
       "step": null,
       "captured": null,
-      "died": null,
-      "outlook": null
+      "died": null
     },
     "run_control": {
       "held": false,

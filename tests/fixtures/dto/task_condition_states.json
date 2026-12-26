@@ -67,8 +67,7 @@
       "reason": "No active execution",
       "step": null,
       "captured": null,
-      "died": null,
-      "outlook": null
+      "died": null
     },
     "run_control": {
       "held": false,
@@ -368,8 +367,7 @@
       "reason": "No active execution",
       "step": null,
       "captured": null,
-      "died": null,
-      "outlook": null
+      "died": null
     },
     "run_control": {
       "held": false,
@@ -633,8 +631,7 @@
       "reason": "Release target is unavailable",
       "step": null,
       "captured": null,
-      "died": null,
-      "outlook": null
+      "died": null
     },
     "run_control": {
       "held": false,
@@ -744,8 +741,7 @@
       "reason": "No active execution",
       "step": null,
       "captured": null,
-      "died": null,
-      "outlook": null
+      "died": null
     },
     "run_control": {
       "held": false,
@@ -1012,8 +1008,7 @@
       "reason": "Waiting for your review at demo",
       "step": null,
       "captured": null,
-      "died": null,
-      "outlook": null
+      "died": null
     },
     "run_control": {
       "held": false,
@@ -1123,8 +1118,7 @@
       "reason": "No active execution",
       "step": null,
       "captured": null,
-      "died": null,
-      "outlook": null
+      "died": null
     },
     "run_control": {
       "held": false,
@@ -1393,8 +1387,7 @@
       "reason": "Worker is running realign",
       "step": null,
       "captured": null,
-      "died": null,
-      "outlook": null
+      "died": null
     },
     "run_control": {
       "held": false,
@@ -1531,8 +1524,7 @@
       "reason": "No active execution",
       "step": null,
       "captured": null,
-      "died": null,
-      "outlook": null
+      "died": null
     },
     "run_control": {
       "held": false,

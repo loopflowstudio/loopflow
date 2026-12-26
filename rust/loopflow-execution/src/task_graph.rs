@@ -327,7 +327,7 @@ impl CapturedGraph {
         &self,
         step: &str,
         cursor: Option<&ExecutionCursor>,
-        auto: Option<AutoState>,
+        auto: Option<&Auto>,
         mut merges: impl FnMut(&[String]) -> bool,
     ) -> bool {
         if !self.contains_landing(&mut merges) {
@@ -343,7 +343,9 @@ impl CapturedGraph {
         } else {
             self.find(step)
         };
-        let stop_at_landing = auto == Some(AutoState::Off);
+        let stop_at_landing = cursor
+            .unwrap_or(&ExecutionCursor::default())
+            .stops_at_landing(auto);
         place.is_some_and(|place| !self.needs_review(&place, stop_at_landing, &mut merges))
     }
 
@@ -485,6 +487,22 @@ fn stop_name(step: &ConcreteStep) -> Option<&str> {
     match step {
         ConcreteStep::Breakpoint(stop) => Some(stop.name.as_str()),
         _ => None,
+    }
+}
+
+/// A checkpoint that can be revisited before this landing. Ignore stops
+/// after the merge, even in a Flow with a trailing review.
+pub fn review_before_landing<'a>(steps: &'a [ConcreteStep], landing: &str) -> Option<&'a str> {
+    let mut place = find_place(
+        steps,
+        &mut |step| matches!(step, ConcreteStep::Command(command) if command.item.display_name() == landing),
+    )?;
+    loop {
+        let before = &body(steps, &place.path)[..place.index];
+        if let Some(name) = occurrences(before).filter_map(stop_name).last() {
+            return Some(name);
+        }
+        place.index = place.path.pop()?.0;
     }
 }
 
@@ -757,7 +775,7 @@ impl TaskGraph {
         step: String,
         breakpoint: Option<&crate::store::task_work::BreakpointArrival>,
         run: Option<TaskGraphRun<'_>>,
-        auto: Option<AutoState>,
+        mark: Option<&Auto>,
         pause: Option<PauseStage>,
         merges: impl FnMut(&[String]) -> bool,
     ) -> Self {
@@ -771,6 +789,7 @@ impl TaskGraph {
             indices[index]
         };
         let top_name = |place: &Place| steps[top(place) as usize].name.as_str();
+        let auto = mark.map(|mark| mark.state);
         let pausing = pause == Some(PauseStage::Stopping)
             || (pause.is_some() && run.as_ref().is_some_and(|run| run.running));
         let (position, current_step, sentence, chip) = match (breakpoint, run) {
@@ -864,7 +883,7 @@ impl TaskGraph {
                 } else if !run.running {
                     if pause.is_none() {
                         format!("Stopped {}. `lf run` starts it again.", location())
-                    } else if auto == Some(AutoState::Off)
+                    } else if run.cursor.stops_at_landing(mark)
                         && place
                             .as_ref()
                             .is_some_and(|place| graph.landing_at(place, merges).is_some())
@@ -1099,6 +1118,16 @@ pub(crate) mod tests {
         assert_eq!(graph.next_breakpoint(&after), None);
     }
 
+    fn mark(state: AutoState) -> Auto {
+        Auto {
+            state,
+            at: 42,
+            by: crate::process::Starter::Person {
+                name: Some("Maya".into()),
+            },
+        }
+    }
+
     #[test]
     fn only_an_off_makes_a_merging_step_a_landing_wait() {
         let repo = tempfile::tempdir().unwrap();
@@ -1107,13 +1136,6 @@ pub(crate) mod tests {
             .unwrap();
         let at =
             |step: &str| TaskGraph::read(&graph, step.into(), None, None, None, None, test_merges);
-        let mark = |state| Auto {
-            state,
-            at: 0,
-            by: crate::process::Starter::Person {
-                name: Some("Maya".into()),
-            },
-        };
         let off = mark(AutoState::Off);
         assert_eq!(at("land").landing_stop(Some(&off)), Some(("land", &off)));
         assert_eq!(at("land").landing_stop(None), None);
@@ -1161,7 +1183,8 @@ pub(crate) mod tests {
             implement.sentence,
             "build is running implement. You are next needed at after-ship-review."
         );
-        let auto = read("plan", Some(("implement", true)), Some(AutoState::On));
+        let on = mark(AutoState::On);
+        let auto = read("plan", Some(("implement", true)), Some(&on));
         assert_eq!(
             auto.sentence,
             "build is running implement. Auto continues through after-ship-review."
@@ -1340,7 +1363,7 @@ pub(crate) mod tests {
                     cursor: graph.find("after-ship-review").unwrap().cursor(),
                 }),
                 None,
-                Some(AutoState::On),
+                Some(&mark(AutoState::On)),
                 Some(PauseStage::Held),
                 test_merges,
             )
@@ -1374,10 +1397,18 @@ pub(crate) mod tests {
             )
         };
 
+        let mut reviewed = land.clone();
+        reviewed.reviewed_off_at = Some(42);
         for (cursor, auto, action, sentence) in [
             (
+                &reviewed,
+                Some(&mark(AutoState::Off)),
+                Run,
+                "Paused in deliver at land. `lf run` continues it.",
+            ),
+            (
                 &land,
-                Some(AutoState::On),
+                Some(&mark(AutoState::On)),
                 Run,
                 "Paused in deliver at land. `lf run` continues it.",
             ),
@@ -1389,13 +1420,13 @@ pub(crate) mod tests {
             ),
             (
                 &land,
-                Some(AutoState::Off),
+                Some(&mark(AutoState::Off)),
                 Run,
                 "Paused in deliver at land. Auto is off.",
             ),
             (
                 &implement,
-                Some(AutoState::Off),
+                Some(&mark(AutoState::Off)),
                 Run,
                 "Paused in build at implement. `lf run` continues it.",
             ),

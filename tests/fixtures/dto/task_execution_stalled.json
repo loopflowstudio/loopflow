@@ -3,6 +3,5 @@
   "reason": "Session event 12 is stalled: no event or sampled body/tool CPU progress for five minutes. Interrupt the Task, inspect its effects, then launch fresh work.",
   "step": null,
   "captured": 12,
-  "died": null,
-  "outlook": null
+  "died": null
 }

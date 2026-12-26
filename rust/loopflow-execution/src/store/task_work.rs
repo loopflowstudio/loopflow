@@ -110,7 +110,7 @@ fn read_task_graph(row: TaskGraphRow, merges: impl FnMut(&[String]) -> bool) -> 
         row.step,
         row.breakpoint.as_ref(),
         run,
-        row.auto,
+        row.auto.as_ref(),
         row.pause,
         merges,
     )
@@ -130,7 +130,7 @@ pub struct TaskGraphRow {
     pub graph: CapturedGraph,
     pub step: String,
     pub run: Option<(ExecutionCursor, TaskCarrier)>,
-    pub auto: Option<loopflow_storage::sqlite::AutoState>,
+    pub auto: Option<loopflow_storage::sqlite::Auto>,
     pub pause: Option<loopflow_storage::sqlite::task_work::PauseStage>,
 }
 

@@ -213,13 +213,17 @@ elif os.path.basename(sys.argv[0]) == 'codex':
     }
 
     fn command(&self) -> Command {
-        let mut command = Command::new(env!("CARGO_BIN_EXE_lf"));
+        self.command_at(Path::new(env!("CARGO_BIN_EXE_lf")))
+    }
+
+    fn command_at(&self, entry: &Path) -> Command {
+        let mut command = Command::new(entry);
         command
             .env_clear()
             .env("HOME", self.home.path())
             .env("PATH", fixture_path(self.home.path()))
             .env("LF_HOME", self.home.path().join("machine"))
-            .env("LF_BIN", env!("CARGO_BIN_EXE_lf"))
+            .env("LF_BIN", entry)
             .env("CLAUDE_CONFIG_DIR", self.home.path().join(".claude"))
             .env("CODEX_HOME", self.home.path().join(".codex"))
             .env("LF_USER_NAME", "Session Fixture")
@@ -1467,8 +1471,20 @@ fn ctrl_c_ends_an_antigravity_chat_with_an_armed_wake() {
     antigravity_chat_wake(ChatWakeExit::Interrupted);
 }
 
+#[test]
+fn antigravity_chat_wake_reexecs_upgraded_lf_after_reader_floor_upgrade() {
+    antigravity_chat_wake(ChatWakeExit::Upgrade);
+}
+
+#[test]
+fn antigravity_chat_wake_keeps_its_provider_when_the_installed_build_is_stale() {
+    antigravity_chat_wake(ChatWakeExit::Stale);
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum ChatWakeExit {
+    Upgrade,
+    Stale,
     Signal,
     Status143,
     Interrupted,
@@ -1486,7 +1502,7 @@ fn antigravity_chat_wake(exit: ChatWakeExit) {
     let machine = home.join("machine");
     fs::write(home.join("tui-hold"), "").unwrap();
     let term_action = match exit {
-        ChatWakeExit::Signal => None,
+        ChatWakeExit::Signal | ChatWakeExit::Upgrade | ChatWakeExit::Stale => None,
         ChatWakeExit::Status143 => Some("exit-143"),
         ChatWakeExit::Interrupted => Some("wait-for-interrupt"),
         ChatWakeExit::Wedged => Some("ignore"),
@@ -1494,7 +1510,15 @@ fn antigravity_chat_wake(exit: ChatWakeExit) {
     if let Some(action) = term_action {
         fs::write(home.join("tui-term-once"), action).unwrap();
     }
-    let mut command = fixture.command();
+    let entry = home.join("bin/lf");
+    let upgrade = matches!(exit, ChatWakeExit::Upgrade | ChatWakeExit::Stale);
+    let mut command = if upgrade {
+        // The app helper keeps its path across promotion.
+        fs::copy(env!("CARGO_BIN_EXE_lf"), &entry).unwrap();
+        fixture.command_at(&entry)
+    } else {
+        fixture.command()
+    };
     command.args(["-i", ":", "First turn"]);
     let (mut input, mut chat, mut terminal): (Box<dyn Write>, _, _) =
         if exit == ChatWakeExit::Wedged {
@@ -1565,6 +1589,26 @@ fn antigravity_chat_wake(exit: ChatWakeExit) {
     if exit == ChatWakeExit::Wedged {
         assert!(OsProcess::group(pid).unwrap().iter().any(|p| p.ppid == pid));
     }
+    // Hold the server's wake at the socket until the old parent is behind
+    // the ledger. Both fixture executables share one migration catalog.
+    let intercepted = upgrade.then(|| {
+        use std::os::unix::net::UnixListener;
+        let socket: String = db
+            .query_row(
+                "SELECT agent_socket FROM agent_sessions WHERE id=?1",
+                [&session],
+                |row| row.get(0),
+            )
+            .unwrap();
+        let proxy = Path::new(&socket).with_file_name("p");
+        let listener = UnixListener::bind(&proxy).unwrap();
+        db.execute(
+            "UPDATE agent_sessions SET agent_socket=?2 WHERE id=?1",
+            rusqlite::params![session, proxy.to_str().unwrap()],
+        )
+        .unwrap();
+        (socket, listener)
+    });
     success(
         &fixture
             .command()
@@ -1584,6 +1628,80 @@ fn antigravity_chat_wake(exit: ChatWakeExit) {
         }
         chat.wait_with_output().unwrap()
     };
+    if let Some((socket, listener)) = intercepted {
+        use std::os::unix::net::UnixStream;
+        let mut poll = libc::pollfd {
+            fd: listener.as_raw_fd(),
+            events: libc::POLLIN,
+            revents: 0,
+        };
+        // SAFETY: one live descriptor and one writable pollfd.
+        assert_eq!(
+            unsafe { libc::poll(&mut poll, 1, 10000) },
+            1,
+            "server never requested a wake"
+        );
+        let (mut server, _) = listener.accept().unwrap();
+        if exit == ChatWakeExit::Upgrade {
+            // Stand in for the newer catalog only at entry. The real resume
+            // must take over an untouched attachment and unclaimed steer.
+            let staged = home.join("bin/new-lf");
+            fs::write(&staged, format!(r#"#!/usr/bin/python3
+import os, sqlite3, sys
+if sys.argv[1:] == ['--version']:
+    print('lf 99.0.0+future')
+    sys.exit(0)
+if sys.argv[1:3] == ['session', 'resume']:
+    db = sqlite3.connect(os.environ['LF_HOME'] + '/loopflow.db')
+    assert db.execute('SELECT agent_ended_at IS NULL AND attached_pid=? AND start_failure IS NULL FROM agent_sessions WHERE id=?', (os.getpid(), sys.argv[3])).fetchone() == (1,)
+    assert not db.execute('SELECT 1 FROM steer_delivered WHERE session_id=?', (sys.argv[3],)).fetchone()
+    db.execute("DELETE FROM schema_migrations WHERE version='future'")
+    db.commit()
+    db.close()
+os.execv({lf}, sys.argv)
+"#,lf=serde_json::to_string(env!("CARGO_BIN_EXE_lf")).unwrap())).unwrap();
+            fs::set_permissions(&staged, fs::Permissions::from_mode(0o755)).unwrap();
+            fs::rename(staged, &entry).unwrap();
+        }
+        db.execute("INSERT INTO schema_migrations(version,applied_at,reader_floor) VALUES ('future',unixepoch(),'future')",[]).unwrap();
+        let mut wake = UnixStream::connect(socket).unwrap();
+        wake.shutdown(std::net::Shutdown::Write).unwrap();
+        wake.set_read_timeout(Some(Duration::from_secs(10)))
+            .unwrap();
+        let mut reply = String::new();
+        wake.read_to_string(&mut reply).unwrap();
+        if exit == ChatWakeExit::Stale {
+            assert_eq!(reply, "");
+            assert_eq!(idle().unwrap().1, pid);
+            assert!(OsProcess::read(pid).unwrap().is_some());
+            assert!(db.query_row("SELECT start_failure IS NULL AND NOT EXISTS(SELECT 1 FROM steer_delivered WHERE session_id=?1) FROM agent_sessions WHERE id=?1", [&session], |row|row.get::<_,bool>(0)).unwrap());
+            db.execute("DELETE FROM schema_migrations WHERE version='future'", [])
+                .unwrap();
+            drop(server);
+            writeln!(input, "/exit").unwrap();
+            success(&wait_for_exit(chat, "/exit"));
+            return;
+        }
+        assert_eq!(reply, "cycling\n");
+        // The server fixture also uses the original catalog. Keep it inside
+        // its wake until the replacement entry restores that catalog.
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while db
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM schema_migrations WHERE version='future')",
+                [],
+                |row| row.get::<_, bool>(0),
+            )
+            .unwrap()
+        {
+            assert!(
+                Instant::now() < deadline,
+                "the new entry never resumed this attachment"
+            );
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        server.write_all(reply.as_bytes()).unwrap();
+    }
     if exit == ChatWakeExit::Interrupted {
         let deadline = Instant::now() + Duration::from_secs(10);
         while !home.join("tui-term-seen").exists() {
@@ -1606,10 +1724,19 @@ fn antigravity_chat_wake(exit: ChatWakeExit) {
         }
         assert!(survivors.is_empty(), "chat wake left {survivors:?}");
     }
-    assert_eq!(
-        (same_session, same_invocation),
-        (session.clone(), invocation)
-    );
+    assert_eq!(same_session, session);
+    if exit == ChatWakeExit::Upgrade {
+        assert_ne!(same_invocation, invocation);
+        assert!(db
+            .query_row(
+                "SELECT start_failure IS NULL FROM agent_sessions WHERE id=?1",
+                [&session],
+                |row| row.get::<_, bool>(0)
+            )
+            .unwrap());
+    } else {
+        assert_eq!(same_invocation, invocation);
+    }
     assert!(chat.try_wait().unwrap().is_none());
     let wake_thread = wake_thread.unwrap();
     assert_eq!(wake_thread, thread);

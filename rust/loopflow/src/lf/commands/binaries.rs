@@ -10,20 +10,16 @@
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
-use std::process::Command;
-use std::time::Duration;
 
 use anyhow::{Context, Result};
 use serde::Serialize;
 use time::OffsetDateTime;
 
-use loopflow_execution::build_identity::parse_version;
+use loopflow_execution::build_identity::binary_version;
 use loopflow_execution::process::{OsProcess, RecordedProcess};
 use loopflow_execution::store::ProcessIdentityEvidence;
 use loopflow_model::id::LfProcessId;
 use loopflow_storage::sqlite::SqliteStore;
-
-const VERSION_TIMEOUT: Duration = Duration::from_secs(5);
 
 // -- Inventory -----------------------------------------------------------------
 
@@ -275,22 +271,6 @@ fn group(
     binaries
 }
 
-/// `lf --version` exits during argument parsing in every released lf, before it
-/// opens a store or records a Process.
-fn binary_version(path: &Path) -> Option<String> {
-    let mut command = Command::new(path);
-    command.arg("--version").env_clear();
-    if let Some(home) = std::env::var_os("HOME") {
-        command.env("HOME", home);
-    }
-    let output =
-        loopflow_execution::os_process::bounded_output(&mut command, VERSION_TIMEOUT).ok()?;
-    if !output.status.success() {
-        return None;
-    }
-    parse_version(String::from_utf8_lossy(&output.stdout).trim()).map(str::to_owned)
-}
-
 /// `3 processes on lf-d49c57c (0.14.16); 2 on lf-270110a (0.14.15)`.
 pub fn superseded_summary(inventory: &BinaryInventory) -> Option<String> {
     let parts = inventory
@@ -401,7 +381,8 @@ pub fn report_after_promote(replaced_app: bool, store: &Path) {
 mod tests {
     use std::path::{Path, PathBuf};
 
-    use super::{group, parse_version, superseded_summary, BinaryInventory, RunningLfProcess};
+    use super::{group, superseded_summary, BinaryInventory, RunningLfProcess};
+    use loopflow_execution::build_identity::parse_version;
     use loopflow_model::id::LfProcessId;
     use loopflow_storage::sqlite::SqliteStore;
 

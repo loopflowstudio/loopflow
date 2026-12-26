@@ -598,27 +598,49 @@ pub(super) struct ChatWake {
     directory: tempfile::TempDir,
 }
 
-pub(super) struct ChatWakeRequest {
+pub(super) struct ChatOpening {
     pub thread: Option<AgentSessionId>,
     pub steers: crate::steer::ClaimedSteers,
     reply: Option<UnixStream>,
-    kill_at: Option<Instant>,
 }
 
-impl ChatWakeRequest {
+impl ChatOpening {
     pub fn started(&self) {
         if let Some(mut reply) = self.reply.as_ref() {
             let _ = reply.write_all(b"started\n");
             let _ = reply.shutdown(std::net::Shutdown::Write);
         }
     }
+}
+
+pub(super) enum ChatWakeTarget {
+    Cycle(ChatOpening),
+    Resume {
+        cli: PathBuf,
+        reply: Option<UnixStream>,
+    },
+}
+
+pub(super) struct ChatWakeRequest {
+    pub target: ChatWakeTarget,
+    kill_at: Option<Instant>,
+}
+
+impl ChatWakeRequest {
+    pub fn cycling(&mut self) {
+        let reply = match &mut self.target {
+            ChatWakeTarget::Cycle(opening) => &mut opening.reply,
+            ChatWakeTarget::Resume { reply, .. } => reply,
+        };
+        if let Some(mut reply) = reply.take() {
+            let _ = reply.write_all(b"cycling\n");
+        }
+    }
 
     fn expire(&mut self, pid: u32, now: Instant) {
         let Some(kill_at) = self.kill_at else { return };
         if now >= kill_at - CHAT_WAKE_GRACE {
-            if let Some(mut reply) = self.reply.take() {
-                let _ = reply.write_all(b"cycling\n");
-            }
+            self.cycling();
         }
         if now >= kill_at {
             self.kill_at = None;
@@ -671,25 +693,56 @@ impl ChatWake {
             reply.write_all(b"cycling\n")?;
             return Ok(());
         }
-        let thread = owner.store.session_thread(&owner.session)?;
-        let Some(steers) = crate::steer::claim_chat_wake(
-            &owner.store,
-            cwd,
-            adapter,
-            thread.as_ref().map(AgentSessionId::as_str),
-        )?
-        else {
-            return Ok(());
+        let target = match owner.store.check_reader_floor() {
+            Ok(()) => {
+                let thread = owner.store.session_thread(&owner.session)?;
+                let Some(steers) = crate::steer::claim_chat_wake(
+                    &owner.store,
+                    cwd,
+                    adapter,
+                    thread.as_ref().map(AgentSessionId::as_str),
+                )?
+                else {
+                    return Ok(());
+                };
+                crate::agent::validate_terminal_turn(&steers.text)?;
+                ChatWakeTarget::Cycle(ChatOpening {
+                    thread,
+                    steers,
+                    reply: Some(reply),
+                })
+            }
+            Err(error @ crate::store::StoreError::ReaderFloorUnmet { .. }) => {
+                let cli = crate::os_process::resolve_lf_binary()?;
+                let Some(version) = crate::build_identity::binary_version(&cli) else {
+                    anyhow::bail!(
+                        "cannot verify {}; leaving agy running: {error}",
+                        cli.display()
+                    );
+                };
+                if version == crate::build_identity::version() {
+                    anyhow::bail!("installed lf is still {version}; leaving agy running: {error}");
+                }
+                // A socket connection alone never authorizes a stop. Recheck
+                // the idle generation and named steer without claiming it.
+                if !crate::steer::is_idle_reachable(&owner.store, adapter)?
+                    || !owner.store.has_steers_to_wake(&owner.session, true)?
+                {
+                    return Ok(());
+                }
+                ChatWakeTarget::Resume {
+                    cli,
+                    reply: Some(reply),
+                }
+            }
+            Err(error) => return Err(error.into()),
         };
-        crate::agent::validate_terminal_turn(&steers.text)?;
         // SAFETY: child is this parent's own unreaped provider.
         if unsafe { libc::kill(child as libc::pid_t, libc::SIGTERM) } < 0 {
             return Err(std::io::Error::last_os_error().into());
         }
         *replacement = Some(ChatWakeRequest {
-            thread,
-            steers,
-            reply: Some(reply),
+            target,
             kill_at: Some(Instant::now() + 2 * CHAT_WAKE_GRACE),
         });
         Ok(())

@@ -7,7 +7,7 @@ use std::fs::File;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 
-use super::antigravity::{ChatWake, ChatWakeRequest};
+use super::antigravity::{ChatOpening, ChatWake, ChatWakeRequest, ChatWakeTarget};
 use super::provider_launch::LaunchContext;
 use super::{Launch, Start};
 use crate::agent::missing_agent_message;
@@ -707,7 +707,7 @@ fn run_client(
     let mut initial = Some(client);
     let mut owner = launch.recording.clone();
     let mut config = launch.config.clone();
-    let mut opening: Option<ChatWakeRequest> = None;
+    let mut opening: Option<ChatOpening> = None;
     let result = loop {
         let next = Launch {
             config: &config,
@@ -736,11 +736,24 @@ fn run_client(
             progress,
             Some((&wake, opening.as_ref())),
         );
-        let (status, request) = match answer {
+        let (status, mut request) = match answer {
             Ok((status, Some(request))) => (status, request),
             Ok((status, None)) => break Ok(status),
             Err(error) => break Err(error),
         };
+        match request.target {
+            ChatWakeTarget::Resume { ref cli, .. } => {
+                let mut command = std::process::Command::new(cli);
+                command
+                    .current_dir(&context.cwd)
+                    .args(["session", "resume", &owner.session]);
+                // The server holds the launch lock until it gets this reply.
+                request.cycling();
+                drop(wake);
+                return Err(command.exec().into());
+            }
+            ChatWakeTarget::Cycle(next) => opening = Some(next),
+        }
         if let Err(error) = replace_chat_provider(&mut owner, &mut config, capture) {
             let _ = owner
                 .store
@@ -748,7 +761,6 @@ fn run_client(
             tracing::warn!(%error, session = %owner.session, "Antigravity chat could not reopen for its steer");
             break Ok(status);
         }
-        opening = Some(request);
     };
     if owner.attachment != launch.recording.attachment {
         let outcome = result
@@ -799,7 +811,7 @@ fn run_provider(
     home: &Path,
     launch_lock: Option<File>,
     progress: &mut crate::startup::Startup,
-    wake: Option<(&ChatWake, Option<&ChatWakeRequest>)>,
+    wake: Option<(&ChatWake, Option<&ChatOpening>)>,
 ) -> Result<(NativeOutcome, Option<ChatWakeRequest>)> {
     let (wake, opening) = wake.map_or((None, None), |(wake, opening)| (Some(wake), opening));
     let environment = &launch.config.env;
@@ -935,7 +947,18 @@ fn run_provider(
     let wake_signal = replacement.as_ref().map(|_| libc::SIGTERM);
     let interrupted = (foreground.is_some() || wake_signal.is_some())
         && crate::os_process::foreground::interrupted(&status, wake_signal);
-    let outcome = observe_exit(Some(attachment), owned.is_none(), status, interrupted);
+    // Leave the incompatible ledger untouched. The new process image
+    // observes the old child's death under the attachment fence.
+    let handoff = matches!(
+        replacement.as_ref().map(|r| &r.target),
+        Some(ChatWakeTarget::Resume { .. })
+    );
+    let outcome = observe_exit(
+        (!handoff).then_some(attachment),
+        owned.is_none(),
+        status,
+        interrupted,
+    );
     if let (Some(path), Some(capture_dir)) = (&reported_thread, capture_dir.as_deref()) {
         if let Err(error) = record_reported_thread(path, capture_dir) {
             tracing::warn!(%error, "{program} reported no conversation; it cannot be resumed");

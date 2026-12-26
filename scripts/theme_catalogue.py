@@ -28,6 +28,7 @@ ROLES = [
     "work-selected-text", "work-selected-secondary-text", "selection-fill",
     "working-ink", "working-fill", "warning-ink", "warning-fill", "available-ink", "available-fill",
     "failure-ink", "failure-fill", "success-ink", "success-fill", "stopped-ink", "stopped-fill",
+    "diff-added", "diff-removed",
 ]
 # The prototype's names for the roles it paints.
 PROTOTYPE_ROLES = {
@@ -315,9 +316,21 @@ def generate(spec, dark):
         seed = ok(0.50 if dark else 0.72, fill_chroma, hues[hue_name])
         for step_ in range(45, 0, -1):
             tint = mix(bg, seed, step_ / 100)
-            if cr(tone, tint) >= ratio + 0.02 and cr(text, over(tone, 0.26, tint)) >= ratio + 0.02:
+            if cr(tone, tint) >= ratio + 0.02:
                 break
         roles[status + "-ink"], roles[status + "-fill"] = tone, tint
+
+        # Share the hue seed, but fit the opaque highlight to the diff's own inks.
+        if status in ("success", "failure"):
+            highlight = stage
+            for percent in range(1, 101):
+                candidate = mix(stage, seed, percent / 100)
+                if min(cr(text, candidate), cr(secondary, candidate)) < ratio + 0.02:
+                    break
+                highlight = candidate
+                if cr(stage, highlight) >= 1.8:
+                    break
+            roles["diff-added" if status == "success" else "diff-removed"] = highlight
     roles["stopped-ink"] = secondary
     roles["stopped-fill"] = mix(bg, secondary, 0.1)
 

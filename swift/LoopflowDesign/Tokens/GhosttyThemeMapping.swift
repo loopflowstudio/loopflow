@@ -13,6 +13,24 @@ enum GhosttyThemeMapping {
         return black
     }
 
+    private static func quiet(_ color: ThemeRGB, retaining amount: Double) -> ThemeRGB {
+        let channels = color.channels
+        let gray = UInt32((channels[0] * 0.2126 + channels[1] * 0.7152 + channels[2] * 0.0722) * 255)
+        return ThemeRGB(gray << 16 | gray << 8 | gray).mixed(with: color, amount: amount)
+    }
+
+    static func diffFill(seed: ThemeRGB, stage: ThemeRGB, inks: [ThemeRGB]) -> ThemeRGB {
+        let muted = quiet(seed, retaining: 0.6)
+        var fill = stage
+        for step in 1...100 {
+            let candidate = stage.mixed(with: muted, amount: Double(step) / 100)
+            guard inks.allSatisfy({ $0.contrast(candidate) >= 4.52 }) else { break }
+            fill = candidate
+            if fill.contrast(stage) >= 1.5 { break }
+        }
+        return fill
+    }
+
     static func palette(background base: ThemeRGB, foreground ink: ThemeRGB, indexed: [ThemeRGB], dark: Bool) -> PaletteDefinition {
         let textEnd = base.contrastingText
         let lightInk = textEnd.hex != 0
@@ -28,11 +46,6 @@ enum GhosttyThemeMapping {
                 textEnd.contrast($0.mixed(with: textEnd, amount: opacity)) >= 4.55
             }
         } ?? groundEnd
-        func quiet(_ color: ThemeRGB, retaining amount: Double) -> ThemeRGB {
-            let channels = color.channels
-            let gray = UInt32((channels[0] * 0.2126 + channels[1] * 0.7152 + channels[2] * 0.0722) * 255)
-            return ThemeRGB(gray << 16 | gray << 8 | gray).mixed(with: color, amount: amount)
-        }
         func surfaceStep(_ amount: Double) -> ThemeRGB {
             // Near middle gray, retain one readable text polarity across the ladder.
             for step in stride(from: Int(amount * 1000), through: 0, by: -1) {
@@ -52,14 +65,19 @@ enum GhosttyThemeMapping {
         let seed = quiet(indexed[4], retaining: 0.55)
         let accentInk = seed.readable(on: grounds, dark: lightInk)
         let selectedLine = stage.mixed(with: accentInk, amount: PaletteDefinition.selectedLineOpacity)
+        // Reserve contrast for highlights before deriving text. ThemeFile fits
+        // missing fills to the final inks after applying any explicit colors.
+        let diffAdded = diffFill(seed: indexed[2], stage: stage, inks: [textEnd])
+        let diffRemoved = diffFill(seed: indexed[1], stage: stage, inks: [textEnd])
+        let diffFills = [diffAdded, diffRemoved]
         let foreground = quiet(ink, retaining: 0.15)
         let overlays = stageGrounds.map { $0.mixed(with: textEnd, amount: opacity) }
-        let text = foreground.readable(on: grounds + overlays + [selectedLine], dark: lightInk)
+        let text = foreground.readable(on: grounds + overlays + [selectedLine] + diffFills, dark: lightInk)
         let selected = stageGrounds.map { $0.mixed(with: text, amount: opacity) }
         let insets = [PaletteDefinition.wellOpacity, PaletteDefinition.requestOpacity].map {
             stage.mixed(with: text, amount: $0)
         }
-        let secondary = foreground.mixed(with: background, amount: 0.22).readable(on: grounds + selected, dark: lightInk)
+        let secondary = foreground.mixed(with: background, amount: 0.22).readable(on: grounds + selected + diffFills, dark: lightInk)
         let tertiary = foreground.mixed(with: background, amount: 0.38).readable(on: grounds + insets, dark: lightInk)
         // A solid control needs its own ramp; readable accent text is not its fill.
         let accentText = ThemeRGB(0xFAF8F5)
@@ -95,7 +113,8 @@ enum GhosttyThemeMapping {
             shadow: indexed[0], selectionFill: ThemePaint(rgb: text, opacity: opacity),
             workingTone: tone(indexed[4], retaining: 0.25), warningTone: tone(indexed[3]),
             availableTone: tone(indexed[5]),
-            failureTone: tone(indexed[1]), successTone: tone(indexed[2]), stoppedTone: tone(secondary)
+            failureTone: tone(indexed[1]), successTone: tone(indexed[2]), stoppedTone: tone(secondary),
+            diffAdded: diffAdded, diffRemoved: diffRemoved
         )
     }
 }

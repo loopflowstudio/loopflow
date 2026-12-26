@@ -118,9 +118,6 @@ struct ThemeTests {
         #expect(theme.readabilityErrors.isEmpty, "\(theme.name)")
         #expect(palette.accentInk.contrast(palette.workSelectedFill) >= 3, "\(theme.name)")
         #expect(palette.workSelectedFill.contrast(palette.surface) >= 1.25, "\(theme.name)")
-        for tone in [palette.successTone, palette.failureTone] {
-            #expect(palette.text.contrast(tone.fillRGB) >= 4.5, "\(theme.name)")
-        }
     }
 
     @Test func catalogueIsTwelveFamiliesWithALightAndADarkTheme() throws {
@@ -138,6 +135,14 @@ struct ThemeTests {
             #expect(palette.accentHover != palette.accentPressed)
             if theme.isDark { #expect(palette.surfaceElement.luminance > palette.background.luminance) }
             checkCatalogueContrast(theme)
+            let minimum = theme.name.hasPrefix("Contrast") ? 7.0 : 4.5
+            for fill in [palette.diffAdded, palette.diffRemoved] {
+                let line = palette.stage.mixed(with: fill, amount: PaletteDefinition.diffLineOpacity)
+                #expect(fill.contrast(palette.stage) >= 1.5, "\(theme.name)")
+                #expect(fill.contrast(line) >= 1.25, "\(theme.name)")
+                #expect(palette.text.contrast(fill) >= minimum, "\(theme.name)")
+                #expect(palette.textSecondary.contrast(fill) >= minimum, "\(theme.name)")
+            }
         }
     }
 
@@ -174,6 +179,36 @@ struct ThemeTests {
         #expect(theme.readabilityErrors.isEmpty)
     }
 
+    @Test func olderThemesFitDiffFillsToExplicitText() throws {
+        let original = try imported("background=ffffff\nforeground=000000\nloopflow-selection-opacity=0.03").theme
+        #expect(original.readabilityErrors.isEmpty)
+        let old = ThemeFile.text(original).split(separator: "\n").filter {
+            !$0.hasPrefix("loopflow-diff-") && !$0.hasPrefix("loopflow-text =")
+        }.joined(separator: "\n") + "\nloopflow-text = #606060"
+        #expect(throws: ThemeError.self) { try ThemeFile.parse(Data(old.utf8), name: "Legacy", complete: true) }
+        let file = try imported(old)
+        let palette = file.theme.palette.definition
+        #expect(file.diagnostics.contains("Derived: remaining app roles."))
+        #expect(palette.text.hex == 0x606060)
+        #expect(palette.textSecondary == original.palette.definition.textSecondary)
+        #expect(palette.diffAdded != original.palette.definition.diffAdded)
+        #expect(palette.diffRemoved != original.palette.definition.diffRemoved)
+        #expect(file.theme.readabilityErrors.isEmpty)
+    }
+
+    @Test func explicitDiffFillBlocksApplyUntilBothInksRead() throws {
+        let store = AppearanceStore(paths: .temporary(), systemDark: false)
+        try store.importTheme("background=ffffff\nforeground=000000\nloopflow-diff-added=#808080")
+        #expect(store.selectedTheme.palette.definition.diffAdded.hex == 0x808080)
+        #expect(!store.canApply)
+        #expect(store.draftErrors.contains { $0.contains("App diff text requires 4.5:1 contrast") })
+        let before = store.selectedTheme.palette.definition
+        store.editTheme { palette, _ in palette.diffAdded = ThemeRGB(0xB8D4F0) }
+        #expect(store.canApply)
+        #expect(store.effectiveTheme.palette.definition.successTone == before.successTone)
+        #expect(store.effectiveTheme.palette.definition.diffRemoved == before.diffRemoved)
+    }
+
     @Test func ghosttyMappingUsesAnsiForAccentAndTones() throws {
         let first = try imported("background=ffffff\nforeground=000000\npalette=4=000088\npalette=1=880000").theme.palette.definition
         let second = try imported("background=ffffff\nforeground=000000\npalette=4=006600\npalette=1=880066").theme.palette.definition
@@ -183,6 +218,10 @@ struct ThemeTests {
         #expect(first.accentInk != second.accentInk)
         #expect(first.workingTone != second.workingTone)
         #expect(first.failureTone != second.failureTone)
+        #expect(first.diffRemoved != second.diffRemoved)
+        #expect(first.diffAdded == second.diffAdded)
+        #expect(first.diffAdded.contrast(first.stage) >= 1.5)
+        #expect(first.diffRemoved.contrast(first.stage) >= 1.5)
         #expect(first.readabilityErrors.isEmpty)
         #expect(second.readabilityErrors.isEmpty)
     }

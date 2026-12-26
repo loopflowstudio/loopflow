@@ -1,4 +1,5 @@
 import Foundation
+import LoopflowDesign
 import SwiftUI
 import Testing
 import ViewInspector
@@ -65,6 +66,16 @@ struct ChatTurnDiffTests {
         let comments = ReviewComments()
         let source = ReviewSelection.Source.diff(side: .new, revision: "head")
         comments.select(path: file.path, source: source, line: 7, extend: false)
+        let palette = LoopflowPalette.dark
+        let view = try ChatTurnDiffFile(file: file, before: "base", after: "head", comments: comments, sent: [], canNote: false)
+            .environment(\.palette, palette).inspect()
+        for (word, fill) in [("old", palette.diffRemoved), ("new", palette.diffAdded)] {
+            let text = try view.find(text: "let scope = \"\(word) scope\"").attributedString()
+            let highlights = text.runs.filter { $0.backgroundColor != nil }
+            #expect(highlights.map { String(text.characters[$0.range]) } == [word])
+            #expect(highlights.first?.backgroundColor == fill)
+            #expect(text.runs.allSatisfy { $0.foregroundColor == nil })
+        }
         comments.select(path: file.path, source: source, line: 8, extend: true)
         let selection = try #require(comments.selection)
         comments.draft = "Use one scope"

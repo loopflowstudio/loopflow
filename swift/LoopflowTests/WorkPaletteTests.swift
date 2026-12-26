@@ -52,6 +52,19 @@ struct WorkPaletteTests {
             }
         }
         let stage = rgb(palette.stage, environment)
+        let well = composite(rgb(palette.codeWell, environment), over: stage)
+        for (word, line) in [(palette.diffAdded, palette.diffAddedLine), (palette.diffRemoved, palette.diffRemovedLine)] {
+            let fill = rgb(word, environment)
+            #expect(fill[3] == 1)
+            for ink in [palette.text, palette.textSecondary] {
+                let foreground = rgb(ink, environment)
+                #expect(ratio(foreground, fill) >= 4.5, "\(theme): \(ink) on highlighted word")
+                for base in [stage, well] {
+                    let wash = composite(rgb(line, environment), over: base)
+                    #expect(ratio(foreground, wash) >= 4.5, "\(theme): \(ink) on changed line")
+                }
+            }
+        }
         for tint in [palette.commandBarBase, palette.requestTint, palette.codeWell] {
             let inset = composite(rgb(tint, environment), over: stage)
             #expect(ratio(rgb(palette.textTertiary, environment), inset) >= 4.5, "\(theme): metadata on \(inset)")

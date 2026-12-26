@@ -32,6 +32,8 @@ public struct PaletteDefinition: Equatable, Sendable {
     public var failureTone: ThemeTone
     public var successTone: ThemeTone
     public var stoppedTone: ThemeTone
+    public var diffAdded: ThemeRGB
+    public var diffRemoved: ThemeRGB
 }
 
 public struct ThemePaint: Equatable, Sendable {
@@ -88,6 +90,10 @@ public struct LoopflowPalette: Sendable {
     public var failureTone: ThemeTone { definition.failureTone }
     public var successTone: ThemeTone { definition.successTone }
     public var stoppedTone: ThemeTone { definition.stoppedTone }
+    public var diffAdded: Color { definition.diffAdded.color }
+    public var diffRemoved: Color { definition.diffRemoved.color }
+    public var diffAddedLine: Color { diffAdded.opacity(PaletteDefinition.diffLineOpacity) }
+    public var diffRemovedLine: Color { diffRemoved.opacity(PaletteDefinition.diffLineOpacity) }
     public var working: Color { workingTone.ink }
     public var warning: Color { warningTone.ink }
     /// A conversation available for you to work in; never a warning.
@@ -121,6 +127,7 @@ extension PaletteDefinition {
     public var stage: ThemeRGB { isDark ? background : surface }
     public var stageUnfocused: ThemeRGB { stage.mixed(with: desk, amount: 0.5) }
     public static let selectedLineOpacity = 0.24
+    public static let diffLineOpacity = 0.45
     static let wellOpacity = 0.05
     static let requestOpacity = 0.085
 
@@ -161,6 +168,10 @@ extension PaletteDefinition {
         check("pressed button text", accentText, on: accentPressed)
         for tone in tones {
             check("status text", tone.inkRGB, on: tone.fillRGB)
+        }
+        for fill in [diffAdded, diffRemoved] {
+            check("diff text", text, on: fill)
+            check("diff text", textSecondary, on: fill)
         }
         for paint in [selectionFill] where !(0...1).contains(paint.opacity) {
             errors.append("App paint opacity must be between 0 and 1.")

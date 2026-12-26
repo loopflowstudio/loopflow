@@ -561,8 +561,13 @@ fn move_in(
     target: &MachineId,
     me: &OwnershipFacts,
 ) -> StoreResult<TaskOwnershipEntry> {
-    let (local, person) = match my_claim_in(conn, task, me)? {
-        Some((local, holder)) => {
+    let person = match my_claim_in(conn, task, me)? {
+        Some((_, holder)) => {
+            if holder.machine.id.as_ref() == Some(target) {
+                return Err(StoreError::InvalidData(format!(
+                    "Task {task} is already on Machine {target}"
+                )));
+            }
             let mut person = Person::from(holder);
             // A claim can predate the first successful Linear viewer lookup.
             if linear_viewer(person.id.as_deref()).is_none()
@@ -570,21 +575,16 @@ fn move_in(
             {
                 person.id.clone_from(&me.person.id);
             }
-            (local, person)
+            person
         }
         None => {
             let person = me.claimant()?.clone();
             if me.planning_connected {
                 start_claimed_task(conn, task)?;
             }
-            (me.scope.placement.local_machine.clone(), person)
+            person
         }
     };
-    if *target == local {
-        return Err(StoreError::InvalidData(format!(
-            "Task {task} is already on this Machine"
-        )));
-    }
     append_in(
         conn,
         task,

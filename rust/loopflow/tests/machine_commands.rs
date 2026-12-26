@@ -3854,6 +3854,36 @@ fn task_ownership_follows_claim_handoff_and_unassign_through_the_writer() {
 }
 
 #[test]
+fn moving_from_an_unregistered_machine_names_the_owner_and_recovery_commands() {
+    use loopflow_execution::store::{machines, ownership};
+    let fixture = preview_machines();
+    let plan = SharedPlan::new(&fixture);
+    let task = plan.local_task();
+    let here = machines::local_machine(&plan.local).unwrap().id;
+    let away = loopflow_execution::durable::MachineId::new();
+    ownership::move_claim(&plan.local, &task, &away).unwrap();
+    let before = ownership::task_ownership(&plan.local, &task).unwrap();
+    let output = fixture.run(&[
+        "--cwd",
+        plan.local_path.to_str().unwrap(),
+        "work",
+        "move",
+        task.as_str(),
+        "--to",
+        here.as_str(),
+    ]);
+    assert!(!output.status.success());
+    let error = String::from_utf8_lossy(&output.stderr);
+    for expected in [away.as_str(), "lf machine add", "lf work claim"] {
+        assert!(error.contains(expected), "{error}");
+    }
+    assert_eq!(
+        ownership::task_ownership(&plan.local, &task).unwrap(),
+        before
+    );
+}
+
+#[test]
 fn set_machine_changes_local_preferences_without_copying_or_moving_work() {
     use loopflow_execution::durable::MachineSetting;
     let fixture = preview_machines();

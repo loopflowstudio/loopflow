@@ -98,6 +98,20 @@ fn a_private_machine_publishes_its_id_but_not_its_hostname() {
 }
 
 #[test]
+fn move_claim_back_from_an_unregistered_machine() {
+    use crate::store::ownership::move_claim;
+    let (_dir, store, task) = loopflow_storage::test_fixture::unowned_task();
+    let here = crate::store::machines::local_machine(&store).unwrap().id;
+    let away = MachineId::new();
+    move_claim(&store, &task, &away).unwrap();
+    assert!(move_claim(&store, &task, &away).is_err());
+    assert_eq!(
+        move_claim(&store, &task, &here).unwrap().machine_id,
+        Some(here)
+    );
+}
+
+#[test]
 fn a_move_does_not_publish_the_targets_local_label() {
     let (_dir, store, task) = loopflow_storage::test_fixture::unowned_task();
     crate::store::ownership::claim_task(&store, &task)

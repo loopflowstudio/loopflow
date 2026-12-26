@@ -10,3 +10,17 @@
    - The brief named `planning.rs` alongside `work_records.rs`, `children.rs`, and `work_detail.rs`; `planning::local_identifier` is the only synthetic `lf-` generator in `planning.rs` and is used exclusively by Asana (`asana/mod.rs`), which then persists `lf-<32hex>` into `tracker_items.identifier`, `tasks.issue_identifier`, and `work_links.external_identifier`.
    - **Assumption taken:** Make `tracker_items.identifier` nullable in the same migration, change `TrackerItem.identifier` to `Option<String>`, delete `planning::local_identifier`, and clear synthetic Asana `lf-<hex>` values from `tasks`, `tracker_items`, and `work_links`.
    - **Passed over:** Leaving Asana on `local_identifier`, which would keep writing `lf-<hex>` into `tasks.issue_identifier` and `Work.tracker.identifier` for Asana-linked Work.
+
+# Concept review (plan, before code)
+
+3. **Cannot be undone once shipped: the `-- breaks:` reader floor (assumption 1).**
+   - Review kept it. Evidence: `work_owned_project_actions.sql` (PR #2238) is unreleased and already sets a floor, so shipping this migration in the same release costs no additional downgrade path. If #2238 releases first, this is a second fail-closed upgrade.
+   - What a person sees either way: after upgrading, a still-running older `lf` process reports `store.migration_error` instead of reading; rollback needs the pre-upgrade `~/.lf/loopflow.db` backup.
+   - The staged alternative keeps older builds working but writes placeholders for 30 more days and needs a second Task.
+
+4. **Migration clears by rule, not by placeholder shape.**
+   - `issue_identifier` becomes `NULL` wherever `external_issue_id IS NULL`, and on every Asana row. The live store (2,679 rows, read 2026-12-26) has no real key on an unlinked row and no Asana rows, so nothing unrecoverable is lost there.
+   - **Passed over:** matching `lf-<hex>`, `work:<id>`, `id`, and `'My Work'` one by one so test fixtures with made-up keys on unlinked rows survive an upgrade.
+
+5. **No guard for an older peer syncing an Asana `lf-<hex>` link.** No such record exists; listed under `## Deferred findings` in `plan.md`.
+

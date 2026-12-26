@@ -1,0 +1,126 @@
+<h1>Ship review: Stop storing synthetic ID placeholders in <code>tasks.issue_identifier</code></h1>
+<p>PR <a href="https://github.com/loopflowstudio/loopflow/pull/2273">#2273</a> at <code>808ab7e0e</code>. Unlinked Work (Tasks, Areas, repository roots, <code>My Work</code>) and Asana Tasks now store <code>NULL</code> instead of synthetic <code>lf-&lt;hex&gt;</code>, <code>work:&lt;id&gt;</code>, <code>repo_&lt;hex&gt;</code>, or <code>My Work</code> placeholders. Only real external ticket keys (such as Linear <code>LOO-123</code>) persist in SQLite; every CLI, Desktop, Mobile, and storage read derives short hex or named-path labels on the fly.</p>
+
+<h2>What changes for the person</h2>
+<ul>
+  <li><strong>Display labels and selectors stay the same:</strong> unlinked Tasks still show a shortest unique 6+ char hex prefix (<code>e39420</code>), named Areas keep their slash path, repository roots show <code>repository</code>, the personal root shows <code>My Work</code>, and pasted <code>lf-&lt;hex&gt;</code> selectors still resolve.</li>
+  <li><strong>Upgrade is fail-closed:</strong> opening an upgraded store with an older <code>lf</code> or Loopflow app fails cleanly (<code>store.migration_error</code> in <code>lf doctor --json</code>) rather than crashing on <code>NULL</code>. Stop older processes and copy <code>~/.lf/loopflow.db</code> first if you want a rollback path (see <a href="#node:migration">upgrade notes</a>).</li>
+  <li><strong>Small visible changes:</strong> checkpoint steer prompts for unlinked Work now show the short label (<code>e39420</code>) instead of a full UUID; Work search no longer matches the literal string <code>work:</code>; <code>lf session ls --task &lt;prefix&gt;</code> now prints candidates on an ambiguous prefix instead of returning empty; Asana Tasks emit <code>tracker.identifier: null</code> on the wire instead of leaking <code>lf-&lt;32hex&gt;</code>.</li>
+</ul>
+
+<pre><code>$ lf work show e39420
+e39420 · Stop storing synthetic ID placeholders in tasks.issue_identifier
+PR #2273 · open · https://github.com/loopflowstudio/loopflow/pull/2273
+
+# After upgrading a store, verify only real tracker keys remain:
+$ sqlite3 ~/.lf/loopflow.db "SELECT count(*) AS total, count(issue_identifier) AS with_key FROM tasks;"</code></pre>
+
+<h2>How it works</h2>
+<div class="lf-split">
+  <div class="lf-sticky">
+    <lf-map>
+      <lf-node key="migration" title="Migration &amp; schema" kicker="3 columns · -- breaks:" delta="ALTER COLUMN DROP NOT NULL" diff="added">tasks · tracker_items · pm_items · work_links</lf-node>
+      <lf-node key="writers" title="Writers &amp; providers" kicker="TrackerItem · work_links" delta="Option&lt;String&gt;, no local_identifier" diff="changed">Linear · Asana · work_records</lf-node>
+      <lf-node key="labels" title="Read-time labels &amp; titles" kicker="children · work_tree · work_detail" delta="None derives shortest hex" diff="changed">Work list · detail · PRs · steers</lf-node>
+      <lf-node key="selectors" title="Selectors &amp; filters" kicker="sessions · history" delta="resolve_task_id_in" diff="changed">Session inventory &amp; turns</lf-node>
+
+      <lf-tier label="Schema &amp; writes">migration writers</lf-tier>
+      <lf-tier label="Read surfaces">labels selectors</lf-tier>
+
+      <lf-edge from="migration" to="labels" diff="changed"/>
+      <lf-edge from="writers" to="labels" diff="changed"/>
+      <lf-edge from="writers" to="selectors" diff="changed"/>
+    </lf-map>
+  </div>
+
+  <div class="lf-pane">
+    <section data-panel="node:migration">
+      <h3>Migration &amp; schema</h3>
+      <p><code>nullable_issue_identifier.sql</code> drops <code>NOT NULL</code> in place on <code>tasks.issue_identifier</code>, <code>tracker_items.identifier</code>, and the legacy <code>pm_items.identifier</code> mirror, nulls placeholders by rule, and updates <code>store_revision_repository_plans_insert</code> to omit <code>issue_identifier</code>. Marked <code>-- breaks:</code> so <code>schema_migrations.reader_floor</code> blocks older binaries.</p>
+      <lf-file path="rust/loopflow-storage/src/migrations/nullable_issue_identifier.sql" lines="1-31">
+        <lf-note line="3">Uses SQLite 3.53 <code>ALTER COLUMN DROP NOT NULL</code> in place, preserving all 20 indexes and triggers without rebuilding tables. Verified: every shipped Rust crate links bundled <code>rusqlite 0.40</code> / <code>libsqlite3-sys 0.38.2</code> (SQLite 3.53.2), CI pins uv managed Python (3.53.1), and macOS <code>/usr/bin/sqlite3</code> (3.43.2) reads the resulting nullable schema cleanly.</lf-note>
+        <lf-note line="7">Clears by rule (<code>external_issue_id IS NULL</code> or active Asana link), not by placeholder shape. Live-store audit (2,679 rows): all 2,104 linked rows hold real Linear keys, all 575 unlinked rows held placeholders, and zero Asana rows exist.</lf-note>
+      </lf-file>
+    </section>
+
+    <section data-panel="node:writers">
+      <h3>Writers &amp; providers</h3>
+      <p>One spelling for "no key": <code>NULL</code> / <code>None</code>. <code>TrackerItem.identifier</code> and <code>WorkValue::TaskIdentifier</code> are now <code>Option&lt;String&gt;</code>; <code>planning::local_identifier</code> and its Linear re-export are deleted. Wire DTOs (<code>Work</code>, <code>TrackerBinding</code>, <code>TaskCheckout</code>) and Swift code need zero changes because <code>Work.tracker.identifier</code> was already optional and <code>TaskCheckout.issue_identifier</code> stays a derived non-null display label.</p>
+      <lf-diff path="rust/loopflow-storage/src/sqlite/work_records.rs" lines="1338-1350">
+        <lf-note line="1343"><code>project_link</code> projects <code>work_links.external_identifier</code> directly — no synthetic <code>lf-</code> fallback.</lf-note>
+      </lf-diff>
+      <lf-diff path="rust/loopflow-storage/src/planning.rs" lines="94-101"></lf-diff>
+      <lf-diff path="rust/loopflow-execution/src/linear/mod.rs" lines="1653-1672">
+        <lf-note line="1656">Linear reads reject blank ticket keys at deserialization instead of substituting the issue UUID; Asana sets <code>identifier: None</code>.</lf-note>
+      </lf-diff>
+    </section>
+
+    <section data-panel="node:labels">
+      <h3>Read-time labels &amp; titles</h3>
+      <p><code>children::shorten_task_label</code> and <code>TaskIdentifiers::short</code> are the single read-time derivation point: <code>Some(key)</code> returns the tracker key, <code>None</code> returns the shortest unique 6+ char hex prefix via a bounded primary-key prefix range seek (falling back to the opaque ID when non-hex). Untitled unlinked Tasks fall back to their derived label across <code>work_tree</code>, <code>work_detail</code>, and <code>map_task_columns</code>.</p>
+      <lf-diff path="rust/loopflow-storage/src/sqlite/children.rs" lines="1588-1606">
+        <lf-note line="1593">The old <code>identifier != format!("lf-{hex}")</code> sentinel check is gone.</lf-note>
+      </lf-diff>
+      <lf-diff path="rust/loopflow-storage/src/sqlite/work_tree.rs" lines="215-245">
+        <lf-note line="218">The personal root has no <code>short_name</code> and now stores <code>NULL</code>, so <code>named_address</code> labels it <code>My Work</code> by <code>WorkId::PERSONAL_ROOT_ID</code>.</lf-note>
+      </lf-diff>
+      <lf-diff path="rust/loopflow-storage/src/sqlite/pr_attributions.rs" lines="41-64">
+        <lf-note line="55">Derives the label whenever <code>t.id IS NOT NULL</code> so unlinked Tasks keep non-null <code>pr.task</code> in <code>survival::report</code> without adding table scans.</lf-note>
+      </lf-diff>
+    </section>
+
+    <section data-panel="node:selectors">
+      <h3>Selectors &amp; filters</h3>
+      <p>Four Session and history filters (<code>sessions.rs</code>, <code>session_events.rs</code>, <code>machine_records.rs</code>) previously re-spelled <code>id=? OR issue_identifier=? OR external_issue_id=?</code>. They now filter by the canonical Work ID resolved through <code>children::resolve_task_id_in</code>, so <code>lf session ls --task e39420</code> and <code>--task lf-e39420</code> share the exact same selector rules as <code>lf work show</code>.</p>
+      <lf-diff path="rust/loopflow-storage/src/sqlite/sessions.rs" lines="580-594">
+        <lf-note line="585">Resolving once through <code>resolve_task_id_in</code> keeps short hex prefixes and legacy <code>lf-&lt;hex&gt;</code> selectors working without pasting prefix range seeks into four queries.</lf-note>
+      </lf-diff>
+    </section>
+  </div>
+</div>
+
+<h3>Key contracts &amp; checks verified</h3>
+<table>
+  <tr><th>Surface</th><th>Contract after this PR</th><th>Verification note</th></tr>
+  <tr><td><code>tasks.issue_identifier</code>, <code>tracker_items.identifier</code>, <code>pm_items.identifier</code></td><td>Nullable <code>TEXT</code>; real tracker key or <code>NULL</code></td><td>Migration replay, old-reader refusal, trigger coverage, <code>check_migrations.py</code>, and <code>schema_page.py --check</code> pass.</td></tr>
+  <tr><td><code>work_links.external_identifier</code> (Hub sync)</td><td>Already nullable <code>PlanField::ExternalIdentifier</code>; Asana sends <code>None</code></td><td>Older peers already coalesce <code>None</code> on receive; no Hub protocol bump. Asana verified by fixture only (no live Asana account).</td></tr>
+  <tr><td>Bundled SQLite runtime</td><td>Migration requires SQLite &ge; 3.53 for <code>ALTER COLUMN DROP NOT NULL</code></td><td>Confirmed: all Rust crates link bundled <code>rusqlite 0.40</code> / <code>libsqlite3-sys 0.38.2</code> (SQLite 3.53.2); Swift does not open SQLite directly.</td></tr>
+  <tr><td>Release ordering of <code>-- breaks:</code> migrations</td><td><code>work_owned_project_actions.sql</code> (PR #2238) and this migration both sit in <code>release/unreleased/</code> after <code>v0.16.1</code></td><td>Shipping both in the next release shares one reader-floor bump with no extra downgrade cost.</td></tr>
+</table>
+
+<h2>Trade-offs &amp; security</h2>
+<ul>
+  <li><strong>Single <code>-- breaks:</code> migration vs staged two-PR rollout:</strong> the Task brief suggested <code>expand -&gt; wait -&gt; contract</code>. Because <code>tasks.issue_identifier</code> stays (only dropping <code>NOT NULL</code>), <code>-- leaving:</code> cannot track a 30-day window, and staging would keep writing placeholders for another month. With PR #2238 (<code>work_owned_project_actions.sql</code>) already unreleased and setting a reader floor, a single <code>-- breaks:</code> migration adds no extra downgrade loss if released together. If #2238 releases first, this becomes a second fail-closed step — covered by <code>release/unreleased/nullable-issue-identifier.md</code>.</li>
+  <li><strong><code>ALTER COLUMN DROP NOT NULL</code> vs table rebuild:</strong> cuts the migration from ~840 lines of table/index/trigger recreation to 31 lines at the cost of requiring SQLite &ge; 3.53 for migration replay (already satisfied by bundled <code>rusqlite</code> and uv managed Python).</li>
+  <li><strong>Intentional behavior changes:</strong> <code>lf session ls --task &lt;prefix&gt;</code> now errors with candidates on ambiguity (matching <code>lf work show</code>); searching <code>work:</code> no longer matches Areas; blank Linear issue keys now fail deserialization instead of falling back to the UUID.</li>
+  <li><strong>Security &amp; architecture reviews:</strong> <code>lf security-review</code> is not needed (local SQLite schema and display-label cleanup; no credentials, auth, sandboxing, or outbound data). Run <code>lf tech-review</code> if you want a living map and ranked discussion of the <code>tasks</code> / <code>work_links</code> projection surface before dropping the remaining denormalized link columns.</li>
+</ul>
+
+<h2>Outside findings</h2>
+
+<lf-component name="decision" id="f1" title="1. Drop denormalized tracker link columns on tasks in favor of work_links" recommendation="File Task">
+  <p>Now that placeholders are gone, <code>tasks.issue_identifier</code> is a pure denormalized cache of <code>work_links.external_identifier</code> alongside <code>external_issue_id</code>, <code>planning_url</code>, and <code>planning_team_id</code>, with two writers (<code>project_link</code> copies from <code>work_links</code> to <code>tasks</code>; <code>save_issue_link</code> copies back). Dropping one column alone would split the projection; removing all four together is a staged column removal across 20+ read sites.</p>
+  <button data-lf='{"kind":"work.create","title":"Drop denormalized tracker link columns on tasks in favor of work_links"}'>File Task</button>
+</lf-component>
+
+<h3>Open questions</h3>
+
+<div data-choice="q1" data-label="1. Migration rollout">
+  <p><strong>1. Accept the single <code>-- breaks:</code> reader floor, or re-stage across two releases?</strong></p>
+  <button data-value="a">1a. Keep the single <code>-- breaks:</code> migration (recommended — shares the unreleased reader floor from PR #2238 if released together)</button>
+  <button data-value="b">1b. Re-stage into a reader-only release first, then drop <code>NOT NULL</code> and clear placeholders in a follow-up release</button>
+</div>
+
+<div data-choice="q2" data-label="2. Denormalized link columns (f1)">
+  <p><strong>2. File a follow-up Task to stage-drop the four projected tracker link columns on <code>tasks</code>?</strong></p>
+  <button data-value="a">2a. File Task (recommended)</button>
+  <button data-value="b">2b. Drop — keep the four projected columns on <code>tasks</code> as a read cache</button>
+</div>
+
+<h3>Dropped</h3>
+<ul>
+  <li><strong><code>create_task_in</code> transient <code>Task { identifier: String::new() }</code> (concept-review f1):</strong> immediately re-read through <code>task_on</code>; removing the blank field requires changing <code>validate_task</code> / <code>insert_task_row</code> for zero visible effect.</li>
+  <li><strong><code>TrackerItem.identifier</code> deserialize canonicalization (concept-review f3):</strong> Linear wire types already canonicalize before constructing <code>TrackerItem</code>; no non-canonical stored case seen.</li>
+  <li><strong>Mixed-version Asana peer syncing <code>lf-&lt;32hex&gt;</code>:</strong> zero Asana links exist in the live store, and <code>release/unreleased/nullable-issue-identifier.md</code> instructs upgrading peers together; if seen later, clear on link ingest rather than at read time.</li>
+  <li><strong><code>task_candidates_in</code> title fallback for untitled unlinked Tasks:</strong> shows the full ID inside an ambiguity error (previously <code>lf-&lt;32hex&gt;</code>); zero untitled unlinked Tasks exist in the live store.</li>
+</ul>

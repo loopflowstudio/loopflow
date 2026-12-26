@@ -72,16 +72,11 @@ pub enum PortfolioCommand {
 }
 
 fn absolute(path: &Path, directory: &Path) -> Result<PathBuf> {
-    let path = if let Ok(rest) = path.strip_prefix("~") {
-        dirs::home_dir()
-            .context("Home directory unavailable")?
-            .join(rest)
-    } else if path.is_absolute() {
-        path.to_path_buf()
-    } else {
-        directory.join(path)
-    };
-    Ok(path.canonicalize().unwrap_or(path))
+    let path = directory.join(crate::repo::expand_home(path)?);
+    Ok(crate::observe::try_canonicalize(&path)
+        .ok()
+        .flatten()
+        .unwrap_or(path))
 }
 
 fn main_repository(path: &Path, directory: &Path) -> Result<PathBuf> {
@@ -107,12 +102,11 @@ fn selection(config: &serde_yaml_ng::Value) -> Result<Option<Selection>> {
 
 /// Manual membership is independent of discovery. A failed config read
 /// gives no evidence for setting a registration aside.
-pub(crate) fn manual_paths(home: &Path) -> Option<BTreeSet<PathBuf>> {
-    let config = crate::config::files::read(&home.join("config.yaml")).ok()?;
+pub(crate) fn manual_paths(config: &serde_yaml_ng::Value) -> Option<BTreeSet<PathBuf>> {
     let Selection {
         mode: PortfolioMode::Manual,
         mut paths,
-    } = selection(&config).ok()??
+    } = selection(config).ok()??
     else {
         return None;
     };
@@ -124,19 +118,27 @@ pub(crate) fn manual_paths(home: &Path) -> Option<BTreeSet<PathBuf>> {
     Some(paths)
 }
 
-fn reading(config: &serde_yaml_ng::Value, directory: &Path) -> Result<Portfolio> {
-    let selected = selection(config)?;
+pub(crate) fn discovery_root(config: &serde_yaml_ng::Value, directory: &Path) -> Result<PathBuf> {
     let root: PathBuf = config
         .get("repo_root")
         .cloned()
         .map(serde_yaml_ng::from_value)
         .transpose()?
-        .unwrap_or(
-            dirs::home_dir()
-                .context("Home directory unavailable")?
-                .join("src"),
-        );
-    let root = absolute(&root, directory)?;
+        .unwrap_or_else(|| "~/src".into());
+    absolute(&root, directory)
+}
+
+pub(crate) fn discovery_entries(root: &Path) -> std::io::Result<impl Iterator<Item = PathBuf>> {
+    Ok(crate::observe::read_dir(root)?.into_iter().filter(|path| {
+        !path
+            .file_name()
+            .is_some_and(|name| name.as_encoded_bytes().starts_with(b"."))
+    }))
+}
+
+fn reading(config: &serde_yaml_ng::Value, directory: &Path) -> Result<Portfolio> {
+    let selected = selection(config)?;
+    let root = discovery_root(config, directory)?;
     let mode = selected.as_ref().map_or(PortfolioMode::Folder, |s| s.mode);
     let mut result = Portfolio {
         configured: selected.is_some(),
@@ -159,7 +161,7 @@ fn reading(config: &serde_yaml_ng::Value, directory: &Path) -> Result<Portfolio>
         }
     }
     if mode == PortfolioMode::Folder {
-        match crate::observe::read_dir(&root) {
+        match discovery_entries(&root) {
             Ok(entries) => {
                 for path in entries {
                     if let Some(repo) = discovered_repo(path, directory)? {
@@ -177,12 +179,6 @@ fn reading(config: &serde_yaml_ng::Value, directory: &Path) -> Result<Portfolio>
 }
 
 fn discovered_repo(path: PathBuf, directory: &Path) -> Result<Option<PortfolioRepo>> {
-    if path
-        .file_name()
-        .is_some_and(|name| name.to_string_lossy().starts_with('.'))
-    {
-        return Ok(None);
-    }
     let checkout = match crate::observe::try_exists(&path.join(".git")) {
         Ok(false) => return Ok(None),
         Ok(true) => main_repository(&path, directory),
@@ -603,6 +599,77 @@ mod tests {
     }
 
     #[test]
+    fn reconnect_uses_the_reported_path_and_preserves_the_selected_identity() {
+        use crate::ops::machine_state::repository_registrations;
+        use crate::repository::location;
+        use loopflow_model::contract::RegistrationStanding::*;
+        use loopflow_model::durable::RepositoryId;
+
+        for manual in [false, true] {
+            let Some(fixture) = loopflow_storage::test_fixture::persistent_home() else {
+                return;
+            };
+            let home = fixture.path().canonicalize().unwrap();
+            let root = home.join("src");
+            let source = repo(&root.join("payments"));
+            let saved = source.to_str().unwrap();
+            let store = crate::store::opening::open_ephemeral(&home.join("state.db")).unwrap();
+            let change = |command| change_at(&store, &home, &command, &home);
+            change(Folder {
+                path: Some(root.clone()),
+            })
+            .unwrap();
+            let selected = location::ensure_repository(&store, saved).unwrap();
+            if manual {
+                change(Manual).unwrap();
+                change(Add {
+                    paths: vec![source.clone()],
+                })
+                .unwrap();
+                let earlier = RepositoryId::new();
+                assert!(store.locate_repository(saved, &earlier).unwrap());
+                let machine = store.saved_local_machine().unwrap().id;
+                let locator = location::locator_directory(&source.join(".git"), &machine);
+                location::write_locator(&locator, &earlier).unwrap();
+            }
+            let read = || {
+                let rows = repository_registrations(&store, &home).unwrap();
+                if manual {
+                    let earlier = rows.iter().find(|row| row.standing == EarlierId).unwrap();
+                    assert!(earlier.found_at.is_empty());
+                }
+                rows.into_iter()
+                    .find(|row| row.repository_id.as_str() == selected.as_str())
+                    .unwrap()
+            };
+            let moved = root.join("payments-api");
+            fs::rename(&source, &moved).unwrap();
+            let missing = read();
+            assert_eq!(missing.standing, CheckoutMissing);
+            assert_eq!(missing.found_at, [moved.to_str().unwrap()]);
+            assert_eq!(
+                missing.sentence,
+                format!("Checkout missing at {saved}. Found at {}.", moved.display())
+            );
+            assert_eq!(
+                store.repository_path(&selected).unwrap().as_deref(),
+                Some(saved)
+            );
+            let updated = change(Relocate {
+                repository: selected.clone(),
+                path: PathBuf::from(&missing.found_at[0]),
+            })
+            .unwrap();
+            assert_eq!(updated.repos.len(), 1);
+            assert_eq!(updated.repos[0].explicitly_added, manual);
+            let current = read();
+            assert_eq!(current.standing, Current);
+            assert_eq!(current.path, moved.to_str().unwrap());
+            assert!(current.found_at.is_empty());
+        }
+    }
+
+    #[test]
     fn a_live_source_refuses_both_a_copied_locator_and_an_explicit_move() {
         let fixture = tempfile::tempdir().unwrap();
         let home = fixture.path().canonicalize().unwrap();
@@ -619,8 +686,15 @@ mod tests {
             .unwrap()
             .unwrap();
         let machine = store.saved_local_machine().unwrap().id;
-        let locator = crate::repository::location::locator_directory(&copy.join(".git"), &machine);
-        crate::repository::location::write_locator(&locator, &id).unwrap();
+        let locator =
+            |path: &Path| super::location::locator_directory(&path.join(".git"), &machine);
+        super::location::write_locator(&locator(&copy), &id).unwrap();
+        // A restored original can still carry an earlier ID when Reconnect arrives.
+        let earlier = loopflow_model::durable::RepositoryId::new();
+        assert!(store
+            .locate_repository(source.to_str().unwrap(), &earlier)
+            .unwrap());
+        super::location::write_locator(&locator(&source), &earlier).unwrap();
         let config = home.join("config.yaml");
         let before = fs::read(&config).unwrap();
         for command in [

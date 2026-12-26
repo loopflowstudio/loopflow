@@ -800,10 +800,11 @@ this Machine discovers or selects. Manage them in Desktop's
   worktrees to the main checkout and registers its plan and authored Waves.
   Even an empty checkout appears in `lf work ls --all` and `portfolio.get`
   without starting a Session or Run.
-- **Moving a checkout** keeps its Work history. **Locate…** replaces the
-  old entry in `portfolio.paths` if one exists. In folder mode a checkout
-  found only by discovery stays outside the explicit list. **Add repo**
-  reconnects a moved checkout by its Git locator and saves the new path.
+- **Moving a checkout** keeps its Work history. In either mode, Desktop
+  offers **Reconnect** when the Machine finds the checkout's Git locator
+  directly under `repo_root`. **Reconnect** and **Locate…** update an existing
+  entry in `portfolio.paths` and add one only in manual mode. **Add repo**
+  always saves the new path explicitly.
 - **Removal** drops the explicit entry. Folder discovery can still list a
   live checkout. Removing a missing checkout also records that choice in
   the Machine's local store so the missing notice clears. Neither locating

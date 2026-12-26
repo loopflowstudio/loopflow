@@ -48,11 +48,6 @@ pub struct TaskExecutionSnapshot {
     /// `null` for a run that runs, stopped on its own, or never started.
     #[serde(deserialize_with = "Option::deserialize")]
     pub died: Option<RunDied>,
-    /// What happens next to a run that died, as this Machine reads it: the
-    /// server here starts it again at `at`, or leaves it to `command` for
-    /// `reason`. `null` unless `died` says it did.
-    #[serde(deserialize_with = "Option::deserialize")]
-    pub outlook: Option<crate::ops::session::SessionOutlook>,
 }
 
 /// A Task run's carrier died while the run was at a step.
@@ -160,18 +155,16 @@ pub fn execution_of_latest_graph(
                 || crate::ops::recovery::claimed_here(sqlite, &task.id),
                 crate::ops::recovery::server_runs,
             );
-            let (outlook, line) =
-                died.outlook(&task.identifier, loopflow_storage::rows::now_unix(), start);
             snapshot.state = match start {
                 crate::ops::recovery::ServerStart::At(_) => TaskExecutionState::Waiting,
                 crate::ops::recovery::ServerStart::Left(_) => TaskExecutionState::Blocked,
             };
-            snapshot.reason = line;
+            snapshot.reason =
+                died.reason(&task.identifier, loopflow_storage::rows::now_unix(), start);
             snapshot.died = Some(RunDied {
                 at_step: died.at_step,
                 at: died.at.and_then(loopflow_harness::transcript::rfc3339),
             });
-            snapshot.outlook = Some(outlook);
         }
     }
     Ok(snapshot)
@@ -205,7 +198,6 @@ fn unrun_execution(identifier: &str, unrun: Option<&UnrunGraph>) -> TaskExecutio
         step: None,
         captured: None,
         died: None,
-        outlook: None,
     }
 }
 
@@ -237,7 +229,6 @@ fn open_graph_execution_from_facts(
             step: None,
             captured: None,
             died: None,
-            outlook: None,
         });
     }
     None
@@ -326,7 +317,6 @@ fn project_execution(
             step: None,
             captured: None,
             died: None,
-            outlook: None,
         };
     }
     // A Graph that has started no step is its only run so far.
@@ -358,7 +348,6 @@ fn project_execution(
         step: Some(label.clone()),
         captured: None,
         died: None,
-        outlook: None,
     }
 }
 
@@ -585,7 +574,6 @@ mod tests {
             step: Some("implement".into()),
             captured: None,
             died: None,
-            outlook: None,
         }
     }
 

@@ -329,7 +329,6 @@ mod tests {
                 step: None,
                 captured: None,
                 died: None,
-                outlook: None,
             };
             let mut evidence = evidence(PrPhase::Open, None);
             evidence.execution = Some(&execution);
@@ -407,7 +406,6 @@ mod tests {
             step: Some("implement".into()),
             captured: None,
             died: None,
-            outlook: None,
         };
         evidence.execution = Some(&running);
         assert_eq!(derive_task_actions(&evidence).reason, "code at implement");
@@ -557,7 +555,6 @@ mod tests {
                 step: Some("ship-review".into()),
                 captured: None,
                 died: None,
-                outlook: None,
             };
             let mut blocked = evidence(PrPhase::Open, None);
             blocked.execution = Some(&execution);

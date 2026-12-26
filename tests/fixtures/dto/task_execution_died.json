@@ -6,11 +6,5 @@
   "died": {
     "at_step": "implement",
     "at": "2026-11-19T09:14:00Z"
-  },
-  "outlook": {
-    "kind": "waiting_for_you",
-    "at": null,
-    "reason": "started 5 times",
-    "command": "lf run LOO-12"
   }
 }

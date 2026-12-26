@@ -17,8 +17,7 @@
     "reason": "Checkout prepared",
     "step": null,
     "captured": null,
-    "died": null,
-    "outlook": null
+    "died": null
   },
   "worktree": "/src/loopflow.workspace",
   "workspace_slug": "workspace",

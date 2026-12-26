@@ -29,7 +29,7 @@ final class WorkStore {
     private var pendingAttendance: [WorkId: AttendanceChange] = [:]
     private var projectionGeneration = 0
     private(set) var navigationGeneration = 0
-    private var observationGeneration = 0
+    private(set) var observationGeneration = 0
     private var waitingSelection: WaitingItem?
     var selectedWaitingItem: WaitingItem.ID? { waitingSelection?.id }
     private var checkpointReplies: [WorkId: [CheckpointReply]] = [:]

@@ -775,6 +775,10 @@ extension WorkFixtureTransport {
         if sessionFeeds[machine]?[id]?.isEmpty == true { sessionFeeds[machine]?.removeValue(forKey: id) }
     }
 
+    func hasSessionFeed(_ id: String, on machine: String) -> Bool {
+        !(sessionFeeds[machine]?[id]?.isEmpty ?? true)
+    }
+
     private func publishSession(_ session: Session, on machine: String) {
         let id = session.status.id
         sessions[machine]?[id] = session

@@ -90,5 +90,42 @@ extension WorkDesktopTests {
         #expect(returned.focused == second)
         #expect(deck.surfaces.view(for: terminal) !== view)
     }
+
+    @Test(.requiresDisplay)
+    func retryFleetRestartsTerminatedSessionWatch() async throws {
+        _ = NSApplication.shared
+        try await withLiveFixture { store, fixture in
+            let work = try #require(store.projection.waiting.first?.work)
+            let selection = ViewAddress.Place.work(work)
+            let address = try #require(store.projection.chatSessions(for: selection).first)
+            let state = try #require(store.machines[address.machine]?.state)
+            let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            defer { try? FileManager.default.removeItem(at: directory) }
+            let deck = WorkSessionDeckStore(query: RegistryQuery(), transcripts: SessionTranscriptRegistry(directory: directory))
+            store.navigate(to: .init(place: selection))
+            let window = NSWindow(contentRect: .init(x: 0, y: 0, width: 1100, height: 720),
+                                  styleMask: .titled, backing: .buffered, defer: false)
+            window.contentView = NSHostingView(rootView: WorkPage(store: store, selection: selection, deck: deck))
+            defer { window.contentView = nil; deck.retain([]) }
+            @MainActor func waitForFeed(_ what: String) async throws {
+                let deadline = ContinuousClock.now + .seconds(5)
+                while !(await fixture.hasSessionFeed(address.id, on: address.machine)) {
+                    window.layoutIfNeeded()
+                    try #require(ContinuousClock.now < deadline, "Timed out: \(what)")
+                    try await Task.sleep(for: .milliseconds(20))
+                }
+            }
+            try await waitForFeed("open initial session watch")
+
+            await fixture.disconnect(address.machine)
+            try await awaitWorkChange { !store.isLive(address.machine) }
+            await fixture.publishState(.live(value: state), to: address.machine)
+            try await awaitWorkChange { store.isLive(address.machine) }
+            #expect(!(await fixture.hasSessionFeed(address.id, on: address.machine)))
+
+            store.retryFleet()
+            try await waitForFeed("restart session watch on fleet retry")
+        }
+    }
 }
 #endif

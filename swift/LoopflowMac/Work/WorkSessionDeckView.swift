@@ -188,7 +188,7 @@ struct WorkPage: View {
         .background {
             let readsAll = if case .workspace = selection { true } else { false }
             ForEach(readsAll ? candidates : mounted, id: \.self) { address in
-                Color.clear.task { await read(address) }
+                Color.clear.task(id: store.observationGeneration) { await read(address) }
             }
         }
         .onChange(of: candidates) { _, current in

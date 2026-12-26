@@ -1,0 +1,20 @@
+{
+  "linear": {
+    "tracker": "linear",
+    "team_name": "Fixture",
+    "team_id": "team-123",
+    "key": "FIX",
+    "repository": "loopflowstudio/fixture",
+    "configured": false,
+    "config_yaml": "repo:\n  tracker:\n    linear:\n      team: \"team-123\""
+  },
+  "asana": {
+    "tracker": "asana",
+    "team_name": "Design",
+    "team_id": "1200123",
+    "key": null,
+    "repository": "repo",
+    "configured": false,
+    "config_yaml": "repo:\n  tracker:\n    asana:\n      team: \"1200123\""
+  }
+}

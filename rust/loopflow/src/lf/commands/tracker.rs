@@ -18,25 +18,44 @@ use loopflow_model::durable::{Machine, MachineId, RepositoryId};
 use loopflow_storage::sqlite::SqliteStore;
 use loopflow_storage::StoreError;
 
-pub fn claim(directory: &Path, command: &crate::lf::TrackerCommand, json: bool) -> Result<()> {
-    use loopflow_execution::ops::linear::{claim_team, TeamClaim};
-    let crate::lf::TrackerCommand::Claim { team, create, key } = command;
-    let claim = match create {
-        Some(name) => TeamClaim::Create {
+pub fn connect(directory: &Path, command: &crate::lf::TrackerCommand, json: bool) -> Result<()> {
+    use loopflow_execution::ops::tracker::{connect_team, TeamConnect};
+    let crate::lf::TrackerCommand::Connect {
+        provider,
+        team,
+        create,
+        key,
+    } = command;
+    let request = match create {
+        Some(name) => TeamConnect::Create {
             name,
             key: key.as_deref().expect("--create requires --key"),
         },
-        None => TeamClaim::Existing(team.as_deref()),
+        None => TeamConnect::Existing(team.as_deref()),
     };
     let repo = loopflow_execution::repository::discover(directory)?;
-    let result = claim_team(repo.as_path(), claim)?;
+    let result =
+        loopflow_execution::runtime::block_on(connect_team(repo.as_path(), *provider, request))?;
     if json {
         println!("{}", serde_json::to_string(&result)?);
     } else {
-        println!(
-            "Claimed Linear Team {} ({}) for {}.",
-            result.key, result.team_id, result.repository
-        );
+        match result.tracker {
+            TrackerKind::Linear => {
+                let key = result
+                    .key
+                    .as_deref()
+                    .expect("Linear connect result carries a team key");
+                println!(
+                    "Claimed Linear Team {key} ({}) for {}.",
+                    result.team_id, result.repository
+                );
+            }
+            TrackerKind::Asana => println!(
+                "Found Asana team {} ({}).\nTasks sync to its project {:?}.",
+                result.team_name, result.team_id, result.repository
+            ),
+            other => anyhow::bail!("unsupported tracker: {}", other.display_name()),
+        }
         if !result.configured {
             println!(
                 "Add to .lf/config.yaml and commit in Git:\n\n{}",

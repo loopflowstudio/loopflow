@@ -31,6 +31,7 @@ use loopflow_storage::planning::{
 /// `id` owns identity; `key` is mutable presentation (the Task prefix).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TeamBinding {
+    pub name: String,
     pub id: String,
     pub key: String,
 }
@@ -52,7 +53,7 @@ impl From<loopflow_storage::planning::ProjectDocumentError> for LinearError {
 }
 
 pub(crate) const MISSING_TEAM: &str =
-    "Run `lf repo tracker claim <TEAM>` or `lf repo tracker claim --create <NAME> --key <KEY>`, then commit `repo.tracker.linear.team` in .lf/config.yaml.";
+    "Run `lf repo tracker connect linear <TEAM>` or `lf repo tracker connect linear --create <NAME> --key <KEY>`, then commit `repo.tracker.linear.team` in .lf/config.yaml.";
 
 pub type LinearResult<T> = Result<T, LinearError>;
 
@@ -523,7 +524,7 @@ impl LinearClient {
         {
             return Err(LinearError::Message(format!(
                 "Linear team key {requested_key:?} already belongs to team {:?} (id {}). \
-                 Use `lf repo tracker claim {requested_key}` to claim it.",
+                 Use `lf repo tracker connect linear {requested_key}` to claim it.",
                 team.name, team.id
             )));
         }
@@ -534,7 +535,7 @@ impl LinearClient {
         {
             return Err(LinearError::Message(format!(
                 "a Linear team named {name:?} already exists with key {:?} (id {}). \
-                 Use `lf repo tracker claim {}` to claim it.",
+                 Use `lf repo tracker connect linear {}` to claim it.",
                 team.key, team.id, team.key
             )));
         }
@@ -612,11 +613,12 @@ impl LinearClient {
         if !team.claimed_by(repository)? {
             return Err(LinearError::Message(format!(
                 "Linear team {} ({}, key {}) has no Loopflow repository claim. \
-                 Run `lf repo tracker claim` on the plan hub for {repository}.",
+                 Run `lf repo tracker connect linear` on the plan hub for {repository}.",
                 team.name, team.id, team.key
             )));
         }
         Ok(TeamBinding {
+            name: team.name,
             id: team.id,
             key: team.key,
         })
@@ -2747,6 +2749,7 @@ mod tests {
         assert_eq!(
             binding,
             TeamBinding {
+                name: "Product".into(),
                 id: "team-prd".to_string(),
                 key: "PRD".to_string(),
             }
@@ -2784,6 +2787,7 @@ mod tests {
         assert_eq!(
             binding,
             TeamBinding {
+                name: "Product".into(),
                 id: "team-new".to_string(),
                 key: "PRD".to_string(),
             }

@@ -127,8 +127,18 @@ struct Story {
 static HTTP_CLIENT: std::sync::LazyLock<reqwest::Client> =
     std::sync::LazyLock::new(crate::ops::tracker::http_client);
 
+#[derive(Debug, Deserialize)]
+pub(crate) struct AsanaTeam {
+    pub gid: String,
+    pub name: String,
+}
+
 impl AsanaClient {
     pub fn new(token: String, team: &str, repository: String) -> Self {
+        #[cfg(feature = "test-support")]
+        if let Ok(url) = std::env::var("LF_TEST_MACHINE_ASANA_URL") {
+            return Self::with_base_url(token, team, repository, url);
+        }
         Self::with_base_url(token, team, repository, ASANA_BASE_URL.to_string())
     }
 
@@ -145,6 +155,19 @@ impl AsanaClient {
             project: Arc::default(),
             project_links: Default::default(),
             base_url,
+        }
+    }
+
+    pub(crate) async fn read_team(&self) -> TrackerResult<AsanaTeam> {
+        match self
+            .send(Method::GET, &format!("/teams/{}", self.team), None)
+            .await
+        {
+            Ok(team) => Ok(team),
+            Err(AsanaFailure::NotFound) => {
+                Err(message(format!("no Asana team with GID {}", self.team)))
+            }
+            Err(AsanaFailure::Tracker(error)) => Err(error),
         }
     }
 
@@ -542,6 +565,8 @@ impl AsanaClient {
             STORY_FIELDS
         } else if route.ends_with("/projects") {
             PROJECT_FIELDS
+        } else if route.starts_with("/teams/") {
+            "gid,name"
         } else {
             TASK_FIELDS
         };
@@ -624,15 +649,22 @@ impl From<AsanaFailure> for TrackerError {
 /// An Asana team gid, bare or read from a team URL
 /// (`https://app.asana.com/0/team/<gid>/…` or `…/team/<gid>`).
 pub(crate) fn team_gid(raw: &str) -> String {
-    let segments: Vec<&str> = raw.trim().split(['/', '?', '#']).collect();
-    let numeric =
-        |segment: &str| !segment.is_empty() && segment.bytes().all(|b| b.is_ascii_digit());
-    segments
-        .iter()
-        .position(|segment| *segment == "team")
-        .and_then(|team| segments.get(team + 1).copied().filter(|gid| numeric(gid)))
-        .or_else(|| segments.iter().rev().copied().find(|gid| numeric(gid)))
-        .map_or_else(|| raw.trim().to_string(), str::to_string)
+    numeric_team_gid(raw)
+        .unwrap_or_else(|| raw.trim())
+        .to_owned()
+}
+
+pub(crate) fn numeric_team_gid(raw: &str) -> Option<&str> {
+    let raw = raw.trim();
+    // A workspace ID or URL version before /team/ is never the team.
+    let gid = if raw.contains('/') {
+        let mut path = raw.split(['?', '#']).next()?.split('/');
+        path.find(|part| *part == "team")?;
+        path.next()?
+    } else {
+        raw
+    };
+    (!gid.is_empty() && gid.bytes().all(|b| b.is_ascii_digit())).then_some(gid)
 }
 
 /// The Loopflow identity of a task first created in Asana.

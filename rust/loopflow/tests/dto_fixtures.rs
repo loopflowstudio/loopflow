@@ -318,6 +318,32 @@ fn assert_required_keys<T: serde::Serialize + serde::de::DeserializeOwned>(
 }
 
 #[test]
+fn tracker_connect_requires_the_key_even_for_asana() {
+    use loopflow_execution::ops::tracker::TrackerConnectResult;
+    let fixture: serde_json::Value = serde_json::from_str(include_str!(
+        "../../../tests/fixtures/dto/tracker_connect.json"
+    ))
+    .unwrap();
+    for provider in ["linear", "asana"] {
+        let wire = &fixture[provider];
+        let result: TrackerConnectResult = serde_json::from_value(wire.clone()).unwrap();
+        assert_eq!(serde_json::to_value(&result).unwrap(), *wire);
+        assert_required_keys(
+            &result,
+            &[
+                "tracker",
+                "team_id",
+                "team_name",
+                "key",
+                "repository",
+                "configured",
+                "config_yaml",
+            ],
+        );
+    }
+}
+
+#[test]
 fn task_files_share_exact_bases_rename_paths_and_lossless_revisions() {
     #[derive(serde::Serialize, serde::Deserialize)]
     struct Files {

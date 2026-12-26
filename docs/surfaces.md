@@ -376,10 +376,11 @@ beside your conversation.
     for Work on several Machines. Changes needs a bound Work and cannot
     distinguish two of its active Workspaces on the same Machine.
   - **Files (⌥⌘3)** loads folders as you expand them. Press **⌘P** to search
-    filenames, or click a file reference in Chat to jump to the cited line.
-    The reader flags binary, missing and truncated files and drafts retained
-    after an incomplete save. You can browse and search an unbound Workspace.
-    Reading file contents and following live edits require a bound Work.
+    filenames, click a file reference in Chat, or **⌘-click** a checkout path
+    in a Session TUI or Shell pane to jump to the cited line. The reader flags
+    binary, missing and truncated files and drafts retained after an incomplete
+    save. You can browse and search an unbound Workspace. Reading file contents
+    and following live edits require a bound Work.
   - **Workflow (⌥⌘4)** lists executed steps in order with status, exit
     codes, errors and links to conversations and checkpoints. Choose an
     earlier workflow to inspect its steps.
@@ -811,6 +812,9 @@ ends.
 
 Hold **⌘** over a link in a Session or Shell pane to see the link cursor, and
 **⌘-click** to open it — including in full-screen TUIs that capture the mouse.
+For example, **⌘-clicking** `rust/x/src/lib.rs:42:10` or `./AGENTS.md:12` in a
+build error or agent reply opens that file in **Companion → Files** at the
+cited line, whether the active Workspace is on this Mac or another Machine.
 Errors appear in Desktop's bottom Notice bar. Links still work with the pane
 strip hidden or while a disconnected terminal shows its last screen.
 
@@ -818,9 +822,17 @@ strip hidden or while a disconnected terminal shows its last screen.
 |---|---|
 | `https://…`, `http://…`, `mailto:…` | Opens the default browser or mail app |
 | A `loopflow://` Work address from `lf open --work LOO-12 --link` | Opens the Work Page |
-| A local file or folder, such as `file:///…/scripts/test.py` | Reveals it in Finder on this Mac |
-| A file on another Machine | A notice names the Machine that has it |
+| A file inside the active Workspace, such as `swift/Foo.swift:42`, `./AGENTS.md:12`, `scripts/test.py#L12`, or an in-checkout absolute path or `file://…` URL | Opens it in **Companion → Files** at that line on local or remote Machines (`:line:col` ignores the column; `#L12-L20` opens at line 12) |
+| A folder inside a local Workspace, or a local file or folder outside it | Reveals it in Finder on this Mac |
+| A file outside the active Workspace on another Machine | A notice names the Machine that has it |
 | Another URL scheme, such as `slack://…` | A notice shows the target URL |
+
+Relative paths resolve from the checkout root rather than a shell's current
+subdirectory. In plain terminal output, bare relative paths link when they
+include `/` (such as `swift/Foo.swift:42` or `./AGENTS.md:12`); slashless names
+like `AGENTS.md:12` link when emitted as OSC 8 hyperlinks. Parent traversal
+(`..`), `~/…`, mixed `:line` + `#L` suffixes, and foreign `file://other-host/…`
+links in a local Session are refused.
 
 New held terminals drop the launching shell's
 [terminal-host variables](dev/environment.md#terminal-host-context) and set
@@ -1191,14 +1203,17 @@ steering and switching Work preserve the terminal grid on your Machine.
   in the Chat `···` menu or choose **Toggle live tail** in **⌘K** with a hardware
   keyboard. The phone caches only committed transcript rows.
   [Chat activity modes and live tail](#chat-and-tui-in-a-session-pane).
-- **Browse details.** Tap a transcript path to see its diff or, for an unchanged
-  file, its contents. Bare and Markdown `loopflow://` links in prose—and
+- **Browse details.** Tap a transcript path such as `swift/Foo.swift:42` to
+  open its diff scrolled to that line when a hunk covers it, or the whole file
+  at that line when the file is unchanged or the line falls outside the diff.
+  Bare and Markdown `loopflow://` links in prose—and
   `loopflow://` links opened from other apps—resolve on the paired Machine and
   route to the target Work, Session, or `?path=<file>&line=<n>` file reference
   (if no Machine is reachable, a Notice explains why and the current pane
   stays). Files, directories, and diffs from the checkout open in
-  the same sheet. **Whole file** opens the source from a diff. **Back** returns
-  one page. **Close** or a downward drag on the sheet header dismisses it.
+  the same sheet. **Whole file** opens the source from a diff at the same line.
+  **Back** returns one page. **Close** or a downward drag on the sheet header
+  dismisses it.
 - **Checkpoints, review cards, turn diffs, and proof receipts.** Chat and
   **Waiting** share the same checkpoint receipt, even for Work without a
   Session. Tap a live option or press `1`–`9` with a hardware keyboard.
@@ -1269,15 +1284,18 @@ steering and switching Work preserve the terminal grid on your Machine.
   panel, opening a file sheet, opening Overview, switching Work, or
   backgrounding the app closes the terminal link.
 - **Tap links in a terminal.** In a raw Session or **Companion → Shell**,
-  tap a printed URL or an OSC 8 hyperlink. The tap sends nothing to the
-  running program.
+  tap a printed URL, checkout path, or OSC 8 hyperlink. For example, tapping
+  `swift/Foo.swift:42` opens the diff scrolled to line 42 if a hunk covers it
+  (with **Whole file** carrying line 42 into the source view), or opens the
+  whole file at line 42 when unchanged or outside the diff hunks. The tap sends
+  nothing to the running program.
 
   | Link | What happens |
   |---|---|
   | Web or email | Check the host, port and path or email address in the Notice. Tap **Open link** to leave Loopflow. |
   | `loopflow://…` | The paired Machine resolves the link and Loopflow opens the Work, Session or file. |
-  | Absolute path or `file://…` inside the Task’s checkout | Opens the file sheet. A suffix like `#L12` jumps to line 12. Without a line, changed files open in the diff. |
-  | File outside the checkout, missing Workspace, malformed link or other app scheme | A Notice explains why the link can’t open. |
+  | Checkout path (`swift/Foo.swift:42`, `./AGENTS.md:12`, `rust/x/src/lib.rs:42:10`, `scripts/test.py#L12`, OSC 8 `AGENTS.md:12`, or an in-checkout absolute path or `file://…` URL) | Uses the same sheet routing as Chat: changed files open in the diff scrolled to the named line (and **Whole file** keeps that line); unchanged files, and named lines no diff hunk covers, open in the file sheet at that line. Relative paths resolve from the checkout root and plain output needs a `/`. |
+  | File outside the checkout, `..` or `~/…`, missing Workspace, malformed link, or other app scheme | A Notice explains why the link can’t open. |
 
   Links work when a program captures clicks. They pause while it tracks
   every mouse move (DEC mode 1003). A tap that misses a link focuses the

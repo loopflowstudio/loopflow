@@ -115,3 +115,7 @@ Use the shared-plan upgrade procedure from #2203 before stopping the original pa
 ## Sync onto 455993f73
 
 Treat `lf server restart` under a hold as a replacement in the same mode. The new instance skips the login-shell and file-access probes and the PR resync worker. Exact release and revision installs pass the hold to the selected candidate's promotion. Main's lazy history creation applies to normal starts too.
+
+## Sync onto 804718aae
+
+Use the planned server fence as the reader-floor report source. Probe live binaries before taking the server install lock, and retain a verification hold through advancement without restarting a prior build. Run the new recovery watcher only on normal starts.

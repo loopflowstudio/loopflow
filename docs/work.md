@@ -427,9 +427,13 @@ lf work complete LOO-12                # mark a leaf Task done (reads GitHub fre
 lf work reopen LOO-15                  # reopen a done or abandoned Task
 ```
 
-A Task whose Flow reaches `end` requests completion automatically (waiting
-for its PR to merge if it has one). If you land or merge a PR outside its Flow,
-`lf work complete` checks the PR fresh from GitHub and marks the Task done
+A named Flow requests Work completion automatically when it reaches `end` if
+it reaches `land` (`code`, `feature`, `quick`, `deliver`) or ends at a
+checkpoint (`research`), waiting for its PR to merge if it has one. Every other
+Flow — subroutines (`pursue`, `build`, `optimize`), publish-only Flows
+(`redesign`, `deep-clean`), and ephemeral Flows — ends its Run and leaves the
+Work open. If you publish, land, or finish outside a completing Flow,
+`lf work complete` checks any PR fresh from GitHub and marks the Task done
 (failing closed if GitHub is unreachable). See [Pull requests](ops.md#pull-requests)
 for publishing, submitting, and CI repair.
 
